@@ -43,7 +43,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: tpp-registry-service
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-tpp-registry-service:sandbox-c1495916@sha256:6e9ac082deac7e044d6edfa7b12b1c58b180407bfb53d5ae777b19fd4e6dfcc8
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-tpp-registry-service:sandbox-4bc0e4cc@sha256:9b54e88c3415cba9666b1faf619ac9423f1fc9f8f6fc621d0cae96c5a790b08b
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
