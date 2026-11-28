@@ -416,10 +416,10 @@ git add openbank-infra/gitops/components/observability/dashboard-openbank-error-
 git commit -s -S -m "feat(infra): add generic mapper triage dashboard"
 ```
 
-- [ ] **Step 6: Publish the PR without enabling auto-merge**
+- [x] **Step 6: Publish the PR without enabling auto-merge**
 
 Push `feat/libs-kernel-error-model-phase-c`, open a PR from the repository template with `Refs #11610`, and state explicitly that no service is flipped and no live counter has been read. Verify the PR body, head SHA, valid commit signatures, and path-scoped CI. Run the full gate manifest with the real PR number/body and current merge base; classify any environment-only unresolved input rather than calling it a pass.
 
-- [ ] **Step 7: Review CI and merge only with owner authorization**
+- [x] **Step 7: Review CI and merge only with owner authorization**
 
 Wait for the actual required checks, inspect any failure rather than retrying blindly, and report the PR URL and verification evidence. Do not enable auto-merge until the owner explicitly approves merging this PR.
