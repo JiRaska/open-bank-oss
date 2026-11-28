@@ -66,6 +66,14 @@ class ErrorModelProbeResource {
     @GET
     @Path("/illegal-state")
     fun illegalState(): String = error("an internal invariant, reported today as the caller's fault")
+
+    @GET
+    @Path("/illegal-argument")
+    fun illegalArgument(): String = throw IllegalArgumentException("an internal argument detail")
+
+    @GET
+    @Path("/no-such-element")
+    fun noSuchElement(): String = throw NoSuchElementException("an internal lookup detail")
 }
 
 /**
