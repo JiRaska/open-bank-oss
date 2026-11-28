@@ -4,7 +4,7 @@
 
 **Goal:** Ship ADR-0326 phase-C measurement and a test-proven, per-service opt-in that demotes raw JDK exceptions to safe HTTP 500 responses without changing any deployed service now.
 
-**Architecture:** A shared libs-runtime rendering helper preserves the legacy response unless `openbank.api.errors.generic-jdk-mappers.demote=true`; field injection keeps all existing no-arg mapper constructors intact. A Prometheus recording rule aggregates the existing bounded counter, and a dedicated Grafana dashboard exposes both triage rates and raw-series presence so missing telemetry cannot be mistaken for a measured zero.
+**Architecture:** A shared libs-runtime rendering helper preserves the legacy response unless `openbank.api.errors.generic-jdk-mappers.demote=true`; constructor injection has no Kotlin default, and an explicit no-arg constructor keeps direct unit-test call sites working with demotion off. A Prometheus recording rule aggregates the existing bounded counter, and a dedicated Grafana dashboard exposes both triage rates and raw-series presence so missing telemetry cannot be mistaken for a measured zero.
 
 **Tech Stack:** Kotlin, Quarkus/JAX-RS, MicroProfile Config, Micrometer, JUnit 5, AssertJ, RestAssured, PrometheusRule/PromQL, promtool, Grafana JSON, Python 3/PyYAML, Gradle.
 
@@ -28,10 +28,11 @@
 - Create: `openbank-libs-runtime/src/test/kotlin/com/openbank/libs/api/error/GenericJdkMapperDemotionTest.kt`
 - Modify: `openbank-notification-service/src/test/kotlin/com/openbank/notification/integration/DomainExceptionMapperIT.kt`
 - Create: `openbank-notification-service/src/test/kotlin/com/openbank/notification/integration/GenericJdkMapperDemotionIT.kt`
+- Modify: `openbank-libs/docs/error-model.md`
 
 **Interfaces:**
 - Produces: `internal const val GENERIC_JDK_MAPPER_DEMOTE_PROPERTY = "openbank.api.errors.generic-jdk-mappers.demote"`.
-- Produces: each generic mapper has `internal var demoteGenericJdkMappers: Boolean = false`, overwritten by MicroProfile Config in a real service.
+- Produces: each generic mapper has an `@Inject` constructor taking a non-defaulted Kotlin `Boolean` supplied by MicroProfile Config, an explicit no-arg constructor selecting `false`, and an internal mutable property for direct unit-test setup.
 - Produces: `private fun genericJdkResponse(mapped: String, exception: Throwable, legacyStatus: Int, legacyCode: String, legacyMessage: String, demote: Boolean): Response`.
 - Consumes: existing `apiError(...)`, `ApiErrorMetrics.genericMapperFired(...)`, and the test-only `/test/error-model` probe.
 
@@ -185,12 +186,27 @@ private fun genericJdkResponse(
 }
 ```
 
-Add this field independently to all three mapper classes so direct no-arg construction remains valid:
+Add the configuration and explicit no-arg constructor independently to all three mapper classes. The constructor parameter must not carry a Kotlin default; the annotation supplies it instead:
 
 ```kotlin
-@ConfigProperty(name = GENERIC_JDK_MAPPER_DEMOTE_PROPERTY, defaultValue = "false")
-internal var demoteGenericJdkMappers: Boolean = false
+@Provider
+class IllegalArgumentExceptionMapper public constructor() : ExceptionMapper<IllegalArgumentException> {
+    internal var demoteGenericJdkMappers: Boolean = false
+
+    @Inject
+    internal constructor(
+        @ConfigProperty(name = GENERIC_JDK_MAPPER_DEMOTE_PROPERTY, defaultValue = "false")
+        demoteGenericJdkMappers: Boolean,
+    ) : this() {
+        this.demoteGenericJdkMappers = demoteGenericJdkMappers
+    }
+
+    // toResponse(...) as below
+}
 ```
+
+Use the corresponding exception type for `IllegalStateExceptionMapper` and
+`NoSuchElementExceptionMapper`, retaining the existing warning log in the former.
 
 Replace their response paths with these exact calls; retain the existing warning log in `IllegalStateExceptionMapper` and remove only its now-duplicated direct metric call:
 

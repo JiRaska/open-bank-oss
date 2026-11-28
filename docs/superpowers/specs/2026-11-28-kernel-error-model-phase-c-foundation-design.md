@@ -40,11 +40,12 @@ branch now makes the later per-service change small, explicit, and reversible.
 
 ### Default-off shared switch plus measurement — selected
 
-Field injection preserves the mappers' existing no-arg constructors and direct unit-test call
-sites. The default value is `false`, so missing configuration cannot prevent a service from
-starting. A small shared rendering helper selects the legacy or demoted response and records the
-actual status in one place. Only the demoted branch sets an explicit JSON media type; the legacy
-branch remains byte-for-byte and header-for-header compatible.
+Constructor injection without a Kotlin parameter default preserves real Quarkus configuration,
+while an explicit public no-arg constructor selecting `false` preserves existing direct unit-test
+call sites. The MicroProfile `defaultValue = "false"` means missing configuration cannot prevent a
+service from starting. A small shared rendering helper selects the legacy or demoted response and
+records the actual status in one place. Only the demoted branch sets an explicit JSON media type;
+the legacy branch remains byte-for-byte and header-for-header compatible.
 
 The recording rule uses the existing Micrometer counter exported as
 `openbank_api_generic_exception_mapper_fired_total`. It retains only the bounded ADR labels and the

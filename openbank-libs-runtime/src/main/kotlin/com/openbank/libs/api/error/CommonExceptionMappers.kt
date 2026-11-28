@@ -14,6 +14,7 @@ import com.openbank.libs.idempotency.IdempotencyKeyReusedException
 import com.openbank.libs.idempotency.IdempotencyRequestInProgressException
 import com.openbank.libs.security.sanitizeForLog
 import io.quarkus.security.UnauthorizedException
+import jakarta.inject.Inject
 import jakarta.ws.rs.WebApplicationException
 import jakarta.ws.rs.core.MediaType
 import jakarta.ws.rs.core.Response
@@ -73,9 +74,16 @@ private fun genericJdkResponse(
 }
 
 @Provider
-class IllegalArgumentExceptionMapper : ExceptionMapper<IllegalArgumentException> {
-    @ConfigProperty(name = GENERIC_JDK_MAPPER_DEMOTE_PROPERTY, defaultValue = "false")
+class IllegalArgumentExceptionMapper public constructor() : ExceptionMapper<IllegalArgumentException> {
     internal var demoteGenericJdkMappers: Boolean = false
+
+    @Inject
+    internal constructor(
+        @ConfigProperty(name = GENERIC_JDK_MAPPER_DEMOTE_PROPERTY, defaultValue = "false")
+        demoteGenericJdkMappers: Boolean,
+    ) : this() {
+        this.demoteGenericJdkMappers = demoteGenericJdkMappers
+    }
 
     override fun toResponse(exception: IllegalArgumentException): Response = genericJdkResponse(
         "IllegalArgumentException",
@@ -88,11 +96,18 @@ class IllegalArgumentExceptionMapper : ExceptionMapper<IllegalArgumentException>
 }
 
 @Provider
-class IllegalStateExceptionMapper : ExceptionMapper<IllegalStateException> {
+class IllegalStateExceptionMapper public constructor() : ExceptionMapper<IllegalStateException> {
     private val log = Logger.getLogger(IllegalStateExceptionMapper::class.java)
 
-    @ConfigProperty(name = GENERIC_JDK_MAPPER_DEMOTE_PROPERTY, defaultValue = "false")
     internal var demoteGenericJdkMappers: Boolean = false
+
+    @Inject
+    internal constructor(
+        @ConfigProperty(name = GENERIC_JDK_MAPPER_DEMOTE_PROPERTY, defaultValue = "false")
+        demoteGenericJdkMappers: Boolean,
+    ) : this() {
+        this.demoteGenericJdkMappers = demoteGenericJdkMappers
+    }
 
     override fun toResponse(exception: IllegalStateException): Response {
         log.warnf(exception, "business rule violation: %s", exception.message)
@@ -169,9 +184,16 @@ private fun idempotencyConflict(code: ErrorCode, message: String): Response =
     Response.status(code.httpStatus).entity(apiError(code.httpStatus, code.code, message)).build()
 
 @Provider
-class NoSuchElementExceptionMapper : ExceptionMapper<NoSuchElementException> {
-    @ConfigProperty(name = GENERIC_JDK_MAPPER_DEMOTE_PROPERTY, defaultValue = "false")
+class NoSuchElementExceptionMapper public constructor() : ExceptionMapper<NoSuchElementException> {
     internal var demoteGenericJdkMappers: Boolean = false
+
+    @Inject
+    internal constructor(
+        @ConfigProperty(name = GENERIC_JDK_MAPPER_DEMOTE_PROPERTY, defaultValue = "false")
+        demoteGenericJdkMappers: Boolean,
+    ) : this() {
+        this.demoteGenericJdkMappers = demoteGenericJdkMappers
+    }
 
     override fun toResponse(exception: NoSuchElementException): Response = genericJdkResponse(
         "NoSuchElementException",

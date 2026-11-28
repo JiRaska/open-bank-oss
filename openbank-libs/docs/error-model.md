@@ -57,5 +57,33 @@ stale row also fails, so the inventory cannot drift silently.
 A migration must preserve the established status and legacy body where clients
 depend on them, extend the service OpenAPI contract with the actual response
 members, and replay the affected contract tests. Phase b does not authorize a
-fleet-wide replacement of `require`/`requireNotNull`, money-path migration, or
-the later generic-mapper changes in ADR-0326 phases c and d.
+fleet-wide replacement of `require`/`requireNotNull` or money-path migration.
+
+## Phase c: measured generic-JDK mapper demotion
+
+The shared mappers for `IllegalArgumentException`, `IllegalStateException`, and
+`NoSuchElementException` accept the per-service configuration property
+`openbank.api.errors.generic-jdk-mappers.demote`. Its default is `false`; no
+service configuration enables it in the phase-c foundation. While disabled, the
+legacy status, code, message, and response headers remain unchanged.
+
+A service may opt in only after its raw
+`openbank_api_generic_exception_mapper_fired_total` series have been inspected
+and every concrete `thrown` class has been triaged. With the property set to
+`true`, these three mappers return HTTP 500 with code `INTERNAL_ERROR`, the
+constant message `Internal server error`, and a JSON content type. The original
+exception message is not exposed. The counter retains the `mapped`, concrete
+`thrown`, and actual returned `status` labels.
+
+The `openbank:api_generic_exception_mapper_fired:rate5m` recording rule
+aggregates the rate by `service`, `mapped`, `thrown`, and `status`. The
+`openbank-error-model` Grafana dashboard shows that rate, the one-hour increase,
+and the services with raw counter series. No series means **not measured**, not
+zero. A later service opt-in must also assess its availability-SLO effect;
+neither a live counter reading nor an SLO change is part of the foundation.
+
+The configuration is constructor-injected without a Kotlin default value. Each
+mapper retains a public no-argument constructor that selects the legacy behavior
+for direct unit-test construction, while Quarkus uses the annotated constructor
+and its `defaultValue = "false"` in a real service. Both paths are covered by
+unit and real-HTTP tests.
