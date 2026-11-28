@@ -62,7 +62,7 @@ private fun genericJdkResponse(
     legacyMessage: String,
     demote: Boolean,
 ): Response {
-    val status = if (demote) 500 else legacyStatus
+    val status = if (demote) ErrorCode.INTERNAL_ERROR.httpStatus else legacyStatus
     val code = if (demote) ErrorCode.INTERNAL_ERROR.code else legacyCode
     val message = if (demote) "Internal server error" else legacyMessage
     return Response.status(status)
@@ -78,8 +78,12 @@ class IllegalArgumentExceptionMapper : ExceptionMapper<IllegalArgumentException>
     internal var demoteGenericJdkMappers: Boolean = false
 
     override fun toResponse(exception: IllegalArgumentException): Response = genericJdkResponse(
-        "IllegalArgumentException", exception, 400, ErrorCode.VALIDATION_ERROR.code,
-        exception.message ?: "Invalid request", demoteGenericJdkMappers,
+        "IllegalArgumentException",
+        exception,
+        400,
+        ErrorCode.VALIDATION_ERROR.code,
+        exception.message ?: "Invalid request",
+        demoteGenericJdkMappers,
     )
 }
 
@@ -93,8 +97,12 @@ class IllegalStateExceptionMapper : ExceptionMapper<IllegalStateException> {
     override fun toResponse(exception: IllegalStateException): Response {
         log.warnf(exception, "business rule violation: %s", exception.message)
         return genericJdkResponse(
-            "IllegalStateException", exception, 422, "BUSINESS_RULE_VIOLATION",
-            exception.message ?: "Business rule violation", demoteGenericJdkMappers,
+            "IllegalStateException",
+            exception,
+            422,
+            "BUSINESS_RULE_VIOLATION",
+            exception.message ?: "Business rule violation",
+            demoteGenericJdkMappers,
         )
     }
 }
@@ -166,8 +174,12 @@ class NoSuchElementExceptionMapper : ExceptionMapper<NoSuchElementException> {
     internal var demoteGenericJdkMappers: Boolean = false
 
     override fun toResponse(exception: NoSuchElementException): Response = genericJdkResponse(
-        "NoSuchElementException", exception, 404, ErrorCode.NOT_FOUND.code,
-        exception.message ?: "Resource not found", demoteGenericJdkMappers,
+        "NoSuchElementException",
+        exception,
+        404,
+        ErrorCode.NOT_FOUND.code,
+        exception.message ?: "Resource not found",
+        demoteGenericJdkMappers,
     )
 }
 
