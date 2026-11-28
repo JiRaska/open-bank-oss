@@ -35,7 +35,7 @@
 - Produces: `private fun genericJdkResponse(mapped: String, exception: Throwable, legacyStatus: Int, legacyCode: String, legacyMessage: String, demote: Boolean): Response`.
 - Consumes: existing `apiError(...)`, `ApiErrorMetrics.genericMapperFired(...)`, and the test-only `/test/error-model` probe.
 
-- [ ] **Step 1: Write failing unit and real-HTTP tests**
+- [x] **Step 1: Write failing unit and real-HTTP tests**
 
 Create `GenericJdkMapperDemotionTest.kt` with a fresh `SimpleMeterRegistry` per test. Its core cases are:
 
@@ -146,19 +146,19 @@ class GenericJdkMapperDemotionIT {
 
 Retain the file's SPDX header and use separate imports in the final ktlint-sorted form.
 
-- [ ] **Step 2: Run the real-HTTP test before implementation**
+- [x] **Step 2: Run the real-HTTP test before implementation**
 
 Run: `./gradlew :openbank-notification-service:test --tests '*GenericJdkMapperDemotionIT'`
 
 Expected: FAIL; the existing mappers still answer 400/422/404 instead of 500. This is the behavioral red proof, including real Quarkus configuration injection.
 
-- [ ] **Step 3: Run the unit test before implementation**
+- [x] **Step 3: Run the unit test before implementation**
 
 Run: `./gradlew :openbank-libs-runtime:test --tests '*GenericJdkMapperDemotionTest'`
 
 Expected: FAIL during Kotlin compilation because `demoteGenericJdkMappers` does not exist.
 
-- [ ] **Step 4: Implement the narrow default-off branch**
+- [x] **Step 4: Implement the narrow default-off branch**
 
 Add `MediaType` and `org.eclipse.microprofile.config.inject.ConfigProperty` imports and this helper near `apiError(...)`:
 
@@ -174,7 +174,7 @@ private fun genericJdkResponse(
     legacyMessage: String,
     demote: Boolean,
 ): Response {
-    val status = if (demote) 500 else legacyStatus
+    val status = if (demote) ErrorCode.INTERNAL_ERROR.httpStatus else legacyStatus
     val code = if (demote) ErrorCode.INTERNAL_ERROR.code else legacyCode
     val message = if (demote) "Internal server error" else legacyMessage
     return Response.status(status)
@@ -214,7 +214,7 @@ override fun toResponse(exception: NoSuchElementException): Response = genericJd
 )
 ```
 
-- [ ] **Step 5: Run focused regression and opt-in tests**
+- [x] **Step 5: Run focused regression and opt-in tests**
 
 Run:
 
@@ -230,7 +230,7 @@ Run:
 
 Expected: PASS; the second suite proves both default-off and test-profile opt-in through real HTTP.
 
-- [ ] **Step 6: Commit the runtime foundation**
+- [x] **Step 6: Commit the runtime foundation**
 
 ```bash
 git add \
@@ -251,7 +251,7 @@ git commit -s -S -m "feat(libs): add opt-in generic mapper demotion"
 - Consumes: `openbank_api_generic_exception_mapper_fired_total{service,mapped,thrown,status}`.
 - Produces: `openbank:api_generic_exception_mapper_fired:rate5m{service,mapped,thrown,status}`.
 
-- [ ] **Step 1: Write the recording-rule test before the rule exists**
+- [x] **Step 1: Write the recording-rule test before the rule exists**
 
 Create `error_model_recording_test.yaml`:
 
@@ -271,20 +271,20 @@ tests:
     promql_expr_test:
       - expr: 'openbank:api_generic_exception_mapper_fired:rate5m'
         eval_time: 5m
-        expected_samples:
+        exp_samples:
           - labels: 'openbank:api_generic_exception_mapper_fired:rate5m{mapped="IllegalStateException",service="openbank-notification-service",status="422",thrown="IllegalStateException"}'
             value: 1.5
           - labels: 'openbank:api_generic_exception_mapper_fired:rate5m{mapped="IllegalStateException",service="openbank-referral-service",status="422",thrown="CancellationException"}'
             value: 1
 ```
 
-- [ ] **Step 2: Verify the test fails without its rule**
+- [x] **Step 2: Verify the test fails without its rule**
 
 Run: `bash openbank-infra/tests/promtool/run.sh openbank-infra/tests/promtool/error_model_recording_test.yaml`
 
 Expected: FAIL because `prometheus-rules-error-model.yaml` cannot be read.
 
-- [ ] **Step 3: Add the recording rule**
+- [x] **Step 3: Add the recording rule**
 
 Create `prometheus-rules-error-model.yaml`:
 
@@ -307,13 +307,13 @@ spec:
             )
 ```
 
-- [ ] **Step 4: Verify the shipped rule and its aggregation**
+- [x] **Step 4: Verify the shipped rule and its aggregation**
 
 Run: `bash openbank-infra/tests/promtool/run.sh openbank-infra/tests/promtool/error_model_recording_test.yaml`
 
 Expected: PASS; two pods aggregate to 1.5/s while `service`, `mapped`, `thrown`, and `status` stay distinct.
 
-- [ ] **Step 5: Commit the recording rule and test**
+- [x] **Step 5: Commit the recording rule and test**
 
 ```bash
 git add openbank-infra/gitops/components/observability/prometheus-rules-error-model.yaml \
@@ -331,7 +331,7 @@ git commit -s -S -m "feat(infra): record generic mapper firing rates"
 - Consumes: both metric forms produced by Tasks 1–2.
 - Produces: Grafana dashboard UID `openbank-error-model` with a visible not-measured warning.
 
-- [ ] **Step 1: Verify the dashboard guard can fail**
+- [x] **Step 1: Verify the dashboard guard can fail**
 
 Run this before creating the dashboard:
 
@@ -350,7 +350,7 @@ PY
 
 Expected: FAIL with `FileNotFoundError`.
 
-- [ ] **Step 2: Create the dedicated dashboard**
+- [x] **Step 2: Create the dedicated dashboard**
 
 Create a `v1/ConfigMap` named `dashboard-openbank-error-model` in namespace `observability`, labelled `grafana_dashboard: "1"`, with key `openbank-error-model.json`. Its JSON has `uid: openbank-error-model`, title `OpenBank — Error Model Phase C`, schemaVersion 39, a Prometheus datasource variable, and exactly these four panels:
 
@@ -361,7 +361,7 @@ Create a `v1/ConfigMap` named `dashboard-openbank-error-model` in namespace `obs
 
 Use unique panel IDs 1–4, non-overlapping grid positions, `${datasource}` for every Prometheus target, and no baseline exception or hand-written `openbank_*` metric other than the two declared above.
 
-- [ ] **Step 3: Validate dashboard structure and emitted metrics**
+- [x] **Step 3: Validate dashboard structure and emitted metrics**
 
 Run the Step-1 Python assertion again, then:
 
@@ -372,7 +372,7 @@ bash .github/scripts/check-duplicate-yaml-keys.sh
 
 Expected: dashboard contract OK, no unemitted metric finding, and no duplicate YAML key.
 
-- [ ] **Step 4: Run clean runtime and observability verification**
+- [x] **Step 4: Run clean runtime and observability verification**
 
 Run:
 
@@ -390,7 +390,7 @@ git diff --check
 
 Expected: BUILD SUCCESSFUL, both real-HTTP profiles PASS, promtool PASS, no metric/YAML/diff finding. Inspect test XML for failures and unexpectedly skipped new tests rather than trusting console noise.
 
-- [ ] **Step 5: Mark completed steps and commit the dashboard plus plan**
+- [x] **Step 5: Mark completed steps and commit the dashboard plus plan**
 
 Set every completed checkbox in this plan to `[x]` only after its own command passed. Then:
 
