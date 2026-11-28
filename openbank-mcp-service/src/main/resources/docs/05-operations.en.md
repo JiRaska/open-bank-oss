@@ -397,6 +397,9 @@ The adapter serves `/customer/hosted-mcp` and publishes its own authorization-se
 PAR transaction for the registered client and returns through the existing native approval flow.
 The issued session exposes account listing and balance reads. The bank token remains in encrypted
 OpenBao-backed custody and the balance call uses the existing customer authorization boundary.
+The adapter independently verifies the RS256 access token against the approved public keys.
+Keycloak owns the online refresh credential and validates it at refresh. The adapter stores it
+opaque in encrypted custody and takes its expiration from the authenticated token response.
 
 Hosted OAuth starts disabled. To activate it in the shared sandbox, configure the customer channel,
 its shared replay store and the approved projected site file. The site file selects explicit public
@@ -414,6 +417,9 @@ configuration.
 
 Verify gateway access logs with a synthetic query marker before enabling real authorization.
 Application events report the vendor and a derived correlation value for the PAR and callback stages.
+Hosted MCP advertises tools only. Requests for unimplemented methods return JSON-RPC
+`Method not found` after grant admission. Out-of-scope tool calls return HTTP 403. The
+application records a fixed refusal category and omits request IDs, methods and arguments.
 Confirm both ChatGPT and Claude can display the bank approval, return to the original session,
 list the test account, read its known balance after token renewal, and lose access after revocation.
 To roll back, disable hosted OAuth and revoke the hosted test grants through the supported
