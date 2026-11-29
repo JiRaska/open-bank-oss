@@ -76,7 +76,9 @@ exception message is not exposed. The counter retains the `mapped`, concrete
 `thrown`, and actual returned `status` labels.
 
 The `openbank:api_generic_exception_mapper_fired:rate5m` recording rule
-aggregates the rate by `service`, `mapped`, `thrown`, and `status`. The
+aggregates the rate by `service`, `mapped`, `thrown`, and `status`. The fleet
+PodMonitor creates `service` from the pod's `app.kubernetes.io/name` label, and
+the scrape-coverage gate rejects removal of that mapping. The
 `openbank-error-model` Grafana dashboard shows that rate, the one-hour increase,
 and the services with raw counter series. No series means **not measured**, not
 zero. A later service opt-in must also assess its availability-SLO effect;

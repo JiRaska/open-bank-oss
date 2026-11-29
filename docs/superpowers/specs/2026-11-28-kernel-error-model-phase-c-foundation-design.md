@@ -49,7 +49,8 @@ the legacy branch remains byte-for-byte and header-for-header compatible.
 
 The recording rule uses the existing Micrometer counter exported as
 `openbank_api_generic_exception_mapper_fired_total`. It retains only the bounded ADR labels and the
-fleet's existing `service` scrape label. The dashboard reads both the recording rule and the raw
+`service` scrape label, which the fleet PodMonitor propagates from each pod's
+`app.kubernetes.io/name` label under an enforced contract. The dashboard reads both the recording rule and the raw
 counter: aggregated rates support triage, while raw-series presence distinguishes an unmeasured
 service from one whose counters have been read as zero.
 

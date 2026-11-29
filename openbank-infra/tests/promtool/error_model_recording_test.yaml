@@ -4,17 +4,17 @@ evaluation_interval: 1m
 tests:
   - interval: 1m
     input_series:
-      - series: 'openbank_api_generic_exception_mapper_fired_total{pod="a",service="openbank-notification-service",mapped="IllegalStateException",thrown="IllegalStateException",status="422"}'
+      - series: 'openbank_api_generic_exception_mapper_fired_total{pod="a",service="notification-service",mapped="IllegalStateException",thrown="IllegalStateException",status="422"}'
         values: "0+60x10"
-      - series: 'openbank_api_generic_exception_mapper_fired_total{pod="b",service="openbank-notification-service",mapped="IllegalStateException",thrown="IllegalStateException",status="422"}'
+      - series: 'openbank_api_generic_exception_mapper_fired_total{pod="b",service="notification-service",mapped="IllegalStateException",thrown="IllegalStateException",status="422"}'
         values: "0+30x10"
-      - series: 'openbank_api_generic_exception_mapper_fired_total{pod="c",service="openbank-referral-service",mapped="IllegalStateException",thrown="CancellationException",status="422"}'
+      - series: 'openbank_api_generic_exception_mapper_fired_total{pod="c",service="referral-service",mapped="IllegalStateException",thrown="CancellationException",status="422"}'
         values: "0+60x10"
     promql_expr_test:
       - expr: 'openbank:api_generic_exception_mapper_fired:rate5m'
         eval_time: 5m
         exp_samples:
-          - labels: 'openbank:api_generic_exception_mapper_fired:rate5m{mapped="IllegalStateException",service="openbank-notification-service",status="422",thrown="IllegalStateException"}'
+          - labels: 'openbank:api_generic_exception_mapper_fired:rate5m{mapped="IllegalStateException",service="notification-service",status="422",thrown="IllegalStateException"}'
             value: 1.5
-          - labels: 'openbank:api_generic_exception_mapper_fired:rate5m{mapped="IllegalStateException",service="openbank-referral-service",status="422",thrown="CancellationException"}'
+          - labels: 'openbank:api_generic_exception_mapper_fired:rate5m{mapped="IllegalStateException",service="referral-service",status="422",thrown="CancellationException"}'
             value: 1

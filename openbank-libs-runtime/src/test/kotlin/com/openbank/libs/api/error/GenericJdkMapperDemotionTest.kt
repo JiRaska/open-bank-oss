@@ -56,6 +56,7 @@ class GenericJdkMapperDemotionTest {
             val body = response.entity as ApiError
             assertThat(response.status).isEqualTo(500)
             assertThat(response.mediaType).isEqualTo(MediaType.APPLICATION_JSON_TYPE)
+            assertThat(body.status).isEqualTo(500)
             assertThat(body.code).isEqualTo("INTERNAL_ERROR")
             assertThat(body.message).isEqualTo("Internal server error").doesNotContain("secret")
         }

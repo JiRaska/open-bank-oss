@@ -154,22 +154,60 @@ class DomainExceptionMapperIT {
     }
 
     @Test
-    fun `a raw IllegalStateException is answered exactly as before, and the firing is counted`() {
-        fun fired() = registry.find("openbank.api.generic_exception_mapper.fired")
-            .tag("mapped", "IllegalStateException").tag("status", "422").counters().sumOf { it.count() }
-        val before = fired()
+    fun `raw generic JDK exceptions are answered exactly as before and counted`() {
+        data class LegacyCase(
+            val path: String,
+            val mapped: String,
+            val status: Int,
+            val code: String,
+            val message: String,
+        )
 
-        given()
-            .`when`()
-            .get("/test/error-model/illegal-state")
-            .then()
-            .statusCode(422)
-            .body("code", equalTo("BUSINESS_RULE_VIOLATION"))
-            // unchanged behaviour: the old envelope, not the problem document
-            .body("type", nullValue())
+        val cases = listOf(
+            LegacyCase(
+                "illegal-argument",
+                "IllegalArgumentException",
+                400,
+                "VALIDATION_ERROR",
+                "an internal argument detail",
+            ),
+            LegacyCase(
+                "illegal-state",
+                "IllegalStateException",
+                422,
+                "BUSINESS_RULE_VIOLATION",
+                "an internal invariant, reported today as the caller's fault",
+            ),
+            LegacyCase(
+                "no-such-element",
+                "NoSuchElementException",
+                404,
+                "NOT_FOUND",
+                "an internal lookup detail",
+            ),
+        )
 
-        // The counter landed in the registry Quarkus exports — not merely in some registry.
-        assertThat(fired()).isEqualTo(before + 1.0)
+        cases.forEach { case ->
+            fun fired() = registry.find("openbank.api.generic_exception_mapper.fired")
+                .tag("mapped", case.mapped).tag("thrown", case.mapped).tag("status", case.status.toString())
+                .counters().sumOf { it.count() }
+            val before = fired()
+
+            given()
+                .`when`()
+                .get("/test/error-model/${case.path}")
+                .then()
+                .statusCode(case.status)
+                .contentType("application/json")
+                .body("status", equalTo(case.status))
+                .body("code", equalTo(case.code))
+                .body("message", equalTo(case.message))
+                // unchanged behaviour: the old envelope, not the problem document
+                .body("type", nullValue())
+
+            // The counter landed in the registry Quarkus exports — not merely in some registry.
+            assertThat(fired()).isEqualTo(before + 1.0)
+        }
     }
 
     @Test

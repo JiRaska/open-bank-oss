@@ -48,6 +48,7 @@ class GenericJdkMapperDemotionIT {
             given().`when`().get("/test/error-model/$path").then()
                 .statusCode(500)
                 .contentType("application/json")
+                .body("status", equalTo(500))
                 .body("code", equalTo("INTERNAL_ERROR"))
                 .body("message", equalTo("Internal server error"))
                 .body(not(containsString(internalText)))
