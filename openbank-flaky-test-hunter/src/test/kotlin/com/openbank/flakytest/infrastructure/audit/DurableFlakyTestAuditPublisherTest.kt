@@ -98,6 +98,31 @@ class DurableFlakyTestAuditPublisherTest {
     }
 
     @Test
+    fun `dispatcher propagates cancellation without failing the row or sending the next one`() {
+        val first = UUID.randomUUID()
+        val second = UUID.randomUUID()
+        val emitter = mockk<Emitter<Record<String, String>>>()
+        val emitterInstance = mockk<Instance<Emitter<Record<String, String>>>>()
+        coEvery { outbox.claim(25) } returns listOf(
+            FlakyTestAuditOutbox.Claimed(first, "{}"),
+            FlakyTestAuditOutbox.Claimed(second, "{}"),
+        )
+        every { emitterInstance.get() } returns emitter
+        every { emitter.send(any()) } returns
+            CompletableFuture.failedFuture(kotlinx.coroutines.CancellationException("cancel poll"))
+        coEvery { outbox.failed(any(), any()) } returns OutboxStatus.FAILED
+        val dispatcher = FlakyTestAuditOutboxDispatcher(outbox, emitterInstance, true, Duration.ofSeconds(5))
+
+        org.assertj.core.api.Assertions.assertThatThrownBy {
+            runBlocking { dispatcher.dispatch() }
+        }.isInstanceOf(kotlinx.coroutines.CancellationException::class.java)
+
+        coVerify(exactly = 0) { outbox.failed(any(), any()) }
+        coVerify(exactly = 0) { outbox.published(any()) }
+        verify(exactly = 1) { emitter.send(any()) }
+    }
+
+    @Test
     fun `disabled dispatcher does not resolve an unconfigured outgoing channel`(): Unit = runBlocking {
         val emitterInstance = mockk<Instance<Emitter<Record<String, String>>>>()
 

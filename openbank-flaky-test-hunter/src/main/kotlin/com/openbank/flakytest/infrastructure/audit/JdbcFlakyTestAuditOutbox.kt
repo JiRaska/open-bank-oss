@@ -179,6 +179,8 @@ class FlakyTestAuditOutboxDispatcher @Inject constructor(
                     emitter.get().send(Record.of(row.eventId.toString(), row.payload)),
                 ).awaitSuspending()
                 outbox.published(row.eventId)
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
             } catch (failure: Exception) {
                 allPublished = false
                 val message = failure.message ?: failure.javaClass.simpleName
