@@ -72,3 +72,12 @@ writer, charter, OPA, bounded-write gate, and deployment parity checks.
 
 - Production already uses `main`, so this decision removes latent capability rather than
   changing the current operational target.
+
+## Compliance impact
+
+- PCI DSS: not applicable — no cardholder-data flow or storage changes.
+- DORA: supports least-privilege ICT access by removing an obsolete write capability; no new operational obligation is introduced.
+- GDPR: not applicable — no personal-data processing changes.
+- PSD2: not applicable — no payment or account-access flow changes.
+- CNB: not applicable — no regulated reporting changes.
+- EU AI Act: preserves the existing human merge approval and audit evidence; repository authorization changes, not the AI system's intended purpose or risk classification.
