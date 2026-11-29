@@ -59,8 +59,8 @@ detail is newly exposed: the previous public `error` and the compatible `message
 are the same caller-visible message the local mapper already returned.
 
 The OpenAPI document gains an `IncentiveError` schema with required legacy `error` plus optional
-typed members, and reusable 404/409 response components used by the documented business-error
-routes. Its `info.version` moves from 1.3.0 to 1.4.0 only if the repository classifier confirms the
+typed members, attached to every documented business 404/409 response while preserving each route's
+specific description. Its `info.version` moves from 1.3.0 to 1.4.0 only if the repository classifier confirms the
 resulting additive MINOR change; any other classification stops delivery for re-evaluation. The
 shared error-code schema and reference are generated, never hand-edited.
 
