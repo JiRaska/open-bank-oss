@@ -29,6 +29,8 @@ enum class PaymentProposalOperationType {
 
     /** A EUR SEPA credit transfer (sepa-payment rail). */
     SEPA_PAYMENT,
+
+    OWN_ACCOUNT_TRANSFER,
 }
 
 /**
@@ -48,16 +50,27 @@ enum class PaymentProposalStatus {
     val isTerminal: Boolean get() = this != PENDING && this != APPROVED
 }
 
+sealed interface PaymentProposalInstruction {
+    val operationType: PaymentProposalOperationType
+    val debtorAccountId: UUID
+    val amount: BigDecimal
+    val currency: String
+
+    val canonicalAmount: String get() = amount.setScale(2, RoundingMode.UNNECESSARY).toPlainString()
+
+    fun sameInstructionAs(other: PaymentProposalInstruction): Boolean
+}
+
 /** The payment the proposal describes. Every field is fixed at creation (V35 trigger pins it). */
 data class PaymentProposalPayload(
-    val operationType: PaymentProposalOperationType,
-    val debtorAccountId: UUID,
+    override val operationType: PaymentProposalOperationType,
+    override val debtorAccountId: UUID,
     val creditorIban: String,
     val creditorName: String,
-    val amount: BigDecimal,
-    val currency: String,
+    override val amount: BigDecimal,
+    override val currency: String,
     val reference: String? = null,
-) {
+) : PaymentProposalInstruction {
     init {
         require(Iban.hasCanonicalShape(creditorIban)) { "creditorIban must be an uppercase IBAN without spaces" }
         require(creditorName.isNotBlank() && creditorName.length <= MAX_NAME) {
@@ -78,18 +91,19 @@ data class PaymentProposalPayload(
             }
             PaymentProposalOperationType.SEPA_PAYMENT ->
                 require(currency == "EUR") { "a SEPA payment proposal must be in EUR" }
+
+            PaymentProposalOperationType.OWN_ACCOUNT_TRANSFER ->
+                throw IllegalArgumentException("an own-account transfer requires its own instruction type")
         }
     }
-
-    /** Two decimals, no exponent: the form both the hash and the SCA dynamic linking use. */
-    val canonicalAmount: String get() = amount.setScale(2, RoundingMode.UNNECESSARY).toPlainString()
 
     /**
      * ADR-0383 D6 deduplication: the SAME instruction in every field (rail, debtor, payee, name,
      * amount, currency, reference). A proposal that differs only in its reference or payee name is
      * a different instruction and is never folded into one the customer may already have reviewed.
      */
-    fun sameInstructionAs(other: PaymentProposalPayload): Boolean = operationType == other.operationType &&
+    override fun sameInstructionAs(other: PaymentProposalInstruction): Boolean = other is PaymentProposalPayload &&
+        operationType == other.operationType &&
         debtorAccountId == other.debtorAccountId &&
         creditorIban == other.creditorIban &&
         creditorName == other.creditorName &&
@@ -131,7 +145,7 @@ data class PaymentProposal(
     val partyId: UUID,
     val grantId: UUID,
     val mcpClientId: String,
-    val payload: PaymentProposalPayload,
+    val payload: PaymentProposalInstruction,
     val payloadSha256: String,
     val status: PaymentProposalStatus,
     val createdAt: OffsetDateTime,
@@ -237,7 +251,6 @@ data class PaymentProposal(
     companion object {
         const val APPROVAL_REQUEST_PREFIX = "mcp-proposal:"
         private const val DOMAIN = "openbank.payment-proposal.v1"
-
         /**
          * The canonical bytes a proposal is identified by. One field per line in a fixed order,
          * prefixed by a domain-separation tag; [PaymentProposalPayload] refuses control characters,
@@ -261,10 +274,10 @@ data class PaymentProposal(
             append("reference=").append(payload.reference.orEmpty()).append('\n')
         }
 
-        fun canonicalSha256(id: UUID, partyId: UUID, payload: PaymentProposalPayload): String =
-            MessageDigest.getInstance("SHA-256")
-                .digest(canonicalForm(id, partyId, payload).toByteArray(StandardCharsets.UTF_8))
-                .joinToString("") { "%02x".format(it) }
+        fun canonicalSha256(id: UUID, partyId: UUID, payload: PaymentProposalInstruction): String = when (payload) {
+            is PaymentProposalPayload -> proposalSha256(canonicalForm(id, partyId, payload))
+            is OwnAccountTransferProposalPayload -> payload.canonicalSha256(id, partyId)
+        }
 
         fun approvalRequestId(id: UUID): String = APPROVAL_REQUEST_PREFIX + id
     }
@@ -280,3 +293,7 @@ class PaymentProposalLimitException(message: String) : RuntimeException(message)
 
 /** No ACTIVE MCP_CLIENT grant for (party, client, key) carries propose-payment over this account. */
 class PaymentProposalNotPermittedException(message: String) : RuntimeException(message)
+
+internal fun proposalSha256(canonical: String): String = MessageDigest.getInstance("SHA-256")
+    .digest(canonical.toByteArray(StandardCharsets.UTF_8))
+    .joinToString("") { "%02x".format(it) }

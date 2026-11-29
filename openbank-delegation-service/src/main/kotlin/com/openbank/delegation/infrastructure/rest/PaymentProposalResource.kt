@@ -8,8 +8,10 @@ import com.fasterxml.jackson.annotation.JsonInclude
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.delegation.application.usecase.CreatePaymentProposalCommand
 import com.openbank.delegation.application.usecase.PaymentProposalService
+import com.openbank.delegation.domain.model.OwnAccountTransferProposalPayload
 import com.openbank.delegation.domain.model.PaymentProposal
 import com.openbank.delegation.domain.model.PaymentProposalHashMismatchException
+import com.openbank.delegation.domain.model.PaymentProposalInstruction
 import com.openbank.delegation.domain.model.PaymentProposalLimitException
 import com.openbank.delegation.domain.model.PaymentProposalNotFoundException
 import com.openbank.delegation.domain.model.PaymentProposalNotPermittedException
@@ -184,8 +186,30 @@ class PaymentProposalResource(
         partyId = requireNotNull(body.partyId) { "partyId is required" },
         mcpClientId = requireText(body.mcpClientId, "mcpClientId", CLIENT_ID_MAX),
         keyThumbprint = if (hosted) null else requireText(body.keyThumbprint, "keyThumbprint", THUMBPRINT_MAX),
-        payload = PaymentProposalPayload(
-            operationType = requireNotNull(body.operationType) { "operationType is required" },
+        payload = proposalInstruction(body),
+        connectionId = if (hosted) {
+            requireNotNull(body.connectionId) { "connectionId is required" }
+        } else {
+            body.connectionId
+        },
+    )
+
+    private fun proposalInstruction(body: CreatePaymentProposalRequest): PaymentProposalInstruction {
+        val operation = requireNotNull(body.operationType) { "operationType is required" }
+        if (operation == PaymentProposalOperationType.OWN_ACCOUNT_TRANSFER) {
+            require(body.creditorIban == null && body.creditorName == null && body.reference == null) {
+                "an own-account transfer accepts only the destination accountId"
+            }
+            return OwnAccountTransferProposalPayload(
+                debtorAccountId = requireNotNull(body.debtorAccountId) { "debtorAccountId is required" },
+                destinationAccountId = requireNotNull(body.destinationAccountId) { "destinationAccountId is required" },
+                amount = requireNotNull(body.amount) { "amount is required" },
+                currency = requireText(body.currency, "currency", CURRENCY_LEN).uppercase(),
+            )
+        }
+        require(body.destinationAccountId == null) { "destinationAccountId is only for own-account transfers" }
+        return PaymentProposalPayload(
+            operationType = operation,
             debtorAccountId = requireNotNull(body.debtorAccountId) { "debtorAccountId is required" },
             creditorIban = requireText(body.creditorIban, "creditorIban", IBAN_MAX)
                 .replace(" ", "").uppercase(),
@@ -195,13 +219,8 @@ class PaymentProposalResource(
             amount = requireNotNull(body.amount) { "amount is required" },
             currency = requireText(body.currency, "currency", CURRENCY_LEN).uppercase(),
             reference = body.reference?.takeIf { it.isNotBlank() }?.let(PaymentProposalPayload::normalize),
-        ),
-        connectionId = if (hosted) {
-            requireNotNull(body.connectionId) { "connectionId is required" }
-        } else {
-            body.connectionId
-        },
-    )
+        )
+    }
 
     @GET
     @RolesAllowed("ROLE_OPERATOR")
@@ -342,6 +361,8 @@ data class CreatePaymentProposalRequest(
     val reference: String? = null,
     @get:JsonInclude(JsonInclude.Include.NON_NULL)
     val connectionId: UUID? = null,
+    @get:JsonInclude(JsonInclude.Include.NON_NULL)
+    val destinationAccountId: UUID? = null,
 )
 
 data class CreateHostedPaymentProposalRequest(
@@ -355,6 +376,8 @@ data class CreateHostedPaymentProposalRequest(
     val amount: BigDecimal? = null,
     val currency: String? = null,
     val reference: String? = null,
+    @get:JsonInclude(JsonInclude.Include.NON_NULL)
+    val destinationAccountId: UUID? = null,
 ) {
     internal fun asProposalRequest(): CreatePaymentProposalRequest = CreatePaymentProposalRequest(
         partyId = partyId,
@@ -367,6 +390,7 @@ data class CreateHostedPaymentProposalRequest(
         amount = amount,
         currency = currency,
         reference = reference,
+        destinationAccountId = destinationAccountId,
     )
 }
 
@@ -391,15 +415,22 @@ data class McpProposalReceipt(
     val summary: String,
 ) {
     companion object {
-        fun of(p: PaymentProposal, deduplicated: Boolean) = McpProposalReceipt(
-            proposalId = p.id,
-            status = p.status.name,
-            deduplicated = deduplicated,
-            expiresAt = p.expiresAt,
-            summary = "Proposed ${p.payload.canonicalAmount} ${p.payload.currency} to ${p.payload.creditorName} " +
-                "(${maskIban(p.payload.creditorIban)}). Nothing has been paid: the customer must approve it " +
-                "in the bank app with strong customer authentication before it expires.",
-        )
+        fun of(p: PaymentProposal, deduplicated: Boolean): McpProposalReceipt {
+            val payload = p.payload
+            val destination = when (payload) {
+                is PaymentProposalPayload -> "to ${payload.creditorName} (${maskIban(payload.creditorIban)})"
+                is OwnAccountTransferProposalPayload -> "between your own accounts"
+            }
+            return McpProposalReceipt(
+                proposalId = p.id,
+                status = p.status.name,
+                deduplicated = deduplicated,
+                expiresAt = p.expiresAt,
+                summary = "Proposed ${payload.canonicalAmount} ${payload.currency} $destination. " +
+                    "Nothing has been paid: the customer must approve it " +
+                    "in the bank app with strong customer authentication before it expires.",
+            )
+        }
 
         private const val IBAN_VISIBLE = 4
 
@@ -415,8 +446,10 @@ data class PaymentProposalView(
     val mcpClientId: String,
     val operationType: PaymentProposalOperationType,
     val debtorAccountId: UUID,
-    val creditorIban: String,
-    val creditorName: String,
+    val creditorIban: String?,
+    val creditorName: String?,
+    @get:JsonInclude(JsonInclude.Include.NON_NULL)
+    val destinationAccountId: UUID?,
     val amount: String,
     val currency: String,
     val reference: String?,
@@ -428,25 +461,30 @@ data class PaymentProposalView(
     val executedPaymentId: UUID?,
 ) {
     companion object {
-        fun of(p: PaymentProposal, now: OffsetDateTime) = PaymentProposalView(
-            id = p.id,
-            partyId = p.partyId,
-            status = p.effectiveStatus(now).name,
-            mcpClientId = p.mcpClientId,
-            operationType = p.payload.operationType,
-            debtorAccountId = p.payload.debtorAccountId,
-            creditorIban = p.payload.creditorIban,
-            creditorName = p.payload.creditorName,
-            amount = p.payload.canonicalAmount,
-            currency = p.payload.currency,
-            reference = p.payload.reference,
-            payloadSha256 = p.payloadSha256,
-            approvalRequestId = PaymentProposal.approvalRequestId(p.id),
-            createdAt = p.createdAt,
-            expiresAt = p.expiresAt,
-            decidedAt = p.decidedAt,
-            executedPaymentId = p.executedPaymentId,
-        )
+        fun of(p: PaymentProposal, now: OffsetDateTime): PaymentProposalView {
+            val payload = p.payload
+            val ibanPayment = payload as? PaymentProposalPayload
+            return PaymentProposalView(
+                id = p.id,
+                partyId = p.partyId,
+                status = p.effectiveStatus(now).name,
+                mcpClientId = p.mcpClientId,
+                operationType = payload.operationType,
+                debtorAccountId = payload.debtorAccountId,
+                creditorIban = ibanPayment?.creditorIban,
+                creditorName = ibanPayment?.creditorName,
+                destinationAccountId = (payload as? OwnAccountTransferProposalPayload)?.destinationAccountId,
+                amount = payload.canonicalAmount,
+                currency = payload.currency,
+                reference = ibanPayment?.reference,
+                payloadSha256 = p.payloadSha256,
+                approvalRequestId = PaymentProposal.approvalRequestId(p.id),
+                createdAt = p.createdAt,
+                expiresAt = p.expiresAt,
+                decidedAt = p.decidedAt,
+                executedPaymentId = p.executedPaymentId,
+            )
+        }
     }
 }
 

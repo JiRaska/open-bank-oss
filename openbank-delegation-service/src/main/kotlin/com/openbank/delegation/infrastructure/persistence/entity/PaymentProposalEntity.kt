@@ -4,7 +4,9 @@
 
 package com.openbank.delegation.infrastructure.persistence.entity
 
+import com.openbank.delegation.domain.model.OwnAccountTransferProposalPayload
 import com.openbank.delegation.domain.model.PaymentProposal
+import com.openbank.delegation.domain.model.PaymentProposalInstruction
 import com.openbank.delegation.domain.model.PaymentProposalOperationType
 import com.openbank.delegation.domain.model.PaymentProposalPayload
 import com.openbank.delegation.domain.model.PaymentProposalStatus
@@ -43,11 +45,14 @@ class PaymentProposalEntity : PanacheEntityBase() {
     @Column(name = "debtor_account_id", nullable = false, updatable = false)
     lateinit var debtorAccountId: UUID
 
-    @Column(name = "creditor_iban", nullable = false, updatable = false, length = 34)
-    lateinit var creditorIban: String
+    @Column(name = "destination_account_id", updatable = false)
+    var destinationAccountId: UUID? = null
 
-    @Column(name = "creditor_name", nullable = false, updatable = false, length = 70)
-    lateinit var creditorName: String
+    @Column(name = "creditor_iban", updatable = false, length = 34)
+    var creditorIban: String? = null
+
+    @Column(name = "creditor_name", updatable = false, length = 70)
+    var creditorName: String? = null
 
     @Column(name = "amount", nullable = false, updatable = false, precision = 19, scale = 2)
     lateinit var amount: BigDecimal
@@ -85,15 +90,7 @@ class PaymentProposalEntity : PanacheEntityBase() {
         partyId = partyId,
         grantId = grantId,
         mcpClientId = mcpClientId,
-        payload = PaymentProposalPayload(
-            operationType = operationType,
-            debtorAccountId = debtorAccountId,
-            creditorIban = creditorIban,
-            creditorName = creditorName,
-            amount = amount,
-            currency = currency,
-            reference = reference,
-        ),
+        payload = instruction(),
         // The domain constructor recomputes the hash and refuses a row whose stored hash does not
         // describe its own columns: a tampered row fails to load rather than being approvable.
         payloadSha256 = payloadSha256,
@@ -105,6 +102,25 @@ class PaymentProposalEntity : PanacheEntityBase() {
         executedPaymentId = executedPaymentId,
     )
 
+    private fun instruction(): PaymentProposalInstruction = when (operationType) {
+        PaymentProposalOperationType.OWN_ACCOUNT_TRANSFER -> OwnAccountTransferProposalPayload(
+            debtorAccountId = debtorAccountId,
+            destinationAccountId = requireNotNull(destinationAccountId),
+            amount = amount,
+            currency = currency,
+        )
+        PaymentProposalOperationType.DOMESTIC_PAYMENT, PaymentProposalOperationType.SEPA_PAYMENT ->
+            PaymentProposalPayload(
+                operationType = operationType,
+                debtorAccountId = debtorAccountId,
+                creditorIban = requireNotNull(creditorIban),
+                creditorName = requireNotNull(creditorName),
+                amount = amount,
+                currency = currency,
+                reference = reference,
+            )
+    }
+
     companion object {
         fun fromDomain(p: PaymentProposal): PaymentProposalEntity = PaymentProposalEntity().apply {
             id = p.id
@@ -113,11 +129,13 @@ class PaymentProposalEntity : PanacheEntityBase() {
             mcpClientId = p.mcpClientId
             operationType = p.payload.operationType
             debtorAccountId = p.payload.debtorAccountId
-            creditorIban = p.payload.creditorIban
-            creditorName = p.payload.creditorName
+            val external = p.payload as? PaymentProposalPayload
+            creditorIban = external?.creditorIban
+            creditorName = external?.creditorName
+            destinationAccountId = (p.payload as? OwnAccountTransferProposalPayload)?.destinationAccountId
             amount = p.payload.amount
             currency = p.payload.currency
-            reference = p.payload.reference
+            reference = external?.reference
             payloadSha256 = p.payloadSha256
             status = p.status
             revision = p.revision

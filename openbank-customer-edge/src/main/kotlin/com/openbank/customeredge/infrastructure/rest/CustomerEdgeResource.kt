@@ -3610,6 +3610,13 @@ class CustomerEdgeResource(
                 initiateDomesticPayment(proposal.domesticBody(objectMapper), idempotencyKey, scaChallengeId, binding)
             "SEPA_PAYMENT" ->
                 initiateSepaPayment(proposal.sepaBody(objectMapper), idempotencyKey, scaChallengeId, binding)
+            CustomerMcpProposal.OWN_ACCOUNT_TRANSFER -> {
+                val destination = requireNotNull(proposal.destinationAccountId)
+                val transfer = TransferRequest(
+                    proposal.debtorAccountId, destination, java.math.BigDecimal(proposal.amount), proposal.currency, null,
+                )
+                initiateOwnTransfer(transfer, customer, idempotencyKey, scaChallengeId, binding)
+            }
             else -> return proposalRefused(party, id, "PROPOSAL_MALFORMED")
         }
         if (!binding.storeApproved) return created // SCA refused or store refused: no payment was sent
@@ -4107,6 +4114,16 @@ class CustomerEdgeResource(
         val customer = customer()
         val transfer = parseTransferRequest(objectMapper, body)
             ?: return badRequest("Need sourceAccountId, targetAccountId and a positive amount")
+        return initiateOwnTransfer(transfer, customer, idempotencyKey)
+    }
+
+    private fun initiateOwnTransfer(
+        transfer: TransferRequest,
+        customer: CustomerIdentity,
+        idempotencyKey: String?,
+        scaChallengeId: String? = null,
+        proposal: ProposalScaBinding? = null,
+    ): Response {
         if (transfer.sourceAccountId == transfer.targetAccountId) {
             return badRequest("Source and target accounts must differ")
         }
@@ -4115,6 +4132,12 @@ class CustomerEdgeResource(
         }
         if (!ownsAccount(transfer.targetAccountId, customer.partyId)) {
             return forbidden("Target account does not belong to caller")
+        }
+        if (proposal != null) {
+            scaGate(
+                scaChallengeId, customer, transfer.amount.toPlainString(), transfer.currency,
+                transfer.targetAccountId.toString(), "transfers.create", proposal,
+            )?.let { return it }
         }
         val out = objectMapper.createObjectNode()
         out.put("idempotencyKey", idempotencyKey?.takeIf { it.isNotBlank() } ?: "transfer-${UUID.randomUUID()}")
@@ -4130,7 +4153,11 @@ class CustomerEdgeResource(
         // from SCA. transaction-service refuses customer-initiated movements without either a
         // consumed challenge or this exemption marker, so the gate stays closed by default.
         out.put("initiatedByPartyId", customer.partyId.toString())
-        out.put("scaExemption", SCA_EXEMPTION_OWN_ACCOUNT)
+        if (proposal == null) {
+            out.put("scaExemption", SCA_EXEMPTION_OWN_ACCOUNT)
+        } else {
+            out.put("scaChallengeId", requireNotNull(scaChallengeId).trim())
+        }
         val resp = upstream.post(
             "$transactionServiceUrl/api/v1/transactions",
             customer.partyId.toString(),
@@ -4147,7 +4174,7 @@ class CustomerEdgeResource(
                 "currency" to transfer.currency,
                 "sourceAccountId" to transfer.sourceAccountId.toString(),
                 "targetAccountId" to transfer.targetAccountId.toString(),
-                "scaExemption" to SCA_EXEMPTION_OWN_ACCOUNT,
+                "scaExemption" to SCA_EXEMPTION_OWN_ACCOUNT.takeIf { proposal == null },
             ),
         )
         return resp

@@ -410,6 +410,9 @@ private fun accountIdOf(arguments: JsonNode): UUID? = arguments.path(ACCOUNT_ID)
 internal fun proposeSchema(): Map<String, Any> = schema(
     mapOf(
         CustomerPaymentProposer.DEBTOR to uuidProp(),
+        CustomerPaymentProposer.DESTINATION to (
+            uuidProp() + ("description" to "For a transfer between your own accounts, use the destination accountId from list_accounts")
+        ),
         CustomerPaymentProposer.IBAN to mapOf(
             "type" to "string",
             "pattern" to McpInputBounds.IBAN_PATTERN,
@@ -439,13 +442,17 @@ internal fun proposeSchema(): Map<String, Any> = schema(
     ),
     listOf(
         CustomerPaymentProposer.DEBTOR,
-        CustomerPaymentProposer.IBAN,
-        CustomerPaymentProposer.NAME,
         CustomerPaymentProposer.AMOUNT,
         CustomerPaymentProposer.CURRENCY,
         CustomerPaymentProposer.REQUEST_ID,
     ),
-) + ("additionalProperties" to false)
+) + mapOf(
+    "additionalProperties" to false,
+    "oneOf" to listOf(
+        mapOf("required" to listOf(CustomerPaymentProposer.DESTINATION)),
+        mapOf("required" to listOf(CustomerPaymentProposer.IBAN, CustomerPaymentProposer.NAME)),
+    ),
+)
 
 private fun schema(props: Map<String, Any>, required: List<String>): Map<String, Any> = buildMap {
     put("type", "object")

@@ -36,6 +36,7 @@ internal data class CustomerMcpProposal(
     val approvalRequestId: String,
     val expiresAt: OffsetDateTime,
     val executedPaymentId: String? = null,
+    val destinationAccountId: UUID? = null,
 ) {
     /**
      * Null when [customerParty] may approve this proposal now with [suppliedHash]; else a refusal
@@ -48,15 +49,40 @@ internal data class CustomerMcpProposal(
         !(status == "PENDING" || (status == "APPROVED" && executedPaymentId == null)) -> "PROPOSAL_NOT_PENDING"
         !now.isBefore(expiresAt) -> "PROPOSAL_EXPIRED"
         approvalRequestId != APPROVAL_PREFIX + id -> "PROPOSAL_MALFORMED"
-        !safeText(creditorName) || (reference != null && !safeText(reference)) -> "PROPOSAL_MALFORMED"
+        !validDestination() -> "PROPOSAL_MALFORMED"
         runCatching { canonicalSha256() }.getOrNull() != payloadSha256 -> "PROPOSAL_HASH_INVALID"
         !MessageDigest.isEqual(suppliedHash.toByteArray(), payloadSha256.toByteArray()) -> "PROPOSAL_HASH_MISMATCH"
         else -> null
     }
 
-    fun canonicalSha256(): String = canonicalSha256(
-        id, partyId, operationType, debtorAccountId, creditorIban, creditorName, amount, currency, reference,
-    )
+    private fun validDestination(): Boolean = when (operationType) {
+        OWN_ACCOUNT_TRANSFER -> destinationAccountId != null && destinationAccountId != debtorAccountId &&
+            creditorIban.isEmpty() && creditorName.isEmpty() && reference == null &&
+            (currency == "CZK" || currency == "EUR")
+        "DOMESTIC_PAYMENT", "SEPA_PAYMENT" -> destinationAccountId == null &&
+            creditorName.isNotBlank() && safeText(creditorName) && (reference == null || safeText(reference))
+        else -> false
+    }
+
+    fun canonicalSha256(): String {
+        if (operationType != OWN_ACCOUNT_TRANSFER) {
+            return canonicalSha256(
+                id, partyId, operationType, debtorAccountId, creditorIban, creditorName, amount, currency, reference,
+            )
+        }
+        val canonicalAmount = BigDecimal(amount).setScale(2, RoundingMode.UNNECESSARY).toPlainString()
+        val form = buildString {
+            append("openbank.payment-proposal.v2\n")
+            append("proposalId=").append(id).append('\n')
+            append("partyId=").append(partyId).append('\n')
+            append("operationType=").append(OWN_ACCOUNT_TRANSFER).append('\n')
+            append("debtorAccountId=").append(debtorAccountId).append('\n')
+            append("destinationAccountId=").append(requireNotNull(destinationAccountId)).append('\n')
+            append("amount=").append(canonicalAmount).append('\n')
+            append("currency=").append(currency).append('\n')
+        }
+        return sha256(form)
+    }
 
     fun domesticBody(mapper: ObjectMapper): String =
         draft(BankPaymentDraft.Destination.Domestic(creditorIban, creditorName)).initiationBody(mapper)
@@ -74,6 +100,7 @@ internal data class CustomerMcpProposal(
 
     companion object {
         const val APPROVAL_PREFIX = "mcp-proposal:"
+        const val OWN_ACCOUNT_TRANSFER = "OWN_ACCOUNT_TRANSFER"
 
         /** Same rule as the store (ADR-0383 D7): NFC, no Cc/Cf/Zl/Zp/Cs/Co/Cn, no markup, no `://`. */
         private val UNSAFE = Regex("[\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}\\p{Cs}\\p{Co}\\p{Cn}<>\\[\\]`]|://")
@@ -107,23 +134,28 @@ internal data class CustomerMcpProposal(
                 append("currency=").append(currency).append('\n')
                 append("reference=").append(reference.orEmpty()).append('\n')
             }
-            return MessageDigest.getInstance("SHA-256").digest(form.toByteArray(StandardCharsets.UTF_8))
-                .joinToString("") { "%02x".format(it) }
+            return sha256(form)
         }
+
+        private fun sha256(form: String): String = MessageDigest.getInstance("SHA-256")
+            .digest(form.toByteArray(StandardCharsets.UTF_8)).joinToString("") { "%02x".format(it) }
 
         /** Null for anything that is not a well-formed proposal (treated as not found). */
         fun parse(mapper: ObjectMapper, json: String): CustomerMcpProposal? = runCatching {
             val n = mapper.readTree(json)
             fun t(f: String): String = n.path(f).takeIf { it.isTextual }?.asText() ?: error("missing $f")
+            val operationType = t("operationType")
+            val ownTransfer = operationType == OWN_ACCOUNT_TRANSFER
+            fun creditor(f: String): String = if (ownTransfer && n.path(f).isNull) "" else t(f)
             CustomerMcpProposal(
                 id = UUID.fromString(t("id")),
                 partyId = UUID.fromString(t("partyId")),
                 status = t("status"),
                 mcpClientId = t("mcpClientId"),
-                operationType = t("operationType"),
+                operationType = operationType,
                 debtorAccountId = UUID.fromString(t("debtorAccountId")),
-                creditorIban = t("creditorIban"),
-                creditorName = t("creditorName"),
+                creditorIban = creditor("creditorIban"),
+                creditorName = creditor("creditorName"),
                 amount = t("amount"),
                 currency = t("currency"),
                 reference = n.path("reference").takeIf { it.isTextual }?.asText(),
@@ -131,6 +163,8 @@ internal data class CustomerMcpProposal(
                 approvalRequestId = t("approvalRequestId"),
                 expiresAt = OffsetDateTime.parse(t("expiresAt")),
                 executedPaymentId = n.path("executedPaymentId").takeIf { it.isTextual }?.asText(),
+                destinationAccountId = n.path("destinationAccountId").takeIf { !it.isMissingNode && !it.isNull }
+                    ?.let { UUID.fromString(t("destinationAccountId")) },
             )
         }.getOrNull()
     }

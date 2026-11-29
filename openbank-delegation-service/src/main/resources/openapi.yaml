@@ -17,7 +17,7 @@ info:
   # on top of main's 1.33.0 (#16793, mcp-client resolve).
   # 1.39 -> 1.40: additive internal native MCP handoff protocol, disabled by default.
   # 1.40 -> 1.41: additive machine-only draft create for hosted MCP connections.
-  version: 1.41.0
+  version: 1.42.0
 servers:
   - url: http://localhost:8126
 tags:
@@ -2641,7 +2641,14 @@ components:
         contextSha256: { type: [string, 'null'] }
     CreatePaymentProposalRequest:
       type: object
-      required: [partyId, mcpClientId, keyThumbprint, operationType, debtorAccountId, creditorIban, creditorName, amount, currency]
+      required: [partyId, mcpClientId, keyThumbprint, operationType, debtorAccountId, amount, currency]
+      oneOf:
+        - required: [destinationAccountId]
+          properties:
+            operationType: { const: OWN_ACCOUNT_TRANSFER }
+        - required: [creditorIban, creditorName]
+          properties:
+            operationType: { enum: [DOMESTIC_PAYMENT, SEPA_PAYMENT] }
       properties:
         partyId: { type: string, format: uuid }
         mcpClientId: { type: string, maxLength: 255 }
@@ -2650,8 +2657,9 @@ components:
           type: string
           format: uuid
           description: Verified V2 MCP connection ID. Omit for a legacy unbound grant.
-        operationType: { type: string, enum: [DOMESTIC_PAYMENT, SEPA_PAYMENT] }
+        operationType: { type: string, enum: [DOMESTIC_PAYMENT, SEPA_PAYMENT, OWN_ACCOUNT_TRANSFER] }
         debtorAccountId: { type: string, format: uuid }
+        destinationAccountId: { type: string, format: uuid }
         creditorIban: { type: string, maxLength: 42 }
         creditorName: { type: string, maxLength: 70 }
         amount: { type: string, description: 'Positive decimal, at most two fractional digits' }
@@ -2659,7 +2667,14 @@ components:
         reference: { type: string, maxLength: 140 }
     CreateHostedPaymentProposalRequest:
       type: object
-      required: [partyId, mcpClientId, connectionId, operationType, debtorAccountId, creditorIban, creditorName, amount, currency]
+      required: [partyId, mcpClientId, connectionId, operationType, debtorAccountId, amount, currency]
+      oneOf:
+        - required: [destinationAccountId]
+          properties:
+            operationType: { const: OWN_ACCOUNT_TRANSFER }
+        - required: [creditorIban, creditorName]
+          properties:
+            operationType: { enum: [DOMESTIC_PAYMENT, SEPA_PAYMENT] }
       properties:
         partyId: { type: string, format: uuid }
         mcpClientId: { type: string, maxLength: 255 }
@@ -2667,8 +2682,9 @@ components:
           type: string
           format: uuid
           description: Verified hosted V2 MCP connection ID.
-        operationType: { type: string, enum: [DOMESTIC_PAYMENT, SEPA_PAYMENT] }
+        operationType: { type: string, enum: [DOMESTIC_PAYMENT, SEPA_PAYMENT, OWN_ACCOUNT_TRANSFER] }
         debtorAccountId: { type: string, format: uuid }
+        destinationAccountId: { type: string, format: uuid }
         creditorIban: { type: string, maxLength: 42 }
         creditorName: { type: string, maxLength: 70 }
         amount: { type: string, description: 'Positive decimal, at most two fractional digits' }
@@ -2704,15 +2720,23 @@ components:
         paymentId: { type: [string, 'null'], format: uuid, description: 'Null records EXECUTION_FAILED' }
     PaymentProposalView:
       type: object
-      required: [id, status, mcpClientId, operationType, debtorAccountId, creditorIban, creditorName, amount, currency, payloadSha256, approvalRequestId, createdAt, expiresAt]
+      required: [id, status, mcpClientId, operationType, debtorAccountId, amount, currency, payloadSha256, approvalRequestId, createdAt, expiresAt]
+      oneOf:
+        - required: [destinationAccountId]
+          properties:
+            operationType: { const: OWN_ACCOUNT_TRANSFER }
+        - required: [creditorIban, creditorName]
+          properties:
+            operationType: { enum: [DOMESTIC_PAYMENT, SEPA_PAYMENT] }
       properties:
         id: { type: string, format: uuid }
         status: { type: string, enum: [PENDING, APPROVED, REJECTED, EXPIRED, EXECUTED, EXECUTION_FAILED] }
         mcpClientId: { type: string }
-        operationType: { type: string, enum: [DOMESTIC_PAYMENT, SEPA_PAYMENT] }
+        operationType: { type: string, enum: [DOMESTIC_PAYMENT, SEPA_PAYMENT, OWN_ACCOUNT_TRANSFER] }
         debtorAccountId: { type: string, format: uuid }
-        creditorIban: { type: string }
-        creditorName: { type: string }
+        destinationAccountId: { type: string, format: uuid }
+        creditorIban: { type: [string, 'null'] }
+        creditorName: { type: [string, 'null'] }
         amount: { type: string }
         currency: { type: string }
         reference: { type: [string, 'null'] }

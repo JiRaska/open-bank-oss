@@ -145,3 +145,5 @@ Delegation stores the digest of a short-lived handoff and its guarded OAuth cont
 ## Hosted MCP payment proposals
 
 The authenticated MCP service can create a PENDING draft for an active hosted connection only when its exact debtor-account grant permits payment proposals. Idempotent replays require live authorization. The customer still reviews and signs in the bank app.
+
+Own-account drafts store the destination account ID in the immutable instruction. The v2 hash binds both accounts and the proposal amount and currency. Creation and replay require a live proposal grant and current ownership of both accounts.

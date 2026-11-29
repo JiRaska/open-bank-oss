@@ -458,3 +458,5 @@ exposes approval or execution.
 
 Draft creation uses a separate machine-only store route keyed by the exact active bank connection.
 Approval of the resulting proposal requires the customer signature in the bank app.
+
+To draft a transfer between the customer's own accounts, pass the source and destination account IDs returned by account discovery. The proposal tool returns a pending draft. The customer reviews and signs it in OpenBank.

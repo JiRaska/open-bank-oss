@@ -66,12 +66,13 @@ data class CreatePaymentProposalRequest(
     val keyThumbprint: String,
     val operationType: String,
     val debtorAccountId: UUID,
-    val creditorIban: String,
-    val creditorName: String,
+    val creditorIban: String?,
+    val creditorName: String?,
     val amount: String,
     val currency: String,
     val reference: String? = null,
     @get:JsonInclude(JsonInclude.Include.NON_NULL) val connectionId: UUID? = null,
+    @get:JsonInclude(JsonInclude.Include.NON_NULL) val destinationAccountId: UUID? = null,
 )
 
 data class CreateHostedPaymentProposalRequest(
@@ -80,11 +81,12 @@ data class CreateHostedPaymentProposalRequest(
     val connectionId: UUID,
     val operationType: String,
     val debtorAccountId: UUID,
-    val creditorIban: String,
-    val creditorName: String,
+    val creditorIban: String?,
+    val creditorName: String?,
     val amount: String,
     val currency: String,
     val reference: String? = null,
+    @get:JsonInclude(JsonInclude.Include.NON_NULL) val destinationAccountId: UUID? = null,
 )
 
 /** The store's answer to mcp-service: an id, a state and an expiry — never an approval handle. */

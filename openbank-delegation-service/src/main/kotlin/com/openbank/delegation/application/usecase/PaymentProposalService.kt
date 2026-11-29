@@ -15,11 +15,12 @@ import com.openbank.delegation.domain.model.DelegationCapability
 import com.openbank.delegation.domain.model.DelegationGrant
 import com.openbank.delegation.domain.model.DelegationGranteeType
 import com.openbank.delegation.domain.model.DelegationResourceType
+import com.openbank.delegation.domain.model.OwnAccountTransferProposalPayload
 import com.openbank.delegation.domain.model.PaymentProposal
+import com.openbank.delegation.domain.model.PaymentProposalInstruction
 import com.openbank.delegation.domain.model.PaymentProposalLimitException
 import com.openbank.delegation.domain.model.PaymentProposalNotFoundException
 import com.openbank.delegation.domain.model.PaymentProposalNotPermittedException
-import com.openbank.delegation.domain.model.PaymentProposalPayload
 import com.openbank.delegation.domain.model.PaymentProposalStateException
 import com.openbank.delegation.domain.model.PaymentProposalStatus
 import com.openbank.libs.domain.identifiers.Ids
@@ -41,7 +42,7 @@ data class CreatePaymentProposalCommand(
     val mcpClientId: String,
     /** The verified DPoP thumbprint, or null for the separately authenticated hosted create route. */
     val keyThumbprint: String?,
-    val payload: PaymentProposalPayload,
+    val payload: PaymentProposalInstruction,
     val connectionId: UUID? = null,
 )
 
@@ -199,6 +200,16 @@ class PaymentProposalService(
         if (connection != null &&
             ownership.verifyOwnership(command.partyId, grant.resourceType, grant.resourceId) != OwnershipVerdict.OWNED
         ) {
+            throw PaymentProposalNotPermittedException(NO_PROPOSE_GRANT)
+        }
+        val transfer = command.payload as? OwnAccountTransferProposalPayload ?: return grant
+        if (connection == null) throw PaymentProposalNotPermittedException(NO_PROPOSE_GRANT)
+        val destinationOwnership = ownership.verifyOwnership(
+            command.partyId,
+            DelegationResourceType.ACCOUNT,
+            transfer.destinationAccountId,
+        )
+        if (destinationOwnership != OwnershipVerdict.OWNED) {
             throw PaymentProposalNotPermittedException(NO_PROPOSE_GRANT)
         }
         return grant
