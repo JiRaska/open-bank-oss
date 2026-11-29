@@ -69,8 +69,10 @@ optional typed members emitted by `ProblemDetail`. Attach it to the GET-by-id 40
 404, and the business alternative of the registration 409.
 
 Registration 409 has two real causes. Its schema therefore preserves the existing `ApiError`
-idempotency alternative and adds `TppRegistryError` through `oneOf`, with a description naming
-both duplicate registration and idempotency refusal. The blacklist 409 remains the existing
+idempotency alternative and adds `TppRegistryError` through `anyOf`, with a description naming
+both duplicate registration and idempotency refusal. `anyOf` is required because the permissive
+`ApiError` schema can also match a `TppRegistryError` document; `oneOf` would reject such a valid
+response for matching both alternatives. The blacklist 409 remains the existing
 `IdempotencyConflict`; it must not acquire the duplicate-registration schema. The sync 409 remains
 `IdempotencyRequestInProgress` unchanged.
 
@@ -120,6 +122,7 @@ database, event, configuration, or live-cluster mutation to roll back.
   of the already accepted ADR and the written spec; no additional design/spec review pause is
   introduced by automation.
 - The exact registration 409 representation may be refined only if the repository API classifier
-  demonstrates that `oneOf` is not additive; any such refinement must preserve both real contracts.
+  demonstrates that `anyOf` is not additive; any such refinement must preserve both real contracts
+  and must not use an overlapping `oneOf`.
 - Existing broad not-found and duplicate-registration semantics are contractual. Splitting them into
   more granular resource codes is a separate client-contract decision, not part of this migration.
