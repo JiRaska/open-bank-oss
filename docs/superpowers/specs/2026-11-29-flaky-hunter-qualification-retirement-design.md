@@ -1,7 +1,7 @@
 # Flaky Test Hunter qualification write-target retirement — design
 
 Date: 2026-11-29
-Status: Approved by owner on 2026-11-29; implementation not started
+Status: Approved by owner on 2026-11-29; implemented and reviewed
 Tracking: Refs #16130
 
 ## Purpose
