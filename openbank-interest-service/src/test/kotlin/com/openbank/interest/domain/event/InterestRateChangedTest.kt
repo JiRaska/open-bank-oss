@@ -70,4 +70,42 @@ class InterestRateChangedTest {
 
         assertThat(json["productId"].asText()).isEqualTo(nasty)
     }
+
+    @Test
+    fun `carries optional bounds account and validity values instead of dropping their fields`() {
+        val accountId = UUID.fromString("aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee")
+        val configured = config().copy(
+            accountId = accountId,
+            minBalance = BigDecimal("1000.00"),
+            maxBalance = BigDecimal("250000.00"),
+            dayCount = DayCount.ACT_360,
+            effectiveTo = LocalDate.of(2027, 3, 31),
+            active = false,
+        )
+
+        val json = ObjectMapper().readTree(
+            InterestRateChanged.outboxMessage(configured, InterestRateChanged.Change.DEACTIVATED, at).payload,
+        )
+
+        assertThat(json["productId"].asText()).isEqualTo("SAVINGS_CZK")
+        assertThat(json["accountId"].asText()).isEqualTo(accountId.toString())
+        assertThat(json["currency"].asText()).isEqualTo("CZK")
+        assertThat(json["minBalance"].asText()).isEqualTo("1000.00")
+        assertThat(json["maxBalance"].asText()).isEqualTo("250000.00")
+        assertThat(json["dayCount"].asText()).isEqualTo("ACT_360")
+        assertThat(json["effectiveTo"].asText()).isEqualTo("2027-03-31")
+        assertThat(json["active"].asBoolean()).isFalse()
+    }
+
+    @Test
+    fun `ordinary spaces stay readable rather than becoming control-character escapes`() {
+        val payload = InterestRateChanged.outboxMessage(
+            config("SAVINGS CZK"),
+            InterestRateChanged.Change.CREATED,
+            at,
+        ).payload
+
+        assertThat(payload).contains("\"productId\":\"SAVINGS CZK\"")
+        assertThat(payload).doesNotContain("\\u0020")
+    }
 }
