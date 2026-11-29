@@ -3,7 +3,8 @@
 openapi: 3.1.0
 info:
   title: TPP Registry Service API
-  version: 1.2.0
+  # 1.2.0 -> 1.3.0 (ADR-0326 phase b): additive typed members on legacy business error bodies.
+  version: 1.3.0
   description: Third Party Provider registry — registration, authorization checks, EBA sync, blacklisting.
   license:
     name: Apache-2.0
@@ -56,7 +57,15 @@ paths:
         '201':
           description: TPP registered
         '409':
-          $ref: '#/components/responses/IdempotencyConflict'
+          description: >-
+            Duplicate TPP registration (TPP_ALREADY_EXISTS) or an Idempotency-Key conflict
+            (IDEMPOTENCY_KEY_REUSED or IDEMPOTENCY_REQUEST_IN_PROGRESS).
+          content:
+            application/json:
+              schema:
+                anyOf:
+                  - $ref: '#/components/schemas/TppRegistryError'
+                  - $ref: '#/components/schemas/ApiError'
     get:
       tags: [TPP Registry]
       summary: List registered TPPs
@@ -106,6 +115,8 @@ paths:
       responses:
         '200':
           description: TPP blacklisted
+        '404':
+          $ref: '#/components/responses/NotFound'
         '409':
           $ref: '#/components/responses/IdempotencyConflict'
 
@@ -145,11 +156,11 @@ components:
 
   responses:
     NotFound:
-      description: Not found
+      description: TPP not found
       content:
         application/json:
           schema:
-            $ref: '#/components/schemas/ApiError'
+            $ref: '#/components/schemas/TppRegistryError'
     IdempotencyConflict:
       description: >-
         Idempotency-Key conflict: either IDEMPOTENCY_KEY_REUSED (the key was already used for a
@@ -170,6 +181,23 @@ components:
             $ref: '#/components/schemas/ApiError'
 
   schemas:
+    TppRegistryError:
+      type: object
+      properties:
+        error: {type: string}
+        type: {type: string}
+        title: {type: string}
+        status: {type: integer, format: int32}
+        detail: {type: string}
+        instance: {type: string}
+        code: {type: string, minLength: 1, maxLength: 64}
+        correlationId: {type: string}
+        retryable: {type: boolean}
+        traceId: {type: string}
+        message: {type: string}
+        timestamp: {type: string, format: date-time}
+      required: [error, message]
+
     RegisterTppRequest:
       type: object
       required: [tppId, name, permissions, eidasCertFingerprint]
