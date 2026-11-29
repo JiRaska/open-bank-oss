@@ -44,6 +44,13 @@ interface PaymentProposalStoreClient {
         request: CreatePaymentProposalRequest,
     ): McpProposalReceipt
 
+    @POST
+    @Path("/hosted")
+    fun createHosted(
+        @HeaderParam(IDEMPOTENCY_KEY_HEADER) idempotencyKey: String,
+        request: CreateHostedPaymentProposalRequest,
+    ): McpProposalReceipt
+
     companion object {
         const val IDEMPOTENCY_KEY_HEADER = "Idempotency-Key"
     }
@@ -67,6 +74,19 @@ data class CreatePaymentProposalRequest(
     @get:JsonInclude(JsonInclude.Include.NON_NULL) val connectionId: UUID? = null,
 )
 
+data class CreateHostedPaymentProposalRequest(
+    val partyId: UUID,
+    val mcpClientId: String,
+    val connectionId: UUID,
+    val operationType: String,
+    val debtorAccountId: UUID,
+    val creditorIban: String,
+    val creditorName: String,
+    val amount: String,
+    val currency: String,
+    val reference: String? = null,
+)
+
 /** The store's answer to mcp-service: an id, a state and an expiry — never an approval handle. */
 data class McpProposalReceipt(
     val proposalId: UUID? = null,
@@ -79,6 +99,7 @@ data class McpProposalReceipt(
 /** The store, as the propose tool sees it. Every failure is a [ProposalStoreRefusal] or a transport error. */
 interface PaymentProposalStore {
     fun create(idempotencyKey: String, request: CreatePaymentProposalRequest): McpProposalReceipt
+    fun createHosted(idempotencyKey: String, request: CreateHostedPaymentProposalRequest): McpProposalReceipt
 }
 
 /** A 4xx from the store, with its machine-readable `code` when it sent one. */
@@ -90,8 +111,16 @@ class RestPaymentProposalStore @Inject constructor(
     @RestClient private val client: PaymentProposalStoreClient,
     private val mapper: ObjectMapper,
 ) : PaymentProposalStore {
-    override fun create(idempotencyKey: String, request: CreatePaymentProposalRequest): McpProposalReceipt = try {
-        client.create(idempotencyKey, request)
+    override fun create(idempotencyKey: String, request: CreatePaymentProposalRequest): McpProposalReceipt =
+        callStore { client.create(idempotencyKey, request) }
+
+    override fun createHosted(
+        idempotencyKey: String,
+        request: CreateHostedPaymentProposalRequest,
+    ): McpProposalReceipt = callStore { client.createHosted(idempotencyKey, request) }
+
+    private inline fun callStore(call: () -> McpProposalReceipt): McpProposalReceipt = try {
+        call()
     } catch (e: CancellationException) {
         throw e
     } catch (e: WebApplicationException) {

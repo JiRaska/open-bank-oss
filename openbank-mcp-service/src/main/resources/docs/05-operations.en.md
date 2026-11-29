@@ -444,3 +444,5 @@ For a bound connection with balance permission, `list_accounts` returns the appr
 `get_balance` accepts. A balance-only grant exposes only that ID and the available balance tool.
 The list neither reads account details nor requests a downstream token. The PDP authorizes the balance
 selector separately from account-detail listing. Each balance read still requires its own active grant.
+
+Hosted draft creation uses a separate machine-only store route, keyed by the exact active bank connection rather than a DPoP thumbprint. The unchanged approval path still requires the customer signature in the bank app.

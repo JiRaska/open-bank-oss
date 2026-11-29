@@ -32,9 +32,9 @@ import kotlin.coroutines.cancellation.CancellationException
  * carry a Cc/Cf/Zl/Zp character, link or markup, exactly the store's `PaymentProposalPayload` rule.
  *
  * Retries: the store's `Idempotency-Key` is DERIVED, never taken from the client. It hashes the
- * grant triple (party, `azp`, `cnf.jkt`), the token's session and the model's `clientRequestId`, so
- * an MCP retry of the same call replays the first answer instead of writing a second proposal, and
- * two clients (or two customers) can never collide on one key.
+ * verified grant and the model's `clientRequestId`. DPoP requests also bind the token session.
+ * Hosted requests bind the persistent connection across token refreshes. An MCP retry of the
+ * same call replays the first answer instead of writing a second proposal.
  */
 @ApplicationScoped
 class CustomerPaymentProposer @Inject constructor(
@@ -66,7 +66,6 @@ class CustomerPaymentProposer @Inject constructor(
         ) : Result
     }
 
-    @Suppress("TooGenericExceptionCaught") // every store failure must become one audited refusal
     fun propose(instruction: Instruction, key: GrantKey, sessionId: String?): Result {
         val request = CreatePaymentProposalRequest(
             partyId = key.partyId,
@@ -81,8 +80,32 @@ class CustomerPaymentProposer @Inject constructor(
             reference = instruction.reference,
             connectionId = key.connectionId,
         )
+        val idempotencyKey = idempotencyKey(key, sessionId, instruction.clientRequestId)
+        return record(instruction) { store.create(idempotencyKey, request) }
+    }
+
+    fun proposeHosted(instruction: Instruction, key: GrantKey): Result {
+        require(key.keyThumbprint == null) { "hosted payment proposals cannot carry a DPoP grant" }
+        val request = CreateHostedPaymentProposalRequest(
+            partyId = key.partyId,
+            mcpClientId = key.clientId,
+            connectionId = requireNotNull(key.connectionId) { "hosted payment proposals require a connection" },
+            operationType = instruction.operationType,
+            debtorAccountId = instruction.debtorAccountId,
+            creditorIban = instruction.creditorIban,
+            creditorName = instruction.creditorName,
+            amount = instruction.amount,
+            currency = instruction.currency,
+            reference = instruction.reference,
+        )
+        val idempotencyKey = hostedIdempotencyKey(key, instruction.clientRequestId)
+        return record(instruction) { store.createHosted(idempotencyKey, request) }
+    }
+
+    @Suppress("TooGenericExceptionCaught") // every store failure must become one audited refusal
+    private inline fun record(instruction: Instruction, create: () -> McpProposalReceipt): Result {
         val receipt = try {
-            store.create(idempotencyKey(key, sessionId, instruction.clientRequestId), request)
+            create()
         } catch (e: CancellationException) {
             throw e
         } catch (e: ProposalStoreRefusal) {
@@ -173,9 +196,16 @@ class CustomerPaymentProposer @Inject constructor(
                 add(sessionId ?: NO_SESSION)
                 add(clientRequestId)
             }.joinToString("\u001f")
-            return MessageDigest.getInstance("SHA-256").digest(material.toByteArray(Charsets.UTF_8))
-                .joinToString("") { "%02x".format(it) }
+            return hashKey(material)
         }
+
+        private fun hostedIdempotencyKey(key: GrantKey, clientRequestId: String): String = hashKey(
+            listOf("mcp-customer-hosted-propose-v1", key.partyId, key.clientId, key.connectionId, clientRequestId)
+                .joinToString("\u001f"),
+        )
+
+        private fun hashKey(material: String): String = MessageDigest.getInstance("SHA-256")
+            .digest(material.toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it) }
 
         // The store's PaymentProposalPayload rule, character for character: Unicode Cc/Cf/Zl/Zp, the
         // markup brackets and backtick, and any URL scheme separator.

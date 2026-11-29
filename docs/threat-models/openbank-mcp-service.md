@@ -1045,3 +1045,11 @@ markers. Entries recorded before this section adopted fragments follow the block
   already holds. **Residual:** a leaked key lets someone forge a ref, but only for an IBAN they
   already know and only usable by that same caller, whose consent still bounds the read. Rotation
   invalidates all refs. Rollback: revert the commit (chaining breaks again, nothing else changes).
+
+### Hosted MCP draft creation
+
+The bank-side dispatcher addresses the hosted proposal store only after verified customer-token
+admission and a grant carrying the proposal capability for the exact debtor account. The bank
+connection supplies the idempotency boundary across OAuth refreshes. Delegation independently
+checks the exact active grant and current account ownership. MCP accepts only a PENDING receipt
+and has no credential or route for approval or execution.
