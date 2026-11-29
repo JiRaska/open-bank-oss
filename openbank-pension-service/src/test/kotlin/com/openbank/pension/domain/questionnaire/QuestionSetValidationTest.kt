@@ -23,7 +23,8 @@ class QuestionSetValidationTest {
 
     private fun text() = LocalizedText("cesky", "english")
 
-    private fun option(code: String, maxRisk: Int? = 7) = AnswerOption(code = code, text = text(), maxRiskClass = maxRisk)
+    private fun option(code: String, maxRisk: Int? = 7) =
+        AnswerOption(code = code, text = text(), maxRiskClass = maxRisk)
 
     private fun question(
         id: String,
@@ -65,10 +66,14 @@ class QuestionSetValidationTest {
     private fun mifidQuestions() = listOf(
         question("objective", Dimension.OBJECTIVE),
         question("willingness", Dimension.RISK_WILLINGNESS),
-        question("loss", Dimension.LOSS_CAPACITY, options = listOf(
-            AnswerOption("a", text(), maxRiskClass = 7, lossSharePercent = 20),
-            AnswerOption("b", text(), maxRiskClass = 3, lossSharePercent = 5),
-        )),
+        question(
+            "loss",
+            Dimension.LOSS_CAPACITY,
+            options = listOf(
+                AnswerOption("a", text(), maxRiskClass = 7, lossSharePercent = 20),
+                AnswerOption("b", text(), maxRiskClass = 3, lossSharePercent = 5),
+            ),
+        ),
         question("finances", Dimension.FINANCIAL_SITUATION),
         question("knowledge", Dimension.KNOWLEDGE, instrumentClass = "EQUITY_FUNDS"),
         question("experience", Dimension.EXPERIENCE, instrumentClass = "EQUITY_FUNDS"),
@@ -120,7 +125,10 @@ class QuestionSetValidationTest {
     fun `duplicate step codes and duplicate question ids are refused`() {
         assertThatThrownBy {
             questionSet(
-                listOf(question("objective", step = "a"), question("willingness", Dimension.RISK_WILLINGNESS, step = "b")),
+                listOf(
+                    question("objective", step = "a"),
+                    question("willingness", Dimension.RISK_WILLINGNESS, step = "b"),
+                ),
                 steps = listOf(QuestionStep("a", text()), QuestionStep("a", text()), QuestionStep("b", text())),
             )
         }.isInstanceOf(IllegalArgumentException::class.java).hasMessageContaining("step codes must be unique")
@@ -138,10 +146,14 @@ class QuestionSetValidationTest {
 
     @Test
     fun `more than one SAVINGS question is refused`() {
-        val savings = question("savings", Dimension.SAVINGS, options = listOf(
-            AnswerOption("a", text(), amountCzk = BigDecimal("1000")),
-            AnswerOption("b", text(), amountCzk = BigDecimal("2000")),
-        ))
+        val savings = question(
+            "savings",
+            Dimension.SAVINGS,
+            options = listOf(
+                AnswerOption("a", text(), amountCzk = BigDecimal("1000")),
+                AnswerOption("b", text(), amountCzk = BigDecimal("2000")),
+            ),
+        )
         assertThatThrownBy { questionSet(listOf(savings, savings.copy(id = "savings2"))) }
             .isInstanceOf(IllegalArgumentException::class.java)
             .hasMessageContaining("at most one SAVINGS question")
@@ -208,13 +220,21 @@ class QuestionSetValidationTest {
 
     @Test
     fun `risk-bearing questions need a maxRiskClass on every option`() {
-        assertThatThrownBy { question("q", Dimension.RISK_WILLINGNESS, options = listOf(option("a", null), option("b"))) }
+        assertThatThrownBy {
+            question("q", Dimension.RISK_WILLINGNESS, options = listOf(option("a", null), option("b")))
+        }
             .isInstanceOf(IllegalArgumentException::class.java)
             .hasMessageContaining("every option needs maxRiskClass")
-        assertThat(question("q", Dimension.SUSTAINABILITY, options = listOf(
-            AnswerOption("a", text(), sustainability = SustainabilityMapping()),
-            AnswerOption("b", text(), sustainability = SustainabilityMapping()),
-        )).dimension).isEqualTo(Dimension.SUSTAINABILITY)
+        assertThat(
+            question(
+                "q",
+                Dimension.SUSTAINABILITY,
+                options = listOf(
+                    AnswerOption("a", text(), sustainability = SustainabilityMapping()),
+                    AnswerOption("b", text(), sustainability = SustainabilityMapping()),
+                ),
+            ).dimension,
+        ).isEqualTo(Dimension.SUSTAINABILITY)
     }
 
     @Test
@@ -233,10 +253,15 @@ class QuestionSetValidationTest {
     @Test
     fun `instrument scores must stay on the 0 to 3 scale`() {
         val scoring = { score: Int ->
-            question("q", Dimension.KNOWLEDGE, instrumentClass = "X", options = listOf(
-                AnswerOption("a", text(), score = score),
-                AnswerOption("b", text(), score = 1),
-            ))
+            question(
+                "q",
+                Dimension.KNOWLEDGE,
+                instrumentClass = "X",
+                options = listOf(
+                    AnswerOption("a", text(), score = score),
+                    AnswerOption("b", text(), score = 1),
+                ),
+            )
         }
         assertThatThrownBy { scoring(-1) }.isInstanceOf(IllegalArgumentException::class.java)
         assertThatThrownBy { scoring(4) }.isInstanceOf(IllegalArgumentException::class.java)
@@ -270,8 +295,12 @@ class QuestionSetValidationTest {
             .isInstanceOf(IllegalArgumentException::class.java)
         assertThatThrownBy { SustainabilityMapping(setOf(SustainabilityCategory.SFDR_SUSTAINABLE), 101) }
             .isInstanceOf(IllegalArgumentException::class.java)
-        assertThat(SustainabilityMapping(setOf(SustainabilityCategory.TAXONOMY_ALIGNED), 1).minSharePercent).isEqualTo(1)
-        assertThat(SustainabilityMapping(setOf(SustainabilityCategory.SFDR_SUSTAINABLE), 100).minSharePercent).isEqualTo(100)
+        assertThat(
+            SustainabilityMapping(setOf(SustainabilityCategory.TAXONOMY_ALIGNED), 1).minSharePercent,
+        ).isEqualTo(1)
+        assertThat(
+            SustainabilityMapping(setOf(SustainabilityCategory.SFDR_SUSTAINABLE), 100).minSharePercent,
+        ).isEqualTo(100)
         assertThat(SustainabilityMapping(setOf(SustainabilityCategory.PAI_CONSIDERED)).minSharePercent).isNull()
         assertThat(SustainabilityMapping().categories).isEmpty()
     }

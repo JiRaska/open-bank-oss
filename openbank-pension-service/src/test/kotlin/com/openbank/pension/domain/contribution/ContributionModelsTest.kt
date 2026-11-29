@@ -74,15 +74,15 @@ class ContributionModelsTest {
         assertThat(c.period).isEqualTo(YearMonth.of(2026, 5))
     }
 
-    private fun payment(
-        amount: String = "1000",
-        reference: String? = "REF-1",
-        paymentId: String = "p-1",
-    ) = IncomingPayment(
-        paymentId = paymentId, amount = BigDecimal(amount), currency = "CZK",
-        valueDate = LocalDate.parse("2026-05-15"), reference = reference,
-        channel = ContributionChannel.BANK_TRANSFER,
-    )
+    private fun payment(amount: String = "1000", reference: String? = "REF-1", paymentId: String = "p-1") =
+        IncomingPayment(
+            paymentId = paymentId,
+            amount = BigDecimal(amount),
+            currency = "CZK",
+            valueDate = LocalDate.parse("2026-05-15"),
+            reference = reference,
+            channel = ContributionChannel.BANK_TRANSFER,
+        )
 
     @Test
     fun `an incoming payment validates reference and payer account widths`() {
@@ -99,8 +99,11 @@ class ContributionModelsTest {
     @Test
     fun `an unmatched payment is assigned or returned exactly once, with an actor`() {
         val unmatched = UnmatchedPayment(
-            id = UUID.randomUUID(), payment = payment(), reason = UnmatchedReason.UNKNOWN_REFERENCE,
-            status = UnmatchedStatus.OPEN, createdAt = now,
+            id = UUID.randomUUID(),
+            payment = payment(),
+            reason = UnmatchedReason.UNKNOWN_REFERENCE,
+            status = UnmatchedStatus.OPEN,
+            createdAt = now,
         )
         val contract = UUID.randomUUID()
         val assigned = unmatched.assign(contract, "operator-1", now.plusSeconds(60))
@@ -141,7 +144,11 @@ class ContributionModelsTest {
     fun `batch line ids leave room for the suffix and lines are bounded`() {
         val longId = "x".repeat(PAYMENT_ID_MAX - 5)
         assertThatThrownBy {
-            EmployerBatch(UUID.randomUUID(), payment(paymentId = longId), listOf(EmployerBatchLine("R", BigDecimal.ONE)))
+            EmployerBatch(
+                UUID.randomUUID(),
+                payment(paymentId = longId),
+                listOf(EmployerBatchLine("R", BigDecimal.ONE)),
+            )
         }.isInstanceOf(IllegalArgumentException::class.java).hasMessageContaining("too long")
         val atLimit = "x".repeat(PAYMENT_ID_MAX - 6)
         EmployerBatch(

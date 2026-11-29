@@ -26,42 +26,60 @@ class QuestionnaireEngineTest {
     private fun text() = LocalizedText("cs", "en")
 
     private val objective = Question(
-        id = "objective", step = "main", dimension = Dimension.OBJECTIVE, text = text(),
+        id = "objective",
+        step = "main",
+        dimension = Dimension.OBJECTIVE,
+        text = text(),
         options = listOf(
             AnswerOption("growth", text(), maxRiskClass = 7),
             AnswerOption("preserve", text(), maxRiskClass = 2),
         ),
     )
     private val willingness = Question(
-        id = "willingness", step = "main", dimension = Dimension.RISK_WILLINGNESS, text = text(),
+        id = "willingness",
+        step = "main",
+        dimension = Dimension.RISK_WILLINGNESS,
+        text = text(),
         options = listOf(
             AnswerOption("calm", text(), score = 3, maxRiskClass = 7),
             AnswerOption("anxious", text(), score = 0, maxRiskClass = 3),
         ),
     )
     private val loss = Question(
-        id = "loss", step = "main", dimension = Dimension.LOSS_CAPACITY, text = text(),
+        id = "loss",
+        step = "main",
+        dimension = Dimension.LOSS_CAPACITY,
+        text = text(),
         options = listOf(
             AnswerOption("twenty", text(), score = 3, maxRiskClass = 7, lossSharePercent = 20),
             AnswerOption("five", text(), score = 1, maxRiskClass = 4, lossSharePercent = 5),
         ),
     )
     private val finances = Question(
-        id = "finances", step = "main", dimension = Dimension.FINANCIAL_SITUATION, text = text(),
+        id = "finances",
+        step = "main",
+        dimension = Dimension.FINANCIAL_SITUATION,
+        text = text(),
         options = listOf(
             AnswerOption("stable", text(), maxRiskClass = 7, stable = true),
             AnswerOption("unstable", text(), maxRiskClass = 7, stable = false),
         ),
     )
     private val savings = Question(
-        id = "savings", step = "main", dimension = Dimension.SAVINGS, text = text(),
+        id = "savings",
+        step = "main",
+        dimension = Dimension.SAVINGS,
+        text = text(),
         options = listOf(
             AnswerOption("band1", text(), amountCzk = BigDecimal("100000")),
             AnswerOption("band2", text(), amountCzk = BigDecimal("500000")),
         ),
     )
     private val knowledge = Question(
-        id = "knowledge", step = "main", dimension = Dimension.KNOWLEDGE, text = text(),
+        id = "knowledge",
+        step = "main",
+        dimension = Dimension.KNOWLEDGE,
+        text = text(),
         instrumentClass = "EQUITY_FUNDS",
         options = listOf(
             AnswerOption("novice", text(), score = 0),
@@ -69,7 +87,10 @@ class QuestionnaireEngineTest {
         ),
     )
     private val experience = Question(
-        id = "experience", step = "main", dimension = Dimension.EXPERIENCE, text = text(),
+        id = "experience",
+        step = "main",
+        dimension = Dimension.EXPERIENCE,
+        text = text(),
         instrumentClass = "EQUITY_FUNDS",
         options = listOf(
             AnswerOption("never", text(), score = 0),
@@ -77,14 +98,27 @@ class QuestionnaireEngineTest {
         ),
     )
     private val esg = Question(
-        id = "esg", step = "esg", dimension = Dimension.SUSTAINABILITY, text = text(), required = false,
+        id = "esg",
+        step = "esg",
+        dimension = Dimension.SUSTAINABILITY,
+        text = text(),
+        required = false,
         options = listOf(
-            AnswerOption("taxonomy", text(), sustainability = SustainabilityMapping(
-                setOf(SustainabilityCategory.TAXONOMY_ALIGNED), 50,
-            )),
-            AnswerOption("pai", text(), sustainability = SustainabilityMapping(
-                setOf(SustainabilityCategory.PAI_CONSIDERED),
-            )),
+            AnswerOption(
+                "taxonomy",
+                text(),
+                sustainability = SustainabilityMapping(
+                    setOf(SustainabilityCategory.TAXONOMY_ALIGNED),
+                    50,
+                ),
+            ),
+            AnswerOption(
+                "pai",
+                text(),
+                sustainability = SustainabilityMapping(
+                    setOf(SustainabilityCategory.PAI_CONSIDERED),
+                ),
+            ),
             AnswerOption("none", text(), sustainability = SustainabilityMapping()),
         ),
     )
@@ -96,7 +130,14 @@ class QuestionnaireEngineTest {
         steps = listOf(QuestionStep("main", text()), QuestionStep("esg", text(), optional = true)),
         questions = listOf(objective, willingness, loss, finances, savings, knowledge, experience, esg),
         consistencyRules = listOf(
-            ConsistencyRule("growth-but-anxious", "objective", setOf("growth"), "willingness", setOf("anxious"), text()),
+            ConsistencyRule(
+                "growth-but-anxious",
+                "objective",
+                setOf("growth"),
+                "willingness",
+                setOf("anxious"),
+                text(),
+            ),
         ),
         warnings = WarningCode.entries.map { WarningText(it, text()) },
     )
@@ -263,8 +304,12 @@ class QuestionnaireEngineTest {
             warnings = WarningCode.entries.map { WarningText(it, text()) },
         )
         val answers = mapOf(
-            "objective" to "growth", "willingness" to "calm", "loss" to "twenty",
-            "finances" to "stable", "knowledge" to "expert", "experience" to "often",
+            "objective" to "growth",
+            "willingness" to "calm",
+            "loss" to "twenty",
+            "finances" to "stable",
+            "knowledge" to "expert",
+            "experience" to "often",
         )
         assertThat(QuestionnaireEngine.lossIllustration(noSavings, answers)).isEmpty()
         val profile = QuestionnaireEngine.profile(noSavings, answers)
@@ -305,9 +350,14 @@ class QuestionnaireEngineTest {
             questions = listOf(objective, willingness, finances),
             warnings = WarningCode.entries.map { WarningText(it, text()) },
         )
-        val profile = QuestionnaireEngine.profile(noLoss, mapOf(
-            "objective" to "growth", "willingness" to "anxious", "finances" to "stable",
-        ))
+        val profile = QuestionnaireEngine.profile(
+            noLoss,
+            mapOf(
+                "objective" to "growth",
+                "willingness" to "anxious",
+                "finances" to "stable",
+            ),
+        )
         assertThat(profile.legacyAnswers.lossTolerance).isEqualTo(0)
         assertThat(profile.legacyAnswers.riskAppetite).isEqualTo(0)
         assertThat(profile.legacyAnswers.knowledgeLevel).isNull()

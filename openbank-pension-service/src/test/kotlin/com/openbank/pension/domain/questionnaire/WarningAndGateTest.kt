@@ -49,8 +49,12 @@ class WarningAndGateTest {
         productLine = ProductLine.DIP,
         regime = QuestionnaireRegime.MIFID_SUITABILITY,
         answers = QuestionnaireAnswers(
-            knowledgeLevel = 3, experienceLevel = 3, riskAppetite = 3, lossTolerance = 3,
-            financialSituationStable = true, esgPreference = esg,
+            knowledgeLevel = 3,
+            experienceLevel = 3,
+            riskAppetite = 3,
+            lossTolerance = 3,
+            financialSituationStable = true,
+            esgPreference = esg,
         ),
         riskProfile = RiskProfile(maxRiskClass, QuestionnaireEngine.label(maxRiskClass)),
         appropriate = appropriate,
@@ -86,12 +90,20 @@ class WarningAndGateTest {
     fun `an unmet required sustainability preference warns only with the fallback reason`() {
         val reasons = listOf(RecommendationReason.NO_SUSTAINABLE_STRATEGY_AVAILABLE)
         val required = WarningPolicy.required(
-            "balanced", assessment(esg = EsgPreference.REQUIRED), recommendation(reasons = reasons),
+            "balanced",
+            assessment(esg = EsgPreference.REQUIRED),
+            recommendation(reasons = reasons),
         )
         assertThat(required).containsExactly(WarningCode.SUSTAINABILITY_PREFERENCE_NOT_MET)
-        assertThat(WarningPolicy.required("balanced", assessment(esg = EsgPreference.REQUIRED), recommendation())).isEmpty()
         assertThat(
-            WarningPolicy.required("balanced", assessment(esg = EsgPreference.CONSIDER), recommendation(reasons = reasons)),
+            WarningPolicy.required("balanced", assessment(esg = EsgPreference.REQUIRED), recommendation()),
+        ).isEmpty()
+        assertThat(
+            WarningPolicy.required(
+                "balanced",
+                assessment(esg = EsgPreference.CONSIDER),
+                recommendation(reasons = reasons),
+            ),
         ).isEmpty()
     }
 
@@ -110,7 +122,8 @@ class WarningAndGateTest {
         legalReview = LegalReview(LegalReviewStatus.REQUIRES_LEGAL_REVIEW),
         coolingOffDays = 14,
         activation = com.openbank.pension.domain.onboarding.ActivationRule(
-            com.openbank.pension.domain.onboarding.ActivationTrigger.FIRST_CONTRIBUTION, 90,
+            com.openbank.pension.domain.onboarding.ActivationTrigger.FIRST_CONTRIBUTION,
+            90,
         ),
         applicationExpiryDays = 60,
         questionnaire = QuestionnaireRules(
@@ -122,7 +135,8 @@ class WarningAndGateTest {
             validityDays = 365,
         ),
         keyInformationDocument = com.openbank.pension.domain.onboarding.KeyInformationDocumentRule(
-            com.openbank.pension.domain.onboarding.KeyInformationDocumentType.PRIIPS_KID, "kid-dip",
+            com.openbank.pension.domain.onboarding.KeyInformationDocumentType.PRIIPS_KID,
+            "kid-dip",
         ),
         strategies = listOf(com.openbank.pension.domain.onboarding.StrategyOption("balanced", 4)),
         transferIn = com.openbank.pension.domain.onboarding.TransferInRules(fundsGraceDays = 30),
@@ -226,7 +240,9 @@ class WarningAndGateTest {
         val assessed = assessment(questionnaire = record(listOf(InstrumentCompetence("EQUITY_FUNDS", 3, 3))))
         assertThatThrownBy { StrategyInstrumentGate.evaluate(assessed, "CZ", "balanced", emptyList(), 4) }
             .isInstanceOf(IllegalStateException::class.java)
-        assertThatThrownBy { StrategyInstrumentGate.evaluate(assessed, "CZ", "balanced", listOf(mapping(), mapping()), 4) }
+        assertThatThrownBy {
+            StrategyInstrumentGate.evaluate(assessed, "CZ", "balanced", listOf(mapping(), mapping()), 4)
+        }
             .isInstanceOf(IllegalStateException::class.java)
         assertThatThrownBy {
             StrategyInstrumentGate.evaluate(assessed, "CZ", "balanced", listOf(mapping(jurisdiction = "DE")), 4)
@@ -235,7 +251,13 @@ class WarningAndGateTest {
             StrategyInstrumentGate.evaluate(assessed, "CZ", "balanced", listOf(mapping(strategy = "other")), 4)
         }.isInstanceOf(IllegalStateException::class.java)
         assertThatThrownBy {
-            StrategyInstrumentGate.evaluate(assessed, "CZ", "balanced", listOf(mapping(productLine = ProductLine.DPS)), 4)
+            StrategyInstrumentGate.evaluate(
+                assessed,
+                "CZ",
+                "balanced",
+                listOf(mapping(productLine = ProductLine.DPS)),
+                4,
+            )
         }.isInstanceOf(IllegalStateException::class.java)
         assertThatThrownBy { StrategyInstrumentGate.evaluate(assessed, "CZ", "balanced", listOf(mapping()), 7) }
             .isInstanceOf(IllegalArgumentException::class.java)
@@ -251,9 +273,14 @@ class WarningAndGateTest {
         assertThatThrownBy { StrategyInstrumentGate.evaluate(partial, "CZ", "balanced", listOf(mapping()), 4) }
             .isInstanceOf(IllegalStateException::class.java)
             .hasMessageContaining("did not assess every instrument class")
-        val duplicated = assessment(questionnaire = record(listOf(
-            InstrumentCompetence("EQUITY_FUNDS", 3, 3), InstrumentCompetence("EQUITY_FUNDS", 0, 0),
-        )))
+        val duplicated = assessment(
+            questionnaire = record(
+                listOf(
+                    InstrumentCompetence("EQUITY_FUNDS", 3, 3),
+                    InstrumentCompetence("EQUITY_FUNDS", 0, 0),
+                ),
+            ),
+        )
         assertThatThrownBy { StrategyInstrumentGate.evaluate(duplicated, "CZ", "balanced", listOf(mapping()), 4) }
             .isInstanceOf(IllegalStateException::class.java)
             .hasMessageContaining("duplicate instrument-class")
@@ -269,7 +296,9 @@ class WarningAndGateTest {
         assertThatThrownBy { StrategyInstrumentGate.requireCurrent(pinned, listOf(mapping(revision = "rev-2"))) }
             .isInstanceOf(IllegalStateException::class.java)
             .hasMessageContaining("changed after choice")
-        assertThatThrownBy { StrategyInstrumentGate.requireCurrent(pinned, listOf(mapping(classes = setOf("BOND_FUNDS")))) }
+        assertThatThrownBy {
+            StrategyInstrumentGate.requireCurrent(pinned, listOf(mapping(classes = setOf("BOND_FUNDS"))))
+        }
             .isInstanceOf(IllegalStateException::class.java)
         assertThatThrownBy { StrategyInstrumentGate.requireCurrent(pinned, listOf(mapping(), mapping())) }
             .isInstanceOf(IllegalStateException::class.java)

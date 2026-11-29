@@ -148,8 +148,14 @@ class SuitabilityAssessmentTest {
             legacyAnswers = answers(),
         )
         val assessment = SuitabilityAssessment.fromQuestionnaire(
-            partyId = UUID.randomUUID(), applicationId = UUID.randomUUID(), productLine = ProductLine.DIP,
-            rules = rules(), profile = profile, record = record, today = today, now = now,
+            partyId = UUID.randomUUID(),
+            applicationId = UUID.randomUUID(),
+            productLine = ProductLine.DIP,
+            rules = rules(),
+            profile = profile,
+            record = record,
+            today = today,
+            now = now,
         )
         assertThat(assessment.riskProfile.maxRiskClass).isEqualTo(2)
         assertThat(assessment.riskProfile.label).isEqualTo(RiskLabel.CONSERVATIVE)
@@ -165,8 +171,13 @@ class SuitabilityAssessmentTest {
     )
 
     private fun assess(rules: QuestionnaireRules, answers: QuestionnaireAnswers) = SuitabilityAssessment.assess(
-        partyId = UUID.randomUUID(), applicationId = UUID.randomUUID(), productLine = ProductLine.DIP,
-        rules = rules, answers = answers, today = today, now = now,
+        partyId = UUID.randomUUID(),
+        applicationId = UUID.randomUUID(),
+        productLine = ProductLine.DIP,
+        rules = rules,
+        answers = answers,
+        today = today,
+        now = now,
     )
 
     private fun onboardingRules(
@@ -187,10 +198,7 @@ class SuitabilityAssessmentTest {
         transferIn = TransferInRules(fundsGraceDays = 30),
     )
 
-    private fun assessmentFor(
-        maxRiskClass: Int,
-        esg: EsgPreference = EsgPreference.NONE,
-    ) = SuitabilityAssessment(
+    private fun assessmentFor(maxRiskClass: Int, esg: EsgPreference = EsgPreference.NONE) = SuitabilityAssessment(
         id = UUID.randomUUID(), partyId = UUID.randomUUID(), applicationId = UUID.randomUUID(),
         productLine = ProductLine.DIP, regime = QuestionnaireRegime.RISK_PROFILE_ONLY,
         answers = answers(esg = esg),
@@ -208,7 +216,13 @@ class SuitabilityAssessmentTest {
     @Test
     fun `the lifecycle default wins whenever it is suitable`() {
         val rules = onboardingRules(listOf(conservative, balanced, growth, lifecycle), lifecycleDefault = "lifecycle")
-        val recommendation = StrategyRecommender.recommend(rules, assessmentFor(7), LocalDate.parse("1980-01-01"), 65, today)
+        val recommendation = StrategyRecommender.recommend(
+            rules,
+            assessmentFor(7),
+            LocalDate.parse("1980-01-01"),
+            65,
+            today,
+        )
         assertThat(recommendation.recommended).isEqualTo("lifecycle")
         assertThat(recommendation.reasons).containsExactly(RecommendationReason.LIFECYCLE_DEFAULT)
         assertThat(recommendation.suitable).containsExactlyInAnyOrder("conservative", "balanced", "growth", "lifecycle")
@@ -217,7 +231,13 @@ class SuitabilityAssessmentTest {
     @Test
     fun `without a suitable lifecycle the highest suitable risk wins`() {
         val rules = onboardingRules(listOf(conservative, balanced, growth))
-        val recommendation = StrategyRecommender.recommend(rules, assessmentFor(4), LocalDate.parse("1980-01-01"), 65, today)
+        val recommendation = StrategyRecommender.recommend(
+            rules,
+            assessmentFor(4),
+            LocalDate.parse("1980-01-01"),
+            65,
+            today,
+        )
         assertThat(recommendation.recommended).isEqualTo("balanced")
         assertThat(recommendation.reasons).containsExactly(RecommendationReason.HIGHEST_SUITABLE_RISK)
         assertThat(recommendation.maxRiskClass).isEqualTo(4)
@@ -229,7 +249,10 @@ class SuitabilityAssessmentTest {
         // lists the strictest (nearest-retirement) cap first.
         val rules = onboardingRules(
             listOf(conservative, balanced, growth),
-            horizonCaps = listOf(HorizonCap(maxYears = 5, maxRiskClass = 2), HorizonCap(maxYears = 10, maxRiskClass = 4)),
+            horizonCaps = listOf(
+                HorizonCap(maxYears = 5, maxRiskClass = 2),
+                HorizonCap(maxYears = 10, maxRiskClass = 4),
+            ),
         )
         // 46 years old at 65 retirement age: 19 years to retirement, no cap applies.
         val young = StrategyRecommender.recommend(rules, assessmentFor(7), LocalDate.parse("1980-01-01"), 65, today)
@@ -241,7 +264,13 @@ class SuitabilityAssessmentTest {
         assertThat(mid.maxRiskClass).isEqualTo(4)
         assertThat(mid.recommended).isEqualTo("balanced")
         // 60 years old: 5 years left, the strictest cap (2) applies.
-        val nearRetirement = StrategyRecommender.recommend(rules, assessmentFor(7), LocalDate.parse("1966-11-01"), 65, today)
+        val nearRetirement = StrategyRecommender.recommend(
+            rules,
+            assessmentFor(7),
+            LocalDate.parse("1966-11-01"),
+            65,
+            today,
+        )
         assertThat(nearRetirement.maxRiskClass).isEqualTo(2)
         assertThat(nearRetirement.recommended).isEqualTo("conservative")
         assertThat(nearRetirement.yearsToRetirement).isEqualTo(5)
@@ -254,9 +283,17 @@ class SuitabilityAssessmentTest {
     @Test
     fun `nothing suitable falls back to the most conservative strategy`() {
         val rules = onboardingRules(listOf(balanced, growth))
-        val recommendation = StrategyRecommender.recommend(rules, assessmentFor(1), LocalDate.parse("1980-01-01"), 65, today)
+        val recommendation = StrategyRecommender.recommend(
+            rules,
+            assessmentFor(1),
+            LocalDate.parse("1980-01-01"),
+            65,
+            today,
+        )
         assertThat(recommendation.recommended).isEqualTo("balanced")
-        assertThat(recommendation.reasons).containsExactly(RecommendationReason.NO_SUITABLE_STRATEGY_FALLBACK_MOST_CONSERVATIVE)
+        assertThat(
+            recommendation.reasons,
+        ).containsExactly(RecommendationReason.NO_SUITABLE_STRATEGY_FALLBACK_MOST_CONSERVATIVE)
         assertThat(recommendation.suitable).isEmpty()
     }
 
@@ -264,7 +301,11 @@ class SuitabilityAssessmentTest {
     fun `a REQUIRED sustainability preference filters to sustainable strategies`() {
         val rules = onboardingRules(listOf(conservative, balanced, growth, sustainableGrowth))
         val recommendation = StrategyRecommender.recommend(
-            rules, assessmentFor(7, EsgPreference.REQUIRED), LocalDate.parse("1980-01-01"), 65, today,
+            rules,
+            assessmentFor(7, EsgPreference.REQUIRED),
+            LocalDate.parse("1980-01-01"),
+            65,
+            today,
         )
         assertThat(recommendation.recommended).isEqualTo("green-growth")
         assertThat(recommendation.suitable).containsExactly("green-growth")
@@ -275,7 +316,11 @@ class SuitabilityAssessmentTest {
     fun `a REQUIRED preference with no sustainable strategy records the fallback`() {
         val rules = onboardingRules(listOf(conservative, balanced, growth))
         val recommendation = StrategyRecommender.recommend(
-            rules, assessmentFor(7, EsgPreference.REQUIRED), LocalDate.parse("1980-01-01"), 65, today,
+            rules,
+            assessmentFor(7, EsgPreference.REQUIRED),
+            LocalDate.parse("1980-01-01"),
+            65,
+            today,
         )
         assertThat(recommendation.recommended).isEqualTo("growth")
         assertThat(recommendation.reasons).containsExactly(
@@ -288,14 +333,24 @@ class SuitabilityAssessmentTest {
     fun `a CONSIDER preference prefers the sustainable among the suitable`() {
         val rules = onboardingRules(listOf(conservative, balanced, growth, sustainableGrowth))
         val recommendation = StrategyRecommender.recommend(
-            rules, assessmentFor(6, EsgPreference.CONSIDER), LocalDate.parse("1980-01-01"), 65, today,
+            rules,
+            assessmentFor(6, EsgPreference.CONSIDER),
+            LocalDate.parse("1980-01-01"),
+            65,
+            today,
         )
         assertThat(recommendation.recommended).isEqualTo("green-growth")
         assertThat(recommendation.reasons).containsExactly(RecommendationReason.SUSTAINABLE_PREFERRED)
         // With nothing sustainable on offer, the highest suitable risk wins as usual.
         val noGreen = onboardingRules(listOf(conservative, balanced, growth))
         assertThat(
-            StrategyRecommender.recommend(noGreen, assessmentFor(6, EsgPreference.CONSIDER), LocalDate.parse("1980-01-01"), 65, today)
+            StrategyRecommender.recommend(
+                noGreen,
+                assessmentFor(6, EsgPreference.CONSIDER),
+                LocalDate.parse("1980-01-01"),
+                65,
+                today,
+            )
                 .recommended,
         ).isEqualTo("balanced")
     }
@@ -304,7 +359,11 @@ class SuitabilityAssessmentTest {
     fun `a non-sustainable lifecycle default is skipped under a REQUIRED preference`() {
         val rules = onboardingRules(listOf(conservative, lifecycle, sustainableGrowth), lifecycleDefault = "lifecycle")
         val recommendation = StrategyRecommender.recommend(
-            rules, assessmentFor(7, EsgPreference.REQUIRED), LocalDate.parse("1980-01-01"), 65, today,
+            rules,
+            assessmentFor(7, EsgPreference.REQUIRED),
+            LocalDate.parse("1980-01-01"),
+            65,
+            today,
         )
         assertThat(recommendation.recommended).isEqualTo("green-growth")
         assertThat(recommendation.reasons).doesNotContain(RecommendationReason.LIFECYCLE_DEFAULT)

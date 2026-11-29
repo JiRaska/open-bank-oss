@@ -82,8 +82,12 @@ class IncentiveEngineTest {
         eligibility = Eligibility(minAge = 18, residency = ResidencyRule(required = false)),
         permittedProviderTypes = setOf(ProviderType.PENSION_COMPANY),
         incentives = incentives,
-        payout = PayoutConditions(minAge = 60, minDurationMonths = 120, allowedForms = setOf(PayoutForm.ANNUITY),
-            earlyWithdrawalAllowed = false),
+        payout = PayoutConditions(
+            minAge = 60,
+            minDurationMonths = 120,
+            allowedForms = setOf(PayoutForm.ANNUITY),
+            earlyWithdrawalAllowed = false,
+        ),
         transfer = TransferRules(allowed = true),
     )
 
@@ -127,7 +131,8 @@ class IncentiveEngineTest {
         // 0.2 * 1033 = 206.60, rounded down to whole crowns, not to the cap.
         assertThat(
             IncentiveEngine.periodAmount(
-                matching(roundDownToUnit = BigDecimal.ONE), listOf(contribution("1033")),
+                matching(roundDownToUnit = BigDecimal.ONE),
+                listOf(contribution("1033")),
             ),
         ).isEqualByComparingTo("206.00")
     }
@@ -201,10 +206,19 @@ class IncentiveEngineTest {
         val rules = listOf(
             matching(),
             matching(id = "payroll-match", channel = ClaimChannel.PAYROLL),
-            IncentiveRule("flat", IncentiveType.FLAT, flatAmount = BigDecimal("100"),
-                claimChannel = ClaimChannel.STATE_AGENCY_BATCH, period = IncentivePeriod.YEAR),
-            IncentiveRule("tax", IncentiveType.TAX_RELIEF, annualCap = BigDecimal("12000"),
-                claimChannel = ClaimChannel.TAX_RETURN),
+            IncentiveRule(
+                "flat",
+                IncentiveType.FLAT,
+                flatAmount = BigDecimal("100"),
+                claimChannel = ClaimChannel.STATE_AGENCY_BATCH,
+                period = IncentivePeriod.YEAR,
+            ),
+            IncentiveRule(
+                "tax",
+                IncentiveType.TAX_RELIEF,
+                annualCap = BigDecimal("12000"),
+                claimChannel = ClaimChannel.TAX_RETURN,
+            ),
         )
         assertThat(IncentiveEngine.claimableRules(pack(rules)).map { it.id })
             .containsExactlyInAnyOrder("state-match", "flat")
@@ -236,8 +250,12 @@ class IncentiveEngineTest {
         threshold: String = "24000",
         taxRate: String? = "0.15",
     ) = IncentiveRule(
-        id = id, type = IncentiveType.TAX_RELIEF, threshold = BigDecimal(threshold),
-        annualCap = BigDecimal(cap), sharedCapGroup = group, indicativeTaxRate = taxRate?.let(::BigDecimal),
+        id = id,
+        type = IncentiveType.TAX_RELIEF,
+        threshold = BigDecimal(threshold),
+        annualCap = BigDecimal(cap),
+        sharedCapGroup = group,
+        indicativeTaxRate = taxRate?.let(::BigDecimal),
     )
 
     private fun yearInput(
@@ -259,7 +277,8 @@ class IncentiveEngineTest {
         assertThat(below.indicativeSaving).isEqualByComparingTo("0.00")
         // A rule without an indicative rate never invents a saving.
         val noRate = IncentiveEngine.allocateTaxYear(
-            listOf(yearInput(annual = "30000", rules = listOf(taxRule(taxRate = null)))), emptyMap(),
+            listOf(yearInput(annual = "30000", rules = listOf(taxRule(taxRate = null)))),
+            emptyMap(),
         ).values.single()
         assertThat(noRate.deductible).isEqualByComparingTo("6000.00")
         assertThat(noRate.indicativeSaving).isNull()
@@ -284,7 +303,8 @@ class IncentiveEngineTest {
         assertThat(allocations[second]!!.usedElsewhere["cz-shared"]).isEqualByComparingTo("12000.00")
         // A negative external declaration is clamped, never a cap increase.
         val clamped = IncentiveEngine.allocateTaxYear(
-            listOf(yearInput(annual = "30000")), mapOf("cz-shared" to BigDecimal("-5000")),
+            listOf(yearInput(annual = "30000")),
+            mapOf("cz-shared" to BigDecimal("-5000")),
         ).values.single()
         assertThat(clamped.deductible).isEqualByComparingTo("6000.00")
     }
@@ -293,16 +313,24 @@ class IncentiveEngineTest {
     fun `employer exemption is consumed first come first served and split per employer`() {
         val otherEmployer = UUID.randomUUID()
         val rule = IncentiveRule(
-            id = "employer-exemption", type = IncentiveType.EMPLOYER_EXEMPTION,
-            annualCap = BigDecimal("50000"), sharedCapGroup = "employer-shared",
+            id = "employer-exemption",
+            type = IncentiveType.EMPLOYER_EXEMPTION,
+            annualCap = BigDecimal("50000"),
+            sharedCapGroup = "employer-shared",
         )
         val money = listOf(
             contribution("40000", ContributionSource.EMPLOYER, LocalDate.parse("2026-03-01")),
             contribution("20000", ContributionSource.EMPLOYER, LocalDate.parse("2026-01-01")),
-            contribution("1000", ContributionSource.EMPLOYER, LocalDate.parse("2026-06-01"), employerId = otherEmployer),
+            contribution(
+                "1000",
+                ContributionSource.EMPLOYER,
+                LocalDate.parse("2026-06-01"),
+                employerId = otherEmployer,
+            ),
         )
         val allocation = IncentiveEngine.allocateTaxYear(
-            listOf(yearInput(annual = "0", rules = listOf(rule), employerMoney = money)), emptyMap(),
+            listOf(yearInput(annual = "0", rules = listOf(rule), employerMoney = money)),
+            emptyMap(),
         ).values.single()
         // Value-date order: 20000 (Jan) then 40000 (Mar) then 1000 (Jun, other employer).
         // Cap 50000: January exempt in full, March only 30000, June nothing.
@@ -315,16 +343,12 @@ class IncentiveEngineTest {
         assertThat(allocation.deductible).isEqualByComparingTo("0.00")
     }
 
-    private fun ledgerEntry(
-        incentiveId: String,
-        amount: String,
-        kind: LedgerEntryKind,
-        taxYear: Int,
-    ) = IncentiveLedgerEntry(
-        id = UUID.randomUUID(), contractId = contractId, incentiveId = incentiveId, claimId = null,
-        kind = kind, amount = BigDecimal(amount), taxYear = taxYear,
-        period = YearMonth.of(taxYear, 1), occurredAt = receivedAt,
-    )
+    private fun ledgerEntry(incentiveId: String, amount: String, kind: LedgerEntryKind, taxYear: Int) =
+        IncentiveLedgerEntry(
+            id = UUID.randomUUID(), contractId = contractId, incentiveId = incentiveId, claimId = null,
+            kind = kind, amount = BigDecimal(amount), taxYear = taxYear,
+            period = YearMonth.of(taxYear, 1), occurredAt = receivedAt,
+        )
 
     @Test
     fun `return-all clawback returns the net ledger balance, never a negative one`() {
@@ -365,7 +389,10 @@ class IncentiveEngineTest {
     fun `tax relief clawback recaptures positive deductions of the window only`() {
         val rule = taxRule().copy(clawback = ClawbackRule(ClawbackMode.RECAPTURE_YEARS, 3))
         val items = IncentiveEngine.clawback(
-            pack(listOf(rule)), emptyList(), mapOf(2022 to BigDecimal("5000"), 2024 to BigDecimal("6000")), 2026,
+            pack(listOf(rule)),
+            emptyList(),
+            mapOf(2022 to BigDecimal("5000"), 2024 to BigDecimal("6000")),
+            2026,
         )
         assertThat(items.single().kind).isEqualTo(ClawbackKind.TAX_RECAPTURE)
         assertThat(items.single().amount).isEqualByComparingTo("6000.00")
@@ -374,13 +401,17 @@ class IncentiveEngineTest {
             .isEmpty()
         // An employer exemption is never clawed back.
         val employerRule = IncentiveRule(
-            id = "employer-exemption", type = IncentiveType.EMPLOYER_EXEMPTION, annualCap = BigDecimal("50000"),
+            id = "employer-exemption",
+            type = IncentiveType.EMPLOYER_EXEMPTION,
+            annualCap = BigDecimal("50000"),
             clawback = ClawbackRule(ClawbackMode.RETURN_ALL),
         )
         assertThat(
             IncentiveEngine.clawback(
-                pack(listOf(employerRule)), listOf(ledgerEntry("employer-exemption", "1000", LedgerEntryKind.RECEIVED, 2026)),
-                emptyMap(), 2026,
+                pack(listOf(employerRule)),
+                listOf(ledgerEntry("employer-exemption", "1000", LedgerEntryKind.RECEIVED, 2026)),
+                emptyMap(),
+                2026,
             ),
         ).isEmpty()
     }

@@ -6,8 +6,8 @@ package com.openbank.pension.domain.pack
 
 import com.openbank.pension.domain.model.ContributionFrequency
 import com.openbank.pension.domain.model.ContributionSchedule
-import com.openbank.pension.domain.model.PensionContract
 import com.openbank.pension.domain.model.PayoutForm
+import com.openbank.pension.domain.model.PensionContract
 import com.openbank.pension.domain.model.ProductLine
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
@@ -54,13 +54,20 @@ class SurrenderCalculatorTest {
         eligibility = Eligibility(minAge = 18, residency = ResidencyRule(required = false)),
         permittedProviderTypes = setOf(ProviderType.PENSION_COMPANY),
         incentives = incentives,
-        payout = PayoutConditions(minAge, minDurationMonths, setOf(PayoutForm.LUMP_SUM), earlyWithdrawalAllowed = true,
-            earlyExitFeeRate = feeRate),
+        payout = PayoutConditions(
+            minAge,
+            minDurationMonths,
+            setOf(PayoutForm.LUMP_SUM),
+            earlyWithdrawalAllowed = true,
+            earlyExitFeeRate = feeRate,
+        ),
         transfer = TransferRules(allowed = true),
     )
 
     private fun clawedRule(id: String, mode: ClawbackMode, years: Int? = null) = IncentiveRule(
-        id = id, type = IncentiveType.FLAT, flatAmount = BigDecimal("100"),
+        id = id,
+        type = IncentiveType.FLAT,
+        flatAmount = BigDecimal("100"),
         clawback = ClawbackRule(mode, years),
     )
 
@@ -110,8 +117,13 @@ class SurrenderCalculatorTest {
         val shortDuration = preview(pack(), contract(birthDate = LocalDate.parse("1960-01-01")))
         assertThat(shortDuration.payoutConditionsMet).isFalse
         // Long enough (240 months) but only 56 years old.
-        val tooYoung = preview(pack(), contract(birthDate = LocalDate.parse("1970-01-01"),
-            startDate = LocalDate.parse("2006-11-01")))
+        val tooYoung = preview(
+            pack(),
+            contract(
+                birthDate = LocalDate.parse("1970-01-01"),
+                startDate = LocalDate.parse("2006-11-01"),
+            ),
+        )
         assertThat(tooYoung.durationMonths).isEqualTo(240)
         assertThat(tooYoung.payoutConditionsMet).isFalse
     }
