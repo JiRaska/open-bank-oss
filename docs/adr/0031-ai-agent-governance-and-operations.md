@@ -485,3 +485,11 @@ qualification PR body says the defect was seeded and that it is not a repair of 
 phase-3 evidence must say the same. Production returns to `main` by reverting the GitOps ref.
 A merged qualification PR proves the live write path end to end; it is not evidence that the agent
 finds organic defects, and it grants no wider write scope.
+
+## Amendment 2026-11-29: qualification write target retired
+
+ADR-0390 retires the seeded qualification target after its completed live proof and cleanup.
+`WriterBaseRef`, the charter, OPA, and deployment configuration now permit only `main`.
+The 2026-11-14 amendment above remains the historical decision for the completed run; it
+is not current authorization. Historical merge replay and dated evidence are preserved and
+do not grant the writer any branch, commit, or PR capability.
