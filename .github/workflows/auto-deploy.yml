@@ -780,6 +780,10 @@ jobs:
               "${ctx}/Dockerfile"
             # Bake the SBOM just validated against the packaged original libraries.
             # The live endpoint serves inventory, not deployment attestation.
+            if [ ! -s "${svc}/build/reports/bom.json" ]; then
+              echo "::error::[${svc}] verified build inventory missing before publication"
+              return 1
+            fi
             if [ -f "${svc}/build/reports/bom.json" ]; then
               mkdir -p "${ctx}/sbom"
               cp "${svc}/build/reports/bom.json" "${ctx}/sbom/bom.json"
@@ -1074,7 +1078,12 @@ jobs:
             image="${ECR_REGISTRY}/${svc}@${digest}"
             # Per-service rc rather than an early exit: report EVERY broken image in one run,
             # so a second failure is not hidden behind the first.
-            if ! cosign_attest_sbom "$image" "linux/arm64"; then
+            embedded_inventory=false
+            case " ${SELF_BUILT_SERVICES} " in
+              *" ${svc} "*) ;;
+              *) embedded_inventory=true ;;
+            esac
+            if ! COSIGN_EMBEDDED_INVENTORY="$embedded_inventory" cosign_attest_sbom "$image" "linux/arm64"; then
               echo "::error::[${svc}] SBOM attestation failed — image UNATTESTED and undeployable"
               rc=1; continue
             fi

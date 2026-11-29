@@ -176,9 +176,25 @@ assert_single_image_manifest() {
 # the image digest with `cosign attest`, then PROVE that this run's envelope landed with
 # `cosign verify-attestation`. Returns 0 only if that envelope is verifiable afterwards;
 # returns 1 on any failure.
+# Export the selected platform by digest without starting the image.
+supplement_image_inventory() {
+  local helper_dir="${BASH_SOURCE[0]%/*}"
+  (
+    set -o pipefail
+    local image="$1" platform="$2" sbom="$3" container="" merged
+    [[ "$image" =~ @sha256:[0-9a-f]{64}$ ]] || return 1
+    merged="$(mktemp "${sbom}.merged.XXXXXX")" || return 1
+    trap 'if [ -n "$container" ]; then docker rm -v "$container" >/dev/null; fi; rm -f "$merged"' EXIT
+    docker pull --platform "$platform" "$image" >/dev/null || return 1
+    container="$(docker create --platform "$platform" "$image")" || return 1
+    docker export "$container" | python3 "$helper_dir/merge-image-inventory.py" "$sbom" > "$merged" || return 1
+    mv "$merged" "$sbom"
+  )
+}
+
 cosign_attest_sbom() {
   local image="$1" platform="$2" bin="${3:-}"
-  local sbom serial envelopes
+  local sbom serial envelopes subject_digest=""
 
   if [ -z "$image" ] || [ -z "$platform" ]; then
     echo "ERROR: cosign_attest_sbom requires <image> <platform>." >&2
@@ -216,6 +232,12 @@ cosign_attest_sbom() {
 
   # Check the SBOM BEFORE attesting: a junk predicate that reaches `cosign attest` is
   # permanent — the envelope cannot be un-pushed, only outlived by the next real build.
+  if [ "${COSIGN_EMBEDDED_INVENTORY:-false}" = true ]; then
+    if ! supplement_image_inventory "$image" "$platform" "$sbom"; then
+      echo "ERROR: Could not verify packaged libraries for the image inventory." >&2
+      return 1
+    fi
+  fi
   serial="$(assert_cyclonedx_sbom "$sbom")" || return 1
 
   echo "==> cosign attest (cyclonedx) ${image}"
@@ -234,18 +256,16 @@ cosign_attest_sbom() {
     return 1
   fi
 
-  # …and do not trust that a PASS is about this run. verify-attestation prints every
-  # envelope that verified, one JSON line each, and exits 0 if ANY of them did; since
-  # `attest` appends, an older good envelope covers for a new bad one. Require the
-  # serialNumber of the SBOM just generated to appear among them. `try … catch empty`
-  # keeps a pre-existing undecodable envelope from failing the run on someone else's
-  # behalf — only the absence of OUR serial is fatal.
-  if ! printf '%s\n' "$envelopes" | jq -e -s --arg serial "$serial" \
-       '[ .[] | try (.payload | @base64d | fromjson | .predicate.serialNumber) catch empty ]
-        | index($serial) != null' >/dev/null 2>&1; then
-    echo "ERROR: cosign verify-attestation for ${image} verified no envelope carrying this" >&2
-    echo "       run's SBOM (serialNumber=${serial}). The attestation that verified belongs" >&2
-    echo "       to an earlier build — this image's own provenance did not land." >&2
+  # Verify the entire intended predicate, including its fresh serial number.
+  if [[ "$image" =~ @sha256:([0-9a-f]{64})$ ]]; then
+    subject_digest="${BASH_REMATCH[1]}"
+  fi
+  if ! printf '%s\n' "$envelopes" | jq -e -s --slurpfile intended "$sbom" --arg digest "$subject_digest" '
+       any(.[] | if type == "array" then .[] else . end;
+           (try (.payload | @base64d | fromjson | (.predicate == $intended[0] and
+             ($digest == "" or any(.subject[]?; .digest.sha256 == $digest)))) catch false))
+       ' >/dev/null 2>&1; then
+    echo "ERROR: cosign verified no envelope matching this run's complete SBOM." >&2
     return 1
   fi
 
