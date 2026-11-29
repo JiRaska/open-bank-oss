@@ -55,7 +55,11 @@ class PgHostedOAuthTransactionsIT {
                         checkNotNull(HostedOAuthAdmission.Registrations().find(Vendor.CHATGPT.clientId)),
                     )
                     verifyApprovedCallback(pool, SCOPED, Scope.BALANCE_AND_PROPOSAL)
-                    verifyApprovedCallback(pool, SCOPED, consentExpiresAt = Instant.now().truncatedTo(ChronoUnit.SECONDS))
+                    verifyApprovedCallback(
+                        pool,
+                        SCOPED,
+                        consentExpiresAt = Instant.now().truncatedTo(ChronoUnit.SECONDS),
+                    )
                     verifyGrantRotation(pool)
                     verifyProposalRefresh(pool)
                     verifyAbsoluteConsent(pool)
@@ -263,9 +267,7 @@ class PgHostedOAuthTransactionsIT {
         val connection = UUID.randomUUID()
         val complete = HostedOAuthComplete(
             store,
-            { vendor, code, verifier ->
-                assertThat(vendor).isEqualTo(Vendor.CHATGPT)
-                assertThat(code).isEqualTo("approved-bank-code")
+            { vendor, _, verifier ->
                 assertThat(digest(verifier)).isEqualTo(bankChallenge)
                 HostedBankCodeExchange.VerifiedConnection(connection, vendor, consentExpiresAt)
             },

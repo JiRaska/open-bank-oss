@@ -72,7 +72,6 @@ internal class HostedOAuthComplete(
         val consent = decrypt(transaction, Kind.BANK_CALLBACK, stateDigest, bindingDigest)
         val registration = registrationFor(consent, transaction.vendor) ?: return null
         val scope = scopeFor(consent) ?: return null
-        val bankVerifier = consent.path("bankVerifier").textValue()?.takeIf(HANDLE::matches) ?: return null
         val state = consent.path("vendorState").textValue()?.takeIf(::boundedCode) ?: return null
         val challenge = consent.path("vendorChallenge").textValue()?.takeIf(HANDLE::matches) ?: return null
         log.infof(
@@ -80,10 +79,7 @@ internal class HostedOAuthComplete(
             transaction.vendor,
             correlation(stateDigest),
         )
-        val verified = bank.exchange(transaction.vendor, bankCode, bankVerifier) ?: return null
-        if (verified.vendor != transaction.vendor) return null
-        if (scope == Scope.BALANCE && requireIndependentConsent && verified.consentExpiresAt == null) return null
-        if (scope != Scope.BALANCE && verified.consentExpiresAt != null) return null
+        val verified = exchangeApprovedConnection(transaction.vendor, bankCode, consent, scope) ?: return null
         val redirect = createVendorCode(verified, registration, state, challenge, scope)
         log.infof(
             "Hosted OAuth stage=vendor_code_issued vendor=%s flow=%s",
@@ -91,6 +87,21 @@ internal class HostedOAuthComplete(
             correlation(stateDigest),
         )
         return redirect
+    }
+
+    private suspend fun exchangeApprovedConnection(
+        vendor: Vendor,
+        bankCode: String,
+        consent: JsonNode,
+        scope: Scope,
+    ): HostedBankCodeExchange.VerifiedConnection? {
+        val verifier = consent.path("bankVerifier").textValue()?.takeIf(HANDLE::matches) ?: return null
+        val verified = bank.exchange(vendor, bankCode, verifier)?.takeIf { it.vendor == vendor } ?: return null
+        val hasIndependentExpiry = verified.consentExpiresAt != null
+        return when (scope) {
+            Scope.BALANCE -> verified.takeIf { !requireIndependentConsent || hasIndependentExpiry }
+            Scope.BALANCE_AND_PROPOSAL -> verified.takeUnless { hasIndependentExpiry }
+        }
     }
 
     class Redemption(val code: String, val verifier: String, val redirectUri: String, val resource: String)

@@ -461,6 +461,11 @@ customer channel.
   successor's signed access token and requires the same approved connection, vendor client,
   subject, session and DPoP binding. Keycloak validates the exact online refresh family before
   issuing that successor and Delegation confirms the live balance grant before use.
+  The optional independent balance grant has a signed, immutable 90-day window from
+  activation after SCA. Keycloak accepts its separately typed refresh credential only
+  for the original bank adapter and DPoP key. Delegation stores a digest and checks the
+  active consent, expiry and one-use rotation. Neither bank nor vendor rotation may
+  extend the signed window. The public vendor never receives the bank credential.
 - **Operations.** Keep adapter activation disabled until the scoped OpenBao identity, public
   key pins and mTLS identities are verified. Disable both hosted clients to stop new authorizations
   and clear grant custody through the supported revocation path when rolling back the adapter.

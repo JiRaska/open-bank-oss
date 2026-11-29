@@ -458,3 +458,16 @@ exposes approval or execution.
 
 Draft creation uses a separate machine-only store route keyed by the exact active bank connection.
 Approval of the resulting proposal requires the customer signature in the bank app.
+
+### Independent hosted balance consent
+
+The optional balance-only lifecycle records one 90-day deadline on activation after
+mobile SCA. It uses a separate bank-only refresh grant and does not depend on the
+ordinary customer session. Connect and refresh verify the same signed bank identity,
+connection, proof key and deadline. Revocation in OpenBank ends access immediately.
+
+Keep the MCP, Delegation and Keycloak switches off until compatible services and the
+mobile consent disclosure have been verified. Existing connections retain the lifetime
+they were issued with. A new mobile approval is needed to obtain the independent
+lifetime. For rollback, revoke independent grant families through the existing
+connection revocation path before restoring older service code.

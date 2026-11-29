@@ -8,6 +8,8 @@ import com.openbank.mcp.infrastructure.customer.CustomerChannel
 import com.openbank.mcp.infrastructure.customer.DelegationGrantSource
 import com.openbank.mcp.infrastructure.oauth.HostedOAuthAdmission.Vendor
 import io.quarkus.runtime.Startup
+import io.smallrye.config.ConfigMapping
+import io.smallrye.config.WithDefault
 import io.vertx.core.Vertx
 import io.vertx.core.net.PemKeyCertOptions
 import io.vertx.core.net.PemTrustOptions
@@ -15,29 +17,39 @@ import io.vertx.mutiny.pgclient.PgPool
 import jakarta.enterprise.context.ApplicationScoped
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import org.eclipse.microprofile.config.inject.ConfigProperty
 import java.net.http.HttpClient
 import java.nio.file.Path
 import java.time.Clock
 import java.time.Duration
 import java.util.Optional
 
+@ConfigMapping(prefix = "mcp.hosted-oauth")
+internal interface HostedOAuthConfiguration {
+    @WithDefault("disabled")
+    fun vendors(): String
+
+    fun siteFile(): Optional<String>
+
+    @WithDefault("false")
+    fun proposalsEnabled(): Boolean
+
+    @WithDefault("false")
+    fun absoluteLifetimeEnabled(): Boolean
+}
+
 @Startup
 @ApplicationScoped
 internal class HostedOAuthRuntimeProducer(
-    @ConfigProperty(name = "mcp.hosted-oauth.vendors", defaultValue = "disabled") vendors: String,
-    @ConfigProperty(name = "mcp.hosted-oauth.site-file") siteFile: Optional<String>,
-    @ConfigProperty(name = "mcp.hosted-oauth.proposals-enabled", defaultValue = "false")
-    override val proposalsEnabled: Boolean,
-    @ConfigProperty(name = "mcp.hosted-oauth.absolute-lifetime-enabled", defaultValue = "false")
-    private val independentLifetime: Boolean,
+    config: HostedOAuthConfiguration,
     channel: CustomerChannel,
     private val pool: PgPool,
     private val mapper: ObjectMapper,
     private val vertx: Vertx,
     private val authority: DelegationGrantSource,
 ) : HostedOAuthRuntime {
-    override val enabledVendors = HostedOAuthSiteConfiguration.vendors(vendors)
+    override val proposalsEnabled = config.proposalsEnabled()
+    private val independentLifetime = config.absoluteLifetimeEnabled()
+    override val enabledVendors = HostedOAuthSiteConfiguration.vendors(config.vendors())
 
     private val runtime = if (enabledVendors.isEmpty()) {
         null
@@ -45,7 +57,7 @@ internal class HostedOAuthRuntimeProducer(
         check(channel.admission?.allowlist?.resource == HostedOAuthAdmission.BANK_RESOURCE) {
             "Hosted OAuth requires the canonical customer MCP channel"
         }
-        create(HostedOAuthSiteConfiguration.load(Path.of(siteFile.orElseThrow()), mapper), channel)
+        create(HostedOAuthSiteConfiguration.load(Path.of(config.siteFile().orElseThrow()), mapper), channel)
     }
 
     override val start get() = checkNotNull(runtime).start
