@@ -100,3 +100,14 @@ V34) nebo `MCP_CLIENT`, tedy MCP klient třetí strany, kterého zákazník při
 ## Návrhy plateb z hostovaného MCP
 
 Ověřená služba MCP může pro aktivní hostované připojení uložit návrh pouze tehdy, pokud oprávnění pro daný účet zahrnuje návrhy plateb. Opakované požadavky znovu ověřují platnost oprávnění. Zákazník návrh kontroluje a podepisuje v bankovní aplikaci.
+
+## Pevná platnost souhlasu pro čtení zůstatku
+
+Po výslovném zapnutí může vydavatel V2 aktivovat souhlas na 90 dní pro jeden ze dvou
+bankovních adaptérů. Aktivace dál vyžaduje potvrzené SCA a ověření vlastnictví účtů.
+Delegation požaduje vyhrazený rozsah v potvrzené žádosti, odpovídající klíč DPoP a výběr
+pouze s oprávněním číst zůstatky. Připojení i jeho oprávnění k účtům získají stejný
+pevný konec platnosti v jedné transakci. Vydavatel získá čas aktivace a konce platnosti
+v objektu `grantLifetime`. U odvolaného nebo vypršelého připojení nelze potvrdit aktivní
+rodinu tokenů. Příznak `DELEGATION_MCP_HOSTED_ABSOLUTE_LIFETIME_ENABLED` zůstává
+vypnutý do zavedení nezávislého bankovního vydavatele a obnovy pověření.

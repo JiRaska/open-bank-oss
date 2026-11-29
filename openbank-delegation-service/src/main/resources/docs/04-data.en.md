@@ -145,3 +145,14 @@ Delegation stores the digest of a short-lived handoff and its guarded OAuth cont
 ## Hosted MCP payment proposals
 
 The authenticated MCP service can create a PENDING draft for an active hosted connection only when its exact debtor-account grant permits payment proposals. Idempotent replays require live authorization. The customer still reviews and signs in the bank app.
+
+## Absolute hosted balance consent
+
+When explicitly enabled, the V2 issuer can activate a 90-day consent for either dedicated
+bank-hosted adapter after the same consumed SCA and verified account ownership checks.
+Delegation requires the dedicated scope in the approved request, its DPoP key and a selection
+containing only balance grants. The connection and its account grants commit with the same
+absolute deadline. The issuer reads back the activation and expiry timestamps in the
+`grantLifetime` receipt. Expired and revoked connections cannot attest an active family.
+Keep `DELEGATION_MCP_HOSTED_ABSOLUTE_LIFETIME_ENABLED` off until the independent bank
+credential issuer and rotation path are available.

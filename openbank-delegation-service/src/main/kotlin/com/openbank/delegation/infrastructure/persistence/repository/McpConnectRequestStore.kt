@@ -18,8 +18,10 @@ import java.time.OffsetDateTime
 import java.util.UUID
 
 internal const val HOSTED_PAYMENT_PROPOSAL_SCOPE = "mcp:payment:propose"
+internal const val HOSTED_MCP_GRANT_LIFECYCLE = "hosted_read_90d"
 
 /** A PAR reference identifies one connect request for its entire lifetime. */
+
 @ApplicationScoped
 @Suppress("TooManyFunctions") // All stages serialize on the same persisted connect request.
 class McpConnectRequestStore(private val pool: Pool, private val proposals: PaymentProposalRepository) {
@@ -78,19 +80,36 @@ class McpConnectRequestStore(private val pool: Pool, private val proposals: Paym
      * The activation receipt, account grants and their connection links commit together. The
      * existing party-grant outbox is deliberately not used for this distinct grantee class.
      */
-    suspend fun activate(stage: StageBinding, refreshFamilyRef: String): UUID? = pool.withTransaction { connection ->
-        val args = stage.parameters().addString(refreshFamilyRef)
-        val grantee = DelegationGrant.mcpClientGranteeId(stage.binding.clientId)
-        connection.preparedQuery(ACTIVATE).execute(args.addUUID(grantee)).flatMap {
-            connection.preparedQuery(ACTIVATION_RECEIPT)
-                .execute(stage.parameters().addString(refreshFamilyRef))
-        }.map { rows -> rows.firstOrNull()?.getUUID("connection_id") }
-    }.awaitSuspending()
+    data class GrantLifetime(val lifecycle: String, val activatedAtEpochSecond: Long, val expiresAtEpochSecond: Long)
 
-    suspend fun activeFamily(binding: Binding, refreshFamilyRef: String): UUID? = pool.preparedQuery(ACTIVE_FAMILY)
-        .execute(Tuple.of(binding.partyId, binding.clientId, binding.parJkt, refreshFamilyRef))
-        .map { rows -> rows.firstOrNull()?.getUUID("connection_id") }
-        .awaitSuspending()
+    data class ActivationReceipt(
+        val connectionId: UUID,
+        val activatedAtEpochSecond: Long,
+        val expiresAtEpochSecond: Long,
+    ) {
+        fun grantLifetime(): GrantLifetime? =
+            if (expiresAtEpochSecond - activatedAtEpochSecond == HOSTED_LIFETIME_SECONDS) {
+                GrantLifetime(HOSTED_MCP_GRANT_LIFECYCLE, activatedAtEpochSecond, expiresAtEpochSecond)
+            } else {
+                null
+            }
+    }
+
+    suspend fun activate(stage: StageBinding, refreshFamilyRef: String, hostedLifetime: Boolean): ActivationReceipt? =
+        pool.withTransaction { connection ->
+            val args = stage.parameters().addString(refreshFamilyRef)
+            val grantee = DelegationGrant.mcpClientGranteeId(stage.binding.clientId)
+            connection.preparedQuery(ACTIVATE).execute(args.addUUID(grantee).addBoolean(hostedLifetime)).flatMap {
+                connection.preparedQuery(ACTIVATION_RECEIPT)
+                    .execute(stage.parameters().addString(refreshFamilyRef).addBoolean(hostedLifetime))
+            }.map { rows -> rows.firstOrNull()?.activationReceipt() }
+        }.awaitSuspending()
+
+    suspend fun activeFamily(binding: Binding, refreshFamilyRef: String): ActivationReceipt? =
+        pool.preparedQuery(ACTIVE_FAMILY)
+            .execute(Tuple.of(binding.partyId, binding.clientId, binding.parJkt, refreshFamilyRef))
+            .map { rows -> rows.firstOrNull()?.activationReceipt() }
+            .awaitSuspending()
 
     suspend fun revoke(partyId: UUID, connectionId: UUID): Boolean = Panache.withTransaction {
         Panache.getSession().flatMap { session ->
@@ -211,6 +230,12 @@ class McpConnectRequestStore(private val pool: Pool, private val proposals: Paym
         }
     }
 
+    private fun Row.activationReceipt() = ActivationReceipt(
+        getUUID("connection_id"),
+        getOffsetDateTime("activated_at").toEpochSecond(),
+        getOffsetDateTime("grant_valid_until").toEpochSecond(),
+    )
+
     private fun Row.accountSelection(): AccountSelection? = getUUID("account_id")?.let {
         AccountSelection(it, getArrayOfStrings("capabilities").toSet())
     }
@@ -264,6 +289,19 @@ class McpConnectRequestStore(private val pool: Pool, private val proposals: Paym
         getOffsetDateTime("expires_at").isEqual(expected.expiresAt)
 
     private companion object {
+        private const val HOSTED_LIFETIME_SECONDS = 7_776_000L
+        private const val HOSTED_LIFETIME_ELIGIBLE = """
+            client_id IN ('mcp-bank-hosted-chatgpt', 'mcp-bank-hosted-claude')
+            AND par_jkt IS NOT NULL
+            AND 'mcp:hosted:read:90d' = ANY(scopes)
+            AND scopes <@ ARRAY['openid', 'mcp:hosted:read:90d']::text[]
+            AND EXISTS (SELECT 1 FROM mcp_connect_selected_accounts AS a
+                        WHERE a.request_ref = mcp_connect_requests.request_ref)
+            AND NOT EXISTS (SELECT 1 FROM mcp_connect_selected_accounts AS a
+                            WHERE a.request_ref = mcp_connect_requests.request_ref
+                              AND a.capabilities <> ARRAY['ACCOUNT_READ_BALANCES']::text[])
+        """
+
         const val BIND_CHALLENGE = """
             UPDATE mcp_connect_requests AS r
             SET challenge_id = $5, context_sha256 = $6
@@ -292,10 +330,14 @@ class McpConnectRequestStore(private val pool: Pool, private val proposals: Paym
             WITH activated AS (
                 UPDATE mcp_connect_requests
                 SET refresh_family_ref = $8, connection_id = gen_random_uuid(),
-                    activated_at = statement_timestamp(), grant_valid_until = statement_timestamp() + interval '180 days'
+                    activated_at = statement_timestamp(),
+                    grant_valid_until = statement_timestamp() +
+                        CASE WHEN $10 THEN interval '2160 hours' ELSE interval '180 days' END
                 WHERE request_ref = $1 AND party_id = $2 AND client_id = $3 AND par_jkt IS NOT DISTINCT FROM $4
                   AND challenge_id = $5 AND context_sha256 = $6 AND code_binding_ref = $7
                   AND expires_at > statement_timestamp() AND connection_id IS NULL
+                  AND $10 = ('mcp:hosted:read:90d' = ANY(scopes))
+                  AND (NOT $10 OR ($HOSTED_LIFETIME_ELIGIBLE))
                 RETURNING *
             ), selection AS MATERIALIZED (
                 SELECT r.*, a.account_id, a.capabilities, gen_random_uuid() AS grant_id
@@ -319,15 +361,16 @@ class McpConnectRequestStore(private val pool: Pool, private val proposals: Paym
             WHERE a.request_ref = s.request_ref AND a.account_id = s.account_id
         """
         const val ACTIVATION_RECEIPT = """
-            SELECT r.connection_id FROM mcp_connect_requests AS r
+            SELECT r.connection_id, r.activated_at, r.grant_valid_until FROM mcp_connect_requests AS r
             WHERE r.request_ref = $1 AND r.party_id = $2 AND r.client_id = $3 AND r.par_jkt IS NOT DISTINCT FROM $4
               AND r.challenge_id = $5 AND r.context_sha256 = $6 AND r.code_binding_ref = $7
               AND r.refresh_family_ref = $8 AND r.revoked_at IS NULL AND r.grant_valid_until > statement_timestamp()
+              AND $9 = (r.grant_valid_until - r.activated_at = interval '2160 hours')
               AND EXISTS (SELECT 1 FROM mcp_connect_selected_accounts AS a
                           WHERE a.request_ref = r.request_ref AND a.grant_id IS NOT NULL)
         """
         const val ACTIVE_FAMILY = """
-            SELECT connection_id FROM mcp_connect_requests
+            SELECT connection_id, activated_at, grant_valid_until FROM mcp_connect_requests
             WHERE party_id = $1 AND client_id = $2 AND par_jkt IS NOT DISTINCT FROM $3 AND refresh_family_ref = $4
               AND revoked_at IS NULL AND grant_valid_until > statement_timestamp()
         """

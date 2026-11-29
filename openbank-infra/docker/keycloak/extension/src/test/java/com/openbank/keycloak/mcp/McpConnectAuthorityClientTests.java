@@ -161,9 +161,42 @@ public final class McpConnectAuthorityClientTests {
         KeycloakSession unrelatedClient = tokenPolicySession(null);
         McpConnectTokenPolicy.authorizationCode(unrelatedClient, null);
         McpConnectTokenPolicy.refresh(unrelatedClient, null);
+        verifyHostedReadReceipt(challenge, codeRef, family);
         verifySignedAccessToken(activation.connectionId());
         nativeHandoffContract();
         System.out.println("MCP connect authority: activation, default denial and signed access-token connection binding passed");
+    }
+
+    private static void verifyHostedReadReceipt(McpConnectAuthorityClient.Challenge challenge, String codeReference,
+                                                McpConnectAuthorityClient.FamilyReference family) throws Exception {
+        var base = McpConnectContext.of("mcp-bank-hosted-chatgpt", "https://mcp.test/oauth/hosted/callback",
+                "https://mcp.test/customer/mcp", "openid mcp:hosted:read:90d",
+                "urn:ietf:params:oauth:request_uri:synthetic-par", EXPIRY);
+        var request = new McpConnectAuthorityClient.Request(base, PARTY, KEY);
+        var active = new LinkedHashMap<String, Object>(request.registration());
+        active.putAll(challenge.binding(request));
+        active.put("status", "ACTIVE");
+        active.put("codeBindingRef", codeReference);
+        active.put("refreshFamilyRef", family.value());
+        active.put("connectionId", "4d1f6c04-ad1d-4c45-a7f5-846e88d584af");
+        active.put("grantLifetime", Map.of("lifecycle", "hosted_read_90d",
+                "activatedAtEpochSecond", 1_800_000_000L, "expiresAtEpochSecond", 1_807_776_000L));
+        var transport = new Transport(List.of(new Reply(200, active), new Reply(200, active)));
+        var client = new McpConnectAuthorityClient("https://connect.test/", transport);
+        var stage = new McpConnectAuthorityClient.Stage(request, challenge, codeReference);
+        var first = client.activateHostedRead(stage, family);
+        var later = client.activeHostedReadFamily(PARTY, base.clientId(), KEY, family);
+        require(first.equals(later) && first.lifetime().expiresAt() - first.lifetime().activatedAt() == 7_776_000,
+                "hosted authority reads back the same immutable receipt");
+        require(transport.paths.equals(List.of(INTERNAL + "-v2/" + request.reference() + "/activate",
+                INTERNAL + "-v2/family-status")), "hosted lifecycle uses exact v2 routes");
+        require("hosted_read_90d".equals(((Map<?, ?>) transport.posted.getFirst()).get("lifecycle")),
+                "hosted activation is explicit");
+
+        active.put("grantLifetime", Map.of("lifecycle", "hosted_read_90d",
+                "activatedAtEpochSecond", 1_800_000_001L, "expiresAtEpochSecond", 1_807_776_000L));
+        var bad = new McpConnectAuthorityClient("https://connect.test/", new Transport(List.of(new Reply(200, active))));
+        refuse(() -> bad.activateHostedRead(stage, family), "shortened lifetime must not be attested");
     }
 
     private static void verifySignedAccessToken(UUID connection) throws Exception {

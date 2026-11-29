@@ -17,7 +17,8 @@ info:
   # on top of main's 1.33.0 (#16793, mcp-client resolve).
   # 1.39 -> 1.40: additive internal native MCP handoff protocol, disabled by default.
   # 1.40 -> 1.41: additive machine-only draft create for hosted MCP connections.
-  version: 1.41.0
+  # 1.41 -> 1.42: additive issuer contract for absolute hosted balance consent.
+  version: 1.42.0
 servers:
   - url: http://localhost:8126
 tags:
@@ -2533,6 +2534,7 @@ components:
           required: [refreshFamilyRef]
           properties:
             refreshFamilyRef: { type: string, pattern: '^[0-9a-f]{64}$' }
+            lifecycle: { type: string, enum: [hosted_read_90d] }
     McpConnectIssuerCodeLookupV2:
       allOf:
         - $ref: '#/components/schemas/McpConnectIssuerBindingV2'
@@ -2570,6 +2572,14 @@ components:
         connectionId: { type: string, format: uuid }
         status: { type: string, enum: [PENDING_SELECTION, SELECTED, CHALLENGE_BOUND, APPROVED_AWAITING_FAMILY, ACTIVE] }
         accounts: { type: array, items: { $ref: '#/components/schemas/McpConnectAccountSelection' } }
+        grantLifetime:
+          type: object
+          description: Absolute lifetime of an active bank-hosted balance consent, in epoch seconds.
+          required: [lifecycle, activatedAtEpochSecond, expiresAtEpochSecond]
+          properties:
+            lifecycle: { type: string, enum: [hosted_read_90d] }
+            activatedAtEpochSecond: { type: integer, format: int64 }
+            expiresAtEpochSecond: { type: integer, format: int64 }
     McpConnection:
       type: object
       required: [connectionId, partyId, clientId, resource, expiresAtEpochSecond, status, accounts]

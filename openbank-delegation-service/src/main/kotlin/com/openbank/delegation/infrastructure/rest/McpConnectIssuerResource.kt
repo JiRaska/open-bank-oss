@@ -9,6 +9,7 @@ import com.openbank.delegation.application.port.out.ResourceOwnershipClient
 import com.openbank.delegation.domain.model.DelegationGrant
 import com.openbank.delegation.domain.model.DelegationResourceType
 import com.openbank.delegation.infrastructure.client.McpConnectScaReceiptClient
+import com.openbank.delegation.infrastructure.persistence.repository.HOSTED_MCP_GRANT_LIFECYCLE
 import com.openbank.delegation.infrastructure.persistence.repository.McpConnectRequestStore
 import com.openbank.libs.authz.Authorize
 import com.openbank.libs.authz.ServiceAccountIdentity
@@ -47,6 +48,8 @@ class McpConnectIssuerResource(
     @RestClient private val sca: McpConnectScaReceiptClient,
     @ConfigProperty(name = "openbank.delegation.mcp-connect-enabled", defaultValue = "false")
     private val enabled: Boolean,
+    @ConfigProperty(name = "openbank.delegation.mcp-hosted-absolute-lifetime-enabled", defaultValue = "false")
+    private val hostedLifetimeEnabled: Boolean,
     @ConfigProperty(name = "quarkus.rest-client.mcp-connect-sca-receipt.url")
     scaReceiptOrigin: URI,
 ) {
@@ -286,6 +289,7 @@ class McpConnectIssuerResource(
         require(includeHosted || body?.parJkt != null) { "legacy MCP issuer requests require DPoP" }
         requireMcpConnectIdempotencyKey(idempotencyKey, requestRef)
         val link = requireNotNull(body) { "refresh family is required" }
+        checkHostedLifetime(link.lifecycle, includeHosted)
         val family = requireNotNull(link.refreshFamilyRef) { "refresh family is required" }
         require(REQUEST_REF.matches(family)) { "invalid refresh family" }
         val review = find(requestRef, link.binding())
@@ -294,12 +298,19 @@ class McpConnectIssuerResource(
             val verdict = ownership.verifyOwnership(link.partyId, DelegationResourceType.ACCOUNT, account.accountId)
             if (verdict != OwnershipVerdict.OWNED) throw ForbiddenException("account ownership is unavailable")
         }
-        val connectionId = store.activate(stage, family) ?: throw conflict()
+        val receipt = store.activate(stage, family, link.lifecycle != null) ?: throw conflict()
         return stagedEnvelope(review, stage) + mapOf(
             "status" to "ACTIVE",
             "refreshFamilyRef" to family,
-            "connectionId" to connectionId,
-        )
+            "connectionId" to receipt.connectionId,
+        ) + (receipt.grantLifetime()?.let { mapOf("grantLifetime" to it) } ?: emptyMap())
+    }
+
+    private fun checkHostedLifetime(lifecycle: String?, includeHosted: Boolean) {
+        require(lifecycle == null || includeHosted && lifecycle == HOSTED_MCP_GRANT_LIFECYCLE) {
+            "unsupported MCP grant lifecycle"
+        }
+        if (lifecycle != null && !hostedLifetimeEnabled) throw NotFoundException()
     }
 
     @POST
@@ -332,15 +343,17 @@ class McpConnectIssuerResource(
         requireMcpConnectIdempotencyKey(idempotencyKey, lookup.refreshFamilyRef)
         require(REQUEST_REF.matches(lookup.refreshFamilyRef)) { "invalid refresh family" }
         val binding = McpConnectRequestStore.Binding(lookup.partyId, lookup.clientId, lookup.parJkt)
-        val connectionId = store.activeFamily(binding, lookup.refreshFamilyRef) ?: throw NotFoundException()
+        val receipt = store.activeFamily(binding, lookup.refreshFamilyRef) ?: throw NotFoundException()
+        val grantLifetime = receipt.grantLifetime()
+        if (grantLifetime != null && (!includeHosted || !hostedLifetimeEnabled)) throw NotFoundException()
         return mapOf(
             "status" to "ACTIVE",
             "partyId" to lookup.partyId,
             "clientId" to lookup.clientId,
             "parJkt" to lookup.parJkt,
             "refreshFamilyRef" to lookup.refreshFamilyRef,
-            "connectionId" to connectionId,
-        )
+            "connectionId" to receipt.connectionId,
+        ) + (grantLifetime?.let { mapOf("grantLifetime" to it) } ?: emptyMap())
     }
 
     private fun stagedEnvelope(
@@ -496,6 +509,7 @@ class McpConnectIssuerResource(
         val contextSha256: String,
         val codeBindingRef: String,
         val refreshFamilyRef: String? = null,
+        val lifecycle: String? = null,
     ) {
         fun binding() = McpConnectRequestStore.Binding(partyId, clientId, parJkt)
     }
