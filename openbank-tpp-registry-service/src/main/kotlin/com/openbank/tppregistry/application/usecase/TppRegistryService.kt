@@ -4,6 +4,8 @@
 
 package com.openbank.tppregistry.application.usecase
 
+import com.openbank.libs.domain.error.Conflict
+import com.openbank.libs.domain.error.NotFound
 import com.openbank.tppregistry.application.port.`in`.*
 import com.openbank.tppregistry.application.port.out.TppRepository
 import com.openbank.tppregistry.domain.model.*
@@ -17,8 +19,20 @@ import java.time.OffsetDateTime
 import java.util.UUID
 
 class ConsentNotFoundException(msg: String) : RuntimeException(msg)
-class TppNotFoundException(msg: String) : RuntimeException(msg)
-class TppAlreadyExistsException(msg: String) : RuntimeException(msg)
+class TppNotFoundException(msg: String) :
+    NotFound(
+        clientMessage = msg,
+        errorCode = TppRegistryErrorCode.TPP_NOT_FOUND,
+        legacyError = "NOT_FOUND",
+    )
+
+class TppAlreadyExistsException(msg: String) :
+    Conflict(
+        clientMessage = msg,
+        errorCode = TppRegistryErrorCode.TPP_ALREADY_EXISTS,
+        legacyError = "CONFLICT",
+    )
+
 class EbaSyncUnavailableException : RuntimeException("EBA sync temporarily unavailable")
 
 @ApplicationScoped

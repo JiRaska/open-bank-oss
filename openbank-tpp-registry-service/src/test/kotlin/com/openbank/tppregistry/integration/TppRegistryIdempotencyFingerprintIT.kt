@@ -21,6 +21,8 @@ import io.restassured.module.kotlin.extensions.Then
 import io.restassured.module.kotlin.extensions.When
 import jakarta.inject.Inject
 import org.assertj.core.api.Assertions.assertThat
+import org.hamcrest.Matchers.equalTo
+import org.hamcrest.Matchers.notNullValue
 import org.junit.jupiter.api.Test
 import java.util.UUID
 import javax.sql.DataSource
@@ -150,7 +152,18 @@ class TppRegistryIdempotencyFingerprintIT {
             post("/api/v1/tpp-registry")
         } Then {
             statusCode(409)
-            body("error", org.hamcrest.Matchers.equalTo("CONFLICT"))
+            body("error", equalTo("CONFLICT"))
+            body("message", equalTo("TPP $tppId already registered"))
+            body("code", equalTo("TPP_ALREADY_EXISTS"))
+            body("type", equalTo("urn:openbank:error:tpp-already-exists"))
+            body("title", equalTo("The third party provider is already registered"))
+            body("status", equalTo(409))
+            body("detail", equalTo("TPP $tppId already registered"))
+            body("retryable", equalTo(false))
+            body("instance", notNullValue())
+            body("correlationId", notNullValue())
+            body("traceId", notNullValue())
+            body("timestamp", notNullValue())
         }
 
         // If release() had NOT run, this identical retry would hit the still-held in-flight
@@ -165,7 +178,10 @@ class TppRegistryIdempotencyFingerprintIT {
             post("/api/v1/tpp-registry")
         } Then {
             statusCode(409)
-            body("error", org.hamcrest.Matchers.equalTo("CONFLICT"))
+            body("error", equalTo("CONFLICT"))
+            body("message", equalTo("TPP $tppId already registered"))
+            body("code", equalTo("TPP_ALREADY_EXISTS"))
+            body("detail", equalTo("TPP $tppId already registered"))
         }
     }
 

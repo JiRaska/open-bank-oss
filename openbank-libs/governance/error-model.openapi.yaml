@@ -51,6 +51,8 @@ components:
           - PRODUCT_NOT_FOUND
           - RATE_LIMIT_EXCEEDED
           - SERVICE_UNAVAILABLE
+          - TPP_ALREADY_EXISTS
+          - TPP_NOT_FOUND
           - UNAUTHORIZED
           - VALIDATION_ERROR
         correlationId: *id001

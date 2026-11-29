@@ -9,12 +9,16 @@ import io.quarkus.test.common.QuarkusTestResource
 import io.quarkus.test.common.QuarkusTestResourceLifecycleManager
 import io.quarkus.test.common.ResourceArg
 import io.quarkus.test.junit.QuarkusTest
+import io.quarkus.test.security.TestSecurity
 import io.restassured.module.kotlin.extensions.Given
 import io.restassured.module.kotlin.extensions.Then
 import io.restassured.module.kotlin.extensions.When
 import io.smallrye.reactive.messaging.memory.InMemoryConnector
 import org.assertj.core.api.Assertions.assertThat
+import org.hamcrest.Matchers.equalTo
+import org.hamcrest.Matchers.notNullValue
 import org.junit.jupiter.api.Test
+import java.util.UUID
 
 /**
  * Boot smoke test guarding the "released-but-never-booted" defect class.
@@ -53,5 +57,27 @@ class TppRegistryBootSmokeIT {
     fun `the service-info endpoint answers on the configured HTTP port`() {
         val body = (Given { this } When { get("/api/v1/info") } Then { statusCode(200) }).extract().body().asString()
         assertThat(body).contains("openbank-tpp-registry-service")
+    }
+
+    @Test
+    @TestSecurity(user = "error-it", roles = ["ROLE_API"])
+    fun `missing TPP preserves the legacy body and adds the typed error contract`() {
+        val tppId = "CZ-CNB-MISSING-${UUID.randomUUID().toString().take(8)}"
+
+        Given { this } When { get("/api/v1/tpp-registry/$tppId") } Then {
+            statusCode(404)
+            body("error", equalTo("NOT_FOUND"))
+            body("message", equalTo("TPP $tppId not found"))
+            body("code", equalTo("TPP_NOT_FOUND"))
+            body("type", equalTo("urn:openbank:error:tpp-not-found"))
+            body("title", equalTo("The third party provider does not exist"))
+            body("status", equalTo(404))
+            body("detail", equalTo("TPP $tppId not found"))
+            body("retryable", equalTo(false))
+            body("instance", notNullValue())
+            body("correlationId", notNullValue())
+            body("traceId", notNullValue())
+            body("timestamp", notNullValue())
+        }
     }
 }
