@@ -166,7 +166,7 @@ def parse_customer_registry(text: str, proposer_text: str) -> dict[str, dict]:
             raise ValueError("expected one customer registry definition: " + " ".join(marker))
         return points[0]
 
-    proposal_start = find(kotlin_tokens("private fun proposeSchema(): Map<String, Any> ="))
+    proposal_start = find(kotlin_tokens("fun proposeSchema(): Map<String, Any> ="))
     proposal = call_at(tokens, proposal_start, "schema")
     tool_start = find(kotlin_tokens("private val tools: Map<String, Tool> ="))
     tool_list = call_at(tokens, tool_start, "listOf")

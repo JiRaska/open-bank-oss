@@ -105,11 +105,7 @@ internal class HostedMcpDispatch(
         if (method == "tools/call") {
             if (proposalsEnabled && request.path("params").path("name").textValue() == PROPOSE_PAYMENT) {
                 if (vendor != Vendor.CHATGPT) return Outcome.Refused.INSUFFICIENT_SCOPE
-                val id = request.get("id")
-                if (id == null || (!id.isTextual && !id.isIntegralNumber) || McpInputBounds.containsNul(request)) {
-                    return Outcome.Refused.INVALID_REQUEST
-                }
-                return Outcome.ProposalScopeRequired(id)
+                return proposalScopeRequired(request)
             }
             log.info("Hosted MCP refused category=TOOL_OUTSIDE_SCOPE")
             return Outcome.Refused.OUTSIDE_SCOPE
@@ -175,4 +171,11 @@ internal class HostedMcpDispatch(
         descriptor.putObject("_meta").set<JsonNode>("securitySchemes", schemes.deepCopy())
         return descriptor
     }
+}
+
+private fun proposalScopeRequired(request: JsonNode): HostedMcpDispatch.Outcome {
+    val id = request.get("id")?.takeIf { it.isTextual || it.isIntegralNumber }
+        ?: return HostedMcpDispatch.Outcome.Refused.INVALID_REQUEST
+    if (McpInputBounds.containsNul(request)) return HostedMcpDispatch.Outcome.Refused.INVALID_REQUEST
+    return HostedMcpDispatch.Outcome.ProposalScopeRequired(id)
 }
