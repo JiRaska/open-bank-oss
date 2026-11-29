@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.23.1](https://github.com/JiRaska/open-bank-oss/compare/mcp-service-v0.23.0...mcp-service-v0.23.1) (2026-11-29)
+
+
+### Bug Fixes
+
+* **mcp-service:** advertise hosted payment proposal scope ([#17609](https://github.com/JiRaska/open-bank-oss/issues/17609)) ([178f2ed](https://github.com/JiRaska/open-bank-oss/commit/178f2ede488ed0cb290d035747f6c26a44577f75))
+
 ## [0.23.0](https://github.com/JiRaska/open-bank-oss/compare/mcp-service-v0.22.4...mcp-service-v0.23.0) (2026-11-29)
 
 
