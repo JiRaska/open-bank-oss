@@ -248,6 +248,7 @@ paths:
                     type: array
                     items: { type: string }
                   scopes_supported:
+                    description: Includes the payment proposal scope when hosted proposals are enabled.
                     type: array
                     items: { type: string }
         "404": { description: Hosted OAuth unavailable }
