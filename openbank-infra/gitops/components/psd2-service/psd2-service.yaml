@@ -38,7 +38,7 @@ spec:
         seccompProfile: {type: RuntimeDefault}
       containers:
         - name: psd2-service
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-psd2-service:sandbox-4351e46e@sha256:0ad8ee0abddb7b73861df2742d676261d97165e9efae0f0e5a054aa26ef1acbe
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-psd2-service:sandbox-a96f2cae@sha256:76e87335dc88f074bdff1d25e3bdac72a3512f0b7b5cf5d8e306ca2d711e489b
           imagePullPolicy: IfNotPresent
           ports:
             - {name: http, containerPort: 8107}
