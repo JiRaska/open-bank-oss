@@ -436,3 +436,11 @@ Before rolling back to an older release, remove the scoped site registration. Th
 `scoped_client_id` database field remains in place. Tokens issued for the scoped client use a
 separate format that the older runtime refuses. Re-enable the same registration to preserve its
 unexpired sessions, or revoke the associated connections before changing the registration.
+
+
+### Balance-only account selection
+
+For a bound connection with balance permission, `list_accounts` returns the approved account IDs that
+`get_balance` accepts. A balance-only grant exposes only that ID and the available balance tool.
+The list neither reads account details nor requests a downstream token. The PDP authorizes the balance
+selector separately from account-detail listing. Each balance read still requires its own active grant.

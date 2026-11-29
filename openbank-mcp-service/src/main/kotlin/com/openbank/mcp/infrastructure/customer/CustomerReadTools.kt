@@ -90,7 +90,7 @@ class CustomerReadTools @Inject constructor(
         Tool(
             ToolDefinition(
                 name = LIST_ACCOUNTS,
-                description = "List the accounts you have shared with this assistant.",
+                description = "List the account IDs shared with this assistant. Call this before asking for a balance.",
                 inputSchema = schema(emptyMap(), emptyList()),
                 service = "openbank-delegation-service",
             ),
@@ -100,7 +100,7 @@ class CustomerReadTools @Inject constructor(
         Tool(
             ToolDefinition(
                 name = GET_BALANCE,
-                description = "Get the balance of an account you have shared for balance reading.",
+                description = "Get the balance for an account ID returned by list_accounts.",
                 inputSchema = schema(mapOf(ACCOUNT_ID to uuidProp()), listOf(ACCOUNT_ID)),
                 service = "openbank-balance-service",
             ),
@@ -142,10 +142,17 @@ class CustomerReadTools @Inject constructor(
     ).associateBy { it.definition.name }
 
     /** Tools whose capability at least one active grant carries. No grant ⇒ no tools. */
-    fun list(grants: List<CustomerGrant>, connectionBound: Boolean = false): List<ToolDefinition> =
-        tools.values.filter { t ->
-            toolAvailable(t.definition.name, connectionBound) && grants.any { it.allows(t.capability) }
+    fun list(grants: List<CustomerGrant>, connectionBound: Boolean = false): List<ToolDefinition> {
+        val balanceDiscoveryEnabled = connectionBound && boundBalance?.enabled == true
+        return tools.values.filter { tool ->
+            val name = tool.definition.name
+            val granted = grants.any { grant ->
+                val balanceSelector = name == LIST_ACCOUNTS && grant.balanceSelector(balanceDiscoveryEnabled)
+                grant.allows(tool.capability) || balanceSelector
+            }
+            toolAvailable(name, connectionBound) && granted
         }.map { it.definition }
+    }
 
     val totalTools: Int get() = tools.size
 
@@ -158,18 +165,41 @@ class CustomerReadTools @Inject constructor(
         if (!toolAvailable(tool, connectionBound)) {
             return Outcome.Refused("tool not available for an MCP connection", capability)
         }
-        if (tool == LIST_ACCOUNTS) {
-            val shared = grants.filter { it.allows(capability) }
-            if (shared.isEmpty()) return Outcome.Refused("no active grant carries $capability", capability)
-            policy(spec, caller, shared.flatMap { it.capabilities }.toSet())?.let { return it }
-            return Outcome.Allowed(render(accounts(shared, connectionBound)), capability, null)
-        }
+        if (tool == LIST_ACCOUNTS) return listAccounts(spec, caller, grants, connectionBound)
         if (tool == PROPOSE_PAYMENT) return propose(spec, arguments, caller, grants)
         val read = readOf(tool, arguments) ?: return Outcome.Refused("invalid arguments", capability)
         val grant = grants.firstOrNull { it.accountId == read.accountId && it.allows(capability) }
             ?: return Outcome.Refused("account is not shared with this client for $capability", capability)
         policy(spec, caller, grant.capabilities)?.let { return it }
         return exchangeAndRead(read, caller, capability, grant)
+    }
+
+    private fun listAccounts(
+        spec: Tool,
+        caller: Caller,
+        grants: List<CustomerGrant>,
+        connectionBound: Boolean,
+    ): Outcome {
+        val detailed = grants.filter { it.allows(spec.capability) }
+        // Connect V2 creates one grant per selected account, with all of its approved capabilities.
+        val detailedIds = detailed.mapTo(mutableSetOf()) { it.accountId }
+        val balanceDiscoveryEnabled = connectionBound && boundBalance?.enabled == true
+        val balanceOnly = grants.filter { it.accountId !in detailedIds && it.balanceSelector(balanceDiscoveryEnabled) }
+        if (detailed.isEmpty() && balanceOnly.isEmpty()) {
+            return Outcome.Refused("no active grant carries ${spec.capability}", spec.capability)
+        }
+        if (detailed.isNotEmpty()) {
+            policy(spec, caller, detailed.flatMap { it.capabilities }.toSet())?.let { return it }
+        }
+        if (balanceOnly.isNotEmpty()) {
+            val balance = tools.getValue(GET_BALANCE)
+            policy(balance, caller, setOf(balance.capability), BALANCE_ACCOUNT_DISCOVERY)?.let { return it }
+        }
+        val capability = if (detailed.isEmpty()) CustomerCapabilities.READ_BALANCES else spec.capability
+        val accounts = accountSelectors(mapper, detailed, balanceOnly) { grant ->
+            list(listOf(grant), connectionBound).map { it.name }
+        }
+        return Outcome.Allowed(render(accounts), capability, null)
     }
 
     private fun toolAvailable(tool: String, connectionBound: Boolean): Boolean {
@@ -232,14 +262,19 @@ class CustomerReadTools @Inject constructor(
      * error is a refusal. Returns null when allowed.
      */
     @Suppress("TooGenericExceptionCaught") // a PDP transport error of any type must fail closed
-    private fun policy(tool: Tool, caller: Caller, granted: Set<String>): Outcome? {
+    private fun policy(
+        tool: Tool,
+        caller: Caller,
+        granted: Set<String>,
+        policyTool: String = tool.definition.name,
+    ): Outcome? {
         val query = AuthzQuery(
             principal = Principal(id = caller.subject, type = HUMAN, roles = emptyList(), serviceAccount = false),
             action = tool.action,
             attributes = mapOf(
                 "channel" to CustomerChannelAdmission.PDP_CHANNEL,
                 "client" to caller.clientId,
-                "tool" to tool.definition.name,
+                "tool" to policyTool,
                 "grantedCapabilities" to granted.sorted(),
             ),
         )
@@ -310,19 +345,6 @@ class CustomerReadTools @Inject constructor(
         return Outcome.Allowed(render(body), capability, grant.grantId)
     }
 
-    private fun accounts(grants: List<CustomerGrant>, connectionBound: Boolean): JsonNode {
-        val root = mapper.createObjectNode()
-        val list = root.putArray("accounts")
-        grants.forEach { g ->
-            val entry = list.addObject().put(ACCOUNT_ID, g.accountId.toString())
-            val names = entry.putArray("tools")
-            list(listOf(g), connectionBound).forEach { tool ->
-                if (tool.name != LIST_ACCOUNTS) names.add(tool.name)
-            }
-        }
-        return root
-    }
-
     private fun render(result: JsonNode): ToolCallResult {
         val masked = mapper.writeValueAsString(masker.mask(result))
         return ToolCallResult(listOf(ToolContent(text = McpUntrustedData.wrap(masked))))
@@ -330,6 +352,7 @@ class CustomerReadTools @Inject constructor(
 
     companion object {
         private const val HUMAN = "HUMAN"
+        private const val BALANCE_ACCOUNT_DISCOVERY = "list_balance_accounts"
         const val LIST_ACCOUNTS = "list_accounts"
         const val GET_BALANCE = "get_balance"
         const val LIST_TRANSACTIONS = "list_transactions"
@@ -338,7 +361,6 @@ class CustomerReadTools @Inject constructor(
         /** The staff registry's action name for the same tool (`McpToolRegistry`), on this channel too. */
         const val PROPOSE_ACTION = "propose.payment"
 
-        private const val ACCOUNT_ID = "accountId"
         const val UUID_PATTERN = "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
     }
 }
@@ -349,9 +371,33 @@ private fun uuidProp() = mapOf(
     "description" to "accountId from list_accounts",
 )
 
+private const val ACCOUNT_ID = "accountId"
+
 private val ACCOUNT_UUID_SHAPE = Regex(CustomerReadTools.UUID_PATTERN)
 
-private fun accountIdOf(arguments: JsonNode): UUID? = arguments.path("accountId")
+private fun accountSelectors(
+    mapper: ObjectMapper,
+    detailed: List<CustomerGrant>,
+    balanceOnly: List<CustomerGrant>,
+    availableTools: (CustomerGrant) -> List<String>,
+): JsonNode {
+    val root = mapper.createObjectNode()
+    val accounts = root.putArray("accounts")
+    detailed.forEach { grant ->
+        val names = accounts.addObject().put(ACCOUNT_ID, grant.accountId.toString()).putArray("tools")
+        availableTools(grant).filterNot { it == CustomerReadTools.LIST_ACCOUNTS }.forEach(names::add)
+    }
+    balanceOnly.distinctBy { it.accountId }.forEach { grant ->
+        accounts.addObject().put(ACCOUNT_ID, grant.accountId.toString())
+            .putArray("tools").add(CustomerReadTools.GET_BALANCE)
+    }
+    return root
+}
+
+private fun CustomerGrant.balanceSelector(discoveryEnabled: Boolean): Boolean =
+    discoveryEnabled && allows(CustomerCapabilities.READ_BALANCES)
+
+private fun accountIdOf(arguments: JsonNode): UUID? = arguments.path(ACCOUNT_ID)
     .takeIf { it.isTextual && ACCOUNT_UUID_SHAPE.matches(it.asText()) }
     ?.let { UUID.fromString(it.asText()) }
 
