@@ -89,6 +89,9 @@ spec:
               kubernetes.io/metadata.name: engagement
         - namespaceSelector:
             matchLabels:
+              kubernetes.io/metadata.name: flaky-test-hunter
+        - namespaceSelector:
+            matchLabels:
               kubernetes.io/metadata.name: fraud
         - namespaceSelector:
             matchLabels:
