@@ -42,6 +42,8 @@ components:
           - FORBIDDEN
           - IDEMPOTENCY_KEY_REUSED
           - IDEMPOTENCY_REQUEST_IN_PROGRESS
+          - INCENTIVE_CONFLICT
+          - INCENTIVE_NOT_FOUND
           - INTERNAL_ERROR
           - NOT_FOUND
           - POLICY_DECISION_POINT_UNAVAILABLE

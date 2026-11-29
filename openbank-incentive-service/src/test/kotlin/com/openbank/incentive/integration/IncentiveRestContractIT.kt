@@ -37,6 +37,7 @@ import org.hamcrest.Matchers.equalTo
 import org.hamcrest.Matchers.hasItem
 import org.hamcrest.Matchers.hasKey
 import org.hamcrest.Matchers.not
+import org.hamcrest.Matchers.notNullValue
 import org.junit.jupiter.api.Test
 import java.nio.charset.StandardCharsets
 import java.time.Duration
@@ -118,7 +119,21 @@ class IncentiveRestContractIT {
 
         Given { contentType("application/json") }
             .When { post("/api/v1/incentives/offers/$offerId/publish") }
-            .Then { statusCode(409) }
+            .Then {
+                statusCode(409)
+                body("error", equalTo("offer is not pending approval"))
+                body("code", equalTo("INCENTIVE_CONFLICT"))
+                body("type", equalTo("urn:openbank:error:incentive-conflict"))
+                body("title", equalTo("The incentive request conflicts with the current state"))
+                body("status", equalTo(409))
+                body("detail", equalTo("offer is not pending approval"))
+                body("message", equalTo("offer is not pending approval"))
+                body("retryable", equalTo(false))
+                body("instance", notNullValue())
+                body("correlationId", notNullValue())
+                body("traceId", notNullValue())
+                body("timestamp", notNullValue())
+            }
         assertThat(meterRegistry.counter("openbank.incentive.offers.published").count())
             .isEqualTo(publicationsBefore)
 
@@ -266,6 +281,18 @@ class IncentiveRestContractIT {
             post("/api/v1/customer-incentives/offers/${java.util.UUID.randomUUID()}/reservations")
         } Then {
             statusCode(404)
+            body("error", equalTo("offer not found"))
+            body("code", equalTo("INCENTIVE_NOT_FOUND"))
+            body("type", equalTo("urn:openbank:error:incentive-not-found"))
+            body("title", equalTo("The incentive resource does not exist"))
+            body("status", equalTo(404))
+            body("detail", equalTo("offer not found"))
+            body("message", equalTo("offer not found"))
+            body("retryable", equalTo(false))
+            body("instance", notNullValue())
+            body("correlationId", notNullValue())
+            body("traceId", notNullValue())
+            body("timestamp", notNullValue())
         }
 
         assertThat(string("select party_ref from promo_reservation where id = '$attributedId'"))

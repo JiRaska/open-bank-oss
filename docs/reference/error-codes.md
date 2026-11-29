@@ -16,6 +16,8 @@ published semantics. Owners name the modules and enums that currently declare ea
 | `FORBIDDEN` | `FORBIDDEN` | false | The caller is not allowed to do this | openbank-libs-domain.PlatformErrorCode |
 | `IDEMPOTENCY_KEY_REUSED` | `CONFLICT` | false | The idempotency key was used for a different request | openbank-libs-domain.PlatformErrorCode |
 | `IDEMPOTENCY_REQUEST_IN_PROGRESS` | `CONFLICT` | true | A request with this idempotency key is still being processed | openbank-libs-domain.PlatformErrorCode |
+| `INCENTIVE_CONFLICT` | `CONFLICT` | false | The incentive request conflicts with the current state | openbank-incentive-service.IncentiveErrorCode |
+| `INCENTIVE_NOT_FOUND` | `NOT_FOUND` | false | The incentive resource does not exist | openbank-incentive-service.IncentiveErrorCode |
 | `INTERNAL_ERROR` | `INTERNAL` | false | An unexpected error occurred | openbank-libs-domain.PlatformErrorCode |
 | `NOT_FOUND` | `NOT_FOUND` | false | The resource does not exist | openbank-libs-domain.PlatformErrorCode |
 | `POLICY_DECISION_POINT_UNAVAILABLE` | `UNAVAILABLE` | true | Authorization is temporarily unavailable | openbank-libs-domain.PlatformErrorCode |
