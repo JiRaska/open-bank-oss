@@ -65,10 +65,12 @@ class GitHubProposalAdapterTest {
         override fun close() = Unit
     }
     private val adapterLogger = Logger.getLogger(GitHubProposalAdapter::class.java.name)
+    private var previousLogLevel: Level? = null
     private val failureBody = """{"message":"Bad credentials","debug":"response-body-canary"}"""
 
     @BeforeEach
     fun attachLogCapture() {
+        previousLogLevel = adapterLogger.level
         adapterLogger.level = Level.ALL
         adapterLogger.addHandler(captureHandler)
     }
@@ -77,6 +79,7 @@ class GitHubProposalAdapterTest {
     fun stop() {
         server?.stop(0)
         adapterLogger.removeHandler(captureHandler)
+        adapterLogger.level = previousLogLevel
     }
 
     private val eligibleFinding = FlakyTestFinding(
@@ -244,11 +247,12 @@ class GitHubProposalAdapterTest {
         return adapter
     }
 
+    private fun renderedLogs(): String = capturedLogs.joinToString("\n") { record ->
+        java.util.logging.SimpleFormatter().format(record)
+    }
+
     private fun assertSafeFailureLog(stage: String, status: Int) {
-        val rendered = capturedLogs.joinToString("\n") { record ->
-            record.message + " " + record.parameters.orEmpty().joinToString(" ")
-        }
-        assertThat(rendered)
+        assertThat(renderedLogs())
             .contains("stage=$stage", "status=$status")
             .doesNotContain("fine-grained-test-token", "response-body-canary", "Bad credentials")
     }
