@@ -59,8 +59,15 @@ final class McpConnectTokenPolicy {
             if (staged.request().base().expiresAt() <= Instant.now().getEpochSecond()) {
                 throw deny();
             }
-            var activation = authority.activate(staged, bound.family());
-            bindConnection(context.getAccessTokenResponseBuilder().getAccessToken(), activation.connectionId());
+            var tokens = context.getAccessTokenResponseBuilder();
+            if (java.util.List.of(staged.request().base().scopes().split(" "))
+                    .contains(McpConnectAuthorityClient.HOSTED_READ_SCOPE)) {
+                if (!McpHostedRefreshGrantFactory.enabled() || !McpConnectPolicy.bankAdapterAllowed(client)) throw deny();
+                McpHostedRefreshGrant.activate(authority, staged, bound.family(), tokens.getAccessToken(), tokens.getRefreshToken());
+            } else {
+                var activation = authority.activate(staged, bound.family());
+                bindConnection(tokens.getAccessToken(), activation.connectionId());
+            }
         } catch (IOException | RuntimeException e) {
             throw deny();
         }
@@ -184,7 +191,7 @@ final class McpConnectTokenPolicy {
         return new BoundFamily(party, sid, jkt, McpConnectTokenReferences.family(realm.getId(), sid, client.getId(), reuseId));
     }
 
-    private static McpWithheldCodeAuthenticatorFactory factory(KeycloakSession session) throws ClientPolicyException {
+    static McpWithheldCodeAuthenticatorFactory factory(KeycloakSession session) throws ClientPolicyException {
         var factory = session.getKeycloakSessionFactory().getProviderFactory(Authenticator.class,
                 McpWithheldCodeAuthenticatorFactory.PROVIDER_ID);
         if (factory instanceof McpWithheldCodeAuthenticatorFactory mcp) {

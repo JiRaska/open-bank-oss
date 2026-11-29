@@ -142,6 +142,46 @@ class McpOAuthHandoffStoreIT {
         assertThat(requests.findForParty(owner.partyId, older.requestRef)).isNotNull()
     }
 
+    @Test
+    fun `hosted refresh rotates once and revocation remains authoritative`(): Unit = onEventLoop {
+        val party = UUID.randomUUID()
+        val request = binding().request(party).copy(
+            clientId = "mcp-bank-hosted-chatgpt",
+            parJkt = "A".repeat(43),
+            scopes = setOf("openid", "mcp:hosted:read:90d"),
+        )
+        val identity = McpConnectRequestStore.Binding(party, request.clientId, request.parJkt)
+        val challenge = McpConnectRequestStore.Challenge(UUID.randomUUID(), reference())
+        val stage = McpConnectRequestStore.StageBinding(request.requestRef, identity, challenge, reference())
+        assertThat(requests.register(request)).isTrue()
+        val selection =
+            listOf(McpConnectRequestStore.AccountSelection(UUID.randomUUID(), setOf("ACCOUNT_READ_BALANCES")))
+        assertThat(requests.select(party, request.requestRef, selection)).isTrue()
+        assertThat(requests.bindChallenge(request.requestRef, identity, challenge)).isTrue()
+        assertThat(requests.stage(stage)).isTrue()
+
+        val family = reference()
+        val initial = McpConnectRequestStore.HostedRefreshBinding(UUID.randomUUID().toString(), reference())
+        assertThat(requests.activate(stage, family, null)).isNull()
+        val receipt = checkNotNull(requests.activate(stage, family, initial))
+        val lifetime = checkNotNull(receipt.grantLifetime())
+        assertThat(lifetime.expiresAtEpochSecond - lifetime.activatedAtEpochSecond).isEqualTo(7_776_000L)
+        assertThat(requests.activeFamily(identity, family)).isEqualTo(receipt)
+
+        val replacements = List(2) { reference() }
+        val results = coroutineScope {
+            replacements.map { nonce ->
+                async { requests.rotateHostedRefresh(identity, family, initial, nonce) }
+            }.map { it.await() }
+        }
+        assertThat(results).containsExactlyInAnyOrder(receipt, null)
+        val winningCredential = initial.copy(digest = replacements[results.indexOf(receipt)])
+        assertThat(requests.rotateHostedRefresh(identity, family, initial, reference())).isNull()
+        assertThat(requests.revoke(party, receipt.connectionId)).isTrue()
+        assertThat(requests.rotateHostedRefresh(identity, family, winningCredential, reference())).isNull()
+        assertThat(requests.activeFamily(identity, family)).isNull()
+    }
+
     private suspend fun agePendingHandoff(token: String, minutes: Int) {
         pool.preparedQuery(
             """

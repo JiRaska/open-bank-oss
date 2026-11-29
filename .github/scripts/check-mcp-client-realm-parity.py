@@ -58,6 +58,7 @@ TIER_ATTR = "openbank.mcp.tier"
 HOSTED_PROFILE_ATTR = "openbank.mcp.profile"
 HOSTED_PROFILE = "bank-hosted-v2"
 HOSTED_PROPOSAL_SCOPE = "mcp:payment:propose"
+HOSTED_READ_SCOPE = "mcp:hosted:read:90d"
 HOSTED_CLIENTS = {"mcp-bank-hosted-chatgpt", "mcp-bank-hosted-claude"}
 HOSTED_CALLBACK = "https://mcp.open-bank.tech/oauth/hosted/callback"
 RESOURCE_ATTR = "openbank.mcp.resource"
@@ -408,7 +409,7 @@ def check_realm(decl: dict, realm: dict, jwks: dict[str, str]) -> list[str]:
             f.append(f"{p}: wildcard redirect URI in the realm")
         if c.get("defaultClientScopes") != []:
             f.append(f"{p}: defaultClientScopes must be exactly [], got {c.get('defaultClientScopes')}")
-        optional = [HOSTED_PROPOSAL_SCOPE] if hosted else ["offline_access"]
+        optional = [HOSTED_PROPOSAL_SCOPE, HOSTED_READ_SCOPE] if hosted else ["offline_access"]
         if c.get("optionalClientScopes") != optional:
             f.append(f"{p}: optionalClientScopes must be exactly {optional}, got {c.get('optionalClientScopes')}")
         if c.get("consentRequired") is not False:
@@ -431,6 +432,20 @@ def check_realm(decl: dict, realm: dict, jwks: dict[str, str]) -> list[str]:
         if aud_values != [decl.get("audience")]:
             f.append(f"{p}: audience mappers must add exactly [{decl.get('audience')}], got {aud_values}")
     return f
+
+
+def check_hosted_scope(decl: dict, realm: dict) -> list[str]:
+    expected = {client["client_id"] for client in decl["clients"] if client.get("profile") == HOSTED_PROFILE}
+    scopes = [scope for scope in realm.get("clientScopes", []) if scope.get("name") == HOSTED_READ_SCOPE]
+    actual = {client["clientId"] for client in realm.get("clients", [])
+              if HOSTED_READ_SCOPE in (client.get("optionalClientScopes") or [])}
+    if (actual != expected or len(scopes) != bool(expected)
+            or any(HOSTED_READ_SCOPE in (client.get("defaultClientScopes") or []) for client in realm.get("clients", []))
+            or any(scope.get("protocol") != "openid-connect" or scope.get("attributes") != {
+                "include.in.token.scope": "false", "display.on.consent.screen": "false",
+            } or scope.get("protocolMappers") for scope in scopes)):
+        return ["hosted read scope must be optional and mapper-free, assigned only to bank-hosted profiles"]
+    return []
 
 
 def check_exchange(decl: dict, realm: dict) -> list[str]:
@@ -535,7 +550,7 @@ def check_exchange(decl: dict, realm: dict) -> list[str]:
 
 def check(decl: dict, realm: dict, base: Path, today: dt.date) -> list[str]:
     f, jwks = check_allowlist(decl, base, today)
-    return f + check_realm(decl, realm, jwks) + check_exchange(decl, realm)
+    return f + check_realm(decl, realm, jwks) + check_hosted_scope(decl, realm) + check_exchange(decl, realm)
 
 
 def self_test() -> int:
@@ -802,6 +817,14 @@ def self_test() -> int:
     run("hosted adapter callback drift flagged",
         mutate_decl=lambda d: next(c for c in d["clients"] if c["client_id"] == "mcp-bank-hosted-claude").update(
             redirect_uris=["https://mcp.open-bank.tech/oauth/other"]), needle="exact disabled confidential profile")
+
+    run("hosted read scope cannot be assigned to another client",
+        mutate_realm=lambda r: client(r, H)["optionalClientScopes"].append(HOSTED_READ_SCOPE),
+        needle="hosted read scope must be optional")
+    run("hosted read scope with a protocol mapper flagged",
+        mutate_realm=lambda r: next(s for s in r["clientScopes"] if s["name"] == HOSTED_READ_SCOPE).update(
+            protocolMappers=[{"name": "unexpected"}]),
+        needle="hosted read scope must be optional")
 
     failed = [n for n, ok in cases if not ok]
     print(f"self-test: {len(cases) - len(failed)}/{len(cases)} passed")

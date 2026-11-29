@@ -271,24 +271,35 @@ final class McpConnectAuthorityClient {
         return activationReceipt(connection, family, response, hostedRead);
     }
 
-    Activation activate(Stage stage, FamilyReference family) throws IOException {
-        return activate(stage, family, false);
+    record HostedRefreshBinding(String subject, String digest) {
+        HostedRefreshBinding {
+            if (subject == null || !subject.matches("[A-Za-z0-9_:-]{1,255}") || !validReference(digest)) {
+                throw new IllegalArgumentException("invalid hosted refresh binding");
+            }
+        }
     }
 
-    Activation activateHostedRead(Stage stage, FamilyReference family) throws IOException {
+    Activation activate(Stage stage, FamilyReference family) throws IOException {
+        return activate(stage, family, null);
+    }
+
+    Activation activateHostedRead(Stage stage, FamilyReference family, HostedRefreshBinding hosted) throws IOException {
         String normalizedScopes = stage.request().base().scopes();
         if (stage.request().parJkt() == null || !(HOSTED_READ_SCOPE + " openid").equals(normalizedScopes)) {
             throw new IOException("connect authority requires the exact hosted read PAR scope and DPoP");
         }
-        return activate(stage, family, true);
+        return activate(stage, family, java.util.Objects.requireNonNull(hosted));
     }
 
-    private Activation activate(Stage stage, FamilyReference family, boolean hostedRead) throws IOException {
+    private Activation activate(Stage stage, FamilyReference family, HostedRefreshBinding hosted) throws IOException {
         var body = stage.challenge().binding(stage.request());
         body.put("codeBindingRef", stage.codeBindingRef());
         body.put("refreshFamilyRef", family.value());
-        if (hostedRead) body.put("lifecycle", HOSTED_READ_LIFECYCLE);
-        String path = hostedRead ? REQUESTS + "-v2/" + stage.request().reference() + "/activate" : path(stage.request(), "/activate");
+        if (hosted != null) {
+            body.put("lifecycle", HOSTED_READ_LIFECYCLE);
+            body.put("hostedRefresh", Map.of("subject", hosted.subject(), "digest", hosted.digest()));
+        }
+        String path = hosted != null ? REQUESTS + "-v2/" + stage.request().reference() + "/activate" : path(stage.request(), "/activate");
         JsonNode response = post(path, stage.request().reference(), body, 200, 201);
         requireChallenge(stage.request(), stage.challenge(), response, "ACTIVE");
         if (!textIs(response, "codeBindingRef", stage.codeBindingRef())) {
@@ -301,7 +312,27 @@ final class McpConnectAuthorityClient {
         if (id == null) {
             throw new IOException("connect activation did not attest a connection");
         }
-        return activationReceipt(id, family, response, hostedRead);
+        return activationReceipt(id, family, response, hosted != null);
+    }
+
+    Activation rotateHostedRefresh(String partyId, String clientId, String jkt, FamilyReference family,
+                                   HostedRefreshBinding current, String nextDigest) throws IOException {
+        if (jkt == null || !validReference(nextDigest) || nextDigest.equals(current.digest())) {
+            throw new IllegalArgumentException("invalid hosted refresh rotation");
+        }
+        var body = bindingIdentity(partyId, clientId, jkt);
+        body.put("refreshFamilyRef", family.value());
+        body.put("subject", current.subject());
+        body.put("currentDigest", current.digest());
+        body.put("nextDigest", nextDigest);
+        JsonNode response = post(REQUESTS + "-v2/rotate-hosted-refresh", family.value(), body, 200);
+        UUID connection = canonicalUuid(response.path("connectionId").textValue());
+        if (!textIs(response, "status", "ACTIVE") || !textIs(response, "partyId", partyId)
+                || !textIs(response, "clientId", clientId) || !bindingIs(response, jkt)
+                || !textIs(response, "refreshFamilyRef", family.value()) || connection == null) {
+            throw new IOException("connect authority did not attest hosted refresh rotation");
+        }
+        return activationReceipt(connection, family, response, true);
     }
 
     private static Activation activationReceipt(UUID connection, FamilyReference family, JsonNode response, boolean hostedRead)

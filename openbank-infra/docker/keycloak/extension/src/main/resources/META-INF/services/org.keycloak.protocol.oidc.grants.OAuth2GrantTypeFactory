@@ -1,1 +1,2 @@
 com.openbank.keycloak.mcp.McpReadDelegationGrantTypeFactory
+com.openbank.keycloak.mcp.McpHostedRefreshGrantFactory

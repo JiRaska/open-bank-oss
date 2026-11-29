@@ -187,6 +187,8 @@ spec:
               value: $(MCP_READ_DELEGATION_ORIGIN)
             - name: MCP_CONNECT_V2_ENABLED
               value: "true"
+            - name: MCP_HOSTED_ABSOLUTE_LIFETIME_ENABLED
+              value: "false"
             # Reviewed inline public key digest for the customer-only static CIMD discovery provider.
             # Promote the provider-bearing image before applying this pin.
             - name: MCP_CHATGPT_CIMD_STATIC_JWKS_SHA256

@@ -207,6 +207,7 @@ mcp_connect_issuer_action if {
         "delegation.mcp-connect.issuer.staged",
         "delegation.mcp-connect.issuer.activate",
         "delegation.mcp-connect.issuer.family-status",
+        "delegation.mcp-connect.issuer.rotate-hosted-refresh",
     }
 }
 

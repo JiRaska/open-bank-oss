@@ -289,7 +289,7 @@ class McpConnectIssuerResource(
         require(includeHosted || body?.parJkt != null) { "legacy MCP issuer requests require DPoP" }
         requireMcpConnectIdempotencyKey(idempotencyKey, requestRef)
         val link = requireNotNull(body) { "refresh family is required" }
-        checkHostedLifetime(link.lifecycle, includeHosted)
+        val hosted = hostedRefreshBinding(link, includeHosted)
         val family = requireNotNull(link.refreshFamilyRef) { "refresh family is required" }
         require(REQUEST_REF.matches(family)) { "invalid refresh family" }
         val review = find(requestRef, link.binding())
@@ -298,7 +298,7 @@ class McpConnectIssuerResource(
             val verdict = ownership.verifyOwnership(link.partyId, DelegationResourceType.ACCOUNT, account.accountId)
             if (verdict != OwnershipVerdict.OWNED) throw ForbiddenException("account ownership is unavailable")
         }
-        val receipt = store.activate(stage, family, link.lifecycle != null) ?: throw conflict()
+        val receipt = store.activate(stage, family, hosted) ?: throw conflict()
         return stagedEnvelope(review, stage) + mapOf(
             "status" to "ACTIVE",
             "refreshFamilyRef" to family,
@@ -306,11 +306,23 @@ class McpConnectIssuerResource(
         ) + (receipt.grantLifetime()?.let { mapOf("grantLifetime" to it) } ?: emptyMap())
     }
 
-    private fun checkHostedLifetime(lifecycle: String?, includeHosted: Boolean) {
-        require(lifecycle == null || includeHosted && lifecycle == HOSTED_MCP_GRANT_LIFECYCLE) {
+    private fun hostedRefreshBinding(
+        link: StagedRequest,
+        includeHosted: Boolean,
+    ): McpConnectRequestStore.HostedRefreshBinding? {
+        require(link.lifecycle == null || includeHosted && link.lifecycle == HOSTED_MCP_GRANT_LIFECYCLE) {
             "unsupported MCP grant lifecycle"
         }
-        if (lifecycle != null && !hostedLifetimeEnabled) throw NotFoundException()
+        if (link.lifecycle == null) {
+            require(link.hostedRefresh == null) { "unexpected hosted refresh binding" }
+            return null
+        }
+        if (!hostedLifetimeEnabled) throw NotFoundException()
+        val binding = requireNotNull(link.hostedRefresh) { "hosted refresh binding is required" }
+        require(HOSTED_SUBJECT.matches(binding.subject) && REQUEST_REF.matches(binding.digest)) {
+            "invalid hosted refresh binding"
+        }
+        return McpConnectRequestStore.HostedRefreshBinding(binding.subject, binding.digest)
     }
 
     @POST
@@ -354,6 +366,34 @@ class McpConnectIssuerResource(
             "refreshFamilyRef" to lookup.refreshFamilyRef,
             "connectionId" to receipt.connectionId,
         ) + (grantLifetime?.let { mapOf("grantLifetime" to it) } ?: emptyMap())
+    }
+
+    @POST
+    @Path("/requests-v2/rotate-hosted-refresh")
+    @Authorize(action = "delegation.mcp-connect.issuer.rotate-hosted-refresh")
+    suspend fun rotateHostedRefresh(
+        @HeaderParam("Idempotency-Key") idempotencyKey: String?,
+        @HeaderParam(DelegationResource.CUSTOMER_PARTY_HEADER) customerParty: String?,
+        body: HostedRefreshRotation?,
+    ): Map<String, Any?> {
+        requireIssuer(customerParty)
+        if (!hostedLifetimeEnabled) throw NotFoundException()
+        val rotation = requireNotNull(body) { "hosted refresh rotation is required" }
+        rotation.validate()
+        requireMcpConnectIdempotencyKey(idempotencyKey, rotation.refreshFamilyRef)
+        val binding = McpConnectRequestStore.Binding(rotation.partyId, rotation.clientId, rotation.parJkt)
+        val current = McpConnectRequestStore.HostedRefreshBinding(rotation.subject, rotation.currentDigest)
+        val receipt = store.rotateHostedRefresh(binding, rotation.refreshFamilyRef, current, rotation.nextDigest)
+            ?: throw NotFoundException()
+        return mapOf(
+            "status" to "ACTIVE",
+            "partyId" to rotation.partyId,
+            "clientId" to rotation.clientId,
+            "parJkt" to rotation.parJkt,
+            "refreshFamilyRef" to rotation.refreshFamilyRef,
+            "connectionId" to receipt.connectionId,
+            "grantLifetime" to receipt.grantLifetime(),
+        )
     }
 
     private fun stagedEnvelope(
@@ -510,15 +550,40 @@ class McpConnectIssuerResource(
         val codeBindingRef: String,
         val refreshFamilyRef: String? = null,
         val lifecycle: String? = null,
+        val hostedRefresh: HostedRefresh? = null,
     ) {
         fun binding() = McpConnectRequestStore.Binding(partyId, clientId, parJkt)
     }
+
+    data class HostedRefresh(val subject: String, val digest: String)
 
     data class CodeLookup(val partyId: UUID, val clientId: String, val parJkt: String?, val codeBindingRef: String)
 
     data class FamilyLookup(val partyId: UUID, val clientId: String, val parJkt: String?, val refreshFamilyRef: String)
 
+    data class HostedRefreshRotation(
+        val partyId: UUID,
+        val clientId: String,
+        val parJkt: String,
+        val refreshFamilyRef: String,
+        val subject: String,
+        val currentDigest: String,
+        val nextDigest: String,
+    ) {
+        fun validate() {
+            require(clientId in HOSTED_BANK_ADAPTERS && JKT.matches(parJkt) && HOSTED_SUBJECT.matches(subject)) {
+                "invalid hosted refresh identity"
+            }
+            require(listOf(refreshFamilyRef, currentDigest, nextDigest).all(REQUEST_REF::matches)) {
+                "invalid hosted refresh references"
+            }
+            require(currentDigest != nextDigest) { "hosted refresh must rotate" }
+        }
+    }
+
     private companion object {
+        val HOSTED_BANK_ADAPTERS = setOf("mcp-bank-hosted-chatgpt", "mcp-bank-hosted-claude")
+        val HOSTED_SUBJECT = Regex("[A-Za-z0-9_:-]{1,255}")
         const val KEYCLOAK_CONNECT_CLIENT = "openbank-keycloak-mcp"
         const val MAX_HOST_LENGTH = 253
         const val MAX_RESOURCE_LENGTH = 2_048

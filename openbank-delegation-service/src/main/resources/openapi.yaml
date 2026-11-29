@@ -1429,6 +1429,30 @@ paths:
         '400': { description: Invalid binding }
         '403': { description: Caller or authenticated evidence refused }
         '404': { description: Resource unavailable or Connect disabled }
+  /api/v1/delegations/mcp-connect/requests-v2/rotate-hosted-refresh:
+    post:
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: Must equal the refreshFamilyRef; reusing an already rotated credential is refused.
+          schema: { type: string, pattern: '^[0-9a-f]{64}$' }
+      tags: [Delegations]
+      summary: Atomically rotate the current independent hosted refresh credential digest
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/McpConnectHostedRefreshRotationV2' }
+      responses:
+        '200':
+          description: Verified absolute hosted consent receipt
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/McpConnectIssuerStateV2' }
+        '400': { description: Invalid binding }
+        '403': { description: Caller or authenticated evidence refused }
+        '404': { description: Inactive, spent or unavailable hosted credential }
   /api/v1/delegations/mcp-connect/customer/connections:
     get:
       tags: [Delegations]
@@ -2535,6 +2559,13 @@ components:
           properties:
             refreshFamilyRef: { type: string, pattern: '^[0-9a-f]{64}$' }
             lifecycle: { type: string, enum: [hosted_read_90d] }
+            hostedRefresh:
+              type: object
+              description: Required with the hosted lifecycle. The issuer retains the raw credential.
+              required: [subject, digest]
+              properties:
+                subject: { type: string, pattern: '^[A-Za-z0-9_:-]{1,255}$' }
+                digest: { type: string, pattern: '^[0-9a-f]{64}$' }
     McpConnectIssuerCodeLookupV2:
       allOf:
         - $ref: '#/components/schemas/McpConnectIssuerBindingV2'
@@ -2549,6 +2580,17 @@ components:
           required: [refreshFamilyRef]
           properties:
             refreshFamilyRef: { type: string, pattern: '^[0-9a-f]{64}$' }
+    McpConnectHostedRefreshRotationV2:
+      type: object
+      required: [partyId, clientId, parJkt, refreshFamilyRef, subject, currentDigest, nextDigest]
+      properties:
+        partyId: { type: string, format: uuid }
+        clientId: { type: string, enum: [mcp-bank-hosted-chatgpt, mcp-bank-hosted-claude] }
+        parJkt: { type: string, pattern: '^[A-Za-z0-9_-]{43}$' }
+        refreshFamilyRef: { type: string, pattern: '^[0-9a-f]{64}$' }
+        subject: { type: string, pattern: '^[A-Za-z0-9_:-]{1,255}$' }
+        currentDigest: { type: string, pattern: '^[0-9a-f]{64}$' }
+        nextDigest: { type: string, pattern: '^[0-9a-f]{64}$' }
     McpConnectIssuerStateV2:
       type: object
       required: [status, partyId, clientId, parJkt]

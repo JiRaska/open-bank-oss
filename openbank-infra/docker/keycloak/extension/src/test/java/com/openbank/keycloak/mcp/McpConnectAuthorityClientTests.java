@@ -184,7 +184,8 @@ public final class McpConnectAuthorityClientTests {
         var transport = new Transport(List.of(new Reply(200, active), new Reply(200, active)));
         var client = new McpConnectAuthorityClient("https://connect.test/", transport);
         var stage = new McpConnectAuthorityClient.Stage(request, challenge, codeReference);
-        var first = client.activateHostedRead(stage, family);
+        var hosted = new McpConnectAuthorityClient.HostedRefreshBinding(PARTY, "e".repeat(64));
+        var first = client.activateHostedRead(stage, family, hosted);
         var later = client.activeHostedReadFamily(PARTY, base.clientId(), KEY, family);
         require(first.equals(later) && first.lifetime().expiresAt() - first.lifetime().activatedAt() == 7_776_000,
                 "hosted authority reads back the same immutable receipt");
@@ -196,7 +197,7 @@ public final class McpConnectAuthorityClientTests {
         active.put("grantLifetime", Map.of("lifecycle", "hosted_read_90d",
                 "activatedAtEpochSecond", 1_800_000_001L, "expiresAtEpochSecond", 1_807_776_000L));
         var bad = new McpConnectAuthorityClient("https://connect.test/", new Transport(List.of(new Reply(200, active))));
-        refuse(() -> bad.activateHostedRead(stage, family), "shortened lifetime must not be attested");
+        refuse(() -> bad.activateHostedRead(stage, family, hosted), "shortened lifetime must not be attested");
     }
 
     private static void verifySignedAccessToken(UUID connection) throws Exception {

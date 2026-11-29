@@ -53,6 +53,8 @@ ROOT = pathlib.Path(__file__).resolve().parents[2]
 KC = ROOT / "openbank-infra/gitops/components/keycloak"
 ALLOWLIST = ROOT / "openbank-mcp-service/src/main/resources/mcp-client-allowlist.yaml"
 H, L = "mcp-hosted-reference", "mcp-local-reference"
+HOSTED_SCOPE = "mcp:hosted:read:90d"
+HOSTED_REFRESH_GRANT = "urn:openbank:oauth:grant-type:hosted-mcp-refresh"
 BANK, BANK_CB = "mcp-bank-hosted-chatgpt", "https://mcp.open-bank.tech/oauth/hosted/callback"
 WEB_ENROLLMENT = "webauthn-register-passwordless"
 H_CB, L_CB = "https://client.test/cb", "http://127.0.0.1:53682/callback"
@@ -322,6 +324,7 @@ class ConnectAuthority:
         self.checks = []
         self.handoff = self.attested = None
         self.native_proved = False
+        self.credential_digest = self.lifetime = None
 
     def answer(self, path, body, idempotency_key):
         if path.startswith(self.NATIVE_PATH):
@@ -335,8 +338,8 @@ class ConnectAuthority:
         identity = {k: self.request[k] for k in ("partyId", "clientId", "parJkt")}
         assert all(body.get(k) == v for k, v in identity.items())
         ref = self.request["requestRef"]
-        operation = path.removeprefix(self.PATH)
-        key_field = {"/staged": "codeBindingRef", "/family-status": "refreshFamilyRef"}.get(operation)
+        operation = path.removeprefix(self.PATH).removeprefix("-v2")
+        key_field = {"/staged": "codeBindingRef", "/family-status": "refreshFamilyRef", "/rotate-hosted-refresh": "refreshFamilyRef"}.get(operation)
         assert idempotency_key == (body[key_field] if key_field else ref)
         if operation == f"/{ref}/selection":
             return 200, {**self.request, "status": "SELECTED", "accounts": [
@@ -357,7 +360,17 @@ class ConnectAuthority:
                 assert all(body.get(k) == v for k, v in self.challenge.items())
                 assert re.fullmatch(r"[0-9a-f]{64}", body["refreshFamilyRef"])
                 self.family = body["refreshFamilyRef"]
-                return 200, {**state, "status": "ACTIVE", "refreshFamilyRef": self.family, "connectionId": self.connection}
+                active = {**state, "status": "ACTIVE", "refreshFamilyRef": self.family, "connectionId": self.connection}
+                if body.get("lifecycle") == "hosted_read_90d":
+                    assert self.request["scopes"] == [HOSTED_SCOPE, "openid"]
+                    assert body["hostedRefresh"]["subject"] == USER_ID
+                    self.credential_digest = body["hostedRefresh"]["digest"]
+                    assert re.fullmatch(r"[0-9a-f]{64}", self.credential_digest)
+                    now = int(time.time())
+                    self.lifetime = {"lifecycle": "hosted_read_90d", "activatedAtEpochSecond": now,
+                                     "expiresAtEpochSecond": now + 7_776_000}
+                    active["grantLifetime"] = self.lifetime
+                return 200, active
             return 200, {**state, "status": "APPROVED_AWAITING_FAMILY"}
         if operation == "/family-status":
             assert body["refreshFamilyRef"] == self.family
@@ -365,17 +378,27 @@ class ConnectAuthority:
             if self.revoked:
                 return 404, {}
             return 200, {**body, "status": "ACTIVE", "connectionId": self.connection}
+        if operation == "/rotate-hosted-refresh":
+            assert body["refreshFamilyRef"] == self.family and body["subject"] == USER_ID
+            if self.revoked or self.credential_digest != body["currentDigest"]:
+                return 404, {}
+            assert re.fullmatch(r"[0-9a-f]{64}", body["nextDigest"])
+            assert body["nextDigest"] != self.credential_digest
+            self.credential_digest = body["nextDigest"]
+            return 200, {**identity, "status": "ACTIVE", "connectionId": self.connection,
+                         "refreshFamilyRef": self.family, "grantLifetime": self.lifetime}
         return 404, {}
 
     def answer_native(self, operation, body, idempotency_key):
         assert idempotency_key == body["tokenSha256"]
         binding = body["binding"]
         assert binding["clientId"] == BANK and binding["redirectUri"] == BANK_CB
-        assert binding["resource"] == RESOURCE and binding["scopes"] == ["openid"] and binding["kind"] == "DPOP"
+        assert binding["resource"] == RESOURCE and binding["kind"] == "DPOP"
+        assert binding["scopes"] in (["openid"], [HOSTED_SCOPE, "openid"])
         if operation == "issue":
             self.handoff = body
             self.request = {"partyId": PARTY, "clientId": BANK, "parJkt": binding["parJkt"],
-                            "requestRef": binding["requestRef"], "resource": RESOURCE, "scopes": ["openid"],
+                            "requestRef": binding["requestRef"], "resource": RESOURCE, "scopes": binding["scopes"],
                             "expiresAtEpochSecond": binding["expiresAtEpochSecond"], "redirectHost": urllib.parse.urlparse(BANK_CB).hostname}
             return 204, {}
         assert all(body[key] == value for key, value in self.handoff.items())
@@ -395,6 +418,7 @@ class ConnectAuthority:
 class McpClientAdmission(unittest.TestCase):
     V2 = False
     NATIVE = False
+    ABSOLUTE = False
 
     @classmethod
     def setUpClass(cls):
@@ -537,7 +561,8 @@ class McpClientAdmission(unittest.TestCase):
             test_mode.extend(["--https-certificate-file=/fixture-browser.crt", "--https-certificate-key-file=/fixture-browser.key"])
             container_port = "8443"
             cls.browser_tls = ssl.create_default_context(cafile=str(certificate))
-        run("docker", "run", "--detach", "--name", cls.container, "--memory=1g",
+        hosted_lifetime = ["-e", "MCP_HOSTED_ABSOLUTE_LIFETIME_ENABLED=true"] if cls.ABSOLUTE else []
+        run("docker", "run", "--detach", "--name", cls.container, "--memory=1g", *hosted_lifetime,
             "--add-host=host.docker.internal:host-gateway",
             "-e", "JAVA_OPTS_APPEND=-XX:ActiveProcessorCount=2", "-p", f"127.0.0.1::{container_port}",
             "-e", "KC_BOOTSTRAP_ADMIN_USERNAME=it-admin", "-e", f"KC_BOOTSTRAP_ADMIN_PASSWORD={cls.admin_password}",
@@ -1218,9 +1243,9 @@ class McpNativeEnrollmentAdmission(McpV2Admission):
             events = re.findall(r'stage=[A-Z_]+(?: reason=[A-Z_]+)?|error="[a-z_]+"', (details.stdout + details.stderr).decode())
             self.fail(f"native handoff did not wait (HTTP {page.status}, events {events})")
 
-    def test_native_sca_does_not_complete_browser_enrollment(self):
+    def native_approval(self, scope):
         browser = Browser(self.origin, self.browser_tls)
-        uri, verifier = self.request_uri(BANK, BANK_CB, scope="openid", resource=RESOURCE,
+        uri, verifier = self.request_uri(BANK, BANK_CB, scope=scope, resource=RESOURCE,
                                          dpop_jkt=self.dpop.thumbprint())
         page = self.authorize(browser, BANK, uri)
         self.assert_native_poll(page)
@@ -1251,8 +1276,15 @@ class McpNativeEnrollmentAdmission(McpV2Admission):
             "grant_type": "authorization_code", "client_id": BANK, "code": callback.query()["code"][0],
             "redirect_uri": BANK_CB, "code_verifier": verifier, **self.client_auth(BANK),
         }, {"DPoP": self.proof()})
-        self.assertEqual(tokens.status, 200)
-        response = tokens.json()
+        self.assertEqual(tokens.status, 200, tokens.text if tokens.status != 200 else "")
+        return browser, tokens.json()
+
+    def test_native_sca_does_not_complete_browser_enrollment(self):
+        disabled, _ = self.par(BANK, BANK_CB, scope=f"openid {HOSTED_SCOPE}", resource=RESOURCE,
+                               dpop_jkt=self.dpop.thumbprint())
+        self.assertEqual(disabled.status, 400)
+        self.assertEqual(disabled.json()["error"], "invalid_scope")
+        browser, response = self.native_approval("openid")
         access = self.assert_hosted_token_response(response)
         rotated = self.post(self.token_url, {
             "grant_type": "refresh_token", "client_id": BANK, "refresh_token": response["refresh_token"],
@@ -1294,12 +1326,49 @@ class McpNativeEnrollmentAdmission(McpV2Admission):
         return access
 
 
+class McpAbsoluteHostedAdmission(McpNativeEnrollmentAdmission):
+    ABSOLUTE = True
+
+    def test_hosted_refresh_survives_logout_and_has_absolute_expiry(self):
+        _, tokens = self.native_approval(f"openid {HOSTED_SCOPE}")
+        access = claims(tokens["access_token"])
+        refresh = tokens["refresh_token"]
+        self.assertEqual(claims(refresh)["typ"], "OpenBankHostedMcpRefresh")
+        self.assertEqual(access["sid"], access["openbank_mcp_connection_id"])
+        self.assertEqual(access["openbank_mcp_grant_lifecycle"], "hosted_read_90d")
+        self.assertEqual(access["openbank_mcp_grant_expires_at"] - access["openbank_mcp_grant_activated_at"], 7_776_000)
+
+        logout = Browser(self.origin, self.browser_tls).request("POST",
+            f"{self.origin}/admin/realms/openbank-customers/users/{USER_ID}/logout",
+            headers={"Authorization": f"Bearer {self.admin_token()}"})
+        self.assertEqual(logout.status, 204)
+
+        def redeem(grant_type, credential):
+            return self.post(self.token_url, {
+                "grant_type": grant_type, "client_id": BANK, "refresh_token": credential, **self.client_auth(BANK),
+            }, {"DPoP": self.proof()})
+
+        self.assertEqual(redeem("refresh_token", refresh).status, 400)
+        rotated = redeem(HOSTED_REFRESH_GRANT, refresh)
+        self.assertEqual(rotated.status, 200, rotated.text if rotated.status != 200 else "")
+        replacement = rotated.json()
+        self.assertNotEqual(refresh, replacement["refresh_token"])
+        next_access = claims(replacement["access_token"])
+        for key in ("sub", "sid", "azp", "aud", "cnf", "party_id", "openbank_mcp_connection_id",
+                    "openbank_mcp_grant_lifecycle", "openbank_mcp_grant_activated_at", "openbank_mcp_grant_expires_at"):
+            self.assertEqual(next_access[key], access[key], key)
+        self.assertEqual(redeem(HOSTED_REFRESH_GRANT, refresh).status, 400)
+        self.authority.revoked = True
+        self.assertEqual(redeem(HOSTED_REFRESH_GRANT, replacement["refresh_token"]).status, 400)
+
+
 def load_tests(loader, _suite, _pattern):
     return unittest.TestSuite((
         loader.loadTestsFromTestCase(McpClientAdmission),
         McpV2Admission("test_v2_code_and_refresh_family"),
         McpV2Admission("test_chatgpt_cimd_discovery_is_scoped"),
         McpNativeEnrollmentAdmission("test_native_sca_does_not_complete_browser_enrollment"),
+        McpAbsoluteHostedAdmission("test_hosted_refresh_survives_logout_and_has_absolute_expiry"),
     ))
 
 
