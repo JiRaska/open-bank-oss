@@ -60,9 +60,13 @@ are the same caller-visible message the local mapper already returned.
 
 The OpenAPI document gains an `IncentiveError` schema with required legacy `error` plus optional
 typed members, attached to every documented business 404/409 response while preserving each route's
-specific description. Its `info.version` moves from 1.3.0 to 1.4.0 only if the repository classifier confirms the
-resulting additive MINOR change; any other classification stops delivery for re-evaluation. The
-shared error-code schema and reference are generated, never hand-edited.
+specific description. Independent review found that the missing-offer `GET /offers/{id}` branch
+previously returned an empty 404, so its null branch uses the existing
+`IncentiveNotFound("offer not found")` to make the declared envelope real. Its status is unchanged
+and no previous body or message is removed. The document's `info.version` moves from 1.3.0 to 1.4.0
+only if the repository classifier confirms the resulting additive MINOR change; any other
+classification stops delivery for re-evaluation. The shared error-code schema and reference are
+generated, never hand-edited.
 
 ## Testing and failure handling
 
@@ -71,10 +75,13 @@ production migration:
 
 - Unit tests invoke `DomainExceptionMapper` for both exception classes and assert status, legacy
   `error`, stable code/title/type, caller message, correlation/trace consistency, and retryability.
-- Existing `IncentiveRestContractIT` journeys assert the legacy and typed members on a real 404 and
-  a real 409 through Quarkus, proving mapper registration rather than only direct method calls.
-- Existing Pact provider suites are replayed. Their established legacy `error` member must remain
-  valid; additive fields do not require a pact fixture rewrite.
+- Existing `IncentiveRestContractIT` journeys assert the legacy and typed members on real 404 and
+  409 responses through Quarkus, including the missing-offer GET, proving mapper registration rather
+  than only direct method calls.
+- Existing Pact provider suites are replayed for their declared 404 status and successful payload
+  contracts. The current error interaction has no response-body matcher, so the real-HTTP tests are
+  authoritative for exact legacy `error` compatibility; additive fields do not require a pact
+  fixture rewrite.
 - Catalogue, mapper-ratchet, generated-artifact, YAML, API-contract, ktlint, detekt, coverage, clean
   service build, and Quarkus CDI checks run on the final HEAD. JUnit XML totals, including skipped
   tests, are inspected explicitly.

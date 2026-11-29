@@ -585,6 +585,27 @@ class IncentiveRestContractIT {
         assertThat(string("select status from incentive_outbox where id = '$raceEventId'")).isEqualTo("SENT")
     }
 
+    @Test
+    fun `missing offer read returns the legacy and typed not found envelope`() {
+        useStaffIdentity("maker@openbank.test")
+
+        When { get("/api/v1/incentives/offers/${java.util.UUID.randomUUID()}") } Then {
+            statusCode(404)
+            body("error", equalTo("offer not found"))
+            body("code", equalTo("INCENTIVE_NOT_FOUND"))
+            body("type", equalTo("urn:openbank:error:incentive-not-found"))
+            body("title", equalTo("The incentive resource does not exist"))
+            body("status", equalTo(404))
+            body("detail", equalTo("offer not found"))
+            body("message", equalTo("offer not found"))
+            body("retryable", equalTo(false))
+            body("instance", notNullValue())
+            body("correlationId", notNullValue())
+            body("traceId", notNullValue())
+            body("timestamp", notNullValue())
+        }
+    }
+
     private fun useStaffIdentity(username: String) = useIdentity("openbank-admin-ui", username, "ROLE_OPERATOR")
 
     private fun useEdgeIdentity() = useIdentity("openbank-edge", "service-account-openbank-edge", "ROLE_API")

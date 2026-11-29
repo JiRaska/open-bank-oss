@@ -385,3 +385,9 @@ Dispatch a read-only code-review subagent with the spec, plan, base SHA, and ful
 Push `feat/incentive-kernel-error-model`, then create a PR from the repository template with `Refs #11610`. The summary must state the phase-c telemetry decision, two migrated exceptions, exact compatibility guarantees, OpenAPI MINOR, tests/skips, and the absence of any live-cluster or SLO mutation.
 
 Run the full gate manifest using that real PR context and current merge-base. Resolve review/CI findings with new signed commits. Wait until every required check is green and verify the head SHA matches the checked local HEAD. Leave auto-merge disabled until the owner separately approves merging this PR.
+
+## Independent-review correction
+
+Both independent reviewers found that `IncentiveResource.getOffer` returned an empty 404 while the new OpenAPI response declared `IncentiveError`. The scoped correction modifies `IncentiveResource.kt` to throw the existing `IncentiveNotFound("offer not found")` on that null branch and adds a real-HTTP regression test in `IncentiveRestContractIT.kt`. The test failed before the production correction because the response had no content type or body; it must pass before delivery. HTTP status remains 404 and no previous response body is removed.
+
+The reviewers also verified that the existing Pact error interaction declares only status 404, with no legacy `error` body matcher. The design therefore names the real-HTTP tests as authoritative for exact legacy-body compatibility; the Pact fixture remains unchanged. Repeat the affected HTTP/Pact tests, API classification, clean build, lint, detekt, coverage, CDI, and final-HEAD governance checks after this correction.
