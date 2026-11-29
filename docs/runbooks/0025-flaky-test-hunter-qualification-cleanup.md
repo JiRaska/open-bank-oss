@@ -59,18 +59,19 @@ personal email addresses, and credential data are deliberately excluded.
    irreversibly close its open PR stack.
 4. Production must read `main` for both source snapshot and writer before and after cleanup.
 5. The archive tag must peel to the exact qualification commit before the ruleset is touched.
-6. Delete the ruleset and branch in immediate succession. If branch deletion fails, recreate the
-   ruleset from the archived payload before doing anything else, then stop and record its new ID.
+6. Delete the ruleset and branch in immediate succession. On any ambiguous or failed delete,
+   read back both objects. Recreate the ruleset only when the branch remains and its original
+   ruleset is absent; verify the restored policy and new ID, then stop.
 7. Never use an administrative merge or ruleset bypass. The explicit owner-only ruleset removal
    is the controlled operation; a bypass would hide that boundary.
 8. A failed precondition or command stops the run. A network error is not evidence of absence.
 
 ## Owner-only execution
 
-Run from a checkout containing this merged runbook. The following blocks intentionally name the
-repository and exact expected objects rather than accepting arbitrary branch or ruleset input.
-
-### 1. Re-read every precondition
+Run from a checkout containing this merged runbook. Review and run the following **as one
+continuous Bash script in one shell**; splitting it would discard its variables, traps, and
+fail-closed settings. It names the canonical Git remote, production kubectl context, and exact
+expected objects rather than accepting arbitrary input.
 
 ```bash
 set -euo pipefail
@@ -79,77 +80,173 @@ QUAL_BRANCH='qualification/flaky-test-hunter'
 QUAL_HEAD='91e987ddd2453d7a918900c7a6a5cb0d44919af6'
 ARCHIVE_TAG='qualification/flaky-test-hunter-final-2026-11-29'
 RULESET_ID='27308825'
+CANONICAL_ORIGIN='https://github.com/JiRaska/open-bank-oss.git'
+KUBE_CONTEXT='openbank-sandbox'
 SNAPSHOT='docs/runbooks/evidence/ai-phase3/2026-11-29-qualification-cleanup-snapshot.json'
+RULESETS="repos/$REPO/rulesets"
+RULESET_PAGES="$RULESETS?includes_parents=false&per_page=100"
 
+# The Git archive and gh deletes must target the same canonical repository.
+test "$(git remote get-url origin)" = "$CANONICAL_ORIGIN"
+test "$(kubectl config current-context)" = "$KUBE_CONTEXT"
+
+MERGED_SNAPSHOT="$(mktemp)"
+LIVE_RULESET="$(mktemp)"
+RECOVERY_PAYLOAD="$(mktemp)"
+trap 'rm -f "$MERGED_SNAPSHOT" "$LIVE_RULESET" "$RECOVERY_PAYLOAD"' EXIT
+
+production_refs_are_main() {
+  test "$(kubectl --context "$KUBE_CONTEXT" -n flaky-test-hunter get deploy flaky-test-hunter -o jsonpath='{.spec.template.spec.initContainers[?(@.name=="bounded-test-sources")].env[?(@.name=="SNAPSHOT_REF")].value}')" = 'main'
+  test "$(kubectl --context "$KUBE_CONTEXT" -n flaky-test-hunter get deploy flaky-test-hunter -o jsonpath='{.spec.template.spec.containers[?(@.name=="flaky-test-hunter")].env[?(@.name=="FLAKY_TEST_HUNTER_WRITER_BASE_REF")].value}')" = 'main'
+}
+
+ruleset_matches_payload() {
+  jq -e --slurpfile expected "$RECOVERY_PAYLOAD" '
+    {name, target, enforcement, conditions, rules, bypass_actors} ==
+    ($expected[0] | {name, target, enforcement, conditions, rules, bypass_actors})
+  ' "$1" >/dev/null
+}
+
+branch_count() {
+  gh api "repos/$REPO/git/matching-refs/heads/$QUAL_BRANCH" |
+    jq --arg ref "refs/heads/$QUAL_BRANCH" '[.[] | select(.ref == $ref)] | length'
+}
+
+original_ruleset_count() {
+  gh api --paginate --slurp "$RULESET_PAGES" |
+    jq --argjson id "$RULESET_ID" '[.[][] | select(.id == $id)] | length'
+}
+
+recovery_ruleset_ids() {
+  gh api --paginate --slurp "$RULESET_PAGES" |
+    jq -c --arg name 'qualification-flaky-test-hunter' \
+      '[.[][] | select(.name == $name and .target == "branch")] | map(.id) | unique'
+}
+
+reconcile_delete_error() {
+  local operation="$1" branches rulesets ids recovered_id
+  printf 'Reconciling ambiguous failure during %s.\n' "$operation" >&2
+
+  if ! branches="$(branch_count)"; then
+    printf 'Cannot read the branch; verify protection and restore the ruleset manually now.\n' >&2
+    exit 1
+  fi
+  if ! rulesets="$(original_ruleset_count)"; then
+    printf 'Cannot read rulesets; verify protection and restore the ruleset manually now.\n' >&2
+    exit 1
+  fi
+
+  # A lost response can follow a successful delete. Never recreate a ruleset for an absent branch.
+  if test "$branches" = '0' && test "$rulesets" = '0'; then
+    printf 'Readback confirms that both deletes completed; continuing to final verification.\n' >&2
+    return 0
+  fi
+  if test "$branches" = '0'; then
+    printf 'Branch is absent but the original ruleset remains; stop and requalify the orphan ruleset.\n' >&2
+    exit 1
+  fi
+  if test "$branches" != '1'; then
+    printf 'Unexpected branch readback; stop and investigate without further writes.\n' >&2
+    exit 1
+  fi
+  if test "$rulesets" != '0'; then
+    printf 'Branch and original ruleset both remain; stop without another delete.\n' >&2
+    exit 1
+  fi
+
+  # The branch remains and its ruleset is absent: restore the already prepared approved payload.
+  gh api -X POST "$RULESETS" --input "$RECOVERY_PAYLOAD" --silent ||
+    printf 'Recovery POST returned an error; reading back before deciding.\n' >&2
+
+  if ! ids="$(recovery_ruleset_ids)"; then
+    printf 'Recovery is unconfirmed; restore and verify the ruleset manually now.\n' >&2
+    exit 1
+  fi
+  if test "$(jq 'length' <<<"$ids")" != '1'; then
+    printf 'Expected one restored ruleset, got %s; verify protection manually now.\n' "$ids" >&2
+    exit 1
+  fi
+  recovered_id="$(jq -r '.[0]' <<<"$ids")"
+  if ! gh api "$RULESETS/$recovered_id" > "$LIVE_RULESET" ||
+     ! ruleset_matches_payload "$LIVE_RULESET"; then
+    printf 'Restored ruleset %s does not verify; restore the approved policy manually now.\n' "$recovered_id" >&2
+    exit 1
+  fi
+
+  printf 'Restored and verified ruleset %s; stop and refresh this plan before retrying.\n' "$recovered_id" >&2
+  exit 1
+}
+
+# Re-read the approved evidence, not a mutable working-tree copy.
 git fetch origin main
 git cat-file -e "origin/main:docs/runbooks/0025-flaky-test-hunter-qualification-cleanup.md"
-git cat-file -e "origin/main:${SNAPSHOT}"
+git show "origin/main:$SNAPSHOT" > "$MERGED_SNAPSHOT"
+jq -e --arg head "$QUAL_HEAD" --arg tag "$ARCHIVE_TAG" '
+  .execution_status == "proposed_not_executed" and
+  .live_cleanup_performed == false and
+  .branch.head == $head and
+  .archive.required_peeled_commit == $head and
+  .archive.annotated_tag == $tag
+' "$MERGED_SNAPSHOT" >/dev/null
+jq -e '.ruleset_recovery_payload' "$MERGED_SNAPSHOT" > "$RECOVERY_PAYLOAD"
 
+# Every precondition must hold before the archive or critical window.
 test "$(gh issue view 16130 -R "$REPO" --json state --jq '.state')" = 'CLOSED'
 test "$(gh api "repos/$REPO/actions/runs/46234760045" --jq '.conclusion')" = 'success'
 test "$(gh pr view 17543 -R "$REPO" --json state --jq '.state')" = 'MERGED'
 test "$(gh pr view 17543 -R "$REPO" --json mergeCommit --jq '.mergeCommit.oid')" = "$QUAL_HEAD"
 test "$(gh api "repos/$REPO/branches/qualification%2Fflaky-test-hunter" --jq '.commit.sha')" = "$QUAL_HEAD"
 test "$(gh pr list -R "$REPO" --state open --base "$QUAL_BRANCH" --json number --jq 'length')" = '0'
-test "$(gh api "repos/$REPO/rulesets/$RULESET_ID" --jq '.name')" = 'qualification-flaky-test-hunter'
-test "$(gh api "repos/$REPO/rulesets/$RULESET_ID" --jq '.enforcement')" = 'active'
-test "$(gh api "repos/$REPO/rulesets/$RULESET_ID" --jq '.conditions.ref_name.include | join(",")')" = "refs/heads/$QUAL_BRANCH"
+gh api "$RULESETS/$RULESET_ID" > "$LIVE_RULESET"
+ruleset_matches_payload "$LIVE_RULESET"
+production_refs_are_main
 
-test "$(kubectl -n flaky-test-hunter get deploy flaky-test-hunter -o jsonpath='{.spec.template.spec.initContainers[?(@.name=="bounded-test-sources")].env[?(@.name=="SNAPSHOT_REF")].value}')" = 'main'
-test "$(kubectl -n flaky-test-hunter get deploy flaky-test-hunter -o jsonpath='{.spec.template.spec.containers[?(@.name=="flaky-test-hunter")].env[?(@.name=="FLAKY_TEST_HUNTER_WRITER_BASE_REF")].value}')" = 'main'
-```
-
-### 2. Archive and independently resolve the tag
-
-An annotated remote tag has a peeled `^{} ` ref (without the space below) that identifies the
-commit. Checking only `.object.sha` on the tag ref would read the tag object, not the commit.
-
-```bash
+# Archive first. A refs/tags/<tag>^{} lookup resolves the peeled commit, not the tag object.
 if test -z "$(git ls-remote origin "refs/tags/$ARCHIVE_TAG")"; then
   git tag -a "$ARCHIVE_TAG" "$QUAL_HEAD" \
     -m 'Archive completed ADR-0031 D9 qualification (#16130)'
   git push origin "refs/tags/$ARCHIVE_TAG"
 fi
-
 test "$(git ls-remote origin "refs/tags/$ARCHIVE_TAG^{}" | cut -f1)" = "$QUAL_HEAD"
+
+# Prepare and validate every recovery input before entering the critical window.
+test -s "$RECOVERY_PAYLOAD"
+ruleset_matches_payload "$LIVE_RULESET"
+if ! gh api -X DELETE "$RULESETS/$RULESET_ID"; then
+  reconcile_delete_error 'ruleset deletion'
+else
+  if ! gh api -X DELETE "repos/$REPO/git/refs/heads/$QUAL_BRANCH"; then
+    reconcile_delete_error 'branch deletion'
+  fi
+fi
+
+# Read back exact absence across every ruleset page, archive integrity, and production refs.
+test "$(branch_count)" = '0'
+test "$(original_ruleset_count)" = '0'
+test "$(git ls-remote origin "refs/tags/$ARCHIVE_TAG^{}" | cut -f1)" = "$QUAL_HEAD"
+test "$(gh pr view 17543 -R "$REPO" --json state --jq '.state')" = 'MERGED'
+production_refs_are_main
+printf 'Qualification cleanup and all readbacks completed.\n'
 ```
 
 If a tag already exists but does not peel to `QUAL_HEAD`, stop. Do not overwrite or force-update
 it. If tag creation or push fails, neither live cleanup object has been changed.
 
-### 3. Remove the ruleset and branch, with fail-closed recovery
+A delete error is not automatically a failed delete: its response can be lost after the server
+applied it. The handler therefore reads back both objects. It continues only when both are
+provably absent; it stops without another write when the original protection remains; and it
+restores protection only when the branch remains but its ruleset is absent. Recovery POST is
+also read back because its response can be ambiguous. If state reading or recovery verification
+itself fails, treat the branch as potentially unprotected and immediately restore the merged
+snapshot's `ruleset_recovery_payload` through the GitHub UI or API before investigating.
 
-```bash
-gh api -X DELETE "repos/$REPO/rulesets/$RULESET_ID"
-
-if ! gh api -X DELETE "repos/$REPO/git/refs/heads/$QUAL_BRANCH"; then
-  RECOVERY_PAYLOAD="$(mktemp)"
-  jq '.ruleset_recovery_payload' "$SNAPSHOT" > "$RECOVERY_PAYLOAD"
-  gh api -X POST "repos/$REPO/rulesets" --input "$RECOVERY_PAYLOAD"
-  rm -f "$RECOVERY_PAYLOAD"
-  exit 1
-fi
-```
-
-If recovery runs, do not retry deletion in the same run. Verify that the restored ruleset is
-active and targets only `refs/heads/qualification/flaky-test-hunter`, record its newly assigned
-ID, and refresh this plan before another attempt.
-
-### 4. Read back absence, archive integrity, and production refs
-
-```bash
-test "$(gh api "repos/$REPO/git/matching-refs/heads/$QUAL_BRANCH" --jq 'length')" = '0'
-test "$(gh api "repos/$REPO/rulesets?includes_parents=false&per_page=100" --jq "[.[] | select(.id == $RULESET_ID)] | length")" = '0'
-test "$(git ls-remote origin "refs/tags/$ARCHIVE_TAG^{}" | cut -f1)" = "$QUAL_HEAD"
-test "$(gh pr view 17543 -R "$REPO" --json state --jq '.state')" = 'MERGED'
-
-test "$(kubectl -n flaky-test-hunter get deploy flaky-test-hunter -o jsonpath='{.spec.template.spec.initContainers[?(@.name=="bounded-test-sources")].env[?(@.name=="SNAPSHOT_REF")].value}')" = 'main'
-test "$(kubectl -n flaky-test-hunter get deploy flaky-test-hunter -o jsonpath='{.spec.template.spec.containers[?(@.name=="flaky-test-hunter")].env[?(@.name=="FLAKY_TEST_HUNTER_WRITER_BASE_REF")].value}')" = 'main'
-```
+After a verified recovery, do not retry deletion in the same run. Record the restored ruleset's
+new ID and refresh this plan before another attempt.
 
 Finally, add a dated after-action JSON record through a separate docs PR. Record the archive
-tag and peeled commit, both absence readbacks, the production ref readback, the executing actor,
-and timestamps. Do not rewrite the pre-cleanup snapshot into an after-action record.
+tag and peeled commit, both absence readbacks, the production context and ref readback, the
+executing actor, any ambiguous-response reconciliation, and timestamps. Do not rewrite the
+pre-cleanup snapshot into an after-action record.
 
 ## Rollback and retention
 
