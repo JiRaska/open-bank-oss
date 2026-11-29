@@ -30,6 +30,7 @@ internal class HostedBankParClient(
     private val http: HttpClient,
     private val mapper: ObjectMapper,
     private val signer: HostedBankParProof,
+    private val independentLifetime: Boolean = false,
 ) {
     init {
         require(http.followRedirects() == HttpClient.Redirect.NEVER)
@@ -50,7 +51,7 @@ internal class HostedBankParClient(
                 "response_type" to "code",
                 "redirect_uri" to HostedOAuthAdmission.BANK_CALLBACK,
                 "resource" to HostedOAuthAdmission.BANK_RESOURCE,
-                "scope" to scope.bankScope,
+                "scope" to bankScope(scope),
                 "state" to bankState,
                 "code_challenge_method" to "S256",
                 "code_challenge" to bankPkceChallenge,
@@ -81,6 +82,13 @@ internal class HostedBankParClient(
         val query = encodeHostedOAuthForm(mapOf("client_id" to vendor.bankClientId, "request_uri" to requestUri))
         return URI.create("$AUTHORIZE?$query")
     }
+
+    private fun bankScope(scope: HostedOAuthAdmission.Scope): String =
+        if (independentLifetime && scope == HostedOAuthAdmission.Scope.BALANCE) {
+            "${HostedOAuthAdmission.BANK_SCOPE} mcp:hosted:read:90d"
+        } else {
+            scope.bankScope
+        }
 
     private companion object {
         val ISSUER = URI.create("https://kc.open-bank.tech/realms/openbank-customers")

@@ -29,6 +29,8 @@ internal class HostedOAuthRuntimeProducer(
     @ConfigProperty(name = "mcp.hosted-oauth.site-file") siteFile: Optional<String>,
     @ConfigProperty(name = "mcp.hosted-oauth.proposals-enabled", defaultValue = "false")
     override val proposalsEnabled: Boolean,
+    @ConfigProperty(name = "mcp.hosted-oauth.absolute-lifetime-enabled", defaultValue = "false")
+    private val independentLifetime: Boolean,
     channel: CustomerChannel,
     private val pool: PgPool,
     private val mapper: ObjectMapper,
@@ -113,7 +115,7 @@ internal class HostedOAuthRuntimeProducer(
             proposals,
         )
         val transactions = PgHostedOAuthTransactions(pool)
-        val bankPar = HostedBankParClient(http, mapper, openBao.signer)
+        val bankPar = HostedBankParClient(http, mapper, openBao.signer, independentLifetime)
         val start = HostedOAuthStart(
             transactions,
             bankPar,
@@ -132,6 +134,7 @@ internal class HostedOAuthRuntimeProducer(
             mapper,
             enabledVendors,
             registrations,
+            requireIndependentConsent = independentLifetime,
         )
         return ComposedHostedOAuthRuntime(
             enabledVendors,

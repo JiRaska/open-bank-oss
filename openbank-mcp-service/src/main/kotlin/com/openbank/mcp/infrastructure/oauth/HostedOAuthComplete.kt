@@ -21,6 +21,7 @@ import java.net.URI
 import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
 import java.security.SecureRandom
+import java.time.Instant
 import java.util.Base64
 import java.util.UUID
 
@@ -28,7 +29,7 @@ import java.util.UUID
 internal fun interface HostedBankCodeExchange {
     suspend fun exchange(vendor: Vendor, bankCode: String, bankVerifier: String): VerifiedConnection?
 
-    class VerifiedConnection(val connectionId: UUID, val vendor: Vendor)
+    class VerifiedConnection(val connectionId: UUID, val vendor: Vendor, val consentExpiresAt: Instant? = null)
 }
 
 /** The credential is exchanged for an identity only after explicit, replay-safe verification. */
@@ -40,7 +41,13 @@ internal fun interface HostedVendorAuthentication {
 
 /** The implementation must recheck the active bank connection before minting an opaque credential. */
 internal fun interface HostedVendorGrantIssuer {
-    suspend fun issue(vendor: Vendor, connectionId: UUID, clientId: String, scope: Scope): HostedVendorTokens?
+    suspend fun issue(
+        vendor: Vendor,
+        connectionId: UUID,
+        clientId: String,
+        scope: Scope,
+        consentExpiresAt: Instant?,
+    ): HostedVendorTokens?
 }
 
 internal class HostedOAuthComplete(
@@ -52,6 +59,7 @@ internal class HostedOAuthComplete(
     private val mapper: ObjectMapper,
     private val enabled: Set<Vendor> = emptySet(),
     private val registrations: HostedOAuthAdmission.Registrations = HostedOAuthAdmission.Registrations(),
+    private val requireIndependentConsent: Boolean = false,
 ) {
     private val random = SecureRandom()
 
@@ -74,6 +82,8 @@ internal class HostedOAuthComplete(
         )
         val verified = bank.exchange(transaction.vendor, bankCode, bankVerifier) ?: return null
         if (verified.vendor != transaction.vendor) return null
+        if (scope == Scope.BALANCE && requireIndependentConsent && verified.consentExpiresAt == null) return null
+        if (scope != Scope.BALANCE && verified.consentExpiresAt != null) return null
         val redirect = createVendorCode(verified, registration, state, challenge, scope)
         log.infof(
             "Hosted OAuth stage=vendor_code_issued vendor=%s flow=%s",
@@ -106,7 +116,11 @@ internal class HostedOAuthComplete(
         )
         val codeDigest = digest(code)
         val data = mapper.writeValueAsBytes(
-            mapOf("connectionId" to connection.connectionId.toString(), "scope" to scope.wire),
+            buildMap {
+                put("connectionId", connection.connectionId.toString())
+                put("scope", scope.wire)
+                connection.consentExpiresAt?.let { put("consentExpiresAt", it.epochSecond) }
+            },
         )
         val key = codeBinding(registration, challenge)
         val aad = associatedData(Kind.VENDOR_CODE, codeDigest, connection.vendor, key)
@@ -138,12 +152,16 @@ internal class HostedOAuthComplete(
         val decoded = payload.decodeToString()
         if (!decoded.startsWith("{")) {
             // Pending pre-rollout authorization codes were sealed as a UUID only.
-            return grantIssuer.issue(vendor, UUID.fromString(decoded), registration.clientId, Scope.BALANCE)
+            return grantIssuer.issue(vendor, UUID.fromString(decoded), registration.clientId, Scope.BALANCE, null)
         }
         val approved = mapper.readTree(payload)
         val scope = scopeFor(approved) ?: return null
         val connection = approved.path("connectionId").textValue()?.let(UUID::fromString) ?: return null
-        return grantIssuer.issue(vendor, connection, registration.clientId, scope)
+        val expiry = approved.get("consentExpiresAt")?.let {
+            if (!it.isIntegralNumber || !it.canConvertToLong()) return null
+            runCatching { Instant.ofEpochSecond(it.longValue()) }.getOrNull() ?: return null
+        }
+        return grantIssuer.issue(vendor, connection, registration.clientId, scope, expiry)
     }
 
     private fun scopeFor(document: JsonNode): Scope? {

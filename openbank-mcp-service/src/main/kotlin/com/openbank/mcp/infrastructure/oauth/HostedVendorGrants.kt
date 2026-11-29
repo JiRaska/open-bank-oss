@@ -8,6 +8,7 @@ import com.openbank.mcp.infrastructure.oauth.HostedOAuthStart.Companion.HANDLE_B
 import com.openbank.mcp.infrastructure.oauth.HostedOAuthStart.Companion.digest
 import com.openbank.mcp.infrastructure.oauth.PgHostedVendorGrants.Identity
 import java.security.SecureRandom
+import java.time.Instant
 import java.util.Base64
 import java.util.UUID
 
@@ -41,19 +42,24 @@ internal class HostedVendorGrants(
     private val random = SecureRandom()
 
     suspend fun issue(vendor: Vendor, connectionId: UUID, clientId: String = vendor.clientId): HostedVendorTokens? =
-        issue(vendor, connectionId, clientId, Scope.BALANCE)
+        issue(vendor, connectionId, clientId, Scope.BALANCE, null)
+
+    suspend fun issue(vendor: Vendor, connectionId: UUID, clientId: String, scope: Scope): HostedVendorTokens? =
+        issue(vendor, connectionId, clientId, scope, null)
 
     override suspend fun issue(
         vendor: Vendor,
         connectionId: UUID,
         clientId: String,
         scope: Scope,
+        consentExpiresAt: Instant?,
     ): HostedVendorTokens? {
         val identity = Identity(vendor, connectionId, clientId, scope)
         if (!active(identity) || !scopeIsActive(identity)) return null
         val tokens = newTokens(identity)
-        store.create(identity, digest(tokens.accessToken), digest(tokens.refreshToken))
-        return tokens
+        return tokens.takeIf {
+            store.create(identity, digest(it.accessToken), digest(it.refreshToken), consentExpiresAt)
+        }
     }
 
     suspend fun refresh(
