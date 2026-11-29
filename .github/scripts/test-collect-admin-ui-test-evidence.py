@@ -289,6 +289,25 @@ class AggregateSeedTests(unittest.TestCase):
                 self.read()
         self.run = original
 
+    def test_named_aggregate_paginates_the_complete_inventory(self):
+        artifacts = [self.artifact | {
+            "id": 456 + index, "expired": True,
+            "workflow_run": self.artifact["workflow_run"] | {"id": 1000 + index},
+        } for index in range(101)]
+
+        def response(url, _token):
+            self.calls.append(url)
+            page = int(url.rsplit("page=", 1)[-1]) if "page=" in url else 1
+            start = (page - 1) * COLLECTOR.PER_PAGE
+            return {"total_count": len(artifacts), "artifacts": artifacts[start:start + COLLECTOR.PER_PAGE]}
+
+        with patch.object(COLLECTOR, "api_json", side_effect=response):
+            present, report = COLLECTOR.named_aggregate("org/repo", "fixture-token")
+        self.assertFalse(present)
+        self.assertIsNone(report)
+        self.assertEqual(len(self.calls), 2)
+        self.assertTrue(self.calls[-1].endswith("page=2"))
+
     def test_ambiguous_incomplete_and_malformed_inventory_never_falls_back(self):
         for listing in [{"total_count": 2, "artifacts": [self.artifact]},
                         {"total_count": 2, "artifacts": [self.artifact, self.artifact | {"id": 457}]},

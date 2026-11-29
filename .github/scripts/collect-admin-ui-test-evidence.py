@@ -606,12 +606,22 @@ def aggregate_report(archive: bytes, *, named_seed: bool = False) -> tuple[dict,
 
 def named_aggregate(repo_slug: str, token: str) -> tuple[bool, dict | None]:
     """One complete exact-name inventory; absent or expired aliases permit legacy lookup."""
-    query = urlencode({"name": SEED_ALIAS, "per_page": PER_PAGE})
-    listing = api_json(f"{API_ORIGIN}/repos/{repo_slug}/actions/artifacts?{query}", token)
-    artifacts, total = listing.get("artifacts"), listing.get("total_count")
-    if (not isinstance(artifacts, list) or type(total) is not int or total < 0
-            or len(artifacts) != total or total > PER_PAGE):
-        raise CollectionError("named aggregate inventory is incomplete or invalid")
+    artifacts = []
+    total = None
+    page = 1
+    while total is None or len(artifacts) < total:
+        query = urlencode({"name": SEED_ALIAS, "per_page": PER_PAGE, "page": page})
+        listing = api_json(f"{API_ORIGIN}/repos/{repo_slug}/actions/artifacts?{query}", token)
+        page_artifacts, page_total = listing.get("artifacts"), listing.get("total_count")
+        if not isinstance(page_artifacts, list) or type(page_total) is not int or page_total < 0:
+            raise CollectionError("named aggregate inventory is incomplete or invalid")
+        if total is None:
+            total = page_total
+        expected = min(PER_PAGE, total - (page - 1) * PER_PAGE)
+        if page_total != total or len(page_artifacts) != expected:
+            raise CollectionError("named aggregate inventory is incomplete or invalid")
+        artifacts.extend(page_artifacts)
+        page += 1
     if not artifacts:
         return False, None
     identities = set()
