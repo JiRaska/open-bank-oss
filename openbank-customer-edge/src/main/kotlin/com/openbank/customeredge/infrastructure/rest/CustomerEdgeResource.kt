@@ -3613,7 +3613,11 @@ class CustomerEdgeResource(
             CustomerMcpProposal.OWN_ACCOUNT_TRANSFER -> {
                 val destination = requireNotNull(proposal.destinationAccountId)
                 val transfer = TransferRequest(
-                    proposal.debtorAccountId, destination, java.math.BigDecimal(proposal.amount), proposal.currency, null,
+                    proposal.debtorAccountId,
+                    destination,
+                    java.math.BigDecimal(proposal.amount),
+                    proposal.currency,
+                    null,
                 )
                 initiateOwnTransfer(transfer, customer, idempotencyKey, scaChallengeId, binding)
             }
@@ -4135,8 +4139,13 @@ class CustomerEdgeResource(
         }
         if (proposal != null) {
             scaGate(
-                scaChallengeId, customer, transfer.amount.toPlainString(), transfer.currency,
-                transfer.targetAccountId.toString(), "transfers.create", proposal,
+                scaChallengeId,
+                customer,
+                transfer.amount.toPlainString(),
+                transfer.currency,
+                transfer.targetAccountId.toString(),
+                "transfers.create",
+                proposal,
             )?.let { return it }
         }
         val out = objectMapper.createObjectNode()

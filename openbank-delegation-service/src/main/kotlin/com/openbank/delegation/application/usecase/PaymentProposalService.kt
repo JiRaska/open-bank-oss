@@ -202,17 +202,21 @@ class PaymentProposalService(
         ) {
             throw PaymentProposalNotPermittedException(NO_PROPOSE_GRANT)
         }
-        val transfer = command.payload as? OwnAccountTransferProposalPayload ?: return grant
-        if (connection == null) throw PaymentProposalNotPermittedException(NO_PROPOSE_GRANT)
-        val destinationOwnership = ownership.verifyOwnership(
-            command.partyId,
-            DelegationResourceType.ACCOUNT,
-            transfer.destinationAccountId,
-        )
-        if (destinationOwnership != OwnershipVerdict.OWNED) {
+        requireOwnedProposalDestination(command)
+        return grant
+    }
+
+    private suspend fun requireOwnedProposalDestination(command: CreatePaymentProposalCommand) {
+        val transfer = command.payload as? OwnAccountTransferProposalPayload ?: return
+        if (command.connectionId == null ||
+            ownership.verifyOwnership(
+                command.partyId,
+                DelegationResourceType.ACCOUNT,
+                transfer.destinationAccountId,
+            ) != OwnershipVerdict.OWNED
+        ) {
             throw PaymentProposalNotPermittedException(NO_PROPOSE_GRANT)
         }
-        return grant
     }
 
     private companion object {

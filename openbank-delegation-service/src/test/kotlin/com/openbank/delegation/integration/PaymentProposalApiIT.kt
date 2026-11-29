@@ -47,6 +47,7 @@ import java.util.UUID
 @TestProfile(PaymentProposalApiIT.ConnectProfile::class)
 @QuarkusTestResource(PaymentProposalApiIT.InMemoryKafka::class)
 @QuarkusTestResource(PostgresTestResource::class)
+@Suppress("LargeClass") // shared database and security fixture for the proposal HTTP lifecycle
 class PaymentProposalApiIT {
 
     class ConnectProfile : QuarkusTestProfile {
@@ -566,12 +567,7 @@ class PaymentProposalApiIT {
         ) + (connectionId?.let { mapOf("connectionId" to it.toString()) } ?: emptyMap()),
     ).header("Idempotency-Key", key).post("/api/v1/payment-proposals").then()
 
-    private fun createHosted(
-        connection: UUID?,
-        key: String,
-        debtor: UUID = account,
-        destination: UUID? = null,
-    ) =
+    private fun createHosted(connection: UUID?, key: String, debtor: UUID = account, destination: UUID? = null) =
         given().contentType(ContentType.JSON).body(
             mapOf(
                 "partyId" to party.toString(),
@@ -580,11 +576,13 @@ class PaymentProposalApiIT {
                 "debtorAccountId" to debtor.toString(),
                 "amount" to "1250.50",
                 "currency" to "CZK",
-            ) + (if (destination == null) {
-                mapOf("creditorIban" to IBAN, "creditorName" to "Synthetic beneficiary")
-            } else {
-                mapOf("destinationAccountId" to destination.toString())
-            }) + (connection?.let { mapOf("connectionId" to it.toString()) } ?: emptyMap()),
+            ) + (
+                if (destination == null) {
+                    mapOf("creditorIban" to IBAN, "creditorName" to "Synthetic beneficiary")
+                } else {
+                    mapOf("destinationAccountId" to destination.toString())
+                }
+                ) + (connection?.let { mapOf("connectionId" to it.toString()) } ?: emptyMap()),
         ).header("Idempotency-Key", key).post("/api/v1/payment-proposals/hosted").then()
 
     private fun decide(id: UUID, verb: String, hash: String, asParty: UUID, paymentId: UUID? = null) =

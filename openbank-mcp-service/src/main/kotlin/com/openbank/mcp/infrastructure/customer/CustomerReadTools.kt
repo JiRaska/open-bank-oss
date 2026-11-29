@@ -411,8 +411,8 @@ internal fun proposeSchema(): Map<String, Any> = schema(
     mapOf(
         CustomerPaymentProposer.DEBTOR to uuidProp(),
         CustomerPaymentProposer.DESTINATION to (
-            uuidProp() + ("description" to "For a transfer between your own accounts, use the destination accountId from list_accounts")
-        ),
+            uuidProp() + ("description" to "Destination accountId from list_accounts for own-account transfers")
+            ),
         CustomerPaymentProposer.IBAN to mapOf(
             "type" to "string",
             "pattern" to McpInputBounds.IBAN_PATTERN,

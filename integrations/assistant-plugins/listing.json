@@ -143,6 +143,7 @@
         "destructiveHint": false,
         "properties": [
           "debtorAccountId",
+          "destinationAccountId",
           "creditorIban",
           "creditorName",
           "amount",
@@ -152,8 +153,6 @@
         ],
         "required": [
           "debtorAccountId",
-          "creditorIban",
-          "creditorName",
           "amount",
           "currency",
           "clientRequestId"

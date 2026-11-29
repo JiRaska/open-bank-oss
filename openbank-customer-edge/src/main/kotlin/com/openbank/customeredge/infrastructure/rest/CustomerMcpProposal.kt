@@ -56,11 +56,18 @@ internal data class CustomerMcpProposal(
     }
 
     private fun validDestination(): Boolean = when (operationType) {
-        OWN_ACCOUNT_TRANSFER -> destinationAccountId != null && destinationAccountId != debtorAccountId &&
-            creditorIban.isEmpty() && creditorName.isEmpty() && reference == null &&
-            (currency == "CZK" || currency == "EUR")
-        "DOMESTIC_PAYMENT", "SEPA_PAYMENT" -> destinationAccountId == null &&
-            creditorName.isNotBlank() && safeText(creditorName) && (reference == null || safeText(reference))
+        OWN_ACCOUNT_TRANSFER ->
+            destinationAccountId != null &&
+                destinationAccountId != debtorAccountId &&
+                creditorIban.isEmpty() &&
+                creditorName.isEmpty() &&
+                reference == null &&
+                (currency == "CZK" || currency == "EUR")
+        "DOMESTIC_PAYMENT", "SEPA_PAYMENT" ->
+            destinationAccountId == null &&
+                creditorName.isNotBlank() &&
+                safeText(creditorName) &&
+                (reference == null || safeText(reference))
         else -> false
     }
 

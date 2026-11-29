@@ -2648,7 +2648,7 @@ components:
             operationType: { const: OWN_ACCOUNT_TRANSFER }
         - required: [creditorIban, creditorName]
           properties:
-            operationType: { enum: [DOMESTIC_PAYMENT, SEPA_PAYMENT] }
+            operationType: { not: { const: OWN_ACCOUNT_TRANSFER } }
       properties:
         partyId: { type: string, format: uuid }
         mcpClientId: { type: string, maxLength: 255 }
@@ -2674,7 +2674,7 @@ components:
             operationType: { const: OWN_ACCOUNT_TRANSFER }
         - required: [creditorIban, creditorName]
           properties:
-            operationType: { enum: [DOMESTIC_PAYMENT, SEPA_PAYMENT] }
+            operationType: { not: { const: OWN_ACCOUNT_TRANSFER } }
       properties:
         partyId: { type: string, format: uuid }
         mcpClientId: { type: string, maxLength: 255 }
@@ -2720,14 +2720,14 @@ components:
         paymentId: { type: [string, 'null'], format: uuid, description: 'Null records EXECUTION_FAILED' }
     PaymentProposalView:
       type: object
-      required: [id, status, mcpClientId, operationType, debtorAccountId, amount, currency, payloadSha256, approvalRequestId, createdAt, expiresAt]
+      required: [id, status, mcpClientId, operationType, debtorAccountId, creditorIban, creditorName, amount, currency, payloadSha256, approvalRequestId, createdAt, expiresAt]
       oneOf:
         - required: [destinationAccountId]
           properties:
             operationType: { const: OWN_ACCOUNT_TRANSFER }
         - required: [creditorIban, creditorName]
           properties:
-            operationType: { enum: [DOMESTIC_PAYMENT, SEPA_PAYMENT] }
+            operationType: { not: { const: OWN_ACCOUNT_TRANSFER } }
       properties:
         id: { type: string, format: uuid }
         status: { type: string, enum: [PENDING, APPROVED, REJECTED, EXPIRED, EXECUTED, EXECUTION_FAILED] }
@@ -2735,8 +2735,8 @@ components:
         operationType: { type: string, enum: [DOMESTIC_PAYMENT, SEPA_PAYMENT, OWN_ACCOUNT_TRANSFER] }
         debtorAccountId: { type: string, format: uuid }
         destinationAccountId: { type: string, format: uuid }
-        creditorIban: { type: [string, 'null'] }
-        creditorName: { type: [string, 'null'] }
+        creditorIban: { type: string }
+        creditorName: { type: string }
         amount: { type: string }
         currency: { type: string }
         reference: { type: [string, 'null'] }

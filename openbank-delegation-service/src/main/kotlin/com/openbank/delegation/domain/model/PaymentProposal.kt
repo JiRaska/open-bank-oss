@@ -251,6 +251,7 @@ data class PaymentProposal(
     companion object {
         const val APPROVAL_REQUEST_PREFIX = "mcp-proposal:"
         private const val DOMAIN = "openbank.payment-proposal.v1"
+
         /**
          * The canonical bytes a proposal is identified by. One field per line in a fixed order,
          * prefixed by a domain-separation tag; [PaymentProposalPayload] refuses control characters,
