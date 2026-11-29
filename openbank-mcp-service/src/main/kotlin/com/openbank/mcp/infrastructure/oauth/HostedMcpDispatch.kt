@@ -5,6 +5,7 @@ package com.openbank.mcp.infrastructure.oauth
 import com.fasterxml.jackson.databind.JsonNode
 import com.fasterxml.jackson.databind.node.ObjectNode
 import com.openbank.mcp.application.McpInputBounds
+import com.openbank.mcp.infrastructure.customer.CustomerReadTools.Companion.PROPOSE_PAYMENT
 import com.openbank.mcp.infrastructure.oauth.HostedOAuthAdmission.Scope
 import com.openbank.mcp.infrastructure.oauth.HostedOAuthAdmission.Vendor
 import jakarta.ws.rs.core.Response.Status
@@ -87,14 +88,17 @@ internal class HostedMcpDispatch(
     private fun allowed(method: String, request: JsonNode, proposalsPermitted: Boolean): Boolean = when (method) {
         "initialize", "notifications/initialized", "ping", "tools/list" -> true
         "tools/call" -> request.path("params").path("name").textValue()?.let {
-            HostedVendorGrants.allowsTool(it, proposalsPermitted)
+            toolAllowed(it, proposalsPermitted)
         } == true
         else -> false
     }
 
+    private fun toolAllowed(name: String, proposalsPermitted: Boolean): Boolean =
+        HostedVendorGrants.allowsTool(name) || (proposalsPermitted && name == PROPOSE_PAYMENT)
+
     private fun refuseMethod(method: String, request: JsonNode): Outcome {
         if (method == "tools/call") {
-            if (proposalsEnabled && request.path("params").path("name").textValue() == "propose_payment") {
+            if (proposalsEnabled && request.path("params").path("name").textValue() == PROPOSE_PAYMENT) {
                 return Outcome.Refused.INSUFFICIENT_SCOPE
             }
             log.info("Hosted MCP refused category=TOOL_OUTSIDE_SCOPE")
@@ -133,7 +137,7 @@ internal class HostedMcpDispatch(
         val allowed = result.arrayNode()
         list.filter {
             val name = it.path("name").textValue()
-            name != null && HostedVendorGrants.allowsTool(name, proposalsPermitted)
+            name != null && toolAllowed(name, proposalsPermitted)
         }.forEach(allowed::add)
         result.set<JsonNode>("tools", allowed)
         return Outcome.Forwarded(HostedBankMcpUpstream.Reply(reply.status, body))

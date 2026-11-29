@@ -105,7 +105,6 @@ internal class HostedVendorGrants(
         private val REFRESH = Regex("obrt[12]_[A-Za-z0-9_-]{43}")
         val TOOLS = setOf("list_accounts", "get_balance")
 
-        fun allowsTool(name: String, proposalsPermitted: Boolean = false): Boolean =
-            name in TOOLS || (proposalsPermitted && name == "propose_payment")
+        fun allowsTool(name: String): Boolean = name in TOOLS
     }
 }
