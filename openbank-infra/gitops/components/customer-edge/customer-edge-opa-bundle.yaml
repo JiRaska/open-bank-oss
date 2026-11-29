@@ -10,7 +10,7 @@ metadata:
     app.kubernetes.io/name: customer-edge
     app.kubernetes.io/part-of: customer-edge
   annotations:
-    openbank.tech/policy-checksum: "2368c958ddbe8525"
+    openbank.tech/policy-checksum: "e01bc778aca23596"
 data:
   rest.rego: |
     # SPDX-License-Identifier: Apache-2.0
@@ -2411,7 +2411,6 @@ data:
           - github-pr
           base_refs:
           - main
-          - qualification/flaky-test-hunter
         deny:
         - tier: write
           resources:

@@ -9,7 +9,7 @@ metadata:
     app.kubernetes.io/name: ledger-service
     app.kubernetes.io/part-of: ledger-pension-co
   annotations:
-    openbank.tech/policy-checksum: "a988e2f4ba166cef"
+    openbank.tech/policy-checksum: "05a383eb83e0ce3f"
 data:
   rest.rego: |
     # SPDX-License-Identifier: Apache-2.0
@@ -2039,7 +2039,6 @@ data:
           - github-pr
           base_refs:
           - main
-          - qualification/flaky-test-hunter
         deny:
         - tier: write
           resources:

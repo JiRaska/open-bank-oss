@@ -9,7 +9,7 @@ metadata:
     app.kubernetes.io/name: sanctions-service
     app.kubernetes.io/part-of: sanctions
   annotations:
-    openbank.tech/policy-checksum: "411b82ba264f3bd4"
+    openbank.tech/policy-checksum: "48f0f19f709e58df"
 data:
   rest.rego: |
     # SPDX-License-Identifier: Apache-2.0
@@ -1667,7 +1667,6 @@ data:
           - github-pr
           base_refs:
           - main
-          - qualification/flaky-test-hunter
         deny:
         - tier: write
           resources:

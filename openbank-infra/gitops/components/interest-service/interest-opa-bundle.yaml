@@ -9,7 +9,7 @@ metadata:
     app.kubernetes.io/name: interest-service
     app.kubernetes.io/part-of: interest
   annotations:
-    openbank.tech/policy-checksum: "2d2b3728b6eca4e0"
+    openbank.tech/policy-checksum: "abd57b5a09a213b1"
 data:
   rest.rego: |
     # SPDX-License-Identifier: Apache-2.0
@@ -1680,7 +1680,6 @@ data:
           - github-pr
           base_refs:
           - main
-          - qualification/flaky-test-hunter
         deny:
         - tier: write
           resources:
