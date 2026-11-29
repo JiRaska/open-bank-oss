@@ -141,3 +141,9 @@ A hosted grant without a DPoP thumbprint is bound to the approved connection ID.
 ## Native MCP handoff
 
 Delegation stores the digest of a short-lived handoff and its guarded OAuth context. Claiming the handoff and registering the customer's pending Connect request commit in one transaction. The issuer attests the immutable selection before Customer Edge verifies the native passkey for that context. An issuer can consume the verified receipt only once. The existing SCA approval remains separate. Native handoff operations are disabled by default.
+
+## Hosted MCP payment proposals
+
+The authenticated MCP service can create a PENDING draft for an active hosted connection only when its exact debtor-account grant permits payment proposals. Idempotent replays require live authorization. The customer still reviews and signs in the bank app.
+
+Own-account drafts store the destination account ID in the immutable instruction. The v2 hash binds both accounts and the proposal amount and currency. Creation and replay require a live proposal grant and current ownership of both accounts.

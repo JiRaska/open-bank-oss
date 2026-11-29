@@ -2,6 +2,7 @@
 // Copyright (c) OpenBank contributors. Licensed under the GNU Affero General Public License v3.0 only.
 package com.openbank.mcp.infrastructure.oauth
 
+import com.openbank.mcp.infrastructure.oauth.HostedOAuthAdmission.Scope
 import com.openbank.mcp.infrastructure.oauth.HostedOAuthAdmission.Vendor
 import com.openbank.mcp.infrastructure.oauth.HostedOAuthStart.Companion.HANDLE_BYTES
 import com.openbank.mcp.infrastructure.oauth.HostedOAuthStart.Companion.digest
@@ -10,13 +11,17 @@ import java.security.SecureRandom
 import java.util.Base64
 import java.util.UUID
 
-internal class HostedVendorTokens(val accessToken: String, val refreshToken: String) {
+internal class HostedVendorTokens(
+    val accessToken: String,
+    val refreshToken: String,
+    approvedScope: Scope = Scope.BALANCE,
+) {
     val expiresIn: Int get() = ACCESS_EXPIRY_SECONDS
 
     private companion object {
         const val ACCESS_EXPIRY_SECONDS = 300
     }
-    val scope: String get() = HostedOAuthAdmission.OUTER_SCOPE
+    val scope: String = approvedScope.wire
 }
 
 /** Authority must fail closed and use live Delegation evidence instead of a positive cache. */
@@ -31,16 +36,22 @@ internal class HostedVendorGrants(
     private val usableBankGrant: HostedActiveConnection,
     private val enabled: Set<Vendor> = emptySet(),
     private val registrations: HostedOAuthAdmission.Registrations = HostedOAuthAdmission.Registrations(),
+    private val proposalAuthority: HostedActiveConnection? = null,
 ) : HostedVendorGrantIssuer {
     private val random = SecureRandom()
 
-    suspend fun issue(vendor: Vendor, connectionId: UUID): HostedVendorTokens? =
-        issue(vendor, connectionId, vendor.clientId)
+    suspend fun issue(vendor: Vendor, connectionId: UUID, clientId: String = vendor.clientId): HostedVendorTokens? =
+        issue(vendor, connectionId, clientId, Scope.BALANCE)
 
-    override suspend fun issue(vendor: Vendor, connectionId: UUID, clientId: String): HostedVendorTokens? {
-        val identity = Identity(vendor, connectionId, clientId)
-        if (!active(identity)) return null
-        val tokens = newTokens(identity.scopedClientId != null)
+    override suspend fun issue(
+        vendor: Vendor,
+        connectionId: UUID,
+        clientId: String,
+        scope: Scope,
+    ): HostedVendorTokens? {
+        val identity = Identity(vendor, connectionId, clientId, scope)
+        if (!active(identity) || !scopeIsActive(identity)) return null
+        val tokens = newTokens(identity)
         store.create(identity, digest(tokens.accessToken), digest(tokens.refreshToken))
         return tokens
     }
@@ -52,11 +63,13 @@ internal class HostedVendorGrants(
         scope: String?,
     ): HostedVendorTokens? {
         if (!REFRESH.matches(token) || resource != HostedOAuthAdmission.RESOURCE) return null
-        if (scope != null && scope != HostedOAuthAdmission.OUTER_SCOPE) return null
+        val requested = scope?.let { Scope.requested(it) ?: return null }
         val vendor = authentication.authenticate(credentials) ?: return null
         val existing = store.refreshIdentity(digest(token), vendor, credentials.clientId) ?: return null
+        if (requested != null && requested != existing.scope) return null
         if (vendor !in enabled || !usableBankGrant.isActive(vendor, existing.connectionId)) return null
-        val tokens = newTokens(existing.scopedClientId != null)
+        if (!scopeIsActive(existing)) return null
+        val tokens = newTokens(existing)
         val rotated = store.rotate(digest(token), existing, digest(tokens.accessToken), digest(tokens.refreshToken))
         return tokens.takeIf { rotated }
     }
@@ -76,9 +89,12 @@ internal class HostedVendorGrants(
         registrations.find(identity.clientId)?.vendor == identity.vendor &&
         connections.isActive(identity.vendor, identity.connectionId)
 
-    private fun newTokens(scoped: Boolean): HostedVendorTokens {
-        val version = if (scoped) "2" else "1"
-        return HostedVendorTokens("obat${version}_${randomValue()}", "obrt${version}_${randomValue()}")
+    private suspend fun scopeIsActive(identity: Identity): Boolean =
+        identity.scope == Scope.BALANCE || proposalAuthority?.isActive(identity.vendor, identity.connectionId) == true
+
+    private fun newTokens(identity: Identity): HostedVendorTokens {
+        val version = if (identity.scopedClientId != null) "2" else "1"
+        return HostedVendorTokens("obat${version}_${randomValue()}", "obrt${version}_${randomValue()}", identity.scope)
     }
 
     private fun randomValue(): String =

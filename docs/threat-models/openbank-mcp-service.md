@@ -445,6 +445,11 @@ customer channel.
   returns them for the canonical MCP resource. Bank tokens stay encrypted in custody and
   are sent only on the dedicated bank-side DPoP and mTLS transport. Discovery and dispatch
   restrict the outer grant to account listing and balance reading.
+  A separately enabled hosted proposal scope is restricted to newly authorized sessions.
+  The sealed authorization transaction and persisted token family carry the exact scope.
+  Issuance and refresh require the customer-approved proposal capability from the live
+  bank grant. Legacy families remain read-only and refresh cannot expand their scope.
+  Proposal admission never permits approval or execution.
   For a connection that carries balance permission but no account-details permission,
   account listing returns only opaque account IDs approved for its balance tool. A
   dedicated customer PDP check covers that projection. It reads neither the account
@@ -1045,3 +1050,11 @@ markers. Entries recorded before this section adopted fragments follow the block
   already holds. **Residual:** a leaked key lets someone forge a ref, but only for an IBAN they
   already know and only usable by that same caller, whose consent still bounds the read. Rotation
   invalidates all refs. Rollback: revert the commit (chaining breaks again, nothing else changes).
+
+### Hosted MCP draft creation
+
+The bank-side dispatcher addresses the hosted proposal store only after verified customer-token
+admission and a grant carrying the proposal capability for the exact debtor account. The bank
+connection supplies the idempotency boundary across OAuth refreshes. Delegation independently
+checks the exact active grant and current account ownership. MCP accepts only a PENDING receipt
+and has no credential or route for approval or execution.

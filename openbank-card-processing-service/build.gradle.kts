@@ -72,9 +72,13 @@ kover {
 pitest {
     junit5PluginVersion = "1.2.3"
     targetClasses = setOf("com.openbank.cardprocessing.domain.model.*", "com.openbank.cardprocessing.domain.policy.*")
-    // PIT's `*` glob does NOT cross package boundaries: the unit tests live in
-    // cardprocessing.domain / cardprocessing.usecase — listed explicitly.
-    targetTests = setOf("com.openbank.cardprocessing.domain.*", "com.openbank.cardprocessing.usecase.*")
+    // PIT's `*` glob does NOT cross package boundaries: list the domain and model suites as well
+    // as the use-case suite, or direct aggregate assertions are invisible to mutation analysis.
+    targetTests = setOf(
+        "com.openbank.cardprocessing.domain.*",
+        "com.openbank.cardprocessing.domain.model.*",
+        "com.openbank.cardprocessing.usecase.*",
+    )
     // Advisory (ADR-0063): pitest.yml reports the score; the Gradle task itself must not
     // fail the run, so the threshold is 0. The workflow owns the 70% check.
     mutationThreshold = 0

@@ -144,8 +144,13 @@ public class McpClientGuardExecutor implements ClientPolicyExecutorProvider<Clie
                 && context.getRequestParameters().containsKey(PAR_DPOP_PROOF_JKT)) {
             throw new ClientPolicyException(OAuthErrorException.INVALID_REQUEST, "reserved PAR parameter");
         }
-        List<String> requested = context.getRequestParameters() == null ? null
-                : context.getRequestParameters().get("resource");
+        var parameters = context.getRequestParameters();
+        var scopes = parameters == null ? null : parameters.get("scope");
+        if (scopes != null && (scopes.size() != 1
+                || !McpConnectPolicy.paymentProposalScopeAllowed(client, scopes.getFirst()))) {
+            throw new ClientPolicyException(OAuthErrorException.INVALID_SCOPE, "MCP scope is not available");
+        }
+        List<String> requested = parameters == null ? null : parameters.get("resource");
         if (!McpConnectPolicy.resourceAllowed(requested, client.getAttribute(McpConnectPolicy.RESOURCE_ATTRIBUTE))) {
             throw new ClientPolicyException("invalid_target", "resource is not the one this client is bound to");
         }
@@ -174,7 +179,11 @@ public class McpClientGuardExecutor implements ClientPolicyExecutorProvider<Clie
         auth.setAuthNote(McpNotes.STARTED_AT, Long.toString(Instant.now().getEpochSecond()));
         auth.setAuthNote(McpNotes.REQUEST_URI, requestUri);
         auth.setAuthNote(McpNotes.REDIRECT_URI, context.getRedirectUri());
-        auth.setAuthNote(McpNotes.SCOPE, context.getAuthorizationEndpointRequest().getScope());
+        String scope = context.getAuthorizationEndpointRequest().getScope();
+        if (!McpConnectPolicy.paymentProposalScopeAllowed(client, scope)) {
+            throw new ClientPolicyException(OAuthErrorException.INVALID_SCOPE, "MCP scope is not available");
+        }
+        auth.setAuthNote(McpNotes.SCOPE, scope);
         auth.setAuthNote(McpNotes.RESOURCE, resource);
         // Keycloak makes the verified PAR proof available before this authorization callback.
         // The request's optional dpop_jkt parameter is not evidence of possession.

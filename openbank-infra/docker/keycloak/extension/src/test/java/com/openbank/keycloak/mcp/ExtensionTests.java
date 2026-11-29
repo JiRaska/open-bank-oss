@@ -225,6 +225,21 @@ public final class ExtensionTests {
             eq("adapter handoff binds vendor identity", client.getClientId(), host.clientId());
             eq("adapter handoff preserves verified DPoP", "DPOP", host.kind());
         }
+        String proposalScope = "openid " + McpConnectPolicy.PAYMENT_PROPOSAL_SCOPE;
+        check("ordinary hosted read remains available", McpConnectPolicy.paymentProposalScopeAllowed(chatgpt, "openid"));
+        check("proposal scope defaults off", !McpConnectPolicy.paymentProposalScopeAllowed(chatgpt, proposalScope));
+        var enabledAttributes = new java.util.HashMap<>(attributes);
+        enabledAttributes.put(McpConnectPolicy.PAYMENT_PROPOSAL_ATTRIBUTE, "true");
+        for (String adapterId : List.of(chatgpt.getClientId(), claude.getClientId())) {
+            check("enabled registered adapter may request proposal scope", McpConnectPolicy.paymentProposalScopeAllowed(
+                    adapterClient(adapterId, enabledAttributes, callback, true), proposalScope));
+            check("proposal selection requires exact requested scope",
+                    !McpConnectPolicy.paymentProposalSelectionAllowed(adapterId, proposalScope + ":extra"));
+            check("proposal selection is permitted with exact scope",
+                    McpConnectPolicy.paymentProposalSelectionAllowed(adapterId, proposalScope));
+        }
+        check("a copied enablement cannot admit an unknown adapter", !McpConnectPolicy.paymentProposalScopeAllowed(
+                adapterClient("mcp-copy", enabledAttributes, callback, true), proposalScope));
         notes.remove(McpNotes.PAR_PROOF_JKT);
         expectThrow("bank adapter cannot fall back to bearer PAR",
                 () -> McpNativeHandoff.binding(handoffSession(notes, "tab-a", chatgpt),

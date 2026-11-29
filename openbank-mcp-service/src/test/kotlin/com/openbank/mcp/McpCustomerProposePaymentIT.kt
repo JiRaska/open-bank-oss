@@ -4,6 +4,7 @@ package com.openbank.mcp
 
 import com.openbank.libs.audit.AuditResult
 import com.openbank.libs.testing.containers.PostgresTestResource
+import com.openbank.mcp.infrastructure.customer.CreateHostedPaymentProposalRequest
 import com.openbank.mcp.infrastructure.customer.CreatePaymentProposalRequest
 import com.openbank.mcp.infrastructure.customer.CustomerCapabilities
 import com.openbank.mcp.infrastructure.customer.CustomerGrant
@@ -85,6 +86,11 @@ class McpCustomerProposePaymentIT {
             refusal?.let { throw it }
             return McpProposalReceipt(PROPOSAL, "PENDING", calls.size > 1, "2026-11-20T10:00:00Z", "store text")
         }
+
+        override fun createHosted(
+            idempotencyKey: String,
+            request: CreateHostedPaymentProposalRequest,
+        ): McpProposalReceipt = error("This fixture expects only DPoP proposal creation")
 
         companion object {
             val calls = CopyOnWriteArrayList<Pair<String, CreatePaymentProposalRequest>>()

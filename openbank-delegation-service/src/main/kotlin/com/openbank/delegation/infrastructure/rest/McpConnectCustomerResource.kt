@@ -10,6 +10,7 @@ import com.openbank.delegation.application.port.out.ResourceOwnershipClient
 import com.openbank.delegation.domain.model.DelegationCapability
 import com.openbank.delegation.domain.model.DelegationGrant
 import com.openbank.delegation.domain.model.DelegationResourceType
+import com.openbank.delegation.infrastructure.persistence.repository.HOSTED_PAYMENT_PROPOSAL_SCOPE
 import com.openbank.delegation.infrastructure.persistence.repository.McpConnectRequestStore
 import com.openbank.libs.authz.Authorize
 import jakarta.annotation.security.RolesAllowed
@@ -86,12 +87,16 @@ class McpConnectCustomerResource(
     ): Review = select(customerAccess.requireCustomer(customerPartyId), requestRef, selection, includeHosted = true)
 
     private suspend fun select(party: UUID, requestRef: String, selection: Selection?, includeHosted: Boolean): Review {
-        find(party, requestRef, includeHosted)
+        val request = find(party, requestRef, includeHosted).request
         val accounts = requireNotNull(selection) { "selection is required" }.accounts.mapIndexed { index, account ->
             requireNotNull(account) { "accounts[$index] must not be null" }
         }
         require(accounts.size in 1..MAX_ACCOUNTS && accounts.map { it.accountId }.toSet().size == accounts.size) {
             "selection must contain distinct accounts"
+        }
+        val canPropose = request.parJkt != null || HOSTED_PAYMENT_PROPOSAL_SCOPE in request.scopes
+        require(canPropose || accounts.none { "ACCOUNT_PROPOSE_PAYMENT" in it.capabilities }) {
+            "hosted connection did not request payment proposal permission"
         }
         for (account in accounts) {
             require(account.capabilities.isNotEmpty() && allowedCapabilities.containsAll(account.capabilities)) {

@@ -35,7 +35,12 @@ internal class HostedBankParClient(
         require(http.followRedirects() == HttpClient.Redirect.NEVER)
     }
 
-    suspend fun push(vendor: Vendor, bankState: String, bankPkceChallenge: String): URI {
+    suspend fun push(
+        vendor: Vendor,
+        bankState: String,
+        bankPkceChallenge: String,
+        scope: HostedOAuthAdmission.Scope = HostedOAuthAdmission.Scope.BALANCE,
+    ): URI {
         val proof = signer.sign(vendor, ISSUER, PAR)
         val form = encodeHostedOAuthForm(
             mapOf(
@@ -45,7 +50,7 @@ internal class HostedBankParClient(
                 "response_type" to "code",
                 "redirect_uri" to HostedOAuthAdmission.BANK_CALLBACK,
                 "resource" to HostedOAuthAdmission.BANK_RESOURCE,
-                "scope" to HostedOAuthAdmission.BANK_SCOPE,
+                "scope" to scope.bankScope,
                 "state" to bankState,
                 "code_challenge_method" to "S256",
                 "code_challenge" to bankPkceChallenge,

@@ -49,6 +49,8 @@ ROOT = Path(__file__).resolve().parents[2]
 ALLOWLIST = ROOT / "openbank-mcp-service/src/main/resources/mcp-client-allowlist.yaml"
 TEMPLATE = ROOT / "openbank-infra/gitops/components/keycloak/customers-realm-template.json"
 TIER_ATTR = "openbank.mcp.tier"
+HOSTED_CLIENTS = {"mcp-bank-hosted-chatgpt", "mcp-bank-hosted-claude"}
+HOSTED_PROPOSAL_SCOPE = "mcp:payment:propose"
 RESOURCE_ATTR = "openbank.mcp.resource"
 WITHHELD_CODE_AUTHENTICATOR = "openbank-mcp-withheld-code"
 GUARD_EXECUTOR = "openbank-mcp-client-guard"
@@ -128,6 +130,9 @@ def _mapper_sub() -> dict:
 def build_client(decl: dict, c: dict, base: Path) -> dict:
     tier = c["tier"]
     hosted = c.get("profile") == "bank-hosted-v2"
+    optional_scopes = ["offline_access"]
+    if hosted:
+        optional_scopes = [HOSTED_PROPOSAL_SCOPE] if c["client_id"] in HOSTED_CLIENTS else []
     attrs = {
         TIER_ATTR: tier,
         RESOURCE_ATTR: decl["resource"],
@@ -168,7 +173,7 @@ def build_client(decl: dict, c: dict, base: Path) -> dict:
         "webOrigins": [],
         "authenticationFlowBindingOverrides": {"browser": flow["id"]},
         "defaultClientScopes": [],
-        "optionalClientScopes": [] if hosted else ["offline_access"],
+        "optionalClientScopes": optional_scopes,
         "protocolMappers": [_mapper_sub(), _mapper_party_id(), _mapper_audience(decl["audience"])],
     }
     if hosted:
@@ -409,7 +414,14 @@ def render(template: dict, decl: dict, base: Path) -> dict:
 
     kept = [c for c in out.get("clients", []) if not _owned(c)]
     out["clients"] = kept + wanted + ex_clients
-    out["clientScopes"] = [s for s in out.get("clientScopes", []) if not _owned(s)] + ex_scopes
+    hosted_scopes = [{
+        "name": HOSTED_PROPOSAL_SCOPE,
+        "description": "Allow an approved hosted assistant to create a payment proposal for app approval",
+        "protocol": "openid-connect",
+        "attributes": {"include.in.token.scope": "true", "display.on.consent.screen": "false"},
+    }] if any(c["client_id"] in HOSTED_CLIENTS for c in decl["clients"]) else []
+    out["clientScopes"] = [s for s in out.get("clientScopes", [])
+                          if not _owned(s) and s.get("name") != HOSTED_PROPOSAL_SCOPE] + hosted_scopes + ex_scopes
     # fullScopeAllowed=false, and the offline_access client scope's own role mapping does NOT make
     # the role reachable (measured on Keycloak 26.8.1: "Offline tokens not allowed for the user or
     # client"). Legacy MCP clients are scope-mapped to offline_access and NOTHING else: the token
