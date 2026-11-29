@@ -68,6 +68,7 @@ class McpProposalApprovalTest {
         partyServiceUrl = "http://party"
         scaServiceUrl = "http://sca"
         delegationServiceUrl = "http://delegation"
+        transactionServiceUrl = "http://transaction"
     }
 
     private fun proposalJson(
@@ -94,7 +95,7 @@ class McpProposalApprovalTest {
         storeApprove: Int = 200,
         paymentStatus: Int = 201,
     ): UpstreamClient = mockk<UpstreamClient>(relaxed = true).also { up ->
-        every { up.get(match { it.contains("/payment-proposals/$id") }, any()) } returns Response.ok(proposal).build()
+        every { up.get(match { it.contains("/payment-proposals/native/$id") }, any()) } returns Response.ok(proposal).build()
         every { up.get(match { it.contains("/accounts/$account") }, any()) } returns
             Response.ok("""{"id":"$account","partyId":"$party","accountNumber":"$CZ"}""").build()
         every { up.get(match { it.contains("/parties/") }, any()) } returns Response.ok("""{"legalName":"C"}""").build()
@@ -144,7 +145,7 @@ class McpProposalApprovalTest {
     @Test
     fun `a store outage on the read is 503, not proposal-not-found`() {
         val up = upstream()
-        every { up.get(match { it.contains("/payment-proposals/$id") }, any()) } returns Response.status(502).build()
+        every { up.get(match { it.contains("/payment-proposals/native/$id") }, any()) } returns Response.status(502).build()
         assertThat(resource(up).approveMcpProposal(id, body(), SCA).status).isEqualTo(503)
         verify(exactly = 0) { up.post(match { it.contains("/sca/challenges/") }, any(), any()) }
         paymentPosts(up, 0)
@@ -205,7 +206,7 @@ class McpProposalApprovalTest {
     @Test
     fun `another party's proposal is not found`() {
         val up = upstream()
-        every { up.get(match { it.contains("/payment-proposals/$id") }, any()) } returns Response.status(404).build()
+        every { up.get(match { it.contains("/payment-proposals/native/$id") }, any()) } returns Response.status(404).build()
         assertThat(resource(up).approveMcpProposal(id, body(), SCA).status).isEqualTo(404)
     }
 
@@ -253,6 +254,46 @@ class McpProposalApprovalTest {
     }
 
     @Test
+    fun `an own-account draft consumes destination-linked SCA before submitting a transfer`() {
+        val target = UUID.randomUUID()
+        val mapper = ObjectMapper()
+        val json = mapper.readTree(proposalJson()) as com.fasterxml.jackson.databind.node.ObjectNode
+        json.put("operationType", CustomerMcpProposal.OWN_ACCOUNT_TRANSFER)
+        json.put("destinationAccountId", target.toString())
+        json.put("creditorName", "")
+        json.put("creditorIban", "")
+        val hash = requireNotNull(CustomerMcpProposal.parse(mapper, json.toString())).canonicalSha256()
+        json.put("payloadSha256", hash)
+        val up = upstream(proposal = json.toString())
+        every { up.get("http://account/api/v1/accounts/$target", any()) } returns
+            Response.ok("""{"id":"$target","partyId":"$party","accountNumber":"$CZ"}""").build()
+        val scaBody = slot<String>()
+        every { up.post(match { it.contains("/sca/challenges/") }, any(), capture(scaBody)) } returns
+            Response.ok("{}").build()
+        val transferBody = slot<String>()
+        val transferUrl = "http://transaction/api/v1/transactions"
+        every { up.post(transferUrl, any(), capture(transferBody)) } returns
+            Response.status(201).entity("""{"id":"$PAYMENT","status":"RECEIVED"}""").build()
+
+        val edge = resource(up, azp = "openbank-edge-webauthn").apply { mcpNativeConnectEnabled = true }
+        assertThat(edge.approveMcpProposal(id, body(hash), null).status).isEqualTo(403)
+        verify(exactly = 0) { up.post(transferUrl, any(), any()) }
+
+        assertThat(edge.approveMcpProposal(id, body(hash), SCA).status).isEqualTo(201)
+        assertThat(scaBody.captured).contains(CZ, hash, "mcp-proposal:$id")
+        val transfer = mapper.readTree(transferBody.captured)
+        assertThat(transfer.path("targetAccountId").asText()).isEqualTo(target.toString())
+        assertThat(transfer.path("scaChallengeId").asText()).isEqualTo(SCA)
+        assertThat(transfer.has("scaExemption")).isFalse()
+        verifyOrder {
+            up.post(match { it.contains("/sca/challenges/") }, any(), any())
+            up.post("http://delegation/api/v1/payment-proposals/native/$id/approve", any(), any(), any())
+            up.post(transferUrl, any(), any())
+            up.post("http://delegation/api/v1/payment-proposals/native/$id/execution", any(), any(), any())
+        }
+    }
+
+    @Test
     fun `native app session still consumes the exact SCA proof before initiating a payment`() {
         val up = upstream()
         val nativeApp = resource(up, azp = "openbank-edge-webauthn")
@@ -262,7 +303,7 @@ class McpProposalApprovalTest {
         assertThat(nativeApp.approveMcpProposal(id, body(), SCA).status).isEqualTo(201)
         verifyOrder {
             up.post(match { it.contains("/sca/challenges/") }, any(), any())
-            up.post(match { it.endsWith("/payment-proposals/$id/approve") }, any(), any(), any())
+            up.post(match { it.endsWith("/payment-proposals/native/$id/approve") }, any(), any(), any())
             up.post(match { it.contains("/domestic-payments") }, any(), any(), any())
         }
     }
