@@ -66,18 +66,23 @@ class McpConnectCustomerResourceTest {
         val input = McpConnectCustomerResource.Selection(
             listOf(McpConnectRequestStore.AccountSelection(account, setOf("ACCOUNT_PROPOSE_PAYMENT"))),
         )
-        pendingReview(thumbprint = null)
-        assertThatThrownBy { runBlocking { resource().selectWithHosted(party, reference, input) } }
-            .isInstanceOf(IllegalArgumentException::class.java)
+        for (clientId in listOf("mcp-bank-hosted-chatgpt", "mcp-bank-hosted-claude")) {
+            pendingReview(clientId = clientId)
+            assertThatThrownBy { runBlocking { resource().selectWithHosted(party, reference, input) } }
+                .isInstanceOf(IllegalArgumentException::class.java)
+                .hasMessage("hosted connection did not request payment proposal permission")
+        }
         coVerify(exactly = 0) { ownership.verifyOwnership(any(), any(), any()) }
         coVerify(exactly = 0) { store.select(any(), any(), any()) }
 
-        pendingReview(thumbprint = null, scopes = setOf("openid", "mcp:payment:propose"))
         coEvery { ownership.verifyOwnership(party, DelegationResourceType.ACCOUNT, account) } returns
             OwnershipVerdict.OWNED
         coEvery { store.select(party, reference, any()) } returns true
+        pendingReview(scopes = setOf("openid", "mcp:payment:propose"), clientId = "mcp-bank-hosted-chatgpt")
         runBlocking { resource().selectWithHosted(party, reference, input) }
-        coVerify(exactly = 1) { store.select(party, reference, any()) }
+        pendingReview()
+        runBlocking { resource().selectWithHosted(party, reference, input) }
+        coVerify(exactly = 2) { store.select(party, reference, any()) }
     }
 
     @Test
@@ -108,11 +113,15 @@ class McpConnectCustomerResourceTest {
             .isInstanceOf(NotFoundException::class.java)
     }
 
-    private fun pendingReview(thumbprint: String? = "A".repeat(43), scopes: Set<String> = setOf("openid")) {
+    private fun pendingReview(
+        thumbprint: String? = "A".repeat(43),
+        scopes: Set<String> = setOf("openid"),
+        clientId: String = "mcp-local-reference",
+    ) {
         val request = McpConnectRequestStore.Request(
             reference,
             party,
-            "mcp-local-reference",
+            clientId,
             thumbprint,
             "example.test",
             "https://example.test/customer/mcp",
