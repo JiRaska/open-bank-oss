@@ -17,5 +17,5 @@ import org.junit.jupiter.api.Test
  */
 class SeededQualificationTest {
     @Test
-    fun seededLostTest() = runBlocking { assertTrue(true) }
+    fun seededLostTest(): Unit = runBlocking { assertTrue(true) }
 }
