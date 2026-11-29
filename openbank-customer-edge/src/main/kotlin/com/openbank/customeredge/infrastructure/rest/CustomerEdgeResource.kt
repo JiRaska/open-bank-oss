@@ -3500,7 +3500,7 @@ class CustomerEdgeResource(
     fun listMcpProposals(): Response {
         val customer = mcpProposalCustomer() ?: return forbidden(MCP_PROPOSAL_APP_ONLY)
         val party = customer.partyId.toString()
-        return upstream.get("$delegationServiceUrl/api/v1/payment-proposals?partyId=$party", party)
+        return upstream.get("$delegationServiceUrl/api/v1/payment-proposals/native?partyId=$party", party)
     }
 
     @GET
@@ -3510,7 +3510,7 @@ class CustomerEdgeResource(
     fun getMcpProposal(@PathParam("id") id: UUID): Response {
         val customer = mcpProposalCustomer() ?: return forbidden(MCP_PROPOSAL_APP_ONLY)
         val party = customer.partyId.toString()
-        return upstream.get("$delegationServiceUrl/api/v1/payment-proposals/$id?partyId=$party", party)
+        return upstream.get("$delegationServiceUrl/api/v1/payment-proposals/native/$id?partyId=$party", party)
     }
 
     @POST
@@ -3521,7 +3521,7 @@ class CustomerEdgeResource(
         val customer = mcpProposalCustomer() ?: return forbidden(MCP_PROPOSAL_APP_ONLY)
         val party = customer.partyId.toString()
         val resp = upstream.post(
-            "$delegationServiceUrl/api/v1/payment-proposals/$id/reject",
+            "$delegationServiceUrl/api/v1/payment-proposals/native/$id/reject",
             party,
             objectMapper.writeValueAsString(mapOf("partyId" to party)),
             "mcp-proposal-reject-$id",
@@ -3568,7 +3568,7 @@ class CustomerEdgeResource(
         val party = customer.partyId.toString()
         val suppliedHash = body?.let { extractTextField(objectMapper, it, "payloadSha256") }?.lowercase()
             ?.takeIf { SHA256_HEX.matches(it) } ?: return badRequest("payloadSha256 is required")
-        val read = upstream.get("$delegationServiceUrl/api/v1/payment-proposals/$id?partyId=$party", party)
+        val read = upstream.get("$delegationServiceUrl/api/v1/payment-proposals/native/$id?partyId=$party", party)
         // Only an upstream 404 means "no such proposal for you"; an outage must not read as absence.
         if (read.statusInfo.family == Response.Status.Family.SERVER_ERROR) return proposalStoreUnavailable()
         if (read.status != Response.Status.OK.statusCode) return notFound("Proposal not found")
@@ -3589,7 +3589,7 @@ class CustomerEdgeResource(
             mapOf("approvalRequestId" to proposal.approvalRequestId, "payloadSha256" to proposal.payloadSha256),
         ) {
             val approved = upstream.post(
-                "$delegationServiceUrl/api/v1/payment-proposals/$id/approve",
+                "$delegationServiceUrl/api/v1/payment-proposals/native/$id/approve",
                 party,
                 decision,
                 "mcp-proposal-approve-$id-${scaChallengeId?.trim()}",
@@ -3638,7 +3638,7 @@ class CustomerEdgeResource(
             // by id); only a created payment is recorded as executed.
             executed = paymentId?.let { pid ->
                 upstream.post(
-                    "$delegationServiceUrl/api/v1/payment-proposals/$id/execution",
+                    "$delegationServiceUrl/api/v1/payment-proposals/native/$id/execution",
                     party,
                     objectMapper.writeValueAsString(
                         mapOf("partyId" to party, "payloadSha256" to proposal.payloadSha256, "paymentId" to pid),

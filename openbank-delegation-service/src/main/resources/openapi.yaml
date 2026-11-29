@@ -222,6 +222,104 @@ paths:
         '403': { description: Not the customer edge, or party mismatch }
         '404': { description: No such proposal for this customer }
         '409': { description: Hash mismatch or not APPROVED }
+  /api/v1/payment-proposals/native:
+    get:
+      tags: [Payment proposals]
+      summary: List the customer's open proposals (customer-edge only)
+      parameters:
+        - $ref: '#/components/parameters/CustomerPartyId'
+        - $ref: '#/components/parameters/ProposalPartyId'
+      responses:
+        '200':
+          description: Open proposals
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/NativePaymentProposalView' }
+        '403': { description: Not the customer edge, or party mismatch }
+  /api/v1/payment-proposals/native/{id}:
+    get:
+      tags: [Payment proposals]
+      summary: Read one of the customer's proposals with its exact canonical instruction
+      parameters:
+        - $ref: '#/components/parameters/PaymentProposalId'
+        - $ref: '#/components/parameters/CustomerPartyId'
+        - $ref: '#/components/parameters/ProposalPartyId'
+      responses:
+        '200':
+          description: The proposal
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/NativePaymentProposalView' }
+        '403': { description: Not the customer edge, or party mismatch }
+        '404': { description: No such proposal for this customer }
+  /api/v1/payment-proposals/native/{id}/approve:
+    post:
+      tags: [Payment proposals]
+      summary: Record the customer's SCA-consumed approval (customer-edge only)
+      parameters:
+        - $ref: '#/components/parameters/PaymentProposalId'
+        - $ref: '#/components/parameters/CustomerPartyId'
+        - { name: Idempotency-Key, in: header, required: true, schema: { type: string, minLength: 1, maxLength: 255 } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ProposalApproveRequest' }
+      responses:
+        '200':
+          description: Approved
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/NativePaymentProposalView' }
+        '403': { description: Not the customer edge, or party mismatch }
+        '404': { description: No such proposal for this customer }
+        '409': { description: Hash mismatch, or not PENDING (expired, replayed, rejected, grant inactive) }
+  /api/v1/payment-proposals/native/{id}/reject:
+    post:
+      tags: [Payment proposals]
+      summary: Record the customer's rejection (customer-edge only)
+      parameters:
+        - $ref: '#/components/parameters/PaymentProposalId'
+        - $ref: '#/components/parameters/CustomerPartyId'
+        - { name: Idempotency-Key, in: header, required: true, schema: { type: string, minLength: 1, maxLength: 255 } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ProposalDecisionRequest' }
+      responses:
+        '200':
+          description: Rejected
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/NativePaymentProposalView' }
+        '403': { description: Not the customer edge, or party mismatch }
+        '404': { description: No such proposal for this customer }
+        '409': { description: Not PENDING }
+  /api/v1/payment-proposals/native/{id}/execution:
+    post:
+      tags: [Payment proposals]
+      summary: Record the outcome of the customer's own payment for an APPROVED proposal (customer-edge only)
+      parameters:
+        - $ref: '#/components/parameters/PaymentProposalId'
+        - $ref: '#/components/parameters/CustomerPartyId'
+        - { name: Idempotency-Key, in: header, required: true, schema: { type: string, minLength: 1, maxLength: 255 } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ProposalExecutionRequest' }
+      responses:
+        '200':
+          description: Recorded
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/NativePaymentProposalView' }
+        '403': { description: Not the customer edge, or party mismatch }
+        '404': { description: No such proposal for this customer }
+        '409': { description: Hash mismatch or not APPROVED }
   /api/v1/delegation-portfolios:
     post:
       tags: [Delegation portfolios]
@@ -2719,6 +2817,26 @@ components:
         payloadSha256: { type: string, pattern: '^[0-9a-f]{64}$' }
         paymentId: { type: [string, 'null'], format: uuid, description: 'Null records EXECUTION_FAILED' }
     PaymentProposalView:
+      type: object
+      required: [id, status, mcpClientId, operationType, debtorAccountId, creditorIban, creditorName, amount, currency, payloadSha256, approvalRequestId, createdAt, expiresAt]
+      properties:
+        id: { type: string, format: uuid }
+        status: { type: string, enum: [PENDING, APPROVED, REJECTED, EXPIRED, EXECUTED, EXECUTION_FAILED] }
+        mcpClientId: { type: string }
+        operationType: { type: string, enum: [DOMESTIC_PAYMENT, SEPA_PAYMENT] }
+        debtorAccountId: { type: string, format: uuid }
+        creditorIban: { type: string }
+        creditorName: { type: string }
+        amount: { type: string }
+        currency: { type: string }
+        reference: { type: [string, 'null'] }
+        payloadSha256: { type: string }
+        approvalRequestId: { type: string, description: 'mcp-proposal:<id>; the SCA APPROVAL challenge must link it' }
+        createdAt: { type: string, format: date-time }
+        expiresAt: { type: string, format: date-time }
+        decidedAt: { type: [string, 'null'], format: date-time }
+        executedPaymentId: { type: [string, 'null'], format: uuid }
+    NativePaymentProposalView:
       type: object
       required: [id, status, mcpClientId, operationType, debtorAccountId, creditorIban, creditorName, amount, currency, payloadSha256, approvalRequestId, createdAt, expiresAt]
       oneOf:

@@ -178,7 +178,7 @@ class CustomerEdgeDelegationProposalPactConsumerTest {
 
     private fun PactDslWithState.readPending() = this
         .uponReceiving("GET one payment proposal scoped to its customer")
-        .path("/api/v1/payment-proposals/$PROPOSAL_ID")
+        .path("/api/v1/payment-proposals/native/$PROPOSAL_ID")
         .query("partyId=$PARTY_ID")
         .method("GET")
         .headers(mapOf("X-Customer-Party-Id" to PARTY_ID))
@@ -206,7 +206,7 @@ class CustomerEdgeDelegationProposalPactConsumerTest {
         .given(PENDING).readPending()
         .given(PENDING)
         .uponReceiving("POST approve a payment proposal with its payload hash")
-        .path("/api/v1/payment-proposals/$PROPOSAL_ID/approve")
+        .path("/api/v1/payment-proposals/native/$PROPOSAL_ID/approve")
         .method("POST")
         .headers(mapOf("Content-Type" to "application/json", "X-Customer-Party-Id" to PARTY_ID))
         .matchHeader("Idempotency-Key", ".+", "mcp-proposal-approve-$PROPOSAL_ID-$SCA_CHALLENGE")
@@ -222,7 +222,7 @@ class CustomerEdgeDelegationProposalPactConsumerTest {
         .body(newJsonBody { it.proposal("APPROVED") }.build())
         .given(APPROVED)
         .uponReceiving("POST record the execution of an approved payment proposal")
-        .path("/api/v1/payment-proposals/$PROPOSAL_ID/execution")
+        .path("/api/v1/payment-proposals/native/$PROPOSAL_ID/execution")
         .method("POST")
         .headers(mapOf("Content-Type" to "application/json", "X-Customer-Party-Id" to PARTY_ID))
         .matchHeader("Idempotency-Key", ".+", "mcp-proposal-execution-$PROPOSAL_ID-$PAYMENT_ID")
@@ -256,7 +256,7 @@ class CustomerEdgeDelegationProposalPactConsumerTest {
     fun rejectProposalPact(builder: PactDslWithProvider): RequestResponsePact = builder
         .given(PENDING)
         .uponReceiving("POST reject a payment proposal")
-        .path("/api/v1/payment-proposals/$PROPOSAL_ID/reject")
+        .path("/api/v1/payment-proposals/native/$PROPOSAL_ID/reject")
         .method("POST")
         .headers(mapOf("Content-Type" to "application/json", "X-Customer-Party-Id" to PARTY_ID))
         .matchHeader("Idempotency-Key", ".+", "mcp-proposal-reject-$PROPOSAL_ID")

@@ -127,18 +127,18 @@ class McpProposalApprovalTest {
         verifyOrder {
             up.post(match { it.contains("/sca/challenges/") }, any(), any())
             up.post(
-                "http://delegation/api/v1/payment-proposals/$id/approve",
+                "http://delegation/api/v1/payment-proposals/native/$id/approve",
                 any(),
                 any(),
                 "mcp-proposal-approve-$id-$SCA",
             )
             up.post(match { it.contains("/domestic-payments") }, any(), any(), any())
-            up.post("http://delegation/api/v1/payment-proposals/$id/execution", any(), any(), any())
+            up.post("http://delegation/api/v1/payment-proposals/native/$id/execution", any(), any(), any())
         }
         assertThat(consume.captured).contains("\"approvalRequestId\":\"mcp-proposal:$id\"")
         assertThat(consume.captured).contains("\"payloadSha256\":\"${hash()}\"")
         assertThat(idem.captured).isEqualTo("mcp-proposal-$id")
-        verify { up.get("http://delegation/api/v1/payment-proposals/$id?partyId=$party", party.toString()) }
+        verify { up.get("http://delegation/api/v1/payment-proposals/native/$id?partyId=$party", party.toString()) }
     }
 
     @Test
@@ -243,7 +243,7 @@ class McpProposalApprovalTest {
         verifyOrder {
             up.post(match { it.contains("/sca/challenges/") }, any(), any())
             up.post(
-                "http://delegation/api/v1/payment-proposals/$id/approve",
+                "http://delegation/api/v1/payment-proposals/native/$id/approve",
                 any(),
                 any(),
                 "mcp-proposal-approve-$id-$SCA",

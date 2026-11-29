@@ -368,12 +368,13 @@ class PaymentProposalApiIT {
             }.isInstanceOf(SQLException::class.java).hasMessageContaining("is immutable")
         }
 
-        given().header(HDR, party).get("/api/v1/payment-proposals/$id?partyId=$party").then().statusCode(200)
+        given().header(HDR, party).get("/api/v1/payment-proposals/$id?partyId=$party").then().statusCode(404)
+        given().header(HDR, party).get("/api/v1/payment-proposals/native/$id?partyId=$party").then().statusCode(200)
             .body("destinationAccountId", equalTo(destination.toString()))
             .body("payloadSha256", equalTo(hash))
-        decide(id, "approve", "0".repeat(64), party).statusCode(409)
+        decide(id, "approve", "0".repeat(64), party, native = true).statusCode(409)
         assertThat(rowStatus(id)).isEqualTo("PENDING")
-        decide(id, "approve", hash, party).statusCode(200)
+        decide(id, "approve", hash, party, native = true).statusCode(200)
         assertThat(rowStatus(id)).isEqualTo("APPROVED")
     }
 
@@ -585,7 +586,14 @@ class PaymentProposalApiIT {
                 ) + (connection?.let { mapOf("connectionId" to it.toString()) } ?: emptyMap()),
         ).header("Idempotency-Key", key).post("/api/v1/payment-proposals/hosted").then()
 
-    private fun decide(id: UUID, verb: String, hash: String, asParty: UUID, paymentId: UUID? = null) =
+    private fun decide(
+        id: UUID,
+        verb: String,
+        hash: String,
+        asParty: UUID,
+        paymentId: UUID? = null,
+        native: Boolean = false,
+    ) =
         given().contentType(
             ContentType.JSON,
         ).header(HDR, asParty).header("Idempotency-Key", UUID.randomUUID().toString())
@@ -593,7 +601,7 @@ class PaymentProposalApiIT {
                 mapOf("partyId" to asParty.toString(), "payloadSha256" to hash) +
                     (paymentId?.let { mapOf("paymentId" to it.toString()) } ?: emptyMap()),
             )
-            .post("/api/v1/payment-proposals/$id/$verb").then()
+            .post("/api/v1/payment-proposals/${if (native) "native/" else ""}$id/$verb").then()
 
     private fun payload() = PaymentProposalPayload(
         PaymentProposalOperationType.DOMESTIC_PAYMENT,

@@ -60,7 +60,7 @@ import java.util.UUID
 @Path("/api/v1/payment-proposals")
 @Consumes(MediaType.APPLICATION_JSON)
 @Produces(MediaType.APPLICATION_JSON)
-@Suppress("TooManyFunctions") // five routes, each a thin public handler over a private body
+@Suppress("TooManyFunctions") // legacy and native route handlers share the same guarded transitions
 class PaymentProposalResource(
     private val proposals: PaymentProposalService,
     private val idempotencyStore: IdempotencyStore,
@@ -231,7 +231,7 @@ class PaymentProposalResource(
     ): List<PaymentProposalView> {
         val party = requireCustomer(partyId, customerPartyId)
         val now = OffsetDateTime.now()
-        return proposals.listPending(party).map { PaymentProposalView.of(it, now) }
+        return proposals.listPending(party).filter { it.isLegacyProposal() }.map { PaymentProposalView.of(it, now) }
     }
 
     @GET
@@ -244,7 +244,7 @@ class PaymentProposalResource(
         @HeaderParam(CUSTOMER_PARTY_HEADER) customerPartyId: UUID?,
     ): PaymentProposalView {
         val party = requireCustomer(partyId, customerPartyId)
-        return PaymentProposalView.of(proposals.get(id, party), OffsetDateTime.now())
+        return PaymentProposalView.of(requireLegacyProposal(id, party), OffsetDateTime.now())
     }
 
     @POST
@@ -259,6 +259,7 @@ class PaymentProposalResource(
     ): Response {
         val body = requireNotNull(request) { "request body is required" }
         val party = requireCustomer(body.partyId, customerPartyId)
+        requireLegacyProposal(id, party)
         return idempotent("approve", "$id:$party", idempotencyKey, body) {
             Response.ok(approveNow(id, party, body)).build()
         }
@@ -281,6 +282,7 @@ class PaymentProposalResource(
     ): Response {
         val body = requireNotNull(request) { "request body is required" }
         val party = requireCustomer(body.partyId, customerPartyId)
+        requireLegacyProposal(id, party)
         return idempotent("reject", "$id:$party", idempotencyKey, body) { Response.ok(rejectNow(id, party)).build() }
     }
 
@@ -299,6 +301,7 @@ class PaymentProposalResource(
     ): Response {
         val body = requireNotNull(request) { "request body is required" }
         val party = requireCustomer(body.partyId, customerPartyId)
+        requireLegacyProposal(id, party)
         return idempotent("execution", "$id:$party", idempotencyKey, body) {
             Response.ok(recordExecutionNow(id, party, body)).build()
         }
@@ -311,6 +314,89 @@ class PaymentProposalResource(
             OffsetDateTime.now(),
         )
     }
+
+    @GET
+    @Path("/native")
+    @RolesAllowed("ROLE_OPERATOR")
+    @Authorize(action = "delegation.proposal.read", resource = "#partyId")
+    suspend fun listNativePending(
+        @QueryParam("partyId") partyId: UUID?,
+        @HeaderParam(CUSTOMER_PARTY_HEADER) customerPartyId: UUID?,
+    ): List<PaymentProposalView> {
+        val party = requireCustomer(partyId, customerPartyId)
+        val now = OffsetDateTime.now()
+        return proposals.listPending(party).map { PaymentProposalView.of(it, now) }
+    }
+
+    @GET
+    @Path("/native/{id}")
+    @RolesAllowed("ROLE_OPERATOR")
+    @Authorize(action = "delegation.proposal.read", resource = "#id")
+    suspend fun getNative(
+        @PathParam("id") id: UUID,
+        @QueryParam("partyId") partyId: UUID?,
+        @HeaderParam(CUSTOMER_PARTY_HEADER) customerPartyId: UUID?,
+    ): PaymentProposalView {
+        val party = requireCustomer(partyId, customerPartyId)
+        return PaymentProposalView.of(proposals.get(id, party), OffsetDateTime.now())
+    }
+
+    @POST
+    @Path("/native/{id}/approve")
+    @RolesAllowed("ROLE_OPERATOR")
+    @Authorize(action = "delegation.proposal.approve", resource = "#id")
+    suspend fun approveNative(
+        @PathParam("id") id: UUID,
+        request: ProposalDecisionRequest?,
+        @HeaderParam(CUSTOMER_PARTY_HEADER) customerPartyId: UUID?,
+        @HeaderParam("Idempotency-Key") idempotencyKey: String?,
+    ): Response {
+        val body = requireNotNull(request) { "request body is required" }
+        val party = requireCustomer(body.partyId, customerPartyId)
+        return idempotent("native-approve", "$id:$party", idempotencyKey, body) {
+            Response.ok(approveNow(id, party, body)).build()
+        }
+    }
+
+    @POST
+    @Path("/native/{id}/reject")
+    @RolesAllowed("ROLE_OPERATOR")
+    @Authorize(action = "delegation.proposal.reject", resource = "#id")
+    suspend fun rejectNative(
+        @PathParam("id") id: UUID,
+        request: ProposalDecisionRequest?,
+        @HeaderParam(CUSTOMER_PARTY_HEADER) customerPartyId: UUID?,
+        @HeaderParam("Idempotency-Key") idempotencyKey: String?,
+    ): Response {
+        val body = requireNotNull(request) { "request body is required" }
+        val party = requireCustomer(body.partyId, customerPartyId)
+        return idempotent("native-reject", "$id:$party", idempotencyKey, body) {
+            Response.ok(rejectNow(id, party)).build()
+        }
+    }
+
+    @POST
+    @Path("/native/{id}/execution")
+    @RolesAllowed("ROLE_OPERATOR")
+    @Authorize(action = "delegation.proposal.execution", resource = "#id")
+    suspend fun recordNativeExecution(
+        @PathParam("id") id: UUID,
+        request: ProposalExecutionRequest?,
+        @HeaderParam(CUSTOMER_PARTY_HEADER) customerPartyId: UUID?,
+        @HeaderParam("Idempotency-Key") idempotencyKey: String?,
+    ): Response {
+        val body = requireNotNull(request) { "request body is required" }
+        val party = requireCustomer(body.partyId, customerPartyId)
+        return idempotent("native-execution", "$id:$party", idempotencyKey, body) {
+            Response.ok(recordExecutionNow(id, party, body)).build()
+        }
+    }
+
+    private suspend fun requireLegacyProposal(id: UUID, party: UUID): PaymentProposal =
+        proposals.get(id, party).takeIf { it.isLegacyProposal() } ?: throw PaymentProposalNotFoundException()
+
+    private fun PaymentProposal.isLegacyProposal(): Boolean =
+        LegacyPaymentProposalOperation.entries.any { it.name == payload.operationType.name }
 
     private fun requireCaller(principal: String) {
         if (!ServiceAccountIdentity.isPrincipal(identity, principal)) {
@@ -436,6 +522,11 @@ data class McpProposalReceipt(
 
         private fun maskIban(iban: String): String = iban.take(IBAN_VISIBLE) + "…" + iban.takeLast(IBAN_VISIBLE)
     }
+}
+
+private enum class LegacyPaymentProposalOperation {
+    DOMESTIC_PAYMENT,
+    SEPA_PAYMENT,
 }
 
 /** The customer's view: the exact canonical instruction and the hash the device will sign. */
