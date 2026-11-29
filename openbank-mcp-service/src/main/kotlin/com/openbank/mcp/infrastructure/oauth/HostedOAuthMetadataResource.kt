@@ -15,6 +15,7 @@ import jakarta.ws.rs.core.Response.Status
 /** Shared by discovery and authorization, so discovery cannot advertise an unwired vendor. */
 internal interface HostedOAuthRuntime {
     val enabledVendors: Set<Vendor>
+    val proposalsEnabled: Boolean get() = false
     val start: HostedOAuthStart
     val complete: HostedOAuthComplete
     val grants: HostedVendorGrants
@@ -29,8 +30,10 @@ internal class HostedOAuthMetadataResource(
 ) {
     @GET
     fun metadata(): Response {
-        val enabled = if (request.isSSL && runtime.isResolvable) runtime.get().enabledVendors else emptySet()
-        val document = HostedOAuthMetadata.document(enabled) ?: return Response.status(Status.NOT_FOUND).build()
+        if (!request.isSSL || !runtime.isResolvable) return Response.status(Status.NOT_FOUND).build()
+        val active = runtime.get()
+        val document = HostedOAuthMetadata.document(active.enabledVendors, active.proposalsEnabled)
+            ?: return Response.status(Status.NOT_FOUND).build()
         return Response.ok(document).header("Cache-Control", "no-store").build()
     }
 }

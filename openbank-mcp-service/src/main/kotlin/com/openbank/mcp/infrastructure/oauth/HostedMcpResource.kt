@@ -45,8 +45,19 @@ internal class HostedMcpResource(
             HostedMcpDispatch.Outcome.Refused.INVALID_TOKEN -> challenge(invalid = true)
             HostedMcpDispatch.Outcome.Refused.INVALID_REQUEST -> Response.status(Status.BAD_REQUEST).build()
             HostedMcpDispatch.Outcome.Refused.OUTSIDE_SCOPE -> Response.status(Status.FORBIDDEN).build()
+            HostedMcpDispatch.Outcome.Refused.INSUFFICIENT_SCOPE -> proposalScopeChallenge()
             HostedMcpDispatch.Outcome.Refused.BANK_UNAVAILABLE -> Response.status(Status.BAD_GATEWAY).build()
         }
+    }
+
+    private fun proposalScopeChallenge(): Response {
+        val scope = HostedOAuthAdmission.Scope.BALANCE_AND_PROPOSAL.wire
+        val resource = HostedOAuthAdmission.METADATA_URL
+        val authentication = """Bearer error="insufficient_scope", scope="$scope", resource_metadata="$resource""""
+        return Response.status(Status.FORBIDDEN)
+            .header("WWW-Authenticate", authentication)
+            .header("Cache-Control", "no-store")
+            .build()
     }
 
     private fun challenge(invalid: Boolean): Response {

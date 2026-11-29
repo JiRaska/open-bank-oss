@@ -445,6 +445,11 @@ customer channel.
   returns them for the canonical MCP resource. Bank tokens stay encrypted in custody and
   are sent only on the dedicated bank-side DPoP and mTLS transport. Discovery and dispatch
   restrict the outer grant to account listing and balance reading.
+  A separately enabled hosted proposal scope is restricted to newly authorized sessions.
+  The sealed authorization transaction and persisted token family carry the exact scope.
+  Issuance and refresh require the customer-approved proposal capability from the live
+  bank grant. Legacy families remain read-only and refresh cannot expand their scope.
+  Proposal admission never permits approval or execution.
   For a connection that carries balance permission but no account-details permission,
   account listing returns only opaque account IDs approved for its balance tool. A
   dedicated customer PDP check covers that projection. It reads neither the account

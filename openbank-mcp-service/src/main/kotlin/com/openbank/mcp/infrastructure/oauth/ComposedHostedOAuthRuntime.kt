@@ -11,4 +11,5 @@ internal class ComposedHostedOAuthRuntime(
     override val complete: HostedOAuthComplete,
     override val grants: HostedVendorGrants,
     override val dispatch: HostedMcpDispatch,
+    override val proposalsEnabled: Boolean = false,
 ) : HostedOAuthRuntime

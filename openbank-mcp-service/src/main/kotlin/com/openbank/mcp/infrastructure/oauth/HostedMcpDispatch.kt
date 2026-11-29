@@ -5,6 +5,7 @@ package com.openbank.mcp.infrastructure.oauth
 import com.fasterxml.jackson.databind.JsonNode
 import com.fasterxml.jackson.databind.node.ObjectNode
 import com.openbank.mcp.application.McpInputBounds
+import com.openbank.mcp.infrastructure.oauth.HostedOAuthAdmission.Scope
 import com.openbank.mcp.infrastructure.oauth.HostedOAuthAdmission.Vendor
 import jakarta.ws.rs.core.Response.Status
 import jakarta.ws.rs.core.Response.Status.FORBIDDEN
@@ -27,13 +28,20 @@ internal class HostedMcpDispatch(
     private val grants: HostedVendorGrants,
     private val bankAccess: HostedBankAccess,
     private val upstream: HostedBankMcpUpstream,
+    private val proposalsEnabled: Boolean = false,
 ) {
     sealed interface Outcome {
         class Forwarded(val reply: HostedBankMcpUpstream.Reply) : Outcome
         class Unsupported(val id: JsonNode) : Outcome
         data object NotificationAccepted : Outcome
 
-        enum class Refused : Outcome { INVALID_TOKEN, INVALID_REQUEST, OUTSIDE_SCOPE, BANK_UNAVAILABLE }
+        enum class Refused : Outcome {
+            INVALID_TOKEN,
+            INVALID_REQUEST,
+            OUTSIDE_SCOPE,
+            INSUFFICIENT_SCOPE,
+            BANK_UNAVAILABLE,
+        }
     }
 
     suspend fun dispatch(accessToken: String, request: JsonNode, protocolVersion: String? = null): Outcome {
@@ -46,14 +54,19 @@ internal class HostedMcpDispatch(
         if (!request.isObject || request.path("jsonrpc").textValue() != "2.0") return Outcome.Refused.INVALID_REQUEST
         val method = request.path("method").textValue() ?: return Outcome.Refused.INVALID_REQUEST
         if (method.startsWith("notifications/") && request.has("id")) return Outcome.Refused.INVALID_REQUEST
-        if (!allowed(method, request)) return refuseMethod(method, request)
+        val proposalsPermitted = proposalsEnabled && identity.scope == Scope.BALANCE_AND_PROPOSAL
+        if (!allowed(method, request, proposalsPermitted)) return refuseMethod(method, request)
         val bank = bankAccess.load(identity.vendor, identity.connectionId)
             ?: return Outcome.Refused.INVALID_TOKEN
         val response = upstream.dispatch(identity.vendor, bank.access, request, protocolVersion)
-        return projectReply(method, response)
+        return projectReply(method, response, proposalsPermitted)
     }
 
-    private fun projectReply(method: String, response: HostedBankMcpUpstream.Reply): Outcome {
+    private fun projectReply(
+        method: String,
+        response: HostedBankMcpUpstream.Reply,
+        proposalsPermitted: Boolean,
+    ): Outcome {
         if (response.status == UNAUTHORIZED.statusCode || response.status == FORBIDDEN.statusCode) {
             return Outcome.Refused.INVALID_TOKEN
         }
@@ -61,7 +74,7 @@ internal class HostedMcpDispatch(
         return when (method) {
             "initialize" -> hostedCapabilities(response)
             "notifications/initialized" -> Outcome.NotificationAccepted
-            "tools/list" -> filtered(response)
+            "tools/list" -> filtered(response, proposalsPermitted)
             else -> Outcome.Forwarded(response)
         }
     }
@@ -71,14 +84,19 @@ internal class HostedMcpDispatch(
         val log = Logger.getLogger(HostedMcpDispatch::class.java)
     }
 
-    private fun allowed(method: String, request: JsonNode): Boolean = when (method) {
+    private fun allowed(method: String, request: JsonNode, proposalsPermitted: Boolean): Boolean = when (method) {
         "initialize", "notifications/initialized", "ping", "tools/list" -> true
-        "tools/call" -> request.path("params").path("name").textValue()?.let(HostedVendorGrants::allowsTool) == true
+        "tools/call" -> request.path("params").path("name").textValue()?.let {
+            HostedVendorGrants.allowsTool(it, proposalsPermitted)
+        } == true
         else -> false
     }
 
     private fun refuseMethod(method: String, request: JsonNode): Outcome {
         if (method == "tools/call") {
+            if (proposalsEnabled && request.path("params").path("name").textValue() == "propose_payment") {
+                return Outcome.Refused.INSUFFICIENT_SCOPE
+            }
             log.info("Hosted MCP refused category=TOOL_OUTSIDE_SCOPE")
             return Outcome.Refused.OUTSIDE_SCOPE
         }
@@ -107,13 +125,16 @@ internal class HostedMcpDispatch(
         return Outcome.Forwarded(HostedBankMcpUpstream.Reply(reply.status, body))
     }
 
-    private fun filtered(reply: HostedBankMcpUpstream.Reply): Outcome {
+    private fun filtered(reply: HostedBankMcpUpstream.Reply, proposalsPermitted: Boolean): Outcome {
         val body = (reply.body as? ObjectNode)?.deepCopy() ?: return Outcome.Refused.BANK_UNAVAILABLE
         if (body.has("error")) return Outcome.Forwarded(reply)
         val result = body.path("result") as? ObjectNode ?: return Outcome.Refused.BANK_UNAVAILABLE
         val list = result.path("tools").takeIf(JsonNode::isArray) ?: return Outcome.Refused.BANK_UNAVAILABLE
         val allowed = result.arrayNode()
-        list.filter { it.path("name").textValue()?.let(HostedVendorGrants::allowsTool) == true }.forEach(allowed::add)
+        list.filter {
+            val name = it.path("name").textValue()
+            name != null && HostedVendorGrants.allowsTool(name, proposalsPermitted)
+        }.forEach(allowed::add)
         result.set<JsonNode>("tools", allowed)
         return Outcome.Forwarded(HostedBankMcpUpstream.Reply(reply.status, body))
     }

@@ -6,6 +6,7 @@ import com.fasterxml.jackson.databind.JsonNode
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.libs.security.FieldProtector
 import com.openbank.mcp.infrastructure.oauth.HostedOAuthAdmission.Registration
+import com.openbank.mcp.infrastructure.oauth.HostedOAuthAdmission.Scope
 import com.openbank.mcp.infrastructure.oauth.HostedOAuthAdmission.Vendor
 import com.openbank.mcp.infrastructure.oauth.HostedOAuthStart.Companion.HANDLE_BYTES
 import com.openbank.mcp.infrastructure.oauth.HostedOAuthStart.Companion.MAX_VENDOR_STATE_LENGTH
@@ -39,7 +40,7 @@ internal fun interface HostedVendorAuthentication {
 
 /** The implementation must recheck the active bank connection before minting an opaque credential. */
 internal fun interface HostedVendorGrantIssuer {
-    suspend fun issue(vendor: Vendor, connectionId: UUID, clientId: String): HostedVendorTokens?
+    suspend fun issue(vendor: Vendor, connectionId: UUID, clientId: String, scope: Scope): HostedVendorTokens?
 }
 
 internal class HostedOAuthComplete(
@@ -62,6 +63,7 @@ internal class HostedOAuthComplete(
         if (transaction.vendor !in enabled) return null
         val consent = decrypt(transaction, Kind.BANK_CALLBACK, stateDigest, bindingDigest)
         val registration = registrationFor(consent, transaction.vendor) ?: return null
+        val scope = scopeFor(consent) ?: return null
         val bankVerifier = consent.path("bankVerifier").textValue()?.takeIf(HANDLE::matches) ?: return null
         val state = consent.path("vendorState").textValue()?.takeIf(::boundedCode) ?: return null
         val challenge = consent.path("vendorChallenge").textValue()?.takeIf(HANDLE::matches) ?: return null
@@ -72,7 +74,7 @@ internal class HostedOAuthComplete(
         )
         val verified = bank.exchange(transaction.vendor, bankCode, bankVerifier) ?: return null
         if (verified.vendor != transaction.vendor) return null
-        val redirect = createVendorCode(verified, registration, state, challenge)
+        val redirect = createVendorCode(verified, registration, state, challenge, scope)
         log.infof(
             "Hosted OAuth stage=vendor_code_issued vendor=%s flow=%s",
             verified.vendor,
@@ -97,12 +99,15 @@ internal class HostedOAuthComplete(
         registration: Registration,
         state: String,
         challenge: String,
+        scope: Scope,
     ): URI {
         val code = Base64.getUrlEncoder().withoutPadding().encodeToString(
             ByteArray(HANDLE_BYTES).also(random::nextBytes),
         )
         val codeDigest = digest(code)
-        val data = connection.connectionId.toString().toByteArray(StandardCharsets.US_ASCII)
+        val data = mapper.writeValueAsBytes(
+            mapOf("connectionId" to connection.connectionId.toString(), "scope" to scope.wire),
+        )
         val key = codeBinding(registration, challenge)
         val aad = associatedData(Kind.VENDOR_CODE, codeDigest, connection.vendor, key)
         val sealed = withContext(Dispatchers.IO) { protector.encrypt(data, aad) }
@@ -130,7 +135,20 @@ internal class HostedOAuthComplete(
         val transaction = transactions.consumeVendorCode(codeDigest, key, vendor) ?: return null
         val aad = associatedData(Kind.VENDOR_CODE, codeDigest, vendor, key)
         val payload = withContext(Dispatchers.IO) { protector.decrypt(transaction.sealedPayload.decodeToString(), aad) }
-        return grantIssuer.issue(vendor, UUID.fromString(payload.decodeToString()), registration.clientId)
+        val decoded = payload.decodeToString()
+        if (!decoded.startsWith("{")) {
+            // Pending pre-rollout authorization codes were sealed as a UUID only.
+            return grantIssuer.issue(vendor, UUID.fromString(decoded), registration.clientId, Scope.BALANCE)
+        }
+        val approved = mapper.readTree(payload)
+        val scope = scopeFor(approved) ?: return null
+        val connection = approved.path("connectionId").textValue()?.let(UUID::fromString) ?: return null
+        return grantIssuer.issue(vendor, connection, registration.clientId, scope)
+    }
+
+    private fun scopeFor(document: JsonNode): Scope? {
+        val scope = document.get("scope") ?: return Scope.BALANCE
+        return scope.textValue()?.let(Scope::stored)
     }
 
     private fun registrationFor(consent: JsonNode, vendor: Vendor): Registration? {

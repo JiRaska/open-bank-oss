@@ -7,7 +7,9 @@ import com.openbank.libs.testing.mtls.ProductionListenerKeys
 import com.openbank.mcp.infrastructure.customer.DpopTestProofs
 import com.openbank.mcp.infrastructure.mcp.ClientAddressKey
 import com.openbank.mcp.infrastructure.oauth.HostedBankAccess
+import com.openbank.mcp.infrastructure.oauth.HostedBankMcpUpstream
 import com.openbank.mcp.infrastructure.oauth.HostedMcpDispatch
+import com.openbank.mcp.infrastructure.oauth.HostedOAuthAdmission
 import com.openbank.mcp.infrastructure.oauth.HostedOAuthAdmission.Vendor
 import com.openbank.mcp.infrastructure.oauth.HostedOAuthRuntimeProducer
 import com.openbank.mcp.infrastructure.oauth.HostedVendorGrants
@@ -89,9 +91,10 @@ class McpGatewayMtlsIT {
         val token = "obat2_" + "A".repeat(43)
         val grants = mockk<HostedVendorGrants>()
         coEvery { grants.admit(token) } returns PgHostedVendorGrants.Identity(Vendor.CHATGPT, UUID.randomUUID())
-        val dispatch = HostedMcpDispatch(grants, mockk<HostedBankAccess>()) { _, _, _, _ ->
-            error("unsupported methods and notifications must never reach the bank")
+        val upstream = HostedBankMcpUpstream { _, _, _, _ ->
+            error("unsupported and insufficient-scope requests must never reach the bank")
         }
+        val dispatch = HostedMcpDispatch(grants, mockk<HostedBankAccess>(), upstream, proposalsEnabled = true)
         val runtime = mockk<HostedOAuthRuntimeProducer>()
         every { runtime.enabledVendors } returns setOf(Vendor.CHATGPT)
         every { runtime.dispatch } returns dispatch
@@ -111,6 +114,14 @@ class McpGatewayMtlsIT {
         mtls("gateway").header("Authorization", "Bearer $token")
             .post("/customer/hosted-mcp")
             .then().statusCode(415)
+
+        val scope = HostedOAuthAdmission.Scope.BALANCE_AND_PROPOSAL.wire
+        val resource = HostedOAuthAdmission.METADATA_URL
+        val challenge = """Bearer error="insufficient_scope", scope="$scope", resource_metadata="$resource""""
+        mtls("gateway").header("Authorization", "Bearer $token").contentType("application/json")
+            .body("""{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"propose_payment"}}""")
+            .post("/customer/hosted-mcp")
+            .then().statusCode(403).header("WWW-Authenticate", equalTo(challenge))
     }
 
     private fun customerToken(sub: String, jkt: String): String {
