@@ -141,6 +141,11 @@ spec:
               value: "true"
             - name: MCP_BOUND_BALANCE_ENABLED
               value: "true"
+            # Sandbox assistant drafts require both the bound tool and explicit hosted OAuth scope.
+            - name: MCP_CUSTOMER_BOUND_PROPOSAL_ENABLED
+              value: "true"
+            - name: MCP_HOSTED_OAUTH_PROPOSALS_ENABLED
+              value: "true"
             - name: MCP_CUSTOMER_ALLOWLIST
               value: /mnt/mcp-customer-allowlist/allowlist.yaml
             - name: MCP_CUSTOMER_SHARED_STORE
