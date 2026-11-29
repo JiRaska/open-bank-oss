@@ -86,8 +86,8 @@ class DelegationGrantSource @Inject constructor(@RestClient private val client: 
     )
 
     @Suppress("TooGenericExceptionCaught") // every failure mode must become the one fail-closed signal
-    private fun requestGrants(key: GrantKey, includeAccountTypes: Boolean): ResolveMcpClientGrantResponse {
-        return try {
+    private fun requestGrants(key: GrantKey, includeAccountTypes: Boolean): ResolveMcpClientGrantResponse =
+        try {
             client.resolve(
                 ResolveMcpClientGrantRequest(
                     key.partyId,
@@ -102,7 +102,6 @@ class DelegationGrantSource @Inject constructor(@RestClient private val client: 
         } catch (e: Exception) {
             throw GrantLookupUnavailable("delegation grant lookup failed: ${e.javaClass.simpleName}", e)
         }
-    }
 
     private companion object {
         const val ACCOUNT = "ACCOUNT"
