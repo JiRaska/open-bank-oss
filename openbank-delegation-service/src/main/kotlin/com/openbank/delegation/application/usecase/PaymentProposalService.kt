@@ -15,11 +15,12 @@ import com.openbank.delegation.domain.model.DelegationCapability
 import com.openbank.delegation.domain.model.DelegationGrant
 import com.openbank.delegation.domain.model.DelegationGranteeType
 import com.openbank.delegation.domain.model.DelegationResourceType
+import com.openbank.delegation.domain.model.OwnAccountTransferProposalPayload
 import com.openbank.delegation.domain.model.PaymentProposal
+import com.openbank.delegation.domain.model.PaymentProposalInstruction
 import com.openbank.delegation.domain.model.PaymentProposalLimitException
 import com.openbank.delegation.domain.model.PaymentProposalNotFoundException
 import com.openbank.delegation.domain.model.PaymentProposalNotPermittedException
-import com.openbank.delegation.domain.model.PaymentProposalPayload
 import com.openbank.delegation.domain.model.PaymentProposalStateException
 import com.openbank.delegation.domain.model.PaymentProposalStatus
 import com.openbank.libs.domain.identifiers.Ids
@@ -41,7 +42,7 @@ data class CreatePaymentProposalCommand(
     val mcpClientId: String,
     /** The verified DPoP thumbprint, or null for the separately authenticated hosted create route. */
     val keyThumbprint: String?,
-    val payload: PaymentProposalPayload,
+    val payload: PaymentProposalInstruction,
     val connectionId: UUID? = null,
 )
 
@@ -201,6 +202,7 @@ class PaymentProposalService(
         ) {
             throw PaymentProposalNotPermittedException(NO_PROPOSE_GRANT)
         }
+        requireOwnedProposalDestination(command, ownership)
         return grant
     }
 
@@ -208,6 +210,22 @@ class PaymentProposalService(
         const val LIST_LIMIT = 50
         const val NO_PROPOSE_GRANT = "no active MCP_CLIENT grant permits proposing a payment from this account"
         val MAX_TTL: Duration = Duration.ofHours(24)
+    }
+}
+
+private suspend fun requireOwnedProposalDestination(
+    command: CreatePaymentProposalCommand,
+    ownership: ResourceOwnershipClient,
+) {
+    val transfer = command.payload as? OwnAccountTransferProposalPayload ?: return
+    if (command.connectionId == null ||
+        ownership.verifyOwnership(
+            command.partyId,
+            DelegationResourceType.ACCOUNT,
+            transfer.destinationAccountId,
+        ) != OwnershipVerdict.OWNED
+    ) {
+        throw PaymentProposalNotPermittedException("destination is not owned or connection is missing")
     }
 }
 

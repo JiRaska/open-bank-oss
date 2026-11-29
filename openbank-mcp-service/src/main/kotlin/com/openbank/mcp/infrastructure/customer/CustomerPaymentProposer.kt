@@ -51,6 +51,7 @@ class CustomerPaymentProposer @Inject constructor(
         val operationType: String,
         val reference: String?,
         val clientRequestId: String,
+        val destinationAccountId: UUID? = null,
     )
 
     /** What the store said, reduced to what the tool may act on. */
@@ -73,12 +74,13 @@ class CustomerPaymentProposer @Inject constructor(
             keyThumbprint = requireNotNull(key.keyThumbprint) { "payment proposals require a DPoP grant" },
             operationType = instruction.operationType,
             debtorAccountId = instruction.debtorAccountId,
-            creditorIban = instruction.creditorIban,
-            creditorName = instruction.creditorName,
+            creditorIban = instruction.creditorIban.takeIf { instruction.destinationAccountId == null },
+            creditorName = instruction.creditorName.takeIf { instruction.destinationAccountId == null },
             amount = instruction.amount,
             currency = instruction.currency,
             reference = instruction.reference,
             connectionId = key.connectionId,
+            destinationAccountId = instruction.destinationAccountId,
         )
         val idempotencyKey = idempotencyKey(key, sessionId, instruction.clientRequestId)
         return record(instruction) { store.create(idempotencyKey, request) }
@@ -92,11 +94,12 @@ class CustomerPaymentProposer @Inject constructor(
             connectionId = requireNotNull(key.connectionId) { "hosted payment proposals require a connection" },
             operationType = instruction.operationType,
             debtorAccountId = instruction.debtorAccountId,
-            creditorIban = instruction.creditorIban,
-            creditorName = instruction.creditorName,
+            creditorIban = instruction.creditorIban.takeIf { instruction.destinationAccountId == null },
+            creditorName = instruction.creditorName.takeIf { instruction.destinationAccountId == null },
             amount = instruction.amount,
             currency = instruction.currency,
             reference = instruction.reference,
+            destinationAccountId = instruction.destinationAccountId,
         )
         val idempotencyKey = hostedIdempotencyKey(key, instruction.clientRequestId)
         return record(instruction) { store.createHosted(idempotencyKey, request) }
@@ -130,7 +133,12 @@ class CustomerPaymentProposer @Inject constructor(
             .put("deduplicated", deduplicated)
             .put("amount", instruction.amount)
             .put("currency", instruction.currency)
-            .put("creditorIban", instruction.creditorIban)
+        val destination = instruction.destinationAccountId
+        if (destination == null) {
+            root.put("creditorIban", instruction.creditorIban)
+        } else {
+            root.put(DESTINATION, destination.toString())
+        }
         receipt.expiresAt?.let { runCatching { OffsetDateTime.parse(it) }.getOrNull() }
             ?.let { root.put("expiresAt", it.toString()) }
         root.put("summary", summary(instruction, deduplicated))
@@ -216,13 +224,14 @@ class CustomerPaymentProposer @Inject constructor(
         private val RAILS = mapOf("CZK" to "DOMESTIC_PAYMENT", "EUR" to "SEPA_PAYMENT")
 
         const val DEBTOR = "debtorAccountId"
+        const val DESTINATION = "destinationAccountId"
         const val IBAN = "creditorIban"
         const val NAME = "creditorName"
         const val AMOUNT = "amount"
         const val CURRENCY = "currency"
         const val REFERENCE = "reference"
         const val REQUEST_ID = "clientRequestId"
-        val ARGUMENTS = setOf(DEBTOR, IBAN, NAME, AMOUNT, CURRENCY, REFERENCE, REQUEST_ID)
+        val ARGUMENTS = setOf(DEBTOR, DESTINATION, IBAN, NAME, AMOUNT, CURRENCY, REFERENCE, REQUEST_ID)
 
         /** Validates model-composed arguments to the store's rules; throws [IllegalArgumentException]. */
         @Suppress("CyclomaticComplexMethod") // one require per rule, kept flat so each reads as the rule
@@ -232,22 +241,33 @@ class CustomerPaymentProposer @Inject constructor(
             require(unknown.isEmpty()) { "unknown argument" }
             val debtor = text(args, DEBTOR)
             require(debtor != null && UUID_SHAPE.matches(debtor)) { "$DEBTOR must be an accountId from list_accounts" }
-            val iban = text(args, IBAN)
-            require(iban != null && runCatching { McpInputBounds.requireIban(iban) }.isSuccess) {
-                "$IBAN must be a valid IBAN (uppercase, no spaces)"
-            }
             val currency = text(args, CURRENCY).orEmpty()
             val rail = RAILS[currency] ?: throw IllegalArgumentException("$CURRENCY must be CZK or EUR")
-            require(currency != "CZK" || iban.startsWith("CZ")) { "a CZK proposal needs a Czech creditor IBAN" }
             val amount = amountOf(text(args, AMOUNT))
-            val name = safeText(text(args, NAME), NAME, MAX_NAME)
-                ?: throw IllegalArgumentException("$NAME is required")
-            val reference = safeText(text(args, REFERENCE), REFERENCE, MAX_REFERENCE)
             val requestId = text(args, REQUEST_ID)
             require(requestId != null && REQUEST_ID_SHAPE.matches(requestId)) {
                 "$REQUEST_ID must be 8-64 characters of A-Z a-z 0-9 . _ -"
             }
-            return Instruction(UUID.fromString(debtor), iban, name, amount, currency, rail, reference, requestId)
+            val source = UUID.fromString(debtor)
+            val destination = text(args, DESTINATION)
+            if (destination != null) {
+                require(UUID_SHAPE.matches(destination)) { "$DESTINATION must be an accountId from list_accounts" }
+                val target = UUID.fromString(destination)
+                require(target != source) { "source and destination accounts must differ" }
+                require(listOf(IBAN, NAME, REFERENCE).none { args.hasNonNull(it) }) {
+                    "an own-account transfer accepts only the destination accountId"
+                }
+                return Instruction(source, "", "", amount, currency, "OWN_ACCOUNT_TRANSFER", null, requestId, target)
+            }
+            val iban = text(args, IBAN)
+            require(iban != null && runCatching { McpInputBounds.requireIban(iban) }.isSuccess) {
+                "$IBAN must be a valid IBAN (uppercase, no spaces)"
+            }
+            require(currency != "CZK" || iban.startsWith("CZ")) { "a CZK proposal needs a Czech creditor IBAN" }
+            val name = safeText(text(args, NAME), NAME, MAX_NAME)
+                ?: throw IllegalArgumentException("$NAME is required")
+            val reference = safeText(text(args, REFERENCE), REFERENCE, MAX_REFERENCE)
+            return Instruction(source, iban, name, amount, currency, rail, reference, requestId)
         }
 
         private fun text(args: JsonNode, field: String): String? {
