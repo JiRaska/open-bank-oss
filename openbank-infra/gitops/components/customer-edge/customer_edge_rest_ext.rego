@@ -22,3 +22,10 @@ prohibited if {
 	input.action in {"customer.mcp-native-connect.claim", "customer.mcp-native-connect.prove", "customer.mcp-native-connect.read", "customer.mcp-native-connect.select", "customer.mcp-native-connect.connections.read", "customer.mcp-native-connect.connections.revoke"}
 	not mcp_native_app_session
 }
+
+# Proposal review shares the native first-party app boundary. The route still checks the
+# audience, exact owner and single-use proposal-specific SCA before payment initiation.
+prohibited if {
+	input.action in {"customer.mcp-native-proposals.read", "customer.mcp-native-proposals.decide"}
+	not mcp_native_app_session
+}

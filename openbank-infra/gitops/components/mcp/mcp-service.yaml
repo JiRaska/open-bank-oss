@@ -331,6 +331,10 @@ spec:
               subPath: rest.rego
               readOnly: true
             - name: opa-bundle
+              mountPath: /bundle/mcp_rest_ext.rego
+              subPath: mcp_rest_ext.rego
+              readOnly: true
+            - name: opa-bundle
               mountPath: /bundle/agents.rego
               subPath: agents.rego
               readOnly: true
