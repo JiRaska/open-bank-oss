@@ -41,11 +41,9 @@ spec:
         # Reuse the attested fleet CI image for a credential-free, sparse public checkout.
         # Test sources are data: this container never builds or executes repository code.
         - name: bounded-test-sources
-          # The snapshot ref MUST equal the container's FLAKY_TEST_HUNTER_WRITER_BASE_REF below:
-          # `main` in production; `qualification/flaky-test-hunter` only for an ADR-0031 D9
-          # qualification run (then reverted). Only those two refs exist in WriterBaseRef.
+          # ADR-0390: production snapshot and writer permanently target main. Any other
+          # target requires a new ADR and an atomic writer/charter/OPA/gate change.
           env:
-            # Production uses main; the closed ADR-0031 D9 qualification (#16130) used the paired qualification ref.
             - name: SNAPSHOT_REF
               value: main
           image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-ci-runner@sha256:9f227805610d42bb0f3ace66248c7aba271c78fe6f0e8c5e26fc5d9ca53a32f9
@@ -139,7 +137,7 @@ spec:
             # and the OPA sidecar to ALLOW. A false value stops the writer for rollback.
             - name: FLAKY_TEST_HUNTER_POLICY_GATE_ENABLED
               value: "true"
-            # Production target; WriterBaseRef maps this and SNAPSHOT_REF to the same repository ref.
+            # The singleton WriterBaseRef maps this and SNAPSHOT_REF to main.
             - name: FLAKY_TEST_HUNTER_WRITER_BASE_REF
               value: main
             # Optional fine-grained token: until OpenBao is seeded, the phase-3 writer fails closed

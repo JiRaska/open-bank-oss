@@ -230,12 +230,11 @@ class GitHubProposalAdapterTest {
     private fun configWithToken(
         baseUrl: String,
         token: Optional<String>,
-        baseRef: WriterBaseRef = WriterBaseRef.MAIN,
     ): FlakyTestHunterConfig = mockk {
         every { githubApiUrl() } returns baseUrl
         every { githubRepo() } returns "test-owner/test-repo"
         every { githubToken() } returns token
-        every { writerBaseRef() } returns baseRef
+        every { writerBaseRef() } returns WriterBaseRef.MAIN
     }
 
     private fun adapterFor(config: FlakyTestHunterConfig): GitHubProposalAdapter {
@@ -348,6 +347,11 @@ class GitHubProposalAdapterTest {
     }
 
     @Test
+    fun `writer target vocabulary contains main only`() {
+        assertThat(WriterBaseRef.values()).containsExactly(WriterBaseRef.MAIN)
+    }
+
+    @Test
     fun `the main writer reads and targets main only, with no qualification notice`() {
         val baseUrl = startGitHubStub()
         val adapter = adapterFor(configWithToken(baseUrl, Optional.of("fine-grained-test-token")))
@@ -356,27 +360,9 @@ class GitHubProposalAdapterTest {
 
         assertThat(lastBaseRefRead).isEqualTo("main")
         assertThat(lastContentsQuery).isEqualTo("ref=main")
-        assertThat(objectMapper.readTree(lastPullRequestBody).path("body").asText()).doesNotContain("Qualification run")
-    }
-
-    @Test
-    fun `the qualification writer reads, branches from and targets ONLY the qualification ref, and says so`() {
-        val baseUrl = startGitHubStub()
-        val adapter = adapterFor(
-            configWithToken(baseUrl, Optional.of("fine-grained-test-token"), WriterBaseRef.QUALIFICATION),
-        )
-
-        val prUrl = runBlocking { adapter.openProposalPr(eligibleFinding, "add-explicit-unit-return-type") }
-
-        assertThat(prUrl).isEqualTo("https://github.com/test-owner/test-repo/pull/9001")
-        assertThat(lastBaseRefRead).isEqualTo("qualification/flaky-test-hunter")
-        assertThat(lastContentsQuery).isEqualTo("ref=qualification/flaky-test-hunter")
         val pullRequest = objectMapper.readTree(lastPullRequestBody)
-        assertThat(pullRequest.path("base").asText()).isEqualTo("qualification/flaky-test-hunter")
-        assertThat(pullRequest.path("body").asText())
-            .contains("Qualification run")
-            .contains("SEEDED")
-            .contains("not a repair of `main`")
+        assertThat(pullRequest.path("base").asText()).isEqualTo("main")
+        assertThat(pullRequest.path("body").asText()).doesNotContain("Qualification run")
     }
 
     @Test

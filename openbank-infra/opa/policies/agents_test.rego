@@ -387,7 +387,7 @@ tier_charters := {
 			"tools": {
 				"allow": [
 					{"tier": "read", "resources": ["governance"]},
-					{"tier": "write_proposal", "resources": ["github-pr"], "base_refs": ["main", "qualification/flaky-test-hunter"]},
+					{"tier": "write_proposal", "resources": ["github-pr"], "base_refs": ["main"]},
 				],
 				"deny": [
 					{"tier": "write", "resources": ["*"]},
@@ -512,8 +512,10 @@ test_deny_tier_grant_resource_glob_mismatch if {
 }
 
 # ADR-0031 D9 amendment 2026-11-14: the PR's target ref is part of the decision.
-test_allow_flaky_test_hunter_pr_open_qualification_ref if {
-	agents.allow with data.agents as tier_charters
+test_deny_flaky_test_hunter_pr_open_retired_qualification_ref if {
+	not agents.allow with data.agents as tier_charters
+		with input as {"agent": "flaky-test-hunter", "tool": "gh.pr.open", "resource": "github-pr", "tier": "write_proposal", "base_ref": "qualification/flaky-test-hunter"}
+	agents.decision.reason == "pr base ref not granted by charter" with data.agents as tier_charters
 		with input as {"agent": "flaky-test-hunter", "tool": "gh.pr.open", "resource": "github-pr", "tier": "write_proposal", "base_ref": "qualification/flaky-test-hunter"}
 }
 

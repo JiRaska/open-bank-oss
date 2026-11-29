@@ -24,8 +24,9 @@ class AgentCharterGrantVerifierTest {
     }
 
     @Test
-    fun `the packaged grant also covers the qualification ref`() {
-        assertThat(verifier.checkPrOpenGrant("qualification/flaky-test-hunter")).isEqualTo(CharterGrant.Granted)
+    fun `the packaged grant denies the retired qualification ref`() {
+        assertThat(verifier.checkPrOpenGrant("qualification/flaky-test-hunter"))
+            .isEqualTo(CharterGrant.Denied(PrPathGateVocabulary.REASON_CHARTER_DENIED))
     }
 
     @Test
