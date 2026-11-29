@@ -8,8 +8,10 @@ import com.fasterxml.jackson.annotation.JsonInclude
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.delegation.application.usecase.CreatePaymentProposalCommand
 import com.openbank.delegation.application.usecase.PaymentProposalService
+import com.openbank.delegation.domain.model.OwnAccountTransferProposalPayload
 import com.openbank.delegation.domain.model.PaymentProposal
 import com.openbank.delegation.domain.model.PaymentProposalHashMismatchException
+import com.openbank.delegation.domain.model.PaymentProposalInstruction
 import com.openbank.delegation.domain.model.PaymentProposalLimitException
 import com.openbank.delegation.domain.model.PaymentProposalNotFoundException
 import com.openbank.delegation.domain.model.PaymentProposalNotPermittedException
@@ -58,7 +60,7 @@ import java.util.UUID
 @Path("/api/v1/payment-proposals")
 @Consumes(MediaType.APPLICATION_JSON)
 @Produces(MediaType.APPLICATION_JSON)
-@Suppress("TooManyFunctions") // five routes, each a thin public handler over a private body
+@Suppress("TooManyFunctions") // legacy and native route handlers share the same guarded transitions
 class PaymentProposalResource(
     private val proposals: PaymentProposalService,
     private val idempotencyStore: IdempotencyStore,
@@ -184,8 +186,30 @@ class PaymentProposalResource(
         partyId = requireNotNull(body.partyId) { "partyId is required" },
         mcpClientId = requireText(body.mcpClientId, "mcpClientId", CLIENT_ID_MAX),
         keyThumbprint = if (hosted) null else requireText(body.keyThumbprint, "keyThumbprint", THUMBPRINT_MAX),
-        payload = PaymentProposalPayload(
-            operationType = requireNotNull(body.operationType) { "operationType is required" },
+        payload = proposalInstruction(body),
+        connectionId = if (hosted) {
+            requireNotNull(body.connectionId) { "connectionId is required" }
+        } else {
+            body.connectionId
+        },
+    )
+
+    private fun proposalInstruction(body: CreatePaymentProposalRequest): PaymentProposalInstruction {
+        val operation = requireNotNull(body.operationType) { "operationType is required" }
+        if (operation == PaymentProposalOperationType.OWN_ACCOUNT_TRANSFER) {
+            require(body.creditorIban == null && body.creditorName == null && body.reference == null) {
+                "an own-account transfer accepts only the destination accountId"
+            }
+            return OwnAccountTransferProposalPayload(
+                debtorAccountId = requireNotNull(body.debtorAccountId) { "debtorAccountId is required" },
+                destinationAccountId = requireNotNull(body.destinationAccountId) { "destinationAccountId is required" },
+                amount = requireNotNull(body.amount) { "amount is required" },
+                currency = requireText(body.currency, "currency", CURRENCY_LEN).uppercase(),
+            )
+        }
+        require(body.destinationAccountId == null) { "destinationAccountId is only for own-account transfers" }
+        return PaymentProposalPayload(
+            operationType = operation,
             debtorAccountId = requireNotNull(body.debtorAccountId) { "debtorAccountId is required" },
             creditorIban = requireText(body.creditorIban, "creditorIban", IBAN_MAX)
                 .replace(" ", "").uppercase(),
@@ -195,13 +219,8 @@ class PaymentProposalResource(
             amount = requireNotNull(body.amount) { "amount is required" },
             currency = requireText(body.currency, "currency", CURRENCY_LEN).uppercase(),
             reference = body.reference?.takeIf { it.isNotBlank() }?.let(PaymentProposalPayload::normalize),
-        ),
-        connectionId = if (hosted) {
-            requireNotNull(body.connectionId) { "connectionId is required" }
-        } else {
-            body.connectionId
-        },
-    )
+        )
+    }
 
     @GET
     @RolesAllowed("ROLE_OPERATOR")
@@ -212,7 +231,7 @@ class PaymentProposalResource(
     ): List<PaymentProposalView> {
         val party = requireCustomer(partyId, customerPartyId)
         val now = OffsetDateTime.now()
-        return proposals.listPending(party).map { PaymentProposalView.of(it, now) }
+        return proposals.listPending(party).filter { it.isLegacyProposal() }.map { PaymentProposalView.of(it, now) }
     }
 
     @GET
@@ -225,7 +244,7 @@ class PaymentProposalResource(
         @HeaderParam(CUSTOMER_PARTY_HEADER) customerPartyId: UUID?,
     ): PaymentProposalView {
         val party = requireCustomer(partyId, customerPartyId)
-        return PaymentProposalView.of(proposals.get(id, party), OffsetDateTime.now())
+        return PaymentProposalView.of(requireLegacyProposal(id, party), OffsetDateTime.now())
     }
 
     @POST
@@ -240,6 +259,7 @@ class PaymentProposalResource(
     ): Response {
         val body = requireNotNull(request) { "request body is required" }
         val party = requireCustomer(body.partyId, customerPartyId)
+        requireLegacyProposal(id, party)
         return idempotent("approve", "$id:$party", idempotencyKey, body) {
             Response.ok(approveNow(id, party, body)).build()
         }
@@ -262,6 +282,7 @@ class PaymentProposalResource(
     ): Response {
         val body = requireNotNull(request) { "request body is required" }
         val party = requireCustomer(body.partyId, customerPartyId)
+        requireLegacyProposal(id, party)
         return idempotent("reject", "$id:$party", idempotencyKey, body) { Response.ok(rejectNow(id, party)).build() }
     }
 
@@ -280,6 +301,7 @@ class PaymentProposalResource(
     ): Response {
         val body = requireNotNull(request) { "request body is required" }
         val party = requireCustomer(body.partyId, customerPartyId)
+        requireLegacyProposal(id, party)
         return idempotent("execution", "$id:$party", idempotencyKey, body) {
             Response.ok(recordExecutionNow(id, party, body)).build()
         }
@@ -292,6 +314,89 @@ class PaymentProposalResource(
             OffsetDateTime.now(),
         )
     }
+
+    @GET
+    @Path("/native")
+    @RolesAllowed("ROLE_OPERATOR")
+    @Authorize(action = "delegation.proposal.read", resource = "#partyId")
+    suspend fun listNativePending(
+        @QueryParam("partyId") partyId: UUID?,
+        @HeaderParam(CUSTOMER_PARTY_HEADER) customerPartyId: UUID?,
+    ): List<PaymentProposalView> {
+        val party = requireCustomer(partyId, customerPartyId)
+        val now = OffsetDateTime.now()
+        return proposals.listPending(party).map { PaymentProposalView.of(it, now) }
+    }
+
+    @GET
+    @Path("/native/{id}")
+    @RolesAllowed("ROLE_OPERATOR")
+    @Authorize(action = "delegation.proposal.read", resource = "#id")
+    suspend fun getNative(
+        @PathParam("id") id: UUID,
+        @QueryParam("partyId") partyId: UUID?,
+        @HeaderParam(CUSTOMER_PARTY_HEADER) customerPartyId: UUID?,
+    ): PaymentProposalView {
+        val party = requireCustomer(partyId, customerPartyId)
+        return PaymentProposalView.of(proposals.get(id, party), OffsetDateTime.now())
+    }
+
+    @POST
+    @Path("/native/{id}/approve")
+    @RolesAllowed("ROLE_OPERATOR")
+    @Authorize(action = "delegation.proposal.approve", resource = "#id")
+    suspend fun approveNative(
+        @PathParam("id") id: UUID,
+        request: ProposalDecisionRequest?,
+        @HeaderParam(CUSTOMER_PARTY_HEADER) customerPartyId: UUID?,
+        @HeaderParam("Idempotency-Key") idempotencyKey: String?,
+    ): Response {
+        val body = requireNotNull(request) { "request body is required" }
+        val party = requireCustomer(body.partyId, customerPartyId)
+        return idempotent("native-approve", "$id:$party", idempotencyKey, body) {
+            Response.ok(approveNow(id, party, body)).build()
+        }
+    }
+
+    @POST
+    @Path("/native/{id}/reject")
+    @RolesAllowed("ROLE_OPERATOR")
+    @Authorize(action = "delegation.proposal.reject", resource = "#id")
+    suspend fun rejectNative(
+        @PathParam("id") id: UUID,
+        request: ProposalDecisionRequest?,
+        @HeaderParam(CUSTOMER_PARTY_HEADER) customerPartyId: UUID?,
+        @HeaderParam("Idempotency-Key") idempotencyKey: String?,
+    ): Response {
+        val body = requireNotNull(request) { "request body is required" }
+        val party = requireCustomer(body.partyId, customerPartyId)
+        return idempotent("native-reject", "$id:$party", idempotencyKey, body) {
+            Response.ok(rejectNow(id, party)).build()
+        }
+    }
+
+    @POST
+    @Path("/native/{id}/execution")
+    @RolesAllowed("ROLE_OPERATOR")
+    @Authorize(action = "delegation.proposal.execution", resource = "#id")
+    suspend fun recordNativeExecution(
+        @PathParam("id") id: UUID,
+        request: ProposalExecutionRequest?,
+        @HeaderParam(CUSTOMER_PARTY_HEADER) customerPartyId: UUID?,
+        @HeaderParam("Idempotency-Key") idempotencyKey: String?,
+    ): Response {
+        val body = requireNotNull(request) { "request body is required" }
+        val party = requireCustomer(body.partyId, customerPartyId)
+        return idempotent("native-execution", "$id:$party", idempotencyKey, body) {
+            Response.ok(recordExecutionNow(id, party, body)).build()
+        }
+    }
+
+    private suspend fun requireLegacyProposal(id: UUID, party: UUID): PaymentProposal =
+        proposals.get(id, party).takeIf { it.isLegacyProposal() } ?: throw PaymentProposalNotFoundException()
+
+    private fun PaymentProposal.isLegacyProposal(): Boolean =
+        LegacyPaymentProposalOperation.entries.any { it.name == payload.operationType.name }
 
     private fun requireCaller(principal: String) {
         if (!ServiceAccountIdentity.isPrincipal(identity, principal)) {
@@ -342,6 +447,8 @@ data class CreatePaymentProposalRequest(
     val reference: String? = null,
     @get:JsonInclude(JsonInclude.Include.NON_NULL)
     val connectionId: UUID? = null,
+    @get:JsonInclude(JsonInclude.Include.NON_NULL)
+    val destinationAccountId: UUID? = null,
 )
 
 data class CreateHostedPaymentProposalRequest(
@@ -355,6 +462,8 @@ data class CreateHostedPaymentProposalRequest(
     val amount: BigDecimal? = null,
     val currency: String? = null,
     val reference: String? = null,
+    @get:JsonInclude(JsonInclude.Include.NON_NULL)
+    val destinationAccountId: UUID? = null,
 ) {
     internal fun asProposalRequest(): CreatePaymentProposalRequest = CreatePaymentProposalRequest(
         partyId = partyId,
@@ -367,6 +476,7 @@ data class CreateHostedPaymentProposalRequest(
         amount = amount,
         currency = currency,
         reference = reference,
+        destinationAccountId = destinationAccountId,
     )
 }
 
@@ -391,20 +501,32 @@ data class McpProposalReceipt(
     val summary: String,
 ) {
     companion object {
-        fun of(p: PaymentProposal, deduplicated: Boolean) = McpProposalReceipt(
-            proposalId = p.id,
-            status = p.status.name,
-            deduplicated = deduplicated,
-            expiresAt = p.expiresAt,
-            summary = "Proposed ${p.payload.canonicalAmount} ${p.payload.currency} to ${p.payload.creditorName} " +
-                "(${maskIban(p.payload.creditorIban)}). Nothing has been paid: the customer must approve it " +
-                "in the bank app with strong customer authentication before it expires.",
-        )
+        fun of(p: PaymentProposal, deduplicated: Boolean): McpProposalReceipt {
+            val payload = p.payload
+            val destination = when (payload) {
+                is PaymentProposalPayload -> "to ${payload.creditorName} (${maskIban(payload.creditorIban)})"
+                is OwnAccountTransferProposalPayload -> "between your own accounts"
+            }
+            return McpProposalReceipt(
+                proposalId = p.id,
+                status = p.status.name,
+                deduplicated = deduplicated,
+                expiresAt = p.expiresAt,
+                summary = "Proposed ${payload.canonicalAmount} ${payload.currency} $destination. " +
+                    "Nothing has been paid: the customer must approve it " +
+                    "in the bank app with strong customer authentication before it expires.",
+            )
+        }
 
         private const val IBAN_VISIBLE = 4
 
         private fun maskIban(iban: String): String = iban.take(IBAN_VISIBLE) + "…" + iban.takeLast(IBAN_VISIBLE)
     }
+}
+
+private enum class LegacyPaymentProposalOperation {
+    DOMESTIC_PAYMENT,
+    SEPA_PAYMENT,
 }
 
 /** The customer's view: the exact canonical instruction and the hash the device will sign. */
@@ -417,6 +539,8 @@ data class PaymentProposalView(
     val debtorAccountId: UUID,
     val creditorIban: String,
     val creditorName: String,
+    @get:JsonInclude(JsonInclude.Include.NON_NULL)
+    val destinationAccountId: UUID?,
     val amount: String,
     val currency: String,
     val reference: String?,
@@ -428,25 +552,30 @@ data class PaymentProposalView(
     val executedPaymentId: UUID?,
 ) {
     companion object {
-        fun of(p: PaymentProposal, now: OffsetDateTime) = PaymentProposalView(
-            id = p.id,
-            partyId = p.partyId,
-            status = p.effectiveStatus(now).name,
-            mcpClientId = p.mcpClientId,
-            operationType = p.payload.operationType,
-            debtorAccountId = p.payload.debtorAccountId,
-            creditorIban = p.payload.creditorIban,
-            creditorName = p.payload.creditorName,
-            amount = p.payload.canonicalAmount,
-            currency = p.payload.currency,
-            reference = p.payload.reference,
-            payloadSha256 = p.payloadSha256,
-            approvalRequestId = PaymentProposal.approvalRequestId(p.id),
-            createdAt = p.createdAt,
-            expiresAt = p.expiresAt,
-            decidedAt = p.decidedAt,
-            executedPaymentId = p.executedPaymentId,
-        )
+        fun of(p: PaymentProposal, now: OffsetDateTime): PaymentProposalView {
+            val payload = p.payload
+            val ibanPayment = payload as? PaymentProposalPayload
+            return PaymentProposalView(
+                id = p.id,
+                partyId = p.partyId,
+                status = p.effectiveStatus(now).name,
+                mcpClientId = p.mcpClientId,
+                operationType = payload.operationType,
+                debtorAccountId = payload.debtorAccountId,
+                creditorIban = ibanPayment?.creditorIban.orEmpty(),
+                creditorName = ibanPayment?.creditorName.orEmpty(),
+                destinationAccountId = (payload as? OwnAccountTransferProposalPayload)?.destinationAccountId,
+                amount = payload.canonicalAmount,
+                currency = payload.currency,
+                reference = ibanPayment?.reference,
+                payloadSha256 = p.payloadSha256,
+                approvalRequestId = PaymentProposal.approvalRequestId(p.id),
+                createdAt = p.createdAt,
+                expiresAt = p.expiresAt,
+                decidedAt = p.decidedAt,
+                executedPaymentId = p.executedPaymentId,
+            )
+        }
     }
 }
 

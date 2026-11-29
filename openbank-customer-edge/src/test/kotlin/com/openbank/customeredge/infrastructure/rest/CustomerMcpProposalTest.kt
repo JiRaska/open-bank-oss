@@ -128,6 +128,22 @@ class CustomerMcpProposalTest {
         assertThat(assistant).isEqualTo(app)
     }
 
+    @Test
+    fun `the own transfer uses the delegation hash and rejects a changed destination`() {
+        val expected = "24756560c05e43b87cf8916a9556259da5a1b3f047dbc38390f938b02f50e856"
+        val transfer = proposal(amount = "250.00", hash = expected).copy(
+            operationType = CustomerMcpProposal.OWN_ACCOUNT_TRANSFER,
+            creditorIban = "",
+            creditorName = "",
+            reference = null,
+            destinationAccountId = UUID.fromString("44444444-4444-4444-8444-444444444444"),
+        )
+        assertThat(transfer.canonicalSha256()).isEqualTo(expected)
+        assertThat(transfer.refusalFor(party, expected, now)).isNull()
+        assertThat(transfer.copy(destinationAccountId = UUID.randomUUID()).refusalFor(party, expected, now))
+            .isEqualTo("PROPOSAL_HASH_INVALID")
+    }
+
     private companion object {
         const val VECTOR = "a6dc945bf55dbb394354af807887bb5e71ff75f3743bd9ee5f2d31d161c46ff5"
     }

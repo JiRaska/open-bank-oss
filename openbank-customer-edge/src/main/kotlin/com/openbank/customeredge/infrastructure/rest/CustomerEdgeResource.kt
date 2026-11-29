@@ -3500,7 +3500,7 @@ class CustomerEdgeResource(
     fun listMcpProposals(): Response {
         val customer = mcpProposalCustomer() ?: return forbidden(MCP_PROPOSAL_APP_ONLY)
         val party = customer.partyId.toString()
-        return upstream.get("$delegationServiceUrl/api/v1/payment-proposals?partyId=$party", party)
+        return upstream.get("$delegationServiceUrl/api/v1/payment-proposals/native?partyId=$party", party)
     }
 
     @GET
@@ -3510,7 +3510,7 @@ class CustomerEdgeResource(
     fun getMcpProposal(@PathParam("id") id: UUID): Response {
         val customer = mcpProposalCustomer() ?: return forbidden(MCP_PROPOSAL_APP_ONLY)
         val party = customer.partyId.toString()
-        return upstream.get("$delegationServiceUrl/api/v1/payment-proposals/$id?partyId=$party", party)
+        return upstream.get("$delegationServiceUrl/api/v1/payment-proposals/native/$id?partyId=$party", party)
     }
 
     @POST
@@ -3521,7 +3521,7 @@ class CustomerEdgeResource(
         val customer = mcpProposalCustomer() ?: return forbidden(MCP_PROPOSAL_APP_ONLY)
         val party = customer.partyId.toString()
         val resp = upstream.post(
-            "$delegationServiceUrl/api/v1/payment-proposals/$id/reject",
+            "$delegationServiceUrl/api/v1/payment-proposals/native/$id/reject",
             party,
             objectMapper.writeValueAsString(mapOf("partyId" to party)),
             "mcp-proposal-reject-$id",
@@ -3568,7 +3568,7 @@ class CustomerEdgeResource(
         val party = customer.partyId.toString()
         val suppliedHash = body?.let { extractTextField(objectMapper, it, "payloadSha256") }?.lowercase()
             ?.takeIf { SHA256_HEX.matches(it) } ?: return badRequest("payloadSha256 is required")
-        val read = upstream.get("$delegationServiceUrl/api/v1/payment-proposals/$id?partyId=$party", party)
+        val read = upstream.get("$delegationServiceUrl/api/v1/payment-proposals/native/$id?partyId=$party", party)
         // Only an upstream 404 means "no such proposal for you"; an outage must not read as absence.
         if (read.statusInfo.family == Response.Status.Family.SERVER_ERROR) return proposalStoreUnavailable()
         if (read.status != Response.Status.OK.statusCode) return notFound("Proposal not found")
@@ -3589,7 +3589,7 @@ class CustomerEdgeResource(
             mapOf("approvalRequestId" to proposal.approvalRequestId, "payloadSha256" to proposal.payloadSha256),
         ) {
             val approved = upstream.post(
-                "$delegationServiceUrl/api/v1/payment-proposals/$id/approve",
+                "$delegationServiceUrl/api/v1/payment-proposals/native/$id/approve",
                 party,
                 decision,
                 "mcp-proposal-approve-$id-${scaChallengeId?.trim()}",
@@ -3610,6 +3610,17 @@ class CustomerEdgeResource(
                 initiateDomesticPayment(proposal.domesticBody(objectMapper), idempotencyKey, scaChallengeId, binding)
             "SEPA_PAYMENT" ->
                 initiateSepaPayment(proposal.sepaBody(objectMapper), idempotencyKey, scaChallengeId, binding)
+            CustomerMcpProposal.OWN_ACCOUNT_TRANSFER -> {
+                val destination = requireNotNull(proposal.destinationAccountId)
+                val transfer = TransferRequest(
+                    proposal.debtorAccountId,
+                    destination,
+                    java.math.BigDecimal(proposal.amount),
+                    proposal.currency,
+                    null,
+                )
+                initiateOwnTransfer(transfer, customer, idempotencyKey, scaChallengeId, binding)
+            }
             else -> return proposalRefused(party, id, "PROPOSAL_MALFORMED")
         }
         if (!binding.storeApproved) return created // SCA refused or store refused: no payment was sent
@@ -3627,7 +3638,7 @@ class CustomerEdgeResource(
             // by id); only a created payment is recorded as executed.
             executed = paymentId?.let { pid ->
                 upstream.post(
-                    "$delegationServiceUrl/api/v1/payment-proposals/$id/execution",
+                    "$delegationServiceUrl/api/v1/payment-proposals/native/$id/execution",
                     party,
                     objectMapper.writeValueAsString(
                         mapOf("partyId" to party, "payloadSha256" to proposal.payloadSha256, "paymentId" to pid),
@@ -4107,14 +4118,38 @@ class CustomerEdgeResource(
         val customer = customer()
         val transfer = parseTransferRequest(objectMapper, body)
             ?: return badRequest("Need sourceAccountId, targetAccountId and a positive amount")
+        return initiateOwnTransfer(transfer, customer, idempotencyKey)
+    }
+
+    private fun initiateOwnTransfer(
+        transfer: TransferRequest,
+        customer: CustomerIdentity,
+        idempotencyKey: String?,
+        scaChallengeId: String? = null,
+        proposal: ProposalScaBinding? = null,
+    ): Response {
         if (transfer.sourceAccountId == transfer.targetAccountId) {
             return badRequest("Source and target accounts must differ")
         }
         if (!ownsAccount(transfer.sourceAccountId, customer.partyId)) {
             return forbidden("Source account does not belong to caller")
         }
-        if (!ownsAccount(transfer.targetAccountId, customer.partyId)) {
+        val destination = fetchAccount(transfer.targetAccountId, customer.partyId)
+        if (destination == null || extractOwnerPartyId(destination) != customer.partyId.toString()) {
             return forbidden("Target account does not belong to caller")
+        }
+        if (proposal != null) {
+            val destinationIban = extractTextField(objectMapper, destination, "accountNumber")
+                ?: return badRequest("Cannot resolve target IBAN")
+            scaGate(
+                scaChallengeId,
+                customer,
+                transfer.amount.toPlainString(),
+                transfer.currency,
+                destinationIban,
+                "transfers.create",
+                proposal,
+            )?.let { return it }
         }
         val out = objectMapper.createObjectNode()
         out.put("idempotencyKey", idempotencyKey?.takeIf { it.isNotBlank() } ?: "transfer-${UUID.randomUUID()}")
@@ -4130,15 +4165,24 @@ class CustomerEdgeResource(
         // from SCA. transaction-service refuses customer-initiated movements without either a
         // consumed challenge or this exemption marker, so the gate stays closed by default.
         out.put("initiatedByPartyId", customer.partyId.toString())
-        out.put("scaExemption", SCA_EXEMPTION_OWN_ACCOUNT)
+        if (proposal == null) {
+            out.put("scaExemption", SCA_EXEMPTION_OWN_ACCOUNT)
+        } else {
+            out.put("scaChallengeId", requireNotNull(scaChallengeId).trim())
+        }
         val resp = upstream.post(
             "$transactionServiceUrl/api/v1/transactions",
             customer.partyId.toString(),
             objectMapper.writeValueAsString(out),
         )
+        auditOwnTransfer(transfer, customer.partyId, resp, exempt = proposal == null)
+        return resp
+    }
+
+    private fun auditOwnTransfer(transfer: TransferRequest, partyId: UUID, resp: Response, exempt: Boolean) {
         audit.emit(
             eventType = "CUSTOMER_TRANSFER_INITIATED",
-            partyId = customer.partyId.toString(),
+            partyId = partyId.toString(),
             operation = "transfers.create",
             result = if (resp.statusInfo.family == Response.Status.Family.SUCCESSFUL) "SUCCESS" else "FAILURE",
             resourceId = extractTextField(objectMapper, (resp.entity as? String).orEmpty(), "id"),
@@ -4147,10 +4191,9 @@ class CustomerEdgeResource(
                 "currency" to transfer.currency,
                 "sourceAccountId" to transfer.sourceAccountId.toString(),
                 "targetAccountId" to transfer.targetAccountId.toString(),
-                "scaExemption" to SCA_EXEMPTION_OWN_ACCOUNT,
+                "scaExemption" to SCA_EXEMPTION_OWN_ACCOUNT.takeIf { exempt },
             ),
         )
-        return resp
     }
 
     @GET
