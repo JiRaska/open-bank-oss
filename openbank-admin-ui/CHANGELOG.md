@@ -1,5 +1,12 @@
 # Changelog
 
+## [4.28.2](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v4.28.1...admin-ui-v4.28.2) (2026-11-29)
+
+
+### Bug Fixes
+
+* **flaky-test-hunter:** persist AI audit through outbox ([#17509](https://github.com/JiRaska/open-bank-oss/issues/17509)) ([07edc1c](https://github.com/JiRaska/open-bank-oss/commit/07edc1c552d49b4e13b26b991728ee20be1be8a2))
+
 ## [4.28.1](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v4.28.0...admin-ui-v4.28.1) (2026-11-27)
 
 

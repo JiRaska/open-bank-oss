@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.16.1](https://github.com/JiRaska/open-bank-oss/compare/flaky-test-hunter-v0.16.0...flaky-test-hunter-v0.16.1) (2026-11-29)
+
+
+### Bug Fixes
+
+* **flaky-test-hunter:** log failed GitHub request stages ([#17499](https://github.com/JiRaska/open-bank-oss/issues/17499)) ([fd3fc5d](https://github.com/JiRaska/open-bank-oss/commit/fd3fc5d5ae7f99f9b2cbe53e7234667654c11338))
+* **flaky-test-hunter:** persist AI audit through outbox ([#17509](https://github.com/JiRaska/open-bank-oss/issues/17509)) ([07edc1c](https://github.com/JiRaska/open-bank-oss/commit/07edc1c552d49b4e13b26b991728ee20be1be8a2))
+
 ## [0.16.0](https://github.com/JiRaska/open-bank-oss/compare/flaky-test-hunter-v0.15.6...flaky-test-hunter-v0.16.0) (2026-11-14)
 
 
