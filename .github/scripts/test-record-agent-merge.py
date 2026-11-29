@@ -38,6 +38,7 @@ def pull(number=12747, branch='agent/adr-0031-phase3-gated-pr-path', author='JiR
         'html_url': f'https://github.com/JiRaska/open-bank-oss/pull/{number}',
         'title': 'feat(docs): ADR-0031 phase 3 evidence',
         'head': {'ref': branch},
+        'base': {'ref': 'main'},
         'user': {'login': author},
         'merged_by': {'login': merged_by, 'type': merged_by_type},
         'merged_at': '2026-10-14T12:00:00Z',
@@ -170,6 +171,59 @@ class MainTest(unittest.TestCase):
 
     def closed_event(self, **pull_kwargs):
         return {'action': 'closed', 'pull_request': pull(**pull_kwargs)}
+
+    def run_with_backend_tripwire(self, event):
+        calls = []
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                calls.append('GET')
+                self.send_response(200)
+                self.end_headers()
+                self.wfile.write(b'{"evidenceSchemaVersion":2,"policyPrAuthorization":true}')
+
+            def do_POST(self):
+                calls.append('POST')
+                self.rfile.read(int(self.headers.get('Content-Length') or 0))
+                self.send_response(201)
+                self.end_headers()
+
+            def log_message(self, *args):
+                pass
+
+        server = http.server.HTTPServer(('127.0.0.1', 0), Handler)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            result = self.run_main(
+                event,
+                env={'AGENT_SERVICE_URL': f'http://127.0.0.1:{server.server_port}',
+                     'AGENT_MERGE_RECORDER_TOKEN': 'token'})
+        finally:
+            server.shutdown()
+            server.server_close()
+            thread.join()
+        return result, calls
+
+    def test_direct_event_accepts_main_and_hunter_qualification(self):
+        for base_ref in ('main', 'qualification/flaky-test-hunter'):
+            with self.subTest(base_ref=base_ref, accepted=True):
+                result, calls = self.run_with_backend_tripwire(self.closed_event(base={'ref': base_ref}))
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(calls, ['POST'])
+
+    def test_direct_event_rejects_other_or_missing_base_before_backend(self):
+        for base_ref in ('release', 'qualification/other-agent', 'qualification', None):
+            with self.subTest(base_ref=base_ref, accepted=False):
+                event = self.closed_event()
+                if base_ref is None:
+                    del event['pull_request']['base']
+                else:
+                    event['pull_request']['base']['ref'] = base_ref
+                result, calls = self.run_with_backend_tripwire(event)
+                self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+                self.assertEqual(calls, [])
+                self.assertIn('unsupported pull_request base ref', result.stderr)
 
     def test_non_agent_pr_exits_zero_with_nothing_to_record(self):
         result = self.run_main(self.closed_event(branch='fix/human', author='JiRaska'))
@@ -432,11 +486,11 @@ class ReadOnlyTest(unittest.TestCase):
 
     def observe(self, flags, capability=None, row_status=200, bad_row=False,
                 bad_json=False, actor='JiRaska', merged=True, proof_error=False,
-                policy=False, env_overrides=None):
+                policy=False, base_ref='main', env_overrides=None):
         calls = []
         canonical = pull(number=7, branch='agent/read-proof', merged=merged, state='closed',
                          head={'ref': 'agent/read-proof', 'sha': 'a' * 40},
-                         base={'ref': 'main', 'repo': {'full_name': 'JiRaska/open-bank-oss'}})
+                         base={'ref': base_ref, 'repo': {'full_name': 'JiRaska/open-bank-oss'}})
         proof = {'mergedByType': 'GITHUB_APP', 'mergedById': 12, 'headSha': 'a' * 40,
                  'mergeCommitSha': 'b' * 40,
                  'policyAuthorization': {'kind': 'POLICY_PR_AUTO_MERGE', 'scope': 'PR',
@@ -552,6 +606,24 @@ class ReadOnlyTest(unittest.TestCase):
         self.assertEqual([path for _, path, _ in calls], [
             '/api/v1/agent-merge-records/capabilities', '/api/v1/agent-merge-records/7'])
 
+    def test_only_main_and_hunter_qualification_are_canonical_backfill_targets(self):
+        # ADR-0031 requires a merge record for the hunter's human qualification merge.
+        # This is an exact second target, not permission to reconstruct arbitrary base refs.
+        for base_ref in ('main', 'qualification/flaky-test-hunter'):
+            with self.subTest(base_ref=base_ref, accepted=True):
+                result, calls, _, _ = self.observe(['--pr', '7', '--read-existing'],
+                                                   base_ref=base_ref)
+                self.assertEqual(result, 0)
+                self.assertEqual([path for _, path, _ in calls], [
+                    '/api/v1/agent-merge-records/capabilities',
+                    '/api/v1/agent-merge-records/7'])
+        for base_ref in ('release', 'qualification/other-agent', 'qualification'):
+            with self.subTest(base_ref=base_ref, accepted=False):
+                result, calls, _, _ = self.observe(['--pr', '7', '--read-existing'],
+                                                   base_ref=base_ref)
+                self.assertEqual(result, 1)
+                self.assertEqual(calls, [])
+
     def test_policy_row_uses_existing_evidence_comparator(self):
         result, _, _, _ = self.observe(['--pr', '7', '--read-existing'], policy=True)
         self.assertEqual(result, 0)
@@ -616,7 +688,8 @@ class WorkflowWiringTest(unittest.TestCase):
         # PyYAML 1.1 parses the bare key `on:` as boolean True.
         events = workflow.get('on', workflow.get(True))
         self.assertEqual(events['pull_request']['types'], ['closed'])
-        self.assertEqual(events['pull_request']['branches'], ['main'])
+        self.assertEqual(events['pull_request']['branches'],
+                         ['main', 'qualification/flaky-test-hunter'])
         self.assertIn('concurrency', workflow)
         record = workflow['jobs']['record']
         self.assertIn('merged == true', record['if'])
