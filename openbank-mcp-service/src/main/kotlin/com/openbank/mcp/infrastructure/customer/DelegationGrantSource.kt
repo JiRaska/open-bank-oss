@@ -71,9 +71,23 @@ class DelegationGrantSource @Inject constructor(@RestClient private val client: 
 
     override fun resolveWithAccountTypes(key: GrantKey): List<CustomerGrant> = resolve(key, includeAccountTypes = true)
 
-    @Suppress("TooGenericExceptionCaught") // every failure mode must become the one fail-closed signal
     private fun resolve(key: GrantKey, includeAccountTypes: Boolean): List<CustomerGrant> {
-        val response = try {
+        val grants = requestGrants(key, includeAccountTypes).grants
+            ?: throw GrantLookupUnavailable("delegation grant lookup returned no grant list")
+        return grants.filter { it.resourceType == ACCOUNT }.map(::toCustomerGrant)
+    }
+
+    private fun toCustomerGrant(grant: McpClientGrantDto): CustomerGrant = CustomerGrant(
+        grantId = grant.grantId ?: throw GrantLookupUnavailable("grant without an id"),
+        accountId = grant.resourceId ?: throw GrantLookupUnavailable("grant without a resource"),
+        capabilities = grant.capabilities.orEmpty(),
+        validTo = grant.validTo?.toInstant(),
+        accountType = grant.accountType?.takeIf(PERSONAL_ACCOUNT_TYPES::contains),
+    )
+
+    @Suppress("TooGenericExceptionCaught") // every failure mode must become the one fail-closed signal
+    private fun requestGrants(key: GrantKey, includeAccountTypes: Boolean): ResolveMcpClientGrantResponse {
+        return try {
             client.resolve(
                 ResolveMcpClientGrantRequest(
                     key.partyId,
@@ -87,16 +101,6 @@ class DelegationGrantSource @Inject constructor(@RestClient private val client: 
             throw e
         } catch (e: Exception) {
             throw GrantLookupUnavailable("delegation grant lookup failed: ${e.javaClass.simpleName}", e)
-        }
-        val grants = response.grants ?: throw GrantLookupUnavailable("delegation grant lookup returned no grant list")
-        return grants.filter { it.resourceType == ACCOUNT }.map {
-            CustomerGrant(
-                grantId = it.grantId ?: throw GrantLookupUnavailable("grant without an id"),
-                accountId = it.resourceId ?: throw GrantLookupUnavailable("grant without a resource"),
-                capabilities = it.capabilities.orEmpty(),
-                validTo = it.validTo?.toInstant(),
-                accountType = it.accountType?.takeIf(PERSONAL_ACCOUNT_TYPES::contains),
-            )
         }
     }
 

@@ -2,7 +2,7 @@
 // Copyright (c) OpenBank contributors. Licensed under the Apache License, Version 2.0.
 // See LICENSE in the repository root or https://www.apache.org/licenses/LICENSE-2.0 for details.
 
-package com.openbank.delegation.contract
+package com.openbank.delegation.infrastructure.rest
 
 import com.openbank.delegation.application.port.`in`.ResolveMcpClientGrantUseCase
 import com.openbank.delegation.domain.model.DelegationCapability
@@ -10,8 +10,6 @@ import com.openbank.delegation.domain.model.DelegationGrant
 import com.openbank.delegation.domain.model.DelegationResourceType
 import com.openbank.delegation.infrastructure.client.AccountOwnerResponse
 import com.openbank.delegation.infrastructure.client.AccountServiceRestClient
-import com.openbank.delegation.infrastructure.rest.McpClientGrantResource
-import com.openbank.delegation.infrastructure.rest.ResolveMcpClientGrantRequest
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
