@@ -58,27 +58,18 @@ internal data class CustomerMcpProposal(
         id, partyId, operationType, debtorAccountId, creditorIban, creditorName, amount, currency, reference,
     )
 
-    /** The app's own domestic body, built ONLY from the stored instruction. */
-    fun domesticBody(mapper: ObjectMapper): String = mapper.writeValueAsString(
-        buildMap {
-            put("debtorAccountId", debtorAccountId.toString())
-            put("amount", amount)
-            put("currency", currency)
-            put("creditorAccountNumber", creditorIban)
-            put("creditorName", creditorName)
-            reference?.let { put("reference", it) }
-        },
-    )
+    fun domesticBody(mapper: ObjectMapper): String =
+        draft(BankPaymentDraft.Destination.Domestic(creditorIban, creditorName)).initiationBody(mapper)
 
-    fun sepaBody(mapper: ObjectMapper): String = mapper.writeValueAsString(
-        buildMap {
-            put("debtorAccountId", debtorAccountId.toString())
-            put("amount", amount)
-            put("currency", currency)
-            put("creditorIban", creditorIban)
-            put("creditorName", creditorName)
-            reference?.let { put("reference", it) }
-        },
+    fun sepaBody(mapper: ObjectMapper): String =
+        draft(BankPaymentDraft.Destination.Sepa(creditorIban, creditorName)).initiationBody(mapper)
+
+    private fun draft(destination: BankPaymentDraft.Destination) = BankPaymentDraft(
+        debtorAccountId.toString(),
+        destination,
+        amount,
+        currency,
+        reference,
     )
 
     companion object {

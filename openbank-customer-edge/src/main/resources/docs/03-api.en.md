@@ -263,3 +263,7 @@ connections at `GET /mcp/connections` and revoke one at `POST /mcp/connections/{
 Edge derives the party from the authenticated app session. Delegation checks that the connection
 belongs to that party. A successful revocation returns 204, and a connection outside that party's
 scope returns 404. The same connection ID remains the idempotency key on retries.
+
+### Native review of assistant payment drafts
+
+The native OpenBank app can open an assistant payment proposal for the signed-in account owner. Customer Edge checks the native client audience and account ownership before admitting review. Czech domestic and SEPA instruction preparation is shared with the ordinary app payment flow. Approval and transaction-linked SCA use the existing app flow.
