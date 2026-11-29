@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.22.4](https://github.com/JiRaska/open-bank-oss/compare/mcp-service-v0.22.3...mcp-service-v0.22.4) (2026-11-29)
+
+
+### Bug Fixes
+
+* **mcp-service:** discover accounts approved for balance ([#17527](https://github.com/JiRaska/open-bank-oss/issues/17527)) ([b25a956](https://github.com/JiRaska/open-bank-oss/commit/b25a9566aa3768cb9f8e36a5280f72ca8a87c085)), closes [#16590](https://github.com/JiRaska/open-bank-oss/issues/16590)
+
 ## [0.22.3](https://github.com/JiRaska/open-bank-oss/compare/mcp-service-v0.22.2...mcp-service-v0.22.3) (2026-11-28)
 
 
