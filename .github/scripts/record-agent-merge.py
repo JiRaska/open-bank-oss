@@ -41,6 +41,12 @@ CODEX_AGENT_ID = "external-coding-agent"
 # owner decision, but merge recording still has to recognise the branches agents used.
 AGENT_BRANCH_PREFIXES = ("agent/", "codex/")
 PROPOSAL_ID_RE = re.compile(r"^Proposal-Id:\s*(\S+)\s*$", re.IGNORECASE | re.MULTILINE)
+ALLOWED_BASE_REFS = ("main", "qualification/flaky-test-hunter")
+
+
+def is_allowed_base_ref(pull):
+    base = pull.get("base")
+    return isinstance(base, dict) and base.get("ref") in ALLOWED_BASE_REFS
 
 
 def norm_login(login):
@@ -386,8 +392,7 @@ def execute(args):
             if (not isinstance(canonical, dict) or canonical.get("merged") is not True
                     or canonical.get("state") != "closed" or canonical.get("number") != args.pr
                     or canonical.get("html_url") != f"https://github.com/{repo}/pull/{args.pr}"
-                    or (canonical.get("base") or {}).get("ref") not in
-                    ("main", "qualification/flaky-test-hunter")
+                    or not is_allowed_base_ref(canonical)
                     or ((canonical.get("base") or {}).get("repo") or {}).get("full_name") != repo):
                 raise ValueError("backfill requires an actually merged PR")
             event = {"pull_request": canonical}
@@ -400,6 +405,9 @@ def execute(args):
     pull = event.get("pull_request")
     if not isinstance(pull, dict):
         print("::error::record-agent-merge: event has no pull_request object — CI wiring bug", file=sys.stderr)
+        return 1
+    if not is_allowed_base_ref(pull):
+        print("::error::record-agent-merge: unsupported pull_request base ref", file=sys.stderr)
         return 1
 
     try:
