@@ -63,9 +63,7 @@ paths:
           content:
             application/json:
               schema:
-                anyOf:
-                  - $ref: '#/components/schemas/TppRegistryError'
-                  - $ref: '#/components/schemas/ApiError'
+                $ref: '#/components/schemas/TppRegistrationConflict'
     get:
       tags: [TPP Registry]
       summary: List registered TPPs
@@ -197,6 +195,25 @@ components:
         message: {type: string}
         timestamp: {type: string, format: date-time}
       required: [error, message]
+
+    TppRegistrationConflict:
+      description: >-
+        Duplicate-registration problem detail or idempotency ApiError; code distinguishes
+        TPP_ALREADY_EXISTS from IDEMPOTENCY_KEY_REUSED and IDEMPOTENCY_REQUEST_IN_PROGRESS.
+      type: object
+      properties:
+        error: {type: string}
+        type: {type: string}
+        title: {type: string}
+        status: {type: integer, format: int32}
+        detail: {type: string}
+        instance: {type: string}
+        code: {type: string, minLength: 1, maxLength: 64}
+        correlationId: {type: string}
+        retryable: {type: boolean}
+        traceId: {type: string}
+        message: {type: string}
+        timestamp: {type: string, format: date-time}
 
     RegisterTppRequest:
       type: object

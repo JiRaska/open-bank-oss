@@ -16,7 +16,7 @@
 - Stable titles are exactly `The third party provider does not exist` and `The third party provider is already registered`.
 - Delete exactly two mapper-baseline rows and retain `EbaSyncUnavailableMapper` in `ExceptionMappers.kt`.
 - Never hand-edit generated `docs/reference/error-codes.md` or `openbank-libs/governance/error-model.openapi.yaml`.
-- Registration 409 uses `anyOf`, not an overlapping `oneOf`; blacklist and sync idempotency responses remain distinct.
+- Registration 409 uses the additive `TppRegistrationConflict` object union after the classifier rejected `anyOf`; no overlapping `oneOf`, and blacklist/sync idempotency responses remain distinct.
 - OpenAPI starts at 1.2.0; use 1.3.0 only after the repository classifier confirms additive MINOR.
 - Do not edit `version.txt`, `CHANGELOG.md`, or `quarkus.application.version`.
 - All commits use `git commit -s -S`; the PR says `Refs #11610`, never `Closes #11610`.
@@ -323,8 +323,8 @@ git commit -s -S -m "feat(tpp-registry): migrate business errors to the kernel"
 - Modify: `openbank-tpp-registry-service/src/main/resources/docs/02-architecture.cs.md`
 
 **Interfaces:**
-- Consumes: actual `ProblemDetail` JSON emitted in Task 1.
-- Produces: `components.schemas.TppRegistryError`, typed business 404/409 documentation, and matching bilingual service documentation.
+- Consumes: actual `ProblemDetail` and `ApiError` JSON emitted in Task 1.
+- Produces: `components.schemas.TppRegistryError`, `TppRegistrationConflict`, typed business 404/409 documentation, and matching bilingual service documentation.
 
 - [ ] **Step 1: Attach the business error schema without weakening idempotency**
 
@@ -338,10 +338,10 @@ In `openapi.yaml`, replace the registration 409 `$ref` with:
           content:
             application/json:
               schema:
-                anyOf:
-                  - $ref: '#/components/schemas/TppRegistryError'
-                  - $ref: '#/components/schemas/ApiError'
+                $ref: '#/components/schemas/TppRegistrationConflict'
 ```
+
+The initial `anyOf` representation was rejected by the repository classifier as a breaking response-body type change from `object` to `any`. `TppRegistrationConflict` is therefore a single object containing the optional union of both actual response shapes, with no newly required member and `code` as the discriminator. Do not replace it with overlapping `oneOf`.
 
 Keep GET-by-id 404's `NotFound` response reference, but change that component's schema to `TppRegistryError` and its description to `TPP not found`. Add this response beside blacklist's existing 200/409 responses:
 
@@ -350,7 +350,7 @@ Keep GET-by-id 404's `NotFound` response reference, but change that component's 
           $ref: '#/components/responses/NotFound'
 ```
 
-Do not change blacklist 409 or sync 409. Add this schema immediately before `RegisterTppRequest`:
+Do not change blacklist 409 or sync 409. Add these schemas immediately before `RegisterTppRequest`:
 
 ```yaml
     TppRegistryError:
@@ -369,6 +369,25 @@ Do not change blacklist 409 or sync 409. Add this schema immediately before `Reg
         message: {type: string}
         timestamp: {type: string, format: date-time}
       required: [error, message]
+
+    TppRegistrationConflict:
+      description: >-
+        Duplicate-registration problem detail or idempotency ApiError; code distinguishes
+        TPP_ALREADY_EXISTS from IDEMPOTENCY_KEY_REUSED and IDEMPOTENCY_REQUEST_IN_PROGRESS.
+      type: object
+      properties:
+        error: {type: string}
+        type: {type: string}
+        title: {type: string}
+        status: {type: integer, format: int32}
+        detail: {type: string}
+        instance: {type: string}
+        code: {type: string, minLength: 1, maxLength: 64}
+        correlationId: {type: string}
+        retryable: {type: boolean}
+        traceId: {type: string}
+        message: {type: string}
+        timestamp: {type: string, format: date-time}
 ```
 
 Add the version rationale and bump only the API-contract version:
@@ -380,12 +399,17 @@ Add the version rationale and bump only the API-contract version:
 
 - [ ] **Step 2: Validate the contract and classify the exact diff**
 
-Run:
+Run route conformance on the working tree:
+
+```bash
+python3 .github/scripts/check-openapi-route-conformance.py \
+  --service openbank-tpp-registry-service --enforce
+```
+
+`check-api-contract.py` reads `git diff <base> HEAD`, not uncommitted files. Run it immediately after the contract commit in Step 5:
 
 ```bash
 BASE=$(git merge-base HEAD origin/main)
-python3 .github/scripts/check-openapi-route-conformance.py \
-  --service openbank-tpp-registry-service --enforce
 python3 .github/scripts/check-api-contract.py --base "$BASE" --enforce \
   --oasdiff /Users/jiri.raska/Developer/open-bank-oss/.agent-work/gate-17518-tools/bin/oasdiff
 ```
@@ -418,7 +442,7 @@ Replace the complete error-model section with:
 | `TppNotFoundException` | 404 | `NOT_FOUND` | `TPP_NOT_FOUND` |
 | `TppAlreadyExistsException` | 409 | `CONFLICT` | `TPP_ALREADY_EXISTS` |
 
-The OpenAPI `TppRegistryError` schema documents these business responses. Registration 409 separately allows the canonical `ApiError` idempotency refusal; blacklist 409 remains `IdempotencyConflict`, and sync 409 remains `IdempotencyRequestInProgress`.
+The OpenAPI `TppRegistryError` schema documents the business 404 responses. Registration 409 uses `TppRegistrationConflict`, an object schema containing the optional union of the business problem-detail members and canonical `ApiError` idempotency members; `code` distinguishes the cause. Blacklist 409 remains `IdempotencyConflict`, and sync 409 remains `IdempotencyRequestInProgress`.
 
 `EbaSyncUnavailableException` deliberately retains its local `EbaSyncUnavailableMapper` and legacy 503 body (`error=SERVICE_UNAVAILABLE`, fixed message). `IllegalArgumentException` remains with the canonical libs mapper (ADR-0049 D4).
 ```
@@ -455,7 +479,7 @@ Replace the complete error-model section with:
 | `TppNotFoundException` | 404 | `NOT_FOUND` | `TPP_NOT_FOUND` |
 | `TppAlreadyExistsException` | 409 | `CONFLICT` | `TPP_ALREADY_EXISTS` |
 
-Schéma `TppRegistryError` v OpenAPI dokumentuje tyto obchodní odpovědi. Registrační 409 odděleně připouští kanonické `ApiError` pro idempotenční odmítnutí; blacklist 409 zůstává `IdempotencyConflict` a sync 409 `IdempotencyRequestInProgress`.
+Schéma `TppRegistryError` v OpenAPI dokumentuje obchodní odpovědi 404. Registrační 409 používá `TppRegistrationConflict`, objektové schéma s volitelným sjednocením členů obchodního problem detail a kanonického idempotenčního `ApiError`; příčinu rozlišuje `code`. Blacklist 409 zůstává `IdempotencyConflict` a sync 409 `IdempotencyRequestInProgress`.
 
 `EbaSyncUnavailableException` záměrně zachovává lokální `EbaSyncUnavailableMapper` a staré tělo 503 (`error=SERVICE_UNAVAILABLE`, pevná zpráva). `IllegalArgumentException` zůstává kanonickému mapperu z libs (ADR-0049 D4).
 ```
@@ -466,7 +490,7 @@ In `02-architecture.cs.md`, replace the `rest.ExceptionMappers` bullet with:
 - `rest.ExceptionMappers` — ponechává pouze lokální mapování `EbaSyncUnavailableException`→503. `TppNotFoundException` a `TppAlreadyExistsException` jsou kernel podtypy `NotFound`/`Conflict` obsluhované `DomainExceptionMapper` z libs-runtime (ADR-0326); zachovávají staré `error`/`message` a přidávají typované problem details. `IllegalArgumentException` je záměrně ponechán kanonickému mapperu z libs (ADR-0049 D4).
 ```
 
-- [ ] **Step 5: Verify authored docs and commit the contract**
+- [ ] **Step 5: Verify authored docs, commit the contract, and classify HEAD**
 
 Run:
 
@@ -474,12 +498,15 @@ Run:
 ./gradlew :openbank-tpp-registry-service:verifyServiceDocs
 ```
 
-Expected: PASS with no generated or bilingual-doc drift. Commit:
+Expected: PASS with no generated or bilingual-doc drift. Commit and classify the committed diff:
 
 ```bash
 git add openbank-tpp-registry-service/src/main/resources
 git diff --cached --check
 git commit -s -S -m "feat(tpp-registry): document typed business errors"
+BASE=$(git merge-base HEAD origin/main)
+python3 .github/scripts/check-api-contract.py --base "$BASE" --enforce \
+  --oasdiff /Users/jiri.raska/Developer/open-bank-oss/.agent-work/gate-17518-tools/bin/oasdiff
 ```
 
 ### Task 3: Final verification, independent review, and pull request

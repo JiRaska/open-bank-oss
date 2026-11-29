@@ -56,7 +56,7 @@ Replay vrací uložený status + tělo s hlavičkou `X-Idempotency-Replayed: tru
 | `TppNotFoundException` | 404 | `NOT_FOUND` | `TPP_NOT_FOUND` |
 | `TppAlreadyExistsException` | 409 | `CONFLICT` | `TPP_ALREADY_EXISTS` |
 
-Schéma `TppRegistryError` v OpenAPI dokumentuje tyto obchodní odpovědi. Registrační 409 odděleně připouští kanonické `ApiError` pro idempotenční odmítnutí; blacklist 409 zůstává `IdempotencyConflict` a sync 409 `IdempotencyRequestInProgress`.
+Schéma `TppRegistryError` v OpenAPI dokumentuje obchodní odpovědi 404. Registrační 409 používá `TppRegistrationConflict`, objektové schéma s volitelným sjednocením členů obchodního problem detail a kanonického idempotenčního `ApiError`; příčinu rozlišuje `code`. Blacklist 409 zůstává `IdempotencyConflict` a sync 409 `IdempotencyRequestInProgress`.
 
 `EbaSyncUnavailableException` záměrně zachovává lokální `EbaSyncUnavailableMapper` a staré tělo 503 (`error=SERVICE_UNAVAILABLE`, pevná zpráva). `IllegalArgumentException` zůstává kanonickému mapperu z libs (ADR-0049 D4).
 

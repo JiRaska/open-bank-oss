@@ -65,16 +65,17 @@ stack trace, database information, or new caller data is exposed.
 ## OpenAPI contract
 
 Add a local `TppRegistryError` schema with required legacy `error` and `message` members and the
-optional typed members emitted by `ProblemDetail`. Attach it to the GET-by-id 404, the blacklist
-404, and the business alternative of the registration 409.
+optional typed members emitted by `ProblemDetail`. Attach it to the GET-by-id 404 and blacklist 404.
 
-Registration 409 has two real causes. Its schema therefore preserves the existing `ApiError`
-idempotency alternative and adds `TppRegistryError` through `anyOf`, with a description naming
-both duplicate registration and idempotency refusal. `anyOf` is required because the permissive
-`ApiError` schema can also match a `TppRegistryError` document; `oneOf` would reject such a valid
-response for matching both alternatives. The blacklist 409 remains the existing
-`IdempotencyConflict`; it must not acquire the duplicate-registration schema. The sync 409 remains
-`IdempotencyRequestInProgress` unchanged.
+Registration 409 has two real causes: duplicate registration returns `ProblemDetail`, while
+idempotency refusal returns `ApiError`. The initial `anyOf` representation was semantically valid
+but the repository classifier rejected it as `response-body-type-changed` (`object` to `any`). The
+final additive representation is therefore one `TppRegistrationConflict` object schema containing
+the optional union of both actual response members; `code` discriminates `TPP_ALREADY_EXISTS` from
+`IDEMPOTENCY_KEY_REUSED` and `IDEMPOTENCY_REQUEST_IN_PROGRESS`. It adds no newly required member,
+so both real response bodies remain valid and no overlapping `oneOf` is used. The blacklist 409
+remains the existing `IdempotencyConflict`; it must not acquire the duplicate-registration schema.
+The sync 409 remains `IdempotencyRequestInProgress` unchanged.
 
 The document version moves from 1.2.0 to 1.3.0 only if `check-api-contract.py` classifies the exact
 result as additive MINOR. Any other classification stops delivery for re-evaluation. Update the
