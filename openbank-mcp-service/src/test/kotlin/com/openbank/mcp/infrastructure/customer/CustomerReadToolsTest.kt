@@ -183,7 +183,7 @@ class CustomerReadToolsTest {
             issuer.issue(any(), any(), "customer-token", "original-proof", account, connectionId, null)
         } answers { boundPermit(claims) }
         assertThat(boundTools.list(listOf(g), connectionBound = true).map { it.name })
-            .containsExactly("get_balance")
+            .containsExactly("list_accounts", "get_balance")
         claims.put(connectionClaim, connectionId.toString())
         assertThat(boundTools.call(CustomerReadTools.GET_BALANCE, args, scopedCaller, listOf(g)))
             .isInstanceOf(CustomerReadTools.Outcome.Allowed::class.java)
@@ -270,6 +270,53 @@ class CustomerReadToolsTest {
         val text = out.result.content.single().text
         assertThat(text).contains(account.toString()).doesNotContain(other.toString())
         verify(exactly = 0) { exchange.exchange(any(), any(), any()) }
+    }
+
+    @Test
+    fun `bound balance only grant discovers its own selector via the narrow PDP action`() {
+        val issuer = mockk<McpBoundBalanceIssuer>()
+        val balance = mockk<McpBoundBalanceEndpoint>()
+        val boundTools = boundBalanceTools(issuer, balance)
+        val connection = GrantKey(UUID.randomUUID(), caller.clientId, "test-key", UUID.randomUUID())
+        val scoped = caller.copy(grantKey = connection)
+        val secondBalance = UUID.randomUUID()
+        val unrelated = UUID.randomUUID()
+        val grants = listOf(
+            grant(CustomerCapabilities.READ_BALANCES, CustomerCapabilities.READ_TRANSACTIONS),
+            grant(CustomerCapabilities.READ_BALANCES, accountId = secondBalance),
+            grant(CustomerCapabilities.READ_TRANSACTIONS, accountId = unrelated),
+        )
+        assertThat(boundTools.list(grants, connectionBound = true).map { it.name })
+            .containsExactly("list_accounts", "get_balance")
+        assertThat(tools.list(grants, connectionBound = true)).isEmpty()
+        val result = boundTools.call("list_accounts", args(), scoped, grants) as CustomerReadTools.Outcome.Allowed
+        assertThat(result.capability).isEqualTo(CustomerCapabilities.READ_BALANCES)
+        assertThat(result.result.content.single().text)
+            .contains(account.toString(), secondBalance.toString(), "get_balance")
+            .doesNotContain(unrelated.toString(), "list_transactions")
+        assertThat(queries.single().action).isEqualTo("query.balance.readonly")
+        assertThat(queries.single().attributes).containsEntry("tool", "list_balance_accounts")
+            .containsEntry("grantedCapabilities", listOf(CustomerCapabilities.READ_BALANCES))
+        verify(exactly = 0) { balance.read(any(), any()) }
+        verify(exactly = 0) { issuer.issue(any(), any(), any(), any(), any(), any(), any()) }
+        verdict = { AuthzDecision(allow = false) }
+        assertThat(boundTools.call("list_accounts", args(), scoped, grants))
+            .isInstanceOf(CustomerReadTools.Outcome.Refused::class.java)
+    }
+
+    @Test
+    fun `mixed grants keep detail selection separate from balance only selectors`() {
+        val boundTools = boundBalanceTools(mockk(), mockk())
+        val connection = GrantKey(UUID.randomUUID(), caller.clientId, "test-key", UUID.randomUUID())
+        val scoped = caller.copy(grantKey = connection)
+        val balanceAccount = UUID.randomUUID()
+        val grants = listOf(
+            grant(CustomerCapabilities.VIEW_DETAILS),
+            grant(CustomerCapabilities.READ_BALANCES, accountId = balanceAccount),
+        )
+        val result = boundTools.call("list_accounts", args(), scoped, grants) as CustomerReadTools.Outcome.Allowed
+        assertThat(result.result.content.single().text).contains(account.toString(), balanceAccount.toString())
+        assertThat(queries.map { it.attributes["tool"] }).containsExactly("list_accounts", "list_balance_accounts")
     }
 
     @Test

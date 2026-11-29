@@ -9,7 +9,7 @@ metadata:
     app.kubernetes.io/name: mcp-service
     app.kubernetes.io/part-of: platform
   annotations:
-    openbank.tech/policy-checksum: "a7436b8862f961ac"
+    openbank.tech/policy-checksum: "875af34c04bc1f90"
 data:
   rest.rego: |
     # SPDX-License-Identifier: Apache-2.0
@@ -864,6 +864,7 @@ data:
 
     mcp_customer_tools := {
     	"list_accounts": {"action": "query.account.readonly", "capability": "ACCOUNT_VIEW_DETAILS"},
+    	"list_balance_accounts": {"action": "query.balance.readonly", "capability": "ACCOUNT_READ_BALANCES"},
     	"get_balance": {"action": "query.balance.readonly", "capability": "ACCOUNT_READ_BALANCES"},
     	"list_transactions": {"action": "query.transaction.readonly", "capability": "ACCOUNT_READ_TRANSACTIONS"},
     	"propose_payment": {"action": "propose.payment", "capability": "ACCOUNT_PROPOSE_PAYMENT"},

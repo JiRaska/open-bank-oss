@@ -20,6 +20,13 @@ test_balance_read_with_balance_grant_allowed if {
 	allow with input as call("get_balance", "query.balance.readonly", ["ACCOUNT_READ_BALANCES"])
 }
 
+test_balance_account_discovery_requires_balance_grant_only_on_its_own_tuple if {
+	allow with input as call("list_balance_accounts", "query.balance.readonly", ["ACCOUNT_READ_BALANCES"])
+	not allow with input as call("list_balance_accounts", "query.balance.readonly", ["ACCOUNT_VIEW_DETAILS"])
+	not allow with input as call("list_accounts", "query.account.readonly", ["ACCOUNT_READ_BALANCES"])
+	not allow with input as call("list_balance_accounts", "query.account.readonly", ["ACCOUNT_READ_BALANCES"])
+}
+
 test_transactions_with_transaction_grant_allowed if {
 	allow with input as call("list_transactions", "query.transaction.readonly", ["ACCOUNT_READ_TRANSACTIONS"])
 }
