@@ -417,6 +417,9 @@ configuration.
 
 Verify gateway access logs with a synthetic query marker before enabling real authorization.
 Application events report the vendor and a derived correlation value for the PAR and callback stages.
+Hosted MCP advertises tools only. Requests for unimplemented methods return JSON-RPC
+`Method not found` after grant admission. Out-of-scope tool calls return HTTP 403. The
+application records a fixed refusal category and omits request IDs, methods and arguments.
 Confirm both ChatGPT and Claude can display the bank approval, return to the original session,
 list the test account, read its known balance after token renewal, and lose access after revocation.
 To roll back, disable hosted OAuth and revoke the hosted test grants through the supported
@@ -433,3 +436,11 @@ Before rolling back to an older release, remove the scoped site registration. Th
 `scoped_client_id` database field remains in place. Tokens issued for the scoped client use a
 separate format that the older runtime refuses. Re-enable the same registration to preserve its
 unexpired sessions, or revoke the associated connections before changing the registration.
+
+
+### Balance-only account selection
+
+For a bound connection with balance permission, `list_accounts` returns the approved account IDs that
+`get_balance` accepts. A balance-only grant exposes only that ID and the available balance tool.
+The list neither reads account details nor requests a downstream token. The PDP authorizes the balance
+selector separately from account-detail listing. Each balance read still requires its own active grant.
