@@ -1251,7 +1251,7 @@ spec:
         - name: sepa-instant
 
 
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-sepa-instant:sandbox-4bc0e4cc@sha256:1de16b98e8ea8fd4c0ff503a127e865aa1763ab341808bd9eafae2ba3eb4c5f7
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-sepa-instant:sandbox-6914b38b@sha256:68927cc7c8a28e8444660f604fabc3565337c0820801dc1f4f7edf2d6fada354
 
           imagePullPolicy: IfNotPresent
           ports:
