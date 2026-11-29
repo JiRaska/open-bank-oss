@@ -41,6 +41,7 @@ class SctInstPaymentTest {
             submittedAt = now.minusMinutes(1),
             createdAt = now.minusHours(1),
             updatedAt = now,
+            synthetic = true,
         )
 
         assertThat(payment.id).isEqualTo(42)
@@ -66,5 +67,7 @@ class SctInstPaymentTest {
         assertThat(payment.submittedAt).isEqualTo(now.minusMinutes(1))
         assertThat(payment.createdAt).isEqualTo(now.minusHours(1))
         assertThat(payment.updatedAt).isEqualTo(now)
+        assertThat(payment.synthetic).isTrue()
+        assertThat(payment.copy(synthetic = false).synthetic).isFalse()
     }
 }
