@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.18.0](https://github.com/JiRaska/open-bank-oss/compare/customer-edge-v1.17.1...customer-edge-v1.18.0) (2026-11-29)
+
+
+### Features
+
+* **customer-edge:** share draft preparation and notify for in-app approval ([#17552](https://github.com/JiRaska/open-bank-oss/issues/17552)) ([059bad1](https://github.com/JiRaska/open-bank-oss/commit/059bad1d39807d3ce9696ca66cc77c5c51a76061))
+* **mcp-service:** prepare own-account transfers for native approval ([#17562](https://github.com/JiRaska/open-bank-oss/issues/17562)) ([462001c](https://github.com/JiRaska/open-bank-oss/commit/462001c695e021a8f1155746ff6552f0e04e4689))
+
 ## [1.17.1](https://github.com/JiRaska/open-bank-oss/compare/customer-edge-v1.17.0...customer-edge-v1.17.1) (2026-11-28)
 
 
