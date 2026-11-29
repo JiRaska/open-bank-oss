@@ -14,10 +14,13 @@ import com.openbank.libs.idempotency.IdempotencyKeyReusedException
 import com.openbank.libs.idempotency.IdempotencyRequestInProgressException
 import com.openbank.libs.security.sanitizeForLog
 import io.quarkus.security.UnauthorizedException
+import jakarta.inject.Inject
 import jakarta.ws.rs.WebApplicationException
+import jakarta.ws.rs.core.MediaType
 import jakarta.ws.rs.core.Response
 import jakarta.ws.rs.ext.ExceptionMapper
 import jakarta.ws.rs.ext.Provider
+import org.eclipse.microprofile.config.inject.ConfigProperty
 import org.hibernate.exception.ConstraintViolationException
 import org.hibernate.exception.DataException
 import org.jboss.logging.Logger
@@ -49,23 +52,73 @@ private fun apiError(status: Int, code: String, message: String, details: List<F
     details = details,
 )
 
-@Provider
-class IllegalArgumentExceptionMapper : ExceptionMapper<IllegalArgumentException> {
-    override fun toResponse(exception: IllegalArgumentException): Response = Response.status(400)
-        .entity(apiError(400, ErrorCode.VALIDATION_ERROR.code, exception.message ?: "Invalid request"))
+internal const val GENERIC_JDK_MAPPER_DEMOTE_PROPERTY =
+    "openbank.api.errors.generic-jdk-mappers.demote"
+
+private fun genericJdkResponse(
+    mapped: String,
+    exception: Throwable,
+    legacyStatus: Int,
+    legacyCode: String,
+    legacyMessage: String,
+    demote: Boolean,
+): Response {
+    val status = if (demote) ErrorCode.INTERNAL_ERROR.httpStatus else legacyStatus
+    val code = if (demote) ErrorCode.INTERNAL_ERROR.code else legacyCode
+    val message = if (demote) "Internal server error" else legacyMessage
+    return Response.status(status)
+        .entity(apiError(status, code, message))
+        .apply { if (demote) type(MediaType.APPLICATION_JSON) }
         .build()
-        .also { ApiErrorMetrics.genericMapperFired("IllegalArgumentException", exception, it.status) }
+        .also { ApiErrorMetrics.genericMapperFired(mapped, exception, it.status) }
 }
 
 @Provider
-class IllegalStateExceptionMapper : ExceptionMapper<IllegalStateException> {
+class IllegalArgumentExceptionMapper public constructor() : ExceptionMapper<IllegalArgumentException> {
+    internal var demoteGenericJdkMappers: Boolean = false
+
+    @Inject
+    internal constructor(
+        @ConfigProperty(name = GENERIC_JDK_MAPPER_DEMOTE_PROPERTY, defaultValue = "false")
+        demoteGenericJdkMappers: Boolean,
+    ) : this() {
+        this.demoteGenericJdkMappers = demoteGenericJdkMappers
+    }
+
+    override fun toResponse(exception: IllegalArgumentException): Response = genericJdkResponse(
+        "IllegalArgumentException",
+        exception,
+        400,
+        ErrorCode.VALIDATION_ERROR.code,
+        exception.message ?: "Invalid request",
+        demoteGenericJdkMappers,
+    )
+}
+
+@Provider
+class IllegalStateExceptionMapper public constructor() : ExceptionMapper<IllegalStateException> {
     private val log = Logger.getLogger(IllegalStateExceptionMapper::class.java)
+
+    internal var demoteGenericJdkMappers: Boolean = false
+
+    @Inject
+    internal constructor(
+        @ConfigProperty(name = GENERIC_JDK_MAPPER_DEMOTE_PROPERTY, defaultValue = "false")
+        demoteGenericJdkMappers: Boolean,
+    ) : this() {
+        this.demoteGenericJdkMappers = demoteGenericJdkMappers
+    }
+
     override fun toResponse(exception: IllegalStateException): Response {
         log.warnf(exception, "business rule violation: %s", exception.message)
-        ApiErrorMetrics.genericMapperFired("IllegalStateException", exception, 422)
-        return Response.status(422)
-            .entity(apiError(422, "BUSINESS_RULE_VIOLATION", exception.message ?: "Business rule violation"))
-            .build()
+        return genericJdkResponse(
+            "IllegalStateException",
+            exception,
+            422,
+            "BUSINESS_RULE_VIOLATION",
+            exception.message ?: "Business rule violation",
+            demoteGenericJdkMappers,
+        )
     }
 }
 
@@ -131,11 +184,25 @@ private fun idempotencyConflict(code: ErrorCode, message: String): Response =
     Response.status(code.httpStatus).entity(apiError(code.httpStatus, code.code, message)).build()
 
 @Provider
-class NoSuchElementExceptionMapper : ExceptionMapper<NoSuchElementException> {
-    override fun toResponse(exception: NoSuchElementException): Response = Response.status(404)
-        .entity(apiError(404, ErrorCode.NOT_FOUND.code, exception.message ?: "Resource not found"))
-        .build()
-        .also { ApiErrorMetrics.genericMapperFired("NoSuchElementException", exception, it.status) }
+class NoSuchElementExceptionMapper public constructor() : ExceptionMapper<NoSuchElementException> {
+    internal var demoteGenericJdkMappers: Boolean = false
+
+    @Inject
+    internal constructor(
+        @ConfigProperty(name = GENERIC_JDK_MAPPER_DEMOTE_PROPERTY, defaultValue = "false")
+        demoteGenericJdkMappers: Boolean,
+    ) : this() {
+        this.demoteGenericJdkMappers = demoteGenericJdkMappers
+    }
+
+    override fun toResponse(exception: NoSuchElementException): Response = genericJdkResponse(
+        "NoSuchElementException",
+        exception,
+        404,
+        ErrorCode.NOT_FOUND.code,
+        exception.message ?: "Resource not found",
+        demoteGenericJdkMappers,
+    )
 }
 
 /**

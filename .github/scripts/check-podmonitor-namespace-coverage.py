@@ -1,7 +1,12 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: Apache-2.0
 """
-Assert the fleet PodMonitor scrapes every service's namespace.
+Assert the fleet PodMonitor scrapes every service's namespace and supplies per-service identity.
+
+The management endpoint must relabel the pod's `app.kubernetes.io/name` to `service`. PromQL
+`by (service, ...)` drops a missing label and merges otherwise identical series from different
+workloads, so a hand-written promtool fixture carrying `service` is not evidence that scraping
+creates it. The self-test covers both the missing-label failure and the valid relabeling.
 
 openbank-infra/gitops/components/observability/podmonitor-openbank-services.yaml selects pods
 by `app.kubernetes.io/name: Exists` but restricts them with an explicit
@@ -127,6 +132,31 @@ def audit_fleet(
     return unscraped, sorted(stale), covered
 
 
+def service_identity_errors(repo: Path) -> list[str]:
+    """Require the workload app label on management metrics as the `service` label."""
+    import yaml
+
+    document = yaml.safe_load((repo / PODMON_REL).read_text())
+    endpoints = document.get("spec", {}).get("podMetricsEndpoints", []) or []
+    source = "__meta_kubernetes_pod_label_app_kubernetes_io_name"
+    errors = []
+    for index, endpoint in enumerate(endpoints):
+        if endpoint.get("port") != "management":
+            continue
+        relabelings = endpoint.get("relabelings", []) or []
+        if not any(
+            rule.get("sourceLabels") == [source]
+            and rule.get("targetLabel") == "service"
+            and rule.get("action", "replace") == "replace"
+            for rule in relabelings
+        ):
+            errors.append(
+                f"service identity: podMetricsEndpoints[{index}] must relabel {source} "
+                "to `service`; without it, per-service PromQL silently merges workloads."
+            )
+    return errors
+
+
 def run_gate(repo: Path, quiet: bool = False) -> int:
     missing, no_workload, ok = audit(repo)
     say = (lambda *a: None) if quiet else print
@@ -144,6 +174,7 @@ def run_gate(repo: Path, quiet: bool = False) -> int:
 
     gitops = repo / "openbank-infra" / "gitops"
     unscraped, stale, covered = audit_fleet(gitops)
+    identity_errors = service_identity_errors(repo)
     gatelib.subjects(covered + len(unscraped), "namespaces running workloads")
     say(
         f"management-port scrape coverage: {covered} namespaces scraped, "
@@ -162,7 +193,9 @@ def run_gate(repo: Path, quiet: bool = False) -> int:
             f"::error file={Path(__file__).name}::NOT_SCRAPED declares '{ns}', but it is now "
             f"scraped or has no `management`-port workload — remove the stale entry."
         )
-    return 1 if (missing or unscraped or stale) else 0
+    for error in identity_errors:
+        say(f"::error file={PODMON_REL}::{error}")
+    return 1 if (missing or unscraped or stale or identity_errors) else 0
 
 
 # ---------------------------------------------------------------------------
@@ -386,10 +419,47 @@ def self_test() -> int:
         not_scraped={"devops-agent": "reason"},
     )
 
+    print("self-test: service identity — the scrape contract MUST supply the grouping label")
+
+    def identity_case(name: str, podmonitor: str, want_rc: int, want_in_output: str = ""):
+        import contextlib
+        import io
+
+        tmp = Path(tempfile.mkdtemp())
+        try:
+            build_fixture(tmp, [("ledgerish", "ledger")], None)
+            (tmp / PODMON_REL).write_text(podmonitor)
+            output = io.StringIO()
+            with contextlib.redirect_stdout(output):
+                rc = run_gate(tmp)
+            rendered = output.getvalue()
+            bad = []
+            if rc != want_rc:
+                bad.append(f"exit {rc}, wanted {want_rc}")
+            if want_in_output and want_in_output not in rendered:
+                bad.append(f"output {rendered!r} lacks {want_in_output!r}")
+            print(f"  {'ok  ' if not bad else 'FAIL'} {name}" + (f" — {'; '.join(bad)}" if bad else ""))
+            if bad:
+                failures.append(name)
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+
+    with_service_identity = SELF_TEST_PODMON.replace(
+        "    - port: management\n",
+        """    - port: management
+      relabelings:
+        - sourceLabels: [__meta_kubernetes_pod_label_app_kubernetes_io_name]
+          targetLabel: service
+          action: replace
+""",
+    )
+    identity_case("missing service label is rejected", SELF_TEST_PODMON, 1, "service identity")
+    identity_case("service label from the workload app label is accepted", with_service_identity, 0)
+
     if failures:
         print(f"\n::error::self-test failed for: {', '.join(failures)}")
         return 1
-    print("\nself-test passed: the gate flags a missing namespace and clears a covered one.")
+    print("\nself-test passed: the gate flags missing namespace/service identity and clears covered contracts.")
     return 0
 
 
