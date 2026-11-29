@@ -43,7 +43,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: audit-service
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-audit-service:sandbox-4bc0e4cc@sha256:d50acfa81f7275d76533da6530ddfb028ff423f1370735731a1111012602ace7
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-audit-service:sandbox-850602c7@sha256:1a049881bc4f7d8f3f5d1b70497e99cfe0047d082508c667866704ceffd929db
           imagePullPolicy: IfNotPresent
           ports:
             - name: http

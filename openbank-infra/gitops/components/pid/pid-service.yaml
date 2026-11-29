@@ -43,7 +43,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: pid-service
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-pid-service:sandbox-4bc0e4cc@sha256:2f50104f2ef2b84c4da263a34d1d60ac301eb495b3ee6f239f35328ddd0b13fe
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-pid-service:sandbox-850602c7@sha256:466875fb7aa80187d62aaefbe1f9ca744a344a804c5d633651e5742b95364327
           imagePullPolicy: IfNotPresent
           ports:
             - name: http

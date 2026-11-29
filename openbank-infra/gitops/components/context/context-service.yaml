@@ -25,7 +25,7 @@ spec:
         seccompProfile: { type: RuntimeDefault }
       containers:
         - name: context-service
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-context-service:sandbox-4bc0e4cc@sha256:b0bac14b6b36152769f6f75ea9b8e6abaa94427ea32fe2dc2435dd55e9383524
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-context-service:sandbox-850602c7@sha256:07dcca5bb351d7958d32c7f14eadc1cd40a1f2d3c68ee47222bb1087639eabbf
           imagePullPolicy: IfNotPresent
           ports:
             - { name: http, containerPort: 8149 }

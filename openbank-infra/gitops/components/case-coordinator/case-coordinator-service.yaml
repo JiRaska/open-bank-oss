@@ -49,7 +49,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: case-coordinator-agent
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-case-coordinator-agent:sandbox-4bc0e4cc@sha256:deb868f457a8ddea8cc5f00b35217004c67232dd5f28e420ee8b7679afb6fd95
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-case-coordinator-agent:sandbox-850602c7@sha256:c999a21587ee0449a84eecc7211882c50cae67a7159cb88bf1e88f4b956e0b8b
           imagePullPolicy: IfNotPresent
           ports:
             - name: http

@@ -35,7 +35,7 @@ spec:
         seccompProfile: {type: RuntimeDefault}
       containers:
         - name: dispute-service
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-dispute-service:sandbox-4bc0e4cc@sha256:d53c9468c9c05da998e774ee092091bde2c0f42211ffd5862c0f9362a3247320
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-dispute-service:sandbox-850602c7@sha256:945fbcb4402e4358529cb1034611e0f643f88b72e31b18954769fdafffbf24fd
           imagePullPolicy: IfNotPresent
           ports:
             - {name: http, containerPort: 8135}

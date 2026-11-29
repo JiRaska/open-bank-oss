@@ -35,7 +35,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: devops-agent
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-devops-agent:sandbox-4bc0e4cc@sha256:76ab99d93d50ecf7b7d2092c8a4f759d636d4b9bef95ea8aa95a0b8672cc158d
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-devops-agent:sandbox-850602c7@sha256:d51ec08319bb766e6d4faab785d927d560c13ee15df9d162b846b8d5a6a67ff0
           imagePullPolicy: IfNotPresent
           ports:
             - name: http

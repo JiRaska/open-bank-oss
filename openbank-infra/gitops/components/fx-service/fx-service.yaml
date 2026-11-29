@@ -32,7 +32,7 @@ spec:
         seccompProfile: {type: RuntimeDefault}
       containers:
         - name: fx-service
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-fx-service:sandbox-4bc0e4cc@sha256:b4d4dd1a1988fd2c920d6b0798bdb4b6cd7b705404744f11523ce82e275036d1
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-fx-service:sandbox-850602c7@sha256:21ac7eb260c00cf9e599d30e98b46dda22529523724b0a3f2843aa79eb396743
           imagePullPolicy: IfNotPresent
           ports:
             - {name: http, containerPort: 8119}

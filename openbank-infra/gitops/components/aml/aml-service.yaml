@@ -46,7 +46,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: aml-service
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-aml-service:sandbox-a96f2cae@sha256:105bb13a05d008d246775c398f275057d6a432b8ab56f4545e2df9224bb6303c
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-aml-service:sandbox-850602c7@sha256:65aa4a7a2f00146d8c3e8753627da3954519d3da803899d5b2d10ce0c242770f
           imagePullPolicy: IfNotPresent
           ports:
             - name: http

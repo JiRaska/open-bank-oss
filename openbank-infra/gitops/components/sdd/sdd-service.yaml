@@ -44,7 +44,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: sdd-service
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-sdd-service:sandbox-4bc0e4cc@sha256:2a6cb3164ce3d2ce1400393d8e1d7d39929bc72a806ca219398ffc41b95900d1
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-sdd-service:sandbox-850602c7@sha256:f6743dd13e49c171d5ac701a67ff8b0b97b5a8dde54a8a29c36ca1268c8fabe8
           imagePullPolicy: IfNotPresent
           ports:
             - name: http

@@ -58,7 +58,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: agent-service
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-agent-service:sandbox-4bc0e4cc@sha256:6d325047b5263c57f008ba08e0f6396d198fc8275a73bd34a3d06218a854e80b
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-agent-service:sandbox-850602c7@sha256:05579958dd7d171d2ce061bac3abbb335c38b4b94d2e057124cee5fc26389d7b
           imagePullPolicy: IfNotPresent
           ports:
             - name: http

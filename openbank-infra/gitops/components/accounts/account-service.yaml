@@ -48,7 +48,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: account-service
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-account-service:sandbox-a96f2cae@sha256:56643d361114f0ed3e073e16ab181be2fcaf73b76998f7f4cde638cdfe432656
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-account-service:sandbox-850602c7@sha256:147c6067f895667411fa0f2c873cd01954e708a816138c70e3225411b1f4a75c
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
