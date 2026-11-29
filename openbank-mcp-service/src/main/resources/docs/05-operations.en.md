@@ -460,3 +460,5 @@ Draft creation uses a separate machine-only store route keyed by the exact activ
 Approval of the resulting proposal requires the customer signature in the bank app.
 
 To draft a transfer between the customer's own accounts, pass the source and destination account IDs returned by account discovery. The proposal tool returns a pending draft. The customer reviews and signs it in OpenBank.
+
+Account discovery returns the bank's account type only for accounts the customer shared with account details permission. A balance-only share still returns the selector and its allowed balance tool.

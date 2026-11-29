@@ -651,3 +651,7 @@ execution boundaries.
 ### Own-account assistant drafts
 
 An assistant may save a pending transfer only through the machine-authenticated proposal endpoint, using a live connection with proposal permission on the source account. Delegation checks current ownership of both accounts on creation and idempotent replay. The immutable v2 instruction binds both account IDs, amount, currency, party and proposal ID. Only the native customer approval route can consume a matching device-signed challenge. Customer Edge rechecks ownership before consuming the challenge and uses the proposal ID to deduplicate execution.
+
+### Account type for assistant discovery
+
+The resolver uses its existing account ownership reader only when MCP requests account types and the resolved grant includes account details. It compares the returned account ID and owner to the grant before projecting an allowlisted personal account type. Account numbers, labels, owners, and other account fields are excluded. An unavailable or mismatched record omits the optional field.

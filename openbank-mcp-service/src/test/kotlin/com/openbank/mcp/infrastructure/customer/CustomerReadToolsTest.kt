@@ -311,11 +311,17 @@ class CustomerReadToolsTest {
         val scoped = caller.copy(grantKey = connection)
         val balanceAccount = UUID.randomUUID()
         val grants = listOf(
-            grant(CustomerCapabilities.VIEW_DETAILS),
-            grant(CustomerCapabilities.READ_BALANCES, accountId = balanceAccount),
+            grant(CustomerCapabilities.VIEW_DETAILS).copy(accountType = "CURRENT"),
+            grant(CustomerCapabilities.READ_BALANCES, accountId = balanceAccount).copy(accountType = "SAVINGS"),
         )
         val result = boundTools.call("list_accounts", args(), scoped, grants) as CustomerReadTools.Outcome.Allowed
-        assertThat(result.result.content.single().text).contains(account.toString(), balanceAccount.toString())
+        val text = result.result.content.single().text
+            .removePrefix("${McpUntrustedData.OPEN}\n").removeSuffix("\n${McpUntrustedData.CLOSE}")
+        val accounts = mapper.readTree(text).path("accounts")
+        assertThat(accounts.first { it.path("accountId").asText() == account.toString() }.path("accountType").asText())
+            .isEqualTo("CURRENT")
+        assertThat(accounts.first { it.path("accountId").asText() == balanceAccount.toString() }.has("accountType"))
+            .isFalse()
         assertThat(queries.map { it.attributes["tool"] }).containsExactly("list_accounts", "list_balance_accounts")
     }
 

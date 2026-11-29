@@ -45,6 +45,7 @@ data class ResolveMcpClientGrantRequest(
     val clientId: String,
     val keyThumbprint: String?,
     @get:JsonInclude(JsonInclude.Include.NON_NULL) val connectionId: UUID? = null,
+    @get:JsonInclude(JsonInclude.Include.NON_DEFAULT) val includeAccountTypes: Boolean = false,
 )
 
 data class ResolveMcpClientGrantResponse(val grants: List<McpClientGrantDto>? = null)
@@ -55,6 +56,7 @@ data class McpClientGrantDto(
     val resourceId: UUID? = null,
     val capabilities: Set<String>? = null,
     val validTo: OffsetDateTime? = null,
+    val accountType: String? = null,
 )
 
 /**
@@ -65,10 +67,22 @@ data class McpClientGrantDto(
 @ApplicationScoped
 class DelegationGrantSource @Inject constructor(@RestClient private val client: DelegationGrantClient) :
     CustomerGrantSource {
+    override fun resolve(key: GrantKey): List<CustomerGrant> = resolve(key, includeAccountTypes = false)
+
+    override fun resolveWithAccountTypes(key: GrantKey): List<CustomerGrant> = resolve(key, includeAccountTypes = true)
+
     @Suppress("TooGenericExceptionCaught") // every failure mode must become the one fail-closed signal
-    override fun resolve(key: GrantKey): List<CustomerGrant> {
+    private fun resolve(key: GrantKey, includeAccountTypes: Boolean): List<CustomerGrant> {
         val response = try {
-            client.resolve(ResolveMcpClientGrantRequest(key.partyId, key.clientId, key.keyThumbprint, key.connectionId))
+            client.resolve(
+                ResolveMcpClientGrantRequest(
+                    key.partyId,
+                    key.clientId,
+                    key.keyThumbprint,
+                    key.connectionId,
+                    includeAccountTypes,
+                ),
+            )
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -81,11 +95,13 @@ class DelegationGrantSource @Inject constructor(@RestClient private val client: 
                 accountId = it.resourceId ?: throw GrantLookupUnavailable("grant without a resource"),
                 capabilities = it.capabilities.orEmpty(),
                 validTo = it.validTo?.toInstant(),
+                accountType = it.accountType?.takeIf(PERSONAL_ACCOUNT_TYPES::contains),
             )
         }
     }
 
     private companion object {
         const val ACCOUNT = "ACCOUNT"
+        val PERSONAL_ACCOUNT_TYPES = setOf("CURRENT", "SAVINGS", "TERM_DEPOSIT")
     }
 }

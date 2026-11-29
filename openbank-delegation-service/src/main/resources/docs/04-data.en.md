@@ -147,3 +147,5 @@ Delegation stores the digest of a short-lived handoff and its guarded OAuth cont
 The authenticated MCP service can create a PENDING draft for an active hosted connection only when its exact debtor-account grant permits payment proposals. Idempotent replays require live authorization. The customer still reviews and signs in the bank app.
 
 Own-account drafts store the destination account ID in the immutable instruction. The v2 hash binds both accounts and the proposal amount and currency. Creation and replay require a live proposal grant and current ownership of both accounts.
+
+MCP grant resolution can include a personal account type on an explicit request. Delegation reads the existing account record only for an active account grant with `ACCOUNT_VIEW_DETAILS`, checks its ID and owner, and returns only the allowed type. The type is omitted when details were not approved or the record cannot be verified.
