@@ -225,7 +225,7 @@ private suspend fun requireOwnedProposalDestination(
             transfer.destinationAccountId,
         ) != OwnershipVerdict.OWNED
     ) {
-        throw PaymentProposalNotPermittedException("own-account transfer requires a live connection and an owned destination")
+        throw PaymentProposalNotPermittedException("destination is not owned or connection is missing")
     }
 }
 
