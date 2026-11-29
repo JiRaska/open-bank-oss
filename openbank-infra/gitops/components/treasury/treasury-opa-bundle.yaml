@@ -9,7 +9,7 @@ metadata:
     app.kubernetes.io/name: treasury-service
     app.kubernetes.io/part-of: treasury
   annotations:
-    openbank.tech/policy-checksum: "cc95301c06a9d270"
+    openbank.tech/policy-checksum: "a89486b4673e322e"
 data:
   rest.rego: |
     # SPDX-License-Identifier: Apache-2.0
@@ -1887,7 +1887,6 @@ data:
           - github-pr
           base_refs:
           - main
-          - qualification/flaky-test-hunter
         deny:
         - tier: write
           resources:

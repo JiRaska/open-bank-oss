@@ -180,7 +180,7 @@ class GitHubProposalAdapter(private val config: FlakyTestHunterConfig) : GitHubP
             the diff and merge it through the repository's ordinary protected-branch policy.
 
             Refs ADR-0031 D9 and #5281.
-        """.trimIndent() + qualificationNotice()
+        """.trimIndent()
         val request = objectMapper.writeValueAsString(
             mapOf(
                 "title" to title,
@@ -194,14 +194,6 @@ class GitHubProposalAdapter(private val config: FlakyTestHunterConfig) : GitHubP
         return parseResponse("open_pr") {
             objectMapper.readTree(response.bodyAsString()).path("html_url").asText().takeIf { it.isNotBlank() }
         }
-    }
-
-    /** A qualification PR must never read as an organic repair of `main` in the evidence trail. */
-    private fun qualificationNotice(): String = if (baseRef == WriterBaseRef.MAIN) {
-        ""
-    } else {
-        "\n\nQualification run: this targets `${baseRef.ref}`, whose defect was SEEDED on purpose to " +
-            "prove the live writer path (ADR-0031 D9 amendment 2026-11-14). It is not a repair of `main`."
     }
 
     @Suppress("TooGenericExceptionCaught")

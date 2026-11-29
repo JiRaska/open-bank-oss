@@ -9,7 +9,7 @@ metadata:
     app.kubernetes.io/name: settlement-service
     app.kubernetes.io/part-of: payments
   annotations:
-    openbank.tech/policy-checksum: "da8aa54a76cdf705"
+    openbank.tech/policy-checksum: "c4c3fd4767ee01b8"
 data:
   rest.rego: |
     # SPDX-License-Identifier: Apache-2.0
@@ -1667,7 +1667,6 @@ data:
           - github-pr
           base_refs:
           - main
-          - qualification/flaky-test-hunter
         deny:
         - tier: write
           resources:

@@ -41,6 +41,8 @@ CODEX_AGENT_ID = "external-coding-agent"
 # owner decision, but merge recording still has to recognise the branches agents used.
 AGENT_BRANCH_PREFIXES = ("agent/", "codex/")
 PROPOSAL_ID_RE = re.compile(r"^Proposal-Id:\s*(\S+)\s*$", re.IGNORECASE | re.MULTILINE)
+# Historical observation/backfill only: PR #17543's qualification merge remains verifiable.
+# This list is not a writer grant; live hunter PRs and the event workflow target main only.
 ALLOWED_BASE_REFS = ("main", "qualification/flaky-test-hunter")
 
 
