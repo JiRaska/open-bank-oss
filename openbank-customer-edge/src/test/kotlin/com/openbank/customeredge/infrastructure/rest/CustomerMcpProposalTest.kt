@@ -86,6 +86,48 @@ class CustomerMcpProposalTest {
         assertThat(body.has("scaExemption")).isFalse()
     }
 
+    @Test
+    fun `ordinary Czech BBAN and an assistant Czech IBAN resolve to the same domestic destination`() {
+        val mapper = ObjectMapper()
+        val app = BankPaymentDraft.Destination.Domestic("19-2000145399/0800")
+        val body = mapper.readTree(proposal().domesticBody(mapper))
+        val assistant = BankPaymentDraft.Destination.Domestic(body.path("creditorAccountNumber").asText())
+        assertThat(assistant.bban()).isEqualTo(app.bban()).isEqualTo("19-2000145399" to "0800")
+        assertThat(body.path("amount").asText()).isEqualTo("1250.50")
+    }
+
+    @Test
+    fun `ordinary app and stored assistant instructions prepare the same SEPA request`() {
+        val mapper = ObjectMapper()
+        val proposal = proposal().copy(
+            operationType = "SEPA_PAYMENT",
+            currency = "EUR",
+            creditorIban = "DE89370400440532013000",
+        )
+        val appBody = mapper.writeValueAsString(
+            mapOf(
+                "amount" to java.math.BigDecimal("1250.50"),
+                "creditorIban" to proposal.creditorIban,
+                "creditorName" to proposal.creditorName,
+                "reference" to proposal.reference,
+            ),
+        )
+
+        fun prepared(body: String) = CustomerEdgeResource.buildSepaRequest(
+            mapper,
+            body,
+            proposal.debtorAccountId.toString(),
+            "CZ6508000000192000145399",
+            "Synthetic payer",
+        )
+
+        val app = mapper.readTree(requireNotNull(prepared(appBody))) as com.fasterxml.jackson.databind.node.ObjectNode
+        val assistant = mapper.readTree(requireNotNull(prepared(proposal.sepaBody(mapper))))
+            as com.fasterxml.jackson.databind.node.ObjectNode
+        assertThat(assistant.remove("amount").decimalValue()).isEqualByComparingTo(app.remove("amount").decimalValue())
+        assertThat(assistant).isEqualTo(app)
+    }
+
     private companion object {
         const val VECTOR = "a6dc945bf55dbb394354af807887bb5e71ff75f3743bd9ee5f2d31d161c46ff5"
     }

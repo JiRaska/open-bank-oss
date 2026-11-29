@@ -253,6 +253,21 @@ class McpProposalApprovalTest {
     }
 
     @Test
+    fun `native app session still consumes the exact SCA proof before initiating a payment`() {
+        val up = upstream()
+        val nativeApp = resource(up, azp = "openbank-edge-webauthn")
+        assertThat(nativeApp.approveMcpProposal(id, body(), SCA).status).isEqualTo(403)
+
+        nativeApp.mcpNativeConnectEnabled = true
+        assertThat(nativeApp.approveMcpProposal(id, body(), SCA).status).isEqualTo(201)
+        verifyOrder {
+            up.post(match { it.contains("/sca/challenges/") }, any(), any())
+            up.post(match { it.endsWith("/payment-proposals/$id/approve") }, any(), any(), any())
+            up.post(match { it.contains("/domestic-payments") }, any(), any(), any())
+        }
+    }
+
+    @Test
     fun `an app-client token without the edge audience cannot reach the approval`() {
         val up = upstream()
         val r = resource(up, aud = setOf("openbank-mcp"))
