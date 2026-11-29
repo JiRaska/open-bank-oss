@@ -4134,16 +4134,19 @@ class CustomerEdgeResource(
         if (!ownsAccount(transfer.sourceAccountId, customer.partyId)) {
             return forbidden("Source account does not belong to caller")
         }
-        if (!ownsAccount(transfer.targetAccountId, customer.partyId)) {
+        val destination = fetchAccount(transfer.targetAccountId, customer.partyId)
+        if (destination == null || extractOwnerPartyId(destination) != customer.partyId.toString()) {
             return forbidden("Target account does not belong to caller")
         }
         if (proposal != null) {
+            val destinationIban = extractTextField(objectMapper, destination, "accountNumber")
+                ?: return badRequest("Cannot resolve target IBAN")
             scaGate(
                 scaChallengeId,
                 customer,
                 transfer.amount.toPlainString(),
                 transfer.currency,
-                transfer.targetAccountId.toString(),
+                destinationIban,
                 "transfers.create",
                 proposal,
             )?.let { return it }

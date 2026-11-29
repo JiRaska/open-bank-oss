@@ -202,27 +202,30 @@ class PaymentProposalService(
         ) {
             throw PaymentProposalNotPermittedException(NO_PROPOSE_GRANT)
         }
-        requireOwnedProposalDestination(command)
+        requireOwnedProposalDestination(command, ownership)
         return grant
-    }
-
-    private suspend fun requireOwnedProposalDestination(command: CreatePaymentProposalCommand) {
-        val transfer = command.payload as? OwnAccountTransferProposalPayload ?: return
-        if (command.connectionId == null ||
-            ownership.verifyOwnership(
-                command.partyId,
-                DelegationResourceType.ACCOUNT,
-                transfer.destinationAccountId,
-            ) != OwnershipVerdict.OWNED
-        ) {
-            throw PaymentProposalNotPermittedException(NO_PROPOSE_GRANT)
-        }
     }
 
     private companion object {
         const val LIST_LIMIT = 50
         const val NO_PROPOSE_GRANT = "no active MCP_CLIENT grant permits proposing a payment from this account"
         val MAX_TTL: Duration = Duration.ofHours(24)
+    }
+}
+
+private suspend fun requireOwnedProposalDestination(
+    command: CreatePaymentProposalCommand,
+    ownership: ResourceOwnershipClient,
+) {
+    val transfer = command.payload as? OwnAccountTransferProposalPayload ?: return
+    if (command.connectionId == null ||
+        ownership.verifyOwnership(
+            command.partyId,
+            DelegationResourceType.ACCOUNT,
+            transfer.destinationAccountId,
+        ) != OwnershipVerdict.OWNED
+    ) {
+        throw PaymentProposalNotPermittedException("own-account transfer requires a live connection and an owned destination")
     }
 }
 

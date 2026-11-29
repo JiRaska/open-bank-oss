@@ -270,4 +270,4 @@ The native OpenBank app can open an assistant payment proposal for the signed-in
 
 ### Assistant draft for an own-account transfer
 
-The native approval path checks both accounts against the signed-in customer and verifies the stored proposal hash. Its SCA challenge binds the destination account ID, amount, currency and proposal hash. Once the challenge is consumed, Customer Edge submits the usual transfer instruction using the proposal ID as its idempotency key.
+The native approval path checks both accounts against the signed-in customer and verifies the stored proposal hash. Its SCA challenge binds the destination IBAN, amount, currency and proposal hash. The hash binds both account IDs. Once the challenge is consumed, Customer Edge submits the usual transfer instruction using the proposal ID as its idempotency key.
