@@ -637,3 +637,13 @@ customer grant.
 ## Native MCP authorization handoff
 
 The private HTTPS listener admits only Customer Edge workload pods for the new app-facing authority calls. Keycloak and Customer Edge use distinct staff identities. Delegation stores the hash of a short-lived handoff and binds it to the exact guarded OAuth request and browser session. Claim and request registration commit together. A native proof must match the authenticated customer and the frozen account selection. The issuer consumes the evidence once and separately requires SCA before any OAuth code is released. A rollback disables native handoff and removes the additional Edge peer from the private listener.
+
+### Hosted MCP proposal admission
+
+The hosted create route is restricted to the same verified MCP service principal as the DPoP
+create route. A separate request shape requires an exact connection ID and carries no DPoP
+thumbprint. Delegation resolves the active hosted grant by party, bank client, connection and
+debtor account. It requires the original request's `mcp:payment:propose` scope, current
+ownership and the explicit account capability, including before returning a cached write response. The insert locks the grant against
+revocation. The resulting proposal remains PENDING and retains the existing in-app decision and
+execution boundaries.

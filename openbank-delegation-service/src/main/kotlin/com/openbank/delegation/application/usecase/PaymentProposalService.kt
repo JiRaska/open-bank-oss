@@ -39,8 +39,8 @@ data class CreatePaymentProposalCommand(
      * passes this in the body (threat model, "Spoofing a grant"). Never from the model.
      */
     val mcpClientId: String,
-    /** The DPoP key thumbprint (`cnf.jkt`) of that token; trusted from mcp-service likewise. */
-    val keyThumbprint: String,
+    /** The verified DPoP thumbprint, or null for the separately authenticated hosted create route. */
+    val keyThumbprint: String?,
     val payload: PaymentProposalPayload,
     val connectionId: UUID? = null,
 )
@@ -184,22 +184,16 @@ class PaymentProposalService(
 
     private suspend fun proposeGrantFor(command: CreatePaymentProposalCommand, now: OffsetDateTime): DelegationGrant {
         val connection = command.connectionId
-        val candidates = if (connection == null) {
-            grants.findByGrantorId(command.partyId)
-        } else {
-            mcpGrants.resolveForConnection(command.partyId, command.mcpClientId, command.keyThumbprint, connection)
+        val thumbprint = command.keyThumbprint
+        val candidates = when {
+            connection == null && thumbprint != null -> grants.findByGrantorId(command.partyId)
+            connection != null && thumbprint == null ->
+                mcpGrants.resolveHostedConnection(command.partyId, command.mcpClientId, connection)
+            connection != null && thumbprint != null ->
+                mcpGrants.resolveForConnection(command.partyId, command.mcpClientId, thumbprint, connection)
+            else -> emptyList()
         }
-        val eligible = candidates.filter { grant ->
-            grant.granteeType == DelegationGranteeType.MCP_CLIENT &&
-                grant.grantorPartyId == command.partyId &&
-                grant.granteeClientId == command.mcpClientId &&
-                grant.granteeKeyThumbprint == command.keyThumbprint &&
-                grant.mcpConnectionId == connection &&
-                grant.isActiveOn(now) &&
-                grant.hasCapability(DelegationCapability.ACCOUNT_PROPOSE_PAYMENT) &&
-                grant.resourceType == DelegationResourceType.ACCOUNT &&
-                grant.resourceId == command.payload.debtorAccountId
-        }
+        val eligible = candidates.filter { it.coversProposal(command, now) }
         val grant = (if (connection == null) eligible.firstOrNull() else eligible.singleOrNull())
             ?: throw PaymentProposalNotPermittedException(NO_PROPOSE_GRANT)
         if (connection != null &&
@@ -216,3 +210,14 @@ class PaymentProposalService(
         val MAX_TTL: Duration = Duration.ofHours(24)
     }
 }
+
+private fun DelegationGrant.coversProposal(command: CreatePaymentProposalCommand, now: OffsetDateTime): Boolean =
+    granteeType == DelegationGranteeType.MCP_CLIENT &&
+        grantorPartyId == command.partyId &&
+        granteeClientId == command.mcpClientId &&
+        granteeKeyThumbprint == command.keyThumbprint &&
+        mcpConnectionId == command.connectionId &&
+        isActiveOn(now) &&
+        hasCapability(DelegationCapability.ACCOUNT_PROPOSE_PAYMENT) &&
+        resourceType == DelegationResourceType.ACCOUNT &&
+        resourceId == command.payload.debtorAccountId
