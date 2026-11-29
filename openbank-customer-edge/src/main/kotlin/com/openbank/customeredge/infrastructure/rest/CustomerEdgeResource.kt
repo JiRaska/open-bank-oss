@@ -3109,7 +3109,7 @@ class CustomerEdgeResource(
                 ?: return badRequest("Missing creditorAccountNumber")
             creditorForSca = creditorRaw
         }
-        val (creditorAcctNo, creditorBank) = resolveCreditorBban(creditorRaw)
+        val (creditorAcctNo, creditorBank) = BankPaymentDraft.Destination.Domestic(creditorRaw).bban()
             ?: return badRequest("Malformed creditor account (expected number/bankcode or Czech IBAN)")
         val enriched = buildDomesticRequest(
             objectMapper,
@@ -3495,30 +3495,30 @@ class CustomerEdgeResource(
      */
     @GET
     @Path("/mcp-proposals")
-    @Authorize(action = "customer.mcp-proposals.read")
+    @Authorize(action = "customer.mcp-native-proposals.read")
     @Blocking
     fun listMcpProposals(): Response {
-        val customer = appSessionCustomer() ?: return forbidden(MCP_PROPOSAL_APP_ONLY)
+        val customer = mcpProposalCustomer() ?: return forbidden(MCP_PROPOSAL_APP_ONLY)
         val party = customer.partyId.toString()
         return upstream.get("$delegationServiceUrl/api/v1/payment-proposals?partyId=$party", party)
     }
 
     @GET
     @Path("/mcp-proposals/{id}")
-    @Authorize(action = "customer.mcp-proposals.read")
+    @Authorize(action = "customer.mcp-native-proposals.read")
     @Blocking
     fun getMcpProposal(@PathParam("id") id: UUID): Response {
-        val customer = appSessionCustomer() ?: return forbidden(MCP_PROPOSAL_APP_ONLY)
+        val customer = mcpProposalCustomer() ?: return forbidden(MCP_PROPOSAL_APP_ONLY)
         val party = customer.partyId.toString()
         return upstream.get("$delegationServiceUrl/api/v1/payment-proposals/$id?partyId=$party", party)
     }
 
     @POST
     @Path("/mcp-proposals/{id}/reject")
-    @Authorize(action = "customer.mcp-proposals.decide")
+    @Authorize(action = "customer.mcp-native-proposals.decide")
     @Blocking
     fun rejectMcpProposal(@PathParam("id") id: UUID): Response {
-        val customer = appSessionCustomer() ?: return forbidden(MCP_PROPOSAL_APP_ONLY)
+        val customer = mcpProposalCustomer() ?: return forbidden(MCP_PROPOSAL_APP_ONLY)
         val party = customer.partyId.toString()
         val resp = upstream.post(
             "$delegationServiceUrl/api/v1/payment-proposals/$id/reject",
@@ -3556,7 +3556,7 @@ class CustomerEdgeResource(
      */
     @POST
     @Path("/mcp-proposals/{id}/approve")
-    @Authorize(action = "customer.mcp-proposals.decide")
+    @Authorize(action = "customer.mcp-native-proposals.decide")
     @Blocking
     @Suppress("ReturnCount", "LongMethod", "CyclomaticComplexMethod") // one ordered, audited sequence
     fun approveMcpProposal(
@@ -3564,7 +3564,7 @@ class CustomerEdgeResource(
         body: String?,
         @HeaderParam("X-SCA-Challenge-Id") scaChallengeId: String?,
     ): Response {
-        val customer = appSessionCustomer() ?: return forbidden(MCP_PROPOSAL_APP_ONLY)
+        val customer = mcpProposalCustomer() ?: return forbidden(MCP_PROPOSAL_APP_ONLY)
         val party = customer.partyId.toString()
         val suppliedHash = body?.let { extractTextField(objectMapper, it, "payloadSha256") }?.lowercase()
             ?.takeIf { SHA256_HEX.matches(it) } ?: return badRequest("payloadSha256 is required")
@@ -3685,6 +3685,18 @@ class CustomerEdgeResource(
      * Require the customer's own app session for MCP connect and proposal actions. Excludes
      * delegated (`act`) tokens, other clients and business acting-for contexts.
      */
+    private fun mcpProposalCustomer(): CustomerIdentity? {
+        appSessionCustomer()?.let { return it }
+        if (!mcpNativeConnectEnabled) return null
+        val actingFor = if (this::requestHeaders.isInitialized) {
+            requestHeaders.getHeaderString(ACTING_FOR_HEADER)
+        } else {
+            null
+        }
+        val owner = nativeMcpAppOwner(jwt, actingFor) ?: return null
+        return customer().takeIf { it.actingFor == null && it.partyId == owner.partyId }
+    }
+
     private fun appSessionCustomer(): CustomerIdentity? {
         // azp alone names the client; the audience is what only the bank app's own login carries
         // (the openbank-edge audience mapper exists on the openbank-app client alone — an MCP
@@ -6497,10 +6509,6 @@ class CustomerEdgeResource(
         .type(MediaType.APPLICATION_JSON)
         .build()
 
-    /** Accepts "number/bankcode" BBAN or Czech IBAN — contacts store the IBAN form. */
-    private fun resolveCreditorBban(raw: String): Pair<String, String>? =
-        parseCreditorAccount(raw) ?: czechIbanToBban(raw)
-
     companion object {
         /** Dynamic-linking keys an additive caller may never supply (see [scaGate]). */
         private const val APP_CLIENT_ID = "openbank-app"
@@ -6890,24 +6898,19 @@ class CustomerEdgeResource(
             debtorIban: String,
             debtorName: String,
         ): String? = runCatching {
-            val app = mapper.readTree(appBody) as? ObjectNode ?: return null
-            fun txt(f: String) = app.get(f)?.takeIf { it.isTextual && it.asText().isNotBlank() }?.asText()
-            val amountRaw = app.get("amount")?.let { if (it.isTextual) it.asText() else it.toString() } ?: return null
-            val amount = java.math.BigDecimal(amountRaw)
-            val creditorIban = txt("creditorIban") ?: return null
-            val creditorName = txt("creditorName") ?: return null
-            val currency = txt("currency") ?: "EUR"
+            val draft = BankPaymentDraft.prepareSepa(mapper, appBody, debtorAccountId) ?: return null
+            val destination = draft.destination
             val out = mapper.createObjectNode()
             out.put("type", "SCT")
-            out.put("debtorAccountId", debtorAccountId)
+            out.put("debtorAccountId", draft.debtorAccountId)
             out.put("debtorIban", debtorIban)
             out.put("debtorName", debtorName)
-            out.put("creditorIban", creditorIban)
-            out.put("creditorName", creditorName)
-            out.put("amount", amount)
-            out.put("currency", currency)
-            txt("reference")?.let { out.put("remittanceInfo", it) }
-            txt("creditorBic")?.let { out.put("creditorBic", it) }
+            out.put("creditorIban", destination.account)
+            out.put("creditorName", destination.name)
+            out.put("amount", draft.decimalAmount)
+            out.put("currency", draft.currency)
+            draft.reference?.let { out.put("remittanceInfo", it) }
+            destination.bic?.let { out.put("creditorBic", it) }
             mapper.writeValueAsString(out)
         }.getOrNull()
 
