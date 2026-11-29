@@ -147,7 +147,20 @@ tasks.named("check") { dependsOn(dipCrossServiceIT) }
 pitest {
     junit5PluginVersion = "1.2.3"
     targetClasses = setOf("com.openbank.pension.domain.*")
-    targetTests = setOf("com.openbank.pension.domain.*", "com.openbank.pension.application.*")
+    // Domain behaviour is also specified by the feature-oriented unit suites. Restricting this
+    // filter to package name alone reported their mutants as NO_COVERAGE even though the normal
+    // test task executed them. Keep Quarkus, Pact, migration and infrastructure suites out: PIT
+    // needs the fast, isolated tests, while those suites remain part of the ordinary test gate.
+    targetTests = setOf(
+        "com.openbank.pension.domain.*",
+        "com.openbank.pension.application.*",
+        "com.openbank.pension.onboarding.*",
+        "com.openbank.pension.maintenance.*",
+        "com.openbank.pension.statecontribution.*",
+        "com.openbank.pension.funding.*",
+        "com.openbank.pension.valuation.*",
+        "com.openbank.pension.reporting.*",
+    )
     // Advisory (ADR-0063): pitest.yml reports the score and warns below 70%; the Gradle task itself
     // must not fail the run, so the threshold is 0 until the score is measured and sustained.
     mutationThreshold = 0
