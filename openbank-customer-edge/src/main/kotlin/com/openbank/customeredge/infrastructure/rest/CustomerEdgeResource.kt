@@ -4175,9 +4175,14 @@ class CustomerEdgeResource(
             customer.partyId.toString(),
             objectMapper.writeValueAsString(out),
         )
+        auditOwnTransfer(transfer, customer.partyId, resp, exempt = proposal == null)
+        return resp
+    }
+
+    private fun auditOwnTransfer(transfer: TransferRequest, partyId: UUID, resp: Response, exempt: Boolean) {
         audit.emit(
             eventType = "CUSTOMER_TRANSFER_INITIATED",
-            partyId = customer.partyId.toString(),
+            partyId = partyId.toString(),
             operation = "transfers.create",
             result = if (resp.statusInfo.family == Response.Status.Family.SUCCESSFUL) "SUCCESS" else "FAILURE",
             resourceId = extractTextField(objectMapper, (resp.entity as? String).orEmpty(), "id"),
@@ -4186,10 +4191,9 @@ class CustomerEdgeResource(
                 "currency" to transfer.currency,
                 "sourceAccountId" to transfer.sourceAccountId.toString(),
                 "targetAccountId" to transfer.targetAccountId.toString(),
-                "scaExemption" to SCA_EXEMPTION_OWN_ACCOUNT.takeIf { proposal == null },
+                "scaExemption" to SCA_EXEMPTION_OWN_ACCOUNT.takeIf { exempt },
             ),
         )
-        return resp
     }
 
     @GET

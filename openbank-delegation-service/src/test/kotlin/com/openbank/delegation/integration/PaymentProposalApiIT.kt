@@ -593,15 +593,14 @@ class PaymentProposalApiIT {
         asParty: UUID,
         paymentId: UUID? = null,
         native: Boolean = false,
-    ) =
-        given().contentType(
-            ContentType.JSON,
-        ).header(HDR, asParty).header("Idempotency-Key", UUID.randomUUID().toString())
-            .body(
-                mapOf("partyId" to asParty.toString(), "payloadSha256" to hash) +
-                    (paymentId?.let { mapOf("paymentId" to it.toString()) } ?: emptyMap()),
-            )
-            .post("/api/v1/payment-proposals/${if (native) "native/" else ""}$id/$verb").then()
+    ) = given().contentType(ContentType.JSON)
+        .header(HDR, asParty)
+        .header("Idempotency-Key", UUID.randomUUID().toString())
+        .body(
+            mapOf("partyId" to asParty.toString(), "payloadSha256" to hash) +
+                (paymentId?.let { mapOf("paymentId" to it.toString()) } ?: emptyMap()),
+        )
+        .post("/api/v1/payment-proposals/${if (native) "native/" else ""}$id/$verb").then()
 
     private fun payload() = PaymentProposalPayload(
         PaymentProposalOperationType.DOMESTIC_PAYMENT,
