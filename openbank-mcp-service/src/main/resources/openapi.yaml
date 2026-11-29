@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: OpenBank MCP Server
-  version: 1.4.0
+  version: 1.4.1
   description: >
     Model Context Protocol (JSON-RPC 2.0 over HTTP POST) exposing curated consent-scoped read tools
     and a HITL payment proposal to governed AI agents (ADR-0181). Every tools/call is authorized by
@@ -294,6 +294,9 @@ paths:
         - name: scope
           in: query
           required: true
+          description: >
+            Request mcp:balance:read. When proposal discovery is enabled, add
+            mcp:payment:propose to request separate customer approval for preparing a proposal.
           schema: { type: string }
         - name: resource
           in: query
@@ -352,10 +355,12 @@ paths:
                 code_verifier: { type: string }
                 redirect_uri: { type: string, format: uri }
                 refresh_token: { type: string }
-                scope: { type: string }
+                scope:
+                  type: string
+                  description: When present on refresh, matches the originally approved scope exactly.
       responses:
         "200":
-          description: A read-only token pair for the approved connection
+          description: A token pair limited to the scopes of the approved connection
           content:
             application/json:
               schema:

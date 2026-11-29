@@ -162,6 +162,13 @@ mp:
       # ADR-0232 delegated-access lifecycle notifications (DelegationNotificationConsumer) — a
       # second consumer of the topic account-service (enforcement projection) and audit-service
       # (onBehalfOf trail) already read.
+      mcp-payment-proposal-events-in:
+        connector: smallrye-kafka
+        topic: openbank.delegation.payment-proposal-events
+        value.deserializer: org.apache.kafka.common.serialization.StringDeserializer
+        failure-strategy: dead-letter-queue
+        dead-letter-queue:
+          topic: openbank.dlq.notification.mcp-payment-proposal-events-in
       delegation-events-in:
         connector: smallrye-kafka
         # client.id / group.id / auto.offset.reset: same dotted-key YAML bug as above —

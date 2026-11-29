@@ -62,6 +62,25 @@ class McpConnectCustomerResourceTest {
     }
 
     @Test
+    fun `hosted selection requires explicit proposal scope before checking ownership`() {
+        val input = McpConnectCustomerResource.Selection(
+            listOf(McpConnectRequestStore.AccountSelection(account, setOf("ACCOUNT_PROPOSE_PAYMENT"))),
+        )
+        pendingReview(thumbprint = null)
+        assertThatThrownBy { runBlocking { resource().selectWithHosted(party, reference, input) } }
+            .isInstanceOf(IllegalArgumentException::class.java)
+        coVerify(exactly = 0) { ownership.verifyOwnership(any(), any(), any()) }
+        coVerify(exactly = 0) { store.select(any(), any(), any()) }
+
+        pendingReview(thumbprint = null, scopes = setOf("openid", "mcp:payment:propose"))
+        coEvery { ownership.verifyOwnership(party, DelegationResourceType.ACCOUNT, account) } returns
+            OwnershipVerdict.OWNED
+        coEvery { store.select(party, reference, any()) } returns true
+        runBlocking { resource().selectWithHosted(party, reference, input) }
+        coVerify(exactly = 1) { store.select(party, reference, any()) }
+    }
+
+    @Test
     fun `null registration scope is rejected before creating the storage model`() {
         val registration = McpConnectIssuerResource.Registration(
             reference,
@@ -89,15 +108,15 @@ class McpConnectCustomerResourceTest {
             .isInstanceOf(NotFoundException::class.java)
     }
 
-    private fun pendingReview() {
+    private fun pendingReview(thumbprint: String? = "A".repeat(43), scopes: Set<String> = setOf("openid")) {
         val request = McpConnectRequestStore.Request(
             reference,
             party,
             "mcp-local-reference",
-            "A".repeat(43),
+            thumbprint,
             "example.test",
             "https://example.test/customer/mcp",
-            setOf("openid"),
+            scopes,
             OffsetDateTime.now().plusMinutes(1),
         )
         coEvery { store.findForParty(party, reference) } returns

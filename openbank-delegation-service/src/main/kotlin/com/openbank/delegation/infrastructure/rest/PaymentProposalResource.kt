@@ -16,6 +16,7 @@ import com.openbank.delegation.domain.model.PaymentProposalNotPermittedException
 import com.openbank.delegation.domain.model.PaymentProposalOperationType
 import com.openbank.delegation.domain.model.PaymentProposalPayload
 import com.openbank.delegation.domain.model.PaymentProposalStateException
+import com.openbank.delegation.infrastructure.persistence.repository.McpConnectRequestStore
 import com.openbank.libs.authz.Authorize
 import com.openbank.libs.authz.ServiceAccountIdentity
 import com.openbank.libs.idempotency.IdempotencyStore
@@ -66,6 +67,9 @@ class PaymentProposalResource(
 
     @Inject
     lateinit var identity: SecurityIdentity
+
+    @Inject
+    lateinit var connectRequests: McpConnectRequestStore
 
     /**
      * Every POST here requires an `Idempotency-Key` (money-path rule, #8351). The state machine is
@@ -135,37 +139,69 @@ class PaymentProposalResource(
     ): Response {
         requireCaller(MCP_PRINCIPAL)
         val body = requireNotNull(request) { "request body is required" }
-        val party = requireNotNull(body.partyId) { "partyId is required" }
-        val connection = body.connectionId
-        val scope = connection?.let { "$party:$it" } ?: party.toString()
-        return idempotent("create", scope, idempotencyKey, body, authorizeReplay = {
-            if (connection != null) proposals.requireLiveCreateGrant(createCommand(body, party))
+        return createProposal("create", createCommand(body), body, idempotencyKey)
+    }
+
+    @POST
+    @Path("/hosted")
+    @RolesAllowed("ROLE_API")
+    @Authorize(action = "delegation.proposal.create", resource = "#request.partyId")
+    suspend fun createHosted(
+        request: CreateHostedPaymentProposalRequest?,
+        @HeaderParam("Idempotency-Key") idempotencyKey: String?,
+    ): Response {
+        requireCaller(MCP_PRINCIPAL)
+        val body = requireNotNull(request) { "request body is required" }
+        val command = createCommand(body.asProposalRequest(), hosted = true)
+        val connection = requireNotNull(command.connectionId)
+        if (!connectRequests.allowsHostedPaymentProposal(command.partyId, command.mcpClientId, connection)) {
+            throw ForbiddenException("hosted connection does not permit payment proposals")
+        }
+        return createProposal("create-hosted", command, body, idempotencyKey)
+    }
+
+    private suspend fun createProposal(
+        operation: String,
+        command: CreatePaymentProposalCommand,
+        body: Any,
+        idempotencyKey: String?,
+    ): Response {
+        val connection = command.connectionId
+        val scope = connection?.let { "${command.partyId}:$it" } ?: command.partyId.toString()
+        return idempotent(operation, scope, idempotencyKey, body, authorizeReplay = {
+            if (connection != null) proposals.requireLiveCreateGrant(command)
         }) {
-            val created = proposals.create(createCommand(body, party))
+            val created = proposals.create(command)
             val status = if (created.deduplicated) Response.Status.OK else Response.Status.CREATED
             Response.status(status).entity(McpProposalReceipt.of(created.proposal, created.deduplicated)).build()
         }
     }
 
-    private fun createCommand(body: CreatePaymentProposalRequest, party: UUID): CreatePaymentProposalCommand =
-        CreatePaymentProposalCommand(
-            partyId = party,
-            mcpClientId = requireText(body.mcpClientId, "mcpClientId", CLIENT_ID_MAX),
-            keyThumbprint = requireText(body.keyThumbprint, "keyThumbprint", THUMBPRINT_MAX),
-            payload = PaymentProposalPayload(
-                operationType = requireNotNull(body.operationType) { "operationType is required" },
-                debtorAccountId = requireNotNull(body.debtorAccountId) { "debtorAccountId is required" },
-                creditorIban = requireText(body.creditorIban, "creditorIban", IBAN_MAX)
-                    .replace(" ", "").uppercase(),
-                creditorName = PaymentProposalPayload.normalize(
-                    requireText(body.creditorName, "creditorName", PaymentProposalPayload.MAX_NAME),
-                ),
-                amount = requireNotNull(body.amount) { "amount is required" },
-                currency = requireText(body.currency, "currency", CURRENCY_LEN).uppercase(),
-                reference = body.reference?.takeIf { it.isNotBlank() }?.let(PaymentProposalPayload::normalize),
+    private fun createCommand(
+        body: CreatePaymentProposalRequest,
+        hosted: Boolean = false,
+    ): CreatePaymentProposalCommand = CreatePaymentProposalCommand(
+        partyId = requireNotNull(body.partyId) { "partyId is required" },
+        mcpClientId = requireText(body.mcpClientId, "mcpClientId", CLIENT_ID_MAX),
+        keyThumbprint = if (hosted) null else requireText(body.keyThumbprint, "keyThumbprint", THUMBPRINT_MAX),
+        payload = PaymentProposalPayload(
+            operationType = requireNotNull(body.operationType) { "operationType is required" },
+            debtorAccountId = requireNotNull(body.debtorAccountId) { "debtorAccountId is required" },
+            creditorIban = requireText(body.creditorIban, "creditorIban", IBAN_MAX)
+                .replace(" ", "").uppercase(),
+            creditorName = PaymentProposalPayload.normalize(
+                requireText(body.creditorName, "creditorName", PaymentProposalPayload.MAX_NAME),
             ),
-            connectionId = body.connectionId,
-        )
+            amount = requireNotNull(body.amount) { "amount is required" },
+            currency = requireText(body.currency, "currency", CURRENCY_LEN).uppercase(),
+            reference = body.reference?.takeIf { it.isNotBlank() }?.let(PaymentProposalPayload::normalize),
+        ),
+        connectionId = if (hosted) {
+            requireNotNull(body.connectionId) { "connectionId is required" }
+        } else {
+            body.connectionId
+        },
+    )
 
     @GET
     @RolesAllowed("ROLE_OPERATOR")
@@ -307,6 +343,32 @@ data class CreatePaymentProposalRequest(
     @get:JsonInclude(JsonInclude.Include.NON_NULL)
     val connectionId: UUID? = null,
 )
+
+data class CreateHostedPaymentProposalRequest(
+    val partyId: UUID? = null,
+    val mcpClientId: String? = null,
+    val connectionId: UUID? = null,
+    val operationType: PaymentProposalOperationType? = null,
+    val debtorAccountId: UUID? = null,
+    val creditorIban: String? = null,
+    val creditorName: String? = null,
+    val amount: BigDecimal? = null,
+    val currency: String? = null,
+    val reference: String? = null,
+) {
+    internal fun asProposalRequest(): CreatePaymentProposalRequest = CreatePaymentProposalRequest(
+        partyId = partyId,
+        mcpClientId = mcpClientId,
+        connectionId = connectionId,
+        operationType = operationType,
+        debtorAccountId = debtorAccountId,
+        creditorIban = creditorIban,
+        creditorName = creditorName,
+        amount = amount,
+        currency = currency,
+        reference = reference,
+    )
+}
 
 data class ProposalDecisionRequest(val partyId: UUID? = null, val payloadSha256: String? = null)
 

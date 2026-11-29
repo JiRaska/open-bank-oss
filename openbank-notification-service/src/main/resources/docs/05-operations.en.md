@@ -128,3 +128,7 @@ before it expires; without a reload period the process would keep presenting the
 the peer rejects it, while every expiry signal measured the renewed Secret and read healthy.
 After a renewal the new certificate is in use within an hour, with no restart. The
 `tls-certificate-reload` gate keeps every such configuration covered.
+
+### Assistant payment draft notifications
+
+The payment proposal event triggers a push for the intended customer. The push uses localized draft copy and opens the exact proposal in the native OpenBank app. It carries no payment details. Event and recipient deduplication prevents a broker replay from generating a second push. The Kafka consumer identity ships with the service image.
