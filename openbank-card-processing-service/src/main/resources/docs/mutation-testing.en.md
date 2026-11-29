@@ -20,28 +20,32 @@ ADR-0063 thin-domain criterion, applied per package).
 
 PIT runs via the `info.solidsoft.pitest` Gradle plugin in `build.gradle.kts`.
 PIT's `*` glob does NOT cross package boundaries, so each test package is listed
-explicitly (`domain.*` and `usecase.*`):
+explicitly (`domain.*`, `domain.model.*` and `usecase.*`). Omitting `domain.model.*`
+would leave the aggregate suites in the ordinary test gate but report their mutants
+as NO_COVERAGE in PIT.
 
 - `mutationThreshold = 0` — CI never fails on the kill rate; the baseline below is
   the number to move, not a gate to game.
 - Reports are written to `build/reports/pitest/` (XML + HTML).
 
-## Measured baseline (2026-11-18, local, `./gradlew :openbank-card-processing-service:pitest`)
+## Measured paydown (2026-11-29, local, `./gradlew :openbank-card-processing-service:pitest`)
 
 | Metric | Value |
 |---|---|
-| Mutations generated | 86 |
-| Killed | 55 (64%) |
-| Survived | 22 |
-| NO_COVERAGE | 9 |
+| Mutations generated | 69 |
+| Killed | 62 (90%) |
+| Survived | 6 |
+| NO_COVERAGE | 1 |
+| Line coverage of mutated classes | 111/113 (98%) |
+| Test strength | 91% |
 
-Of the covered mutants, the test strength is ~71% — the bulk of the surviving
-mutants are boundary comparisons in the aggregate guards. The paydown work added
-here (`DisputeAndTokenTerminalRulesTest`) targets the terminal-state rules of
-`CardDisputeCase` / `CardTokenRegistration`; the remaining NO_COVERAGE tail is
-the dispute/token registers exercised today only through integration tests, which
-`targetTests` does not select. The event payloads stay excluded per the criterion
-above.
+The weekly run before this paydown killed 42 of the same 69 mutants (61%). The six
+survivors remove Kotlin `Intrinsics` null-check calls; the remaining NO_COVERAGE entry
+is the private dispute companion's generated getter. `DisputeAndTokenTerminalRulesTest`
+and `CardDomainAggregateTest` execute the aggregates directly and assert status rules,
+merchant and wallet attribution, dispute/evidence fields, independent spend buckets,
+and exact accounting-day/month boundaries. The event payloads stay excluded per the
+criterion above.
 
 ## How to run
 
