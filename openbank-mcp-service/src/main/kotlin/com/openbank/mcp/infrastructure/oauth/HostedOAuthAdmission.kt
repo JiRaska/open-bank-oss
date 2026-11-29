@@ -24,6 +24,26 @@ internal object HostedOAuthAdmission {
     const val BANK_CALLBACK = "https://mcp.open-bank.tech/oauth/hosted/callback"
     const val OUTER_SCOPE = "mcp:balance:read"
     const val BANK_SCOPE = "openid"
+    const val PROPOSAL_SCOPE = "mcp:payment:propose"
+
+    enum class Scope(val wire: String, val bankScope: String) {
+        BALANCE(OUTER_SCOPE, BANK_SCOPE),
+        BALANCE_AND_PROPOSAL("$OUTER_SCOPE $PROPOSAL_SCOPE", "$BANK_SCOPE $PROPOSAL_SCOPE"),
+        ;
+
+        companion object {
+            fun requested(value: String?): Scope? = when (value) {
+                OUTER_SCOPE -> BALANCE
+                BALANCE_AND_PROPOSAL.wire, "$PROPOSAL_SCOPE $OUTER_SCOPE" -> BALANCE_AND_PROPOSAL
+                else -> null
+            }
+
+            fun stored(value: String): Scope? = entries.singleOrNull { it.wire == value }
+        }
+    }
+
+    fun supportedScopes(proposalsEnabled: Boolean): List<String> =
+        if (proposalsEnabled) listOf(OUTER_SCOPE, PROPOSAL_SCOPE) else listOf(OUTER_SCOPE)
 
     private val s256Challenge = Regex("[A-Za-z0-9_-]{43}")
     private val pkceVerifier = Regex("[A-Za-z0-9._~-]{43,128}")
@@ -92,7 +112,12 @@ internal object HostedOAuthAdmission {
         }
     }
 
-    class Authorization internal constructor(val registration: Registration, val state: String, val challenge: String) {
+    class Authorization internal constructor(
+        val registration: Registration,
+        val state: String,
+        val challenge: String,
+        val scope: Scope,
+    ) {
         val vendor get() = registration.vendor
     }
 
@@ -100,6 +125,7 @@ internal object HostedOAuthAdmission {
         request: AuthorizationRequest,
         enabled: Set<Vendor> = emptySet(),
         registrations: Registrations = Registrations(),
+        proposalsEnabled: Boolean = false,
     ): Authorization? {
         val registration = registrations.find(request.clientId) ?: return null
         if (registration.vendor !in enabled || registration.callback != request.redirectUri) return null
@@ -110,8 +136,10 @@ internal object HostedOAuthAdmission {
         val canonicalChallenge = Base64.getUrlEncoder().withoutPadding().encodeToString(challengeBytes)
         if (canonicalChallenge != challenge) return null
         if (request.responseType != "code" || request.codeChallengeMethod != "S256") return null
-        if (request.resource != RESOURCE || request.scope != OUTER_SCOPE) return null
-        return Authorization(registration, state, challenge)
+        if (request.resource != RESOURCE) return null
+        val scope = Scope.requested(request.scope) ?: return null
+        if (scope == Scope.BALANCE_AND_PROPOSAL && !proposalsEnabled) return null
+        return Authorization(registration, state, challenge, scope)
     }
 
     /**

@@ -17,6 +17,8 @@ import jakarta.enterprise.context.ApplicationScoped
 import java.time.OffsetDateTime
 import java.util.UUID
 
+internal const val HOSTED_PAYMENT_PROPOSAL_SCOPE = "mcp:payment:propose"
+
 /** A PAR reference identifies one connect request for its entire lifetime. */
 @ApplicationScoped
 @Suppress("TooManyFunctions") // All stages serialize on the same persisted connect request.
@@ -138,6 +140,11 @@ class McpConnectRequestStore(private val pool: Pool, private val proposals: Paym
         val status: McpConnectionStatus,
         val accounts: List<AccountSelection>,
     )
+
+    suspend fun allowsHostedPaymentProposal(party: UUID, client: String, connection: UUID): Boolean =
+        pool.preparedQuery(HOSTED_PAYMENT_PROPOSAL_CONNECTION)
+            .execute(Tuple.of(party, client, connection, HOSTED_PAYMENT_PROPOSAL_SCOPE))
+            .awaitSuspending().rowCount() == 1
 
     suspend fun listConnections(partyId: UUID): List<Connection> = pool.preparedQuery(LIST_CONNECTIONS)
         .execute(Tuple.of(partyId))
@@ -340,6 +347,12 @@ class McpConnectRequestStore(private val pool: Pool, private val proposals: Paym
             SELECT g.id, to_char(r.revoked_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')
             FROM revoked AS r
             LEFT JOIN delegation_grants AS g ON g.mcp_connection_id = r.connection_id
+        """
+        const val HOSTED_PAYMENT_PROPOSAL_CONNECTION = """
+            SELECT 1 FROM mcp_connect_requests
+            WHERE party_id = $1 AND client_id = $2 AND connection_id = $3 AND par_jkt IS NULL
+              AND activated_at IS NOT NULL AND revoked_at IS NULL AND grant_valid_until > statement_timestamp()
+              AND $4 = ANY(scopes)
         """
         const val LIST_CONNECTIONS = """
             SELECT r.connection_id, r.client_id, r.resource, r.grant_valid_until, a.account_id, a.capabilities,

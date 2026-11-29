@@ -57,6 +57,7 @@ TEMPLATE = ROOT / "openbank-infra/gitops/components/keycloak/customers-realm-tem
 TIER_ATTR = "openbank.mcp.tier"
 HOSTED_PROFILE_ATTR = "openbank.mcp.profile"
 HOSTED_PROFILE = "bank-hosted-v2"
+HOSTED_PROPOSAL_SCOPE = "mcp:payment:propose"
 HOSTED_CLIENTS = {"mcp-bank-hosted-chatgpt", "mcp-bank-hosted-claude"}
 HOSTED_CALLBACK = "https://mcp.open-bank.tech/oauth/hosted/callback"
 RESOURCE_ATTR = "openbank.mcp.resource"
@@ -203,6 +204,15 @@ def check_realm(decl: dict, realm: dict, jwks: dict[str, str]) -> list[str]:
     f: list[str] = []
     clients = {c.get("clientId"): c for c in realm.get("clients") or []}
     declared = {c["client_id"]: c for c in decl.get("clients") or [] if c.get("client_id")}
+    for cid, client in clients.items():
+        if HOSTED_PROPOSAL_SCOPE in (client.get("defaultClientScopes") or []):
+            f.append(f"client `{cid}`: hosted proposal scope must never be a default scope")
+        if cid not in HOSTED_CLIENTS and HOSTED_PROPOSAL_SCOPE in (client.get("optionalClientScopes") or []):
+            f.append(f"client `{cid}`: hosted proposal scope is reserved to bank adapters")
+    for field in ("defaultDefaultClientScopes", "defaultOptionalClientScopes"):
+        if HOSTED_PROPOSAL_SCOPE in (realm.get(field) or []):
+            f.append(f"realm: hosted proposal scope must not appear in {field}")
+
     flow_id = (decl.get("flow") or {}).get("id")
     flow_alias = (decl.get("flow") or {}).get("alias")
 
@@ -398,7 +408,7 @@ def check_realm(decl: dict, realm: dict, jwks: dict[str, str]) -> list[str]:
             f.append(f"{p}: wildcard redirect URI in the realm")
         if c.get("defaultClientScopes") != []:
             f.append(f"{p}: defaultClientScopes must be exactly [], got {c.get('defaultClientScopes')}")
-        optional = [] if hosted else ["offline_access"]
+        optional = [HOSTED_PROPOSAL_SCOPE] if hosted else ["offline_access"]
         if c.get("optionalClientScopes") != optional:
             f.append(f"{p}: optionalClientScopes must be exactly {optional}, got {c.get('optionalClientScopes')}")
         if c.get("consentRequired") is not False:
@@ -776,6 +786,15 @@ def self_test() -> int:
     run("exchange entries without a declaration flagged",
         mutate_decl=lambda d: d.pop("exchange"), needle="declares no `exchange`")
 
+    run("hosted adapter missing proposal scope flagged",
+        mutate_realm=lambda r: client(r, "mcp-bank-hosted-chatgpt").update(optionalClientScopes=[]),
+        needle="optionalClientScopes")
+    run("non-hosted client optional proposal scope flagged",
+        mutate_realm=lambda r: client(r, H).update(optionalClientScopes=[HOSTED_PROPOSAL_SCOPE]),
+        needle="scope is reserved to bank adapters")
+    run("realm default proposal scope flagged",
+        mutate_realm=lambda r: r.update(defaultOptionalClientScopes=[HOSTED_PROPOSAL_SCOPE]),
+        needle="must not appear in defaultOptionalClientScopes")
     run("hosted adapter enabled in committed realm flagged",
         mutate_realm=lambda r: client(r, 'mcp-bank-hosted-chatgpt').update(enabled=True), needle="disabled confidential DPoP")
     run("hosted adapter DPoP policy removed flagged",

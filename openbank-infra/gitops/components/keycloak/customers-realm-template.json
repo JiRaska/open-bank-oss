@@ -655,7 +655,9 @@
         "browser": "efd9751b-94d8-4ae5-80dc-3f078a671b2d"
       },
       "defaultClientScopes": [],
-      "optionalClientScopes": [],
+      "optionalClientScopes": [
+        "mcp:payment:propose"
+      ],
       "protocolMappers": [
         {
           "name": "sub",
@@ -743,7 +745,9 @@
         "browser": "efd9751b-94d8-4ae5-80dc-3f078a671b2d"
       },
       "defaultClientScopes": [],
-      "optionalClientScopes": [],
+      "optionalClientScopes": [
+        "mcp:payment:propose"
+      ],
       "protocolMappers": [
         {
           "name": "sub",
@@ -1053,6 +1057,15 @@
           }
         }
       ]
+    },
+    {
+      "name": "mcp:payment:propose",
+      "description": "Allow an approved hosted assistant to create a payment proposal for app approval",
+      "protocol": "openid-connect",
+      "attributes": {
+        "include.in.token.scope": "true",
+        "display.on.consent.screen": "false"
+      }
     },
     {
       "name": "mcp-customer-balance-read",

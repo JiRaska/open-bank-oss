@@ -444,3 +444,17 @@ For a bound connection with balance permission, `list_accounts` returns the appr
 `get_balance` accepts. A balance-only grant exposes only that ID and the available balance tool.
 The list neither reads account details nor requests a downstream token. The PDP authorizes the balance
 selector separately from account-detail listing. Each balance read still requires its own active grant.
+
+### Hosted proposal scope
+
+The hosted facade defaults to balance-only. The proposal feature can advertise
+`mcp:payment:propose` only when explicitly enabled and the bank-owned clients support the
+matching optional scope. Protected-resource discovery keeps the read-only default. A read-only
+token that attempts a proposal receives an insufficient-scope challenge. Enabling it requires the
+mobile consent journey and the internal proposal store controls. The outer authorization must explicitly request the new scope and
+the activated bank grant must already permit proposals on a selected account. Existing
+families retain balance permission only. Refresh never adds a scope. The facade never
+exposes approval or execution.
+
+Draft creation uses a separate machine-only store route keyed by the exact active bank connection.
+Approval of the resulting proposal requires the customer signature in the bank app.

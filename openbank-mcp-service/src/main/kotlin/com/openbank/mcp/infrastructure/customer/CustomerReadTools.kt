@@ -216,7 +216,7 @@ class CustomerReadTools @Inject constructor(
      * ADR-0383 D6, cheapest refusal first: argument validation → a grant over the DEBTOR account
      * carrying the propose capability → the PDP (`propose.payment`) → the store. No token is
      * exchanged: the store is called on mcp-service's own service-account, the one identity it
-     * admits to create, with the verified grant triple so the store finds the grant itself.
+     * admits to create, with the verified binding so the store finds the grant itself.
      */
     @Suppress("ReturnCount")
     private fun propose(spec: Tool, arguments: JsonNode, caller: Caller, grants: List<CustomerGrant>): Outcome {
@@ -229,14 +229,20 @@ class CustomerReadTools @Inject constructor(
         }
         val key = caller.grantKey
             ?: return Outcome.Refused("no verified grant key for a proposal", capability, unavailable = true)
-        // The token's session is part of the derived Idempotency-Key: without it two sessions of the
-        // same client reusing one clientRequestId would replay each other's proposal. No sid, no write.
+        // A hosted connection is the durable grant boundary across bank-session refreshes.
+        val hosted = key.keyThumbprint == null
         val session = caller.sessionId
-            ?: return Outcome.Refused("no session (sid) on the customer token", capability)
+        if (hosted && key.connectionId == null) return Outcome.Refused("no hosted connection", capability)
+        if (!hosted && session == null) return Outcome.Refused("no session (sid) on the customer token", capability)
         val grant = grants.firstOrNull { it.accountId == instruction.debtorAccountId && it.allows(capability) }
             ?: return Outcome.Refused("account is not shared with this client for $capability", capability)
         policy(spec, caller, grant.capabilities)?.let { return it }
-        return when (val result = proposer.propose(instruction, key, session)) {
+        val result = if (hosted) {
+            proposer.proposeHosted(instruction, key)
+        } else {
+            proposer.propose(instruction, key, session)
+        }
+        return when (result) {
             is CustomerPaymentProposer.Result.Proposed -> Outcome.Allowed(
                 render(result.body),
                 capability,
@@ -401,7 +407,7 @@ private fun accountIdOf(arguments: JsonNode): UUID? = arguments.path(ACCOUNT_ID)
     .takeIf { it.isTextual && ACCOUNT_UUID_SHAPE.matches(it.asText()) }
     ?.let { UUID.fromString(it.asText()) }
 
-private fun proposeSchema(): Map<String, Any> = schema(
+internal fun proposeSchema(): Map<String, Any> = schema(
     mapOf(
         CustomerPaymentProposer.DEBTOR to uuidProp(),
         CustomerPaymentProposer.IBAN to mapOf(

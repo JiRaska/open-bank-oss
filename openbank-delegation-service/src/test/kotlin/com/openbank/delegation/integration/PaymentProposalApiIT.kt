@@ -157,6 +157,47 @@ class PaymentProposalApiIT {
         create(name = "Pay‮eman").statusCode(400)
     }
 
+    @Test
+    @TestSecurity(user = MCP, roles = ["ROLE_API"])
+    @OidcSecurity(
+        claims = [
+            Claim(key = "sub", value = SUB),
+            Claim(key = "azp", value = "openbank-mcp"),
+            Claim(key = "preferred_username", value = MCP),
+        ],
+    )
+    fun `hosted draft needs its exact owned proposal grant on create and replay`() {
+        val ownership = mockk<RestResourceOwnershipClient>()
+        coEvery { ownership.verifyOwnership(party, DelegationResourceType.ACCOUNT, account) } returns
+            OwnershipVerdict.OWNED
+        QuarkusMock.installMockForType(ownership, RestResourceOwnershipClient::class.java)
+
+        val connection = seedConnection(thumbprint = null, proposalScope = true)
+        val grant = seedGrant(connection, thumbprint = null)
+        val dpopConnection = seedConnection()
+        seedGrant(dpopConnection)
+        val readOnlyConnection = seedConnection(thumbprint = null, proposalScope = true)
+        seedGrant(readOnlyConnection, thumbprint = null, capability = "ACCOUNT_READ_BALANCES")
+        val oldConnection = seedConnection(thumbprint = null)
+        seedGrant(oldConnection, thumbprint = null)
+        val key = UUID.randomUUID().toString()
+
+        createHosted(connection = null, key = key).statusCode(400)
+        createHosted(dpopConnection, key).statusCode(403)
+        createHosted(readOnlyConnection, key).statusCode(403)
+        createHosted(oldConnection, key).statusCode(403)
+        createHosted(connection, key, debtor = UUID.randomUUID()).statusCode(403)
+        create(connectionId = connection, key = key).statusCode(403)
+        val id = createHosted(connection, key).statusCode(201).body("status", equalTo("PENDING"))
+            .extract().path<String>("proposalId")
+        assertThat(grantOf(UUID.fromString(id))).isEqualTo(grant)
+        createHosted(connection, key).statusCode(201).header("X-Idempotency-Replayed", equalTo("true"))
+        jdbc().use {
+            it.createStatement().executeUpdate("update delegation_grants set status = 'REVOKED' where id = '$grant'")
+        }
+        createHosted(connection, key).statusCode(403)
+    }
+
     // ---- customer-edge: read + decide only ----
 
     @Test
@@ -458,6 +499,20 @@ class PaymentProposalApiIT {
         ) + (connectionId?.let { mapOf("connectionId" to it.toString()) } ?: emptyMap()),
     ).header("Idempotency-Key", key).post("/api/v1/payment-proposals").then()
 
+    private fun createHosted(connection: UUID?, key: String, debtor: UUID = account) =
+        given().contentType(ContentType.JSON).body(
+            mapOf(
+                "partyId" to party.toString(),
+                "mcpClientId" to CLIENT,
+                "operationType" to "DOMESTIC_PAYMENT",
+                "debtorAccountId" to debtor.toString(),
+                "creditorIban" to IBAN,
+                "creditorName" to "Synthetic beneficiary",
+                "amount" to "1250.50",
+                "currency" to "CZK",
+            ) + (connection?.let { mapOf("connectionId" to it.toString()) } ?: emptyMap()),
+        ).header("Idempotency-Key", key).post("/api/v1/payment-proposals/hosted").then()
+
     private fun decide(id: UUID, verb: String, hash: String, asParty: UUID, paymentId: UUID? = null) =
         given().contentType(
             ContentType.JSON,
@@ -485,8 +540,14 @@ class PaymentProposalApiIT {
         "openbank_secret",
     )
 
-    private fun seedGrant(connectionId: UUID? = null): UUID {
+    private fun seedGrant(
+        connectionId: UUID? = null,
+        thumbprint: String? = JKT,
+        capability: String = "ACCOUNT_PROPOSE_PAYMENT",
+    ): UUID {
         val id = UUID.randomUUID()
+        val sqlThumbprint = thumbprint?.let { "'$it'" } ?: "NULL"
+        val sqlConnection = connectionId?.let { "'$it'" } ?: "NULL"
         jdbc().use { c ->
             c.createStatement().executeUpdate(
                 """
@@ -496,18 +557,20 @@ class PaymentProposalApiIT {
                 values ('$id', '$party', '${DelegationGrant.mcpClientGranteeId(
                     CLIENT,
                 )}', 'ACCOUNT', '$account', now() - interval '1 day', 'ACTIVE',
-                        'MCP_CLIENT', '$CLIENT', '$JKT', ${connectionId?.let { "'$it'" } ?: "NULL"})
+                        'MCP_CLIENT', '$CLIENT', $sqlThumbprint, $sqlConnection)
                 """.trimIndent(),
             )
             c.createStatement().executeUpdate(
-                "insert into delegation_capabilities (grant_id, capability) values ('$id', 'ACCOUNT_PROPOSE_PAYMENT')",
+                "insert into delegation_capabilities (grant_id, capability) values ('$id', '$capability')",
             )
         }
         return id
     }
 
-    private fun seedConnection(): UUID {
+    private fun seedConnection(thumbprint: String? = JKT, proposalScope: Boolean = false): UUID {
         val connection = UUID.randomUUID()
+        val sqlThumbprint = thumbprint?.let { "'$it'" } ?: "NULL"
+        val sqlScopes = if (proposalScope) "array['openid','mcp:payment:propose']" else "array['openid']"
         fun reference() = UUID.randomUUID().toString().replace("-", "").repeat(2)
         jdbc().use { c ->
             c.createStatement().executeUpdate(
@@ -516,8 +579,8 @@ class PaymentProposalApiIT {
                     (request_ref, party_id, client_id, par_jkt, redirect_host, resource, scopes, expires_at,
                      challenge_id, context_sha256, code_binding_ref, staged_at, refresh_family_ref,
                      connection_id, activated_at, grant_valid_until)
-                values ('${reference()}', '$party', '$CLIENT', '$JKT', '127.0.0.1', 'https://mcp.test/customer/mcp',
-                        array['openid'], now() + interval '1 minute', '${UUID.randomUUID()}', '${reference()}',
+                values ('${reference()}', '$party', '$CLIENT', $sqlThumbprint, '127.0.0.1', 'https://mcp.test/customer/mcp',
+                        $sqlScopes, now() + interval '1 minute', '${UUID.randomUUID()}', '${reference()}',
                         '${reference()}', now() - interval '1 minute', '${reference()}', '$connection',
                         now() - interval '30 seconds', now() + interval '1 day')
                 """.trimIndent(),

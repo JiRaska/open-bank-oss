@@ -322,6 +322,11 @@ final class McpConnectAuthorityClient {
                 if (!capability.isTextual()) {
                     throw new IOException("connect selection has an invalid capability");
                 }
+                if (McpConnectPolicy.PAYMENT_PROPOSAL_CAPABILITY.equals(capability.textValue())
+                        && !McpConnectPolicy.paymentProposalSelectionAllowed(
+                                request.base().clientId(), request.base().scopes())) {
+                    throw new IOException("connect selection exceeds the authorized OAuth scope");
+                }
                 capabilities.add(capability.textValue());
             }
             selected.add(new McpConnectContextV2.AccountScope(account.path("accountId").textValue(),

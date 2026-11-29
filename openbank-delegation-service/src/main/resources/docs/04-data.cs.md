@@ -96,3 +96,7 @@ V34) nebo `MCP_CLIENT`, tedy MCP klient třetí strany, kterého zákazník při
   `MCP_CLIENT` pro trojici (poskytovatel, ID klienta, otisk klíče DPoP). Volat ho smí jen vlastní
   servisní účet mcp-service (OPA `delegation.mcp-client.resolve` + kontrola v kódu). Odpověď nese
   jen ID grantu, typ a ID zdroje, oprávnění a `validTo`; prázdný seznam znamená odmítnutí.
+
+## Návrhy plateb z hostovaného MCP
+
+Ověřená služba MCP může pro aktivní hostované připojení uložit návrh pouze tehdy, pokud oprávnění pro daný účet zahrnuje návrhy plateb. Opakované požadavky znovu ověřují platnost oprávnění. Zákazník návrh kontroluje a podepisuje v bankovní aplikaci.
