@@ -76,6 +76,14 @@ Enabling the switch or passing local tests alone does not supply those runtime p
 
 Audit: one AI-attributed event per disposition (`actorType=AI_AGENT`) — `agent.github.pr_open` for every attempted PR path, including denials, and `flaky-test-hunter.github.ticket_opened` when no fix enters the PR path. The event carries `policy_decision` (ALLOW only when the gate allowed **and** the PR was actually opened), `policy_blocked`, `policy_denial_reason`, the evaluated `tool`/`resource`/`pr_branch`, `pr_url` for an opened PR, and `proposal_url` for the selected PR or ticket. A refusal is as auditable as an opened PR; a blocked mechanical fix (`policy_blocked: true`) is distinguishable from a finding that had no fix at all.
 
+### Durable audit handoff
+
+`DurableFlakyTestAuditPublisher` replaces the log-only fallback. Publishing returns only after PostgreSQL acknowledges a row in `flakytest_audit_outbox`, including the complete operation payload and fixed AI-audit envelope. Loki still receives operational logs, but Loki is not the evidentiary audit store and a log line is not proof of an `audit_entries` row.
+
+`FlakyTestAuditOutboxDispatcher` sends unpublished rows to `openbank.agent.audit.events` and marks them published only after Kafka acknowledgement. A failed send retains the row and records `last_error`; consumers deduplicate redelivery by `eventId`. `FLAKY_TEST_HUNTER_AUDIT_KAFKA_ENABLED=false` stops dispatch for rollback without discarding unsent evidence. Dropping the table is a destructive final rollback: export unpublished rows first. The producer wire contract is `openbank-contracts/openbank-flaky-test-hunter/asyncapi.yaml`; mTLS and its topic-only Write/Describe ACL are declared in GitOps.
+
+`DurableFlakyTestAuditPublisherTest` covers payload preservation, Kafka failure retention and disabled transport. `FlakyTestAuditOutboxHeartbeatTest` distinguishes an empty successful poll from a failed send. `FlakyTestAuditOutboxIT` boots CDI against PostgreSQL and verifies durable persistence and the no-reclaim invariant for published rows.
+
 ## Input and dispositions
 
 Fleet execution evidence comes from Admin UI Test Intelligence snapshots at `POST /api/v1/flaky-test-hunter/evidence/analyze`. The operator-triggered source pilot reads only this module's tests from a read-only sparse snapshot of public main, taken at pod startup with its exact revision logged. It never builds or executes that source. No JUnit execution reports are mounted; the scanner keeps a missing execution count unknown. A deployment refreshes the snapshot. Source scans remain reachable through the operator trigger and CI-failure webhook; no periodic fleet sweep is enabled.
