@@ -445,6 +445,10 @@ customer channel.
   returns them for the canonical MCP resource. Bank tokens stay encrypted in custody and
   are sent only on the dedicated bank-side DPoP and mTLS transport. Discovery and dispatch
   restrict the outer grant to account listing and balance reading.
+  For a connection that carries balance permission but no account-details permission,
+  account listing returns only opaque account IDs approved for its balance tool. A
+  dedicated customer PDP check covers that projection. It reads neither the account
+  service nor balances and grants no account-detail capability.
 - **Refresh races and stale consent.** Refresh rotation is fenced in the database. A replay of
   a spent outer refresh credential revokes its family. Rotation requires the same outer client
   registration as issuance. The private Keycloak refresh credential remains opaque in encrypted
