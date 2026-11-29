@@ -138,7 +138,7 @@ internal class HostedOAuthRuntimeProducer(
             start,
             complete,
             grants,
-            HostedMcpDispatch(grants, bankAccess, upstream(site, openBao.signer), proposalsEnabled),
+            HostedMcpDispatch(mapper, grants, bankAccess, upstream(site, openBao.signer), proposalsEnabled),
             proposalsEnabled,
         )
     }

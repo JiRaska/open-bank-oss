@@ -407,7 +407,7 @@ private fun accountIdOf(arguments: JsonNode): UUID? = arguments.path(ACCOUNT_ID)
     .takeIf { it.isTextual && ACCOUNT_UUID_SHAPE.matches(it.asText()) }
     ?.let { UUID.fromString(it.asText()) }
 
-private fun proposeSchema(): Map<String, Any> = schema(
+internal fun proposeSchema(): Map<String, Any> = schema(
     mapOf(
         CustomerPaymentProposer.DEBTOR to uuidProp(),
         CustomerPaymentProposer.IBAN to mapOf(

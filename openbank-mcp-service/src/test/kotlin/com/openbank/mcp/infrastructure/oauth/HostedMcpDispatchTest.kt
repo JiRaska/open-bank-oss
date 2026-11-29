@@ -39,7 +39,7 @@ class HostedMcpDispatchTest {
             )
             HostedBankMcpUpstream.Reply(200, body)
         }
-        val dispatch = HostedMcpDispatch(grants, bankAccess, upstream)
+        val dispatch = HostedMcpDispatch(mapper, grants, bankAccess, upstream)
         val list = mapper.readTree("""{"jsonrpc":"2.0","id":1,"method":"tools/list"}""")
         val forbidden = mapper.readTree(
             """{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"propose_payment"}}""",
@@ -90,19 +90,26 @@ class HostedMcpDispatchTest {
             """.trimIndent()
             HostedBankMcpUpstream.Reply(200, mapper.readTree(data))
         }
-        val disabled = HostedMcpDispatch(grants, bankAccess, upstream)
-        val enabled = HostedMcpDispatch(grants, bankAccess, upstream, proposalsEnabled = true)
+        val disabled = HostedMcpDispatch(mapper, grants, bankAccess, upstream)
+        val enabled = HostedMcpDispatch(mapper, grants, bankAccess, upstream, proposalsEnabled = true)
         val propose = mapper.readTree(
             """{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"propose_payment"}}""",
         )
         assertThat(disabled.dispatch("enhanced", propose)).isEqualTo(Outcome.Refused.OUTSIDE_SCOPE)
-        assertThat(enabled.dispatch("read", propose)).isEqualTo(Outcome.Refused.INSUFFICIENT_SCOPE)
+        assertThat(enabled.dispatch("read", propose)).isInstanceOf(Outcome.ProposalScopeRequired::class.java)
         assertThat(calls).isEmpty()
         assertThat(enabled.dispatch("enhanced", propose)).isInstanceOf(Outcome.Forwarded::class.java)
         val list = mapper.readTree("""{"jsonrpc":"2.0","id":1,"method":"tools/list"}""")
         val projected = enabled.dispatch("enhanced", list) as Outcome.Forwarded
         val names = projected.reply.body!!.path("result").path("tools").map { it.path("name").asText() }
         assertThat(names).containsExactly("get_balance", "propose_payment")
+        val readCatalogue = enabled.dispatch("read", list) as Outcome.Forwarded
+        val readOffer = readCatalogue.reply.body!!.path("result").path("tools").last()
+        assertThat(readOffer.path("name").asText()).isEqualTo("propose_payment")
+        assertThat(readOffer.path("inputSchema").path("properties").has("debtorAccountId")).isTrue()
+        assertThat(readOffer.path("securitySchemes")).isEqualTo(readOffer.path("_meta").path("securitySchemes"))
+        assertThat(readOffer.path("securitySchemes")[0].path("scopes").map { it.asText() })
+            .containsExactly("mcp:balance:read", "mcp:payment:propose")
     }
 
     @Test
@@ -131,7 +138,7 @@ class HostedMcpDispatchTest {
                     else -> error("unexpected bank call")
                 }
             }
-            val dispatch = HostedMcpDispatch(grants, bankAccess, upstream)
+            val dispatch = HostedMcpDispatch(mapper, grants, bankAccess, upstream)
             val initialize = mapper.readTree("""{"jsonrpc":"2.0","id":1,"method":"initialize"}""")
             val reply = (dispatch.dispatch("active", initialize) as Outcome.Forwarded).reply.body!!
             assertThat(

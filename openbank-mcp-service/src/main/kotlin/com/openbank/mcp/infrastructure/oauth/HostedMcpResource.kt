@@ -45,17 +45,27 @@ internal class HostedMcpResource(
             HostedMcpDispatch.Outcome.Refused.INVALID_TOKEN -> challenge(invalid = true)
             HostedMcpDispatch.Outcome.Refused.INVALID_REQUEST -> Response.status(Status.BAD_REQUEST).build()
             HostedMcpDispatch.Outcome.Refused.OUTSIDE_SCOPE -> Response.status(Status.FORBIDDEN).build()
-            HostedMcpDispatch.Outcome.Refused.INSUFFICIENT_SCOPE -> proposalScopeChallenge()
+            is HostedMcpDispatch.Outcome.ProposalScopeRequired -> proposalScopeChallenge(outcome.id)
+            HostedMcpDispatch.Outcome.Refused.INSUFFICIENT_SCOPE -> proposalScopeChallenge(null)
             HostedMcpDispatch.Outcome.Refused.BANK_UNAVAILABLE -> Response.status(Status.BAD_GATEWAY).build()
         }
     }
 
-    private fun proposalScopeChallenge(): Response {
+    private fun proposalScopeChallenge(id: JsonNode?): Response {
         val scope = HostedOAuthAdmission.Scope.BALANCE_AND_PROPOSAL.wire
         val resource = HostedOAuthAdmission.METADATA_URL
-        val authentication = """Bearer error="insufficient_scope", scope="$scope", resource_metadata="$resource""""
-        return Response.status(Status.FORBIDDEN)
-            .header("WWW-Authenticate", authentication)
+        val authentication = """Bearer error="insufficient_scope", """ +
+            """error_description="Approve payment proposals in OpenBank", scope="$scope", resource_metadata="$resource""""
+        if (id == null) {
+            return Response.status(Status.FORBIDDEN).header("WWW-Authenticate", authentication)
+                .header("Cache-Control", "no-store").build()
+        }
+        val result = mapOf(
+            "isError" to true,
+            "content" to listOf(mapOf("type" to "text", "text" to "OpenBank needs your consent to draft payments.")),
+            "_meta" to mapOf("mcp/www_authenticate" to listOf(authentication)),
+        )
+        return Response.ok(McpResponse(id = id, result = result))
             .header("Cache-Control", "no-store")
             .build()
     }

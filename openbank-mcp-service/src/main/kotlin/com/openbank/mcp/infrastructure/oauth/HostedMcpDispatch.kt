@@ -3,9 +3,11 @@
 package com.openbank.mcp.infrastructure.oauth
 
 import com.fasterxml.jackson.databind.JsonNode
+import com.fasterxml.jackson.databind.ObjectMapper
 import com.fasterxml.jackson.databind.node.ObjectNode
 import com.openbank.mcp.application.McpInputBounds
 import com.openbank.mcp.infrastructure.customer.CustomerReadTools.Companion.PROPOSE_PAYMENT
+import com.openbank.mcp.infrastructure.customer.proposeSchema
 import com.openbank.mcp.infrastructure.oauth.HostedOAuthAdmission.Scope
 import com.openbank.mcp.infrastructure.oauth.HostedOAuthAdmission.Vendor
 import jakarta.ws.rs.core.Response.Status
@@ -26,6 +28,7 @@ internal fun interface HostedBankMcpUpstream {
 
 /** Scope attenuation in both directions, before a tool can reach the bank's customer channel. */
 internal class HostedMcpDispatch(
+    private val mapper: ObjectMapper,
     private val grants: HostedVendorGrants,
     private val bankAccess: HostedBankAccess,
     private val upstream: HostedBankMcpUpstream,
@@ -34,6 +37,7 @@ internal class HostedMcpDispatch(
     sealed interface Outcome {
         class Forwarded(val reply: HostedBankMcpUpstream.Reply) : Outcome
         class Unsupported(val id: JsonNode) : Outcome
+        class ProposalScopeRequired(val id: JsonNode) : Outcome
         data object NotificationAccepted : Outcome
 
         enum class Refused : Outcome {
@@ -56,17 +60,18 @@ internal class HostedMcpDispatch(
         val method = request.path("method").textValue() ?: return Outcome.Refused.INVALID_REQUEST
         if (method.startsWith("notifications/") && request.has("id")) return Outcome.Refused.INVALID_REQUEST
         val proposalsPermitted = proposalsEnabled && identity.scope == Scope.BALANCE_AND_PROPOSAL
-        if (!allowed(method, request, proposalsPermitted)) return refuseMethod(method, request)
+        if (!allowed(method, request, proposalsPermitted)) return refuseMethod(method, request, identity.vendor)
         val bank = bankAccess.load(identity.vendor, identity.connectionId)
             ?: return Outcome.Refused.INVALID_TOKEN
         val response = upstream.dispatch(identity.vendor, bank.access, request, protocolVersion)
-        return projectReply(method, response, proposalsPermitted)
+        return projectReply(method, response, proposalsPermitted, identity.vendor)
     }
 
     private fun projectReply(
         method: String,
         response: HostedBankMcpUpstream.Reply,
         proposalsPermitted: Boolean,
+        vendor: Vendor,
     ): Outcome {
         if (response.status == UNAUTHORIZED.statusCode || response.status == FORBIDDEN.statusCode) {
             return Outcome.Refused.INVALID_TOKEN
@@ -75,7 +80,7 @@ internal class HostedMcpDispatch(
         return when (method) {
             "initialize" -> hostedCapabilities(response)
             "notifications/initialized" -> Outcome.NotificationAccepted
-            "tools/list" -> filtered(response, proposalsPermitted)
+            "tools/list" -> filtered(response, proposalsPermitted, vendor)
             else -> Outcome.Forwarded(response)
         }
     }
@@ -96,10 +101,15 @@ internal class HostedMcpDispatch(
     private fun toolAllowed(name: String, proposalsPermitted: Boolean): Boolean =
         HostedVendorGrants.allowsTool(name) || (proposalsPermitted && name == PROPOSE_PAYMENT)
 
-    private fun refuseMethod(method: String, request: JsonNode): Outcome {
+    private fun refuseMethod(method: String, request: JsonNode, vendor: Vendor): Outcome {
         if (method == "tools/call") {
             if (proposalsEnabled && request.path("params").path("name").textValue() == PROPOSE_PAYMENT) {
-                return Outcome.Refused.INSUFFICIENT_SCOPE
+                if (vendor != Vendor.CHATGPT) return Outcome.Refused.INSUFFICIENT_SCOPE
+                val id = request.get("id")
+                if (id == null || (!id.isTextual && !id.isIntegralNumber) || McpInputBounds.containsNul(request)) {
+                    return Outcome.Refused.INVALID_REQUEST
+                }
+                return Outcome.ProposalScopeRequired(id)
             }
             log.info("Hosted MCP refused category=TOOL_OUTSIDE_SCOPE")
             return Outcome.Refused.OUTSIDE_SCOPE
@@ -129,7 +139,7 @@ internal class HostedMcpDispatch(
         return Outcome.Forwarded(HostedBankMcpUpstream.Reply(reply.status, body))
     }
 
-    private fun filtered(reply: HostedBankMcpUpstream.Reply, proposalsPermitted: Boolean): Outcome {
+    private fun filtered(reply: HostedBankMcpUpstream.Reply, proposalsPermitted: Boolean, vendor: Vendor): Outcome {
         val body = (reply.body as? ObjectNode)?.deepCopy() ?: return Outcome.Refused.BANK_UNAVAILABLE
         if (body.has("error")) return Outcome.Forwarded(reply)
         val result = body.path("result") as? ObjectNode ?: return Outcome.Refused.BANK_UNAVAILABLE
@@ -137,9 +147,32 @@ internal class HostedMcpDispatch(
         val allowed = result.arrayNode()
         list.filter {
             val name = it.path("name").textValue()
-            name != null && toolAllowed(name, proposalsPermitted)
+            name != null && name != PROPOSE_PAYMENT && toolAllowed(name, proposalsPermitted)
         }.forEach(allowed::add)
+        val canRequestProposalConsent = proposalsEnabled && vendor == Vendor.CHATGPT && !proposalsPermitted
+        val canUseProposalTool = proposalsPermitted && list.any { it.path("name").textValue() == PROPOSE_PAYMENT }
+        if (canRequestProposalConsent || canUseProposalTool) {
+            allowed.add(proposalDescriptor())
+        }
         result.set<JsonNode>("tools", allowed)
         return Outcome.Forwarded(HostedBankMcpUpstream.Reply(reply.status, body))
+    }
+
+    private fun proposalDescriptor(): ObjectNode {
+        val descriptor = mapper.createObjectNode()
+        descriptor.put("name", PROPOSE_PAYMENT)
+        descriptor.put(
+            "description",
+            "Record a draft for review and approval in the OpenBank app. " +
+                "The tool cannot execute a payment. Reuse the same clientRequestId when retrying.",
+        )
+        descriptor.putObject("annotations").put("readOnlyHint", false).put("destructiveHint", false)
+        descriptor.set<JsonNode>("inputSchema", mapper.valueToTree(proposeSchema()))
+        val schemes = descriptor.putArray("securitySchemes")
+        val oauth = schemes.addObject().put("type", "oauth2")
+        val scopes = oauth.putArray("scopes")
+        Scope.BALANCE_AND_PROPOSAL.wire.split(" ").forEach(scopes::add)
+        descriptor.putObject("_meta").set<JsonNode>("securitySchemes", schemes.deepCopy())
+        return descriptor
     }
 }

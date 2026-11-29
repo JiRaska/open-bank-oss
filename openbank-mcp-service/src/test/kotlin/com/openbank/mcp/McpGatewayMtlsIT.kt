@@ -2,6 +2,7 @@
 // Copyright (c) OpenBank contributors. Licensed under the GNU Affero General Public License v3.0 only.
 package com.openbank.mcp
 
+import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.libs.testing.containers.PostgresTestResource
 import com.openbank.libs.testing.mtls.ProductionListenerKeys
 import com.openbank.mcp.infrastructure.customer.DpopTestProofs
@@ -94,7 +95,13 @@ class McpGatewayMtlsIT {
         val upstream = HostedBankMcpUpstream { _, _, _, _ ->
             error("unsupported and insufficient-scope requests must never reach the bank")
         }
-        val dispatch = HostedMcpDispatch(grants, mockk<HostedBankAccess>(), upstream, proposalsEnabled = true)
+        val dispatch = HostedMcpDispatch(
+            ObjectMapper(),
+            grants,
+            mockk<HostedBankAccess>(),
+            upstream,
+            proposalsEnabled = true,
+        )
         val runtime = mockk<HostedOAuthRuntimeProducer>()
         every { runtime.enabledVendors } returns setOf(Vendor.CHATGPT)
         every { runtime.dispatch } returns dispatch
@@ -117,11 +124,14 @@ class McpGatewayMtlsIT {
 
         val scope = HostedOAuthAdmission.Scope.BALANCE_AND_PROPOSAL.wire
         val resource = HostedOAuthAdmission.METADATA_URL
-        val challenge = """Bearer error="insufficient_scope", scope="$scope", resource_metadata="$resource""""
+        val challenge = """Bearer error="insufficient_scope", """ +
+            """error_description="Approve payment proposals in OpenBank", scope="$scope", resource_metadata="$resource""""
         mtls("gateway").header("Authorization", "Bearer $token").contentType("application/json")
             .body("""{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"propose_payment"}}""")
             .post("/customer/hosted-mcp")
-            .then().statusCode(403).header("WWW-Authenticate", equalTo(challenge))
+            .then().statusCode(200).header("Cache-Control", equalTo("no-store"))
+            .body("id", equalTo(4)).body("result.isError", equalTo(true))
+            .body("result._meta.'mcp/www_authenticate'[0]", equalTo(challenge))
     }
 
     private fun customerToken(sub: String, jkt: String): String {
