@@ -227,10 +227,7 @@ class GitHubProposalAdapterTest {
         ex.responseBody.use { it.write(bytes) }
     }
 
-    private fun configWithToken(
-        baseUrl: String,
-        token: Optional<String>,
-    ): FlakyTestHunterConfig = mockk {
+    private fun configWithToken(baseUrl: String, token: Optional<String>): FlakyTestHunterConfig = mockk {
         every { githubApiUrl() } returns baseUrl
         every { githubRepo() } returns "test-owner/test-repo"
         every { githubToken() } returns token
