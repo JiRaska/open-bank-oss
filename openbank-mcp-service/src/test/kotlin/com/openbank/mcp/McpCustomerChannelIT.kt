@@ -137,10 +137,25 @@ class McpCustomerChannelIT {
     }
 
     @Test
+    fun `hosted resource advertises proposal scope when enabled`() {
+        val runtime = mockk<HostedOAuthRuntimeProducer>()
+        every { runtime.enabledVendors } returns setOf(HostedOAuthAdmission.Vendor.CHATGPT)
+        every { runtime.proposalsEnabled } returns true
+        QuarkusMock.installMockForType(runtime, HostedOAuthRuntimeProducer::class.java)
+
+        GatewayTls.spec().get(HostedOAuthAdmission.METADATA_PATH).then().statusCode(200)
+            .body(
+                "scopes_supported",
+                equalTo(listOf(HostedOAuthAdmission.OUTER_SCOPE, HostedOAuthAdmission.PROPOSAL_SCOPE)),
+            )
+    }
+
+    @Test
     fun `enabled hosted resource advertises only facade and verifies opaque grant independently`() {
         val runtime = mockk<HostedOAuthRuntimeProducer>()
         val dispatch = mockk<HostedMcpDispatch>()
         every { runtime.enabledVendors } returns setOf(HostedOAuthAdmission.Vendor.CHATGPT)
+        every { runtime.proposalsEnabled } returns false
         every { runtime.dispatch } returns dispatch
         coEvery { dispatch.dispatch(any(), any(), null) } returns HostedMcpDispatch.Outcome.Refused.INVALID_TOKEN
         QuarkusMock.installMockForType(runtime, HostedOAuthRuntimeProducer::class.java)
