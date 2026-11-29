@@ -84,8 +84,11 @@ class GitHubProposalAdapter(private val config: FlakyTestHunterConfig) : GitHubP
                 if (!commitFile(finding.filePath, branch, title, amended, source.sha)) return@withContext null
                 openPr(branch, title, finding)
             }
-        } catch (ex: Exception) {
-            log.warnf("GitHub development PR failed for finding %s: %s", finding.id, ex.message)
+        } catch (failure: GitHubStageFailure) {
+            log.warnf("GitHub API request failed: stage=%s category=%s", failure.stage, failure.category)
+            null
+        } catch (_: Exception) {
+            log.warnf("GitHub development PR failed for finding %s", finding.id)
             null
         }
     }
@@ -106,8 +109,11 @@ class GitHubProposalAdapter(private val config: FlakyTestHunterConfig) : GitHubP
             withContext(Dispatchers.IO) {
                 GitHubTicketWriter(objectMapper, ::send).openOrReuse(finding, diagnosis)
             }
-        } catch (ex: Exception) {
-            log.warnf("GitHub tracking issue failed for finding %s: %s", finding.id, ex.message)
+        } catch (failure: GitHubStageFailure) {
+            log.warnf("GitHub API request failed: stage=%s category=%s", failure.stage, failure.category)
+            null
+        } catch (_: Exception) {
+            log.warnf("GitHub tracking issue failed for finding %s", finding.id)
             null
         }
     }
@@ -120,31 +126,35 @@ class GitHubProposalAdapter(private val config: FlakyTestHunterConfig) : GitHubP
     private val baseRef: WriterBaseRef get() = config.writerBaseRef()
 
     private fun getBaseSha(): String? {
-        val response = send("GET", "/git/ref/heads/${baseRef.ref}", null) ?: return null
+        val response = send("get_base_sha", "GET", "/git/ref/heads/${baseRef.ref}", null) ?: return null
         if (response.status !in OK_RANGE) return null
-        return objectMapper.readTree(response.bodyAsString()).path("object").path("sha").asText().takeIf {
-            it.isNotBlank()
+        return parseResponse("get_base_sha") {
+            objectMapper.readTree(response.bodyAsString()).path("object").path("sha").asText().takeIf {
+                it.isNotBlank()
+            }
         }
     }
 
     private fun getFile(path: String): SourceFile? {
-        val response = send("GET", "/contents/$path?ref=${baseRef.ref}", null) ?: return null
+        val response = send("get_file", "GET", "/contents/$path?ref=${baseRef.ref}", null) ?: return null
         if (response.status !in OK_RANGE) return null
-        val body = objectMapper.readTree(response.bodyAsString())
-        val sha = body.path("sha").asText()
-        // GitHub's JSON parser returns actual line breaks from its line-wrapped Base64 content.
-        // Strip only those separators; the strict decoder must still reject other whitespace or junk.
-        val encoded = body.path("content").asText().replace("\r", "").replace("\n", "")
-        if (sha.isBlank() || encoded.isBlank()) return null
-        return SourceFile(
-            content = String(Base64.getDecoder().decode(encoded)),
-            sha = sha,
-        )
+        return parseResponse("get_file") {
+            val body = objectMapper.readTree(response.bodyAsString())
+            val sha = body.path("sha").asText()
+            // GitHub's JSON parser returns actual line breaks from its line-wrapped Base64 content.
+            // Strip only those separators; the strict decoder must still reject other whitespace or junk.
+            val encoded = body.path("content").asText().replace("\r", "").replace("\n", "")
+            if (sha.isBlank() || encoded.isBlank()) return@parseResponse null
+            SourceFile(
+                content = String(Base64.getDecoder().decode(encoded)),
+                sha = sha,
+            )
+        }
     }
 
     private fun createBranch(branch: String, sha: String): Boolean {
         val request = objectMapper.writeValueAsString(mapOf("ref" to "refs/heads/$branch", "sha" to sha))
-        val response = send("POST", "/git/refs", request)
+        val response = send("create_branch", "POST", "/git/refs", request)
         return response != null && response.status in OK_RANGE
     }
 
@@ -157,7 +167,7 @@ class GitHubProposalAdapter(private val config: FlakyTestHunterConfig) : GitHubP
                 "sha" to sha,
             ),
         )
-        val response = send("PUT", "/contents/$path", request)
+        val response = send("commit_file", "PUT", "/contents/$path", request)
         return response != null && response.status in OK_RANGE
     }
 
@@ -179,9 +189,11 @@ class GitHubProposalAdapter(private val config: FlakyTestHunterConfig) : GitHubP
                 "body" to body,
             ),
         )
-        val response = send("POST", "/pulls", request) ?: return null
+        val response = send("open_pr", "POST", "/pulls", request) ?: return null
         if (response.status !in OK_RANGE) return null
-        return objectMapper.readTree(response.bodyAsString()).path("html_url").asText().takeIf { it.isNotBlank() }
+        return parseResponse("open_pr") {
+            objectMapper.readTree(response.bodyAsString()).path("html_url").asText().takeIf { it.isNotBlank() }
+        }
     }
 
     /** A qualification PR must never read as an organic repair of `main` in the evidence trail. */
@@ -192,7 +204,8 @@ class GitHubProposalAdapter(private val config: FlakyTestHunterConfig) : GitHubP
             "prove the live writer path (ADR-0031 D9 amendment 2026-11-14). It is not a repair of `main`."
     }
 
-    private fun send(method: String, path: String, body: String?): EgressResponse? {
+    @Suppress("TooGenericExceptionCaught")
+    private fun send(stage: String, method: String, path: String, body: String?): EgressResponse? {
         val request = EgressRequest(
             method = method,
             url = "${config.githubApiUrl().trimEnd('/')}/repos/${config.githubRepo()}$path",
@@ -205,7 +218,16 @@ class GitHubProposalAdapter(private val config: FlakyTestHunterConfig) : GitHubP
             ),
             body = body?.toByteArray(Charsets.UTF_8),
         )
-        return http.send(request)
+        val response = try {
+            http.send(request)
+        } catch (_: Exception) {
+            throw GitHubStageFailure(stage, "transport")
+        }
+        if (response.status !in OK_RANGE) {
+            // Deliberately no URL, headers, request/response bodies or exception text: stage + status suffice.
+            log.warnf("GitHub API request failed: stage=%s status=%d", stage, response.status)
+        }
+        return response
     }
 
     private data class SourceFile(val content: String, val sha: String)
@@ -218,13 +240,22 @@ class GitHubProposalAdapter(private val config: FlakyTestHunterConfig) : GitHubP
     }
 }
 
+private class GitHubStageFailure(val stage: String, val category: String) : RuntimeException()
+
+@Suppress("TooGenericExceptionCaught")
+private fun <T> parseResponse(stage: String, block: () -> T): T = try {
+    block()
+} catch (_: Exception) {
+    throw GitHubStageFailure(stage, "invalid_response")
+}
+
 /**
  * Reuses an open issue with the same finding marker or creates a labelled tracking issue.
  * Shares [GitHubProposalAdapter]'s allow-listed, token-bearing HTTP transport.
  */
 internal class GitHubTicketWriter(
     private val objectMapper: ObjectMapper,
-    private val send: (method: String, path: String, body: String?) -> EgressResponse?,
+    private val send: (stage: String, method: String, path: String, body: String?) -> EgressResponse?,
 ) {
     fun openOrReuse(finding: FlakyTestFinding, diagnosis: String): String? {
         val key = FindingKeys.of(finding)
@@ -248,9 +279,9 @@ internal class GitHubTicketWriter(
     private fun lookup(key: String): Lookup {
         val marker = FindingKeys.marker(key)
         for (page in 1..MAX_PAGES) {
-            val response = send("GET", "/issues?state=open&per_page=$PAGE_SIZE&page=$page", null)
+            val response = send("ticket_lookup", "GET", "/issues?state=open&per_page=$PAGE_SIZE&page=$page", null)
             if (response == null || response.status !in OK_RANGE) return Lookup.Unreadable
-            val issues = objectMapper.readTree(response.bodyAsString())
+            val issues = parseResponse("ticket_lookup") { objectMapper.readTree(response.bodyAsString()) }
             if (issues == null || !issues.isArray) return Lookup.Unreadable
             for (issue in issues.asSequence().filterNot { it.has("pull_request") }) {
                 val body = issue.path("body")
@@ -269,9 +300,11 @@ internal class GitHubTicketWriter(
         val request = objectMapper.writeValueAsString(
             mapOf("title" to title, "body" to body(finding, diagnosis, key), "labels" to listOf(TICKET_LABEL)),
         )
-        val response = send("POST", "/issues", request) ?: return null
+        val response = send("ticket_create", "POST", "/issues", request) ?: return null
         if (response.status !in OK_RANGE) return null
-        return objectMapper.readTree(response.bodyAsString()).path("html_url").asText().takeIf { it.isNotBlank() }
+        return parseResponse("ticket_create") {
+            objectMapper.readTree(response.bodyAsString()).path("html_url").asText().takeIf { it.isNotBlank() }
+        }
     }
 
     /**

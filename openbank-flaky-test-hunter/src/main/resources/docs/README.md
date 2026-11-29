@@ -24,6 +24,10 @@ The proposal adapter uses `SafeHttpClient` for its configurable GitHub API URL. 
 
 Every request identifies the application with `User-Agent: openbank-flaky-test-hunter`. GitHub requires this header for reads as well as writes; a valid credential alone does not prevent a missing-header rejection.
 
+A non-2xx GitHub response produces one fixed diagnostic containing only the failed operation stage and numeric HTTP status. The stages distinguish file and base-ref reads, branch and file writes, PR creation, and ticket lookup or creation. The log deliberately excludes URLs, headers, credentials, request and response bodies, and exception text, so an authentication or permission failure is diagnosable without exposing the token or finding content.
+
+`openbank-infra/scripts/seed-flaky-test-hunter-github-token.sh` accepts a repository-scoped fine-grained PAT with Contents, Pull requests, and Issues write permissions. Issues access covers both the complete open-issue duplicate lookup and creation of the human-ticket fallback. After seeding, verify that the ExternalSecret refreshed and restart or otherwise recreate the writer pod so it reads the new value before another operator run.
+
 ## PR-path policy gate (ADR-0031 phase 3)
 
 Before any GitHub write — branch creation included — every PR-opening disposition passes `PrPathPolicyGate` in `DiagnoseAndProposeActivityImpl`. Two deny-by-default layers:
@@ -71,6 +75,14 @@ audit, and deployment attestation for both AI services cross-checked against dep
 Enabling the switch or passing local tests alone does not supply those runtime proofs.
 
 Audit: one AI-attributed event per disposition (`actorType=AI_AGENT`) — `agent.github.pr_open` for every attempted PR path, including denials, and `flaky-test-hunter.github.ticket_opened` when no fix enters the PR path. The event carries `policy_decision` (ALLOW only when the gate allowed **and** the PR was actually opened), `policy_blocked`, `policy_denial_reason`, the evaluated `tool`/`resource`/`pr_branch`, `pr_url` for an opened PR, and `proposal_url` for the selected PR or ticket. A refusal is as auditable as an opened PR; a blocked mechanical fix (`policy_blocked: true`) is distinguishable from a finding that had no fix at all.
+
+### Durable audit handoff
+
+`DurableFlakyTestAuditPublisher` replaces the log-only fallback. Publishing returns only after PostgreSQL acknowledges a row in `flakytest_audit_outbox`, including the complete operation payload and fixed AI-audit envelope. Loki still receives operational logs, but Loki is not the evidentiary audit store and a log line is not proof of an `audit_entries` row.
+
+`FlakyTestAuditOutboxDispatcher` sends unpublished rows to `openbank.agent.audit.events` and marks them published only after Kafka acknowledgement. A failed send retains the row and records `last_error`; consumers deduplicate redelivery by `eventId`. `FLAKY_TEST_HUNTER_AUDIT_KAFKA_ENABLED=false` stops dispatch for rollback without discarding unsent evidence. Dropping the table is a destructive final rollback: export unpublished rows first. The producer wire contract is `openbank-contracts/openbank-flaky-test-hunter/asyncapi.yaml`; mTLS and its topic-only Write/Describe ACL are declared in GitOps.
+
+`DurableFlakyTestAuditPublisherTest` covers payload preservation, Kafka failure retention and disabled transport. `FlakyTestAuditOutboxHeartbeatTest` distinguishes an empty successful poll from a failed send. `FlakyTestAuditOutboxIT` boots CDI against PostgreSQL and verifies durable persistence and the no-reclaim invariant for published rows.
 
 ## Input and dispositions
 
