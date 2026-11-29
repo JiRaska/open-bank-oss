@@ -150,7 +150,13 @@ def self_test() -> int:
             ["git", "rev-parse", "HEAD"], cwd=REPO, check=True,
             capture_output=True, text=True,
         ).stdout.strip()
-        shutil.copytree(REPO / "openbank-infra" / "gitops", work / "openbank-infra" / "gitops")
+        # The network-policy generator atomically replaces its YAML through a sibling
+        # temporary file. That scratch file can disappear while copytree is scanning.
+        shutil.copytree(
+            REPO / "openbank-infra" / "gitops",
+            work / "openbank-infra" / "gitops",
+            ignore=shutil.ignore_patterns(".network-policies-*.tmp"),
+        )
 
         # Each collector run costs tens of seconds, so every result below is reused: two
         # runs establish agreement, two prove a build copy changes nothing, and one more
