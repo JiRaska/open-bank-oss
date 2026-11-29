@@ -32,6 +32,7 @@ class McpProposalApprovalTest {
     private val party = UUID.randomUUID()
     private val account = UUID.randomUUID()
     private val id = UUID.randomUUID()
+    private val proposalUrl = "http://delegation/api/v1/payment-proposals/native/$id?partyId=$party"
     private val now: Instant = Instant.parse("2026-11-19T10:00:00Z")
     private val clock: Clock = Clock.fixed(now, ZoneOffset.UTC)
 
@@ -95,7 +96,7 @@ class McpProposalApprovalTest {
         storeApprove: Int = 200,
         paymentStatus: Int = 201,
     ): UpstreamClient = mockk<UpstreamClient>(relaxed = true).also { up ->
-        every { up.get(match { it.contains("/payment-proposals/native/$id") }, any()) } returns Response.ok(proposal).build()
+        every { up.get(proposalUrl, any()) } returns Response.ok(proposal).build()
         every { up.get(match { it.contains("/accounts/$account") }, any()) } returns
             Response.ok("""{"id":"$account","partyId":"$party","accountNumber":"$CZ"}""").build()
         every { up.get(match { it.contains("/parties/") }, any()) } returns Response.ok("""{"legalName":"C"}""").build()
@@ -139,13 +140,13 @@ class McpProposalApprovalTest {
         assertThat(consume.captured).contains("\"approvalRequestId\":\"mcp-proposal:$id\"")
         assertThat(consume.captured).contains("\"payloadSha256\":\"${hash()}\"")
         assertThat(idem.captured).isEqualTo("mcp-proposal-$id")
-        verify { up.get("http://delegation/api/v1/payment-proposals/native/$id?partyId=$party", party.toString()) }
+        verify { up.get(proposalUrl, party.toString()) }
     }
 
     @Test
     fun `a store outage on the read is 503, not proposal-not-found`() {
         val up = upstream()
-        every { up.get(match { it.contains("/payment-proposals/native/$id") }, any()) } returns Response.status(502).build()
+        every { up.get(proposalUrl, any()) } returns Response.status(502).build()
         assertThat(resource(up).approveMcpProposal(id, body(), SCA).status).isEqualTo(503)
         verify(exactly = 0) { up.post(match { it.contains("/sca/challenges/") }, any(), any()) }
         paymentPosts(up, 0)
@@ -206,7 +207,7 @@ class McpProposalApprovalTest {
     @Test
     fun `another party's proposal is not found`() {
         val up = upstream()
-        every { up.get(match { it.contains("/payment-proposals/native/$id") }, any()) } returns Response.status(404).build()
+        every { up.get(proposalUrl, any()) } returns Response.status(404).build()
         assertThat(resource(up).approveMcpProposal(id, body(), SCA).status).isEqualTo(404)
     }
 
