@@ -411,6 +411,7 @@ out of it (they are path-scoped, not less important — several are live-inciden
   subject, `unless on(...)` the set derived from real `up`, so absence is a positive series. Derive
   the constant series from the manifests and generate the rule — a hand-kept expected-list is the
   same defect one layer up (`check-cnpg-scrape-coverage.py`, #7220).
+- **A PromQL grouping label written only into a promtool fixture is not a production contract.** `sum by (service, ...)` drops the label when scraping never created it and silently merges different workloads; propagate `app.kubernetes.io/name` to `service` in the fleet PodMonitor and keep the enforced relabeling check, rather than letting a hand-labelled fixture prove arithmetic against an identity the raw series cannot have.
 - **Two promtool traps that make a unit test pass while measuring nothing.** Both were live in the
   first draft of `openbank-infra/tests/promtool/postgres_threshold_alerts_test.yaml`:
   - **`time()` starts at the unix epoch.** A sentinel-zero guard (`... and metric > 0`, which
