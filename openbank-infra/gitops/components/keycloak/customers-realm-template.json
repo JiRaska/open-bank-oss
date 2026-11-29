@@ -1075,6 +1075,7 @@
       "protocol": "openid-connect",
       "attributes": {
         "include.in.token.scope": "false",
+        "include.in.openid.provider.metadata": "false",
         "display.on.consent.screen": "false"
       }
     },

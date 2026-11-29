@@ -442,7 +442,9 @@ def check_hosted_scope(decl: dict, realm: dict) -> list[str]:
     if (actual != expected or len(scopes) != bool(expected)
             or any(HOSTED_READ_SCOPE in (client.get("defaultClientScopes") or []) for client in realm.get("clients", []))
             or any(scope.get("protocol") != "openid-connect" or scope.get("attributes") != {
-                "include.in.token.scope": "false", "display.on.consent.screen": "false",
+                "include.in.token.scope": "false",
+                "include.in.openid.provider.metadata": "false",
+                "display.on.consent.screen": "false",
             } or scope.get("protocolMappers") for scope in scopes)):
         return ["hosted read scope must be optional and mapper-free, assigned only to bank-hosted profiles"]
     return []

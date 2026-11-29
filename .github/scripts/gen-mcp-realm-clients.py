@@ -428,7 +428,11 @@ def render(template: dict, decl: dict, base: Path) -> dict:
                 "name": HOSTED_READ_SCOPE,
                 "description": "Internal immutable 90-day hosted balance consent",
                 "protocol": "openid-connect",
-                "attributes": {"include.in.token.scope": "false", "display.on.consent.screen": "false"},
+                "attributes": {
+                    "include.in.token.scope": "false",
+                    "include.in.openid.provider.metadata": "false",
+                    "display.on.consent.screen": "false",
+                },
             },
         ])
     out["clientScopes"] = [

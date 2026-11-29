@@ -1330,6 +1330,9 @@ class McpAbsoluteHostedAdmission(McpNativeEnrollmentAdmission):
     ABSOLUTE = True
 
     def test_hosted_refresh_survives_logout_and_has_absolute_expiry(self):
+        discovery = Browser(self.origin, self.browser_tls).request("GET", self.iss + "/.well-known/openid-configuration")
+        self.assertEqual(discovery.status, 200)
+        self.assertNotIn(HOSTED_SCOPE, discovery.json()["scopes_supported"])
         _, tokens = self.native_approval(f"openid {HOSTED_SCOPE}")
         access = claims(tokens["access_token"])
         refresh = tokens["refresh_token"]
