@@ -640,6 +640,13 @@ The private HTTPS listener admits only Customer Edge workload pods for the new a
 
 ### Hosted MCP proposal admission
 
+In account selection, the bank-hosted ChatGPT and Claude client IDs require the explicit
+`mcp:payment:propose` authorization scope before Delegation stores any proposal capability.
+A DPoP thumbprint binds the OAuth request to its key. Hosted clients also use DPoP, so the
+thumbprint cannot substitute for proposal consent. Delegation checks the stored OAuth context
+before ownership checks or writes, and Keycloak independently checks the selected capabilities
+against that context before attesting the selection.
+
 The hosted create route is restricted to the same verified MCP service principal as the DPoP
 create route. A separate request shape requires an exact connection ID and carries no DPoP
 thumbprint. Delegation resolves the active hosted grant by party, bank client, connection and
