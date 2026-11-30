@@ -122,6 +122,8 @@ spec:
               value: http://consent-service.consent.svc:8106
             - name: KEYCLOAK_URL
               value: http://keycloak.iam.svc:8080
+            - name: QUARKUS_OIDC_TOKEN_SIGNATURE_ALGORITHM
+              value: ES256
             # optional:true — see check-oidc-client-secret-wiring.py's OPTIONAL_TRUE_PENDING_LIVE_CHECK.
             - name: OIDC_CLIENT_SECRET
               valueFrom:

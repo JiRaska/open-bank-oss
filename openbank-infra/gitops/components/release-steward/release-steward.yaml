@@ -47,6 +47,8 @@ spec:
           env:
             - name: QUARKUS_OIDC_AUTH_SERVER_URL
               value: http://keycloak.iam.svc:8080/realms/openbank
+            - name: QUARKUS_OIDC_TOKEN_SIGNATURE_ALGORITHM
+              value: ES256
             - name: QUARKUS_DATASOURCE_REACTIVE_URL
               value: postgresql://releasesteward-db-rw.release-steward.svc:5432/openbank_releasesteward
             - name: QUARKUS_DATASOURCE_JDBC_URL

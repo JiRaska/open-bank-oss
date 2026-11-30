@@ -43,6 +43,9 @@ quarkus:
       client-id: openbank-balance-service
       token:
         audience: openbank-balance-service
+        # ADR-0391: the same switch as the default tenant. Unset (empty) accepts any algorithm the
+        # realm JWKS supports; gitops sets ES256 once the customers realm signs with it.
+        signature-algorithm: ${QUARKUS_OIDC_TOKEN_SIGNATURE_ALGORITHM:}
 
   oidc-client:
     mcp-balance-reader:

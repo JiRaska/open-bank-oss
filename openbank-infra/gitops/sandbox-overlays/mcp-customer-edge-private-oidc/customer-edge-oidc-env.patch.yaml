@@ -18,6 +18,8 @@ spec:
               name: customer-edge-mcp-oidc-origins
               key: discovery-url
           value: null
+        - name: QUARKUS_OIDC_TOKEN_SIGNATURE_ALGORITHM
+          value: ES256
         - name: QUARKUS_OIDC_TOKEN_ISSUER
           valueFrom:
             secretKeyRef:
