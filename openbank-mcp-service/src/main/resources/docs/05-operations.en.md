@@ -449,7 +449,9 @@ selector separately from account-detail listing. Each balance read still require
 
 The hosted facade defaults to balance-only. The proposal feature can advertise
 `mcp:payment:propose` only when explicitly enabled and the bank-owned clients support the
-matching optional scope. Protected-resource discovery advertises both scopes when proposals are enabled. A read-only
+matching optional scope. Protected-resource discovery and the initial HTTP OAuth challenge advertise both
+scopes when proposals are enabled. The challenge advertises only the balance scope when proposals are
+disabled. A read-only
 token that attempts a proposal receives an insufficient-scope challenge. Enabling it requires the
 mobile consent journey and the internal proposal store controls. The outer authorization must explicitly request the new scope and
 the activated bank grant must already permit proposals on a selected account. Existing
