@@ -54,23 +54,28 @@ data:
     bao secrets enable -path="${PKI_PATH}" pki 2>/dev/null || true
     bao secrets tune -max-lease-ttl=87600h "${PKI_PATH}" >/dev/null
 
-    # Generate the internal root CA ONCE. Re-running root/generate mints a NEW CA and would
-    # invalidate the trust chain of every previously-signed document — guard on the existing CA.
-    if ! bao read "${PKI_PATH}/cert/ca" >/dev/null 2>&1; then
-      echo "[openbao-document-signing] generating document-signing root CA ..."
+    # Generate each root CA ONCE. Re-running root/generate mints a NEW CA, so every generation is
+    # guarded on its issuer name. The original RSA-2048 root (`document-signing-root`) is kept, never
+    # deleted: documents signed under it embed its chain and must keep verifying. New signing acts
+    # issue from the ECDSA P-256 root (`document-signing-root-ec`, ADR-0391), which is made the
+    # mount's DEFAULT issuer so `issue/client-signing` and `cert/ca` both resolve to it.
+    if ! bao read "${PKI_PATH}/issuer/document-signing-root-ec" >/dev/null 2>&1; then
+      echo "[openbao-document-signing] generating ECDSA P-256 document-signing root CA ..."
       bao write -field=certificate "${PKI_PATH}/root/generate/internal" \
-        common_name="OpenBank Document Signing CA" \
-        issuer_name="document-signing-root" \
-        key_type="rsa" \
-        key_bits=2048 \
+        common_name="OpenBank Document Signing CA (ECDSA)" \
+        issuer_name="document-signing-root-ec" \
+        key_type="ec" \
+        key_bits=256 \
         ttl=87600h >/dev/null
     else
-      echo "[openbao-document-signing] document-signing root CA already present — keeping it."
+      echo "[openbao-document-signing] ECDSA document-signing root CA already present — keeping it."
     fi
+    bao write "${PKI_PATH}/config/issuers" default="document-signing-root-ec" >/dev/null
 
     # Per-signing-act issuing role. CN = the signer's partyRef (allow_any_name=true — unlike
     # pki-agent's fixed charter allow-list, a customer partyRef isn't knowable in advance).
-    # RSA to match the PAdES/CMS signing algorithm (SHA256withRSA) PadesSigning already uses.
+    # ECDSA P-256, matching the root it issues from. PadesSigning derives the CMS signature
+    # algorithm from the key type (SHA256withECDSA here), so no paired code change is needed.
     # key_usage carries digital-signature + non-repudiation intent, not TLS auth (no
     # server/client_flag). Short max TTL bounds a compromised issuance to minutes; no_store
     # keeps ephemeral certs out of OpenBao storage entirely.
@@ -81,8 +86,9 @@ data:
       server_flag=false \
       client_flag=false \
       key_usage="DigitalSignature,ContentCommitment" \
-      key_type="rsa" \
-      key_bits=2048 \
+      key_type="ec" \
+      key_bits=256 \
+      issuer_ref="document-signing-root-ec" \
       ttl="300s" \
       max_ttl="300s" \
       no_store=true

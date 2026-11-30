@@ -11,13 +11,24 @@ import org.apache.pdfbox.text.PDFTextStripper
 import org.assertj.core.api.Assertions.assertThat
 import org.bouncycastle.asn1.ASN1InputStream
 import org.bouncycastle.asn1.cms.ContentInfo
+import org.bouncycastle.asn1.x500.X500Name
 import org.bouncycastle.cert.X509CertificateHolder
+import org.bouncycastle.cert.jcajce.JcaX509CertificateConverter
+import org.bouncycastle.cert.jcajce.JcaX509v3CertificateBuilder
 import org.bouncycastle.cms.CMSProcessableByteArray
 import org.bouncycastle.cms.CMSSignedData
 import org.bouncycastle.cms.jcajce.JcaSimpleSignerInfoVerifierBuilder
+import org.bouncycastle.operator.jcajce.JcaContentSignerBuilder
 import org.bouncycastle.util.Selector
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.assertThrows
 import java.io.ByteArrayOutputStream
+import java.math.BigInteger
+import java.security.KeyPairGenerator
+import java.security.interfaces.ECPublicKey
+import java.time.Duration
+import java.time.Instant
+import java.util.Date
 
 /**
  * Real cryptographic coverage for the mechanics both signature layers share (ADR-0162 D4
@@ -125,6 +136,71 @@ class PadesSigningTest {
         assertThat(PadesSigning.hasSignatureNamed(pdf, "party-1")).isFalse()
     }
 
+    @Test
+    fun `the ephemeral identity is ECDSA P-256 and signs with ecdsa-with-SHA256`() {
+        val identity = PadesSigning.generateEphemeralIdentity("EC Signer")
+        assertThat(identity.privateKey.algorithm).isIn("EC", "ECDSA")
+        val curve = (identity.certificate.publicKey as ECPublicKey).params.curve.field.fieldSize
+        assertThat(curve).isEqualTo(256)
+
+        val signed = PadesSigning.applySignature(blankPdf(), identity, "EC Signer", "ec")
+        val signature = Loader.loadPDF(signed).use { it.signatureDictionaries.single() }
+        val contents = signature.getContents(signed)
+        assertThat(verifies(contents, signature.getSignedContent(signed))).isTrue()
+        assertThat(encryptionAlgorithm(contents)).isEqualTo(ECDSA_WITH_SHA256)
+    }
+
+    @Test
+    fun `an existing RSA seal keystore still signs and verifies with SHA256withRSA`() {
+        val rsa = rsaIdentity("Legacy RSA Seal")
+        val signed = PadesSigning.applySignature(blankPdf(), rsa, "Legacy RSA Seal", "rsa")
+        val signature = Loader.loadPDF(signed).use { it.signatureDictionaries.single() }
+        val contents = signature.getContents(signed)
+        assertThat(verifies(contents, signature.getSignedContent(signed))).isTrue()
+        assertThat(encryptionAlgorithm(contents)).isIn(RSA_ENCRYPTION, SHA256_WITH_RSA)
+    }
+
+    @Test
+    fun `an ECDSA client signature layered under an RSA seal both verify`() {
+        val client = PadesSigning.applySignature(
+            blankPdf(),
+            PadesSigning.generateEphemeralIdentity("party-ec"),
+            "party-ec",
+            "client",
+        )
+        val sealed = PadesSigning.applySignature(client, rsaIdentity("Bank Seal"), "Bank Seal", "seal")
+        val signatures = Loader.loadPDF(sealed).use { it.signatureDictionaries }
+        assertThat(signatures).hasSize(2)
+        signatures.forEach { assertThat(verifies(it.getContents(sealed), it.getSignedContent(sealed))).isTrue() }
+    }
+
+    @Test
+    fun `a signing key of an unsupported algorithm is refused rather than mis-signed`() {
+        val dsa = KeyPairGenerator.getInstance("DSA").apply { initialize(2048) }.generateKeyPair()
+        assertThrows<IllegalArgumentException> { PadesSigning.signatureAlgorithm(dsa.private) }
+    }
+
+    private fun encryptionAlgorithm(cmsBytes: ByteArray): String {
+        val contentInfo = ASN1InputStream(cmsBytes).use { ContentInfo.getInstance(it.readObject()) }
+        return CMSSignedData(contentInfo).signerInfos.signers.first().encryptionAlgOID
+    }
+
+    private fun rsaIdentity(commonName: String): SigningIdentity {
+        val keyPair = KeyPairGenerator.getInstance("RSA").apply { initialize(2048) }.generateKeyPair()
+        val now = Instant.now()
+        val subject = X500Name("CN=$commonName, O=OpenBank")
+        val holder = JcaX509v3CertificateBuilder(
+            subject,
+            BigInteger.valueOf(now.toEpochMilli()),
+            Date.from(now.minus(Duration.ofMinutes(5))),
+            Date.from(now.plus(Duration.ofDays(1))),
+            subject,
+            keyPair.public,
+        ).build(JcaContentSignerBuilder("SHA256withRSA").build(keyPair.private))
+        val certificate = JcaX509CertificateConverter().getCertificate(holder)
+        return SigningIdentity(keyPair.private, certificate, listOf(certificate))
+    }
+
     /**
      * Verifies a detached CMS/PKCS7 signature against the certificate embedded in it.
      *
@@ -149,5 +225,11 @@ class PadesSigningTest {
             document.save(output)
             return output.toByteArray()
         }
+    }
+
+    private companion object {
+        const val ECDSA_WITH_SHA256 = "1.2.840.10045.4.3.2"
+        const val RSA_ENCRYPTION = "1.2.840.113549.1.1.1"
+        const val SHA256_WITH_RSA = "1.2.840.113549.1.1.11"
     }
 }
