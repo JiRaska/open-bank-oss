@@ -42,7 +42,7 @@ carries a second URL, name or icon.
 ```
 python3 integrations/assistant-plugins/scripts/generate.py --check   # packages/ == listing.json render
 python3 integrations/assistant-plugins/scripts/check.py              # drift + structure, exit 1 on finding
-python3 integrations/assistant-plugins/scripts/check.py --selftest   # 22 sabotage cases + ablation
+python3 integrations/assistant-plugins/scripts/check.py --selftest   # mutation checks and ablation
 python3 integrations/assistant-plugins/scripts/check.py --release    # also fails on placeholders, no route,
                                                                       # and unmet ADR delivery checks
 claude plugin validate integrations/assistant-plugins/packages/claude-code-plugin
@@ -74,10 +74,8 @@ claude plugin validate integrations/assistant-plugins/packages
   structurally, with the limits cited inline. For Claude Code, `claude plugin validate` is the
   vendor's own validator. It was run against both directories, and also against a deliberately
   broken `url`, which it rejected.
-- **Not a CI gate.** The check runs only as a script today. Registering it would need a
-  `gates.yaml` declaration plus a budget and a known-positive under `.github/CLAUDE.md`'s rules,
-  and it protects nothing that ships until the channel has a route. Register it in the slice that
-  creates the route.
+- The `assistant-plugin-packages` CI gate checks generated packages and runs the mutation tests.
+  The hosted dispatch test also compares tools returned under read and proposal grants to the package profile.
 
 ## Admission: which path the bank supports (ADR-0385 D1, proposed)
 
@@ -90,12 +88,14 @@ The bank admits only two kinds of client:
 - a **Tier L** local client that uses **DPoP**, with a loopback redirect on `127.0.0.1` or
   `[::1]`. `localhost` is not accepted.
 
-The hosted ChatGPT package (version 0.1.3) uses `https://mcp.open-bank.tech/customer/hosted-mcp`.
+The hosted ChatGPT package (version 0.1.4) uses `https://mcp.open-bank.tech/customer/hosted-mcp`.
 The server's protected-resource metadata advertises the hosted OAuth issuer at
 `https://mcp.open-bank.tech/oauth/hosted`. The ChatGPT manifest relies on discovery
 for OAuth and carries no credentials. The Codex overlay uses the shared customer server. The hosted ChatGPT sandbox
-supports listing connected accounts and reading balances. Release requires the
-recorded vendor end-to-end checks.
+can list shared accounts and read balances under the read grant. With hosted proposals enabled,
+ChatGPT can request the additional `mcp:payment:propose` scope. Drafting a payment requires that
+scope and proposal permission on the source account. The customer reviews the proposal and signs
+in the OpenBank app before funds move. Directory release requires recorded vendor checks.
 
 Dynamic client registration is off. **Pre-registration is the default.** CIMD is used only if
 ADR-0385 D7 item 9 shows that Keycloak 26.8.1 supports it, and then only from an allowlisted
@@ -188,8 +188,9 @@ From ADR-0383 and ADR-0385. Each one must be live before a single step below can
   - **prompt-injected exfiltration** of what the D4 defaults allow (90 days of transactions,
     50 per page, 12 months of statements in the ADR's target design).
 - **What these packages do NOT provide:** they carry no credentials and no client identity. A
-  listing is a discovery and anti-typosquatting control. It is not an authorisation control. Every
-  control above is server-side and not built yet.
+  listing provides discovery and helps prevent typosquatting. At runtime the bank checks client
+  admission, the customer's grants and payment approval. Directory qualification is tracked in
+  the release checks in `listing.json`.
 
 ## Owner-only steps
 
