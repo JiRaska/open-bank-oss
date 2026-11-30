@@ -51,7 +51,7 @@ quarkus:
         issuer: ${mcp.customer.issuer}
         # RFC 9449: customer tokens arrive as `Authorization: DPoP <token>`.
         authorization-scheme: DPoP
-        # ADR-0391: the same switch as the default tenant (gitops sets ES256 once the customers
+        # #17700: the same switch as the default tenant (gitops sets ES256 once the customers
         # realm signs with it). `customers-hosted` is deliberately NOT pinned: the bank-hosted
         # clients still receive RS256 access tokens until HostedBankCustody holds EC pins.
         signature-algorithm: ${QUARKUS_OIDC_TOKEN_SIGNATURE_ALGORITHM:}

@@ -303,3 +303,7 @@ services that already receive the same data from the other rails.
 - Screening is name-based (ADR-0032 scope note); aliases, country and date of birth are not sent.
 
 **Rollback.** Revert the commit. The gate disappears and collections release un-screened again.
+
+## 2026-12-01 — Resource server pins the Keycloak token signature algorithm (#17700)
+
+**Spoofing.** Quarkus OIDC selects the verification key by `kid` and, unless told otherwise, accepts any algorithm that key supports. While a realm still publishes its RSA key, an RS256 token therefore keeps verifying after the realm default moves to ES256 — so a party able to forge RSA signatures could still mint a token this service accepts. The deployment now sets `QUARKUS_OIDC_TOKEN_SIGNATURE_ALGORITHM=ES256`, and the verifier refuses every token not signed with ES256. No new endpoint, caller, privilege, credential or event. **Availability:** a pinned verifier rejects RS256 tokens outright, so this is deployed only after both realms issue ES256 (`keycloak-es256-cutover.sh verify`). Rollback: unset the variable on the deployment.

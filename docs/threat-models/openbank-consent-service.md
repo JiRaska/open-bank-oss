@@ -281,3 +281,7 @@ on that persistence detail.
 Tests: `ConsentTest` (no list, empty list, listed), `ConsentWithoutAccountListIT` (real HTTP and
 Postgres: a consent created without a list is not covered for an own or a foreign IBAN; an explicit
 list covers its member).
+
+## 2026-12-01 — Resource server pins the Keycloak token signature algorithm (#17700)
+
+**Spoofing.** Quarkus OIDC selects the verification key by `kid` and, unless told otherwise, accepts any algorithm that key supports. While a realm still publishes its RSA key, an RS256 token therefore keeps verifying after the realm default moves to ES256 — so a party able to forge RSA signatures could still mint a token this service accepts. The deployment now sets `QUARKUS_OIDC_TOKEN_SIGNATURE_ALGORITHM=ES256`, and the verifier refuses every token not signed with ES256. No new endpoint, caller, privilege, credential or event. **Availability:** a pinned verifier rejects RS256 tokens outright, so this is deployed only after both realms issue ES256 (`keycloak-es256-cutover.sh verify`). Rollback: unset the variable on the deployment.
