@@ -467,7 +467,7 @@ The bank proposal contract continues to validate all business arguments.
 
 To draft a transfer between the customer's own accounts, pass the source and destination account IDs returned by account discovery. The proposal tool returns a pending draft. The customer reviews and signs it in OpenBank.
 
-Account discovery returns the bank's account type only for accounts the customer shared with account details permission. A balance-only share still returns the selector and its allowed balance tool.
+Account discovery returns the bank's account type only for accounts the customer shared with account details permission. A balance-only share still returns the selector and its allowed balance tool. A verified IBAN and its BBAN are included only in account discovery under that same explicit consent.
 
 ### Independent hosted balance consent
 

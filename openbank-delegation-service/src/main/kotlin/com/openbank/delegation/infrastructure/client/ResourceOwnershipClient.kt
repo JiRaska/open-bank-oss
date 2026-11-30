@@ -27,7 +27,12 @@ import org.eclipse.microprofile.rest.client.inject.RestClient
 import java.util.UUID
 
 @JsonIgnoreProperties(ignoreUnknown = true)
-data class AccountOwnerResponse(val id: UUID, val partyId: UUID, val accountType: String? = null)
+data class AccountOwnerResponse(
+    val id: UUID,
+    val partyId: UUID,
+    val accountType: String? = null,
+    val accountNumber: String? = null,
+)
 
 @JsonIgnoreProperties(ignoreUnknown = true)
 data class CardOwnerResponse(val id: UUID, val partyId: UUID)

@@ -661,7 +661,7 @@ An assistant may save a pending transfer only through the machine-authenticated 
 
 ### Account type for assistant discovery
 
-The resolver uses its existing account ownership reader only when MCP requests account types and the resolved grant includes account details. It compares the returned account ID and owner to the grant before projecting an allowlisted personal account type. Account numbers, labels, owners, and other account fields are excluded. An unavailable or mismatched record omits the optional field.
+The resolver reads the account only when MCP explicitly requests its type or identifiers and the active grant includes account details. It verifies the account ID and owner and returns an allowlisted personal account type. When identifiers were requested, it validates the authoritative IBAN and derives its BBAN using the shared account-number model. It omits details for a mismatched or unavailable record. A malformed IBAN yields no identifiers. Labels, owners and other account fields are excluded.
 
 ## Independent hosted MCP balance consent
 
