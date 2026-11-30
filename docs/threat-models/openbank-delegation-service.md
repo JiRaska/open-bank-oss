@@ -666,3 +666,15 @@ The resolver reads the account only when MCP explicitly requests its type or ide
 ## Independent hosted MCP balance consent
 
 The bank issuer binds refresh to the original hosted connector, customer subject and proof-of-possession key. Refresh is available only for an active, app-approved connection and preserves the original absolute expiry. Delegation stores only the refresh credential digest and rotates it atomically under the same row lock used by connection revocation. The absolute lifetime and revocation check apply independently of the ordinary banking session. Disable independent consent and revoke affected grants before rolling back to the previous issuer.
+
+### Customer payment proposal telemetry
+
+Only the bank's authenticated MCP service can create a proposal and propagate the trusted
+synthetic marker through the shared request filter. An immutable origin flag survives later
+decisions by the customer and automatic expiry. The flag defaults to false for historical
+records. It affects observability and leaves proposal permissions, SCA and execution unchanged.
+
+The counter accepts six fixed stages, a registered short client label or the shared
+`unlisted` bucket, and the origin flag. Decisions counted as customer rejections originate
+in the authenticated customer decision path. Grant revocation and expiry cannot manufacture
+a customer rejection. Proposal IDs, parties, amounts and instructions never become labels.

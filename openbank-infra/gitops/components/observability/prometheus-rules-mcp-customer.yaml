@@ -17,15 +17,10 @@
 # absolute floors (> 20 refusals in 10m) are not met by a counter's birth. Proven by
 # openbank-infra/tests/promtool/mcp_customer_alerts_test.yaml (empty input and a born-at-1 series).
 #
-# NOT HERE YET (ADR-0384 delivery-status, followups): McpCustomerReplayStoreDown as a 0/1 gauge
+# Signal dependencies (ADR-0384): McpCustomerReplayStoreDown as a 0/1 gauge
 # (needs openbank_mcp_customer_replay_store_up from the ADR-0383 D4 store; the refusal-based
 # McpCustomerReplayStoreUnavailable below covers the outage meanwhile),
-# McpCustomerProposalRejectionHigh (needs the ADR-0383 D6 proposal store) and
-# McpCustomerGrantProjectionStale (needs the delegation-service projection, D1). Writing them
-# before their metric exists would be a rule that can never fire (check-alert-metric-emitted.py).
-# A proposal rejection RATIO is deliberately still absent: on main `propose_payment` has no store
-# (UnwiredProposalPort refuses every call), so a ratio over today's tool_calls{tool="propose_payment"}
-# would read 100% the moment the channel opens and page on a known, intended refusal.
+# McpCustomerProposalRejectionHigh needs customer decisions as its denominator.
 apiVersion: monitoring.coreos.com/v1
 kind: PrometheusRule
 metadata:
@@ -102,6 +97,27 @@ spec:
               Client {{ $labels.client }}'s policy and downstream refusal ratio over 30m is more than
               three times the channel's (floor 2%), with over 20 refusals. Compare its reason mix
               with the others' before acting.
+        # Only real customer approvals/rejections are decisions. Expiry and grant revocation
+        # are not customer rejections. Handle counter resets on each replica before summing.
+        - alert: McpCustomerProposalRejectionHigh
+          expr: |
+            (
+              sum by (client) (increase(openbank_mcp_customer_proposals_total{stage="rejected",synthetic="false"}[24h]))
+              /
+              sum by (client) (increase(openbank_mcp_customer_proposals_total{stage=~"approved|rejected",synthetic="false"}[24h]))
+            ) > 0.5
+            and
+            sum by (client) (increase(openbank_mcp_customer_proposals_total{stage=~"approved|rejected",synthetic="false"}[24h])) >= 20
+          for: 15m
+          labels:
+            severity: warning
+            team: platform
+          annotations:
+            subject_period: continuous
+            runbook_url: https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/mcp-customer-channel.md#mcpcustomerproposalrejectionhigh
+            summary: "Customers rejected most payment drafts from MCP client {{ $labels.client }}"
+            description: >-
+              Over half of at least 20 customer decisions for {{ $labels.client }} in the past 24 hours were rejections.
         # The DPoP replay store (Valkey) is unreachable and customer admission is failing closed:
         # every customer request answers 503. The store's readiness check is deliberately OFF so a
         # store outage cannot unready the staff/agent path, which makes this refusal counter the

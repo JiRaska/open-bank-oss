@@ -12,6 +12,7 @@ import com.openbank.delegation.domain.model.PaymentProposalOperationType
 import com.openbank.delegation.domain.model.PaymentProposalPayload
 import com.openbank.delegation.infrastructure.client.RestResourceOwnershipClient
 import com.openbank.delegation.it.PostgresTestResource
+import io.micrometer.core.instrument.MeterRegistry
 import io.mockk.coEvery
 import io.mockk.mockk
 import io.quarkus.test.common.QuarkusTestResource
@@ -51,8 +52,11 @@ import java.util.UUID
 class PaymentProposalApiIT {
 
     class ConnectProfile : QuarkusTestProfile {
-        override fun getConfigOverrides(): Map<String, String> =
-            mapOf("openbank.delegation.mcp-connect-enabled" to "true")
+        override fun getConfigOverrides(): Map<String, String> = mapOf(
+            "openbank.delegation.mcp-connect-enabled" to "true",
+            "openbank.delegation.mcp-metric-clients" to CLIENT,
+            "openbank.synthetic.trusted-principals" to MCP,
+        )
     }
 
     class InMemoryKafka : io.quarkus.test.common.QuarkusTestResourceLifecycleManager {
@@ -64,6 +68,12 @@ class PaymentProposalApiIT {
 
         override fun stop() = io.smallrye.reactive.messaging.memory.InMemoryConnector.clear()
     }
+
+    @Inject
+    lateinit var meters: MeterRegistry
+
+    private fun count(stage: String, synthetic: Boolean = false): Double = meters.get("openbank.mcp.customer.proposals")
+        .tags("stage", stage, "client", CLIENT, "synthetic", synthetic.toString()).counter().count()
 
     private val party = UUID.randomUUID()
     private val account = UUID.randomUUID()
@@ -81,6 +91,7 @@ class PaymentProposalApiIT {
     )
     fun `create requires an Idempotency-Key and replays the first answer for it`() {
         seedGrant()
+        val before = count("created")
         // A complete, valid request with NO key: only the key requirement can refuse it.
         create(key = "").statusCode(400)
         assertThat(proposalCount()).isZero()
@@ -89,6 +100,7 @@ class PaymentProposalApiIT {
         create(key = key).statusCode(201).header("X-Idempotency-Replayed", equalTo("true"))
             .body("proposalId", equalTo(first))
         create(key = key, name = "Someone Else").statusCode(409)
+        assertThat(count("created")).isEqualTo(before + 1)
     }
 
     @Test
@@ -102,11 +114,38 @@ class PaymentProposalApiIT {
         ],
     )
     fun `mcp creates a PENDING proposal under an active grant, deduplicates, and records an event`() {
-        seedGrant()
-        val first = create().statusCode(201).body("status", equalTo("PENDING")).extract().path<String>("proposalId")
-        create().statusCode(200).body("deduplicated", equalTo(true)).body("proposalId", equalTo(first))
+        val grant = seedGrant()
+        val created = count("created", synthetic = true)
+        val duplicate = count("deduplicated", synthetic = true)
+        val expired = count("expired", synthetic = true)
+        seedProposal(createdAt = Instant.now().minus(25, ChronoUnit.HOURS), grant = grant, synthetic = true)
+        val first = create(synthetic = true).statusCode(201).body("status", equalTo("PENDING"))
+            .extract().path<String>("proposalId")
+        create(synthetic = true).statusCode(200).body("deduplicated", equalTo(true)).body("proposalId", equalTo(first))
+        assertThat(count("created", synthetic = true)).isEqualTo(created + 1)
+        assertThat(count("deduplicated", synthetic = true)).isEqualTo(duplicate + 1)
+        assertThat(count("expired", synthetic = true)).isEqualTo(expired + 1)
+        assertThat(outboxCount(UUID.fromString(first), "PaymentProposalCreated", synthetic = true)).isEqualTo(1)
         assertThat(rowStatus(UUID.fromString(first))).isEqualTo("PENDING")
         assertThat(outboxCount(UUID.fromString(first), "PaymentProposalCreated")).isEqualTo(1)
+    }
+
+    @Test
+    @TestSecurity(user = MCP, roles = ["ROLE_API"])
+    @OidcSecurity(
+        claims = [
+            Claim(key = "sub", value = SUB),
+            Claim(key = "azp", value = "openbank-mcp"),
+            Claim(key = "preferred_username", value = MCP),
+        ],
+    )
+    fun `a limit refusal records the attempt and leaves the proposal count unchanged`() {
+        val grant = seedGrant()
+        repeat(10) { seedProposal(grant = grant) }
+        val before = count("refused_limit")
+        create(name = "Another beneficiary").statusCode(429)
+        assertThat(proposalCount()).isEqualTo(10)
+        assertThat(count("refused_limit")).isEqualTo(before + 1)
     }
 
     @Test
@@ -260,6 +299,7 @@ class PaymentProposalApiIT {
     fun `approve once with the exact hash, retry idempotent, approval after execution refused`() {
         val id = seedProposal()
         val hash = hashOf(id)
+        val before = count("approved")
         given().header(HDR, party).get("/api/v1/payment-proposals?partyId=$party").then().statusCode(200)
             .body("[0].payloadSha256", equalTo(hash))
             .body("[0].approvalRequestId", equalTo("mcp-proposal:$id"))
@@ -269,8 +309,47 @@ class PaymentProposalApiIT {
         decide(id, "execution", "0".repeat(64), party, UUID.randomUUID()).statusCode(409)
         decide(id, "execution", hash, party, UUID.randomUUID()).statusCode(200).body("status", equalTo("EXECUTED"))
         decide(id, "approve", hash, party).statusCode(409) // a second approval after success is refused
+        assertThat(count("approved")).isEqualTo(before + 1)
         assertThat(outboxCount(id, "PaymentProposalApproved")).isEqualTo(1)
         assertThat(outboxCount(id, "PaymentProposalExecuted")).isEqualTo(1)
+    }
+
+    @Test
+    @TestSecurity(user = EDGE, roles = ["ROLE_OPERATOR"])
+    @OidcSecurity(
+        claims = [
+            Claim(key = "sub", value = SUB), Claim(key = "azp", value = "openbank-edge"),
+            Claim(key = "preferred_username", value = EDGE),
+        ],
+    )
+    fun `customer rejection uses creation taint and counts only after commit`() {
+        val id = seedProposal(synthetic = true)
+        val before = count("rejected", synthetic = true)
+        jdbc().use { c ->
+            c.createStatement().use { sql ->
+                // This per-fixture deferred trigger fails at commit after the row and event were written.
+                sql.execute(
+                    "CREATE FUNCTION fail_proposal_metric_it() RETURNS trigger LANGUAGE plpgsql " +
+                        "AS 'BEGIN RAISE EXCEPTION ''forced test rollback''; END'",
+                )
+                try {
+                    sql.execute(
+                        "CREATE CONSTRAINT TRIGGER fail_proposal_metric_it AFTER INSERT ON delegation_outbox " +
+                            "DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN (NEW.aggregate_id = '$id') " +
+                            "EXECUTE FUNCTION fail_proposal_metric_it()",
+                    )
+                    decide(id, "reject", "", party).statusCode(500)
+                    assertThat(count("rejected", synthetic = true)).isEqualTo(before)
+                    assertThat(rowStatus(id)).isEqualTo("PENDING")
+                } finally {
+                    sql.execute("DROP FUNCTION fail_proposal_metric_it() CASCADE")
+                }
+            }
+        }
+        decide(id, "reject", "", party).statusCode(200)
+        decide(id, "reject", "", party).statusCode(409)
+        assertThat(count("rejected", synthetic = true)).isEqualTo(before + 1)
+        assertThat(outboxCount(id, "PaymentProposalRejected", synthetic = true)).isEqualTo(1)
     }
 
     @Test
@@ -389,6 +468,7 @@ class PaymentProposalApiIT {
         ],
     )
     fun `a proposal whose grant was revoked is rejected, not approvable`() {
+        val before = count("rejected")
         val id = seedProposal()
         jdbc().use {
             it.createStatement().executeUpdate(
@@ -398,6 +478,7 @@ class PaymentProposalApiIT {
         decide(id, "approve", hashOf(id), party).statusCode(409)
         assertThat(rowStatus(id)).isEqualTo("REJECTED")
         assertThat(outboxCount(id, "PaymentProposalRejected")).isEqualTo(1)
+        assertThat(count("rejected")).isEqualTo(before)
     }
 
     @Test
@@ -560,7 +641,8 @@ class PaymentProposalApiIT {
         name: String = "Elektrárna Praha a.s.",
         key: String = UUID.randomUUID().toString(),
         connectionId: UUID? = null,
-    ) = given().contentType(ContentType.JSON).body(
+        synthetic: Boolean = false,
+    ) = given().contentType(ContentType.JSON).header("X-OpenBank-Synthetic", synthetic).body(
         mapOf(
             "partyId" to party.toString(), "mcpClientId" to client, "keyThumbprint" to jkt,
             "operationType" to "DOMESTIC_PAYMENT", "debtorAccountId" to debtor.toString(),
@@ -672,6 +754,7 @@ class PaymentProposalApiIT {
         createdAt: Instant = Instant.now(),
         grant: UUID = seedGrant(),
         hashOverride: String? = null,
+        synthetic: Boolean = false,
     ): UUID {
         val id = UUID.randomUUID()
         jdbc().use { c ->
@@ -679,8 +762,8 @@ class PaymentProposalApiIT {
                 """
                 insert into delegation_payment_proposals
                     (id, party_id, grant_id, mcp_client_id, operation_type, debtor_account_id, creditor_iban,
-                     creditor_name, amount, currency, payload_sha256, status, created_at, expires_at)
-                values (?, ?, ?, ?, 'DOMESTIC_PAYMENT', ?, ?, ?, 1250.50, 'CZK', ?, 'PENDING', ?, ?)
+                     creditor_name, amount, currency, payload_sha256, status, created_at, expires_at, synthetic)
+                values (?, ?, ?, ?, 'DOMESTIC_PAYMENT', ?, ?, ?, 1250.50, 'CZK', ?, 'PENDING', ?, ?, ?)
                 """.trimIndent(),
             ).use { s ->
                 s.setObject(1, id)
@@ -693,6 +776,7 @@ class PaymentProposalApiIT {
                 s.setString(8, hashOverride ?: hashOf(id))
                 s.setTimestamp(9, Timestamp.from(createdAt))
                 s.setTimestamp(10, Timestamp.from(createdAt.plus(24, ChronoUnit.HOURS)))
+                s.setBoolean(11, synthetic)
                 s.executeUpdate()
             }
         }
@@ -714,9 +798,10 @@ class PaymentProposalApiIT {
         }
     }
 
-    private fun outboxCount(id: UUID, type: String): Int = jdbc().use { c ->
+    private fun outboxCount(id: UUID, type: String, synthetic: Boolean? = null): Int = jdbc().use { c ->
         c.createStatement().executeQuery(
-            "select count(*) from delegation_outbox where aggregate_id = '$id' and event_type = '$type'",
+            "select count(*) from delegation_outbox where aggregate_id = '$id' and event_type = '$type'" +
+                (synthetic?.let { " and synthetic = $it" } ?: ""),
         ).use {
             it.next()
             it.getInt(1)
