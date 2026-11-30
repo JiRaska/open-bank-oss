@@ -58,6 +58,8 @@ TIER_ATTR = "openbank.mcp.tier"
 HOSTED_PROFILE_ATTR = "openbank.mcp.profile"
 HOSTED_PROFILE = "bank-hosted-v2"
 HOSTED_PROPOSAL_SCOPE = "mcp:payment:propose"
+HOSTED_PROPOSAL_CLIENT = "mcp-bank-hosted-chatgpt"
+HOSTED_PROPOSAL_ATTR = "openbank.mcp.hosted-proposal"
 HOSTED_CLIENTS = {"mcp-bank-hosted-chatgpt", "mcp-bank-hosted-claude"}
 HOSTED_CALLBACK = "https://mcp.open-bank.tech/oauth/hosted/callback"
 RESOURCE_ATTR = "openbank.mcp.resource"
@@ -115,6 +117,10 @@ def check_allowlist(decl: dict, base: Path, today: dt.date) -> tuple[list[str], 
                     or auth.get("signing_alg") != "ES256"
                     or auth.get("jwks_file") != f"mcp-clients/{cid}.jwks.json"):
                 f.append(f"allowlist `{cid}`: bank hosted adapter must be the exact disabled confidential profile")
+        if "hosted_proposal" in c and (
+            cid != HOSTED_PROPOSAL_CLIENT or profile != HOSTED_PROFILE or c["hosted_proposal"] is not True
+        ):
+            f.append(f"allowlist `{cid}`: hosted_proposal is reserved to the ChatGPT bank adapter")
         if tier == "H":
             if any(not u.startswith("https://") for u in uris):
                 f.append(f"allowlist `{cid}`: Tier H redirect must be a fixed https URI (ADR-0385 D1)")
@@ -205,6 +211,10 @@ def check_realm(decl: dict, realm: dict, jwks: dict[str, str]) -> list[str]:
     clients = {c.get("clientId"): c for c in realm.get("clients") or []}
     declared = {c["client_id"]: c for c in decl.get("clients") or [] if c.get("client_id")}
     for cid, client in clients.items():
+        expected = cid == HOSTED_PROPOSAL_CLIENT and declared.get(cid, {}).get("hosted_proposal") is True
+        proposal_attr = (client.get("attributes") or {}).get(HOSTED_PROPOSAL_ATTR)
+        if proposal_attr != ("true" if expected else None):
+            f.append(f"client `{cid}`: {HOSTED_PROPOSAL_ATTR} must match the exact ChatGPT opt-in")
         if HOSTED_PROPOSAL_SCOPE in (client.get("defaultClientScopes") or []):
             f.append(f"client `{cid}`: hosted proposal scope must never be a default scope")
         if cid not in HOSTED_CLIENTS and HOSTED_PROPOSAL_SCOPE in (client.get("optionalClientScopes") or []):
@@ -795,6 +805,15 @@ def self_test() -> int:
     run("realm default proposal scope flagged",
         mutate_realm=lambda r: r.update(defaultOptionalClientScopes=[HOSTED_PROPOSAL_SCOPE]),
         needle="must not appear in defaultOptionalClientScopes")
+    run("ChatGPT hosted proposal attribute absent flagged",
+        mutate_realm=lambda r: client(r, HOSTED_PROPOSAL_CLIENT)["attributes"].pop(HOSTED_PROPOSAL_ATTR),
+        needle="must match the exact ChatGPT opt-in")
+    run("other hosted adapter proposal opt-in blocked",
+        mutate_decl=lambda d: next(c for c in d["clients"] if c["client_id"] == "mcp-bank-hosted-claude").update(
+            hosted_proposal=True), needle="hosted_proposal is reserved")
+    run("other client proposal attribute blocked",
+        mutate_realm=lambda r: client(r, H)["attributes"].update({HOSTED_PROPOSAL_ATTR: "true"}),
+        needle="must match the exact ChatGPT opt-in")
     run("hosted adapter enabled in committed realm flagged",
         mutate_realm=lambda r: client(r, 'mcp-bank-hosted-chatgpt').update(enabled=True), needle="disabled confidential DPoP")
     run("hosted adapter DPoP policy removed flagged",

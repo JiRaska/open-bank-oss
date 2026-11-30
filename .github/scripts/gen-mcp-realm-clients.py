@@ -51,6 +51,8 @@ TEMPLATE = ROOT / "openbank-infra/gitops/components/keycloak/customers-realm-tem
 TIER_ATTR = "openbank.mcp.tier"
 HOSTED_CLIENTS = {"mcp-bank-hosted-chatgpt", "mcp-bank-hosted-claude"}
 HOSTED_PROPOSAL_SCOPE = "mcp:payment:propose"
+HOSTED_PROPOSAL_CLIENT = "mcp-bank-hosted-chatgpt"
+HOSTED_PROPOSAL_ATTR = "openbank.mcp.hosted-proposal"
 RESOURCE_ATTR = "openbank.mcp.resource"
 WITHHELD_CODE_AUTHENTICATOR = "openbank-mcp-withheld-code"
 GUARD_EXECUTOR = "openbank-mcp-client-guard"
@@ -178,6 +180,8 @@ def build_client(decl: dict, c: dict, base: Path) -> dict:
     }
     if hosted:
         attrs["openbank.mcp.profile"] = "bank-hosted-v2"
+        if c["client_id"] == HOSTED_PROPOSAL_CLIENT and c.get("hosted_proposal") is True:
+            attrs[HOSTED_PROPOSAL_ATTR] = "true"
     if tier == "H":
         auth = c["auth"]
         client["publicClient"] = False
