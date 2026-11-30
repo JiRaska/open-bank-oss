@@ -70,14 +70,13 @@ class HostedMcpDispatchTest {
     fun `proposal forwarding and visibility require both active scope and local feature`(): Unit = runBlocking {
         val mapper = ObjectMapper()
         val vendor = Vendor.CHATGPT
-        val read = PgHostedVendorGrants.Identity(vendor, UUID.randomUUID())
         val enhanced = PgHostedVendorGrants.Identity(
             vendor,
             UUID.randomUUID(),
             scope = HostedOAuthAdmission.Scope.BALANCE_AND_PROPOSAL,
         )
         val grants = mockk<HostedVendorGrants>()
-        coEvery { grants.admit("read") } returns read
+        coEvery { grants.admit("read") } returns PgHostedVendorGrants.Identity(vendor, UUID.randomUUID())
         coEvery { grants.admit("enhanced") } returns enhanced
         val bankAccess = mockk<HostedBankAccess>()
         val tokens = mockk<HostedBankJwtVerifier.OwnedTokens>()
@@ -112,9 +111,8 @@ class HostedMcpDispatchTest {
         val tools = projected.reply.body!!.path("result").path("tools")
         assertThat(tools.map { it.path("name").asText() })
             .containsExactly("get_balance", "get_payment_proposal_status", "propose_payment")
-        val statusAnnotations = tools[1].path("annotations")
-        assertThat(statusAnnotations.path("readOnlyHint").booleanValue()).isTrue()
-        assertThat(statusAnnotations.path("title").asText()).isEqualTo("Draft status")
+        assertThat(tools[1].path("annotations").path("readOnlyHint").booleanValue()).isTrue()
+        assertThat(tools[1].path("annotations").path("title").asText()).isEqualTo("Draft status")
         val disabledCatalogue = disabled.dispatch("enhanced", list) as Outcome.Forwarded
         assertThat(disabledCatalogue.reply.body!!.path("result").path("tools").map { it.path("name").asText() })
             .containsExactly("get_balance")
