@@ -2,7 +2,7 @@
   "@context": "https://openvex.dev/ns/v0.2.0",
   "@id": "https://open-bank.tech/vex/campaign-service",
   "author": "OpenBank Security",
-  "version": 1,
+  "version": 2,
   "statements": [
     {
       "vulnerability": {

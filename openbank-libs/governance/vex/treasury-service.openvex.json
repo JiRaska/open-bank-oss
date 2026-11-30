@@ -2,7 +2,7 @@
   "@context": "https://openvex.dev/ns/v0.2.0",
   "@id": "https://open-bank.tech/vex/treasury-service",
   "author": "OpenBank Security",
-  "version": 1,
+  "version": 2,
   "notes": [
     "Scope: this overlay records the verdict for CVE-2025-14969 reported under_investigation in the latest release VEX at triage time. It covers the resolved runtime artifact, not container OS packages. Reassess when the resolved hibernate-reactive-core artifact or scanner findings change."
   ],
