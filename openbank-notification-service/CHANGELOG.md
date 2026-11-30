@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.41.1](https://github.com/JiRaska/open-bank-oss/compare/notification-service-v0.41.0...notification-service-v0.41.1) (2026-11-30)
+
+
+### Bug Fixes
+
+* **notification-service:** link MCP payment drafts from the inbox ([#17642](https://github.com/JiRaska/open-bank-oss/issues/17642)) ([44229f3](https://github.com/JiRaska/open-bank-oss/commit/44229f38648d514767bf555b4cedce3d75596c6e))
+
 ## [0.41.0](https://github.com/JiRaska/open-bank-oss/compare/notification-service-v0.40.4...notification-service-v0.41.0) (2026-11-29)
 
 
