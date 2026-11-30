@@ -11,6 +11,7 @@
 
 import { StatusBadge } from '@/components/ui'
 import { EntityChip } from '@/components/entities/EntityChip'
+import { HumanReference } from '@/components/ui/HumanReference'
 import { useLanguage } from '@/lib/i18n/LanguageContext'
 
 /** Mirrors delegation-service's DelegationResponse (rest/dto/DelegationDtos.kt). */
@@ -56,10 +57,11 @@ export function grantCounterparty(grant: Grant, direction: 'granted' | 'received
 export function GrantCounterparty({ grant, direction }: { grant: Grant; direction: 'granted' | 'received' }) {
   const { t } = useLanguage()
   if (direction === 'granted' && grant.granteeType === 'MCP_CLIENT') {
-    return <span className="break-all">
-      <strong>{t('AI asistent', 'AI assistant')}</strong>
-      {grant.granteeClientId && <span className="block text-xs">{grant.granteeClientId}</span>}
-    </span>
+    const label = t('AI asistent', 'AI assistant')
+    return grant.granteeClientId
+      ? <HumanReference label={label} reference={grant.granteeClientId}
+        copyLabel={t('Kopírovat identifikátor klienta', 'Copy client identifier')} />
+      : <span>{label}</span>
   }
   const party = grantCounterparty(grant, direction)
   return <EntityChip type="party" id={party.id} label={party.name} />

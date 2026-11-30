@@ -71,8 +71,10 @@ describe('delegation counterparty chip', () => {
   it('shows the registered client without a customer lookup or navigable client URL', () => {
     const clientId = 'https://assistant.example/client'
     const grant = { granteeType: 'MCP_CLIENT', granteeClientId: clientId, granteePartyId: PARTY_ID } as Grant
-    renderChip([ROLES.OPERATOR], <LanguageProvider><GrantCounterparty grant={grant} direction="granted" /></LanguageProvider>)
-    expect(screen.getByText(clientId)).toBeTruthy()
+    renderChip([ROLES.OPERATOR], <LanguageProvider initialLanguage="en"><GrantCounterparty grant={grant} direction="granted" /></LanguageProvider>)
+    expect(screen.getByText('AI assistant')).toBeTruthy()
+    expect(screen.getByTitle(clientId)).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Copy client identifier' })).toBeTruthy()
     expect(screen.queryByRole('link')).toBeNull()
     expect(fetch).not.toHaveBeenCalled()
   })
