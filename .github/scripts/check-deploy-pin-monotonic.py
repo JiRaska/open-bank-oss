@@ -812,7 +812,7 @@ def self_test() -> int:
             pr(c3[:8], "cafe0002")
             buf = io.StringIO()
             with contextlib.redirect_stdout(buf):
-                rc = gate(ancestry=lambda o, n: ANCESTRY_UNAVAILABLE if n == c3[:8] else second_verdict)
+                rc = gate(ancestry=lambda _o, n, fallback=second_verdict: ANCESTRY_UNAVAILABLE if n == c3[:8] else fallback)
             out = buf.getvalue()
             check(f"ancestry unavailable alongside {second_verdict} fails with typed verdict={typed}",
                   rc == 1 and ("GATE_VERDICT=NOT_EVALUATED" in out) == typed, out)
