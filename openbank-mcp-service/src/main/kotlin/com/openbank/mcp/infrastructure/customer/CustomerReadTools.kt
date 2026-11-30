@@ -17,13 +17,14 @@ import com.openbank.mcp.application.protocol.ToolContent
 import com.openbank.mcp.application.protocol.ToolDefinition
 import jakarta.enterprise.context.ApplicationScoped
 import jakarta.inject.Inject
+import jakarta.ws.rs.WebApplicationException
 import kotlinx.coroutines.runBlocking
 import org.eclipse.microprofile.config.inject.ConfigProperty
 import java.util.UUID
 import kotlin.coroutines.cancellation.CancellationException
 
 /**
- * The customer channel's tool surface (ADR-0383 D3/D4/D6): three READS and one PROPOSAL, each
+ * The customer channel's tool surface (ADR-0383 D3/D4/D6): reads and one PROPOSAL, each
  * offered only while one of the caller's active `MCP_CLIENT` grants carries the delegation
  * capability it needs, and each call checked against the grant of the ONE account it names.
  * `propose_payment` writes only a PENDING proposal to delegation-service's store
@@ -48,6 +49,7 @@ class CustomerReadTools @Inject constructor(
     private val boundBalance: McpBoundBalanceReader?,
     @ConfigProperty(name = "mcp.customer.connection-binding.propose-enabled", defaultValue = "false")
     private val boundProposalEnabled: Boolean,
+    private val proposalStatus: HostedPaymentProposalStatusReader? = null,
 ) {
     /**
      * The authenticated caller, as admission verified it. [grantKey] is the verified grant triple
@@ -140,10 +142,30 @@ class CustomerReadTools @Inject constructor(
             CustomerCapabilities.PROPOSE_PAYMENT,
             PROPOSE_ACTION,
         ),
+        Tool(
+            ToolDefinition(
+                name = GET_PAYMENT_PROPOSAL_STATUS,
+                description = "Read the bank's status for a proposal created by this OpenBank connection. " +
+                    "Use the proposalId returned by propose_payment. For PENDING, direct the customer to " +
+                    "Payment proposals from assistants in the OpenBank app. EXECUTED means execution was " +
+                    "recorded by the bank and does not confirm settlement or receipt by the beneficiary.",
+                inputSchema = schema(
+                    mapOf(PROPOSAL_ID to uuidProp("proposalId from propose_payment")),
+                    listOf(PROPOSAL_ID),
+                ),
+                service = "openbank-delegation-service",
+            ),
+            CustomerCapabilities.PROPOSE_PAYMENT,
+            "query.payment_proposal.readonly",
+        ),
     ).associateBy { it.definition.name }
 
     /** Tools whose capability at least one active grant carries. No grant ⇒ no tools. */
-    fun list(grants: List<CustomerGrant>, connectionBound: Boolean = false): List<ToolDefinition> {
+    fun list(
+        grants: List<CustomerGrant>,
+        connectionBound: Boolean = false,
+        hosted: Boolean = false,
+    ): List<ToolDefinition> {
         val balanceDiscoveryEnabled = connectionBound && boundBalance?.enabled == true
         return tools.values.filter { tool ->
             val name = tool.definition.name
@@ -151,7 +173,7 @@ class CustomerReadTools @Inject constructor(
                 val balanceSelector = name == LIST_ACCOUNTS && grant.balanceSelector(balanceDiscoveryEnabled)
                 grant.allows(tool.capability) || balanceSelector
             }
-            toolAvailable(name, connectionBound) && granted
+            toolAvailable(name, connectionBound, hosted) && granted
         }.map { it.definition }
     }
 
@@ -163,11 +185,13 @@ class CustomerReadTools @Inject constructor(
         val spec = tools[tool] ?: return Outcome.Refused("tool not available on the customer channel", null)
         val capability = spec.capability
         val connectionBound = caller.grantKey?.connectionId != null
-        if (!toolAvailable(tool, connectionBound)) {
+        val hosted = connectionBound && caller.grantKey?.keyThumbprint == null
+        if (!toolAvailable(tool, connectionBound, hosted)) {
             return Outcome.Refused("tool not available for an MCP connection", capability)
         }
-        if (tool == LIST_ACCOUNTS) return listAccounts(spec, caller, grants, connectionBound)
+        if (tool == LIST_ACCOUNTS) return listAccounts(spec, caller, grants, connectionBound, hosted)
         if (tool == PROPOSE_PAYMENT) return propose(spec, arguments, caller, grants)
+        if (tool == GET_PAYMENT_PROPOSAL_STATUS) return readProposalStatus(spec, arguments, caller, grants)
         val read = readOf(tool, arguments) ?: return Outcome.Refused("invalid arguments", capability)
         val grant = grants.firstOrNull { it.accountId == read.accountId && it.allows(capability) }
             ?: return Outcome.Refused("account is not shared with this client for $capability", capability)
@@ -180,6 +204,7 @@ class CustomerReadTools @Inject constructor(
         caller: Caller,
         grants: List<CustomerGrant>,
         connectionBound: Boolean,
+        hosted: Boolean,
     ): Outcome {
         val detailed = grants.filter { it.allows(spec.capability) }
         // Connect V2 creates one grant per selected account, with all of its approved capabilities.
@@ -198,7 +223,7 @@ class CustomerReadTools @Inject constructor(
         }
         val capability = if (detailed.isEmpty()) CustomerCapabilities.READ_BALANCES else spec.capability
         val accounts = accountSelectors(mapper, detailed, balanceOnly) { grant ->
-            list(listOf(grant), connectionBound).map { it.name }
+            list(listOf(grant), connectionBound, hosted).map { it.name }
         }
         // Discovery serializes only the allowlisted, consented selector fields constructed above.
         // Other tool results still pass through PII masking.
@@ -206,7 +231,8 @@ class CustomerReadTools @Inject constructor(
         return Outcome.Allowed(ToolCallResult(listOf(ToolContent(text = text))), capability, null)
     }
 
-    private fun toolAvailable(tool: String, connectionBound: Boolean): Boolean {
+    private fun toolAvailable(tool: String, connectionBound: Boolean, hosted: Boolean): Boolean {
+        if (tool == GET_PAYMENT_PROPOSAL_STATUS) return hosted && boundProposalEnabled && proposalStatus != null
         if (!connectionBound) return true
         return when (tool) {
             LIST_ACCOUNTS -> true
@@ -214,6 +240,41 @@ class CustomerReadTools @Inject constructor(
             PROPOSE_PAYMENT -> boundProposalEnabled
             else -> false
         }
+    }
+
+    @Suppress("TooGenericExceptionCaught", "ReturnCount") // transport failures must not be reported as bank states
+    private fun readProposalStatus(
+        spec: Tool,
+        arguments: JsonNode,
+        caller: Caller,
+        grants: List<CustomerGrant>,
+    ): Outcome {
+        val capability = spec.capability
+        val proposalId = arguments.get(PROPOSAL_ID)?.textValue()?.takeIf {
+            arguments.isObject && arguments.size() == 1 && ACCOUNT_UUID_SHAPE.matches(it)
+        }?.let(UUID::fromString) ?: return Outcome.Refused("invalid proposalId", capability)
+        if (grants.none { it.allows(capability) }) return Outcome.Refused("no active proposal grant", capability)
+        policy(spec, caller, setOf(capability))?.let { return it }
+        val status = try {
+            requireNotNull(proposalStatus).get(proposalId, requireNotNull(caller.grantKey))
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: WebApplicationException) {
+            if (e.response?.status == 404) {
+                return Outcome.Refused("proposal not available to this connection", capability)
+            }
+            return Outcome.Refused("proposal status unavailable", capability, unavailable = true)
+        } catch (e: Exception) {
+            return Outcome.Refused("proposal status unavailable", capability, unavailable = true)
+        }
+        if (status.proposalId != proposalId || status.status !in PROPOSAL_STATES) {
+            return Outcome.Refused("invalid bank proposal status", capability, unavailable = true)
+        }
+        val body = mapper.createObjectNode()
+            .put(PROPOSAL_ID, status.proposalId.toString())
+            .put("status", status.status)
+            .put("expiresAt", status.expiresAt.toString())
+        return Outcome.Allowed(render(body), capability, null)
     }
 
     /**
@@ -367,6 +428,7 @@ class CustomerReadTools @Inject constructor(
         const val GET_BALANCE = "get_balance"
         const val LIST_TRANSACTIONS = "list_transactions"
         const val PROPOSE_PAYMENT = "propose_payment"
+        const val GET_PAYMENT_PROPOSAL_STATUS = "get_payment_proposal_status"
 
         /** The staff registry's action name for the same tool (`McpToolRegistry`), on this channel too. */
         const val PROPOSE_ACTION = "propose.payment"
@@ -375,13 +437,15 @@ class CustomerReadTools @Inject constructor(
     }
 }
 
-private fun uuidProp() = mapOf(
+private fun uuidProp(description: String = "accountId from list_accounts") = mapOf(
     "type" to "string",
     "pattern" to CustomerReadTools.UUID_PATTERN,
-    "description" to "accountId from list_accounts",
+    "description" to description,
 )
 
 private const val ACCOUNT_ID = "accountId"
+private const val PROPOSAL_ID = "proposalId"
+private val PROPOSAL_STATES = setOf("PENDING", "APPROVED", "EXECUTED", "REJECTED", "EXPIRED", "EXECUTION_FAILED")
 
 private val ACCOUNT_UUID_SHAPE = Regex(CustomerReadTools.UUID_PATTERN)
 

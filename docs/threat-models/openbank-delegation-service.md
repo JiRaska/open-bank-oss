@@ -655,6 +655,13 @@ ownership and the explicit account capability, including before returning a cach
 revocation. The resulting proposal remains PENDING and retains the existing in-app decision and
 execution boundaries.
 
+The hosted status read is machine-authenticated under a separate MCP-only OPA action.
+It checks the approved connection and the original active proposal grant, matching party,
+client, connection, grant ID and source account. Unknown proposals and out-of-scope
+proposals return the same response. Only the proposal ID, effective lifecycle status and
+expiry are returned. The read never writes a transition or triggers payment execution.
+An EXECUTED status acknowledges execution and conveys no settlement guarantee.
+
 ### Own-account assistant drafts
 
 An assistant may save a pending transfer only through the machine-authenticated proposal endpoint, using a live connection with proposal permission on the source account. Delegation checks current ownership of both accounts on creation and idempotent replay. The immutable v2 instruction binds both account IDs, amount, currency, party and proposal ID. Only the native customer approval route can consume a matching device-signed challenge. Customer Edge rechecks ownership before consuming the challenge and uses the proposal ID to deduplicate execution.

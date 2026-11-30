@@ -68,7 +68,7 @@ class PaymentProposalApiIT {
     private val party = UUID.randomUUID()
     private val account = UUID.randomUUID()
 
-    // ---- mcp-service: create only ----
+    // ---- mcp-service: create and hosted status ----
 
     @Test
     @TestSecurity(user = MCP, roles = ["ROLE_API"])
@@ -194,7 +194,19 @@ class PaymentProposalApiIT {
         create(connectionId = connection, key = key).statusCode(403)
         val id = createHosted(connection, key).statusCode(201).body("status", equalTo("PENDING"))
             .extract().path<String>("proposalId")
-        assertThat(grantOf(UUID.fromString(id))).isEqualTo(grant)
+        val proposalId = UUID.fromString(id)
+        assertThat(grantOf(proposalId)).isEqualTo(grant)
+        val matchingStatus = hostedStatus(proposalId, connection).statusCode(200)
+            .body("proposalId", equalTo(id)).body("status", equalTo("PENDING"))
+            .extract().jsonPath().getMap<String, Any>("")
+        assertThat(matchingStatus.keys).containsExactlyInAnyOrder("proposalId", "status", "expiresAt")
+        val unrelatedConnection = seedConnection(thumbprint = null, proposalScope = true)
+        seedGrant(unrelatedConnection, thumbprint = null)
+        val missing = hostedStatus(UUID.randomUUID(), connection).statusCode(404).extract().asString()
+        assertThat(hostedStatus(proposalId, unrelatedConnection).statusCode(404).extract().asString())
+            .isEqualTo(missing)
+        hostedStatus(proposalId, connection, asParty = UUID.randomUUID()).statusCode(404)
+        hostedStatus(proposalId, connection, client = "unrelated").statusCode(404)
         createHosted(connection, key).statusCode(201).header("X-Idempotency-Replayed", equalTo("true"))
         val destination = UUID.randomUUID()
         val transferKey = UUID.randomUUID().toString()
@@ -208,10 +220,15 @@ class PaymentProposalApiIT {
         coEvery { ownership.verifyOwnership(party, DelegationResourceType.ACCOUNT, destination) } returns
             OwnershipVerdict.NOT_OWNED
         createHosted(connection, transferKey, destination = destination).statusCode(403)
+        val expiredId = seedProposal(createdAt = Instant.now().minus(25, ChronoUnit.HOURS), grant = grant)
+        hostedStatus(expiredId, connection).statusCode(200).body("status", equalTo("EXPIRED"))
+        assertThat(rowStatus(expiredId)).isEqualTo("PENDING")
         jdbc().use {
             it.createStatement().executeUpdate("update delegation_grants set status = 'REVOKED' where id = '$grant'")
         }
         createHosted(connection, key).statusCode(403)
+        hostedStatus(proposalId, connection).statusCode(404)
+        assertThat(rowStatus(proposalId)).isEqualTo("PENDING")
     }
 
     // ---- customer-edge: read + decide only ----
@@ -245,6 +262,7 @@ class PaymentProposalApiIT {
     fun `edge cannot create a proposal`() {
         seedGrant()
         create().statusCode(403)
+        hostedStatus(UUID.randomUUID(), UUID.randomUUID()).statusCode(403)
     }
 
     @Test
@@ -585,6 +603,10 @@ class PaymentProposalApiIT {
                 }
                 ) + (connection?.let { mapOf("connectionId" to it.toString()) } ?: emptyMap()),
         ).header("Idempotency-Key", key).post("/api/v1/payment-proposals/hosted").then()
+
+    private fun hostedStatus(id: UUID, connection: UUID, asParty: UUID = party, client: String = CLIENT) =
+        given().queryParam("partyId", asParty).queryParam("mcpClientId", client).queryParam("connectionId", connection)
+            .get("/api/v1/payment-proposals/hosted/$id/status").then()
 
     private fun decide(
         id: UUID,

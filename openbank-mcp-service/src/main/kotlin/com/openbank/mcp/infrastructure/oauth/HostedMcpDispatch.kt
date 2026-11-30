@@ -6,6 +6,7 @@ import com.fasterxml.jackson.databind.JsonNode
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.fasterxml.jackson.databind.node.ObjectNode
 import com.openbank.mcp.application.McpInputBounds
+import com.openbank.mcp.infrastructure.customer.CustomerReadTools.Companion.GET_PAYMENT_PROPOSAL_STATUS
 import com.openbank.mcp.infrastructure.customer.CustomerReadTools.Companion.PROPOSE_PAYMENT
 import com.openbank.mcp.infrastructure.customer.proposeSchema
 import com.openbank.mcp.infrastructure.oauth.HostedOAuthAdmission.Scope
@@ -102,8 +103,10 @@ internal class HostedMcpDispatch(
         else -> false
     }
 
-    private fun toolAllowed(name: String, proposalsPermitted: Boolean): Boolean =
-        HostedVendorGrants.allowsTool(name) || (proposalsPermitted && name == PROPOSE_PAYMENT)
+    private fun toolAllowed(name: String, proposalsPermitted: Boolean): Boolean = when (name) {
+        PROPOSE_PAYMENT, GET_PAYMENT_PROPOSAL_STATUS -> proposalsPermitted
+        else -> HostedVendorGrants.allowsTool(name)
+    }
 
     private fun refuseMethod(method: String, request: JsonNode, vendor: Vendor): Outcome {
         if (method == "tools/call") {
@@ -148,7 +151,13 @@ internal class HostedMcpDispatch(
         list.filter {
             val name = it.path("name").textValue()
             name != null && name != PROPOSE_PAYMENT && toolAllowed(name, proposalsPermitted)
-        }.forEach(allowed::add)
+        }.forEach { descriptor ->
+            if (descriptor is ObjectNode && descriptor.path("name").textValue() == GET_PAYMENT_PROPOSAL_STATUS) {
+                val annotations = descriptor.path("annotations") as? ObjectNode ?: descriptor.putObject("annotations")
+                annotations.put("readOnlyHint", true)
+            }
+            allowed.add(descriptor)
+        }
         val canRequestProposalConsent = proposalsEnabled && vendor == Vendor.CHATGPT && !proposalsPermitted
         val canUseProposalTool = proposalsPermitted && list.any { it.path("name").textValue() == PROPOSE_PAYMENT }
         if (canRequestProposalConsent || canUseProposalTool) {
@@ -191,7 +200,10 @@ private const val MAX_CHATGPT_LINK_ID_LENGTH = 256
 private fun bankToolRequest(vendor: Vendor, method: String, request: ObjectNode): ObjectNode? {
     if (vendor != Vendor.CHATGPT || method != "tools/call") return request
     val params = request.path("params")
-    if (params.path("name").textValue() != PROPOSE_PAYMENT) return request
+    when (params.path("name").textValue()) {
+        PROPOSE_PAYMENT, GET_PAYMENT_PROPOSAL_STATUS -> Unit
+        else -> return request
+    }
     val arguments = params.path("arguments")
     val routingValue = arguments.get(CHATGPT_LINK_ID) ?: return request
     val linkId = routingValue.textValue() ?: return null

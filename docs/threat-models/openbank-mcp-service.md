@@ -1063,3 +1063,12 @@ admission and a grant carrying the proposal capability for the exact debtor acco
 connection supplies the idempotency boundary across OAuth refreshes. Delegation independently
 checks the exact active grant and current account ownership. MCP accepts only a PENDING receipt
 and has no credential or route for approval or execution.
+
+### Hosted proposal status
+
+The read-only `get_payment_proposal_status` tool uses the authenticated hosted connection and existing
+proposal capability. The customer supplies only a proposal ID. The bank independently validates that
+the proposal belongs to the same party, client and live grant of that connection before returning its
+ID, effective state and expiry. Cross-connection and missing IDs produce the same refusal.
+The result contains no payment instructions, account identifiers, or approval material. It cannot
+approve a draft, consume SCA or initiate execution. `EXECUTED` is proposal execution evidence only.

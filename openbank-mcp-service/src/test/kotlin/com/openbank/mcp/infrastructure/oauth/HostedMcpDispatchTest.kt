@@ -87,7 +87,8 @@ class HostedMcpDispatchTest {
         val upstream = HostedBankMcpUpstream { _, _, request, _ ->
             calls += request.path("method").asText()
             val data = """
-                {"result":{"tools":[{"name":"get_balance"},{"name":"propose_payment"},{"name":"execute_payment"}]}}
+                {"result":{"tools":[{"name":"get_balance"},{"name":"propose_payment"},{"name":"execute_payment"},
+                  {"name":"get_payment_proposal_status","annotations":{"title":"Draft status"}}]}}
             """.trimIndent()
             HostedBankMcpUpstream.Reply(200, mapper.readTree(data))
         }
@@ -96,16 +97,31 @@ class HostedMcpDispatchTest {
         val propose = mapper.readTree(
             """{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"propose_payment"}}""",
         )
+        val status = mapper.readTree(
+            """{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"get_payment_proposal_status"}}""",
+        )
         assertThat(disabled.dispatch("enhanced", propose)).isEqualTo(Outcome.Refused.OUTSIDE_SCOPE)
+        assertThat(disabled.dispatch("enhanced", status)).isEqualTo(Outcome.Refused.OUTSIDE_SCOPE)
+        assertThat(enabled.dispatch("read", status)).isEqualTo(Outcome.Refused.OUTSIDE_SCOPE)
         assertThat(enabled.dispatch("read", propose)).isInstanceOf(Outcome.ProposalScopeRequired::class.java)
         assertThat(calls).isEmpty()
         assertThat(enabled.dispatch("enhanced", propose)).isInstanceOf(Outcome.Forwarded::class.java)
+        assertThat(enabled.dispatch("enhanced", status)).isInstanceOf(Outcome.Forwarded::class.java)
         val list = mapper.readTree("""{"jsonrpc":"2.0","id":1,"method":"tools/list"}""")
         val projected = enabled.dispatch("enhanced", list) as Outcome.Forwarded
-        val names = projected.reply.body!!.path("result").path("tools").map { it.path("name").asText() }
-        assertThat(names).containsExactly("get_balance", "propose_payment")
+        val tools = projected.reply.body!!.path("result").path("tools")
+        assertThat(tools.map { it.path("name").asText() })
+            .containsExactly("get_balance", "get_payment_proposal_status", "propose_payment")
+        val statusAnnotations = tools[1].path("annotations")
+        assertThat(statusAnnotations.path("readOnlyHint").booleanValue()).isTrue()
+        assertThat(statusAnnotations.path("title").asText()).isEqualTo("Draft status")
+        val disabledCatalogue = disabled.dispatch("enhanced", list) as Outcome.Forwarded
+        assertThat(disabledCatalogue.reply.body!!.path("result").path("tools").map { it.path("name").asText() })
+            .containsExactly("get_balance")
         val readCatalogue = enabled.dispatch("read", list) as Outcome.Forwarded
-        val readOffer = readCatalogue.reply.body!!.path("result").path("tools").last()
+        val readTools = readCatalogue.reply.body!!.path("result").path("tools")
+        assertThat(readTools.map { it.path("name").asText() }).containsExactly("get_balance", "propose_payment")
+        val readOffer = readTools.last()
         assertThat(readOffer.path("name").asText()).isEqualTo("propose_payment")
         assertThat(readOffer.path("inputSchema").path("properties").has("debtorAccountId")).isTrue()
         assertThat(readOffer.path("securitySchemes")).isEqualTo(readOffer.path("_meta").path("securitySchemes"))
@@ -114,7 +130,7 @@ class HostedMcpDispatchTest {
     }
 
     @Test
-    fun `only the hosted ChatGPT proposal drops valid platform routing metadata`(): Unit = runBlocking {
+    fun `only hosted ChatGPT proposal tools drop valid platform routing metadata`(): Unit = runBlocking {
         val mapper = ObjectMapper()
         val grant = PgHostedVendorGrants.Identity(
             Vendor.CHATGPT,
@@ -140,17 +156,31 @@ class HostedMcpDispatchTest {
         dispatch.dispatch("chatgpt", proposal)
         assertThat(calls.single().path("params").path("arguments")).isEqualTo(expected)
         assertThat(proposal.path("params").path("arguments").has("link_id")).isTrue()
+        val status = mapper.readTree(
+            """
+            {"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"get_payment_proposal_status",
+              "arguments":{"proposalId":"00000000-0000-4000-8000-000000000001","link_id":"test-link"}}}
+            """.trimIndent(),
+        )
+        dispatch.dispatch("chatgpt", status)
+        assertThat(calls.last().path("params").path("arguments")).isEqualTo(
+            mapper.readTree("""{"proposalId":"00000000-0000-4000-8000-000000000001"}"""),
+        )
+        assertThat(status.path("params").path("arguments").has("link_id")).isTrue()
 
         dispatch.dispatch("claude", proposal)
+        dispatch.dispatch("claude", status)
         val read = proposalRequest(mapper, "get_balance", "\"test-link\"")
         dispatch.dispatch("chatgpt", read)
-        assertThat(calls.drop(1)).containsExactly(proposal, read)
+        assertThat(calls.drop(2)).containsExactly(proposal, status, read)
 
         for (invalid in listOf("null", "42", "{}", "\" \"", "\"\\u0000\"", "\"${"x".repeat(257)}\"")) {
-            val request = proposalRequest(mapper, "propose_payment", invalid)
-            assertThat(dispatch.dispatch("chatgpt", request)).isEqualTo(Outcome.Refused.INVALID_REQUEST)
+            for (tool in listOf("propose_payment", "get_payment_proposal_status")) {
+                val request = proposalRequest(mapper, tool, invalid)
+                assertThat(dispatch.dispatch("chatgpt", request)).isEqualTo(Outcome.Refused.INVALID_REQUEST)
+            }
         }
-        assertThat(calls).hasSize(3)
+        assertThat(calls).hasSize(5)
     }
 
     private fun proposalRequest(mapper: ObjectMapper, tool: String, linkIdJson: String): JsonNode = mapper.readTree(

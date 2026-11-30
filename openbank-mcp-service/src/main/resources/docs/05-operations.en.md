@@ -337,6 +337,11 @@ A successful call returns a `PENDING` proposal ID. The customer reviews and auth
 with transaction-bound SCA in the banking app. The MCP service can create a proposal and has no
 route to approve or execute it.
 
+On an active hosted connection with proposal permission, `get_payment_proposal_status` takes
+that same `proposalId` and returns the bank's proposal state and expiry. For a pending draft,
+the customer can open Payment proposals from assistants in OpenBank independently of push
+delivery. `EXECUTED` records execution on the proposal and does not attest settlement.
+
 A grant denial or inaccessible account yields a tool error without creating a proposal.
 For a store outage, investigate the delegation-service create route and its policy decision.
 Match the bounded `propose_payment` tool-call counter and customer channel tag with the MCP audit
