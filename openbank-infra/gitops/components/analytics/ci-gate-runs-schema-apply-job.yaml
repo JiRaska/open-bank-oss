@@ -57,6 +57,8 @@ spec:
             capabilities:
               drop: ["ALL"]
           env:
+            - name: REPLAY_PLAN_SHA256
+              value: "769370b98967f1a8f3f460b3e56e497dbf614f08ffcf4d5f82bf1cf26fd2840c"
             - name: CLICKHOUSE_URL
               value: http://clickhouse.analytics.svc:8123
             - name: CLICKHOUSE_USER
@@ -74,9 +76,20 @@ spec:
               # Build-time replay selection keeps only final authoritative views, after all
               # table/column/index prerequisites. Each generated key is exactly ONE statement;
               # runtime must not split quoted SQL differently from the generator.
-              total=0
+              export LC_ALL=C
+              snapshot="$(mktemp -d /tmp/replay-plan.XXXXXX)"
               for f in /sql/plan/*.sql; do
-                [ -e "$f" ] || { echo "::error::missing generated replay plan"; exit 1; }
+                [ -f "$f" ] || { echo "::error::missing generated replay plan"; exit 1; }
+                cp "$f" "$snapshot/"
+              done
+              cd "$snapshot"
+              actual="$(sha256sum ./*.sql | sha256sum)"
+              [ "${actual%% *}" = "$REPLAY_PLAN_SHA256" ] || {
+                echo "::error::replay plan checksum mismatch"
+                exit 1
+              }
+              total=0
+              for f in ./*.sql; do
                 total=$((total + 1))
                 echo "--- statement $total ($f) ---"
                 code="$(curl -sS -o /tmp/ch-apply.out -w '%{http_code}' \
