@@ -27,7 +27,9 @@ empty means the probe broke, not that the fleet is clean.
 """
 from __future__ import annotations
 
+import hashlib
 import re
+import subprocess
 import sys
 import tempfile
 from pathlib import Path
@@ -72,6 +74,9 @@ TEMPDIR_NAME = re.compile(r'@TempDir\s+(?:(?:lateinit\s+)?(?:val|var)\s+)?([A-Za
 # admin-ui PR build 22 JVM modules. A bare ROOT FILE name ("README.md") stays a read anywhere.
 TREE_READ = re.compile(r'(?:File|Path\.of|Paths\.get|resolve)\(\s*(?:[^",()]+,\s*)?"([A-Za-z0-9_.-]+)"\s*\)')
 MAIN_TREE_WALK = re.compile(r'File\(\s*module\s*,\s*"src/main/kotlin"\s*\)\.walkTopDown\(\)')
+AUDITED_WALKER = "openbank-libs-runtime/src/test/kotlin/com/openbank/libs/observability/OutboxDeadLetterAlertNamingTest.kt"
+AUDITED_WALKER_SHA256 = "939288f0fd99b9d85cb5d4c5f17f5f4af20a91f117408c62ccad47b7f2faf559"
+KOTLIN_TREE = re.compile(r"^openbank-[^/]+(?:$|/src(?:$|/main(?:$|/kotlin(?:$|/))))")
 TEST_SOURCE = re.compile(r"^openbank-[^/]+/src/test/")
 
 
@@ -135,11 +140,30 @@ def external_paths(text: str, module: str, tops: set[str], root_files: set[str],
     return found
 
 
-def scan(root: Path) -> tuple[set[str], set[tuple[str, str]], set[tuple[str, str]], bool]:
+def audited_fleet_input(root: Path, paths: list[str]) -> bool:
+    if not paths:
+        return False
+    if any(KOTLIN_TREE.match(path) for path in paths):
+        return True
+    # A link in the walked tree may alias a changed path anywhere in the checkout.
+    try:
+        index = subprocess.check_output(
+            ["git", "-C", str(root), "ls-files", "--stage", "-z"], stderr=subprocess.DEVNULL,
+        )
+    except (OSError, subprocess.CalledProcessError):
+        return True
+    return any(
+        entry.startswith(b"120000 ") and KOTLIN_TREE.match(entry.split(b"\t", 1)[1].decode("utf-8", "surrogateescape"))
+        for entry in index.split(b"\0")
+    )
+
+
+def scan(root: Path) -> tuple[set[str], set[tuple[str, str]], set[tuple[str, str]], bool, bool]:
     fleet: set[str] = set()
     edges: set[tuple[str, str]] = set()
     direct: set[tuple[str, str]] = set()
     main_tree_only = True
+    audited_walk_only = True
     tops, root_files = external_tops(root)
     # Cache only within this scan, including negative lookups; the next scan re-reads the tree.
     module_cache: dict[str, bool] = {}
@@ -169,6 +193,10 @@ def scan(root: Path) -> tuple[set[str], set[tuple[str, str]], set[tuple[str, str
             text = f.read_text(encoding="utf-8", errors="replace")
             if ROOT_READ.search(text) and PREFIX_FILTER.search(text):
                 fleet.add(mod.name)
+                audited_walk_only &= (
+                    f.relative_to(root).as_posix() == AUDITED_WALKER
+                    and hashlib.sha256(f.read_bytes()).hexdigest() == AUDITED_WALKER_SHA256
+                )
                 # Unknown traversal shape stays conservative on test-only changes.
                 main_tree_only &= bool(MAIN_TREE_WALK.search(text)) and len(ROOT_READ.findall(text)) == 1
             for target in PINNED.findall(text):
@@ -179,7 +207,7 @@ def scan(root: Path) -> tuple[set[str], set[tuple[str, str]], set[tuple[str, str
                 direct.add((mod.name, path))
             for path in external_paths(text, mod.name, tops, root_files, root, module_cache, root_literal):
                 direct.add((mod.name, path))
-    return fleet, edges, direct, main_tree_only
+    return fleet, edges, direct, main_tree_only, audited_walk_only
 
 
 def has_module_input(root: Path, paths: list[str], main_tree_only: bool = False) -> bool:
@@ -249,7 +277,7 @@ def self_test() -> int:
         (r / "openbank-resource-copier" / "build.gradle.kts").write_text(
             'tasks.named<Copy>("processResources") { '
             'from(rootProject.file(".")) { include("openbank-*/governance.yaml") } }')
-        fleet, edges, direct, main_tree_only = scan(r)
+        fleet, edges, direct, main_tree_only, audited_walk_only = scan(r)
         ok = True
         if fleet != {"openbank-scanner"}:
             print(f"FAIL: fleet set {sorted(fleet)} != ['openbank-scanner']")
@@ -372,20 +400,35 @@ def main(argv: list[str]) -> int:
     if "--self-test" in argv:
         return self_test()
     root = Path(__file__).resolve().parents[2]
-    fleet, edges, direct, main_tree_only = scan(root)
+    fleet, edges, direct, main_tree_only, audited_walk_only = scan(root)
     if "--expand" in argv:
         if not fleet:
             print("ERROR: empty fleet-scanner set; the probe is broken.", file=sys.stderr)
             return 1
         paths = [line.strip() for line in sys.stdin if line.strip()] if "--input-paths-stdin" in argv else []
+        raw_paths = paths
+        if "--filter-lib-test-only" in argv:
+            filtered = subprocess.check_output(
+                [sys.executable, str(root / ".github/scripts/filter-lib-test-only-paths.py")],
+                input="".join(path + "\n" for path in raw_paths),
+                text=True,
+            )
+            paths = filtered.splitlines()
         module_input = has_module_input(root, paths, main_tree_only) if "--input-paths-stdin" in argv else True
         changed = set(argv[argv.index("--expand") + 1].split())
         added: list[str] = []
-        if module_input:
+        fleet_input = (
+            audited_fleet_input(root, raw_paths)
+            if "--input-paths-stdin" in argv and audited_walk_only
+            else module_input
+        )
+        if fleet_input:
             for m in sorted(fleet):
                 if m not in changed:
-                    print(f"Decision: module change -> add fleet-scanning test module {m} (#11513).", file=sys.stderr)
+                    reason = "changed scanner input" if audited_walk_only else "module change"
+                    print(f"Decision: {reason} -> add fleet-scanning test module {m} (#11513).", file=sys.stderr)
                     added.append(m)
+        if module_input:
             for reader, target in sorted(edges):
                 if target in changed and reader not in changed and reader not in added:
                     print(f"Decision: {target} changed -> add {reader} (its tests read {target}'s tree).", file=sys.stderr)
@@ -394,6 +437,8 @@ def main(argv: list[str]) -> int:
             if reader not in changed and reader not in added:
                 print(f"Decision: changed direct test input -> add {reader}.", file=sys.stderr)
                 added.append(reader)
+        if module_input and not fleet_input:
+            print("Decision: no changed input for the audited fleet scanner.", file=sys.stderr)
         if not module_input and not added:
             print("Decision: no changed module or direct test input after filtering; "
                   "skip cross-module readers.", file=sys.stderr)
