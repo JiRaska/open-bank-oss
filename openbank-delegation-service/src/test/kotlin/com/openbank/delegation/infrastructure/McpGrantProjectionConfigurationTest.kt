@@ -31,9 +31,10 @@ class McpGrantProjectionConfigurationTest {
 
     @Test
     fun `deployed labels name exactly the enabled short IDs in the sandbox admission list`() {
-        val components = Path.of("../openbank-infra/gitops/components")
+        val deploymentFile = Path.of("../openbank-infra/gitops/components/delegation/delegation-service.yaml")
+        val allowlistFile = Path.of("../openbank-infra/gitops/components/mcp/mcp-shared-customer-allowlist.yaml")
         val mapper = ObjectMapper()
-        val deployment = components.resolve("delegation/delegation-service.yaml").inputStream().use { input ->
+        val deployment = deploymentFile.inputStream().use { input ->
             Yaml().loadAll(input).map { mapper.valueToTree<JsonNode>(it) }
                 .single { it.path("kind").asText() == "Deployment" }
         }
@@ -42,7 +43,7 @@ class McpGrantProjectionConfigurationTest {
         val labels = container["env"].single { it["name"].asText() == "OPENBANK_DELEGATION_MCP_METRIC_CLIENTS" }
             .get("value").asText()
 
-        val allowlist = components.resolve("mcp/mcp-shared-customer-allowlist.yaml").inputStream().use { input ->
+        val allowlist = allowlistFile.inputStream().use { input ->
             val config = mapper.valueToTree<JsonNode>(Yaml().load<Any>(input))
             mapper.valueToTree<JsonNode>(Yaml().load<Any>(config.at("/data/allowlist.yaml").asText()))
         }

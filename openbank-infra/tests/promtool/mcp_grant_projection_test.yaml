@@ -59,7 +59,6 @@ tests:
         exp_alerts:
           - exp_labels: {severity: warning, team: platform}
             exp_annotations:
-              subject_period: continuous
               runbook_url: https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/mcp-customer-channel.md#mcpcustomergrantprojectionstale
               summary: "Customer MCP grant totals are stale"
               description: "No delegation replica has a recent successful grant count. Check the scheduled projection and its database."
