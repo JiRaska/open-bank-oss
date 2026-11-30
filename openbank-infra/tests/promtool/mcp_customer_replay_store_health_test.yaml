@@ -1,0 +1,40 @@
+# SPDX-License-Identifier: Apache-2.0
+rule_files:
+  - prometheus-rules-mcp-valkey.yaml
+evaluation_interval: 1m
+tests:
+  - name: A replica losing its store pages after two minutes and resolves after recovery
+    interval: 1m
+    input_series:
+      - series: 'openbank_mcp_customer_replay_store_up{pod="mcp-a"}'
+        values: 'NaN 1 0 0 0 1'
+      - series: 'openbank_mcp_customer_replay_store_up{pod="mcp-b"}'
+        values: '1+0x5'
+    alert_rule_test:
+      - eval_time: 0m
+        alertname: McpCustomerReplayStoreDown
+        exp_alerts: []
+      - eval_time: 3m
+        alertname: McpCustomerReplayStoreDown
+        exp_alerts: []
+      - eval_time: 4m
+        alertname: McpCustomerReplayStoreDown
+        exp_alerts:
+          - exp_labels:
+              pod: mcp-a
+              severity: critical
+              team: platform
+            exp_annotations:
+              subject_period: continuous
+              summary: "Customer MCP cannot write to its replay store"
+              description: "The MCP replica has been unable to write its replay-store probe for two minutes. Check Valkey availability, memory, credentials and network reachability."
+              runbook_url: https://github.com/JiRaska/open-bank-oss/blob/main/openbank-mcp-service/src/main/resources/docs/05-operations.en.md#mcpcustomerreplaystoredown
+      - eval_time: 5m
+        alertname: McpCustomerReplayStoreDown
+        exp_alerts: []
+  - name: A channel using no Valkey emits no series
+    interval: 1m
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: McpCustomerReplayStoreDown
+        exp_alerts: []
