@@ -14,20 +14,11 @@
 
 import { NextResponse } from 'next/server'
 import { auth } from '@/auth'
-import { inCluster } from '@/lib/discovery'
+import { prometheusBase, query, type PromVector } from '@/lib/observability/mcp-prometheus'
 import { hasPermission } from '@/lib/auth/roles'
 
 export const dynamic = 'force-dynamic'
 export const revalidate = 0
-
-// NOT exported: a route module may export only Next's route fields (gate route-exports).
-const TIMEOUT_MS = 4000
-
-function prometheusBase(): string {
-  if (process.env.PROMETHEUS_URL) return process.env.PROMETHEUS_URL.replace(/\/$/, '')
-  if (inCluster()) return 'http://kube-prometheus-stack-prometheus.observability.svc:9090'
-  return process.env.SERVICES_HOST === 'container' ? 'http://prometheus:9090' : 'http://localhost:9090'
-}
 
 const QUERIES = {
   customerCalls: 'sum(increase(openbank_mcp_tool_calls_total{channel="customer",synthetic="false"}[1h]))',
@@ -38,29 +29,6 @@ const QUERIES = {
   rejectsByLayer: 'sum by (layer) (increase(openbank_mcp_customer_rejected_total{synthetic="false"}[1h]))',
   firingAlerts: 'count by (alertname) (ALERTS{alertstate="firing",alertname=~"McpCustomer.*"})',
 } as const
-
-type PromVector = { metric: Record<string, string>; value: [number, string] }[]
-
-async function query(base: string, q: string): Promise<PromVector | null> {
-  try {
-    const res = await fetch(`${base}/api/v1/query?query=${encodeURIComponent(q)}`, {
-      signal: AbortSignal.timeout(TIMEOUT_MS),
-      cache: 'no-store',
-      headers: { Accept: 'application/json' },
-    })
-    if (!res.ok) return null
-    const body = (await res.json()) as { status?: string; data?: { resultType?: string; result?: PromVector } }
-    if (body.status !== 'success' || body.data?.resultType !== 'vector' || !Array.isArray(body.data.result)) return null
-    const result = body.data.result
-    if (result.some(sample => !sample?.metric || !Array.isArray(sample.value) ||
-      typeof sample.value[1] !== 'string' || sample.value[1].trim() === '' || !Number.isFinite(Number(sample.value[1])))) {
-      return null
-    }
-    return result
-  } catch {
-    return null
-  }
-}
 
 /** One scalar from a `sum(...)`: null when the series is absent (empty vector) or the query failed. */
 function scalar(v: PromVector | null): number | null {
