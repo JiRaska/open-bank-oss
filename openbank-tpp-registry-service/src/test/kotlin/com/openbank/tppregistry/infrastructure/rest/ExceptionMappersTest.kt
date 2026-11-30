@@ -11,6 +11,7 @@ import com.openbank.tppregistry.application.usecase.TppAlreadyExistsException
 import com.openbank.tppregistry.application.usecase.TppNotFoundException
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
+import java.time.Instant
 
 class ExceptionMappersTest {
 
@@ -19,7 +20,9 @@ class ExceptionMappersTest {
 
     @Test
     fun `not found preserves legacy error and adds the typed representation`() {
+        val before = Instant.now()
         val response = DomainExceptionMapper().toResponse(TppNotFoundException("TPP CZ-1 not found"))
+        val after = Instant.now()
 
         assertThat(response.status).isEqualTo(404)
         val problem = response.entity as ProblemDetail
@@ -33,12 +36,14 @@ class ExceptionMappersTest {
         assertThat(problem.instance).isEqualTo("urn:openbank:error-occurrence:${problem.correlationId}")
         assertThat(problem.traceId).isEqualTo(problem.correlationId)
         assertThat(problem.retryable).isFalse()
-        assertThat(problem.timestamp).isNotNull()
+        assertThat(problem.timestamp).isBetween(before, after)
     }
 
     @Test
     fun `already exists preserves legacy error and adds the typed representation`() {
+        val before = Instant.now()
         val response = DomainExceptionMapper().toResponse(TppAlreadyExistsException("TPP CZ-1 already registered"))
+        val after = Instant.now()
 
         assertThat(response.status).isEqualTo(409)
         val problem = response.entity as ProblemDetail
@@ -52,7 +57,7 @@ class ExceptionMappersTest {
         assertThat(problem.instance).isEqualTo("urn:openbank:error-occurrence:${problem.correlationId}")
         assertThat(problem.traceId).isEqualTo(problem.correlationId)
         assertThat(problem.retryable).isFalse()
-        assertThat(problem.timestamp).isNotNull()
+        assertThat(problem.timestamp).isBetween(before, after)
     }
 
     @Test

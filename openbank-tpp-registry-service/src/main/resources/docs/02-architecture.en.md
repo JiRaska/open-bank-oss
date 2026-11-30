@@ -51,7 +51,7 @@ Pure Kotlin, no framework imports:
 ### Adapters (`com.openbank.tppregistry.infrastructure` and `com.openbank.tpp.infrastructure`)
 
 - `rest.TppRegistryResource` — JAX-RS resource under `/api/v1/tpp-registry`; handles idempotency replay via `IdempotencyStore`; `@Authorize(action = "tppRegistry.blacklist", resource = "#tppId")` on blacklist.
-- `rest.ExceptionMappers` — retains only the local `EbaSyncUnavailableException`→503 mapping. `TppNotFoundException` and `TppAlreadyExistsException` are kernel `NotFound`/`Conflict` subtypes handled by libs-runtime's `DomainExceptionMapper` (ADR-0326), preserving legacy `error`/`message` while adding typed problem details. `IllegalArgumentException` is deliberately left to the libs-provided canonical mapper (ADR-0049 D4).
+- `rest.EbaSyncUnavailableMapper` — retains only the local `EbaSyncUnavailableException`→503 mapping. `TppNotFoundException` and `TppAlreadyExistsException` are kernel `NotFound`/`Conflict` subtypes handled by libs-runtime's `DomainExceptionMapper` (ADR-0326), preserving legacy `error`/`message` while adding typed problem details. `IllegalArgumentException` is deliberately left to the libs-provided canonical mapper (ADR-0049 D4).
 - `persistence.TppRepositoryImpl` + Panache repos — Hibernate Reactive over PostgreSQL.
 - `authz.AuthzProducer` — produces the `PolicyDecisionPoint` bean wired to the OPA sidecar.
 - `idempotency.IdempotencyConfig` — per-service `@Produces` of the Redis-backed `IdempotencyStore`.

@@ -21,8 +21,11 @@ The selected phase-b scope is exactly:
    their constructors, packages, caller-visible messages, and `Throwable.message` behavior.
 3. Preserve HTTP 404/409 and legacy `error`/`message` members while adding the typed RFC 9457 and
    `ApiError`-compatible response members.
-4. Delete `TppNotFoundMapper` and `TppAlreadyExistsMapper` plus exactly their two baseline rows.
-   Keep `ExceptionMappers.kt` because `EbaSyncUnavailableMapper` remains there unchanged.
+4. Delete `TppNotFoundMapper` and `TppAlreadyExistsMapper` plus exactly their two mapper-baseline
+   rows. Rename the remaining single-declaration file to `EbaSyncUnavailableMapper.kt`, satisfying
+   detekt `MatchingDeclarationName`. Rename its detekt `MagicNumber` entry, remove the two migrated
+   detekt entries, format the retained EBA response with ktlint, and remove its stale ktlint block;
+   the EBA mapping behavior stays unchanged.
 5. Document the actual business error responses without weakening the separate idempotency
    contracts, and classify the exact OpenAPI diff with the repository classifier.
 6. Regenerate the derived error-code reference and shared OpenAPI schema from their source.
@@ -70,12 +73,15 @@ optional typed members emitted by `ProblemDetail`. Attach it to the GET-by-id 40
 Registration 409 has two real causes: duplicate registration returns `ProblemDetail`, while
 idempotency refusal returns `ApiError`. The initial `anyOf` representation was semantically valid
 but the repository classifier rejected it as `response-body-type-changed` (`object` to `any`). The
-final additive representation is therefore one `TppRegistrationConflict` object schema containing
-the optional union of both actual response members; `code` discriminates `TPP_ALREADY_EXISTS` from
-`IDEMPOTENCY_KEY_REUSED` and `IDEMPOTENCY_REQUEST_IN_PROGRESS`. It adds no newly required member,
-so both real response bodies remain valid and no overlapping `oneOf` is used. The blacklist 409
-remains the existing `IdempotencyConflict`; it must not acquire the duplicate-registration schema.
-The sync 409 remains `IdempotencyRequestInProgress` unchanged.
+final additive representation is therefore one `TppRegistrationConflict` object schema with five
+common required `ApiError` members and a closed `code` enum covering `TPP_ALREADY_EXISTS`,
+`IDEMPOTENCY_KEY_REUSED`, and `IDEMPOTENCY_REQUEST_IN_PROGRESS`. OpenAPI 3.1 `allOf` with
+`if`/`then`/`else` requires the RFC 9457, correlation, retry, and legacy members only for duplicate
+registration; business-only members are forbidden in the idempotency variant unless explicitly
+null. Empty objects, unknown codes, and mixed non-null variants are invalid, while both real response
+bodies remain valid and no overlapping `oneOf` is used. The blacklist 409 remains the existing
+`IdempotencyConflict`; it must not acquire the duplicate-registration schema. The sync 409 remains
+`IdempotencyRequestInProgress` unchanged.
 
 The document version moves from 1.2.0 to 1.3.0 only if `check-api-contract.py` classifies the exact
 result as additive MINOR. Any other classification stops delivery for re-evaluation. Update the
@@ -86,15 +92,18 @@ including the unchanged local EBA 503 mapper. Generated catalogue files are neve
 
 Test-driven delivery starts with failing real-HTTP assertions before production migration:
 
-- Extend the existing booted Quarkus suite with a missing-TPP GET and assert status 404, exact
-  legacy `error="NOT_FOUND"`, exact dynamic message, every typed member, `retryable=false`, and
-  non-null occurrence/correlation/trace/timestamp values.
-- Extend the existing duplicate-registration idempotency IT with the equivalent 409 assertions.
-  Assert the typed business code on both the initial failure and the retry so the reservation-release
-  contract still proves it reaches the use case rather than becoming an idempotency refusal.
+- Extend the existing booted Quarkus suite with a missing-TPP GET and blacklist request. Assert
+  status 404, exact legacy `error="NOT_FOUND"`, exact dynamic message, every typed member,
+  `retryable=false`, linked occurrence/correlation/trace identifiers, and a timestamp between
+  instants captured immediately before and after the call. Exercise both default `application/json`
+  and opt-in `application/problem+json` content negotiation.
+- Extend the existing duplicate-registration idempotency IT with the equivalent 409 assertions,
+  including timestamp recency and linked identifiers. Assert the typed business code on both the
+  initial failure and the retry so the reservation-release contract still proves it reaches the use
+  case rather than becoming an idempotency refusal.
 - Replace the two direct local-mapper unit tests with `DomainExceptionMapper` equivalence tests.
-  Assert exact legacy and typed fields, URN occurrence correlation, `traceId=correlationId`, and
-  `retryable=false`; retain the unchanged EBA mapper test.
+  Assert exact legacy and typed fields, URN occurrence correlation, `traceId=correlationId`,
+  timestamp recency, and `retryable=false`; retain the unchanged EBA mapper test.
 - Existing service tests continue to assert exact `Throwable.message` values for both exceptions.
   Existing Pact provider replay remains in the final service build; its current contract covers the
   authorization-check route rather than these two error bodies, so real HTTP tests are authoritative.

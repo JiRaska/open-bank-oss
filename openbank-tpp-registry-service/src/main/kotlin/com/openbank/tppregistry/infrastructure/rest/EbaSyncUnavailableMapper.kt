@@ -17,6 +17,10 @@ import jakarta.ws.rs.ext.Provider
 
 @Provider
 class EbaSyncUnavailableMapper : ExceptionMapper<EbaSyncUnavailableException> {
-    override fun toResponse(e: EbaSyncUnavailableException): Response =
-        Response.status(503).entity(mapOf("error" to "SERVICE_UNAVAILABLE", "message" to "EBA sync is temporarily unavailable")).build()
+    override fun toResponse(e: EbaSyncUnavailableException): Response = Response.status(503).entity(
+        mapOf(
+            "error" to "SERVICE_UNAVAILABLE",
+            "message" to "EBA sync is temporarily unavailable",
+        ),
+    ).build()
 }

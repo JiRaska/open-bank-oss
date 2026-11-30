@@ -24,6 +24,7 @@ import org.assertj.core.api.Assertions.assertThat
 import org.hamcrest.Matchers.equalTo
 import org.hamcrest.Matchers.notNullValue
 import org.junit.jupiter.api.Test
+import java.time.Instant
 import java.util.UUID
 import javax.sql.DataSource
 
@@ -144,7 +145,8 @@ class TppRegistryIdempotencyFingerprintIT {
 
         // First attempt under `key`: reserve() succeeds, the use case throws
         // TppAlreadyExistsException, and the resource must release() before rethrowing.
-        Given {
+        val before = Instant.now()
+        val response = Given {
             contentType("application/json")
             header("Idempotency-Key", key)
             body(body)
@@ -152,6 +154,7 @@ class TppRegistryIdempotencyFingerprintIT {
             post("/api/v1/tpp-registry")
         } Then {
             statusCode(409)
+            contentType("application/json")
             body("error", equalTo("CONFLICT"))
             body("message", equalTo("TPP $tppId already registered"))
             body("code", equalTo("TPP_ALREADY_EXISTS"))
@@ -163,8 +166,13 @@ class TppRegistryIdempotencyFingerprintIT {
             body("instance", notNullValue())
             body("correlationId", notNullValue())
             body("traceId", notNullValue())
-            body("timestamp", notNullValue())
         }
+        val after = Instant.now()
+        val json = response.extract().body().jsonPath()
+        val correlationId = json.getString("correlationId")
+        assertThat(Instant.parse(json.getString("timestamp"))).isBetween(before, after)
+        assertThat(json.getString("instance")).isEqualTo("urn:openbank:error-occurrence:$correlationId")
+        assertThat(json.getString("traceId")).isEqualTo(correlationId)
 
         // If release() had NOT run, this identical retry would hit the still-held in-flight
         // marker and answer 409 IDEMPOTENCY_REQUEST_IN_PROGRESS instead of reaching the use case

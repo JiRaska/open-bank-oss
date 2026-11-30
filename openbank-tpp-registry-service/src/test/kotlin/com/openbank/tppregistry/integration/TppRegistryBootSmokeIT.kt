@@ -18,6 +18,7 @@ import org.assertj.core.api.Assertions.assertThat
 import org.hamcrest.Matchers.equalTo
 import org.hamcrest.Matchers.notNullValue
 import org.junit.jupiter.api.Test
+import java.time.Instant
 import java.util.UUID
 
 /**
@@ -64,8 +65,10 @@ class TppRegistryBootSmokeIT {
     fun `missing TPP preserves the legacy body and adds the typed error contract`() {
         val tppId = "CZ-CNB-MISSING-${UUID.randomUUID().toString().take(8)}"
 
-        Given { this } When { get("/api/v1/tpp-registry/$tppId") } Then {
+        val before = Instant.now()
+        val response = Given { this } When { get("/api/v1/tpp-registry/$tppId") } Then {
             statusCode(404)
+            contentType("application/json")
             body("error", equalTo("NOT_FOUND"))
             body("message", equalTo("TPP $tppId not found"))
             body("code", equalTo("TPP_NOT_FOUND"))
@@ -77,7 +80,55 @@ class TppRegistryBootSmokeIT {
             body("instance", notNullValue())
             body("correlationId", notNullValue())
             body("traceId", notNullValue())
-            body("timestamp", notNullValue())
+        }
+        val after = Instant.now()
+        val json = response.extract().body().jsonPath()
+        val correlationId = json.getString("correlationId")
+        assertThat(Instant.parse(json.getString("timestamp"))).isBetween(before, after)
+        assertThat(json.getString("instance")).isEqualTo("urn:openbank:error-occurrence:$correlationId")
+        assertThat(json.getString("traceId")).isEqualTo(correlationId)
+    }
+
+    @Test
+    @TestSecurity(user = "error-it", roles = ["ROLE_API"])
+    fun `missing TPP negotiates problem json without changing identifier relationships`() {
+        val tppId = "CZ-CNB-MISSING-${UUID.randomUUID().toString().take(8)}"
+
+        val response = Given {
+            header("Accept", "application/problem+json, application/json")
+        } When {
+            get("/api/v1/tpp-registry/$tppId")
+        } Then {
+            statusCode(404)
+            contentType("application/problem+json")
+            body("code", equalTo("TPP_NOT_FOUND"))
+            body("error", equalTo("NOT_FOUND"))
+            body("message", equalTo("TPP $tppId not found"))
+        }
+        val json = response.extract().body().jsonPath()
+        val correlationId = json.getString("correlationId")
+        assertThat(json.getString("instance")).isEqualTo("urn:openbank:error-occurrence:$correlationId")
+        assertThat(json.getString("traceId")).isEqualTo(correlationId)
+    }
+
+    @Test
+    @TestSecurity(user = "error-it", roles = ["ROLE_ADMIN"])
+    fun `blacklisting a missing TPP uses the migrated not found contract`() {
+        val tppId = "CZ-CNB-MISSING-${UUID.randomUUID().toString().take(8)}"
+
+        Given {
+            contentType("application/json")
+            body("""{"reason":"licence revoked"}""")
+        } When {
+            post("/api/v1/tpp-registry/$tppId/blacklist")
+        } Then {
+            statusCode(404)
+            contentType("application/json")
+            body("error", equalTo("NOT_FOUND"))
+            body("message", equalTo("TPP $tppId not found"))
+            body("code", equalTo("TPP_NOT_FOUND"))
+            body("type", equalTo("urn:openbank:error:tpp-not-found"))
+            body("detail", equalTo("TPP $tppId not found"))
         }
     }
 }

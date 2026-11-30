@@ -56,7 +56,7 @@ A replay returns the cached status + body with header `X-Idempotency-Replayed: t
 | `TppNotFoundException` | 404 | `NOT_FOUND` | `TPP_NOT_FOUND` |
 | `TppAlreadyExistsException` | 409 | `CONFLICT` | `TPP_ALREADY_EXISTS` |
 
-The OpenAPI `TppRegistryError` schema documents the business 404 responses. Registration 409 uses `TppRegistrationConflict`, an object schema containing the optional union of the business problem-detail members and canonical `ApiError` idempotency members; `code` distinguishes the cause. Blacklist 409 remains `IdempotencyConflict`, and sync 409 remains `IdempotencyRequestInProgress`.
+The OpenAPI `TppRegistryError` schema documents the business 404 responses. Registration 409 uses `TppRegistrationConflict`: common `ApiError` members are required, a closed three-value `code` selects the variant, and OpenAPI 3.1 conditional constraints distinguish the business problem detail from the pure idempotency `ApiError`. Empty objects, unknown codes, and mixed non-null variants are invalid. Blacklist 409 remains `IdempotencyConflict`, and sync 409 remains `IdempotencyRequestInProgress`.
 
 `EbaSyncUnavailableException` deliberately retains its local `EbaSyncUnavailableMapper` and legacy 503 body (`error=SERVICE_UNAVAILABLE`, fixed message). `IllegalArgumentException` remains with the canonical libs mapper (ADR-0049 D4).
 

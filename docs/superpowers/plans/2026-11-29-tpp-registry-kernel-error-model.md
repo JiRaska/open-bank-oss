@@ -14,9 +14,9 @@
 - Preserve HTTP 404/409 and exact legacy values `error="NOT_FOUND"` / `error="CONFLICT"` plus `TPP <id> not found` / `TPP <id> already registered` in `message` and `detail`.
 - Stable codes are exactly `TPP_NOT_FOUND` (`NOT_FOUND`) and `TPP_ALREADY_EXISTS` (`CONFLICT`).
 - Stable titles are exactly `The third party provider does not exist` and `The third party provider is already registered`.
-- Delete exactly two mapper-baseline rows and retain `EbaSyncUnavailableMapper` in `ExceptionMappers.kt`.
+- Delete exactly the two migrated mapper-baseline rows; rename the remaining single-declaration file to `EbaSyncUnavailableMapper.kt`. Update its detekt path, remove the two migrated detekt entries, format the retained EBA response, and delete its stale ktlint block without changing EBA mapping behavior.
 - Never hand-edit generated `docs/reference/error-codes.md` or `openbank-libs/governance/error-model.openapi.yaml`.
-- Registration 409 uses the additive `TppRegistrationConflict` object union after the classifier rejected `anyOf`; no overlapping `oneOf`, and blacklist/sync idempotency responses remain distinct.
+- Registration 409 uses the additive `TppRegistrationConflict` object with a closed `code` enum and OpenAPI 3.1 `allOf`/`if`/`then`/`else` constraints after the classifier rejected `anyOf`; no overlapping `oneOf`, and blacklist/sync idempotency responses remain distinct.
 - OpenAPI starts at 1.2.0; use 1.3.0 only after the repository classifier confirms additive MINOR.
 - Do not edit `version.txt`, `CHANGELOG.md`, or `quarkus.application.version`.
 - All commits use `git commit -s -S`; the PR says `Refs #11610`, never `Closes #11610`.
@@ -32,7 +32,7 @@
 - Modify: `openbank-tpp-registry-service/src/test/kotlin/com/openbank/tppregistry/infrastructure/rest/ExceptionMappersTest.kt`
 - Create: `openbank-tpp-registry-service/src/main/kotlin/com/openbank/tppregistry/domain/model/TppRegistryErrorCode.kt`
 - Modify: `openbank-tpp-registry-service/src/main/kotlin/com/openbank/tppregistry/application/usecase/TppRegistryService.kt`
-- Modify: `openbank-tpp-registry-service/src/main/kotlin/com/openbank/tppregistry/infrastructure/rest/ExceptionMappers.kt`
+- Modify and rename: `openbank-tpp-registry-service/src/main/kotlin/com/openbank/tppregistry/infrastructure/rest/ExceptionMappers.kt` → `EbaSyncUnavailableMapper.kt`
 - Modify: `.github/scripts/service-local-exception-mappers-baseline.txt`
 - Modify: `.github/scripts/error-code-catalogue-baseline.tsv`
 - Generate: `docs/reference/error-codes.md`
@@ -44,14 +44,7 @@
 
 - [ ] **Step 1: Add failing real-HTTP 404 compatibility coverage**
 
-Add these imports to `TppRegistryBootSmokeIT.kt`:
-
-```kotlin
-import io.quarkus.test.security.TestSecurity
-import org.hamcrest.Matchers.equalTo
-import org.hamcrest.Matchers.notNullValue
-import java.util.UUID
-```
+Add the `TestSecurity`, Hamcrest, AssertJ, `Instant`, and `UUID` imports used by the final tests to `TppRegistryBootSmokeIT.kt`.
 
 Add this test to the existing booted class, retaining both smoke tests:
 
@@ -61,8 +54,10 @@ Add this test to the existing booted class, retaining both smoke tests:
 fun `missing TPP preserves the legacy body and adds the typed error contract`() {
     val tppId = "CZ-CNB-MISSING-${UUID.randomUUID().toString().take(8)}"
 
-    Given { this } When { get("/api/v1/tpp-registry/$tppId") } Then {
+    val before = Instant.now()
+    val response = Given { this } When { get("/api/v1/tpp-registry/$tppId") } Then {
         statusCode(404)
+        contentType("application/json")
         body("error", equalTo("NOT_FOUND"))
         body("message", equalTo("TPP $tppId not found"))
         body("code", equalTo("TPP_NOT_FOUND"))
@@ -74,24 +69,27 @@ fun `missing TPP preserves the legacy body and adds the typed error contract`() 
         body("instance", notNullValue())
         body("correlationId", notNullValue())
         body("traceId", notNullValue())
-        body("timestamp", notNullValue())
     }
+    val after = Instant.now()
+    val json = response.extract().body().jsonPath()
+    val correlationId = json.getString("correlationId")
+    assertThat(Instant.parse(json.getString("timestamp"))).isBetween(before, after)
+    assertThat(json.getString("instance")).isEqualTo("urn:openbank:error-occurrence:$correlationId")
+    assertThat(json.getString("traceId")).isEqualTo(correlationId)
 }
 ```
 
+Add a second missing-TPP test with `Accept: application/problem+json, application/json`; assert the selected `application/problem+json` content type and the same identifier relationships. Add a third real-HTTP test for blacklisting a missing TPP and assert its migrated 404 business contract.
+
 - [ ] **Step 2: Add failing real-HTTP 409 compatibility coverage**
 
-Add these imports to `TppRegistryIdempotencyFingerprintIT.kt`:
+Add the `equalTo`, `notNullValue`, and `Instant` imports to `TppRegistryIdempotencyFingerprintIT.kt`.
 
-```kotlin
-import org.hamcrest.Matchers.equalTo
-import org.hamcrest.Matchers.notNullValue
-```
-
-In `a use case failure releases the reservation so a retry with the same key and body is not stuck in-flight`, replace the first business-failure assertions with:
+In `a use case failure releases the reservation so a retry with the same key and body is not stuck in-flight`, capture `before = Instant.now()`, retain the response returned by the first business-failure request, and assert:
 
 ```kotlin
 statusCode(409)
+contentType("application/json")
 body("error", equalTo("CONFLICT"))
 body("message", equalTo("TPP $tppId already registered"))
 body("code", equalTo("TPP_ALREADY_EXISTS"))
@@ -103,8 +101,9 @@ body("retryable", equalTo(false))
 body("instance", notNullValue())
 body("correlationId", notNullValue())
 body("traceId", notNullValue())
-body("timestamp", notNullValue())
 ```
+
+Immediately after the request, capture `after = Instant.now()` and extract the JSON body. Assert that its parsed timestamp is between `before` and `after`, that `instance` is `urn:openbank:error-occurrence:<correlationId>`, and that `traceId` equals `correlationId`.
 
 Replace the second business-failure assertions with:
 
@@ -139,6 +138,7 @@ import com.openbank.libs.api.error.DomainExceptionMapper
 import com.openbank.libs.api.error.ProblemDetail
 import com.openbank.tppregistry.application.usecase.TppAlreadyExistsException
 import com.openbank.tppregistry.application.usecase.TppNotFoundException
+import java.time.Instant
 ```
 
 Replace the first two tests with:
@@ -146,7 +146,9 @@ Replace the first two tests with:
 ```kotlin
 @Test
 fun `not found preserves legacy error and adds the typed representation`() {
+    val before = Instant.now()
     val response = DomainExceptionMapper().toResponse(TppNotFoundException("TPP CZ-1 not found"))
+    val after = Instant.now()
 
     assertThat(response.status).isEqualTo(404)
     val problem = response.entity as ProblemDetail
@@ -160,12 +162,14 @@ fun `not found preserves legacy error and adds the typed representation`() {
     assertThat(problem.instance).isEqualTo("urn:openbank:error-occurrence:${problem.correlationId}")
     assertThat(problem.traceId).isEqualTo(problem.correlationId)
     assertThat(problem.retryable).isFalse()
-    assertThat(problem.timestamp).isNotNull()
+    assertThat(problem.timestamp).isBetween(before, after)
 }
 
 @Test
 fun `already exists preserves legacy error and adds the typed representation`() {
+    val before = Instant.now()
     val response = DomainExceptionMapper().toResponse(TppAlreadyExistsException("TPP CZ-1 already registered"))
+    val after = Instant.now()
 
     assertThat(response.status).isEqualTo(409)
     val problem = response.entity as ProblemDetail
@@ -179,7 +183,7 @@ fun `already exists preserves legacy error and adds the typed representation`() 
     assertThat(problem.instance).isEqualTo("urn:openbank:error-occurrence:${problem.correlationId}")
     assertThat(problem.traceId).isEqualTo(problem.correlationId)
     assertThat(problem.retryable).isFalse()
-    assertThat(problem.timestamp).isNotNull()
+    assertThat(problem.timestamp).isBetween(before, after)
 }
 ```
 
@@ -240,7 +244,7 @@ class TppAlreadyExistsException(msg: String) :
     )
 ```
 
-The existing wildcard `com.openbank.tppregistry.domain.model.*` import supplies the enum. Existing `.hasMessage(...)` service tests must remain unchanged and green.
+Expand the pre-existing wildcard imports in `TppRegistryService.kt` to explicit imports, including `TppRegistryErrorCode`, because touching the file activates ktlint's no-wildcard-imports rule. Existing `.hasMessage(...)` service tests must remain unchanged and green.
 
 - [ ] **Step 6: Remove only the two migrated local mappers**
 
@@ -260,7 +264,14 @@ class TppAlreadyExistsMapper : ExceptionMapper<TppAlreadyExistsException> {
 }
 ```
 
-Retain `Response`, `ExceptionMapper`, `@Provider`, the explanatory generic-mapper comment, and the complete `EbaSyncUnavailableMapper`.
+Retain `Response`, `ExceptionMapper`, `@Provider`, the explanatory generic-mapper comment, and the complete `EbaSyncUnavailableMapper`. With only one top-level declaration left, detekt `MatchingDeclarationName` requires renaming the file rather than suppressing the rule:
+
+```bash
+git mv openbank-tpp-registry-service/src/main/kotlin/com/openbank/tppregistry/infrastructure/rest/ExceptionMappers.kt \
+  openbank-tpp-registry-service/src/main/kotlin/com/openbank/tppregistry/infrastructure/rest/EbaSyncUnavailableMapper.kt
+```
+
+Update the remaining EBA row in both the service-local mapper baseline and `detekt-baseline.xml` to the new path. Remove the two migrated `MagicNumber` rows from `detekt-baseline.xml`. Run `ktlintFormat`, retain only the EBA response layout change, and delete the obsolete `ExceptionMappers.kt` block from `ktlint-baseline.xml`; do not carry the old violation forward under a new filename.
 
 - [ ] **Step 7: Shrink the mapper baseline and append catalogue rows**
 
@@ -341,7 +352,7 @@ In `openapi.yaml`, replace the registration 409 `$ref` with:
                 $ref: '#/components/schemas/TppRegistrationConflict'
 ```
 
-The initial `anyOf` representation was rejected by the repository classifier as a breaking response-body type change from `object` to `any`. `TppRegistrationConflict` is therefore a single object containing the optional union of both actual response shapes, with no newly required member and `code` as the discriminator. Do not replace it with overlapping `oneOf`.
+The initial `anyOf` representation was rejected by the repository classifier as a breaking response-body type change from `object` to `any`. `TppRegistrationConflict` therefore remains a root `object`, with the five common `ApiError` members required and a closed `code` enum. OpenAPI 3.1 `allOf`/`if`/`then`/`else` requires the business members for `TPP_ALREADY_EXISTS` and prevents non-null business-only members on either idempotency variant. Do not replace it with overlapping `oneOf`.
 
 Keep GET-by-id 404's `NotFound` response reference, but change that component's schema to `TppRegistryError` and its description to `TPP not found`. Add this response beside blacklist's existing 200/409 responses:
 
@@ -372,22 +383,50 @@ Do not change blacklist 409 or sync 409. Add these schemas immediately before `R
 
     TppRegistrationConflict:
       description: >-
-        Duplicate-registration problem detail or idempotency ApiError; code distinguishes
-        TPP_ALREADY_EXISTS from IDEMPOTENCY_KEY_REUSED and IDEMPOTENCY_REQUEST_IN_PROGRESS.
+        Duplicate-registration problem detail or idempotency ApiError. The closed code vocabulary
+        selects the variant: TPP_ALREADY_EXISTS requires the RFC 9457 and legacy members; the two
+        idempotency codes carry only the canonical ApiError members.
       type: object
+      required: [code, message, status, traceId, timestamp]
       properties:
         error: {type: string}
         type: {type: string}
         title: {type: string}
-        status: {type: integer, format: int32}
+        status: {type: integer, format: int32, const: 409}
         detail: {type: string}
         instance: {type: string}
-        code: {type: string, minLength: 1, maxLength: 64}
+        code:
+          type: string
+          enum: [TPP_ALREADY_EXISTS, IDEMPOTENCY_KEY_REUSED, IDEMPOTENCY_REQUEST_IN_PROGRESS]
         correlationId: {type: string}
         retryable: {type: boolean}
-        traceId: {type: string}
-        message: {type: string}
+        traceId: {type: string, minLength: 1}
+        message: {type: string, minLength: 1}
         timestamp: {type: string, format: date-time}
+      allOf:
+        - if:
+            required: [code]
+            properties:
+              code: {const: TPP_ALREADY_EXISTS}
+          then:
+            required: [error, type, title, detail, instance, correlationId, retryable]
+            properties:
+              error: {const: CONFLICT}
+              type: {const: urn:openbank:error:tpp-already-exists}
+              title: {const: The third party provider is already registered}
+              detail: {type: string, minLength: 1}
+              instance: {type: string, minLength: 1}
+              correlationId: {type: string, minLength: 1}
+              retryable: {const: false}
+          else:
+            properties:
+              error: {type: 'null'}
+              type: {type: 'null'}
+              title: {type: 'null'}
+              detail: {type: 'null'}
+              instance: {type: 'null'}
+              correlationId: {type: 'null'}
+              retryable: {type: 'null'}
 ```
 
 Add the version rationale and bump only the API-contract version:
@@ -442,15 +481,15 @@ Replace the complete error-model section with:
 | `TppNotFoundException` | 404 | `NOT_FOUND` | `TPP_NOT_FOUND` |
 | `TppAlreadyExistsException` | 409 | `CONFLICT` | `TPP_ALREADY_EXISTS` |
 
-The OpenAPI `TppRegistryError` schema documents the business 404 responses. Registration 409 uses `TppRegistrationConflict`, an object schema containing the optional union of the business problem-detail members and canonical `ApiError` idempotency members; `code` distinguishes the cause. Blacklist 409 remains `IdempotencyConflict`, and sync 409 remains `IdempotencyRequestInProgress`.
+The OpenAPI `TppRegistryError` schema documents the business 404 responses. Registration 409 uses `TppRegistrationConflict`: common `ApiError` members are required, a closed three-value `code` selects the variant, and OpenAPI 3.1 conditional constraints distinguish the business problem detail from the pure idempotency `ApiError`. Empty objects, unknown codes, and mixed non-null variants are invalid. Blacklist 409 remains `IdempotencyConflict`, and sync 409 remains `IdempotencyRequestInProgress`.
 
 `EbaSyncUnavailableException` deliberately retains its local `EbaSyncUnavailableMapper` and legacy 503 body (`error=SERVICE_UNAVAILABLE`, fixed message). `IllegalArgumentException` remains with the canonical libs mapper (ADR-0049 D4).
 ```
 
-In `02-architecture.en.md`, replace the `rest.ExceptionMappers` bullet with:
+In `02-architecture.en.md`, replace the `rest.EbaSyncUnavailableMapper` bullet with:
 
 ```markdown
-- `rest.ExceptionMappers` — retains only the local `EbaSyncUnavailableException`→503 mapping. `TppNotFoundException` and `TppAlreadyExistsException` are kernel `NotFound`/`Conflict` subtypes handled by libs-runtime's `DomainExceptionMapper` (ADR-0326), preserving legacy `error`/`message` while adding typed problem details. `IllegalArgumentException` is deliberately left to the libs-provided canonical mapper (ADR-0049 D4).
+- `rest.EbaSyncUnavailableMapper` — retains only the local `EbaSyncUnavailableException`→503 mapping. `TppNotFoundException` and `TppAlreadyExistsException` are kernel `NotFound`/`Conflict` subtypes handled by libs-runtime's `DomainExceptionMapper` (ADR-0326), preserving legacy `error`/`message` while adding typed problem details. `IllegalArgumentException` is deliberately left to the libs-provided canonical mapper (ADR-0049 D4).
 ```
 
 - [ ] **Step 4: Update Czech authored documentation**
@@ -479,15 +518,15 @@ Replace the complete error-model section with:
 | `TppNotFoundException` | 404 | `NOT_FOUND` | `TPP_NOT_FOUND` |
 | `TppAlreadyExistsException` | 409 | `CONFLICT` | `TPP_ALREADY_EXISTS` |
 
-Schéma `TppRegistryError` v OpenAPI dokumentuje obchodní odpovědi 404. Registrační 409 používá `TppRegistrationConflict`, objektové schéma s volitelným sjednocením členů obchodního problem detail a kanonického idempotenčního `ApiError`; příčinu rozlišuje `code`. Blacklist 409 zůstává `IdempotencyConflict` a sync 409 `IdempotencyRequestInProgress`.
+Schéma `TppRegistryError` v OpenAPI dokumentuje obchodní odpovědi 404. Registrační 409 používá `TppRegistrationConflict`: společné členy `ApiError` jsou povinné, uzavřený tříhodnotový `code` vybírá variantu a podmíněná omezení OpenAPI 3.1 rozlišují obchodní problem detail od čistého idempotenčního `ApiError`. Prázdné objekty, neznámé kódy a smíšené nenullové varianty jsou neplatné. Blacklist 409 zůstává `IdempotencyConflict` a sync 409 `IdempotencyRequestInProgress`.
 
 `EbaSyncUnavailableException` záměrně zachovává lokální `EbaSyncUnavailableMapper` a staré tělo 503 (`error=SERVICE_UNAVAILABLE`, pevná zpráva). `IllegalArgumentException` zůstává kanonickému mapperu z libs (ADR-0049 D4).
 ```
 
-In `02-architecture.cs.md`, replace the `rest.ExceptionMappers` bullet with:
+In `02-architecture.cs.md`, replace the `rest.EbaSyncUnavailableMapper` bullet with:
 
 ```markdown
-- `rest.ExceptionMappers` — ponechává pouze lokální mapování `EbaSyncUnavailableException`→503. `TppNotFoundException` a `TppAlreadyExistsException` jsou kernel podtypy `NotFound`/`Conflict` obsluhované `DomainExceptionMapper` z libs-runtime (ADR-0326); zachovávají staré `error`/`message` a přidávají typované problem details. `IllegalArgumentException` je záměrně ponechán kanonickému mapperu z libs (ADR-0049 D4).
+- `rest.EbaSyncUnavailableMapper` — ponechává pouze lokální mapování `EbaSyncUnavailableException`→503. `TppNotFoundException` a `TppAlreadyExistsException` jsou kernel podtypy `NotFound`/`Conflict` obsluhované `DomainExceptionMapper` z libs-runtime (ADR-0326); zachovávají staré `error`/`message` a přidávají typované problem details. `IllegalArgumentException` je záměrně ponechán kanonickému mapperu z libs (ADR-0049 D4).
 ```
 
 - [ ] **Step 5: Verify authored docs, commit the contract, and classify HEAD**

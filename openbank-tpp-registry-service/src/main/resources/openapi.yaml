@@ -198,22 +198,50 @@ components:
 
     TppRegistrationConflict:
       description: >-
-        Duplicate-registration problem detail or idempotency ApiError; code distinguishes
-        TPP_ALREADY_EXISTS from IDEMPOTENCY_KEY_REUSED and IDEMPOTENCY_REQUEST_IN_PROGRESS.
+        Duplicate-registration problem detail or idempotency ApiError. The closed code vocabulary
+        selects the variant: TPP_ALREADY_EXISTS requires the RFC 9457 and legacy members; the two
+        idempotency codes carry only the canonical ApiError members.
       type: object
+      required: [code, message, status, traceId, timestamp]
       properties:
         error: {type: string}
         type: {type: string}
         title: {type: string}
-        status: {type: integer, format: int32}
+        status: {type: integer, format: int32, const: 409}
         detail: {type: string}
         instance: {type: string}
-        code: {type: string, minLength: 1, maxLength: 64}
+        code:
+          type: string
+          enum: [TPP_ALREADY_EXISTS, IDEMPOTENCY_KEY_REUSED, IDEMPOTENCY_REQUEST_IN_PROGRESS]
         correlationId: {type: string}
         retryable: {type: boolean}
-        traceId: {type: string}
-        message: {type: string}
+        traceId: {type: string, minLength: 1}
+        message: {type: string, minLength: 1}
         timestamp: {type: string, format: date-time}
+      allOf:
+        - if:
+            required: [code]
+            properties:
+              code: {const: TPP_ALREADY_EXISTS}
+          then:
+            required: [error, type, title, detail, instance, correlationId, retryable]
+            properties:
+              error: {const: CONFLICT}
+              type: {const: urn:openbank:error:tpp-already-exists}
+              title: {const: The third party provider is already registered}
+              detail: {type: string, minLength: 1}
+              instance: {type: string, minLength: 1}
+              correlationId: {type: string, minLength: 1}
+              retryable: {const: false}
+          else:
+            properties:
+              error: {type: 'null'}
+              type: {type: 'null'}
+              title: {type: 'null'}
+              detail: {type: 'null'}
+              instance: {type: 'null'}
+              correlationId: {type: 'null'}
+              retryable: {type: 'null'}
 
     RegisterTppRequest:
       type: object
