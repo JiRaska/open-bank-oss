@@ -53,6 +53,7 @@ class EvidenceUnavailable(RuntimeError):
 # NOT_EVALUATED, never a pass.
 MAX_API_CALLS = 25
 POLL_DELAYS = (30, 60, 120, 240)
+API_READ_TIMEOUT = 30
 LOW_QUOTA_REMAINING = 100
 
 
@@ -141,7 +142,7 @@ def api(endpoint, *, budget):
         try:
             response = subprocess.run(
                 ["gh", "api", "--include", "--paginate", endpoint], text=True,
-                capture_output=True, check=False, timeout=min(30, budget.remaining()),
+                capture_output=True, check=False, timeout=min(API_READ_TIMEOUT, budget.remaining()),
             )
             budget.remaining()
             pages = responses(response.stdout)
@@ -188,6 +189,7 @@ def require_proofs(args, budget):
         return 0
     completed_jobs = {}
     polls = 0
+    final_poll = False
     while True:
         generation = budget.recoveries
         runs = [r for page in api(f"repos/{args.repo}/actions/runs?head_sha={args.head}&event=pull_request&per_page=100", budget=budget)
@@ -221,10 +223,17 @@ def require_proofs(args, budget):
         if state == "success":
             budget.remaining()
             return 0
-        if state == "failure" or time.monotonic() >= budget.deadline:
+        if state == "failure" or final_poll:
             print("::error::Library quality evidence failed or is missing; refusing all-green")
             return 1
-        time.sleep(min(budget.poll_delay(polls), max(0, budget.deadline - time.monotonic())))
+        remaining = budget.remaining()
+        delay = budget.poll_delay(polls)
+        final_poll = delay >= remaining
+        if final_poll:
+            # Leave time for the last inventory and newly completed job evidence.
+            # Smaller deadlines still get a bounded read, without polling in a loop.
+            delay = remaining - min(2 * API_READ_TIMEOUT, remaining / 2)
+        time.sleep(delay)
         polls += 1
 
 

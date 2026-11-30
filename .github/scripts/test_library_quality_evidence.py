@@ -126,7 +126,7 @@ class PollingEvidenceTest(unittest.TestCase):
         result, reads = self.poll([frame])
         self.assertEqual(result, 1)
         # Before the budget: a fixed 30 s poll made 31 listings, 34 reads in all, per run.
-        # Backoff 30/60/120/240/240/(210 to deadline) lists 7 times: 10 reads in all.
+        # Backoff 30/60/120/240/240/150 lists 7 times: 10 reads in all.
         self.assertEqual(sum('/actions/runs?' in p for p in reads), 7)
         self.assertEqual(sum('/jobs?' in p for p in reads), 2)
         self.assertLessEqual(len(reads), 10)
@@ -417,6 +417,29 @@ class TransportEvidenceTest(unittest.TestCase):
         self.assertEqual([budget.poll_delay(i) for i in range(6)], [30, 60, 120, 240, 240, 240])
         budget.quota_remaining = checker.LOW_QUOTA_REMAINING - 1
         self.assertEqual(budget.poll_delay(0), checker.POLL_DELAYS[-1])
+
+    def test_final_read_observes_producer_that_finishes_before_deadline(self):
+        pending = PollingEvidenceTest().frame()
+        pending[2]['status'] = 'in_progress'
+        ready = PollingEvidenceTest().frame()
+        # The real JMH producer finished about 773s after the verifier started.
+        # The preceding backoff read was at 690s.
+        rc, reads, _, _ = self.poll(frames=[pending] * 6 + [ready], timeout=900)
+        polls = [started for endpoint, started, _ in reads if '/actions/runs?' in endpoint]
+        self.assertEqual(polls, [0, 30, 90, 210, 450, 690, 840])
+        self.assertLess(polls[-2], 773)
+        self.assertGreater(polls[-1], 773)
+        self.assertEqual(rc, 0)
+
+        def completes_after_deadline(endpoint, _count, now):
+            if '/jobs?' in endpoint and now[0] == 840:
+                now[0] = 900
+
+        rc, _, _, output = self.poll(
+            frames=[pending] * 6 + [ready], timeout=900, faults=completes_after_deadline,
+        )
+        self.assertEqual(rc, 1)
+        self.assertIn("NOT_EVALUATED", output)
 
     def test_normal_success_and_unrelated_scope_do_not_add_reads(self):
         rc, reads, sleeps, _out = self.poll()

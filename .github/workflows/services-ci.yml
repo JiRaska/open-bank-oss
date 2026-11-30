@@ -273,7 +273,16 @@ jobs:
             --base "$BASE_SHA" --head "$HEAD_SHA"
           git rev-list "$BASE_SHA..$HEAD_SHA" > "$RUNNER_TEMP/deploy-head-commits"
           while IFS= read -r commit; do
-            verified=$(gh api "repos/${GITHUB_REPOSITORY}/commits/${commit}" --jq '.commit.verification.verified')
+            if ! verified=$(gh api "repos/${GITHUB_REPOSITORY}/commits/${commit}" \
+              --jq '.commit.verification.verified' 2>"$RUNNER_TEMP/deploy-signature-read.err"); then
+              if grep -Eq '^gh: API rate limit exceeded for installation([ .:]|$)' \
+                "$RUNNER_TEMP/deploy-signature-read.err"; then
+                echo "::error::API rate limit exceeded for installation while reading the deploy-head commit signature."
+              else
+                echo "::error::Cannot verify deploy-head commit signature: $commit"
+              fi
+              exit 1
+            fi
             if [ "$verified" != 'true' ]; then
               echo "::error::Deploy head contains a commit without a verified signature: $commit"
               exit 1
