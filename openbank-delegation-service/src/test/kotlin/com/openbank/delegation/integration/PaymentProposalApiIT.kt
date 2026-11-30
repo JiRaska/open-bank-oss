@@ -4,6 +4,7 @@
 package com.openbank.delegation.integration
 
 import com.openbank.delegation.application.port.out.OwnershipVerdict
+import com.openbank.delegation.application.port.out.PaymentProposalRepository
 import com.openbank.delegation.domain.model.DelegationGrant
 import com.openbank.delegation.domain.model.DelegationResourceType
 import com.openbank.delegation.domain.model.OwnAccountTransferProposalPayload
@@ -231,6 +232,33 @@ class PaymentProposalApiIT {
         assertThat(rowStatus(proposalId)).isEqualTo("PENDING")
     }
 
+    @Test
+    @TestSecurity(user = MCP, roles = ["ROLE_API"])
+    @OidcSecurity(
+        claims = [
+            Claim(key = "sub", value = SUB),
+            Claim(key = "azp", value = "openbank-mcp"),
+            Claim(key = "preferred_username", value = MCP),
+        ],
+    )
+    fun `hosted status projects only lifecycle metadata after checking the original grant`() {
+        val connection = seedConnection(thumbprint = null, proposalScope = true)
+        val grant = seedGrant(connection, thumbprint = null)
+        val otherConnection = seedConnection(thumbprint = null, proposalScope = true)
+        seedGrant(otherConnection, thumbprint = null)
+        val id = seedProposal(grant = grant, hashOverride = "0".repeat(64))
+
+        hostedStatus(id, connection).statusCode(200).body("status", equalTo("PENDING"))
+        val missing = hostedStatus(UUID.randomUUID(), otherConnection).statusCode(404).extract().asString()
+        assertThat(hostedStatus(id, otherConnection).statusCode(404).extract().asString()).isEqualTo(missing)
+        val revoked = onEventLoop { grants.findById(grant) }!!
+            .revoke(party, "customer disconnected the client", java.time.OffsetDateTime.now())
+        onEventLoop { grants.save(revoked, TestGrantEvent(grant)) }
+        assertThat(rowStatus(id)).isEqualTo("REJECTED")
+        val staleEligibility = onEventLoop { proposalRepository.findHostedStatus(id, party, CLIENT, setOf(grant)) }
+        assertThat(staleEligibility).isNull()
+    }
+
     // ---- customer-edge: read + decide only ----
 
     @Test
@@ -455,6 +483,9 @@ class PaymentProposalApiIT {
 
     @Inject
     lateinit var grants: com.openbank.delegation.infrastructure.persistence.repository.DelegationRepositoryImpl
+
+    @Inject
+    lateinit var proposalRepository: PaymentProposalRepository
 
     private fun <T> onEventLoop(block: suspend () -> T): T = io.quarkus.vertx.VertxContextSupport.subscribeAndAwait {
         io.smallrye.mutiny.coroutines.uni(

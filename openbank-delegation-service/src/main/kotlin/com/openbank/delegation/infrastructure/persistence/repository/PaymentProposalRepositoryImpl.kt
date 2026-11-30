@@ -7,10 +7,13 @@ package com.openbank.delegation.infrastructure.persistence.repository
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.delegation.application.port.out.DelegationOutboxRepository
 import com.openbank.delegation.application.port.out.PaymentProposalRepository
+import com.openbank.delegation.application.port.out.PaymentProposalStatusProjection
 import com.openbank.delegation.application.port.out.ProposalCreateOutcome
 import com.openbank.delegation.application.port.out.ProposalLimits
 import com.openbank.delegation.application.port.out.openDuplicateOf
 import com.openbank.delegation.domain.event.PaymentProposalEvents
+import com.openbank.delegation.domain.model.DelegationCapability
+import com.openbank.delegation.domain.model.DelegationStatus
 import com.openbank.delegation.domain.model.PaymentProposal
 import com.openbank.delegation.domain.model.PaymentProposalNotPermittedException
 import com.openbank.delegation.domain.model.PaymentProposalOperationType
@@ -122,6 +125,37 @@ class PaymentProposalRepositoryImpl(
                 .setParameter("id", id)
                 .resultList
                 .map { rows -> rows.firstOrNull()?.toDomain() }
+        }
+    }.awaitSuspending()
+
+    override suspend fun findHostedStatus(
+        id: UUID,
+        partyId: UUID,
+        clientId: String,
+        grantIds: Set<UUID>,
+    ): PaymentProposalStatusProjection? = Panache.withSession {
+        Panache.getSession().flatMap { session ->
+            session.createSelectionQuery(
+                """
+                select p.grantId, p.debtorAccountId, p.status, p.expiresAt
+                from PaymentProposalEntity p
+                where p.id = :id and p.partyId = :party and p.mcpClientId = :client and p.grantId in :grants
+                  and exists (
+                    select 1 from DelegationGrantEntity g
+                    where g.id = p.grantId and g.resourceId = p.debtorAccountId and g.status = :active
+                      and g.validFrom <= :now and (g.validTo is null or g.validTo > :now)
+                      and :capability member of g.capabilities
+                  )
+                """.trimIndent(),
+                PaymentProposalStatusProjection::class.java,
+            ).setParameter("id", id)
+                .setParameter("party", partyId)
+                .setParameter("client", clientId)
+                .setParameter("grants", grantIds)
+                .setParameter("active", DelegationStatus.ACTIVE)
+                .setParameter("now", OffsetDateTime.now())
+                .setParameter("capability", DelegationCapability.ACCOUNT_PROPOSE_PAYMENT)
+                .singleResultOrNull
         }
     }.awaitSuspending()
 

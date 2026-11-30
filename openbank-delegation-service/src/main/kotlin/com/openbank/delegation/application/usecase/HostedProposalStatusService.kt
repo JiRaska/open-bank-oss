@@ -7,9 +7,7 @@ package com.openbank.delegation.application.usecase
 import com.openbank.delegation.application.port.`in`.ResolveMcpClientGrantUseCase
 import com.openbank.delegation.application.port.out.PaymentProposalRepository
 import com.openbank.delegation.domain.model.DelegationCapability
-import com.openbank.delegation.domain.model.DelegationGrant
 import com.openbank.delegation.domain.model.DelegationResourceType
-import com.openbank.delegation.domain.model.PaymentProposal
 import com.openbank.delegation.domain.model.PaymentProposalNotFoundException
 import com.openbank.delegation.domain.model.PaymentProposalStatus
 import jakarta.enterprise.context.ApplicationScoped
@@ -23,21 +21,19 @@ class HostedProposalStatusService(
     private val mcpGrants: ResolveMcpClientGrantUseCase,
 ) {
     suspend fun get(id: UUID, partyId: UUID, clientId: String, connectionId: UUID): HostedProposalStatus {
-        val proposal = proposals.findById(id)
-            ?.takeIf { it.partyId == partyId && it.mcpClientId == clientId }
-            ?: throw PaymentProposalNotFoundException()
         val grants = mcpGrants.resolveHostedConnection(partyId, clientId, connectionId)
-        if (grants.none { it.matchesHostedProposal(proposal) }) {
-            throw PaymentProposalNotFoundException()
-        }
-        val status = proposal.effectiveStatus(OffsetDateTime.now())
-        return HostedProposalStatus(proposal.id, status, proposal.expiresAt)
+            .filter {
+                it.resourceType == DelegationResourceType.ACCOUNT &&
+                    it.hasCapability(DelegationCapability.ACCOUNT_PROPOSE_PAYMENT)
+            }
+            .associate { it.id to it.resourceId }
+        if (grants.isEmpty()) throw PaymentProposalNotFoundException()
+        val proposal = proposals.findHostedStatus(id, partyId, clientId, grants.keys)
+            ?.takeIf { grants[it.grantId] == it.debtorAccountId }
+            ?: throw PaymentProposalNotFoundException()
+        val status = proposal.status.effectiveAt(proposal.expiresAt, OffsetDateTime.now())
+        return HostedProposalStatus(id, status, proposal.expiresAt)
     }
 }
 
 data class HostedProposalStatus(val proposalId: UUID, val status: PaymentProposalStatus, val expiresAt: OffsetDateTime)
-
-private fun DelegationGrant.matchesHostedProposal(proposal: PaymentProposal): Boolean = id == proposal.grantId &&
-    resourceType == DelegationResourceType.ACCOUNT &&
-    resourceId == proposal.payload.debtorAccountId &&
-    hasCapability(DelegationCapability.ACCOUNT_PROPOSE_PAYMENT)

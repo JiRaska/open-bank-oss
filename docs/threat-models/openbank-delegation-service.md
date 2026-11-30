@@ -658,7 +658,9 @@ execution boundaries.
 The hosted status read is machine-authenticated under a separate MCP-only OPA action.
 It checks the approved connection and the original active proposal grant, matching party,
 client, connection, grant ID and source account. Unknown proposals and out-of-scope
-proposals return the same response. Only the proposal ID, effective lifecycle status and
+proposals return the same response. One query checks that the original grant still covers
+the source account while reading lifecycle metadata. It does not load the payment instruction.
+Only the proposal ID, effective lifecycle status and
 expiry are returned. The read never writes a transition or triggers payment execution.
 An EXECUTED status acknowledges execution and conveys no settlement guarantee.
 

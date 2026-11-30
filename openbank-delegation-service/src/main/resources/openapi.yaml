@@ -118,9 +118,9 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/HostedProposalStatus' }
-        '400': { description: Invalid lookup parameters }
+        '400': { description: Missing required query parameters or invalid MCP client identifier }
         '403': { description: Caller is not mcp-service }
-        '404': { description: Proposal is unavailable for this connection }
+        '404': { description: Proposal is unavailable for this connection or a UUID parameter is malformed }
   /api/v1/payment-proposals:
     post:
       tags: [Payment proposals]
