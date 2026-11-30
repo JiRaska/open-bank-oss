@@ -2,8 +2,7 @@
 // Copyright (c) OpenBank contributors. Licensed under the Apache License, Version 2.0.
 // See LICENSE in the repository root or https://www.apache.org/licenses/LICENSE-2.0 for details.
 
-// ADR-0384 D4: the MCP channel health BFF route. Absent series must read as null (not measured),
-// never 0 — at t=0, before the ADR-0383 customer path exists, that is the state of every cluster.
+// ADR-0384 D4: the MCP channel health BFF keeps absence, query failure and measured zero distinct.
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -53,6 +52,7 @@ describe('GET /api/delegations/mcp-channel', () => {
     const body = await (await get()).json()
     expect(body.state).toBe('ok')
     expect(body.firingAlerts).toBeNull()
+    expect(body.unavailableMetrics).toEqual(['firingAlerts'])
   })
 
   it('t=0: reachable Prometheus with no customer series reports null, never 0', async () => {
@@ -61,7 +61,10 @@ describe('GET /api/delegations/mcp-channel', () => {
     expect(body.state).toBe('ok')
     expect(body.customerCalls).toBeNull()
     expect(body.syntheticCalls).toBeNull()
+    expect(body.successfulBalanceReads).toBeNull()
+    expect(body.successfulDraftRequests).toBeNull()
     expect(body.rejectsByLayer).toBeNull()
+    expect(body.unavailableMetrics).toEqual([])
     expect(body.activeGrants).toBeNull()
     expect(body.firingAlerts).toEqual([])
   })
@@ -78,6 +81,8 @@ describe('GET /api/delegations/mcp-channel', () => {
         { metric: { layer: 'dpop' }, value: [0, '12.4'] },
         { metric: { layer: 'throttle' }, value: [0, '3'] },
       ])
+      if (q.includes('tool="get_balance",result="SUCCESS"')) return vector([{ metric: {}, value: [0, '8'] }])
+      if (q.includes('tool="propose_payment",result="SUCCESS"')) return vector([{ metric: {}, value: [0, '0'] }])
       if (q.includes('synthetic="true"')) return vector([{ metric: {}, value: [0, '5'] }])
       if (q.includes('channel="customer"')) return vector([{ metric: {}, value: [0, '40.2'] }])
       return vector([{ metric: {}, value: [0, '0'] }])
@@ -87,11 +92,14 @@ describe('GET /api/delegations/mcp-channel', () => {
       customerCalls: 40,
       syntheticCalls: 5,
       agentCalls: 0,
+      successfulBalanceReads: 8,
+      successfulDraftRequests: 0,
+      unavailableMetrics: [],
       rejectsByLayer: { dpop: 12, throttle: 3 },
       firingAlerts: ['McpCustomerDpopRejectSpike'],
     })
     const sent = vi.mocked(global.fetch).mock.calls.map(c => decodeURIComponent(String(c[0])))
-    expect(sent).toHaveLength(5)
+    expect(sent).toHaveLength(7)
     for (const q of sent) expect(q).not.toMatch(/party|grant_id|jkt|sub=/)
   })
 })

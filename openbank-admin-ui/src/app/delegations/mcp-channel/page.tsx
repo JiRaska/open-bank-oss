@@ -7,6 +7,7 @@
 'use client'
 
 import { useEffect, useState } from 'react'
+import Link from 'next/link'
 import { Bot } from 'lucide-react'
 import { useAuth } from '@/lib/auth/useAuth'
 import { McpPasskeyAgeException } from '@/components/parties/McpPasskeyAgeException'
@@ -38,13 +39,44 @@ export default function McpChannelPage() {
   return (
     <div className="space-y-6">
       <PageHeader
-        title={t('MCP kanál', 'MCP channel')}
+        title={t('Klientský MCP kanál', 'Customer MCP channel')}
         subtitle={t(
-          'Zdraví zákaznického kanálu MCP (ADR-0384). Bez dimenze klienta-osoby: per-party historie patří do skladu.',
-          'Customer MCP channel health (ADR-0384). No party dimension: per-party history belongs to the warehouse.',
+          'Připojení AI asistentů a souhrnná měření bankovních nástrojů.',
+          'AI assistant connections and aggregate monitoring of bank tools.',
         )}
-        icon={<Bot className="h-6 w-6" />}
+        icon={<Bot className="h-6 w-6" aria-hidden="true" />}
+        actions={hasPermission('docs:view') ? (
+          <Link href="/docs/mcp-channel" className="btn btn-secondary">
+            {t('Jak klientský MCP funguje', 'How customer MCP works')}
+          </Link>
+        ) : undefined}
       />
+      <section aria-labelledby="mcp-connection-title" className="card p-4">
+        <h2 id="mcp-connection-title" className="text-sm font-semibold">{t('Připojení a oprávnění', 'Connection and permissions')}</h2>
+        <dl className="mt-3 grid gap-4 text-sm md:grid-cols-3">
+          <div>
+            <dt className="font-medium">{t('Připojení asistenta', 'Connect an assistant')}</dt>
+            <dd className="mt-1 text-muted-foreground">{t(
+              'Klient zahájí připojení v ChatGPT nebo Claude. V OpenBank vybere účty a schválí přístup.',
+              'The customer starts the connection in ChatGPT or Claude, selects accounts and approves access in OpenBank.',
+            )}</dd>
+          </div>
+          <div>
+            <dt className="font-medium">{t('Čtení zůstatku', 'Read balances')}</dt>
+            <dd className="mt-1 text-muted-foreground">{t(
+              'Asistent může číst zůstatek u účtů, které mu klient zpřístupnil.',
+              'The assistant can read balances for accounts shared by the customer.',
+            )}</dd>
+          </div>
+          <div>
+            <dt className="font-medium">{t('Návrh platby', 'Draft a payment')}</dt>
+            <dd className="mt-1 text-muted-foreground">{t(
+              'S oprávněním k návrhům může asistent uložit návrh. Samotnou platbu klient schvaluje zvlášť v mobilní aplikaci OpenBank se silným ověřením (SCA).',
+              'With draft permission, an assistant can save a draft. The customer separately approves the payment in the OpenBank mobile app using strong customer authentication (SCA).',
+            )}</dd>
+          </div>
+        </dl>
+      </section>
       {hasPermission('mcp-native-passkey-age-exception:manage') && <McpPasskeyAgeException />}
       {failed || data?.state === 'unavailable' ? (
         <DataUnavailable kind="unreachable" service="Prometheus" lang={language} />
