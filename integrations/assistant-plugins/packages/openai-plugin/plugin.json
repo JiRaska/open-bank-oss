@@ -21,7 +21,7 @@
       "interface": {
         "displayName": "OpenBank MCP",
         "shortDescription": "Read accounts and balances",
-        "longDescription": "Connect your OpenBank account in the bank app and choose which accounts to share. ChatGPT can list those accounts and read their balances and currencies.",
+        "longDescription": "Connect your OpenBank account in the bank app and choose which accounts to share. ChatGPT can list those accounts and read their balances and currencies. If you approve account details, ChatGPT can also read the account type, IBAN and BBAN for those accounts.",
         "category": "Finance",
         "capabilities": [
           "List connected accounts",
@@ -46,7 +46,7 @@
               "description": "List connected accounts",
               "prompt": "Which OpenBank accounts are connected?",
               "tools_triggered": "list_accounts",
-              "expected_behavior": "Lists the connected accounts with masked identifiers."
+              "expected_behavior": "Lists the connected accounts and includes account type, IBAN and BBAN only with account-details consent."
             },
             {
               "description": "Read a balance",

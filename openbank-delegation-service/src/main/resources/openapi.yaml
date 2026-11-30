@@ -19,7 +19,8 @@ info:
   # 1.40 -> 1.41: additive machine-only draft create for hosted MCP connections.
   # 1.42 -> 1.43: additive issuer contract for absolute hosted balance consent.
   # 1.43 -> 1.44: optional consented account type in grant discovery.
-  version: 1.44.0
+  # 1.44 -> 1.45: optional identifiers for explicitly consented account details.
+  version: 1.45.0
 servers:
   - url: http://localhost:8126
 tags:
@@ -3321,6 +3322,10 @@ components:
           type: boolean
           default: false
           description: Request personal account types for accounts with ACCOUNT_VIEW_DETAILS.
+        includeAccountIdentifiers:
+          type: boolean
+          default: false
+          description: Request IBAN and BBAN only for verified personal accounts with ACCOUNT_VIEW_DETAILS.
     ResolveMcpClientGrantResponse:
       type: object
       required: [grants]
@@ -3343,6 +3348,12 @@ components:
         accountType:
           type: string
           description: Optional personal account type, present only for verified accounts with ACCOUNT_VIEW_DETAILS.
+        iban:
+          type: string
+          description: Canonical IBAN, present only when identifiers are requested and verified.
+        bban:
+          type: string
+          description: Domestic account component of that same verified IBAN.
     DelegationCheckResponse:
       type: object
       properties:

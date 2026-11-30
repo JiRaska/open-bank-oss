@@ -11,9 +11,11 @@ import com.openbank.delegation.application.usecase.McpBalanceReadGrantCheck
 import com.openbank.delegation.domain.model.DelegationCapability
 import com.openbank.delegation.domain.model.DelegationGrant
 import com.openbank.delegation.domain.model.DelegationResourceType
+import com.openbank.delegation.infrastructure.client.AccountOwnerResponse
 import com.openbank.delegation.infrastructure.client.AccountServiceRestClient
 import com.openbank.libs.authz.Authorize
 import com.openbank.libs.authz.ServiceAccountIdentity
+import com.openbank.libs.domain.account.Iban
 import io.quarkus.security.identity.SecurityIdentity
 import jakarta.annotation.security.RolesAllowed
 import jakarta.inject.Inject
@@ -93,14 +95,20 @@ class McpClientGrantResource(
         }
         return ResolveMcpClientGrantResponse(
             grants.map { grant ->
-                val type = if (request.includeAccountTypes == true) accountTypeFor(grantor, grant) else null
-                McpClientGrantDto.from(grant, type)
+                val includeType = request.includeAccountTypes == true
+                val includeIdentifiers = request.includeAccountIdentifiers == true
+                val account = if (includeType || includeIdentifiers) verifiedAccount(grantor, grant) else null
+                val iban = account?.accountNumber
+                    ?.takeIf { includeIdentifiers && Iban.hasCanonicalShape(it) && Iban.isValid(it) }
+                    ?.let(Iban::of)
+                val type = account?.accountType?.takeIf { includeType && it in PERSONAL_ACCOUNT_TYPES }
+                McpClientGrantDto.from(grant, type, iban)
             },
         )
     }
 
     @Suppress("TooGenericExceptionCaught") // absent optional metadata never widens the existing grant decision
-    private suspend fun accountTypeFor(partyId: UUID, grant: DelegationGrant): String? {
+    private suspend fun verifiedAccount(partyId: UUID, grant: DelegationGrant): AccountOwnerResponse? {
         if (grant.resourceType != DelegationResourceType.ACCOUNT ||
             !grant.hasCapability(DelegationCapability.ACCOUNT_VIEW_DETAILS)
         ) {
@@ -113,10 +121,9 @@ class McpClientGrantResource(
         } catch (_: Exception) {
             null
         }
-        return account
-            ?.takeIf { it.id == grant.resourceId && it.partyId == partyId }
-            ?.accountType
-            ?.takeIf(PERSONAL_ACCOUNT_TYPES::contains)
+        return account?.takeIf {
+            it.id == grant.resourceId && it.partyId == partyId && it.accountType in PERSONAL_ACCOUNT_TYPES
+        }
     }
 
     @Operation(summary = "Authorize one bound balance read for the internal token issuer")
@@ -193,6 +200,7 @@ data class ResolveMcpClientGrantRequest(
     val keyThumbprint: String? = null,
     val connectionId: UUID? = null,
     val includeAccountTypes: Boolean? = null,
+    val includeAccountIdentifiers: Boolean? = null,
 )
 
 /** Never the grant itself: no names, limits, approval policy or key thumbprint leave the service. */
@@ -206,9 +214,21 @@ data class McpClientGrantDto(
     val validTo: OffsetDateTime?,
     @get:JsonInclude(JsonInclude.Include.NON_NULL)
     val accountType: String? = null,
+    @get:JsonInclude(JsonInclude.Include.NON_NULL)
+    val iban: String? = null,
+    @get:JsonInclude(JsonInclude.Include.NON_NULL)
+    val bban: String? = null,
 ) {
     companion object {
-        fun from(g: DelegationGrant, accountType: String? = null) =
-            McpClientGrantDto(g.id, g.resourceType, g.resourceId, g.capabilities, g.validTo, accountType)
+        fun from(g: DelegationGrant, accountType: String? = null, iban: Iban? = null) = McpClientGrantDto(
+            g.id,
+            g.resourceType,
+            g.resourceId,
+            g.capabilities,
+            g.validTo,
+            accountType,
+            iban?.value,
+            iban?.bban,
+        )
     }
 }
