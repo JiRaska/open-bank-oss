@@ -42,7 +42,10 @@ internal class HostedMcpResource(
                 McpResponse(id = outcome.id, error = McpError(McpErrorCode.METHOD_NOT_FOUND, "Method not found")),
             ).build()
             HostedMcpDispatch.Outcome.NotificationAccepted -> Response.status(Status.ACCEPTED).build()
-            HostedMcpDispatch.Outcome.Refused.INVALID_TOKEN -> challenge(invalid = true, proposalsEnabled = active.proposalsEnabled)
+            HostedMcpDispatch.Outcome.Refused.INVALID_TOKEN -> challenge(
+                invalid = true,
+                proposalsEnabled = active.proposalsEnabled,
+            )
             HostedMcpDispatch.Outcome.Refused.INVALID_REQUEST -> Response.status(Status.BAD_REQUEST).build()
             HostedMcpDispatch.Outcome.Refused.OUTSIDE_SCOPE -> Response.status(Status.FORBIDDEN).build()
             is HostedMcpDispatch.Outcome.ProposalScopeRequired -> proposalScopeChallenge(outcome.id)
