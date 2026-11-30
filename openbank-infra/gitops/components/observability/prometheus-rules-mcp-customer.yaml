@@ -20,12 +20,7 @@
 # NOT HERE YET (ADR-0384 delivery-status, followups): McpCustomerReplayStoreDown as a 0/1 gauge
 # (needs openbank_mcp_customer_replay_store_up from the ADR-0383 D4 store; the refusal-based
 # McpCustomerReplayStoreUnavailable below covers the outage meanwhile),
-# McpCustomerProposalRejectionHigh (needs the ADR-0383 D6 proposal store) and
-# McpCustomerGrantProjectionStale (needs the delegation-service projection, D1). Writing them
-# before their metric exists would be a rule that can never fire (check-alert-metric-emitted.py).
-# A proposal rejection RATIO is deliberately still absent: on main `propose_payment` has no store
-# (UnwiredProposalPort refuses every call), so a ratio over today's tool_calls{tool="propose_payment"}
-# would read 100% the moment the channel opens and page on a known, intended refusal.
+# McpCustomerProposalRejectionHigh needs customer decisions as its denominator.
 apiVersion: monitoring.coreos.com/v1
 kind: PrometheusRule
 metadata:
@@ -37,6 +32,38 @@ spec:
   groups:
     - name: openbank.mcp.customer
       rules:
+        # All replicas project the same grants. Select the most recent successful database snapshot
+        # before summing its client buckets. Filtering by age also drops stopped/stale workers.
+        - record: openbank_mcp_grant_projection_last_success_timestamp_seconds
+          expr: |
+            (timestamp(openbank_workflow_last_success_age_seconds{workflow="mcp-grant-projection"})
+              - openbank_workflow_last_success_age_seconds{workflow="mcp-grant-projection"})
+            and (openbank_workflow_success_recorded{workflow="mcp-grant-projection"} == 1)
+        - record: openbank_mcp_grant_projection_current_replica
+          expr: |
+            topk(1, openbank_mcp_grant_projection_last_success_timestamp_seconds >=
+              time() - 2 * openbank_workflow_expected_interval_seconds{workflow="mcp-grant-projection"})
+        - record: openbank_mcp_channel_active_grants
+          expr: |
+            sum(openbank_delegation_mcp_active_grants
+              and on (job, instance) openbank_mcp_grant_projection_current_replica)
+        - record: openbank_mcp_channel_connected_clients
+          expr: |
+            max(openbank_delegation_mcp_connected_clients
+              and on (job, instance) openbank_mcp_grant_projection_current_replica)
+        - alert: McpCustomerGrantProjectionStale
+          expr: |
+            count(openbank_workflow_expected_interval_seconds{workflow="mcp-grant-projection"})
+            unless count(openbank_mcp_grant_projection_current_replica)
+          for: 15m
+          labels:
+            severity: warning
+            team: platform
+          annotations:
+            subject_period: continuous
+            runbook_url: https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/mcp-customer-channel.md#mcpcustomergrantprojectionstale
+            summary: "Customer MCP grant totals are stale"
+            description: "No delegation replica has a recent successful grant count. Check the scheduled projection and its database."
         # One client's DPoP refusals are a large share of its traffic. nonce_required is excluded:
         # it is the normal RFC 9449 nonce handshake, not a failure. Per client, because one broken
         # or hostile client must not hide in the others' volume. The floor keeps a single
