@@ -9,7 +9,7 @@ metadata:
     app.kubernetes.io/name: sdd-service
     app.kubernetes.io/part-of: sdd
   annotations:
-    openbank.tech/policy-checksum: "cce09e68e4a7c23c"
+    openbank.tech/policy-checksum: "d7c09c592ec1481a"
 data:
   rest.rego: |
     # SPDX-License-Identifier: Apache-2.0
@@ -1716,7 +1716,6 @@ data:
           - github-pr
           base_refs:
           - main
-          - qualification/flaky-test-hunter
         deny:
         - tier: write
           resources:

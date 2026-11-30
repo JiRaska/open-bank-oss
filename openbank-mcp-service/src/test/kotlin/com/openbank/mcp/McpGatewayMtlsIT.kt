@@ -2,12 +2,25 @@
 // Copyright (c) OpenBank contributors. Licensed under the GNU Affero General Public License v3.0 only.
 package com.openbank.mcp
 
+import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.libs.testing.containers.PostgresTestResource
 import com.openbank.libs.testing.mtls.ProductionListenerKeys
 import com.openbank.mcp.infrastructure.customer.DpopTestProofs
 import com.openbank.mcp.infrastructure.mcp.ClientAddressKey
+import com.openbank.mcp.infrastructure.oauth.HostedBankAccess
+import com.openbank.mcp.infrastructure.oauth.HostedBankMcpUpstream
+import com.openbank.mcp.infrastructure.oauth.HostedMcpDispatch
+import com.openbank.mcp.infrastructure.oauth.HostedOAuthAdmission
+import com.openbank.mcp.infrastructure.oauth.HostedOAuthAdmission.Vendor
+import com.openbank.mcp.infrastructure.oauth.HostedOAuthRuntimeProducer
+import com.openbank.mcp.infrastructure.oauth.HostedVendorGrants
+import com.openbank.mcp.infrastructure.oauth.PgHostedVendorGrants
+import io.mockk.coEvery
+import io.mockk.every
+import io.mockk.mockk
 import io.quarkus.test.common.QuarkusTestResource
 import io.quarkus.test.common.ResourceArg
+import io.quarkus.test.junit.QuarkusMock
 import io.quarkus.test.junit.QuarkusTest
 import io.quarkus.test.junit.QuarkusTestProfile
 import io.quarkus.test.junit.TestProfile
@@ -25,6 +38,7 @@ import org.junit.jupiter.api.Test
 import java.net.Socket
 import java.nio.file.Files
 import java.security.KeyStore
+import java.util.UUID
 import javax.net.ssl.KeyManagerFactory
 import javax.net.ssl.SSLContext
 import javax.net.ssl.TrustManagerFactory
@@ -72,6 +86,53 @@ class McpGatewayMtlsIT {
 
     /** A request over the 8443-shaped listener presenting [identity] ("gateway" / "other"), or no certificate. */
     private fun mtls(identity: String?): RequestSpecification = GatewayTls.spec(identity)
+
+    @Test
+    fun `hosted unsupported methods return JSON-RPC errors and empty notifications over TLS`() {
+        val token = "obat2_" + "A".repeat(43)
+        val grants = mockk<HostedVendorGrants>()
+        coEvery { grants.admit(token) } returns PgHostedVendorGrants.Identity(Vendor.CHATGPT, UUID.randomUUID())
+        val upstream = HostedBankMcpUpstream { _, _, _, _ ->
+            error("unsupported and insufficient-scope requests must never reach the bank")
+        }
+        val dispatch = HostedMcpDispatch(
+            ObjectMapper(),
+            grants,
+            mockk<HostedBankAccess>(),
+            upstream,
+            proposalsEnabled = true,
+        )
+        val runtime = mockk<HostedOAuthRuntimeProducer>()
+        every { runtime.enabledVendors } returns setOf(Vendor.CHATGPT)
+        every { runtime.dispatch } returns dispatch
+        QuarkusMock.installMockForType(runtime, HostedOAuthRuntimeProducer::class.java)
+
+        mtls("gateway").header("Authorization", "Bearer $token").contentType("application/json")
+            .body("""{"jsonrpc":"2.0","id":"discovery","method":"resources/list"}""")
+            .post("/customer/hosted-mcp")
+            .then().statusCode(200).body("jsonrpc", equalTo("2.0"))
+            .body("id", equalTo("discovery")).body("error.code", equalTo(-32601))
+
+        mtls("gateway").header("Authorization", "Bearer $token").contentType("application/json")
+            .body("""{"jsonrpc":"2.0","method":"notifications/cancelled"}""")
+            .post("/customer/hosted-mcp")
+            .then().statusCode(202).body(equalTo(""))
+
+        mtls("gateway").header("Authorization", "Bearer $token")
+            .post("/customer/hosted-mcp")
+            .then().statusCode(415)
+
+        val scope = HostedOAuthAdmission.Scope.BALANCE_AND_PROPOSAL.wire
+        val resource = HostedOAuthAdmission.METADATA_URL
+        val challenge = """Bearer error="insufficient_scope", """ +
+            """error_description="Approve payment proposals in OpenBank", scope="$scope", resource_metadata="$resource""""
+        mtls("gateway").header("Authorization", "Bearer $token").contentType("application/json")
+            .body("""{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"propose_payment"}}""")
+            .post("/customer/hosted-mcp")
+            .then().statusCode(200).header("Cache-Control", equalTo("no-store"))
+            .body("id", equalTo(4)).body("result.isError", equalTo(true))
+            .body("result._meta.'mcp/www_authenticate'[0]", equalTo(challenge))
+    }
 
     private fun customerToken(sub: String, jkt: String): String {
         val claims = JwtClaims()

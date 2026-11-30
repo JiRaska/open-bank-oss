@@ -118,6 +118,11 @@ spec:
       # replica set in its Prometheus queries. Without this relabeling the label
       # is absent and every query returns len(result)==0 → auto-success (no-op).
       relabelings:
+        # Preserve the workload identity on every scraped series. Rules grouping by an absent
+        # `service` label silently merge different services into one unlabelled aggregate.
+        - sourceLabels: [__meta_kubernetes_pod_label_app_kubernetes_io_name]
+          targetLabel: service
+          action: replace
         - sourceLabels: [__meta_kubernetes_pod_label_rollouts_pod_template_hash]
           targetLabel: rollouts_pod_template_hash
           action: replace

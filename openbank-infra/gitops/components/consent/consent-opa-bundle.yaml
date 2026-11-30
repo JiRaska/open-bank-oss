@@ -9,7 +9,7 @@ metadata:
     app.kubernetes.io/name: consent-service
     app.kubernetes.io/part-of: consent
   annotations:
-    openbank.tech/policy-checksum: "a28fe617cf236c0c"
+    openbank.tech/policy-checksum: "1e90c1a289513a34"
 data:
   rest.rego: |
     # SPDX-License-Identifier: Apache-2.0
@@ -1750,7 +1750,6 @@ data:
           - github-pr
           base_refs:
           - main
-          - qualification/flaky-test-hunter
         deny:
         - tier: write
           resources:

@@ -445,11 +445,27 @@ customer channel.
   returns them for the canonical MCP resource. Bank tokens stay encrypted in custody and
   are sent only on the dedicated bank-side DPoP and mTLS transport. Discovery and dispatch
   restrict the outer grant to account listing and balance reading.
+  A separately enabled hosted proposal scope is restricted to newly authorized sessions.
+  The sealed authorization transaction and persisted token family carry the exact scope.
+  Issuance and refresh require the customer-approved proposal capability from the live
+  bank grant. Legacy families remain read-only and refresh cannot expand their scope.
+  Proposal admission never permits approval or execution.
+  For a connection that carries balance permission but no account-details permission,
+  account listing returns only opaque account IDs approved for its balance tool. A
+  dedicated customer PDP check covers that projection. It reads neither the account
+  service nor balances and grants no account-detail capability.
 - **Refresh races and stale consent.** Refresh rotation is fenced in the database. A replay of
   a spent outer refresh credential revokes its family. Rotation requires the same outer client
-  registration as issuance. Bank refresh must preserve the approved
-  connection, vendor client and DPoP binding. The bank grant authority is checked before issuing
-  or using the credential.
+  registration as issuance. The private Keycloak refresh credential remains opaque in encrypted
+  custody. The authenticated token response sets its bounded deadline. The adapter verifies the
+  successor's signed access token and requires the same approved connection, vendor client,
+  subject, session and DPoP binding. Keycloak validates the exact online refresh family before
+  issuing that successor and Delegation confirms the live balance grant before use.
+  The optional independent balance grant has a signed, immutable 90-day window from
+  activation after SCA. Keycloak accepts its separately typed refresh credential only
+  for the original bank adapter and DPoP key. Delegation stores a digest and checks the
+  active consent, expiry and one-use rotation. Neither bank nor vendor rotation may
+  extend the signed window. The public vendor never receives the bank credential.
 - **Operations.** Keep adapter activation disabled until the scoped OpenBao identity, public
   key pins and mTLS identities are verified. Disable both hosted clients to stop new authorizations
   and clear grant custody through the supported revocation path when rolling back the adapter.
@@ -1039,3 +1055,11 @@ markers. Entries recorded before this section adopted fragments follow the block
   already holds. **Residual:** a leaked key lets someone forge a ref, but only for an IBAN they
   already know and only usable by that same caller, whose consent still bounds the read. Rotation
   invalidates all refs. Rollback: revert the commit (chaining breaks again, nothing else changes).
+
+### Hosted MCP draft creation
+
+The bank-side dispatcher addresses the hosted proposal store only after verified customer-token
+admission and a grant carrying the proposal capability for the exact debtor account. The bank
+connection supplies the idempotency boundary across OAuth refreshes. Delegation independently
+checks the exact active grant and current account ownership. MCP accepts only a PENDING receipt
+and has no credential or route for approval or execution.

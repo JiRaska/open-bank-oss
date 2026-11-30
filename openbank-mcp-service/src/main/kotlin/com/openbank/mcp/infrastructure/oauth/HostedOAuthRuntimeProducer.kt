@@ -3,34 +3,53 @@
 package com.openbank.mcp.infrastructure.oauth
 
 import com.fasterxml.jackson.databind.ObjectMapper
+import com.openbank.mcp.infrastructure.customer.CustomerCapabilities
 import com.openbank.mcp.infrastructure.customer.CustomerChannel
 import com.openbank.mcp.infrastructure.customer.DelegationGrantSource
 import com.openbank.mcp.infrastructure.oauth.HostedOAuthAdmission.Vendor
 import io.quarkus.runtime.Startup
+import io.smallrye.config.ConfigMapping
+import io.smallrye.config.WithDefault
 import io.vertx.core.Vertx
 import io.vertx.core.net.PemKeyCertOptions
 import io.vertx.core.net.PemTrustOptions
 import io.vertx.mutiny.pgclient.PgPool
 import jakarta.enterprise.context.ApplicationScoped
-import org.eclipse.microprofile.config.inject.ConfigProperty
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.net.http.HttpClient
 import java.nio.file.Path
 import java.time.Clock
 import java.time.Duration
 import java.util.Optional
 
+@ConfigMapping(prefix = "mcp.hosted-oauth")
+internal interface HostedOAuthConfiguration {
+    @WithDefault("disabled")
+    fun vendors(): String
+
+    fun siteFile(): Optional<String>
+
+    @WithDefault("false")
+    fun proposalsEnabled(): Boolean
+
+    @WithDefault("false")
+    fun absoluteLifetimeEnabled(): Boolean
+}
+
 @Startup
 @ApplicationScoped
 internal class HostedOAuthRuntimeProducer(
-    @ConfigProperty(name = "mcp.hosted-oauth.vendors", defaultValue = "disabled") vendors: String,
-    @ConfigProperty(name = "mcp.hosted-oauth.site-file") siteFile: Optional<String>,
+    config: HostedOAuthConfiguration,
     channel: CustomerChannel,
     private val pool: PgPool,
     private val mapper: ObjectMapper,
     private val vertx: Vertx,
     private val authority: DelegationGrantSource,
 ) : HostedOAuthRuntime {
-    override val enabledVendors = HostedOAuthSiteConfiguration.vendors(vendors)
+    override val proposalsEnabled = config.proposalsEnabled()
+    private val independentLifetime = config.absoluteLifetimeEnabled()
+    override val enabledVendors = HostedOAuthSiteConfiguration.vendors(config.vendors())
 
     private val runtime = if (enabledVendors.isEmpty()) {
         null
@@ -38,7 +57,7 @@ internal class HostedOAuthRuntimeProducer(
         check(channel.admission?.allowlist?.resource == HostedOAuthAdmission.BANK_RESOURCE) {
             "Hosted OAuth requires the canonical customer MCP channel"
         }
-        create(HostedOAuthSiteConfiguration.load(Path.of(siteFile.orElseThrow()), mapper), channel)
+        create(HostedOAuthSiteConfiguration.load(Path.of(config.siteFile().orElseThrow()), mapper), channel)
     }
 
     override val start get() = checkNotNull(runtime).start
@@ -85,6 +104,19 @@ internal class HostedOAuthRuntimeProducer(
         registrations: HostedOAuthAdmission.Registrations,
     ): HostedOAuthRuntime {
         val availability = HostedActiveConnection { vendor, id -> bankAccess.load(vendor, id) != null }
+        val proposals = if (proposalsEnabled) {
+            HostedActiveConnection { vendor, id ->
+                val grant = bankAccess.load(vendor, id) ?: return@HostedActiveConnection false
+                withContext(Dispatchers.IO) {
+                    val now = Clock.systemUTC().instant()
+                    authority.resolve(grant.key).any {
+                        it.validTo?.isAfter(now) != false && it.allows(CustomerCapabilities.PROPOSE_PAYMENT)
+                    }
+                }
+            }
+        } else {
+            null
+        }
         val grants = HostedVendorGrants(
             PgHostedVendorGrants(pool),
             authentication,
@@ -92,10 +124,19 @@ internal class HostedOAuthRuntimeProducer(
             availability,
             enabledVendors,
             registrations,
+            proposals,
         )
         val transactions = PgHostedOAuthTransactions(pool)
-        val bankPar = HostedBankParClient(http, mapper, openBao.signer)
-        val start = HostedOAuthStart(transactions, bankPar, openBao.custody, mapper, enabledVendors, registrations)
+        val bankPar = HostedBankParClient(http, mapper, openBao.signer, independentLifetime)
+        val start = HostedOAuthStart(
+            transactions,
+            bankPar,
+            openBao.custody,
+            mapper,
+            enabledVendors,
+            registrations,
+            proposalsEnabled,
+        )
         val complete = HostedOAuthComplete(
             transactions,
             token,
@@ -105,13 +146,15 @@ internal class HostedOAuthRuntimeProducer(
             mapper,
             enabledVendors,
             registrations,
+            requireIndependentConsent = independentLifetime,
         )
         return ComposedHostedOAuthRuntime(
             enabledVendors,
             start,
             complete,
             grants,
-            HostedMcpDispatch(grants, bankAccess, upstream(site, openBao.signer)),
+            HostedMcpDispatch(mapper, grants, bankAccess, upstream(site, openBao.signer), proposalsEnabled),
+            proposalsEnabled,
         )
     }
 

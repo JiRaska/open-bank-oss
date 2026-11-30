@@ -7,7 +7,7 @@
     "displayName": "OpenBank",
     "shortDescription": "Ask about your accounts",
     "description": "Read connected OpenBank accounts and balances, and draft payment proposals that you approve yourself in the OpenBank app.",
-    "longDescription": "Connect your personal OpenBank account to ask about the accounts you shared and their balances. The assistant can also draft a payment proposal. Nothing leaves your account until you open the OpenBank app and approve that exact proposal with strong customer authentication. Data you ask about is sent to the assistant platform's provider. You can see and revoke every connected assistant in the OpenBank app.",
+    "longDescription": "Connect your personal OpenBank account to ask about the accounts you shared and their balances. If you approve account details, the assistant can read the account type, IBAN and BBAN for those accounts. The assistant can also draft a payment proposal. Nothing leaves your account until you open the OpenBank app and approve that exact proposal with strong customer authentication. Data you ask about is sent to the assistant platform's provider. You can see and revoke every connected assistant in the OpenBank app.",
     "category": "Finance",
     "keywords": [
       "banking",
@@ -57,7 +57,7 @@
         "get_balance"
       ],
       "description": "Read connected OpenBank accounts and balances.",
-      "longDescription": "Connect your OpenBank account in the bank app and choose which accounts to share. ChatGPT can list those accounts and read their balances and currencies."
+      "longDescription": "Connect your OpenBank account in the bank app and choose which accounts to share. ChatGPT can list those accounts and read their balances and currencies. If you approve account details, ChatGPT can also read the account type, IBAN and BBAN for those accounts."
     },
     "audience": "openbank-mcp-service",
     "authorizationServer": "https://kc.open-bank.tech/realms/openbank-customers",
@@ -143,6 +143,7 @@
         "destructiveHint": false,
         "properties": [
           "debtorAccountId",
+          "destinationAccountId",
           "creditorIban",
           "creditorName",
           "amount",
@@ -152,8 +153,6 @@
         ],
         "required": [
           "debtorAccountId",
-          "creditorIban",
-          "creditorName",
           "amount",
           "currency",
           "clientRequestId"

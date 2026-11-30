@@ -200,7 +200,7 @@ select_modules() {
           fi
           # Preserve readers of filtered cross-module fixtures on main as well as PRs.
         CHANGED="$CHANGED $(python3 .github/scripts/derive-fleet-scanning-test-modules.py \
-          --expand "$CHANGED" --input-paths-stdin <<< "$(python3 .github/scripts/filter-lib-test-only-paths.py <<< "$FILES")")"
+          --expand "$CHANGED" --input-paths-stdin --filter-lib-test-only <<< "$FILES")"
         # Recipe-only change -> one canary (same as the PR path).
           if [ -z "${CHANGED// /}" ] && recipe_path_changed "$FILES"; then
             CHANGED="openbank-libs"
@@ -356,7 +356,7 @@ select_modules() {
       # Tests reading OTHER modules' trees escape the fan-out above (#10010 -> #11513).
       # Derived from test sources; rationale in the script header.
       CHANGED="$CHANGED $(python3 .github/scripts/derive-fleet-scanning-test-modules.py \
-        --expand "$CHANGED" --input-paths-stdin <<< "$(python3 .github/scripts/filter-lib-test-only-paths.py <<< "$FILES")")"
+        --expand "$CHANGED" --input-paths-stdin --filter-lib-test-only <<< "$FILES")"
       # A change to the CI recipe itself (services-ci / _service-ci) can NOT
       # alter any service's compile/test inputs, so it does NOT warrant a
       # 28-module fan-out -- that is what turned the trivial #547 cache-flag

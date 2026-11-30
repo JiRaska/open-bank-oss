@@ -2,9 +2,7 @@
 // Copyright (c) OpenBank contributors. Licensed under the Apache License, Version 2.0.
 // See LICENSE in the repository root or https://www.apache.org/licenses/LICENSE-2.0 for details.
 
-// ADR-0384 D4 (first slice): presentational tiles for the customer MCP channel. A null value is
-// rendered as "not measured", never as 0 — an absent series means nothing has measured the
-// channel yet, which is a different fact from an idle one.
+// ADR-0384 D4: aggregate bank-side observations, preserving absence and query failure.
 
 'use client'
 
@@ -18,6 +16,9 @@ export type McpChannelPayload =
       customerCalls: number | null
       syntheticCalls: number | null
       agentCalls: number | null
+      successfulBalanceReads: number | null
+      successfulDraftRequests: number | null
+      unavailableMetrics: string[]
       rejectsByLayer: Record<string, number> | null
       firingAlerts: string[] | null
       activeGrants: number | null
@@ -29,13 +30,22 @@ export function isMcpChannelPayload(v: unknown): v is McpChannelPayload {
   return s === 'ok' || s === 'unavailable'
 }
 
-function Tile({ label, value, hint }: { label: string; value: number | null; hint?: string }) {
+function Tile({ label, value, unavailable, hint }: {
+  label: string
+  value: number | null | undefined
+  unavailable?: boolean
+  hint?: string
+}) {
   const { t } = useLanguage()
   return (
     <div className="card p-4" data-testid="mcp-tile">
       <div className="text-xs text-muted-foreground">{label}</div>
       <div className="text-2xl font-semibold">
-        {value === null ? <span className="text-base text-muted-foreground">{t('neměřeno', 'not measured')}</span> : value}
+        {value == null ? (
+          <span className="text-base text-muted-foreground">
+            {unavailable ? t('nedostupné', 'unavailable') : t('neměřeno', 'not measured')}
+          </span>
+        ) : value}
       </div>
       {hint && <div className="text-xs text-muted-foreground mt-1">{hint}</div>}
     </div>
@@ -45,23 +55,43 @@ function Tile({ label, value, hint }: { label: string; value: number | null; hin
 export function McpChannelHealth({ data }: { data: Extract<McpChannelPayload, { state: 'ok' }> }) {
   const { t } = useLanguage()
   const layers = data.rejectsByLayer ? Object.entries(data.rejectsByLayer).sort(([a], [b]) => a.localeCompare(b)) : null
+  const unavailable = (metric: string) => data.unavailableMetrics?.includes(metric)
+  const counters = [
+    { key: 'customerCalls', label: t('Zákaznická volání nástrojů', 'Customer tool calls') },
+    { key: 'successfulBalanceReads', label: t('Úspěšná načtení zůstatku', 'Successful balance reads') },
+    { key: 'successfulDraftRequests', label: t('Úspěšná volání pro návrh platby', 'Successful payment draft requests') },
+    { key: 'syntheticCalls', label: t('Syntetická volání nástrojů', 'Synthetic tool calls') },
+    { key: 'agentCalls', label: t('Volání agentů a operátorů', 'Agent and operator calls') },
+  ] as const
+
   return (
-    <div className="space-y-4">
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+    <section className="space-y-4" aria-labelledby="mcp-measurements-title">
+      <div>
+        <h2 className="text-sm font-semibold" id="mcp-measurements-title">
+          {t('Provozní měření za poslední hodinu', 'Operational measurements for the last hour')}
+        </h2>
+        <p className="mt-1 text-sm text-muted-foreground">{t(
+          'Měření zahrnují volání zpracovaná bankovní službou. Párování OAuth a odmítnutí před předáním do banky nemají samostatné metriky podle asistenta.',
+          'Measurements cover calls handled by the bank service. OAuth pairing and refusals before forwarding to the bank have no separate per-assistant metrics.',
+        )}</p>
+      </div>
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        {counters.map(({ key, label }) => (
+          <Tile key={key} label={label} value={data[key]} unavailable={unavailable(key)} />
+        ))}
         <Tile
-          label={t('Aktivní přístupy (granty MCP_CLIENT)', 'Active accesses (MCP_CLIENT grants)')}
+          label={t('Aktivní přístupy', 'Active grants')}
           value={data.activeGrants}
-          hint={t('Projekce v delegation-service zatím není (ADR-0384 D1).', 'delegation-service projection not built yet (ADR-0384 D1).')}
+          hint={t('Souhrnný počet přístupů zatím není k dispozici.', 'An aggregate grant count is not available yet.')}
         />
-        <Tile label={t('Volání zákazníků za 1 h', 'Customer calls, last 1h')} value={data.customerCalls} />
-        <Tile label={t('Syntetická volání za 1 h', 'Synthetic calls, last 1h')} value={data.syntheticCalls} />
-        <Tile label={t('Volání agentů a operátorů za 1 h', 'Agent and operator calls, last 1h')} value={data.agentCalls} />
       </div>
       <div className="card p-4">
         <h2 className="text-sm font-semibold mb-2">{t('Odmítnutí podle vrstvy (1 h)', 'Refusals by layer (1h)')}</h2>
         {layers === null ? (
           <p className="text-sm text-muted-foreground" data-testid="mcp-rejects-unmeasured">
-            {t('Zatím neměřeno: zákaznická cesta ADR-0383 ještě neběží.', 'Not measured yet: the ADR-0383 customer path is not running.')}
+            {unavailable('rejectsByLayer')
+              ? t('Měření odmítnutí je nedostupné.', 'Refusal measurements are unavailable.')
+              : t('Pro tuto hodinu nejsou vzorky odmítnutí.', 'No refusal samples are available for this hour.')}
           </p>
         ) : (
           <ul className="text-sm" data-testid="mcp-rejects">
@@ -76,7 +106,7 @@ export function McpChannelHealth({ data }: { data: Extract<McpChannelPayload, { 
       <div className="card p-4">
         <h2 className="text-sm font-semibold mb-2">{t('Aktivní upozornění', 'Firing alerts')}</h2>
         {data.firingAlerts === null ? (
-          <p className="text-sm text-muted-foreground" data-testid="mcp-alerts-unmeasured">{t('neměřeno', 'not measured')}</p>
+          <p className="text-sm text-muted-foreground" data-testid="mcp-alerts-unmeasured">{t('Stav upozornění je nedostupný.', 'Alert status is unavailable.')}</p>
         ) : data.firingAlerts.length === 0 ? (
           <p className="text-sm text-muted-foreground">{t('Žádné.', 'None.')}</p>
         ) : (
@@ -85,6 +115,6 @@ export function McpChannelHealth({ data }: { data: Extract<McpChannelPayload, { 
           </ul>
         )}
       </div>
-    </div>
+    </section>
   )
 }

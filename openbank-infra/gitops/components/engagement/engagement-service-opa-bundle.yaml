@@ -10,7 +10,7 @@ metadata:
     app.kubernetes.io/name: engagement-service
     app.kubernetes.io/part-of: engagement
   annotations:
-    openbank.tech/policy-checksum: "cb212440942de552"
+    openbank.tech/policy-checksum: "77ab7e7c1565340a"
 data:
   rest.rego: |
     # SPDX-License-Identifier: Apache-2.0
@@ -2386,7 +2386,6 @@ data:
           - github-pr
           base_refs:
           - main
-          - qualification/flaky-test-hunter
         deny:
         - tier: write
           resources:
