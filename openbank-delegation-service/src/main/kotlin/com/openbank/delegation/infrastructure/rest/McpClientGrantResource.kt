@@ -4,12 +4,14 @@
 
 package com.openbank.delegation.infrastructure.rest
 
+import com.fasterxml.jackson.annotation.JsonInclude
 import com.openbank.delegation.application.port.`in`.ResolveMcpClientGrantUseCase
 import com.openbank.delegation.application.usecase.McpBalanceReadAuthorization
 import com.openbank.delegation.application.usecase.McpBalanceReadGrantCheck
 import com.openbank.delegation.domain.model.DelegationCapability
 import com.openbank.delegation.domain.model.DelegationGrant
 import com.openbank.delegation.domain.model.DelegationResourceType
+import com.openbank.delegation.infrastructure.client.AccountServiceRestClient
 import com.openbank.libs.authz.Authorize
 import com.openbank.libs.authz.ServiceAccountIdentity
 import io.quarkus.security.identity.SecurityIdentity
@@ -26,8 +28,10 @@ import jakarta.ws.rs.core.Response
 import org.eclipse.microprofile.config.inject.ConfigProperty
 import org.eclipse.microprofile.openapi.annotations.Operation
 import org.eclipse.microprofile.openapi.annotations.tags.Tag
+import org.eclipse.microprofile.rest.client.inject.RestClient
 import java.time.OffsetDateTime
 import java.util.UUID
+import kotlin.coroutines.cancellation.CancellationException
 
 /**
  * ADR-0383 D3 — mcp-service's per-call lookup of the customer's `MCP_CLIENT` grants.
@@ -53,6 +57,7 @@ class McpClientGrantResource(
     private val resolver: ResolveMcpClientGrantUseCase,
     private val balanceAuthorization: McpBalanceReadAuthorization,
     private val balanceGrantCheck: McpBalanceReadGrantCheck,
+    @RestClient private val accounts: AccountServiceRestClient,
     @ConfigProperty(name = "openbank.delegation.mcp-connect-enabled", defaultValue = "false")
     private val connectionBindingEnabled: Boolean,
 ) {
@@ -86,7 +91,32 @@ class McpClientGrantResource(
             connection == null -> resolver.resolve(grantor, clientId, jkt)
             else -> resolver.resolveForConnection(grantor, clientId, jkt, connection)
         }
-        return ResolveMcpClientGrantResponse(grants.map(McpClientGrantDto::from))
+        return ResolveMcpClientGrantResponse(
+            grants.map { grant ->
+                val type = if (request.includeAccountTypes == true) accountTypeFor(grantor, grant) else null
+                McpClientGrantDto.from(grant, type)
+            },
+        )
+    }
+
+    @Suppress("TooGenericExceptionCaught") // absent optional metadata never widens the existing grant decision
+    private suspend fun accountTypeFor(partyId: UUID, grant: DelegationGrant): String? {
+        if (grant.resourceType != DelegationResourceType.ACCOUNT ||
+            !grant.hasCapability(DelegationCapability.ACCOUNT_VIEW_DETAILS)
+        ) {
+            return null
+        }
+        val account = try {
+            accounts.getAccount(grant.resourceId)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            null
+        }
+        return account
+            ?.takeIf { it.id == grant.resourceId && it.partyId == partyId }
+            ?.accountType
+            ?.takeIf(PERSONAL_ACCOUNT_TYPES::contains)
     }
 
     @Operation(summary = "Authorize one bound balance read for the internal token issuer")
@@ -146,6 +176,8 @@ class McpClientGrantResource(
     }
 
     private companion object {
+        val PERSONAL_ACCOUNT_TYPES = setOf("CURRENT", "SAVINGS", "TERM_DEPOSIT")
+
         /** mcp-service's M2M client (`quarkus.oidc-client.m2m`), service-account-openbank-mcp. */
         const val MCP_SERVICE_CLIENT = "openbank-mcp"
         const val MCP_BALANCE_READER_CLIENT = "openbank-balance-mcp-reader"
@@ -160,6 +192,7 @@ data class ResolveMcpClientGrantRequest(
     val clientId: String? = null,
     val keyThumbprint: String? = null,
     val connectionId: UUID? = null,
+    val includeAccountTypes: Boolean? = null,
 )
 
 /** Never the grant itself: no names, limits, approval policy or key thumbprint leave the service. */
@@ -171,8 +204,11 @@ data class McpClientGrantDto(
     val resourceId: UUID,
     val capabilities: Set<DelegationCapability>,
     val validTo: OffsetDateTime?,
+    @get:JsonInclude(JsonInclude.Include.NON_NULL)
+    val accountType: String? = null,
 ) {
     companion object {
-        fun from(g: DelegationGrant) = McpClientGrantDto(g.id, g.resourceType, g.resourceId, g.capabilities, g.validTo)
+        fun from(g: DelegationGrant, accountType: String? = null) =
+            McpClientGrantDto(g.id, g.resourceType, g.resourceId, g.capabilities, g.validTo, accountType)
     }
 }
