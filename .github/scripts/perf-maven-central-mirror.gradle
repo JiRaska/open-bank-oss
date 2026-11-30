@@ -1,0 +1,17 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright (c) OpenBank contributors. Licensed under the Apache License, Version 2.0.
+// See LICENSE in the repository root or https://www.apache.org/licenses/LICENSE-2.0 for details.
+
+// Dynamic versions make Gradle consult every Maven repository even after the first
+// mirror answers. Remap Central itself so one 429 cannot abort a performance lane
+// before its application boots. Dependency verification still checks artifact bytes.
+allprojects {
+    repositories.all { repo ->
+        if (repo instanceof MavenArtifactRepository) {
+            def url = repo.url.toString()
+            if (url.contains("repo1.maven.org") || url.contains("repo.maven.apache.org")) {
+                repo.setUrl("https://maven-central.storage-download.googleapis.com/maven2/")
+            }
+        }
+    }
+}
