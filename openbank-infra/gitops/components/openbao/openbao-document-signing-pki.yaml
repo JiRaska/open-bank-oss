@@ -57,7 +57,7 @@ data:
     # Generate each root CA ONCE. Re-running root/generate mints a NEW CA, so every generation is
     # guarded on its issuer name. The original RSA-2048 root (`document-signing-root`) is kept, never
     # deleted: documents signed under it embed its chain and must keep verifying. New signing acts
-    # issue from the ECDSA P-256 root (`document-signing-root-ec`, ADR-0391), which is made the
+    # issue from the ECDSA P-256 root (`document-signing-root-ec`, issue #17700), which is made the
     # mount's DEFAULT issuer so `issue/client-signing` and `cert/ca` both resolve to it.
     if ! bao read "${PKI_PATH}/issuer/document-signing-root-ec" >/dev/null 2>&1; then
       echo "[openbao-document-signing] generating ECDSA P-256 document-signing root CA ..."

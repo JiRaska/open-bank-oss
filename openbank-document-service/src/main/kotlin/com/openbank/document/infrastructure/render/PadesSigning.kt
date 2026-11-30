@@ -103,7 +103,7 @@ object PadesSigning {
     /**
      * The CMS signature algorithm for [key]. Derived from the key rather than fixed, so a seal
      * keystore or an OpenBao issuer can move between RSA and ECDSA without a paired code change
-     * (ADR-0391): ECDSA keys sign SHA256withECDSA, RSA keys SHA256withRSA, anything else is refused.
+     * (issue #17700): ECDSA keys sign SHA256withECDSA, RSA keys SHA256withRSA, anything else is refused.
      */
     fun signatureAlgorithm(key: PrivateKey): String = when (key.algorithm) {
         "EC", "ECDSA" -> ECDSA_SIGNATURE_ALGORITHM
