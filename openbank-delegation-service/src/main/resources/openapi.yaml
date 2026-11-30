@@ -18,7 +18,8 @@ info:
   # 1.39 -> 1.40: additive internal native MCP handoff protocol, disabled by default.
   # 1.40 -> 1.41: additive machine-only draft create for hosted MCP connections.
   # 1.42 -> 1.43: additive issuer contract for absolute hosted balance consent.
-  version: 1.43.0
+  # 1.43 -> 1.44: optional consented account type in grant discovery.
+  version: 1.44.0
 servers:
   - url: http://localhost:8126
 tags:
@@ -3316,6 +3317,10 @@ components:
           pattern: '^[A-Za-z0-9_-]{43}$'
           description: RFC 7638 SHA-256 thumbprint of the DPoP key (the token's cnf.jkt)
         connectionId: { type: string, format: uuid }
+        includeAccountTypes:
+          type: boolean
+          default: false
+          description: Request personal account types for accounts with ACCOUNT_VIEW_DETAILS.
     ResolveMcpClientGrantResponse:
       type: object
       required: [grants]
@@ -3335,6 +3340,9 @@ components:
           items: { type: string }
           description: Delegation capability names; an MCP_CLIENT grant holds only read capabilities and ACCOUNT_PROPOSE_PAYMENT
         validTo: { type: string, format: date-time, nullable: true }
+        accountType:
+          type: string
+          description: Optional personal account type, present only for verified accounts with ACCOUNT_VIEW_DETAILS.
     DelegationCheckResponse:
       type: object
       properties:

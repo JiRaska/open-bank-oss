@@ -39,8 +39,16 @@ class McpClientGrantIdentityGuardIT {
     @ConfigProperty(name = "quarkus.http.test-port", defaultValue = "8081")
     lateinit var testPort: String
 
-    private fun resolve() = given().port(testPort.toInt()).contentType(ContentType.JSON)
-        .body("""{"grantorPartyId":"$PARTY","clientId":"$CLIENT","keyThumbprint":"$JKT"}""")
+    private fun resolve(includeAccountTypes: Boolean = false) = given().port(testPort.toInt())
+        .contentType(ContentType.JSON)
+        .body(
+            mapOf(
+                "grantorPartyId" to PARTY.toString(),
+                "clientId" to CLIENT,
+                "keyThumbprint" to JKT,
+                "includeAccountTypes" to includeAccountTypes,
+            ),
+        )
         .post("/api/v1/delegations/mcp-client/resolve")
         .then()
 
@@ -58,8 +66,8 @@ class McpClientGrantIdentityGuardIT {
             Claim(key = "preferred_username", value = "service-account-openbank-services"),
         ],
     )
-    fun `another service-account holding ROLE_API is still refused 403`() {
-        resolve().statusCode(403)
+    fun `another service-account holding ROLE_API cannot request account types and is refused 403`() {
+        resolve(includeAccountTypes = true).statusCode(403)
     }
 
     @Test
