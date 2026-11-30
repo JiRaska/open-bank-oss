@@ -160,6 +160,18 @@
         "description": "Draft a payment proposal for separate approval in the OpenBank app with strong customer authentication. Reuse the same clientRequestId to retry."
       }
     ],
+    "enhancedHosted": [
+      {
+        "name": "get_payment_proposal_status",
+        "title": "Check payment proposal status",
+        "capability": "query.payment_proposal.readonly",
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "properties": ["proposalId"],
+        "required": ["proposalId"],
+        "description": "Check the bank's status for a proposal created by this assistant connection. Use the proposal ID returned when it was created."
+      }
+    ],
     "excluded": [
       {
         "name": "list_transactions",
