@@ -4495,7 +4495,10 @@ class CustomerEdgeResource(
         }
         val out = objectMapper.createObjectNode()
         out.put("id", node.get("id")?.asText())
-        if (originPartyId != null) out.put("partyId", partyId.toString())
+        if (originPartyId != null) {
+            out.put("partyId", partyId.toString())
+            notificationProposalId(node)?.let { out.put("proposalId", it.toString()) }
+        }
         node.get("template")?.asText()?.let { out.put("template", it) }
         node.get("subject")?.asText()?.let { out.put("subject", it) }
         out.put("body", node.get("body")?.asText() ?: "")
@@ -4503,6 +4506,13 @@ class CustomerEdgeResource(
         node.get("readAt")?.asText()?.let { out.put("readAt", it) }
         node.get("createdAt")?.asText()?.let { out.put("createdAt", it) }
         return Response.ok(out).type(MediaType.APPLICATION_JSON).build()
+    }
+
+    private fun notificationProposalId(notification: JsonNode): UUID? {
+        if (notification.path("template").asText() != "MCP_PAYMENT_DRAFT") return null
+        val proposalId = notification.path("proposalId").takeIf { it.isTextual }?.asText() ?: return null
+        return runCatching { UUID.fromString(proposalId) }.getOrNull()
+            ?.takeIf { it.toString().equals(proposalId, ignoreCase = true) }
     }
 
     private fun authorizedNotificationParty(customer: CustomerIdentity, requested: UUID?): UUID {
