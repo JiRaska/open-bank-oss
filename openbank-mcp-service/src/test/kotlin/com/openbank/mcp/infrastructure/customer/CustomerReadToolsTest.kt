@@ -256,6 +256,33 @@ class CustomerReadToolsTest {
     }
 
     @Test
+    fun `customer transactions retain their fields and use the shared free text formatting`() {
+        val transaction = mapper.createObjectNode()
+            .put("id", UUID.randomUUID().toString())
+            .put("amount", 42.50)
+            .put("currencyCode", "CZK")
+            .putNull("completedAt")
+            .put("category", "  Office   supplies  ")
+            .put("description", "Monthly purchase")
+        every {
+            exchange.exchange("customer-token", caller.subject, DownstreamAudience.TRANSACTION)
+        } returns "exchanged"
+        every { downstream.transactions("exchanged", account, any()) } returns
+            mapper.createArrayNode().add(transaction)
+
+        val out = tools.call(
+            CustomerReadTools.LIST_TRANSACTIONS,
+            args("accountId" to account.toString()),
+            caller,
+            listOf(grant(CustomerCapabilities.READ_TRANSACTIONS)),
+        ) as CustomerReadTools.Outcome.Allowed
+
+        val expected = transaction.deepCopy().put("category", "Office supplies").put("description", "***")
+        val rendered = mapper.writeValueAsString(mapper.createArrayNode().add(expected))
+        assertThat(out.result.content.single().text).isEqualTo(McpUntrustedData.wrap(rendered))
+    }
+
+    @Test
     fun `list_accounts returns only the granted accounts and reads nothing downstream`() {
         val other = UUID.randomUUID()
         val out = tools.call(
