@@ -149,3 +149,5 @@ The authenticated MCP service can create a PENDING draft for an active hosted co
 Own-account drafts store the destination account ID in the immutable instruction. The v2 hash binds both accounts and the proposal amount and currency. Creation and replay require a live proposal grant and current ownership of both accounts.
 
 MCP grant resolution can include a personal account type on an explicit request. Delegation reads the existing account record only for an active account grant with `ACCOUNT_VIEW_DETAILS`, checks its ID and owner, and returns only the allowed type. The type is omitted when details were not approved or the record cannot be verified.
+
+For bank-hosted ChatGPT and Claude connections, account selection accepts the payment proposal capability only when the OAuth request explicitly includes `mcp:payment:propose`. This also applies when the request is bound to a DPoP key.

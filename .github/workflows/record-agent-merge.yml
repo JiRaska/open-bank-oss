@@ -40,9 +40,9 @@ name: Record agent PR merge
 on:
   pull_request:
     types: [closed]
-    # ADR-0031: the hunter's human qualification merge needs the same execution
-    # evidence as main. Do not widen this to arbitrary qualification targets.
-    branches: [main, qualification/flaky-test-hunter]
+    # Live agent PRs target main only. Historical qualification replay remains available
+    # through the owner-only workflow_dispatch recorder path.
+    branches: [main]
   workflow_dispatch:
     inputs:
       operation:

@@ -409,7 +409,6 @@ agents:
       - github-pr
       base_refs:
       - main
-      - qualification/flaky-test-hunter
     deny:
     - tier: write
       resources:
