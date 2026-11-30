@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.24.0](https://github.com/JiRaska/open-bank-oss/compare/mcp-service-v0.23.1...mcp-service-v0.24.0) (2026-11-30)
+
+
+### Features
+
+* **mcp-service:** separate 90-day client balance consent from login ([#17551](https://github.com/JiRaska/open-bank-oss/issues/17551)) ([6b2a817](https://github.com/JiRaska/open-bank-oss/commit/6b2a817270000e1b1ee661de9630b8752bd86a7b))
+
+
+### Bug Fixes
+
+* **mcp-service:** handle ChatGPT proposal routing metadata ([#17621](https://github.com/JiRaska/open-bank-oss/issues/17621)) ([1a4a002](https://github.com/JiRaska/open-bank-oss/commit/1a4a00297acfc092f797f2cce4bd0b5ccccaa9d3))
+* **mcp-service:** request proposal scope in initial hosted challenge ([#17617](https://github.com/JiRaska/open-bank-oss/issues/17617)) ([1314124](https://github.com/JiRaska/open-bank-oss/commit/1314124bf6bedeafb1211fa0d8886957860ac11b))
+
 ## [0.23.1](https://github.com/JiRaska/open-bank-oss/compare/mcp-service-v0.23.0...mcp-service-v0.23.1) (2026-11-29)
 
 
