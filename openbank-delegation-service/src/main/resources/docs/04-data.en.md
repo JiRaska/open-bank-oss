@@ -162,3 +162,16 @@ absolute deadline. The issuer reads back the activation and expiry timestamps in
 `grantLifetime` receipt. Expired and revoked connections cannot attest an active family.
 Keep `DELEGATION_MCP_HOSTED_ABSOLUTE_LIFETIME_ENABLED` off until the independent bank
 credential issuer and rotation path are available.
+
+## Active customer MCP grants
+
+Every minute Delegation counts current `MCP_CLIENT` grants and distinct client apps.
+The count includes hosted and DPoP connections. Sharing two accounts with the same app
+counts as two grants and one client. Each grant must be active within its validity
+window and any linked connection must still be active.
+
+`openbank_delegation_mcp_active_grants{client}` groups approved short client IDs listed in
+`openbank.delegation.mcp-metric-clients`. All other IDs are grouped under `unlisted`.
+`openbank_delegation_mcp_connected_clients` counts distinct clients across the full set.
+Admin UI shows a measured zero after a successful count. An unavailable or stale
+`mcp-grant-projection` workflow leaves both figures unavailable.

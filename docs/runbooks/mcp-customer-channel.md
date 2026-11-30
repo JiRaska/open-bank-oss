@@ -17,6 +17,16 @@ is the only signal of the outage.
 2. Check mcp-service logs for store connection errors.
 3. Do not disable replay protection to restore service: failing closed is the control.
 
+## McpCustomerGrantProjectionStale
+
+The delegation service reports its projection schedule, but none of its replicas has produced
+a fresh grant count for 15 minutes. The operator console withholds both totals until a worker
+successfully counts grants again.
+
+1. Check the delegation service scrape targets, pod restarts and the `mcp-grant-projection` heartbeat.
+2. Check the scheduler and database connection errors since the last successful count.
+3. Verify that both totals reappear after a successful refresh. Zero is a valid measured count.
+
 ## McpCustomerDpopRejectSpike
 
 Warning. Over 20% of one client's real requests fail DPoP for 10m (nonce handshakes excluded).
