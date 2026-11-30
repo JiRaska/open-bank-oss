@@ -181,6 +181,10 @@ def build_client(decl: dict, c: dict, base: Path) -> dict:
     }
     if hosted:
         attrs["openbank.mcp.profile"] = "bank-hosted-v2"
+        # The realm signs with ES256 by default, but HostedBankCustody verifies these clients'
+        # access tokens against deployment-pinned RSA keys (HostedOAuthKeyPins.bank). Keep them
+        # on RS256 until that service pins EC keys.
+        attrs["access.token.signed.response.alg"] = "RS256"
         if c["client_id"] == HOSTED_PROPOSAL_CLIENT and c.get("hosted_proposal") is True:
             attrs[HOSTED_PROPOSAL_ATTR] = "true"
     if tier == "H":

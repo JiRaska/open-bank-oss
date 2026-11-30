@@ -531,3 +531,35 @@ review displays the duration. Reconcile the canonical optional scope on the two 
 clients in the existing customer realm and update the realm import through the standard runbook.
 Verify the ordinary connection path, exact signed 90-day receipt, refresh after ordinary logout and
 refusal after customer revocation before enabling a cohort. Activate the bank PAR opt-in last.
+
+## Token signing algorithm: ES256 by default
+
+Both realms declare `defaultSignatureAlgorithm: ES256` and an explicit `ecdsa-generated`
+(P-256) key provider. Without them Keycloak signs every access and ID token with its default
+`rsa-generated` RSA-2048 key, so the whole token layer rests on RSA.
+
+**Declaring any key provider suppresses Keycloak's defaults.** Measured on Keycloak 26.4: with
+only `ecdsa-generated` in the template, the imported realm held a single ES256 key and no RSA,
+HMAC or AES key at all. That breaks HS512 refresh tokens and the RS256 client pins below. So the
+templates list the four defaults (`rsa-generated`, `rsa-enc-generated`, `hmac-generated` HS512,
+`aes-generated`) explicitly next to the EC key. Do not delete them as redundant.
+
+**Exception:** `mcp-bank-hosted-chatgpt` and `mcp-bank-hosted-claude` pin
+`access.token.signed.response.alg: RS256`. `HostedBankCustody` in `openbank-mcp-service`
+verifies their access tokens against deployment-pinned RSA public keys
+(`HostedOAuthKeyPins.bank`), so moving them needs EC pins in that service first.
+
+Import runs on cold start only, so a running realm keeps RS256 until someone applies the same
+change. Owner apply step, per realm:
+
+```
+kcadm.sh create components -r <realm> -s name=ecdsa-p256-token-signing -s providerId=ecdsa-generated \
+  -s providerType=org.keycloak.keys.KeyProvider -s 'config.priority=["200"]' \
+  -s 'config.ecdsaEllipticCurveKey=["P-256"]' -s 'config.ecGenerateCertificate=["true"]'
+kcadm.sh update realms/<realm> -s defaultSignatureAlgorithm=ES256
+# customers realm only, for each bank-hosted client:
+kcadm.sh update clients/<id> -r openbank-customers -s 'attributes."access.token.signed.response.alg"=RS256'
+```
+
+Set the client pins in the customers realm BEFORE switching its default. Then mirror the change
+into the OpenBao realm-import blobs (runbook 0009), so a disaster-recovery cold start keeps it.
