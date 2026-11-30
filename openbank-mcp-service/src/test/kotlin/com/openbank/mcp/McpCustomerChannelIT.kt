@@ -150,7 +150,10 @@ class McpCustomerChannelIT {
             )
         GatewayTls.spec().contentType(ContentType.JSON).body(LIST).post(HostedOAuthAdmission.RESOURCE_PATH)
             .then().statusCode(401)
-            .header("WWW-Authenticate", containsString("scope=\"${HostedOAuthAdmission.Scope.BALANCE_AND_PROPOSAL.wire}\""))
+            .header(
+                "WWW-Authenticate",
+                containsString("scope=\"${HostedOAuthAdmission.Scope.BALANCE_AND_PROPOSAL.wire}\""),
+            )
     }
 
     @Test
