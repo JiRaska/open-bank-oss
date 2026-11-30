@@ -30,6 +30,12 @@ class McpProposalMetricsTest {
         assertThat(counter.count()).isZero()
         metrics.record(Stage.REFUSED_LIMIT, draft)
         assertThat(counter.count()).isEqualTo(1.0)
+        every { draft.synthetic } returns null
+        metrics.record(Stage.REFUSED_LIMIT, draft)
+        val unknown = registry.get("openbank.mcp.customer.proposals.unclassified")
+            .tag("stage", "refused_limit").counter()
+        assertThat(unknown.count()).isEqualTo(1.0)
+        assertThat(counter.count()).isEqualTo(1.0)
         assertThat(registry.find("openbank.mcp.customer.proposal.decision").timers()).isEmpty()
         metrics.record(Stage.REJECTED, draft)
         val timer = registry.get("openbank.mcp.customer.proposal.decision").tag("outcome", "rejected").timer()

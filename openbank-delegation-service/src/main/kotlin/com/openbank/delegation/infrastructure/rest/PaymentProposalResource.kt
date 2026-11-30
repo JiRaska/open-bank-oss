@@ -23,7 +23,6 @@ import com.openbank.libs.authz.Authorize
 import com.openbank.libs.authz.ServiceAccountIdentity
 import com.openbank.libs.idempotency.IdempotencyStore
 import com.openbank.libs.idempotency.ReserveResult
-import com.openbank.libs.web.SyntheticTaintContext
 import io.quarkus.security.identity.SecurityIdentity
 import jakarta.annotation.security.RolesAllowed
 import jakarta.inject.Inject
@@ -70,9 +69,6 @@ class PaymentProposalResource(
 
     @Inject
     lateinit var identity: SecurityIdentity
-
-    @Inject
-    lateinit var taint: SyntheticTaintContext
 
     @Inject
     lateinit var connectRequests: McpConnectRequestStore
@@ -188,7 +184,6 @@ class PaymentProposalResource(
         hosted: Boolean = false,
     ): CreatePaymentProposalCommand = CreatePaymentProposalCommand(
         partyId = requireNotNull(body.partyId) { "partyId is required" },
-        synthetic = taint.tainted,
         mcpClientId = requireText(body.mcpClientId, "mcpClientId", CLIENT_ID_MAX),
         keyThumbprint = if (hosted) null else requireText(body.keyThumbprint, "keyThumbprint", THUMBPRINT_MAX),
         payload = proposalInstruction(body),

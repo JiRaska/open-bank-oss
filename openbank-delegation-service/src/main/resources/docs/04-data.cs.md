@@ -105,9 +105,12 @@ U propojení ChatGPT a Claude provozovaných bankou lze při výběru účtů po
 
 ### Rozhodnutí o návrzích plateb
 
-Od migrace V46 si návrh platby v tabulce `delegation_payment_proposals` zachovává příznak
-`synthetic` z ověřeného požadavku bankovní služby. Příznak se přenáší i do pozdějších
-událostí. U starších záznamů bez dokladu o původu se použije hodnota false.
+Od migrace V46 se původ zaznamená při prvním výběru účtů v aplikaci. Customer Edge ověří
+původ podle ADR-0331. Návrh platby ho převezme z vybraného účtu svázaného se stejným
+aktivním grantem a připojením. Opakování výběru zachová první klasifikaci. Hlavičky MCP
+ji nemohou změnit. U starších a nesvázaných záznamů zůstane původ neznámý a jejich stavy
+vykáže `openbank_mcp_customer_proposals_unclassified_total{stage}`. Ve stávající obálce událostí
+se syntetický příznak nastaví pouze u ověřeného syntetického původu.
 
 Po potvrzení transakce služba aktualizuje `openbank_mcp_customer_proposals_total` pro vznik
 návrhu, nalezenou duplicitu, odmítnutí kvůli limitu, schválení, zamítnutí zákazníkem nebo

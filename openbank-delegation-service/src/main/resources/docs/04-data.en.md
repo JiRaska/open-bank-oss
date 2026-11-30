@@ -144,9 +144,13 @@ Delegation stores the digest of a short-lived handoff and its guarded OAuth cont
 
 ### Customer proposal decisions
 
-V46 adds a write-once `synthetic` origin to `delegation_payment_proposals`. The creating
-request takes it from the authenticated bank service taint. Later lifecycle events carry the
-same origin. Existing rows default to real, as they have no recorded synthetic evidence.
+V46 records a write-once origin at customer account selection. Customer Edge verifies the
+ADR-0331 provenance. A proposal inherits the origin from the selected account bound to its
+exact active grant and connection. The MCP caller cannot set or override it. A replay of
+the original selection keeps the original classification. Older or unlinked records without
+this evidence retain a null origin. Their stages appear separately in
+`openbank_mcp_customer_proposals_unclassified_total{stage}`. The existing boolean outbox
+envelope marks an event synthetic only when the stored origin is true.
 
 Delegation emits `openbank_mcp_customer_proposals_total{stage,client,synthetic}` after a
 committed create, deduplication, limit decision, approval, customer rejection or expiry.

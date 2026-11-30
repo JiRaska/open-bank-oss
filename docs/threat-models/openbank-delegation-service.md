@@ -669,10 +669,15 @@ The bank issuer binds refresh to the original hosted connector, customer subject
 
 ### Customer payment proposal telemetry
 
-Only the bank's authenticated MCP service can create a proposal and propagate the trusted
-synthetic marker through the shared request filter. An immutable origin flag survives later
-decisions by the customer and automatic expiry. The flag defaults to false for historical
-records. It affects observability and leaves proposal permissions, SCA and execution unchanged.
+Customer Edge is the trusted ADR-0331 relay for the bank app's authenticated account
+selection. Delegation records its origin with each selected account on the first successful
+selection. A repeat selection cannot change it. When locked for proposal creation, the grant
+must match that selection, account, connection, party and MCP client before its origin can
+be copied to the draft. The MCP request's headers have no authority over this classification.
+
+Historical or unlinked grants with no retained origin produce an unclassified count. They
+are excluded from the customer rejection ratio. In existing boolean outbox envelopes only
+a proven synthetic origin can set the synthetic flag. The durable origin concerns telemetry.
 
 The counter accepts six fixed stages, a registered short client label or the shared
 `unlisted` bucket, and the origin flag. Decisions counted as customer rejections originate

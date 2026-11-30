@@ -55,7 +55,7 @@ class PaymentProposalApiIT {
         override fun getConfigOverrides(): Map<String, String> = mapOf(
             "openbank.delegation.mcp-connect-enabled" to "true",
             "openbank.delegation.mcp-metric-clients" to CLIENT,
-            "openbank.synthetic.trusted-principals" to MCP,
+            "openbank.synthetic.trusted-principals" to EDGE,
         )
     }
 
@@ -75,6 +75,9 @@ class PaymentProposalApiIT {
     private fun count(stage: String, synthetic: Boolean = false): Double = meters.get("openbank.mcp.customer.proposals")
         .tags("stage", stage, "client", CLIENT, "synthetic", synthetic.toString()).counter().count()
 
+    private fun unknown(stage: String): Double = meters.get("openbank.mcp.customer.proposals.unclassified")
+        .tag("stage", stage).counter().count()
+
     private val party = UUID.randomUUID()
     private val account = UUID.randomUUID()
 
@@ -91,7 +94,8 @@ class PaymentProposalApiIT {
     )
     fun `create requires an Idempotency-Key and replays the first answer for it`() {
         seedGrant()
-        val before = count("created")
+        val before = unknown("created")
+        val knownReal = count("created")
         // A complete, valid request with NO key: only the key requirement can refuse it.
         create(key = "").statusCode(400)
         assertThat(proposalCount()).isZero()
@@ -100,7 +104,8 @@ class PaymentProposalApiIT {
         create(key = key).statusCode(201).header("X-Idempotency-Replayed", equalTo("true"))
             .body("proposalId", equalTo(first))
         create(key = key, name = "Someone Else").statusCode(409)
-        assertThat(count("created")).isEqualTo(before + 1)
+        assertThat(unknown("created")).isEqualTo(before + 1)
+        assertThat(count("created")).isEqualTo(knownReal)
     }
 
     @Test
@@ -115,17 +120,19 @@ class PaymentProposalApiIT {
     )
     fun `mcp creates a PENDING proposal under an active grant, deduplicates, and records an event`() {
         val grant = seedGrant()
-        val created = count("created", synthetic = true)
-        val duplicate = count("deduplicated", synthetic = true)
+        val created = unknown("created")
+        val duplicate = unknown("deduplicated")
+        val provenSynthetic = count("created", synthetic = true)
         val expired = count("expired", synthetic = true)
         seedProposal(createdAt = Instant.now().minus(25, ChronoUnit.HOURS), grant = grant, synthetic = true)
         val first = create(synthetic = true).statusCode(201).body("status", equalTo("PENDING"))
             .extract().path<String>("proposalId")
         create(synthetic = true).statusCode(200).body("deduplicated", equalTo(true)).body("proposalId", equalTo(first))
-        assertThat(count("created", synthetic = true)).isEqualTo(created + 1)
-        assertThat(count("deduplicated", synthetic = true)).isEqualTo(duplicate + 1)
+        assertThat(unknown("created")).isEqualTo(created + 1)
+        assertThat(unknown("deduplicated")).isEqualTo(duplicate + 1)
+        assertThat(count("created", synthetic = true)).isEqualTo(provenSynthetic)
         assertThat(count("expired", synthetic = true)).isEqualTo(expired + 1)
-        assertThat(outboxCount(UUID.fromString(first), "PaymentProposalCreated", synthetic = true)).isEqualTo(1)
+        assertThat(outboxCount(UUID.fromString(first), "PaymentProposalCreated", synthetic = false)).isEqualTo(1)
         assertThat(rowStatus(UUID.fromString(first))).isEqualTo("PENDING")
         assertThat(outboxCount(UUID.fromString(first), "PaymentProposalCreated")).isEqualTo(1)
     }
@@ -142,10 +149,10 @@ class PaymentProposalApiIT {
     fun `a limit refusal records the attempt and leaves the proposal count unchanged`() {
         val grant = seedGrant()
         repeat(10) { seedProposal(grant = grant) }
-        val before = count("refused_limit")
+        val before = unknown("refused_limit")
         create(name = "Another beneficiary").statusCode(429)
         assertThat(proposalCount()).isEqualTo(10)
-        assertThat(count("refused_limit")).isEqualTo(before + 1)
+        assertThat(unknown("refused_limit")).isEqualTo(before + 1)
     }
 
     @Test
@@ -217,6 +224,8 @@ class PaymentProposalApiIT {
 
         val connection = seedConnection(thumbprint = null, proposalScope = true)
         val grant = seedGrant(connection, thumbprint = null)
+        seedSelectedOrigin(connection, grant, true)
+        val created = count("created", synthetic = true)
         val dpopConnection = seedConnection()
         seedGrant(dpopConnection)
         val readOnlyConnection = seedConnection(thumbprint = null, proposalScope = true)
@@ -235,6 +244,8 @@ class PaymentProposalApiIT {
             .extract().path<String>("proposalId")
         assertThat(grantOf(UUID.fromString(id))).isEqualTo(grant)
         createHosted(connection, key).statusCode(201).header("X-Idempotency-Replayed", equalTo("true"))
+        assertThat(count("created", synthetic = true)).isEqualTo(created + 1)
+        assertThat(outboxCount(UUID.fromString(id), "PaymentProposalCreated", synthetic = true)).isEqualTo(1)
         val destination = UUID.randomUUID()
         val transferKey = UUID.randomUUID().toString()
         coEvery { ownership.verifyOwnership(party, DelegationResourceType.ACCOUNT, destination) } returns
@@ -581,14 +592,18 @@ class PaymentProposalApiIT {
         QuarkusMock.installMockForType(ownership, RestResourceOwnershipClient::class.java)
         val connection = seedConnection()
         val targetGrant = seedGrant(connection)
+        seedSelectedOrigin(connection, targetGrant, false)
+        val created = count("created")
         val otherConnection = seedConnection()
         val key = UUID.randomUUID().toString()
 
         create(key = key).statusCode(403)
         seedGrant()
         create(key = key, connectionId = otherConnection).statusCode(403)
-        val id = create(key = key, connectionId = connection).statusCode(201).body("status", equalTo("PENDING"))
-            .extract().path<String>("proposalId")
+        val result = create(key = key, connectionId = connection, synthetic = true).statusCode(201)
+        val id = result.body("status", equalTo("PENDING")).extract().path<String>("proposalId")
+        assertThat(count("created")).isEqualTo(created + 1)
+        assertThat(outboxCount(UUID.fromString(id), "PaymentProposalCreated", synthetic = false)).isEqualTo(1)
         assertThat(grantOf(UUID.fromString(id))).isEqualTo(targetGrant)
         create(key = key, connectionId = connection).statusCode(201).header("X-Idempotency-Replayed", equalTo("true"))
         coEvery {
@@ -748,6 +763,24 @@ class PaymentProposalApiIT {
             )
         }
         return connection
+    }
+
+    private fun seedSelectedOrigin(connection: UUID, grant: UUID, synthetic: Boolean) {
+        jdbc().use { c ->
+            c.prepareStatement(
+                """
+                insert into mcp_connect_selected_accounts (request_ref, account_id, grant_id, capabilities, synthetic)
+                select request_ref, ?, ?, ARRAY['ACCOUNT_PROPOSE_PAYMENT'], ? from mcp_connect_requests
+                where connection_id = ?
+                """.trimIndent(),
+            ).use { s ->
+                s.setObject(1, account)
+                s.setObject(2, grant)
+                s.setBoolean(3, synthetic)
+                s.setObject(4, connection)
+                assertThat(s.executeUpdate()).isEqualTo(1)
+            }
+        }
     }
 
     private fun seedProposal(

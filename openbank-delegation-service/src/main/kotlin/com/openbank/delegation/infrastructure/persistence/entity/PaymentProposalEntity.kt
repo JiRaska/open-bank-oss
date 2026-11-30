@@ -38,8 +38,8 @@ class PaymentProposalEntity : PanacheEntityBase() {
     @Column(name = "mcp_client_id", nullable = false, updatable = false, length = 255)
     lateinit var mcpClientId: String
 
-    @Column(name = "synthetic", nullable = false, updatable = false)
-    var synthetic: Boolean = false
+    @Column(name = "synthetic", updatable = false)
+    var synthetic: Boolean? = null
 
     @Enumerated(EnumType.STRING)
     @Column(name = "operation_type", nullable = false, updatable = false, length = 32)

@@ -46,7 +46,6 @@ data class CreatePaymentProposalCommand(
     val keyThumbprint: String?,
     val payload: PaymentProposalInstruction,
     val connectionId: UUID? = null,
-    val synthetic: Boolean = false,
 )
 
 data class CreatedPaymentProposal(val proposal: PaymentProposal, val deduplicated: Boolean)
@@ -114,7 +113,6 @@ class PaymentProposalService(
             partyId = command.partyId,
             grantId = grant.id,
             mcpClientId = command.mcpClientId,
-            synthetic = command.synthetic,
             payload = command.payload,
             payloadSha256 = PaymentProposal.canonicalSha256(id, command.partyId, command.payload),
             status = PaymentProposalStatus.PENDING,

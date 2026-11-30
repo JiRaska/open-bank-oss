@@ -132,9 +132,9 @@ spec:
             # delegated access silently never works.
             - name: OPENBANK_OUTBOX_DISPATCH_ENABLED
               value: "true"
-            # Proposal creation taint is accepted only from the verified internal MCP service identity.
+            # Capture account selection provenance only from the existing authenticated Customer Edge relay.
             - name: OPENBANK_SYNTHETIC_TRUSTED_PRINCIPALS
-              value: service-account-openbank-mcp
+              value: service-account-openbank-edge
             # Dual-consent ceremony: the grantor's DELEGATION_GRANT challenge and the
             # grantee's own DELEGATION_ACCEPT one are both minted and spent here.
             - name: SCA_SERVICE_URL

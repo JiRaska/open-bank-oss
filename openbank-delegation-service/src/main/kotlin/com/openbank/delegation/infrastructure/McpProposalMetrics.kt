@@ -42,6 +42,7 @@ class McpMetricClients(
 class McpProposalMetrics(private val registry: MeterRegistry, private val clients: McpMetricClients) :
     PaymentProposalFunnel {
     init {
+        Stage.entries.forEach { unclassified(it) }
         // Seed both decision series: Prometheus needs the zero before the first increment.
         for (client in clients.registered + McpMetricClients.UNLISTED) {
             for (synthetic in listOf(false, true)) {
@@ -51,7 +52,12 @@ class McpProposalMetrics(private val registry: MeterRegistry, private val client
     }
 
     override fun record(stage: Stage, proposal: PaymentProposal) {
-        counter(stage, clients.label(proposal.mcpClientId), proposal.synthetic).increment()
+        val origin = proposal.synthetic
+        if (origin == null) {
+            unclassified(stage).increment()
+        } else {
+            counter(stage, clients.label(proposal.mcpClientId), origin).increment()
+        }
         if (stage == Stage.APPROVED || stage == Stage.REJECTED) {
             val duration = Duration.between(proposal.createdAt, requireNotNull(proposal.decidedAt))
             Timer.builder("openbank.mcp.customer.proposal.decision")
@@ -59,6 +65,12 @@ class McpProposalMetrics(private val registry: MeterRegistry, private val client
                 .standardPercentiles().register(registry).record(duration)
         }
     }
+
+    private fun unclassified(stage: Stage) = registry.counter(
+        "openbank.mcp.customer.proposals.unclassified",
+        "stage",
+        stage.name.lowercase(),
+    )
 
     private fun counter(stage: Stage, client: String, synthetic: Boolean) = registry.counter(
         "openbank.mcp.customer.proposals",
