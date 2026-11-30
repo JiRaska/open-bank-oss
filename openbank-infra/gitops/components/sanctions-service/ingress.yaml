@@ -9,6 +9,10 @@ metadata:
     # rollback until a later change deletes it.
     external-dns.kubernetes.io/controller: gateway-api-cutover-pending
     cert-manager.io/cluster-issuer: letsencrypt-prod
+    # ADR-0391: ECDSA P-256 leaf key. This host is not SPKI-pinned by the mobile app, so the
+    # key may rotate (default policy Always); pinned hosts (kc, customer, rum) stay as they are.
+    cert-manager.io/private-key-algorithm: "ECDSA"
+    cert-manager.io/private-key-size: "256"
     nginx.ingress.kubernetes.io/ssl-redirect: "true"
     # Per-client rate limiting for the public sandbox API (auth-gated, but bound flood/cost).
     nginx.ingress.kubernetes.io/limit-rps: "20"

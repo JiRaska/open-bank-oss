@@ -1149,6 +1149,10 @@ metadata:
     # host's A/ALIAS record. On letsencrypt-prod: open-bank.tech resolves and the
     # staging cert proved the DNS-01 flow, so this serves a browser-trusted leaf.
     cert-manager.io/cluster-issuer: letsencrypt-prod
+    # ADR-0391: ECDSA P-256 leaf key. This host is not SPKI-pinned by the mobile app, so the
+    # key may rotate (default policy Always); pinned hosts (kc, customer, rum) stay as they are.
+    cert-manager.io/private-key-algorithm: "ECDSA"
+    cert-manager.io/private-key-size: "256"
     nginx.ingress.kubernetes.io/ssl-redirect: "true"
     # Security headers applied at the nginx edge (belt-and-suspenders on top of
     # Next.js headers()). HSTS (2y, preload) and nosniff come from the controller;
