@@ -66,7 +66,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: notification-service
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-notification-service:sandbox-56db815b@sha256:37c18f590c9766a1d8cc01d6152f5a8c53e3c953b8cc73abe784e4cb49f0e2f3
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-notification-service:sandbox-44229f38@sha256:ac22e9a4f8659e73585deeb74a8ae323d36c0715bab992011bb08420d6f23da7
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
