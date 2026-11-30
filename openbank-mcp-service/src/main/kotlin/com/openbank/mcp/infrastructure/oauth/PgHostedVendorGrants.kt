@@ -8,6 +8,8 @@ import com.openbank.mcp.infrastructure.oauth.HostedOAuthAdmission.Vendor
 import io.smallrye.mutiny.coroutines.awaitSuspending
 import io.vertx.mutiny.pgclient.PgPool
 import io.vertx.mutiny.sqlclient.Tuple
+import java.time.Instant
+import java.time.ZoneOffset
 import java.util.UUID
 
 internal class PgHostedVendorGrants(private val pool: PgPool) {
@@ -20,31 +22,36 @@ internal class PgHostedVendorGrants(private val pool: PgPool) {
         val scopedClientId: String? get() = clientId.takeUnless { it == vendor.clientId }
     }
 
-    suspend fun create(identity: Identity, accessDigest: String, refreshDigest: String) {
-        pool.preparedQuery(
-            """
-            WITH family AS (
-                INSERT INTO mcp_hosted_vendor_families
-                    (family_id, connection_id, vendor, expires_at, scoped_client_id, approved_scope)
-                VALUES ($1, $2, $3, statement_timestamp() + interval '30 days', $6, $7)
-                RETURNING family_id, generation, expires_at
-            )
-            INSERT INTO mcp_hosted_vendor_tokens (token_digest, kind, family_id, generation, expires_at)
-            SELECT $4, 'ACCESS', family_id, generation, statement_timestamp() + interval '5 minutes' FROM family
-            UNION ALL
-            SELECT $5, 'REFRESH', family_id, generation, expires_at FROM family
-            """.trimIndent(),
-        ).execute(
-            Tuple.of(
-                Ids.newId(),
-                identity.connectionId,
-                identity.vendor.name,
-                accessDigest,
-                refreshDigest,
-                identity.scopedClientId,
-            ).addString(identity.scope.wire),
-        ).awaitSuspending()
-    }
+    suspend fun create(
+        identity: Identity,
+        accessDigest: String,
+        refreshDigest: String,
+        consentExpiresAt: Instant?,
+    ): Boolean = pool.preparedQuery(
+        """
+        WITH family AS (
+            INSERT INTO mcp_hosted_vendor_families
+                (family_id, connection_id, vendor, expires_at, scoped_client_id, approved_scope, consent_expires_at)
+            SELECT $1, $2, $3, COALESCE($8, statement_timestamp() + interval '30 days'), $6, $7, $8
+            WHERE $8 IS NULL OR $8 > statement_timestamp()
+            RETURNING family_id, generation, expires_at
+        )
+        INSERT INTO mcp_hosted_vendor_tokens (token_digest, kind, family_id, generation, expires_at)
+        SELECT $4, 'ACCESS', family_id, generation, LEAST(expires_at, statement_timestamp() + interval '5 minutes')
+        FROM family
+        UNION ALL
+        SELECT $5, 'REFRESH', family_id, generation, expires_at FROM family
+        """.trimIndent(),
+    ).execute(
+        Tuple.of(
+            Ids.newId(),
+            identity.connectionId,
+            identity.vendor.name,
+            accessDigest,
+            refreshDigest,
+            identity.scopedClientId,
+        ).addString(identity.scope.wire).addValue(consentExpiresAt?.atOffset(ZoneOffset.UTC)),
+    ).awaitSuspending().rowCount() == 2
 
     suspend fun accessIdentity(digest: String): Identity? = pool.preparedQuery(
         """
@@ -113,7 +120,8 @@ internal class PgHostedVendorGrants(private val pool: PgPool) {
             FOR UPDATE OF f
         ), rotated AS (
             UPDATE mcp_hosted_vendor_families f
-            SET generation = f.generation + 1, expires_at = statement_timestamp() + interval '30 days'
+            SET generation = f.generation + 1,
+                expires_at = COALESCE(f.consent_expires_at, statement_timestamp() + interval '30 days')
             FROM candidate c
             WHERE f.family_id = c.family_id AND c.presented = c.generation
             RETURNING f.family_id, f.generation, f.expires_at
@@ -124,7 +132,8 @@ internal class PgHostedVendorGrants(private val pool: PgPool) {
             WHERE f.family_id = c.family_id AND c.presented <> c.generation
         )
         INSERT INTO mcp_hosted_vendor_tokens (token_digest, kind, family_id, generation, expires_at)
-        SELECT $4, 'ACCESS', family_id, generation, statement_timestamp() + interval '5 minutes' FROM rotated
+        SELECT $4, 'ACCESS', family_id, generation, LEAST(expires_at, statement_timestamp() + interval '5 minutes')
+        FROM rotated
         UNION ALL
         SELECT $5, 'REFRESH', family_id, generation, expires_at FROM rotated
         """.trimIndent(),

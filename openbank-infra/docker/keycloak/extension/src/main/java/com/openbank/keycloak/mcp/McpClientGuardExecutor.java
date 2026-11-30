@@ -150,6 +150,12 @@ public class McpClientGuardExecutor implements ClientPolicyExecutorProvider<Clie
                 || !McpConnectPolicy.paymentProposalScopeAllowed(client, scopes.getFirst()))) {
             throw new ClientPolicyException(OAuthErrorException.INVALID_SCOPE, "MCP scope is not available");
         }
+        String normalized = McpConnectContext.canonicalScopes(scopes == null ? null : scopes.getFirst());
+        if (List.of(normalized.split(" ")).contains(McpConnectAuthorityClient.HOSTED_READ_SCOPE)
+                && (!McpHostedRefreshGrantFactory.enabled() || !McpConnectPolicy.bankAdapterAllowed(client)
+                || !(McpConnectAuthorityClient.HOSTED_READ_SCOPE + " openid").equals(normalized))) {
+            throw new ClientPolicyException("invalid_scope", "hosted balance consent scope is unavailable");
+        }
         List<String> requested = parameters == null ? null : parameters.get("resource");
         if (!McpConnectPolicy.resourceAllowed(requested, client.getAttribute(McpConnectPolicy.RESOURCE_ATTRIBUTE))) {
             throw new ClientPolicyException("invalid_target", "resource is not the one this client is bound to");

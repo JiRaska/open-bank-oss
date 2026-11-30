@@ -22,6 +22,29 @@ import java.time.Clock
 import java.time.Instant
 import java.util.UUID
 
+internal data class HostedConsentWindow(val activatedAt: Instant, val expiresAt: Instant) {
+    companion object {
+        private const val LIFECYCLE = "openbank_mcp_grant_lifecycle"
+        private const val ACTIVATED = "openbank_mcp_grant_activated_at"
+        private const val EXPIRES = "openbank_mcp_grant_expires_at"
+        private const val DURATION_SECONDS = 7_776_000L
+
+        fun fromSignedClaims(claims: JsonNode, issuedAt: Long): HostedConsentWindow? {
+            if (!claims.has(LIFECYCLE) && !claims.has(ACTIVATED) && !claims.has(EXPIRES)) return null
+            check(claims.path(LIFECYCLE).textValue() == "hosted_read_90d")
+            val activated = epochSecond(claims.path(ACTIVATED))
+            val expires = epochSecond(claims.path(EXPIRES))
+            check(activated in 1..issuedAt && expires == Math.addExact(activated, DURATION_SECONDS))
+            return HostedConsentWindow(Instant.ofEpochSecond(activated), Instant.ofEpochSecond(expires))
+        }
+
+        private fun epochSecond(value: JsonNode): Long {
+            check(value.isIntegralNumber && value.canConvertToLong())
+            return value.longValue()
+        }
+    }
+}
+
 /** Customer realm signing keys are explicitly pinned by the deployment. */
 internal class HostedBankJwtVerifier(
     private val mapper: ObjectMapper,
@@ -42,6 +65,7 @@ internal class HostedBankJwtVerifier(
         val refreshExpiry: Instant,
         val subject: String,
         val session: String,
+        val consentWindow: HostedConsentWindow?,
     )
 
     /** Only call for a response from the authenticated, pinned Keycloak token endpoint. */
@@ -79,7 +103,9 @@ internal class HostedBankJwtVerifier(
         val issued = time(accessClaims, "iat")
         val accessExpires = time(accessClaims, "exp")
         val refreshExpires = refreshDeadline(issued)
-        check(refreshExpires > now && refreshExpires in (issued + 1)..(issued + MAX_ONLINE_REFRESH_SECONDS))
+        val consentWindow = HostedConsentWindow.fromSignedClaims(accessClaims, issued)
+        val upperRefreshLimit = consentWindow?.expiresAt?.epochSecond ?: (issued + MAX_ONLINE_REFRESH_SECONDS)
+        check(refreshExpires > now && refreshExpires in (issued + 1)..upperRefreshLimit)
         check(audience(accessClaims.path("aud")))
         check(accessExpires - issued <= MAX_ACCESS_SECONDS)
         val party = uuid(accessClaims.path("party_id").textValue())
@@ -92,6 +118,7 @@ internal class HostedBankJwtVerifier(
             Instant.ofEpochSecond(refreshExpires),
             accessClaims.path("sub").textValue(),
             accessClaims.path("sid").textValue(),
+            consentWindow,
         )
     }.getOrNull()
 
@@ -180,7 +207,7 @@ internal class HostedBankCustody(
                 verified.refreshExpiry,
             )
         ) {
-            VerifiedConnection(connection, vendor)
+            VerifiedConnection(connection, vendor, verified.consentWindow?.expiresAt)
         } else {
             null
         }
@@ -214,7 +241,11 @@ internal class HostedBankCustody(
             val old = open(vendor, connectionId, dpopThumbprint, record, allowExpiredAccess = true)
                 ?.takeIf { it.key.connectionId == connectionId && active(it.key) } ?: return false
             exchangeStarted = true
-            val response = bank.refresh(vendor, dpopThumbprint, old.refresh) ?: return false
+            val response = if (old.consentWindow == null) {
+                bank.refresh(vendor, dpopThumbprint, old.refresh)
+            } else {
+                bank.refreshIndependent(vendor, dpopThumbprint, old.refresh)
+            } ?: return false
             val next = verifier.validateResponse(vendor, dpopThumbprint, response) ?: return false
             if (!sameFamily(old, next) || !active(next.key)) return false
             val updated = seal(vendor, connectionId, next)
@@ -239,6 +270,7 @@ internal class HostedBankCustody(
         old.key == next.key &&
             old.subject == next.subject &&
             old.session == next.session &&
+            old.consentWindow == next.consentWindow &&
             old.refresh != next.refresh
 
     private suspend fun open(
