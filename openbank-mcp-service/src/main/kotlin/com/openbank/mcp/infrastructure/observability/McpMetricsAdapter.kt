@@ -81,15 +81,12 @@ class McpMetricsAdapter(
     ) {
         val r = registry ?: return
         val tags = channelTags(channel)
-        Counter.builder("openbank.mcp.tool_calls")
-            .tag("service", SERVICE)
-            .tag("tool", tool)
-            .tag("decision", decision.name)
-            .tag("result", result.name)
-            .tags(tags)
-            .description("MCP tool calls by tool, policy decision and outcome")
-            .register(r)
-            .increment()
+        if (channel.channel == McpMetricsPort.McpChannel.CUSTOMER && decision == McpCallAuditor.Decision.ALLOW) {
+            // Pyrra divides the unavailable series by eligible calls. Create its measured zero on first
+            // use so a healthy, active tool has a zero burn rate even before its first server failure.
+            callCounter(r, tool, McpCallAuditor.Decision.UNAVAILABLE, AuditResult.FAILURE, tags)
+        }
+        callCounter(r, tool, decision, result, tags).increment()
         Timer.builder("openbank.mcp.tool_call.duration")
             .tag("service", SERVICE)
             .tag("tool", tool)
@@ -99,6 +96,21 @@ class McpMetricsAdapter(
             .register(r)
             .record(duration)
     }
+
+    private fun callCounter(
+        registry: MeterRegistry,
+        tool: String,
+        decision: McpCallAuditor.Decision,
+        result: AuditResult,
+        tags: Tags,
+    ) = Counter.builder("openbank.mcp.tool_calls")
+        .tag("service", SERVICE)
+        .tag("tool", tool)
+        .tag("decision", decision.name)
+        .tag("result", result.name)
+        .tags(tags)
+        .description("MCP tool calls by tool, policy decision and outcome")
+        .register(registry)
 
     override fun toolCallFailed(
         tool: String,

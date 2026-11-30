@@ -28,7 +28,6 @@ import jakarta.ws.rs.core.Response
 import kotlinx.coroutines.runBlocking
 import org.eclipse.microprofile.jwt.JsonWebToken
 import org.jboss.logging.Logger
-import java.time.Duration
 import java.util.UUID
 
 /**
@@ -150,7 +149,7 @@ internal class McpCustomerBranch(
     private sealed interface Grants {
         data class Known(val key: GrantKey, val grants: List<CustomerGrant>) : Grants
 
-        data class Unknown(val reason: String) : Grants
+        data class Unknown(val reason: String, val decision: McpCallAuditor.Decision) : Grants
     }
 
     /**
@@ -165,13 +164,13 @@ internal class McpCustomerBranch(
             else -> null
         }
         val party = claim?.takeIf { UUID_SHAPE.matches(it) }?.let(UUID::fromString)
-            ?: return Grants.Unknown("token carries no party_id")
+            ?: return Grants.Unknown("token carries no party_id", McpCallAuditor.Decision.DENY)
         val key = GrantKey(party, outcome.client.clientId, outcome.keyThumbprint, outcome.connectionId)
         return try {
             Grants.Known(key, deps.grantCache.grants(key, includeAccountTypes))
         } catch (e: GrantLookupUnavailable) {
             log.warnf("customer grant lookup unavailable: %s", e.message)
-            Grants.Unknown(LOOKUP_UNAVAILABLE)
+            Grants.Unknown(LOOKUP_UNAVAILABLE, UNAVAILABLE)
         }
     }
 
@@ -198,7 +197,9 @@ internal class McpCustomerBranch(
         val tool = McpInputBounds.echo(params.path("name").asText(""))
         val args = params.path("arguments")
         val known = grants as? Grants.Known ?: run {
-            audit(ctx.agentId, tool, params, (grants as Grants.Unknown).reason, ctx.actChain, decision = UNAVAILABLE)
+            val unknown = grants as Grants.Unknown
+            deps.recordToolCall(tool, unknown.decision, outcome.client.clientId, startedAt)
+            audit(ctx.agentId, tool, params, unknown.reason, ctx.actChain, decision = unknown.decision)
             return toolError(id, AUTHZ_UNAVAILABLE)
         }
         // The subject token of the D4 exchange is the customer's own token — the one admission just
@@ -213,14 +214,7 @@ internal class McpCustomerBranch(
             resourceProof = resourceProof,
         )
         val result = deps.tools.call(tool, args, caller, known.grants)
-        val decision = result.auditDecision()
-        deps.metrics.toolCallCompleted(
-            tool.takeIf { deps.tools.capabilityOf(it) != null } ?: McpMetricsPort.UNMAPPED_TOOL,
-            decision,
-            if (decision == McpCallAuditor.Decision.ALLOW) AuditResult.SUCCESS else AuditResult.DENIED,
-            Duration.ofNanos(System.nanoTime() - startedAt),
-            McpMetricsPort.ChannelTags(McpMetricsPort.McpChannel.CUSTOMER, outcome.client.clientId),
-        )
+        deps.recordToolCall(tool, result.auditDecision(), outcome.client.clientId, startedAt)
         return respond(result, known.key, ctx, tool, params, id)
     }
 

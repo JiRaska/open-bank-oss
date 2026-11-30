@@ -357,8 +357,15 @@ and a downstream fault look the same there. Every failed `tools/call` (and a PDP
 `decision=UNAVAILABLE`) also increments `openbank_mcp_tool_call_failures_total{tool,kind}`,
 where `kind` is a closed set: `invalid_params` (client error), `unavailable` (an advertised tool
 with nothing behind it yet) and `error` (a server-side fault, also the default for any unmapped
-reason, and what a PDP outage maps to). The customer-channel availability SLO
-(`pyrra-slo-mcp-customer.yaml`) counts `kind="error"` only.
+reason, and what a PDP outage maps to). Customer read SLOs use the customer dispatcher's own decisions.
+Each read tool has separate series for real and synthetic traffic as classified by the trusted
+request filter. Availability measures completed `ALLOW` and `UNAVAILABLE` decisions, including
+an unavailable grant lookup. A policy denial does not consume that budget. The 30-day objectives
+are 99.9% availability and 95% of observed reads within the 1.073741824-second histogram bucket.
+Discover them under `openbank-mcp-customer-availability` and `openbank-mcp-customer-latency` in
+Pyrra. With no observations for a tool and traffic class, there is no measured result yet.
+The front-channel customer login alone does not authenticate a synthetic marker. Verify the
+fixture’s trusted provenance and the `synthetic="true"` observations before reporting canary results.
 
 ### Certificate-bound customer balance delegation
 
