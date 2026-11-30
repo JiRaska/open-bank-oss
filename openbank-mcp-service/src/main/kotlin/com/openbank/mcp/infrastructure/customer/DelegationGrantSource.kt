@@ -46,6 +46,7 @@ data class ResolveMcpClientGrantRequest(
     val keyThumbprint: String?,
     @get:JsonInclude(JsonInclude.Include.NON_NULL) val connectionId: UUID? = null,
     @get:JsonInclude(JsonInclude.Include.NON_DEFAULT) val includeAccountTypes: Boolean = false,
+    @get:JsonInclude(JsonInclude.Include.NON_DEFAULT) val includeAccountIdentifiers: Boolean = false,
 )
 
 data class ResolveMcpClientGrantResponse(val grants: List<McpClientGrantDto>? = null)
@@ -57,6 +58,8 @@ data class McpClientGrantDto(
     val capabilities: Set<String>? = null,
     val validTo: OffsetDateTime? = null,
     val accountType: String? = null,
+    val iban: String? = null,
+    val bban: String? = null,
 )
 
 /**
@@ -83,6 +86,8 @@ class DelegationGrantSource @Inject constructor(@RestClient private val client: 
         capabilities = grant.capabilities.orEmpty(),
         validTo = grant.validTo?.toInstant(),
         accountType = grant.accountType?.takeIf(PERSONAL_ACCOUNT_TYPES::contains),
+        iban = grant.iban,
+        bban = grant.bban,
     )
 
     @Suppress("TooGenericExceptionCaught") // every failure mode must become the one fail-closed signal
@@ -95,6 +100,7 @@ class DelegationGrantSource @Inject constructor(@RestClient private val client: 
                     key.keyThumbprint,
                     key.connectionId,
                     includeAccountTypes,
+                    includeAccountIdentifiers = includeAccountTypes,
                 ),
             )
         } catch (e: CancellationException) {

@@ -22,6 +22,8 @@ data class CustomerGrant(
     val capabilities: Set<String>,
     val validTo: Instant?,
     val accountType: String? = null,
+    val iban: String? = null,
+    val bban: String? = null,
 ) {
     fun allows(capability: String): Boolean = capability in capabilities
 }
