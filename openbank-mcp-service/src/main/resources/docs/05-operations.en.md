@@ -456,6 +456,10 @@ the activated bank grant must already permit proposals on a selected account. Ex
 families retain balance permission only. Refresh never adds a scope. The facade never
 exposes approval or execution.
 
+Keycloak also requires the bank-owned ChatGPT client to opt in to the optional proposal scope.
+Existing realms receive that per-client change through Keycloak administration. Follow the
+Keycloak operations guide to retain the client's existing authentication and mobile consent controls.
+
 Draft creation uses a separate machine-only store route keyed by the exact active bank connection.
 Approval of the resulting proposal requires the customer signature in the bank app.
 
