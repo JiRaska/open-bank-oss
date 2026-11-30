@@ -37,6 +37,8 @@ class FxRevaluationPostingTest {
         assertThat(cv.amount.currency.code).isEqualTo("CZK")
         assertThat(diff.side).isEqualTo(JournalSide.CREDIT)
         assertThat(diff.amount.amount).isEqualByComparingTo("145000.00")
+        assertThat(lines.map { it.sequence }).containsExactly(1, 2)
+        assertThat(lines.map { it.fxRate }).containsExactly(BigDecimal("25.145"), BigDecimal("25.145"))
 
         // Self-balances in CZK: debits == credits.
         val debit = lines.filter { it.side == JournalSide.DEBIT }.sumOf { it.baseAmount.amount }
@@ -57,6 +59,7 @@ class FxRevaluationPostingTest {
         assertThat(lines.single { it.glAccountId == eurCv }.side).isEqualTo(JournalSide.CREDIT)
         assertThat(lines.single { it.glAccountId == pnl }.side).isEqualTo(JournalSide.DEBIT)
         assertThat(lines.first().amount.amount).isEqualByComparingTo("145000.00")
+        assertThat(lines.map { it.sequence }).containsExactly(1, 2)
     }
 
     @Test
@@ -95,6 +98,17 @@ class FxRevaluationPostingTest {
         assertThat(lines.single { it.glAccountId == usdCv }.side).isEqualTo(JournalSide.DEBIT)
         assertThat(lines.single { it.glAccountId == pnl }.side).isEqualTo(JournalSide.CREDIT)
         assertThat(lines.first().amount.amount).isEqualByComparingTo("500000.00")
+    }
+
+    @Test
+    fun `revaluation input retains every economic input`() {
+        val value = input("EUR", eurCv, "1000000", "25.145", "25000000.00")
+
+        assertThat(value.currency).isEqualTo("EUR")
+        assertThat(value.counterValueGlId).isEqualTo(eurCv)
+        assertThat(value.positionForeign).isEqualByComparingTo("1000000")
+        assertThat(value.cnbRate).isEqualByComparingTo("25.145")
+        assertThat(value.carryCzk).isEqualByComparingTo("25000000.00")
     }
 
     @Test

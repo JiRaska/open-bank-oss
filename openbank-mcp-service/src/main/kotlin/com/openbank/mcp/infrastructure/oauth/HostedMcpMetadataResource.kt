@@ -19,13 +19,15 @@ internal class HostedMcpMetadataResource(
     @GET
     fun metadata(): Response {
         if (!request.isSSL || request.path() != HostedOAuthAdmission.METADATA_PATH) return notFound()
-        if (!runtime.isResolvable || runtime.get().enabledVendors.isEmpty()) return notFound()
+        if (!runtime.isResolvable) return notFound()
+        val active = runtime.get()
+        if (active.enabledVendors.isEmpty()) return notFound()
         return Response.ok(
             mapOf(
                 "resource" to HostedOAuthAdmission.RESOURCE,
                 "authorization_servers" to listOf(HostedOAuthComplete.ISSUER),
                 "bearer_methods_supported" to listOf("header"),
-                "scopes_supported" to listOf(HostedOAuthAdmission.OUTER_SCOPE),
+                "scopes_supported" to HostedOAuthAdmission.supportedScopes(active.proposalsEnabled),
             ),
         ).build()
     }

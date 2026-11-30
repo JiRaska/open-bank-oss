@@ -60,6 +60,7 @@ enum class NotificationTemplate(val variables: Set<String>) {
 
     /** Review an AI-assistant connection in the bank app. Carries no variable content. */
     MCP_CONNECT_APPROVAL(emptySet()),
+    MCP_PAYMENT_DRAFT(emptySet()),
 
     /**
      * ADR-0200/0201 first-slice marketing template: a product/offer communication composed by
@@ -193,6 +194,7 @@ enum class NotificationTemplate(val variables: Set<String>) {
             WELCOME,
             SCA_APPROVAL,
             MCP_CONNECT_APPROVAL,
+            MCP_PAYMENT_DRAFT,
             MARKETING_PRODUCT_OFFER,
             DELEGATION_OFFERED,
             DELEGATION_ACCEPTED,
@@ -235,7 +237,7 @@ enum class NotificationTemplate(val variables: Set<String>) {
             // Redirecting where pension money is paid is the takeover path; muting it would hide it.
             PENSION_PAYOUT_ACCOUNT_CHANGED,
             -> NotificationCategory.SECURITY
-            TRANSACTION_COMPLETED, TRANSACTION_FAILED, LOW_BALANCE_ALERT,
+            MCP_PAYMENT_DRAFT, TRANSACTION_COMPLETED, TRANSACTION_FAILED, LOW_BALANCE_ALERT,
             APPROVAL_COMPLETED, APPROVAL_REJECTED, APPROVAL_EXPIRED, PAYMENT_RELEASE_FAILED,
             PENSION_PAYOUT_EXECUTED, PENSION_INCENTIVE_RECEIVED, PENSION_INCENTIVE_RETURNED,
             -> NotificationCategory.PAYMENTS
@@ -309,6 +311,7 @@ object MobileDeepLink {
     private const val DELEGATION_DETAIL_PREFIX = "openbank://delegations/"
     private const val BUSINESS_APPROVAL_DETAIL_PREFIX = "openbank://business/approvals/"
     private val mcpConnectLink = Regex("openbank://mcp/connect/[0-9a-f]{64}")
+    private const val MCP_PAYMENT_DRAFT_PREFIX = "openbank://mcp/proposals/"
     private const val ENTITY_QUERY = "?entity="
 
     private val allowed = setOf(
@@ -323,7 +326,12 @@ object MobileDeepLink {
         value in allowed ||
         isCanonicalDetail(value, DELEGATION_DETAIL_PREFIX) ||
         isCanonicalBusinessApproval(value) ||
-        isMcpConnect(value)
+        isMcpConnect(value) ||
+        isMcpPaymentDraft(value)
+
+    fun mcpPaymentDraft(proposalId: UUID): String = MCP_PAYMENT_DRAFT_PREFIX + proposalId
+
+    fun isMcpPaymentDraft(value: String): Boolean = isCanonicalDetail(value, MCP_PAYMENT_DRAFT_PREFIX)
 
     fun isMcpConnect(value: String): Boolean = mcpConnectLink.matches(value)
 

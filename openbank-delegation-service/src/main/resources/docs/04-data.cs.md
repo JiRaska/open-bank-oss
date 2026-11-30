@@ -101,6 +101,8 @@ V34) nebo `MCP_CLIENT`, tedy MCP klient třetí strany, kterého zákazník při
 
 Ověřená služba MCP může pro aktivní hostované připojení uložit návrh pouze tehdy, pokud oprávnění pro daný účet zahrnuje návrhy plateb. Opakované požadavky znovu ověřují platnost oprávnění. Zákazník návrh kontroluje a podepisuje v bankovní aplikaci.
 
+U propojení ChatGPT a Claude provozovaných bankou lze při výběru účtů povolit návrhy plateb pouze tehdy, když OAuth žádost výslovně obsahuje oprávnění `mcp:payment:propose`. Pravidlo platí i pro žádosti vázané na klíč DPoP.
+
 ## Pevná platnost souhlasu pro čtení zůstatku
 
 Po výslovném zapnutí může vydavatel V2 aktivovat souhlas na 90 dní pro jeden ze dvou

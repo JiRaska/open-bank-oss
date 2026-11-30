@@ -9,7 +9,7 @@ metadata:
     app.kubernetes.io/name: lending-service
     app.kubernetes.io/part-of: lending
   annotations:
-    openbank.tech/policy-checksum: "962f2e34a548fd02"
+    openbank.tech/policy-checksum: "40336d992b9350ee"
 data:
   rest.rego: |
     # SPDX-License-Identifier: Apache-2.0
@@ -1871,7 +1871,6 @@ data:
           - github-pr
           base_refs:
           - main
-          - qualification/flaky-test-hunter
         deny:
         - tier: write
           resources:

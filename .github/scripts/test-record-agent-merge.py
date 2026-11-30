@@ -688,8 +688,7 @@ class WorkflowWiringTest(unittest.TestCase):
         # PyYAML 1.1 parses the bare key `on:` as boolean True.
         events = workflow.get('on', workflow.get(True))
         self.assertEqual(events['pull_request']['types'], ['closed'])
-        self.assertEqual(events['pull_request']['branches'],
-                         ['main', 'qualification/flaky-test-hunter'])
+        self.assertEqual(events['pull_request']['branches'], ['main'])
         self.assertIn('concurrency', workflow)
         record = workflow['jobs']['record']
         self.assertIn('merged == true', record['if'])

@@ -94,7 +94,9 @@ class McpConnectCustomerResource(
         require(accounts.size in 1..MAX_ACCOUNTS && accounts.map { it.accountId }.toSet().size == accounts.size) {
             "selection must contain distinct accounts"
         }
-        val canPropose = request.parJkt != null || HOSTED_PAYMENT_PROPOSAL_SCOPE in request.scopes
+        // Bank-hosted adapters also use DPoP. The thumbprint alone does not imply direct-client consent.
+        val canPropose = HOSTED_PAYMENT_PROPOSAL_SCOPE in request.scopes ||
+            (request.parJkt != null && request.clientId !in BANK_HOSTED_CLIENTS)
         require(canPropose || accounts.none { "ACCOUNT_PROPOSE_PAYMENT" in it.capabilities }) {
             "hosted connection did not request payment proposal permission"
         }
@@ -166,6 +168,7 @@ class McpConnectCustomerResource(
 
     private companion object {
         const val MAX_ACCOUNTS = 20
+        val BANK_HOSTED_CLIENTS = setOf("mcp-bank-hosted-chatgpt", "mcp-bank-hosted-claude")
         val REQUEST_REF = Regex("^[0-9a-f]{64}$")
         val allowedCapabilities = DelegationGrant.MCP_CLIENT_PERMITTED_CAPABILITIES
             .map(DelegationCapability::name).toSet()

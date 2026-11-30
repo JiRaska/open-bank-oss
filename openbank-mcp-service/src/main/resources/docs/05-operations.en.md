@@ -449,7 +449,7 @@ selector separately from account-detail listing. Each balance read still require
 
 The hosted facade defaults to balance-only. The proposal feature can advertise
 `mcp:payment:propose` only when explicitly enabled and the bank-owned clients support the
-matching optional scope. Protected-resource discovery keeps the read-only default. A read-only
+matching optional scope. Protected-resource discovery advertises both scopes when proposals are enabled. A read-only
 token that attempts a proposal receives an insufficient-scope challenge. Enabling it requires the
 mobile consent journey and the internal proposal store controls. The outer authorization must explicitly request the new scope and
 the activated bank grant must already permit proposals on a selected account. Existing
@@ -458,6 +458,8 @@ exposes approval or execution.
 
 Draft creation uses a separate machine-only store route keyed by the exact active bank connection.
 Approval of the resulting proposal requires the customer signature in the bank app.
+
+To draft a transfer between the customer's own accounts, pass the source and destination account IDs returned by account discovery. The proposal tool returns a pending draft. The customer reviews and signs it in OpenBank.
 
 ### Independent hosted balance consent
 

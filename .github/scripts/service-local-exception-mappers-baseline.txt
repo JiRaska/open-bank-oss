@@ -76,8 +76,6 @@ openbank-domestic-payment	openbank-domestic-payment/src/main/kotlin/com/openbank
 openbank-domestic-payment	openbank-domestic-payment/src/main/kotlin/com/openbank/domestic/infrastructure/rest/ExceptionMappers.kt	PaymentNotSettledMapper
 openbank-domestic-payment	openbank-domestic-payment/src/main/kotlin/com/openbank/domestic/infrastructure/rest/ExceptionMappers.kt	PaymentConfirmationRenderMapper
 openbank-domestic-payment	openbank-domestic-payment/src/main/kotlin/com/openbank/domestic/infrastructure/rest/ExceptionMappers.kt	InitiatorScopeViolationMapper
-openbank-incentive-service	openbank-incentive-service/src/main/kotlin/com/openbank/incentive/infrastructure/rest/IncentiveExceptionMappers.kt	IncentiveConflictMapper
-openbank-incentive-service	openbank-incentive-service/src/main/kotlin/com/openbank/incentive/infrastructure/rest/IncentiveExceptionMappers.kt	IncentiveNotFoundMapper
 openbank-kyb-service	openbank-kyb-service/src/main/kotlin/com/openbank/kyb/infrastructure/rest/ExceptionMappers.kt	StaleAttestationMapper
 openbank-kyb-service	openbank-kyb-service/src/main/kotlin/com/openbank/kyb/infrastructure/rest/ExceptionMappers.kt	SeparationOfDutiesMapper
 openbank-kyb-service	openbank-kyb-service/src/main/kotlin/com/openbank/kyb/infrastructure/rest/ExceptionMappers.kt	CaseNotFoundMapper

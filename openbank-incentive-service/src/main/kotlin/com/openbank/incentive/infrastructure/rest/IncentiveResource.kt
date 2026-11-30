@@ -3,6 +3,7 @@ package com.openbank.incentive.infrastructure.rest
 
 import com.openbank.incentive.application.CreateOffer
 import com.openbank.incentive.application.IncentiveApplication
+import com.openbank.incentive.domain.IncentiveNotFound
 import com.openbank.incentive.domain.OfferRef
 import com.openbank.incentive.domain.PromoReservation
 import com.openbank.incentive.domain.ReservationStatus
@@ -85,7 +86,7 @@ class IncentiveResource(private val application: IncentiveApplication, private v
         requireNamedOfferReader(securityIdentity)
         return application.findOffer(id)
             ?.let { Response.ok(it).build() }
-            ?: Response.status(Response.Status.NOT_FOUND).build()
+            ?: throw IncentiveNotFound("offer not found")
     }
 
     @POST
