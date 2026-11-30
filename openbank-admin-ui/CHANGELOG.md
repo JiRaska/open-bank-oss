@@ -1,5 +1,12 @@
 # Changelog
 
+## [4.28.4](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v4.28.3...admin-ui-v4.28.4) (2026-11-30)
+
+
+### Bug Fixes
+
+* **admin-ui:** clarify customer MCP operations and measurements ([#17646](https://github.com/JiRaska/open-bank-oss/issues/17646)) ([5d6872f](https://github.com/JiRaska/open-bank-oss/commit/5d6872fe85552cf055d0b6ef48637627c1700207))
+
 ## [4.28.3](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v4.28.2...admin-ui-v4.28.3) (2026-11-29)
 
 
