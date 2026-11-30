@@ -18,6 +18,7 @@ import com.openbank.mcp.application.protocol.ToolDefinition
 import jakarta.enterprise.context.ApplicationScoped
 import jakarta.inject.Inject
 import jakarta.ws.rs.WebApplicationException
+import jakarta.ws.rs.core.Response
 import kotlinx.coroutines.runBlocking
 import org.eclipse.microprofile.config.inject.ConfigProperty
 import java.util.UUID
@@ -185,13 +186,29 @@ class CustomerReadTools @Inject constructor(
         val spec = tools[tool] ?: return Outcome.Refused("tool not available on the customer channel", null)
         val capability = spec.capability
         val connectionBound = caller.grantKey?.connectionId != null
-        val hosted = connectionBound && caller.grantKey?.keyThumbprint == null
+        val hosted = connectionBound && caller.grantKey.keyThumbprint == null
         if (!toolAvailable(tool, connectionBound, hosted)) {
             return Outcome.Refused("tool not available for an MCP connection", capability)
         }
         if (tool == LIST_ACCOUNTS) return listAccounts(spec, caller, grants, connectionBound, hosted)
         if (tool == PROPOSE_PAYMENT) return propose(spec, arguments, caller, grants)
-        if (tool == GET_PAYMENT_PROPOSAL_STATUS) return readProposalStatus(spec, arguments, caller, grants)
+        if (tool == GET_PAYMENT_PROPOSAL_STATUS) {
+            return readProposalStatus(
+                arguments,
+                grants,
+                requireNotNull(caller.grantKey),
+                requireNotNull(proposalStatus)::get,
+                authorize = { policy(spec, caller, setOf(capability)) },
+                project = { status ->
+                    render(
+                        mapper.createObjectNode()
+                            .put(PROPOSAL_ID, status.proposalId.toString())
+                            .put("status", status.status)
+                            .put("expiresAt", status.expiresAt.toString()),
+                    )
+                },
+            )
+        }
         val read = readOf(tool, arguments) ?: return Outcome.Refused("invalid arguments", capability)
         val grant = grants.firstOrNull { it.accountId == read.accountId && it.allows(capability) }
             ?: return Outcome.Refused("account is not shared with this client for $capability", capability)
@@ -240,41 +257,6 @@ class CustomerReadTools @Inject constructor(
             PROPOSE_PAYMENT -> boundProposalEnabled
             else -> false
         }
-    }
-
-    @Suppress("TooGenericExceptionCaught", "ReturnCount") // transport failures must not be reported as bank states
-    private fun readProposalStatus(
-        spec: Tool,
-        arguments: JsonNode,
-        caller: Caller,
-        grants: List<CustomerGrant>,
-    ): Outcome {
-        val capability = spec.capability
-        val proposalId = arguments.get(PROPOSAL_ID)?.textValue()?.takeIf {
-            arguments.isObject && arguments.size() == 1 && ACCOUNT_UUID_SHAPE.matches(it)
-        }?.let(UUID::fromString) ?: return Outcome.Refused("invalid proposalId", capability)
-        if (grants.none { it.allows(capability) }) return Outcome.Refused("no active proposal grant", capability)
-        policy(spec, caller, setOf(capability))?.let { return it }
-        val status = try {
-            requireNotNull(proposalStatus).get(proposalId, requireNotNull(caller.grantKey))
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: WebApplicationException) {
-            if (e.response?.status == 404) {
-                return Outcome.Refused("proposal not available to this connection", capability)
-            }
-            return Outcome.Refused("proposal status unavailable", capability, unavailable = true)
-        } catch (e: Exception) {
-            return Outcome.Refused("proposal status unavailable", capability, unavailable = true)
-        }
-        if (status.proposalId != proposalId || status.status !in PROPOSAL_STATES) {
-            return Outcome.Refused("invalid bank proposal status", capability, unavailable = true)
-        }
-        val body = mapper.createObjectNode()
-            .put(PROPOSAL_ID, status.proposalId.toString())
-            .put("status", status.status)
-            .put("expiresAt", status.expiresAt.toString())
-        return Outcome.Allowed(render(body), capability, null)
     }
 
     /**
@@ -446,6 +428,50 @@ private fun uuidProp(description: String = "accountId from list_accounts") = map
 private const val ACCOUNT_ID = "accountId"
 private const val PROPOSAL_ID = "proposalId"
 private val PROPOSAL_STATES = setOf("PENDING", "APPROVED", "EXECUTED", "REJECTED", "EXPIRED", "EXECUTION_FAILED")
+
+@Suppress("TooGenericExceptionCaught", "ReturnCount") // transport failures must not be reported as bank states
+private fun readProposalStatus(
+    arguments: JsonNode,
+    grants: List<CustomerGrant>,
+    key: GrantKey,
+    getStatus: (UUID, GrantKey) -> McpProposalStatus,
+    authorize: () -> CustomerReadTools.Outcome?,
+    project: (McpProposalStatus) -> ToolCallResult,
+): CustomerReadTools.Outcome {
+    val capability = CustomerCapabilities.PROPOSE_PAYMENT
+    val proposalId = arguments.get(PROPOSAL_ID)?.textValue()?.takeIf {
+        arguments.isObject && arguments.size() == 1 && ACCOUNT_UUID_SHAPE.matches(it)
+    }?.let(UUID::fromString) ?: return CustomerReadTools.Outcome.Refused("invalid proposalId", capability)
+    if (grants.none { it.allows(capability) }) {
+        return CustomerReadTools.Outcome.Refused("no active proposal grant", capability)
+    }
+    authorize()?.let { return it }
+    val status = try {
+        getStatus(proposalId, key)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: WebApplicationException) {
+        val responseStatus = e.response?.status
+        if (responseStatus == Response.Status.NOT_FOUND.statusCode) {
+            return CustomerReadTools.Outcome.Refused("proposal not available to this connection", capability)
+        }
+        return CustomerReadTools.Outcome.Refused(
+            "proposal status unavailable: HTTP $responseStatus",
+            capability,
+            unavailable = true,
+        )
+    } catch (e: Exception) {
+        return CustomerReadTools.Outcome.Refused(
+            "proposal status unavailable: ${e.javaClass.simpleName}",
+            capability,
+            unavailable = true,
+        )
+    }
+    if (status.proposalId != proposalId || status.status !in PROPOSAL_STATES) {
+        return CustomerReadTools.Outcome.Refused("invalid bank proposal status", capability, unavailable = true)
+    }
+    return CustomerReadTools.Outcome.Allowed(project(status), capability, null)
+}
 
 private val ACCOUNT_UUID_SHAPE = Regex(CustomerReadTools.UUID_PATTERN)
 

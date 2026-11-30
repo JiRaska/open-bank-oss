@@ -122,7 +122,6 @@ class HostedMcpDispatchTest {
         val readTools = readCatalogue.reply.body!!.path("result").path("tools")
         assertThat(readTools.map { it.path("name").asText() }).containsExactly("get_balance", "propose_payment")
         val readOffer = readTools.last()
-        assertThat(readOffer.path("name").asText()).isEqualTo("propose_payment")
         assertThat(readOffer.path("inputSchema").path("properties").has("debtorAccountId")).isTrue()
         assertThat(readOffer.path("securitySchemes")).isEqualTo(readOffer.path("_meta").path("securitySchemes"))
         assertThat(readOffer.path("securitySchemes")[0].path("scopes").map { it.asText() })

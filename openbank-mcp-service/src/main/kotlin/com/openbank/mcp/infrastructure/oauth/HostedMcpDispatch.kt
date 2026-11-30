@@ -151,13 +151,7 @@ internal class HostedMcpDispatch(
         list.filter {
             val name = it.path("name").textValue()
             name != null && name != PROPOSE_PAYMENT && toolAllowed(name, proposalsPermitted)
-        }.forEach { descriptor ->
-            if (descriptor is ObjectNode && descriptor.path("name").textValue() == GET_PAYMENT_PROPOSAL_STATUS) {
-                val annotations = descriptor.path("annotations") as? ObjectNode ?: descriptor.putObject("annotations")
-                annotations.put("readOnlyHint", true)
-            }
-            allowed.add(descriptor)
-        }
+        }.forEach { allowed.add(annotateReadOnlyStatus(it)) }
         val canRequestProposalConsent = proposalsEnabled && vendor == Vendor.CHATGPT && !proposalsPermitted
         val canUseProposalTool = proposalsPermitted && list.any { it.path("name").textValue() == PROPOSE_PAYMENT }
         if (canRequestProposalConsent || canUseProposalTool) {
@@ -184,6 +178,14 @@ internal class HostedMcpDispatch(
         descriptor.putObject("_meta").set<JsonNode>("securitySchemes", schemes.deepCopy())
         return descriptor
     }
+}
+
+private fun annotateReadOnlyStatus(descriptor: JsonNode): JsonNode {
+    if (descriptor is ObjectNode && descriptor.path("name").textValue() == GET_PAYMENT_PROPOSAL_STATUS) {
+        val annotations = descriptor.path("annotations") as? ObjectNode ?: descriptor.putObject("annotations")
+        annotations.put("readOnlyHint", true)
+    }
+    return descriptor
 }
 
 private fun proposalScopeRequired(request: JsonNode): HostedMcpDispatch.Outcome {
