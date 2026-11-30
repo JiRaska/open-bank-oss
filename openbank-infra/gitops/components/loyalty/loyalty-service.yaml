@@ -46,7 +46,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: loyalty-service
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-loyalty-service:sandbox-a96f2cae@sha256:8953b0ac398a0b88c25ac76770b99c6894bcb1737b9cd415b6668e7631c7c4f0
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-loyalty-service:sandbox-6539c1b7@sha256:48168c35bb4aa3099adc04565f3693da94bb0e3b62b8fc08540f3e35ede863d1
           imagePullPolicy: IfNotPresent
           ports:
             # HTTP 8157 and management 8085 — both read off the service's own application.yaml

@@ -108,7 +108,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: customer-edge
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-customer-edge:sandbox-758f6824@sha256:78ded5b146262710d42605019aa8399d92f959b63585fb65173f62c27362d136
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-customer-edge:sandbox-6539c1b7@sha256:75a669c60d019a5a9ac6b10632a8678ec53465779aa37d43eacd9bbb9010b355
           imagePullPolicy: IfNotPresent
           ports:
             - name: http

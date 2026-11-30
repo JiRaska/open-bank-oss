@@ -36,7 +36,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: party-service
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-party-service:sandbox-4bc0e4cc@sha256:08742b6d8fa7c224a0791fbddb1e52797f084c218e246b258235e72d26c3dbb4
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-party-service:sandbox-6539c1b7@sha256:a56fcdeb6726523a69a85e4342d5cb6aa0a97a71ef256b5e3df713a086b9f9c9
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
