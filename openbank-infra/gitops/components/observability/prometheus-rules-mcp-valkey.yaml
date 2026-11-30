@@ -32,7 +32,6 @@ spec:
             severity: critical
             team: platform
           annotations:
-            subject_period: continuous
             summary: "Customer MCP cannot write to its replay store"
             description: "The MCP replica has been unable to write its replay-store probe for two minutes. Check Valkey availability, memory, credentials and network reachability."
             runbook_url: https://github.com/JiRaska/open-bank-oss/blob/main/openbank-mcp-service/src/main/resources/docs/05-operations.en.md#mcpcustomerreplaystoredown
