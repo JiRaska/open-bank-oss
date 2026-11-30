@@ -2448,6 +2448,7 @@ gates:
     budget_seconds: 187   # a real test suite; 187 = ceil(1.5 x p95) per gate-runtime-measurements.json 2026-11-18
     run: |
       python3 -m unittest discover -s openbank-infra/scripts -p '*_test.py' -v
+      python3 openbank-infra/scripts/lib/test-merge-image-inventory.py
       python3 -m unittest discover -s .github/scripts -p '*_test.py' -v
       python3 -m unittest discover -s .github/scripts/tests -p 'test_*.py' -v
       python3 -m unittest discover -s perf/tests -p 'test_*.py' -v

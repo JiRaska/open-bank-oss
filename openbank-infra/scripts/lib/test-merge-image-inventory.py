@@ -48,6 +48,22 @@ class InventoryTest(unittest.TestCase):
         self.assertEqual(merged["components"], self.scan["components"] + [self.component])
         self.assertEqual(inventory.merge_libraries(merged, *inputs), merged)
 
+    def test_adds_verified_hash_to_existing_scanner_component(self):
+        for previous_hashes in (None, [], [{"alg": "SHA-1", "content": "0" * 40}]):
+            with self.subTest(previous_hashes=previous_hashes):
+                component = {**self.component, "bom-ref": "scanner-ref", "hashes": previous_hashes}
+                if previous_hashes is None:
+                    component.pop("hashes")
+                dependencies = [{"ref": "application", "dependsOn": ["scanner-ref"]}]
+                scan = {**self.scan, "components": [component], "dependencies": dependencies}
+                inputs = inventory.read_image_inventory(self.image(self.jar))
+                merged = inventory.merge_libraries(scan, *inputs)
+                self.assertEqual(merged["components"], [
+                    {**component, "hashes": (previous_hashes or []) + self.component["hashes"]}
+                ])
+                self.assertEqual(merged["dependencies"], dependencies)
+                self.assertEqual(inventory.merge_libraries(merged, *inputs), merged)
+
     def test_rejects_changed_jar(self):
         with self.assertRaisesRegex(ValueError, "packaged JAR"):
             inventory.merge_libraries(self.scan, *inventory.read_image_inventory(self.image(b"changed")))

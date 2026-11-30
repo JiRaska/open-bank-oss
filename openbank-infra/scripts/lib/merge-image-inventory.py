@@ -46,9 +46,12 @@ def merge_libraries(scanned, embedded, packaged, file_hashes):
         if entry["purl"] in coordinates:
             expected_hash = next(h["content"].lower() for h in entry["hashes"] if h["alg"] == "SHA-256")
             for existing in coordinates[entry["purl"]]:
-                for checksum in existing.get("hashes", []):
-                    if checksum.get("alg") == "SHA-256" and checksum["content"].lower() != expected_hash:
-                        raise ValueError("Scanned library hash contradicts the verified packaged file")
+                hashes = existing.setdefault("hashes", [])
+                sha256 = [checksum["content"].lower() for checksum in hashes if checksum.get("alg") == "SHA-256"]
+                if any(digest != expected_hash for digest in sha256):
+                    raise ValueError("Scanned library hash contradicts the verified packaged file")
+                if not sha256:
+                    hashes.append({"alg": "SHA-256", "content": expected_hash})
             continue
         if entry["bom-ref"] in references:
             raise ValueError("Conflicting CycloneDX component reference")
