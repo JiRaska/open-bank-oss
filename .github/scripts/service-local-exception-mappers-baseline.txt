@@ -162,8 +162,6 @@ openbank-tax-reporting-service	openbank-tax-reporting-service/src/main/kotlin/co
 openbank-tax-reporting-service	openbank-tax-reporting-service/src/main/kotlin/com/openbank/tax/infrastructure/rest/TaxFilingResource.kt	TaxFilingNotFoundExceptionMapper
 openbank-tax-reporting-service	openbank-tax-reporting-service/src/main/kotlin/com/openbank/tax/infrastructure/rest/TaxFilingResource.kt	TaxConflictExceptionMapper
 openbank-tax-reporting-service	openbank-tax-reporting-service/src/main/kotlin/com/openbank/tax/infrastructure/rest/TaxFilingResource.kt	TaxValidationExceptionMapper
-openbank-tpp-registry-service	openbank-tpp-registry-service/src/main/kotlin/com/openbank/tppregistry/infrastructure/rest/ExceptionMappers.kt	TppNotFoundMapper
-openbank-tpp-registry-service	openbank-tpp-registry-service/src/main/kotlin/com/openbank/tppregistry/infrastructure/rest/ExceptionMappers.kt	TppAlreadyExistsMapper
-openbank-tpp-registry-service	openbank-tpp-registry-service/src/main/kotlin/com/openbank/tppregistry/infrastructure/rest/ExceptionMappers.kt	EbaSyncUnavailableMapper
+openbank-tpp-registry-service	openbank-tpp-registry-service/src/main/kotlin/com/openbank/tppregistry/infrastructure/rest/EbaSyncUnavailableMapper.kt	EbaSyncUnavailableMapper
 openbank-transaction-service	openbank-transaction-service/src/main/kotlin/com/openbank/transaction/infrastructure/rest/ExceptionMappers.kt	TransactionNotFoundExceptionMapper
 openbank-transaction-service	openbank-transaction-service/src/main/kotlin/com/openbank/transaction/infrastructure/rest/ExceptionMappers.kt	TransactionUpdateConflictExceptionMapper
