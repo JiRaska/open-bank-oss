@@ -4,6 +4,10 @@ import { prometheusBase, query, type PromVector } from './mcp-prometheus'
 const namespace = 'mcp-synthetic-sandbox'
 const runner = 'mcp-synthetic-runner'
 const job = `namespace="${namespace}",cronjob="${runner}"`
+// Only jobs rendered for a balance read followed by revocation can attest to this check.
+const joinJob = ' and on(namespace,job_name) '
+const readJobs = `kube_job_owner{namespace="${namespace}",owner_kind="CronJob",owner_name="${runner}",owner_is_controller="true"}` +
+  joinJob + `kube_job_labels{namespace="${namespace}",label_openbank_tech_mcp_journey="read-revoke"}`
 const inputs = {
   identity: 'mcp-synthetic-fixture',
   trust: 'mcp-synthetic-read-issuer-client-trust',
@@ -31,11 +35,11 @@ export async function readVerification(): Promise<ReadVerification> {
   const base = prometheusBase()
   const [schedule, success, failure, prerequisites] = await Promise.all([
     query(base, `max(kube_cronjob_spec_suspend{${job}})`),
-    query(base, `max(kube_cronjob_status_last_successful_time{${job}})`),
+    query(base, `max(kube_job_status_completion_time{namespace="${namespace}"}${joinJob}${readJobs})`),
     // Count only a terminal failure owned by this CronJob. A restarted container may still succeed.
     query(base, `max(kube_job_created{namespace="${namespace}"} and on(namespace,job_name) ` +
       `(kube_job_failed{namespace="${namespace}",condition="true"} == 1) and on(namespace,job_name) ` +
-      `kube_job_owner{namespace="${namespace}",owner_kind="CronJob",owner_name="${runner}",owner_is_controller="true"})`),
+      `${readJobs})`),
     query(base, `min by (name) (externalsecret_status_condition{namespace="${namespace}",` +
       `name=~"${Object.values(inputs).join('|')}",condition="Ready",status="True"})`),
   ])

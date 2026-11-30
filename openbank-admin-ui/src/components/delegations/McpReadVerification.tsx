@@ -33,7 +33,7 @@ export function McpReadVerification() {
   const outcome = {
     succeeded: t('Proběhlo úspěšně', 'Passed'),
     failed: t('Selhalo', 'Failed'),
-    'no-success-recorded': t('Žádný zaznamenaný úspěch', 'No recorded success'), unknown,
+    'no-success-recorded': t('Žádný doložený úspěch', 'No verified success'), unknown,
   }
   const namedInputs = {
     identity: t('Testovací identita', 'Test identity'),
@@ -47,8 +47,8 @@ export function McpReadVerification() {
         {t('Pravidelný test zůstatku', 'Scheduled balance check')}
       </h2>
       <p className="text-sm text-muted-foreground">{t(
-        'Test v odděleném prostředí načte zůstatek testovacího účtu a ověří odvolání přístupu.',
-        'The isolated test reads a test account balance and checks that revoking access takes effect.',
+        'Test načte zůstatek a ověří odvolání přístupu. Výsledek vychází z uchovaných běhů tohoto testu.',
+        'The test reads a balance and checks that revoking access takes effect. Results come from retained runs of this check.',
       )}</p>
       {loading ? <p>{t('Načítám…', 'Loading…')}</p> : !data ? (
         <p>{t('Stav testu se nepodařilo načíst.', 'The check status could not be loaded.')}</p>

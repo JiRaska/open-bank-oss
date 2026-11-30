@@ -2,7 +2,7 @@
 import { render, screen } from '@testing-library/react'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { parseAllDocuments } from 'yaml'
+import { parse, parseAllDocuments } from 'yaml'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { auth } from '@/auth'
 import { McpReadVerification } from '@/components/delegations/McpReadVerification'
@@ -44,7 +44,7 @@ it('shows a paused job with no success and the readiness of each approved input'
   vi.stubGlobal('fetch', vi.fn(async () => Response.json(body)))
   render(<LanguageProvider initialLanguage="en"><McpReadVerification /></LanguageProvider>)
   expect(await screen.findByText('Paused')).toBeInTheDocument()
-  expect(screen.getByText('No recorded success')).toBeInTheDocument()
+  expect(screen.getByText('No verified success')).toBeInTheDocument()
   expect(screen.getByText('Not ready')).toBeInTheDocument()
 })
 
@@ -52,7 +52,11 @@ it('shows a failed run after a past success, and retains the time of that succes
   let failedStart = timestamp + 1
   mockQueries(q => {
     if (q.includes('spec_suspend')) return vector(sample(0))
-    if (q.includes('last_successful')) return vector(sample(timestamp))
+    if (q.includes('completion_time') || q.includes('kube_job_failed')) {
+      expect(q).toContain('label_openbank_tech_mcp_journey="read-revoke"')
+      expect(q).toContain('owner_name="mcp-synthetic-runner",owner_is_controller="true"')
+    }
+    if (q.includes('completion_time')) return vector(sample(timestamp))
     if (q.includes('kube_job_failed')) {
       expect(q).toContain('owner_is_controller="true"')
       return vector(sample(failedStart))
@@ -79,5 +83,9 @@ it('describes the actual scheduled read and revoke job', () => {
   expect(job.metadata.name).toBe('mcp-synthetic-runner')
   expect(job.metadata.namespace).toBe('mcp-synthetic-sandbox')
   expect(job.spec.concurrencyPolicy).toBe('Forbid')
+  expect(job.spec.jobTemplate.metadata.labels['openbank.tech/mcp-journey']).toBe('read-revoke')
+  const stackPath = resolve(__dirname, '../../../openbank-infra/gitops/apps/kube-prometheus-stack.yaml')
+  const values = parse(readFileSync(stackPath, 'utf8')).spec.source.helm.valuesObject
+  expect(values['kube-state-metrics'].metricLabelsAllowlist).toContain('jobs=[openbank.tech/mcp-journey]')
   expect(job.spec.jobTemplate.spec.template.spec.containers[0].args).toEqual(['--read-only', '--verify-revocation'])
 })

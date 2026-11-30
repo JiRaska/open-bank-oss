@@ -147,7 +147,7 @@ The panel shows whether the schedule is paused, the last recorded outcome and th
 successful run time. It also shows whether the secret controller has supplied the test
 identity, service trust and sign-in configuration. A ready input confirms that the
 controller synchronized it. A successful scheduled run verifies both the balance and revocation.
-The page reads aggregate monitoring data with the existing delegation-view permission.
+The page matches retained Jobs to the runner and the `read-revoke` mode stamped when the Job was created. A proposal check or an older, unlabelled Job cannot establish a successful balance check. The page reads aggregate monitoring data with the existing delegation-view permission.
 
 The CronJob starts suspended and runs the online balance and revoke journey.
 Before the first run, initialize the dedicated counter volume as UID 1001

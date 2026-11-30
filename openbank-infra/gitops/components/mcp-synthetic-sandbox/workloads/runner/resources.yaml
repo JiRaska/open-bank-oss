@@ -31,6 +31,9 @@ spec:
   successfulJobsHistoryLimit: 2
   failedJobsHistoryLimit: 2
   jobTemplate:
+    metadata:
+      labels:
+        openbank.tech/mcp-journey: read-revoke
     spec:
       backoffLimit: 0
       activeDeadlineSeconds: 600
