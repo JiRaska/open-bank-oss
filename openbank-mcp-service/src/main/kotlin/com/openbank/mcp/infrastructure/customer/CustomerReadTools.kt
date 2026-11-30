@@ -11,6 +11,7 @@ import com.openbank.libs.authz.PolicyDecisionPoint
 import com.openbank.libs.authz.Principal
 import com.openbank.mcp.application.McpInputBounds
 import com.openbank.mcp.application.McpPiiMasker
+import com.openbank.mcp.application.McpToolResultSanitiser
 import com.openbank.mcp.application.McpUntrustedData
 import com.openbank.mcp.application.protocol.ToolCallResult
 import com.openbank.mcp.application.protocol.ToolContent
@@ -34,8 +35,8 @@ import kotlin.coroutines.cancellation.CancellationException
  * scoped to that one downstream service and read scope → read. No step falls back to a staff or
  * service credential; a failed exchange is a refusal.
  *
- * Results go through the same two response controls as the staff path (`McpToolRegistry.call`):
- * [McpPiiMasker] then [McpUntrustedData.wrap], wrapping last.
+ * Downstream read results go through [McpPiiMasker] and [McpToolResultSanitiser] before wrapping.
+ * Account discovery and payment receipts are separate projections assembled by the bank.
  */
 @ApplicationScoped
 class CustomerReadTools @Inject constructor(
@@ -201,9 +202,7 @@ class CustomerReadTools @Inject constructor(
             list(listOf(grant), connectionBound).map { it.name }
         }
         // Discovery serializes only the allowlisted, consented selector fields constructed above.
-        // Other tool results still pass through PII masking.
-        val text = McpUntrustedData.wrap(mapper.writeValueAsString(accounts))
-        return Outcome.Allowed(ToolCallResult(listOf(ToolContent(text = text))), capability, null)
+        return Outcome.Allowed(mapper.wrapResult(accounts), capability, null)
     }
 
     private fun toolAvailable(tool: String, connectionBound: Boolean): Boolean {
@@ -248,7 +247,7 @@ class CustomerReadTools @Inject constructor(
         }
         return when (result) {
             is CustomerPaymentProposer.Result.Proposed -> Outcome.Allowed(
-                render(result.body),
+                mapper.wrapResult(masker.mask(result.body)),
                 capability,
                 grant.grantId,
             )
@@ -355,10 +354,8 @@ class CustomerReadTools @Inject constructor(
         return Outcome.Allowed(render(body), capability, grant.grantId)
     }
 
-    private fun render(result: JsonNode): ToolCallResult {
-        val masked = mapper.writeValueAsString(masker.mask(result))
-        return ToolCallResult(listOf(ToolContent(text = McpUntrustedData.wrap(masked))))
-    }
+    private fun render(result: JsonNode): ToolCallResult =
+        mapper.wrapResult(McpToolResultSanitiser.sanitise(masker.mask(result)))
 
     companion object {
         private const val HUMAN = "HUMAN"
@@ -384,6 +381,11 @@ private fun uuidProp() = mapOf(
 private const val ACCOUNT_ID = "accountId"
 
 private val ACCOUNT_UUID_SHAPE = Regex(CustomerReadTools.UUID_PATTERN)
+
+private fun ObjectMapper.wrapResult(result: JsonNode): ToolCallResult {
+    val text = McpUntrustedData.wrap(writeValueAsString(result))
+    return ToolCallResult(listOf(ToolContent(text = text)))
+}
 
 private fun accountSelectors(
     mapper: ObjectMapper,
