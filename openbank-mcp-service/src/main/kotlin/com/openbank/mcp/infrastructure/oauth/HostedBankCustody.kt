@@ -22,20 +22,32 @@ import java.time.Clock
 import java.time.Instant
 import java.util.UUID
 
-internal data class HostedConsentWindow(val activatedAt: Instant, val expiresAt: Instant) {
+internal data class HostedConsentDeadline(val expiresAt: Instant, val idleLimited: Boolean)
+
+internal data class HostedConsentWindow(
+    val scope: HostedOAuthAdmission.Scope,
+    val activatedAt: Instant,
+    val deadline: HostedConsentDeadline,
+) {
     companion object {
         private const val LIFECYCLE = "openbank_mcp_grant_lifecycle"
         private const val ACTIVATED = "openbank_mcp_grant_activated_at"
         private const val EXPIRES = "openbank_mcp_grant_expires_at"
+        private const val IDLE = "openbank_mcp_grant_idle_seconds"
+        const val IDLE_SECONDS = 2_592_000L
         private const val DURATION_SECONDS = 7_776_000L
 
         fun fromSignedClaims(claims: JsonNode, issuedAt: Long): HostedConsentWindow? {
-            if (!claims.has(LIFECYCLE) && !claims.has(ACTIVATED) && !claims.has(EXPIRES)) return null
-            check(claims.path(LIFECYCLE).textValue() == "hosted_read_90d")
+            if (listOf(LIFECYCLE, ACTIVATED, EXPIRES, IDLE).none(claims::has)) return null
+            val scope = HostedOAuthAdmission.Scope.entries.single { it.lifecycle == claims.path(LIFECYCLE).textValue() }
+            val idleLimited = claims.has(IDLE)
+            if (idleLimited) check(epochSecond(claims.path(IDLE)) == IDLE_SECONDS)
+            check(scope == HostedOAuthAdmission.Scope.BALANCE || idleLimited)
             val activated = epochSecond(claims.path(ACTIVATED))
             val expires = epochSecond(claims.path(EXPIRES))
             check(activated in 1..issuedAt && expires == Math.addExact(activated, DURATION_SECONDS))
-            return HostedConsentWindow(Instant.ofEpochSecond(activated), Instant.ofEpochSecond(expires))
+            val deadline = HostedConsentDeadline(Instant.ofEpochSecond(expires), idleLimited)
+            return HostedConsentWindow(scope, Instant.ofEpochSecond(activated), deadline)
         }
 
         private fun epochSecond(value: JsonNode): Long {
@@ -104,7 +116,12 @@ internal class HostedBankJwtVerifier(
         val accessExpires = time(accessClaims, "exp")
         val refreshExpires = refreshDeadline(issued)
         val consentWindow = HostedConsentWindow.fromSignedClaims(accessClaims, issued)
-        val upperRefreshLimit = consentWindow?.expiresAt?.epochSecond ?: (issued + MAX_ONLINE_REFRESH_SECONDS)
+        val deadline = consentWindow?.deadline
+        val upperRefreshLimit = when {
+            deadline == null -> issued + MAX_ONLINE_REFRESH_SECONDS
+            deadline.idleLimited -> minOf(deadline.expiresAt.epochSecond, issued + HostedConsentWindow.IDLE_SECONDS)
+            else -> deadline.expiresAt.epochSecond
+        }
         check(refreshExpires > now && refreshExpires in (issued + 1)..upperRefreshLimit)
         check(audience(accessClaims.path("aud")))
         check(accessExpires - issued <= MAX_ACCESS_SECONDS)
@@ -207,7 +224,7 @@ internal class HostedBankCustody(
                 verified.refreshExpiry,
             )
         ) {
-            VerifiedConnection(connection, vendor, verified.consentWindow?.expiresAt)
+            VerifiedConnection(connection, vendor, verified.consentWindow)
         } else {
             null
         }
