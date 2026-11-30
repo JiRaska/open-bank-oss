@@ -556,7 +556,10 @@ verifies their access tokens against deployment-pinned RSA public keys
 (`HostedOAuthKeyPins.bank`), so moving them needs EC pins in that service first.
 
 Import runs on cold start only, so a running realm keeps RS256 until someone applies the same
-change. Owner apply step, per realm:
+change. **Use `openbank-infra/scripts/keycloak-es256-cutover.sh plan|apply|verify|rollback`**, which
+runs the steps below in order, is idempotent, and was tested end to end against a local Keycloak
+26.4 (verify fails before, passes after, tokens come out ES256 with the pins honoured, and rollback
+restores RS256). The manual equivalent, per realm:
 
 ```
 kcadm.sh create components -r <realm> -s name=ecdsa-p256-token-signing -s providerId=ecdsa-generated \
