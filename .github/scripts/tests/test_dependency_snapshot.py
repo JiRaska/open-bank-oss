@@ -213,6 +213,9 @@ class RunnerTests(unittest.TestCase):
                     self.assertTrue((output / 'merged.json').is_file())
                     self.assertTrue(all('--continue' not in cmd for cmd in calls))
                     self.assertTrue(all('--stacktrace' in cmd for cmd in calls))
+                    # Jandex 2.3.0 shares an unsynchronized Banner project list across
+                    # projects; parallel application has failed twice on main.
+                    self.assertTrue(all('--max-workers=1' in cmd for cmd in calls))
                     self.assertTrue(all('--configure-on-demand' in cmd for cmd in calls))
                     self.assertTrue(all('--no-configure-on-demand' not in cmd for cmd in calls))
                 else:

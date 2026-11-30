@@ -226,9 +226,12 @@ def generate(repo, output, env, extra_arguments=()):
         # Register our strict resolver before project evaluation so demand
         # configuration can select it. The graph plugin still captures the
         # resolved configurations and writes the snapshot after a successful build.
+        # Jandex 2.3.0's shared Banner mutates an unsynchronized ArrayList while
+        # projects apply the plugin. Two workers intermittently crash resolution
+        # with ArrayIndexOutOfBoundsException; keep this CI resolver serial.
         command = ['./gradlew', '--init-script', str(repo / '.github/scripts/dependency-resolution-strict.init.gradle'),
                    '--no-daemon', '--no-configuration-cache', '--configure-on-demand', '--stacktrace',
-                   '--max-workers=2', '-Dorg.gradle.jvmargs=-Xmx4g -XX:MaxMetaspaceSize=1g',
+                   '--max-workers=1', '-Dorg.gradle.jvmargs=-Xmx4g -XX:MaxMetaspaceSize=1g',
                    *extra_arguments, *tasks]
         started = time.monotonic()
         # The first process also warms build-logic and resolves the root project.
