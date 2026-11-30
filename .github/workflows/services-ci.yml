@@ -2957,7 +2957,8 @@ jobs:
     # END GENERATED SERVICE CI NEEDS
     if: always()
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    # Leave five minutes around the library evidence verifier's 20-minute deadline.
+    timeout-minutes: 25
     permissions:
       actions: read
       pull-requests: read

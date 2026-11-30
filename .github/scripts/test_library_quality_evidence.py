@@ -256,6 +256,7 @@ class TransportEvidenceTest(unittest.TestCase):
 
     def poll(self, *, faults=None, frames=None, timeout=60, verdict_cost=0, scope='true'):
         now = [0.0]
+        deadline = checker.DEFAULT_TIMEOUT_SECONDS if timeout is None else timeout
         reads, sleeps, per_endpoint = [], [], {}
         frames = frames or [PollingEvidenceTest().frame()]
         polls = [0]
@@ -265,7 +266,7 @@ class TransportEvidenceTest(unittest.TestCase):
             self.assertEqual(args[:4], ["gh", "api", "--include", "--paginate"])
             self.assertEqual(kwargs["check"], False)
             self.assertGreater(kwargs["timeout"], 0)
-            self.assertLessEqual(kwargs["timeout"], min(30, timeout - now[0]))
+            self.assertLessEqual(kwargs["timeout"], min(30, deadline - now[0]))
             endpoint = args[-1]
             per_endpoint[endpoint] = per_endpoint.get(endpoint, 0) + 1
             reads.append((endpoint, now[0], kwargs["timeout"]))
@@ -294,13 +295,14 @@ class TransportEvidenceTest(unittest.TestCase):
             return result
 
         output = io.StringIO()
+        timeout_args = [] if timeout is None else ['--timeout', str(timeout)]
         with patch.object(checker.subprocess, 'run', side_effect=command), \
                 patch.object(checker.time, 'monotonic', side_effect=lambda: now[0]), \
                 patch.object(checker.time, 'time', side_effect=lambda: 1000 + now[0]), \
                 patch.object(checker.time, 'sleep', side_effect=sleep), \
                 patch.object(checker, 'verdict', side_effect=verdict), \
                 patch('sys.argv', ['checker', 'verify', '--repo', 'owner/repo', '--head', 'head',
-                                   '--applicable', scope, '--timeout', str(timeout)]), redirect_stdout(output):
+                                   '--applicable', scope, *timeout_args]), redirect_stdout(output):
             result = checker.main()
         return result, reads, sleeps, output.getvalue()
 
@@ -504,6 +506,15 @@ class TransportEvidenceTest(unittest.TestCase):
         self.assertEqual((rc, len(reads), sleeps), (0, 4, []))
         rc, reads, sleeps, _out = self.poll(scope='false')
         self.assertEqual((rc, len(reads), sleeps), (0, 0, []))
+
+    def test_default_deadline_covers_delayed_fuzz_with_bounded_reads(self):
+        queued = PollingEvidenceTest().frame()
+        queued[1]['status'] = 'queued'
+        ready = PollingEvidenceTest().frame()
+        rc, reads, _, _ = self.poll(frames=[queued] * 7 + [ready], timeout=None)
+        polls = [started for endpoint, started, _ in reads if '/actions/runs?' in endpoint]
+        self.assertEqual(polls, [0, 30, 90, 210, 450, 690, 930, 1170])
+        self.assertEqual((rc, len(reads)), (0, 11))
 
 
 if __name__ == "__main__":

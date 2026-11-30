@@ -52,6 +52,7 @@ class EvidenceUnavailable(RuntimeError):
 # pagination pages included, is charged to a hard per-invocation budget; exhausting it is
 # NOT_EVALUATED, never a pass.
 MAX_API_CALLS = 25
+DEFAULT_TIMEOUT_SECONDS = 1200  # includes the producer's hosted runner queue time
 POLL_DELAYS = (30, 60, 120, 240)
 API_READ_TIMEOUT = 30
 LOW_QUOTA_REMAINING = 100
@@ -192,7 +193,7 @@ def main():
     verify.add_argument("--repo", required=True)
     verify.add_argument("--head", required=True)
     verify.add_argument("--applicable", choices=("true", "false"), required=True)
-    verify.add_argument("--timeout", type=int, default=900)
+    verify.add_argument("--timeout", type=int, default=DEFAULT_TIMEOUT_SECONDS)
     args = parser.parse_args()
     try:
         if args.mode == "classify":
