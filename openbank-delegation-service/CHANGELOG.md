@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.31.0](https://github.com/JiRaska/open-bank-oss/compare/delegation-service-v0.30.1...delegation-service-v0.31.0) (2026-11-30)
+
+
+### Features
+
+* **mcp-service:** separate 90-day client balance consent from login ([#17551](https://github.com/JiRaska/open-bank-oss/issues/17551)) ([6b2a817](https://github.com/JiRaska/open-bank-oss/commit/6b2a817270000e1b1ee661de9630b8752bd86a7b))
+
 ## [0.30.1](https://github.com/JiRaska/open-bank-oss/compare/delegation-service-v0.30.0...delegation-service-v0.30.1) (2026-11-29)
 
 
