@@ -367,7 +367,7 @@ def pitest_payloads(repo_slug: str, fetch_json, fetch_bytes) -> tuple[dict[str, 
         payloads: dict[str, bytes] = {}
         with tempfile.TemporaryDirectory(prefix="admin-ui-pitest-payloads-") as directory:
             temporary = Path(directory)
-            for artifact_id, artifact_name, owner in planned:
+            for artifact_id, _artifact_name, owner in planned:
                 archive_path = temporary / f"{artifact_id}.zip"
                 archive_path.write_bytes(fetch_bytes(f"{base}/actions/artifacts/{artifact_id}/zip"))
                 root = temporary / f"staged-{artifact_id}"
