@@ -25,5 +25,7 @@ published semantics. Owners name the modules and enums that currently declare ea
 | `PRODUCT_NOT_FOUND` | `NOT_FOUND` | false | The product does not exist | openbank-product-catalog.CatalogErrorCode |
 | `RATE_LIMIT_EXCEEDED` | `RATE_LIMITED` | true | Too many requests | openbank-libs-domain.PlatformErrorCode |
 | `SERVICE_UNAVAILABLE` | `UNAVAILABLE` | true | The service is temporarily unavailable | openbank-libs-domain.PlatformErrorCode |
+| `TPP_ALREADY_EXISTS` | `CONFLICT` | false | The third party provider is already registered | openbank-tpp-registry-service.TppRegistryErrorCode |
+| `TPP_NOT_FOUND` | `NOT_FOUND` | false | The third party provider does not exist | openbank-tpp-registry-service.TppRegistryErrorCode |
 | `UNAUTHORIZED` | `UNAUTHENTICATED` | false | Authentication is required | openbank-libs-domain.PlatformErrorCode |
 | `VALIDATION_ERROR` | `VALIDATION` | false | The request is not valid | openbank-libs-domain.PlatformErrorCode |
