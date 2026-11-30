@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.32.0](https://github.com/JiRaska/open-bank-oss/compare/delegation-service-v0.31.0...delegation-service-v0.32.0) (2026-11-30)
+
+
+### Features
+
+* **mcp-service:** list verified identifiers for consented accounts ([#17631](https://github.com/JiRaska/open-bank-oss/issues/17631)) ([64cffd4](https://github.com/JiRaska/open-bank-oss/commit/64cffd44afaba332180d70cd8beff51b01eb00dd))
+
 ## [0.31.0](https://github.com/JiRaska/open-bank-oss/compare/delegation-service-v0.30.1...delegation-service-v0.31.0) (2026-11-30)
 
 
