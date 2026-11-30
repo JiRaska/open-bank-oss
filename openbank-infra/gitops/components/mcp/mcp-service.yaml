@@ -62,6 +62,32 @@ spec:
             - name: management
               containerPort: 8085
           env:
+            - name: AUDIT_BROKER_SERVICE
+              value: openbank-cluster-kafka-bootstrap
+            - name: AUDIT_BROKER_NAMESPACE
+              value: messaging
+            - name: KAFKA_BOOTSTRAP_SERVERS
+              value: "$(AUDIT_BROKER_SERVICE).$(AUDIT_BROKER_NAMESPACE).svc:9093"
+            - name: KAFKA_SECURITY_PROTOCOL
+              value: SSL
+            - name: KAFKA_SSL_KEYSTORE_LOCATION
+              value: /mnt/kafka-keystore/user.p12
+            - name: KAFKA_SSL_KEYSTORE_TYPE
+              value: PKCS12
+            - name: KAFKA_SSL_KEYSTORE_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: mcp-service-kafka-keystore
+                  key: user.password
+            - name: KAFKA_SSL_TRUSTSTORE_LOCATION
+              value: /mnt/kafka-truststore/ca.p12
+            - name: KAFKA_SSL_TRUSTSTORE_TYPE
+              value: PKCS12
+            - name: KAFKA_SSL_TRUSTSTORE_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: kafka-cluster-ca-truststore
+                  key: ca.password
             # Missing site configuration leaves the adapter disabled.
             - name: MCP_HOSTED_OAUTH_VENDORS
               valueFrom:
@@ -269,6 +295,12 @@ spec:
               drop:
                 - ALL
           volumeMounts:
+            - name: kafka-keystore
+              mountPath: /mnt/kafka-keystore
+              readOnly: true
+            - name: kafka-truststore
+              mountPath: /mnt/kafka-truststore
+              readOnly: true
             - name: mcp-hosted-oauth-site
               mountPath: /mnt/mcp-hosted-oauth-site
               readOnly: true
@@ -367,6 +399,12 @@ spec:
             requests: {cpu: 25m, memory: 32Mi}
             limits: {cpu: 100m, memory: 64Mi}
       volumes:
+        - name: kafka-keystore
+          secret:
+            secretName: mcp-service-kafka-keystore
+        - name: kafka-truststore
+          secret:
+            secretName: kafka-cluster-ca-truststore
         - name: mcp-hosted-oauth-site
           secret:
             secretName: mcp-hosted-oauth-site

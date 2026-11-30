@@ -7,7 +7,7 @@ supersedes: []
 superseded-by: []
 delivery-repos: []
 tags: [observability, ai-agents, fraud, privacy-gdpr]
-followup: "#16605 — D0 audit outbox, D1 grant gauges and replay-store gauge, D2/D3 warehouse facts, D4 actions, D5, journey and SLO unbuilt"
+followup: "#16605 — D0 producer verification and throughput, D1 grant gauges and replay-store gauge, D2/D3 warehouse facts, D4 actions, D5, journey and SLO unbuilt"
 summary: "Customer MCP opens only once observable: hash-linked audit, closed-label metrics, warehouse facts under per-party shreddable keys, single-actor client suspend and connection revoke, four-eyes unsuspend and bulk revoke."
 ---
 
@@ -138,7 +138,7 @@ passes in the sandbox.
 
 mcp-service sets `openbank.audit.publisher=hash-linked-outbox` and supplies the two parts the
 libs-runtime publisher needs: an `AuditChainOutbox` over its own `openbank_mcp` database (outbox
-table plus chain-head row, appended under a per-producer advisory transaction lock), and an outbox
+table plus chain-head row, appended under a per-producer transaction lock), and an outbox
 dispatcher (ADR-0013 / ADR-0050, `dispatch-enabled: true`) relaying to the audit topic with the
 usual DLQ, `KafkaTopic` CR and ACLs. This is mcp-service's first outbox. ADR-0323 is
 `proposed/partial`, and its phase-1 publisher is what is being adopted.
@@ -596,8 +596,14 @@ Slice 1 (this ADR's first PR, refs #16605) built:
 - D4, partially: a read-only "MCP kanál" page under `/delegations` with fixed BFF queries. An
   absent series renders as "not measured", never 0.
 
-Not built yet, follow-ups under #16605:
-- D0, the hash-linked audit outbox.
+The D0 producer uses the shared hash-linked publisher, a PostgreSQL head row locked until
+commit, and a claim-fenced Kafka relay. `McpAuditChainOutboxIT` covers the HTTP call,
+atomic rollback, duplicate delivery attempts and concurrent appends. `McpAuditRelayIT`
+verifies the sequence and producer partition key against an isolated Kafka broker.
+
+Remaining delivery and acceptance work under #16605:
+- D0: verify the producer's records in the shared audit store and measure the append rate
+  on the isolated performance database before setting the admission limit.
 - D1: the remaining three series' channel tag, `openbank_mcp_customer_replay_store_up`, the
   proposal series (these wait on the ADR-0383 D6 store), and the delegation-service grant gauges
   with liveness.
