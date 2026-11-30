@@ -72,7 +72,7 @@ resource "aws_acm_certificate" "cert" {
   domain_name               = var.domain
   subject_alternative_names = [for a in var.aliases : a if a != var.domain]
   validation_method         = "DNS"
-  # ADR-0391: ECDSA P-256 instead of the RSA-2048 default. Changing it replaces the certificate;
+  # #17700: ECDSA P-256 instead of the RSA-2048 default. Changing it replaces the certificate;
   # create_before_destroy issues and validates the new one before CloudFront is repointed.
   key_algorithm = "EC_prime256v1" # gitleaks:allow (ACM key type, not a secret)
   tags          = var.tags
