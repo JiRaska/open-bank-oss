@@ -42,6 +42,7 @@ class JournalEntryTest {
         status: JournalStatus = JournalStatus.PENDING,
         lines: List<JournalLine>? = null,
         synthetic: Boolean = false,
+        origin: JournalOrigin? = null,
     ): JournalEntry {
         val journalId = UUID.randomUUID()
         val entryLines = lines ?: listOf(
@@ -61,6 +62,7 @@ class JournalEntryTest {
             createdBy = userId,
             version = 0L,
             synthetic = synthetic,
+            origin = origin,
         )
     }
 
@@ -74,6 +76,18 @@ class JournalEntryTest {
             assertThat(entry.lines).hasSize(2)
             assertThat(entry.status).isEqualTo(JournalStatus.PENDING)
             assertThat(entry.entryNumber).isEqualTo(1L)
+        }
+
+        @Test
+        fun `retains immutable source lineage and distinguishes an unknown legacy origin`() {
+            val origin = JournalOrigin(
+                kind = JournalOriginKind.PAYMENT_TRANSACTION,
+                sourceRecordId = UUID.randomUUID(),
+                authenticatedSubmitter = "operator-sub",
+            )
+
+            assertThat(balancedEntry(origin = origin).origin).isSameAs(origin)
+            assertThat(balancedEntry().origin).isNull()
         }
 
         @Test

@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: OpenBank MCP Server
-  version: 1.4.1
+  version: 1.4.3
   description: >
     Model Context Protocol (JSON-RPC 2.0 over HTTP POST) exposing curated consent-scoped read tools
     and a HITL payment proposal to governed AI agents (ADR-0181). Every tools/call is authorized by
@@ -223,6 +223,7 @@ paths:
           description: Hosted authorization required
           headers:
             WWW-Authenticate:
+              description: OAuth challenge with the scopes advertised for the initial connection.
               schema: { type: string }
         "403": { description: Tool or method not permitted by the hosted scope }
         "404": { description: Hosted OAuth unavailable }
@@ -248,6 +249,7 @@ paths:
                     type: array
                     items: { type: string }
                   scopes_supported:
+                    description: Includes the payment proposal scope when hosted proposals are enabled.
                     type: array
                     items: { type: string }
         "404": { description: Hosted OAuth unavailable }

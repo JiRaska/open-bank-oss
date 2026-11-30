@@ -90,7 +90,8 @@ class CustomerReadTools @Inject constructor(
         Tool(
             ToolDefinition(
                 name = LIST_ACCOUNTS,
-                description = "List the account IDs shared with this assistant. Call this before asking for a balance.",
+                description = "List shared accounts with account details where permitted. " +
+                    "Call this before reading a balance or selecting accounts for a transfer.",
                 inputSchema = schema(emptyMap(), emptyList()),
                 service = "openbank-delegation-service",
             ),
@@ -199,7 +200,10 @@ class CustomerReadTools @Inject constructor(
         val accounts = accountSelectors(mapper, detailed, balanceOnly) { grant ->
             list(listOf(grant), connectionBound).map { it.name }
         }
-        return Outcome.Allowed(render(accounts), capability, null)
+        // Discovery serializes only the allowlisted, consented selector fields constructed above.
+        // Other tool results still pass through PII masking.
+        val text = McpUntrustedData.wrap(mapper.writeValueAsString(accounts))
+        return Outcome.Allowed(ToolCallResult(listOf(ToolContent(text = text))), capability, null)
     }
 
     private fun toolAvailable(tool: String, connectionBound: Boolean): Boolean {
@@ -390,7 +394,11 @@ private fun accountSelectors(
     val root = mapper.createObjectNode()
     val accounts = root.putArray("accounts")
     detailed.forEach { grant ->
-        val names = accounts.addObject().put(ACCOUNT_ID, grant.accountId.toString()).putArray("tools")
+        val account = accounts.addObject().put(ACCOUNT_ID, grant.accountId.toString())
+        grant.accountType?.let { account.put("accountType", it) }
+        grant.iban?.let { account.put("iban", it) }
+        grant.bban?.let { account.put("bban", it) }
+        val names = account.putArray("tools")
         availableTools(grant).filterNot { it == CustomerReadTools.LIST_ACCOUNTS }.forEach(names::add)
     }
     balanceOnly.distinctBy { it.accountId }.forEach { grant ->

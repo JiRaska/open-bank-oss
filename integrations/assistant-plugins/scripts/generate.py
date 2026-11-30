@@ -99,7 +99,7 @@ def render(listing: dict) -> dict[str, bytes | str]:
             "positive": [
                 {"description": "List connected accounts", "prompt": "Which OpenBank accounts are connected?",
                  "tools_triggered": "list_accounts",
-                 "expected_behavior": "Lists the connected accounts with masked identifiers."},
+                 "expected_behavior": "Lists the connected accounts and includes account type, IBAN and BBAN only with account-details consent."},
                 {"description": "Read a balance", "prompt": "What is the balance of my main OpenBank account?",
                  "tools_triggered": "list_accounts, get_balance",
                  "expected_behavior": "States the balance and currency of the selected account."},

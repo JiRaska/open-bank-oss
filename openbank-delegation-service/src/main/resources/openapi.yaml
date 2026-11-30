@@ -17,7 +17,10 @@ info:
   # on top of main's 1.33.0 (#16793, mcp-client resolve).
   # 1.39 -> 1.40: additive internal native MCP handoff protocol, disabled by default.
   # 1.40 -> 1.41: additive machine-only draft create for hosted MCP connections.
-  version: 1.42.0
+  # 1.42 -> 1.43: additive issuer contract for absolute hosted balance consent.
+  # 1.43 -> 1.44: optional consented account type in grant discovery.
+  # 1.44 -> 1.45: optional identifiers for explicitly consented account details.
+  version: 1.45.0
 servers:
   - url: http://localhost:8126
 tags:
@@ -1526,6 +1529,30 @@ paths:
         '400': { description: Invalid binding }
         '403': { description: Caller or authenticated evidence refused }
         '404': { description: Resource unavailable or Connect disabled }
+  /api/v1/delegations/mcp-connect/requests-v2/rotate-hosted-refresh:
+    post:
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: Must equal the refreshFamilyRef; reusing an already rotated credential is refused.
+          schema: { type: string, pattern: '^[0-9a-f]{64}$' }
+      tags: [Delegations]
+      summary: Atomically rotate the current independent hosted refresh credential digest
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/McpConnectHostedRefreshRotationV2' }
+      responses:
+        '200':
+          description: Verified absolute hosted consent receipt
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/McpConnectIssuerStateV2' }
+        '400': { description: Invalid binding }
+        '403': { description: Caller or authenticated evidence refused }
+        '404': { description: Inactive, spent or unavailable hosted credential }
   /api/v1/delegations/mcp-connect/customer/connections:
     get:
       tags: [Delegations]
@@ -2631,6 +2658,14 @@ components:
           required: [refreshFamilyRef]
           properties:
             refreshFamilyRef: { type: string, pattern: '^[0-9a-f]{64}$' }
+            lifecycle: { type: string, enum: [hosted_read_90d] }
+            hostedRefresh:
+              type: object
+              description: Required with the hosted lifecycle. The issuer retains the raw credential.
+              required: [subject, digest]
+              properties:
+                subject: { type: string, pattern: '^[A-Za-z0-9_:-]{1,255}$' }
+                digest: { type: string, pattern: '^[0-9a-f]{64}$' }
     McpConnectIssuerCodeLookupV2:
       allOf:
         - $ref: '#/components/schemas/McpConnectIssuerBindingV2'
@@ -2645,6 +2680,17 @@ components:
           required: [refreshFamilyRef]
           properties:
             refreshFamilyRef: { type: string, pattern: '^[0-9a-f]{64}$' }
+    McpConnectHostedRefreshRotationV2:
+      type: object
+      required: [partyId, clientId, parJkt, refreshFamilyRef, subject, currentDigest, nextDigest]
+      properties:
+        partyId: { type: string, format: uuid }
+        clientId: { type: string, enum: [mcp-bank-hosted-chatgpt, mcp-bank-hosted-claude] }
+        parJkt: { type: string, pattern: '^[A-Za-z0-9_-]{43}$' }
+        refreshFamilyRef: { type: string, pattern: '^[0-9a-f]{64}$' }
+        subject: { type: string, pattern: '^[A-Za-z0-9_:-]{1,255}$' }
+        currentDigest: { type: string, pattern: '^[0-9a-f]{64}$' }
+        nextDigest: { type: string, pattern: '^[0-9a-f]{64}$' }
     McpConnectIssuerStateV2:
       type: object
       required: [status, partyId, clientId, parJkt]
@@ -2668,6 +2714,14 @@ components:
         connectionId: { type: string, format: uuid }
         status: { type: string, enum: [PENDING_SELECTION, SELECTED, CHALLENGE_BOUND, APPROVED_AWAITING_FAMILY, ACTIVE] }
         accounts: { type: array, items: { $ref: '#/components/schemas/McpConnectAccountSelection' } }
+        grantLifetime:
+          type: object
+          description: Absolute lifetime of an active bank-hosted balance consent, in epoch seconds.
+          required: [lifecycle, activatedAtEpochSecond, expiresAtEpochSecond]
+          properties:
+            lifecycle: { type: string, enum: [hosted_read_90d] }
+            activatedAtEpochSecond: { type: integer, format: int64 }
+            expiresAtEpochSecond: { type: integer, format: int64 }
     McpConnection:
       type: object
       required: [connectionId, partyId, clientId, resource, expiresAtEpochSecond, status, accounts]
@@ -3264,6 +3318,14 @@ components:
           pattern: '^[A-Za-z0-9_-]{43}$'
           description: RFC 7638 SHA-256 thumbprint of the DPoP key (the token's cnf.jkt)
         connectionId: { type: string, format: uuid }
+        includeAccountTypes:
+          type: boolean
+          default: false
+          description: Request personal account types for accounts with ACCOUNT_VIEW_DETAILS.
+        includeAccountIdentifiers:
+          type: boolean
+          default: false
+          description: Request IBAN and BBAN only for verified personal accounts with ACCOUNT_VIEW_DETAILS.
     ResolveMcpClientGrantResponse:
       type: object
       required: [grants]
@@ -3283,6 +3345,15 @@ components:
           items: { type: string }
           description: Delegation capability names; an MCP_CLIENT grant holds only read capabilities and ACCOUNT_PROPOSE_PAYMENT
         validTo: { type: string, format: date-time, nullable: true }
+        accountType:
+          type: string
+          description: Optional personal account type, present only for verified accounts with ACCOUNT_VIEW_DETAILS.
+        iban:
+          type: string
+          description: Canonical IBAN, present only when identifiers are requested and verified.
+        bban:
+          type: string
+          description: Domestic account component of that same verified IBAN.
     DelegationCheckResponse:
       type: object
       properties:

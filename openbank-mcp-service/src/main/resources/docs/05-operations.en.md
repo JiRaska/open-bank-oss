@@ -449,14 +449,39 @@ selector separately from account-detail listing. Each balance read still require
 
 The hosted facade defaults to balance-only. The proposal feature can advertise
 `mcp:payment:propose` only when explicitly enabled and the bank-owned clients support the
-matching optional scope. Protected-resource discovery keeps the read-only default. A read-only
+matching optional scope. Protected-resource discovery and the initial HTTP OAuth challenge advertise both
+scopes when proposals are enabled. The challenge advertises only the balance scope when proposals are
+disabled. A read-only
 token that attempts a proposal receives an insufficient-scope challenge. Enabling it requires the
 mobile consent journey and the internal proposal store controls. The outer authorization must explicitly request the new scope and
 the activated bank grant must already permit proposals on a selected account. Existing
 families retain balance permission only. Refresh never adds a scope. The facade never
 exposes approval or execution.
 
+Keycloak also requires the bank-owned ChatGPT client to opt in to the optional proposal scope.
+Existing realms receive that per-client change through Keycloak administration. Follow the
+Keycloak operations guide to retain the client's existing authentication and mobile consent controls.
+
 Draft creation uses a separate machine-only store route keyed by the exact active bank connection.
 Approval of the resulting proposal requires the customer signature in the bank app.
 
+When ChatGPT includes its connector selection field (`link_id`) in the hosted proposal call, the
+facade discards it before forwarding. The access token determines the bank connection and scope.
+The bank proposal contract continues to validate all business arguments.
+
 To draft a transfer between the customer's own accounts, pass the source and destination account IDs returned by account discovery. The proposal tool returns a pending draft. The customer reviews and signs it in OpenBank.
+
+Account discovery returns the bank's account type only for accounts the customer shared with account details permission. A balance-only share still returns the selector and its allowed balance tool. A verified IBAN and its BBAN are included only in account discovery under that same explicit consent.
+
+### Independent hosted balance consent
+
+The optional balance-only lifecycle records one 90-day deadline on activation after
+mobile SCA. It uses a separate bank-only refresh grant and does not depend on the
+ordinary customer session. Connect and refresh verify the same signed bank identity,
+connection, proof key and deadline. Revocation in OpenBank ends access immediately.
+
+Keep the MCP, Delegation and Keycloak switches off until compatible services and the
+mobile consent disclosure have been verified. Existing connections retain the lifetime
+they were issued with. A new mobile approval is needed to obtain the independent
+lifetime. For rollback, revoke independent grant families through the existing
+connection revocation path before restoring older service code.

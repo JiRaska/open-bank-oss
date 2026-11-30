@@ -9,7 +9,7 @@ metadata:
     app.kubernetes.io/name: agent-service
     app.kubernetes.io/part-of: platform
   annotations:
-    openbank.tech/policy-checksum: "119a85ce65a2a144"
+    openbank.tech/policy-checksum: "8a8a6257dbe7a39b"
 data:
   agents.rego: |
     # SPDX-License-Identifier: Apache-2.0
@@ -758,7 +758,6 @@ data:
           - github-pr
           base_refs:
           - main
-          - qualification/flaky-test-hunter
         deny:
         - tier: write
           resources:

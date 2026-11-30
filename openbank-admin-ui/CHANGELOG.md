@@ -1,5 +1,24 @@
 # Changelog
 
+## [4.28.4](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v4.28.3...admin-ui-v4.28.4) (2026-11-30)
+
+
+### Bug Fixes
+
+* **admin-ui:** clarify customer MCP operations and measurements ([#17646](https://github.com/JiRaska/open-bank-oss/issues/17646)) ([5d6872f](https://github.com/JiRaska/open-bank-oss/commit/5d6872fe85552cf055d0b6ef48637627c1700207))
+
+## [4.28.3](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v4.28.2...admin-ui-v4.28.3) (2026-11-29)
+
+
+### Bug Fixes
+
+* **flaky-test-hunter:** retire qualification write target ([#17581](https://github.com/JiRaska/open-bank-oss/issues/17581)) ([ea77bc4](https://github.com/JiRaska/open-bank-oss/commit/ea77bc4e875a2d4bb333eb990ae01919dd535249))
+
+
+### Performance
+
+* **admin-ui:** parallelize test evidence runtime reads ([#17578](https://github.com/JiRaska/open-bank-oss/issues/17578)) ([d6042a3](https://github.com/JiRaska/open-bank-oss/commit/d6042a322133c2dea3e200039316b33df49ece4f))
+
 ## [4.28.2](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v4.28.1...admin-ui-v4.28.2) (2026-11-29)
 
 
