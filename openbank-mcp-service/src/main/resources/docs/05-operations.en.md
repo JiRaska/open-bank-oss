@@ -388,6 +388,8 @@ separately with valid synthetic accounts and the settlement boundary in place.
 
 The customer MCP endpoint accepts bearer tokens for enabled Tier H clients with a signed connection claim. Local clients still need DPoP. Hosted balance reads require the bank read issuer and its dedicated mTLS identity. The issuer checks the original access token and obtains an account-scoped permit from Delegation before issuing a certificate-bound read token.
 
+`bankSigningKeys` in the `mcp-hosted-oauth-site` secret pins the customers realm keys by `kid`, as DER SubjectPublicKeyInfo. RSA (at least 2048 bits) and EC P-256 pins are both accepted, and each pin fixes its algorithm: RSA verifies RS256 only, EC verifies ES256 only. During a realm key rollover, carry both kids, then remove the old one (#17700).
+
 ### ChatGPT hosted client registration
 
 The allowlist declares ChatGPT's exact published OAuth client ID and callback. The generated realm client pins the reviewed RS256 key set and uses private-key JWT authentication. The declaration stays disabled until sandbox deployment verifies the hosted authorization and refresh flow. Review key rotation against the vendor's published JWKS before updating the pin.
