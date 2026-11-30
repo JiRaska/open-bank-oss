@@ -7,6 +7,7 @@ package com.openbank.mcp.infrastructure.customer
 import com.openbank.libs.security.DpopReplayStore
 import com.openbank.libs.security.ReplayClaim
 import io.quarkus.redis.datasource.ReactiveRedisDataSource
+import io.smallrye.mutiny.Uni
 import io.smallrye.mutiny.coroutines.awaitSuspending
 import io.vertx.mutiny.redis.client.Response
 import java.nio.charset.StandardCharsets
@@ -44,6 +45,13 @@ internal class ValkeyCommands(private val redis: ReactiveRedisDataSource, privat
     } catch (e: Exception) {
         throw SharedStoreUnavailableException("customer-channel shared store unavailable ($command)", e)
     }
+
+    /** One expiring housekeeping key across replicas. PING alone would also succeed on a read-only store. */
+    fun canWrite(): Uni<Boolean> =
+        Uni.createFrom().deferred { redis.execute("SET", "mcp:customer:health:replay-store", "1", "EX", "60") }
+            .ifNoItem().after(timeout).fail()
+            .map { it?.toString() == "OK" }
+            .onFailure().recoverWithItem(false)
 
     companion object {
         /** An integer reply; anything else (null, a non-integer) is a store failure. */
@@ -126,6 +134,8 @@ class ValkeyDpopReplayStore internal constructor(
 
     override suspend fun isUsed(jkt: String, jti: String, now: Instant): Boolean =
         commands.execute("EXISTS", key(jkt, jti), parse = ValkeyCommands.integer("EXISTS")) > 0
+
+    internal fun canWrite(): Uni<Boolean> = commands.canWrite()
 
     /** `jti` is a random proof id and stays readable; `jkt` (a stable per-device key id) is hashed. */
     fun key(jkt: String, jti: String): String = "$KEY_PREFIX${hasher.hash(jkt)}:$jti"

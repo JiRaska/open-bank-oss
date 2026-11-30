@@ -82,18 +82,18 @@ def render(listing: dict) -> dict[str, bytes | str]:
     interface = {
         **codex_interface,
         "displayName": hosted["displayName"],
-        "shortDescription": "Read accounts and balances",
+        "shortDescription": "Balances and payment drafts",
         "longDescription": hosted["longDescription"],
-        "capabilities": ["List connected accounts", "Read account balances"],
+        "capabilities": ["List connected accounts", "Read account balances", "Draft payments for approval in OpenBank"],
         "defaultPrompt": [
             "Which OpenBank accounts are connected?",
             "What is the balance of my main OpenBank account?",
-            "Show the balances and currencies of my connected OpenBank accounts.",
+            "Draft a transfer of 25 EUR from my current account to my savings account.",
         ],
     }
     review = drop_none({
         "commerce": False,
-        "commerce_description": "The ChatGPT integration lists connected accounts and reads their balances.",
+        "commerce_description": "Customers can request a payment draft and must approve it in the OpenBank app before funds move.",
         "demo_recording_url": None,
         "test_cases": {
             "positive": [
@@ -103,9 +103,10 @@ def render(listing: dict) -> dict[str, bytes | str]:
                 {"description": "Read a balance", "prompt": "What is the balance of my main OpenBank account?",
                  "tools_triggered": "list_accounts, get_balance",
                  "expected_behavior": "States the balance and currency of the selected account."},
-                {"description": "Report the account list size", "prompt": "How many OpenBank accounts did I share?",
-                 "tools_triggered": "list_accounts",
-                 "expected_behavior": "Counts the accounts returned by OpenBank."},
+                {"description": "Draft a transfer between two shared accounts",
+                 "prompt": "Draft a transfer of 25 EUR from my current account to my savings account.",
+                 "tools_triggered": "list_accounts, propose_payment",
+                 "expected_behavior": "Requires proposal permission for the source account. Creates one draft for review and signature in the OpenBank app. Funds move only after approval."},
                 {"description": "Read balances across accounts", "prompt": "Show each shared account balance.",
                  "tools_triggered": "list_accounts, get_balance",
                  "expected_behavior": "Reports the balance and currency for each shared account separately."},

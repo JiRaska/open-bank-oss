@@ -37,6 +37,8 @@ const QUERIES = {
   successfulDraftRequests: 'sum(increase(openbank_mcp_tool_calls_total{channel="customer",synthetic="false",tool="propose_payment",result="SUCCESS"}[1h]))',
   rejectsByLayer: 'sum by (layer) (increase(openbank_mcp_customer_rejected_total{synthetic="false"}[1h]))',
   firingAlerts: 'count by (alertname) (ALERTS{alertstate="firing",alertname=~"McpCustomer.*"})',
+  activeGrants: 'openbank_mcp_channel_active_grants',
+  connectedClients: 'openbank_mcp_channel_connected_clients',
 } as const
 
 type PromVector = { metric: Record<string, string>; value: [number, string] }[]
@@ -80,7 +82,7 @@ export async function GET() {
   }
 
   const base = prometheusBase()
-  const [customer, synthetic, agent, balance, drafts, rejects, alerts] = await Promise.all([
+  const [customer, synthetic, agent, balance, drafts, rejects, alerts, grants, clients] = await Promise.all([
     query(base, QUERIES.customerCalls),
     query(base, QUERIES.syntheticCalls),
     query(base, QUERIES.agentCalls),
@@ -88,6 +90,8 @@ export async function GET() {
     query(base, QUERIES.successfulDraftRequests),
     query(base, QUERIES.rejectsByLayer),
     query(base, QUERIES.firingAlerts),
+    query(base, QUERIES.activeGrants),
+    query(base, QUERIES.connectedClients),
   ])
 
   const vectors = {
@@ -98,6 +102,8 @@ export async function GET() {
     successfulDraftRequests: drafts,
     rejectsByLayer: rejects,
     firingAlerts: alerts,
+    activeGrants: grants,
+    connectedClients: clients,
   }
   const unavailableMetrics = Object.entries(vectors).filter(([, samples]) => samples === null).map(([metric]) => metric)
 
@@ -124,8 +130,7 @@ export async function GET() {
     rejectsByLayer: rejects && rejects.length > 0 ? rejectsByLayer : null,
     // null = the ALERTS query failed: "unknown", which must not render as "none firing".
     firingAlerts: alerts === null ? null : alerts.map(a => a.metric.alertname).filter(Boolean).sort(),
-    // ADR-0384 D1 puts the active-grant gauge in a delegation-service projection that is not built
-    // yet. Reported as not measured rather than derived from something that is not the same thing.
-    activeGrants: null,
+    activeGrants: scalar(grants),
+    connectedClients: scalar(clients),
   })
 }
