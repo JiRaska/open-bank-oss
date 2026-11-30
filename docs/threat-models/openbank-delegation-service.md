@@ -16,6 +16,10 @@ is now stated in the row rather than implied away.
   service now holds personal names at rest, not only party ids. Nothing else about the party is
   stored: the pid client materialises `givenName`/`familyName` and drops the rest of
   `coreAttributes` (birthdate, birth number, documents, nationality) at the parser.
+- Grant list and detail responses identify an assistant recipient by its registered OAuth client
+  identifier. Existing party and staff read policy applies. The response omits the proof-key
+  thumbprint and connection binding. The administrative view renders the client identifier as
+  text and reserves party lookups and party eligibility checks for actual parties.
 - Enforcement integrity of the whole platform: every product service's delegation
   projection trusts this service's event stream.
 - SCA ceremony integrity (grant + acceptance).

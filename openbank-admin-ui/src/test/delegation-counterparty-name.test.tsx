@@ -16,7 +16,8 @@ import React from 'react'
 import { render, screen, cleanup, waitFor } from '@testing-library/react'
 import { SessionProvider } from 'next-auth/react'
 import { EntityChip } from '@/components/entities/EntityChip'
-import { counterpartyLabel, grantCounterparty, type Grant } from '@/components/delegations/GrantView'
+import { counterpartyLabel, grantCounterparty, GrantCounterparty, type Grant } from '@/components/delegations/GrantView'
+import { LanguageProvider } from '@/lib/i18n/LanguageContext'
 import { ROLES } from '@/lib/auth/roles'
 
 const PARTY_ID = '33333333-3333-4333-8333-333333333333'
@@ -66,6 +67,22 @@ describe('delegation counterparty chip', () => {
   const renderChip = (roles: string[], chip: React.ReactElement) => render(
     <SessionProvider session={{ user: { roles } } as never}>{chip}</SessionProvider>,
   )
+
+  it('shows the registered client without a customer lookup or navigable client URL', () => {
+    const clientId = 'https://assistant.example/client'
+    const grant = { granteeType: 'MCP_CLIENT', granteeClientId: clientId, granteePartyId: PARTY_ID } as Grant
+    renderChip([ROLES.OPERATOR], <LanguageProvider><GrantCounterparty grant={grant} direction="granted" /></LanguageProvider>)
+    expect(screen.getByText(clientId)).toBeTruthy()
+    expect(screen.queryByRole('link')).toBeNull()
+    expect(fetch).not.toHaveBeenCalled()
+  })
+
+  it('keeps an older party grant identifiable by its snapshot name', () => {
+    const grant = { granteePartyId: PARTY_ID, granteeName: 'Named recipient' } as Grant
+    renderChip([ROLES.OPERATOR], <LanguageProvider><GrantCounterparty grant={grant} direction="granted" /></LanguageProvider>)
+    expect(screen.getByText('Named recipient')).toBeTruthy()
+    expect(fetch).not.toHaveBeenCalled()
+  })
 
   it('shows the snapshotted name and asks no service for it', async () => {
     renderChip([ROLES.OPERATOR], <EntityChip type="party" id={PARTY_ID} label={counterpartyLabel('Alice Testerova')} />)
