@@ -95,6 +95,7 @@ PIN_ROOT = "openbank-infra/gitops"
 REVERT_LABEL = "deploy-revert"
 
 OK, DOWNGRADE, DIVERGED, UNKNOWN, REPINNED, UNPARSED = "ok", "downgrade", "diverged", "unknown", "repinned", "unparsed"
+ANCESTRY_UNAVAILABLE = "ancestry-unavailable"
 
 
 def image_name(ref: str) -> str:
@@ -292,9 +293,13 @@ def ancestry_api(repo: str, old: str, new: str) -> str:
     try:
         r = subprocess.run(["gh", "api", f"repos/{repo}/compare/{old}...{new}", "--jq", ".status"],
                            text=True, capture_output=True, timeout=60)
-    except (OSError, subprocess.TimeoutExpired):
+    except subprocess.TimeoutExpired:
+        return ANCESTRY_UNAVAILABLE
+    except OSError:
         return UNKNOWN
     if r.returncode != 0:
+        if re.search(r"^gh: API rate limit exceeded for installation([ .:]|$)", r.stderr, re.MULTILINE):
+            return ANCESTRY_UNAVAILABLE
         return UNKNOWN
     status = r.stdout.strip()
     return {"ahead": OK, "identical": OK, "behind": DOWNGRADE, "diverged": DIVERGED}.get(status, UNKNOWN)
@@ -489,8 +494,10 @@ def run_gate(root: str, base: str, repo: str, number: str, head_ref: str, event:
         for _path, image, old, new, verdict in bad:
             print(f"::notice::explicit revert: {image} {old[:8]} -> {new[:8]} is {verdict} ({why})")
         return 0
+    if all(verdict == ANCESTRY_UNAVAILABLE for _, _, _, _, verdict in bad):
+        print("GATE_VERDICT=NOT_EVALUATED")
     for path, image, old, new, verdict in bad:
-        if verdict == UNKNOWN:
+        if verdict in (UNKNOWN, ANCESTRY_UNAVAILABLE):
             print(f"::error file={path}::{image}: {old[:8]} -> {new[:8]} is NOT_EVALUATED — ancestry could not be "
                   f"determined (commit missing from the checkout and the compare API did not answer). This is NOT a "
                   f"finding that the pin moved backward; the gate fails closed because it cannot show it did not. "
@@ -507,6 +514,8 @@ def run_gate(root: str, base: str, repo: str, number: str, head_ref: str, event:
 # verdict reached from a pin diff, and the API fallback + label escape driven through stubs.
 # ---------------------------------------------------------------------------------------------
 def self_test() -> int:
+    from unittest.mock import Mock, patch
+
     fails: list[str] = []
 
     def check(label: str, cond: bool, detail: str = "") -> None:
@@ -686,6 +695,13 @@ def self_test() -> int:
             check("compare API error -> UNKNOWN", ancestry_api("o/r", "a" * 8, "b" * 8) == UNKNOWN)
         finally:
             subprocess.run = real_run
+        quota = subprocess.CompletedProcess([], 1, stdout="", stderr="gh: API rate limit exceeded for installation.")
+        with patch.object(subprocess, "run", return_value=quota):
+            check("compare installation quota is distinguished from a generic API error",
+                  ancestry_api("o/r", "a" * 8, "b" * 8) == ANCESTRY_UNAVAILABLE)
+        with patch.object(subprocess, "run", side_effect=subprocess.TimeoutExpired("gh", 60)):
+            check("compare timeout is proven unavailable",
+                  ancestry_api("o/r", "a" * 8, "b" * 8) == ANCESTRY_UNAVAILABLE)
         # #16696: a FORWARD move judged in a SHALLOW checkout. Both commits are present as objects, but
         # the path between them crosses the shallow boundary, so `--is-ancestor` says no both ways.
         g("config", "uploadpack.allowAnySHA1InWant", "true")
@@ -742,8 +758,6 @@ def self_test() -> int:
               fetch_head.read_bytes() == original_fetch_head
               and git(shallow, "rev-parse", "origin/main").stdout.strip() == original_main)
 
-        from unittest.mock import Mock, patch
-
         with patch.dict(os.environ, {"GITHUB_REPOSITORY": "Example/Repo"}), \
              patch.dict(globals(), {"bounded_fetch": Mock()}) as patched:
             check("file origin and non-top-level root never invoke hydration",
@@ -792,7 +806,16 @@ def self_test() -> int:
             rc = gate(ancestry=lambda o, n: UNKNOWN)
         out = buf.getvalue()
         check("unresolvable ancestry fails closed with a distinct NOT_EVALUATED error",
-              rc == 1 and "NOT_EVALUATED" in out and "DIVERGED" not in out, out)
+              rc == 1 and "NOT_EVALUATED" in out and "DIVERGED" not in out
+              and "GATE_VERDICT=" not in out, out)
+        for second_verdict, typed in ((ANCESTRY_UNAVAILABLE, True), (DOWNGRADE, False), (UNKNOWN, False)):
+            pr(c3[:8], "cafe0002")
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                rc = gate(ancestry=lambda o, n: ANCESTRY_UNAVAILABLE if n == c3[:8] else second_verdict)
+            out = buf.getvalue()
+            check(f"ancestry unavailable alongside {second_verdict} fails with typed verdict={typed}",
+                  rc == 1 and ("GATE_VERDICT=NOT_EVALUATED" in out) == typed, out)
         # Push to main: no base, counts subjects, exits 0; PR without base: exit 2.
         pr(c3[:8]);   check("push with no base exits 0", gate(base="", event="push") == 0)
         check("pull_request with no base exits 2", gate(base="") == 2)
