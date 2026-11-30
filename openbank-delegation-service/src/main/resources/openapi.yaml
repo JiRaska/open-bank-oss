@@ -20,7 +20,8 @@ info:
   # 1.42 -> 1.43: additive issuer contract for absolute hosted balance consent.
   # 1.43 -> 1.44: optional consented account type in grant discovery.
   # 1.44 -> 1.45: optional identifiers for explicitly consented account details.
-  version: 1.45.0
+  # 1.45 -> 1.46: independent read/proposal consent and explicit refresh inactivity policy.
+  version: 1.46.0
 servers:
   - url: http://localhost:8126
 tags:
@@ -2658,7 +2659,8 @@ components:
           required: [refreshFamilyRef]
           properties:
             refreshFamilyRef: { type: string, pattern: '^[0-9a-f]{64}$' }
-            lifecycle: { type: string, enum: [hosted_read_90d] }
+            lifecycle: { type: string, enum: [hosted_read_90d, hosted_read_propose_90d] }
+            idleTimeoutSeconds: { type: integer, format: int64, enum: [2592000] }
             hostedRefresh:
               type: object
               description: Required with the hosted lifecycle. The issuer retains the raw credential.
@@ -2690,6 +2692,7 @@ components:
         refreshFamilyRef: { type: string, pattern: '^[0-9a-f]{64}$' }
         subject: { type: string, pattern: '^[A-Za-z0-9_:-]{1,255}$' }
         currentDigest: { type: string, pattern: '^[0-9a-f]{64}$' }
+        lifecycle: { type: string, enum: [hosted_read_90d, hosted_read_propose_90d], default: hosted_read_90d }
         nextDigest: { type: string, pattern: '^[0-9a-f]{64}$' }
     McpConnectIssuerStateV2:
       type: object
@@ -2716,12 +2719,13 @@ components:
         accounts: { type: array, items: { $ref: '#/components/schemas/McpConnectAccountSelection' } }
         grantLifetime:
           type: object
-          description: Absolute lifetime of an active bank-hosted balance consent, in epoch seconds.
+          description: Fixed lifetime of the explicitly approved hosted consent. New families include a 30-day inactivity limit.
           required: [lifecycle, activatedAtEpochSecond, expiresAtEpochSecond]
           properties:
-            lifecycle: { type: string, enum: [hosted_read_90d] }
+            lifecycle: { type: string, enum: [hosted_read_90d, hosted_read_propose_90d] }
             activatedAtEpochSecond: { type: integer, format: int64 }
             expiresAtEpochSecond: { type: integer, format: int64 }
+            idleTimeoutSeconds: { type: integer, format: int64, enum: [2592000] }
     McpConnection:
       type: object
       required: [connectionId, partyId, clientId, resource, expiresAtEpochSecond, status, accounts]

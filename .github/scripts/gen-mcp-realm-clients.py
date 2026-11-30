@@ -54,6 +54,7 @@ HOSTED_PROPOSAL_SCOPE = "mcp:payment:propose"
 HOSTED_PROPOSAL_CLIENT = "mcp-bank-hosted-chatgpt"
 HOSTED_PROPOSAL_ATTR = "openbank.mcp.hosted-proposal"
 HOSTED_READ_SCOPE = "mcp:hosted:read:90d"
+HOSTED_COMBINED_SCOPE = "mcp:hosted:read-propose:90d"
 RESOURCE_ATTR = "openbank.mcp.resource"
 WITHHELD_CODE_AUTHENTICATOR = "openbank-mcp-withheld-code"
 GUARD_EXECUTOR = "openbank-mcp-client-guard"
@@ -135,7 +136,10 @@ def build_client(decl: dict, c: dict, base: Path) -> dict:
     hosted = c.get("profile") == "bank-hosted-v2"
     optional_scopes = ["offline_access"]
     if hosted:
-        optional_scopes = [HOSTED_PROPOSAL_SCOPE, HOSTED_READ_SCOPE] if c["client_id"] in HOSTED_CLIENTS else []
+        optional_scopes = (
+            [HOSTED_PROPOSAL_SCOPE, HOSTED_READ_SCOPE, HOSTED_COMBINED_SCOPE]
+            if c["client_id"] in HOSTED_CLIENTS else []
+        )
     attrs = {
         TIER_ATTR: tier,
         RESOURCE_ATTR: decl["resource"],
@@ -421,27 +425,29 @@ def render(template: dict, decl: dict, base: Path) -> dict:
     out["clients"] = kept + wanted + ex_clients
     hosted_scopes = []
     if any(c.get("profile") == "bank-hosted-v2" for c in decl["clients"]):
-        hosted_scopes.extend([
-            {
-                "name": HOSTED_PROPOSAL_SCOPE,
-                "description": "Allow an approved hosted assistant to create a payment proposal for app approval",
-                "protocol": "openid-connect",
-                "attributes": {"include.in.token.scope": "true", "display.on.consent.screen": "false"},
-            },
-            {
-                "name": HOSTED_READ_SCOPE,
-                "description": "Internal immutable 90-day hosted balance consent",
+        hosted_scopes.append({
+            "name": HOSTED_PROPOSAL_SCOPE,
+            "description": "Allow an approved hosted assistant to create a payment proposal for app approval",
+            "protocol": "openid-connect",
+            "attributes": {"include.in.token.scope": "true", "display.on.consent.screen": "false"},
+        })
+        for scope, description in (
+            (HOSTED_READ_SCOPE, "Internal immutable 90-day hosted balance consent"),
+            (HOSTED_COMBINED_SCOPE, "Internal immutable 90-day hosted balance and payment proposal consent"),
+        ):
+            hosted_scopes.append({
+                "name": scope,
+                "description": description,
                 "protocol": "openid-connect",
                 "attributes": {
                     "include.in.token.scope": "false",
                     "include.in.openid.provider.metadata": "false",
                     "display.on.consent.screen": "false",
                 },
-            },
-        ])
+            })
     out["clientScopes"] = [
         s for s in out.get("clientScopes", [])
-        if not _owned(s) and s.get("name") not in {HOSTED_PROPOSAL_SCOPE, HOSTED_READ_SCOPE}
+        if not _owned(s) and s.get("name") not in {HOSTED_PROPOSAL_SCOPE, HOSTED_READ_SCOPE, HOSTED_COMBINED_SCOPE}
     ] + hosted_scopes + ex_scopes
     # fullScopeAllowed=false, and the offline_access client scope's own role mapping does NOT make
     # the role reachable (measured on Keycloak 26.8.1: "Offline tokens not allowed for the user or

@@ -54,6 +54,11 @@ KC = ROOT / "openbank-infra/gitops/components/keycloak"
 ALLOWLIST = ROOT / "openbank-mcp-service/src/main/resources/mcp-client-allowlist.yaml"
 H, L = "mcp-hosted-reference", "mcp-local-reference"
 HOSTED_SCOPE = "mcp:hosted:read:90d"
+HOSTED_PROFILE_SCOPES = {
+    "hosted_read_90d": [HOSTED_SCOPE, "openid"],
+    "hosted_read_propose_90d": ["mcp:hosted:read-propose:90d", "mcp:payment:propose", "openid"],
+}
+HOSTED_IDLE_SECONDS = 30 * 24 * 60 * 60
 HOSTED_REFRESH_GRANT = "urn:openbank:oauth:grant-type:hosted-mcp-refresh"
 BANK, BANK_CB = "mcp-bank-hosted-chatgpt", "https://mcp.open-bank.tech/oauth/hosted/callback"
 WEB_ENROLLMENT = "webauthn-register-passwordless"
@@ -315,6 +320,9 @@ class ConnectAuthority:
     NATIVE_PATH = "/api/v1/delegations/mcp-connect/native-handoffs/issuer/"
 
     def __init__(self):
+        self.reset_connection()
+
+    def reset_connection(self):
         self.connection = str(uuid.uuid4())
         self.request = None
         self.challenge = None
@@ -342,8 +350,11 @@ class ConnectAuthority:
         key_field = {"/staged": "codeBindingRef", "/family-status": "refreshFamilyRef", "/rotate-hosted-refresh": "refreshFamilyRef"}.get(operation)
         assert idempotency_key == (body[key_field] if key_field else ref)
         if operation == f"/{ref}/selection":
+            capabilities = ["ACCOUNT_READ_BALANCES"]
+            if self.request["scopes"] == HOSTED_PROFILE_SCOPES["hosted_read_propose_90d"]:
+                capabilities.append("ACCOUNT_PROPOSE_PAYMENT")
             return 200, {**self.request, "status": "SELECTED", "accounts": [
-                {"accountId": self.ACCOUNT, "capabilities": ["ACCOUNT_READ_BALANCES"]}]}
+                {"accountId": self.ACCOUNT, "capabilities": capabilities}]}
         if operation == f"/{ref}/challenge":
             assert body["approvalRequestId"] == "mcp-connect:" + ref
             assert re.fullmatch(r"[0-9a-f]{64}", body["contextSha256"])
@@ -361,13 +372,15 @@ class ConnectAuthority:
                 assert re.fullmatch(r"[0-9a-f]{64}", body["refreshFamilyRef"])
                 self.family = body["refreshFamilyRef"]
                 active = {**state, "status": "ACTIVE", "refreshFamilyRef": self.family, "connectionId": self.connection}
-                if body.get("lifecycle") == "hosted_read_90d":
-                    assert self.request["scopes"] == [HOSTED_SCOPE, "openid"]
+                if body.get("lifecycle") in HOSTED_PROFILE_SCOPES:
+                    assert self.request["scopes"] == HOSTED_PROFILE_SCOPES[body["lifecycle"]]
+                    assert body["idleTimeoutSeconds"] == HOSTED_IDLE_SECONDS
                     assert body["hostedRefresh"]["subject"] == USER_ID
                     self.credential_digest = body["hostedRefresh"]["digest"]
                     assert re.fullmatch(r"[0-9a-f]{64}", self.credential_digest)
                     now = int(time.time())
-                    self.lifetime = {"lifecycle": "hosted_read_90d", "activatedAtEpochSecond": now,
+                    self.lifetime = {"lifecycle": body["lifecycle"], "idleTimeoutSeconds": HOSTED_IDLE_SECONDS,
+                                     "activatedAtEpochSecond": now,
                                      "expiresAtEpochSecond": now + 7_776_000}
                     active["grantLifetime"] = self.lifetime
                 return 200, active
@@ -380,6 +393,7 @@ class ConnectAuthority:
             return 200, {**body, "status": "ACTIVE", "connectionId": self.connection}
         if operation == "/rotate-hosted-refresh":
             assert body["refreshFamilyRef"] == self.family and body["subject"] == USER_ID
+            assert body["lifecycle"] == self.lifetime["lifecycle"]
             if self.revoked or self.credential_digest != body["currentDigest"]:
                 return 404, {}
             assert re.fullmatch(r"[0-9a-f]{64}", body["nextDigest"])
@@ -394,7 +408,7 @@ class ConnectAuthority:
         binding = body["binding"]
         assert binding["clientId"] == BANK and binding["redirectUri"] == BANK_CB
         assert binding["resource"] == RESOURCE and binding["kind"] == "DPOP"
-        assert binding["scopes"] in (["openid"], [HOSTED_SCOPE, "openid"])
+        assert binding["scopes"] == ["openid"] or binding["scopes"] in HOSTED_PROFILE_SCOPES.values()
         if operation == "issue":
             self.handoff = body
             self.request = {"partyId": PARTY, "clientId": BANK, "parJkt": binding["parJkt"],
@@ -1330,15 +1344,29 @@ class McpAbsoluteHostedAdmission(McpNativeEnrollmentAdmission):
     ABSOLUTE = True
 
     def test_hosted_refresh_survives_logout_and_has_absolute_expiry(self):
+        self.check_hosted_lifetime("hosted_read_90d")
+
+    def test_hosted_proposals_survive_logout_with_the_same_approved_permissions(self):
+        self.check_hosted_lifetime("hosted_read_propose_90d")
+
+    def check_hosted_lifetime(self, lifecycle):
+        self.authority.reset_connection()
         discovery = Browser(self.origin, self.browser_tls).request("GET", self.iss + "/.well-known/openid-configuration")
         self.assertEqual(discovery.status, 200)
         self.assertNotIn(HOSTED_SCOPE, discovery.json()["scopes_supported"])
-        _, tokens = self.native_approval(f"openid {HOSTED_SCOPE}")
+        scopes = HOSTED_PROFILE_SCOPES[lifecycle]
+        self.assertNotIn(scopes[0], discovery.json()["scopes_supported"])
+        _, tokens = self.native_approval(" ".join(scopes))
         access = claims(tokens["access_token"])
         refresh = tokens["refresh_token"]
         self.assertEqual(claims(refresh)["typ"], "OpenBankHostedMcpRefresh")
         self.assertEqual(access["sid"], access["openbank_mcp_connection_id"])
-        self.assertEqual(access["openbank_mcp_grant_lifecycle"], "hosted_read_90d")
+        self.assertEqual(access["openbank_mcp_grant_lifecycle"], lifecycle)
+        self.assertEqual(access["scope"].split(), scopes)
+        self.assertEqual(access["openbank_mcp_grant_idle_seconds"], HOSTED_IDLE_SECONDS)
+        self.assertEqual(claims(refresh)["openbank_mcp_grant_idle_seconds"], HOSTED_IDLE_SECONDS)
+        self.assertEqual(claims(refresh)["exp"] - claims(refresh)["iat"], HOSTED_IDLE_SECONDS)
+        self.assertLessEqual(access["exp"] - access["iat"], 300)
         self.assertEqual(access["openbank_mcp_grant_expires_at"] - access["openbank_mcp_grant_activated_at"], 7_776_000)
 
         logout = Browser(self.origin, self.browser_tls).request("POST",
@@ -1358,7 +1386,8 @@ class McpAbsoluteHostedAdmission(McpNativeEnrollmentAdmission):
         self.assertNotEqual(refresh, replacement["refresh_token"])
         next_access = claims(replacement["access_token"])
         for key in ("sub", "sid", "azp", "aud", "cnf", "party_id", "openbank_mcp_connection_id",
-                    "openbank_mcp_grant_lifecycle", "openbank_mcp_grant_activated_at", "openbank_mcp_grant_expires_at"):
+                    "openbank_mcp_grant_lifecycle", "openbank_mcp_grant_activated_at", "openbank_mcp_grant_expires_at",
+                    "scope", "openbank_mcp_grant_idle_seconds"):
             self.assertEqual(next_access[key], access[key], key)
         self.assertEqual(redeem(HOSTED_REFRESH_GRANT, refresh).status, 400)
         self.authority.revoked = True
@@ -1372,6 +1401,7 @@ def load_tests(loader, _suite, _pattern):
         McpV2Admission("test_chatgpt_cimd_discovery_is_scoped"),
         McpNativeEnrollmentAdmission("test_native_sca_does_not_complete_browser_enrollment"),
         McpAbsoluteHostedAdmission("test_hosted_refresh_survives_logout_and_has_absolute_expiry"),
+        McpAbsoluteHostedAdmission("test_hosted_proposals_survive_logout_with_the_same_approved_permissions"),
     ))
 
 

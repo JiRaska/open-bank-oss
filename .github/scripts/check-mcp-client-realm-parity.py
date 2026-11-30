@@ -61,6 +61,7 @@ HOSTED_PROPOSAL_SCOPE = "mcp:payment:propose"
 HOSTED_PROPOSAL_CLIENT = "mcp-bank-hosted-chatgpt"
 HOSTED_PROPOSAL_ATTR = "openbank.mcp.hosted-proposal"
 HOSTED_READ_SCOPE = "mcp:hosted:read:90d"
+HOSTED_COMBINED_SCOPE = "mcp:hosted:read-propose:90d"
 HOSTED_CLIENTS = {"mcp-bank-hosted-chatgpt", "mcp-bank-hosted-claude"}
 HOSTED_CALLBACK = "https://mcp.open-bank.tech/oauth/hosted/callback"
 RESOURCE_ATTR = "openbank.mcp.resource"
@@ -419,7 +420,7 @@ def check_realm(decl: dict, realm: dict, jwks: dict[str, str]) -> list[str]:
             f.append(f"{p}: wildcard redirect URI in the realm")
         if c.get("defaultClientScopes") != []:
             f.append(f"{p}: defaultClientScopes must be exactly [], got {c.get('defaultClientScopes')}")
-        optional = [HOSTED_PROPOSAL_SCOPE, HOSTED_READ_SCOPE] if hosted else ["offline_access"]
+        optional = [HOSTED_PROPOSAL_SCOPE, HOSTED_READ_SCOPE, HOSTED_COMBINED_SCOPE] if hosted else ["offline_access"]
         if c.get("optionalClientScopes") != optional:
             f.append(f"{p}: optionalClientScopes must be exactly {optional}, got {c.get('optionalClientScopes')}")
         if c.get("consentRequired") is not False:
@@ -446,18 +447,20 @@ def check_realm(decl: dict, realm: dict, jwks: dict[str, str]) -> list[str]:
 
 def check_hosted_scope(decl: dict, realm: dict) -> list[str]:
     expected = {client["client_id"] for client in decl["clients"] if client.get("profile") == HOSTED_PROFILE}
-    scopes = [scope for scope in realm.get("clientScopes", []) if scope.get("name") == HOSTED_READ_SCOPE]
-    actual = {client["clientId"] for client in realm.get("clients", [])
-              if HOSTED_READ_SCOPE in (client.get("optionalClientScopes") or [])}
-    if (actual != expected or len(scopes) != bool(expected)
-            or any(HOSTED_READ_SCOPE in (client.get("defaultClientScopes") or []) for client in realm.get("clients", []))
-            or any(scope.get("protocol") != "openid-connect" or scope.get("attributes") != {
-                "include.in.token.scope": "false",
-                "include.in.openid.provider.metadata": "false",
-                "display.on.consent.screen": "false",
-            } or scope.get("protocolMappers") for scope in scopes)):
-        return ["hosted read scope must be optional and mapper-free, assigned only to bank-hosted profiles"]
-    return []
+    findings = []
+    for marker, label in ((HOSTED_READ_SCOPE, "hosted read"), (HOSTED_COMBINED_SCOPE, "hosted read/proposal")):
+        scopes = [scope for scope in realm.get("clientScopes", []) if scope.get("name") == marker]
+        actual = {client["clientId"] for client in realm.get("clients", [])
+                  if marker in (client.get("optionalClientScopes") or [])}
+        if (actual != expected or len(scopes) != bool(expected)
+                or any(marker in (client.get("defaultClientScopes") or []) for client in realm.get("clients", []))
+                or any(scope.get("protocol") != "openid-connect" or scope.get("attributes") != {
+                    "include.in.token.scope": "false",
+                    "include.in.openid.provider.metadata": "false",
+                    "display.on.consent.screen": "false",
+                } or scope.get("protocolMappers") for scope in scopes)):
+            findings.append(f"{label} scope must be optional and mapper-free, assigned only to bank-hosted profiles")
+    return findings
 
 
 def check_exchange(decl: dict, realm: dict) -> list[str]:

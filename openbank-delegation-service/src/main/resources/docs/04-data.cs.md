@@ -103,16 +103,19 @@ Ověřená služba MCP může pro aktivní hostované připojení uložit návrh
 
 U propojení ChatGPT a Claude provozovaných bankou lze při výběru účtů povolit návrhy plateb pouze tehdy, když OAuth žádost výslovně obsahuje oprávnění `mcp:payment:propose`. Pravidlo platí i pro žádosti vázané na klíč DPoP.
 
-## Pevná platnost souhlasu pro čtení zůstatku
+## Doba platnosti souhlasu pro hostovaného asistenta
 
-Po výslovném zapnutí může vydavatel V2 aktivovat souhlas na 90 dní pro jeden ze dvou
-bankovních adaptérů. Aktivace dál vyžaduje potvrzené SCA a ověření vlastnictví účtů.
-Delegation požaduje vyhrazený rozsah v potvrzené žádosti, odpovídající klíč DPoP a výběr
-pouze s oprávněním číst zůstatky. Připojení i jeho oprávnění k účtům získají stejný
-pevný konec platnosti v jedné transakci. Vydavatel získá čas aktivace a konce platnosti
-v objektu `grantLifetime`. U odvolaného nebo vypršelého připojení nelze potvrdit aktivní
-rodinu tokenů. Příznak `DELEGATION_MCP_HOSTED_ABSOLUTE_LIFETIME_ENABLED` zůstává
-vypnutý do zavedení nezávislého bankovního vydavatele a obnovy pověření.
+Po zapnutí nezávislého souhlasu může bankovní adaptér získat jeden ze dvou druhů přístupu.
+Banka vždy ověří vlastnictví účtů a podpis v aplikaci. První druh umožňuje čtení zůstatků
+na vybraných účtech. U druhého musí klient povolit čtení zůstatku u každého vybraného
+účtu a návrhy plateb alespoň u jednoho. Přístup k údajům o účtu a možnost navrhnout
+platbu vybírá pro každý účet zvlášť. Každá platba vyžaduje samostatný podpis v aplikaci.
+
+Delegation předá v objektu `grantLifetime` čas aktivace a pevný konec souhlasu za 90 dní.
+Nově vydaná připojení vyprší také po 30 dnech bez úspěšné obnovy. Obnova zachovává
+původní konec platnosti i po odhlášení z mobilní aplikace. Dříve vydaným souhlasům
+pro samotné čtení zůstávají původní platnost a oprávnění. Po odvolání už připojení
+nelze obnovit. Zapnutí vyžaduje připravený bankovní adaptér, vydavatele i mobilní aplikaci.
 
 ## Aktivní souhlasy pro klientské MCP
 

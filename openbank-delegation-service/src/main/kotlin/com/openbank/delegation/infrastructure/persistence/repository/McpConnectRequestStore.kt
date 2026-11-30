@@ -4,6 +4,7 @@
 
 package com.openbank.delegation.infrastructure.persistence.repository
 
+import com.fasterxml.jackson.annotation.JsonInclude
 import com.openbank.delegation.application.port.out.PaymentProposalRepository
 import com.openbank.delegation.domain.model.DelegationGrant
 import io.quarkus.hibernate.reactive.panache.Panache
@@ -19,6 +20,8 @@ import java.util.UUID
 
 internal const val HOSTED_PAYMENT_PROPOSAL_SCOPE = "mcp:payment:propose"
 internal const val HOSTED_MCP_GRANT_LIFECYCLE = "hosted_read_90d"
+internal const val HOSTED_PROPOSAL_LIFECYCLE = "hosted_read_propose_90d"
+internal const val HOSTED_IDLE_SECONDS = 2_592_000L
 
 /** A PAR reference identifies one connect request for its entire lifetime. */
 
@@ -76,22 +79,40 @@ class McpConnectRequestStore(private val pool: Pool, private val proposals: Paym
         .map { rows -> rows.firstOrNull()?.review(rows.mapNotNull { it.accountSelection() }) }
         .awaitSuspending()
 
-    data class GrantLifetime(val lifecycle: String, val activatedAtEpochSecond: Long, val expiresAtEpochSecond: Long)
+    data class GrantLifetime(
+        val lifecycle: String,
+        val activatedAtEpochSecond: Long,
+        val expiresAtEpochSecond: Long,
+        @get:JsonInclude(JsonInclude.Include.NON_NULL)
+        val idleTimeoutSeconds: Long?,
+    )
 
     data class ActivationReceipt(
         val connectionId: UUID,
         val activatedAtEpochSecond: Long,
         val expiresAtEpochSecond: Long,
+        val lifecycle: String?,
+        val hasIdleTimeout: Boolean,
     ) {
         fun grantLifetime(): GrantLifetime? =
-            if (expiresAtEpochSecond - activatedAtEpochSecond == HOSTED_LIFETIME_SECONDS) {
-                GrantLifetime(HOSTED_MCP_GRANT_LIFECYCLE, activatedAtEpochSecond, expiresAtEpochSecond)
+            if (lifecycle != null && expiresAtEpochSecond - activatedAtEpochSecond == HOSTED_LIFETIME_SECONDS) {
+                GrantLifetime(
+                    lifecycle,
+                    activatedAtEpochSecond,
+                    expiresAtEpochSecond,
+                    if (hasIdleTimeout) HOSTED_IDLE_SECONDS else null,
+                )
             } else {
                 null
             }
     }
 
-    data class HostedRefreshBinding(val subject: String, val digest: String)
+    data class HostedRefreshBinding(
+        val subject: String,
+        val digest: String,
+        val lifecycle: String = HOSTED_MCP_GRANT_LIFECYCLE,
+        val idleTimeoutSeconds: Long? = null,
+    )
 
     /**
      * The activation receipt, account grants and their connection links commit together. The
@@ -102,19 +123,16 @@ class McpConnectRequestStore(private val pool: Pool, private val proposals: Paym
         refreshFamilyRef: String,
         hosted: HostedRefreshBinding?,
     ): ActivationReceipt? = pool.withTransaction { connection ->
-        val args = stage.parameters().addString(refreshFamilyRef)
         val grantee = DelegationGrant.mcpClientGranteeId(stage.binding.clientId)
-        connection.preparedQuery(
-            ACTIVATE,
-        ).execute(args.addUUID(grantee).addString(hosted?.subject).addString(hosted?.digest))
-            .flatMap {
-                connection.preparedQuery(ACTIVATION_RECEIPT)
-                    .execute(
-                        stage.parameters().addString(
-                            refreshFamilyRef,
-                        ).addString(hosted?.subject).addString(hosted?.digest),
-                    )
-            }.map { rows -> rows.firstOrNull()?.activationReceipt() }
+        fun parameters(includeGrantee: Boolean): Tuple {
+            val tuple = stage.parameters().addString(refreshFamilyRef)
+            if (includeGrantee) tuple.addUUID(grantee)
+            return tuple.addString(hosted?.subject).addString(hosted?.digest)
+                .addString(hosted?.lifecycle).addLong(hosted?.idleTimeoutSeconds)
+        }
+        connection.preparedQuery(ACTIVATE).execute(parameters(includeGrantee = true))
+            .flatMap { connection.preparedQuery(ACTIVATION_RECEIPT).execute(parameters(includeGrantee = false)) }
+            .map { rows -> rows.firstOrNull()?.activationReceipt() }
     }.awaitSuspending()
 
     suspend fun rotateHostedRefresh(
@@ -131,7 +149,7 @@ class McpConnectRequestStore(private val pool: Pool, private val proposals: Paym
                 family,
                 current.subject,
                 current.digest,
-            ).addString(nextDigest),
+            ).addString(nextDigest).addString(current.lifecycle),
         )
         .map { rows -> rows.firstOrNull()?.activationReceipt() }
         .awaitSuspending()
@@ -265,6 +283,8 @@ class McpConnectRequestStore(private val pool: Pool, private val proposals: Paym
         getUUID("connection_id"),
         getOffsetDateTime("activated_at").toEpochSecond(),
         getOffsetDateTime("grant_valid_until").toEpochSecond(),
+        getString("lifecycle"),
+        getBoolean("has_idle_timeout"),
     )
 
     private fun Row.accountSelection(): AccountSelection? = getUUID("account_id")?.let {
@@ -321,16 +341,32 @@ class McpConnectRequestStore(private val pool: Pool, private val proposals: Paym
 
     private companion object {
         private const val HOSTED_LIFETIME_SECONDS = 7_776_000L
+
+        // A pre-upgrade independent family was always read-only. Ordinary grants have no hosted credential.
+        private const val RECEIPT_LIFECYCLE = """CASE WHEN hosted_refresh_sha256 IS NOT NULL
+            THEN coalesce(hosted_grant_lifecycle, '$HOSTED_MCP_GRANT_LIFECYCLE') END"""
+        private const val WITHIN_IDLE = """(hosted_refresh_last_used_at IS NULL
+            OR hosted_refresh_last_used_at > statement_timestamp() - interval '720 hours')"""
         private const val HOSTED_LIFETIME_ELIGIBLE = """
-            client_id IN ('mcp-bank-hosted-chatgpt', 'mcp-bank-hosted-claude')
-            AND par_jkt IS NOT NULL
-            AND 'mcp:hosted:read:90d' = ANY(scopes)
-            AND scopes <@ ARRAY['openid', 'mcp:hosted:read:90d']::text[]
-            AND EXISTS (SELECT 1 FROM mcp_connect_selected_accounts AS a
+            client_id IN ('mcp-bank-hosted-chatgpt', 'mcp-bank-hosted-claude') AND par_jkt IS NOT NULL
+            AND EXISTS (SELECT 1 FROM mcp_connect_selected_accounts a
                         WHERE a.request_ref = mcp_connect_requests.request_ref)
-            AND NOT EXISTS (SELECT 1 FROM mcp_connect_selected_accounts AS a
-                            WHERE a.request_ref = mcp_connect_requests.request_ref
-                              AND a.capabilities <> ARRAY['ACCOUNT_READ_BALANCES']::text[])
+            AND (
+                ($12 = '$HOSTED_MCP_GRANT_LIFECYCLE' AND scopes = ARRAY['mcp:hosted:read:90d', 'openid']::text[]
+                 AND NOT EXISTS (SELECT 1 FROM mcp_connect_selected_accounts a
+                     WHERE a.request_ref = mcp_connect_requests.request_ref
+                       AND a.capabilities <> ARRAY['ACCOUNT_READ_BALANCES']::text[]))
+                OR
+                ($12 = '$HOSTED_PROPOSAL_LIFECYCLE'
+                 AND scopes = ARRAY['mcp:hosted:read-propose:90d', '$HOSTED_PAYMENT_PROPOSAL_SCOPE', 'openid']::text[]
+                 AND NOT EXISTS (SELECT 1 FROM mcp_connect_selected_accounts a
+                     WHERE a.request_ref = mcp_connect_requests.request_ref
+                       AND (NOT ('ACCOUNT_READ_BALANCES' = ANY(a.capabilities)) OR NOT a.capabilities
+                           <@ ARRAY['ACCOUNT_READ_BALANCES','ACCOUNT_VIEW_DETAILS','ACCOUNT_PROPOSE_PAYMENT']::text[]))
+                 AND EXISTS (SELECT 1 FROM mcp_connect_selected_accounts a
+                     WHERE a.request_ref = mcp_connect_requests.request_ref
+                       AND 'ACCOUNT_PROPOSE_PAYMENT' = ANY(a.capabilities)))
+            )
         """
 
         const val BIND_CHALLENGE = """
@@ -363,12 +399,17 @@ class McpConnectRequestStore(private val pool: Pool, private val proposals: Paym
                 SET refresh_family_ref = $8, connection_id = gen_random_uuid(),
                     activated_at = statement_timestamp(),
                     hosted_refresh_subject = $10, hosted_refresh_sha256 = $11,
+                    hosted_grant_lifecycle = CASE WHEN $13::bigint IS NOT NULL THEN $12::text END,
+                    hosted_refresh_last_used_at = CASE WHEN $13::bigint IS NOT NULL THEN statement_timestamp() END,
                     grant_valid_until = statement_timestamp() +
                         CASE WHEN $11::text IS NOT NULL THEN interval '2160 hours' ELSE interval '180 days' END
                 WHERE request_ref = $1 AND party_id = $2 AND client_id = $3 AND par_jkt IS NOT DISTINCT FROM $4
                   AND challenge_id = $5 AND context_sha256 = $6 AND code_binding_ref = $7
                   AND expires_at > statement_timestamp() AND connection_id IS NULL
-                  AND ($11::text IS NOT NULL) = ('mcp:hosted:read:90d' = ANY(scopes))
+                  AND ($11::text IS NOT NULL) =
+                      (scopes && ARRAY['mcp:hosted:read:90d','mcp:hosted:read-propose:90d']::text[])
+                  AND ($13::bigint IS NULL OR $13 = $HOSTED_IDLE_SECONDS)
+                  AND ($12::text IS DISTINCT FROM '$HOSTED_PROPOSAL_LIFECYCLE' OR $13::bigint IS NOT NULL)
                   AND ($11::text IS NULL OR ($HOSTED_LIFETIME_ELIGIBLE))
                 RETURNING *
             ), selection AS MATERIALIZED (
@@ -393,27 +434,35 @@ class McpConnectRequestStore(private val pool: Pool, private val proposals: Paym
             WHERE a.request_ref = s.request_ref AND a.account_id = s.account_id
         """
         const val ACTIVATION_RECEIPT = """
-            SELECT r.connection_id, r.activated_at, r.grant_valid_until FROM mcp_connect_requests AS r
+            SELECT r.connection_id, r.activated_at, r.grant_valid_until, $RECEIPT_LIFECYCLE AS lifecycle,
+                   (hosted_grant_lifecycle IS NOT NULL) AS has_idle_timeout FROM mcp_connect_requests AS r
             WHERE r.request_ref = $1 AND r.party_id = $2 AND r.client_id = $3 AND r.par_jkt IS NOT DISTINCT FROM $4
               AND r.challenge_id = $5 AND r.context_sha256 = $6 AND r.code_binding_ref = $7
               AND r.refresh_family_ref = $8 AND r.revoked_at IS NULL AND r.grant_valid_until > statement_timestamp()
+              AND $WITHIN_IDLE
               AND r.hosted_refresh_subject IS NOT DISTINCT FROM $9
               AND r.hosted_refresh_sha256 IS NOT DISTINCT FROM $10
+              AND ($RECEIPT_LIFECYCLE) IS NOT DISTINCT FROM $11::text
+              AND (r.hosted_grant_lifecycle IS NOT NULL) = ($12::bigint IS NOT NULL)
               AND EXISTS (SELECT 1 FROM mcp_connect_selected_accounts AS a
                           WHERE a.request_ref = r.request_ref AND a.grant_id IS NOT NULL)
         """
         const val ACTIVE_FAMILY = """
-            SELECT connection_id, activated_at, grant_valid_until FROM mcp_connect_requests
+            SELECT connection_id, activated_at, grant_valid_until, $RECEIPT_LIFECYCLE AS lifecycle,
+                   (hosted_grant_lifecycle IS NOT NULL) AS has_idle_timeout FROM mcp_connect_requests
             WHERE party_id = $1 AND client_id = $2 AND par_jkt IS NOT DISTINCT FROM $3 AND refresh_family_ref = $4
-              AND revoked_at IS NULL AND grant_valid_until > statement_timestamp()
+              AND revoked_at IS NULL AND grant_valid_until > statement_timestamp() AND $WITHIN_IDLE
         """
         const val ROTATE_HOSTED_REFRESH = """
             UPDATE mcp_connect_requests
-            SET hosted_refresh_sha256 = $7
+            SET hosted_refresh_sha256 = $7, hosted_refresh_last_used_at = CASE WHEN hosted_grant_lifecycle IS NOT NULL
+                THEN statement_timestamp() END
             WHERE party_id = $1 AND client_id = $2 AND par_jkt = $3 AND refresh_family_ref = $4
               AND hosted_refresh_subject = $5 AND hosted_refresh_sha256 = $6 AND $6 <> $7
-              AND revoked_at IS NULL AND grant_valid_until > statement_timestamp()
-            RETURNING connection_id, activated_at, grant_valid_until
+              AND ($RECEIPT_LIFECYCLE) = $8
+              AND revoked_at IS NULL AND grant_valid_until > statement_timestamp() AND $WITHIN_IDLE
+            RETURNING connection_id, activated_at, grant_valid_until, $RECEIPT_LIFECYCLE AS lifecycle,
+                      (hosted_grant_lifecycle IS NOT NULL) AS has_idle_timeout
         """
         const val REVOKE = """
             WITH revoked AS (
@@ -435,14 +484,15 @@ class McpConnectRequestStore(private val pool: Pool, private val proposals: Paym
         const val HOSTED_PAYMENT_PROPOSAL_CONNECTION = """
             SELECT 1 FROM mcp_connect_requests
             WHERE party_id = $1 AND client_id = $2 AND connection_id = $3 AND par_jkt IS NULL
-              AND activated_at IS NOT NULL AND revoked_at IS NULL AND grant_valid_until > statement_timestamp()
+              AND activated_at IS NOT NULL AND revoked_at IS NULL
+              AND grant_valid_until > statement_timestamp() AND $WITHIN_IDLE
               AND $4 = ANY(scopes)
         """
         const val LIST_CONNECTIONS = """
             SELECT r.connection_id, r.client_id, r.resource, r.grant_valid_until, a.account_id, a.capabilities,
                 CASE
                     WHEN r.revoked_at IS NOT NULL THEN 'REVOKED'
-                    WHEN r.grant_valid_until <= statement_timestamp() THEN 'EXPIRED'
+                    WHEN r.grant_valid_until <= statement_timestamp() OR NOT $WITHIN_IDLE THEN 'EXPIRED'
                     ELSE 'ACTIVE'
                 END AS connection_status
             FROM (
