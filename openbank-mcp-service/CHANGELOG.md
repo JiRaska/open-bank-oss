@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.24.1](https://github.com/JiRaska/open-bank-oss/compare/mcp-service-v0.24.0...mcp-service-v0.24.1) (2026-11-30)
+
+
+### Bug Fixes
+
+* **keycloak:** declare ChatGPT hosted proposal consent ([#17619](https://github.com/JiRaska/open-bank-oss/issues/17619)) ([f4ec70e](https://github.com/JiRaska/open-bank-oss/commit/f4ec70e81e9fdba5354a94a0675fe7e564acf8ee))
+
 ## [0.24.0](https://github.com/JiRaska/open-bank-oss/compare/mcp-service-v0.23.1...mcp-service-v0.24.0) (2026-11-30)
 
 
