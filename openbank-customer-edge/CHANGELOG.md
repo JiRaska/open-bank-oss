@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.18.1](https://github.com/JiRaska/open-bank-oss/compare/customer-edge-v1.18.0...customer-edge-v1.18.1) (2026-11-30)
+
+
+### Bug Fixes
+
+* **notification-service:** link MCP payment drafts from the inbox ([#17642](https://github.com/JiRaska/open-bank-oss/issues/17642)) ([44229f3](https://github.com/JiRaska/open-bank-oss/commit/44229f38648d514767bf555b4cedce3d75596c6e))
+
 ## [1.18.0](https://github.com/JiRaska/open-bank-oss/compare/customer-edge-v1.17.1...customer-edge-v1.18.0) (2026-11-29)
 
 
