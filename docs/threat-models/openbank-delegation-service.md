@@ -28,6 +28,16 @@ is now stated in the row rather than implied away.
   external recipient. It holds only recipient label, document/delegation ids, state timestamps and
   domain-separated SHA-256 hashes of the link secret and OTP; it never stores either raw secret.
 
+## Customer MCP grant projection (ADR-0384)
+
+Delegation publishes two aggregate counts from one database snapshot. One counts live
+account grants per registered client label and the other counts distinct clients holding
+such grants. The database groups every unknown client into the same bucket before returning
+results. Party, grant, account, connection and key identifiers never become metric labels.
+The configured label set is bounded at startup. A failed count preserves the previous
+snapshot and does not advance workflow liveness. Before the first successful count the
+gauges report no measured value.
+
 ## Lifecycle approval execution
 
 Bank-side lifecycle proposals bind to the exact `lifecycleRevision` observed by the maker. An

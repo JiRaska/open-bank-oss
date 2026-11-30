@@ -11,6 +11,15 @@ import com.google.zxing.common.HybridBinarizer;
 import javax.imageio.ImageIO;
 
 import org.keycloak.authentication.RequiredActionContext;
+import org.keycloak.authentication.AuthenticationFlowContext;
+import org.keycloak.authentication.AuthenticationFlowError;
+import org.keycloak.forms.login.LoginFormsProvider;
+import org.keycloak.http.HttpRequest;
+import org.keycloak.models.KeycloakSession;
+import org.keycloak.models.KeycloakSessionFactory;
+import org.keycloak.services.messages.Messages;
+import jakarta.ws.rs.core.Response;
+import jakarta.ws.rs.core.UriInfo;
 import org.keycloak.authentication.RequiredActionFactory;
 import org.keycloak.authentication.requiredactions.WebAuthnPasswordlessRegisterFactory;
 import org.keycloak.models.ClientModel;
@@ -210,6 +219,9 @@ public final class ExtensionTests {
         expectThrow("handoff expiry is exclusive",
                 () -> McpNativeHandoff.binding(handoffSession(notes, "tab-a"), "https://bank.example/realms/test",
                         1120, 120));
+        expiredHandoff(false, false);
+        expiredHandoff(true, false);
+        expiredHandoff(true, true);
         var attributes = Map.of(
                 "openbank.mcp.tier", "H", "openbank.mcp.profile", "bank-hosted-v2",
                 "use.jwks.string", "true", "use.jwks.url", "false",
@@ -334,6 +346,55 @@ public final class ExtensionTests {
         });
     }
 
+    private static void expiredHandoff(boolean polling, boolean futureStart) {
+        var now = java.time.Instant.now().getEpochSecond();
+        var notes = new HashMap<>(Map.of(
+                McpNotes.PKCE_CHALLENGE, "A".repeat(43), McpNotes.STARTED_AT,
+                Long.toString(futureStart ? now + 600 : now - 600),
+                McpNotes.REDIRECT_URI, "https://assistant.example/callback",
+                McpNotes.RESOURCE, "https://bank.example/customer/mcp",
+                McpNotes.NATIVE_HANDOFF, "a".repeat(64), McpNotes.LAST_POLL, Long.toString(System.currentTimeMillis())));
+        var auth = handoffSession(notes, "tab");
+        var provider = new McpWithheldCodeAuthenticatorFactory();
+        var factories = testInterface(KeycloakSessionFactory.class, (method, args) -> provider);
+        var session = testInterface(KeycloakSession.class, (method, args) -> factories);
+        var uri = testInterface(UriInfo.class, (method, args) -> URI.create("https://bank.example/"));
+        var http = testInterface(HttpRequest.class, (method, args) -> null);
+        var failures = new ArrayList<Object[]>();
+        var messages = new ArrayList<Object>();
+        var forms = testInterface(LoginFormsProvider.class, (method, args) -> {
+            if ("setError".equals(method)) {
+                messages.add(args[0]);
+                return testInterface(LoginFormsProvider.class, (next, values) -> Response.status((Response.Status) values[0]).build());
+            }
+            throw new AssertionError(method);
+        });
+        var flow = testInterface(AuthenticationFlowContext.class, (method, args) -> switch (method) {
+            case "getAuthenticationSession" -> auth;
+            case "getHttpRequest" -> http;
+            case "getSession" -> session;
+            case "getUriInfo" -> uri;
+            case "getRealm" -> auth.getRealm();
+            case "form" -> forms;
+            case "failure" -> { failures.add(args); yield null; }
+            default -> throw new AssertionError("Unexpected handoff outcome: " + method);
+        });
+        var handler = new McpNativeHandoffAuthenticator();
+        if (polling) handler.action(flow);
+        else handler.authenticate(flow);
+        eq("terminal handoff is burned", "1", notes.get(McpNotes.BURNED));
+        eq("one terminal response", 1, failures.size());
+        var outcome = failures.get(0);
+        if (futureStart) {
+            eq("invalid timestamps remain denied", AuthenticationFlowError.ACCESS_DENIED, outcome[0]);
+            check("invalid sessions are not reported as expired", messages.isEmpty());
+        } else {
+            eq("expiry is an expired authorization code", AuthenticationFlowError.EXPIRED_CODE, outcome[0]);
+            eq("localized expiry message", List.of(Messages.EXPIRED_CODE), messages);
+            eq("expired link returns Gone", 410, ((Response) outcome[1]).getStatus());
+        }
+    }
+
     private static AuthenticationSessionModel handoffSession(Map<String, String> notes, String tab) {
         var client = testInterface(ClientModel.class, (method, args) -> switch (method) {
             case "getAttribute" -> "H";
@@ -365,6 +426,7 @@ public final class ExtensionTests {
         return testInterface(AuthenticationSessionModel.class, (method, args) -> switch (method) {
             case "getClient" -> client;
             case "getAuthNote" -> notes.get(args[0]);
+            case "setAuthNote" -> notes.put((String) args[0], (String) args[1]);
             case "getParentSession" -> root;
             case "getRealm" -> realm;
             case "getTabId" -> tab;
