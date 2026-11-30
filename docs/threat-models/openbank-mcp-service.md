@@ -1055,6 +1055,10 @@ markers. Entries recorded before this section adopted fragments follow the block
   already holds. **Residual:** a leaked key lets someone forge a ref, but only for an IBAN they
   already know and only usable by that same caller, whose consent still bounds the read. Rotation
   invalidates all refs. Rollback: revert the commit (chaining breaks again, nothing else changes).
+- **2026-11-30** — **Customer downstream reads (ADR-0383 D7, #16620).** The customer tool
+  boundary applies the same free-text formatting to balances and transactions after PII masking
+  and before wrapping the JSON. Account discovery still emits only the selectors allowed by the
+  grant. Payment proposal receipts use bank-generated text with the full mobile approval instructions.
 
 ### Hosted MCP draft creation
 
