@@ -544,6 +544,12 @@ HMAC or AES key at all. That breaks HS512 refresh tokens and the RS256 client pi
 templates list the four defaults (`rsa-generated`, `rsa-enc-generated`, `hmac-generated` HS512,
 `aes-generated`) explicitly next to the EC key. Do not delete them as redundant.
 
+**Changing the default does not stop RS256 forgery on its own.** A resource server picks the
+verification key by `kid` and accepts whatever algorithm that key supports, so while the RSA key
+is published an RS256 token still verifies. Protection comes from pinning each verifier
+(`QUARKUS_OIDC_TOKEN_SIGNATURE_ALGORITHM=ES256`, after the live realm issues ES256) and finally
+disabling the RSA signing key (ADR-0391).
+
 **Exception:** `mcp-bank-hosted-chatgpt` and `mcp-bank-hosted-claude` pin
 `access.token.signed.response.alg: RS256`. `HostedBankCustody` in `openbank-mcp-service`
 verifies their access tokens against deployment-pinned RSA public keys
