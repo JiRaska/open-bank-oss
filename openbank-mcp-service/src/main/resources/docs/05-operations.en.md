@@ -462,3 +462,16 @@ Approval of the resulting proposal requires the customer signature in the bank a
 To draft a transfer between the customer's own accounts, pass the source and destination account IDs returned by account discovery. The proposal tool returns a pending draft. The customer reviews and signs it in OpenBank.
 
 Account discovery returns the bank's account type only for accounts the customer shared with account details permission. A balance-only share still returns the selector and its allowed balance tool.
+
+### Independent hosted balance consent
+
+The optional balance-only lifecycle records one 90-day deadline on activation after
+mobile SCA. It uses a separate bank-only refresh grant and does not depend on the
+ordinary customer session. Connect and refresh verify the same signed bank identity,
+connection, proof key and deadline. Revocation in OpenBank ends access immediately.
+
+Keep the MCP, Delegation and Keycloak switches off until compatible services and the
+mobile consent disclosure have been verified. Existing connections retain the lifetime
+they were issued with. A new mobile approval is needed to obtain the independent
+lifetime. For rollback, revoke independent grant families through the existing
+connection revocation path before restoring older service code.
