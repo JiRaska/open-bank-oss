@@ -334,6 +334,7 @@ class CustomerReadToolsTest {
         assertThat(balanceOnly.has("accountType")).isFalse()
         assertThat(balanceOnly.has("iban")).isFalse()
         assertThat(balanceOnly.has("bban")).isFalse()
+        assertThat(queries.map { it.attributes["tool"] }).containsExactly("list_accounts", "list_balance_accounts")
     }
 
     @Test
