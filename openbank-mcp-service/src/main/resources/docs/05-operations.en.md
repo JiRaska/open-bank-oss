@@ -344,11 +344,19 @@ decision. Keep customer arguments and credentials out of diagnostic logs.
 
 ## Customer channel metrics and alerts (ADR-0384 slice 1)
 
-`McpMetricsAdapter` records the customer MCP channel's admission and tool-call outcomes
-(per allowlisted client, per tool, with the DPoP/replay-refusal reason where one applies)
-through the `McpMetricsPort`; the staff channel's counters are unchanged. The admin UI
-reads the same series through the delegations MCP-channel view. Alert thresholds for the
-channel live with the fleet alerting rules, not in this service.
+Requests, caller identity, discovery, tool calls and latency share the `channel`, `client` and
+`synthetic` labels. Admitted customer calls use the configured short client ID and the trusted
+request filter's synthetic classification. Before admission, the customer route records
+`client="unlisted"`. Staff requests carry `client="none"` and `synthetic="false"`; a resolved
+operator has `channel="operator"`. Staff protocol requests that need no caller resolution use
+`channel="agent"`. The aggregation uses the resolution already needed for the request.
+
+For customer `tools/list`, `openbank_mcp_tools_list_total` distinguishes a nonempty result
+(`ok`), a completed lookup with no permitted tools (`grant_denied`), and an unavailable
+grant lookup (`grant_unavailable`). Admission refusals appear as `anonymous_denied`,
+`throttled` or `admission_unavailable`. The client continues to receive its existing
+fail-closed response. The Admin UI reads MCP metrics through the delegations MCP-channel view.
+The fleet alerting rules define the thresholds.
 
 ### Why a tool call failed: `openbank_mcp_tool_call_failures_total`
 

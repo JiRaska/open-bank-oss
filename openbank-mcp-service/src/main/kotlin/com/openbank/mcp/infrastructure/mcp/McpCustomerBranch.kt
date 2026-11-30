@@ -64,9 +64,9 @@ internal class McpCustomerBranch(
         jwt: JsonWebToken,
         authorization: String?,
         dpop: List<String>,
-        method: String,
         id: JsonNode,
         params: JsonNode,
+        observation: McpRequestObservation,
     ): Response? {
         if (jwt.subject == null && authorization.isNullOrBlank()) {
             return Response.status(Response.Status.UNAUTHORIZED)
@@ -76,8 +76,11 @@ internal class McpCustomerBranch(
         if (!admission.isCustomerToken(jwt)) return refuseNonCustomerToken()
         val outcome = runBlocking { admission.admit(jwt, authorization, dpop, throttles) }
         return when (outcome) {
-            is Outcome.Refused -> refuse(outcome, jwt.subject, method, params)
-            is Outcome.Admitted -> admitted(outcome, jwt, authorization, dpop.singleOrNull(), method, id, params)
+            is Outcome.Refused -> refuse(outcome, jwt.subject, observation.method, params)
+            is Outcome.Admitted -> {
+                observation.channel = observation.channel.copy(client = outcome.client.clientId)
+                admitted(outcome, jwt, authorization, dpop.singleOrNull(), id, params, observation)
+            }
         }
     }
 
@@ -134,7 +137,6 @@ internal class McpCustomerBranch(
      * throttled or not — cannot become an unbounded audit-write amplifier. Every refusal is metered.
      */
     private fun refuse(outcome: Outcome.Refused, subject: String?, method: String, params: JsonNode): Response {
-        deps.metrics.callerIdentityResolved(CallerIdentitySource.RESOLUTION_FAILED)
         val auditable = deps.limiter.shouldAuditThrottle(customerRefusalWindowKey(subject, clientKey))
         if (auditable) log.warnf("customer channel refused %s: %s", McpInputBounds.logSafe(method), outcome.reason)
         if (auditable && method == TOOLS_CALL && !McpInputBounds.containsNul(params)) {
@@ -180,19 +182,20 @@ internal class McpCustomerBranch(
         jwt: JsonWebToken,
         authorization: String?,
         resourceProof: String?,
-        method: String,
         id: JsonNode,
         params: JsonNode,
+        observation: McpRequestObservation,
     ): Response? {
+        val method = observation.method
         // initialize / ping / notifications and unknown methods carry no data: the shared dispatch answers them.
         if (method != TOOLS_LIST && method != TOOLS_CALL) return null
         val startedAt = System.nanoTime()
-        deps.metrics.callerIdentityResolved(CallerIdentitySource.TOKEN)
+        observation.identity(CallerIdentitySource.TOKEN)
         val ctx = outcome.context
         val includeAccountTypes =
             method == TOOLS_CALL && params.path("name").asText() == CustomerReadTools.LIST_ACCOUNTS
         val grants = grantsFor(outcome, jwt, includeAccountTypes)
-        if (method == TOOLS_LIST) return list(ctx, grants, id)
+        if (method == TOOLS_LIST) return list(ctx, grants, id, observation)
         if (McpInputBounds.containsNul(params)) return toolError(id, NOT_PERMITTED)
         val tool = McpInputBounds.echo(params.path("name").asText(""))
         val args = params.path("arguments")
@@ -262,7 +265,7 @@ internal class McpCustomerBranch(
         }
     }
 
-    private fun list(ctx: ConsentContext, grants: Grants, id: JsonNode): Response {
+    private fun list(ctx: ConsentContext, grants: Grants, id: JsonNode, observation: McpRequestObservation): Response {
         val offered = (grants as? Grants.Known)?.let {
             deps.tools.list(it.grants, it.key.connectionId != null)
         }.orEmpty()
@@ -284,6 +287,14 @@ internal class McpCustomerBranch(
                 ),
             )
         }
+        observation.listed(
+            when {
+                grants is Grants.Unknown && grants.decision == UNAVAILABLE ->
+                    McpMetricsPort.ToolsListOutcome.GRANT_UNAVAILABLE
+                offered.isEmpty() -> McpMetricsPort.ToolsListOutcome.GRANT_DENIED
+                else -> McpMetricsPort.ToolsListOutcome.OK
+            },
+        )
         return Response.ok(McpResponse(id = id, result = ToolsListResult(offered))).build()
     }
 

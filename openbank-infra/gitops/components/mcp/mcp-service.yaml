@@ -148,6 +148,9 @@ spec:
               value: "true"
             - name: MCP_CUSTOMER_ALLOWLIST
               value: /mnt/mcp-customer-allowlist/allowlist.yaml
+            # Only enabled, registered short IDs may label metrics. URL-valued IDs stay in the unlisted bucket.
+            - name: MCP_CUSTOMER_CLIENT_ALLOWLIST
+              value: mcp-bank-hosted-chatgpt,mcp-bank-hosted-claude
             - name: MCP_CUSTOMER_SHARED_STORE
               value: valkey
             # Reuse the exchange client registered in the existing customer realm.
