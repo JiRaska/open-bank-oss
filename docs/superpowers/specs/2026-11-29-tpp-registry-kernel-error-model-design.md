@@ -96,7 +96,9 @@ Test-driven delivery starts with failing real-HTTP assertions before production 
   status 404, exact legacy `error="NOT_FOUND"`, exact dynamic message, every typed member,
   `retryable=false`, linked occurrence/correlation/trace identifiers, and a timestamp between
   instants captured immediately before and after the call. Exercise both default `application/json`
-  and opt-in `application/problem+json` content negotiation.
+  and opt-in `application/problem+json` content negotiation. Pin `authz.enforce=false` only in this
+  suite so the blacklist request reaches the business not-found path without an OPA sidecar; RBAC
+  and production authorization configuration remain unchanged.
 - Extend the existing duplicate-registration idempotency IT with the equivalent 409 assertions,
   including timestamp recency and linked identifiers. Assert the typed business code on both the
   initial failure and the retry so the reservation-release contract still proves it reaches the use

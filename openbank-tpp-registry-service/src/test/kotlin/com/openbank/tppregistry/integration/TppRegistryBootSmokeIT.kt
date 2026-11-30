@@ -44,7 +44,10 @@ import java.util.UUID
 class TppRegistryBootSmokeIT {
 
     class InMemoryKafkaResource : QuarkusTestResourceLifecycleManager {
-        override fun start(): Map<String, String> = InMemoryConnector.switchOutgoingChannelsToInMemory("tpp-events-out")
+        // The blacklist endpoint carries @Authorize. Advisory mode isolates its business error
+        // mapping from the absent OPA sidecar; authorization itself is covered by security tests.
+        override fun start(): Map<String, String> =
+            InMemoryConnector.switchOutgoingChannelsToInMemory("tpp-events-out") + mapOf("authz.enforce" to "false")
 
         override fun stop() = InMemoryConnector.clear()
     }

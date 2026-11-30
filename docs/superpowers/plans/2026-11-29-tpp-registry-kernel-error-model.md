@@ -79,7 +79,7 @@ fun `missing TPP preserves the legacy body and adds the typed error contract`() 
 }
 ```
 
-Add a second missing-TPP test with `Accept: application/problem+json, application/json`; assert the selected `application/problem+json` content type and the same identifier relationships. Add a third real-HTTP test for blacklisting a missing TPP and assert its migrated 404 business contract.
+Add a second missing-TPP test with `Accept: application/problem+json, application/json`; assert the selected `application/problem+json` content type and the same identifier relationships. Add a third real-HTTP test for blacklisting a missing TPP and assert its migrated 404 business contract. Pin `authz.enforce=false` in `InMemoryKafkaResource` so the blacklist test measures the business mapper rather than the absence of an OPA sidecar; leave production authorization and RBAC unchanged.
 
 - [ ] **Step 2: Add failing real-HTTP 409 compatibility coverage**
 
