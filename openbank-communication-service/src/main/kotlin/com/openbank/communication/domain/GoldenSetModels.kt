@@ -37,10 +37,11 @@ data class GoldenSetEntry(
     val createdAt: Instant,
 )
 
-class GoldenSetEntryNotFoundException(message: String) : NotFound(
-    clientMessage = message,
-    errorCode = CommunicationErrorCode.COMMUNICATION_GOLDEN_SET_ENTRY_NOT_FOUND,
-    legacyError = message,
-)
+class GoldenSetEntryNotFoundException(message: String) :
+    NotFound(
+        clientMessage = message,
+        errorCode = CommunicationErrorCode.COMMUNICATION_GOLDEN_SET_ENTRY_NOT_FOUND,
+        legacyError = message,
+    )
 
 class GoldenSetEntryValidationException(message: String) : RuntimeException(message)

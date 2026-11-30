@@ -14,7 +14,10 @@ enum class CommunicationErrorCode(override val category: ErrorCategory, override
     COMMUNICATION_STYLE_VERSION_NOT_FOUND(ErrorCategory.NOT_FOUND, "The style version does not exist"),
     COMMUNICATION_STYLE_VERSION_CONFLICT(ErrorCategory.CONFLICT, "The style version conflicts with its current state"),
     COMMUNICATION_PLAYBOOK_VERSION_NOT_FOUND(ErrorCategory.NOT_FOUND, "The playbook version does not exist"),
-    COMMUNICATION_PLAYBOOK_VERSION_CONFLICT(ErrorCategory.CONFLICT, "The playbook version conflicts with its current state"),
+    COMMUNICATION_PLAYBOOK_VERSION_CONFLICT(
+        ErrorCategory.CONFLICT,
+        "The playbook version conflicts with its current state",
+    ),
     COMMUNICATION_GOLDEN_SET_ENTRY_NOT_FOUND(ErrorCategory.NOT_FOUND, "The golden-set entry does not exist"),
     ;
 

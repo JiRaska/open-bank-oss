@@ -61,16 +61,18 @@ data class PublishedPlaybook(
     val publishedAt: Instant,
 )
 
-class PlaybookVersionNotFoundException(message: String) : NotFound(
-    clientMessage = message,
-    errorCode = CommunicationErrorCode.COMMUNICATION_PLAYBOOK_VERSION_NOT_FOUND,
-    legacyError = message,
-)
+class PlaybookVersionNotFoundException(message: String) :
+    NotFound(
+        clientMessage = message,
+        errorCode = CommunicationErrorCode.COMMUNICATION_PLAYBOOK_VERSION_NOT_FOUND,
+        legacyError = message,
+    )
 
-class PlaybookVersionConflictException(message: String) : Conflict(
-    clientMessage = message,
-    errorCode = CommunicationErrorCode.COMMUNICATION_PLAYBOOK_VERSION_CONFLICT,
-    legacyError = message,
-)
+class PlaybookVersionConflictException(message: String) :
+    Conflict(
+        clientMessage = message,
+        errorCode = CommunicationErrorCode.COMMUNICATION_PLAYBOOK_VERSION_CONFLICT,
+        legacyError = message,
+    )
 
 class PlaybookVersionValidationException(message: String) : RuntimeException(message)

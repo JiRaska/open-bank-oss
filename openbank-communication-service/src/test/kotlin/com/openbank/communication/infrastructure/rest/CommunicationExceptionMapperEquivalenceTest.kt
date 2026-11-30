@@ -31,8 +31,7 @@ class CommunicationExceptionMapperEquivalenceTest {
         val message: String,
     )
 
-    @TestFactory
-    fun `legacy and typed representations agree`(): List<DynamicTest> = listOf(
+    private val cases = listOf(
         Case(
             "persona",
             PersonaNotFoundException("persona 'p' not found"),
@@ -87,7 +86,10 @@ class CommunicationExceptionMapperEquivalenceTest {
             "The golden-set entry does not exist",
             "golden-set entry g not found",
         ),
-    ).map { case ->
+    )
+
+    @TestFactory
+    fun `legacy and typed representations agree`(): List<DynamicTest> = cases.map { case ->
         dynamicTest(case.name) {
             val before = Instant.now()
             val response = DomainExceptionMapper().toResponse(case.exception)

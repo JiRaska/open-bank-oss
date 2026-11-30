@@ -85,23 +85,26 @@ enum class PersonaPublishOutcome {
     val isHandedOff: Boolean get() = this == HANDED_TO_TRANSPORT
 }
 
-class PersonaNotFoundException(message: String) : NotFound(
-    clientMessage = message,
-    errorCode = CommunicationErrorCode.COMMUNICATION_PERSONA_NOT_FOUND,
-    legacyError = message,
-)
+class PersonaNotFoundException(message: String) :
+    NotFound(
+        clientMessage = message,
+        errorCode = CommunicationErrorCode.COMMUNICATION_PERSONA_NOT_FOUND,
+        legacyError = message,
+    )
 
-class StyleVersionNotFoundException(message: String) : NotFound(
-    clientMessage = message,
-    errorCode = CommunicationErrorCode.COMMUNICATION_STYLE_VERSION_NOT_FOUND,
-    legacyError = message,
-)
+class StyleVersionNotFoundException(message: String) :
+    NotFound(
+        clientMessage = message,
+        errorCode = CommunicationErrorCode.COMMUNICATION_STYLE_VERSION_NOT_FOUND,
+        legacyError = message,
+    )
 
-class StyleVersionConflictException(message: String) : Conflict(
-    clientMessage = message,
-    errorCode = CommunicationErrorCode.COMMUNICATION_STYLE_VERSION_CONFLICT,
-    legacyError = message,
-)
+class StyleVersionConflictException(message: String) :
+    Conflict(
+        clientMessage = message,
+        errorCode = CommunicationErrorCode.COMMUNICATION_STYLE_VERSION_CONFLICT,
+        legacyError = message,
+    )
 
 class StyleVersionValidationException(message: String) : RuntimeException(message)
 
