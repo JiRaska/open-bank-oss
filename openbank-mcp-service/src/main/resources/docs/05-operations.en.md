@@ -467,6 +467,8 @@ The bank proposal contract continues to validate all business arguments.
 
 To draft a transfer between the customer's own accounts, pass the source and destination account IDs returned by account discovery. The proposal tool returns a pending draft. The customer reviews and signs it in OpenBank.
 
+Account discovery returns the bank's account type only for accounts the customer shared with account details permission. A balance-only share still returns the selector and its allowed balance tool.
+
 ### Independent hosted balance consent
 
 The optional balance-only lifecycle records one 90-day deadline on activation after

@@ -90,7 +90,8 @@ class CustomerReadTools @Inject constructor(
         Tool(
             ToolDefinition(
                 name = LIST_ACCOUNTS,
-                description = "List the account IDs shared with this assistant. Call this before asking for a balance.",
+                description = "List the account IDs shared with this assistant and their types where permitted. " +
+                    "Call this before reading a balance or selecting accounts for a transfer.",
                 inputSchema = schema(emptyMap(), emptyList()),
                 service = "openbank-delegation-service",
             ),
@@ -390,7 +391,9 @@ private fun accountSelectors(
     val root = mapper.createObjectNode()
     val accounts = root.putArray("accounts")
     detailed.forEach { grant ->
-        val names = accounts.addObject().put(ACCOUNT_ID, grant.accountId.toString()).putArray("tools")
+        val account = accounts.addObject().put(ACCOUNT_ID, grant.accountId.toString())
+        grant.accountType?.let { account.put("accountType", it) }
+        val names = account.putArray("tools")
         availableTools(grant).filterNot { it == CustomerReadTools.LIST_ACCOUNTS }.forEach(names::add)
     }
     balanceOnly.distinctBy { it.accountId }.forEach { grant ->
