@@ -6,6 +6,23 @@
   "statements": [
     {
       "vulnerability": {
+        "name": "CVE-2025-14969"
+      },
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_present",
+      "impact_statement": "Verified for finrep-service, not inherited: `./gradlew :openbank-finrep-service:dependencies --configuration runtimeClasspath` (run 2026-11-30 against origin/main b5d33973221538c07b489180909728602b5d2c11) resolves org.hibernate.reactive:hibernate-reactive-core to 3.4.2.Final. The resolved jar's SHA-256 is 7e7443b2b5313b043af3d9448499f44059fa77729ddb9e369c4a2b9a9cea075c, exactly the value pinned in gradle/verification-metadata.xml. Re-running `javap -p -c` on those bytes shows the effects of upstream fix cd7f104e10de918004707ca0e26e3840976f780a: SqlClientConnection.close() invokes validateNoTransactionInProgressOnClose(), the class carries the post-fix 'private boolean closed' field, and Log declares liveTransactionDetectedOnClose(). Both controls were re-run for this statement on 2026-11-30: the fix markers are absent from 4.2.0.Final and present in 4.2.1.Final, so the probe discriminates unfixed from fixed bytecode. The advisory's single-interval range (< 4.2.1) spans parallel release lines; the vulnerable close implementation is not present in the artifact finrep-service resolves. This statement covers the resolved runtime classpath, not an independently verified deployed image.",
+      "timestamp": "2026-11-30T20:45:04Z",
+      "products": [
+        {
+          "@id": "pkg:maven/org.hibernate.reactive/hibernate-reactive-core@3.4.2.Final?type=jar"
+        },
+        {
+          "@id": "pkg:maven/org.hibernate.reactive/hibernate-reactive-core@3.4.2.Final"
+        }
+      ]
+    },
+    {
+      "vulnerability": {
         "name": "CVE-2026-33818"
       },
       "status": "not_affected",
