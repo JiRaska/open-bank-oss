@@ -511,6 +511,13 @@ The committed public keys are disposable references whose private halves were di
 Controlled activation requires vendor-specific bank-held keys, the vendor-facing adapter,
 a reviewed site-specific admission change, and actual read and revocation evidence.
 
+The ChatGPT bank adapter declares the hosted proposal scope opt-in. The realm reference
+registration remains disabled. For an already initialized sandbox, reconcile the
+`openbank.mcp.hosted-proposal` attribute on only the exact ChatGPT bank adapter through the
+supported realm administration interface. Preserve its existing client fields, keys and
+authentication policy. Read back the attribute and verify the exact optional scope is still
+registered before running a new mobile consent flow. Remove the attribute to disable this lane.
+
 ### Absolute hosted MCP balance consent
 
 The customer's connection authorizes balance reads for exactly 90 days after approval. The two bank
