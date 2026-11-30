@@ -389,7 +389,9 @@ job_log() { # job_log <job_id>  -> the log on stdout
     [ "$(wc -l < "${LOG_CACHE_DIR}/reads")" -le "${LOG_READ_CAP}" ] || return 1
   fi
   local log
-  log="$(gh_ api "repos/${GITHUB_REPOSITORY}/actions/jobs/$1/logs" 2>/dev/null)" || return 1
+  # Recent gh rejects ANSI in job logs by default. Keep raw bytes inside the
+  # cached classifier input, never displayed as terminal output.
+  log="$(gh_ api --allow-escape-sequences "repos/${GITHUB_REPOSITORY}/actions/jobs/$1/logs" 2>/dev/null)" || return 1
   if [ -n "${LOG_CACHE_DIR:-}" ]; then printf '%s\n' "${log}" > "${f}"; fi
   printf '%s\n' "${log}"
 }
@@ -757,6 +759,11 @@ fi
 echo "$position" > "${CALL_LOG}.position"
 [ -n "${line}" ] || { echo "stub: no scripted answer for call ${n}: $*" >&2; exit 99; }
 out="${line#*|}"
+# Model the transport guard for logs containing terminal escape sequences.
+if [[ "$*" == *'/actions/jobs/'*'/logs' && " $* " != *' --allow-escape-sequences '* ]]; then
+  echo 'the response contains terminal escape sequences' >&2
+  exit 1
+fi
 case "${out}" in
   @raw:*) cat "${FIXTURE_DIR}/${out#@raw:}.json"; exit "${line%%|*}" ;;
   @*) if [[ "$*" == *'/attempts/1/jobs?'* ]]; then

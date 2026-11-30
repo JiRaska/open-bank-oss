@@ -9,9 +9,8 @@
 // read any series). No party, grant or key is a label on those series, so nothing here can name a
 // customer; per-party history is the warehouse's job (ADR-0384 D3), not this route's.
 //
-// Absence is reported as null, NEVER 0. Until the ADR-0383 customer path exists the customer
-// series do not exist, and "0 customer calls" would read as "the channel is open and idle" when
-// the truth is "nothing has measured it yet". Same rule as security/kpis/metrics.
+// An empty vector means the metric has no samples for the query. A failed query is reported
+// separately, and a genuine zero remains a measured value.
 
 import { NextResponse } from 'next/server'
 import { auth } from '@/auth'
@@ -34,6 +33,8 @@ const QUERIES = {
   customerCalls: 'sum(increase(openbank_mcp_tool_calls_total{channel="customer",synthetic="false"}[1h]))',
   syntheticCalls: 'sum(increase(openbank_mcp_tool_calls_total{channel="customer",synthetic="true"}[1h]))',
   agentCalls: 'sum(increase(openbank_mcp_tool_calls_total{channel=~"agent|operator"}[1h]))',
+  successfulBalanceReads: 'sum(increase(openbank_mcp_tool_calls_total{channel="customer",synthetic="false",tool="get_balance",result="SUCCESS"}[1h]))',
+  successfulDraftRequests: 'sum(increase(openbank_mcp_tool_calls_total{channel="customer",synthetic="false",tool="propose_payment",result="SUCCESS"}[1h]))',
   rejectsByLayer: 'sum by (layer) (increase(openbank_mcp_customer_rejected_total{synthetic="false"}[1h]))',
   firingAlerts: 'count by (alertname) (ALERTS{alertstate="firing",alertname=~"McpCustomer.*"})',
 } as const
@@ -49,8 +50,13 @@ async function query(base: string, q: string): Promise<PromVector | null> {
     })
     if (!res.ok) return null
     const body = (await res.json()) as { status?: string; data?: { resultType?: string; result?: PromVector } }
-    if (body.status !== 'success' || body.data?.resultType !== 'vector') return null
-    return body.data.result ?? []
+    if (body.status !== 'success' || body.data?.resultType !== 'vector' || !Array.isArray(body.data.result)) return null
+    const result = body.data.result
+    if (result.some(sample => !sample?.metric || !Array.isArray(sample.value) ||
+      typeof sample.value[1] !== 'string' || sample.value[1].trim() === '' || !Number.isFinite(Number(sample.value[1])))) {
+      return null
+    }
+    return result
   } catch {
     return null
   }
@@ -74,16 +80,28 @@ export async function GET() {
   }
 
   const base = prometheusBase()
-  const [customer, synthetic, agent, rejects, alerts] = await Promise.all([
+  const [customer, synthetic, agent, balance, drafts, rejects, alerts] = await Promise.all([
     query(base, QUERIES.customerCalls),
     query(base, QUERIES.syntheticCalls),
     query(base, QUERIES.agentCalls),
+    query(base, QUERIES.successfulBalanceReads),
+    query(base, QUERIES.successfulDraftRequests),
     query(base, QUERIES.rejectsByLayer),
     query(base, QUERIES.firingAlerts),
   ])
 
-  // Prometheus itself unreachable: every query failed. Distinct from "reachable, no series".
-  if ([customer, synthetic, agent, rejects, alerts].every(r => r === null)) {
+  const vectors = {
+    customerCalls: customer,
+    syntheticCalls: synthetic,
+    agentCalls: agent,
+    successfulBalanceReads: balance,
+    successfulDraftRequests: drafts,
+    rejectsByLayer: rejects,
+    firingAlerts: alerts,
+  }
+  const unavailableMetrics = Object.entries(vectors).filter(([, samples]) => samples === null).map(([metric]) => metric)
+
+  if (unavailableMetrics.length === Object.keys(vectors).length) {
     return NextResponse.json({ state: 'unavailable' })
   }
 
@@ -99,7 +117,10 @@ export async function GET() {
     customerCalls: scalar(customer),
     syntheticCalls: scalar(synthetic),
     agentCalls: scalar(agent),
-    // null = no customer refusal series exists yet; {} would wrongly read as "none refused".
+    successfulBalanceReads: scalar(balance),
+    successfulDraftRequests: scalar(drafts),
+    unavailableMetrics,
+    // An empty vector means no layer series supplied samples for the window.
     rejectsByLayer: rejects && rejects.length > 0 ? rejectsByLayer : null,
     // null = the ALERTS query failed: "unknown", which must not render as "none firing".
     firingAlerts: alerts === null ? null : alerts.map(a => a.metric.alertname).filter(Boolean).sort(),

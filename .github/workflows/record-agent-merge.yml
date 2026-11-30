@@ -40,6 +40,8 @@ name: Record agent PR merge
 on:
   pull_request:
     types: [closed]
+    # Live agent PRs target main only. Historical qualification replay remains available
+    # through the owner-only workflow_dispatch recorder path.
     branches: [main]
   workflow_dispatch:
     inputs:

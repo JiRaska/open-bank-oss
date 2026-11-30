@@ -9,7 +9,7 @@ metadata:
     app.kubernetes.io/name: onboarding-service
     app.kubernetes.io/part-of: onboarding
   annotations:
-    openbank.tech/policy-checksum: "4602e7956b3f1e7a"
+    openbank.tech/policy-checksum: "46d1a1fe387f9221"
 data:
   rest.rego: |
     # SPDX-License-Identifier: Apache-2.0
@@ -1626,7 +1626,6 @@ data:
           - github-pr
           base_refs:
           - main
-          - qualification/flaky-test-hunter
         deny:
         - tier: write
           resources:

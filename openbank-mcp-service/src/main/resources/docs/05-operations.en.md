@@ -36,8 +36,11 @@ change or payment execution is part of this ownership correction.
 
 ## Tool-result sanitisation (ADR-0383 D7)
 
-Every tool result passes three steps in `McpToolRegistry.call`, in this order: `McpPiiMasker`
-(field-name and whole-value masking), `McpToolResultSanitiser` (D7), then `McpUntrustedData.wrap`.
+Staff tool results and customer balance and transaction reads pass through `McpPiiMasker`
+(field-name and whole-value masking), `McpToolResultSanitiser` (D7), and finally `McpUntrustedData.wrap`.
+For example, transaction categories use a single space between words, while numeric amounts retain
+their JSON type. Customer account discovery projects identifiers according to the account grant.
+Draft payment receipts keep the full instructions for reviewing and signing in OpenBank.
 The sanitiser walks every string value and every object key in the result. A key the sanitiser had
 to change is dropped when its cleaned form names another entry, so it can never shadow one. It does not use a list
 of free-text field names, so a field a new tool adds is covered without an edit here. For each
@@ -81,7 +84,7 @@ no shape to match on.
 
 ## Account handles for tool chaining (#16678)
 
-Tool results mask every IBAN to its last four characters (ADR-0383 D7), so a model cannot pass an
+Staff tool results mask every IBAN to its last four characters (ADR-0383 D7), so a model cannot pass an
 IBAN from `list_accounts` back as `accountId`. Every result object with an `iban` therefore also
 carries `accountRef`: `acr_` followed by an unpadded base64url HMAC-SHA256 over the caller scope
 (`agentId`, `consentId`, session `sid`) and the IBAN. The ref is attached after the masker and
@@ -397,6 +400,9 @@ The adapter serves `/customer/hosted-mcp` and publishes its own authorization-se
 PAR transaction for the registered client and returns through the existing native approval flow.
 The issued session exposes account listing and balance reads. The bank token remains in encrypted
 OpenBao-backed custody and the balance call uses the existing customer authorization boundary.
+The adapter independently verifies the RS256 access token against the approved public keys.
+Keycloak owns the online refresh credential and validates it at refresh. The adapter stores it
+opaque in encrypted custody and takes its expiration from the authenticated token response.
 
 Hosted OAuth starts disabled. To activate it in the shared sandbox, configure the customer channel,
 its shared replay store and the approved projected site file. The site file selects explicit public
@@ -414,6 +420,9 @@ configuration.
 
 Verify gateway access logs with a synthetic query marker before enabling real authorization.
 Application events report the vendor and a derived correlation value for the PAR and callback stages.
+Hosted MCP advertises tools only. Requests for unimplemented methods return JSON-RPC
+`Method not found` after grant admission. Out-of-scope tool calls return HTTP 403. The
+application records a fixed refusal category and omits request IDs, methods and arguments.
 Confirm both ChatGPT and Claude can display the bank approval, return to the original session,
 list the test account, read its known balance after token renewal, and lose access after revocation.
 To roll back, disable hosted OAuth and revoke the hosted test grants through the supported
@@ -430,3 +439,52 @@ Before rolling back to an older release, remove the scoped site registration. Th
 `scoped_client_id` database field remains in place. Tokens issued for the scoped client use a
 separate format that the older runtime refuses. Re-enable the same registration to preserve its
 unexpired sessions, or revoke the associated connections before changing the registration.
+
+
+### Balance-only account selection
+
+For a bound connection with balance permission, `list_accounts` returns the approved account IDs that
+`get_balance` accepts. A balance-only grant exposes only that ID and the available balance tool.
+The list neither reads account details nor requests a downstream token. The PDP authorizes the balance
+selector separately from account-detail listing. Each balance read still requires its own active grant.
+
+### Hosted proposal scope
+
+The hosted facade defaults to balance-only. The proposal feature can advertise
+`mcp:payment:propose` only when explicitly enabled and the bank-owned clients support the
+matching optional scope. Protected-resource discovery and the initial HTTP OAuth challenge advertise both
+scopes when proposals are enabled. The challenge advertises only the balance scope when proposals are
+disabled. A read-only
+token that attempts a proposal receives an insufficient-scope challenge. Enabling it requires the
+mobile consent journey and the internal proposal store controls. The outer authorization must explicitly request the new scope and
+the activated bank grant must already permit proposals on a selected account. Existing
+families retain balance permission only. Refresh never adds a scope. The facade never
+exposes approval or execution.
+
+Keycloak also requires the bank-owned ChatGPT client to opt in to the optional proposal scope.
+Existing realms receive that per-client change through Keycloak administration. Follow the
+Keycloak operations guide to retain the client's existing authentication and mobile consent controls.
+
+Draft creation uses a separate machine-only store route keyed by the exact active bank connection.
+Approval of the resulting proposal requires the customer signature in the bank app.
+
+When ChatGPT includes its connector selection field (`link_id`) in the hosted proposal call, the
+facade discards it before forwarding. The access token determines the bank connection and scope.
+The bank proposal contract continues to validate all business arguments.
+
+To draft a transfer between the customer's own accounts, pass the source and destination account IDs returned by account discovery. The proposal tool returns a pending draft. The customer reviews and signs it in OpenBank.
+
+Account discovery returns the bank's account type only for accounts the customer shared with account details permission. A balance-only share still returns the selector and its allowed balance tool. A verified IBAN and its BBAN are included only in account discovery under that same explicit consent.
+
+### Independent hosted balance consent
+
+The optional balance-only lifecycle records one 90-day deadline on activation after
+mobile SCA. It uses a separate bank-only refresh grant and does not depend on the
+ordinary customer session. Connect and refresh verify the same signed bank identity,
+connection, proof key and deadline. Revocation in OpenBank ends access immediately.
+
+Keep the MCP, Delegation and Keycloak switches off until compatible services and the
+mobile consent disclosure have been verified. Existing connections retain the lifetime
+they were issued with. A new mobile approval is needed to obtain the independent
+lifetime. For rollback, revoke independent grant families through the existing
+connection revocation path before restoring older service code.

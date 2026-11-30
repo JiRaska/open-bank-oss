@@ -637,3 +637,32 @@ customer grant.
 ## Native MCP authorization handoff
 
 The private HTTPS listener admits only Customer Edge workload pods for the new app-facing authority calls. Keycloak and Customer Edge use distinct staff identities. Delegation stores the hash of a short-lived handoff and binds it to the exact guarded OAuth request and browser session. Claim and request registration commit together. A native proof must match the authenticated customer and the frozen account selection. The issuer consumes the evidence once and separately requires SCA before any OAuth code is released. A rollback disables native handoff and removes the additional Edge peer from the private listener.
+
+### Hosted MCP proposal admission
+
+In account selection, the bank-hosted ChatGPT and Claude client IDs require the explicit
+`mcp:payment:propose` authorization scope before Delegation stores any proposal capability.
+A DPoP thumbprint binds the OAuth request to its key. Hosted clients also use DPoP, so the
+thumbprint cannot substitute for proposal consent. Delegation checks the stored OAuth context
+before ownership checks or writes, and Keycloak independently checks the selected capabilities
+against that context before attesting the selection.
+
+The hosted create route is restricted to the same verified MCP service principal as the DPoP
+create route. A separate request shape requires an exact connection ID and carries no DPoP
+thumbprint. Delegation resolves the active hosted grant by party, bank client, connection and
+debtor account. It requires the original request's `mcp:payment:propose` scope, current
+ownership and the explicit account capability, including before returning a cached write response. The insert locks the grant against
+revocation. The resulting proposal remains PENDING and retains the existing in-app decision and
+execution boundaries.
+
+### Own-account assistant drafts
+
+An assistant may save a pending transfer only through the machine-authenticated proposal endpoint, using a live connection with proposal permission on the source account. Delegation checks current ownership of both accounts on creation and idempotent replay. The immutable v2 instruction binds both account IDs, amount, currency, party and proposal ID. Only the native customer approval route can consume a matching device-signed challenge. Customer Edge rechecks ownership before consuming the challenge and uses the proposal ID to deduplicate execution.
+
+### Account type for assistant discovery
+
+The resolver reads the account only when MCP explicitly requests its type or identifiers and the active grant includes account details. It verifies the account ID and owner and returns an allowlisted personal account type. When identifiers were requested, it validates the authoritative IBAN and derives its BBAN using the shared account-number model. It omits details for a mismatched or unavailable record. A malformed IBAN yields no identifiers. Labels, owners and other account fields are excluded.
+
+## Independent hosted MCP balance consent
+
+The bank issuer binds refresh to the original hosted connector, customer subject and proof-of-possession key. Refresh is available only for an active, app-approved connection and preserves the original absolute expiry. Delegation stores only the refresh credential digest and rotates it atomically under the same row lock used by connection revocation. The absolute lifetime and revocation check apply independently of the ordinary banking session. Disable independent consent and revoke affected grants before rolling back to the previous issuer.

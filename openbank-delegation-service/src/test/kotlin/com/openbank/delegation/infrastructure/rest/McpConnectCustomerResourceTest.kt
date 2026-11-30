@@ -62,6 +62,30 @@ class McpConnectCustomerResourceTest {
     }
 
     @Test
+    fun `hosted selection requires explicit proposal scope before checking ownership`() {
+        val input = McpConnectCustomerResource.Selection(
+            listOf(McpConnectRequestStore.AccountSelection(account, setOf("ACCOUNT_PROPOSE_PAYMENT"))),
+        )
+        for (clientId in listOf("mcp-bank-hosted-chatgpt", "mcp-bank-hosted-claude")) {
+            pendingReview(clientId = clientId)
+            assertThatThrownBy { runBlocking { resource().selectWithHosted(party, reference, input) } }
+                .isInstanceOf(IllegalArgumentException::class.java)
+                .hasMessage("hosted connection did not request payment proposal permission")
+        }
+        coVerify(exactly = 0) { ownership.verifyOwnership(any(), any(), any()) }
+        coVerify(exactly = 0) { store.select(any(), any(), any()) }
+
+        coEvery { ownership.verifyOwnership(party, DelegationResourceType.ACCOUNT, account) } returns
+            OwnershipVerdict.OWNED
+        coEvery { store.select(party, reference, any()) } returns true
+        pendingReview(scopes = setOf("openid", "mcp:payment:propose"), clientId = "mcp-bank-hosted-chatgpt")
+        runBlocking { resource().selectWithHosted(party, reference, input) }
+        pendingReview()
+        runBlocking { resource().selectWithHosted(party, reference, input) }
+        coVerify(exactly = 2) { store.select(party, reference, any()) }
+    }
+
+    @Test
     fun `null registration scope is rejected before creating the storage model`() {
         val registration = McpConnectIssuerResource.Registration(
             reference,
@@ -89,15 +113,19 @@ class McpConnectCustomerResourceTest {
             .isInstanceOf(NotFoundException::class.java)
     }
 
-    private fun pendingReview() {
+    private fun pendingReview(
+        thumbprint: String? = "A".repeat(43),
+        scopes: Set<String> = setOf("openid"),
+        clientId: String = "mcp-local-reference",
+    ) {
         val request = McpConnectRequestStore.Request(
             reference,
             party,
-            "mcp-local-reference",
-            "A".repeat(43),
+            clientId,
+            thumbprint,
             "example.test",
             "https://example.test/customer/mcp",
-            setOf("openid"),
+            scopes,
             OffsetDateTime.now().plusMinutes(1),
         )
         coEvery { store.findForParty(party, reference) } returns

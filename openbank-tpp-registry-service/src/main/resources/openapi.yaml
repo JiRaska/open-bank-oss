@@ -3,7 +3,8 @@
 openapi: 3.1.0
 info:
   title: TPP Registry Service API
-  version: 1.2.0
+  # 1.2.0 -> 1.3.0 (ADR-0326 phase b): additive typed members on legacy business error bodies.
+  version: 1.3.0
   description: Third Party Provider registry — registration, authorization checks, EBA sync, blacklisting.
   license:
     name: Apache-2.0
@@ -56,7 +57,13 @@ paths:
         '201':
           description: TPP registered
         '409':
-          $ref: '#/components/responses/IdempotencyConflict'
+          description: >-
+            Duplicate TPP registration (TPP_ALREADY_EXISTS) or an Idempotency-Key conflict
+            (IDEMPOTENCY_KEY_REUSED or IDEMPOTENCY_REQUEST_IN_PROGRESS).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TppRegistrationConflict'
     get:
       tags: [TPP Registry]
       summary: List registered TPPs
@@ -106,6 +113,8 @@ paths:
       responses:
         '200':
           description: TPP blacklisted
+        '404':
+          $ref: '#/components/responses/NotFound'
         '409':
           $ref: '#/components/responses/IdempotencyConflict'
 
@@ -145,11 +154,11 @@ components:
 
   responses:
     NotFound:
-      description: Not found
+      description: TPP not found
       content:
         application/json:
           schema:
-            $ref: '#/components/schemas/ApiError'
+            $ref: '#/components/schemas/TppRegistryError'
     IdempotencyConflict:
       description: >-
         Idempotency-Key conflict: either IDEMPOTENCY_KEY_REUSED (the key was already used for a
@@ -170,6 +179,70 @@ components:
             $ref: '#/components/schemas/ApiError'
 
   schemas:
+    TppRegistryError:
+      type: object
+      properties:
+        error: {type: string}
+        type: {type: string}
+        title: {type: string}
+        status: {type: integer, format: int32}
+        detail: {type: string}
+        instance: {type: string}
+        code: {type: string, minLength: 1, maxLength: 64}
+        correlationId: {type: string}
+        retryable: {type: boolean}
+        traceId: {type: string}
+        message: {type: string}
+        timestamp: {type: string, format: date-time}
+      required: [error, message]
+
+    TppRegistrationConflict:
+      description: >-
+        Duplicate-registration problem detail or idempotency ApiError. The closed code vocabulary
+        selects the variant: TPP_ALREADY_EXISTS requires the RFC 9457 and legacy members; the two
+        idempotency codes carry only the canonical ApiError members.
+      type: object
+      required: [code, message, status, traceId, timestamp]
+      properties:
+        error: {type: string}
+        type: {type: string}
+        title: {type: string}
+        status: {type: integer, format: int32, const: 409}
+        detail: {type: string}
+        instance: {type: string}
+        code:
+          type: string
+          enum: [TPP_ALREADY_EXISTS, IDEMPOTENCY_KEY_REUSED, IDEMPOTENCY_REQUEST_IN_PROGRESS]
+        correlationId: {type: string}
+        retryable: {type: boolean}
+        traceId: {type: string, minLength: 1}
+        message: {type: string, minLength: 1}
+        timestamp: {type: string, format: date-time}
+      allOf:
+        - if:
+            required: [code]
+            properties:
+              code: {const: TPP_ALREADY_EXISTS}
+          then:
+            required: [error, type, title, detail, instance, correlationId, retryable]
+            properties:
+              error: {const: CONFLICT}
+              type: {const: urn:openbank:error:tpp-already-exists}
+              title: {const: The third party provider is already registered}
+              detail: {type: string, minLength: 1}
+              instance: {type: string, minLength: 1}
+              correlationId: {type: string, minLength: 1}
+              retryable: {const: false}
+          else:
+            properties:
+              error: {type: 'null'}
+              type: {type: 'null'}
+              title: {type: 'null'}
+              detail: {type: 'null'}
+              instance: {type: 'null'}
+              correlationId: {type: 'null'}
+              retryable: {type: 'null'}
+
     RegisterTppRequest:
       type: object
       required: [tppId, name, permissions, eidasCertFingerprint]

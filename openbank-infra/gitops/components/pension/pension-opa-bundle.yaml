@@ -9,7 +9,7 @@ metadata:
     app.kubernetes.io/name: pension-service
     app.kubernetes.io/part-of: pension
   annotations:
-    openbank.tech/policy-checksum: "a7e7e4f27bb77490"
+    openbank.tech/policy-checksum: "3611281756a5be4d"
 data:
   rest.rego: |
     # SPDX-License-Identifier: Apache-2.0
@@ -1889,7 +1889,6 @@ data:
           - github-pr
           base_refs:
           - main
-          - qualification/flaky-test-hunter
         deny:
         - tier: write
           resources:

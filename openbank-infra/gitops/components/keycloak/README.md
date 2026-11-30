@@ -502,6 +502,32 @@ assistant in the native handoff and stays bound to the grant and session. Each r
 requires authenticated PAR, S256 PKCE and verified DPoP. The native app verifies the passkey and
 obtains separate strong customer authentication before activation.
 
+The native authorization can defer browser passkey enrollment for this transaction after
+the verified app handoff and independent SCA have staged the same context. The required
+enrollment stays on the account for browser sign-in. Explicit browser enrollment, other
+required account actions, and other clients continue through the normal Keycloak checks.
+
 The committed public keys are disposable references whose private halves were discarded.
 Controlled activation requires vendor-specific bank-held keys, the vendor-facing adapter,
 a reviewed site-specific admission change, and actual read and revocation evidence.
+
+The ChatGPT bank adapter declares the hosted proposal scope opt-in. The realm reference
+registration remains disabled. For an already initialized sandbox, reconcile the
+`openbank.mcp.hosted-proposal` attribute on only the exact ChatGPT bank adapter through the
+supported realm administration interface. Preserve its existing client fields, keys and
+authentication policy. Read back the attribute and verify the exact optional scope is still
+registered before running a new mobile consent flow. Remove the attribute to disable this lane.
+
+### Absolute hosted MCP balance consent
+
+The customer's connection authorizes balance reads for exactly 90 days after approval. The two bank
+adapter clients can request the optional internal `mcp:hosted:read:90d` scope. The bank verifies the
+existing private-key client authentication, PAR, PKCE and DPoP binding, and waits for native passkey
+verification and a separate SCA approval. Ordinary customer sessions keep their current lifetime.
+
+Keep `MCP_HOSTED_ABSOLUTE_LIFETIME_ENABLED` and the matching Delegation and MCP client flags
+off until the separately reviewed issuer image, V44 and Delegation policy are live and the mobile
+review displays the duration. Reconcile the canonical optional scope on the two bank adapter
+clients in the existing customer realm and update the realm import through the standard runbook.
+Verify the ordinary connection path, exact signed 90-day receipt, refresh after ordinary logout and
+refusal after customer revocation before enabling a cohort. Activate the bank PAR opt-in last.

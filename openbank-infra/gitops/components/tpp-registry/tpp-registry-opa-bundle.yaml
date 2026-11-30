@@ -9,7 +9,7 @@ metadata:
     app.kubernetes.io/name: tpp-registry-service
     app.kubernetes.io/part-of: tpp-registry
   annotations:
-    openbank.tech/policy-checksum: "a82a95603304ec5b"
+    openbank.tech/policy-checksum: "052ae116e467798e"
 data:
   rest.rego: |
     # SPDX-License-Identifier: Apache-2.0
@@ -1625,7 +1625,6 @@ data:
           - github-pr
           base_refs:
           - main
-          - qualification/flaky-test-hunter
         deny:
         - tier: write
           resources:

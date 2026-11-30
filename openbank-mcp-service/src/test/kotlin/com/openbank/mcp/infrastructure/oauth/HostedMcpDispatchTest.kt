@@ -2,6 +2,7 @@
 // Copyright (c) OpenBank contributors. Licensed under the GNU Affero General Public License v3.0 only.
 package com.openbank.mcp.infrastructure.oauth
 
+import com.fasterxml.jackson.databind.JsonNode
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.mcp.infrastructure.oauth.HostedMcpDispatch.Outcome
 import com.openbank.mcp.infrastructure.oauth.HostedOAuthAdmission.Vendor
@@ -39,7 +40,7 @@ class HostedMcpDispatchTest {
             )
             HostedBankMcpUpstream.Reply(200, body)
         }
-        val dispatch = HostedMcpDispatch(grants, bankAccess, upstream)
+        val dispatch = HostedMcpDispatch(mapper, grants, bankAccess, upstream)
         val list = mapper.readTree("""{"jsonrpc":"2.0","id":1,"method":"tools/list"}""")
         val forbidden = mapper.readTree(
             """{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"propose_payment"}}""",
@@ -47,6 +48,16 @@ class HostedMcpDispatchTest {
         assertThat(dispatch.dispatch("revoked", list)).isEqualTo(Outcome.Refused.INVALID_TOKEN)
         assertThat(dispatch.dispatch("bank-expired", list)).isEqualTo(Outcome.Refused.INVALID_TOKEN)
         assertThat(dispatch.dispatch("active", forbidden)).isEqualTo(Outcome.Refused.OUTSIDE_SCOPE)
+        val resource = mapper.readTree("""{"jsonrpc":"2.0","id":"discovery","method":"resources/list"}""")
+        assertThat(dispatch.dispatch("revoked", resource)).isEqualTo(Outcome.Refused.INVALID_TOKEN)
+        val unsupported = dispatch.dispatch("active", resource) as Outcome.Unsupported
+        assertThat(unsupported.id.textValue()).isEqualTo("discovery")
+        val invalidId = mapper.readTree("""{"jsonrpc":"2.0","id":{},"method":"resources/list"}""")
+        assertThat(dispatch.dispatch("active", invalidId)).isEqualTo(Outcome.Refused.INVALID_REQUEST)
+        val invalidParams = mapper.readTree("""{"jsonrpc":"2.0","id":1,"method":"resources/list","params":"invalid"}""")
+        assertThat(dispatch.dispatch("active", invalidParams)).isEqualTo(Outcome.Refused.INVALID_REQUEST)
+        val notification = mapper.readTree("""{"jsonrpc":"2.0","method":"notifications/cancelled"}""")
+        assertThat(dispatch.dispatch("active", notification)).isEqualTo(Outcome.NotificationAccepted)
         assertThat(upstreamCalls).isZero()
 
         val response = dispatch.dispatch("active", list, "2025-03-26") as Outcome.Forwarded
@@ -54,4 +65,136 @@ class HostedMcpDispatchTest {
         assertThat(names).containsExactly("list_accounts", "get_balance")
         assertThat(upstreamCalls).isEqualTo(1)
     }
+
+    @Test
+    fun `proposal forwarding and visibility require both active scope and local feature`(): Unit = runBlocking {
+        val mapper = ObjectMapper()
+        val vendor = Vendor.CHATGPT
+        val read = PgHostedVendorGrants.Identity(vendor, UUID.randomUUID())
+        val enhanced = PgHostedVendorGrants.Identity(
+            vendor,
+            UUID.randomUUID(),
+            scope = HostedOAuthAdmission.Scope.BALANCE_AND_PROPOSAL,
+        )
+        val grants = mockk<HostedVendorGrants>()
+        coEvery { grants.admit("read") } returns read
+        coEvery { grants.admit("enhanced") } returns enhanced
+        val bankAccess = mockk<HostedBankAccess>()
+        val tokens = mockk<HostedBankJwtVerifier.OwnedTokens>()
+        every { tokens.access } returns "bank-access-fixture"
+        coEvery { bankAccess.load(vendor, any()) } returns tokens
+        val calls = mutableListOf<String>()
+        val upstream = HostedBankMcpUpstream { _, _, request, _ ->
+            calls += request.path("method").asText()
+            val data = """
+                {"result":{"tools":[{"name":"get_balance"},{"name":"propose_payment"},{"name":"execute_payment"}]}}
+            """.trimIndent()
+            HostedBankMcpUpstream.Reply(200, mapper.readTree(data))
+        }
+        val disabled = HostedMcpDispatch(mapper, grants, bankAccess, upstream)
+        val enabled = HostedMcpDispatch(mapper, grants, bankAccess, upstream, proposalsEnabled = true)
+        val propose = mapper.readTree(
+            """{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"propose_payment"}}""",
+        )
+        assertThat(disabled.dispatch("enhanced", propose)).isEqualTo(Outcome.Refused.OUTSIDE_SCOPE)
+        assertThat(enabled.dispatch("read", propose)).isInstanceOf(Outcome.ProposalScopeRequired::class.java)
+        assertThat(calls).isEmpty()
+        assertThat(enabled.dispatch("enhanced", propose)).isInstanceOf(Outcome.Forwarded::class.java)
+        val list = mapper.readTree("""{"jsonrpc":"2.0","id":1,"method":"tools/list"}""")
+        val projected = enabled.dispatch("enhanced", list) as Outcome.Forwarded
+        val names = projected.reply.body!!.path("result").path("tools").map { it.path("name").asText() }
+        assertThat(names).containsExactly("get_balance", "propose_payment")
+        val readCatalogue = enabled.dispatch("read", list) as Outcome.Forwarded
+        val readOffer = readCatalogue.reply.body!!.path("result").path("tools").last()
+        assertThat(readOffer.path("name").asText()).isEqualTo("propose_payment")
+        assertThat(readOffer.path("inputSchema").path("properties").has("debtorAccountId")).isTrue()
+        assertThat(readOffer.path("securitySchemes")).isEqualTo(readOffer.path("_meta").path("securitySchemes"))
+        assertThat(readOffer.path("securitySchemes")[0].path("scopes").map { it.asText() })
+            .containsExactly("mcp:balance:read", "mcp:payment:propose")
+    }
+
+    @Test
+    fun `only the hosted ChatGPT proposal drops valid platform routing metadata`(): Unit = runBlocking {
+        val mapper = ObjectMapper()
+        val grant = PgHostedVendorGrants.Identity(
+            Vendor.CHATGPT,
+            UUID.randomUUID(),
+            scope = HostedOAuthAdmission.Scope.BALANCE_AND_PROPOSAL,
+        )
+        val claude = PgHostedVendorGrants.Identity(Vendor.CLAUDE, grant.connectionId, scope = grant.scope)
+        val grants = mockk<HostedVendorGrants>()
+        coEvery { grants.admit("chatgpt") } returns grant
+        coEvery { grants.admit("claude") } returns claude
+        val bankAccess = mockk<HostedBankAccess>()
+        val tokens = mockk<HostedBankJwtVerifier.OwnedTokens>()
+        every { tokens.access } returns "bank-access-fixture"
+        coEvery { bankAccess.load(any(), grant.connectionId) } returns tokens
+        val calls = mutableListOf<JsonNode>()
+        val upstream = HostedBankMcpUpstream { _, _, request, _ ->
+            calls.add(request)
+            HostedBankMcpUpstream.Reply(200, null)
+        }
+        val dispatch = HostedMcpDispatch(mapper, grants, bankAccess, upstream, proposalsEnabled = true)
+        val proposal = proposalRequest(mapper, "propose_payment", "\"test-link\"")
+        val expected = mapper.readTree("""{"amount":"1.00","unknownBusinessField":"left for the bank"}""")
+        dispatch.dispatch("chatgpt", proposal)
+        assertThat(calls.single().path("params").path("arguments")).isEqualTo(expected)
+        assertThat(proposal.path("params").path("arguments").has("link_id")).isTrue()
+
+        dispatch.dispatch("claude", proposal)
+        val read = proposalRequest(mapper, "get_balance", "\"test-link\"")
+        dispatch.dispatch("chatgpt", read)
+        assertThat(calls.drop(1)).containsExactly(proposal, read)
+
+        for (invalid in listOf("null", "42", "{}", "\" \"", "\"\\u0000\"", "\"${"x".repeat(257)}\"")) {
+            val request = proposalRequest(mapper, "propose_payment", invalid)
+            assertThat(dispatch.dispatch("chatgpt", request)).isEqualTo(Outcome.Refused.INVALID_REQUEST)
+        }
+        assertThat(calls).hasSize(3)
+    }
+
+    private fun proposalRequest(mapper: ObjectMapper, tool: String, linkIdJson: String): JsonNode = mapper.readTree(
+        """
+        {"jsonrpc":"2.0","id":1,"method":"tools/call","params":{
+          "name":"$tool","arguments":{"amount":"1.00","unknownBusinessField":"left for the bank","link_id":$linkIdJson}
+        }}
+        """.trimIndent(),
+    )
+
+    @Test
+    fun `hosted initialization advertises only tools and accepts a notification without an entity`(): Unit =
+        runBlocking {
+            val mapper = ObjectMapper()
+            val grant = PgHostedVendorGrants.Identity(Vendor.CHATGPT, UUID.randomUUID())
+            val grants = mockk<HostedVendorGrants>()
+            coEvery { grants.admit("active") } returns grant
+            val bankAccess = mockk<HostedBankAccess>()
+            val tokens = mockk<HostedBankJwtVerifier.OwnedTokens>()
+            every { tokens.access } returns "bank-access-fixture"
+            coEvery { bankAccess.load(grant.vendor, grant.connectionId) } returns tokens
+            val bankInitialize = mapper.readTree(
+                """
+            {"jsonrpc":"2.0","id":1,"result":{
+              "protocolVersion":"2025-03-26","capabilities":{"tools":{},"resources":{},"prompts":{}},
+              "serverInfo":{"name":"OpenBank","version":"fixture"}
+            }}
+                """.trimIndent(),
+            )
+            val upstream = HostedBankMcpUpstream { _, _, request, _ ->
+                when (request.path("method").textValue()) {
+                    "initialize" -> HostedBankMcpUpstream.Reply(200, bankInitialize)
+                    "notifications/initialized" -> HostedBankMcpUpstream.Reply(204, null)
+                    else -> error("unexpected bank call")
+                }
+            }
+            val dispatch = HostedMcpDispatch(mapper, grants, bankAccess, upstream)
+            val initialize = mapper.readTree("""{"jsonrpc":"2.0","id":1,"method":"initialize"}""")
+            val reply = (dispatch.dispatch("active", initialize) as Outcome.Forwarded).reply.body!!
+            assertThat(
+                reply.path("result").path("capabilities").fieldNames().asSequence().toList(),
+            ).containsExactly("tools")
+            assertThat(bankInitialize.path("result").path("capabilities").has("resources")).isTrue()
+            val notification = mapper.readTree("""{"jsonrpc":"2.0","method":"notifications/initialized"}""")
+            assertThat(dispatch.dispatch("active", notification)).isEqualTo(Outcome.NotificationAccepted)
+        }
 }

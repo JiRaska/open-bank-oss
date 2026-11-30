@@ -86,12 +86,13 @@ public class McpWithheldCodeAuthenticator implements Authenticator {
         }
         UserModel user = ctx.getUser();
         Optional<String> party = partyOf(user);
-        if (party.isEmpty() || user.getRequiredActionsStream().findAny().isPresent()) {
+        boolean nativeVerified = auth.getAuthNote(McpNotes.NATIVE_PROOF) != null;
+        if (party.isEmpty() || McpNativeEnrollment.blocks(auth, user, nativeVerified)) {
             // A pending required action would be served AFTER the consume; refuse before it instead.
             refuse(ctx, AuthenticationFlowError.INVALID_USER, "no party, or required actions pending");
             return;
         }
-        if (auth.getAuthNote(McpNotes.NATIVE_PROOF) != null) {
+        if (nativeVerified) {
             if (!connectV2 || !party.get().equals(auth.getAuthNote(McpNotes.PARTY_ID))) {
                 burn(ctx, AuthenticationFlowError.ACCESS_DENIED, "native connect identity mismatch");
                 return;
@@ -283,7 +284,7 @@ public class McpWithheldCodeAuthenticator implements Authenticator {
             }
             auth.setAuthNote(McpNotes.BURNED, "1");
             if (result != ScaClient.Outcome.CONSUMED || !ctx.getUser().isEnabled()
-                    || ctx.getUser().getRequiredActionsStream().findAny().isPresent()
+                    || McpNativeEnrollment.blocks(auth, ctx.getUser(), nativeProof != null)
                     || context.expiresAt() <= now()) {
                 refuse(ctx, AuthenticationFlowError.ACCESS_DENIED, "v2 post-consume checks failed");
                 return;
@@ -292,6 +293,9 @@ public class McpWithheldCodeAuthenticator implements Authenticator {
             if (context.expiresAt() <= now()) {
                 refuse(ctx, AuthenticationFlowError.EXPIRED_CODE, "v2 staged request expired");
                 return;
+            }
+            if (nativeProof != null && McpNativeEnrollment.appliesTo(auth)) {
+                auth.setAuthNote(McpNotes.NATIVE_STAGED_CONTEXT, digest);
             }
             // The guarded token response links the now-created refresh family and activates the
             // connection before any OAuth token can leave Keycloak. The code is only staging.
@@ -386,9 +390,13 @@ public class McpWithheldCodeAuthenticator implements Authenticator {
 
     private static Response waitingPage(AuthenticationFlowContext ctx, McpConnectContext context, int status, String notice) {
         String action = ctx.getActionUrl(ctx.generateAccessCode()).toString();
-        String name = Optional.ofNullable(ctx.getAuthenticationSession().getClient().getName())
-                .orElse(context.clientId());
-        boolean v2 = ctx.getAuthenticationSession().getAuthNote(McpNotes.CONNECT_V2) != null;
+        var auth = ctx.getAuthenticationSession();
+        String name = Optional.ofNullable(auth.getClient().getName()).orElse(context.clientId());
+        boolean v2 = auth.getAuthNote(McpNotes.CONNECT_V2) != null;
+        if (v2 && auth.getAuthNote(McpNotes.NATIVE_PROOF) != null && McpNativeEnrollment.appliesTo(auth)) {
+            return McpNativeHandoffPage.renderWaiting(action, name, status,
+                    auth.getAuthNote(McpNotes.CHALLENGE_ID) != null);
+        }
         String capabilities = v2
                 ? "Review the selected accounts and permissions in your bank app."
                 : "Reads your data and can propose payments; it can never pay by itself.";

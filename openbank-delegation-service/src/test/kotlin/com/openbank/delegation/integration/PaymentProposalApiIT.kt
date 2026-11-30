@@ -6,6 +6,7 @@ package com.openbank.delegation.integration
 import com.openbank.delegation.application.port.out.OwnershipVerdict
 import com.openbank.delegation.domain.model.DelegationGrant
 import com.openbank.delegation.domain.model.DelegationResourceType
+import com.openbank.delegation.domain.model.OwnAccountTransferProposalPayload
 import com.openbank.delegation.domain.model.PaymentProposal
 import com.openbank.delegation.domain.model.PaymentProposalOperationType
 import com.openbank.delegation.domain.model.PaymentProposalPayload
@@ -25,12 +26,14 @@ import io.restassured.RestAssured.given
 import io.restassured.http.ContentType
 import jakarta.inject.Inject
 import org.assertj.core.api.Assertions.assertThat
+import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.eclipse.microprofile.config.ConfigProvider
 import org.hamcrest.Matchers.equalTo
 import org.junit.jupiter.api.Test
 import java.math.BigDecimal
 import java.sql.Connection
 import java.sql.DriverManager
+import java.sql.SQLException
 import java.sql.Timestamp
 import java.time.Instant
 import java.time.temporal.ChronoUnit
@@ -44,6 +47,7 @@ import java.util.UUID
 @TestProfile(PaymentProposalApiIT.ConnectProfile::class)
 @QuarkusTestResource(PaymentProposalApiIT.InMemoryKafka::class)
 @QuarkusTestResource(PostgresTestResource::class)
+@Suppress("LargeClass") // shared database and security fixture for the proposal HTTP lifecycle
 class PaymentProposalApiIT {
 
     class ConnectProfile : QuarkusTestProfile {
@@ -157,6 +161,59 @@ class PaymentProposalApiIT {
         create(name = "Pay‮eman").statusCode(400)
     }
 
+    @Test
+    @TestSecurity(user = MCP, roles = ["ROLE_API"])
+    @OidcSecurity(
+        claims = [
+            Claim(key = "sub", value = SUB),
+            Claim(key = "azp", value = "openbank-mcp"),
+            Claim(key = "preferred_username", value = MCP),
+        ],
+    )
+    fun `hosted draft needs its exact owned proposal grant on create and replay`() {
+        val ownership = mockk<RestResourceOwnershipClient>()
+        coEvery { ownership.verifyOwnership(party, DelegationResourceType.ACCOUNT, account) } returns
+            OwnershipVerdict.OWNED
+        QuarkusMock.installMockForType(ownership, RestResourceOwnershipClient::class.java)
+
+        val connection = seedConnection(thumbprint = null, proposalScope = true)
+        val grant = seedGrant(connection, thumbprint = null)
+        val dpopConnection = seedConnection()
+        seedGrant(dpopConnection)
+        val readOnlyConnection = seedConnection(thumbprint = null, proposalScope = true)
+        seedGrant(readOnlyConnection, thumbprint = null, capability = "ACCOUNT_READ_BALANCES")
+        val oldConnection = seedConnection(thumbprint = null)
+        seedGrant(oldConnection, thumbprint = null)
+        val key = UUID.randomUUID().toString()
+
+        createHosted(connection = null, key = key).statusCode(400)
+        createHosted(dpopConnection, key).statusCode(403)
+        createHosted(readOnlyConnection, key).statusCode(403)
+        createHosted(oldConnection, key).statusCode(403)
+        createHosted(connection, key, debtor = UUID.randomUUID()).statusCode(403)
+        create(connectionId = connection, key = key).statusCode(403)
+        val id = createHosted(connection, key).statusCode(201).body("status", equalTo("PENDING"))
+            .extract().path<String>("proposalId")
+        assertThat(grantOf(UUID.fromString(id))).isEqualTo(grant)
+        createHosted(connection, key).statusCode(201).header("X-Idempotency-Replayed", equalTo("true"))
+        val destination = UUID.randomUUID()
+        val transferKey = UUID.randomUUID().toString()
+        coEvery { ownership.verifyOwnership(party, DelegationResourceType.ACCOUNT, destination) } returns
+            OwnershipVerdict.NOT_OWNED
+        createHosted(connection, transferKey, destination = destination).statusCode(403)
+        coEvery { ownership.verifyOwnership(party, DelegationResourceType.ACCOUNT, destination) } returns
+            OwnershipVerdict.OWNED
+        createHosted(connection, transferKey, destination = destination).statusCode(201)
+            .body("status", equalTo("PENDING"))
+        coEvery { ownership.verifyOwnership(party, DelegationResourceType.ACCOUNT, destination) } returns
+            OwnershipVerdict.NOT_OWNED
+        createHosted(connection, transferKey, destination = destination).statusCode(403)
+        jdbc().use {
+            it.createStatement().executeUpdate("update delegation_grants set status = 'REVOKED' where id = '$grant'")
+        }
+        createHosted(connection, key).statusCode(403)
+    }
+
     // ---- customer-edge: read + decide only ----
 
     @Test
@@ -266,6 +323,59 @@ class PaymentProposalApiIT {
         // and the party header must match the claimed party
         given().header(HDR, other).get("/api/v1/payment-proposals/$id?partyId=$party").then().statusCode(403)
         assertThat(rowStatus(id)).isEqualTo("PENDING")
+    }
+
+    @Test
+    @TestSecurity(user = EDGE, roles = ["ROLE_OPERATOR"])
+    @OidcSecurity(
+        claims = [
+            Claim(key = "sub", value = SUB),
+            Claim(key = "azp", value = "openbank-edge"),
+            Claim(key = "preferred_username", value = EDGE),
+        ],
+    )
+    fun `own-account draft reads both accounts and requires the frozen hash`() {
+        val grant = seedGrant()
+        val id = UUID.randomUUID()
+        val destination = UUID.randomUUID()
+        val payload = OwnAccountTransferProposalPayload(account, destination, BigDecimal("250.00"), "CZK")
+        val hash = payload.canonicalSha256(id, party)
+        jdbc().use { connection ->
+            connection.prepareStatement(
+                """
+                insert into delegation_payment_proposals
+                    (id, party_id, grant_id, mcp_client_id, operation_type, debtor_account_id, destination_account_id,
+                     amount, currency, payload_sha256, status, created_at, expires_at)
+                values (?, ?, ?, ?, 'OWN_ACCOUNT_TRANSFER', ?, ?, 250.00, 'CZK', ?, 'PENDING',
+                        now(), now() + interval '1 hour')
+                """.trimIndent(),
+            ).use { statement ->
+                statement.setObject(1, id)
+                statement.setObject(2, party)
+                statement.setObject(3, grant)
+                statement.setString(4, CLIENT)
+                statement.setObject(5, account)
+                statement.setObject(6, destination)
+                statement.setString(7, hash)
+                assertThat(statement.executeUpdate()).isEqualTo(1)
+            }
+            assertThatThrownBy {
+                connection.createStatement().use {
+                    it.executeUpdate(
+                        "update delegation_payment_proposals set destination_account_id = '$account' where id = '$id'",
+                    )
+                }
+            }.isInstanceOf(SQLException::class.java).hasMessageContaining("is immutable")
+        }
+
+        given().header(HDR, party).get("/api/v1/payment-proposals/$id?partyId=$party").then().statusCode(404)
+        given().header(HDR, party).get("/api/v1/payment-proposals/native/$id?partyId=$party").then().statusCode(200)
+            .body("destinationAccountId", equalTo(destination.toString()))
+            .body("payloadSha256", equalTo(hash))
+        decide(id, "approve", "0".repeat(64), party, native = true).statusCode(409)
+        assertThat(rowStatus(id)).isEqualTo("PENDING")
+        decide(id, "approve", hash, party, native = true).statusCode(200)
+        assertThat(rowStatus(id)).isEqualTo("APPROVED")
     }
 
     @Test
@@ -458,15 +568,39 @@ class PaymentProposalApiIT {
         ) + (connectionId?.let { mapOf("connectionId" to it.toString()) } ?: emptyMap()),
     ).header("Idempotency-Key", key).post("/api/v1/payment-proposals").then()
 
-    private fun decide(id: UUID, verb: String, hash: String, asParty: UUID, paymentId: UUID? = null) =
-        given().contentType(
-            ContentType.JSON,
-        ).header(HDR, asParty).header("Idempotency-Key", UUID.randomUUID().toString())
-            .body(
-                mapOf("partyId" to asParty.toString(), "payloadSha256" to hash) +
-                    (paymentId?.let { mapOf("paymentId" to it.toString()) } ?: emptyMap()),
-            )
-            .post("/api/v1/payment-proposals/$id/$verb").then()
+    private fun createHosted(connection: UUID?, key: String, debtor: UUID = account, destination: UUID? = null) =
+        given().contentType(ContentType.JSON).body(
+            mapOf(
+                "partyId" to party.toString(),
+                "mcpClientId" to CLIENT,
+                "operationType" to (if (destination == null) "DOMESTIC_PAYMENT" else "OWN_ACCOUNT_TRANSFER"),
+                "debtorAccountId" to debtor.toString(),
+                "amount" to "1250.50",
+                "currency" to "CZK",
+            ) + (
+                if (destination == null) {
+                    mapOf("creditorIban" to IBAN, "creditorName" to "Synthetic beneficiary")
+                } else {
+                    mapOf("destinationAccountId" to destination.toString())
+                }
+                ) + (connection?.let { mapOf("connectionId" to it.toString()) } ?: emptyMap()),
+        ).header("Idempotency-Key", key).post("/api/v1/payment-proposals/hosted").then()
+
+    private fun decide(
+        id: UUID,
+        verb: String,
+        hash: String,
+        asParty: UUID,
+        paymentId: UUID? = null,
+        native: Boolean = false,
+    ) = given().contentType(ContentType.JSON)
+        .header(HDR, asParty)
+        .header("Idempotency-Key", UUID.randomUUID().toString())
+        .body(
+            mapOf("partyId" to asParty.toString(), "payloadSha256" to hash) +
+                (paymentId?.let { mapOf("paymentId" to it.toString()) } ?: emptyMap()),
+        )
+        .post("/api/v1/payment-proposals/${if (native) "native/" else ""}$id/$verb").then()
 
     private fun payload() = PaymentProposalPayload(
         PaymentProposalOperationType.DOMESTIC_PAYMENT,
@@ -485,8 +619,14 @@ class PaymentProposalApiIT {
         "openbank_secret",
     )
 
-    private fun seedGrant(connectionId: UUID? = null): UUID {
+    private fun seedGrant(
+        connectionId: UUID? = null,
+        thumbprint: String? = JKT,
+        capability: String = "ACCOUNT_PROPOSE_PAYMENT",
+    ): UUID {
         val id = UUID.randomUUID()
+        val sqlThumbprint = thumbprint?.let { "'$it'" } ?: "NULL"
+        val sqlConnection = connectionId?.let { "'$it'" } ?: "NULL"
         jdbc().use { c ->
             c.createStatement().executeUpdate(
                 """
@@ -496,18 +636,20 @@ class PaymentProposalApiIT {
                 values ('$id', '$party', '${DelegationGrant.mcpClientGranteeId(
                     CLIENT,
                 )}', 'ACCOUNT', '$account', now() - interval '1 day', 'ACTIVE',
-                        'MCP_CLIENT', '$CLIENT', '$JKT', ${connectionId?.let { "'$it'" } ?: "NULL"})
+                        'MCP_CLIENT', '$CLIENT', $sqlThumbprint, $sqlConnection)
                 """.trimIndent(),
             )
             c.createStatement().executeUpdate(
-                "insert into delegation_capabilities (grant_id, capability) values ('$id', 'ACCOUNT_PROPOSE_PAYMENT')",
+                "insert into delegation_capabilities (grant_id, capability) values ('$id', '$capability')",
             )
         }
         return id
     }
 
-    private fun seedConnection(): UUID {
+    private fun seedConnection(thumbprint: String? = JKT, proposalScope: Boolean = false): UUID {
         val connection = UUID.randomUUID()
+        val sqlThumbprint = thumbprint?.let { "'$it'" } ?: "NULL"
+        val sqlScopes = if (proposalScope) "array['openid','mcp:payment:propose']" else "array['openid']"
         fun reference() = UUID.randomUUID().toString().replace("-", "").repeat(2)
         jdbc().use { c ->
             c.createStatement().executeUpdate(
@@ -516,8 +658,8 @@ class PaymentProposalApiIT {
                     (request_ref, party_id, client_id, par_jkt, redirect_host, resource, scopes, expires_at,
                      challenge_id, context_sha256, code_binding_ref, staged_at, refresh_family_ref,
                      connection_id, activated_at, grant_valid_until)
-                values ('${reference()}', '$party', '$CLIENT', '$JKT', '127.0.0.1', 'https://mcp.test/customer/mcp',
-                        array['openid'], now() + interval '1 minute', '${UUID.randomUUID()}', '${reference()}',
+                values ('${reference()}', '$party', '$CLIENT', $sqlThumbprint, '127.0.0.1', 'https://mcp.test/customer/mcp',
+                        $sqlScopes, now() + interval '1 minute', '${UUID.randomUUID()}', '${reference()}',
                         '${reference()}', now() - interval '1 minute', '${reference()}', '$connection',
                         now() - interval '30 seconds', now() + interval '1 day')
                 """.trimIndent(),

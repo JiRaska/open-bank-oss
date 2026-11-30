@@ -107,6 +107,37 @@ class CustomerProposePaymentToolTest {
     }
 
     @Test
+    fun `hosted write needs its exact grant and uses only the hosted draft port`() {
+        val hostedKey = GrantKey(key.partyId, "mcp-bank-hosted-chatgpt", null, UUID.randomUUID())
+        val hostedCaller = caller.copy(clientId = hostedKey.clientId, grantKey = hostedKey, sessionId = null)
+        val enabled = CustomerReadTools(
+            pdp,
+            exchange,
+            downstream,
+            McpPiiMasker(mapper),
+            mapper,
+            CustomerPaymentProposer(store, mapper),
+            boundBalance = null,
+            boundProposalEnabled = true,
+        )
+        val tool = CustomerReadTools.PROPOSE_PAYMENT
+        val readOnly = listOf(grant(CustomerCapabilities.READ_BALANCES))
+        val otherAccount = listOf(grant(CustomerCapabilities.PROPOSE_PAYMENT, accountId = UUID.randomUUID()))
+        val exact = listOf(grant(CustomerCapabilities.PROPOSE_PAYMENT))
+        assertThat(enabled.call(tool, args(), hostedCaller, readOnly))
+            .isInstanceOf(CustomerReadTools.Outcome.Refused::class.java)
+        assertThat(enabled.call(tool, args(), hostedCaller, otherAccount))
+            .isInstanceOf(CustomerReadTools.Outcome.Refused::class.java)
+        verify(exactly = 0) { store.createHosted(any(), any()) }
+
+        every { store.createHosted(any(), match { it.connectionId == hostedKey.connectionId }) } returns pending()
+        assertThat(enabled.call(tool, args(), hostedCaller, exact))
+            .isInstanceOf(CustomerReadTools.Outcome.Allowed::class.java)
+        verify(exactly = 1) { store.createHosted(any(), match { it.connectionId == hostedKey.connectionId }) }
+        verify(exactly = 0) { store.create(any(), any()) }
+    }
+
+    @Test
     fun `a read-only grant cannot propose and the store is never called`() {
         val out = call(listOf(grant(CustomerCapabilities.READ_BALANCES, CustomerCapabilities.READ_TRANSACTIONS)))
         assertThat(out).isInstanceOf(CustomerReadTools.Outcome.Refused::class.java)
@@ -169,6 +200,7 @@ class CustomerProposePaymentToolTest {
         assertThat(out.capability).isEqualTo(CustomerCapabilities.PROPOSE_PAYMENT)
         assertThat(text).startsWith(McpUntrustedData.wrap("").substringBefore("\n"))
         assertThat(text).contains("PENDING").contains("****5399").doesNotContain("CZ6508000000192000145399")
+        assertThat(text).contains("with strong customer authentication before it expires.")
         verify(exactly = 0) { exchange.exchange(any(), any(), any()) }
     }
 

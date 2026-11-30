@@ -31,6 +31,7 @@ import com.openbank.notification.domain.model.NotificationLanguage
 import com.openbank.notification.domain.model.NotificationOutcome
 import com.openbank.notification.domain.model.NotificationOutcomeEvent
 import com.openbank.notification.domain.model.NotificationRequest
+import com.openbank.notification.domain.model.NotificationTemplate
 import com.openbank.notification.domain.model.NotificationStatus
 import com.openbank.notification.domain.model.PushPlatform
 import com.openbank.notification.domain.model.PushResult
@@ -304,9 +305,7 @@ class NotificationConsumer @Inject constructor(
             )
             return Uni.createFrom().voidItem()
         }
-        val validDeepLink = req.deepLink == null ||
-            (req.channel == NotificationChannel.PUSH && MobileDeepLink.isAllowed(req.deepLink))
-        if (!validDeepLink) {
+        if (!validMobileDeepLink(req)) {
             // The deep link controls device navigation, so it gets the same allow-list posture as
             // template identifiers. Do not log the rejected value; it may be attacker-controlled.
             log.errorf("Rejected notification with non-bank mobile deep-link for template=%s", req.template.name)
@@ -882,7 +881,10 @@ class NotificationConsumer @Inject constructor(
         // violation. We now send only the already-PII-free subject as the title plus a fixed
         // generic wake body. The customer's device fetches the full detail on tap via the
         // authenticated, party-scoped GET /api/v1/notifications/{id}/self.
-        val pushText = GENERIC_PUSH_BODY
+        val pushText = when (req.template) {
+            NotificationTemplate.MCP_PAYMENT_DRAFT -> NotificationCopyCatalog.mcpPaymentDraftPushBody(req.language)
+            else -> GENERIC_PUSH_BODY
+        }
         // Capture the Vert.x (duplicated) context now, while we are demonstrably on it — the
         // opening findActiveByParty transaction below only works because we are. The push adapter's
         // send completes on the JDK HttpClient's own thread pool, off the event loop
@@ -992,6 +994,16 @@ class NotificationConsumer @Inject constructor(
                 },
             )
     }.replaceWithVoid()
+
+    private fun validMobileDeepLink(req: NotificationRequest): Boolean {
+        val link = req.deepLink ?: return req.template != NotificationTemplate.MCP_PAYMENT_DRAFT
+        if (req.channel != NotificationChannel.PUSH || !MobileDeepLink.isAllowed(link)) return false
+        return when (req.template) {
+            NotificationTemplate.MCP_CONNECT_APPROVAL -> MobileDeepLink.isMcpConnect(link)
+            NotificationTemplate.MCP_PAYMENT_DRAFT -> MobileDeepLink.isMcpPaymentDraft(link)
+            else -> !MobileDeepLink.isMcpConnect(link) && !MobileDeepLink.isMcpPaymentDraft(link)
+        }
+    }
 
     /**
      * FCM/APNs data is a routing envelope, not customer content. `notificationId` lets an app

@@ -655,7 +655,10 @@
         "browser": "efd9751b-94d8-4ae5-80dc-3f078a671b2d"
       },
       "defaultClientScopes": [],
-      "optionalClientScopes": [],
+      "optionalClientScopes": [
+        "mcp:payment:propose",
+        "mcp:hosted:read:90d"
+      ],
       "protocolMappers": [
         {
           "name": "sub",
@@ -709,6 +712,7 @@
         "jwks.string": "{\"keys\":[{\"kty\":\"EC\",\"crv\":\"P-256\",\"use\":\"sig\",\"alg\":\"ES256\",\"kid\":\"mcp-bank-hosted-chatgpt-synthetic-reference\",\"x\":\"YjafRAl4ccJOds2lzTjR1K773cQvvDsAZAQyu3Pr8LM\",\"y\":\"YqWH6opHAHAKXkMI_pIizp5ex7OhqWN4vnAHLsc2PII\"}]}",
         "oauth2.device.authorization.grant.enabled": "false",
         "oidc.ciba.grant.enabled": "false",
+        "openbank.mcp.hosted-proposal": "true",
         "openbank.mcp.profile": "bank-hosted-v2",
         "openbank.mcp.resource": "https://mcp.open-bank.tech/customer/mcp",
         "openbank.mcp.tier": "H",
@@ -743,7 +747,10 @@
         "browser": "efd9751b-94d8-4ae5-80dc-3f078a671b2d"
       },
       "defaultClientScopes": [],
-      "optionalClientScopes": [],
+      "optionalClientScopes": [
+        "mcp:payment:propose",
+        "mcp:hosted:read:90d"
+      ],
       "protocolMappers": [
         {
           "name": "sub",
@@ -1053,6 +1060,25 @@
           }
         }
       ]
+    },
+    {
+      "name": "mcp:payment:propose",
+      "description": "Allow an approved hosted assistant to create a payment proposal for app approval",
+      "protocol": "openid-connect",
+      "attributes": {
+        "include.in.token.scope": "true",
+        "display.on.consent.screen": "false"
+      }
+    },
+    {
+      "name": "mcp:hosted:read:90d",
+      "description": "Internal immutable 90-day hosted balance consent",
+      "protocol": "openid-connect",
+      "attributes": {
+        "include.in.token.scope": "false",
+        "include.in.openid.provider.metadata": "false",
+        "display.on.consent.screen": "false"
+      }
     },
     {
       "name": "mcp-customer-balance-read",

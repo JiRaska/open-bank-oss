@@ -85,6 +85,10 @@ ALLOWLIST: dict[tuple[str, str, str, str], str] = {
         "no money, and the customer authorises it in the bank app with their own SCA. "
         "delegation_rest_ext.rego grants service-account-openbank-mcp only "
         "delegation.proposal.create (no read, approve, reject or execution).",
+    ("com.openbank.mcp.infrastructure.customer.PaymentProposalStoreClient", "createHosted", "POST", "/api/v1/payment-proposals/hosted"):
+        "ADR-0383 D6: separate hosted MCP path creates only a PENDING proposal under exact active "
+        "connection, explicit account permission and persisted proposal scope. Its verified MCP "
+        "service identity cannot approve or execute; the customer's bank-app SCA remains required.",
 }
 
 # Non-GET operations a client INHERITS from a generated openbank-client-* API.

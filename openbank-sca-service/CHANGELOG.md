@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.23.2](https://github.com/JiRaska/open-bank-oss/compare/sca-service-v0.23.1...sca-service-v0.23.2) (2026-11-28)
+
+
+### Bug Fixes
+
+* **sca:** send AI assistant connection approvals ([#17506](https://github.com/JiRaska/open-bank-oss/issues/17506)) ([40459a2](https://github.com/JiRaska/open-bank-oss/commit/40459a28d95b1784f8c28d4412a82bf0b614784b))
+
 ## [0.23.1](https://github.com/JiRaska/open-bank-oss/compare/sca-service-v0.23.0...sca-service-v0.23.1) (2026-11-23)
 
 
