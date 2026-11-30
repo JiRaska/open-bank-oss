@@ -2,6 +2,7 @@
 // Copyright (c) OpenBank contributors. Licensed under the GNU Affero General Public License v3.0 only.
 package com.openbank.mcp.infrastructure.oauth
 
+import com.fasterxml.jackson.databind.JsonNode
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.mcp.infrastructure.oauth.HostedMcpDispatch.Outcome
 import com.openbank.mcp.infrastructure.oauth.HostedOAuthAdmission.Vendor
@@ -111,6 +112,54 @@ class HostedMcpDispatchTest {
         assertThat(readOffer.path("securitySchemes")[0].path("scopes").map { it.asText() })
             .containsExactly("mcp:balance:read", "mcp:payment:propose")
     }
+
+    @Test
+    fun `only the hosted ChatGPT proposal drops valid platform routing metadata`(): Unit = runBlocking {
+        val mapper = ObjectMapper()
+        val grant = PgHostedVendorGrants.Identity(
+            Vendor.CHATGPT,
+            UUID.randomUUID(),
+            scope = HostedOAuthAdmission.Scope.BALANCE_AND_PROPOSAL,
+        )
+        val claude = PgHostedVendorGrants.Identity(Vendor.CLAUDE, grant.connectionId, scope = grant.scope)
+        val grants = mockk<HostedVendorGrants>()
+        coEvery { grants.admit("chatgpt") } returns grant
+        coEvery { grants.admit("claude") } returns claude
+        val bankAccess = mockk<HostedBankAccess>()
+        val tokens = mockk<HostedBankJwtVerifier.OwnedTokens>()
+        every { tokens.access } returns "bank-access-fixture"
+        coEvery { bankAccess.load(any(), grant.connectionId) } returns tokens
+        val calls = mutableListOf<JsonNode>()
+        val upstream = HostedBankMcpUpstream { _, _, request, _ ->
+            calls.add(request)
+            HostedBankMcpUpstream.Reply(200, null)
+        }
+        val dispatch = HostedMcpDispatch(mapper, grants, bankAccess, upstream, proposalsEnabled = true)
+        val proposal = proposalRequest(mapper, "propose_payment", "\"test-link\"")
+        val expected = mapper.readTree("""{"amount":"1.00","unknownBusinessField":"left for the bank"}""")
+        dispatch.dispatch("chatgpt", proposal)
+        assertThat(calls.single().path("params").path("arguments")).isEqualTo(expected)
+        assertThat(proposal.path("params").path("arguments").has("link_id")).isTrue()
+
+        dispatch.dispatch("claude", proposal)
+        val read = proposalRequest(mapper, "get_balance", "\"test-link\"")
+        dispatch.dispatch("chatgpt", read)
+        assertThat(calls.drop(1)).containsExactly(proposal, read)
+
+        for (invalid in listOf("null", "42", "{}", "\" \"", "\"\\u0000\"", "\"${"x".repeat(257)}\"")) {
+            val request = proposalRequest(mapper, "propose_payment", invalid)
+            assertThat(dispatch.dispatch("chatgpt", request)).isEqualTo(Outcome.Refused.INVALID_REQUEST)
+        }
+        assertThat(calls).hasSize(3)
+    }
+
+    private fun proposalRequest(mapper: ObjectMapper, tool: String, linkIdJson: String): JsonNode = mapper.readTree(
+        """
+        {"jsonrpc":"2.0","id":1,"method":"tools/call","params":{
+          "name":"$tool","arguments":{"amount":"1.00","unknownBusinessField":"left for the bank","link_id":$linkIdJson}
+        }}
+        """.trimIndent(),
+    )
 
     @Test
     fun `hosted initialization advertises only tools and accepts a notification without an entity`(): Unit =

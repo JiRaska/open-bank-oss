@@ -56,14 +56,18 @@ internal class HostedMcpDispatch(
             return Outcome.Refused.INVALID_REQUEST
         }
         val identity = grants.admit(accessToken) ?: return Outcome.Refused.INVALID_TOKEN
-        if (!request.isObject || request.path("jsonrpc").textValue() != "2.0") return Outcome.Refused.INVALID_REQUEST
+        if (request !is ObjectNode || request.path("jsonrpc").textValue() != "2.0") {
+            return Outcome.Refused.INVALID_REQUEST
+        }
         val method = request.path("method").textValue() ?: return Outcome.Refused.INVALID_REQUEST
         if (method.startsWith("notifications/") && request.has("id")) return Outcome.Refused.INVALID_REQUEST
         val proposalsPermitted = proposalsEnabled && identity.scope == Scope.BALANCE_AND_PROPOSAL
         if (!allowed(method, request, proposalsPermitted)) return refuseMethod(method, request, identity.vendor)
+        val bankRequest = bankToolRequest(identity.vendor, method, request)
+            ?: return Outcome.Refused.INVALID_REQUEST
         val bank = bankAccess.load(identity.vendor, identity.connectionId)
             ?: return Outcome.Refused.INVALID_TOKEN
-        val response = upstream.dispatch(identity.vendor, bank.access, request, protocolVersion)
+        val response = upstream.dispatch(identity.vendor, bank.access, bankRequest, protocolVersion)
         return projectReply(method, response, proposalsPermitted, identity.vendor)
     }
 
@@ -178,4 +182,23 @@ private fun proposalScopeRequired(request: JsonNode): HostedMcpDispatch.Outcome 
         ?: return HostedMcpDispatch.Outcome.Refused.INVALID_REQUEST
     if (McpInputBounds.containsNul(request)) return HostedMcpDispatch.Outcome.Refused.INVALID_REQUEST
     return HostedMcpDispatch.Outcome.ProposalScopeRequired(id)
+}
+
+private const val CHATGPT_LINK_ID = "link_id"
+private const val MAX_CHATGPT_LINK_ID_LENGTH = 256
+
+/** ChatGPT's selection of its own connector is independent of the bank grant in the access token. */
+private fun bankToolRequest(vendor: Vendor, method: String, request: ObjectNode): ObjectNode? {
+    if (vendor != Vendor.CHATGPT || method != "tools/call") return request
+    val params = request.path("params")
+    if (params.path("name").textValue() != PROPOSE_PAYMENT) return request
+    val arguments = params.path("arguments")
+    val routingValue = arguments.get(CHATGPT_LINK_ID) ?: return request
+    val linkId = routingValue.textValue() ?: return null
+    if (linkId.isBlank() || linkId.length > MAX_CHATGPT_LINK_ID_LENGTH || McpInputBounds.containsNul(routingValue)) {
+        return null
+    }
+    val bankRequest = request.deepCopy()
+    (bankRequest.path("params").path("arguments") as ObjectNode).remove(CHATGPT_LINK_ID)
+    return bankRequest
 }

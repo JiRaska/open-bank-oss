@@ -461,6 +461,10 @@ exposes approval or execution.
 Draft creation uses a separate machine-only store route keyed by the exact active bank connection.
 Approval of the resulting proposal requires the customer signature in the bank app.
 
+When ChatGPT includes its connector selection field (`link_id`) in the hosted proposal call, the
+facade discards it before forwarding. The access token determines the bank connection and scope.
+The bank proposal contract continues to validate all business arguments.
+
 To draft a transfer between the customer's own accounts, pass the source and destination account IDs returned by account discovery. The proposal tool returns a pending draft. The customer reviews and signs it in OpenBank.
 
 ### Independent hosted balance consent
