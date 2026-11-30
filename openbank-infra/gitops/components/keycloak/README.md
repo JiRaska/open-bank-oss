@@ -565,7 +565,14 @@ kcadm.sh create components -r <realm> -s name=ecdsa-p256-token-signing -s provid
 kcadm.sh update realms/<realm> -s defaultSignatureAlgorithm=ES256
 # customers realm only, for each bank-hosted client:
 kcadm.sh update clients/<id> -r openbank-customers -s 'attributes."access.token.signed.response.alg"=RS256'
+# staff realm only, for openbao and openbank-glitchtip (ID token only):
+kcadm.sh update clients/<id> -r openbank -s 'attributes."id.token.signed.response.alg"=RS256'
 ```
 
-Set the client pins in the customers realm BEFORE switching its default. Then mirror the change
+Set the client pins BEFORE switching a realm's default. `openbao` and `openbank-glitchtip` keep
+RS256 ID tokens because OpenBao's OIDC auth accepts only RS256 unless `jwt_supported_algs` is set,
+and GlitchTip's verifier has not been checked against ES256. Their access tokens are not consumed
+by any of our resource servers. A `kcadm update` with `-s attributes...` replaces nothing else,
+but read the client first: a JSON `attributes` key written twice in a template is legal and keeps
+only the last one. Then mirror the change
 into the OpenBao realm-import blobs (runbook 0009), so a disaster-recovery cold start keeps it.
