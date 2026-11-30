@@ -32,7 +32,7 @@ internal class HostedMcpResource(
         val headers = request.headers()
         val authorization = headers.getAll("Authorization")
         val token = HostedOpaqueCredential.extract(authorization)
-            ?: return challenge(invalid = authorization.isNotEmpty())
+            ?: return challenge(invalid = authorization.isNotEmpty(), proposalsEnabled = active.proposalsEnabled)
         val versions = headers.getAll("Mcp-Protocol-Version")
         if (versions.size > 1) return Response.status(Status.BAD_REQUEST).build()
         return when (val outcome = active.dispatch.dispatch(token, body, versions.singleOrNull())) {
@@ -42,7 +42,7 @@ internal class HostedMcpResource(
                 McpResponse(id = outcome.id, error = McpError(McpErrorCode.METHOD_NOT_FOUND, "Method not found")),
             ).build()
             HostedMcpDispatch.Outcome.NotificationAccepted -> Response.status(Status.ACCEPTED).build()
-            HostedMcpDispatch.Outcome.Refused.INVALID_TOKEN -> challenge(invalid = true)
+            HostedMcpDispatch.Outcome.Refused.INVALID_TOKEN -> challenge(invalid = true, proposalsEnabled = active.proposalsEnabled)
             HostedMcpDispatch.Outcome.Refused.INVALID_REQUEST -> Response.status(Status.BAD_REQUEST).build()
             HostedMcpDispatch.Outcome.Refused.OUTSIDE_SCOPE -> Response.status(Status.FORBIDDEN).build()
             is HostedMcpDispatch.Outcome.ProposalScopeRequired -> proposalScopeChallenge(outcome.id)
@@ -70,11 +70,16 @@ internal class HostedMcpResource(
             .build()
     }
 
-    private fun challenge(invalid: Boolean): Response {
+    private fun challenge(invalid: Boolean, proposalsEnabled: Boolean): Response {
         val error = if (invalid) "error=\"invalid_token\", " else ""
         val resource = "resource_metadata=\"${HostedOAuthAdmission.METADATA_URL}\""
+        val scope = if (proposalsEnabled) {
+            HostedOAuthAdmission.Scope.BALANCE_AND_PROPOSAL
+        } else {
+            HostedOAuthAdmission.Scope.BALANCE
+        }
         return Response.status(Status.UNAUTHORIZED)
-            .header("WWW-Authenticate", "Bearer $error$resource")
+            .header("WWW-Authenticate", """Bearer $error$resource, scope="${scope.wire}"""")
             .header("Cache-Control", "no-store")
             .build()
     }
