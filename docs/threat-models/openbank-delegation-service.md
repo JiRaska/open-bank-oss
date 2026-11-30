@@ -675,8 +675,6 @@ The resolver reads the account only when MCP explicitly requests its type or ide
 
 ## Independent hosted MCP consent
 
-The bank issuer binds refresh to the original hosted connector, customer subject and proof-of-possession key. Refresh is available only for an active, app-approved connection and preserves the original absolute expiry. Delegation stores only the refresh credential digest and rotates it atomically under the same row lock used by connection revocation. The absolute lifetime and revocation check apply independently of the ordinary banking session. Disable independent consent and revoke affected grants before rolling back to the previous issuer.
-
 The authority binds the signed lifecycle to the exact bank client, DPoP key, original
 scope set and selection presented in the SCA challenge. The combined profile requires
 balance access on every selected account and proposal access on at least one. Only
@@ -685,3 +683,5 @@ requires a separate payment SCA to move funds. Rotating a new credential updates
 stored last-use timestamp atomically, retaining its original 90-day deadline. A family
 idle for 30 days cannot rotate. Earlier balance-only credentials retain their original
 lifetime and can never acquire proposals by refreshing.
+
+The bank issuer binds refresh to the original hosted connector, customer subject and proof-of-possession key. Refresh is available only for an active, app-approved connection and preserves the original absolute expiry. Delegation stores only the refresh credential digest and rotates it atomically under the same row lock used by connection revocation. The absolute lifetime and revocation check apply independently of the ordinary banking session. Disable independent consent and revoke affected grants before rolling back to the previous issuer.

@@ -103,13 +103,19 @@ Ověřená služba MCP může pro aktivní hostované připojení uložit návrh
 
 U propojení ChatGPT a Claude provozovaných bankou lze při výběru účtů povolit návrhy plateb pouze tehdy, když OAuth žádost výslovně obsahuje oprávnění `mcp:payment:propose`. Pravidlo platí i pro žádosti vázané na klíč DPoP.
 
-## Doba platnosti souhlasu pro hostovaného asistenta
+## Pevná platnost souhlasu pro čtení zůstatku
 
-Po zapnutí nezávislého souhlasu může bankovní adaptér získat jeden ze dvou druhů přístupu.
-Banka vždy ověří vlastnictví účtů a podpis v aplikaci. První druh umožňuje čtení zůstatků
-na vybraných účtech. U druhého musí klient povolit čtení zůstatku u každého vybraného
-účtu a návrhy plateb alespoň u jednoho. Přístup k údajům o účtu a možnost navrhnout
+Po zapnutí nezávislého souhlasu může zákazník v aplikaci udělit přístup ke čtení
+zůstatků vybraných účtů na 90 dní. Banka při každém novém souhlasu ověřuje vlastnictví
+účtů a podpis v aplikaci.
+
+### Souhlas s návrhy plateb
+
+U kombinovaného souhlasu zákazník povolí čtení zůstatků u všech vybraných účtů
+a návrhy plateb alespoň u jednoho. Přístup k údajům o účtu a možnost navrhnout
 platbu vybírá pro každý účet zvlášť. Každá platba vyžaduje samostatný podpis v aplikaci.
+
+### Obnova obou typů souhlasu
 
 Delegation předá v objektu `grantLifetime` čas aktivace a pevný konec souhlasu za 90 dní.
 Nově vydaná připojení vyprší také po 30 dnech bez úspěšné obnovy. Obnova zachovává

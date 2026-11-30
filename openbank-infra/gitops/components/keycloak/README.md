@@ -530,7 +530,7 @@ Signing an individual transfer remains a separate SCA operation in OpenBank.
 A pre-existing independent balance family keeps its original expiry and permissions.
 
 The issuer, Delegation and MCP opt-ins require deployment of the reviewed issuer,
-Delegation migrations through V46 and the mobile pre-sign disclosure. Reconcile the
+the hosted consent lifecycle migration and the mobile pre-sign disclosure. Reconcile the
 generated optional scopes in the existing realm. Verify the signed receipt, independent
 refresh after ordinary logout, and revocation for both profiles before enabling a cohort.
 Activate the bank PAR opt-in last.
