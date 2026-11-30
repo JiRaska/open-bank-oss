@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.12.0](https://github.com/JiRaska/open-bank-oss/compare/tpp-registry-service-v0.11.0...tpp-registry-service-v0.12.0) (2026-11-30)
+
+
+### Features
+
+* **tpp-registry:** migrate business errors to kernel ([#17665](https://github.com/JiRaska/open-bank-oss/issues/17665)) ([b5d3397](https://github.com/JiRaska/open-bank-oss/commit/b5d33973221538c07b489180909728602b5d2c11))
+
 ## [0.11.0](https://github.com/JiRaska/open-bank-oss/compare/tpp-registry-service-v0.10.3...tpp-registry-service-v0.11.0) (2026-11-05)
 
 
