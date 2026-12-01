@@ -25,6 +25,16 @@ spec:
     - name: openbank.mcp.valkey
       interval: 1m
       rules:
+        - alert: McpCustomerReplayStoreDown
+          expr: openbank_mcp_customer_replay_store_up == 0
+          for: 2m
+          labels:
+            severity: critical
+            team: platform
+          annotations:
+            summary: "Customer MCP cannot write to its replay store"
+            description: "The MCP replica has been unable to write its replay-store probe for two minutes. Check Valkey availability, memory, credentials and network reachability."
+            runbook_url: https://github.com/JiRaska/open-bank-oss/blob/main/openbank-mcp-service/src/main/resources/docs/05-operations.en.md#mcpcustomerreplaystoredown
         - alert: MCPValkeyMemoryNearMax
           expr: |
             redis_memory_used_bytes{namespace="platform", pod=~"mcp-valkey-.*"}
@@ -37,7 +47,7 @@ spec:
           annotations:
             summary: "mcp-valkey is above 80% of maxmemory"
             description: "mcp-valkey ({{ $labels.pod }}) uses {{ $value | humanizePercentage }} of maxmemory. It runs noeviction, so at 100% every customer-channel request answers 503 replay_store_unavailable. Check for a proof-key or subject flood (the D5.3 buckets bound it) before raising maxmemory; never switch to an evicting policy."
-            runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/openbank-mcp-service/src/main/resources/docs/05-operations.en.md"
+            runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/openbank-mcp-service/src/main/resources/docs/05-operations.en.md#customer-channel-valkey-mcp-valkey"
         - alert: MCPValkeyMemoryFull
           expr: |
             redis_memory_used_bytes{namespace="platform", pod=~"mcp-valkey-.*"}
@@ -50,4 +60,4 @@ spec:
           annotations:
             summary: "mcp-valkey is at maxmemory: the customer MCP channel is refusing requests"
             description: "mcp-valkey ({{ $labels.pod }}) uses {{ $value | humanizePercentage }} of maxmemory with noeviction; new DPoP claims and budget counters fail, so the customer channel answers 503 for everyone."
-            runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/openbank-mcp-service/src/main/resources/docs/05-operations.en.md"
+            runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/openbank-mcp-service/src/main/resources/docs/05-operations.en.md#customer-channel-valkey-mcp-valkey"

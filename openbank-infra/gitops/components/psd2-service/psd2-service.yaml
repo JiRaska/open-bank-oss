@@ -27,7 +27,7 @@ spec:
       annotations:
         # Rolls the pod when the OPA bundle changes — subPath mounts do NOT hot-reload.
         # Kept in sync by gen-psd2-opa-bundle.sh (do not hand-edit).
-        openbank.tech/policy-checksum: "2b48152fca411475"
+        openbank.tech/policy-checksum: "3f364beb37f43bd8"
       labels: {app.kubernetes.io/name: psd2-service, app.kubernetes.io/part-of: psd2}
     spec:
       securityContext:
@@ -38,7 +38,7 @@ spec:
         seccompProfile: {type: RuntimeDefault}
       containers:
         - name: psd2-service
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-psd2-service:sandbox-4351e46e@sha256:0ad8ee0abddb7b73861df2742d676261d97165e9efae0f0e5a054aa26ef1acbe
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-psd2-service:sandbox-a96f2cae@sha256:76e87335dc88f074bdff1d25e3bdac72a3512f0b7b5cf5d8e306ca2d711e489b
           imagePullPolicy: IfNotPresent
           ports:
             - {name: http, containerPort: 8107}
@@ -84,6 +84,8 @@ spec:
                   key: ca.password
             - name: QUARKUS_OIDC_AUTH_SERVER_URL
               value: http://keycloak.iam.svc:8080/realms/openbank
+            - name: QUARKUS_OIDC_TOKEN_SIGNATURE_ALGORITHM
+              value: ES256
             # NOT optional (#2929) — ConsentServiceRestClient carries
             # OidcClientRequestReactiveFilter, so without this value psd2 calls consent-service
             # with no Authorization header. oidc-externalsecret.yaml provisions it.

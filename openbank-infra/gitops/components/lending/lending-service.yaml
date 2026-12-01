@@ -39,7 +39,7 @@ spec:
       annotations:
         # Rolls the pods when the OPA bundle changes — subPath mounts do NOT hot-reload.
         # Kept in sync by gen-lending-opa-bundle.sh (do not hand-edit).
-        openbank.tech/policy-checksum: "daa9a8bcad65985a"
+        openbank.tech/policy-checksum: "40336d992b9350ee"
     spec:
       securityContext:
         runAsNonRoot: true
@@ -136,6 +136,8 @@ spec:
             # OIDC resource-server: internal http leg avoids the self-signed edge cert.
             - name: QUARKUS_OIDC_AUTH_SERVER_URL
               value: http://keycloak.iam.svc:8080/realms/openbank
+            - name: QUARKUS_OIDC_TOKEN_SIGNATURE_ALGORITHM
+              value: ES256
             - name: OIDC_CLIENT_SECRET
               valueFrom:
                 secretKeyRef:

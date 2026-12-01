@@ -72,6 +72,34 @@ Domain layer has zero framework imports (ADR-0002); overdraft + reconciliation m
 - Four-eyes approval-decide endpoint: same role set as the gated actions (`OPERATOR`/`ADMIN`),
   plus a domain-level segregation-of-duties check (checker id != maker id) — see §4a.
 
+### Customer MCP balance reads (ADR-0383 D4)
+
+The dedicated internal GET route accepts a customers-realm balance token with one audience,
+one read scope, one account and one connection. Keycloak verifies the original customer DPoP
+evidence and live grant, then binds the downstream token to the MCP workload certificate.
+Balance-service compares the token thumbprint to the authenticated native TLS peer and checks
+current account ownership and grant status before returning any balance. The balance reader
+uses its own identity for the grant check. The application defaults to disabled. The shared
+sandbox enables the issuer and Balance on their private listeners for verification before
+publishing the customer MCP route. Balance still requires the current connection-bound grant
+and a token bound to the native TLS peer. The private transport and authorization checks
+remain mandatory when the public MCP route is enabled.
+
+| Threat | Control | Verification |
+|--------|---------|--------------|
+| A copied token is used from another workload | Native TLS peer validation and exact token certificate thumbprint | `McpBalanceReadIdentityTest` and the local MCP read journey |
+| Valid credentials are used for another account or connection | Exact scoped JWT claims, current owner lookup and live connection-bound grant check | `McpBalanceReadIdentityTest` and `McpClientGrantResolverTest` |
+| A token outlives a revocation | Check the grant on every balance read and deny when ownership or grant state is unavailable | The local MCP journey revokes the connection then verifies denial with the same access token and refresh family |
+| A read token reaches a money-moving route | Dedicated customer tenant and path, read-only scope and separate authorization for staff and payment routes | The dedicated grant and route contracts pin the issuer, audience, scope and account |
+
+Enablement requires a trusted workload certificate, approved routes and network policy, and
+tested issuer and grant availability. A read admitted before revocation may finish. The next
+read checks the current grant.
+
+The Balance reader calls Delegation's private TLS 1.3 listener and validates its DNS identity
+and configured CA. Delegation still requires the dedicated reader's staff token and authorizes
+the live grant check separately from the issuer's request to mint a read permit.
+
 ## 4. STRIDE analysis
 
 | # | Element | Threat (STRIDE) | Mitigation | Residual |
@@ -542,3 +570,27 @@ Only the named Transaction principal can call the Ledger branch-payment endpoint
 Independent reconciliation checks every book and bank, native-currency clearing positions and each payment pair's elimination; opposite corrupt pairs cannot hide in the bank net. Synthetic journals are excluded from BUSINESS controls. Reader/schema deployment precedes writers, no historic attribution is inferred, existing projection and branch launch restrictions remain. Rollback stops new writers and retains contexts, receipts, journals and evidence.
 
 The branch workflow is a new Temporal type: dispatch is asynchronous and recoverable from a persisted pending row. Its holds do not expire during an uncertain posting; hold/post/complete retries remain durable. This deliberately retains the reservation while operational stuck-saga controls report an unresolved operation, rather than returning funds that Ledger may already have booked.
+
+## 2026-11-25 - Private TLS transport for MCP balance reads
+
+The shared sandbox adds a TLS 1.3 listener on TCP 8443 for MCP balance reads. The dedicated
+ingress policy selects only MCP service pods in the platform namespace. Balance requires a
+client certificate chained to the dedicated MCP client CA. MCP verifies the Balance server
+against its configured CA, and Balance uses separate trust material for the Delegation HTTPS
+connection. Certificate keys and nonce material are mounted or injected from managed Secrets.
+
+A client certificate authenticates the transport peer. Customer authorization still requires
+the application-level token and delegation checks. This rollout leaves the bound-read admission
+flags disabled and adds no public route. The legacy listener and its existing callers remain,
+so their recorded plaintext transport debt still applies. Missing or mismatched certificate
+material can interrupt the private path. Before activation, verify that the deployed listener
+rejects clients without the expected certificate and that the authenticated customer flow
+succeeds. Roll back through GitOps and keep admission disabled.
+
+## Shared Delegation authority listener
+
+The Delegation HTTPS listener also admits the Customer Edge workload for native MCP authorization handoff. Delegation separates the two call paths by the exact workload principals and permitted operations. Balance requests its grant checks over this private listener with the dedicated staff read identity. Rollback removes the Customer Edge peer without deleting the authority listener.
+
+## 2026-12-01 — Resource server pins the Keycloak token signature algorithm (#17700)
+
+**Spoofing.** Quarkus OIDC selects the verification key by `kid` and, unless told otherwise, accepts any algorithm that key supports. While a realm still publishes its RSA key, an RS256 token therefore keeps verifying after the realm default moves to ES256 — so a party able to forge RSA signatures could still mint a token this service accepts. The deployment now sets `QUARKUS_OIDC_TOKEN_SIGNATURE_ALGORITHM=ES256`, and the verifier refuses every token not signed with ES256. No new endpoint, caller, privilege, credential or event. **Availability:** a pinned verifier rejects RS256 tokens outright, so this is deployed only after both realms issue ES256 (verified by the cutover procedure in #17700). Rollback: unset the variable on the deployment.

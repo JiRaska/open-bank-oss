@@ -28,7 +28,6 @@ import com.openbank.mcp.application.protocol.ServerInfo
 import com.openbank.mcp.application.protocol.ToolCallResult
 import com.openbank.mcp.application.protocol.ToolContent
 import com.openbank.mcp.application.protocol.ToolsListResult
-import com.openbank.mcp.infrastructure.customer.CustomerChannel
 import com.openbank.mcp.infrastructure.ratelimit.McpRateLimiter
 import io.vertx.core.http.HttpServerRequest
 import jakarta.inject.Inject
@@ -116,17 +115,9 @@ class McpEndpoint(
     @Inject
     lateinit var toolsCatalog: PolicyFilteredToolCatalog
 
-    /**
-     * Field-injected for the same reason as [metrics]. The customer MCP channel (ADR-0383/0385);
-     * off unless `mcp.customer.enabled`. Plain unit tests that construct this class leave it unset,
-     * which reads as "off".
-     */
+    /** Customer-channel wiring. Plain endpoint unit tests leave this unset. */
     @Inject
-    lateinit var customerChannel: CustomerChannel
-
-    /** Field-injected for the same reason as [metrics]: the subject-less audit key (#16847). */
-    @Inject
-    lateinit var clientAddress: ClientAddressResolver
+    lateinit var customerDeps: CustomerChannelDeps
 
     /** The current request (a request-scoped proxy) — `Authorization` scheme and `DPoP` proof. */
     @Inject
@@ -139,10 +130,11 @@ class McpEndpoint(
     private val audienceRefusal by lazy { McpAudienceRefusal(throttle, metrics) }
 
     private val customerBranch by lazy {
-        if (!::customerChannel.isInitialized || !::httpRequest.isInitialized) return@lazy null
-        customerChannel.admission?.let { admission ->
-            McpCustomerBranch(admission, auditor, metrics, rateLimiter, customerChannel.sharedThrottles) {
-                if (::clientAddress.isInitialized) clientAddress.key(httpRequest) else ClientAddressKey.UNKNOWN
+        if (!::customerDeps.isInitialized || !::httpRequest.isInitialized) return@lazy null
+        val channel = customerDeps.channel
+        channel.admission?.let { admission ->
+            McpCustomerBranch(admission, customerDeps, shared = channel.sharedThrottles) {
+                customerDeps.clientAddress.key(httpRequest)
             }
         }
     }
@@ -161,7 +153,10 @@ class McpEndpoint(
      */
     private fun preDispatch(customer: Boolean, method: String, id: JsonNode, params: JsonNode): Response? =
         if (customer) {
-            customerBranch?.let { branch ->
+            val branch = customerBranch
+            if (branch == null) {
+                Response.status(Response.Status.NOT_FOUND).build()
+            } else {
                 branch.handle(
                     callerResolver.token,
                     httpRequest.getHeader(AUTHORIZATION_HEADER),
@@ -169,8 +164,8 @@ class McpEndpoint(
                     method,
                     id,
                     params,
-                ) ?: branch.refuseNonCustomerToken()
-            } ?: Response.status(Response.Status.NOT_FOUND).build()
+                )
+            }
         } else {
             staffPreDispatch(method, params)
         }

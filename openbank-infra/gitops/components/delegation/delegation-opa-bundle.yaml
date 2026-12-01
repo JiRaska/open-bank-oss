@@ -9,7 +9,7 @@ metadata:
     app.kubernetes.io/name: delegation-service
     app.kubernetes.io/part-of: delegation
   annotations:
-    openbank.tech/policy-checksum: "ffa5d3500e729840"
+    openbank.tech/policy-checksum: "ede7a907d054acfc"
 data:
   rest.rego: |
     # SPDX-License-Identifier: Apache-2.0
@@ -996,6 +996,148 @@ data:
     	machine_named("service-account-openbank-mcp")
     }
 
+    mcp_read_issuer_principal if {
+    	input.principal.type == "HUMAN"
+    	input.principal.service_account == true
+    	machine_named("service-account-openbank-mcp-read-issuer")
+    }
+
+    allowed_reasons contains "mcp-balance-read-issuer" if {
+    	input.action == "delegation.mcp-client.authorize-balance-read"
+    	mcp_read_issuer_principal
+    }
+
+    prohibited if {
+    	input.action == "delegation.mcp-client.authorize-balance-read"
+    	not mcp_read_issuer_principal
+    }
+
+    prohibited if {
+        mcp_read_issuer_principal
+        input.action != "delegation.mcp-client.authorize-balance-read"
+    }
+
+    mcp_balance_reader_principal if {
+    	input.principal.type == "HUMAN"
+    	input.principal.service_account == true
+    	machine_named("service-account-openbank-balance-mcp-reader")
+    }
+
+    allowed_reasons contains "mcp-balance-grant-check" if {
+    	input.action == "delegation.mcp-client.check-balance-grant"
+    	mcp_balance_reader_principal
+    }
+
+    prohibited if {
+    	input.action == "delegation.mcp-client.check-balance-grant"
+    	not mcp_balance_reader_principal
+    }
+
+    prohibited if {
+        mcp_balance_reader_principal
+        input.action != "delegation.mcp-client.check-balance-grant"
+    }
+
+    mcp_connect_issuer_action if {
+        input.action in {
+            "delegation.mcp-connect.issuer.register",
+            "delegation.mcp-connect.issuer.selection",
+            "delegation.mcp-connect.issuer.challenge",
+            "delegation.mcp-connect.issuer.stage",
+            "delegation.mcp-connect.issuer.staged",
+            "delegation.mcp-connect.issuer.activate",
+            "delegation.mcp-connect.issuer.family-status",
+            "delegation.mcp-connect.issuer.rotate-hosted-refresh",
+        }
+    }
+
+    mcp_connect_issuer if {
+        input.principal.type == "HUMAN"
+        input.principal.service_account == true
+        machine_named("service-account-openbank-keycloak-mcp")
+    }
+
+    allowed_reasons contains "mcp-connect-issuer" if {
+        mcp_connect_issuer_action
+        mcp_connect_issuer
+    }
+
+    prohibited if {
+        mcp_connect_issuer_action
+        not mcp_connect_issuer
+    }
+
+    mcp_connect_customer_action if {
+        input.action in {
+            "delegation.mcp-connect.customer.read",
+            "delegation.mcp-connect.customer.select",
+            "delegation.mcp-connect.customer.revoke",
+        }
+    }
+
+    mcp_connect_customer_edge if {
+        input.principal.type == "HUMAN"
+        input.principal.service_account == true
+        machine_named("service-account-openbank-edge")
+    }
+
+    allowed_reasons contains "mcp-connect-customer-edge" if {
+        mcp_connect_customer_action
+        mcp_connect_customer_edge
+    }
+
+    prohibited if {
+        mcp_connect_customer_action
+        not mcp_connect_customer_edge
+    }
+
+    mcp_native_handoff_issuer_action if {
+        input.action in {
+            "delegation.mcp-connect.issuer.native-issue",
+            "delegation.mcp-connect.issuer.native-claimed-party",
+            "delegation.mcp-connect.issuer.native-attest-selection",
+            "delegation.mcp-connect.issuer.native-consume",
+        }
+    }
+
+    mcp_native_handoff_customer_action if {
+        input.action in {
+            "delegation.mcp-connect.customer.native-claim",
+            "delegation.mcp-connect.customer.native-selected-binding",
+            "delegation.mcp-connect.customer.native-mark-verified",
+        }
+    }
+
+    allow_native_handoff_issuer if {
+        mcp_connect_issuer
+        "ROLE_API" in input.principal.roles
+    }
+
+    allow_native_handoff_edge if {
+        mcp_connect_customer_edge
+        "ROLE_OPERATOR" in input.principal.roles
+    }
+
+    allowed_reasons contains "mcp-native-handoff-issuer" if {
+        mcp_native_handoff_issuer_action
+        allow_native_handoff_issuer
+    }
+
+    allowed_reasons contains "mcp-native-handoff-edge" if {
+        mcp_native_handoff_customer_action
+        allow_native_handoff_edge
+    }
+
+    prohibited if {
+        mcp_native_handoff_issuer_action
+        not allow_native_handoff_issuer
+    }
+
+    prohibited if {
+        mcp_native_handoff_customer_action
+        not allow_native_handoff_edge
+    }
+
     # Only the authenticated customer edge may record a customer's review, regardless of other roles.
     prohibited if {
         input.action == "delegation.recertification.confirm"
@@ -1038,18 +1180,29 @@ data:
     }
 
     # ADR-0383 D6 — customer MCP proposals. Two callers, two DISJOINT halves, both enumerated:
-    #   * mcp-service may only CREATE. It cannot read a proposal back, approve, reject or record an
-    #     execution: "MCP proposes, the customer authorises in the app" is the whole decision.
+    #   * mcp-service may create and read hosted status for its exact connection. It cannot
+    #     read full proposal details, approve, reject or record execution.
     #   * the customer edge may read and decide, never create — a proposal it could create would be
     #     indistinguishable from one the customer typed, which D6 forbids.
     # Approving moves no money here; the edge has already consumed the customer's SCA challenge,
     # bound to the proposal's payload hash, and initiates the payment through the ordinary path.
+    mcp_proposal_actions := {
+    	"delegation.proposal.create",
+    	"delegation.proposal.hosted-status",
+    }
+
     allowed_reasons contains "mcp-service-payment-proposal-create" if {
     	input.principal.type == "HUMAN"
     	# Pinned via mcp_service_principal: machine_named's legacy branch would admit a principal
     	# with NO service_account marker by name alone.
     	mcp_service_principal
     	input.action == "delegation.proposal.create"
+    }
+
+    allowed_reasons contains "mcp-service-hosted-proposal-status" if {
+    	input.principal.type == "HUMAN"
+    	mcp_service_principal
+    	input.action == "delegation.proposal.hosted-status"
     }
 
     allowed_reasons contains "edge-service-payment-proposal" if {
@@ -1067,13 +1220,13 @@ data:
     # operator-delegation-write excludes this family only by prefix. Veto at the allow head: no other
     # allow reason can widen either half.
     prohibited if {
-    	input.action == "delegation.proposal.create"
+    	input.action in mcp_proposal_actions
     	not mcp_service_principal
     }
 
     prohibited if {
     	startswith(input.action, "delegation.proposal.")
-    	input.action != "delegation.proposal.create"
+    	not input.action in mcp_proposal_actions
     	not machine_named("service-account-openbank-edge")
     }
   agents.rego: |
@@ -1823,7 +1976,6 @@ data:
           - github-pr
           base_refs:
           - main
-          - qualification/flaky-test-hunter
         deny:
         - tier: write
           resources:
@@ -2292,6 +2444,7 @@ data:
           - service-account-openbank-edge                              # scaGate before every money-path forward
           - service-account-openbank-services                          # delegation grant-accept, document-signing (#3734)
           - service-account-openbank-pension                           # ADR-0335: scope is DATA, see scoped_sca_consumers
+          - service-account-openbank-keycloak-mcp                      # ADR-0385 D3: connect ceremony only, see scoped_sca_consumers
 
     feature_flags:
       # Disabling any of these via a flag flip is never permitted — they guard SCA (ADR-0021),
@@ -2663,6 +2816,15 @@ data:
         purposes: [APPROVAL]
         approval_request_prefix: "pension-"
         adr: ADR-0335
+      # ADR-0385 D3 — the authorization server's withheld-code authenticator (Keycloak extension,
+      # openbank realm client `openbank-keycloak-mcp`, ROLE_API only). It raises AND spends connect
+      # challenges; sca-service refuses it any purpose but MCP_CLIENT_CONNECT at initiate
+      # (requireInitiateScope) and any challenge outside `mcp-connect:` at consume (ConsumerScope).
+      - principal: service-account-openbank-keycloak-mcp
+        actions: [scaChallenge.initiate, scaChallenge.consume]
+        purposes: [MCP_CLIENT_CONNECT]
+        approval_request_prefix: "mcp-connect:"
+        adr: ADR-0385
 
     scoped_payment_initiators:
       - principal: service-account-openbank-pension

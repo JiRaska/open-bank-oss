@@ -156,6 +156,148 @@ mcp_service_principal if {
 	machine_named("service-account-openbank-mcp")
 }
 
+mcp_read_issuer_principal if {
+	input.principal.type == "HUMAN"
+	input.principal.service_account == true
+	machine_named("service-account-openbank-mcp-read-issuer")
+}
+
+allowed_reasons contains "mcp-balance-read-issuer" if {
+	input.action == "delegation.mcp-client.authorize-balance-read"
+	mcp_read_issuer_principal
+}
+
+prohibited if {
+	input.action == "delegation.mcp-client.authorize-balance-read"
+	not mcp_read_issuer_principal
+}
+
+prohibited if {
+    mcp_read_issuer_principal
+    input.action != "delegation.mcp-client.authorize-balance-read"
+}
+
+mcp_balance_reader_principal if {
+	input.principal.type == "HUMAN"
+	input.principal.service_account == true
+	machine_named("service-account-openbank-balance-mcp-reader")
+}
+
+allowed_reasons contains "mcp-balance-grant-check" if {
+	input.action == "delegation.mcp-client.check-balance-grant"
+	mcp_balance_reader_principal
+}
+
+prohibited if {
+	input.action == "delegation.mcp-client.check-balance-grant"
+	not mcp_balance_reader_principal
+}
+
+prohibited if {
+    mcp_balance_reader_principal
+    input.action != "delegation.mcp-client.check-balance-grant"
+}
+
+mcp_connect_issuer_action if {
+    input.action in {
+        "delegation.mcp-connect.issuer.register",
+        "delegation.mcp-connect.issuer.selection",
+        "delegation.mcp-connect.issuer.challenge",
+        "delegation.mcp-connect.issuer.stage",
+        "delegation.mcp-connect.issuer.staged",
+        "delegation.mcp-connect.issuer.activate",
+        "delegation.mcp-connect.issuer.family-status",
+        "delegation.mcp-connect.issuer.rotate-hosted-refresh",
+    }
+}
+
+mcp_connect_issuer if {
+    input.principal.type == "HUMAN"
+    input.principal.service_account == true
+    machine_named("service-account-openbank-keycloak-mcp")
+}
+
+allowed_reasons contains "mcp-connect-issuer" if {
+    mcp_connect_issuer_action
+    mcp_connect_issuer
+}
+
+prohibited if {
+    mcp_connect_issuer_action
+    not mcp_connect_issuer
+}
+
+mcp_connect_customer_action if {
+    input.action in {
+        "delegation.mcp-connect.customer.read",
+        "delegation.mcp-connect.customer.select",
+        "delegation.mcp-connect.customer.revoke",
+    }
+}
+
+mcp_connect_customer_edge if {
+    input.principal.type == "HUMAN"
+    input.principal.service_account == true
+    machine_named("service-account-openbank-edge")
+}
+
+allowed_reasons contains "mcp-connect-customer-edge" if {
+    mcp_connect_customer_action
+    mcp_connect_customer_edge
+}
+
+prohibited if {
+    mcp_connect_customer_action
+    not mcp_connect_customer_edge
+}
+
+mcp_native_handoff_issuer_action if {
+    input.action in {
+        "delegation.mcp-connect.issuer.native-issue",
+        "delegation.mcp-connect.issuer.native-claimed-party",
+        "delegation.mcp-connect.issuer.native-attest-selection",
+        "delegation.mcp-connect.issuer.native-consume",
+    }
+}
+
+mcp_native_handoff_customer_action if {
+    input.action in {
+        "delegation.mcp-connect.customer.native-claim",
+        "delegation.mcp-connect.customer.native-selected-binding",
+        "delegation.mcp-connect.customer.native-mark-verified",
+    }
+}
+
+allow_native_handoff_issuer if {
+    mcp_connect_issuer
+    "ROLE_API" in input.principal.roles
+}
+
+allow_native_handoff_edge if {
+    mcp_connect_customer_edge
+    "ROLE_OPERATOR" in input.principal.roles
+}
+
+allowed_reasons contains "mcp-native-handoff-issuer" if {
+    mcp_native_handoff_issuer_action
+    allow_native_handoff_issuer
+}
+
+allowed_reasons contains "mcp-native-handoff-edge" if {
+    mcp_native_handoff_customer_action
+    allow_native_handoff_edge
+}
+
+prohibited if {
+    mcp_native_handoff_issuer_action
+    not allow_native_handoff_issuer
+}
+
+prohibited if {
+    mcp_native_handoff_customer_action
+    not allow_native_handoff_edge
+}
+
 # Only the authenticated customer edge may record a customer's review, regardless of other roles.
 prohibited if {
     input.action == "delegation.recertification.confirm"
@@ -198,18 +340,29 @@ prohibited if {
 }
 
 # ADR-0383 D6 — customer MCP proposals. Two callers, two DISJOINT halves, both enumerated:
-#   * mcp-service may only CREATE. It cannot read a proposal back, approve, reject or record an
-#     execution: "MCP proposes, the customer authorises in the app" is the whole decision.
+#   * mcp-service may create and read hosted status for its exact connection. It cannot
+#     read full proposal details, approve, reject or record execution.
 #   * the customer edge may read and decide, never create — a proposal it could create would be
 #     indistinguishable from one the customer typed, which D6 forbids.
 # Approving moves no money here; the edge has already consumed the customer's SCA challenge,
 # bound to the proposal's payload hash, and initiates the payment through the ordinary path.
+mcp_proposal_actions := {
+	"delegation.proposal.create",
+	"delegation.proposal.hosted-status",
+}
+
 allowed_reasons contains "mcp-service-payment-proposal-create" if {
 	input.principal.type == "HUMAN"
 	# Pinned via mcp_service_principal: machine_named's legacy branch would admit a principal
 	# with NO service_account marker by name alone.
 	mcp_service_principal
 	input.action == "delegation.proposal.create"
+}
+
+allowed_reasons contains "mcp-service-hosted-proposal-status" if {
+	input.principal.type == "HUMAN"
+	mcp_service_principal
+	input.action == "delegation.proposal.hosted-status"
 }
 
 allowed_reasons contains "edge-service-payment-proposal" if {
@@ -227,12 +380,12 @@ allowed_reasons contains "edge-service-payment-proposal" if {
 # operator-delegation-write excludes this family only by prefix. Veto at the allow head: no other
 # allow reason can widen either half.
 prohibited if {
-	input.action == "delegation.proposal.create"
+	input.action in mcp_proposal_actions
 	not mcp_service_principal
 }
 
 prohibited if {
 	startswith(input.action, "delegation.proposal.")
-	input.action != "delegation.proposal.create"
+	not input.action in mcp_proposal_actions
 	not machine_named("service-account-openbank-edge")
 }

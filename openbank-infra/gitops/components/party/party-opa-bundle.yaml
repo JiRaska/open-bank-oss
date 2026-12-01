@@ -9,7 +9,7 @@ metadata:
     app.kubernetes.io/name: party-service
     app.kubernetes.io/part-of: party
   annotations:
-    openbank.tech/policy-checksum: "085bca9f6104fd3b"
+    openbank.tech/policy-checksum: "28baa06ed9f7200e"
 data:
   rest.rego: |
     # SPDX-License-Identifier: Apache-2.0
@@ -879,6 +879,8 @@ data:
     	role in input.principal.roles
     	startswith(input.action, "party.")
         input.action != "party.pii.reveal"
+        not startswith(input.action, "party.mcpNativePasskeyAgeException.")
+        not startswith(input.action, "party.mcpNativePasskeyAgePolicy.")
     }
 
     # Full personal data has a distinct grant. The REST endpoint additionally requires a verified
@@ -1001,6 +1003,26 @@ data:
         input.principal.service_account == true
         machine_named("service-account-openbank-delegation")
         input.action == "party.statutory-representation.inspect"
+    }
+
+
+    allowed_reasons contains "staff-native-passkey-age-manage" if {
+        input.principal.type == "HUMAN"
+        not principal_is_machine
+        "ROLE_ADMIN" in input.principal.roles
+        input.action in {
+            "party.mcpNativePasskeyAgeException.inspect",
+            "party.mcpNativePasskeyAgeException.manage",
+            "party.mcpNativePasskeyAgePolicy.inspect",
+            "party.mcpNativePasskeyAgePolicy.manage",
+        }
+    }
+
+    # Exact Edge workload reads on the two effective-lease GET routes.
+    allowed_reasons contains "edge-native-passkey-age-effective-read" if {
+        machine_named("service-account-openbank-edge")
+        "ROLE_OPERATOR" in input.principal.roles
+        input.action in {"party.mcpNativePasskeyAgeException.effective", "party.mcpNativePasskeyAgePolicy.effective"}
     }
   agents.rego: |
     # SPDX-License-Identifier: Apache-2.0
@@ -1749,7 +1771,6 @@ data:
           - github-pr
           base_refs:
           - main
-          - qualification/flaky-test-hunter
         deny:
         - tier: write
           resources:
@@ -2218,6 +2239,7 @@ data:
           - service-account-openbank-edge                              # scaGate before every money-path forward
           - service-account-openbank-services                          # delegation grant-accept, document-signing (#3734)
           - service-account-openbank-pension                           # ADR-0335: scope is DATA, see scoped_sca_consumers
+          - service-account-openbank-keycloak-mcp                      # ADR-0385 D3: connect ceremony only, see scoped_sca_consumers
 
     feature_flags:
       # Disabling any of these via a flag flip is never permitted — they guard SCA (ADR-0021),
@@ -2589,6 +2611,15 @@ data:
         purposes: [APPROVAL]
         approval_request_prefix: "pension-"
         adr: ADR-0335
+      # ADR-0385 D3 — the authorization server's withheld-code authenticator (Keycloak extension,
+      # openbank realm client `openbank-keycloak-mcp`, ROLE_API only). It raises AND spends connect
+      # challenges; sca-service refuses it any purpose but MCP_CLIENT_CONNECT at initiate
+      # (requireInitiateScope) and any challenge outside `mcp-connect:` at consume (ConsumerScope).
+      - principal: service-account-openbank-keycloak-mcp
+        actions: [scaChallenge.initiate, scaChallenge.consume]
+        purposes: [MCP_CLIENT_CONNECT]
+        approval_request_prefix: "mcp-connect:"
+        adr: ADR-0385
 
     scoped_payment_initiators:
       - principal: service-account-openbank-pension

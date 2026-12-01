@@ -1501,13 +1501,14 @@ gates:
   # sentinel guard removed because promtool's `time()` starts at the unix epoch and `time() - 0`
   # is therefore minutes, not the ~56 years a real never-backed-up cluster produces. ENFORCED.
   - id: promql-alert-unit-tests
-    name: "alert rules are unit-tested for what they PREVENT (enforced)"
+    name: "PromQL alert and canary controls are tested for their actual verdicts (enforced)"
     group: gitops
     mode: enforced
     rationale: >-
       A green promtool `check rules` proves a rule is well-formed, which is exactly the signal
       that was already green throughout every alerting defect recorded here -- #5736's rule was
       loaded, health=ok and promtool-clean for the whole 8h40m it failed to fire.
+      Strict canary queries distinguish missing coverage from health; existing active guards remain unchanged.
     review_after: "2027-02-28"
     min_subjects: 2   # 2 test files today; grows with each alert given a behavioural test
     # `install-promtool.sh` installs promtool at the version and sha256 pinned in
@@ -1521,6 +1522,13 @@ gates:
       - ".github/scripts/fetch-artifact.py"
       - "ci/artifacts.lock"
       - "openbank-infra/tests/promtool/run.sh"
+      - "openbank-infra/gitops/components/argo-rollouts/analysis-template.yaml"
+      - "openbank-infra/gitops/components/argo-rollouts/strict-analysis-template.yaml"
+      - "openbank-infra/tests/canary/check.py"
+      - "openbank-infra/tests/canary/legacy-analysis-baseline.yaml"
+      - "openbank-infra/tests/canary/evaluate.go"
+      - "openbank-infra/tests/canary/go.mod"
+      - "openbank-infra/tests/canary/go.sum"
     selftest: |
       bash .github/scripts/install-promtool.sh
       # Prove the harness can FAIL: a test asserting an alert no rule defines must go red.
@@ -1542,12 +1550,14 @@ gates:
         exit 1
       fi
       echo "SELF-TEST PASS"
+      python3 openbank-infra/tests/canary/check.py --self-test
     run: |
       bash .github/scripts/install-promtool.sh
       n=$(find openbank-infra/tests/promtool -name '*_test.yaml' | wc -l)
       test "$n" -ge 2 || { echo "expected >=2 promtool test files, found $n"; exit 1; }
       echo "SUBJECTS=$n  # promtool test files"
       bash openbank-infra/tests/promtool/run.sh
+      python3 openbank-infra/tests/canary/check.py
 
   - id: podmonitor-namespace-coverage
     name: "PodMonitor namespace coverage (issue #2255, enforced)"
@@ -2387,17 +2397,16 @@ gates:
       python3 .github/scripts/test-deploy-publication-race.py
 
   - id: ci-script-tests-previously-unreachable
-    selftest_exempt: "is-a-test-suite — the run: IS ten test suites that no gate ran before"
-    name: "CI-selection and tooling script tests that were run by nothing until 2026-11-03"
+    selftest_exempt: "is-a-test-suite — the run: IS the test suites that no gate ran before"
+    name: "CI and tooling script tests that were run by nothing until 2026-11-03"
     group: lint
     mode: enforced
-    rationale: "Service-CI path selection, provider task discovery, the armed-PR updater, the k6 baseline, the UI required-build check, DR network-policy generation and the Gradle verification-cache retry all had committed tests that nothing executed; test-service-ci-path-selection.py is the only proof the PR module selector still scopes correctly."
+    rationale: "Provider task discovery, the armed-PR updater, the k6 baseline, the UI required-build check, DR network-policy generation and the Gradle verification-cache retry all had committed tests that nothing executed."
     review_after: "2027-05-03"
     budget_seconds: 300   # 161.9 s in CI on 2026-11-07 with the two finrep tests added; ~1.85x
     run: |
       set -e
       python3 .github/scripts/test-communication-image-only.py
-      python3 .github/scripts/test-service-ci-path-selection.py
       bash .github/scripts/test-service-ci-provider-task-discovery.sh
       bash .github/scripts/test-service-ci-provider-task-list.sh
       python3 .github/scripts/test-updater-global-run.py
@@ -2409,6 +2418,7 @@ gates:
       python3 .github/scripts/test-finrep-historical-workflow.py
       python3 .github/scripts/test-prove-finrep-historical-checkout.py
       bash .github/scripts/tests/test-retry-gradle-verification-cache.sh
+      bash .github/actions/optional-api-reserve/test-check.sh
   # A fixture that commits with no identity works on a Mac (git derives one) and fails on the
   # runner (#14697); one that does not neutralise signing fails the other way for anyone whose
   # global config signs. Measured 2026-11-03: 38 git fixtures under .github/scripts, 37 with an
@@ -3640,7 +3650,9 @@ gates:
     # Subjects are assertions, not files: the floor drops the day someone deletes a case.
     min_subjects: 78   # every case incl. the Gradle-distribution and GitHub-transient recognisers
     run: |
+      set -e
       bash .github/scripts/spot-kill-retry.sh --self-test
+      python3 .github/scripts/test_retry_job_inventory.py
 
   - id: dast-zap-coverage-selftest
     name: "DAST coverage verdict tells a scan from a non-scan (issue #12097, enforced)"
@@ -3665,13 +3677,15 @@ gates:
     mode: enforced
     selftest_exempt: >-
       is-a-test-suite — the run: below exercises the selector with eligible, irrelevant,
-      expired, and duplicate runs and asserts the exact retry and flake matrices.
+      expired, and duplicate runs and asserts the exact retry and flake matrices;
+      collector fixtures verify bounded retries and complete, single-object API pages.
     budget_seconds: 10
     rationale: "The scheduled reconciler replaces a per-completion listener; a broad or duplicate candidate set would recreate the API and runner amplification it removes."
     review_after: "2027-03-11"
     min_subjects: 33
     run: |
       python3 .github/scripts/select-ci-reconcile-candidates.py --self-test
+      python3 .github/scripts/test_reconcile_fetch_pages.py
 
   - id: gh-retry-selftest
     name: "the shared gh transient-retry library classifies and backs off as documented (issues #6853, #7976, enforced)"
@@ -4319,6 +4333,25 @@ gates:
     selftest_inputs: [".github/scripts/gen-card-capability-matrix.py", "openbank-libs/governance/card-capabilities.yaml"]
     run: python3 .github/scripts/gen-card-capability-matrix.py --check
 
+  # A change log written newest-first makes every PR insert at the same line, so parallel PRs on
+  # one service always conflict. Opted-in documents assemble that section from one file per entry
+  # (docs/threat-models/<doc>.d/YYYY-MM-DD-<slug>.md); this gate holds the block between the markers
+  # to what the directory renders, and rejects malformed or orphaned fragments.
+  - id: changelog-fragments-drift
+    name: "change-log sections match their fragment directories (enforced)"
+    group: registry
+    mode: enforced
+    budget_seconds: 20   # ~0.1s locally
+    # 2 documents opted in today (mcp-service, delegation-service). The floor stops a renamed
+    # directory or marker turning the drift check into a green no-op over zero documents.
+    min_subjects: 2
+    review_after: "2027-11-21"
+    rationale: "The change log is where a reviewer learns what a trust-boundary change did. A block that is hand-edited, or a fragment that never renders, makes the document disagree with the entries it claims to contain."
+    selftest: python3 .github/scripts/gen-changelog-fragments.py --self-test
+    selftest_expect: pass
+    selftest_inputs: [".github/scripts/gen-changelog-fragments.py"]
+    run: python3 .github/scripts/gen-changelog-fragments.py --check
+
   # The regulatory obligations register (ADR-0367) starts from the LAW and maps each duty onto the
   # admin-ui report catalogue. The inventory it replaces was built from the code, so a duty with no
   # code (CEÚ, GSFT) was invisible to it. This gate keeps the two views joined: every catalogue
@@ -4578,6 +4611,57 @@ gates:
     selftest_inputs: [".github/scripts/check-exception-mapper-collision.sh"]
     run: |
       bash .github/scripts/check-exception-mapper-collision.sh .
+
+  # ADR-0326 phase b (#11610): derive every production ErrorCode enum, hold its
+  # published semantics append-only, and keep the generated reference/OpenAPI component fresh.
+  - id: error-code-catalogue
+    name: "closed, unique, append-only fleet error-code catalogue (enforced)"
+    group: kotlin
+    mode: enforced
+    rationale: >-
+      Stable client-facing error codes cannot safely be renamed, re-categorised or reused; deriving
+      the closed enum catalogue and its generated contracts prevents silent API and metric-label drift.
+    review_after: 2027-05-28
+    budget_seconds: 30
+    min_subjects: 1000   # 3835 Kotlin src/main files measured 2026-11-28
+    selftest: |
+      python3 .github/scripts/check-error-code-catalogue.py --self-test
+      python3 .github/scripts/gen-error-code-catalogue.py --self-test
+      python3 .github/scripts/test_error_code_catalogue.py
+      python3 .github/scripts/test_gen_error_code_catalogue.py
+    selftest_expect: pass
+    selftest_inputs:
+      - .github/scripts/check-error-code-catalogue.py
+      - .github/scripts/error_code_catalogue.py
+      - .github/scripts/test_error_code_catalogue.py
+      - .github/scripts/gen-error-code-catalogue.py
+      - .github/scripts/test_gen_error_code_catalogue.py
+    run: |
+      python3 .github/scripts/check-error-code-catalogue.py --root .
+      python3 .github/scripts/gen-error-code-catalogue.py --check
+
+  # ADR-0326 phase b (#11610): no new service-local ExceptionMapper declarations;
+  # the current estate is an exact, individually enumerable shrink-only baseline.
+  - id: service-local-exceptionmapper-ratchet
+    name: "service-local ExceptionMapper baseline only shrinks (enforced)"
+    group: kotlin
+    mode: enforced
+    rationale: >-
+      A second local mapper fragments the kernel-owned error contract and can race shared mapping;
+      counting named and anonymous declarations against exact identities stops new debt immediately.
+    review_after: 2027-05-28
+    budget_seconds: 30
+    min_subjects: 1000   # 3468 service Kotlin src/main files measured 2026-11-28
+    selftest: |
+      python3 .github/scripts/check-service-local-exception-mappers.py --self-test
+      python3 .github/scripts/test_service_local_exception_mappers.py
+    selftest_expect: pass
+    selftest_inputs:
+      - .github/scripts/check-service-local-exception-mappers.py
+      - .github/scripts/error_code_catalogue.py
+      - .github/scripts/test_service_local_exception_mappers.py
+    run: |
+      python3 .github/scripts/check-service-local-exception-mappers.py --root .
 
   # A required @QueryParam/@HeaderParam/@MatrixParam declared with a NON-NULLABLE
   # Kotlin reference type answers 500 when the caller omits it, never 400 — the
@@ -5197,7 +5281,8 @@ gates:
     group: api
     mode: enforced
     run: |
-      bash .github/scripts/resolve-record-deployment-version.sh --self-test
+      bash .github/scripts/resolve-record-deployment-version.sh --self-test &&
+      bash .github/scripts/record-deployment-selection.sh --self-test
 
   # The deployed-record reconciler re-records a sandbox deployment once the version it needed has
   # been published (record-deployment is one-shot at gitops merge and races the fan-out's own
@@ -5782,6 +5867,19 @@ gates:
       python3 .github/scripts/generate-service-ci-jobs.py --self-test
       python3 .github/scripts/test-check-service-build-results.py
     run: python3 .github/scripts/generate-service-ci-jobs.py --check
+
+  - id: assistant-plugin-packages
+    name: "Assistant package manifests match their generator and MCP contracts"
+    group: gitops
+    mode: enforced
+    selftest_exempt: "is-a-test-suite — runs the package checker and its mutation suite"
+    rationale: "The standalone assistant packages have no Gradle build. Validate generated files and the hosted/shared MCP contracts directly."
+    review_after: "2027-06-01"
+    budget_seconds: 10
+    min_subjects: 13
+    run: |
+      python3 -B integrations/assistant-plugins/scripts/check.py
+      python3 -B integrations/assistant-plugins/scripts/check.py --selftest
 
   - id: service-ci-select-modules
     name: "Services CI module selection (self-test)"
@@ -7128,7 +7226,7 @@ gates:
     min_subjects: 2
     selftest: python3 .github/scripts/check-mcp-client-realm-parity.py --self-test
     selftest_expect: pass
-    selftest_inputs: [".github/scripts/check-mcp-client-realm-parity.py", "openbank-mcp-service/src/main/resources/mcp-client-allowlist.yaml", "openbank-infra/gitops/components/keycloak/customers-realm-template.json", "openbank-mcp-service/src/main/resources/mcp-clients/"]
+    selftest_inputs: [".github/scripts/check-mcp-client-realm-parity.py", ".github/scripts/gen-mcp-realm-clients.py", "openbank-mcp-service/src/main/resources/mcp-client-allowlist.yaml", "openbank-infra/gitops/components/keycloak/customers-realm-template.json", "openbank-mcp-service/src/main/resources/mcp-clients/"]
     run: |
       python3 .github/scripts/gen-mcp-realm-clients.py --check
       python3 .github/scripts/check-mcp-client-realm-parity.py
@@ -8779,3 +8877,55 @@ gates:
     selftest_inputs: [".github/scripts/check-demo-only-flags.py"]
     run: |
       python3 .github/scripts/check-demo-only-flags.py --root .
+
+  # #16748. RodneCislo had 100% line coverage and a 68.8M-input fuzz run and still accepted
+  # never-issued birth-number classes, because every test was written from the same model as the
+  # code. The shared validators are now held to spec vectors + a python-stdnum differential test;
+  # a hand-rolled copy in a service is held to neither, and keeps the old bug when the shared one
+  # is fixed. This ratchet forbids NEW ad-hoc mod-97 / IBAN-regex / `[A-Z]{3}` currency checks
+  # outside openbank-libs-domain; the existing copies are baselined per file.
+  - id: identifier-validator-ratchet
+    name: "no new ad-hoc mod-97 / IBAN / currency validators outside libs-domain (#16748, enforced)"
+    group: lint
+    mode: enforced
+    rationale: "A copied identifier validator never sees the spec vectors or the stdnum differential test, so it can wrong-accept with full coverage; new copies must use the shared validator or java.util.Currency."
+    review_after: "2027-05-18"
+    budget_seconds: 30
+    selftest: python3 .github/scripts/check-identifier-validator-ratchet.py --self-test
+    selftest_expect: pass
+    selftest_inputs: [".github/scripts/check-identifier-validator-ratchet.py"]
+    min_subjects: 2000   # 3563 Kotlin main sources scanned 2026-11-18
+    run: |
+      python3 .github/scripts/check-identifier-validator-ratchet.py
+
+  # #16748. The validator inventory is DERIVED from code: a source shaped like an identifier check
+  # (mod-97/mod-11/Luhn, IBAN/ISIN/currency regex, Currency.getInstance) must be a spec-vectored
+  # implementation, a shrink-only-baselined ad-hoc copy, or classified with a reason. A new
+  # validator without vectors fails here; so does a stale classification.
+  - id: identifier-validator-inventory
+    name: "every identifier validator has spec vectors or a stated reason (#16748, enforced)"
+    group: lint
+    mode: enforced
+    rationale: "Spec vectors only protect the validators they name; deriving the inventory from code means a new validator cannot exist outside the conformance matrix while the matrix reads complete."
+    review_after: "2027-05-18"
+    budget_seconds: 30
+    selftest: python3 .github/scripts/check-identifier-validator-inventory.py --self-test
+    selftest_expect: pass
+    selftest_inputs: [".github/scripts/check-identifier-validator-inventory.py"]
+    min_subjects: 40   # 64 candidate sources derived 2026-11-18
+    run: |
+      python3 .github/scripts/check-identifier-validator-inventory.py
+
+  - id: repository-root-layout
+    name: "Repository root contains only declared entry points and Gradle modules"
+    group: lint
+    mode: enforced
+    budget_seconds: 30
+    min_subjects: 100
+    rationale: "Reject accidentally staged scratch files and unowned root directories, including force-added ignored output; keep module discovery aligned with Gradle."
+    review_after: "2027-04-03"
+    selftest: python3 .github/scripts/check-repository-root.py --self-test
+    selftest_expect: pass
+    selftest_inputs: [".github/scripts/check-repository-root.py"]
+    run: |
+      python3 .github/scripts/check-repository-root.py

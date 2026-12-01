@@ -16,6 +16,10 @@ is now stated in the row rather than implied away.
   service now holds personal names at rest, not only party ids. Nothing else about the party is
   stored: the pid client materialises `givenName`/`familyName` and drops the rest of
   `coreAttributes` (birthdate, birth number, documents, nationality) at the parser.
+- Grant list and detail responses identify an assistant recipient by its registered OAuth client
+  identifier. Existing party and staff read policy applies. The response omits the proof-key
+  thumbprint and connection binding. The administrative view renders the client identifier as
+  text and reserves party lookups and party eligibility checks for actual parties.
 - Enforcement integrity of the whole platform: every product service's delegation
   projection trusts this service's event stream.
 - SCA ceremony integrity (grant + acceptance).
@@ -23,6 +27,16 @@ is now stated in the row rather than implied away.
 - `ExternalDisclosure` evidence — a short-lived, bounded release of one sealed document to an
   external recipient. It holds only recipient label, document/delegation ids, state timestamps and
   domain-separated SHA-256 hashes of the link secret and OTP; it never stores either raw secret.
+
+## Customer MCP grant projection (ADR-0384)
+
+Delegation publishes two aggregate counts from one database snapshot. One counts live
+account grants per registered client label and the other counts distinct clients holding
+such grants. The database groups every unknown client into the same bucket before returning
+results. Party, grant, account, connection and key identifiers never become metric labels.
+The configured label set is bounded at startup. A failed count preserves the previous
+snapshot and does not advance workflow liveness. Before the first successful count the
+gauges report no measured value.
 
 ## Lifecycle approval execution
 
@@ -69,6 +83,18 @@ and require a human operator plus OPA; client applications do not receive a bank
    its M2M identity. OPA permits precisely `delegation.disclosure.verify` and
    `delegation.disclosure.release` for that identity, never the shared backend client. Every
    unavailable state is a uniform 404 and the only successful payload is a sealed PDF derivative.
+
+10. Keycloak, customer edge and balance-service → customer MCP consent and read-permit
+    APIs (ADR-0383, ADR-0385). Keycloak's verified service account alone stages and activates
+    a consent or asks for a balance-read permit, using distinct issuer actions and service
+    identities. The verified customer-edge service account forwards the customer party for
+    selecting accounts, listing connections and revoking them. The dedicated balance reader
+    can only recheck its live grant. Delegation reads the consumed SCA receipt over the configured
+    HTTPS client using the delegation-service workload credential. Consent endpoints default to disabled.
+11. delegation-service → private KYB authority listener (#10247). KYB requires a trusted client
+    certificate and an OIDC bearer on 8443. The generated policy admits only the Delegation
+    workload on that port and preserves existing KYB HTTP peers on 8157. Statutory collection
+    remains disabled until the deployed KYB authority route and named bearer policy are verified.
 
 ## Threats and mitigations
 
@@ -230,6 +256,33 @@ narrowest of the six and deliberately does NOT ride the shared identity above.
 
 ## Change log
 
+New entries are one file each in the openbank-delegation-service.d directory beside this document, named
+YYYY-MM-DD-slug.md and starting with a bold date. The block below is assembled from them by the
+change-log fragment generator (run the repo's regen-derived entrypoint), so never edit between the
+markers. Entries recorded before this section adopted fragments follow the block.
+
+<!-- changelog-fragments:begin (generated from openbank-delegation-service.d/ — do not edit between markers) -->
+
+<!-- changelog-fragments:end -->
+
+- **2026-11-23** — **Customer MCP consent, bound balance-read permit and proposal revocation**
+  (ADR-0383, ADR-0385, #16864).
+  - **Consent substitution or replay.** The issuer verifies the consumed SCA receipt against the
+    stored request, challenge, signed context hash, party, deciding party and expiry. Activation
+    rechecks ownership and atomically creates account-specific grants linked to the same party,
+    client, DPoP key and refresh family. The server owns the connection ID. The customer can only
+    select accounts it owns and revoke connections belonging to its verified party.
+  - **Reading after scope changes.** The balance-read permit requires the exact account and
+    balance capability on the active MCP grant, current account ownership and a first-use
+    issuer proof reference in PostgreSQL. The balance reader separately rechecks the live grant
+    before serving the account. The bound path requires the same connection ID throughout.
+  - **Proposal execution after revocation.** Revocation records the connection's revocation,
+    closes its grants and rejects pending proposals in one transaction. Proposal processing
+    checks the linked grant and locks it while applying the transition. Only a separately
+    authenticated customer decision can approve a proposal.
+  - **Residual boundary.** The issuer and edge remain trusted to attest their respective caller
+    contexts. A failed receipt, ownership or grant check closes the operation before issuance.
+
 - **2026-11-22** — **Payment-proposal idempotency: a 5xx is released, never stored** (ADR-0383 D6,
   #16845). `PaymentProposalResource.idempotent` previously saved whatever answer the handler
   returned under the reserved key; it now saves only a definitive (non-5xx) answer and releases the
@@ -243,6 +296,23 @@ narrowest of the six and deliberately does NOT ride the shared identity above.
     on every transition), so a retry cannot apply a transition twice. Definitive answers (2xx/4xx)
     are still stored and replayed verbatim; a key reused for a different request is still 409.
     Tested by `PaymentProposalIdempotencyTest`.
+
+- **2026-11-21** — **New ingress edge: mcp-service -> delegation-service** (ADR-0383 D3).
+  `delegation-service-ingress-allow-list` now admits the `platform` namespace, where mcp-service
+  runs, so it can call `POST /api/v1/delegations/mcp-client/resolve`. The edge is derived by
+  `gen-network-policies.py` from `QUARKUS_REST_CLIENT_DELEGATION_SERVICE_URL` in the mcp-service
+  manifest, never hand-written. The lookup is read-only (`McpClientGrantResolver` queries ACTIVE
+  `MCP_CLIENT` grants for one party/client/key triple and writes nothing) and authenticated: the
+  caller is mcp-service's own `m2m` identity, and a tokenless request must be refused 401. The pact
+  interaction in `pacts/openbank-mcp-service-openbank-delegation-service.json` states that
+  expectation but is NOT proof of it — a consumer mock answers whatever the pact says. Provider-side
+  proof lives with the route itself (#16793): `McpClientGrantIdentityGuardIT` drives it over HTTP
+  with no token (401), and the `@PactFolder` replay verifies the no-token interaction against the
+  real security layer (see the 2026-11-18 entry below).
+  Information disclosure is bounded by the triple: the party id comes from the verified customer
+  token and the key from its `cnf.jkt`, so the network edge alone exposes no other party's grants.
+  Residual: the namespace selector admits every pod in `platform`, not only mcp-service; the
+  endpoint's authn, not the NetworkPolicy, is the control that separates callers.
 
 - **2026-11-19** — **Customer MCP payment-proposal store** (ADR-0383 D6, #16590). New table
   `delegation_payment_proposals` (V38), REST family `/api/v1/payment-proposals` and topic
@@ -561,3 +631,82 @@ change, so every allowed peer, port and direction is unchanged: no new caller, n
 listener. Residual risk: for the length of one Argo sync, a policy and the pod it selects can briefly
 carry different keys. NetworkPolicy fails closed (unselected traffic is denied), so a mismatch drops
 traffic rather than widening it.
+
+### Hosted MCP connection binding (ADR-0385)
+
+A bearer token must resolve to an active grant for the exact customer, client, approved connection and account. Hosted lookup matches only grants whose DPoP thumbprint is null; it cannot select a grant created with DPoP. Balance authorization is restricted to the dedicated issuer service account and requires a fresh proof reference and a current account ownership verdict. The resource endpoint refuses hosted requests without a connection ID. Revoking the connection invalidates its hosted grants and blocks refresh.
+
+The shared sandbox exposes a separate TLS 1.3 port on the internal Delegation Service for
+Keycloak and Balance workloads. The added cross-namespace rule is limited to those two pod
+identities. TLS authenticates the Delegation server. The issuer and reader still present
+distinct staff tokens and pass their existing action-specific authorization checks. The
+existing service and management listeners continue serving their current callers.
+
+The shared Keycloak issuer uses its dedicated MCP TLS context when calling this listener.
+It validates the Delegation service hostname and CA, then presents a staff token issued to
+the read issuer account. The explicit port 8443 policy admits the Keycloak and Balance pod
+identities. The authorization decision still requires the exact service account and a current
+customer grant.
+
+## Native MCP authorization handoff
+
+The private HTTPS listener admits only Customer Edge workload pods for the new app-facing authority calls. Keycloak and Customer Edge use distinct staff identities. Delegation stores the hash of a short-lived handoff and binds it to the exact guarded OAuth request and browser session. Claim and request registration commit together. A native proof must match the authenticated customer and the frozen account selection. The issuer consumes the evidence once and separately requires SCA before any OAuth code is released. A rollback disables native handoff and removes the additional Edge peer from the private listener.
+
+### Hosted MCP proposal admission
+
+In account selection, the bank-hosted ChatGPT and Claude client IDs require the explicit
+`mcp:payment:propose` authorization scope before Delegation stores any proposal capability.
+A DPoP thumbprint binds the OAuth request to its key. Hosted clients also use DPoP, so the
+thumbprint cannot substitute for proposal consent. Delegation checks the stored OAuth context
+before ownership checks or writes, and Keycloak independently checks the selected capabilities
+against that context before attesting the selection.
+
+The hosted create route is restricted to the same verified MCP service principal as the DPoP
+create route. A separate request shape requires an exact connection ID and carries no DPoP
+thumbprint. Delegation resolves the active hosted grant by party, bank client, connection and
+debtor account. It requires the original request's `mcp:payment:propose` scope, current
+ownership and the explicit account capability, including before returning a cached write response. The insert locks the grant against
+revocation. The resulting proposal remains PENDING and retains the existing in-app decision and
+execution boundaries.
+
+The hosted status read is machine-authenticated under a separate MCP-only OPA action.
+It checks the approved connection and the original active proposal grant, matching party,
+client, connection, grant ID and source account. Unknown proposals and out-of-scope
+proposals return the same response. One query checks that the original grant still covers
+the source account while reading lifecycle metadata. It does not load the payment instruction.
+Only the proposal ID, effective lifecycle status and
+expiry are returned. The read never writes a transition or triggers payment execution.
+An EXECUTED status acknowledges execution and conveys no settlement guarantee.
+
+### Own-account assistant drafts
+
+An assistant may save a pending transfer only through the machine-authenticated proposal endpoint, using a live connection with proposal permission on the source account. Delegation checks current ownership of both accounts on creation and idempotent replay. The immutable v2 instruction binds both account IDs, amount, currency, party and proposal ID. Only the native customer approval route can consume a matching device-signed challenge. Customer Edge rechecks ownership before consuming the challenge and uses the proposal ID to deduplicate execution.
+
+### Account type for assistant discovery
+
+The resolver reads the account only when MCP explicitly requests its type or identifiers and the active grant includes account details. It verifies the account ID and owner and returns an allowlisted personal account type. When identifiers were requested, it validates the authoritative IBAN and derives its BBAN using the shared account-number model. It omits details for a mismatched or unavailable record. A malformed IBAN yields no identifiers. Labels, owners and other account fields are excluded.
+
+## Independent hosted MCP balance consent
+
+The bank issuer binds refresh to the original hosted connector, customer subject and proof-of-possession key. Refresh is available only for an active, app-approved connection and preserves the original absolute expiry. Delegation stores only the refresh credential digest and rotates it atomically under the same row lock used by connection revocation. The absolute lifetime and revocation check apply independently of the ordinary banking session. Disable independent consent and revoke affected grants before rolling back to the previous issuer.
+
+### Customer payment proposal telemetry
+
+Customer Edge is the trusted ADR-0331 relay for the bank app's authenticated account
+selection. Delegation records its origin with each selected account on the first successful
+selection. A repeat selection cannot change it. When locked for proposal creation, the grant
+must match that selection, account, connection, party and MCP client before its origin can
+be copied to the draft. The MCP request's headers have no authority over this classification.
+
+Historical or unlinked grants with no retained origin produce an unclassified count. They
+are excluded from the customer rejection ratio. In existing boolean outbox envelopes only
+a proven synthetic origin can set the synthetic flag. The durable origin concerns telemetry.
+
+The counter accepts six fixed stages, a registered short client label or the shared
+`unlisted` bucket, and the origin flag. Decisions counted as customer rejections originate
+in the authenticated customer decision path. Grant revocation and expiry cannot manufacture
+a customer rejection. Proposal IDs, parties, amounts and instructions never become labels.
+
+## 2026-12-01 — Resource server pins the Keycloak token signature algorithm (#17700)
+
+**Spoofing.** Quarkus OIDC selects the verification key by `kid` and, unless told otherwise, accepts any algorithm that key supports. While a realm still publishes its RSA key, an RS256 token therefore keeps verifying after the realm default moves to ES256 — so a party able to forge RSA signatures could still mint a token this service accepts. The deployment now sets `QUARKUS_OIDC_TOKEN_SIGNATURE_ALGORITHM=ES256`, and the verifier refuses every token not signed with ES256. No new endpoint, caller, privilege, credential or event. **Availability:** a pinned verifier rejects RS256 tokens outright, so this is deployed only after both realms issue ES256 (verified by the cutover procedure in #17700). Rollback: unset the variable on the deployment.

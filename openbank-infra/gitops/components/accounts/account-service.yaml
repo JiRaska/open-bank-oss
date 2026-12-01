@@ -37,7 +37,7 @@ spec:
       annotations:
         # Rolls the pod when the OPA bundle changes — subPath mounts do NOT hot-reload.
         # Kept in sync by gen-account-opa-bundle.sh (do not hand-edit).
-        openbank.tech/policy-checksum: "e42be8064f6bc396"
+        openbank.tech/policy-checksum: "e163133ced74956a"
     spec:
       securityContext:
         runAsNonRoot: true
@@ -48,7 +48,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: account-service
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-account-service:sandbox-4a97efb4@sha256:abb67a248f88f469d13c314af8a1f65d4dcf56a1da43799c69e4fef7d3ed2690
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-account-service:sandbox-a96f2cae@sha256:56643d361114f0ed3e073e16ab181be2fcaf73b76998f7f4cde638cdfe432656
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
@@ -132,6 +132,8 @@ spec:
             # user tokens validate here without the edge cert.
             - name: QUARKUS_OIDC_AUTH_SERVER_URL
               value: http://keycloak.iam.svc:8080/realms/openbank
+            - name: QUARKUS_OIDC_TOKEN_SIGNATURE_ALGORITHM
+              value: ES256
             # ADR-0083 T1 re-entry: product-catalog reads route through the KEDA HTTP
             # interceptor (dispatches on Host) so a scaled-to-zero pod wakes instead of
             # refusing the connection (#668's fail-open hid exactly that refusal).

@@ -1,6 +1,6 @@
 # API
 
-REST kontrakt je formalizován v [`openapi.yaml`](../../openapi.yaml) (`Notification Service API`, OpenAPI 3.1.0, `info.version 1.15.0`). Všechny endpointy jsou pod `/api/v1` — major verze v URL se rovná `openbank.api.version` (`1`), dle [ADR 0048](../../../../docs/adr/0048-two-version-axes.md). Interaktivní Swagger UI je na `/api/docs`, surová specifikace na `/q/openapi`.
+REST kontrakt je formalizován v [`openapi.yaml`](../../openapi.yaml) (`Notification Service API`, OpenAPI 3.1.0, `info.version 1.16.0`). Všechny endpointy jsou pod `/api/v1` — major verze v URL se rovná `openbank.api.version` (`1`), dle [ADR 0048](../../../../docs/adr/0048-two-version-axes.md). Interaktivní Swagger UI je na `/api/docs`, surová specifikace na `/q/openapi`.
 
 > Většina business provozu **není** REST — je to Kafka consumer (`openbank.notification.requests`). REST plocha slouží registraci zařízení, čtecímu přístupu a break-glass workflow řízení výpravy.
 
@@ -26,6 +26,8 @@ Výpis notifikací, stránkovaný. Query parametry: `partyId` (uuid, volitelný)
 Vrací `{ items: [...], total, unreadCount, page, size, pageMode }`. `total` a `unreadCount` se počítají nad celou historií vybrané osoby, ne pouze nad vrácenou stránkou. Řazení podle času vytvoření a ID je stabilní i při shodném čase. Každá položka: `id, partyId, channel, template, recipient, subject, status, sentAt, createdAt`.
 
 Historie omezená na party přijímá společně `beforeCreatedAt` a `beforeId` pro stabilní stránkování i při nových záznamech. Odpověď s kurzorem obsahuje `pageMode: KEYSET`, který customer edge vyžaduje před použitím stránky; starý provider bez keyset podpory selže uzavřeně.
+
+Historie omezená na konkrétní profil vrací nepovinné `proposalId` u oznámení `MCP_PAYMENT_DRAFT`, pokud má uložený odkaz na návrh. Stejné pole vrací detail `GET /api/v1/notifications/{id}/self`. Aplikace podle něj otevře detail návrhu a schválení vyžaduje SCA v aplikaci.
 
 ### `GET /api/v1/notifications/{id}`
 

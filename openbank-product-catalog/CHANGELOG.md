@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.13.0](https://github.com/JiRaska/open-bank-oss/compare/product-catalog-v1.12.0...product-catalog-v1.13.0) (2026-11-28)
+
+
+### Features
+
+* **product-catalog:** migrate legacy product errors to the kernel ([#17496](https://github.com/JiRaska/open-bank-oss/issues/17496)) ([649c829](https://github.com/JiRaska/open-bank-oss/commit/649c8296fa120f80e4ddc9759f808af7adcf2e5e))
+
 ## [1.12.0](https://github.com/JiRaska/open-bank-oss/compare/product-catalog-v1.11.0...product-catalog-v1.12.0) (2026-11-22)
 
 

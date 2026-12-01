@@ -1,0 +1,64 @@
+# SPDX-License-Identifier: Apache-2.0
+rule_files:
+  - prometheus-rules-mcp-customer.yaml
+evaluation_interval: 1m
+tests:
+  - name: "One authoritative snapshot across replicas; disappearance and a genuine zero"
+    interval: 1m
+    input_series:
+      - series: 'openbank_workflow_last_success_age_seconds{job="delegations",instance="a",workflow="mcp-grant-projection"}'
+        values: '20x2 180+60x20'
+      - series: 'openbank_workflow_expected_interval_seconds{job="delegations",instance="a",workflow="mcp-grant-projection"}'
+        values: '60x23'
+      - series: 'openbank_workflow_success_recorded{job="delegations",instance="a",workflow="mcp-grant-projection"}'
+        values: '1x23'
+      - series: 'openbank_delegation_mcp_active_grants{job="delegations",instance="a",client="sample"}'
+        values: '14x23'
+      - series: 'openbank_delegation_mcp_connected_clients{job="delegations",instance="a"}'
+        values: '4x23'
+      - series: 'openbank_workflow_last_success_age_seconds{job="delegations",instance="b",workflow="mcp-grant-projection"}'
+        values: '5x2 180+60x20'
+      - series: 'openbank_workflow_expected_interval_seconds{job="delegations",instance="b",workflow="mcp-grant-projection"}'
+        values: '60x23'
+      - series: 'openbank_workflow_success_recorded{job="delegations",instance="b",workflow="mcp-grant-projection"}'
+        values: '0 1x22'
+      - series: 'openbank_delegation_mcp_active_grants{job="delegations",instance="b",client="sample"}'
+        values: 'NaN 2 0x21'
+      - series: 'openbank_delegation_mcp_active_grants{job="delegations",instance="b",client="unlisted"}'
+        values: 'NaN 1 0x21'
+      - series: 'openbank_delegation_mcp_connected_clients{job="delegations",instance="b"}'
+        values: 'NaN 2 0x21'
+    promql_expr_test:
+      - expr: openbank_mcp_channel_active_grants
+        eval_time: 0m
+        exp_samples: [{labels: openbank_mcp_channel_active_grants, value: 14}]
+      - expr: openbank_mcp_channel_active_grants
+        eval_time: 1m
+        exp_samples: [{labels: openbank_mcp_channel_active_grants, value: 3}]
+      - expr: openbank_mcp_channel_connected_clients
+        eval_time: 1m
+        exp_samples: [{labels: openbank_mcp_channel_connected_clients, value: 2}]
+      - expr: openbank_mcp_channel_active_grants
+        eval_time: 2m
+        exp_samples: [{labels: openbank_mcp_channel_active_grants, value: 0}]
+      - expr: openbank_mcp_channel_connected_clients
+        eval_time: 2m
+        exp_samples: [{labels: openbank_mcp_channel_connected_clients, value: 0}]
+      - expr: openbank_mcp_channel_active_grants
+        eval_time: 4m
+        exp_samples: []
+      - expr: openbank_mcp_channel_connected_clients
+        eval_time: 4m
+        exp_samples: []
+    alert_rule_test:
+      - eval_time: 2m
+        alertname: McpCustomerGrantProjectionStale
+        exp_alerts: []
+      - eval_time: 20m
+        alertname: McpCustomerGrantProjectionStale
+        exp_alerts:
+          - exp_labels: {severity: warning, team: platform}
+            exp_annotations:
+              runbook_url: https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/mcp-customer-channel.md#mcpcustomergrantprojectionstale
+              summary: "Customer MCP grant totals are stale"
+              description: "No delegation replica has a recent successful grant count. Check the scheduled projection and its database."

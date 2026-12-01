@@ -129,3 +129,11 @@ writers/consumers first and retains contexts, dated markers and reconciliation e
 Manual branch reconciliation requires Idempotency-Key. Its bank/date-bound receipt returns the original report
 on retry and rejects reuse for a different scope with 409, including concurrent requests. Scheduled captures
 are fresh unkeyed runs; an old manual receipt never replaces their freshness or re-emits a drift metric.
+
+### Customer MCP balance reads
+
+The MCP identity verifier accepts an OIDC-verified token for this service with the dedicated
+balance-read scope and the exact requested account. It compares the certificate confirmation
+claim with the SHA-256 thumbprint of the peer certificate from the balance-service TLS connection.
+The dedicated route uses the verified binding to check current ownership and recheck the grant
+before reading. The route is disabled by default. Its service credential is scoped to grant checks.
