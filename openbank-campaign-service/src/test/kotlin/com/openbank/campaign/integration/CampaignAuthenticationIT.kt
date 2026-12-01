@@ -13,7 +13,6 @@ import io.restassured.module.kotlin.extensions.Given
 import io.restassured.module.kotlin.extensions.Then
 import io.restassured.module.kotlin.extensions.When
 import io.smallrye.reactive.messaging.memory.InMemoryConnector
-import org.hamcrest.Matchers.not
 import org.junit.jupiter.api.Test
 import java.util.UUID
 
@@ -101,13 +100,41 @@ class CampaignAuthenticationIT {
     @Test
     @TestSecurity(user = "operator@openbank.test", roles = ["ROLE_OPERATOR"])
     fun `an operator may list campaigns`() {
-        When { get("/api/v1/campaigns") } Then { statusCode(not(401)) }
+        When { get("/api/v1/campaigns") } Then { statusCode(200) }
     }
 
     @Test
     @TestSecurity(user = "auditor@openbank.test", roles = ["ROLE_AUDITOR"])
     fun `an auditor may read campaigns`() {
-        When { get("/api/v1/campaigns") } Then { statusCode(not(401)) }
+        When { get("/api/v1/campaigns") } Then { statusCode(200) }
+    }
+
+    @Test
+    fun `anonymous cannot start a bulk run`() {
+        When { post("/api/v1/campaigns/${UUID.randomUUID()}/bulk-runs") } Then { statusCode(401) }
+    }
+
+    @Test
+    fun `anonymous cannot resume a bulk run`() {
+        When { post("/api/v1/campaigns/${UUID.randomUUID()}/bulk-runs/${UUID.randomUUID()}/resume") } Then {
+            statusCode(401)
+        }
+    }
+
+    @Test
+    fun `anonymous cannot list bulk runs`() {
+        When { get("/api/v1/campaigns/${UUID.randomUUID()}/bulk-runs") } Then { statusCode(401) }
+    }
+
+    @Test
+    fun `anonymous cannot read the template catalog`() {
+        When { get("/api/v1/campaigns/templates") } Then { statusCode(401) }
+    }
+
+    @Test
+    @TestSecurity(user = "auditor@openbank.test", roles = ["ROLE_AUDITOR"])
+    fun `an auditor may not start a bulk run`() {
+        When { post("/api/v1/campaigns/${UUID.randomUUID()}/bulk-runs") } Then { statusCode(403) }
     }
 
     @Test
