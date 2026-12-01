@@ -201,5 +201,37 @@ exit "$(<"$TEST_RESPONSES/$index.rc")"
         self.assertEqual(result.stderr.count("duplicate or malformed run IDs"), 3)
 
 
+class RetryHandoffTest(unittest.TestCase):
+    def test_batch_keeps_stale_evidence_and_fetches_only_the_current_inventory(self):
+        start = SOURCE.index("          failed=0\n          while IFS=")
+        end = SOURCE.index('          exit "${failed}"', start)
+        loop = textwrap.dedent(SOURCE[start:end]) + 'exit "$failed"'
+        now = "2026-01-01T10:00:00Z"
+        head = {"sha": "b" * 40, "ref": "feature", "repo": {"id": 2}}
+        current = {"id": 12, "html_url": "u12", "status": "completed", "updated_at": now,
+                   "name": "Services CI", "conclusion": "cancelled", "event": "pull_request",
+                   "head_sha": head["sha"], "head_branch": head["ref"], "head_repository": {"id": 2},
+                   "repository": {"id": 1}, "pull_requests": [{"number": 7, "head": head, "base": {"repo": {"id": 1}}}]}
+        stale = current | {"id": 11, "html_url": "u11", "head_sha": "a" * 40}
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary)
+            runs, calls, decisions, github = [path / f for f in ("runs", "calls", "decisions", "gh")]
+            runs.write_text(json.dumps([stale, current, stale]))
+            selected = subprocess.check_output(["python3", str(HERE / "select-ci-reconcile-candidates.py"),
+                                                "--runs-file", str(runs), "--now", now], text=True)
+            github.write_text('#!/bin/sh\necho "$*" >> "$CALLS"\necho \'{"total_count":0,"jobs":[]}\'\n')
+            github.chmod(0o755)
+            env = dict(os.environ, GITHUB_REPOSITORY="example/repo", GITHUB_STEP_SUMMARY="",
+                       RETRY_DECISIONS_FILE=str(decisions), GH_BIN=str(github), CALLS=str(calls),
+                       RETRY_CANDIDATES=json.dumps(json.loads(selected)["retry"]))
+            result = subprocess.run(["bash", "-eu", "-o", "pipefail", "-c", loop], cwd=HERE.parents[1],
+                                    env=env, capture_output=True, text=True, timeout=15)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual([(d["run_id"], d["decision"]) for d in map(json.loads, decisions.read_text().splitlines())],
+                             [("11", "skipped-stale-pr-head"), ("12", "skipped-queue-cancel")])
+            self.assertEqual(len(calls.read_text().splitlines()), 1)
+            self.assertIn("actions/runs/12/attempts/1/jobs", calls.read_text())
+
+
 if __name__ == "__main__":
     unittest.main()
