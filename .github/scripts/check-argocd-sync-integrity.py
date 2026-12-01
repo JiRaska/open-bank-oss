@@ -108,8 +108,36 @@ def _source_urls(spec: dict) -> list:
     return [s.get("repoURL") or "" for s in srcs]
 
 
+DEPLOY_BRANCH_PREFIX = "deploy/"
+
+
+def _own_repo_targets(spec: dict) -> list:
+    """`targetRevision` of every source that points at THIS repo (ADR-0358 pins live on a branch)."""
+    srcs = spec.get("sources") or []
+    if spec.get("source"):
+        srcs = [spec["source"]] + list(srcs)
+    return [s.get("targetRevision") or "" for s in srcs if OWN_REPO_MARKER in (s.get("repoURL") or "")]
+
+
+def deploy_branches(apps: list) -> list:
+    """Bot-owned `deploy/*` branches that Applications of this repo track (ADR-0358)."""
+    out = set()
+    for app in apps:
+        for t in _own_repo_targets(app.get("spec") or {}):
+            if t.startswith(DEPLOY_BRANCH_PREFIX):
+                out.add(t)
+    return sorted(out)
+
+
 def evaluate(apps: list, git_check=None) -> list:
-    """Classify every Application. `git_check(rev) -> str|None` returns a reason or None."""
+    """Classify every Application. `git_check(rev, target) -> str|None` returns a reason or None.
+
+    `target` is the Application's own `targetRevision` (or "" when it has none). An app that
+    tracks a bot-owned `deploy/*` branch (ADR-0358) is verified against THAT branch: its pin
+    commits are made by the deploy App and are, by design, never ancestors of `main`
+    (the pin content is a verbatim copy of a `main` commit, proven by check-deploy-pin-branch.py).
+    Judging them against `main` made admin-ui a permanent UNVERIFIABLE_REVISION finding and
+    failed the verifier Job every run, which is how its 14-day CronJobSuccessStale began."""
     findings = []
     for app in apps:
         name = app.get("metadata", {}).get("name", "<unnamed>")
@@ -158,7 +186,8 @@ def evaluate(apps: list, git_check=None) -> list:
             )
 
         if git_check is not None and any(OWN_REPO_MARKER in u for u in _source_urls(app.get("spec") or {})):
-            reason = git_check(sync.get("revision") or "")
+            targets = _own_repo_targets(app.get("spec") or {})
+            reason = git_check(sync.get("revision") or "", targets[0] if targets else "")
             if reason:
                 findings.append(
                     Finding(
@@ -174,7 +203,7 @@ def evaluate(apps: list, git_check=None) -> list:
 def make_git_check(repo: pathlib.Path, base_ref: str):
     """Return a git_check closure, or None if the repo cannot answer (never silently pass)."""
 
-    def check(rev: str):
+    def check(rev: str, target: str = ""):
         if len(rev) != 40 or any(c not in "0123456789abcdef" for c in rev.lower()):
             return f"sync.revision {rev!r} is not a commit sha"
         known = subprocess.run(
@@ -183,12 +212,25 @@ def make_git_check(repo: pathlib.Path, base_ref: str):
         )
         if known.returncode != 0:
             return f"sync.revision {rev[:8]} is not a commit in this repository"
+        ref = base_ref
+        if target.startswith(DEPLOY_BRANCH_PREFIX):
+            ref = f"origin/{target}"
+            have = subprocess.run(
+                ["git", "-C", str(repo), "rev-parse", "--verify", "--quiet", ref + "^{commit}"],
+                capture_output=True,
+            )
+            if have.returncode != 0:
+                # Never a silent pass: a branch that was not fetched cannot vouch for anything.
+                return (
+                    f"sync.revision {rev[:8]} tracks {target} but {ref} is not in the checkout "
+                    f"(the verifier must `git fetch origin {target}`)"
+                )
         anc = subprocess.run(
-            ["git", "-C", str(repo), "merge-base", "--is-ancestor", rev, base_ref],
+            ["git", "-C", str(repo), "merge-base", "--is-ancestor", rev, ref],
             capture_output=True,
         )
         if anc.returncode != 0:
-            return f"sync.revision {rev[:8]} is not an ancestor of {base_ref}"
+            return f"sync.revision {rev[:8]} is not an ancestor of {ref}"
         return None
 
     return check
@@ -243,8 +285,10 @@ def check_wiring() -> list:
 
 
 # ─── self-test ───────────────────────────────────────────────────────────────
-def _app(name, sync="Synced", health="Healthy", conditions=None, phase=None, revision=None, op_revision=None, own=True):
+def _app(name, sync="Synced", health="Healthy", conditions=None, phase=None, revision=None, op_revision=None, own=True, target=None):
     spec = {"source": {"repoURL": ("git@github.com:JiRaska/open-bank-oss.git" if own else "https://grafana.github.io/helm-charts")}}
+    if target:
+        spec["source"]["targetRevision"] = target
     status = {"sync": {"status": sync}, "health": {"status": health}}
     if conditions:
         status["conditions"] = conditions
@@ -328,12 +372,20 @@ def self_test() -> int:
     ))
 
     # 6. Ancestry. The checker is handed a stub so the case is deterministic offline.
-    def stub_git(rev):
-        return None if rev == "a" * 40 else f"sync.revision {rev[:8]} is not an ancestor of origin/main"
+    def stub_git(rev, target=""):
+        # `a*40` is on main; `d*40` is on the deploy/sandbox pin branch only (ADR-0358).
+        on = {"a" * 40: ("main",), "d" * 40: ("deploy/sandbox",)}.get(rev, ())
+        want = target if target.startswith(DEPLOY_BRANCH_PREFIX) else "main"
+        return None if want in on else f"sync.revision {rev[:8]} is not an ancestor of origin/{want}"
 
     cases_git = [
         ("revision on main", [_app("z", revision="a" * 40)], []),
         ("revision NOT reachable from main", [_app("z", revision="b" * 40)], ["UNVERIFIABLE_REVISION"]),
+        # ADR-0358: admin-ui tracks deploy/sandbox, whose pin commits are never ancestors of main.
+        # This is the REAL 2026-11-17..12-01 state that failed the verifier every six hours.
+        ("pin-branch app, revision on its own deploy branch", [_app("admin-ui", revision="d" * 40, target="deploy/sandbox")], []),
+        ("pin-branch app, revision NOT on its deploy branch", [_app("admin-ui", revision="a" * 40, target="deploy/sandbox")], ["UNVERIFIABLE_REVISION"]),
+        ("a main-tracking app may not borrow a deploy-branch sha", [_app("z", revision="d" * 40, target="main")], ["UNVERIFIABLE_REVISION"]),
         # An upstream-chart app carries a chart version, not a sha — it must be exempt, or the
         # detector is red on 22 of 93 apps forever.
         ("upstream chart app is exempt from ancestry", [_app("loki", revision="6.55.0", own=False)], []),
@@ -380,6 +432,8 @@ def main() -> int:
     ap.add_argument("--capture", help="kubectl -n argocd get applications -o json")
     ap.add_argument("--repo", help="repo checkout, enables the ancestry check")
     ap.add_argument("--base-ref", default="origin/main")
+    ap.add_argument("--deploy-branches", action="store_true",
+                    help="with --capture: print the deploy/* branches the capture's apps track, one per line")
     ap.add_argument("--self-test", action="store_true")
     ap.add_argument("--check-wiring", action="store_true")
     args = ap.parse_args()
@@ -413,6 +467,10 @@ def main() -> int:
     if not apps:
         print(f"FAIL: capture {path} holds zero Applications — the detector observed nothing.")
         return 1
+
+    if args.deploy_branches:
+        print("\n".join(deploy_branches(apps)))
+        return 0
 
     git_check = make_git_check(pathlib.Path(args.repo), args.base_ref) if args.repo else None
     findings = evaluate(apps, git_check=git_check)
