@@ -223,6 +223,7 @@ class BalanceOwnershipGuardTest {
         override fun getName(): String = claims["preferred_username"] as? String ?: "anonymous"
         override fun getClaimNames(): Set<String> = claims.filterValues { it != null }.keys
 
+        // JsonWebToken.getClaim is generic in T; a test fake can only satisfy it with an unchecked cast.
         @Suppress("UNCHECKED_CAST")
         override fun <T : Any?> getClaim(claimName: String): T = claims[claimName] as T
     }
