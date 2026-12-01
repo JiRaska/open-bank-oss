@@ -387,7 +387,9 @@ suspend fun get(@PathParam("id") id: UUID, @HeaderParam(CustomerContext.HEADER) 
 - No header, any other caller → `Unscoped`: staff and named machines keep their OPA-decided reach.
 
 `azp` alone decides; `preferred_username` and the principal name are never read, so a forged
-service-account username buys nothing. A verified JWT without `azp` is customer-acting (closed); a
+service-account username buys nothing. A verified JWT without `azp` is customer-acting (closed); only a `%test` profile may set
+`openbank.authz.customer-context.absent-azp-is-customer-acting=false`, because `@TestSecurity` mints a
+claimless JWT (the resolver refuses that value in any other launch mode); a
 non-JWT principal exists only with OIDC off (tests) and is `Unscoped`. The resolver is `@Startup`,
 so an empty client list fails the boot rather than silently making every caller `Unscoped`. Gate `customer-party-header-reads` ratchets the remaining
 direct header reads.

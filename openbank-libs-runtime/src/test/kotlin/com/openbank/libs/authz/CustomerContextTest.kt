@@ -118,4 +118,22 @@ class CustomerContextTest {
             CustomerContextResolver::class.java.isAnnotationPresent(io.quarkus.runtime.Startup::class.java),
         ).isTrue()
     }
+
+    @Test
+    fun `only an explicit test-profile switch lets a claimless JWT through`() {
+        val claimless = jwt(null, null)
+        assertThat(CustomerContext.resolve(claimless, null, clients)).isEqualTo(CustomerScope.MissingCustomer)
+        assertThat(CustomerContext.resolve(claimless, null, clients, absentAzpIsCustomerActing = false))
+            .isEqualTo(CustomerScope.Unscoped)
+        // The switch never relaxes a token that DOES name a customer-acting client.
+        assertThat(CustomerContext.resolve(edge, null, clients, absentAzpIsCustomerActing = false))
+            .isEqualTo(CustomerScope.MissingCustomer)
+    }
+
+    @Test
+    fun `the claimless-JWT switch is refused outside the test launch mode`() {
+        // A plain JUnit JVM reports LaunchMode.NORMAL, i.e. what production runs.
+        assertThatThrownBy { CustomerContextResolver(edge, CustomerContext.DEFAULT_CUSTOMER_ACTING_CLIENTS, false) }
+            .isInstanceOf(IllegalArgumentException::class.java)
+    }
 }

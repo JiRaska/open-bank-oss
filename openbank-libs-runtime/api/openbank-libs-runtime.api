@@ -537,16 +537,20 @@ public final class com/openbank/libs/authz/AuthorizeInterceptor {
 }
 
 public final class com/openbank/libs/authz/CustomerContext {
+	public static final field ABSENT_AZP_CONFIG_KEY Ljava/lang/String;
 	public static final field CLIENTS_CONFIG_KEY Ljava/lang/String;
 	public static final field DEFAULT_CUSTOMER_ACTING_CLIENTS Ljava/lang/String;
 	public static final field HEADER Ljava/lang/String;
 	public static final field INSTANCE Lcom/openbank/libs/authz/CustomerContext;
-	public final fun isCustomerActing (Lio/quarkus/security/identity/SecurityIdentity;Ljava/util/Set;)Z
-	public final fun resolve (Lio/quarkus/security/identity/SecurityIdentity;Ljava/util/UUID;Ljava/util/Set;)Lcom/openbank/libs/authz/CustomerScope;
+	public final fun isCustomerActing (Lio/quarkus/security/identity/SecurityIdentity;Ljava/util/Set;Z)Z
+	public static synthetic fun isCustomerActing$default (Lcom/openbank/libs/authz/CustomerContext;Lio/quarkus/security/identity/SecurityIdentity;Ljava/util/Set;ZILjava/lang/Object;)Z
+	public final fun resolve (Lio/quarkus/security/identity/SecurityIdentity;Ljava/util/UUID;Ljava/util/Set;Z)Lcom/openbank/libs/authz/CustomerScope;
+	public static synthetic fun resolve$default (Lcom/openbank/libs/authz/CustomerContext;Lio/quarkus/security/identity/SecurityIdentity;Ljava/util/UUID;Ljava/util/Set;ZILjava/lang/Object;)Lcom/openbank/libs/authz/CustomerScope;
 }
 
 public final class com/openbank/libs/authz/CustomerContextResolver {
-	public fun <init> (Lio/quarkus/security/identity/SecurityIdentity;Ljava/lang/String;)V
+	public fun <init> (Lio/quarkus/security/identity/SecurityIdentity;Ljava/lang/String;Z)V
+	public synthetic fun <init> (Lio/quarkus/security/identity/SecurityIdentity;Ljava/lang/String;ZILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun scope (Ljava/util/UUID;)Lcom/openbank/libs/authz/CustomerScope;
 }
 

@@ -4,6 +4,7 @@
 
 package com.openbank.libs.authz
 
+import io.quarkus.runtime.LaunchMode
 import io.quarkus.runtime.Startup
 import io.quarkus.security.identity.SecurityIdentity
 import jakarta.enterprise.context.ApplicationScoped
@@ -71,17 +72,23 @@ object CustomerContext {
     /** The ONE fleet list of clients that call upstream only on a customer's behalf. */
     const val DEFAULT_CUSTOMER_ACTING_CLIENTS = "openbank-edge"
 
-    fun resolve(identity: SecurityIdentity?, headerPartyId: UUID?, customerActingClients: Set<String>): CustomerScope {
+    /**
+     * Config key: whether a verified JWT with no `azp` counts as customer-acting. Default `true`
+     * (fail closed). Only a `%test` profile may set it `false`: `@TestSecurity` under
+     * quarkus-test-security-oidc mints a JWT principal with no claims, which no real Keycloak token
+     * resembles (Keycloak always issues `azp`).
+     */
+    const val ABSENT_AZP_CONFIG_KEY = "openbank.authz.customer-context.absent-azp-is-customer-acting"
+
+    fun resolve(
+        identity: SecurityIdentity?,
+        headerPartyId: UUID?,
+        customerActingClients: Set<String>,
+        absentAzpIsCustomerActing: Boolean = true,
+    ): CustomerScope {
         if (headerPartyId != null) return CustomerScope.Customer(headerPartyId)
-        return if (isCustomerActing(
-                identity,
-                customerActingClients,
-            )
-        ) {
-            CustomerScope.MissingCustomer
-        } else {
-            CustomerScope.Unscoped
-        }
+        val acting = isCustomerActing(identity, customerActingClients, absentAzpIsCustomerActing)
+        return if (acting) CustomerScope.MissingCustomer else CustomerScope.Unscoped
     }
 
     /**
@@ -90,19 +97,19 @@ object CustomerContext {
      * principal is NOT customer-acting: that only happens with OIDC off (tests); production always
      * runs OIDC on, so every deployed request is decided from a verified token.
      */
-    fun isCustomerActing(identity: SecurityIdentity?, customerActingClients: Set<String>): Boolean {
+    fun isCustomerActing(
+        identity: SecurityIdentity?,
+        customerActingClients: Set<String>,
+        absentAzpIsCustomerActing: Boolean = true,
+    ): Boolean {
         // Not a JWT (no identity, anonymous, OIDC switched off as in a test profile): Unscoped. Every
         // deployed service runs OIDC, so a deployed request always carries a verified JWT here.
         val jwt = identity?.principal as? JsonWebToken ?: return false
         // A verified JWT that names no client cannot be shown NOT to act for a customer: fail closed.
         return runCatching {
-            (jwt.getClaim<Any?>("azp") as? String)?.takeIf { it.isNotBlank() }?.let {
-                it in
-                    customerActingClients
-            }
-                ?: true
-        }
-            .getOrDefault(true)
+            val azp = (jwt.getClaim<Any?>("azp") as? String)?.takeIf { it.isNotBlank() }
+            if (azp == null) absentAzpIsCustomerActing else azp in customerActingClients
+        }.getOrDefault(true)
     }
 
     internal fun parseClients(raw: String): Set<String> =
@@ -123,11 +130,21 @@ class CustomerContextResolver @Inject constructor(
         defaultValue = CustomerContext.DEFAULT_CUSTOMER_ACTING_CLIENTS,
     )
     rawClients: String,
+    @ConfigProperty(name = CustomerContext.ABSENT_AZP_CONFIG_KEY, defaultValue = "true")
+    private val absentAzpIsCustomerActing: Boolean = true,
 ) {
     // An empty list would make every caller Unscoped, i.e. the fail-open this class exists to remove.
     private val clients = CustomerContext.parseClients(rawClients).also {
         require(it.isNotEmpty()) { "${CustomerContext.CLIENTS_CONFIG_KEY} must name at least one client" }
     }
 
-    fun scope(headerPartyId: UUID?): CustomerScope = CustomerContext.resolve(identity, headerPartyId, clients)
+    init {
+        // The claimless-JWT switch exists for @TestSecurity only; anywhere else it is a fail-open.
+        require(absentAzpIsCustomerActing || LaunchMode.current() == LaunchMode.TEST) {
+            "${CustomerContext.ABSENT_AZP_CONFIG_KEY}=false is allowed only in the test launch mode"
+        }
+    }
+
+    fun scope(headerPartyId: UUID?): CustomerScope =
+        CustomerContext.resolve(identity, headerPartyId, clients, absentAzpIsCustomerActing)
 }
