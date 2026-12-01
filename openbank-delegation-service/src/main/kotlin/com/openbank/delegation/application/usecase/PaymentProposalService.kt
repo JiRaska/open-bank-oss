@@ -7,6 +7,8 @@ package com.openbank.delegation.application.usecase
 import com.openbank.delegation.application.port.`in`.ResolveMcpClientGrantUseCase
 import com.openbank.delegation.application.port.out.DelegationRepository
 import com.openbank.delegation.application.port.out.OwnershipVerdict
+import com.openbank.delegation.application.port.out.PaymentProposalFunnel
+import com.openbank.delegation.application.port.out.PaymentProposalFunnel.Stage
 import com.openbank.delegation.application.port.out.PaymentProposalRepository
 import com.openbank.delegation.application.port.out.ProposalCreateOutcome
 import com.openbank.delegation.application.port.out.ProposalLimits
@@ -67,6 +69,7 @@ class PaymentProposalService(
     private val grants: DelegationRepository,
     private val mcpGrants: ResolveMcpClientGrantUseCase,
     private val ownership: ResourceOwnershipClient,
+    private val funnel: PaymentProposalFunnel,
     private val clock: Clock,
     private val ttl: Duration,
     private val limits: ProposalLimits,
@@ -77,6 +80,7 @@ class PaymentProposalService(
         grants: DelegationRepository,
         mcpGrants: ResolveMcpClientGrantUseCase,
         ownership: ResourceOwnershipClient,
+        funnel: PaymentProposalFunnel,
         @ConfigProperty(name = "openbank.delegation.payment-proposals.ttl", defaultValue = "PT24H") ttl: Duration,
         @ConfigProperty(name = "openbank.delegation.payment-proposals.max-open-per-party", defaultValue = "10")
         maxOpen: Int,
@@ -85,7 +89,16 @@ class PaymentProposalService(
             defaultValue = "20",
         )
         maxPerDay: Int,
-    ) : this(proposals, grants, mcpGrants, ownership, Clock.systemUTC(), ttl, ProposalLimits(maxOpen, maxPerDay))
+    ) : this(
+        proposals,
+        grants,
+        mcpGrants,
+        ownership,
+        funnel,
+        Clock.systemUTC(),
+        ttl,
+        ProposalLimits(maxOpen, maxPerDay),
+    )
 
     init {
         require(!ttl.isNegative && !ttl.isZero && ttl <= MAX_TTL) { "proposal ttl must be within (0, $MAX_TTL]" }
@@ -154,13 +167,13 @@ class PaymentProposalService(
             }
             return current.confirmRetry(payloadSha256, now)
         }
-        return mutate(id) { it.approve(payloadSha256, now) }
+        return mutate(id) { it.approve(payloadSha256, now) }.also { funnel.record(Stage.APPROVED, it) }
     }
 
     suspend fun reject(id: UUID, partyId: UUID): PaymentProposal {
         get(id, partyId)
         val now = OffsetDateTime.now(clock)
-        return mutate(id) { it.reject(now) }
+        return mutate(id) { it.reject(now) }.also { funnel.record(Stage.REJECTED, it) }
     }
 
     suspend fun recordExecution(id: UUID, partyId: UUID, payloadSha256: String, paymentId: UUID?): PaymentProposal {
