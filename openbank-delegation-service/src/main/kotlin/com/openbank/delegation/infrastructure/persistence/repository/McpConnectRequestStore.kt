@@ -85,6 +85,9 @@ class McpConnectRequestStore(private val pool: Pool, private val proposals: Paym
         val expiresAtEpochSecond: Long,
         @get:JsonInclude(JsonInclude.Include.NON_NULL)
         val idleTimeoutSeconds: Long?,
+        // The wire `lifecycle` enum stays [hosted_read_90d] (ADR-0048: a new response enum value is
+        // breaking); the approved scope profile travels in this additive field instead.
+        val consentProfile: String,
     )
 
     data class ActivationReceipt(
@@ -97,10 +100,11 @@ class McpConnectRequestStore(private val pool: Pool, private val proposals: Paym
         fun grantLifetime(): GrantLifetime? =
             if (lifecycle != null && expiresAtEpochSecond - activatedAtEpochSecond == HOSTED_LIFETIME_SECONDS) {
                 GrantLifetime(
-                    lifecycle,
+                    HOSTED_MCP_GRANT_LIFECYCLE,
                     activatedAtEpochSecond,
                     expiresAtEpochSecond,
                     if (hasIdleTimeout) HOSTED_IDLE_SECONDS else null,
+                    lifecycle,
                 )
             } else {
                 null

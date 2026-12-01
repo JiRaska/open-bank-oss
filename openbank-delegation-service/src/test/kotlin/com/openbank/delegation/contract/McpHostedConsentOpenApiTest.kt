@@ -33,10 +33,14 @@ class McpHostedConsentOpenApiTest {
         val activation = schemas.at("/McpConnectIssuerActivationV2/allOf/1/properties")
         val rotation = schemas.at("/McpConnectHostedRefreshRotationV2/properties")
         val lifetime = schemas.at("/McpConnectIssuerStateV2/properties/grantLifetime")
-        for (properties in listOf(activation, rotation, lifetime.path("properties"))) {
+        for (properties in listOf(activation, rotation)) {
             assertThat(properties.at("/lifecycle/enum").map { it.asText() })
                 .containsExactly("hosted_read_90d", "hosted_read_propose_90d")
         }
+        // Response enum is frozen (ADR-0048: a new response enum value is breaking); the profile is additive.
+        assertThat(lifetime.at("/properties/lifecycle/enum").map { it.asText() }).containsExactly("hosted_read_90d")
+        assertThat(lifetime.at("/properties/consentProfile/enum").map { it.asText() })
+            .containsExactly("hosted_read_90d", "hosted_read_propose_90d")
         assertThat(rotation.at("/lifecycle/default").asText()).isEqualTo("hosted_read_90d")
         for (properties in listOf(activation, lifetime.path("properties"))) {
             assertThat(properties.at("/idleTimeoutSeconds/enum").map { it.asLong() }).containsExactly(2_592_000L)

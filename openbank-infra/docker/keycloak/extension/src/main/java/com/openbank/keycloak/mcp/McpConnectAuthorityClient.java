@@ -106,7 +106,13 @@ final class McpConnectAuthorityClient {
             JsonNode lifetime = response.path("grantLifetime");
             JsonNode activated = lifetime.path("activatedAtEpochSecond");
             JsonNode expires = lifetime.path("expiresAtEpochSecond");
-            if (!textIs(lifetime, "lifecycle", expected.lifecycle)
+            // `lifecycle` is the lifetime class (always READ's value on the wire); the approved profile
+            // is `consentProfile`, absent only on pre-profile families, which are read-only.
+            JsonNode consentProfile = lifetime.get("consentProfile");
+            boolean profileMatches = consentProfile == null
+                    ? expected == McpHostedConsentProfile.READ
+                    : textIs(lifetime, "consentProfile", expected.lifecycle);
+            if (!textIs(lifetime, "lifecycle", McpHostedConsentProfile.READ.lifecycle) || !profileMatches
                     || !activated.isIntegralNumber() || !expires.isIntegralNumber()
                     || !activated.canConvertToLong() || !expires.canConvertToLong()
                     || activated.longValue() <= 0 || expires.longValue() <= activated.longValue()

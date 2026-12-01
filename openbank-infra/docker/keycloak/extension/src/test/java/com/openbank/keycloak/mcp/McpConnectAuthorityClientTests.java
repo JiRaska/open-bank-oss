@@ -179,7 +179,7 @@ public final class McpConnectAuthorityClientTests {
         active.put("codeBindingRef", codeReference);
         active.put("refreshFamilyRef", family.value());
         active.put("connectionId", "4d1f6c04-ad1d-4c45-a7f5-846e88d584af");
-        active.put("grantLifetime", Map.of("lifecycle", profile.lifecycle, "idleTimeoutSeconds", McpHostedConsentProfile.IDLE_SECONDS,
+        active.put("grantLifetime", Map.of("lifecycle", McpHostedConsentProfile.READ.lifecycle, "consentProfile", profile.lifecycle, "idleTimeoutSeconds", McpHostedConsentProfile.IDLE_SECONDS,
                 "activatedAtEpochSecond", 1_800_000_000L, "expiresAtEpochSecond", 1_807_776_000L));
         var transport = new Transport(List.of(new Reply(200, active), new Reply(200, active)));
         var client = new McpConnectAuthorityClient("https://connect.test/", transport);
@@ -194,7 +194,7 @@ public final class McpConnectAuthorityClientTests {
         require(profile.lifecycle.equals(((Map<?, ?>) transport.posted.getFirst()).get("lifecycle")),
                 "hosted activation is explicit");
 
-        active.put("grantLifetime", Map.of("lifecycle", profile.lifecycle,
+        active.put("grantLifetime", Map.of("lifecycle", McpHostedConsentProfile.READ.lifecycle,
                 "activatedAtEpochSecond", 1_800_000_000L, "expiresAtEpochSecond", 1_807_776_000L));
         var old = new McpConnectAuthorityClient("https://connect.test/", new Transport(List.of(new Reply(200, active))));
         if (profile == McpHostedConsentProfile.READ) {
@@ -205,10 +205,18 @@ public final class McpConnectAuthorityClientTests {
                     "combined consent requires its explicit inactivity policy");
         }
 
-        active.put("grantLifetime", Map.of("lifecycle", profile.lifecycle, "idleTimeoutSeconds", McpHostedConsentProfile.IDLE_SECONDS,
+        active.put("grantLifetime", Map.of("lifecycle", McpHostedConsentProfile.READ.lifecycle, "consentProfile", profile.lifecycle, "idleTimeoutSeconds", McpHostedConsentProfile.IDLE_SECONDS,
                 "activatedAtEpochSecond", 1_800_000_001L, "expiresAtEpochSecond", 1_807_776_000L));
         var bad = new McpConnectAuthorityClient("https://connect.test/", new Transport(List.of(new Reply(200, active))));
         refuse(() -> bad.activateHosted(stage, family, hosted), "shortened lifetime must not be attested");
+
+        active.put("grantLifetime", Map.of("lifecycle", McpHostedConsentProfile.READ.lifecycle, "consentProfile",
+                profile == McpHostedConsentProfile.READ ? McpHostedConsentProfile.READ_PROPOSE.lifecycle
+                        : McpHostedConsentProfile.READ.lifecycle,
+                "idleTimeoutSeconds", McpHostedConsentProfile.IDLE_SECONDS,
+                "activatedAtEpochSecond", 1_800_000_000L, "expiresAtEpochSecond", 1_807_776_000L));
+        var mismatched = new McpConnectAuthorityClient("https://connect.test/", new Transport(List.of(new Reply(200, active))));
+        refuse(() -> mismatched.activateHosted(stage, family, hosted), "a different consent profile must not be attested");
     }
 
     private static void verifySignedAccessToken(UUID connection) throws Exception {

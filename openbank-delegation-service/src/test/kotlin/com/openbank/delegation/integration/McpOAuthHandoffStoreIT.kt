@@ -231,7 +231,8 @@ class McpOAuthHandoffStoreIT {
         val receipt = checkNotNull(requests.activate(stage, family, initial))
         assertThat(requests.activate(stage, family, initial)).isEqualTo(receipt)
         val lifetime = checkNotNull(receipt.grantLifetime())
-        assertThat(lifetime.lifecycle).isEqualTo("hosted_read_propose_90d")
+        assertThat(lifetime.lifecycle).isEqualTo("hosted_read_90d")
+        assertThat(lifetime.consentProfile).isEqualTo("hosted_read_propose_90d")
         assertThat(lifetime.idleTimeoutSeconds).isEqualTo(2_592_000L)
         assertThat(lifetime.expiresAtEpochSecond - lifetime.activatedAtEpochSecond).isEqualTo(7_776_000L)
         val persisted = pool.preparedQuery(

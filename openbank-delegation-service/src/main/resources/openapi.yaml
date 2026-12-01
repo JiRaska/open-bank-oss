@@ -23,6 +23,7 @@ info:
   # The grant read model identifies assistant recipients on list and detail responses.
   # 1.46 -> 1.47: additive hosted payment proposal status lookup.
   # 1.47 -> 1.48: independent read/proposal consent and explicit refresh inactivity policy.
+  # The grant lifetime keeps its lifecycle enum; the approved profile is the additive consentProfile.
   version: 1.48.0
 servers:
   - url: http://localhost:8126
@@ -2746,10 +2747,15 @@ components:
         accounts: { type: array, items: { $ref: '#/components/schemas/McpConnectAccountSelection' } }
         grantLifetime:
           type: object
-          description: Fixed lifetime of the explicitly approved hosted consent. New families include a 30-day inactivity limit.
+          description: >-
+            Fixed lifetime of the explicitly approved hosted consent. New families include a 30-day
+            inactivity limit. `lifecycle` names the 90-day absolute lifetime class and is unchanged for
+            every hosted grant; `consentProfile` names the approved scope profile and is absent only on
+            families activated before it existed, which are read-only.
           required: [lifecycle, activatedAtEpochSecond, expiresAtEpochSecond]
           properties:
-            lifecycle: { type: string, enum: [hosted_read_90d, hosted_read_propose_90d] }
+            lifecycle: { type: string, enum: [hosted_read_90d] }
+            consentProfile: { type: string, enum: [hosted_read_90d, hosted_read_propose_90d] }
             activatedAtEpochSecond: { type: integer, format: int64 }
             expiresAtEpochSecond: { type: integer, format: int64 }
             idleTimeoutSeconds: { type: integer, format: int64, enum: [2592000] }
