@@ -59,8 +59,10 @@ spec:
         - name: clickhouse
           # Pinned by digest: `26.8-alpine` floats, and every pod restart (node rolls here are
           # frequent) can pull a different patch release against the same data volume.
-          # Digest = what clickhouse-0 ran on 2026-12-01 (containerd imageID of the mirrored image).
-          image: docker.io/clickhouse/clickhouse-server:26.8-alpine@sha256:cd0a3a1ada19ccf1b85d9d56d823dee5b7086583bb6a5801489caef8f4a47893
+          # Digest = 26.8.15.10, the patch release langfuse-clickhouse already runs. Rolled back from
+          # 26.8.51.4 after the analytics user stopped authenticating on 2026-11-29; move forward
+          # deliberately (bump this digest in a PR), never by tag drift.
+          image: docker.io/clickhouse/clickhouse-server:26.8-alpine@sha256:e08c778ff91f382a15bd0ce9c0fa21e8edc9aa8acc30c4666160000d9a918454
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
