@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.34.0](https://github.com/JiRaska/open-bank-oss/compare/delegation-service-v0.33.0...delegation-service-v0.34.0) (2026-12-01)
+
+
+### Features
+
+* **delegation-service:** measure committed customer payment proposal decisions ([#17706](https://github.com/JiRaska/open-bank-oss/issues/17706)) ([ef1068f](https://github.com/JiRaska/open-bank-oss/commit/ef1068f4be86737905953b2d5ef1d4d4dca66352))
+
+
+### Bug Fixes
+
+* **delegation-service,admin-ui:** identify assistant grants in customer lookup ([#17707](https://github.com/JiRaska/open-bank-oss/issues/17707)) ([6cecf9a](https://github.com/JiRaska/open-bank-oss/commit/6cecf9a45819647ba877d4621fb71e7a1d2b591f))
+
 ## [0.33.0](https://github.com/JiRaska/open-bank-oss/compare/delegation-service-v0.32.0...delegation-service-v0.33.0) (2026-12-01)
 
 
