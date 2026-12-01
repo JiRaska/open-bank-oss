@@ -192,3 +192,9 @@ currency and holder ID for deposit accounts that existed at the end of the Czech
 Frozen and dormant accounts are included. A closure at or after the next midnight leaves the
 account in the roster for the requested day. The cursor is scoped to that date. Account service
 accepts this request only from the verified tax-reporting service identity.
+
+**Customer scope (#17843).** Account reads and pocket/goal/nickname/close changes that customer-edge
+forwards carry `X-Customer-Party-Id`; the account must belong to that party or the answer is 404.
+Whether a call is made for a customer is decided by the verified caller (libs `CustomerContext`), not
+by the header's presence: customer-edge's own service-account without the header gets the same 404.
+Staff and machine callers without the header keep the reach their OPA grant decides.

@@ -179,3 +179,9 @@ Eventy jsou **append-only**; opravy se dělají kompenzačním eventem (např. `
 ## Autentizace listenerů
 
 Pod `/api/*` je na obou listenerech přijímán jen mechanismus bearer a oprávnění nově vyžaduje autentizovaného volajícího místo toho, aby povolovalo všechny. Důvěryhodný klientský certifikát na mTLS listeneru je pouze transportní autentizace. Trasa bez vlastní bezpečnostní anotace je proto bez bearer tokenu odmítnuta. Veřejné trasy s metadaty `GET /api/v1/info` a `GET /api/v1/config` jsou výslovně povoleny bez něj.
+
+**Zákaznický rozsah (#17843).** Čtení účtu a změny kapes, cílů, přezdívky a zrušení, které přeposílá
+customer-edge, nesou `X-Customer-Party-Id`; účet musí patřit této straně, jinak odpověď 404. Zda jde o
+volání za zákazníka, rozhoduje ověřený volající (libs `CustomerContext`), ne přítomnost hlavičky:
+servisní účet customer-edge bez hlavičky dostane stejné 404. Personál a stroje bez hlavičky mají dosah,
+který určuje jejich OPA oprávnění.
