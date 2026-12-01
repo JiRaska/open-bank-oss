@@ -8,6 +8,7 @@ import com.openbank.delegation.domain.model.ApprovalPolicy
 import com.openbank.delegation.domain.model.DelegationCapability
 import com.openbank.delegation.domain.model.DelegationCheckResult
 import com.openbank.delegation.domain.model.DelegationGrant
+import com.openbank.delegation.domain.model.DelegationGranteeType
 import com.openbank.delegation.domain.model.DelegationRecertificationAudience
 import com.openbank.delegation.domain.model.DelegationRecertificationCycle
 import com.openbank.delegation.domain.model.DelegationRecertificationStatus
@@ -132,6 +133,8 @@ data class DelegationResponse(
     val updatedAt: OffsetDateTime,
     val closedAt: OffsetDateTime?,
     val closedReason: String?,
+    val granteeType: DelegationGranteeType,
+    val granteeClientId: String?,
 ) {
     companion object {
         fun from(g: DelegationGrant): DelegationResponse = DelegationResponse(
@@ -160,6 +163,8 @@ data class DelegationResponse(
             updatedAt = g.updatedAt,
             closedAt = g.closedAt,
             closedReason = g.closedReason,
+            granteeType = g.granteeType,
+            granteeClientId = g.granteeClientId,
         )
     }
 }

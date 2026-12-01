@@ -104,3 +104,10 @@ match the human signer, company, exact operation identifier and frozen payload h
 identical scoped consume can read its persisted receipt after an interrupted response. General
 consumers cannot spend these receipts. The statutory operation screen presents the terms and starts
 the device approval, so these challenges stay out of the generic pending SCA inbox.
+
+## MCP connect receipt
+
+Delegation can retrieve the receipt for an already consumed customer MCP connection
+challenge over the private authenticated SCA endpoint. The receipt binds the customer,
+purpose, approval request and context digest to the consumed challenge. The lookup
+does not create or consume a challenge.

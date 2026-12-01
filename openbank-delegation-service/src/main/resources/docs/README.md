@@ -128,6 +128,13 @@ certificate and the named `openbank-delegation` bearer. The KYB provider route a
 from #15662 must be present in the verified image before configuring the 8443 listener.
 The sandbox collection switch stays off during this rollout.
 
-The V37 migration adds operations, receipts, and grant provenance. Rollback disables collection and
+The V51 migration adds operations, receipts, and grant provenance. Rollback disables collection and
 retains these rows for audit. Deploy the sole issuer provenance guard and the named Party, KYB, and
 SCA contracts before enabling collection in a test environment.
+
+### Hosted MCP proposal status
+
+The MCP service can read a draft's lifecycle status through its original approved
+connection while the source-account proposal grant remains active. This read returns
+only the proposal ID, status and expiry. Payment approval remains in the mobile app.
+An executed draft is acknowledged by the payment flow, with settlement tracked separately.

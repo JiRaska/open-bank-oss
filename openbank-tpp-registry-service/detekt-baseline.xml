@@ -3,9 +3,7 @@
   <ManuallySuppressedIssues/>
     <CurrentIssues>
     <ID>MagicNumber:AuthzProducer.kt$AuthzProducer$500</ID>
-    <ID>MagicNumber:ExceptionMappers.kt$EbaSyncUnavailableMapper$503</ID>
-    <ID>MagicNumber:ExceptionMappers.kt$TppAlreadyExistsMapper$409</ID>
-    <ID>MagicNumber:ExceptionMappers.kt$TppNotFoundMapper$404</ID>
+    <ID>MagicNumber:EbaSyncUnavailableMapper.kt$EbaSyncUnavailableMapper$503</ID>
     <ID>MagicNumber:TppOutboxDispatcher.kt$TppOutboxDispatcher$3000</ID>
     <ID>MagicNumber:TppOutboxDispatcher.kt$TppOutboxDispatcher$30000</ID>
     <ID>MagicNumber:TppOutboxRepositoryImpl.kt$TppOutboxRepositoryImpl$4000</ID>

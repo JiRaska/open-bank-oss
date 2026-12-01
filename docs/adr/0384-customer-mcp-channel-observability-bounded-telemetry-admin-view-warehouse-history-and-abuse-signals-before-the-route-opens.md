@@ -1,12 +1,13 @@
 ---
 date: 2026-11-17
 decision-status: proposed
-delivery-status: planned
+delivery-status: partial
 authors: [jiri.raska]
 supersedes: []
 superseded-by: []
 delivery-repos: []
 tags: [observability, ai-agents, fraud, privacy-gdpr]
+followup: "#16605 — verify audit continuity, operator actions, warehouse history, fraud signals and scheduled journey evidence"
 summary: "Customer MCP opens only once observable: hash-linked audit, closed-label metrics, warehouse facts under per-party shreddable keys, single-actor client suspend and connection revoke, four-eyes unsuspend and bulk revoke."
 ---
 
@@ -14,7 +15,7 @@ summary: "Customer MCP opens only once observable: hash-linked audit, closed-lab
 
 ## Context
 
-**What this ADR is for.** ADR-0383 (proposed/planned, on `main` since PR #16591) decides
+**What this ADR is for.** ADR-0383 decides
 how a customer admits a third-party MCP client: an `MCP_CLIENT` delegation grant, DPoP-bound
 tokens, layered throttling, and proposals that execute only after SCA in the bank app. It decides
 the controls. It does not decide how anyone sees whether the controls carry work, how the channel
@@ -403,7 +404,7 @@ A `Customer MCP` page under the existing `/delegations` area. Every request goes
 PrometheusRules, warning unless stated, each with a runbook line:
 - `McpCustomerReplayStoreDown` — `replay_store_up == 0` for 2m, **critical** (the channel is
   failing closed: every customer request is rejected).
-- `McpCustomerDpopRejectSpike` — DPoP rejects per client over 5m above a ratio of that client's
+- `McpCustomerDpopRejectSpike` — DPoP rejects per client over 10m above a ratio of that client's
   calls (excluding `nonce_required`, which is normal protocol).
 - `McpCustomerClientErrorRate` — one client's `downstream` + `policy` reject ratio above the
   others' by a fixed factor.
@@ -577,6 +578,27 @@ removed. In the sandbox the route stays closed until all pass.
   {stage="rejected"}`.
 - **Order.** `kubectl get httproute,ingress -A | grep mcp` lists nothing until every line above
   holds, and the gate fails if one is added earlier.
+
+## Delivery status
+
+The repository includes bounded customer tool metrics, a capped client-label allowlist and an
+[Admin UI channel view](../../openbank-admin-ui/src/app/delegations/mcp-channel/page.tsx).
+The realm generator and the independent registry parity check also enforce the 25-client cap.
+The [parity self-test](../../.github/scripts/check-mcp-client-realm-parity.py) exercises registration
+at 25 and 26 clients, including clients registered for later activation.
+The [SLO definitions](../../openbank-infra/gitops/components/observability/pyrra-slo-mcp-customer.yaml)
+cover customer tool availability and latency. The [alert rules](../../openbank-infra/gitops/components/observability/prometheus-rules-mcp-customer.yaml)
+cover DPoP refusals, client errors, replay-store refusals and zero traffic.
+Their [promtool fixtures](../../openbank-infra/tests/promtool/mcp_customer_alerts_test.yaml)
+exercise alert behaviour independently of a deployment.
+
+For #16605, trace a scoped synthetic read and an app-approved proposal through the hash-linked
+audit trail, operator views and warehouse facts. Record the grant and proposal lifecycle,
+the fraud context on approval, and the effect of client suspension and grant revocation.
+Check each required alert, SLO and runbook against the deployed revision. The
+[journey catalog](../../openbank-libs/governance/journeys.yaml) tracks the two scheduled
+journeys under #16617. The proposed `mcp-customer-channel-observable` gate still needs an
+entry in the [gate registry](../../.github/gates/gates.yaml) and its falsification test.
 
 ## Compliance impact
 

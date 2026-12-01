@@ -325,7 +325,6 @@ class DelegationService(
             GrantorAuthorityVerdict.DENIED,
             GrantorAuthorityVerdict.MANDATE_ONLY,
             -> throw DelegationGrantorAuthorityException("actor $actor has no verified sole authority for $principal")
-
             GrantorAuthorityVerdict.UNVERIFIABLE -> throw DelegationGrantorAuthorityUnavailableException(
                 "authority for $principal could not be established",
             )
@@ -407,6 +406,19 @@ class DelegationService(
         val accepted = grant.accept(scaSessionId, OffsetDateTime.now(clock))
         return delegationRepository.save(accepted, accepted.activatedEvent(clock.instant()))
     }
+        }
+    }
+
+    private suspend fun verifyIssuedAuthority(grant: DelegationGrant) {
+        val evidence = grant.grantorSigningEvidence
+        if (evidence != null && evidence.soleMandateId == null) return
+
+        // An old offer with no evidence is admissible only for a verified individual grantor.
+        // The current mandate cannot establish who signed an old organization's offer.
+        val issuer = evidence?.actorPartyId ?: grant.grantorPartyId
+        val current = verifySigningAuthority(grant.grantorPartyId, issuer)
+        if (current.soleMandateId != evidence?.soleMandateId) {
+            throw DelegationGrantorAuthorityException("the verified issuer mandate is no longer current")
         }
     }
 

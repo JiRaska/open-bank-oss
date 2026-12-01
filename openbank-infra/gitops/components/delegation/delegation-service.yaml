@@ -42,7 +42,7 @@ spec:
       annotations:
         # Rolls the pod when the OPA bundle changes — subPath mounts do NOT hot-reload.
         # Kept in sync by gen-delegation-opa-bundle.sh (do not hand-edit).
-        openbank.tech/policy-checksum: "3b0c14a05b92df8d"
+        openbank.tech/policy-checksum: "18a7a3b1f31fff96"
       labels:
         app.kubernetes.io/name: delegation-service
         app.kubernetes.io/part-of: delegation
@@ -63,7 +63,7 @@ spec:
             # be DISPATCHED explicitly (`-f services=openbank-delegation-service`): the push
             # path only matches <svc>/src/main or build.gradle.kts, and this change touches
             # neither. The auto-deploy gitops PR then rewrites the pin to the built sha.
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-delegation-service:sandbox-1d0ff238@sha256:7c962171d3c0473c20d62c645794e52a3c87e9e7340c9a7d187c33f2def12ed2
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-delegation-service:sandbox-ef1068f4@sha256:82dbd2722e8c32755a1d7a81b2030420a7c47e86bfb75b53ae1a9c039ca7b899
           imagePullPolicy: IfNotPresent
           ports:
             # HTTP 8126 and management 8090 — both read off the service's own
@@ -75,6 +75,16 @@ spec:
             - name: management
               containerPort: 8090
           env:
+            - name: QUARKUS_HTTP_SSL_CERTIFICATE_FILES
+              value: "/mnt/mcp-delegation-server/tls.crt"
+            - name: QUARKUS_HTTP_SSL_CERTIFICATE_KEY_FILES
+              value: "/mnt/mcp-delegation-server/tls.key"
+            - name: QUARKUS_HTTP_SSL_CERTIFICATE_RELOAD_PERIOD
+              value: "1h"
+            - name: QUARKUS_HTTP_SSL_PORT
+              value: "8443"
+            - name: QUARKUS_HTTP_SSL_PROTOCOLS
+              value: "TLSv1.3"
             - name: QUARKUS_OTEL_EXPORTER_OTLP_ENDPOINT
               value: "http://tempo.observability.svc:4317"
             - name: OTEL_TRACES_SAMPLER_ARG
@@ -122,10 +132,28 @@ spec:
             # delegated access silently never works.
             - name: OPENBANK_OUTBOX_DISPATCH_ENABLED
               value: "true"
+            # Capture account selection provenance only from the existing authenticated Customer Edge relay.
+            - name: OPENBANK_SYNTHETIC_TRUSTED_PRINCIPALS
+              value: service-account-openbank-edge
             # Dual-consent ceremony: the grantor's DELEGATION_GRANT challenge and the
             # grantee's own DELEGATION_ACCEPT one are both minted and spent here.
             - name: SCA_SERVICE_URL
               value: http://sca-service.sca.svc:8110
+            # Connect receipt uses SCA's private mTLS listener and the mounted Delegation certificate.
+            # ADR-0384: expose only registered short IDs as metric labels. URL and retired
+            # clients share one unlisted bucket. Changes are checked against the admission list.
+            - name: OPENBANK_DELEGATION_MCP_METRIC_CLIENTS
+              value: mcp-bank-hosted-chatgpt,mcp-bank-hosted-claude
+            - name: DELEGATION_MCP_CONNECT_ENABLED
+              value: "true"
+            - name: DELEGATION_MCP_HOSTED_ABSOLUTE_LIFETIME_ENABLED
+              value: "false"
+            - name: DELEGATION_MCP_NATIVE_HANDOFF_ENABLED
+              value: "true"
+            - name: MCP_CONNECT_SCA_RECEIPT_URL
+              value: https://sca-service.sca.svc:8443
+            - name: MCP_CONNECT_SCA_TLS_CONFIGURATION
+              value: party-authority
             - name: PID_SERVICE_URL
               value: http://pid-service.pid.svc:8105
             # Principal type and active ADR-0284 PartyMandate. This is the authoritative
@@ -156,6 +184,8 @@ spec:
             # authenticated call fail later with `Name does not resolve`.
             - name: QUARKUS_OIDC_AUTH_SERVER_URL
               value: http://keycloak.iam.svc:8080/realms/openbank
+            - name: QUARKUS_OIDC_TOKEN_SIGNATURE_ALGORITHM
+              value: ES256
             - name: OIDC_CLIENT_SECRET
               valueFrom:
                 secretKeyRef:
@@ -208,6 +238,9 @@ spec:
               drop:
                 - ALL
           volumeMounts:
+            - name: mcp-delegation-server
+              mountPath: /mnt/mcp-delegation-server
+              readOnly: true
             - name: tmp
               mountPath: /tmp
             - name: party-tls-trust
@@ -297,6 +330,9 @@ spec:
             - name: opa-tmp
               mountPath: /tmp
       volumes:
+        - name: mcp-delegation-server
+          secret:
+            secretName: delegation-mcp-server-tls
         - name: tmp
           emptyDir: {}
         - name: kafka-keystore
@@ -333,6 +369,9 @@ spec:
     - name: http
       port: 8126
       targetPort: http
+    - name: https-native
+      port: 8443
+      targetPort: 8443
     - name: management
       port: 8090
       targetPort: management

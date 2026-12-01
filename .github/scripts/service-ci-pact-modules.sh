@@ -43,7 +43,38 @@ recipe_path_changed() {
   return 1
 }
 
+# This exact inventory describes the separately distributed assistant packages.
+# Both Services CI and the image source proof use it; new files need classification.
+is_assistant_package_path() {
+  case "$1" in
+    integrations/assistant-plugins/README.md|\
+    integrations/assistant-plugins/assets/icon.png|\
+    integrations/assistant-plugins/assets/icon.svg|\
+    integrations/assistant-plugins/listing.json|\
+    integrations/assistant-plugins/packages/.claude-plugin/marketplace.json|\
+    integrations/assistant-plugins/packages/claude-code-plugin/.claude-plugin/plugin.json|\
+    integrations/assistant-plugins/packages/claude-code-plugin/.mcp.json|\
+    integrations/assistant-plugins/packages/claude-code-plugin/assets/icon.png|\
+    integrations/assistant-plugins/packages/claude-connector-listing/assets/icon.png|\
+    integrations/assistant-plugins/packages/claude-connector-listing/directory-listing.json|\
+    integrations/assistant-plugins/packages/openai-plugin/.codex-plugin/plugin.json|\
+    integrations/assistant-plugins/packages/openai-plugin/.mcp.json|\
+    integrations/assistant-plugins/packages/openai-plugin/assets/icon.png|\
+    integrations/assistant-plugins/packages/openai-plugin/assets/logo.png|\
+    integrations/assistant-plugins/packages/openai-plugin/assets/logo.svg|\
+    integrations/assistant-plugins/packages/openai-plugin/mcp.json|\
+    integrations/assistant-plugins/packages/openai-plugin/plugin.json|\
+    integrations/assistant-plugins/scripts/check.py|\
+    integrations/assistant-plugins/scripts/generate.py|\
+    integrations/assistant-plugins/scripts/test_check_registry.py)
+      return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
 is_inert_service_path() {
+  # Direct JVM readers are still derived by the Services CI selector.
+  if is_assistant_package_path "$1"; then return 0; fi
   # Shared umbrella docs are consumed by the Admin UI image bundle, not by any
   # Gradle module. Keep this exact root-level Markdown set out of JVM builds;
   # nested docs and other shared-library files retain the conservative path.

@@ -15,6 +15,8 @@ class LoanContractNumberTest {
         assertThat(LoanContractNumber.format(2026, 123)).isEqualTo("UV-2026-000123")
         assertThat(LoanContractNumber.format(2026, 1)).isEqualTo("UV-2026-000001")
         assertThat(LoanContractNumber.format(2026, 999_999)).isEqualTo("UV-2026-999999")
+        assertThat(LoanContractNumber.format(1000, 1)).isEqualTo("UV-1000-000001")
+        assertThat(LoanContractNumber.format(9999, 1)).isEqualTo("UV-9999-000001")
     }
 
     @Test

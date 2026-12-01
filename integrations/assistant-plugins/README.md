@@ -1,19 +1,14 @@
 # Assistant platform packages for the customer MCP channel
 
-Packages that put the OpenBank customer MCP channel (ADR-0383, proposed; client admission in
-ADR-0385, proposed, PR #16611) into
-the two largest hosted assistant platforms' official listings, so a customer never types the MCP
-URL by hand. Issue #16614, part of #16590.
+These packages describe the OpenBank customer MCP channel for ChatGPT and Claude. Customers
+connect through their assistant and select the accounts they want to share in OpenBank.
+Issue #16614 tracks directory publication. The decision records linked in `listing.json`
+cover customer access (ADR-0383), operational evidence (ADR-0384) and client admission (ADR-0385).
 
-> **Status: not connectable today.** No route to `openbank-mcp-service` exists, and ADR-0383 says
-> none is created until all its prerequisites have landed. The packages are complete and they
-> validate, but `scripts/check.py --release` refuses to call them publishable until the
-> preconditions below hold, every ADR-0383 / ADR-0385 delivery check is recorded as `MET` in
-> `listing.json: deliveryChecks`, and the owner-only values are filled in.
->
-> Both ADRs are **proposed**, not accepted. Everything here mirrors those proposals and follows
-> them if they change. The listing text (`longDescription`, tool descriptions) states **target**
-> behaviour; `--release` is the control that stops it being published before that behaviour exists.
+> **Shared package version 0.1.2.** The [customer MCP endpoint](https://mcp.open-bank.tech/customer/mcp)
+> and its [RFC 9728 discovery document](https://mcp.open-bank.tech/.well-known/oauth-protected-resource/customer/mcp)
+> are live. Publishing the packages still requires the owner-supplied values and evidence for the
+> release checks in `listing.json`. The listing descriptions describe the target capabilities.
 
 This directory is **not a released component**. It has no `version.txt` and is not registered with
 release-please. `packageVersion` in `listing.json` is the package's own version for the vendor
@@ -22,7 +17,7 @@ listings.
 ## Layout
 
 ```
-listing.json                 SINGLE SOURCE: name, logo, the one MCP URL, scopes, admission, tools
+listing.json                 SINGLE SOURCE: name, logo, MCP profiles, scopes, admission, tools
 assets/icon.svg, icon.png    the admin-ui brand mark (Sidebar.tsx), rendered at 512 px; no new brand
 scripts/generate.py          renders packages/ from listing.json (packages/ is never hand-edited)
 scripts/check.py             tool drift + structure + credential checks; --release; --selftest
@@ -36,31 +31,29 @@ packages/
   claude-connector-listing/  answers for the Claude Connectors Directory portal form (not a file upload)
 ```
 
-The display name, the logo and the MCP URL exist **once**, in `listing.json`. The consent screen and
-the app show a name and logo the bank assigns, never taken from vendor metadata (ADR-0385 D1,
-"The bank names the client"), so the customers-realm client entries
-must take theirs from this file as well when they are built. `check.py` fails if any package
-carries a second URL, name or icon.
+The package names, icons and MCP profiles come from `listing.json`. The bank assigns the
+identity shown on its consent screen. The customers realm is generated from the
+[bank's client allowlist](../../openbank-mcp-service/src/main/resources/mcp-client-allowlist.yaml).
+The realm parity check validates those registrations. The package check validates the listing assets.
 
 ## Validate
 
 ```
 python3 integrations/assistant-plugins/scripts/generate.py --check   # packages/ == listing.json render
 python3 integrations/assistant-plugins/scripts/check.py              # drift + structure, exit 1 on finding
-python3 integrations/assistant-plugins/scripts/check.py --selftest   # 22 sabotage cases + ablation
+python3 integrations/assistant-plugins/scripts/check.py --selftest   # mutation checks and ablation
 python3 integrations/assistant-plugins/scripts/check.py --release    # also fails on placeholders, no route,
                                                                       # and unmet ADR delivery checks
 claude plugin validate integrations/assistant-plugins/packages/claude-code-plugin
 claude plugin validate integrations/assistant-plugins/packages
 ```
 
-- **Tool drift.** `check.py` parses `McpToolRegistry.kt` and checks the capability, the input
-  properties and the required arguments of every packaged tool. It fails when a registry tool is
-  neither included nor excluded, and when a packaged capability is outside the ADR-0383 D4
-  customer-channel set (`query.*.readonly`, `propose.payment`). The customer-facing descriptions
-  live in `listing.json`, because the registry's current text describes the governed-agent PSD2
-  consent path, which this channel does not use (ADR-0383 D3). Excluded: `list_consents` (D3) and
-  `count_marketing_consents` (an operator aggregate).
+- **Tool drift.** `check.py` reads the MCP customer registry in `CustomerReadTools.kt` and
+  the argument constants in `CustomerPaymentProposer.kt`. It verifies each packaged tool's
+  action, input properties, required arguments and availability on a connection-bound session.
+  `list_transactions` is a legacy customer tool and is excluded. The shared customer profile describes
+  `list_accounts`, `get_balance` and `propose_payment`. The bank enables the last two only
+  for connections with the corresponding grants.
 - **Tool hints.** Every `query.*.readonly` tool must declare `readOnlyHint: true`, and
   `propose.payment` must declare `readOnlyHint: false` and `destructiveHint: false`. It creates a
   proposal: it is neither a read nor destructive.
@@ -80,10 +73,8 @@ claude plugin validate integrations/assistant-plugins/packages
   structurally, with the limits cited inline. For Claude Code, `claude plugin validate` is the
   vendor's own validator. It was run against both directories, and also against a deliberately
   broken `url`, which it rejected.
-- **Not a CI gate.** The check runs only as a script today. Registering it would need a
-  `gates.yaml` declaration plus a budget and a known-positive under `.github/CLAUDE.md`'s rules,
-  and it protects nothing that ships until the channel has a route. Register it in the slice that
-  creates the route.
+- The `assistant-plugin-packages` CI gate checks generated packages and runs the mutation tests.
+  The hosted dispatch test also compares tools returned under read and proposal grants to the package profile.
 
 ## Admission: which path the bank supports (ADR-0385 D1, proposed)
 
@@ -96,14 +87,23 @@ The bank admits only two kinds of client:
 - a **Tier L** local client that uses **DPoP**, with a loopback redirect on `127.0.0.1` or
   `[::1]`. `localhost` is not accepted.
 
+The hosted ChatGPT package (version 0.1.4) uses `https://mcp.open-bank.tech/customer/hosted-mcp`.
+The server's protected-resource metadata advertises the hosted OAuth issuer at
+`https://mcp.open-bank.tech/oauth/hosted`. The ChatGPT manifest relies on discovery
+for OAuth and carries no credentials. The Codex overlay uses the shared customer server. The hosted ChatGPT sandbox
+can list shared accounts and read balances under the read grant. With hosted proposals enabled,
+ChatGPT can request the additional `mcp:payment:propose` scope. Drafting a payment requires that
+scope and proposal permission on the source account. The customer reviews the proposal and signs
+in the OpenBank app before funds move. Directory release requires recorded vendor checks.
+
 Dynamic client registration is off. **Pre-registration is the default.** CIMD is used only if
 ADR-0385 D7 item 9 shows that Keycloak 26.8.1 supports it, and then only from an allowlisted
 metadata URL, with a pinned hash. A changed document disables the client.
 
 | Platform path | Client identity | Verdict |
 |---|---|---|
-| ChatGPT, published directory app (this ZIP) | Default: a pre-registered ("predefined") client. Whether OpenAI's predefined client can use `private_key_jwt` is unverified. If P3 confirms CIMD: `https://chatgpt.com/oauth/client.json` with `private_key_jwt` and JWKS `https://chatgpt.com/oauth/jwks.json`. Redirect `https://chatgpt.com/connector_platform_oauth_redirect` | **Tier H candidate.** Bank side not built |
-| Claude Connectors Directory listing | `oauth_anthropic_creds`: a confidential client whose secret the owner enters in the portal; redirect `https://claude.ai/api/mcp/auth_callback`. The docs offer no `private_key_jwt` for a listing-held client | **Tier H only under the secret exception** (≤ 6 months, owner risk acceptance, expiry enforced, `invalid_client` after). Bank side not built |
+| ChatGPT hosted sandbox (this package) | The hosted issuer advertises CIMD. Client ID `https://chatgpt.com/oauth/client.json`, authentication `private_key_jwt`, JWKS `https://chatgpt.com/oauth/jwks.json`, exact redirect `https://chatgpt.com/connector_platform_oauth_redirect`. | **Tier H candidate.** Vendor end-to-end qualification remains required. |
+| Claude Connectors Directory listing | `oauth_anthropic_creds`: a confidential client whose secret the owner enters in the portal. Redirect `https://claude.ai/api/mcp/auth_callback`. | Directory admission requires a time-limited, owner-approved secret exception and a verified vendor connection. The separate bank-hosted sandbox registration uses its own credentials. |
 | Claude custom connector added by URL | Anthropic's CIMD as a public client, or DCR; the portal secret is never used | **Not supported by the bank** |
 | Claude Code plugin (`claude-code-plugin/`) | Claude Code's own CIMD, public client, loopback redirect on `localhost`, DPoP not documented | **Not supported by the bank** (Tier L needs DPoP and `127.0.0.1`/`[::1]`) |
 | ChatGPT / Codex custom MCP server typed by URL, `token_endpoint_auth_method: none` | public client | **Not supported by the bank** |
@@ -112,9 +112,11 @@ metadata URL, with a pinned hash. A changed document disables the client.
 The Claude Code plugin is still shipped, so the listing exists if a later client version meets
 Tier L. Its `.mcp.json` pins no `clientId` and carries no secret.
 
-## Preconditions for the demo (none hold today)
+## Preconditions for the directory demo
 
-From ADR-0383 and ADR-0385. Each one must be live before a single step below can work:
+Use ADR-0383, ADR-0384 and ADR-0385 to qualify each client and profile. A successful ChatGPT
+sandbox transfer is evidence for that profile. Claude needs its own recorded connection and
+tool results. The shared sandbox grants the hosted proposal scope to the ChatGPT adapter.
 
 1. ADR-0383 P1: DPoP proof verifier and shared replay store (ADR-0320 primitive). Needed for Tier L
    only, but also for DPoP whenever a Tier H platform offers it.
@@ -123,29 +125,32 @@ From ADR-0383 and ADR-0385. Each one must be live before a single step below can
    at refresh, PAR, the fresh-WebAuthn flow, the withheld code and whether CIMD is supported.
 4. ADR-0383 P4: the Valkey connection for mcp-service (replay store, nonces, buckets; fails closed).
 5. The ADR-0383 D1 customer tenant in `CallerContextResolver`, and D4 token exchange per read.
-6. The ADR-0383 D6 proposal store, plus the customer approval surface in customer-edge and the app.
-   Until then `propose_payment` is refused.
-7. ADR-0385 D2/D3: PAR, a fresh passkey in the starting browser with no cookie alternative, and
-   the context-linked `MCP_CLIENT_CONNECT` SCA challenge in the app before any code is issued.
-8. A route to mcp-service at the `listing.json` URL, the RFC 9728 document at
-   `server.protectedResourceMetadata`, and a `401` with `WWW-Authenticate: Bearer resource_metadata=...`.
-9. Realm clients for the Tier H platforms, with the scope names in `listing.json` defined.
-   They are proposed there and do not exist yet.
+6. The ADR-0383 D6 proposal store and the approval flow in customer-edge and OpenBank. Confirm
+   that a draft reaches the right customer and only moves money after the customer signs it.
+7. The client's registered authentication flow and the context-linked `MCP_CLIENT_CONNECT`
+   SCA in OpenBank. The hosted bank adapter uses a QR or app link and the existing app passkey.
+   The separate browser WebAuthn profile requires a fresh assertion in the starting browser.
+8. Verify the live route at `server.url` and discovery at `server.protectedResourceMetadata`.
+   An unauthenticated MCP call must return a `401` with a resource metadata challenge.
+9. A registered client and verified scopes for the chosen profile. Directory scope names are
+   listed under `server.scopes`. The hosted ChatGPT sandbox requests `openid` and can request
+   `mcp:payment:propose`. The customer selects permissions on each account.
 
 ## Demo script (target behaviour once the preconditions hold)
 
-1. **Connect.** In ChatGPT's or Claude's connector directory, open **OpenBank** and press Connect.
+1. **Connect.** In a directory using the shared customer endpoint, open **OpenBank** and press Connect.
    The customer types no URL. The platform reads the RFC 9728 metadata and sends a PAR-backed
    authorize request to the customers realm.
-2. **Authenticate.** The bank page asks for a passkey in that browser. If the passkey is on the
-   phone, the OS shows its own QR and the phone checks BLE proximity. There is no password, SMS or
-   device-code fallback.
+2. **Authenticate.** For the hosted ChatGPT sandbox, scan the bank's QR to open OpenBank, or
+   follow the app link on the same device. Verify with the passkey in OpenBank. The browser
+   displays the status while the customer selects accounts and signs the connection in the app.
+   For a client registered for browser WebAuthn, use the browser's passkey prompt instead.
 3. **Consent** (ADR-0385 D3). The bank app shows a context-linked SCA challenge
    (`MCP_CLIENT_CONNECT`), rendered only from the signed context, and the bank page in the browser
    shows the same context:
    - the bank-assigned client name;
    - the redirect host;
-   - the exact resource URL (`https://customer.open-bank.tech/mcp`, the `listing.json` value);
+   - the exact resource URL (`https://mcp.open-bank.tech/customer/mcp`, the `listing.json` value);
    - capabilities: "reads your data and can propose payments; it can never pay by itself";
    - that data goes to the platform's own provider;
    - the expiry;
@@ -185,10 +190,11 @@ From ADR-0383 and ADR-0385. Each one must be live before a single step below can
   - **malware** on either device;
   - **a compromised hosted platform** can read within the per-client budget until it is suspended;
   - **prompt-injected exfiltration** of what the D4 defaults allow (90 days of transactions,
-    50 per page, 12 months of statements).
+    50 per page, 12 months of statements in the ADR's target design).
 - **What these packages do NOT provide:** they carry no credentials and no client identity. A
-  listing is a discovery and anti-typosquatting control. It is not an authorisation control. Every
-  control above is server-side and not built yet.
+  listing provides discovery and helps prevent typosquatting. At runtime the bank checks client
+  admission, the customer's grants and payment approval. Directory qualification is tracked in
+  the release checks in `listing.json`.
 
 ## Owner-only steps
 
@@ -196,10 +202,9 @@ From ADR-0383 and ADR-0385. Each one must be live before a single step below can
   privacy policy and terms URLs, and, for the Claude listing, the risk-acceptance reference and the
   expiry date of the client-secret exception. Then run `generate.py`. The privacy policy must cover collection,
   use and storage, third-party sharing (the platform's provider), retention and contact.
-- Create the Tier H realm clients. ChatGPT: a pre-registered client with `private_key_jwt` (CIMD only if
-  ADR-0385 D7 item 9 confirms Keycloak 26.8.1 supports it). Claude: a
-  confidential client under the recorded secret exception, whose ID and secret the owner enters in the Anthropic developer portal, and
-  never in this repository.
+- Verify the exact Tier H registration for the directory submission against the bank's
+  allowlist. For a Claude directory submission, supply the confidential client credentials
+  through the Anthropic portal under the recorded, time-limited secret exception.
 - Record the demo video for OpenAI review, and provide the reviewer test account through the
   vendor dashboard, not in the ZIP.
 - Submit. ZIP `packages/openai-plugin/` for the OpenAI dashboard. Fill in the Claude portal form
