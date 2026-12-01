@@ -213,6 +213,16 @@ spec:
                   kubectl -n argocd get applications -o json > /work/applications.json
 
                   cd /tmp/repo
+                  # ADR-0358: an Application that tracks a bot-owned deploy/* pin branch is judged
+                  # against THAT branch (its pin commits are never ancestors of main). The clone is
+                  # --single-branch main, so fetch each tracked branch; a failed fetch fails the Job
+                  # (set -e) rather than letting the checker pass on a ref it cannot see.
+                  for branch in $(python3 .github/scripts/check-argocd-sync-integrity.py \
+                      --capture /work/applications.json --deploy-branches); do
+                    echo "Fetching tracked pin branch ${branch}..."
+                    git fetch --filter=blob:none --quiet origin \
+                      "+refs/heads/${branch}:refs/remotes/origin/${branch}"
+                  done
                   python3 .github/scripts/check-argocd-sync-integrity.py \
                     --capture /work/applications.json \
                     --repo /tmp/repo \

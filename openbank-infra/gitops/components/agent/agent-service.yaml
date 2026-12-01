@@ -214,7 +214,7 @@ spec:
             - name: QUARKUS_REST_CLIENT_LOKI_URL
               value: http://loki.observability.svc:3100
             - name: QUARKUS_REST_CLIENT_ALERTMANAGER_URL
-              value: http://kube-prometheus-stack-alertmanager.observability.svc:9093
+              value: http://kube-prometheus-stack-alertmanager.observability.svc:9093/tools/alertmanager
             # Proposals store (ADR-0031 D4): single-owner CNPG agent-db in this namespace.
             - name: QUARKUS_DATASOURCE_JDBC_URL
               value: jdbc:postgresql://agent-db-rw.platform.svc:5432/openbank_agent

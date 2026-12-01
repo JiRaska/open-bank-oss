@@ -4,6 +4,8 @@
 package com.openbank.delegation.integration
 
 import com.openbank.delegation.application.port.out.OwnershipVerdict
+import com.openbank.delegation.application.port.out.PaymentProposalRepository
+import com.openbank.delegation.application.usecase.PaymentProposalService
 import com.openbank.delegation.domain.model.DelegationGrant
 import com.openbank.delegation.domain.model.DelegationResourceType
 import com.openbank.delegation.domain.model.OwnAccountTransferProposalPayload
@@ -81,7 +83,7 @@ class PaymentProposalApiIT {
     private val party = UUID.randomUUID()
     private val account = UUID.randomUUID()
 
-    // ---- mcp-service: create only ----
+    // ---- mcp-service: create and hosted status ----
 
     @Test
     @TestSecurity(user = MCP, roles = ["ROLE_API"])
@@ -242,7 +244,9 @@ class PaymentProposalApiIT {
         create(connectionId = connection, key = key).statusCode(403)
         val id = createHosted(connection, key).statusCode(201).body("status", equalTo("PENDING"))
             .extract().path<String>("proposalId")
-        assertThat(grantOf(UUID.fromString(id))).isEqualTo(grant)
+        val proposalId = UUID.fromString(id)
+        assertThat(grantOf(proposalId)).isEqualTo(grant)
+        assertHostedStatusBinding(proposalId, connection)
         createHosted(connection, key).statusCode(201).header("X-Idempotency-Replayed", equalTo("true"))
         assertThat(count("created", synthetic = true)).isEqualTo(created + 1)
         assertThat(outboxCount(UUID.fromString(id), "PaymentProposalCreated", synthetic = true)).isEqualTo(1)
@@ -258,10 +262,83 @@ class PaymentProposalApiIT {
         coEvery { ownership.verifyOwnership(party, DelegationResourceType.ACCOUNT, destination) } returns
             OwnershipVerdict.NOT_OWNED
         createHosted(connection, transferKey, destination = destination).statusCode(403)
+        val expiredId = seedProposal(createdAt = Instant.now().minus(25, ChronoUnit.HOURS), grant = grant)
+        hostedStatus(expiredId, connection).statusCode(200).body("status", equalTo("EXPIRED"))
+        assertThat(rowStatus(expiredId)).isEqualTo("PENDING")
         jdbc().use {
             it.createStatement().executeUpdate("update delegation_grants set status = 'REVOKED' where id = '$grant'")
         }
         createHosted(connection, key).statusCode(403)
+        hostedStatus(proposalId, connection).statusCode(404)
+        assertThat(rowStatus(proposalId)).isEqualTo("PENDING")
+    }
+
+    private fun assertHostedStatusBinding(proposalId: UUID, connection: UUID) {
+        val matchingStatus = hostedStatus(proposalId, connection).statusCode(200)
+            .body("proposalId", equalTo(proposalId.toString())).body("status", equalTo("PENDING"))
+            .extract().jsonPath().getMap<String, Any>("")
+        assertThat(matchingStatus.keys).containsExactlyInAnyOrder("proposalId", "status", "expiresAt")
+        val unrelatedConnection = seedConnection(thumbprint = null, proposalScope = true)
+        seedGrant(unrelatedConnection, thumbprint = null)
+        val missing = hostedStatus(UUID.randomUUID(), connection).statusCode(404).extract().asString()
+        assertThat(hostedStatus(proposalId, unrelatedConnection).statusCode(404).extract().asString())
+            .isEqualTo(missing)
+        hostedStatus(proposalId, connection, asParty = UUID.randomUUID()).statusCode(404)
+        hostedStatus(proposalId, connection, client = "unrelated").statusCode(404)
+    }
+
+    @Test
+    @TestSecurity(user = MCP, roles = ["ROLE_API"])
+    @OidcSecurity(
+        claims = [
+            Claim(key = "sub", value = SUB),
+            Claim(key = "azp", value = "openbank-mcp"),
+            Claim(key = "preferred_username", value = MCP),
+        ],
+    )
+    fun `hosted status projects only lifecycle metadata after checking the original grant`() {
+        val connection = seedConnection(thumbprint = null, proposalScope = true)
+        val grant = seedGrant(connection, thumbprint = null)
+        val otherConnection = seedConnection(thumbprint = null, proposalScope = true)
+        seedGrant(otherConnection, thumbprint = null)
+        val id = seedProposal(grant = grant, hashOverride = "0".repeat(64))
+
+        hostedStatus(id, connection).statusCode(200).body("status", equalTo("PENDING"))
+        val missing = hostedStatus(UUID.randomUUID(), otherConnection).statusCode(404).extract().asString()
+        assertThat(hostedStatus(id, otherConnection).statusCode(404).extract().asString()).isEqualTo(missing)
+        val revoked = onEventLoop { grants.findById(grant) }!!
+            .revoke(party, "customer disconnected the client", java.time.OffsetDateTime.now())
+        onEventLoop { grants.save(revoked, TestGrantEvent(grant)) }
+        assertThat(rowStatus(id)).isEqualTo("REJECTED")
+        val staleEligibility = onEventLoop { proposalRepository.findHostedStatus(id, party, CLIENT, setOf(grant)) }
+        assertThat(staleEligibility).isNull()
+    }
+
+    @Test
+    @TestSecurity(user = MCP, roles = ["ROLE_API"])
+    @OidcSecurity(
+        claims = [
+            Claim(key = "sub", value = SUB),
+            Claim(key = "azp", value = "openbank-mcp"),
+            Claim(key = "preferred_username", value = MCP),
+        ],
+    )
+    fun `hosted status follows committed approval and recorded execution`() {
+        val connection = seedConnection(thumbprint = null, proposalScope = true)
+        val grant = seedGrant(connection, thumbprint = null)
+        val id = seedProposal(grant = grant)
+        val hash = hashOf(id)
+
+        val expiresAt = hostedStatus(id, connection).statusCode(200).body("status", equalTo("PENDING"))
+            .extract().path<String>("expiresAt")
+        // Drive the same transitions as the native routes while the HTTP fixture assumes the MCP identity.
+        onEventLoop { proposalService.approve(id, party, hash) }
+        hostedStatus(id, connection).statusCode(200).body("status", equalTo("APPROVED"))
+        onEventLoop { proposalService.recordExecution(id, party, hash, UUID.randomUUID()) }
+        val executed = hostedStatus(id, connection).statusCode(200)
+            .body("proposalId", equalTo(id.toString())).body("status", equalTo("EXECUTED"))
+            .body("expiresAt", equalTo(expiresAt)).extract().jsonPath().getMap<String, Any>("")
+        assertThat(executed.keys).containsExactlyInAnyOrder("proposalId", "status", "expiresAt")
     }
 
     // ---- customer-edge: read + decide only ----
@@ -295,6 +372,7 @@ class PaymentProposalApiIT {
     fun `edge cannot create a proposal`() {
         seedGrant()
         create().statusCode(403)
+        hostedStatus(UUID.randomUUID(), UUID.randomUUID()).statusCode(403)
     }
 
     @Test
@@ -530,6 +608,12 @@ class PaymentProposalApiIT {
     @Inject
     lateinit var grants: com.openbank.delegation.infrastructure.persistence.repository.DelegationRepositoryImpl
 
+    @Inject
+    lateinit var proposalRepository: PaymentProposalRepository
+
+    @Inject
+    lateinit var proposalService: PaymentProposalService
+
     private fun <T> onEventLoop(block: suspend () -> T): T = io.quarkus.vertx.VertxContextSupport.subscribeAndAwait {
         io.smallrye.mutiny.coroutines.uni(
             kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Unconfined),
@@ -682,6 +766,10 @@ class PaymentProposalApiIT {
                 }
                 ) + (connection?.let { mapOf("connectionId" to it.toString()) } ?: emptyMap()),
         ).header("Idempotency-Key", key).post("/api/v1/payment-proposals/hosted").then()
+
+    private fun hostedStatus(id: UUID, connection: UUID, asParty: UUID = party, client: String = CLIENT) =
+        given().queryParam("partyId", asParty).queryParam("mcpClientId", client).queryParam("connectionId", connection)
+            .get("/api/v1/payment-proposals/hosted/$id/status").then()
 
     private fun decide(
         id: UUID,

@@ -1,0 +1,47 @@
+# SPDX-License-Identifier: Apache-2.0
+#
+# KyvernoAdmissionDenied carries the DENIED resource's namespace as `namespace` (from
+# resource_namespace) so Alertmanager groups it with that namespace's other alerts, and it is
+# held for 30m across controller retry backoff (keep_firing_for). Falsified by removing the
+# `namespace:` label (exp_labels no longer match) and the keep_firing_for (the 40m case clears).
+rule_files:
+  - prometheus-rules-kyverno.yaml
+
+evaluation_interval: 1m
+
+tests:
+  - interval: 1m
+    name: "a denial in fetch-broker fires with namespace=fetch-broker and holds across a retry gap"
+    input_series:
+      # 15 denials over the first 15 minutes, then the controller backs off and nothing arrives.
+      - series: 'kyverno_admission_requests_total{request_allowed="false",resource_kind="Deployment",resource_namespace="fetch-broker",resource_request_operation="create"}'
+        values: "0+1x15 15x60"
+    alert_rule_test:
+      - eval_time: 12m
+        alertname: KyvernoAdmissionDenied
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              namespace: fetch-broker
+              resource_kind: Deployment
+              resource_namespace: fetch-broker
+              resource_request_operation: create
+            exp_annotations:
+              summary: "Kyverno is BLOCKING admission of Deployment in fetch-broker"
+              description: "Kyverno denied 10 create admission request(s) for Deployment in namespace fetch-broker over the last 10m, sustained for >5m. The workload CANNOT start and will stay down until the policy passes or is relaxed — already-running pods are NOT re-admitted, so this may be silent until a pod reschedules. Find the policy with the KyvernoEnforcePolicyBlocking alert, or: kubectl -n fetch-broker describe <kind> / kubectl logs -n kyverno -l app.kubernetes.io/component=admission-controller. Resolution is delayed: the alert keeps firing for 30m after the last denial (keep_firing_for), so a fix shows as resolved up to 30m later."
+      # No denial since 15m, so the 10m increase is 0 from ~26m; keep_firing_for holds it.
+      - eval_time: 40m
+        alertname: KyvernoAdmissionDenied
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              namespace: fetch-broker
+              resource_kind: Deployment
+              resource_namespace: fetch-broker
+              resource_request_operation: create
+            exp_annotations:
+              summary: "Kyverno is BLOCKING admission of Deployment in fetch-broker"
+              description: "Kyverno denied 1 create admission request(s) for Deployment in namespace fetch-broker over the last 10m, sustained for >5m. The workload CANNOT start and will stay down until the policy passes or is relaxed — already-running pods are NOT re-admitted, so this may be silent until a pod reschedules. Find the policy with the KyvernoEnforcePolicyBlocking alert, or: kubectl -n fetch-broker describe <kind> / kubectl logs -n kyverno -l app.kubernetes.io/component=admission-controller. Resolution is delayed: the alert keeps firing for 30m after the last denial (keep_firing_for), so a fix shows as resolved up to 30m later."
+      - eval_time: 70m
+        alertname: KyvernoAdmissionDenied
+        exp_alerts: []

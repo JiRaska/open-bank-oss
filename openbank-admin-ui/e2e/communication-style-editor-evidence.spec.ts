@@ -89,7 +89,12 @@ test('the checker publish flow names every server decision: pause, stale base, p
   await page.route(EDITOR_STATE, route => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(publishedState) }))
   await page.route(PUBLISH, route => {
     if (publishMode === 'paused') return route.fulfill({ status: 202, contentType: 'application/json', body: JSON.stringify({ id: 'pa-1' }) })
-    if (publishMode === 'stale') return route.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({ error: 'published style changed' }) })
+    if (publishMode === 'stale') return route.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({
+      error: 'published style changed', type: 'about:blank', title: 'Conflict', status: 409,
+      detail: 'published style changed', instance: '/api/v2/personas/style-versions/sv-1/publish',
+      code: 'COMMUNICATION_STYLE_VERSION_CONFLICT', correlationId: 'e2e-corr', retryable: false,
+      traceId: 'e2e-trace', message: 'published style changed', timestamp: '2026-01-01T00:00:00Z',
+    }) })
     return route.fulfill({ status: 200, contentType: 'application/json', body: '{}' })
   })
 

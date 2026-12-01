@@ -43,3 +43,18 @@ PostgreSQL resource; they cannot advance publication versions used by the ordina
 integration suite. Provider verification also exercises forbidden-role and unauthenticated
 reads through the real HTTP endpoint. Consumer declarations explicitly identify both Pact
 participants, so the normal scope/drift checker can discover the generated contract.
+
+## Typed business errors
+
+Six not-found/conflict exceptions use libs-runtime's `DomainExceptionMapper` (ADR-0326). Their bodies preserve the exact legacy `error` text and caller-safe message, with the same text in `message` and `detail`. They add `type`, `title`, `status`, `instance`, `code`, `correlationId`, `traceId`, `retryable=false`, and a current `timestamp`; `instance` is `urn:openbank:error-occurrence:<correlationId>` and `traceId` equals `correlationId`.
+
+| Exception | HTTP | Stable `code` |
+|---|---:|---|
+| `PersonaNotFoundException` | 404 | `COMMUNICATION_PERSONA_NOT_FOUND` |
+| `StyleVersionNotFoundException` | 404 | `COMMUNICATION_STYLE_VERSION_NOT_FOUND` |
+| `StyleVersionConflictException` | 409 | `COMMUNICATION_STYLE_VERSION_CONFLICT` |
+| `PlaybookVersionNotFoundException` | 404 | `COMMUNICATION_PLAYBOOK_VERSION_NOT_FOUND` |
+| `PlaybookVersionConflictException` | 409 | `COMMUNICATION_PLAYBOOK_VERSION_CONFLICT` |
+| `GoldenSetEntryNotFoundException` | 404 | `COMMUNICATION_GOLDEN_SET_ENTRY_NOT_FOUND` |
+
+Responses remain `application/json` by default. A caller requesting `Accept: application/problem+json, application/json` receives the same document as `application/problem+json`; problem-only `Accept` is not a new endpoint media type. The four validation/lint mappers deliberately retain their existing 400 bodies, including lint's string-valued `violations`.
