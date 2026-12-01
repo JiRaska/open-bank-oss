@@ -4790,16 +4790,6 @@ def aging_armed_at(timeline) -> float | None:
     return iso_epoch(at) if at else None
 
 
-def strict_unserved_since(gh, view: dict) -> float | None:
-    """When this strict PR became continuously green AND armed: the later of its head's green time (last
-    required check completed) and its armed time (latest auto-merge enable, aging_armed_at). None = unknowable."""
-    green = gh.green_since(view["head_sha"])
-    armed = gh.armed_since(view["number"])
-    if green is None or armed is None:
-        return None
-    return max(green, armed)
-
-
 def strict_aging_candidate(gh, strict: list, exempt: set, now: float, threshold: int,
                            max_hold: int = 3600, last_carrier_merge=None) -> tuple[int, int] | None:
     """(PR, waited s) of the longest-waiting green strict PR at or past `threshold`; None = no hold. Per-head
@@ -4812,10 +4802,16 @@ def strict_aging_candidate(gh, strict: list, exempt: set, now: float, threshold:
     for st, v in strict:
         if st != "green" or v["number"] in exempt:
             continue
-        since = strict_unserved_since(gh, v)
-        if since is None:
+        green = gh.green_since(v["head_sha"])
+        # The later armed time can only shorten the wait. Keep reading it at
+        # and above the threshold, including released heads in the global budget.
+        if green is not None and int(now - green) < threshold:
+            continue
+        armed = gh.armed_since(v["number"]) if green is not None else None
+        if armed is None:
             log(f"#{v['number']:>6} strict    aging: green/armed time unknowable — no aging hold (fail open)")
             continue
+        since = max(green, armed)
         waited = int(now - since)
         if waited >= threshold + max_hold:
             starts.append(since + threshold)   # a released head still counts toward the global budget
