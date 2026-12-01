@@ -10,6 +10,12 @@ published semantics. Owners name the modules and enums that currently declare ea
 | `AMOUNT_NOT_POSITIVE` | `VALIDATION` | false | The amount must be greater than zero | openbank-libs-domain.PlatformErrorCode |
 | `AMOUNT_SCALE_EXCEEDED` | `VALIDATION` | false | The amount has more decimal places than its currency allows | openbank-libs-domain.PlatformErrorCode |
 | `BUSINESS_RULE_VIOLATION` | `RULE_VIOLATION` | false | A business rule refuses the request | openbank-libs-domain.PlatformErrorCode |
+| `COMMUNICATION_GOLDEN_SET_ENTRY_NOT_FOUND` | `NOT_FOUND` | false | The golden-set entry does not exist | openbank-communication-service.CommunicationErrorCode |
+| `COMMUNICATION_PERSONA_NOT_FOUND` | `NOT_FOUND` | false | The communication persona does not exist | openbank-communication-service.CommunicationErrorCode |
+| `COMMUNICATION_PLAYBOOK_VERSION_CONFLICT` | `CONFLICT` | false | The playbook version conflicts with its current state | openbank-communication-service.CommunicationErrorCode |
+| `COMMUNICATION_PLAYBOOK_VERSION_NOT_FOUND` | `NOT_FOUND` | false | The playbook version does not exist | openbank-communication-service.CommunicationErrorCode |
+| `COMMUNICATION_STYLE_VERSION_CONFLICT` | `CONFLICT` | false | The style version conflicts with its current state | openbank-communication-service.CommunicationErrorCode |
+| `COMMUNICATION_STYLE_VERSION_NOT_FOUND` | `NOT_FOUND` | false | The style version does not exist | openbank-communication-service.CommunicationErrorCode |
 | `CONFLICT` | `CONFLICT` | false | The request conflicts with the current state | openbank-libs-domain.PlatformErrorCode |
 | `CURRENCY_NOT_ALLOWED` | `VALIDATION` | false | The currency is not allowed by the payment scheme | openbank-domestic-payment.DomesticSchemeErrorCode, openbank-sepa-instant.SctInstErrorCode, openbank-sepa-payment.SctErrorCode, openbank-standing-order-service.StandingOrderErrorCode |
 | `CURRENCY_UNSUPPORTED` | `VALIDATION` | false | The currency is not supported | openbank-libs-domain.PlatformErrorCode |

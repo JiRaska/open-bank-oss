@@ -39,7 +39,7 @@ FROM quay.io/keycloak/keycloak:${KEYCLOAK_VERSION}@sha256:7e66a96e4739239070aeaf
 
 # The repo's pinned JDK (also standalone-service.Dockerfile). Bytecode is architecture-neutral, so
 # this stage runs on the build host's platform; --release 21 matches the image's Java 21 runtime.
-FROM --platform=$BUILDPLATFORM eclipse-temurin:25-jdk@sha256:68868d04fa9cfd5f5c6abec0b5cef86d8de2bf9c62c37c7d3e4f0f80f5cfd7ff AS extension
+FROM --platform=$BUILDPLATFORM eclipse-temurin:25-jdk@sha256:ce2ef9d2d67a68de5e196d4de9d743327c44a10b57fe02ec39f572c652cacfd3 AS extension
 COPY --from=keycloak-libs /opt/keycloak/lib/lib/main /kc/main
 COPY --from=keycloak-libs /opt/keycloak/lib/lib/boot /kc/boot
 COPY extension/src /src
