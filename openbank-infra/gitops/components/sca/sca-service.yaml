@@ -39,7 +39,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: sca-service
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-sca-service:sandbox-7a192fc4@sha256:7800193be49bf6b46b6080c670271b15560c0e058a9ced7688eec71e1977ac45
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-sca-service:sandbox-fc348c75@sha256:9a530cef5c56b6397fa0f58f043f0116cef1529ac2eda1100302b371fad126b9
           imagePullPolicy: IfNotPresent
           ports:
             - name: http

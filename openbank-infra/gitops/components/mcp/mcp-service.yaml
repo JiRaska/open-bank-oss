@@ -52,7 +52,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: mcp-service
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-mcp-service:sandbox-a9d3bb3e@sha256:a9797c58b2993a19b99f055d91c4c9bf227bd376439e3071889657356d206d0d
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-mcp-service:sandbox-fc348c75@sha256:4726d246e92fc4faff3bf2ccff8ca01df3bb7dc22674cdc4d9a836dd6213a7b1
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
