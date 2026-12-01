@@ -169,3 +169,32 @@ data:
                 on that. Check the ČNB feed first — it is ingested by fx-service, one namespace
                 over (check-external-feeds.py probes the URL's payload SHAPE, not its status code
                 — a 404 HTML page is a perfectly valid HTTP response).
+
+          # A resource server that cannot authenticate itself to Keycloak when it INTROSPECTS a
+          # token. The `quarkus.oidc` block (inbound) is a different extension from
+          # `quarkus.oidc-client` (outbound), and with a client-id but no `credentials.secret` the
+          # introspection call answers 401 invalid_client. Local JWT verification keeps working,
+          # so health probes, most requests and every test stay green and only the tokens that need
+          # introspection are rejected. campaign-service shipped that way and the only evidence
+          # was one log line every few hours. Quarkus names the failing endpoint in the line, so
+          # the literal is the mechanism's own text, not prose about it.
+          - alert: OidcIntrospectionClientAuthFailed
+            expr: |
+              sum by (namespace) (
+                count_over_time(
+                  {namespace=~".+", pod!~"loki-.*"} |= "token/introspect has failed" |= "invalid_client" [3h]
+                )
+              ) > 0
+            for: 5m
+            labels:
+              severity: warning
+              team: platform
+            annotations:
+              summary: "A service in {{ $labels.namespace }} cannot authenticate to Keycloak for token introspection"
+              description: >-
+                Keycloak answered invalid_client to the token introspection request, so a bearer
+                token the service could not verify locally was rejected. Either the service's
+                inbound `quarkus.oidc` block has a client-id and no `credentials.secret`, or the
+                secret it sends no longer matches the Keycloak client. Compare the two before
+                touching the realm. The window is 3h because the failure is per rejected token
+                and can be rare.
