@@ -47,6 +47,29 @@ class AuditDurabilityTest {
     }
 
     @Test
+    fun `a closed connection pool is NOT dead-lettered - the record stays un-acked for redelivery`(): Unit =
+        runBlocking {
+            val failure = IllegalStateException(
+                "HR000092: Unable to open a connection",
+                java.net.UnknownServiceException("ReactiveConnectionPool is closed"),
+            )
+            coEvery { repository.save(any()) } throws failure
+            val message = message(payload)
+            consumer.consume(message)
+            verify(exactly = 0) { message.ack() }
+            verify(exactly = 0) { message.nack(any()) }
+        }
+
+    @Test
+    fun `shutdown cancellation is rethrown, never dead-lettered`(): Unit = runBlocking {
+        coEvery { repository.save(any()) } throws kotlinx.coroutines.CancellationException("shutdown")
+        val message = message(payload)
+        assertThatThrownBy { runBlocking { consumer.consume(message) } }
+            .isInstanceOf(java.util.concurrent.CancellationException::class.java)
+        verify(exactly = 0) { message.nack(any()) }
+    }
+
+    @Test
     fun `malformed audit record is nacked for configured dead letter handling`(): Unit = runBlocking {
         val message = message("not-json")
         consumer.consume(message)

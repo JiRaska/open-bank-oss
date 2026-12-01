@@ -13,6 +13,7 @@ import com.openbank.audit.domain.model.AuditEntry
 import com.openbank.audit.domain.model.OccurredAtSource
 import com.openbank.audit.infrastructure.persistence.AuditRepository
 import com.openbank.audit.infrastructure.persistence.PartyMergeIndexRepository
+import com.openbank.libs.messaging.TransientInfrastructureFailure
 import com.openbank.libs.persistence.outbox.OutboxKafkaHeaders
 import io.micrometer.core.instrument.MeterRegistry
 import io.smallrye.mutiny.Uni
@@ -21,6 +22,7 @@ import io.smallrye.reactive.messaging.kafka.api.IncomingKafkaRecordMetadata
 import jakarta.annotation.PostConstruct
 import jakarta.enterprise.context.ApplicationScoped
 import jakarta.inject.Inject
+import kotlinx.coroutines.CancellationException
 import org.eclipse.microprofile.reactive.messaging.Incoming
 import org.eclipse.microprofile.reactive.messaging.Message
 import org.jboss.logging.Logger
@@ -78,10 +80,19 @@ class AuditConsumer {
     suspend fun consume(message: Message<String>) {
         try {
             persist(message.payload, addressOf(message))
+        } catch (cancelled: CancellationException) {
+            // Shutdown/rebalance cancellation is not a poison record: never dead-letter it.
+            throw cancelled
         } catch (failure: Exception) {
             // NACK preserves the failure for the connector's configured failure strategy.
             // Do not log the event body: audit payloads may contain personal or financial data.
             meterRegistry.counter(INGEST_FAILURES).increment()
+            if (TransientInfrastructureFailure.isTransient(failure)) {
+                // Store unreachable, record fine: leave it un-acked for redelivery instead of
+                // dead-lettering a good audit record (see TransientInfrastructureFailure).
+                log.error("Audit store unavailable — record held un-acked for redelivery", failure)
+                return
+            }
             log.error("Failed to persist audit entry", failure)
             Uni.createFrom().completionStage(message.nack(failure)).awaitSuspending()
             return

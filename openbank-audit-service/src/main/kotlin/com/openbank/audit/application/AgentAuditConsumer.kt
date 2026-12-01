@@ -4,6 +4,7 @@
 
 package com.openbank.audit.application
 
+import com.openbank.libs.messaging.TransientInfrastructureFailure
 import io.smallrye.mutiny.Uni
 import io.smallrye.mutiny.coroutines.awaitSuspending
 import jakarta.enterprise.context.ApplicationScoped
@@ -11,6 +12,7 @@ import jakarta.inject.Inject
 import kotlinx.coroutines.CancellationException
 import org.eclipse.microprofile.reactive.messaging.Incoming
 import org.eclipse.microprofile.reactive.messaging.Message
+import org.jboss.logging.Logger
 
 /**
  * Dedicated D5 provenance stream. This handler ACKs only after the append-only audit store
@@ -39,6 +41,16 @@ class AgentAuditConsumer {
             // Shutdown/rebalance cancellation is not a poison record: never dead-letter it.
             throw cancelled
         } catch (failure: Exception) {
+            if (TransientInfrastructureFailure.isTransient(failure)) {
+                // The store is unreachable (pool closed at shutdown, DB restarting): the record is
+                // fine and a redelivery will succeed. Leave it un-acked so its offset is never
+                // committed — NACKing would dead-letter a good audit record (#DLQ 2026-12-01).
+                LOG.errorf(
+                    "Audit store unavailable (%s) — record held un-acked for redelivery, not dead-lettered",
+                    failure.javaClass.simpleName,
+                )
+                return
+            }
             // NACK hands the record to the connector's dead-letter-queue strategy.
             // Do not log the event body: audit payloads may contain personal or financial data.
             Uni.createFrom().completionStage(message.nack(failure)).awaitSuspending()
@@ -47,5 +59,9 @@ class AgentAuditConsumer {
         // Keep ACK outside the persistence catch. A lost ACK must not turn a committed row into
         // a poison-record decision; broker redelivery is deduplicated by the immutable entry ID.
         Uni.createFrom().completionStage(message.ack()).awaitSuspending()
+    }
+
+    private companion object {
+        private val LOG: Logger = Logger.getLogger(AgentAuditConsumer::class.java)
     }
 }

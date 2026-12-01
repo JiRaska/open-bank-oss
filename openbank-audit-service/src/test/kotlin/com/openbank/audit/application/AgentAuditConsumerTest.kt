@@ -53,6 +53,22 @@ class AgentAuditConsumerTest {
     }
 
     @Test
+    fun `a closed connection pool during shutdown is NOT dead-lettered`(): Unit = runBlocking {
+        val message = mockk<Message<String>>()
+        every { message.payload } returns "{}"
+        coEvery { auditConsumer.persist(any(), any()) } throws
+            RuntimeException("HR000092: Unable to open a connection", java.net.UnknownServiceException("ReactiveConnectionPool"))
+        every { message.nack(any()) } returns CompletableFuture.completedFuture(null)
+
+        consumer.consume(message)
+
+        // Un-acked AND un-nacked: the offset is never committed, so the next partition owner
+        // redelivers it. A NACK here is what put 23 good audit records into the DLQ.
+        verify(exactly = 0) { message.nack(any()) }
+        verify(exactly = 0) { message.ack() }
+    }
+
+    @Test
     fun `rethrows coroutine cancellation instead of nacking it`(): Unit = runBlocking {
         val message = mockk<Message<String>>()
         val cancelled = CancellationException("shutdown")
