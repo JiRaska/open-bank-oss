@@ -87,7 +87,7 @@ class AuditConsumer {
             // NACK preserves the failure for the connector's configured failure strategy.
             // Do not log the event body: audit payloads may contain personal or financial data.
             meterRegistry.counter(INGEST_FAILURES).increment()
-            if (TransientInfrastructureFailure.isTransient(failure)) {
+            if (TransientInfrastructureFailure.isTransient(failure) && HOLD_BUDGET.tryHold(holdKey(message))) {
                 // Store unreachable, record fine: leave it un-acked for redelivery instead of
                 // dead-lettering a good audit record (see TransientInfrastructureFailure).
                 log.error("Audit store unavailable — record held un-acked for redelivery", failure)
@@ -99,6 +99,7 @@ class AuditConsumer {
         }
         // Keep ACK outside the persistence catch. A lost ACK must not turn a committed row into
         // a poison-record decision; broker redelivery is deduplicated by the immutable entry ID.
+        HOLD_BUDGET.settled(holdKey(message))
         Uni.createFrom().completionStage(message.ack()).awaitSuspending()
     }
 

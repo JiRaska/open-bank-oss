@@ -41,7 +41,7 @@ class AgentAuditConsumer {
             // Shutdown/rebalance cancellation is not a poison record: never dead-letter it.
             throw cancelled
         } catch (failure: Exception) {
-            if (TransientInfrastructureFailure.isTransient(failure)) {
+            if (TransientInfrastructureFailure.isTransient(failure) && HOLD_BUDGET.tryHold(holdKey(message))) {
                 // The store is unreachable (pool closed at shutdown, DB restarting): the record is
                 // fine and a redelivery will succeed. Leave it un-acked so its offset is never
                 // committed — NACKing would dead-letter a good audit record (#DLQ 2026-12-01).
@@ -58,6 +58,7 @@ class AgentAuditConsumer {
         }
         // Keep ACK outside the persistence catch. A lost ACK must not turn a committed row into
         // a poison-record decision; broker redelivery is deduplicated by the immutable entry ID.
+        HOLD_BUDGET.settled(holdKey(message))
         Uni.createFrom().completionStage(message.ack()).awaitSuspending()
     }
 

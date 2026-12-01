@@ -49,16 +49,22 @@ class AuditDurabilityTest {
     @Test
     fun `a closed connection pool is NOT dead-lettered - the record stays un-acked for redelivery`(): Unit =
         runBlocking {
-            val failure = IllegalStateException(
-                "HR000092: Unable to open a connection",
-                java.net.UnknownServiceException("ReactiveConnectionPool is closed"),
-            )
+            val failure = IllegalStateException("flush", java.net.UnknownServiceException("ReactiveConnectionPool"))
             coEvery { repository.save(any()) } throws failure
             val message = message(payload)
             consumer.consume(message)
             verify(exactly = 0) { message.ack() }
             verify(exactly = 0) { message.nack(any()) }
         }
+
+    @Test
+    fun `a poison record whose message names a connection failure is still dead-lettered`(): Unit = runBlocking {
+        val failure = IllegalArgumentException("HR000092: Unable to open a connection — ReactiveConnectionPool")
+        coEvery { repository.save(any()) } throws failure
+        val message = message(payload)
+        consumer.consume(message)
+        verify(exactly = 1) { message.nack(failure) }
+    }
 
     @Test
     fun `shutdown cancellation is rethrown, never dead-lettered`(): Unit = runBlocking {

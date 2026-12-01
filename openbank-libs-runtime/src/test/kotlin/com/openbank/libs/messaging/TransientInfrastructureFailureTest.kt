@@ -4,6 +4,7 @@
 
 package com.openbank.libs.messaging
 
+import com.fasterxml.jackson.core.JsonParseException
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import java.net.ConnectException
@@ -12,28 +13,22 @@ import java.net.UnknownServiceException
 class TransientInfrastructureFailureTest {
 
     @Test
-    fun `a closed reactive pool wrapped by Hibernate Reactive is transient`() {
-        val pool = UnknownServiceException("ReactiveConnectionPool is closed")
-        val wrapped = RuntimeException("HR000092: Unable to open a connection", pool)
-        assertThat(TransientInfrastructureFailure.isTransient(wrapped)).isTrue()
-        // Message alone, no typed cause — the shape the DLQ headers actually carried.
+    fun `a closed reactive pool is transient, also when wrapped`() {
+        val pool = UnknownServiceException("ReactiveConnectionPool")
+        assertThat(TransientInfrastructureFailure.isTransient(pool)).isTrue()
+        assertThat(TransientInfrastructureFailure.isTransient(RuntimeException("flush", pool))).isTrue()
         assertThat(
-            TransientInfrastructureFailure.isTransient(IllegalStateException("HR000092: Unable to open a connection")),
+            TransientInfrastructureFailure.isTransient(RuntimeException("a", RuntimeException("b", ConnectException("x")))),
         ).isTrue()
     }
 
     @Test
-    fun `a refused connection deep in the cause chain is transient`() {
-        val deep = RuntimeException("flush failed", RuntimeException("io", ConnectException("refused")))
-        assertThat(TransientInfrastructureFailure.isTransient(deep)).isTrue()
-    }
-
-    @Test
-    fun `a poison record is NOT transient`() {
-        assertThat(TransientInfrastructureFailure.isTransient(IllegalArgumentException("not JSON"))).isFalse()
-        assertThat(
-            TransientInfrastructureFailure.isTransient(IllegalStateException("eventId missing", NumberFormatException("x"))),
-        ).isFalse()
+    fun `a poison record whose MESSAGE names connection failures is NOT transient`() {
+        val crafted = "HR000092: Unable to open a connection — ReactiveConnectionPool closed, connection refused"
+        assertThat(TransientInfrastructureFailure.isTransient(IllegalArgumentException(crafted))).isFalse()
+        assertThat(TransientInfrastructureFailure.isTransient(IllegalStateException(crafted))).isFalse()
+        assertThat(TransientInfrastructureFailure.isTransient(JsonParseException(null, crafted))).isFalse()
+        assertThat(TransientInfrastructureFailure.isTransient(RuntimeException(crafted))).isFalse()
     }
 
     @Test
@@ -42,5 +37,15 @@ class TransientInfrastructureFailureTest {
         val b = RuntimeException("b", a)
         a.initCause(b)
         assertThat(TransientInfrastructureFailure.isTransient(a)).isFalse()
+    }
+
+    @Test
+    fun `the hold budget is bounded - past the cap the record must be dead-lettered`() {
+        val budget = TransientInfrastructureFailure.HoldBudget(maxHolds = 2)
+        assertThat(budget.tryHold("t/0/7")).isTrue()
+        assertThat(budget.tryHold("t/0/7")).isTrue()
+        assertThat(budget.tryHold("t/0/7")).isFalse()
+        // Other records keep their own budget.
+        assertThat(budget.tryHold("t/0/8")).isTrue()
     }
 }
