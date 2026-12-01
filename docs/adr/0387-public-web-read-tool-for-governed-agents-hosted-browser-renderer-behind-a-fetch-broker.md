@@ -39,7 +39,7 @@ Adjacent decisions and why they do not cover this:
 
 Why now: a commercial edge provider released a lightweight hosted agent browser (beta, free within
 per-account limits), a stateless renderer using roughly 3–7× less CPU and memory than Chromium, with a
-Quick Actions REST endpoint (content/markdown extraction, screenshot, PDF) and a CDP endpoint. It
+stateless REST endpoint (content/markdown extraction, screenshot, PDF) and a CDP endpoint. It
 removes the main reason not to render JS-heavy public pages — running Chromium in-cluster
 (~150–400 MB per process, the reason `openbank-document-renderer` avoids a browser engine).
 
@@ -60,7 +60,7 @@ socket or a provider token.
    Redirects are followed only within the allowlist.
 3. **Plain HTTP first, hosted renderer second.** The broker fetches with ADR-0320's `SafeHttpClient` and
    extracts text in-cluster (HTML and PDF). Only hosts a charter marks `render: js` go to the hosted
-   browser renderer via its Quick Actions REST API (no CDP). Legal texts are mostly static, so
+   browser renderer via its stateless REST API (no CDP). Legal texts are mostly static, so
    most traffic never leaves to the provider; the provider is an adapter behind a port and can be
    switched off without changing any charter.
 4. **Fetched content is data, never instructions.** The broker returns content wrapped in a fixed
