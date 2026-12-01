@@ -172,15 +172,15 @@ spec:
         # succeeded since its creation), four more CronJobs for 1-2 days, and every one of those
         # alerts was firing in #openbank-alerts the whole time. A warning that nobody reads is
         # indistinguishable from no alert, and it cannot be the channel for "the notifier is dead".
-        # So a CronJob that is past THREE of its own budgets and at least two days stale becomes a
+        # So a CronJob that is past THREE of its own budgets and at least three days stale becomes a
         # critical -- which reaches GoAlert and the standing-critical digest. `3x` keeps a
-        # tight-budget puller from paging on a bad afternoon; the 2-day floor is the "someone
-        # must have looked by now" line. Same exemptions as CronJobSuccessStale (suspended,
+        # tight-budget puller from paging on a bad afternoon; the 3-day floor is the "someone
+        # must have looked by now" line, and lets a page follow a repair rather than land on merge. Same exemptions as CronJobSuccessStale (suspended,
         # failure-is-finding). Tiers top out at 15 days, so a 15-day-budget CronJob escalates at 45.
         - alert: CronJobSuccessStaleEscalated
           expr: |
             (
-              (openbank:cronjob_success_age_seconds > 2 * 86400)
+              (openbank:cronjob_success_age_seconds > 3 * 86400)
                 and on (namespace, cronjob)
               (
                 openbank:cronjob_success_age_seconds
@@ -197,9 +197,10 @@ spec:
             severity: critical
             team: platform
           annotations:
-            summary: "CronJob {{ $labels.namespace }}/{{ $labels.cronjob }} has been dead for {{ $value | humanizeDuration }} (>3x its budget)"
+            summary: "CronJob {{ $labels.namespace }}/{{ $labels.cronjob }} is dead (>3x its success budget)"
+            runbook_url: https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/cronjob-stale-escalation.md
             description: >-
-              CronJobSuccessStale has been a warning for this CronJob long enough that nobody
+              No success for {{ $value | humanizeDuration }}. CronJobSuccessStale has been a warning for this CronJob long enough that nobody
               acted on it; this is the escalation. If it is the standing-critical digest or a
               verifier, the thing that was supposed to tell you something has itself gone silent.
               kubectl -n {{ $labels.namespace }} get jobs --sort-by=.status.startTime and

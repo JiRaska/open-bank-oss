@@ -182,7 +182,7 @@ tests:
   #   deadtight   tier 3600,   never succeeded (age 60h)     -> escalates (>3x and >2d)
   #   deaddigest  tier 180000, last success at t=0 (age 60h) -> quiet: 60h < 3 x 50h, only the warning
   #   deadlong    tier 180000, created t=-... see below       -> (covered by deaddigest at a later eval)
-  #   shortage    tier 900,    last success 20h ago          -> quiet: >3x budget but under the 2-day floor
+  #   shortage    tier 900,    last success 20h ago          -> quiet: >3x budget but under the 3-day floor
   #   paused      tier 3600, suspended, age 60h               -> quiet (exempt, like the warning)
   #   scanner     tier 3600, failure-is-finding, age 60h      -> quiet (carried by its own domain alert)
   # The same series is evaluated again at 160h, when deaddigest (budget 50h, 3x = 150h) crosses 3x.
@@ -215,8 +215,12 @@ tests:
       - series: 'kube_cronjob_spec_suspend{job="kube-state-metrics",namespace="t",cronjob="paused"}'
         values: '1x10000'
     alert_rule_test:
+      # 60h = 2.5d: past 3x budget but under the 3-day floor, so nothing pages yet.
       - alertname: CronJobSuccessStaleEscalated
         eval_time: 60h
+        exp_alerts: []
+      - alertname: CronJobSuccessStaleEscalated
+        eval_time: 80h
         exp_alerts:
           - exp_labels:
               severity: critical
@@ -224,8 +228,9 @@ tests:
               namespace: t
               cronjob: deadtight
             exp_annotations:
-              summary: "CronJob t/deadtight has been dead for 2d 12h 0m 0s (>3x its budget)"
-              description: "CronJobSuccessStale has been a warning for this CronJob long enough that nobody acted on it; this is the escalation. If it is the standing-critical digest or a verifier, the thing that was supposed to tell you something has itself gone silent. kubectl -n t get jobs --sort-by=.status.startTime and kubectl -n t describe job <latest>; the pod is garbage-collected by the next run, so read it from Loki ({namespace=\"t\",pod=~\"deadtight.*\"})."
+              summary: "CronJob t/deadtight is dead (>3x its success budget)"
+              runbook_url: https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/cronjob-stale-escalation.md
+              description: "No success for 3d 8h 0m 0s. CronJobSuccessStale has been a warning for this CronJob long enough that nobody acted on it; this is the escalation. If it is the standing-critical digest or a verifier, the thing that was supposed to tell you something has itself gone silent. kubectl -n t get jobs --sort-by=.status.startTime and kubectl -n t describe job <latest>; the pod is garbage-collected by the next run, so read it from Loki ({namespace=\"t\",pod=~\"deadtight.*\"})."
       - alertname: CronJobSuccessStaleEscalated
         eval_time: 160h
         exp_alerts:
@@ -235,24 +240,27 @@ tests:
               namespace: t
               cronjob: deadtight
             exp_annotations:
-              summary: "CronJob t/deadtight has been dead for 6d 16h 0m 0s (>3x its budget)"
-              description: "CronJobSuccessStale has been a warning for this CronJob long enough that nobody acted on it; this is the escalation. If it is the standing-critical digest or a verifier, the thing that was supposed to tell you something has itself gone silent. kubectl -n t get jobs --sort-by=.status.startTime and kubectl -n t describe job <latest>; the pod is garbage-collected by the next run, so read it from Loki ({namespace=\"t\",pod=~\"deadtight.*\"})."
+              summary: "CronJob t/deadtight is dead (>3x its success budget)"
+              runbook_url: https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/cronjob-stale-escalation.md
+              description: "No success for 6d 16h 0m 0s. CronJobSuccessStale has been a warning for this CronJob long enough that nobody acted on it; this is the escalation. If it is the standing-critical digest or a verifier, the thing that was supposed to tell you something has itself gone silent. kubectl -n t get jobs --sort-by=.status.startTime and kubectl -n t describe job <latest>; the pod is garbage-collected by the next run, so read it from Loki ({namespace=\"t\",pod=~\"deadtight.*\"})."
           - exp_labels:
               severity: critical
               team: platform
               namespace: t
               cronjob: deaddigest
             exp_annotations:
-              summary: "CronJob t/deaddigest has been dead for 6d 15h 59m 59s (>3x its budget)"
-              description: "CronJobSuccessStale has been a warning for this CronJob long enough that nobody acted on it; this is the escalation. If it is the standing-critical digest or a verifier, the thing that was supposed to tell you something has itself gone silent. kubectl -n t get jobs --sort-by=.status.startTime and kubectl -n t describe job <latest>; the pod is garbage-collected by the next run, so read it from Loki ({namespace=\"t\",pod=~\"deaddigest.*\"})."
+              summary: "CronJob t/deaddigest is dead (>3x its success budget)"
+              runbook_url: https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/cronjob-stale-escalation.md
+              description: "No success for 6d 15h 59m 59s. CronJobSuccessStale has been a warning for this CronJob long enough that nobody acted on it; this is the escalation. If it is the standing-critical digest or a verifier, the thing that was supposed to tell you something has itself gone silent. kubectl -n t get jobs --sort-by=.status.startTime and kubectl -n t describe job <latest>; the pod is garbage-collected by the next run, so read it from Loki ({namespace=\"t\",pod=~\"deaddigest.*\"})."
           - exp_labels:
               severity: critical
               team: platform
               namespace: t
               cronjob: shortage
             exp_annotations:
-              summary: "CronJob t/shortage has been dead for 5d 0h 0m 0s (>3x its budget)"
-              description: "CronJobSuccessStale has been a warning for this CronJob long enough that nobody acted on it; this is the escalation. If it is the standing-critical digest or a verifier, the thing that was supposed to tell you something has itself gone silent. kubectl -n t get jobs --sort-by=.status.startTime and kubectl -n t describe job <latest>; the pod is garbage-collected by the next run, so read it from Loki ({namespace=\"t\",pod=~\"shortage.*\"})."
+              summary: "CronJob t/shortage is dead (>3x its success budget)"
+              runbook_url: https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/cronjob-stale-escalation.md
+              description: "No success for 5d 0h 0m 0s. CronJobSuccessStale has been a warning for this CronJob long enough that nobody acted on it; this is the escalation. If it is the standing-critical digest or a verifier, the thing that was supposed to tell you something has itself gone silent. kubectl -n t get jobs --sort-by=.status.startTime and kubectl -n t describe job <latest>; the pod is garbage-collected by the next run, so read it from Loki ({namespace=\"t\",pod=~\"shortage.*\"})."
 
   # CronJobLatestRunFailed must not stay lit for a Job that failed one pod and then COMPLETED on the
   # retry (real 2026-12-01 state of admin-ui/infra-vuln-scanner). `retried`: failed=1 succeeded=1 -> quiet.
