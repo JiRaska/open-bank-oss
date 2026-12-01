@@ -9,9 +9,9 @@ import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
+import io.smallrye.reactive.messaging.kafka.api.IncomingKafkaRecordMetadata
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.runBlocking
-import io.smallrye.reactive.messaging.kafka.api.IncomingKafkaRecordMetadata
 import org.apache.kafka.clients.consumer.ConsumerRecord
 import org.apache.kafka.common.header.internals.RecordHeaders
 import org.apache.kafka.common.record.TimestampType
@@ -50,6 +50,7 @@ class AgentAuditConsumerTest {
         val message = mockk<Message<String>>()
         val failure = IllegalStateException("store unavailable")
         every { message.payload } returns "broken"
+        every { message.getMetadata(IncomingKafkaRecordMetadata::class.java) } returns Optional.empty()
         coEvery { auditConsumer.persist(any(), any()) } throws failure
         every { message.nack(any()) } returns CompletableFuture.completedFuture(null)
 

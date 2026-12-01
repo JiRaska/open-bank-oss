@@ -123,5 +123,6 @@ object TransientInfrastructureFailure {
         return Duration.between(recordTimestamp, now) < maxHoldAge
     }
 
-    val DEFAULT_MAX_HOLD_AGE: Duration = Duration.ofMinutes(30)
+    private const val DEFAULT_MAX_HOLD_MINUTES = 30L
+    val DEFAULT_MAX_HOLD_AGE: Duration = Duration.ofMinutes(DEFAULT_MAX_HOLD_MINUTES)
 }

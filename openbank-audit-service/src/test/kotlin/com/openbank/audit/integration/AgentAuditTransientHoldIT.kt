@@ -88,7 +88,9 @@ class AgentAuditTransientHoldIT {
             "value.serializer" to "org.apache.kafka.common.serialization.StringSerializer",
             "acks" to "all",
         ),
-    ).use { it.send(ProducerRecord(AGENT_TOPIC, eventId.toString(), envelope(eventId))).get(15, TimeUnit.SECONDS).offset() }
+    ).use {
+        it.send(ProducerRecord(AGENT_TOPIC, eventId.toString(), envelope(eventId))).get(15, TimeUnit.SECONDS).offset()
+    }
 
     private fun committedOffset(): Long? =
         Admin.create(mapOf("bootstrap.servers" to config("kafka.bootstrap.servers"))).use { admin ->
