@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.25.1](https://github.com/JiRaska/open-bank-oss/compare/mcp-service-v0.25.0...mcp-service-v0.25.1) (2026-12-01)
+
+
+### Security
+
+* **infra:** pin resource servers to ES256 Keycloak tokens ([#17709](https://github.com/JiRaska/open-bank-oss/issues/17709)) ([b397bc6](https://github.com/JiRaska/open-bank-oss/commit/b397bc63c544b863a3935bfca0817f4c0b1c7521))
+* **mcp-service:** accept EC P-256 bank signing pins in hosted custody ([#17714](https://github.com/JiRaska/open-bank-oss/issues/17714)) ([db5752e](https://github.com/JiRaska/open-bank-oss/commit/db5752eb3b99cf6d6a1de5a6ca910480e19e8b57))
+
 ## [0.25.0](https://github.com/JiRaska/open-bank-oss/compare/mcp-service-v0.24.1...mcp-service-v0.25.0) (2026-12-01)
 
 

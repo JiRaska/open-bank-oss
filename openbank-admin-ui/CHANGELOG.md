@@ -1,5 +1,18 @@
 # Changelog
 
+## [4.30.0](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v4.29.0...admin-ui-v4.30.0) (2026-12-01)
+
+
+### Features
+
+* **admin-ui:** show customer MCP delivery evidence across channel decisions ([#17685](https://github.com/JiRaska/open-bank-oss/issues/17685)) ([6169de1](https://github.com/JiRaska/open-bank-oss/commit/6169de1260bb08ceede2301010780461f87ab09f))
+* **admin-ui:** show the last scheduled customer MCP verification ([#17699](https://github.com/JiRaska/open-bank-oss/issues/17699)) ([0470581](https://github.com/JiRaska/open-bank-oss/commit/047058180bf7bd56e98db582ed04bc3f347b73f2))
+
+
+### Bug Fixes
+
+* **delegation-service,admin-ui:** identify assistant grants in customer lookup ([#17707](https://github.com/JiRaska/open-bank-oss/issues/17707)) ([6cecf9a](https://github.com/JiRaska/open-bank-oss/commit/6cecf9a45819647ba877d4621fb71e7a1d2b591f))
+
 ## [4.29.0](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v4.28.4...admin-ui-v4.29.0) (2026-12-01)
 
 
