@@ -1251,7 +1251,7 @@ spec:
         - name: sepa-instant
 
 
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-sepa-instant:sandbox-6914b38b@sha256:68927cc7c8a28e8444660f604fabc3565337c0820801dc1f4f7edf2d6fada354
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-sepa-instant:sandbox-ef1068f4@sha256:d429e12e70c17cc82857a82bb37967ea7dce96696bf9b84c1e64d4f23e2a6658
 
           imagePullPolicy: IfNotPresent
           ports:
@@ -3165,7 +3165,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: clearing-simulator
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-clearing-simulator:sandbox-4bc0e4cc@sha256:3b83d8baafbd525ac8c699a2803378a82e67dbcea6f9abb862e0d47e96312b83
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-clearing-simulator:sandbox-ef1068f4@sha256:ee9f095eeb201056490f53504ca717e876827b4301ae29c3c6204c36493c3f99
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
