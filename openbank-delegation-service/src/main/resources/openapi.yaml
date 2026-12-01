@@ -1503,6 +1503,7 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/McpConnectIssuerStateV2' }
         '400': { description: Invalid binding }
+        '401': { description: Issuer credential required }
         '403': { description: Caller or authenticated evidence refused }
         '404': { description: Resource unavailable or Connect disabled }
         '409': { description: Conflicting or expired transition }
@@ -1552,6 +1553,7 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/McpConnectIssuerStateV2' }
         '400': { description: Invalid binding }
+        '401': { description: Issuer credential required }
         '403': { description: Caller or authenticated evidence refused }
         '404': { description: Inactive, spent or unavailable hosted credential }
   /api/v1/delegations/mcp-connect/customer/connections:

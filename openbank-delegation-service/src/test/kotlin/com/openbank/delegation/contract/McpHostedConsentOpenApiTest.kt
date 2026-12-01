@@ -5,11 +5,25 @@ package com.openbank.delegation.contract
 
 import com.fasterxml.jackson.databind.JsonNode
 import com.fasterxml.jackson.databind.ObjectMapper
+import com.openbank.delegation.it.PostgresTestResource
+import io.quarkus.test.common.QuarkusTestResource
+import io.quarkus.test.junit.QuarkusTest
+import io.quarkus.test.junit.TestProfile
+import io.quarkus.test.security.TestSecurity
+import io.restassured.RestAssured.given
+import io.restassured.http.ContentType
 import org.assertj.core.api.Assertions.assertThat
+import org.eclipse.microprofile.config.inject.ConfigProperty
 import org.junit.jupiter.api.Test
 import org.yaml.snakeyaml.Yaml
 
+@QuarkusTest
+@TestProfile(McpBalanceGrantProviderFixture.ConnectionBinding::class)
+@QuarkusTestResource(PostgresTestResource::class)
 class McpHostedConsentOpenApiTest {
+    @ConfigProperty(name = "quarkus.http.test-port")
+    lateinit var testPort: String
+
     @Test
     fun `activation rotation and receipt publish the same hosted profiles and preserve legacy reads`() {
         val contract = requireNotNull(javaClass.getResourceAsStream("/openapi.yaml")).use {
@@ -29,5 +43,33 @@ class McpHostedConsentOpenApiTest {
         }
         assertThat(lifetime.path("required").map { it.asText() })
             .containsExactly("lifecycle", "activatedAtEpochSecond", "expiresAtEpochSecond")
+    }
+
+    @Test
+    fun `anonymous callers cannot activate or rotate hosted consent`() {
+        assertIssuerResponses(401)
+    }
+
+    @Test
+    @TestSecurity(user = "ordinary-api-caller", roles = ["ROLE_API"])
+    fun `an authenticated API caller without the issuer identity cannot activate or rotate hosted consent`() {
+        assertIssuerResponses(403)
+    }
+
+    private fun assertIssuerResponses(expected: Int) {
+        val contract = requireNotNull(javaClass.getResourceAsStream("/openapi.yaml")).use {
+            ObjectMapper().valueToTree<JsonNode>(Yaml().load<Any>(it))
+        }
+        val base = "/api/v1/delegations/mcp-connect/requests-v2"
+        val requestRef = "a".repeat(64)
+        for (operation in listOf("$base/{requestRef}/activate", "$base/rotate-hosted-refresh")) {
+            assertThat(contract.path("paths").path(operation).path("post").path("responses").has(expected.toString()))
+                .describedAs("documented status %s on %s", expected, operation)
+                .isTrue()
+            given().port(testPort.toInt()).contentType(ContentType.JSON)
+                .header("Idempotency-Key", requestRef)
+                .post(operation.replace("{requestRef}", requestRef))
+                .then().statusCode(expected)
+        }
     }
 }
