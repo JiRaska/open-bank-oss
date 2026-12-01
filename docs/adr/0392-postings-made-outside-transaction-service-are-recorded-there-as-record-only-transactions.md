@@ -38,9 +38,9 @@ review: with entries and closing balance both derived from `ledger_projection_ev
 reconciliation becomes nearly tautological and stops catching exactly this class.
 
 transaction-service has no way to record a transaction without posting:
-`POST /api/v1/transactions` posts to the ledger itself, so calling it from interest or billing
+`POST /api/v1/transactions` posts to the ledger itself, so calling it from interest, billing or settlement
 would double-book. All three producers already mint a deterministic journal `transactionId`
-(`CapitalizationJournalFactory`, `BillingJournalFactory`: a name-based UUID of their idempotency
+(`CapitalizationJournalFactory`, `BillingJournalFactory`, `SettlementService`: a name-based UUID of their idempotency
 key), which is also the id balance-service projects per posting.
 
 ## Decision
