@@ -19,6 +19,8 @@ import com.openbank.productcatalog.infrastructure.persistence.BankV1CatalogMappi
 import io.quarkus.runtime.Startup
 import io.quarkus.scheduler.Scheduled
 import jakarta.enterprise.context.ApplicationScoped
+import org.eclipse.microprofile.config.inject.ConfigProperty
+import org.jboss.logging.Logger
 import java.io.InputStream
 import java.time.Clock
 import java.time.Duration
@@ -27,8 +29,6 @@ import java.time.LocalDate
 import java.time.ZoneOffset
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
-import org.eclipse.microprofile.config.inject.ConfigProperty
-import org.jboss.logging.Logger
 
 /**
  * ADR-0341 adoption: the treasury own-dealing instruments and the CZ DPS / DIP pension offerings

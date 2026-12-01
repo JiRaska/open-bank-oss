@@ -244,10 +244,7 @@ class BankV1CatalogMapping(private val mapper: ObjectMapper, private val catalog
 
 /** Resolves published products at the legacy banking API boundary. */
 @ApplicationScoped
-class BankV1PublishedLookup(
-    private val repository: GenericCatalogRepository,
-    private val clock: Clock,
-) {
+class BankV1PublishedLookup(private val repository: GenericCatalogRepository, private val clock: Clock) {
     suspend fun findPublishedForLegacyProduct(productId: UUID, effectiveAt: Instant): ProductRevision =
         repository.findPublishedForLegacyProduct(productId, effectiveAt)
             ?: findPublishedDeclaredOffering(productId, effectiveAt)

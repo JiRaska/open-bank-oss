@@ -40,9 +40,9 @@ import com.openbank.productcatalog.generated.model.SpecificationRequest
 import com.openbank.productcatalog.generated.model.ValidateCatalogRequest
 import com.openbank.productcatalog.infrastructure.catalog.CatalogJson
 import com.openbank.productcatalog.infrastructure.catalog.CatalogSchemaProfile
+import com.openbank.productcatalog.infrastructure.persistence.BankV1PublishedLookup
 import com.openbank.productcatalog.infrastructure.security.CatalogRoles
 import io.quarkus.security.identity.SecurityIdentity
-import com.openbank.productcatalog.infrastructure.persistence.BankV1PublishedLookup
 import jakarta.annotation.security.RolesAllowed
 import jakarta.enterprise.context.ApplicationScoped
 import jakarta.ws.rs.core.EntityTag
@@ -312,7 +312,10 @@ class GenericCatalogResource(
         productId: UUID,
         effectiveAt: java.time.OffsetDateTime?,
     ): Response {
-        val revision = compatibilityLookup.findPublishedForLegacyProduct(productId, effectiveAt?.toInstant() ?: Instant.now(clock))
+        val revision = compatibilityLookup.findPublishedForLegacyProduct(
+            productId,
+            effectiveAt?.toInstant() ?: Instant.now(clock),
+        )
         val countries = service.findOffering(revision.offeringId).market.countries
         return Response.ok(revisionResponse(revision).copy(marketCountries = countries.sorted())).build()
     }

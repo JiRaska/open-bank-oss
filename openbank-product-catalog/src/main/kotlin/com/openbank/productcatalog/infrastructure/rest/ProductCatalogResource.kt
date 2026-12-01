@@ -6,9 +6,9 @@ package com.openbank.productcatalog.infrastructure.rest
 
 import com.openbank.libs.authz.Authorize
 import com.openbank.libs.security.Roles
-import com.openbank.productcatalog.infrastructure.persistence.BankV1PublishedLookup
 import com.openbank.productcatalog.application.ProductCatalogService
 import com.openbank.productcatalog.application.ProductRequest
+import com.openbank.productcatalog.infrastructure.persistence.BankV1PublishedLookup
 import com.openbank.productcatalog.infrastructure.security.CatalogRoles
 import io.quarkus.security.identity.SecurityIdentity
 import jakarta.annotation.security.RolesAllowed
