@@ -73,6 +73,10 @@ GITOPS = REPO / "openbank-infra" / "gitops"
 # review, and several of them may instead mean the service publishes over a different principal.
 # Tracked in #2598's follow-up.
 KNOWN_GAPS: dict[str, str] = {
+    # Dormant channel (enabled: ${DOMESTIC_DELEGATED_SPEND_CONSUMER_ENABLED:false}) with no group.id
+    # until its activation PR; its connector-default group needs a group Read ACL before it is enabled.
+    "openbank-domestic-payment#group:openbank-domestic-payment#Read":
+        "dormant delegated-spend consumer; activation PR must add the group ACL",
     # Surfaced when the check learned DLQ topics (2026-12-01): implicit, channel-derived DLQ name
     # with a Write ACL but no KafkaTopic CR, so the DLQ send fails on the first bad record.
     "openbank-card-issuance-service#dlq:dead-letter-topic-delegation-events-in#KafkaTopic": "#17779",
@@ -189,20 +193,20 @@ def requirements(doc: object, overrides: dict[str, str] | None = None) -> set[tu
             def get(key: str, nested: object = None, prefix: str = prefix) -> object:
                 return overrides.get(prefix + key, nested)
 
-            enabled = str(get("enabled", cfg.get("enabled", True))).strip()
-            if enabled.startswith("${") and ":" in enabled:
-                enabled = enabled[enabled.index(":") + 1:].rstrip("}")   # ${VAR:default} -> default
-            if enabled.lower() == "false":
-                continue
+            # `enabled` is deliberately NOT consulted: a channel that is default-off in YAML
+            # (`${X_KAFKA_ENABLED:false}`) is switched on by the Deployment's env, which this file
+            # cannot see. Fail closed — an ACL for a dormant channel is harmless, a missing one is
+            # the silent-denial incident class.
             raw = get("topic", cfg.get("topic")) or get("topics", cfg.get("topics"))
-            if raw is None and get("pattern", cfg.get("pattern")) not in (None, False, "false"):
-                continue                              # a regex subscription is not decidable here
-            if raw is None:
+            pattern = raw is None and get("pattern", cfg.get("pattern")) not in (None, False, "false")
+            if raw is None and not pattern:
                 raw = channel                         # SmallRye default: topic == channel name
-            topics = [t for t in (_literal(x) for x in str(raw).split(",")) if t]
+            # A regex subscription or an env-expression topic is not decidable here, but the group,
+            # DLQ and retry requirements below do not depend on the topic name, so they still apply.
+            topics = [t for t in (_literal(x) for x in str(raw or "").split(",")) if t]
             op = "Read" if direction == "incoming" else "Write"
             out.update(("topic", t, op) for t in topics)
-            if direction != "incoming" or not topics:
+            if direction != "incoming":
                 continue
             nested_group = cfg.get("group", {}).get("id") if isinstance(cfg.get("group"), dict) else None
             group = _literal(get("group.id", nested_group)) or _literal(app)
@@ -212,7 +216,9 @@ def requirements(doc: object, overrides: dict[str, str] | None = None) -> set[tu
             dlq_cfg = cfg.get("dead-letter-queue")
             nested_dlq = dlq_cfg.get("topic") if isinstance(dlq_cfg, dict) else None
             explicit_dlq = _literal(get("dead-letter-queue.topic", nested_dlq))
-            if strategy == "dead-letter-queue" or (strategy == "delayed-retry-topic" and explicit_dlq):
+            # An explicit dead-letter-queue.topic is a Write requirement whatever the strategy (it is
+            # the terminal sink of delayed-retry too); only the IMPLICIT name needs the strategy.
+            if explicit_dlq or strategy == "dead-letter-queue":
                 dlq = explicit_dlq or f"dead-letter-topic-{channel}"
                 out.add(("topic", dlq, "Write"))
                 out.add(("dlq", dlq, "KafkaTopic"))
@@ -395,8 +401,12 @@ def selftest() -> int:
         "        group.id: inert-dotted-key\n"         # inert in YAML (#2945)
         "        failure-strategy: dead-letter-queue\n" # no topic -> implicit DLQ name
         "      off-in:\n"
-        "        enabled: false\n"
-        "        topic: openbank.never\n"
+        "        enabled: ${OFF_IN_ENABLED:false}\n"                  # env-enabled at deploy time
+        "        topic: openbank.dormant\n"
+        "      plain-dlq-in:\n"
+        "        topic: openbank.plain\n"
+        "        dead-letter-queue:\n"
+        "          topic: openbank.dlq.demo.plain\n"
         "    outgoing:\n"
         "      demo-events-out:\n"
         "        topic: openbank.demo.events\n",
@@ -415,6 +425,10 @@ def selftest() -> int:
         ("topic", "dead-letter-topic-payment-scheme-accepted", "Write"),
         ("dlq", "dead-letter-topic-payment-scheme-accepted", "KafkaTopic"),
         ("topic", "openbank.demo.events", "Write"),
+        ("topic", "openbank.dormant", "Read"),                   # default-off channel still required
+        ("topic", "openbank.plain", "Read"),
+        ("topic", "openbank.dlq.demo.plain", "Write"),           # explicit DLQ topic, any strategy
+        ("dlq", "openbank.dlq.demo.plain", "KafkaTopic"),
     }
     if got != expected:
         print(f"selftest FAIL: derived {sorted(got ^ expected)} differs from expected")
@@ -460,7 +474,7 @@ def selftest() -> int:
         return 1
 
     print(f"selftest OK: {len(cases)} coverage case(s); channel derivation incl. non-openbank topic, "
-          f"group fallback, msg-override, implicit DLQ, disabled channel; negative case flags "
+          f"group fallback, msg-override, implicit DLQ, env-enabled (default-off) channel, strategy-less explicit DLQ; negative case flags "
           f"{len(missing)} of {len(expected) - 2} missing grants.")
     return 0
 
