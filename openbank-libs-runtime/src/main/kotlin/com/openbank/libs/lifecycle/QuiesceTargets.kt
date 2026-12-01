@@ -8,7 +8,10 @@ import io.quarkus.arc.Arc
 import io.quarkus.scheduler.Scheduler
 import io.smallrye.mutiny.Uni
 import io.smallrye.reactive.messaging.ChannelRegistry
+import org.jboss.logging.Logger
 import java.time.Duration
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.TimeUnit
 
 /**
  * Something that can stop admitting NEW work at shutdown. [pause] returns a short human summary
@@ -65,7 +68,10 @@ internal object SchedulerQuiesce : QuiesceTarget {
 internal object MessagingQuiesce : QuiesceTarget {
     const val ENTRY_CLASS = "io.smallrye.reactive.messaging.ChannelRegistry"
     private const val KAFKA_CLASS = "io.smallrye.reactive.messaging.kafka.KafkaClientService"
-    private val PAUSE_WAIT: Duration = Duration.ofSeconds(2)
+
+    /** Cap on the WHOLE Kafka pause step, however many consumers; each pause is issued concurrently. */
+    internal val KAFKA_PAUSE_BUDGET: Duration = Duration.ofSeconds(2)
+    private val LOG: Logger = Logger.getLogger(MessagingQuiesce::class.java)
 
     override fun pause(): String {
         val registryHandle = Arc.container().select(ChannelRegistry::class.java)
@@ -78,35 +84,55 @@ internal object MessagingQuiesce : QuiesceTarget {
                 pausable++
             }
         }
-        val kafka = if (classPresent(KAFKA_CLASS)) pauseKafka() else 0
-        return "messaging: $pausable pausable channel(s), $kafka kafka consumer(s) paused"
+        val kafka = if (classPresent(KAFKA_CLASS)) pauseKafka() else KafkaPause(0, 0)
+        return "messaging: $pausable pausable channel(s) paused, " +
+            "kafka consumers ${kafka.paused} paused / ${kafka.failed} failed"
     }
+
+    internal data class KafkaPause(val paused: Int, val failed: Int)
 
     /**
      * Reflective so libs-runtime needs no kafka-clients on its compile graph; the calls are the
      * public `KafkaClientService.getConsumerChannels/getConsumers` and `KafkaConsumer.pause()`.
      */
-    private fun pauseKafka(): Int {
+    private fun pauseKafka(): KafkaPause {
         val type = Class.forName(KAFKA_CLASS)
         val handle = Arc.container().select(type)
-        if (!handle.isResolvable) return 0
+        if (!handle.isResolvable) return KafkaPause(0, 0)
         val service = handle.get()
         val channels = type.getMethod("getConsumerChannels").invoke(service) as Set<*>
         val getConsumers = type.getMethod("getConsumers", String::class.java)
-        var paused = 0
-        for (channel in channels) {
-            for (consumer in getConsumers.invoke(service, channel) as List<*>) {
-                try {
-                    val pause = consumer!!.javaClass.getMethod("pause")
-                    pause.isAccessible = true
-                    (pause.invoke(consumer) as Uni<*>).await().atMost(PAUSE_WAIT)
-                    paused++
-                } catch (@Suppress("TooGenericExceptionCaught", "SwallowedException") e: Exception) {
-                    // A consumer that is closing or not yet assigned cannot be paused; the channel
-                    // pause and SmallRye's graceful shutdown still apply. Not worth failing shutdown.
-                }
+        val pauses = channels.flatMap { getConsumers.invoke(service, it) as List<*> }.map { consumer ->
+            try {
+                val pause = consumer!!.javaClass.getMethod("pause")
+                pause.isAccessible = true
+                (pause.invoke(consumer) as Uni<*>).subscribeAsCompletionStage().toCompletableFuture()
+            } catch (@Suppress("TooGenericExceptionCaught") e: Exception) {
+                CompletableFuture.failedFuture<Any>(e)
             }
         }
-        return paused
+        return awaitAll(pauses, KAFKA_PAUSE_BUDGET)
+    }
+
+    /** Waits for all [futures] within ONE shared [budget]; anything unfinished counts as failed. */
+    internal fun awaitAll(futures: List<CompletableFuture<*>>, budget: Duration): KafkaPause {
+        val deadline = System.nanoTime() + budget.toNanos()
+        for (f in futures) {
+            val left = deadline - System.nanoTime()
+            if (left <= 0) break
+            try {
+                f.get(left, TimeUnit.NANOSECONDS)
+            } catch (@Suppress("SwallowedException", "TooGenericExceptionCaught") e: Exception) {
+                // Per-future outcome is read below; this loop only bounds the shared wait.
+            }
+        }
+        var failed = 0
+        for (f in futures) {
+            if (!f.isDone || f.isCompletedExceptionally) {
+                failed++
+                LOG.debugf("shutdown quiesce: kafka consumer pause did not complete: %s", f)
+            }
+        }
+        return KafkaPause(futures.size - failed, failed)
     }
 }

@@ -31,13 +31,12 @@ import java.time.Duration
  * 1. pauses the Quarkus scheduler — no trigger fires after this ([SchedulerQuiesce]);
  * 2. pauses incoming messaging channels ([MessagingQuiesce]);
  * 3. waits, at most `openbank.shutdown.quiesce.timeout`, for scheduled executions already running
- *    to finish ([InFlightWork], fed by the scheduler's own synchronous `StartedExecution` /
- *    `SuccessfulExecution` / `FailedExecution` events).
+ *    to finish ([InFlightWork], fed by [SchedulerExecutionCounter]).
  * The pools are still open throughout, so in-flight work completes normally instead of failing.
  *
  * Optional extensions stay optional: scheduler and messaging types are only touched after a
- * class-presence probe, and the event observer below takes `Any` and matches by class NAME, so a
- * service without `quarkus-scheduler` or `quarkus-messaging` never links those classes.
+ * class-presence probe, and the execution events are observed by [SchedulerExecutionCounter], so
+ * this class never names a scheduler or messaging type.
  *
  * Health is not touched. Readiness going DOWN at shutdown is Quarkus' own pre-shutdown delay
  * (`quarkus.shutdown.delay-enabled`); liveness stays UP because the HTTP server is closed only
@@ -53,17 +52,6 @@ class ShutdownQuiescer(
 ) {
     internal val inFlight = InFlightWork()
 
-    /**
-     * Counts scheduled executions. Observes `Any` so the bean never names a scheduler type; the
-     * class-name match costs one string comparison per synchronous event.
-     */
-    fun onEvent(@Observes event: Any) {
-        when (event.javaClass.name) {
-            STARTED -> inFlight.started()
-            SUCCEEDED, FAILED -> inFlight.finished()
-        }
-    }
-
     fun onShutdown(@Observes @Priority(PRIORITY) @Suppress("UNUSED_PARAMETER") event: ShutdownEvent) {
         if (!enabled) {
             LOG.info("shutdown quiesce disabled (openbank.shutdown.quiesce.enabled=false)")
@@ -78,10 +66,6 @@ class ShutdownQuiescer(
          * paused before any other `ShutdownEvent` work — including work that itself needs the DB.
          */
         const val PRIORITY = -100_000
-
-        internal const val STARTED = "io.quarkus.scheduler.StartedExecution"
-        internal const val SUCCEEDED = "io.quarkus.scheduler.SuccessfulExecution"
-        internal const val FAILED = "io.quarkus.scheduler.FailedExecution"
 
         private val LOG: Logger = Logger.getLogger(ShutdownQuiescer::class.java)
 

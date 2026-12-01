@@ -17,26 +17,29 @@ class ShutdownQuiescerTest {
     private fun quiescer(enabled: Boolean = true, timeout: Duration = Duration.ofSeconds(2)) =
         ShutdownQuiescer(enabled, timeout)
 
-    /** Fakes the three scheduler events by class name, exactly as the observer sees them. */
-    private class StartedExecution
-    private class SuccessfulExecution
-    private class FailedExecution
+    @Test
+    fun `typed counter tracks started and finished executions`() {
+        val q = quiescer()
+        val counter = SchedulerExecutionCounter().apply { quiescer = q }
+        counter.onStarted(io.quarkus.scheduler.StartedExecution(null))
+        counter.onStarted(io.quarkus.scheduler.StartedExecution(null))
+        assertThat(q.inFlight.current()).isEqualTo(2)
+        counter.onSucceeded(io.quarkus.scheduler.SuccessfulExecution(null))
+        counter.onFailed(io.quarkus.scheduler.FailedExecution(null, RuntimeException("x")))
+        assertThat(q.inFlight.current()).isZero()
+    }
 
     @Test
-    fun `observer counts started and finished executions by class name`() {
-        val q = quiescer()
-        // The real events live in io.quarkus.scheduler; the observer matches the FQCN, so the
-        // in-package fakes must NOT count — that is the negative case for the name match.
-        q.onEvent(StartedExecution())
-        assertThat(q.inFlight.current()).isZero()
-
-        val started = io.quarkus.scheduler.StartedExecution(null)
-        q.onEvent(started)
-        q.onEvent(started)
-        assertThat(q.inFlight.current()).isEqualTo(2)
-        q.onEvent(io.quarkus.scheduler.SuccessfulExecution(null))
-        q.onEvent(io.quarkus.scheduler.FailedExecution(null, RuntimeException("x")))
-        assertThat(q.inFlight.current()).isZero()
+    fun `kafka pause shares ONE budget across consumers and counts the stragglers as failed`() {
+        val never = List(5) { java.util.concurrent.CompletableFuture<Any>() }
+        val ok = java.util.concurrent.CompletableFuture.completedFuture<Any>(null)
+        val bad = java.util.concurrent.CompletableFuture.failedFuture<Any>(IllegalStateException("closing"))
+        val t0 = System.nanoTime()
+        val r = MessagingQuiesce.awaitAll(never + ok + bad, Duration.ofMillis(300))
+        val ms = Duration.ofNanos(System.nanoTime() - t0).toMillis()
+        assertThat(r).isEqualTo(MessagingQuiesce.KafkaPause(paused = 1, failed = 6))
+        // Five hung consumers cost one budget, not five.
+        assertThat(ms).isLessThan(1_200L)
     }
 
     @Test

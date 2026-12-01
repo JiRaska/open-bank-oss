@@ -1142,11 +1142,20 @@ public abstract interface class com/openbank/libs/lifecycle/QuiesceTarget {
 	public abstract fun pause ()Ljava/lang/String;
 }
 
+public final class com/openbank/libs/lifecycle/SchedulerExecutionCounter {
+	public field quiescer Lcom/openbank/libs/lifecycle/ShutdownQuiescer;
+	public fun <init> ()V
+	public final fun getQuiescer ()Lcom/openbank/libs/lifecycle/ShutdownQuiescer;
+	public final fun onFailed (Lio/quarkus/scheduler/FailedExecution;)V
+	public final fun onStarted (Lio/quarkus/scheduler/StartedExecution;)I
+	public final fun onSucceeded (Lio/quarkus/scheduler/SuccessfulExecution;)V
+	public final fun setQuiescer (Lcom/openbank/libs/lifecycle/ShutdownQuiescer;)V
+}
+
 public final class com/openbank/libs/lifecycle/ShutdownQuiescer {
 	public static final field Companion Lcom/openbank/libs/lifecycle/ShutdownQuiescer$Companion;
 	public static final field PRIORITY I
 	public fun <init> (ZLjava/time/Duration;)V
-	public final fun onEvent (Ljava/lang/Object;)V
 	public final fun onShutdown (Lio/quarkus/runtime/ShutdownEvent;)V
 }
 
