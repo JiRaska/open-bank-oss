@@ -1,5 +1,5 @@
 {
-  "$comment": "SINGLE SOURCE OF TRUTH for every assistant-platform package in this directory (issue #16614, ADR-0383 (proposed), ADR-0385 (proposed, PR #16611)). Name, logo and MCP URL are defined here once; scripts/generate.py renders every package from this file and scripts/check.py fails when a package, or the tool list, drifts from it. The bank-assigned display name and logo shown on the consent screen and in the app (ADR-0385 D1, 'The bank names the client': assigned by the bank, never taken from vendor metadata) must be these values; the customers-realm client entries are to be generated from this file when they exist. Values starting with OWNER-SUPPLIED are placeholders only the owner can fill.",
+  "$comment": "Source for the assistant packages tracked in issue #16614. The generator and checker keep their names, icons, profiles and tools in sync. The realm uses the bank's client allowlist to assign the name and icon shown at consent. OWNER-SUPPLIED marks a required publication input.",
   "schemaVersion": 1,
   "packageVersion": "0.1.2",
   "identity": {
@@ -65,7 +65,7 @@
     "audience": "openbank-mcp-service",
     "authorizationServer": "https://kc.open-bank.tech/realms/openbank-customers",
     "scopes": {
-      "$comment": "Read + propose only (ADR-0383 D3/D4, ADR-0385 D1). Scope NAMES are proposed here; no realm defines them yet.",
+      "$comment": "These scope names belong to the proposed directory package. In the shared sandbox the hosted ChatGPT adapter requests openid and may also request mcp:payment:propose. Approving account details and draft permissions is a separate choice for each account.",
       "status": "PROPOSED-NOT-DEFINED-IN-REALM",
       "default": [
         "openbank-mcp.read",
@@ -99,7 +99,7 @@
           "riskAcceptance": "OWNER-SUPPLIED:risk-acceptance-reference-and-expiry-date"
         },
         "redirectUri": "https://claude.ai/api/mcp/auth_callback",
-        "status": "candidate only as a secret exception; vendor docs read 2026-11-17, bank side not built"
+        "status": "Directory admission requires a recorded secret exception and a verified vendor connection. The separate bank-hosted sandbox registration has its own admission policy."
       }
     },
     "notSupportedByTheBank": [
@@ -171,9 +171,10 @@
     ]
   },
   "adrStatus": {
-    "ADR-0383": "proposed / planned (on main)",
-    "ADR-0385": "proposed / planned (PR #16611, not merged)",
-    "note": "Everything below mirrors PROPOSALS. If either ADR changes before acceptance, this file follows it."
+    "ADR-0383": "docs/adr/0383-customer-authorised-mcp-channel-dpop-bound-delegation-layered-throttling-propose-only-writes-confirmed-by-sca-in-the-app.md",
+    "ADR-0384": "docs/adr/0384-customer-mcp-channel-observability-bounded-telemetry-admin-view-warehouse-history-and-abuse-signals-before-the-route-opens.md",
+    "ADR-0385": "docs/adr/0385-customer-mcp-client-admission-tiers-and-phishing-resistant-cross-device-authentication-at-the-authorize-endpoint.md",
+    "note": "Each linked ADR records its decision and delivery status in its front matter. The deliveryChecks below govern publication of these packages."
   },
   "deliveryChecks": {
     "$comment": "scripts/check.py --release refuses until every entry is MET. The descriptions in this file (longDescription, tool descriptions) state TARGET behaviour; --release is the control that stops them being published before that behaviour exists.",
