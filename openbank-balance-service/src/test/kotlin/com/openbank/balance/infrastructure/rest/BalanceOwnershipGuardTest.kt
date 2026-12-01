@@ -11,8 +11,11 @@ import com.openbank.balance.infrastructure.client.AccountServiceClient
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.mockk
+import io.quarkus.security.identity.SecurityIdentity
+import io.quarkus.security.runtime.QuarkusSecurityIdentity
 import kotlinx.coroutines.runBlocking
 import org.assertj.core.api.Assertions.assertThat
+import org.eclipse.microprofile.jwt.JsonWebToken
 import org.junit.jupiter.api.Test
 import java.math.BigDecimal
 import java.time.OffsetDateTime
@@ -47,7 +50,7 @@ class BalanceOwnershipGuardTest {
     fun `getBalances without header skips guard and delegates to service`(): Unit = runBlocking {
         val svc = mockk<BalanceUseCase>()
         val client = mockk<AccountServiceClient>()
-        val resource = BalanceResource(svc, client)
+        val resource = newResource(svc, client)
         coEvery { svc.getBalances(accountId) } returns listOf(fakeBalance())
 
         val response = resource.getBalances(accountId, customerPartyId = null)
@@ -60,7 +63,7 @@ class BalanceOwnershipGuardTest {
     fun `getBalances with matching party delegates to service`(): Unit = runBlocking {
         val svc = mockk<BalanceUseCase>()
         val client = mockk<AccountServiceClient>()
-        val resource = BalanceResource(svc, client)
+        val resource = newResource(svc, client)
         coEvery { client.getPartyId(accountId) } returns ownerPartyId
         coEvery { svc.getBalances(accountId) } returns listOf(fakeBalance())
 
@@ -73,7 +76,7 @@ class BalanceOwnershipGuardTest {
     fun `getBalances with mismatched party returns 404`(): Unit = runBlocking {
         val client = mockk<AccountServiceClient>()
         coEvery { client.getPartyId(accountId) } returns ownerPartyId
-        val resource = BalanceResource(mockk(relaxed = true), client)
+        val resource = newResource(mockk(relaxed = true), client)
 
         val response = resource.getBalances(accountId, customerPartyId = otherPartyId)
 
@@ -84,7 +87,7 @@ class BalanceOwnershipGuardTest {
     fun `getBalances when account not found returns 404`(): Unit = runBlocking {
         val client = mockk<AccountServiceClient>()
         coEvery { client.getPartyId(accountId) } returns null
-        val resource = BalanceResource(mockk(relaxed = true), client)
+        val resource = newResource(mockk(relaxed = true), client)
 
         val response = resource.getBalances(accountId, customerPartyId = ownerPartyId)
 
@@ -97,7 +100,7 @@ class BalanceOwnershipGuardTest {
     fun `getBalance with matching party delegates to service`(): Unit = runBlocking {
         val svc = mockk<BalanceUseCase>()
         val client = mockk<AccountServiceClient>()
-        val resource = BalanceResource(svc, client)
+        val resource = newResource(svc, client)
         coEvery { client.getPartyId(accountId) } returns ownerPartyId
         coEvery { svc.getBalance(any<GetBalanceQuery>()) } returns fakeBalance()
 
@@ -110,7 +113,7 @@ class BalanceOwnershipGuardTest {
     fun `getBalance with mismatched party returns 404`(): Unit = runBlocking {
         val client = mockk<AccountServiceClient>()
         coEvery { client.getPartyId(accountId) } returns ownerPartyId
-        val resource = BalanceResource(mockk(relaxed = true), client)
+        val resource = newResource(mockk(relaxed = true), client)
 
         val response = resource.getBalance(accountId, "CZK", asOf = null, customerPartyId = otherPartyId)
 
@@ -122,7 +125,7 @@ class BalanceOwnershipGuardTest {
         val svc = mockk<BalanceUseCase>()
         val client = mockk<AccountServiceClient>()
         coEvery { svc.listHolds(accountId) } returns emptyList()
-        assertThat(BalanceResource(svc, client).listHolds(accountId, null).status).isEqualTo(200)
+        assertThat(newResource(svc, client).listHolds(accountId, null).status).isEqualTo(200)
         coVerify(exactly = 0) { client.getPartyId(any()) }
         coVerify(exactly = 1) { svc.listHolds(accountId) }
     }
@@ -133,7 +136,7 @@ class BalanceOwnershipGuardTest {
         val client = mockk<AccountServiceClient>()
         coEvery { client.getPartyId(accountId) } returns ownerPartyId
         coEvery { svc.listHolds(accountId) } returns emptyList()
-        assertThat(BalanceResource(svc, client).listHolds(accountId, ownerPartyId).status).isEqualTo(200)
+        assertThat(newResource(svc, client).listHolds(accountId, ownerPartyId).status).isEqualTo(200)
         coVerify(exactly = 1) { svc.listHolds(accountId) }
     }
 
@@ -142,7 +145,7 @@ class BalanceOwnershipGuardTest {
         val svc = mockk<BalanceUseCase>()
         val client = mockk<AccountServiceClient>()
         coEvery { client.getPartyId(accountId) } returns ownerPartyId
-        assertThat(BalanceResource(svc, client).listHolds(accountId, otherPartyId).status).isEqualTo(404)
+        assertThat(newResource(svc, client).listHolds(accountId, otherPartyId).status).isEqualTo(404)
         coVerify(exactly = 0) { svc.listHolds(any()) }
     }
 
@@ -151,7 +154,76 @@ class BalanceOwnershipGuardTest {
         val svc = mockk<BalanceUseCase>()
         val client = mockk<AccountServiceClient>()
         coEvery { client.getPartyId(accountId) } returns null
-        assertThat(BalanceResource(svc, client).listHolds(accountId, ownerPartyId).status).isEqualTo(404)
+        assertThat(newResource(svc, client).listHolds(accountId, ownerPartyId).status).isEqualTo(404)
         coVerify(exactly = 0) { svc.listHolds(any()) }
+    }
+
+    // ------ #17816: a customer-acting caller without the header fails closed ----------------
+
+    @Test
+    fun `customer edge without header gets 404 on every read and nothing is read`(): Unit = runBlocking {
+        val svc = mockk<BalanceUseCase>()
+        val client = mockk<AccountServiceClient>()
+        val resource = newResource(svc, client, machine("openbank-edge"))
+
+        assertThat(resource.getBalances(accountId, customerPartyId = null).status).isEqualTo(404)
+        assertThat(resource.getBalance(accountId, "CZK", null, customerPartyId = null).status).isEqualTo(404)
+        assertThat(resource.listHolds(accountId, customerPartyId = null).status).isEqualTo(404)
+        coVerify(exactly = 0) { svc.getBalances(any()) }
+        coVerify(exactly = 0) { svc.getBalance(any()) }
+        coVerify(exactly = 0) { svc.listHolds(any()) }
+    }
+
+    @Test
+    fun `customer edge with the owner's header still reads`(): Unit = runBlocking {
+        val svc = mockk<BalanceUseCase>()
+        val client = mockk<AccountServiceClient>()
+        coEvery { client.getPartyId(accountId) } returns ownerPartyId
+        coEvery { svc.getBalances(accountId) } returns listOf(fakeBalance())
+
+        val response = newResource(svc, client, machine("openbank-edge")).getBalances(accountId, ownerPartyId)
+
+        assertThat(response.status).isEqualTo(200)
+    }
+
+    @Test
+    fun `a name-only edge impostor is not treated as the edge and a named machine reader reads by id`(): Unit =
+        runBlocking {
+            val svc = mockk<BalanceUseCase>()
+            coEvery { svc.getBalances(accountId) } returns listOf(fakeBalance())
+            val statement = newResource(svc, mockk(), machine("openbank-statement"))
+            assertThat(statement.getBalances(accountId, customerPartyId = null).status).isEqualTo(200)
+            // The edge is recognised only by a verified azp, never by the username claim alone.
+            val impostor = newResource(svc, mockk(), jwt("openbank-other", "service-account-openbank-edge"))
+            assertThat(impostor.getBalances(accountId, customerPartyId = null).status).isEqualTo(200)
+        }
+
+    private fun newResource(
+        svc: BalanceUseCase,
+        client: AccountServiceClient,
+        caller: SecurityIdentity = QuarkusSecurityIdentity.builder().setAnonymous(true).build(),
+    ) = BalanceResource(svc, client).also { it.identity = caller }
+
+    private fun machine(clientId: String) = jwt(clientId, "service-account-$clientId")
+
+    private fun jwt(azp: String, username: String): SecurityIdentity = QuarkusSecurityIdentity.builder()
+        .setPrincipal(
+            TestJwt(
+                mapOf(
+                    "sub" to UUID.randomUUID().toString(),
+                    "azp" to azp,
+                    "preferred_username" to username,
+                ),
+            ),
+        )
+        .addRole("ROLE_API")
+        .build()
+
+    private class TestJwt(private val claims: Map<String, Any?>) : JsonWebToken {
+        override fun getName(): String = claims["preferred_username"] as? String ?: "anonymous"
+        override fun getClaimNames(): Set<String> = claims.filterValues { it != null }.keys
+
+        @Suppress("UNCHECKED_CAST")
+        override fun <T : Any?> getClaim(claimName: String): T = claims[claimName] as T
     }
 }
