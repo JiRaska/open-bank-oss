@@ -11,12 +11,21 @@ The source of truth is the production ErrorCode enum set, through error_code_cat
 from __future__ import annotations
 
 import argparse
+import importlib.util
 import pathlib
 import sys
 
 import yaml
 
-from error_code_catalogue import CodeRecord, scan
+# The merge train overlays these files from its trusted base and disables implicit script imports.
+_helper_path = pathlib.Path(__file__).with_name("error_code_catalogue.py")
+_helper_spec = importlib.util.spec_from_file_location("_error_catalogue_generator_helper", _helper_path)
+if _helper_spec is None or _helper_spec.loader is None:
+    raise ImportError(f"Cannot load catalogue helper from {_helper_path}")
+_helper = importlib.util.module_from_spec(_helper_spec)
+sys.modules[_helper_spec.name] = _helper
+_helper_spec.loader.exec_module(_helper)
+CodeRecord, scan = _helper.CodeRecord, _helper.scan
 
 MARKDOWN = "docs/reference/error-codes.md"
 OPENAPI = "openbank-libs/governance/error-model.openapi.yaml"

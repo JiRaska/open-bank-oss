@@ -7,7 +7,9 @@
 from __future__ import annotations
 
 import importlib.util
+import os
 import pathlib
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -74,6 +76,24 @@ class GeneratorTest(unittest.TestCase):
             self.assertEqual(before, after)
             next(iter(before)).write_text("stale\n", encoding="utf-8")
             self.assertEqual(1, len(drift(root)))
+
+
+    def test_check_runs_with_merge_train_safe_path(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = pathlib.Path(temporary)
+            write_outputs(root)
+            env = dict(os.environ, PYTHONSAFEPATH="1")
+            env.pop("PYTHONPATH", None)
+            generator_path = pathlib.Path(__file__).with_name("gen-error-code-catalogue.py")
+            result = subprocess.run(
+                [sys.executable, str(generator_path), "--root", str(root), "--check"],
+                cwd=root,
+                env=env,
+                capture_output=True,
+                text=True,
+                timeout=10,
+            )
+            self.assertEqual(0, result.returncode, result.stdout + result.stderr)
 
 
 def run_self_test() -> int:
