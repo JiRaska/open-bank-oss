@@ -25,6 +25,7 @@ const BASE = {
   unavailableMetrics: [],
   rejectsByLayer: null,
   activeGrants: null,
+  connectedClients: null,
 }
 
 function renderCs(firingAlerts: string[] | null) {
@@ -55,7 +56,8 @@ describe('McpChannelHealth', () => {
           ...BASE,
           firingAlerts: [],
           successfulDraftRequests: 0,
-          unavailableMetrics: ['customerCalls', 'rejectsByLayer'],
+          activeGrants: 0,
+          unavailableMetrics: ['customerCalls', 'rejectsByLayer', 'connectedClients'],
         }} />
       </LanguageProvider>,
     )
@@ -63,6 +65,8 @@ describe('McpChannelHealth', () => {
     expect(within(getTile(/Zákaznická volání|Customer tool calls/)).getByText(/nedostupné|unavailable/)).toBeTruthy()
     expect(within(getTile(/Úspěšná načtení zůstatku|Successful balance reads/)).getByText(/neměřeno|not measured/)).toBeTruthy()
     expect(within(getTile(/Úspěšná volání pro návrh platby|Successful payment draft requests/)).getByText('0')).toBeTruthy()
+    expect(within(getTile(/Aktivní přístupy|Active grants/)).getByText('0')).toBeTruthy()
+    expect(within(getTile(/Připojené klientské aplikace|Connected client apps/)).getByText(/nedostupné|unavailable/)).toBeTruthy()
     expect(screen.getByText(/Měření odmítnutí je nedostupné|Refusal measurements are unavailable/)).toBeTruthy()
   })
 

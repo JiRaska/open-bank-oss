@@ -22,6 +22,7 @@ export type McpChannelPayload =
       rejectsByLayer: Record<string, number> | null
       firingAlerts: string[] | null
       activeGrants: number | null
+      connectedClients: number | null
     }
 
 export function isMcpChannelPayload(v: unknown): v is McpChannelPayload {
@@ -79,10 +80,20 @@ export function McpChannelHealth({ data }: { data: Extract<McpChannelPayload, { 
         {counters.map(({ key, label }) => (
           <Tile key={key} label={label} value={data[key]} unavailable={unavailable(key)} />
         ))}
+      </div>
+      <h2 className="text-sm font-semibold">{t('Aktuální přístupy asistentů', 'Current assistant access')}</h2>
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <Tile
           label={t('Aktivní přístupy', 'Active grants')}
           value={data.activeGrants}
-          hint={t('Souhrnný počet přístupů zatím není k dispozici.', 'An aggregate grant count is not available yet.')}
+          unavailable={unavailable('activeGrants')}
+          hint={t('Každý přístup ke sdílenému účtu se počítá zvlášť.', 'Each active grant to a shared account is counted separately.')}
+        />
+        <Tile
+          label={t('Připojené klientské aplikace', 'Connected client apps')}
+          value={data.connectedClients}
+          unavailable={unavailable('connectedClients')}
+          hint={t('Počet různých klientských aplikací s aktivním přístupem.', 'Distinct client apps with at least one active grant.')}
         />
       </div>
       <div className="card p-4">
