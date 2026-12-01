@@ -4716,6 +4716,25 @@ gates:
     run: |
       python3 .github/scripts/check-nonnull-jaxrs-params.py --root .
 
+  # third-party-image-digest-pin: a floating tag is a pointer its owner can move. The analytics
+  # ClickHouse tag moved, a restart pulled the new image and an auth regression arrived with no
+  # commit to blame (#17797). 222 unpinned references (193 baselined keys) at introduction; the
+  # ratchet only tightens, and a baselined reference that gets pinned fails as STALE until its line
+  # is removed. In-house openbank-* images are governed by deploy pins and are out of scope.
+  - id: third-party-image-digest-pin
+    name: "third-party images under gitops are digest-pinned, baseline-ratcheted (issue #17797, enforced)"
+    group: gitops
+    mode: enforced
+    rationale: "A tag-only third-party image can change under a running service on any pod restart, with no repo diff; a digest cannot move, and the unpinned set is fully decidable from the manifests."
+    budget_seconds: 20   # ~2s locally via run-gates.py --only; generous first setting
+    review_after: "2027-06-01"
+    selftest: python3 .github/scripts/check-third-party-image-digest-pin.py --self-test
+    selftest_expect: pass
+    selftest_inputs: [".github/scripts/check-third-party-image-digest-pin.py"]
+    min_subjects: 120   # 249 references scanned 2026-12-01; roughly half, so pinning can shrink it
+    run: |
+      python3 .github/scripts/check-third-party-image-digest-pin.py --root .
+
   # Every JAXP XML factory comes from com.openbank.libs.xml.SecureXml (openbank-libs-domain),
   # which closes every external-entity vector in one place. A parse site that builds its own
   # factory has to remember half a dozen settings, and the one it forgets is an XXE — so ANY raw
