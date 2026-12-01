@@ -71,7 +71,9 @@ spec:
                   optional: true
             - name: MCP_HOSTED_OAUTH_SITE_FILE
               value: /mnt/mcp-hosted-oauth-site/site.json
-            # Keep audit delivery paused until its first schema and relay are present on every pod.
+            # TEMPORARY pause, tracked by #17766 (deadline 2026-12-15): keep audit delivery off until
+            # the #17717 schema and relay are on every pod. Dispatch=false is the silent path (rows
+            # written, nothing sent), so remove this entry in the PR that closes #17766.
             - name: OPENBANK_OUTBOX_DISPATCH_ENABLED
               value: "false"
             - name: MCP_BOUND_TLS_CONFIGURATION
@@ -411,7 +413,8 @@ spec:
         - name: mcp-read-tls-config
           configMap:
             name: mcp-bound-read-tls
-        # Quarkus reads this directory at startup. The optional private-discovery overlays
+        # Quarkus reads $PWD/config/application.properties at startup; Dockerfile.deploy sets
+        # WORKDIR /app and runs `java -jar /app/quarkus-run.jar`, so the directory is /app/config. The optional private-discovery overlays
         # retain their original mount for the same TLS settings.
         - name: mcp-default-config
           configMap:
