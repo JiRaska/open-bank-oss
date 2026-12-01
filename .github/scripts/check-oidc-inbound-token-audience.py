@@ -63,6 +63,10 @@ ENV_NAME = "QUARKUS_OIDC_TOKEN_AUDIENCE"
 IGNORED_PROFILES = {"dev", "test"}
 APP_FILE = re.compile(r"^application(?:-([A-Za-z0-9_.-]+))?\.ya?ml$")
 
+# A second segment that only a tenant block carries.
+TENANT_MARKERS = {"auth-server-url", "client-id", "tenant-enabled", "application-type", "public-key"}
+BASELINE_VALUES = {"realm-aud-exists", "needs-realm-mapper"}
+
 # Known first segments of a DEFAULT-tenant property (quarkus.oidc.<segment>...). Anything else
 # directly under quarkus.oidc that carries `.client-id` is treated as a named tenant.
 DEFAULT_TENANT_SEGMENTS = {
@@ -223,7 +227,12 @@ def _tenants(props: dict[str, object]) -> tuple[dict[str, dict[str, object]], li
             continue
         rest = key[len("quarkus.oidc."):]
         first = rest.split(".", 1)[0]
-        if first in DEFAULT_TENANT_SEGMENTS:
+        second = rest.split(".")[1] if "." in rest else ""
+        if first in DEFAULT_TENANT_SEGMENTS and second in TENANT_MARKERS and first != "introspection-credentials":
+            # a named tenant called `token`/`health`/`roles`... : reading it as default config would
+            # hide its missing audience (fail-open), so refuse to guess
+            unparsed.append(f"{key} (tenant named like a default property)")
+        elif first in DEFAULT_TENANT_SEGMENTS:
             tenants.setdefault("", {})[rest] = value
         elif "." in rest:
             tenants.setdefault(first, {})[rest.split(".", 1)[1]] = value
@@ -250,7 +259,11 @@ def _env_entries(node, found: list[str]) -> None:
     if isinstance(node, dict):
         env = node.get("env")
         if isinstance(env, list):
-            found.extend(str(e.get("name")) for e in env if isinstance(e, dict))
+            # credit only an entry that actually supplies a value (an empty `value:` sets nothing)
+            found.extend(
+                str(e.get("name")) for e in env
+                if isinstance(e, dict) and (e.get("valueFrom") or str(e.get("value") or "").strip())
+            )
         for v in node.values():
             _env_entries(v, found)
     elif isinstance(node, list):
@@ -289,6 +302,9 @@ def scan(root: pathlib.Path) -> tuple[int, set[str], list[str]]:
         except ScanError as e:
             errors.append(str(e))
             continue
+        for pf in sorted(res_dir.glob("application*.properties")):
+            if "quarkus.oidc" in pf.read_text(errors="replace"):
+                errors.append(f"{service}: {pf.name} configures quarkus.oidc - this gate reads YAML only; move it to application.yaml")
         seen = False
         for prof, props in profiles.items():
             tenants, unparsed = _tenants(props)
@@ -311,6 +327,9 @@ def scan(root: pathlib.Path) -> tuple[int, set[str], list[str]]:
 
 def run(root: pathlib.Path, enforce: bool, baseline: dict[str, str]) -> int:
     walked, offenders, errors = scan(root)
+    for k, v in baseline.items():
+        if v not in BASELINE_VALUES:
+            errors.append(f"BASELINE[{k!r}] = {v!r} is not one of {sorted(BASELINE_VALUES)}")
     print(f"oidc-inbound-token-audience: walked {walked} services with inbound quarkus.oidc config")
     print(f"SUBJECTS={walked}")
     new = sorted(o for o in offenders if o not in baseline)
@@ -381,7 +400,18 @@ def self_test() -> int:
         svc("openbank-env-service", f"quarkus:\n  oidc:\n    {U}")
         comp = root / "openbank-infra/gitops/components/env-service"
         comp.mkdir(parents=True)
-        (comp / "deploy.yaml").write_text(f"spec:\n  containers:\n  - env:\n    - name: {ENV_NAME}\n")
+        (comp / "deploy.yaml").write_text(f"spec:\n  containers:\n  - env:\n    - name: {ENV_NAME}\n      value: openbank-env-service\n")
+        svc("openbank-tenantlike-token-service", f"quarkus:\n  oidc:\n    {U}    token:\n      audience: a\n    health:\n      {U}")
+        svc("openbank-props-service", f"quarkus:\n  oidc:\n    {U}    token:\n      audience: a\n")
+        (root / "openbank-props-service/src/main/resources/application.properties").write_text("quarkus.oidc.auth-server-url=x\n")
+        svc("openbank-emptyenv-service", f"quarkus:\n  oidc:\n    {U}")
+        comp = root / "openbank-infra/gitops/components/emptyenv-service"
+        comp.mkdir(parents=True)
+        (comp / "deploy.yaml").write_text(f"spec:\n  containers:\n  - env:\n    - name: {ENV_NAME}\n      value: ''\n")
+        svc("openbank-fromenv-service", f"quarkus:\n  oidc:\n    {U}")
+        comp = root / "openbank-infra/gitops/components/fromenv-service"
+        comp.mkdir(parents=True)
+        (comp / "deploy.yaml").write_text(f"spec:\n  containers:\n  - env:\n    - name: {ENV_NAME}\n      valueFrom: {{configMapKeyRef: {{name: a, key: b}}}}\n")
         svc("openbank-comment-service", f"quarkus:\n  oidc:\n    {U}")
         comp = root / "openbank-infra/gitops/components/comment-service"
         comp.mkdir(parents=True)
@@ -392,15 +422,23 @@ def self_test() -> int:
             "openbank-bad-service", "openbank-dotted-bad-service", "openbank-blank-aud-service",
             "openbank-hybrid-service", "openbank-prod-only-service", "openbank-profile-file-service",
             "openbank-tenant-bad-service#customers", "openbank-pubkey-service", "openbank-comment-service",
+            "openbank-emptyenv-service",
         }
         check(offenders == expect, f"offenders {sorted(offenders)} != {sorted(expect)}")
-        check(not errors, f"unexpected errors {errors}")
-        base = {k: "x" for k in expect}
+        want_err = {"openbank-tenantlike-token-service", "openbank-props-service"}
+        got_err = {e.split(" ", 1)[0].rstrip(":") for e in errors}
+        check(got_err == want_err, f"errors {errors} do not name exactly {sorted(want_err)}")
+        check(quiet(root, True, {k: "needs-realm-mapper" for k in expect}) == 1, "tenant-like tenant / properties oidc did not error")
+        check(quiet(root, False, {"a": "bogus"}) == 1, "an invalid BASELINE value did not error")
+        import shutil
+        for n in want_err:  # error fixtures served their purpose; the rest of the tree must be clean
+            shutil.rmtree(root / n)
+        base = {k: "needs-realm-mapper" for k in expect}
         check(quiet(root, True, {}) == 1, "unbaselined offenders did not fail --enforce")
         check(quiet(root, True, base) == 0, "a fully baselined tree did not pass")
         check(quiet(root, False, {}) == 0, "advisory mode must not fail on a new offender")
-        check(quiet(root, True, {**base, "openbank-good-service": "x"}) == 1, "a stale baseline entry (now compliant) did not fail")
-        check(quiet(root, True, {**base, "openbank-gone-service": "x"}) == 1, "a stale baseline entry (gone) did not fail")
+        check(quiet(root, True, {**base, "openbank-good-service": "needs-realm-mapper"}) == 1, "a stale baseline entry (now compliant) did not fail")
+        check(quiet(root, True, {**base, "openbank-gone-service": "needs-realm-mapper"}) == 1, "a stale baseline entry (gone) did not fail")
         base2 = dict(base)
         del base2["openbank-bad-service"]
         check(quiet(root, True, base2) == 1, "a NEW offender next to baselined ones did not fail")
