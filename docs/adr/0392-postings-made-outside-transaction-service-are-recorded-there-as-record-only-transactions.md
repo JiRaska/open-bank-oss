@@ -91,9 +91,7 @@ posts a customer-pocket journal itself to call it.
    the customer; they send type and description. transaction-service does not invent them.
 6. **At least once from the producer's outbox** (ADR-0003). The record-only call is an outbox
    command written in the same transaction as the producer's journal receipt, so a crash between
-   posting and recording is retried rather than lost. In phase 2 (item 10) the reserve step comes
-   first: a synchronous reserve call before the journal POST, so a failed reserve means nothing
-   was posted; the completing record-only call stays the outbox command described here.
+   posting and recording is retried rather than lost.
 7. **Authorization.** The operation has its own action, granted to the named producer service
    accounts only (interest, billing and settlement) — not to the shared M2M client (ADR-0223's matrix-grant caution applies).
 8. **FX is a representation fix, not a record.** A cross-currency exchange already has a
@@ -105,24 +103,10 @@ posts a customer-pocket journal itself to call it.
    record-only, driven by the #17819 list, dry run first, then an owner-run idempotent apply
    (#17825).
 
-10. **Phase 2: the ledger refuses an unreserved customer-pocket journal (#17842).** Once phase 1
-    has shipped, a journal with a line on GL 2100–2103 carrying a `subAccountId` is accepted only
-    if transaction-service has already **reserved** (producer, `transactionId`). Order: the
-    producer reserves, posts to the ledger, then completes the record-only call. The ledger checks a
-    local projection of reservations fed from transaction-service's outbox, **not** a synchronous
-    call. Ledger's posting path has no outbound call today, and transaction-service itself posts to
-    the ledger, so a synchronous check would create a call cycle and make every money-path posting
-    depend on transaction-service being up. A posting that races ahead of the projection gets a
-    retryable refusal, handled by the same capped backoff and dead-letter queue as item 3a, and
-    counted in `openbank_record_only_failures_total{reason="unreserved"}`. A reservation whose
-    posting never succeeds expires: a sweep in transaction-service cancels reservations with no
-    completing record after a bounded age and counts them. The #17819 sweep ignores open
-    reservations, because it compares postings to COMPLETED transactions. It rolls out in warn mode
-    first (`openbank_ledger_unreserved_pocket_postings_total`, no refusal, at least 14 days at
-    zero), then in reject mode behind a flag. Reject mode may be turned on only once an alert
-    exists on the reservation projection's lag (transaction-service outbox backlog to ledger
-    projection), so a backlog shows up as a lag alert and not as a wall of refused postings. Reject mode replaces the static gate. ledger-service is
-    not under deploy_holds; the producers are, so phase 2's producer side follows their holds.
+10. **Successor control, decided separately.** Ledger-side enforcement (reject unreserved
+    customer-pocket journals) is the intended successor to the static gate; its design — reserve
+    operation, sync vs async, availability coupling — is decided in a follow-up ADR, tracked in
+    #17842.
 
 ADR-0035 is unchanged: entries still come from transaction-service, and balance-service stays
 the independent control.
@@ -151,16 +135,12 @@ the independent control.
 - **(D) Amend ADR-0035 to take entries from the ledger.** Rejected by the #17812 design review
   and by ADR-0035's own "generate from the ledger GL" row: it removes the control rather than
   satisfying it.
-- **(F) "B-lite" alone: the ledger refuses unbacked customer-pocket journals, with no phase 1.**
-  Pros: one enforcement point at the only place every posting passes, which makes the defect
-  impossible instead of detected, and leaves the control independent. Cons: it cannot stand
-  alone. The ledger needs something to check against, and that is a reservation in
-  transaction-service: the same producer-asserted, composite-keyed record as (A), plus a
-  pre-posting state. Done as a synchronous check, it would put transaction-service on the
-  availability path of every ledger posting, including transaction-service's own (a cycle), and
-  add a network round trip to each one. Turned on in reject mode before producers reserve, it
-  would stop interest, billing and settlement from posting at all. **Adopted as phase 2** (item 10)
-  on top of (A): projection-based (no synchronous coupling), warn mode first, reject later.
+- **(F) "B-lite": the ledger refuses customer-pocket journals with no reserved transaction.**
+  Pros: one enforcement point that makes an unbacked posting impossible rather than detected.
+  Cons: it needs a reserve operation in transaction-service (states, authorization) that this ADR
+  does not define, and a synchronous check would put transaction-service on the availability path
+  of every ledger posting, including its own. **Deferred to a follow-up ADR** (#17842), not adopted
+  here; it builds on (A) rather than replacing it.
 - **(E) Do nothing; let the close fail.** The control keeps refusing statements, which is safe
   but means interest-bearing and fee-charged pockets never get a statement. Rejected.
 
@@ -180,7 +160,7 @@ the independent control.
 - Postings that never touch a customer pocket (treasury, clearing, risk-engine GL-only
   journals) are unaffected; the gate makes each module declare which side it is on.
 
-**Enforcement (phase 1, interim).** Runtime: the #17819 postings-without-transaction sweep and its
+**Enforcement.** Runtime: the #17819 postings-without-transaction sweep and its
 `StatementPostingWithoutTransaction` alert (advisory until routed). Static: a new
 `check-pocket-posting-record-only.py` (#17826) — every module whose `src/main` calls the ledger
 journal POST must declare `customer_pocket: false` with a reason or `record_only: true`, and a
@@ -189,9 +169,8 @@ journal POST must declare `customer_pocket: false` with a reason or `record_only
 declaration by itself, so it is closed twice: the gate cross-checks each `customer_pocket: false`
 module's journal factories for customer-pocket ledger account types (the deposit sub-ledger
 accounts) and fails on a hit; and the runtime alert is routed to on-call by **2027-01-31**,
-tracked in #17826 as a release condition of the gate graduating. The static gate (#17826, and the
-duplicate #17834) is **interim**: once phase 2 is in reject mode, the ledger refusal is the
-preventive control and the static gate is retired.
+tracked in #17826 as a release condition of the gate graduating. The static gate (#17826; #17834 is a duplicate)
+stays in place; whether a ledger-side control later replaces it is the follow-up ADR's decision.
 
 ### Delivery check
 
@@ -211,12 +190,13 @@ grep -n 'pocket-posting-record-only' .github/gates/gates.yaml
    `max_over_time(openbank_statement_unbacked_postings[24h]) - max_over_time(openbank_statement_unbacked_postings[24h] offset 7d) <= 0`
    for every `currency`, and `sum(increase(openbank_record_only_failures_total[7d])) == 0`.
 
-5. **Phase 2** (#17842): `git grep -n 'unreserved_pocket_postings' -- openbank-ledger-service/src/main`
-   prints a match, and after reject mode is on,
-   `sum(increase(openbank_ledger_unreserved_pocket_postings_total[7d])) == 0`, and a ledger test
-   shows that a pocket journal with no reservation is refused in reject mode (the negative case).
+5. **Negative case, cross-producer collision:** in transaction-service,
+   `./gradlew :openbank-transaction-service:test --tests '*RecordOnlyTransactionProducerConflictTest'`
+   passes, and that test records a `transactionId` as one producer identity, replays it as another,
+   and asserts a 409, an unchanged stored row, and
+   `openbank_record_only_failures_total{reason="producer_conflict"}` incremented by one.
 
-Not delivered if any of 1–3 prints nothing, or 4 is false. Phase 2 is not delivered until 5 holds.
+Not delivered if any of 1–3 prints nothing, 4 is false, or 5 fails or does not exist.
 
 ## Compliance impact
 
@@ -230,14 +210,13 @@ Not delivered if any of 1–3 prints nothing, or 4 is false. Phase 2 is not deli
 
 Money-path threat models to update with the implementation: transaction-service (a new write
 path that must not post and must refuse unverified journals), interest-service,
-billing-service and settlement-service (a new outbound call and its authorization), and in
-phase 2 ledger-service (a new refusal path) —
+billing-service and settlement-service (a new outbound call and its authorization) —
 `docs/threat-models/openbank-transaction-service.md`, `openbank-interest-service.md`,
-`openbank-billing-service.md`, `openbank-settlement-service.md`, `openbank-ledger-service.md`.
+`openbank-billing-service.md`, `openbank-settlement-service.md`.
 
 ## References
 
 - #17802 (measurement), #17812 (closed: ledger-sourced entries), #17815, #17818, #17819
 - Implementation: #17821 (transaction record-only), #17822 (interest), #17823 (billing),
-  #17824 (FX legs), #17825 (backfill), #17826 / #17834 (interim static gate), #17837 (settlement), #17842 (phase 2 ledger refusal)
+  #17824 (FX legs), #17825 (backfill), #17826 / #17834 (static gate), #17837 (settlement), #17842 (follow-up ADR: ledger-side enforcement)
 - ADR-0003, ADR-0035, ADR-0039, ADR-0143, ADR-0144, ADR-0223, ADR-0342
