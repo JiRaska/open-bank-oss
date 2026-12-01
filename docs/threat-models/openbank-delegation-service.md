@@ -669,6 +669,15 @@ ownership and the explicit account capability, including before returning a cach
 revocation. The resulting proposal remains PENDING and retains the existing in-app decision and
 execution boundaries.
 
+The hosted status read is machine-authenticated under a separate MCP-only OPA action.
+It checks the approved connection and the original active proposal grant, matching party,
+client, connection, grant ID and source account. Unknown proposals and out-of-scope
+proposals return the same response. One query checks that the original grant still covers
+the source account while reading lifecycle metadata. It does not load the payment instruction.
+Only the proposal ID, effective lifecycle status and
+expiry are returned. The read never writes a transition or triggers payment execution.
+An EXECUTED status acknowledges execution and conveys no settlement guarantee.
+
 ### Own-account assistant drafts
 
 An assistant may save a pending transfer only through the machine-authenticated proposal endpoint, using a live connection with proposal permission on the source account. Delegation checks current ownership of both accounts on creation and idempotent replay. The immutable v2 instruction binds both account IDs, amount, currency, party and proposal ID. Only the native customer approval route can consume a matching device-signed challenge. Customer Edge rechecks ownership before consuming the challenge and uses the proposal ID to deduplicate execution.
@@ -697,3 +706,7 @@ The counter accepts six fixed stages, a registered short client label or the sha
 `unlisted` bucket, and the origin flag. Decisions counted as customer rejections originate
 in the authenticated customer decision path. Grant revocation and expiry cannot manufacture
 a customer rejection. Proposal IDs, parties, amounts and instructions never become labels.
+
+## 2026-12-01 — Resource server pins the Keycloak token signature algorithm (#17700)
+
+**Spoofing.** Quarkus OIDC selects the verification key by `kid` and, unless told otherwise, accepts any algorithm that key supports. While a realm still publishes its RSA key, an RS256 token therefore keeps verifying after the realm default moves to ES256 — so a party able to forge RSA signatures could still mint a token this service accepts. The deployment now sets `QUARKUS_OIDC_TOKEN_SIGNATURE_ALGORITHM=ES256`, and the verifier refuses every token not signed with ES256. No new endpoint, caller, privilege, credential or event. **Availability:** a pinned verifier rejects RS256 tokens outright, so this is deployed only after both realms issue ES256 (verified by the cutover procedure in #17700). Rollback: unset the variable on the deployment.

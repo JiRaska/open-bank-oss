@@ -65,13 +65,48 @@ class CommunicationGoldenSetRestContractIT {
     @Test
     @TestSecurity(user = "editor-g2@openbank.test", roles = ["ROLE_COMMS_EDITOR"])
     fun `an unknown persona 404s on create`() {
-        Given {
+        val before = java.time.Instant.now()
+        val response = Given {
             contentType("application/json")
             body("""{"question":"x","expectedLanguage":"cs"}""")
         } When {
             post("/api/v1/personas/no-such-persona/golden-set")
-        } Then {
-            statusCode(404)
-        }
+        } Then { statusCode(404) }
+        val after = java.time.Instant.now()
+        assertCommunicationError(
+            response,
+            ExpectedCommunicationError(
+                status = 404,
+                legacyError = "persona 'no-such-persona' not found",
+                code = "COMMUNICATION_PERSONA_NOT_FOUND",
+                type = "urn:openbank:error:communication-persona-not-found",
+                title = "The communication persona does not exist",
+            ),
+            before,
+            after,
+        )
+    }
+
+    @Test
+    @TestSecurity(user = "editor-g2@openbank.test", roles = ["ROLE_COMMS_EDITOR"])
+    fun `a missing golden-set entry preserves its legacy 404 and adds the typed contract`() {
+        val id = java.util.UUID.randomUUID()
+        val before = java.time.Instant.now()
+        val response = Given { this }.When {
+            delete("/api/v1/personas/golden-set/$id")
+        } Then { statusCode(404) }
+        val after = java.time.Instant.now()
+        assertCommunicationError(
+            response,
+            ExpectedCommunicationError(
+                status = 404,
+                legacyError = "golden-set entry $id not found",
+                code = "COMMUNICATION_GOLDEN_SET_ENTRY_NOT_FOUND",
+                type = "urn:openbank:error:communication-golden-set-entry-not-found",
+                title = "The golden-set entry does not exist",
+            ),
+            before,
+            after,
+        )
     }
 }
