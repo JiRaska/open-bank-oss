@@ -550,10 +550,14 @@ is published an RS256 token still verifies. Protection comes from pinning each v
 (`QUARKUS_OIDC_TOKEN_SIGNATURE_ALGORITHM=ES256`, after the live realm issues ES256) and finally
 disabling the RSA signing key (ADR-0391).
 
-**Exception:** `mcp-bank-hosted-chatgpt` and `mcp-bank-hosted-claude` pin
-`access.token.signed.response.alg: RS256`. `HostedBankCustody` in `openbank-mcp-service`
-verifies their access tokens against deployment-pinned RSA public keys
-(`HostedOAuthKeyPins.bank`), so moving them needs EC pins in that service first.
+**Bank-hosted clients:** `mcp-bank-hosted-chatgpt` and `mcp-bank-hosted-claude` pin
+`access.token.signed.response.alg: ES256` explicitly. `HostedBankCustody` in `openbank-mcp-service`
+verifies their access tokens against deployment-pinned public keys (`HostedOAuthKeyPins.bank`,
+secret `platform/mcp-hosted-oauth-site`, `bankSigningKeys`), and each pin fixes its algorithm. Order
+on a live realm: deploy an mcp-service that accepts EC pins, add the realm's ES256 `kid` and SPKI to
+`bankSigningKeys` next to the RSA one, restart mcp-service, then run
+`keycloak-es256-cutover.sh hosted-es256`, which refuses while the live ES256 `kid` is not pinned.
+Remove the RSA pin only after the last RS256 hosted token has expired (access tokens live 300 s).
 
 Import runs on cold start only, so a running realm keeps RS256 until someone applies the same
 change. **Rollback order matters:** once the resource servers pin ES256 (`QUARKUS_OIDC_TOKEN_SIGNATURE_ALGORITHM`),
@@ -570,8 +574,8 @@ kcadm.sh create components -r <realm> -s name=ecdsa-p256-token-signing -s provid
   -s providerType=org.keycloak.keys.KeyProvider -s 'config.priority=["200"]' \
   -s 'config.ecdsaEllipticCurveKey=["P-256"]' -s 'config.ecGenerateCertificate=["true"]'
 kcadm.sh update realms/<realm> -s defaultSignatureAlgorithm=ES256
-# customers realm only, for each bank-hosted client:
-kcadm.sh update clients/<id> -r openbank-customers -s 'attributes."access.token.signed.response.alg"=RS256'
+# customers realm only, for each bank-hosted client, after its EC pin is in HostedBankCustody:
+kcadm.sh update clients/<id> -r openbank-customers -s 'attributes."access.token.signed.response.alg"=ES256'
 # staff realm only, for openbao, openbank-glitchtip and goalert (ID token only):
 kcadm.sh update clients/<id> -r openbank -s 'attributes."id.token.signed.response.alg"=RS256'
 ```

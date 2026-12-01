@@ -6,6 +6,7 @@ package com.openbank.campaign.infrastructure.rest
 import com.openbank.campaign.application.usecase.AudienceService
 import com.openbank.campaign.domain.model.SegmentRule
 import com.openbank.libs.authz.Authorize
+import jakarta.annotation.security.RolesAllowed
 import jakarta.enterprise.context.ApplicationScoped
 import jakarta.ws.rs.Consumes
 import jakarta.ws.rs.GET
@@ -21,6 +22,7 @@ import org.eclipse.microprofile.jwt.JsonWebToken
 @Path("/api/v1/audiences")
 @Produces(MediaType.APPLICATION_JSON)
 @ApplicationScoped
+@RolesAllowed("ROLE_OPERATOR", "ROLE_ADMIN", "ROLE_AUDITOR")
 class AudienceResource(private val service: AudienceService, private val jwt: JsonWebToken) {
 
     @GET
@@ -29,6 +31,7 @@ class AudienceResource(private val service: AudienceService, private val jwt: Js
 
     @POST
     @Consumes(MediaType.APPLICATION_JSON)
+    @RolesAllowed("ROLE_OPERATOR", "ROLE_ADMIN")
     @Authorize(action = "campaign.create", resource = "")
     suspend fun create(request: CreateAudienceRequest): Response = try {
         Response.status(Response.Status.CREATED)
@@ -40,12 +43,14 @@ class AudienceResource(private val service: AudienceService, private val jwt: Js
 
     @POST
     @Path("/{name}/{version}/submit")
+    @RolesAllowed("ROLE_OPERATOR", "ROLE_ADMIN")
     @Authorize(action = "campaign.submit", resource = "#name")
     suspend fun submit(@PathParam("name") name: String, @PathParam("version") version: Int): Response =
         lifecycle { service.summary(service.submit(name, version, jwt.audiencePrincipal())) }
 
     @POST
     @Path("/{name}/{version}/approve")
+    @RolesAllowed("ROLE_OPERATOR", "ROLE_ADMIN")
     @Authorize(action = "campaign.activate", resource = "#name@#version")
     suspend fun approve(@PathParam("name") name: String, @PathParam("version") version: Int): Response =
         lifecycle { service.summary(service.approve(name, version, jwt.audiencePrincipal())) }

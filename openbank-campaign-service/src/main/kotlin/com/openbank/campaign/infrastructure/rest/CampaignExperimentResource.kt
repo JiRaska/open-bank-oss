@@ -6,6 +6,7 @@ package com.openbank.campaign.infrastructure.rest
 
 import com.openbank.campaign.application.usecase.CampaignExperimentQuery
 import com.openbank.libs.authz.Authorize
+import jakarta.annotation.security.RolesAllowed
 import jakarta.enterprise.context.ApplicationScoped
 import jakarta.ws.rs.GET
 import jakarta.ws.rs.Path
@@ -16,6 +17,7 @@ import java.util.UUID
 /** The cohort comparison for a campaign that explicitly opted into a holdout experiment. */
 @Path("/api/v1/campaigns")
 @ApplicationScoped
+@RolesAllowed("ROLE_OPERATOR", "ROLE_ADMIN", "ROLE_AUDITOR")
 class CampaignExperimentResource(private val query: CampaignExperimentQuery) {
 
     @GET
