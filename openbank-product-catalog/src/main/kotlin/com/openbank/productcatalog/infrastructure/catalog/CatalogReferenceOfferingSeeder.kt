@@ -23,8 +23,6 @@ import org.jboss.logging.Logger
 import java.time.Clock
 import java.time.Duration
 import java.time.Instant
-import java.time.LocalDate
-import java.time.ZoneOffset
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -48,11 +46,7 @@ class CatalogReferenceOfferingSeeder(
     private val mapper: ObjectMapper,
     private val catalogJson: CatalogJson,
     private val clock: Clock,
-    @ConfigProperty(
-        name = "openbank.catalog.deposit-definitions",
-        defaultValue = "/catalog-seeds/banking/deposits.json",
-    )
-    resource: String,
+    private val deposits: DeclarativeDepositDefinitions,
     domainMetrics: DomainMetrics,
     @ConfigProperty(name = "openbank.catalog.reference-offerings-enabled", defaultValue = "true")
     private val enabled: Boolean,
@@ -113,39 +107,6 @@ class CatalogReferenceOfferingSeeder(
                 actorId = SEED_ACTOR,
             )
             true
-        }
-    }
-
-    private val deposits by lazy { DeclarativeDeposits(mapper, resource) }
-
-    private class DeclarativeDeposits(mapper: ObjectMapper, resource: String) {
-        val definitions: List<Definition> = requireNotNull(javaClass.getResourceAsStream(resource)) {
-            "deposit definitions resource is missing: $resource"
-        }.use(mapper::readTree).let { document ->
-            require(document.isArray) { "deposit definitions must be an array" }
-            document.map { mapper.treeToValue(it, Definition::class.java) }.also { rows ->
-                require(rows.map { it.code }.distinct().size == rows.size) { "duplicate declarative deposit code" }
-            }
-        }
-
-        data class Definition(
-            val code: String,
-            val name: String,
-            val attributes: JsonNode,
-            val prices: List<PriceComponent>,
-            val effectiveDate: LocalDate,
-        ) {
-            val productId: UUID
-                get() = BankV1CatalogMapping.declaredProductId(code)
-            val effectiveFrom: Instant
-                get() = effectiveDate.atStartOfDay().toInstant(ZoneOffset.UTC)
-
-            init {
-                require(attributes.path("productType").asText() == "SAVINGS") { "only savings deposits are supported" }
-                require(attributes.path("interest").path("rateType").asText() == "FIXED") {
-                    "only fixed interest is supported for declarative deposits"
-                }
-            }
         }
     }
 

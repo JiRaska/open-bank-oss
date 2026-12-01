@@ -6,6 +6,7 @@ package com.openbank.productcatalog.infrastructure.persistence
 
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.libs.domain.identifiers.Ids
+import com.openbank.productcatalog.application.CatalogValidationException
 import com.openbank.productcatalog.domain.Fee
 import com.openbank.productcatalog.domain.Product
 import com.openbank.productcatalog.domain.ProductStatus
@@ -19,6 +20,7 @@ import com.openbank.productcatalog.domain.catalog.ProductRevision
 import com.openbank.productcatalog.domain.catalog.ProductSpecification
 import com.openbank.productcatalog.domain.catalog.RevisionContent
 import com.openbank.productcatalog.domain.catalog.SchemaRef
+import com.openbank.productcatalog.domain.catalog.SchemaViolation
 import com.openbank.productcatalog.domain.catalog.TaxTreatment
 import com.openbank.productcatalog.infrastructure.catalog.CatalogJson
 import io.vertx.core.json.JsonObject
@@ -45,20 +47,43 @@ class BankV1CatalogMapping(private val mapper: ObjectMapper, private val catalog
             return revision.schemaRef == DECLARED_SCHEMA && type == "SAVINGS" && rateType == "FIXED"
         }
 
+        /** A published rate that is not an exact decimal is a defect in the revision, reported as one. */
+        private fun annualRateOf(offeringCode: String, value: CatalogValue?): BigDecimal {
+            val raw = when (value) {
+                is CatalogValue.DecimalValue -> return value.value
+                is CatalogValue.TextValue -> value.value
+                else -> null
+            }
+            return raw?.let(::parseAnnualRate) ?: throw CatalogValidationException(
+                listOf(
+                    SchemaViolation(
+                        instancePath = "/interest/annualRate",
+                        schemaPath = "#/properties/interest/properties/annualRate",
+                        keyword = "format",
+                        message = "declared deposit $offeringCode has a malformed annualRate: ${raw ?: value}",
+                    ),
+                ),
+            )
+        }
+
         fun declaredProduct(productId: UUID, offeringCode: String, revision: ProductRevision): Product? {
             val fields = revision.content.attributes.values
             val currency = (fields["currency"] as? CatalogValue.TextValue)?.value ?: return null
             val interest = (fields["interest"] as? CatalogValue.ObjectValue)?.values ?: return null
-            val rate = (interest["annualRate"] as? CatalogValue.TextValue)?.value?.toDoubleOrNull() ?: return null
+            val rate = annualRateOf(offeringCode, interest["annualRate"])
+            val names = revision.content.name.values
+            val name = names["en"] ?: names.toSortedMap().values.firstOrNull() ?: return null
             return Product(
                 id = productId.toString(),
                 code = offeringCode,
-                name = revision.content.name.values.let { it["en"] ?: it.toSortedMap().values.first() },
+                name = name,
                 type = "SAVINGS",
                 currency = currency,
                 status = ProductStatus.ACTIVE,
                 isPublic = false,
-                baseRate = rate,
+                // The v1 contract field is a double; the value is parsed exactly first so a
+                // malformed or non-finite rate (NaN, Infinity, 1e400) can never reach it.
+                baseRate = rate.toDouble(),
                 createdAt = revision.createdAt,
                 updatedAt = revision.updatedAt,
                 revision = revision.number,
@@ -186,6 +211,12 @@ class BankV1CatalogMapping(private val mapper: ObjectMapper, private val catalog
 
     companion object {
         internal val DECLARED_SCHEMA = SchemaRef("org.openbank.banking.deposit", 3)
+
+        /** Exact decimal parse; rejects everything `toDoubleOrNull` would have bent into a double. */
+        internal fun parseAnnualRate(raw: String): BigDecimal? =
+            raw.takeIf { RATE_PATTERN.matches(it) }?.let(::BigDecimal)
+
+        private val RATE_PATTERN = Regex("""-?\d+(\.\d+)?""")
 
         internal fun declaredProductId(code: String): UUID =
             UUID.nameUUIDFromBytes("declarative-deposit:$code".toByteArray(StandardCharsets.UTF_8))

@@ -1,0 +1,57 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright (c) OpenBank contributors. Licensed under the Apache License, Version 2.0.
+// See LICENSE in the repository root or https://www.apache.org/licenses/LICENSE-2.0 for details.
+
+package com.openbank.productcatalog.infrastructure.catalog
+
+import com.fasterxml.jackson.databind.ObjectMapper
+import com.fasterxml.jackson.module.kotlin.registerKotlinModule
+import org.assertj.core.api.Assertions.assertThat
+import org.assertj.core.api.Assertions.assertThatThrownBy
+import org.junit.jupiter.api.Test
+
+class DeclarativeDepositDefinitionsTest {
+    private val mapper = ObjectMapper().findAndRegisterModules().registerKotlinModule()
+
+    private fun deposit(code: String = "FIXED_SAVER", rate: String = "\"0.025\"", type: String = "SAVINGS") = """
+        {"code":"$code","name":"Fixed saver","effectiveDate":"2025-01-01",
+         "attributes":{"currency":"EUR","productType":"$type",
+                       "interest":{"rateType":"FIXED","annualRate":$rate}},
+         "prices":[]}
+    """
+
+    private fun parse(json: String) = DeclarativeDepositDefinitions.parse(mapper, json.byteInputStream(), "test.json")
+
+    @Test
+    fun `the shipped definitions file and the test fixture both validate`() {
+        listOf("/catalog-seeds/banking/deposits.json", "/catalog-seeds/banking/deposits-test.json").forEach {
+            assertThat(
+                DeclarativeDepositDefinitions(mapper, it).definitions.map { d ->
+                    d.code
+                },
+            ).doesNotHaveDuplicates()
+        }
+        assertThat(parse("[${deposit()}]").single().productId).isNotNull()
+    }
+
+    @Test
+    fun `a malformed annual rate fails at load with the code and value named`() {
+        listOf("\"abc\"", "\"NaN\"", "\"1e400\"", "\"\"", "0.025", "\"-0.01\"").forEach { rate ->
+            assertThatThrownBy { parse("[${deposit(rate = rate)}]") }
+                .`as`("annualRate %s", rate)
+                .isInstanceOf(IllegalArgumentException::class.java)
+                .hasMessageContaining("FIXED_SAVER")
+                .hasMessageContaining("annualRate")
+        }
+    }
+
+    @Test
+    fun `a bad file fails at construction, the startup bean, not on a scheduler tick`() {
+        assertThatThrownBy { DeclarativeDepositDefinitions(mapper, "/catalog-seeds/banking/no-such-file.json") }
+            .isInstanceOf(IllegalArgumentException::class.java)
+            .hasMessageContaining("no-such-file.json")
+        assertThatThrownBy { parse("{}") }.hasMessageContaining("must be an array")
+        assertThatThrownBy { parse("[${deposit()},${deposit()}]") }.hasMessageContaining("duplicate")
+        assertThatThrownBy { parse("[${deposit(type = "CURRENT")}]") }.hasMessageContaining("only savings")
+    }
+}
