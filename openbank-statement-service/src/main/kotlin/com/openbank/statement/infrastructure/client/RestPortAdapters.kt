@@ -159,8 +159,9 @@ class PostingRestAdapter @Inject constructor(@RestClient private val client: Bal
 /**
  * The COMPLETED transactions that back a pocket's postings: transaction-service search by account
  * (paged, no currency filter upstream), kept only where the transaction's own currency is the
- * pocket's. A transaction with no currency is treated as NOT backing - the check must not be
- * silenced by a missing field.
+ * pocket's and whose own status says `COMPLETED`. A transaction with no currency or no status is
+ * treated as NOT backing: the `status=COMPLETED` query parameter is not trusted as the only filter,
+ * and the check must not be silenced by a missing field.
  */
 @ApplicationScoped
 class BackingTransactionRestAdapter @Inject constructor(@RestClient private val client: TransactionRestClient) :
@@ -172,7 +173,7 @@ class BackingTransactionRestAdapter @Inject constructor(@RestClient private val 
         from: LocalDate,
         to: LocalDate,
     ): Uni<Set<String>> = page(accountId, from.toString(), to.toString(), 0, emptyList()).map { dtos ->
-        dtos.filter { it.status == null || it.status == "COMPLETED" }
+        dtos.filter { it.status == "COMPLETED" }
             .filter { it.currencyCode == currency }
             .mapNotNull { it.id }
             .toSet()

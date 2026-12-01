@@ -14,12 +14,14 @@ import java.util.UUID
 class BackingTransactionRestAdapterTest {
 
     @Test
-    fun `a transaction in another currency or with no currency does not back the pocket`() {
+    fun `only a COMPLETED transaction in the pocket currency backs it, never one with no status or currency`() {
         val rows = listOf(
             TransactionDto(id = "czk", currencyCode = "CZK", status = "COMPLETED"),
             TransactionDto(id = "eur-exchange", currencyCode = "EUR", status = "COMPLETED"),
             TransactionDto(id = "no-ccy", currencyCode = null, status = "COMPLETED"),
             TransactionDto(id = null, currencyCode = "CZK", status = "COMPLETED"),
+            TransactionDto(id = "no-status", currencyCode = "CZK", status = null),
+            TransactionDto(id = "processing", currencyCode = "CZK", status = "PROCESSING"),
         )
         val client = object : TransactionRestClient {
             override fun searchByAccount(
