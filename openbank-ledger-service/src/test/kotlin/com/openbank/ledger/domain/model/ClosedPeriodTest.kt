@@ -80,10 +80,13 @@ class ClosedPeriodTest {
         }
 
         @Test
-        fun `labels are stable and sortable`() {
+        fun `labels are stable and sortable across every quarter`() {
             assertThat(PeriodType.MONTH.of(LocalDate.of(2026, 5, 17)).label).isEqualTo("MONTH:2026-05")
-            assertThat(PeriodType.QUARTER.of(LocalDate.of(2026, 5, 17)).label).isEqualTo("QUARTER:2026-Q2")
             assertThat(PeriodType.YEAR.of(LocalDate.of(2026, 5, 17)).label).isEqualTo("YEAR:2026")
+            listOf(2 to 1, 5 to 2, 8 to 3, 11 to 4).forEach { (month, quarter) ->
+                assertThat(PeriodType.QUARTER.of(LocalDate.of(2026, month, 1)).label)
+                    .isEqualTo("QUARTER:2026-Q$quarter")
+            }
         }
 
         @Test
@@ -109,6 +112,36 @@ class ClosedPeriodTest {
 
             assertThat(b.contentHash()).isEqualTo(a.contentHash())
             assertThat(different.contentHash()).isNotEqualTo(a.contentHash())
+        }
+
+        @Test
+        fun `canonical json separates multiple sorted lines and preserves both totals`() {
+            val period = PeriodType.MONTH.of(LocalDate.of(2026, 5, 1))
+            val balance = balancedTb(period)
+
+            assertThat(balance.canonicalJson()).isEqualTo(
+                """{"period":"MONTH:2026-05","from":"2026-05-01","to":"2026-05-31",""" +
+                    """"totalDebit":"1000","totalCredit":"1000","lines":[""" +
+                    """{"code":"1100","type":"ASSET","currency":"CZK","debit":"1000","credit":"0"},""" +
+                    """{"code":"2100","type":"ASSET","currency":"CZK","debit":"0","credit":"1000"}]}""",
+            )
+            assertThat(balance.totalDebit).isEqualByComparingTo("1000")
+            assertThat(balance.totalCredit).isEqualByComparingTo("1000")
+        }
+
+        @Test
+        fun `canonical json uses currency as the tie-breaker within one account`() {
+            val period = PeriodType.MONTH.of(LocalDate.of(2026, 5, 1))
+            val czk = line("1100", "1", "0", "CZK")
+            val usd = line("1100", "0", "2", "USD")
+            val forward = PeriodTrialBalance(period, listOf(czk, usd))
+            val reversed = PeriodTrialBalance(period, listOf(usd, czk))
+
+            assertThat(forward.canonicalJson()).contains(
+                """"currency":"CZK","debit":"1","credit":"0"},""" +
+                    """{"code":"1100","type":"ASSET","currency":"USD"""",
+            )
+            assertThat(forward.contentHash()).isEqualTo(reversed.contentHash())
         }
 
         @Test

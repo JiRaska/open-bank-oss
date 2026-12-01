@@ -9,7 +9,7 @@ metadata:
     app.kubernetes.io/name: case-coordinator-agent
     app.kubernetes.io/part-of: platform
   annotations:
-    openbank.tech/policy-checksum: "f0ad133b499f1d27"
+    openbank.tech/policy-checksum: "52802b88da085881"
 data:
   agents.rego: |
     # SPDX-License-Identifier: Apache-2.0
@@ -42,9 +42,29 @@ data:
     # AI_AGENT is prefixed "agent:" (AuthorizeInterceptor.principalType()'s own convention, e.g.
     # "agent:onboarding" per its test). trim_prefix is a no-op when the prefix isn't present, so
     # this normalises both callers to the bare charter id without needing two lookup rules.
+    #
+    # A charter with `enabled: false` is NOT returned here, so a disabled agent has no charter on
+    # every path that derives a grant from it: the plain-pattern MCP allowlist, the {tier, resources}
+    # object grants, the REST bridge (rest.rego delegates to `allow` below) and any later rule built
+    # on `charter`. agents.yaml documents `enabled: false` as the per-agent halt; before this guard
+    # no rule read the field, so a disabled charter kept every grant live (draft.ticket answered
+    # allow for card-scheme-bulletin-agent). An ABSENT `enabled` key means enabled -- eight
+    # charters omit it -- so only an explicit `false` disables. Written as `not a.enabled == false`
+    # (not object.get) so gen-agents-opa-data.py's static pass sees the `a.enabled` dereference and
+    # keeps the field in the served projection; its differential proof fails the write if it ever
+    # did not.
     charter contains a if {
     	some a in data.agents.agents
     	a.id == trim_prefix(input.agent, "agent:")
+    	not a.enabled == false
+    }
+
+    # The caller names a chartered agent whose charter is switched off. Used for the decision
+    # reason and as an explicit veto in `allow`, independent of `charter` excluding it.
+    charter_disabled if {
+    	some a in data.agents.agents
+    	a.id == trim_prefix(input.agent, "agent:")
+    	a.enabled == false
     }
 
     # The hard-forbidden tier is forbidden for ALL agents, regardless of charter (agents.yaml: tool_tiers.deny).
@@ -262,6 +282,7 @@ data:
     # The decision. Allow only when nothing forbids AND the charter permits AND skill is in scope.
     # ---------------------------------------------------------------------------------------
     allow if {
+    	not charter_disabled
     	not hard_denied
     	not charter_denied
     	charter_allowed
@@ -303,7 +324,9 @@ data:
     	"reason": reason,
     }
 
-    reason := "hard-denied tool tier" if hard_denied
+    reason := "agent charter disabled" if charter_disabled
+
+    else := "hard-denied tool tier" if hard_denied
 
     else := "denied by charter tier/resource grant" if tier_resource_charter_denied
 
@@ -336,7 +359,7 @@ data:
     # MCP and REST decision is unchanged before it writes.
     #
     # Derived paths (read out of the .rego sources, never listed by hand):
-    #   data.agents.agents  (each element projected to: data_scope.public_web.hosts, id, skills, tools.allow, tools.deny)
+    #   data.agents.agents  (each element projected to: data_scope.public_web.hosts, enabled, id, skills, tools.allow, tools.deny)
     #   data.agents.tool_tiers.deny
     #   data.agents.tool_tiers.read
     #   data.agents.tool_tiers.write_proposal
@@ -505,6 +528,7 @@ data:
         - '*.write'
         - secrets.read.raw
     - id: card-scheme-bulletin-agent
+      enabled: false
       data_scope: {}
       tools:
         allow:
@@ -522,25 +546,13 @@ data:
           resources:
           - '*'
     - id: regulatory-obligations-watcher
-      data_scope:
-        public_web:
-          hosts:
-          - eur-lex.europa.eu
-          - uoou.gov.cz
-          - www.cnb.cz
-          - www.eba.europa.eu
-          - www.fau.gov.cz
-          - www.financnisprava.gov.cz
-          - www.gsft.cz
-          - www.zakonyprolidi.cz
+      enabled: false
+      data_scope: {}
       tools:
         allow:
         - tier: read
           resources:
           - read.governance
-        - tier: read
-          resources:
-          - read.public_web
         - tier: write_proposal
           resources:
           - draft.ticket
@@ -552,6 +564,7 @@ data:
           resources:
           - '*'
     - id: card-dispute-evidence-agent
+      enabled: false
       data_scope: {}
       tools:
         allow:
@@ -569,6 +582,7 @@ data:
           resources:
           - '*'
     - id: treasury-dealing-assistant
+      enabled: false
       data_scope: {}
       tools:
         allow:
@@ -594,6 +608,7 @@ data:
         - gh.pr.*
         - secrets.read.raw
     - id: finops-agent
+      enabled: true
       data_scope: {}
       tools:
         allow:
@@ -615,6 +630,7 @@ data:
           resources:
           - '*'
     - id: devops-agent
+      enabled: true
       data_scope: {}
       tools:
         allow:
@@ -636,6 +652,7 @@ data:
           resources:
           - '*'
     - id: control-liveness-sentinel
+      enabled: true
       data_scope: {}
       tools:
         allow:
@@ -654,6 +671,7 @@ data:
           resources:
           - '*'
     - id: governance-auditor
+      enabled: true
       data_scope: {}
       tools:
         allow:
@@ -673,6 +691,7 @@ data:
           resources:
           - '*'
     - id: release-steward
+      enabled: true
       data_scope: {}
       tools:
         allow:
@@ -691,6 +710,7 @@ data:
           resources:
           - '*'
     - id: docs-truth-agent
+      enabled: true
       data_scope: {}
       tools:
         allow:
@@ -708,6 +728,7 @@ data:
           resources:
           - '*'
     - id: authz-policy-auditor
+      enabled: true
       data_scope: {}
       tools:
         allow:
@@ -725,6 +746,7 @@ data:
           resources:
           - '*'
     - id: flaky-test-hunter
+      enabled: true
       data_scope: {}
       tools:
         allow:
@@ -736,7 +758,6 @@ data:
           - github-pr
           base_refs:
           - main
-          - qualification/flaky-test-hunter
         deny:
         - tier: write
           resources:
@@ -745,6 +766,7 @@ data:
           resources:
           - '*'
     - id: case-coordinator
+      enabled: true
       data_scope: {}
       tools:
         allow:
@@ -768,6 +790,7 @@ data:
           - gh.pr.*
           - secrets.*
     - id: kyb-analyst
+      enabled: false
       data_scope: {}
       tools:
         allow:
@@ -786,6 +809,7 @@ data:
           resources:
           - '*'
     - id: business-copilot
+      enabled: false
       data_scope: {}
       tools:
         allow:

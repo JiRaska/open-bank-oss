@@ -1,4 +1,4 @@
-FROM kong:3.9.4@sha256:ad6cc0c8cca5b66b3cdab3bde7bc7ca973d4d820dd2c6651a7e3042f5428a76a
+FROM kong:3.9.5@sha256:e9b87ddd0e6087792586e2cbba5ce91eadcbdd3d3673249aa4606f7207408c0d
 
 COPY docker/kong/kong.yml /etc/kong/kong.yml
 USER kong

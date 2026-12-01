@@ -82,6 +82,8 @@ jobs:
               "openbank-card-processing-service",
               "openbank-card-issuance-service",
               "openbank-treasury-service",
+              "openbank-clearing-service",
+              "openbank-swift-service",
           ]
           override = (os.environ.get("OVERRIDE") or "").split()
           services = override or list(DECLARED)
@@ -198,8 +200,8 @@ jobs:
       # Official Grafana GHCR linux/amd64 manifest for k6 v0.54.0. A version tag alone is
       # mutable; the digest is the executable supply-chain identity.
       K6_IMAGE: ghcr.io/grafana/k6:0.54.0@sha256:32000aaa40b848add83425ed7cc77535c343ca473498b0bd29464d00fdca6c79
-      # The same image the Quarkus Kafka dev-service would pull, pinned by its index digest.
-      KAFKA_IMAGE: docker.io/apache/kafka-native:4.2.0@sha256:777f2dddec6970003f1f27922a8c317d87140567b0537e801d35669ad9a81faf
+      # JVM image: the native 4.2.0 build segfaulted in GraalVM Pwd.getpwuid before k6 ran.
+      KAFKA_IMAGE: docker.io/apache/kafka:4.2.0@sha256:9516fb7634bad307d17c33b589fde9023003b0cb761374f500002b980a3149b9
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -278,9 +280,8 @@ jobs:
           # accepted-then-dropped (`Bootstrap broker localhost:9092 disconnected`,
           # EOFException on channelId=-1) — which is exactly how the messaging readiness
           # check stayed DOWN for the whole boot window and killed the ledger lane on run
-          # 44327844740 (#16804). The image is GraalVM-native and ships no CLI scripts, so
-          # the readiness signal is the broker's own startup log line (stable across the
-          # apache/kafka and apache/kafka-native images), never a bare TCP connect.
+          # 44327844740 (#16804). The readiness signal is the broker's own startup log
+          # line, never a bare TCP connect.
           KAFKA_UP=0
           for _ in $(seq 1 60); do
             docker logs perf-kafka 2>&1 | grep -q "Kafka Server started" && { KAFKA_UP=1; break; }
@@ -314,6 +315,7 @@ jobs:
           done < <(grep -rhoE '"openbank\.[a-z-]+\.worker\.enabled"' "${SERVICE}/src/main" | tr -d '"' | sort -u || true)
           echo "==> [${SERVICE}] boot overrides: ${EXTRA_PROPS[*]}"
           ./gradlew ":${SERVICE}:quarkusDev" \
+            --init-script .github/scripts/perf-maven-central-mirror.gradle \
             -Dquarkus.datasource.jdbc.url="jdbc:postgresql://localhost:5432/${DB}" \
             -Dquarkus.datasource.reactive.url="postgresql://localhost:5432/${DB}" \
             -Dquarkus.datasource.username=openbank \
@@ -565,6 +567,7 @@ jobs:
 
           echo "==> [${SERVICE}] starting quarkusDev on port ${PORT} with oidc ENABLED"
           ./gradlew ":${SERVICE}:quarkusDev" \
+            --init-script .github/scripts/perf-maven-central-mirror.gradle \
             -Dquarkus.datasource.jdbc.url="jdbc:postgresql://localhost:5432/${DB}" \
             -Dquarkus.datasource.reactive.url="postgresql://localhost:5432/${DB}" \
             -Dquarkus.datasource.username=openbank \

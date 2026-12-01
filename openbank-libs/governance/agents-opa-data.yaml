@@ -10,7 +10,7 @@
 # MCP and REST decision is unchanged before it writes.
 #
 # Derived paths (read out of the .rego sources, never listed by hand):
-#   data.agents.agents  (each element projected to: data_scope.public_web.hosts, id, skills, tools.allow, tools.deny)
+#   data.agents.agents  (each element projected to: data_scope.public_web.hosts, enabled, id, skills, tools.allow, tools.deny)
 #   data.agents.tool_tiers.deny
 #   data.agents.tool_tiers.read
 #   data.agents.tool_tiers.write_proposal
@@ -179,6 +179,7 @@ agents:
     - '*.write'
     - secrets.read.raw
 - id: card-scheme-bulletin-agent
+  enabled: false
   data_scope: {}
   tools:
     allow:
@@ -196,25 +197,13 @@ agents:
       resources:
       - '*'
 - id: regulatory-obligations-watcher
-  data_scope:
-    public_web:
-      hosts:
-      - eur-lex.europa.eu
-      - uoou.gov.cz
-      - www.cnb.cz
-      - www.eba.europa.eu
-      - www.fau.gov.cz
-      - www.financnisprava.gov.cz
-      - www.gsft.cz
-      - www.zakonyprolidi.cz
+  enabled: false
+  data_scope: {}
   tools:
     allow:
     - tier: read
       resources:
       - read.governance
-    - tier: read
-      resources:
-      - read.public_web
     - tier: write_proposal
       resources:
       - draft.ticket
@@ -226,6 +215,7 @@ agents:
       resources:
       - '*'
 - id: card-dispute-evidence-agent
+  enabled: false
   data_scope: {}
   tools:
     allow:
@@ -243,6 +233,7 @@ agents:
       resources:
       - '*'
 - id: treasury-dealing-assistant
+  enabled: false
   data_scope: {}
   tools:
     allow:
@@ -268,6 +259,7 @@ agents:
     - gh.pr.*
     - secrets.read.raw
 - id: finops-agent
+  enabled: true
   data_scope: {}
   tools:
     allow:
@@ -289,6 +281,7 @@ agents:
       resources:
       - '*'
 - id: devops-agent
+  enabled: true
   data_scope: {}
   tools:
     allow:
@@ -310,6 +303,7 @@ agents:
       resources:
       - '*'
 - id: control-liveness-sentinel
+  enabled: true
   data_scope: {}
   tools:
     allow:
@@ -328,6 +322,7 @@ agents:
       resources:
       - '*'
 - id: governance-auditor
+  enabled: true
   data_scope: {}
   tools:
     allow:
@@ -347,6 +342,7 @@ agents:
       resources:
       - '*'
 - id: release-steward
+  enabled: true
   data_scope: {}
   tools:
     allow:
@@ -365,6 +361,7 @@ agents:
       resources:
       - '*'
 - id: docs-truth-agent
+  enabled: true
   data_scope: {}
   tools:
     allow:
@@ -382,6 +379,7 @@ agents:
       resources:
       - '*'
 - id: authz-policy-auditor
+  enabled: true
   data_scope: {}
   tools:
     allow:
@@ -399,6 +397,7 @@ agents:
       resources:
       - '*'
 - id: flaky-test-hunter
+  enabled: true
   data_scope: {}
   tools:
     allow:
@@ -410,7 +409,6 @@ agents:
       - github-pr
       base_refs:
       - main
-      - qualification/flaky-test-hunter
     deny:
     - tier: write
       resources:
@@ -419,6 +417,7 @@ agents:
       resources:
       - '*'
 - id: case-coordinator
+  enabled: true
   data_scope: {}
   tools:
     allow:
@@ -442,6 +441,7 @@ agents:
       - gh.pr.*
       - secrets.*
 - id: kyb-analyst
+  enabled: false
   data_scope: {}
   tools:
     allow:
@@ -460,6 +460,7 @@ agents:
       resources:
       - '*'
 - id: business-copilot
+  enabled: false
   data_scope: {}
   tools:
     allow:

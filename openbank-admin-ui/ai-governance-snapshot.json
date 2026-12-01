@@ -177,10 +177,10 @@
       "Hash-chain (record_hash/prev_hash, V5)",
       "Externally-signed anchors (V6; AWS KMS signer configured in sandbox)",
       "Bounded source pilot completed with model-backed diagnoses and a persisted ticket proposal (dated evidence, 2026-11-10)",
-      "Human agent-PR merge independently verified in the merge store, outbox and separate audit store"
+      "Human agent-PR merge independently verified in the merge store, outbox and separate audit store",
+      "First live policy-allowed mechanical repair PR #17543 from the deployed bounded writer, against the seeded qualification/flaky-test-hunter branch; human merge and audit evidence recorded 2026-11-29"
     ],
     "planned": [
-      "First live policy-allowed mechanical repair PR from the deployed bounded writer, against the seeded qualification/flaky-test-hunter branch (ADR-0031 D9 amendment 2026-11-14; the only eligible repair is gate-blocked on main)",
       "By-actor live query endpoint (audit-service)",
       "Independently attested runtime evidence of KMS-signed anchors",
       "ai_attribution populated in evidence bundle",
@@ -190,7 +190,7 @@
   "facts": {
     "agentCharters": {
       "source": "openbank-libs/governance/agents.yaml",
-      "sha256": "c4f7e4cbbfc3b07f",
+      "sha256": "321ea37d15fca84c",
       "count": 23,
       "ids": [
         "compliance-officer",
@@ -230,12 +230,12 @@
     },
     "promptRegistryCoverage": {
       "source": "openbank-libs/governance/prompts/registry.yaml",
-      "sha256": "ea9dd2dccd251100",
+      "sha256": "28d88f1e5a5575b3",
       "counts": {
         "external": 2,
         "not-applicable": 2,
-        "pending": 6,
-        "registered": 13
+        "pending": 7,
+        "registered": 12
       },
       "idsByStatus": {
         "external": [
@@ -250,6 +250,7 @@
           "product-author",
           "card-scheme-bulletin-agent",
           "card-dispute-evidence-agent",
+          "regulatory-obligations-watcher",
           "treasury-dealing-assistant",
           "kyb-analyst",
           "business-copilot"
@@ -260,7 +261,6 @@
           "customer-copilot",
           "devops-agent",
           "control-liveness-sentinel",
-          "regulatory-obligations-watcher",
           "finops-agent",
           "governance-auditor",
           "release-steward",
@@ -299,9 +299,7 @@
         "ledger-domain-engineer": [],
         "card-scheme-bulletin-agent": [],
         "card-dispute-evidence-agent": [],
-        "regulatory-obligations-watcher": [
-          "system.v1"
-        ],
+        "regulatory-obligations-watcher": [],
         "treasury-dealing-assistant": [],
         "mcp-anonymous": [],
         "ap2-anonymous": [],
@@ -343,7 +341,6 @@
         "control-liveness-sentinel",
         "customer-copilot",
         "devops-agent",
-        "regulatory-obligations-watcher",
         "ui-assistant"
       ],
       "recordedCharters": [
@@ -362,9 +359,7 @@
         "governance-auditor",
         "release-steward"
       ],
-      "missingRecordingCharters": [
-        "regulatory-obligations-watcher"
-      ]
+      "missingRecordingCharters": []
     },
     "registryPromptLoaders": {
       "services": [
@@ -440,13 +435,6 @@
           "buildFile": "openbank-governance-auditor/build.gradle.kts"
         },
         {
-          "module": "openbank-regulatory-obligations-watcher",
-          "charters": [
-            "regulatory-obligations-watcher"
-          ],
-          "buildFile": "openbank-regulatory-obligations-watcher/build.gradle.kts"
-        },
-        {
           "module": "openbank-release-steward",
           "charters": [
             "release-steward"
@@ -454,7 +442,7 @@
           "buildFile": "openbank-release-steward/build.gradle.kts"
         }
       ],
-      "serviceCount": 12,
+      "serviceCount": 11,
       "registeredChartersLoadedFromRegistry": [
         "authz-policy-auditor",
         "case-coordinator",
@@ -466,7 +454,6 @@
         "finops-agent",
         "flaky-test-hunter",
         "governance-auditor",
-        "regulatory-obligations-watcher",
         "release-steward",
         "ui-assistant"
       ],
@@ -479,7 +466,7 @@
     "provenance": {
       "curated": {
         "source": "openbank-libs/governance/ai-rollout.yaml",
-        "sha256": "5d6a55459c5f3b3e"
+        "sha256": "77306043f1365080"
       },
       "generatedBy": ".github/scripts/gen-ai-governance-snapshot.py"
     }

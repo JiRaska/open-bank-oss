@@ -14,6 +14,7 @@
   },
   "enabled": true,
   "sslRequired": "external",
+  "defaultSignatureAlgorithm": "ES256",
   "registrationAllowed": false,
   "loginWithEmailAllowed": true,
   "duplicateEmailsAllowed": false,
@@ -1394,6 +1395,76 @@
       "secret": "__PENSION_CLIENT_SECRET__"
     },
     {
+      "clientId": "openbank-keycloak-mcp",
+      "fullScopeAllowed": false,
+      "name": "OpenBank Keycloak MCP connect",
+      "description": "ADR-0385 D3: M2M identity of the customers-realm withheld-code authenticator at sca-service. ROLE_API only; OPA admits it to scaChallenge.initiate/consume alone and sca-service scopes it to MCP_CLIENT_CONNECT.",
+      "enabled": true,
+      "publicClient": false,
+      "standardFlowEnabled": false,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": true,
+      "protocol": "openid-connect",
+      "bearerOnly": false,
+      "defaultClientScopes": [
+        "basic",
+        "profile",
+        "roles"
+      ],
+      "secret": "__KEYCLOAK_MCP_CLIENT_SECRET__"
+    },
+    {
+      "clientId": "openbank-mcp-read-issuer",
+      "fullScopeAllowed": false,
+      "name": "OpenBank MCP read issuer",
+      "description": "Service identity for the Keycloak read grant to request one balance-read permit from delegation-service.",
+      "enabled": false,
+      "publicClient": false,
+      "standardFlowEnabled": false,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": true,
+      "protocol": "openid-connect",
+      "bearerOnly": false,
+      "clientAuthenticatorType": "client-secret",
+      "defaultClientScopes": [
+        "basic",
+        "profile",
+        "roles"
+      ],
+      "optionalClientScopes": [],
+      "attributes": {
+        "use.refresh.tokens.for.client.credentials.grant": "false"
+      },
+      "secret": "__MCP_READ_ISSUER_CLIENT_SECRET__"
+    },
+    {
+      "clientId": "openbank-balance-mcp-reader",
+      "fullScopeAllowed": false,
+      "name": "OpenBank Balance MCP reader",
+      "description": "Service identity for balance-service to recheck a live MCP grant in delegation-service.",
+      "enabled": false,
+      "publicClient": false,
+      "standardFlowEnabled": false,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": true,
+      "protocol": "openid-connect",
+      "bearerOnly": false,
+      "clientAuthenticatorType": "client-secret",
+      "defaultClientScopes": [
+        "basic",
+        "profile",
+        "roles"
+      ],
+      "optionalClientScopes": [],
+      "attributes": {
+        "use.refresh.tokens.for.client.credentials.grant": "false"
+      },
+      "secret": "__BALANCE_MCP_READER_CLIENT_SECRET__"
+    },
+    {
       "clientId": "openbank-pension-fund",
       "fullScopeAllowed": false,
       "name": "OpenBank Pension Fund Service",
@@ -1898,6 +1969,7 @@
     },
     {
       "clientId": "openbank-glitchtip",
+      "attributes": {"id.token.signed.response.alg": "RS256"},
       "fullScopeAllowed": false,
       "name": "GlitchTip (mobile crash sink SSO)",
       "enabled": true,
@@ -1954,6 +2026,7 @@
     },
     {
       "clientId": "goalert",
+      "attributes": {"id.token.signed.response.alg": "RS256"},
       "fullScopeAllowed": false,
       "name": "GoAlert (SSO)",
       "enabled": true,
@@ -2014,11 +2087,14 @@
       "redirectUris": ["http://localhost:8200/ui/vault/auth/oidc/oidc/callback", "http://localhost:8250/oidc/callback"],
       "webOrigins": ["http://localhost:8200"],
       "defaultClientScopes": ["profile", "email", "roles", "acr"],
-      "attributes": { "minimum.acr.value": "mfa" },
+      "attributes": { "minimum.acr.value": "mfa", "id.token.signed.response.alg": "RS256" },
       "authenticationFlowBindingOverrides": { "browser": "d735dbf2-1d7b-4ee2-8374-d682069e994a" }
     }
   ],
   "scopeMappings": [
+    { "client": "openbank-keycloak-mcp", "roles": ["ROLE_API"] },
+    { "client": "openbank-mcp-read-issuer", "roles": ["ROLE_API"] },
+    { "client": "openbank-balance-mcp-reader", "roles": ["ROLE_API"] },
     { "client": "openbank-synthetic-transfer-verifier", "roles": ["ROLE_ADMIN", "ROLE_MERGE_RECORDER", "ROLE_OPERATOR", "ROLE_VIEWER", "ROLE_MARKETING", "ROLE_API", "ROLE_PENSION_LEGAL_COUNSEL", "ROLE_PENSION_PRODUCT_OWNER", "ROLE_KYC", "ROLE_KYC_OPENER", "ROLE_KYC_REVIEWER", "ROLE_COMPLIANCE", "ROLE_AUDITOR", "ROLE_DPO", "ROLE_SUPERVISOR", "ROLE_PAYMENTS", "ROLE_CREDIT_RISK", "ROLE_LENDING_OFFICER", "ROLE_COMMS_EDITOR", "ROLE_COMMS_APPROVER", "PENSION_LEGAL_APPROVER", "PENSION_PRODUCT_OWNER", "ROLE_RISK", "ROLE_FINANCE", "ROLE_TREASURY_DEALER", "ROLE_TREASURY_APPROVER", "ROLE_TREASURY_SENIOR_APPROVER", "ROLE_DEMO", "ROLE_TREASURY_BACK_OFFICE", "ROLE_TREASURY_REFERENCE_EDITOR"] },
     { "client": "admin-cli", "roles": ["ROLE_ADMIN", "ROLE_MERGE_RECORDER", "ROLE_OPERATOR", "ROLE_VIEWER", "ROLE_MARKETING", "ROLE_API", "ROLE_PENSION_LEGAL_COUNSEL", "ROLE_PENSION_PRODUCT_OWNER", "ROLE_KYC", "ROLE_KYC_OPENER", "ROLE_KYC_REVIEWER", "ROLE_COMPLIANCE", "ROLE_AUDITOR", "ROLE_DPO", "ROLE_SUPERVISOR", "ROLE_PAYMENTS", "ROLE_CREDIT_RISK", "ROLE_LENDING_OFFICER", "ROLE_COMMS_EDITOR", "ROLE_COMMS_APPROVER", "PENSION_LEGAL_APPROVER", "PENSION_PRODUCT_OWNER", "ROLE_RISK", "ROLE_FINANCE", "ROLE_TREASURY_DEALER", "ROLE_TREASURY_APPROVER", "ROLE_TREASURY_SENIOR_APPROVER", "ROLE_DEMO", "ROLE_TREASURY_BACK_OFFICE", "ROLE_TREASURY_REFERENCE_EDITOR"] },
     { "client": "openbank-admin-ui", "roles": ["ROLE_ADMIN", "ROLE_MERGE_RECORDER", "ROLE_OPERATOR", "ROLE_VIEWER", "ROLE_MARKETING", "ROLE_API", "ROLE_PENSION_LEGAL_COUNSEL", "ROLE_PENSION_PRODUCT_OWNER", "ROLE_KYC", "ROLE_KYC_OPENER", "ROLE_KYC_REVIEWER", "ROLE_COMPLIANCE", "ROLE_AUDITOR", "ROLE_DPO", "ROLE_SUPERVISOR", "ROLE_PAYMENTS", "ROLE_CREDIT_RISK", "ROLE_LENDING_OFFICER", "ROLE_COMMS_EDITOR", "ROLE_COMMS_APPROVER", "PENSION_LEGAL_APPROVER", "PENSION_PRODUCT_OWNER", "ROLE_RISK", "ROLE_FINANCE", "ROLE_TREASURY_DEALER", "ROLE_TREASURY_APPROVER", "ROLE_TREASURY_SENIOR_APPROVER", "ROLE_DEMO", "ROLE_TREASURY_BACK_OFFICE", "ROLE_TREASURY_REFERENCE_EDITOR"] },
@@ -2380,6 +2456,30 @@
       ]
     },
     {
+      "username": "service-account-openbank-keycloak-mcp",
+      "enabled": true,
+      "serviceAccountClientId": "openbank-keycloak-mcp",
+      "realmRoles": [
+        "ROLE_API"
+      ]
+    },
+    {
+      "username": "service-account-openbank-mcp-read-issuer",
+      "enabled": true,
+      "serviceAccountClientId": "openbank-mcp-read-issuer",
+      "realmRoles": [
+        "ROLE_API"
+      ]
+    },
+    {
+      "username": "service-account-openbank-balance-mcp-reader",
+      "enabled": true,
+      "serviceAccountClientId": "openbank-balance-mcp-reader",
+      "realmRoles": [
+        "ROLE_API"
+      ]
+    },
+    {
       "username": "service-account-openbank-pension-fund",
       "enabled": true,
       "serviceAccountClientId": "openbank-pension-fund",
@@ -2639,6 +2739,44 @@
     }
   ],
   "components": {
+    "org.keycloak.keys.KeyProvider": [
+      {
+        "name": "ecdsa-p256-token-signing",
+        "providerId": "ecdsa-generated",
+        "subComponents": {},
+        "config": {
+          "priority": ["200"],
+          "enabled": ["true"],
+          "active": ["true"],
+          "ecdsaEllipticCurveKey": ["P-256"],
+          "ecGenerateCertificate": ["true"]
+        }
+      },
+      {
+        "name": "rsa-generated",
+        "providerId": "rsa-generated",
+        "subComponents": {},
+        "config": {"priority": ["100"], "keySize": ["2048"], "algorithm": ["RS256"]}
+      },
+      {
+        "name": "rsa-enc-generated",
+        "providerId": "rsa-enc-generated",
+        "subComponents": {},
+        "config": {"priority": ["100"], "keySize": ["2048"], "algorithm": ["RSA-OAEP"]}
+      },
+      {
+        "name": "hmac-generated-hs512",
+        "providerId": "hmac-generated",
+        "subComponents": {},
+        "config": {"priority": ["100"], "algorithm": ["HS512"]}
+      },
+      {
+        "name": "aes-generated",
+        "providerId": "aes-generated",
+        "subComponents": {},
+        "config": {"priority": ["100"]}
+      }
+    ],
     "org.keycloak.userprofile.UserProfileProvider": [
       {
         "providerId": "declarative-user-profile",

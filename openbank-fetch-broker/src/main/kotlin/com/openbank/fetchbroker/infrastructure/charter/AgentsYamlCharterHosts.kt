@@ -54,12 +54,11 @@ class AgentsYamlCharterHosts(yaml: String?) : CharterHostsPort {
      * charter grant nothing here (ADR-0387 S4, regulatory-obligations-watcher). Exact names only:
      * the policy, not this re-check, interprets globs.
      */
-    private fun grantsPublicWeb(entry: JsonNode): Boolean =
-        if (entry.isTextual) {
-            entry.asText() == RESOURCE
-        } else {
-            entry.path("tier").asText() == TIER_READ && entry.path("resources").any { it.asText() == RESOURCE }
-        }
+    private fun grantsPublicWeb(entry: JsonNode): Boolean = if (entry.isTextual) {
+        entry.asText() == RESOURCE
+    } else {
+        entry.path("tier").asText() == TIER_READ && entry.path("resources").any { it.asText() == RESOURCE }
+    }
 
     private fun grants(hosts: JsonNode): Map<String, HostGrant> = hosts.mapNotNull { entry ->
         val host = HostAllowlist.normalise(if (entry.isTextual) entry.asText() else entry.path("host").asText(""))

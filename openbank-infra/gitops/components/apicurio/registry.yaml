@@ -66,6 +66,8 @@ spec:
               value: "true"
             - name: QUARKUS_OIDC_AUTH_SERVER_URL
               value: https://kc.open-bank.tech/realms/openbank
+            - name: QUARKUS_OIDC_TOKEN_SIGNATURE_ALGORITHM
+              value: ES256
             - name: QUARKUS_OIDC_CLIENT_ID
               value: apicurio-registry
             - name: REGISTRY_AUTH_ANONYMOUS_READ_ACCESS_ENABLED

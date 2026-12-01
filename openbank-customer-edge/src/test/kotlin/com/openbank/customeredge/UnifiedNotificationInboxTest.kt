@@ -336,6 +336,28 @@ class UnifiedNotificationInboxTest {
     }
 
     @Test
+    fun `party-scoped detail only exposes valid proposal IDs for MCP payment drafts`() {
+        val id = UUID.randomUUID()
+        val proposalId = UUID.randomUUID()
+        val upstream = mockk<UpstreamClient>()
+        val resource = resource(upstream)
+        for ((template, target, expected) in listOf(
+            Triple("MCP_PAYMENT_DRAFT", proposalId.toString(), proposalId.toString()),
+            Triple("MCP_PAYMENT_DRAFT", "1-2-3-4-5", null),
+            Triple("PAYMENT_APPROVAL", proposalId.toString(), null),
+        )) {
+            every {
+                upstream.get("http://notifications/api/v1/notifications/$id/self?partyId=$company", company.toString())
+            } returns Response.ok(
+                """{"id":"$id","partyId":"$company","template":"$template","proposalId":"$target"}""",
+            ).build()
+            val detail = resource.getNotification(id, company)
+            assertThat(detail.status).isEqualTo(200)
+            assertThat(mapper.readTree(detail.entity.toString()).get("proposalId")?.asText()).isEqualTo(expected)
+        }
+    }
+
+    @Test
     fun `foreign origin is refused before detail or mark read upstream calls`() {
         val upstream = mockk<UpstreamClient>()
         val resource = resource(upstream)
@@ -380,6 +402,13 @@ class UnifiedNotificationInboxTest {
         assertThat(schema.path("properties").path("items").path("items").path("required").map { it.asText() })
             .contains("id", "partyId", "createdAt")
         val itemProperties = schema.path("properties").path("items").path("items").path("properties")
+        val personalProperties = spec.path("components").path("schemas").path("PersonalNotificationSummary")
+            .path("properties")
+        val detailProperties = spec.path("paths").path("/notifications/{id}").path("get")
+            .path("responses").path("200").path("content").path("application/json").path("schema").path("properties")
+        for (properties in listOf(itemProperties, personalProperties, detailProperties)) {
+            assertThat(properties.path("proposalId").path("format").asText()).isEqualTo("uuid")
+        }
         for (field in listOf("sentAt", "readAt")) {
             assertThat(itemProperties.path(field).path("type").map { it.asText() }).contains("string", "null")
         }

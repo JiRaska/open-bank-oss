@@ -226,17 +226,22 @@ def generate(repo, output, env, extra_arguments=()):
         # Register our strict resolver before project evaluation so demand
         # configuration can select it. The graph plugin still captures the
         # resolved configurations and writes the snapshot after a successful build.
+        # Jandex 2.3.0's shared Banner mutates an unsynchronized ArrayList while
+        # projects apply the plugin. Two workers intermittently crash resolution
+        # with ArrayIndexOutOfBoundsException; keep this CI resolver serial.
         command = ['./gradlew', '--init-script', str(repo / '.github/scripts/dependency-resolution-strict.init.gradle'),
                    '--no-daemon', '--no-configuration-cache', '--configure-on-demand', '--stacktrace',
-                   '--max-workers=2', '-Dorg.gradle.jvmargs=-Xmx4g -XX:MaxMetaspaceSize=1g',
+                   '--max-workers=1', '-Dorg.gradle.jvmargs=-Xmx4g -XX:MaxMetaspaceSize=1g',
                    *extra_arguments, *tasks]
         started = time.monotonic()
         # The first process also warms build-logic and resolves the root project.
-        # Its successful hosted run took 135s; a cold run was killed at 180s
-        # while still resolving projects. Keep every shard bounded, but give
-        # only this extra-work shard measured cold-run headroom.
+        # Its last successful two-worker hosted run took 174s, while the first
+        # serial hosted attempt was killed at 240s after only seven projects.
+        # A complete local serial fleet took 633s and no later shard exceeded
+        # 123s. Keep every shard bounded and retain the shared 20-minute budget,
+        # but give the cold first shard 600s and the measured warm shards 300s.
         run_bounded(command, repo, child_env, shard / 'run.log',
-                    timeout=shard_timeout(deadline, time.monotonic(), 240 if i == 0 else 180))
+                    timeout=shard_timeout(deadline, time.monotonic(), 600 if i == 0 else 300))
         verify_coverage(coverage, projects, sha)
         snapshots = list(reports.glob('*.json'))
         if len(snapshots) != 1:

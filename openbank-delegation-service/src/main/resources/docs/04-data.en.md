@@ -80,24 +80,112 @@ The consumer is off until `OPENBANK_DELEGATION_PAYMENT_OUTCOME_CONSUMER_ENABLED=
 the channel does not exist. Switch-on order: this consumer, then the rail's reservation binding,
 then the edge stops confirming on the rail's 2xx.
 
-## MCP client grantees (ADR-0383 D3) — dormant
+## MCP client grantees (ADR-0383 D3)
 
-A grant names its grantee class in `grantee_type` (V34): `PARTY` (the default; every grant before
-V34) or `MCP_CLIENT`, a customer-admitted third-party MCP client.
+A grant records whether its recipient is a party (the default for older grants) or a registered
+assistant client. On the authorized grant list and detail routes, `granteeType` identifies that
+recipient and `granteeClientId` names the OAuth client for an assistant grant. Its
+`granteePartyId` is a compatibility UUID derived from the client identifier. Use the registered
+identifier to display the assistant. The read response omits the proof-key thumbprint and the
+connection binding.
 
-- An `MCP_CLIENT` grant records the client id (`grantee_client_id`, the token's `azp`) and the DPoP
-  key thumbprint (`grantee_key_thumbprint`, `cnf.jkt`) at grant time. Database CHECKs pin the shape:
-  both bindings present for `MCP_CLIENT`, both absent for `PARTY`. Its `grantee_party_id` is a
-  name-based (version 3) UUID derived from the client id, and a `PARTY` grant may never use that
-  shape.
-- Capabilities are an allow-list: the account reads (`ACCOUNT_READ_BALANCES`,
-  `ACCOUNT_READ_TRANSACTIONS`, `ACCOUNT_VIEW_DETAILS`, `ACCOUNT_DOWNLOAD_STATEMENTS`) and
-  `ACCOUNT_PROPOSE_PAYMENT`. Anything executing or managing is refused whatever the ceilings.
-- It is never accepted by a party. `accept()` refuses it; activation belongs to the future
-  SCA-bound connect flow in the bank app (ADR-0383 D1).
-- Lifecycle events carry optional `granteeType` (absent = `PARTY`) and `granteeClientId`
-  (AsyncAPI 1.7.0). Consumers must ignore a grant whose `granteeType` is not `PARTY`.
-- **Dormant today:** every write path refuses an `MCP_CLIENT` grant
-  (`400 MCP_CLIENT_GRANTEE_DORMANT`) and no lifecycle event can be built for one, because the
-  current consumers (account-service, card-issuance-service, context-service) know only parties.
-  The guard is lifted only after they skip non-PARTY grants.
+The OpenBank app activates grants for the accounts and capabilities the customer approves.
+A direct client is bound to its proof key. A hosted client is bound to the approved connection.
+The allowed capabilities cover account reads and payment drafts. Executing a payment requires
+separate customer approval in the bank app.
+
+The general party grant offer and acceptance paths remain reserved for party recipients. The
+ordinary party lifecycle publisher excludes assistant grants so its consumers cannot apply
+party rights to an assistant.
+
+- **Lookup for mcp-service:** `POST /api/v1/delegations/mcp-client/resolve` returns the ACTIVE
+  `MCP_CLIENT` grants for the triple (grantor, client id, DPoP key thumbprint). Only mcp-service's own
+  service-account may call it (OPA `delegation.mcp-client.resolve` plus an in-code client-id check).
+  The answer carries only grant id, resource type and id, capabilities and `validTo`; an empty list
+  is the refusal.
+
+The internal balance-read authorization component selects one active grant for the requested account
+and checks account ownership before recording the issuer proof claim. It returns the grant ID,
+account ID and validity deadline only after the first claim commits. The HTTP entry point requires the
+dedicated bank issuer service account. The issuer must independently verify the DPoP evidence, and
+the downstream balance route must enforce the account binding and current grant.
+
+The balance-service grant recheck is reserved to its dedicated reader identity. It re-reads the
+grant by ID and verifies the customer, MCP client, account, capability and current validity window
+before returning an empty success response.
+
+## `delegation_payment_proposals` (V38, ADR-0383 D6)
+
+Payment **proposals** made by a customer-connected MCP client under an ACTIVE `MCP_CLIENT` grant.
+A row moves no money. It holds the immutable instruction (operation type, debtor account, payee
+IBAN and name, amount, currency, reference), `payload_sha256` over its canonical form (domain tag,
+proposal id, party, every instruction field), the grant and client it was made under, and a
+one-way status: `PENDING → APPROVED | REJECTED | EXPIRED`, `APPROVED → EXECUTED | EXECUTION_FAILED`.
+A trigger pins the instruction columns and the state graph; DELETE raises. Proposals expire after
+24 h; at most 10 are open and 20 created per customer per 24 h. Lifecycle events go to
+`openbank.delegation.payment-proposal-events` (no payee IBAN, name or reference on the wire).
+
+The proposal store checks the payee IBAN's uppercase, unspaced form with
+`Iban.hasCanonicalShape` and retains that canonical value in the hashed instruction. The shape check
+does not validate the country, account structure or checksum. After customer approval, the
+customer edge submits the stored instruction through the usual payment initiation path, where
+the selected rail applies its own account validation.
+
+### Hosted MCP grants
+
+A hosted grant without a DPoP thumbprint is bound to the approved connection ID. Lookup uses the exact customer, client and connection. It does not return grants with a DPoP thumbprint. The dedicated read issuer must also prove current account ownership and commit a first-use read reference before receiving a permit.
+
+## Native MCP handoff
+
+Delegation stores the digest of a short-lived handoff and its guarded OAuth context. Claiming the handoff and registering the customer's pending Connect request commit in one transaction. The issuer attests the immutable selection before Customer Edge verifies the native passkey for that context. An issuer can consume the verified receipt only once. The existing SCA approval remains separate. Native handoff operations are disabled by default.
+
+### Customer proposal decisions
+
+V46 records a write-once origin at customer account selection. Customer Edge verifies the
+ADR-0331 provenance. A proposal inherits the origin from the selected account bound to its
+exact active grant and connection. The MCP caller cannot set or override it. A replay of
+the original selection keeps the original classification. Older or unlinked records without
+this evidence retain a null origin. Their stages appear separately in
+`openbank_mcp_customer_proposals_unclassified_total{stage}`. The existing boolean outbox
+envelope marks an event synthetic only when the stored origin is true.
+
+Delegation emits `openbank_mcp_customer_proposals_total{stage,client,synthetic}` after a
+committed create, deduplication, limit decision, approval, customer rejection or expiry.
+Replaying an idempotency key returns its receipt. An automatic grant closure never increases
+the customer rejection count. `openbank_mcp_customer_proposal_decision_seconds` measures
+time from creation to a customer's approval or rejection. The row and its outbox provide the
+durable record if a process stops between a commit and a metrics update.
+
+## Hosted MCP payment proposals
+
+The authenticated MCP service can create a PENDING draft for an active hosted connection only when its exact debtor-account grant permits payment proposals. Idempotent replays require live authorization. The customer still reviews and signs in the bank app.
+
+Own-account drafts store the destination account ID in the immutable instruction. The v2 hash binds both accounts and the proposal amount and currency. Creation and replay require a live proposal grant and current ownership of both accounts.
+
+MCP grant resolution can return the personal account type and, on a separate explicit lookup request, the IBAN and BBAN. Delegation reads Accounts only for an active grant with `ACCOUNT_VIEW_DETAILS` and verifies both the returned account ID and the owner. It validates the canonical IBAN before deriving BBAN. Invalid identifiers are omitted. A balance-only or proposal-only grant does not trigger this lookup.
+
+For bank-hosted ChatGPT and Claude connections, account selection accepts the payment proposal capability only when the OAuth request explicitly includes `mcp:payment:propose`. This also applies when the request is bound to a DPoP key.
+
+## Absolute hosted balance consent
+
+When explicitly enabled, the V2 issuer can activate a 90-day consent for either dedicated
+bank-hosted adapter after the same consumed SCA and verified account ownership checks.
+Delegation requires the dedicated scope in the approved request, its DPoP key and a selection
+containing only balance grants. The connection and its account grants commit with the same
+absolute deadline. The issuer reads back the activation and expiry timestamps in the
+`grantLifetime` receipt. Expired and revoked connections cannot attest an active family.
+Keep `DELEGATION_MCP_HOSTED_ABSOLUTE_LIFETIME_ENABLED` off until the independent bank
+credential issuer and rotation path are available.
+
+## Active customer MCP grants
+
+Every minute Delegation counts current `MCP_CLIENT` grants and distinct client apps.
+The count includes hosted and DPoP connections. Sharing two accounts with the same app
+counts as two grants and one client. Each grant must be active within its validity
+window and any linked connection must still be active.
+
+`openbank_delegation_mcp_active_grants{client}` groups approved short client IDs listed in
+`openbank.delegation.mcp-metric-clients`. All other IDs are grouped under `unlisted`.
+`openbank_delegation_mcp_connected_clients` counts distinct clients across the full set.
+Admin UI shows a measured zero after a successful count. An unavailable or stale
+`mcp-grant-projection` workflow leaves both figures unavailable.

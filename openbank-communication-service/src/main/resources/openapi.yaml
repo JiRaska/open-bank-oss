@@ -3,7 +3,8 @@ info:
   title: OpenBank Communication Service
   # v2 style writes require a base published version and reject stale publication (#12283).
   # v1 published-style reads remain available for existing consumers.
-  version: 2.0.0
+  # 2.0.0 -> 2.1.0 (ADR-0326 phase b): additive typed error responses; existing members remain.
+  version: 2.1.0
 paths:
   /api/v2/personas/{personaKey}/editor-state:
     get:
@@ -24,7 +25,7 @@ paths:
                 properties:
                   basePublishedVersion: {type: integer, minimum: 0}
                   published: {type: object, nullable: true}
-        "404": {description: Unknown persona}
+        "404": {$ref: '#/components/responses/CommunicationPersonaNotFound'}
   /api/v2/personas/{personaKey}/style-versions:
     post:
       summary: Draft a new style version for a persona (D3 lint runs before persistence)
@@ -47,32 +48,32 @@ paths:
                 signature: {type: string, nullable: true}
                 basePublishedVersion: {type: integer, minimum: 0, description: "Latest published or retired styleVersion observed by the editor; 0 before the first publication. Must still match when the draft is created."}
                 uiMessages: {type: object, additionalProperties: {type: string}}
-      responses: {"201": {description: Created with basePublishedVersion}, "400": {description: Rejected by lint or validation}, "409": {description: Draft base does not match the current publication generation; no draft is persisted}}
+      responses: {"201": {description: Created with basePublishedVersion}, "400": {description: Rejected by lint or validation}, "404": {$ref: '#/components/responses/CommunicationPersonaNotFound'}, "409": {$ref: '#/components/responses/CommunicationStyleConflict'}}
   /api/v2/personas/style-versions/{id}/submit:
     post:
       summary: DRAFT -> IN_REVIEW, the maker's declaration this is ready for a checker
       parameters: [{name: id, in: path, required: true, schema: {type: string, format: uuid}}]
-      responses: {"200": {description: Submitted}, "409": {description: Conflict}}
+      responses: {"200": {description: Submitted}, "404": {$ref: '#/components/responses/CommunicationStyleNotFound'}, "409": {$ref: '#/components/responses/CommunicationStyleConflict'}}
   /api/v2/personas/style-versions/{id}/publish:
     post:
       summary: Publish (four-eyes-gated, commstyle.publish; the draft's own maker is refused)
       parameters: [{name: id, in: path, required: true, schema: {type: string, format: uuid}}]
-      responses: {"200": {description: Published}, "202": {description: Paused pending a checker decision}, "409": {description: Draft base no longer matches the published style; current version remains published}}
+      responses: {"200": {description: Published}, "202": {description: Paused pending a checker decision}, "404": {$ref: '#/components/responses/CommunicationStylePublicationNotFound'}, "409": {$ref: '#/components/responses/CommunicationStyleConflict'}}
   /api/v2/personas/style-versions/{id}/retire:
     post:
       summary: Retire a still-published version without a replacement
       parameters: [{name: id, in: path, required: true, schema: {type: string, format: uuid}}]
-      responses: {"200": {description: Retired}, "409": {description: Conflict}}
+      responses: {"200": {description: Retired}, "404": {$ref: '#/components/responses/CommunicationStyleNotFound'}, "409": {$ref: '#/components/responses/CommunicationStyleConflict'}}
   /api/v1/personas/{personaKey}/published:
     get:
       summary: The composed, published style a consumer caches (D5)
       parameters: [{name: personaKey, in: path, required: true, schema: {type: string}}]
-      responses: {"200": {description: The published style}, "404": {description: No published version}}
+      responses: {"200": {description: The published style}, "404": {$ref: '#/components/responses/CommunicationPublishedStyleNotFound'}}
   /api/v2/personas/{personaKey}/published:
     get:
       summary: The composed, published style for v2 editors
       parameters: [{name: personaKey, in: path, required: true, schema: {type: string}}]
-      responses: {"200": {description: The published style}, "404": {description: No published version}}
+      responses: {"200": {description: The published style}, "404": {$ref: '#/components/responses/CommunicationPublishedStyleNotFound'}}
   /api/v1/communications/approvals:
     get:
       summary: Checker's pending four-eyes approval queue (ADR-0227 D2), oldest first
@@ -87,27 +88,27 @@ paths:
     post:
       summary: Draft a new playbook version (call script + approved answers) for a persona (D3 lint runs before persistence)
       parameters: [{name: personaKey, in: path, required: true, schema: {type: string}}]
-      responses: {"201": {description: Created}, "400": {description: Rejected by lint or validation}}
+      responses: {"201": {description: Created}, "400": {description: Rejected by lint or validation}, "404": {$ref: '#/components/responses/CommunicationPersonaNotFound'}}
   /api/v1/personas/playbook-versions/{id}/submit:
     post:
       summary: DRAFT -> IN_REVIEW, the maker's declaration this is ready for a checker
       parameters: [{name: id, in: path, required: true, schema: {type: string, format: uuid}}]
-      responses: {"200": {description: Submitted}, "409": {description: Conflict}}
+      responses: {"200": {description: Submitted}, "404": {$ref: '#/components/responses/CommunicationPlaybookNotFound'}, "409": {$ref: '#/components/responses/CommunicationPlaybookConflict'}}
   /api/v1/personas/playbook-versions/{id}/publish:
     post:
       summary: Publish (four-eyes-gated, commstyle.publish — same action as style; the draft's own maker is refused)
       parameters: [{name: id, in: path, required: true, schema: {type: string, format: uuid}}]
-      responses: {"200": {description: Published}, "202": {description: Paused pending a checker decision}, "409": {description: Conflict}}
+      responses: {"200": {description: Published}, "202": {description: Paused pending a checker decision}, "404": {$ref: '#/components/responses/CommunicationPlaybookNotFound'}, "409": {$ref: '#/components/responses/CommunicationPlaybookConflict'}}
   /api/v1/personas/playbook-versions/{id}/retire:
     post:
       summary: Retire a still-published playbook version without a replacement
       parameters: [{name: id, in: path, required: true, schema: {type: string, format: uuid}}]
-      responses: {"200": {description: Retired}, "409": {description: Conflict}}
+      responses: {"200": {description: Retired}, "404": {$ref: '#/components/responses/CommunicationPlaybookNotFound'}, "409": {$ref: '#/components/responses/CommunicationPlaybookConflict'}}
   /api/v1/personas/{personaKey}/playbook/published:
     get:
       summary: The composed, published playbook (call script + approved answers) a consumer caches (D5)
       parameters: [{name: personaKey, in: path, required: true, schema: {type: string}}]
-      responses: {"200": {description: The published playbook}, "404": {description: No published version}}
+      responses: {"200": {description: The published playbook}, "404": {$ref: '#/components/responses/CommunicationPublishedPlaybookNotFound'}}
   /api/v1/personas/{personaKey}/playbook/search:
     get:
       summary: Keyword retrieval over the persona's published approved answers (D2/D7 agent-assist)
@@ -115,18 +116,163 @@ paths:
         - {name: personaKey, in: path, required: true, schema: {type: string}}
         - {name: q, in: query, required: true, schema: {type: string}}
         - {name: limit, in: query, required: false, schema: {type: integer}}
-      responses: {"200": {description: Ranked hits, possibly empty}}
+      responses: {"200": {description: Ranked hits, possibly empty}, "404": {$ref: '#/components/responses/CommunicationPersonaNotFound'}}
   /api/v1/personas/{personaKey}/golden-set:
     post:
       summary: Create a golden-set entry (D4) — CRUD only, no replay/publish gate wired yet
       parameters: [{name: personaKey, in: path, required: true, schema: {type: string}}]
-      responses: {"201": {description: Created}, "400": {description: Validation failed}}
+      responses: {"201": {description: Created}, "400": {description: Validation failed}, "404": {$ref: '#/components/responses/CommunicationPersonaNotFound'}}
     get:
       summary: List a persona's golden-set entries
       parameters: [{name: personaKey, in: path, required: true, schema: {type: string}}]
-      responses: {"200": {description: Golden-set entries, possibly empty}}
+      responses: {"200": {description: Golden-set entries, possibly empty}, "404": {$ref: '#/components/responses/CommunicationPersonaNotFound'}}
   /api/v1/personas/golden-set/{id}:
     delete:
       summary: Delete a golden-set entry
       parameters: [{name: id, in: path, required: true, schema: {type: string, format: uuid}}]
-      responses: {"204": {description: Deleted}, "404": {description: No such entry}}
+      responses: {"204": {description: Deleted}, "404": {$ref: '#/components/responses/CommunicationGoldenSetEntryNotFound'}}
+components:
+  schemas:
+    CommunicationProblemDetail:
+      type: object
+      required: [error, type, title, status, detail, instance, code, correlationId, retryable, traceId, message, timestamp]
+      properties:
+        error: {type: string, minLength: 1}
+        type: {type: string, minLength: 1}
+        title: {type: string, minLength: 1}
+        status: {type: integer, format: int32}
+        detail: {type: string, minLength: 1}
+        instance: {type: string, minLength: 1}
+        code: {type: string, minLength: 1, maxLength: 64}
+        correlationId: {type: string, minLength: 1}
+        retryable: {type: boolean}
+        traceId: {type: string, minLength: 1}
+        message: {type: string, minLength: 1}
+        timestamp: {type: string, format: date-time}
+    CommunicationPersonaNotFound:
+      allOf:
+        - $ref: '#/components/schemas/CommunicationProblemDetail'
+        - type: object
+          properties:
+            status: {type: integer, enum: [404]}
+            code: {type: string, enum: [COMMUNICATION_PERSONA_NOT_FOUND]}
+    CommunicationStyleNotFound:
+      allOf:
+        - $ref: '#/components/schemas/CommunicationProblemDetail'
+        - type: object
+          properties:
+            status: {type: integer, enum: [404]}
+            code: {type: string, enum: [COMMUNICATION_STYLE_VERSION_NOT_FOUND]}
+    CommunicationStylePublicationNotFound:
+      allOf:
+        - $ref: '#/components/schemas/CommunicationProblemDetail'
+        - type: object
+          properties:
+            status: {type: integer, enum: [404]}
+            code: {type: string, enum: [COMMUNICATION_STYLE_VERSION_NOT_FOUND, COMMUNICATION_PERSONA_NOT_FOUND]}
+    CommunicationStyleConflict:
+      allOf:
+        - $ref: '#/components/schemas/CommunicationProblemDetail'
+        - type: object
+          properties:
+            status: {type: integer, enum: [409]}
+            code: {type: string, enum: [COMMUNICATION_STYLE_VERSION_CONFLICT]}
+    CommunicationPublishedStyleNotFound:
+      allOf:
+        - $ref: '#/components/schemas/CommunicationProblemDetail'
+        - type: object
+          properties:
+            status: {type: integer, enum: [404]}
+            code: {type: string, enum: [COMMUNICATION_PERSONA_NOT_FOUND, COMMUNICATION_STYLE_VERSION_NOT_FOUND]}
+    CommunicationPlaybookNotFound:
+      allOf:
+        - $ref: '#/components/schemas/CommunicationProblemDetail'
+        - type: object
+          properties:
+            status: {type: integer, enum: [404]}
+            code: {type: string, enum: [COMMUNICATION_PLAYBOOK_VERSION_NOT_FOUND]}
+    CommunicationPlaybookConflict:
+      allOf:
+        - $ref: '#/components/schemas/CommunicationProblemDetail'
+        - type: object
+          properties:
+            status: {type: integer, enum: [409]}
+            code: {type: string, enum: [COMMUNICATION_PLAYBOOK_VERSION_CONFLICT]}
+    CommunicationPublishedPlaybookNotFound:
+      allOf:
+        - $ref: '#/components/schemas/CommunicationProblemDetail'
+        - type: object
+          properties:
+            status: {type: integer, enum: [404]}
+            code: {type: string, enum: [COMMUNICATION_PERSONA_NOT_FOUND, COMMUNICATION_PLAYBOOK_VERSION_NOT_FOUND]}
+    CommunicationGoldenSetEntryNotFound:
+      allOf:
+        - $ref: '#/components/schemas/CommunicationProblemDetail'
+        - type: object
+          properties:
+            status: {type: integer, enum: [404]}
+            code: {type: string, enum: [COMMUNICATION_GOLDEN_SET_ENTRY_NOT_FOUND]}
+  responses:
+    CommunicationPersonaNotFound:
+      description: Unknown communication persona
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/CommunicationPersonaNotFound'}
+        application/problem+json:
+          schema: {$ref: '#/components/schemas/CommunicationPersonaNotFound'}
+    CommunicationStyleNotFound:
+      description: Unknown style version
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/CommunicationStyleNotFound'}
+        application/problem+json:
+          schema: {$ref: '#/components/schemas/CommunicationStyleNotFound'}
+    CommunicationStylePublicationNotFound:
+      description: Unknown style version, or its persona is missing after publication
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/CommunicationStylePublicationNotFound'}
+        application/problem+json:
+          schema: {$ref: '#/components/schemas/CommunicationStylePublicationNotFound'}
+    CommunicationStyleConflict:
+      description: Style version conflicts with its current state or publication generation
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/CommunicationStyleConflict'}
+        application/problem+json:
+          schema: {$ref: '#/components/schemas/CommunicationStyleConflict'}
+    CommunicationPublishedStyleNotFound:
+      description: Unknown persona or no published style version
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/CommunicationPublishedStyleNotFound'}
+        application/problem+json:
+          schema: {$ref: '#/components/schemas/CommunicationPublishedStyleNotFound'}
+    CommunicationPlaybookNotFound:
+      description: Unknown playbook version
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/CommunicationPlaybookNotFound'}
+        application/problem+json:
+          schema: {$ref: '#/components/schemas/CommunicationPlaybookNotFound'}
+    CommunicationPlaybookConflict:
+      description: Playbook version conflicts with its current state
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/CommunicationPlaybookConflict'}
+        application/problem+json:
+          schema: {$ref: '#/components/schemas/CommunicationPlaybookConflict'}
+    CommunicationPublishedPlaybookNotFound:
+      description: Unknown persona or no published playbook version
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/CommunicationPublishedPlaybookNotFound'}
+        application/problem+json:
+          schema: {$ref: '#/components/schemas/CommunicationPublishedPlaybookNotFound'}
+    CommunicationGoldenSetEntryNotFound:
+      description: Unknown golden-set entry
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/CommunicationGoldenSetEntryNotFound'}
+        application/problem+json:
+          schema: {$ref: '#/components/schemas/CommunicationGoldenSetEntryNotFound'}
