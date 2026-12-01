@@ -57,6 +57,15 @@ spec:
         - alert: TreasuryNostroBreaksAged
           expr: max(openbank_treasury_nostro_breaks_aged) > 0
           for: 2h
+          # A rollout replaces the pod, and the new pod reads NaN until its first hourly sweep
+          # (see above). `max` skips NaN only while another pod still reports a number, so once the
+          # old pod is gone the aggregate is NaN, `NaN > 0` is false, and a firing alert RESOLVES
+          # and has to sit through `for: 2h` again. Measured 2026-12-01 over 7d: the gauge read 3
+          # on every pod the whole week (three breaks, unchanged), yet the alert had 17 firing
+          # gaps of ~2h, one per rollout, and AlertRuleFlapping fired on it. keep_firing_for holds
+          # the alert across that unmeasured window; a real clearance (the gauge reads 0) still
+          # resolves it after the same 3h.
+          keep_firing_for: 3h
           labels:
             severity: warning
           annotations:

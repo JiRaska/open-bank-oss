@@ -414,14 +414,14 @@ jobs:
             echo "::warning::Could not initialize retry decision evidence; retry verdicts remain authoritative."
           fi
           failed=0
-          while IFS=$'\t' read -r run_id run_url conclusion run_event; do
+          while IFS=$'\t' read -r run_id run_url conclusion run_event superseded_by; do
             echo "::group::Classify ${run_url}"
             if ! RUN_ID="${run_id}" RUN_URL="${run_url}" CONCLUSION="${conclusion}" RUN_EVENT="${run_event}" \
-                 bash .github/scripts/spot-kill-retry.sh; then
+                 SUPERSEDED_BY="${superseded_by}" bash .github/scripts/spot-kill-retry.sh; then
               failed=1
             fi
             echo "::endgroup::"
-          done < <(jq -r '.[] | [.run_id, .run_url, .conclusion, .event] | @tsv' <<< "${RETRY_CANDIDATES}")
+          done < <(jq -r '.[] | [.run_id, .run_url, .conclusion, .event, (.superseded_by // "")] | @tsv' <<< "${RETRY_CANDIDATES}")
           exit "${failed}"
 
       - name: Retain retry decisions

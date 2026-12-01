@@ -6,6 +6,7 @@ package com.openbank.campaign.infrastructure.rest
 
 import com.openbank.libs.authz.Authorize
 import com.openbank.libs.contact.ContactPolicy
+import jakarta.annotation.security.RolesAllowed
 import jakarta.enterprise.context.ApplicationScoped
 import jakarta.ws.rs.GET
 import jakarta.ws.rs.Path
@@ -31,6 +32,7 @@ data class CampaignContactGuardrails(
  */
 @Path("/api/v1/campaigns/guardrails")
 @ApplicationScoped
+@RolesAllowed("ROLE_OPERATOR", "ROLE_ADMIN", "ROLE_AUDITOR")
 class CampaignContactGuardrailResource(
     @ConfigProperty(name = "openbank.campaign.max-sends-per-party-per-week", defaultValue = "2")
     private val maxSendsPerParty: Int,

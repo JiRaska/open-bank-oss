@@ -22,6 +22,8 @@ info:
   # 1.44 -> 1.45: optional identifiers for explicitly consented account details.
   # The grant read model identifies assistant recipients on list and detail responses.
   # 1.46 -> 1.47: additive hosted payment proposal status lookup.
+  # 1.48 -> 1.49 (#10247, #15681): accept a verified human actor from customer-edge and report
+  # unavailable signer evidence.
   # 1.49 -> 1.50 (#15732): additive domestic submission claim, receipt lookup and release claim.
   version: 1.50.0
 servers:
@@ -744,7 +746,8 @@ paths:
   /api/v1/delegations/{id}/accept:
     post:
       tags: [Delegations]
-      summary: Accept an OFFERED grant after the grantee's SCA completes
+      summary: Accept an OFFERED grant after the signing human's SCA completes
+      description: An organization grantee requires a verified sole signatory authenticated by customer-edge.
       parameters:
         - $ref: '#/components/parameters/DelegationId'
         - name: granteePartyId
@@ -756,6 +759,7 @@ paths:
           required: true
           schema: { type: string, format: uuid }
         - $ref: '#/components/parameters/CustomerPartyId'
+        - $ref: '#/components/parameters/CustomerActorPartyId'
       responses:
         '200':
           description: Grant activated
@@ -763,7 +767,8 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/DelegationResponse' }
         '400': { description: SCA invalid or expired, or EXPOSURE_UNSUPPORTED for a historical exposure grant }
-        '403': { description: The authenticated party is not the grantee }
+        '403': { description: The caller is not the grantee, or verified signing authority is missing }
+        '503': { description: Signing authority could not be verified; the SCA challenge was not consumed }
         '409': { description: A concurrent lifecycle transition won; reload the grant before retrying }
   /api/v1/delegations/{id}/decline:
     post:
@@ -2389,7 +2394,8 @@ components:
       required: false
       description: |
         The natural person authenticated by customer-edge. Required together with
-        X-Customer-Party-Id on customer preview/offer and approval-group mutation calls. It equals the principal for an
+        X-Customer-Party-Id on customer preview/offer and approval-group mutation calls, and when accepting for an
+        organization. It equals the principal for an
         individual profile; for an organization profile it differs and the service verifies the
         actor's active PartyMandate before accepting the request. Never supplied by the app.
       schema: { type: string, format: uuid }
