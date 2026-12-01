@@ -83,13 +83,16 @@ spec:
         replicaCount: 1
         budget:
           minAvailable: 0   # single-replica sandbox — allow voluntary eviction
+        # Measured 7d (container_*, glitchtip-web): working set max 364Mi against the old 512Mi
+        # limit, and one OOMKilled restart on 2026-12-01; cpu p95 307m / max 458m against a 500m
+        # limit, 11% of CFS periods throttled. Requests follow p95, limits leave ~2x headroom.
         resources:
           requests:
-            cpu: 100m
-            memory: 256Mi
+            cpu: 250m
+            memory: 384Mi
           limits:
-            cpu: 500m
-            memory: 512Mi
+            cpu: "1"
+            memory: 768Mi
         ingress:
           enabled: true
           className: nginx
