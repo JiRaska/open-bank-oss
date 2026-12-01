@@ -929,12 +929,25 @@ class WorkflowLivenessRecorder internal constructor(
      *
      * @return whether liveness success was recorded.
      */
-    fun recordRun(succeeded: Int, failedByReason: Map<String, Int> = emptyMap(), policy: RunPolicy = RunPolicy.ALL_UNITS): Boolean {
+    fun recordRun(
+        succeeded: Int,
+        failedByReason: Map<String, Int> = emptyMap(),
+        policy: RunPolicy = RunPolicy.ALL_UNITS,
+    ): Boolean {
         require(succeeded >= 0) { "succeeded must be >= 0, was $succeeded" }
-        val failed = failedByReason.values.sumOf { require(it >= 0) { "failure counts must be >= 0" }; it }
+        val failed = failedByReason.values.sumOf {
+            require(it >= 0) { "failure counts must be >= 0" }
+            it
+        }
         registry?.let { r ->
             if (succeeded > 0) unitCounter(r, "succeeded", "none").increment(succeeded.toDouble())
-            failedByReason.forEach { (reason, n) -> if (n > 0) unitCounter(r, "failed", reason).increment(n.toDouble()) }
+            failedByReason.forEach { (reason, n) ->
+                if (n >
+                    0
+                ) {
+                    unitCounter(r, "failed", reason).increment(n.toDouble())
+                }
+            }
         }
         val healthy = when (policy) {
             RunPolicy.ALL_UNITS -> failed == 0

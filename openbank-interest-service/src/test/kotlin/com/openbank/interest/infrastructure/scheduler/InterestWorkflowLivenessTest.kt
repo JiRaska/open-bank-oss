@@ -4,7 +4,9 @@
 
 package com.openbank.interest.infrastructure.scheduler
 
+import com.openbank.interest.application.port.`in`.AccrualRunOutcome
 import com.openbank.interest.application.port.`in`.AccrueInterestUseCase
+import com.openbank.interest.application.port.`in`.CapitalizationRunOutcome
 import com.openbank.interest.application.port.`in`.CapitalizeInterestUseCase
 import com.openbank.interest.domain.model.AccrualRequest
 import com.openbank.interest.domain.model.InterestAccrual
@@ -17,8 +19,6 @@ import io.mockk.every
 import io.mockk.mockk
 import io.quarkus.runtime.StartupEvent
 import io.smallrye.mutiny.Uni
-import com.openbank.interest.application.port.`in`.AccrualRunOutcome
-import com.openbank.interest.application.port.`in`.CapitalizationRunOutcome
 import jakarta.enterprise.inject.Instance
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
@@ -177,7 +177,14 @@ class InterestWorkflowLivenessTest {
             .isEqualTo(NOT_YET_SUCCEEDED)
         assertThat(
             registry.find(WorkflowLivenessMetrics.UNITS)
-                .tags(WorkflowLivenessMetrics.WORKFLOW_TAG, "interest-accrual", "outcome", "failed", "reason", "balance_unavailable")
+                .tags(
+                    WorkflowLivenessMetrics.WORKFLOW_TAG,
+                    "interest-accrual",
+                    "outcome",
+                    "failed",
+                    "reason",
+                    "balance_unavailable",
+                )
                 .counter()?.count(),
         ).isEqualTo(106.0)
     }

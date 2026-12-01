@@ -81,8 +81,10 @@ class DomainMetricsTest {
         // The 2026-12 interest shape: 106 accounts, 0 accrued, every balance read refused.
         assertThat(rec.recordRun(succeeded = 0, failedByReason = mapOf("balance_unavailable" to 106))).isFalse()
         assertThat(flag()).isEqualTo(0.0)
-        assertThat(reg.get(WorkflowLivenessMetrics.UNITS).tags("outcome", "failed", "reason", "balance_unavailable")
-                .counter().count()).isEqualTo(106.0)
+        assertThat(
+            reg.get(WorkflowLivenessMetrics.UNITS).tags("outcome", "failed", "reason", "balance_unavailable")
+                .counter().count(),
+        ).isEqualTo(106.0)
         // ANY_UNIT also refuses a run where nothing succeeded.
         assertThat(rec.recordRun(0, mapOf("x" to 1), WorkflowLivenessRecorder.RunPolicy.ANY_UNIT)).isFalse()
         assertThat(flag()).isEqualTo(0.0)
