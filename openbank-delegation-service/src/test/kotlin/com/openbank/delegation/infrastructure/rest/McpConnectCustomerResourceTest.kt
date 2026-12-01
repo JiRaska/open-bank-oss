@@ -8,6 +8,7 @@ import com.openbank.delegation.application.port.out.OwnershipVerdict
 import com.openbank.delegation.application.port.out.ResourceOwnershipClient
 import com.openbank.delegation.domain.model.DelegationResourceType
 import com.openbank.delegation.infrastructure.persistence.repository.McpConnectRequestStore
+import com.openbank.libs.web.SyntheticTaintContext
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
@@ -47,7 +48,7 @@ class McpConnectCustomerResourceTest {
         )
         assertThatThrownBy { runBlocking { resource().select(party, reference, input) } }
             .isInstanceOf(ForbiddenException::class.java)
-        coVerify(exactly = 0) { store.select(any(), any(), any()) }
+        coVerify(exactly = 0) { store.select(any(), any(), any(), any()) }
     }
 
     @Test
@@ -58,7 +59,7 @@ class McpConnectCustomerResourceTest {
             .isInstanceOf(IllegalArgumentException::class.java)
             .hasMessage("accounts[0] must not be null")
         coVerify(exactly = 0) { ownership.verifyOwnership(any(), any(), any()) }
-        coVerify(exactly = 0) { store.select(any(), any(), any()) }
+        coVerify(exactly = 0) { store.select(any(), any(), any(), any()) }
     }
 
     @Test
@@ -73,16 +74,16 @@ class McpConnectCustomerResourceTest {
                 .hasMessage("hosted connection did not request payment proposal permission")
         }
         coVerify(exactly = 0) { ownership.verifyOwnership(any(), any(), any()) }
-        coVerify(exactly = 0) { store.select(any(), any(), any()) }
+        coVerify(exactly = 0) { store.select(any(), any(), any(), any()) }
 
         coEvery { ownership.verifyOwnership(party, DelegationResourceType.ACCOUNT, account) } returns
             OwnershipVerdict.OWNED
-        coEvery { store.select(party, reference, any()) } returns true
+        coEvery { store.select(party, reference, any(), true) } returns true
         pendingReview(scopes = setOf("openid", "mcp:payment:propose"), clientId = "mcp-bank-hosted-chatgpt")
         runBlocking { resource().selectWithHosted(party, reference, input) }
         pendingReview()
         runBlocking { resource().selectWithHosted(party, reference, input) }
-        coVerify(exactly = 2) { store.select(party, reference, any()) }
+        coVerify(exactly = 2) { store.select(party, reference, any(), true) }
     }
 
     @Test
@@ -164,7 +165,7 @@ class McpConnectCustomerResourceTest {
     }
 
     private fun resource(client: String = "openbank-edge") =
-        McpConnectCustomerResource(access(client), store, ownership)
+        McpConnectCustomerResource(access(client), store, ownership, SyntheticTaintContext().also { it.tainted = true })
 
     private fun access(client: String = "openbank-edge"): McpConnectCustomerAccess {
         val token = mockk<JsonWebToken>()

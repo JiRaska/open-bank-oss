@@ -47,6 +47,18 @@ Warning. One client's policy and downstream refusals are over three times the ch
 2. `downstream_error` concentrated on one client points at the arguments it sends; check the
    downstream service's error logs for the same window.
 
+## McpCustomerProposalRejectionHigh
+
+Over the last 24 hours, customers rejected more than half of at least 20 decisions
+for the same MCP client. The condition must hold for 15 minutes. Compare the client's
+draft descriptions, recipients and amounts in the customer's approval journey using
+the authorised support tools. Check whether an affected client version changed how
+it describes draft instructions. The ratio uses only approvals and rejections with a
+confirmed customer origin. Check `openbank_mcp_customer_proposals_unclassified_total`
+for activity on grants with no retained selection evidence. Customer and synthetic traffic
+are kept distinct. An approval records the customer's decision in the app.
+Check the payment service independently for settlement.
+
 ## McpCustomerChannelNoTraffic
 
 Warning. The same hour yesterday carried at least 50 real customer-channel requests and the last

@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.25.0](https://github.com/JiRaska/open-bank-oss/compare/mcp-service-v0.24.1...mcp-service-v0.25.0) (2026-12-01)
+
+
+### Features
+
+* **mcp-service:** alert when the customer replay store cannot accept writes ([#17691](https://github.com/JiRaska/open-bank-oss/issues/17691)) ([b346fec](https://github.com/JiRaska/open-bank-oss/commit/b346fec42f606c42d173573a738afa304f72151e))
+
+
+### Bug Fixes
+
+* **mcp-service:** apply shared formatting to customer read results ([#17689](https://github.com/JiRaska/open-bank-oss/issues/17689)) ([3d11df7](https://github.com/JiRaska/open-bank-oss/commit/3d11df7ed4b97015cdf08f8529a78caf0e9ddea4))
+
 ## [0.24.1](https://github.com/JiRaska/open-bank-oss/compare/mcp-service-v0.24.0...mcp-service-v0.24.1) (2026-11-30)
 
 

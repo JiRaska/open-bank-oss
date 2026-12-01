@@ -142,6 +142,23 @@ A hosted grant without a DPoP thumbprint is bound to the approved connection ID.
 
 Delegation stores the digest of a short-lived handoff and its guarded OAuth context. Claiming the handoff and registering the customer's pending Connect request commit in one transaction. The issuer attests the immutable selection before Customer Edge verifies the native passkey for that context. An issuer can consume the verified receipt only once. The existing SCA approval remains separate. Native handoff operations are disabled by default.
 
+### Customer proposal decisions
+
+V46 records a write-once origin at customer account selection. Customer Edge verifies the
+ADR-0331 provenance. A proposal inherits the origin from the selected account bound to its
+exact active grant and connection. The MCP caller cannot set or override it. A replay of
+the original selection keeps the original classification. Older or unlinked records without
+this evidence retain a null origin. Their stages appear separately in
+`openbank_mcp_customer_proposals_unclassified_total{stage}`. The existing boolean outbox
+envelope marks an event synthetic only when the stored origin is true.
+
+Delegation emits `openbank_mcp_customer_proposals_total{stage,client,synthetic}` after a
+committed create, deduplication, limit decision, approval, customer rejection or expiry.
+Replaying an idempotency key returns its receipt. An automatic grant closure never increases
+the customer rejection count. `openbank_mcp_customer_proposal_decision_seconds` measures
+time from creation to a customer's approval or rejection. The row and its outbox provide the
+durable record if a process stops between a commit and a metrics update.
+
 ## Hosted MCP payment proposals
 
 The authenticated MCP service can create a PENDING draft for an active hosted connection only when its exact debtor-account grant permits payment proposals. Idempotent replays require live authorization. The customer still reviews and signs in the bank app.
