@@ -64,6 +64,49 @@ class AuditDurabilityTest {
     }
 
     @Test
+    fun `a record redelivered from a retry topic keeps its first delivery's identity and attribution`(): Unit =
+        runBlocking {
+            val entries = mutableListOf<AuditEntry>()
+            coEvery { repository.save(capture(entries)) } returns Unit
+            // First delivery: no ce-id, so identity comes from the record address.
+            consumer.consume(message(payload, offset = 11))
+            // Second retry: SmallRye wrote the CURRENT (retry) coordinates first and copied the
+            // original triple after them; both orders must resolve to the original.
+            val retryTopic = "openbank.retry.audit.audit-events-in_retry_60000"
+            consumer.consume(
+                message(
+                    payload,
+                    offset = 3,
+                    topic = retryTopic,
+                    retryHeaders = listOf(
+                        Triple("openbank.retry.audit.audit-events-in_retry_10000", 0, 7L),
+                        Triple("openbank.party.events", 0, 11L),
+                    ),
+                ),
+            )
+            consumer.consume(
+                message(
+                    payload,
+                    offset = 4,
+                    topic = retryTopic,
+                    retryHeaders = listOf(Triple("openbank.party.events", 0, 11L)),
+                ),
+            )
+            assertThat(entries).hasSize(3)
+            assertThat(entries.map { it.id }.toSet()).hasSize(1)
+            assertThat(entries.map { it.sourceService }.toSet()).hasSize(1)
+            assertThat(entries[0].sourceService).isNotEqualTo("unknown")
+        }
+
+    @Test
+    fun `a retry-topic record without usable headers is not silently given a different origin`(): Unit = runBlocking {
+        val entries = mutableListOf<AuditEntry>()
+        coEvery { repository.save(capture(entries)) } returns Unit
+        consumer.consume(message(payload, offset = 5, topic = "openbank.retry.audit.audit-events-in_retry_10000"))
+        assertThat(entries).hasSize(1)
+    }
+
+    @Test
     fun `a poison record whose message names a connection failure is still dead-lettered`(): Unit = runBlocking {
         val failure = IllegalArgumentException("HR000092: Unable to open a connection — ReactiveConnectionPool")
         coEvery { repository.save(any()) } throws failure
@@ -188,10 +231,12 @@ class AuditDurabilityTest {
         ceId: UUID? = null,
         ceIdRaw: String? = null,
         timestamp: Instant = Instant.now(),
+        topic: String = "openbank.party.events",
+        retryHeaders: List<Triple<String, Int, Long>> = emptyList(),
     ): Message<String> {
         val message = mockk<Message<String>>()
         val record = ConsumerRecord(
-            "openbank.party.events",
+            topic,
             0,
             offset,
             timestamp.toEpochMilli(),
@@ -205,6 +250,11 @@ class AuditDurabilityTest {
         )
         (ceIdRaw ?: ceId?.toString())?.let {
             record.headers().add(OutboxKafkaHeaders.HEADER_EVENT_ID, it.toByteArray(Charsets.UTF_8))
+        }
+        retryHeaders.forEach { (t, p, o) ->
+            record.headers().add(DELAYED_RETRY_TOPIC_HEADER, t.toByteArray(Charsets.UTF_8))
+            record.headers().add(DELAYED_RETRY_PARTITION_HEADER, p.toString().toByteArray(Charsets.UTF_8))
+            record.headers().add(DELAYED_RETRY_OFFSET_HEADER, o.toString().toByteArray(Charsets.UTF_8))
         }
         val metadata = IncomingKafkaRecordMetadata(record, "audit-events-in")
         every { message.payload } returns body

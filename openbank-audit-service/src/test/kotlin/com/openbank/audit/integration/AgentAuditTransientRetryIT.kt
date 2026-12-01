@@ -37,6 +37,10 @@ import java.util.concurrent.atomic.AtomicInteger
  * which also creates the retry topics. The poison side (straight to the DLQ, no retries) is
  * AgentAuditKafkaPersistenceIT's DLQ test, which would now time out if poison went through the
  * retry topics instead.
+ *
+ * The Redpanda test broker runs WITHOUT ACLs, so this proves routing and identity, not authorization.
+ * ACL coverage for the retry topics and for the retry consumer's own group
+ * (`kafka-delayed-retry-topic-<group.id>`) is enforced by the `kafka-acl-coverage` gate.
  */
 @QuarkusTest
 @TestProfile(AgentAuditKafkaPersistenceIT.RealKafkaProfile::class)
@@ -70,6 +74,21 @@ class AgentAuditTransientRetryIT {
 
         assertThat(failuresLeft.get()).describedAs("the first attempt must have failed").isLessThanOrEqualTo(0)
         assertThat(dlqContains(retried)).describedAs("a retried record must not be dead-lettered").isFalse()
+        // Exactly ONE row for this event, under the producer's id: a redelivery from the retry topic
+        // must not be stored again under a different entry id or a different source attribution.
+        jdbc().use { c ->
+            c.prepareStatement(
+                "SELECT entry_id, source_service FROM audit_entries WHERE actor_id = ?",
+            ).use { q ->
+                q.setString(1, "agent:hold-$retried")
+                q.executeQuery().use { rs ->
+                    assertThat(rs.next()).isTrue()
+                    assertThat(rs.getObject("entry_id")).isEqualTo(retried)
+                    assertThat(rs.getString("source_service")).isEqualTo("agent-service")
+                    assertThat(rs.next()).describedAs("a second row for the retried event").isFalse()
+                }
+            }
+        }
     }
 
     private fun envelope(eventId: UUID) = """

@@ -113,12 +113,14 @@ class AuditConsumer {
             ?.value()
             ?.toString(Charsets.UTF_8)
             ?.takeIf { it.isNotBlank() }
+        // A redelivery from a delayed-retry topic keeps its FIRST delivery's address (FailureRouting.kt).
+        val origin = originalCoordinates(record.topic, record.partition, record.offset, record.headers)
         return EventAddress(
-            topic = record.topic?.takeIf { it.isNotBlank() },
+            topic = origin.topic?.takeIf { it.isNotBlank() },
             ceType = ceType,
             ceId = ceId,
-            partition = record.partition,
-            offset = record.offset,
+            partition = origin.partition,
+            offset = origin.offset,
         )
     }
 

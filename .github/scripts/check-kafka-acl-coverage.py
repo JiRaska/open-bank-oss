@@ -92,6 +92,49 @@ def _walk(node: object, path: list[str], out: list[tuple[list[str], object]]) ->
         out.append((path, node))
 
 
+RETRY_GROUP_PREFIX = "kafka-delayed-retry-topic-"
+
+
+def _override_props(app_yaml: pathlib.Path) -> dict[str, str]:
+    """`key=value` lines of the service's gitops `<service>-msg-override.yaml` (config_ordinal 500)."""
+    service = app_yaml.parts[-5] if len(app_yaml.parts) >= 5 else ""
+    short = service.removeprefix("openbank-")
+    props: dict[str, str] = {}
+    for f in gatelib.rglob(GITOPS, f"{short}-msg-override.yaml"):
+        for line in f.read_text(encoding="utf-8", errors="replace").splitlines():
+            line = line.strip()
+            if line.startswith("mp.messaging.") and "=" in line:
+                k, v = line.split("=", 1)
+                props[k.strip()] = v.strip()
+    return props
+
+
+def _get(doc: object, *keys: str) -> object:
+    for k in keys:
+        if not isinstance(doc, dict) or k not in doc:
+            return None
+        doc = doc[k]
+    return doc
+
+
+def retry_group(app_yaml: pathlib.Path, doc: object, channel: str) -> str:
+    """The EFFECTIVE group of the delayed-retry consumer for one channel (SmallRye 4.37):
+    `delayed-retry-topic.consumer.group.id` if configured, else
+    `kafka-delayed-retry-topic-<channel group.id>`, where the channel group.id is resolved in config
+    precedence order — the msg-override ConfigMap, then application.yaml (nested `group: id:` or
+    `group.id`), then `quarkus.application.name` (the connector's default)."""
+    props = _override_props(app_yaml)
+    pfx = f"mp.messaging.incoming.{channel}."
+    ch = _get(doc, "mp", "messaging", "incoming", channel) or {}
+    explicit = props.get(pfx + "delayed-retry-topic.consumer.group.id") or _get(
+        ch, "delayed-retry-topic", "consumer", "group", "id")
+    if isinstance(explicit, str) and explicit:
+        return explicit
+    group = props.get(pfx + "group.id") or _get(ch, "group", "id") or (
+        ch.get("group.id") if isinstance(ch, dict) else None) or _get(doc, "quarkus", "application", "name")
+    return RETRY_GROUP_PREFIX + str(group)
+
+
 def required(app_yaml: pathlib.Path) -> set[tuple[str, str]]:
     """{(topic, "Read"|"Write")} for one service, from its channel config.
 
@@ -118,7 +161,12 @@ def required(app_yaml: pathlib.Path) -> set[tuple[str, str]]:
             continue
         if "delayed-retry-topic" in path:
             # The delayed-retry strategy PRODUCES the failed record to a retry topic and CONSUMES it
-            # back after the delay: both directions on every listed retry topic.
+            # back after the delay: both directions on every listed retry topic. Its consumer runs in
+            # its OWN group, `kafka-delayed-retry-topic-<channel group.id>` (SmallRye 4.37,
+            # KafkaDelayedRetryTopic.Factory), which needs a group Read ACL of its own.
+            if "incoming" in path and path.index("incoming") + 1 < len(path):
+                channel = path[path.index("incoming") + 1]
+                out.add(("group:" + retry_group(app_yaml, doc, channel), "Read"))
             for name in value.split(","):
                 name = name.strip().strip("\"'")
                 if name.startswith("openbank.") and "$" not in name and "{" not in name:
@@ -140,6 +188,8 @@ def required(app_yaml: pathlib.Path) -> set[tuple[str, str]]:
     return out
 
 
+
+
 def kafka_users() -> dict[str, list[tuple[str, str, set[str]]]]:
     """{user: [(topic-or-prefix, patternType, {operations})]} across every KafkaUser CR."""
     users: dict[str, list[tuple[str, str, set[str]]]] = {}
@@ -159,6 +209,12 @@ def kafka_users() -> dict[str, list[tuple[str, str, set[str]]]]:
                 if not isinstance(acl, dict):
                     continue
                 resource = acl.get("resource") or {}
+                if resource.get("type") == "group" and resource.get("name"):
+                    users.setdefault(name, []).append(
+                        ("group:" + resource["name"], resource.get("patternType", "literal"),
+                         set(acl.get("operations") or [])),
+                    )
+                    continue
                 if resource.get("type") != "topic" or not resource.get("name"):
                     continue
                 users.setdefault(name, []).append(
@@ -230,6 +286,35 @@ def selftest() -> int:
         return 1
     if ("openbank.dlq.demo.party-events-in", "Read") in got:
         print("selftest FAIL: a dead-letter topic was classified as consumed")
+        return 1
+
+    # delayed-retry-topic: retry topics need Read+Write, and the retry consumer's EFFECTIVE group
+    # (`kafka-delayed-retry-topic-<group.id>`) a Read ACL.
+    retry_fixture = (
+        "mp:\n  messaging:\n    incoming:\n      x-in:\n        topic: openbank.x.events\n"
+        "        group:\n          id: demo-x\n"
+        "        failure-strategy: delayed-retry-topic\n        delayed-retry-topic:\n"
+        "          topics: openbank.retry.demo.x-in_retry_1000\n"
+    )
+    with tempfile.TemporaryDirectory() as tmp:
+        fp = pathlib.Path(tmp) / "application.yaml"
+        fp.write_text(retry_fixture, encoding="utf-8")
+        got = required(fp)
+    group_key = "group:kafka-delayed-retry-topic-demo-x"
+    for need in [("openbank.retry.demo.x-in_retry_1000", "Read"), ("openbank.retry.demo.x-in_retry_1000", "Write"),
+                 (group_key, "Read")]:
+        if need not in got:
+            print(f"selftest FAIL: delayed-retry channel does not require {need} (got {sorted(got)})")
+            return 1
+    main_group_only = [("openbank.retry.demo.", "prefix", {"Read", "Write"}), ("group:demo-x", "literal", {"Read"})]
+    if covers(group_key, "Read", main_group_only):
+        print("selftest FAIL: the channel's own group ACL was accepted for the retry consumer's group")
+        return 1
+    if covers(group_key, "Read", main_group_only + [("group:kafka-delayed-retry-topic-other", "prefix", {"Read"})]):
+        print("selftest FAIL: a retry group ACL for a DIFFERENT group was accepted")
+        return 1
+    if not covers(group_key, "Read", main_group_only + [("group:kafka-delayed-retry-topic-demo", "prefix", {"Read"})]):
+        print("selftest FAIL: a covering retry-consumer group prefix ACL was not accepted")
         return 1
 
     print(
