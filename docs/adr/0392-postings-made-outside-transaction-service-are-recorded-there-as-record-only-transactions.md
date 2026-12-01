@@ -103,6 +103,19 @@ posts a customer-pocket journal itself to call it.
    record-only, driven by the #17819 list, dry run first, then an owner-run idempotent apply
    (#17825).
 
+10. **Phase 2: the ledger refuses an unreserved customer-pocket journal (#17842).** Once phase 1
+    has shipped, a journal with a line on GL 2100–2103 carrying a `subAccountId` is accepted only
+    if transaction-service has already **reserved** (producer, `transactionId`). Order: the
+    producer reserves, posts to the ledger, then completes the record-only call. The ledger checks a
+    local projection of reservations fed from transaction-service's outbox, **not** a synchronous
+    call. Ledger's posting path has no outbound call today, and transaction-service itself posts to
+    the ledger, so a synchronous check would create a call cycle and make every money-path posting
+    depend on transaction-service being up. A posting that races ahead of the projection gets a
+    retryable refusal. It rolls out in warn mode first
+    (`openbank_ledger_unreserved_pocket_postings_total`, no refusal, at least 14 days at zero),
+    then in reject mode behind a flag. Reject mode replaces the static gate. ledger-service is
+    not under deploy_holds; the producers are, so phase 2's producer side follows their holds.
+
 ADR-0035 is unchanged: entries still come from transaction-service, and balance-service stays
 the independent control.
 
@@ -130,6 +143,16 @@ the independent control.
 - **(D) Amend ADR-0035 to take entries from the ledger.** Rejected by the #17812 design review
   and by ADR-0035's own "generate from the ledger GL" row: it removes the control rather than
   satisfying it.
+- **(F) "B-lite" alone: the ledger refuses unbacked customer-pocket journals, with no phase 1.**
+  Pros: one enforcement point at the only place every posting passes, which makes the defect
+  impossible instead of detected, and leaves the control independent. Cons: it cannot stand
+  alone. The ledger needs something to check against, and that is a reservation in
+  transaction-service: the same producer-asserted, composite-keyed record as (A), plus a
+  pre-posting state. Done as a synchronous check, it would put transaction-service on the
+  availability path of every ledger posting, including transaction-service's own (a cycle), and
+  add a network round trip to each one. Turned on in reject mode before producers reserve, it
+  would stop interest, billing and settlement from posting at all. **Adopted as phase 2** (item 10)
+  on top of (A): projection-based (no synchronous coupling), warn mode first, reject later.
 - **(E) Do nothing; let the close fail.** The control keeps refusing statements, which is safe
   but means interest-bearing and fee-charged pockets never get a statement. Rejected.
 
@@ -149,7 +172,7 @@ the independent control.
 - Postings that never touch a customer pocket (treasury, clearing, risk-engine GL-only
   journals) are unaffected; the gate makes each module declare which side it is on.
 
-**Enforcement.** Runtime: the #17819 postings-without-transaction sweep and its
+**Enforcement (phase 1, interim).** Runtime: the #17819 postings-without-transaction sweep and its
 `StatementPostingWithoutTransaction` alert (advisory until routed). Static: a new
 `check-pocket-posting-record-only.py` (#17826) — every module whose `src/main` calls the ledger
 journal POST must declare `customer_pocket: false` with a reason or `record_only: true`, and a
@@ -158,7 +181,9 @@ journal POST must declare `customer_pocket: false` with a reason or `record_only
 declaration by itself, so it is closed twice: the gate cross-checks each `customer_pocket: false`
 module's journal factories for customer-pocket ledger account types (the deposit sub-ledger
 accounts) and fails on a hit; and the runtime alert is routed to on-call by **2027-01-31**,
-tracked in #17826 as a release condition of the gate graduating.
+tracked in #17826 as a release condition of the gate graduating. The static gate (#17826, and the
+duplicate #17834) is **interim**: once phase 2 is in reject mode, the ledger refusal is the
+preventive control and the static gate is retired.
 
 ### Delivery check
 
@@ -177,7 +202,12 @@ grep -n 'pocket-posting-record-only' .github/gates/gates.yaml
    `max_over_time(openbank_statement_unbacked_postings[24h]) - max_over_time(openbank_statement_unbacked_postings[24h] offset 7d) <= 0`
    for every `currency`, and `sum(increase(openbank_record_only_failures_total[7d])) == 0`.
 
-Not delivered if any of 1–3 prints nothing, or 4 is false.
+5. **Phase 2** (#17842): `git grep -n 'unreserved_pocket_postings' -- openbank-ledger-service/src/main`
+   prints a match, and after reject mode is on,
+   `sum(increase(openbank_ledger_unreserved_pocket_postings_total[7d])) == 0` together with a
+   non-zero count of refused postings in the warn-mode period's test evidence.
+
+Not delivered if any of 1–3 prints nothing, or 4 is false. Phase 2 is not delivered until 5 holds.
 
 ## Compliance impact
 
@@ -199,5 +229,5 @@ billing-service (a new outbound call and its authorization) —
 
 - #17802 (measurement), #17812 (closed: ledger-sourced entries), #17815, #17818, #17819
 - Implementation: #17821 (transaction record-only), #17822 (interest), #17823 (billing),
-  #17824 (FX legs), #17825 (backfill), #17826 (gate), #17837 (settlement)
+  #17824 (FX legs), #17825 (backfill), #17826 / #17834 (interim static gate), #17837 (settlement), #17842 (phase 2 ledger refusal)
 - ADR-0003, ADR-0035, ADR-0039, ADR-0143, ADR-0144, ADR-0223, ADR-0342
