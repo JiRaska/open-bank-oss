@@ -438,6 +438,8 @@ class SourceValidationTest(unittest.TestCase):
         workflow = (SCRIPT.parents[1] / "workflows" / "admin-ui-deploy.yml").read_text()
         for job in (workflow.split("  deploy-source:", 1)[1].split("  build-push:", 1)[0],
                     workflow.split("  build-push:", 1)[1]):
+            job_env = job.split("\n    env:\n", 1)[1].split("\n    outputs:", 1)[0]
+            self.assertIn("\n      GITOPS_APP_ID: ${{ secrets.GITOPS_APP_ID }}\n", "\n" + job_env + "\n")
             mint = job.split("      - name: Mint repository read token", 1)[1].split("\n      - ", 1)[0]
             self.assertIn("if: env.GITOPS_APP_ID != ''", mint)
             self.assertNotIn("continue-on-error", mint)

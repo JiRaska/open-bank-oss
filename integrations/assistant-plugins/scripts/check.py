@@ -201,10 +201,23 @@ def parse_customer_registry(text: str, proposer_text: str) -> dict[str, dict]:
             raise ValueError(f"duplicate customer tool or schema key: {name}")
         registry[name] = {"properties": sorted(props), "required": sorted(required), "capability": resolve(action)}
 
-    bound_start = find(kotlin_tokens(
-        "private fun toolAvailable(tool: String, connectionBound: Boolean): Boolean { "
-        "if (!connectionBound) return true return when (tool) {"
+    body_start = find(kotlin_tokens(
+        "private fun toolAvailable(tool: String, connectionBound: Boolean, hosted: Boolean): Boolean {"
     ))
+    hosted_only = set()
+    status_guard = kotlin_tokens(
+        "if (tool == GET_PAYMENT_PROPOSAL_STATUS) return hosted && boundProposalEnabled && proposalStatus != null"
+    )
+    if tokens[body_start:body_start + len(status_guard)] == status_guard:
+        name = resolve(["GET_PAYMENT_PROPOSAL_STATUS"])
+        if name not in registry:
+            raise ValueError("hosted-only policy names an undefined customer tool")
+        hosted_only.add(name)
+        body_start += len(status_guard)
+    bound_prefix = kotlin_tokens("if (!connectionBound) return true return when (tool) {")
+    if tokens[body_start:body_start + len(bound_prefix)] != bound_prefix:
+        raise ValueError("unexpected toolAvailable availability policy")
+    bound_start = body_start + len(bound_prefix)
     end = tokens.index("}", bound_start)
     if tokens[end:end + 2] != ["}", "}"]:
         raise ValueError("expected toolAvailable to end after the connection-bound policy")
@@ -216,8 +229,8 @@ def parse_customer_registry(text: str, proposer_text: str) -> dict[str, dict]:
     for start, following in zip(branches, branches[1:]):
         name = resolve(bound[start - 1:start])
         setting = bound[start + 2:following - 1]
-        if name not in registry:
-            raise ValueError("connection-bound policy names an undefined customer tool")
+        if name not in registry or name in hosted_only:
+            raise ValueError("connection-bound policy names an undefined or hosted-only customer tool")
         if setting not in (
             ["false"], ["true"], ["boundProposalEnabled"], kotlin_tokens("boundBalance?.enabled == true"),
         ):
@@ -226,23 +239,27 @@ def parse_customer_registry(text: str, proposer_text: str) -> dict[str, dict]:
             available.add(name)
     for name, tool in registry.items():
         tool["connection_bound"] = name in available
+        tool["enhanced_hosted"] = name in hosted_only
     return registry
 
 
 def check_tools(listing: dict, registry: dict[str, dict]) -> list[str]:
     errs = []
     included = {t["name"]: t for t in listing["tools"]["included"]}
+    enhanced_hosted = {t["name"]: t for t in listing["tools"].get("enhancedHosted", [])}
     excluded = {t["name"] for t in listing["tools"]["excluded"]}
-    for name in sorted(set(registry) - set(included) - excluded):
-        errs.append(f"tool drift: registry tool '{name}' is neither included nor excluded in listing.json")
-    for name in sorted((set(included) | excluded) - set(registry)):
+    declared = set(included) | set(enhanced_hosted) | excluded
+    for name in sorted(set(registry) - declared):
+        errs.append(f"tool drift: registry tool '{name}' is missing from listing.json")
+    for name in sorted(declared - set(registry)):
         errs.append(f"tool drift: listing.json names '{name}', which the registry does not define")
-    for name in sorted(set(included) & excluded):
-        errs.append(f"tool '{name}' is both included and excluded")
+    for name in sorted((set(included) & excluded) | (set(enhanced_hosted) & (set(included) | excluded))):
+        errs.append(f"tool '{name}' is declared in more than one tool group")
     for name in sorted(excluded):
-        if registry.get(name, {}).get("connection_bound"):
+        reg = registry.get(name, {})
+        if reg.get("connection_bound") or reg.get("enhanced_hosted"):
             errs.append(f"tool '{name}': available to connection-bound customers but excluded")
-    for name, t in included.items():
+    for name, t in {**included, **enhanced_hosted}.items():
         if not ALLOWED_CAPABILITY.match(t["capability"]):
             errs.append(f"tool '{name}': capability '{t['capability']}' is not allowed on the customer channel (ADR-0383 D4)")
         if t["capability"].startswith("query.") and t["readOnlyHint"] is not True:
@@ -255,7 +272,9 @@ def check_tools(listing: dict, registry: dict[str, dict]) -> list[str]:
         reg = registry.get(name)
         if not reg:
             continue
-        if not reg.get("connection_bound", True):
+        if name in enhanced_hosted and not reg.get("enhanced_hosted"):
+            errs.append(f"tool '{name}': unavailable to enhanced hosted customers")
+        if name in included and not reg.get("connection_bound", True):
             errs.append(f"tool '{name}': unavailable to connection-bound customers")
         if reg.get("capability") != t["capability"]:
             errs.append(f"tool drift: '{name}' capability registry={reg.get('capability')} listing={t['capability']}")
@@ -348,11 +367,18 @@ def check_openai(rendered: dict, listing: dict) -> list[str]:
     }:
         errs.append("openai: ChatGPT must use the hosted MCP resource and issuer")
     grants = REPO / "openbank-mcp-service/src/main/kotlin/com/openbank/mcp/infrastructure/oauth/HostedVendorGrants.kt"
-    allowed = parse_hosted_tools(grants.read_text())
-    tool_names = set(hosted["tools"])
-    included_reads = {t["name"] for t in listing["tools"]["included"] if t["readOnlyHint"]}
-    if tool_names != allowed or len(hosted["tools"]) != len(allowed) or not allowed <= included_reads:
-        errs.append("openai: ChatGPT tools must match the hosted read-only grants")
+    base_tools = parse_hosted_tools(grants.read_text())
+    reads = hosted["tools"]
+    proposals = hosted["proposalTools"]
+    included = listing["tools"]["included"]
+    included_reads = {tool["name"] for tool in included if tool["readOnlyHint"]}
+    if set(reads) != base_tools or len(reads) != len(base_tools) or not base_tools <= included_reads:
+        errs.append("openai: default ChatGPT tools must match the hosted read grants")
+    if proposals != ["propose_payment"] or base_tools.intersection(proposals):
+        errs.append("openai: payment drafts must require separate proposal permission")
+    tool_names = set(reads + proposals)
+    if not tool_names <= {tool["name"] for tool in included}:
+        errs.append("openai: hosted ChatGPT tool missing from shared customer registry")
     pj = json.loads(rendered["openai-plugin/plugin.json"])
     if not re.fullmatch(r"[a-z0-9]+(-[a-z0-9]+)*", pj["name"]) or len(pj["name"]) > 64:
         errs.append("openai plugin.json: name must be kebab-case, <= 64 chars")
@@ -396,6 +422,7 @@ def check_openai(rendered: dict, listing: dict) -> list[str]:
     pos, neg = tc.get("positive", []), tc.get("negative", [])
     if len(pos) != 5 or len(neg) != 3:
         errs.append(f"openai review.test_cases: exactly 5 positive and 3 negative required, got {len(pos)}/{len(neg)}")
+    reviewed_tools = set()
     for c in pos:
         if not all(c.get(k) for k in ("description", "prompt", "tools_triggered", "expected_behavior")):
             errs.append("openai positive test case missing a required field")
@@ -404,8 +431,11 @@ def check_openai(rendered: dict, listing: dict) -> list[str]:
             errs.append("openai positive tools_triggered must be a comma-separated import string")
         else:
             for t in triggered.split(","):
+                reviewed_tools.add(t.strip())
                 if t.strip() not in tool_names:
                     errs.append(f"openai test case triggers unknown tool '{t.strip()}'")
+    if tool_names - reviewed_tools:
+        errs.append("openai: positive review cases must cover every advertised hosted tool")
     for c in neg:
         if not all(c.get(k) for k in ("description", "prompt")):
             errs.append("openai negative test case missing a required field")
@@ -530,6 +560,8 @@ def descriptions(listing: dict, rendered: dict) -> list[tuple[str, str]]:
     out = [(f"identity.{k}", ident[k]) for k in ("shortDescription", "description", "longDescription")]
     out += [(f"tool {t['name']}", t["description"]) for t in listing["tools"]["included"]]
     out += [(f"tool {t['name']} title", t["title"]) for t in listing["tools"]["included"]]
+    out += [(f"enhanced hosted tool {t['name']}", t["description"])
+            for t in listing["tools"].get("enhancedHosted", [])]
     pj = json.loads(rendered["openai-plugin/plugin.json"])
     oa = pj["extensions"]["com.openai"]
     out += [("openai capability", c) for c in oa["interface"].get("capabilities", [])]
@@ -644,6 +676,10 @@ def selftest(listing: dict, registry_text: tuple[str, str]) -> int:
             'GET_BALANCE -> boundBalance?.enabled == true', 'GET_BALANCE -> false')),
         "customer registry makes a legacy tool available": ("tools", with_registry(
             'else -> false', 'LIST_TRANSACTIONS -> true\n            else -> false')),
+        "enhanced hosted tool is declared in the shared package": ("tools", with_listing(
+            lambda l: l["tools"]["included"].append(l["tools"]["enhancedHosted"].pop()))),
+        "enhanced hosted tool removes a required argument": ("tools", with_listing(
+            lambda l: l["tools"]["enhancedHosted"][0].update(required=[]))),
         "package includes a write capability": ("tools", with_listing(
             lambda l: l["tools"]["included"][1].update(capability="account.initiate-payment"))),
         "propose_payment marked read-only": ("tools", with_listing(
@@ -667,6 +703,10 @@ def selftest(listing: dict, registry_text: tuple[str, str]) -> int:
             "openai-plugin/mcp.json", lambda o: o["mcpServers"]["openbank"].update(url=listing["server"]["url"]))),
         "ChatGPT lists an out-of-scope tool": ("openai", with_listing(
             lambda l: l["server"]["chatgptHosted"]["tools"].append("list_transactions"))),
+        "ChatGPT proposals disappear from the profile": ("openai", with_listing(
+            lambda l: l["server"]["chatgptHosted"].update(proposalTools=[]))),
+        "ChatGPT declares proposals on read-only consent": ("openai", with_listing(
+            lambda l: l["server"]["chatgptHosted"]["tools"].append("propose_payment"))),
         "ChatGPT review tools_triggered has incompatible array type": ("openai", with_rendered(
             "openai-plugin/plugin.json", lambda o: o["extensions"]["com.openai"]["review"]["test_cases"]
             ["positive"][0].update(tools_triggered=["list_accounts"]))),
@@ -731,7 +771,8 @@ def main(argv: list[str]) -> int:
     if errs:
         return 1
     print(f"SUBJECTS={len(rendered)}  # generated package files checked")
-    print(f"OK: {len(listing['tools']['included'])} tools match the registry; {len(rendered)} package files "
+    tool_count = len(listing["tools"]["included"]) + len(listing["tools"].get("enhancedHosted", []))
+    print(f"OK: {tool_count} tools match the registry; {len(rendered)} package files "
           "match listing.json; OpenAI/Claude structural checks pass; no credentials")
     return 0
 

@@ -712,6 +712,7 @@ spec:
           # kube_node_labels only carries labels named here, and by default carries none.
           metricLabelsAllowlist:
             - nodes=[node.kubernetes.io/instance-type,karpenter.sh/capacity-type]
+            - jobs=[openbank.tech/mcp-journey]
           resources:
             requests:
               cpu: 20m

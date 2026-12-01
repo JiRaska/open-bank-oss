@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: OpenBank MCP Server
-  version: 1.4.3
+  version: 1.5.0
   description: >
     Model Context Protocol (JSON-RPC 2.0 over HTTP POST) exposing curated consent-scoped read tools
     and a HITL payment proposal to governed AI agents (ADR-0181). Every tools/call is authorized by
@@ -194,10 +194,13 @@ paths:
           description: The customer channel is disabled
   /customer/hosted-mcp:
     post:
-      summary: Hosted customer MCP account and balance tools
+      summary: Hosted customer MCP tools for accounts and payment proposals
       description: >-
         Accepts access tokens issued by the hosted OAuth adapter for this resource.
         The bank-side request requires its own live grant, DPoP proof and mTLS identity.
+        With payment-proposal consent, get_payment_proposal_status accepts only the proposalId
+        returned by propose_payment and reads the status for that same connection and grant.
+        EXECUTED means the proposal's execution was recorded, without confirming settlement.
       operationId: dispatchHostedCustomerMcp
       requestBody:
         required: true
