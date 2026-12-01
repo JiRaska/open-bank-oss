@@ -31,7 +31,8 @@
 #   with each migration and cannot rot.
 #
 # WHAT IT CANNOT CATCH
-#   A header read through a framework other than JAX-RS annotations/getHeaderString (e.g. a raw Vert.x
+#   A variable passed to scope( only inside a helper the route calls (the route itself must call
+#   scope( for this check to see it), and a header read through a framework other than JAX-RS annotations/getHeaderString (e.g. a raw Vert.x
 #   RoutingContext lookup with a computed name), and a constant defined in one file but used in
 #   another under a name that does not resolve here. Neither shape exists on main today.
 #
@@ -112,10 +113,22 @@ def count_reads(rel: str, text: str, const_names: set[str]) -> int:
     n = len(LITERAL.findall(text))
     for name in const_names:
         n += len(re.findall(r'(?:@HeaderParam|getHeaderString)\(\s*(?:\w+\.)?' + re.escape(name) + r'\s*\)', text))
-    for var in PRIMITIVE_PARAM.findall(text):
-        if not re.search(r'(?:scope|resolve)\([^)]*\b' + re.escape(var) + r'\b', text):
-            n += 1
+    # Per FUNCTION: the variable must reach scope(/resolve( inside the body of the function that
+    # declares it, so one correct route cannot cover a sibling that branches on the header by hand.
+    for body in function_chunks(text):
+        for var in PRIMITIVE_PARAM.findall(body):
+            if not re.search(r'(?:scope|resolve)\([^)]*\b' + re.escape(var) + r'\b', body):
+                n += 1
     return n
+
+
+FUN = re.compile(r'\bfun\s+(?:<[^>]*>\s*)?(?:[\w.]+\.)?\w+\s*\(')
+
+
+def function_chunks(text: str) -> list[str]:
+    """Each `fun` from its keyword to the next `fun` (signature + body; nested lambdas stay inside)."""
+    starts = [m.start() for m in FUN.finditer(text)]
+    return [text[a:b] for a, b in zip(starts, starts[1:] + [len(text)])]
 
 
 def scan(root: pathlib.Path) -> tuple[dict[str, int], int]:
@@ -156,6 +169,10 @@ def self_test() -> int:
             'class Ok { fun f(@HeaderParam(CustomerContext.HEADER) p: UUID?) { ctx.scope(p).requireOwnership(o) } }\n')
         put("svc-c/src/main/kotlin/Bypass.kt",
             'class Bypass { fun f(@HeaderParam(CustomerContext.HEADER) p: UUID?) { if (p != null) check() } }\n')
+        # Two routes, one correct: the sibling that never calls scope( must still be a finding.
+        put("svc-f/src/main/kotlin/Sibling.kt",
+            'class S {\n  fun a(@HeaderParam(CustomerContext.HEADER) p: UUID?) { ctx.scope(p).requireOwnership(o) }\n'
+            '  fun b(@HeaderParam(CustomerContext.HEADER) p: UUID?) { if (p != null) check() }\n}\n')
         put("svc-d/src/main/kotlin/Client.kt",
             '@RegisterRestClient\ninterface Client { fun g(@HeaderParam("X-Customer-Party-Id") p: String) }\n')
         put("openbank-customer-edge/src/main/kotlin/U.kt", 'const val PARTY_HEADER = "X-Customer-Party-Id"\n')
@@ -164,7 +181,8 @@ def self_test() -> int:
         # every correct @HeaderParam(CustomerContext.HEADER) into a finding.
         put(PRIMITIVE, 'object CustomerContext { const val HEADER = "X-Customer-Party-Id" }\n')
         found, _ = scan(root)
-        expect = {"svc-a/src/main/kotlin/R.kt": 2, "svc-c/src/main/kotlin/Bypass.kt": 1}
+        expect = {"svc-a/src/main/kotlin/R.kt": 2, "svc-c/src/main/kotlin/Bypass.kt": 1,
+                  "svc-f/src/main/kotlin/Sibling.kt": 1}
         ok = found == expect
         # Known-negative for the ratchet: a baselined file must not fail, a lowered one must.
         ok &= compare(found, expect) == []

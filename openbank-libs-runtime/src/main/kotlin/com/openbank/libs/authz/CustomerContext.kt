@@ -4,6 +4,7 @@
 
 package com.openbank.libs.authz
 
+import io.quarkus.runtime.Startup
 import io.quarkus.security.identity.SecurityIdentity
 import jakarta.enterprise.context.ApplicationScoped
 import jakarta.inject.Inject
@@ -85,11 +86,16 @@ object CustomerContext {
 
     /**
      * True when the verified token was issued to a customer-acting client. Reads `azp` only. An
-     * unreadable claim on a JWT fails towards customer-acting (closed), never towards unscoped.
+     * absent, blank or unreadable `azp` on a JWT fails towards customer-acting (closed). A non-JWT
+     * principal is NOT customer-acting: that only happens with OIDC off (tests); production always
+     * runs OIDC on, so every deployed request is decided from a verified token.
      */
     fun isCustomerActing(identity: SecurityIdentity?, customerActingClients: Set<String>): Boolean {
+        // Not a JWT (no identity, anonymous, OIDC switched off as in a test profile): Unscoped. Every
+        // deployed service runs OIDC, so a deployed request always carries a verified JWT here.
         val jwt = identity?.principal as? JsonWebToken ?: return false
-        return runCatching { (jwt.getClaim<Any?>("azp") as? String)?.let { it in customerActingClients } ?: false }
+        // A verified JWT that names no client cannot be shown NOT to act for a customer: fail closed.
+        return runCatching { (jwt.getClaim<Any?>("azp") as? String)?.takeIf { it.isNotBlank() }?.let { it in customerActingClients } ?: true }
             .getOrDefault(true)
     }
 
@@ -100,7 +106,9 @@ object CustomerContext {
 /**
  * CDI entry point: `customerContext.scope(customerPartyIdHeader).requireOwnership(account.partyId)`.
  * The client list comes from [CustomerContext.CLIENTS_CONFIG_KEY], defaulting to the fleet list.
+ * `@Startup` so an empty list fails the BOOT, not the first request (@ApplicationScoped is lazy).
  */
+@Startup
 @ApplicationScoped
 class CustomerContextResolver @Inject constructor(
     private val identity: SecurityIdentity,

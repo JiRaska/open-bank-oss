@@ -387,6 +387,7 @@ suspend fun get(@PathParam("id") id: UUID, @HeaderParam(CustomerContext.HEADER) 
 - No header, any other caller → `Unscoped`: staff and named machines keep their OPA-decided reach.
 
 `azp` alone decides; `preferred_username` and the principal name are never read, so a forged
-service-account username buys nothing. An empty client list is refused at first use rather than
-silently making every caller `Unscoped`. Gate `customer-party-header-reads` ratchets the remaining
+service-account username buys nothing. A verified JWT without `azp` is customer-acting (closed); a
+non-JWT principal exists only with OIDC off (tests) and is `Unscoped`. The resolver is `@Startup`,
+so an empty client list fails the boot rather than silently making every caller `Unscoped`. Gate `customer-party-header-reads` ratchets the remaining
 direct header reads.
