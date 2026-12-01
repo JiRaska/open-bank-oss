@@ -3,6 +3,7 @@
 // See LICENSE in the repository root or https://www.apache.org/licenses/LICENSE-2.0 for details.
 package com.openbank.statement.infrastructure.scheduler
 
+import com.openbank.libs.domain.money.CurrencyCode
 import com.openbank.libs.observability.DomainMetrics
 import com.openbank.libs.observability.WorkflowLivenessRecorder
 import com.openbank.statement.application.usecase.UnbackedCheckResult
@@ -107,9 +108,8 @@ class UnbackedPostingCheckScheduler(
         val BANK_ZONE: ZoneId = ZoneId.of("Europe/Prague")
         const val GRACE_DAYS = 2L
         const val INVALID_CURRENCY = "invalid"
-        private val ISO_CURRENCY = Regex("[A-Z]{3}")
-
-        /** The metric label: an ISO-shaped code, else "invalid" (bounded cardinality). */
-        fun currencyLabel(currency: String): String = if (ISO_CURRENCY.matches(currency)) currency else INVALID_CURRENCY
+        /** The metric label: a canonical ISO 4217 code (libs-domain validator), else "invalid" (bounded). */
+        fun currencyLabel(currency: String): String =
+            if (CurrencyCode.isCanonical(currency)) currency else INVALID_CURRENCY
     }
 }

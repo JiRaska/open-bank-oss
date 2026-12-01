@@ -63,7 +63,7 @@ Denní kontrola (`openbank.statement.unbacked-posting-check.*`, 04:15 Europe/Pra
 - `openbank_statement_unbacked_check_pocket_errors` počítá kapsy, které nešlo přečíst.
 - Liveness (`statement-unbacked-posting-check`) se zaznamená jen tehdy, když se přečetla aspoň jedna kapsa a žádná neselhala.
 
-Postup je v `docs/runbooks/svc-statement.md` (#17802).
+Postup je v `docs/runbooks/0036-statement-posting-without-transaction.md` (#17802).
 
 ### Uzávěrka období selže s 409 (nesoulad rekonciliace)
 Vypočtený koncový zůstatek (`opening ± zaúčtovaný čistý pohyb`) nesouhlasil s koncovým zůstatkem hlášeným balance-service. To je **záměrné** — žádný nekonzistentní výpis se nevydá. Vyšetři: (1) porovnej `delta` chyby uzávěrky; (2) zkontroluj nezaúčtované nebo opožděné transakce v transaction-service pro období; (3) ověř koncový zůstatek balance-service pro kapsu/datum; (4) jakmile zdrojová data souhlasí, spusť uzávěrku znovu (idempotentní). Selhání je zaznamenáno v `statement_close_failure` s `reason=RECONCILIATION`.

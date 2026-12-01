@@ -31,7 +31,7 @@ spec:
             team: platform
             service: statement-service
           annotations:
-            runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/svc-statement.md#postings-without-a-customer-facing-transaction"
+            runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/0036-statement-posting-without-transaction.md"
             summary: "Ledger postings reached {{ $labels.currency }} customer pockets with no customer-facing transaction"
             description: >-
               The last daily sweep found {{ $value }} posting(s) in {{ $labels.currency }} pockets
@@ -49,7 +49,7 @@ spec:
             team: platform
             service: statement-service
           annotations:
-            runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/svc-statement.md#postings-without-a-customer-facing-transaction"
+            runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/0036-statement-posting-without-transaction.md"
             summary: "The unbacked-posting sweep could not read some pockets"
             description: >-
               {{ $value }} pocket(s) could not be checked in the last sweep because the

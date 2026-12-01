@@ -26,7 +26,7 @@ tests:
               service: statement-service
               currency: CZK
             exp_annotations:
-              runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/svc-statement.md#postings-without-a-customer-facing-transaction"
+              runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/0036-statement-posting-without-transaction.md"
               summary: "Ledger postings reached CZK customer pockets with no customer-facing transaction"
               description: >-
                 The last daily sweep found 2 posting(s) in CZK pockets with no COMPLETED transaction in that currency. These pockets cannot close their statement period until the posting has a transaction. The statement-service WARN log line "posting without a customer-facing transaction" names the account, journal and transaction. Fix the producer (interest, billing or exchange path) so that it records the transaction; do not edit the ledger. Refs #17802.
@@ -61,7 +61,7 @@ tests:
               team: platform
               service: statement-service
             exp_annotations:
-              runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/svc-statement.md#postings-without-a-customer-facing-transaction"
+              runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/0036-statement-posting-without-transaction.md"
               summary: "The unbacked-posting sweep could not read some pockets"
               description: >-
                 1 pocket(s) could not be checked in the last sweep because the balance-service posting read or the transaction-service read failed, or a posting was missing a field. Those pockets are unverified, not clean. See the statement-service WARN log "unbacked-posting check". Refs #17802.

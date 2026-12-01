@@ -63,7 +63,7 @@ A daily sweep (`openbank.statement.unbacked-posting-check.*`, 04:15 Europe/Pragu
 - `openbank_statement_unbacked_check_pocket_errors` counts the pockets that could not be read.
 - Liveness (`statement-unbacked-posting-check`) is recorded only when at least one pocket was read and none failed.
 
-The full procedure is in `docs/runbooks/svc-statement.md` (#17802).
+The full procedure is in `docs/runbooks/0036-statement-posting-without-transaction.md` (#17802).
 
 ### Period-close fails with 409 (reconciliation mismatch)
 The computed closing (`opening ± booked net movement`) disagreed with balance-service's reported closing. This is **by design** — no inconsistent statement is issued. Investigate: (1) compare the close error `delta`; (2) check for un-booked or late transactions in transaction-service for the period; (3) confirm balance-service's closing for the pocket/date; (4) once the source data agrees, re-run the close (idempotent). The failure is recorded in `statement_close_failure` with `reason=RECONCILIATION`.
