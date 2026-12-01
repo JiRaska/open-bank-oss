@@ -22,9 +22,9 @@ info:
   # 1.44 -> 1.45: optional identifiers for explicitly consented account details.
   # The grant read model identifies assistant recipients on list and detail responses.
   # 1.46 -> 1.47: additive hosted payment proposal status lookup.
-  # 1.47 -> 1.48 (#10247, #15681): accept a verified human actor from customer-edge and report
+  # 1.48 -> 1.49 (#10247, #15681): accept a verified human actor from customer-edge and report
   # unavailable signer evidence.
-  version: 1.48.0
+  version: 1.49.0
 servers:
   - url: http://localhost:8126
 tags:
