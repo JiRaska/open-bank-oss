@@ -93,4 +93,12 @@ pitest {
     timestampedReports = false
     threads = 4
     excludedClasses = setOf("com.openbank.standingorder.domain.*Kt")
+    // The compiler inserts these assertions after java.time's non-null platform returns. Removing
+    // an assertion has no observable domain behaviour; the recurrence dates themselves stay mutated
+    // and asserted. Keep all other void-call mutation sites eligible.
+    avoidCallsTo = setOf("kotlin.jvm.internal.Intrinsics")
+    // This generated enum forwarder only delegates to ErrorCode's category default. PIT attributes
+    // no line coverage to the forwarder even when SepaCreditSchemeRulesTest asserts retryable=false;
+    // the default itself belongs to libs-domain and the service-level contract remains unit-tested.
+    excludedMethods = setOf("getRetryable")
 }

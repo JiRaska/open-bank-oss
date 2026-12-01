@@ -104,6 +104,8 @@ spec:
               value: "0.0.0.0"
             - name: QUARKUS_OIDC_AUTH_SERVER_URL
               value: http://keycloak.iam.svc:8080/realms/openbank
+            - name: QUARKUS_OIDC_TOKEN_SIGNATURE_ALGORITHM
+              value: ES256
             - name: QUARKUS_OIDC_CLIENT_ID
               value: openbank-services
             - name: OIDC_CLIENT_SECRET

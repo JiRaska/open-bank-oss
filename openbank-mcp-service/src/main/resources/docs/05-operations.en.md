@@ -155,6 +155,12 @@ The only caller in the tree today is admin-ui's OBO route, which exchanges for `
 
 If the OIDC issuer cannot be reached, Quarkus OIDC fails a presented token with HTTP 500 rather than 401. That is fail-closed (nothing reaches the endpoint) and is left as is here.
 
+## Token signature algorithm (#17700)
+
+`QUARKUS_OIDC_TOKEN_SIGNATURE_ALGORITHM` pins the algorithm Quarkus accepts on the default tenant and on the `customers` tenant. Unset, a token verifies under any algorithm its `kid` key supports, so a realm that still publishes its RSA key keeps accepting RS256 after its default moves to ES256. GitOps sets `ES256` only after both realms sign with it.
+
+`customers-hosted` is pinned too, because it shares the customers issuer and has no path restriction, so leaving it unpinned would keep an RS256 route open. Bank-hosted clients still receive RS256 access tokens, so before hosted OAuth is enabled, move them to EC custody pins and drop their per-client RS256 pin.
+
 ## Staff-root Authorization allowlist (#16590, #17099)
 
 On the staff root `/mcp`, an `Authorization` header is optional, but if it is present it must be exactly
@@ -403,6 +409,8 @@ separately with valid synthetic accounts and the settlement boundary in place.
 ### Hosted customer credentials
 
 The customer MCP endpoint accepts bearer tokens for enabled Tier H clients with a signed connection claim. Local clients still need DPoP. Hosted balance reads require the bank read issuer and its dedicated mTLS identity. The issuer checks the original access token and obtains an account-scoped permit from Delegation before issuing a certificate-bound read token.
+
+`bankSigningKeys` in the `mcp-hosted-oauth-site` secret pins the customers realm keys by `kid`, as DER SubjectPublicKeyInfo. RSA (at least 2048 bits) and EC P-256 pins are both accepted, and each pin fixes its algorithm: RSA verifies RS256 only, EC verifies ES256 only. During a realm key rollover, carry both kids, then remove the old one (#17700).
 
 ### ChatGPT hosted client registration
 
