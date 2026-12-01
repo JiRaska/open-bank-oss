@@ -49,8 +49,8 @@ import java.util.UUID
  * caller's verified client identity (azp bound to its own service-account, #12448) and again by
  * OPA (`delegation.proposal.*` in delegation_rest_ext.rego):
  *
- *  - **mcp-service** may only `POST /` — create a proposal. It can read nothing back beyond the
- *    create response and can never approve, reject or record an execution.
+ *  - **mcp-service** may create a proposal and read only its hosted lifecycle status through the
+ *    same live connection. It can never approve, reject or record an execution.
  *  - **customer-edge** may list, read, approve, reject and record execution — always for the
  *    customer it authenticated, whose party it stamps as `X-Customer-Party-Id`, and never create.
  *

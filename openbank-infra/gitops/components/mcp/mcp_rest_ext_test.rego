@@ -8,6 +8,12 @@ package openbank.rest
 
 import rego.v1
 
+test_hosted_proposal_status_requires_proposal_grant_and_read_action if {
+	allow with input as call("get_payment_proposal_status", "query.payment_proposal.readonly", ["ACCOUNT_PROPOSE_PAYMENT"])
+	not allow with input as call("get_payment_proposal_status", "query.payment_proposal.readonly", ["ACCOUNT_READ_BALANCES"])
+	not allow with input as call("get_payment_proposal_status", "propose.payment", ["ACCOUNT_PROPOSE_PAYMENT"])
+}
+
 customer := {"type": "HUMAN", "id": "c0ffee00-0000-0000-0000-000000000001", "service_account": false, "roles": []}
 
 call(tool, action, caps) := {
