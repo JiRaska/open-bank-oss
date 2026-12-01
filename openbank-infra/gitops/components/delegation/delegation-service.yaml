@@ -132,11 +132,18 @@ spec:
             # delegated access silently never works.
             - name: OPENBANK_OUTBOX_DISPATCH_ENABLED
               value: "true"
+            # Capture account selection provenance only from the existing authenticated Customer Edge relay.
+            - name: OPENBANK_SYNTHETIC_TRUSTED_PRINCIPALS
+              value: service-account-openbank-edge
             # Dual-consent ceremony: the grantor's DELEGATION_GRANT challenge and the
             # grantee's own DELEGATION_ACCEPT one are both minted and spent here.
             - name: SCA_SERVICE_URL
               value: http://sca-service.sca.svc:8110
             # Connect receipt uses SCA's private mTLS listener and the mounted Delegation certificate.
+            # ADR-0384: expose only registered short IDs as metric labels. URL and retired
+            # clients share one unlisted bucket. Changes are checked against the admission list.
+            - name: OPENBANK_DELEGATION_MCP_METRIC_CLIENTS
+              value: mcp-bank-hosted-chatgpt,mcp-bank-hosted-claude
             - name: DELEGATION_MCP_CONNECT_ENABLED
               value: "true"
             - name: DELEGATION_MCP_HOSTED_ABSOLUTE_LIFETIME_ENABLED

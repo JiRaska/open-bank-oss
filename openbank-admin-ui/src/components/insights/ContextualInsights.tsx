@@ -25,6 +25,8 @@ interface Props {
   from?: string
   to?: string
   defaultOpen?: boolean
+  variables?: Readonly<Record<string, string>>
+  children?: ReactNode
 }
 
 const DEFAULT_FROM = 'now-24h'
@@ -38,7 +40,7 @@ function utcBoundary(value: string | undefined, end: boolean) {
 
 export function ContextualInsights({
   dashboardUid, titleCs, titleEn, descriptionCs, descriptionEn, panels,
-  from, to, defaultOpen = false,
+  from, to, defaultOpen = false, variables, children,
 }: Props) {
   const { t } = useLanguage()
   const [open, setOpen] = useState(defaultOpen)
@@ -54,10 +56,12 @@ export function ContextualInsights({
     return () => observer.disconnect()
   }, [])
 
-  const commonParams = useMemo(() => new URLSearchParams({
-    kiosk: '1', theme, timezone: 'utc', from: utcBoundary(from, false), to: utcBoundary(to, true),
-  }), [from, theme, to])
-  const detailUrl = `/tools/grafana/d/${dashboardUid}?${new URLSearchParams({ theme, timezone: 'utc', from: utcBoundary(from, false), to: utcBoundary(to, true) })}`
+  const commonParams = useMemo(() => {
+    const params = new URLSearchParams({ theme, timezone: 'utc', from: utcBoundary(from, false), to: utcBoundary(to, true) })
+    for (const [name, value] of Object.entries(variables ?? {})) params.set(`var-${name}`, value)
+    return params
+  }, [from, theme, to, variables])
+  const detailUrl = `/tools/grafana/d/${dashboardUid}?${commonParams}`
 
   return <section className={styles.section}>
     <div className={styles.header}>
@@ -80,12 +84,14 @@ export function ContextualInsights({
       </div>
     </div>
     {open && <div id={contentId} className={styles.body} role="region" aria-label={t(titleCs, titleEn)}>
+      {children}
       <p className={styles.freshness}>{from && to
         ? t('Živá data · UTC · období je převzaté z této stránky', 'Live data · UTC · period follows this page')
         : t('Živá data · UTC · posledních 24 hodin', 'Live data · UTC · last 24 hours')}</p>
-      <GrafanaPanelGrid key={`${dashboardUid}-${theme}-${refresh}-${from}-${to}`}>
+      <GrafanaPanelGrid key={`${dashboardUid}-${commonParams}-${refresh}`}>
         {panels.map(panel => {
           const params = new URLSearchParams(commonParams)
+          params.set('kiosk', '1')
           params.set('panelId', String(panel.id))
           params.set('refresh', '1m')
           return <GrafanaPanelCard key={panel.id} panel={panel}
