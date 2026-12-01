@@ -76,7 +76,7 @@ class RecordOnlyTransactionService(
             return RecordOnlyResult(verifyReplay(it, command), false)
         }
         // Another producer, or a row this service posted itself, already owns this id: never shadow it.
-        transactionRepository.findById(command.transactionId)?.let { rejectForeignOwner(it, command) }
+        transactionRepository.findById(command.transactionId)?.let { return resolveExistingOwner(it, command) }
 
         // Each producer may record only its own kind of posting: interest cannot book a fee, billing
         // cannot book a transfer. After the ownership checks (a cross-producer replay is a
@@ -190,34 +190,46 @@ class RecordOnlyTransactionService(
     private fun pocketOf(t: Transaction): Pair<java.util.UUID?, PocketSide> =
         if (t.targetAccountId != null) t.targetAccountId to PocketSide.CREDIT else t.sourceAccountId to PocketSide.DEBIT
 
-    private fun rejectForeignOwner(owner: Transaction, command: RecordOnlyTransactionCommand): Nothing =
-        if (owner.recordOnlyProducer != null && owner.recordOnlyProducer != command.producer) {
-            reject(command, RecordOnlyFailureReason.PRODUCER_CONFLICT, "transactionId is recorded by another producer")
-        } else {
-            reject(
+    /**
+     * Someone already holds this transactionId. The SAME producer holding it is a replay whose
+     * commit raced our key lookup (the key read missed it, the id read a moment later saw it):
+     * answered as a replay, never as a refusal. Measured in RecordOnlyTransactionIT with four
+     * concurrent identical calls: two were refused 409 before this branch existed.
+     */
+    private fun resolveExistingOwner(owner: Transaction, command: RecordOnlyTransactionCommand): RecordOnlyResult =
+        when (owner.recordOnlyProducer) {
+            command.producer -> RecordOnlyResult(verifyReplay(owner, command), false)
+            null -> reject(
                 command,
                 RecordOnlyFailureReason.FACT_MISMATCH,
                 "transactionId is already used by another transaction",
             )
+            else -> reject(
+                command,
+                RecordOnlyFailureReason.PRODUCER_CONFLICT,
+                "transactionId is recorded by another producer",
+            )
         }
 
     /**
-     * Lost a concurrent insert. Same producer: the idempotency registry conflict, answered like a
-     * sequential replay. Another producer: the V26 cross-producer id claim, answered 409. Anything
-     * else propagates untouched.
+     * Lost a concurrent insert, to either unique claim. Which one fires is NOT a signal of who won:
+     * both are BEFORE INSERT triggers and Postgres fires them in name order, so the V26 id claim
+     * (`claim_record_only_transaction_id`) trips before the V22 key claim even for an identical
+     * same-producer retry. So for both, look for the winner under OUR composite key first: found
+     * means a same-producer replay (idempotent, or fact_mismatch on different facts). Only when no
+     * row carries our key does the id belong to someone else (producer_conflict / fact_mismatch).
+     * Anything else propagates untouched.
      */
     private suspend fun recoverConcurrentRace(
         e: RuntimeException,
         key: String,
         command: RecordOnlyTransactionCommand,
     ): RecordOnlyResult {
-        if (TransactionIdempotencyConflict.isConflict(e)) {
-            val winner = transactionRepository.findByIdempotencyKey(key) ?: throw e
-            return RecordOnlyResult(verifyReplay(winner, command), false)
+        if (!TransactionIdempotencyConflict.isConflict(e) && !RecordOnlyIdClaimConflict.isConflict(e)) throw e
+        transactionRepository.findByIdempotencyKey(key)?.let {
+            return RecordOnlyResult(verifyReplay(it, command), false)
         }
-        if (RecordOnlyIdClaimConflict.isConflict(e)) {
-            transactionRepository.findById(command.transactionId)?.let { rejectForeignOwner(it, command) }
-        }
+        transactionRepository.findById(command.transactionId)?.let { return resolveExistingOwner(it, command) }
         throw e
     }
 
