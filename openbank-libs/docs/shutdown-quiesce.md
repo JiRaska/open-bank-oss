@@ -33,8 +33,11 @@ At `ShutdownEvent`, priority `-100000` (before every default-priority observer):
    and every Kafka consumer via `KafkaClientService` (best effort — SmallRye's
    `pause-if-no-requests` loop can resume a non-pausable channel once its queue drains);
 3. waits up to `openbank.shutdown.quiesce.timeout` for running scheduled executions, counted by
-   `SchedulerExecutionCounter` from the scheduler's own `StartedExecution` / `SuccessfulExecution` /
-   `FailedExecution` events (typed observers; the quiescer itself never names a scheduler type).
+   matching the scheduler's own `StartedExecution` / `SuccessfulExecution` / `FailedExecution` events
+   by class NAME (an observer of every synchronous event; measured cost for an unrelated event is in
+   the tens of nanoseconds). A typed observer cannot be used from this library: ArC keeps every bean
+   that declares observers and loads the event types at boot, so a service without
+   `quarkus-scheduler` would fail to start with `ClassNotFoundException`.
 
 The Kafka consumer pauses are issued concurrently and share one 2 s budget; consumers that do not
 confirm in time are reported as `failed` in the shutdown log line (details at DEBUG).
@@ -42,8 +45,10 @@ confirm in time are reported as `failed` in the shutdown log line (details at DE
 Records already handed to a consumer are completed by SmallRye's `graceful-shutdown` in step 3 of
 the Quarkus order above, which still precedes the pools' destruction.
 
-Services without `quarkus-scheduler` or `quarkus-messaging` are unaffected: those types are touched
-only after a class-presence probe.
+Services without `quarkus-scheduler` or `quarkus-messaging` boot normally: messaging types are
+touched only after a class-presence probe, and no scheduler type is referenced at all. This is
+proven by BOOTING such a service (vop-service runs `java -jar quarkus-run.jar` locally, and its
+`@QuarkusTest`s in CI), not by `quarkusBuild` — the build succeeds even when the boot fails.
 
 ## Configuration
 

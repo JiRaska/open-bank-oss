@@ -17,16 +17,32 @@ class ShutdownQuiescerTest {
     private fun quiescer(enabled: Boolean = true, timeout: Duration = Duration.ofSeconds(2)) =
         ShutdownQuiescer(enabled, timeout)
 
+    private class StartedExecution
+
     @Test
-    fun `typed counter tracks started and finished executions`() {
+    fun `observer counts the real scheduler events by name and ignores look-alikes`() {
         val q = quiescer()
-        val counter = SchedulerExecutionCounter().apply { quiescer = q }
-        counter.onStarted(io.quarkus.scheduler.StartedExecution(null))
-        counter.onStarted(io.quarkus.scheduler.StartedExecution(null))
-        assertThat(q.inFlight.current()).isEqualTo(2)
-        counter.onSucceeded(io.quarkus.scheduler.SuccessfulExecution(null))
-        counter.onFailed(io.quarkus.scheduler.FailedExecution(null, RuntimeException("x")))
+        q.onEvent(StartedExecution()) // same simple name, wrong package: must not count
         assertThat(q.inFlight.current()).isZero()
+        q.onEvent(io.quarkus.scheduler.StartedExecution(null))
+        q.onEvent(io.quarkus.scheduler.StartedExecution(null))
+        assertThat(q.inFlight.current()).isEqualTo(2)
+        q.onEvent(io.quarkus.scheduler.SuccessfulExecution(null))
+        q.onEvent(io.quarkus.scheduler.FailedExecution(null, RuntimeException("x")))
+        assertThat(q.inFlight.current()).isZero()
+    }
+
+    @Test
+    fun `per-event cost of the by-name match for an unrelated event is sub-microsecond`() {
+        val q = quiescer()
+        val unrelated = io.quarkus.runtime.StartupEvent()
+        repeat(200_000) { q.onEvent(unrelated) } // warm-up
+        val n = 2_000_000
+        val t0 = System.nanoTime()
+        repeat(n) { q.onEvent(unrelated) }
+        val nsPerEvent = (System.nanoTime() - t0).toDouble() / n
+        println("ShutdownQuiescer.onEvent unrelated event: %.1f ns/event".format(nsPerEvent))
+        assertThat(nsPerEvent).isLessThan(1_000.0)
     }
 
     @Test
@@ -110,6 +126,25 @@ class ShutdownQuiescerTest {
     fun `class probe answers false for an absent extension`() {
         assertThat(classPresent("io.example.DoesNotExist")).isFalse()
         assertThat(classPresent(SchedulerQuiesce.ENTRY_CLASS)).isTrue()
+    }
+
+    @Test
+    fun `no lifecycle bean method names an optional-extension type (a scheduler-less service must boot)`() {
+        // ArC keeps every bean that declares observers and loads their parameter types at boot,
+        // so one typed observer of io.quarkus.scheduler.* broke vop-service's boot (#17848 review)
+        // while quarkusBuild stayed green. Bean classes here may only name always-present types.
+        val allowed =
+            listOf("java.", "kotlin.", "io.quarkus.runtime.", "org.jboss.logging.", "com.openbank.libs.lifecycle.")
+        val beans = listOf(ShutdownQuiescer::class.java)
+        val offenders = beans.flatMap { bean ->
+            bean.declaredMethods.flatMap { m -> m.parameterTypes.toList() + m.returnType }
+                .plus(bean.declaredFields.map { it.type })
+                .filterNot { it.isPrimitive || it.isArray }
+                .map { it.name }
+                .filter { name -> allowed.none { name.startsWith(it) } }
+                .map { "${bean.simpleName}: $it" }
+        }
+        assertThat(offenders).isEmpty()
     }
 
     private class CompletableResult {

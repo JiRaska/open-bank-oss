@@ -31,12 +31,15 @@ import java.time.Duration
  * 1. pauses the Quarkus scheduler — no trigger fires after this ([SchedulerQuiesce]);
  * 2. pauses incoming messaging channels ([MessagingQuiesce]);
  * 3. waits, at most `openbank.shutdown.quiesce.timeout`, for scheduled executions already running
- *    to finish ([InFlightWork], fed by [SchedulerExecutionCounter]).
+ *    to finish ([InFlightWork], fed by [onEvent]).
  * The pools are still open throughout, so in-flight work completes normally instead of failing.
  *
  * Optional extensions stay optional: scheduler and messaging types are only touched after a
- * class-presence probe, and the execution events are observed by [SchedulerExecutionCounter], so
- * this class never names a scheduler or messaging type.
+ * class-presence probe, and the execution events are matched by class NAME in [onEvent]. A typed
+ * observer is NOT an option in a library: ArC never removes a bean that declares observers, and its
+ * generated observer class loads the event type, so a service without `quarkus-scheduler` fails to
+ * BOOT with `ClassNotFoundException: io.quarkus.scheduler.SuccessfulExecution` (reproduced on
+ * vop-service; `quarkusBuild` alone stays green).
  *
  * Health is not touched. Readiness going DOWN at shutdown is Quarkus' own pre-shutdown delay
  * (`quarkus.shutdown.delay-enabled`); liveness stays UP because the HTTP server is closed only
@@ -51,6 +54,21 @@ class ShutdownQuiescer(
     internal val timeout: Duration,
 ) {
     internal val inFlight = InFlightWork()
+
+    /**
+     * Counts scheduled executions from the scheduler's own synchronous `StartedExecution` /
+     * `SuccessfulExecution` / `FailedExecution` events. Observes `Any` so no scheduler type is
+     * linked; every other synchronous event costs one cached `Class.getName()` and at most three
+     * string comparisons (measured in `ShutdownQuiescerTest`: well under a microsecond per event).
+     * A job that dies without `FailedExecution` leaves the count one too high; the drain is
+     * bounded by the timeout, so that costs the wait and a WARN.
+     */
+    fun onEvent(@Observes event: Any) {
+        when (event.javaClass.name) {
+            STARTED -> inFlight.started()
+            SUCCEEDED, FAILED -> inFlight.finished()
+        }
+    }
 
     fun onShutdown(@Observes @Priority(PRIORITY) @Suppress("UNUSED_PARAMETER") event: ShutdownEvent) {
         if (!enabled) {
@@ -67,6 +85,10 @@ class ShutdownQuiescer(
          */
         const val PRIORITY = -100_000
 
+        internal const val STARTED = "io.quarkus.scheduler.StartedExecution"
+        internal const val SUCCEEDED = "io.quarkus.scheduler.SuccessfulExecution"
+        internal const val FAILED = "io.quarkus.scheduler.FailedExecution"
+
         private val LOG: Logger = Logger.getLogger(ShutdownQuiescer::class.java)
 
         internal fun defaultTargets(): List<QuiesceTarget> = buildList {
@@ -80,12 +102,16 @@ class ShutdownQuiescer(
          */
         internal fun quiesce(targets: List<QuiesceTarget>, inFlight: InFlightWork, timeout: Duration): Boolean {
             val started = System.nanoTime()
-            val summaries = targets.map { target ->
-                try {
-                    target.pause()
-                } catch (@Suppress("TooGenericExceptionCaught") e: Exception) {
-                    LOG.warnf(e, "shutdown quiesce: pausing %s failed", target)
-                    "${target.javaClass.simpleName}: failed"
+            val summaries = if (targets.isEmpty()) {
+                listOf("no scheduler or messaging present")
+            } else {
+                targets.map { target ->
+                    try {
+                        target.pause()
+                    } catch (@Suppress("TooGenericExceptionCaught") e: Exception) {
+                        LOG.warnf(e, "shutdown quiesce: pausing %s failed", target)
+                        "${target.javaClass.simpleName}: failed"
+                    }
                 }
             }
             val running = inFlight.current()
