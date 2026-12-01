@@ -204,8 +204,8 @@ grep -n 'pocket-posting-record-only' .github/gates/gates.yaml
 
 5. **Phase 2** (#17842): `git grep -n 'unreserved_pocket_postings' -- openbank-ledger-service/src/main`
    prints a match, and after reject mode is on,
-   `sum(increase(openbank_ledger_unreserved_pocket_postings_total[7d])) == 0` together with a
-   non-zero count of refused postings in the warn-mode period's test evidence.
+   `sum(increase(openbank_ledger_unreserved_pocket_postings_total[7d])) == 0`, and a ledger test
+   shows that a pocket journal with no reservation is refused in reject mode (the negative case).
 
 Not delivered if any of 1–3 prints nothing, or 4 is false. Phase 2 is not delivered until 5 holds.
 
