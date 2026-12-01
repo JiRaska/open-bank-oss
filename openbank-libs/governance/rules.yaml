@@ -279,6 +279,14 @@ change_requirements:
     enforced: advisory
     target_enforce_date: "2027-01-17"   # ADR-0342: enforce once billing and lending participants have landed through it
     ci_producer: ".github/scripts/check-close-participants.py"
+  pocket_posting_record_only:
+    detect: ["modules whose src/main has a REST client on /api/v1/journals with a @POST (derived from code) vs rules.yaml pocket_posting_modules vs RecordOnlyTransactionClient use in src/main"]
+    require:
+      - "every module that posts ledger journals declares customer_pocket true|false; a `true` module calls RecordOnlyTransactionClient (or owns the transaction), and a `false` module builds no customer-pocket leg (ADR-0392, #17826)"
+    gate: pocket-posting-record-only
+    enforced: advisory
+    target_enforce_date: "2027-02-15"   # release condition: the StatementPostingWithoutTransaction alert (#17819) is routed to on-call by 2027-01-31, because the gate cannot see a wrongly-declared `false` that avoids every token it looks for
+    ci_producer: ".github/scripts/check-pocket-posting-record-only.py"
   ci_artifact_fetch_via_resolver:
     detect: ["curl / wget / helm pull / helm repo add of github.com/*/releases/download, *.github.io or openpolicyagent.org/downloads under .github/, outside fetch-artifact.py"]
     require:
@@ -1188,6 +1196,37 @@ close_participants:
     treasury:                               # #13167: hourly deal accrual + the day's deal journals
       service: openbank-treasury-service
       principal: service-account-openbank-treasury
+
+# ADR-0392 / #17826: which modules post ledger journals that touch a customer pocket. The POSTER set is
+# derived from code (gate pocket-posting-record-only) — this file only carries the declaration the code
+# cannot express. `baseline: #n` marks a known gap tracked at that issue; the gate fails a baseline
+# whose gap has closed, so the debt cannot outlive its fix.
+pocket_posting_modules:
+  modules:
+    openbank-transaction-service:
+      customer_pocket: true
+      record_only: owner                    # writes the transaction itself (#17821 adds the record-only entry point)
+    openbank-interest-service:
+      customer_pocket: true                 # capitalization credits the customer's deposit-control pocket
+      record_only: client
+      baseline: "#17822"
+    openbank-billing-service:
+      customer_pocket: true                 # fee debit on the customer's deposit-control pocket
+      record_only: client
+      baseline: "#17823"
+    openbank-settlement-service:
+      customer_pocket: false
+      reason: "scheme settlement books GL legs; per ADR-0392 no customer pocket"
+      baseline: "#17830"                    # its journal factory sets subAccountId from payer/payee account ids — triage pending
+    openbank-treasury-service:
+      customer_pocket: false
+      reason: "treasury deal and nostro journals post bank-own GL accounts only"
+    openbank-clearing-service:
+      customer_pocket: false
+      reason: "clearing/suspense GL legs only; customer money moves through transaction-service"
+    openbank-lending-service:
+      customer_pocket: false
+      reason: "loan-book GL legs; no sub-ledger leg is built in its journal factories (gate cross-check, 2026-12-01)"
 
 money_path_services:
   - openbank-ledger-service
