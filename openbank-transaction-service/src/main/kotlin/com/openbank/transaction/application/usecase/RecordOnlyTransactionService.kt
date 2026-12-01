@@ -183,7 +183,7 @@ class RecordOnlyTransactionService(
     private fun verifyOrigin(journal: LedgerJournalView, command: RecordOnlyTransactionCommand) {
         val submitter = journal.originSubmitter
         when {
-            submitter == command.producer.ledgerSubmitter -> Unit
+            submitter == command.producer.ledgerSubmitter() -> Unit
             submitter != null ->
                 reject(command, RecordOnlyFailureReason.JOURNAL_NOT_OWNED, "journal was posted by $submitter")
             policy.requireJournalOrigin() ->
@@ -277,7 +277,7 @@ private val RETRY_AFTER: Duration = Duration.ofSeconds(RETRY_AFTER_SECONDS)
 class RecordOnlyRejectedException(val reason: RecordOnlyFailureReason, message: String, cause: Throwable? = null) :
     DomainException(
         category = reason.category,
-        errorCode = reason,
+        errorCode = reason.errorCode,
         clientMessage = reason.title,
         retryAfter = RETRY_AFTER.takeIf { reason.retryable },
         internalDetail = message,

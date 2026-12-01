@@ -148,4 +148,5 @@ class RecordOnlyTransactionContractTest {
 
 private const val TX = "6f1d2c3b-0000-4000-8000-000000000001"
 
-private fun RecordOnlyFailureReason.isWellFormedCode() = com.openbank.libs.domain.error.ErrorCode.isWellFormed(code)
+private fun RecordOnlyFailureReason.isWellFormedCode() =
+    com.openbank.libs.domain.error.ErrorCode.isWellFormed(errorCode.code)

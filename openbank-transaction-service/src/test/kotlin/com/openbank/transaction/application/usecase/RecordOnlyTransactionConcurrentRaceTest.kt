@@ -50,7 +50,7 @@ class RecordOnlyTransactionConcurrentRaceTest {
         type = type, description = "posting",
     )
 
-    private fun service(repo: TransactionRepository) = RecordOnlyTransactionService(
+    private fun service(repo: TransactionRepository, lineAmount: String = "3.00") = RecordOnlyTransactionService(
         transactionRepository = repo,
         ledgerJournals = object : LedgerJournalPort {
             override suspend fun findJournal(journalId: UUID) = LedgerJournalView(
@@ -59,7 +59,7 @@ class RecordOnlyTransactionConcurrentRaceTest {
                 status = "POSTED",
                 entryDate = day,
                 valueDate = day,
-                lines = listOf(LedgerJournalLineView(pocket, "CREDIT", BigDecimal("3.00"), "CZK")),
+                lines = listOf(LedgerJournalLineView(pocket, "CREDIT", BigDecimal(lineAmount), "CZK")),
             )
         },
         eventPublisher = Payloads,
@@ -86,6 +86,27 @@ class RecordOnlyTransactionConcurrentRaceTest {
 
         assertThat(result.created).isFalse()
         assertThat(result.transaction).isEqualTo(winner)
+        assertThat(repo.rows).containsExactly(winner)
+    }
+
+    @ParameterizedTest(name = "losing on {0}")
+    @ValueSource(strings = ["pk_record_only_transaction_ids", "pk_transaction_idempotency_keys"])
+    fun `a same-producer race carrying DIFFERENT facts is fact_mismatch, never a replay`(constraint: String) {
+        val winner = runBlocking {
+            service(RacingRepo(null, constraint)).record(command(RecordOnlyProducer.INTEREST, TransactionType.INTEREST))
+        }.transaction
+        val repo = RacingRepo(winner, constraint)
+        val differentAmount = command(
+            RecordOnlyProducer.INTEREST,
+            TransactionType.INTEREST,
+        ).copy(amount = BigDecimal("4.00"))
+
+        val refusal = runCatching {
+            runBlocking { service(repo, lineAmount = "4.00").record(differentAmount) }
+        }.exceptionOrNull()
+
+        // The ledger still matches the loser (its journal line is 4.00) so only the race recovery decides.
+        assertThat((refusal as RecordOnlyRejectedException).reason).isEqualTo(RecordOnlyFailureReason.FACT_MISMATCH)
         assertThat(repo.rows).containsExactly(winner)
     }
 

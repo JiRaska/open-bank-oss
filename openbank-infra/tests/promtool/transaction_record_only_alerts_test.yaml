@@ -121,4 +121,3 @@ tests:
               summary: "A record-only transaction was refused for good (billing, journal_not_owned)"
               description: "transaction-service refused a billing record-only call with journal_not_owned. The journal is posted in the ledger and its customer will get no statement entry for it; the producer has dead-lettered the command. Compare the dead-lettered command with GET /api/v1/journals/{journalId} in ledger-service."
               runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/svc-transaction.md"
-
