@@ -139,6 +139,9 @@ def msg_overrides() -> dict[str, dict[str, str]]:
     return out
 
 
+RETRY_GROUP_PREFIX = "kafka-delayed-retry-topic-"
+
+
 def _literal(value: object) -> str | None:
     if not isinstance(value, str):
         return None
@@ -205,12 +208,33 @@ def requirements(doc: object, overrides: dict[str, str] | None = None) -> set[tu
             group = _literal(get("group.id", nested_group)) or _literal(app)
             if group:
                 out.add(("group", group, "Read"))
-            if str(get("failure-strategy", cfg.get("failure-strategy"))) == "dead-letter-queue":
-                dlq_cfg = cfg.get("dead-letter-queue")
-                nested_dlq = dlq_cfg.get("topic") if isinstance(dlq_cfg, dict) else None
-                dlq = _literal(get("dead-letter-queue.topic", nested_dlq)) or f"dead-letter-topic-{channel}"
+            strategy = str(get("failure-strategy", cfg.get("failure-strategy")))
+            dlq_cfg = cfg.get("dead-letter-queue")
+            nested_dlq = dlq_cfg.get("topic") if isinstance(dlq_cfg, dict) else None
+            explicit_dlq = _literal(get("dead-letter-queue.topic", nested_dlq))
+            if strategy == "dead-letter-queue" or (strategy == "delayed-retry-topic" and explicit_dlq):
+                dlq = explicit_dlq or f"dead-letter-topic-{channel}"
                 out.add(("topic", dlq, "Write"))
                 out.add(("dlq", dlq, "KafkaTopic"))
+            if strategy == "delayed-retry-topic":
+                # The strategy PRODUCES a failed record to a retry topic and CONSUMES it back after
+                # the delay: Read+Write on every listed retry topic. Its consumer runs in its OWN
+                # group, `kafka-delayed-retry-topic-<channel group.id>` (SmallRye 4.37), unless
+                # `delayed-retry-topic.consumer.group.id` says otherwise; that group needs its own Read.
+                retry_cfg = cfg.get("delayed-retry-topic")
+                retry_cfg = retry_cfg if isinstance(retry_cfg, dict) else {}
+                raw_retry = get("delayed-retry-topic.topics", retry_cfg.get("topics"))
+                for t in (_literal(x) for x in str(raw_retry or "").split(",")):
+                    if t:
+                        out.add(("topic", t, "Read"))
+                        out.add(("topic", t, "Write"))
+                consumer = retry_cfg.get("consumer")
+                nested_rg = (consumer.get("group") or {}).get("id") if isinstance(consumer, dict) and isinstance(
+                    consumer.get("group"), dict) else None
+                retry_group = _literal(get("delayed-retry-topic.consumer.group.id", nested_rg)) or (
+                    RETRY_GROUP_PREFIX + group if group else None)
+                if retry_group:
+                    out.add(("group", retry_group, "Read"))
     return out
 
 
@@ -395,6 +419,34 @@ def selftest() -> int:
     if got != expected:
         print(f"selftest FAIL: derived {sorted(got ^ expected)} differs from expected")
         return 1
+    retry_fixture = yaml.safe_load(
+        "mp:\n  messaging:\n    incoming:\n      x-in:\n        topic: openbank.x.events\n"
+        "        group:\n          id: demo-x\n"
+        "        failure-strategy: delayed-retry-topic\n        delayed-retry-topic:\n"
+        "          topics: openbank.retry.demo.x-in_retry_1000\n"
+        "        dead-letter-queue:\n          topic: openbank.dlq.demo.x-in\n",
+    )
+    rgot = requirements(retry_fixture)
+    for need in [("topic", "openbank.retry.demo.x-in_retry_1000", "Read"),
+                 ("topic", "openbank.retry.demo.x-in_retry_1000", "Write"),
+                 ("group", "kafka-delayed-retry-topic-demo-x", "Read"),
+                 ("topic", "openbank.dlq.demo.x-in", "Write")]:
+        if need not in rgot:
+            print(f"selftest FAIL: delayed-retry channel does not require {need} (got {sorted(rgot)})")
+            return 1
+    retry_rules = [("topic:openbank.retry.demo.", "prefix", {"Read", "Write"}), ("group:demo-x", "literal", {"Read"})]
+    if covers("group:kafka-delayed-retry-topic-demo-x", "Read", retry_rules):
+        print("selftest FAIL: the channel's own group ACL was accepted for the retry consumer's group")
+        return 1
+    if covers("group:kafka-delayed-retry-topic-demo-x", "Read",
+              retry_rules + [("group:kafka-delayed-retry-topic-other", "prefix", {"Read"})]):
+        print("selftest FAIL: a retry group ACL for a DIFFERENT group was accepted")
+        return 1
+    if not covers("group:kafka-delayed-retry-topic-demo-x", "Read",
+                  retry_rules + [("group:kafka-delayed-retry-topic-demo", "prefix", {"Read"})]):
+        print("selftest FAIL: a covering retry-consumer group prefix ACL was not accepted")
+        return 1
+
     # Negative case end to end: a KafkaUser holding only the outgoing grant must be flagged on
     # every consumer requirement, and the DLQ with no KafkaTopic CR must be flagged too.
     only_write = [("topic:openbank.demo.events", "literal", {"Write"})]

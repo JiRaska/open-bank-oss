@@ -204,3 +204,28 @@ data:
                 `python3 .github/scripts/check-kafka-acl-coverage.py --deployed`. A finding there
                 with a clean HEAD scan means the image is older than the gitops ACLs (a deploy hold
                 or a stuck pin), not that the ACL file is wrong.
+
+          # The accrual run that reports success having accrued nothing. AccountDirectoryAdapter
+          # turns a failed balance read into "skipping its accrual" and carries on, so when every
+          # read fails (account-service forwards the caller's bearer to balance-service, and a
+          # policy with no rule for interest's own identity answered 403 for all 106 accounts for
+          # 12 days) the run logs "wrote 0 accrual(s)", records a liveness success, and no metric
+          # moves. The run is daily, so the window is just over one cycle; more than five skips in
+          # it is not a few closed accounts.
+          - alert: InterestAccrualBalanceReadsFailing
+            expr: |
+              sum by (namespace) (
+                count_over_time({namespace="interest", pod!~"loki-.*"} |= "skipping its accrual" [25h])
+              ) > 5
+            for: 5m
+            labels:
+              severity: warning
+              team: platform
+            annotations:
+              summary: "interest accrual skipped {{ $value }} account(s) because their balance could not be read"
+              description: >-
+                The daily accrual run could not read balances and skipped those accounts, yet it
+                records a success. The failing status is in the log line ("Received: 'Forbidden,
+                status code 403'" means a policy denial downstream: balance-service denies the
+                interest identity if its rego has no rule for it). Accruals for the skipped days
+                are not written until the cause is fixed and the accrual is re-run.
