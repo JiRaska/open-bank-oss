@@ -1283,7 +1283,17 @@ public final class com/openbank/libs/observability/ResilientCallMetrics$Companio
 }
 
 public final class com/openbank/libs/observability/WorkflowLivenessRecorder {
+	public final fun recordRun (ILjava/util/Map;Lcom/openbank/libs/observability/WorkflowLivenessRecorder$RunPolicy;)Z
+	public static synthetic fun recordRun$default (Lcom/openbank/libs/observability/WorkflowLivenessRecorder;ILjava/util/Map;Lcom/openbank/libs/observability/WorkflowLivenessRecorder$RunPolicy;ILjava/lang/Object;)Z
 	public final fun recordSuccess ()V
+}
+
+public final class com/openbank/libs/observability/WorkflowLivenessRecorder$RunPolicy : java/lang/Enum {
+	public static final field ALL_UNITS Lcom/openbank/libs/observability/WorkflowLivenessRecorder$RunPolicy;
+	public static final field ANY_UNIT Lcom/openbank/libs/observability/WorkflowLivenessRecorder$RunPolicy;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lcom/openbank/libs/observability/WorkflowLivenessRecorder$RunPolicy;
+	public static fun values ()[Lcom/openbank/libs/observability/WorkflowLivenessRecorder$RunPolicy;
 }
 
 public final class com/openbank/libs/observability/WorkflowRunRecorder {
