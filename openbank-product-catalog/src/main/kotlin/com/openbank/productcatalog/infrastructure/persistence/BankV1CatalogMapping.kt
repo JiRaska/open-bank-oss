@@ -6,7 +6,9 @@ package com.openbank.productcatalog.infrastructure.persistence
 
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.libs.domain.identifiers.Ids
+import com.openbank.productcatalog.application.CatalogNotFoundException
 import com.openbank.productcatalog.application.CatalogValidationException
+import com.openbank.productcatalog.application.port.out.GenericCatalogRepository
 import com.openbank.productcatalog.domain.Fee
 import com.openbank.productcatalog.domain.Product
 import com.openbank.productcatalog.domain.ProductStatus
@@ -28,6 +30,7 @@ import jakarta.enterprise.context.ApplicationScoped
 import java.math.BigDecimal
 import java.nio.charset.StandardCharsets
 import java.security.MessageDigest
+import java.time.Clock
 import java.time.Instant
 import java.util.HexFormat
 import java.util.UUID
@@ -236,5 +239,35 @@ class BankV1CatalogMapping(private val mapper: ObjectMapper, private val catalog
             ).take(FEE_HASH_LENGTH).uppercase()
             return "FEE_${prefix}_$hash"
         }
+    }
+}
+
+/** Resolves published products at the legacy banking API boundary. */
+@ApplicationScoped
+class BankV1PublishedLookup(
+    private val repository: GenericCatalogRepository,
+    private val clock: Clock,
+) {
+    suspend fun findPublishedForLegacyProduct(productId: UUID, effectiveAt: Instant): ProductRevision =
+        repository.findPublishedForLegacyProduct(productId, effectiveAt)
+            ?: findPublishedDeclaredOffering(productId, effectiveAt)
+            ?: throw CatalogNotFoundException(
+                "no published revision of legacy product $productId is effective at $effectiveAt",
+            )
+
+    /** A declared deposit owns its identity in v2; it is never mirrored into an editable v1 row. */
+    suspend fun findDeclaredOfferingProduct(productId: UUID): Product? {
+        val revision = findPublishedDeclaredOffering(productId, clock.instant()) ?: return null
+        val offering = repository.findOffering(revision.offeringId)
+            ?: throw CatalogNotFoundException("offering ${revision.offeringId} does not exist")
+        return BankV1CatalogMapping.DeclaredOffering.declaredProduct(productId, offering.code, revision)
+    }
+
+    private suspend fun findPublishedDeclaredOffering(productId: UUID, effectiveAt: Instant): ProductRevision? {
+        val spec = repository.findSpecification(productId) ?: return null
+        if (!BankV1CatalogMapping.DeclaredOffering.matchesDeclaredSpecification(spec)) return null
+        val offering = repository.listOfferings(spec.id).singleOrNull { it.code == spec.code } ?: return null
+        val revision = repository.findPublished(offering.id, effectiveAt) ?: return null
+        return revision.takeIf(BankV1CatalogMapping.DeclaredOffering::matchesDeclaredRevision)
     }
 }

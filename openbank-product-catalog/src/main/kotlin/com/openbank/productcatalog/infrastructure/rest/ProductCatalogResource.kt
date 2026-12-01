@@ -6,7 +6,7 @@ package com.openbank.productcatalog.infrastructure.rest
 
 import com.openbank.libs.authz.Authorize
 import com.openbank.libs.security.Roles
-import com.openbank.productcatalog.application.GenericCatalogService
+import com.openbank.productcatalog.infrastructure.persistence.BankV1PublishedLookup
 import com.openbank.productcatalog.application.ProductCatalogService
 import com.openbank.productcatalog.application.ProductRequest
 import com.openbank.productcatalog.infrastructure.security.CatalogRoles
@@ -34,7 +34,7 @@ import java.util.UUID
 @Produces(MediaType.APPLICATION_JSON)
 class ProductCatalogResource(
     private val service: ProductCatalogService,
-    private val catalog: GenericCatalogService,
+    private val catalog: BankV1PublishedLookup,
     private val identity: SecurityIdentity,
     @ConfigProperty(name = "openbank.catalog.bank-v1-compatibility-enabled", defaultValue = "true")
     private val bankCompatibilityEnabled: Boolean,
