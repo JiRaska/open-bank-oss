@@ -20,7 +20,8 @@ info:
   # approvalRequestId `mcp-connect:<PAR request id>` + payloadSha256), a 403 on decision for a
   # device enrolled < 72 h approving it, and its reserved-namespace consume refusal.
   # 1.19.0 -> 1.20.0 (ADR-0385 D3): delegation-only receipt of consumed MCP connect approval.
-  version: 1.20.0
+  # 1.20.0 -> 1.21.0 (#15682): additive delegation-only statutory approval consume route.
+  version: 1.21.0
   description: >-
     Strong Customer Authentication — initiate and verify SCA challenges (OTP, TOTP, push,
     biometric). Decoupled device approval per ADR-0021: enrol a device credential and record a

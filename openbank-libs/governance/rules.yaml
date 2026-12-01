@@ -3541,6 +3541,12 @@ delegation_exposure_delivery:
       role: refusal
     - path: openbank-delegation-service/src/main/kotlin/com/openbank/delegation/infrastructure/rest/dto/DelegationDtos.kt
       role: historical_audit
+    # Statutory co-signature terms (#15682) carry the draft's exposure only so that
+    # DelegationService.prepareStatutoryOffer can refuse it with EXPOSURE_UNSUPPORTED.
+    - path: openbank-delegation-service/src/main/kotlin/com/openbank/delegation/application/usecase/StatutoryDelegationTerms.kt
+      role: model
+    - path: openbank-delegation-service/src/main/kotlin/com/openbank/delegation/infrastructure/rest/StatutoryDelegationResource.kt
+      role: refusal
 
 delegation_capability_enforcement:
   principle: >
@@ -4878,6 +4884,8 @@ security_sensitive_paths:
       - "src/main/kotlin/com/openbank/delegation/infrastructure/messaging/DomesticPaymentOutcomeConsumer.kt"
       - "src/main/kotlin/com/openbank/delegation/domain/model/PaymentOutcomeSettlement.kt"
       - "src/main/kotlin/com/openbank/delegation/application/usecase/ApprovalGroupService.kt"
+      - "src/main/kotlin/com/openbank/delegation/infrastructure/client/StatutoryDelegationRuleClient.kt"
+      - "src/main/kotlin/com/openbank/delegation/infrastructure/client/StatutoryDelegationScaClient.kt"
       - "src/main/kotlin/com/openbank/delegation/application/usecase/BusinessSigningService.kt"
       - "src/main/kotlin/com/openbank/delegation/application/usecase/DelegationLifecycleApprovalService.kt"
       - "src/main/kotlin/com/openbank/delegation/application/usecase/DelegationService.kt"

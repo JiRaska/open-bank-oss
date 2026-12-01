@@ -28,7 +28,6 @@ import com.openbank.delegation.application.port.out.PartyEligibilityClient
 import com.openbank.delegation.application.port.out.ResourceOwnershipClient
 import com.openbank.delegation.application.port.out.ScaChallengeClient
 import com.openbank.delegation.application.port.out.ScaChallengeSnapshot
-import com.openbank.delegation.domain.event.DelegationActivated
 import com.openbank.delegation.domain.event.DelegationDeclined
 import com.openbank.delegation.domain.event.DelegationOffered
 import com.openbank.delegation.domain.event.DelegationReinstated
@@ -51,7 +50,6 @@ import org.eclipse.microprofile.config.inject.ConfigProperty
 import java.nio.charset.StandardCharsets
 import java.security.MessageDigest
 import java.time.Clock
-import java.time.Instant
 import java.time.OffsetDateTime
 import java.util.UUID
 
@@ -930,43 +928,3 @@ class DelegationService(
         val KYC_RANK = mapOf("NONE" to 0, "BASIC" to 1, "ENHANCED" to 2, "FULL" to 3)
     }
 }
-
-internal fun DelegationGrant.offeredEvent(at: Instant) = DelegationOffered(
-    aggregateId = id,
-    lifecycleRevision = lifecycleRevision,
-    grantorPartyId = grantorPartyId,
-    granteePartyId = granteePartyId,
-    granteeType = granteeType,
-    granteeClientId = granteeClientId,
-    resourceType = resourceType,
-    resourceId = resourceId,
-    capabilities = capabilities,
-    approvalPolicy = approvalPolicy,
-    requiredApprovals = requiredApprovals,
-    approvalGroupId = approvalGroupId,
-    approvalGroupRevision = approvalGroupRevision,
-    validFrom = validFrom,
-    validTo = validTo,
-    perTransactionLimit = EventMoney.from(perTransactionLimit),
-    occurredAt = at,
-)
-
-internal fun DelegationGrant.activatedEvent(at: Instant) = DelegationActivated(
-    aggregateId = id,
-    lifecycleRevision = lifecycleRevision,
-    grantorPartyId = grantorPartyId,
-    granteePartyId = granteePartyId,
-    granteeType = granteeType,
-    granteeClientId = granteeClientId,
-    resourceType = resourceType,
-    resourceId = resourceId,
-    capabilities = capabilities,
-    approvalPolicy = approvalPolicy,
-    requiredApprovals = requiredApprovals,
-    approvalGroupId = approvalGroupId,
-    approvalGroupRevision = approvalGroupRevision,
-    validFrom = validFrom,
-    validTo = validTo,
-    perTransactionLimit = EventMoney.from(perTransactionLimit),
-    occurredAt = at,
-)

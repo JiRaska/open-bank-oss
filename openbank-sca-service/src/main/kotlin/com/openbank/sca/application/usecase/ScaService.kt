@@ -526,7 +526,9 @@ class ScaService(
     }
 
     private fun requireApprovedLink(challenge: ScaChallenge, command: ConsumeScaCommand) {
-        if (challenge.status != ScaStatus.COMPLETED) throw ScaChallengeNotApprovedException(command.challengeId, challenge.status)
+        if (challenge.status != ScaStatus.COMPLETED) {
+            throw ScaChallengeNotApprovedException(command.challengeId, challenge.status)
+        }
         if (!linkingAuthorises(challenge.dynamicLinkingData, command, challenge.purpose)) {
             throw ScaDynamicLinkingMismatchException(command.challengeId)
         }
