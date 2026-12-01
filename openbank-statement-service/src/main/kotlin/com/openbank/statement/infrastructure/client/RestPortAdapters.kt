@@ -17,6 +17,7 @@ import com.openbank.statement.domain.model.StatementEntry
 import io.smallrye.mutiny.Uni
 import jakarta.enterprise.context.ApplicationScoped
 import jakarta.inject.Inject
+import jakarta.ws.rs.WebApplicationException
 import org.eclipse.microprofile.rest.client.inject.RestClient
 import java.math.BigDecimal
 import java.time.LocalDate
@@ -111,9 +112,26 @@ class BalanceRestAdapter @Inject constructor(@RestClient private val client: Bal
         // balance to the end-of-day balance as of that date. This anchors statement opening/closing at
         // the true period boundaries; with the upstream projection ledger empty it degrades to the
         // current balance (unchanged from prior behavior).
-        client.pocketBalance(accountId, currency, asOf.toString()).map { dto ->
-            BalanceAnchor(dto.bookedAmount ?: BigDecimal.ZERO, dto.currency ?: currency, asOf)
-        }
+        client.pocketBalance(accountId, currency, asOf.toString())
+            .onFailure(::isNoBalanceRow)
+            .recoverWithItem(BalanceDto(currency = currency, bookedAmount = BigDecimal.ZERO))
+            .map { dto ->
+                BalanceAnchor(dto.bookedAmount ?: BigDecimal.ZERO, dto.currency ?: currency, asOf)
+            }
+
+    // balance-service creates a pocket's balance row on its first posting, so an ACTIVE pocket that
+    // has never moved has no row and the read answers 404 (14 such pockets failed every close as
+    // UPSTREAM, #17802). The caller has already established the pocket is ACTIVE (account-service),
+    // and this M2M read sends no customer-party header, so the ownership-mismatch 404 cannot occur.
+    // "No row" means a booked balance of zero - and that is safe only because reconciliation still
+    // has to net the window's booked entries to that zero: a pocket with entries but no balance row
+    // fails as RECONCILIATION instead of being waved through. Every other status stays a failure.
+    private fun isNoBalanceRow(t: Throwable): Boolean =
+        t is WebApplicationException && t.response?.status == HTTP_NOT_FOUND
+
+    private companion object {
+        const val HTTP_NOT_FOUND = 404
+    }
 }
 
 @ApplicationScoped
