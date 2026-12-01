@@ -43,7 +43,10 @@ class ShutdownQuiescerTest {
     fun `targets are paused BEFORE the drain wait and the wait returns once in-flight work ends`() {
         val order = CopyOnWriteArrayList<String>()
         val inFlight = InFlightWork().apply { started() }
-        val target = QuiesceTarget { order += "pause"; "fake: paused" }
+        val target = QuiesceTarget {
+            order += "pause"
+            "fake: paused"
+        }
         val release = CountDownLatch(1)
         thread {
             release.await(5, TimeUnit.SECONDS)
@@ -75,7 +78,10 @@ class ShutdownQuiescerTest {
     fun `a target that throws is skipped and the rest still pause`() {
         val paused = CopyOnWriteArrayList<String>()
         val boom = QuiesceTarget { error("closing") }
-        val ok = QuiesceTarget { paused += "ok"; "ok" }
+        val ok = QuiesceTarget {
+            paused += "ok"
+            "ok"
+        }
         assertThat(ShutdownQuiescer.quiesce(listOf(boom, ok), InFlightWork(), Duration.ofMillis(50))).isTrue()
         assertThat(paused).containsExactly("ok")
     }
@@ -103,5 +109,7 @@ class ShutdownQuiescerTest {
         assertThat(classPresent(SchedulerQuiesce.ENTRY_CLASS)).isTrue()
     }
 
-    private class CompletableResult { @Volatile var value: Boolean? = null }
+    private class CompletableResult {
+        @Volatile var value: Boolean? = null
+    }
 }

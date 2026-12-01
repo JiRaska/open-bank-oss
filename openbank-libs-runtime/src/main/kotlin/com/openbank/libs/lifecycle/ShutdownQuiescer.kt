@@ -110,12 +110,16 @@ class ShutdownQuiescer(
             if (drained) {
                 LOG.infof(
                     "shutdown quiesce: %s; %d in-flight scheduled execution(s) drained in %d ms",
-                    summaries.joinToString(", "), running, tookMs,
+                    summaries.joinToString(", "),
+                    running,
+                    tookMs,
                 )
             } else {
                 LOG.warnf(
                     "shutdown quiesce: %s; %d scheduled execution(s) still running after %s — continuing shutdown",
-                    summaries.joinToString(", "), inFlight.current(), timeout,
+                    summaries.joinToString(", "),
+                    inFlight.current(),
+                    timeout,
                 )
             }
             return drained

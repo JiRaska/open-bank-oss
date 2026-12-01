@@ -6,8 +6,8 @@ package com.openbank.libs.lifecycle
 
 import io.quarkus.arc.Arc
 import io.quarkus.scheduler.Scheduler
+import io.smallrye.mutiny.Uni
 import io.smallrye.reactive.messaging.ChannelRegistry
-import io.smallrye.reactive.messaging.kafka.KafkaClientService
 import java.time.Duration
 
 /**
@@ -19,15 +19,14 @@ fun interface QuiesceTarget {
 }
 
 /** True when [className] is loadable — the guard that keeps optional extensions optional. */
-internal fun classPresent(className: String): Boolean =
-    try {
-        Class.forName(className, false, QuiesceTarget::class.java.classLoader)
-        true
-    } catch (@Suppress("SwallowedException") e: ClassNotFoundException) {
-        false
-    } catch (@Suppress("SwallowedException") e: LinkageError) {
-        false
-    }
+internal fun classPresent(className: String): Boolean = try {
+    Class.forName(className, false, QuiesceTarget::class.java.classLoader)
+    true
+} catch (@Suppress("SwallowedException") e: ClassNotFoundException) {
+    false
+} catch (@Suppress("SwallowedException") e: LinkageError) {
+    false
+}
 
 /**
  * Pauses the Quarkus scheduler: no trigger fires after this returns (`Scheduler.pause()`), while
@@ -83,17 +82,26 @@ internal object MessagingQuiesce : QuiesceTarget {
         return "messaging: $pausable pausable channel(s), $kafka kafka consumer(s) paused"
     }
 
+    /**
+     * Reflective so libs-runtime needs no kafka-clients on its compile graph; the calls are the
+     * public `KafkaClientService.getConsumerChannels/getConsumers` and `KafkaConsumer.pause()`.
+     */
     private fun pauseKafka(): Int {
-        val handle = Arc.container().select(KafkaClientService::class.java)
+        val type = Class.forName(KAFKA_CLASS)
+        val handle = Arc.container().select(type)
         if (!handle.isResolvable) return 0
         val service = handle.get()
+        val channels = type.getMethod("getConsumerChannels").invoke(service) as Set<*>
+        val getConsumers = type.getMethod("getConsumers", String::class.java)
         var paused = 0
-        for (channel in service.consumerChannels) {
-            for (consumer in service.getConsumers<Any, Any>(channel)) {
+        for (channel in channels) {
+            for (consumer in getConsumers.invoke(service, channel) as List<*>) {
                 try {
-                    consumer.pause().await().atMost(PAUSE_WAIT)
+                    val pause = consumer!!.javaClass.getMethod("pause")
+                    pause.isAccessible = true
+                    (pause.invoke(consumer) as Uni<*>).await().atMost(PAUSE_WAIT)
                     paused++
-                } catch (@Suppress("TooGenericExceptionCaught", "SwallowedException") e: RuntimeException) {
+                } catch (@Suppress("TooGenericExceptionCaught", "SwallowedException") e: Exception) {
                     // A consumer that is closing or not yet assigned cannot be paused; the channel
                     // pause and SmallRye's graceful shutdown still apply. Not worth failing shutdown.
                 }
