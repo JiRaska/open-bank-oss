@@ -6112,6 +6112,25 @@ gates:
     run: |
       python3 .github/scripts/check-kafka-acl-coverage.py --enforce
 
+  # The HEAD scan above is consistent by construction when one commit removes a consumer AND its
+  # ACL; the cluster is not, if a deploy hold keeps the old image (#17778: transaction-service's
+  # held image consumed payment.scheme-accepted after its ACL was gone, lag 0, no alert). This
+  # evaluates each service's channel config at its gitops image pin. Advisory: a finding here is
+  # usually an owner-gated image roll-forward, which no PR can fix.
+  - id: kafka-acl-coverage-deployed
+    name: "Kafka ACL coverage of the DEPLOYED image config (issue #17778, advisory)"
+    group: data
+    mode: advisory
+    rationale: "A deploy hold or stuck pin leaves an image whose channels need grants that a later commit removed from gitops; the HEAD scan is consistent by construction and cannot see it, the consumer reads nothing with lag 0, and nothing alerts (#17778)."
+    review_after: "2027-06-01"
+    min_subjects: 40   # 51 deployed services with Kafka channels and a KafkaUser on 2026-12-01
+    budget_seconds: 120   # ~70 pins, one git show (and at most one shallow fetch) each
+    selftest_inputs: [".github/scripts/check-kafka-acl-coverage.py"]
+    selftest: |
+      python3 .github/scripts/check-kafka-acl-coverage.py --selftest
+    run: |
+      python3 .github/scripts/check-kafka-acl-coverage.py --deployed
+
   # billing-service's outbox producer read KAFKA_BOOTSTRAP_SERVERS from its own
   # application.yaml since ADR-0248 shipped it, and its Deployment never supplied it — no env
   # var, no KafkaUser, no cert Secret at all. SmallRye's connector fell through to its bare
