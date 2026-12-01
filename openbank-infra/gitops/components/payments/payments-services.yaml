@@ -1931,7 +1931,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: standing-order-service
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-standing-order-service:sandbox-4bc0e4cc@sha256:48332c8cfff5608d689e05de5350721676117c51933df4f48afb18e78dbe967d
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-standing-order-service:sandbox-7d0bb4f5@sha256:224feac1fddf78c706c8dfd87a0cd74af8057de5aa40c55f5aa5793861473dd9
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
