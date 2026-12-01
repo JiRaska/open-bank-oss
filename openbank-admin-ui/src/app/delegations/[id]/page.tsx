@@ -29,6 +29,7 @@ import { LegacyCapabilityEvidence } from '@/components/delegations/LegacyCapabil
 import { isAssignablePresetCapability } from '@/lib/delegations/rolePresets'
 import {
   DelegationStatusBadge,
+  GrantCounterparty,
   capabilityLabels,
   counterpartyLabel,
   formatCeiling,
@@ -115,7 +116,7 @@ export default function DelegationDetailPage() {
               <dd><EntityChip type="party" id={grant.grantorPartyId} label={counterpartyLabel(grant.grantorName)} /></dd>
 
               <dt style={{ color: 'var(--text-tertiary)' }}>{t('Obdržel', 'Grantee')}</dt>
-              <dd><EntityChip type="party" id={grant.granteePartyId} label={counterpartyLabel(grant.granteeName)} /></dd>
+              <dd><GrantCounterparty grant={grant} direction="granted" /></dd>
 
               <dt style={{ color: 'var(--text-tertiary)' }}>{t('Typ zdroje', 'Resource type')}</dt>
               <dd>{grant.resourceType}</dd>
@@ -153,7 +154,7 @@ export default function DelegationDetailPage() {
           </div>
 
           <DelegationAuditTimeline grantId={grant.id} currentStatus={grant.status} />
-          <CoverageProbe key={grant.id} grant={grant} />
+          {grant.granteeType !== 'MCP_CLIENT' && <CoverageProbe key={grant.id} grant={grant} />}
           <BankSideActions />
         </>
       )}
