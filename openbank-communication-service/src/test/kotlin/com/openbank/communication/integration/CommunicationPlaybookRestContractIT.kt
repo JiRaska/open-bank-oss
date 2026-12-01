@@ -53,12 +53,24 @@ class CommunicationPlaybookRestContractIT {
             body("status", equalTo("IN_REVIEW"))
         }
 
-        Given { this }.When {
+        // Same principal (editor-p) drafted it — maker!=checker refuses.
+        val before = java.time.Instant.now()
+        val response = Given { this }.When {
             post("/api/v1/personas/playbook-versions/$versionId/publish")
-        } Then {
-            // Same principal (editor-p) drafted it — maker!=checker refuses.
-            statusCode(409)
-        }
+        } Then { statusCode(409) }
+        val after = java.time.Instant.now()
+        assertCommunicationError(
+            response,
+            ExpectedCommunicationError(
+                status = 409,
+                legacyError = "maker cannot publish their own playbook version",
+                code = "COMMUNICATION_PLAYBOOK_VERSION_CONFLICT",
+                type = "urn:openbank:error:communication-playbook-version-conflict",
+                title = "The playbook version conflicts with its current state",
+            ),
+            before,
+            after,
+        )
     }
 
     @Test
@@ -70,5 +82,53 @@ class CommunicationPlaybookRestContractIT {
             statusCode(200)
             body("", hasSize<Any>(0))
         }
+    }
+
+    @Test
+    @TestSecurity(user = "editor-p@openbank.test", roles = ["ROLE_COMMS_EDITOR"])
+    fun `a missing playbook version preserves its legacy 404 and adds the typed contract`() {
+        val id = java.util.UUID.randomUUID()
+        val before = java.time.Instant.now()
+        val response = Given { this }.When {
+            post("/api/v1/personas/playbook-versions/$id/submit")
+        } Then { statusCode(404) }
+        val after = java.time.Instant.now()
+        assertCommunicationError(
+            response,
+            ExpectedCommunicationError(
+                status = 404,
+                legacyError = "playbook version $id not found",
+                code = "COMMUNICATION_PLAYBOOK_VERSION_NOT_FOUND",
+                type = "urn:openbank:error:communication-playbook-version-not-found",
+                title = "The playbook version does not exist",
+            ),
+            before,
+            after,
+        )
+    }
+
+    @Test
+    @TestSecurity(user = "editor-p@openbank.test", roles = ["ROLE_COMMS_EDITOR"])
+    fun `an unknown playbook persona preserves its legacy 404 and adds the typed contract`() {
+        val before = java.time.Instant.now()
+        val response = Given {
+            contentType("application/json")
+            body("""{"callScript":[]}""")
+        } When {
+            post("/api/v1/personas/no-such-persona/playbook-versions")
+        } Then { statusCode(404) }
+        val after = java.time.Instant.now()
+        assertCommunicationError(
+            response,
+            ExpectedCommunicationError(
+                status = 404,
+                legacyError = "persona 'no-such-persona' not found",
+                code = "COMMUNICATION_PERSONA_NOT_FOUND",
+                type = "urn:openbank:error:communication-persona-not-found",
+                title = "The communication persona does not exist",
+            ),
+            before,
+            after,
+        )
     }
 }

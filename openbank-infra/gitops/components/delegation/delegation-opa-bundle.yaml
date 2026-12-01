@@ -9,7 +9,7 @@ metadata:
     app.kubernetes.io/name: delegation-service
     app.kubernetes.io/part-of: delegation
   annotations:
-    openbank.tech/policy-checksum: "620bef5b3f079a16"
+    openbank.tech/policy-checksum: "ede7a907d054acfc"
 data:
   rest.rego: |
     # SPDX-License-Identifier: Apache-2.0
@@ -1180,18 +1180,29 @@ data:
     }
 
     # ADR-0383 D6 — customer MCP proposals. Two callers, two DISJOINT halves, both enumerated:
-    #   * mcp-service may only CREATE. It cannot read a proposal back, approve, reject or record an
-    #     execution: "MCP proposes, the customer authorises in the app" is the whole decision.
+    #   * mcp-service may create and read hosted status for its exact connection. It cannot
+    #     read full proposal details, approve, reject or record execution.
     #   * the customer edge may read and decide, never create — a proposal it could create would be
     #     indistinguishable from one the customer typed, which D6 forbids.
     # Approving moves no money here; the edge has already consumed the customer's SCA challenge,
     # bound to the proposal's payload hash, and initiates the payment through the ordinary path.
+    mcp_proposal_actions := {
+    	"delegation.proposal.create",
+    	"delegation.proposal.hosted-status",
+    }
+
     allowed_reasons contains "mcp-service-payment-proposal-create" if {
     	input.principal.type == "HUMAN"
     	# Pinned via mcp_service_principal: machine_named's legacy branch would admit a principal
     	# with NO service_account marker by name alone.
     	mcp_service_principal
     	input.action == "delegation.proposal.create"
+    }
+
+    allowed_reasons contains "mcp-service-hosted-proposal-status" if {
+    	input.principal.type == "HUMAN"
+    	mcp_service_principal
+    	input.action == "delegation.proposal.hosted-status"
     }
 
     allowed_reasons contains "edge-service-payment-proposal" if {
@@ -1209,13 +1220,13 @@ data:
     # operator-delegation-write excludes this family only by prefix. Veto at the allow head: no other
     # allow reason can widen either half.
     prohibited if {
-    	input.action == "delegation.proposal.create"
+    	input.action in mcp_proposal_actions
     	not mcp_service_principal
     }
 
     prohibited if {
     	startswith(input.action, "delegation.proposal.")
-    	input.action != "delegation.proposal.create"
+    	not input.action in mcp_proposal_actions
     	not machine_named("service-account-openbank-edge")
     }
   agents.rego: |
