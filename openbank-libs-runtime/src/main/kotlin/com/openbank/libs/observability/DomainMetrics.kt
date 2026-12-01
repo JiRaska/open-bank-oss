@@ -927,6 +927,9 @@ class WorkflowLivenessRecorder internal constructor(
      *
      * A run with zero units and zero failures (nothing due) is a success under both policies.
      *
+     * @param failedByReason failures per reason. Each reason becomes the `reason` label and must match
+     *   `^[a-z_]{1,40}$` (a closed code such as `balance_unavailable`, never an id or message);
+     *   anything else is rejected with [IllegalArgumentException].
      * @return whether liveness success was recorded.
      */
     fun recordRun(
@@ -935,6 +938,12 @@ class WorkflowLivenessRecorder internal constructor(
         policy: RunPolicy = RunPolicy.ALL_UNITS,
     ): Boolean {
         require(succeeded >= 0) { "succeeded must be >= 0, was $succeeded" }
+        failedByReason.keys.forEach { reason ->
+            require(REASON_PATTERN.matches(reason)) {
+                "failure reason '$reason' must match ${REASON_PATTERN.pattern}: it becomes a metric label, so " +
+                    "it must be a short, closed, low-cardinality code, never an id or a message"
+            }
+        }
         val failed = failedByReason.values.sumOf {
             require(it >= 0) { "failure counts must be >= 0" }
             it
@@ -942,11 +951,7 @@ class WorkflowLivenessRecorder internal constructor(
         registry?.let { r ->
             if (succeeded > 0) unitCounter(r, "succeeded", "none").increment(succeeded.toDouble())
             failedByReason.forEach { (reason, n) ->
-                if (n >
-                    0
-                ) {
-                    unitCounter(r, "failed", reason).increment(n.toDouble())
-                }
+                if (n > 0) unitCounter(r, "failed", reason).increment(n.toDouble())
             }
         }
         val healthy = when (policy) {
@@ -966,4 +971,9 @@ class WorkflowLivenessRecorder internal constructor(
 
     /** How [recordRun] turns unit outcomes into a liveness verdict. */
     enum class RunPolicy { ALL_UNITS, ANY_UNIT }
+
+    private companion object {
+        /** A failure reason is a metric label: lower-case snake_case code, 1-40 chars. */
+        val REASON_PATTERN = Regex("^[a-z_]{1,40}$")
+    }
 }

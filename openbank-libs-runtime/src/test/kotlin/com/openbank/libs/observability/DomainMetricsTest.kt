@@ -96,6 +96,17 @@ class DomainMetricsTest {
     }
 
     @Test
+    fun `recordRun rejects a failure reason that is not a closed low-cardinality code`() {
+        val reg = SimpleMeterRegistry()
+        val rec = withRegistry(reg).registerWorkflowLiveness("w", Duration.ofDays(1))
+        listOf("Balance unavailable", "acct-123e4567", "", "x".repeat(41)).forEach { bad ->
+            org.assertj.core.api.Assertions.assertThatThrownBy { rec.recordRun(0, mapOf(bad to 1)) }
+                .isInstanceOf(IllegalArgumentException::class.java)
+        }
+        assertThat(reg.find(WorkflowLivenessMetrics.UNITS).counters()).isEmpty()
+    }
+
+    @Test
     fun `recordRun records success for a clean run and for a run with nothing due`() {
         val reg = SimpleMeterRegistry()
         val rec = withRegistry(reg).registerWorkflowLiveness("w", Duration.ofDays(1))
