@@ -174,16 +174,27 @@ class CommunicationStyleRestContractIT {
             body("status", equalTo("IN_REVIEW"))
         }
 
-        Given { this }.When {
+        // Same principal (editor-a) drafted it: the maker!=checker check refuses this HTTP
+        // caller specifically. Publish checks maker!=checker BEFORE status, so this exercises
+        // that branch — the still-DRAFT/status branch is covered separately below, seeded
+        // with a different maker so THIS test's caller can actually reach it.
+        val before = Instant.now()
+        val response = Given { this }.When {
             post("/api/v2/personas/style-versions/$versionId/publish")
-        } Then {
-            // Same principal (editor-a) drafted it: the maker!=checker check refuses this HTTP
-            // caller specifically. Publish checks maker!=checker BEFORE status, so this exercises
-            // that branch — the still-DRAFT/status branch is covered separately below, seeded
-            // with a different maker so THIS test's caller can actually reach it.
-            statusCode(409)
-            body("error", containsString("cannot publish their own"))
-        }
+        } Then { statusCode(409) }
+        val after = Instant.now()
+        assertCommunicationError(
+            response,
+            ExpectedCommunicationError(
+                status = 409,
+                legacyError = "maker cannot publish their own style version",
+                code = "COMMUNICATION_STYLE_VERSION_CONFLICT",
+                type = "urn:openbank:error:communication-style-version-conflict",
+                title = "The style version conflicts with its current state",
+            ),
+            before,
+            after,
+        )
     }
 
     @Test
@@ -235,12 +246,24 @@ class CommunicationStyleRestContractIT {
             body("status", equalTo("RETIRED"))
         }
 
-        Given { this }.When {
+        // Retired with no replacement: no published version left.
+        val before = Instant.now()
+        val response = Given { this }.When {
             get("/api/v1/personas/contact-centre/published")
-        } Then {
-            // Retired with no replacement: no published version left.
-            statusCode(404)
-        }
+        } Then { statusCode(404) }
+        val after = Instant.now()
+        assertCommunicationError(
+            response,
+            ExpectedCommunicationError(
+                status = 404,
+                legacyError = "persona 'contact-centre' has no published style version",
+                code = "COMMUNICATION_STYLE_VERSION_NOT_FOUND",
+                type = "urn:openbank:error:communication-style-version-not-found",
+                title = "The style version does not exist",
+            ),
+            before,
+            after,
+        )
     }
 
     @Test
@@ -392,11 +415,26 @@ class CommunicationStyleRestContractIT {
     @Test
     @TestSecurity(user = "viewer@openbank.test", roles = ["ROLE_API"])
     fun `an unknown persona 404s rather than 500ing`() {
-        Given { this }.When {
+        val before = Instant.now()
+        val response = Given {
+            header("Accept", "application/problem+json, application/json")
+        } When {
             get("/api/v1/personas/does-not-exist/published")
-        } Then {
-            statusCode(404)
-        }
+        } Then { statusCode(404) }
+        val after = Instant.now()
+        assertCommunicationError(
+            response,
+            ExpectedCommunicationError(
+                status = 404,
+                legacyError = "persona 'does-not-exist' not found",
+                code = "COMMUNICATION_PERSONA_NOT_FOUND",
+                type = "urn:openbank:error:communication-persona-not-found",
+                title = "The communication persona does not exist",
+                contentType = "application/problem+json",
+            ),
+            before,
+            after,
+        )
     }
 
     /** Seeds a `style_version` row directly, bypassing the maker-is-caller rule. */
