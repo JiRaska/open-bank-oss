@@ -22,8 +22,8 @@ info:
   # 1.44 -> 1.45: optional identifiers for explicitly consented account details.
   # The grant read model identifies assistant recipients on list and detail responses.
   # 1.46 -> 1.47: additive hosted payment proposal status lookup.
-  # 1.47 -> 1.48 (#15732): additive domestic submission claim, receipt lookup and release claim.
-  version: 1.48.0
+  # 1.49 -> 1.50 (#15732): additive domestic submission claim, receipt lookup and release claim.
+  version: 1.50.0
 servers:
   - url: http://localhost:8126
 tags:
