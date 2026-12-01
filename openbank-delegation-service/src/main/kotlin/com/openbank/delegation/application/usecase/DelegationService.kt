@@ -29,7 +29,6 @@ import com.openbank.delegation.application.port.out.ResourceOwnershipClient
 import com.openbank.delegation.application.port.out.ScaChallengeClient
 import com.openbank.delegation.application.port.out.ScaChallengeSnapshot
 import com.openbank.delegation.domain.event.DelegationDeclined
-import com.openbank.delegation.domain.event.DelegationOffered
 import com.openbank.delegation.domain.event.DelegationReinstated
 import com.openbank.delegation.domain.event.DelegationRenounced
 import com.openbank.delegation.domain.event.DelegationRevoked
@@ -404,10 +403,9 @@ class DelegationService(
         val accepted = grant.accept(scaSessionId, OffsetDateTime.now(clock))
         return delegationRepository.save(accepted, accepted.activatedEvent(clock.instant()))
     }
-        }
-    }
 
-    private suspend fun verifyIssuedAuthority(grant: DelegationGrant) {
+    internal suspend fun verifyIssuedAuthority(grant: DelegationGrant) {
+        grant.grantorStatutoryOperationId?.let { return statutoryIssuer.requireCurrentOrUnavailable(grant) }
         val evidence = grant.grantorSigningEvidence
         if (evidence != null && evidence.soleMandateId == null) return
 

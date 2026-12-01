@@ -28,3 +28,9 @@ class StatutoryDelegationIssuerVerifier(
         }
     }
 }
+
+/** A statutory grant is verified only against its committed joint issue; a missing verifier is an outage. */
+internal suspend fun StatutoryDelegationIssuerVerifier?.requireCurrentOrUnavailable(grant: DelegationGrant) {
+    val verifier = this ?: throw DelegationGrantorAuthorityUnavailableException("joint issuer evidence is unavailable")
+    verifier.requireCurrent(grant)
+}
