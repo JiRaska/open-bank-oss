@@ -159,6 +159,13 @@ def missing_repository_errors(unresolved, placeholder_age_days, grace_days=PLACE
     the existing warning, because it is also what an expired rollback target looks like.
     """
     errors = []
+    missing = [u for u in unresolved if u[3] == "no repository"]
+    if missing and placeholder_age_days is None:
+        # Shallow clone: `git log -S` finds nothing, so every placeholder would read "undeclared"
+        # and the run would be red for the wrong reason. Say so instead.
+        return [f"placeholder history unavailable (shallow checkout; needs fetch-depth: 0), cannot judge "
+                f"{len(missing)} pin(s) with a missing ECR repository: "
+                + ", ".join(f"{r}:{t}" for r, t, _d, _x in missing)]
     for repo, tag, _digest, reason in unresolved:
         if reason != "no repository":
             continue
@@ -173,9 +180,11 @@ def missing_repository_errors(unresolved, placeholder_age_days, grace_days=PLACE
     return errors
 
 
-def placeholder_ages(now=None) -> dict[tuple[str, str | None], float]:
-    """(repo, tag) -> days since the commit that added its placeholder-allowlist line."""
+def placeholder_ages(now=None) -> dict[tuple[str, str | None], float] | None:
+    """(repo, tag) -> days since the commit that added its placeholder-allowlist line; None if shallow."""
     now = now or datetime.datetime.now(datetime.timezone.utc)
+    if sh("git", "rev-parse", "--is-shallow-repository").strip() == "true":
+        return None
     ages = {}
     try:
         lines = open(PLACEHOLDER_FILE, encoding="utf-8").read().splitlines()
@@ -294,7 +303,11 @@ def selftest() -> int:
     assert missing_repository_errors(miss, {("openbank-x", "sandbox-1"): 1.0}) == []
     assert len(missing_repository_errors(miss, {("openbank-x", "sandbox-1"): 9.0})) == 1
     assert missing_repository_errors([("openbank-x", "sandbox-1", None, "tag not found")], {}) == []
-    print("SUBJECTS=10")
+    # Shallow checkout: a distinct error, never "undeclared".
+    shallow = missing_repository_errors(miss, None)
+    assert len(shallow) == 1 and "history unavailable" in shallow[0], shallow
+    assert missing_repository_errors([("openbank-x", "sandbox-1", None, "tag not found")], None) == []
+    print("SUBJECTS=12")
     print("ecr-live-tags selftest: OK")
     return 0
 
