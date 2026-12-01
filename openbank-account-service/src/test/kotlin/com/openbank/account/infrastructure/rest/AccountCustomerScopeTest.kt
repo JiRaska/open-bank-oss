@@ -44,7 +44,7 @@ class AccountCustomerScopeTest {
     private fun resource(useCase: AccountUseCase, who: SecurityIdentity) =
         AccountResource(useCase, mockk(relaxed = true), mockk(relaxed = true)).also {
             it.identity = who
-            it.customerContext = CustomerContextResolver(who, CustomerContext.DEFAULT_CUSTOMER_ACTING_CLIENTS)
+            it.customerContext = CustomerContextResolver(who, CustomerContext.DEFAULT_CUSTOMER_ACTING_CLIENTS, true)
         }
 
     private fun useCase(): AccountUseCase = mockk(relaxed = true) {
@@ -90,7 +90,7 @@ class AccountCustomerScopeTest {
     fun `effective access - customer edge without the header learns nothing`(): Unit = runBlocking {
         val uc = mockk<AuthorizationUseCase>(relaxed = true)
         val r = AuthorizationResource(uc).also {
-            it.customerContext = CustomerContextResolver(edge, CustomerContext.DEFAULT_CUSTOMER_ACTING_CLIENTS)
+            it.customerContext = CustomerContextResolver(edge, CustomerContext.DEFAULT_CUSTOMER_ACTING_CLIENTS, true)
         }
         assertThat(r.effective(accountId, null).status).isEqualTo(404)
         coVerify(exactly = 0) { uc.effectiveAccess(any()) }
@@ -100,7 +100,7 @@ class AccountCustomerScopeTest {
     fun `effective access - customer-scoped read of an account with no owner entry is refused`(): Unit = runBlocking {
         val uc = mockk<AuthorizationUseCase> { coEvery { effectiveAccess(any()) } returns emptyList() }
         val r = AuthorizationResource(uc).also {
-            it.customerContext = CustomerContextResolver(edge, CustomerContext.DEFAULT_CUSTOMER_ACTING_CLIENTS)
+            it.customerContext = CustomerContextResolver(edge, CustomerContext.DEFAULT_CUSTOMER_ACTING_CLIENTS, true)
         }
         assertThat(r.effective(accountId, owner).status).isEqualTo(404)
     }
@@ -109,7 +109,7 @@ class AccountCustomerScopeTest {
     fun `effective access - staff without the header still read`(): Unit = runBlocking {
         val uc = mockk<AuthorizationUseCase> { coEvery { effectiveAccess(any()) } returns emptyList() }
         val r = AuthorizationResource(uc).also {
-            it.customerContext = CustomerContextResolver(staff, CustomerContext.DEFAULT_CUSTOMER_ACTING_CLIENTS)
+            it.customerContext = CustomerContextResolver(staff, CustomerContext.DEFAULT_CUSTOMER_ACTING_CLIENTS, true)
         }
         assertThat(r.effective(accountId, null).status).isEqualTo(200)
     }
