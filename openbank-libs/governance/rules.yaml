@@ -1215,9 +1215,9 @@ pocket_posting_modules:
       record_only: client
       baseline: "#17823"
     openbank-settlement-service:
-      customer_pocket: false
-      reason: "scheme settlement books GL legs; per ADR-0392 no customer pocket"
-      baseline: "#17830"                    # its journal factory sets subAccountId from payer/payee account ids — triage pending
+      customer_pocket: true                 # triage #17830: GL 2100 legs with subAccountId payer/payee, no backing transaction
+      record_only: client
+      baseline: "#17837"
     openbank-treasury-service:
       customer_pocket: false
       reason: "treasury deal and nostro journals post bank-own GL accounts only"

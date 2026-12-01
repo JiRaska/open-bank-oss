@@ -5098,7 +5098,7 @@ gates:
     group: kotlin
     mode: advisory
     budget_seconds: 30  # one rglob over 7 posting modules' src/main/**.kt; measured ~1s locally
-    verified: "2026-12-01 — 7 posting modules derived (billing clearing interest lending settlement transaction treasury); 0 findings with 3 baselined gaps (#17822 #17823 #17830); --self-test covers 14 cases; deleting interest's declaration or declaring it false each fail --enforce"
+    verified: "2026-12-01 — 7 posting modules derived (billing clearing interest lending settlement transaction treasury); 0 findings with 3 baselined gaps (#17822 #17823 #17837); --self-test covers 14 cases; deleting interest's declaration or declaring it false each fail --enforce"
     rationale: >-
       A pocket journal with no transaction is missing from the customer's statement and breaks
       period-close reconciliation (#17802). Which modules post is derivable; whether they touch a
