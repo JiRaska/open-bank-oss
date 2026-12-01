@@ -84,6 +84,8 @@ spec:
                   key: ca.password
             - name: KEYCLOAK_URL
               value: http://keycloak.iam.svc:8080
+            - name: QUARKUS_OIDC_TOKEN_SIGNATURE_ALGORITHM
+              value: ES256
             # The customer edge obtains this M2M identity from Keycloak. The service rejects every
             # other ROLE_API caller and has no fallback, so a missing/wrong value fails closed.
             - name: INCENTIVE_CUSTOMER_CALLER_PRINCIPAL
