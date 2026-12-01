@@ -19,7 +19,8 @@ The only one this gate recognises is a declared Reloader controller; a workload 
 Secret without one fails.
 
 Cannot catch: a declared controller that is not actually synced/running in the cluster (that is a
-runtime question), nor a `match` annotation whose consuming Deployment lacks `search: "true"`.
+runtime question), nor a `match` annotation whose consuming Deployment lacks `search: "true"`,
+nor a templated secret name (`{{ .Values.x }}-db-dynamic`), which matches no `*-db-dynamic` literal.
 """
 import argparse
 import pathlib
@@ -32,14 +33,14 @@ import gatelib
 
 ANNOTATION = re.compile(r"reloader\.stakater\.com/[A-Za-z.-]+")
 _C = r"(?:\s+#.*)?"  # optional trailing comment
-CONTROLLER_KINDS = re.compile(rf"^kind:\s*(Deployment|StatefulSet|DaemonSet|HelmRelease|Application){_C}\s*$", re.M)
+CONTROLLER_KINDS = re.compile(rf"^kind:\s*[\"']?(Deployment|StatefulSet|DaemonSet|HelmRelease|Application)[\"']?{_C}\s*$", re.M)
 CONTROLLER_REF = re.compile(
     rf"^\s*-?\s*(image:\s*[\"']?\S*/reloader(:|@|[\"']?{_C}\s*$)|chart:\s*[\"']?(stakater/)?reloader[\"']?{_C}\s*$)",
     re.M,
 )
 CONTROLLER_IMAGE = re.compile(r"^\S*/reloader(:|@|$)")
 CONTROLLER_CHART = re.compile(r"^(stakater/)?reloader$")
-WORKLOAD_KINDS = re.compile(rf"^kind:\s*(Deployment|StatefulSet|DaemonSet|Job|CronJob|Rollout){_C}\s*$", re.M)
+WORKLOAD_KINDS = re.compile(rf"^kind:\s*[\"']?(Deployment|StatefulSet|DaemonSet|Job|CronJob|Rollout)[\"']?{_C}\s*$", re.M)
 DYNAMIC_NAME = re.compile(r"^[a-z0-9-]+-db-dynamic$")
 # Regex fallback (only for a file PyYAML cannot parse, e.g. a Helm template): block or flow style.
 DYNAMIC_SECRET_REF = re.compile(
@@ -56,7 +57,14 @@ def _strip_comments(text: str) -> str:
 def _docs(text: str):
     """Parsed YAML documents (dicts only), or None when the file is not plain YAML."""
     try:
-        return [d for d in yaml.safe_load_all(text) if isinstance(d, dict)]
+        out = []
+        for d in yaml.safe_load_all(text):
+            if isinstance(d, dict):
+                out.append(d)
+                # `kind: List` / `*List` wrap real objects in `items:`; expand so nested workloads count.
+                if str(d.get("kind", "")).endswith("List") and isinstance(d.get("items"), list):
+                    out.extend(i for i in d["items"] if isinstance(i, dict))
+        return out
     except yaml.YAMLError:
         return None
 
@@ -193,6 +201,24 @@ def self_test():
     ]:
         if not dynamic_secret_consumers(body):
             print(f"self-test: consumer not detected ({label})")
+            ok = False
+    # List wrapper: nested workload consumer / controller must be seen (parse path)
+    lst = "kind: List\nitems:\n  - kind: Deployment\n    spec:\n      env:\n        - valueFrom:\n            secretKeyRef:\n              name: ledger-db-dynamic\n"
+    if not dynamic_secret_consumers(lst):
+        print("self-test: consumer nested in kind: List not detected")
+        ok = False
+    if not declares_controller("kind: List\nitems:\n  - kind: Deployment\n    spec:\n      image: ghcr.io/stakater/reloader:v1\n"):
+        print("self-test: controller nested in kind: List not detected")
+        ok = False
+    # quoted kind through the regex fallback (a templated file PyYAML rejects)
+    tpl = "x: {{ .Values.a }}\n"
+    for q in ('"', "'"):
+        body = f"kind: {q}Deployment{q}\n" + tpl + "name: ledger-db-dynamic\n"
+        if not dynamic_secret_consumers(body):
+            print(f"self-test: quoted kind {q} not detected in fallback")
+            ok = False
+        if not declares_controller(f"kind: {q}Deployment{q}\n" + tpl + "image: ghcr.io/stakater/reloader:v1\n"):
+            print(f"self-test: quoted controller kind {q} not detected in fallback")
             ok = False
     # end-to-end: a consumer file with no controller must FAIL; with a controller split across
     # a different document in another file must PASS; a commented-out annotation must not count.
