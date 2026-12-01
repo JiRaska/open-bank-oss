@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.12.0](https://github.com/JiRaska/open-bank-oss/compare/kyb-service-v0.11.6...kyb-service-v0.12.0) (2026-12-01)
+
+
+### Features
+
+* **delegation:** pin the statutory KYB authority contract ([#15708](https://github.com/JiRaska/open-bank-oss/issues/15708)) ([1cb58d4](https://github.com/JiRaska/open-bank-oss/commit/1cb58d413c78a4d0cf2a2ab28061728ab6c0b9c5))
+
 ## [0.11.6](https://github.com/JiRaska/open-bank-oss/compare/kyb-service-v0.11.5...kyb-service-v0.11.6) (2026-11-28)
 
 
