@@ -1,0 +1,126 @@
+# -----------------------------------------------------------------------------
+# Record an ADR-0148 eval suite from CI (issue #17771).
+#
+# `run-evals.py --record` needs a live model and EVALS_API_KEY. Pasting that key into a chat or a
+# shell history is the thing to avoid, so the key lives ONLY as the repository secret
+# EVALS_API_KEY and this manually dispatched workflow is the one consumer. It never runs on a
+# schedule, a push or a PR, and it never commits: it uploads the produced recording as an
+# artifact, and a human reviews it and commits it (together with deleting the charter's
+# `backlog.yaml` entry). Never hand-write a recording.
+#
+# Dispatch (needs write access):
+#   gh workflow run record-evals.yml -R JiRaska/open-bank-oss \
+#     -f charter=<charter-id> -f ref=<branch>
+#   then: gh run download <run-id> -n evals-recording-<charter>
+#
+# Trust boundary: the dispatched `ref` is checked out and ITS copy of run-evals.py is executed with
+# the key in the environment of that one step. Anyone able to dispatch can already push a branch
+# whose workflow reads the same repository secret, so this adds no new exposure, but dispatch only
+# refs you have reviewed.
+# -----------------------------------------------------------------------------
+name: Record evals
+
+on:
+  workflow_dispatch:
+    inputs:
+      charter:
+        description: "Charter id with an eval suite (e.g. regulatory-obligations-watcher)"
+        required: true
+        type: string
+      ref:
+        description: "Branch to record on (its suite, prompt and runner are used)"
+        required: true
+        type: string
+      model:
+        description: "Model id override (default: the charter's `model` in agents.yaml)"
+        required: false
+        type: string
+      endpoint:
+        description: "OpenAI-compatible base URL override"
+        required: false
+        type: string
+        default: "https://api.deepinfra.com/v1/openai"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: record-evals-${{ inputs.charter }}
+  cancel-in-progress: false
+
+jobs:
+  record:
+    name: record ${{ inputs.charter }}
+    runs-on: ubuntu-latest # public repo: hosted runners free + unlimited (FinOps: hosted-first)
+    timeout-minutes: 30
+    steps:
+      - name: Validate inputs
+        env:
+          CHARTER: ${{ inputs.charter }}
+          REF: ${{ inputs.ref }}
+          ENDPOINT: ${{ inputs.endpoint }}
+        run: |
+          set -euo pipefail
+          # Inputs reach the shell ONLY through env, and only after this allow-list.
+          case "$CHARTER" in ''|*[!a-z0-9-]*) echo "::error::charter must match [a-z0-9-]+"; exit 1 ;; esac
+          case "$REF" in ''|*[!A-Za-z0-9._/-]*) echo "::error::ref has characters outside [A-Za-z0-9._/-]"; exit 1 ;; esac
+          case "$ENDPOINT" in https://*) ;; *) echo "::error::endpoint must be an https:// URL"; exit 1 ;; esac
+
+      - name: Checkout ref
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+
+      - name: Install YAML parser
+        run: |
+          python3 -m venv "${RUNNER_TEMP}/record-evals-venv"
+          "${RUNNER_TEMP}/record-evals-venv/bin/python" -m pip install --quiet --require-hashes \
+            -r .github/scripts/pyyaml-requirements.txt
+          echo "${RUNNER_TEMP}/record-evals-venv/bin" >> "$GITHUB_PATH"
+
+      - name: Record the suite
+        env:
+          EVALS_API_KEY: ${{ secrets.EVALS_API_KEY }}
+          CHARTER: ${{ inputs.charter }}
+          MODEL_INPUT: ${{ inputs.model }}
+          ENDPOINT: ${{ inputs.endpoint }}
+        run: |
+          set -euo pipefail
+          if [ -z "${EVALS_API_KEY:-}" ]; then
+            echo "::error::secret EVALS_API_KEY is not set. Owner: gh secret set EVALS_API_KEY -R JiRaska/open-bank-oss (see #17771)"
+            exit 1
+          fi
+          model="$MODEL_INPUT"
+          if [ -z "$model" ]; then
+            model=$(python3 - "$CHARTER" <<'PY'
+          import sys, yaml
+          doc = yaml.safe_load(open("openbank-libs/governance/agents.yaml"))
+          for a in doc.get("agents") or []:
+              if a.get("id") == sys.argv[1] and a.get("model"):
+                  print(a["model"]); break
+          PY
+            )
+          fi
+          if [ -z "$model" ]; then
+            echo "::error::no model: charter '$CHARTER' has no model in agents.yaml; pass the model input"
+            exit 1
+          fi
+          echo "recording $CHARTER with model $model"
+          python3 .github/scripts/run-evals.py --record "$CHARTER" --endpoint "$ENDPOINT" --model "$model"
+
+      - name: Upload the recording
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: evals-recording-${{ inputs.charter }}
+          path: openbank-libs/governance/evals/recordings/${{ inputs.charter }}.json
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Replay the new recording (offline sanity)
+        env:
+          CHARTER: ${{ inputs.charter }}
+        run: |
+          set -euo pipefail
+          test -s "openbank-libs/governance/evals/recordings/${CHARTER}.json"
+          python3 .github/scripts/run-evals.py

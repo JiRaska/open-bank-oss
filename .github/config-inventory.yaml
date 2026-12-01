@@ -75,6 +75,11 @@ github:
         []
   unprovisioned:
     - kind: secret
+      names: [EVALS_API_KEY]
+      reason: "owner-provisioned model key for the manually dispatched record-evals workflow; the workflow fails closed with a clear error while it is unset"
+      issue: 17771
+      review_by: 2027-01-15
+    - kind: secret
       names: [BREAK_GLASS_APP_ID, BREAK_GLASS_APP_PRIVATE_KEY]
       reason: "environment-scoped merge-train break-glass credential awaits owner setup; the workflow fails closed until then"
       issue: 17006
