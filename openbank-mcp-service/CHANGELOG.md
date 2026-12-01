@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.26.0](https://github.com/JiRaska/open-bank-oss/compare/mcp-service-v0.25.1...mcp-service-v0.26.0) (2026-12-01)
+
+
+### Features
+
+* **mcp-service,delegation-service:** expose hosted payment proposal status ([#17683](https://github.com/JiRaska/open-bank-oss/issues/17683)) ([ab7d927](https://github.com/JiRaska/open-bank-oss/commit/ab7d927d31b6797bde63b29c2a1aa14a4e99dd0f))
+
 ## [0.25.1](https://github.com/JiRaska/open-bank-oss/compare/mcp-service-v0.25.0...mcp-service-v0.25.1) (2026-12-01)
 
 
