@@ -6433,6 +6433,26 @@ gates:
     run: |
       python3 .github/scripts/check-noop-not-success.py --root .
 
+  - id: reloader-annotation-needs-controller
+    name: "reloader annotations and dynamic-DB-secret consumers require a rotation controller (enforced)"
+    group: data
+    mode: enforced
+    budget_seconds: 15
+    rationale: >-
+      A `reloader.stakater.com` annotation only does something if a Reloader controller runs. None
+      is declared or running, so eight `secret.reloader.stakater.com/match` annotations on the
+      `*-db-dynamic` ExternalSecrets were decoration and were deleted (#17807). Fails on any new
+      such annotation without a declared controller, and on any workload consuming a `*-db-dynamic`
+      Secret (hourly refresh, 24h lease) without one, so ADR-0099 Phase 2 ships its rotation
+      restart in the same change. Baseline is empty.
+    review_after: '2027-03-01'
+    min_subjects: 600   # 1207 measured 2026-12-01
+    selftest: python3 .github/scripts/check-reloader-annotation-has-controller.py --self-test
+    selftest_expect: pass
+    selftest_inputs: [".github/scripts/check-reloader-annotation-has-controller.py"]
+    run: |
+      python3 .github/scripts/check-reloader-annotation-has-controller.py --root .
+
   - id: kafka-dotted-key-ratchet
     name: "kafka dotted-key ratchet (issues #686/#2945, enforced)"
     group: data
