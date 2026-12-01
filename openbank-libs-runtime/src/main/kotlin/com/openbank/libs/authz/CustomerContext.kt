@@ -72,7 +72,15 @@ object CustomerContext {
 
     fun resolve(identity: SecurityIdentity?, headerPartyId: UUID?, customerActingClients: Set<String>): CustomerScope {
         if (headerPartyId != null) return CustomerScope.Customer(headerPartyId)
-        return if (isCustomerActing(identity, customerActingClients)) CustomerScope.MissingCustomer else CustomerScope.Unscoped
+        return if (isCustomerActing(
+                identity,
+                customerActingClients,
+            )
+        ) {
+            CustomerScope.MissingCustomer
+        } else {
+            CustomerScope.Unscoped
+        }
     }
 
     /**
@@ -96,7 +104,10 @@ object CustomerContext {
 @ApplicationScoped
 class CustomerContextResolver @Inject constructor(
     private val identity: SecurityIdentity,
-    @ConfigProperty(name = CustomerContext.CLIENTS_CONFIG_KEY, defaultValue = CustomerContext.DEFAULT_CUSTOMER_ACTING_CLIENTS)
+    @ConfigProperty(
+        name = CustomerContext.CLIENTS_CONFIG_KEY,
+        defaultValue = CustomerContext.DEFAULT_CUSTOMER_ACTING_CLIENTS,
+    )
     rawClients: String,
 ) {
     // An empty list would make every caller Unscoped, i.e. the fail-open this class exists to remove.
