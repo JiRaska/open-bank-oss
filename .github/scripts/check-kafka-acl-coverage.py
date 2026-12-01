@@ -116,6 +116,15 @@ def required(app_yaml: pathlib.Path) -> set[tuple[str, str]]:
         leaf = path[-1] if path else ""
         if leaf not in ("topic", "topics", "dead-letter-queue.topic") or not isinstance(value, str):
             continue
+        if "delayed-retry-topic" in path:
+            # The delayed-retry strategy PRODUCES the failed record to a retry topic and CONSUMES it
+            # back after the delay: both directions on every listed retry topic.
+            for name in value.split(","):
+                name = name.strip().strip("\"'")
+                if name.startswith("openbank.") and "$" not in name and "{" not in name:
+                    out.add((name, "Read"))
+                    out.add((name, "Write"))
+            continue
         if leaf == "dead-letter-queue.topic" or "dead-letter-queue" in path:
             operation = "Write"          # the connector produces into the DLQ; it never reads it
         elif "incoming" in path:

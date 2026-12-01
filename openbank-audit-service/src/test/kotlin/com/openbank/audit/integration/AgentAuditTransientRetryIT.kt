@@ -15,7 +15,6 @@ import io.quarkus.test.junit.QuarkusMock
 import io.quarkus.test.junit.QuarkusTest
 import io.quarkus.test.junit.TestProfile
 import jakarta.inject.Inject
-import org.apache.kafka.clients.admin.Admin
 import org.apache.kafka.clients.consumer.KafkaConsumer
 import org.apache.kafka.clients.producer.KafkaProducer
 import org.apache.kafka.clients.producer.ProducerRecord
@@ -27,52 +26,50 @@ import java.sql.DriverManager
 import java.time.Duration
 import java.util.UUID
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * A record whose persist fails with a CLOSED CONNECTION POOL (the shutdown shape that dead-lettered
- * real audit records) must be HELD: not acked, not dead-lettered, and the group's committed offset
- * must never move past it — while later records still persist.
+ * real audit records) must go through the `delayed-retry-topic` path and be PERSISTED on retry —
+ * without a pod restart and without ever reaching the DLQ — while the source partition keeps going.
  *
- * Runs only where Docker is available (CI): Redpanda + Postgres via [AgentAuditKafkaTestResource].
- *
- * What this does NOT show in-process: the eventual redelivery. That happens when the channel goes
- * unhealthy (throttled `unprocessed-record-max-age`) and liveness restarts the pod, or when the
- * partition moves on shutdown — a restart a @QuarkusTest cannot perform on itself. The committed
- * offset staying at the held record is the precondition for that redelivery; idempotent replay of
- * the records after it is covered by AuditDurabilityTest and AgentAuditRedeliveryIT.
+ * Runs only where Docker is available (CI): Redpanda + Postgres via [AgentAuditKafkaTestResource],
+ * which also creates the retry topics. The poison side (straight to the DLQ, no retries) is
+ * AgentAuditKafkaPersistenceIT's DLQ test, which would now time out if poison went through the
+ * retry topics instead.
  */
 @QuarkusTest
 @TestProfile(AgentAuditKafkaPersistenceIT.RealKafkaProfile::class)
-class AgentAuditTransientHoldIT {
+class AgentAuditTransientRetryIT {
 
     @Inject
     lateinit var auditConsumer: AuditConsumer
 
     @Test
-    fun `a closed pool holds the record - no DLQ, committed offset never passes it`() {
-        val held = UUID.randomUUID()
+    fun `a closed pool is retried via the retry topic and the row appears - no DLQ, no restart`() {
+        val retried = UUID.randomUUID()
         val later = UUID.randomUUID()
         val real = ClientProxy.unwrap(auditConsumer)
+        val failuresLeft = AtomicInteger(1)
         val stub = mockk<AuditConsumer>()
         coEvery { stub.persist(any(), any()) } coAnswers {
             val payload = firstArg<String>()
-            if (payload.contains(held.toString())) {
+            if (payload.contains(retried.toString()) && failuresLeft.getAndDecrement() > 0) {
                 throw IllegalStateException("flush", UnknownServiceException("ReactiveConnectionPool"))
             }
             real.persist(payload, secondArg())
         }
         QuarkusMock.installMockForType(stub, AuditConsumer::class.java)
 
-        val heldOffset = produce(held)
+        produce(retried)
         produce(later)
+        // The partition is not stalled: the record after the failed one persists first.
         awaitRow(later)
+        // Then the failed one comes back from the 10 s retry topic and persists.
+        awaitRow(retried)
 
-        assertThat(count(held)).describedAs("held record must not be persisted while the pool is closed").isZero()
-        assertThat(dlqContains(held)).describedAs("held record must not be dead-lettered").isFalse()
-        val committed = committedOffset()
-        assertThat(committed == null || committed <= heldOffset)
-            .describedAs("committed offset $committed must not pass held offset $heldOffset")
-            .isTrue()
+        assertThat(failuresLeft.get()).describedAs("the first attempt must have failed").isLessThanOrEqualTo(0)
+        assertThat(dlqContains(retried)).describedAs("a retried record must not be dead-lettered").isFalse()
     }
 
     private fun envelope(eventId: UUID) = """
@@ -91,12 +88,6 @@ class AgentAuditTransientHoldIT {
     ).use {
         it.send(ProducerRecord(AGENT_TOPIC, eventId.toString(), envelope(eventId))).get(15, TimeUnit.SECONDS).offset()
     }
-
-    private fun committedOffset(): Long? =
-        Admin.create(mapOf("bootstrap.servers" to config("kafka.bootstrap.servers"))).use { admin ->
-            admin.listConsumerGroupOffsets(GROUP).partitionsToOffsetAndMetadata().get(15, TimeUnit.SECONDS)
-                .entries.firstOrNull { it.key.topic() == AGENT_TOPIC }?.value?.offset()
-        }
 
     private fun dlqContains(eventId: UUID): Boolean = KafkaConsumer<String, String>(
         mapOf(
@@ -118,7 +109,7 @@ class AgentAuditTransientHoldIT {
     }
 
     private fun awaitRow(eventId: UUID) {
-        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(30)
+        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(RETRY_WAIT_SECONDS)
         while (count(eventId) == 0 && System.nanoTime() < deadline) Thread.sleep(20)
         assertThat(count(eventId)).describedAs("audit_entries row for $eventId").isEqualTo(1)
     }
@@ -142,6 +133,6 @@ class AgentAuditTransientHoldIT {
     )
 
     private companion object {
-        const val GROUP = "audit-service-agent-provenance-it"
+        const val RETRY_WAIT_SECONDS = 60L
     }
 }

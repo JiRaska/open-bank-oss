@@ -408,6 +408,15 @@ spec:
           patternType: literal
         operations: [Write, Describe]
         host: "*"
+      # delayed-retry-topic failure strategy for audit-events-in and agent-audit-events-in: the
+      # connector PRODUCES a transiently failed record to the next retry topic and CONSUMES it back
+      # after the delay, so both directions are needed (topics: kafka-retry-topics.yaml).
+      - resource:
+          type: topic
+          name: openbank.retry.audit.
+          patternType: prefix
+        operations: [Read, Write, Describe]
+        host: "*"
 ---
 # Projects the Strimzi-minted keystore secret (messaging/audit-service) into
 # the audit namespace so the pod volume mount can reference it directly.

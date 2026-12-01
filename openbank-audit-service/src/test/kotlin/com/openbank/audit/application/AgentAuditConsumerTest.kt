@@ -10,6 +10,7 @@ import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
 import io.smallrye.reactive.messaging.kafka.api.IncomingKafkaRecordMetadata
+import io.smallrye.reactive.messaging.kafka.api.OutgoingKafkaRecordMetadata
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.runBlocking
 import org.apache.kafka.clients.consumer.ConsumerRecord
@@ -52,14 +53,14 @@ class AgentAuditConsumerTest {
         every { message.payload } returns "broken"
         every { message.getMetadata(IncomingKafkaRecordMetadata::class.java) } returns Optional.empty()
         coEvery { auditConsumer.persist(any(), any()) } throws failure
-        every { message.nack(any()) } returns CompletableFuture.completedFuture(null)
+        every { message.nack(any(), any()) } returns CompletableFuture.completedFuture(null)
 
         consumer.consume(message)
 
         // NACK, not rethrow: this method infers MANUAL acknowledgment, and a rethrown
         // exception bypasses message.nack — the stream cancels instead of handing the record
         // to the dead-letter-queue strategy (AgentAuditKafkaPersistenceIT proves the wedge).
-        verify { message.nack(failure) }
+        verify { message.nack(failure, any()) }
         verify(exactly = 0) { message.ack() }
     }
 
@@ -78,31 +79,36 @@ class AgentAuditConsumerTest {
             )
         }
         every { message.getMetadata(IncomingKafkaRecordMetadata::class.java) } returns Optional.ofNullable(meta)
-        every { message.nack(any()) } returns CompletableFuture.completedFuture(null)
+        every { message.nack(any(), any()) } returns CompletableFuture.completedFuture(null)
         coEvery { auditConsumer.persist(any(), any()) } throws closedPool
         return message
     }
 
     @Test
-    fun `a closed pool on a young record is held - neither acked nor dead-lettered`(): Unit = runBlocking {
+    fun `a closed pool is routed to the retry topics - no DLQ override, no ack`(): Unit = runBlocking {
         val message = failingMessage(Instant.now())
         consumer.consume(message)
-        verify(exactly = 0) { message.nack(any()) }
+        verify(exactly = 1) {
+            message.nack(closedPool, match { !it.get(OutgoingKafkaRecordMetadata::class.java).isPresent })
+        }
         verify(exactly = 0) { message.ack() }
     }
 
     @Test
-    fun `a closed pool on a record older than the hold bound is dead-lettered`(): Unit = runBlocking {
-        val message = failingMessage(Instant.now().minus(consumer.transientHoldMaxAge).minusSeconds(1))
+    fun `a poison failure is sent straight to the DLQ topic`(): Unit = runBlocking {
+        val message = failingMessage(Instant.now())
+        val poison = IllegalArgumentException("not JSON: connection refused")
+        coEvery { auditConsumer.persist(any(), any()) } throws poison
         consumer.consume(message)
-        verify(exactly = 1) { message.nack(closedPool) }
-    }
-
-    @Test
-    fun `a message without Kafka metadata is never held`(): Unit = runBlocking {
-        val message = failingMessage(null)
-        consumer.consume(message)
-        verify(exactly = 1) { message.nack(closedPool) }
+        verify(exactly = 1) {
+            message.nack(
+                poison,
+                match {
+                    it.get(OutgoingKafkaRecordMetadata::class.java).map { m -> m.topic }.orElse(null) ==
+                        AGENT_AUDIT_DLQ_TOPIC
+                },
+            )
+        }
     }
 
     @Test
@@ -111,12 +117,12 @@ class AgentAuditConsumerTest {
         val cancelled = CancellationException("shutdown")
         every { message.payload } returns "{}"
         coEvery { auditConsumer.persist(any(), any()) } throws cancelled
-        every { message.nack(any()) } returns CompletableFuture.completedFuture(null)
+        every { message.nack(any(), any()) } returns CompletableFuture.completedFuture(null)
 
         val thrown = assertThrows<CancellationException> { consumer.consume(message) }
 
         assertSame(cancelled, thrown)
-        verify(exactly = 0) { message.nack(any()) }
+        verify(exactly = 0) { message.nack(any(), any()) }
         verify(exactly = 0) { message.ack() }
     }
 }

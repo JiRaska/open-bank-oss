@@ -14,6 +14,7 @@ import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
 import io.smallrye.reactive.messaging.kafka.api.IncomingKafkaRecordMetadata
+import io.smallrye.reactive.messaging.kafka.api.OutgoingKafkaRecordMetadata
 import kotlinx.coroutines.runBlocking
 import org.apache.kafka.clients.consumer.ConsumerRecord
 import org.apache.kafka.common.header.internals.RecordHeaders
@@ -45,40 +46,21 @@ class AuditDurabilityTest {
         val message = message(payload)
         consumer.consume(message)
         verify(exactly = 0) { message.ack() }
-        verify(exactly = 1) { message.nack(failure) }
+        verify(exactly = 1) { message.nack(failure, any()) }
         assertThat(consumer.meterRegistry.counter("openbank.audit.ingest.failures").count()).isEqualTo(1.0)
     }
 
     @Test
-    fun `a closed connection pool is NOT dead-lettered - the record stays un-acked for redelivery`(): Unit =
-        runBlocking {
-            val failure = IllegalStateException("flush", java.net.UnknownServiceException("ReactiveConnectionPool"))
-            coEvery { repository.save(any()) } throws failure
-            val message = message(payload)
-            consumer.consume(message)
-            verify(exactly = 0) { message.ack() }
-            verify(exactly = 0) { message.nack(any()) }
-        }
-
-    @Test
-    fun `a closed pool on a record older than the hold bound is dead-lettered`(): Unit = runBlocking {
+    fun `a closed connection pool is routed to the retry topics, not the DLQ`(): Unit = runBlocking {
         val failure = IllegalStateException("flush", java.net.UnknownServiceException("ReactiveConnectionPool"))
         coEvery { repository.save(any()) } throws failure
-        val message = message(payload, timestamp = Instant.now().minus(consumer.transientHoldMaxAge).minusSeconds(1))
+        val message = message(payload)
         consumer.consume(message)
-        verify(exactly = 1) { message.nack(failure) }
-    }
-
-    @Test
-    fun `a replayed record after a held one is de-duplicated by its entry id`(): Unit = runBlocking {
-        // Holding a record means the records after it are redelivered too; the consumer derives the
-        // same entry id from the same broker address, and AuditRepository.save skips a known id.
-        val entries = mutableListOf<AuditEntry>()
-        coEvery { repository.save(capture(entries)) } returns Unit
-        consumer.consume(message(payload, offset = 42))
-        consumer.consume(message(payload, offset = 42))
-        assertThat(entries).hasSize(2)
-        assertThat(entries[1].id).isEqualTo(entries[0].id)
+        verify(exactly = 0) { message.ack() }
+        // No topic override: the delayed-retry-topic strategy sends it to the next retry topic.
+        verify(exactly = 1) {
+            message.nack(failure, match { !it.get(OutgoingKafkaRecordMetadata::class.java).isPresent })
+        }
     }
 
     @Test
@@ -87,7 +69,16 @@ class AuditDurabilityTest {
         coEvery { repository.save(any()) } throws failure
         val message = message(payload)
         consumer.consume(message)
-        verify(exactly = 1) { message.nack(failure) }
+        // Poison: the DLQ topic is set as override, so the strategy skips the retry topics.
+        verify(exactly = 1) {
+            message.nack(
+                failure,
+                match {
+                    it.get(OutgoingKafkaRecordMetadata::class.java).map { m -> m.topic }.orElse(null) ==
+                        AUDIT_DLQ_TOPIC
+                },
+            )
+        }
     }
 
     @Test
@@ -96,7 +87,7 @@ class AuditDurabilityTest {
         val message = message(payload)
         assertThatThrownBy { runBlocking { consumer.consume(message) } }
             .isInstanceOf(java.util.concurrent.CancellationException::class.java)
-        verify(exactly = 0) { message.nack(any()) }
+        verify(exactly = 0) { message.nack(any(), any()) }
     }
 
     @Test
@@ -104,7 +95,7 @@ class AuditDurabilityTest {
         val message = message("not-json")
         consumer.consume(message)
         verify(exactly = 0) { message.ack() }
-        verify(exactly = 1) { message.nack(any()) }
+        verify(exactly = 1) { message.nack(any(), any()) }
     }
 
     @Test
@@ -164,7 +155,8 @@ class AuditDurabilityTest {
     fun `failed nack propagates and never acknowledges the unstored record`() {
         coEvery { repository.save(any()) } throws IllegalStateException("store unavailable")
         val message = message(payload)
-        every { message.nack(any()) } returns CompletableFuture.failedFuture(IllegalStateException("DLQ unavailable"))
+        every { message.nack(any(), any()) } returns
+            CompletableFuture.failedFuture(IllegalStateException("DLQ unavailable"))
         assertThatThrownBy { runBlocking { consumer.consume(message) } }
             .isInstanceOf(IllegalStateException::class.java).hasMessageContaining("DLQ unavailable")
         verify(exactly = 0) { message.ack() }
@@ -177,7 +169,7 @@ class AuditDurabilityTest {
         every { message.ack() } returns CompletableFuture.failedFuture(IllegalStateException("acknowledgement lost"))
         assertThatThrownBy { runBlocking { consumer.consume(message) } }
             .isInstanceOf(IllegalStateException::class.java).hasMessageContaining("acknowledgement lost")
-        verify(exactly = 0) { message.nack(any()) }
+        verify(exactly = 0) { message.nack(any(), any()) }
     }
 
     @Test
@@ -187,7 +179,7 @@ class AuditDurabilityTest {
         val message = message(wrapped)
         consumer.consume(message)
         verify(exactly = 0) { message.ack() }
-        verify(exactly = 1) { message.nack(any()) }
+        verify(exactly = 1) { message.nack(any(), any()) }
     }
 
     private fun message(
@@ -218,7 +210,7 @@ class AuditDurabilityTest {
         every { message.payload } returns body
         every { message.getMetadata(IncomingKafkaRecordMetadata::class.java) } returns Optional.of(metadata)
         every { message.ack() } returns CompletableFuture.completedFuture(null)
-        every { message.nack(any()) } returns CompletableFuture.completedFuture(null)
+        every { message.nack(any(), any()) } returns CompletableFuture.completedFuture(null)
         return message
     }
 }
