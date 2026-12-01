@@ -10,8 +10,11 @@
 #   1. add an ecdsa-generated P-256 key provider (priority 200) — tokens are unchanged by this alone
 #   2. pin the relying parties that cannot take ES256 yet:
 #        openbank           openbao, openbank-glitchtip        id.token.signed.response.alg=RS256
-#        openbank-customers mcp-bank-hosted-chatgpt/-claude    access.token.signed.response.alg=RS256
 #   3. set defaultSignatureAlgorithm=ES256
+#
+# The bank-hosted MCP clients (openbank-customers, mcp-bank-hosted-*) were pinned to RS256 by the
+# first cutover. `hosted-es256` moves them to ES256 once HostedBankCustody's pin set
+# (secret platform/mcp-hosted-oauth-site, bankSigningKeys) carries the realm's live ES256 kid.
 #
 # The RSA key stays enabled, so tokens issued before the switch verify until they expire. This
 # script does NOT pin resource servers (that is the gitops change, deployed afterwards) and does
@@ -22,6 +25,7 @@
 #   openbank-infra/scripts/keycloak-es256-cutover.sh apply      # steps 1-3, then verify
 #   openbank-infra/scripts/keycloak-es256-cutover.sh verify     # read-only: assert the end state
 #   openbank-infra/scripts/keycloak-es256-cutover.sh rollback   # defaultSignatureAlgorithm=RS256
+#   openbank-infra/scripts/keycloak-es256-cutover.sh hosted-es256  # bank-hosted clients -> ES256
 #
 # Afterwards, mirror the change into the OpenBao realm-import blobs (runbook 0009) so a
 # disaster-recovery cold start keeps it.
@@ -38,8 +42,6 @@ pins_for() {
   case "$1" in
     openbank) printf '%s\n' "openbao id.token.signed.response.alg" "openbank-glitchtip id.token.signed.response.alg" \
       "goalert id.token.signed.response.alg" ;;
-    openbank-customers) printf '%s\n' "mcp-bank-hosted-chatgpt access.token.signed.response.alg" \
-      "mcp-bank-hosted-claude access.token.signed.response.alg" ;;
   esac
 }
 
@@ -74,6 +76,34 @@ login() {
     'read -r PW; exec /opt/keycloak/bin/kcadm.sh config credentials --config "$2" \
        --server http://localhost:8080 --realm master --user "$1" --password "$PW"' sh "$user" "$CFG" >/dev/null
   unset pw
+}
+
+hosted_clients() { kc get clients -r openbank-customers | python3 -c '
+import sys,json
+for c in json.load(sys.stdin):
+    a=c.get("attributes") or {}
+    if a.get("openbank.mcp.profile")=="bank-hosted-v2":
+        print(c["id"], c["clientId"], a.get("access.token.signed.response.alg",""))'; }
+
+hosted_not_es256() { hosted_clients | awk '$3!="ES256"{print $2}' | paste -sd' ' -; }
+
+# The live ES256 kid of openbank-customers must be in HostedBankCustody's pin set before any hosted
+# client moves to ES256; otherwise every hosted token fails verification.
+hosted_pin_has_ec_kid() {
+  local kids pinned
+  kids="$(curl -fsS --max-time 15 "$ISSUER_BASE/realms/openbank-customers/protocol/openid-connect/certs" \
+    | python3 -c 'import sys,json;print(" ".join(k["kid"] for k in json.load(sys.stdin)["keys"] if k.get("use")=="sig" and k.get("alg")=="ES256"))')"
+  [[ -n "$kids" ]] || { echo "no ES256 key published by openbank-customers" >&2; return 1; }
+  if [[ -n "${KC_DOCKER:-}" ]]; then
+    pinned="${HOSTED_PINNED_KIDS:-}"
+  else
+    pinned="$(kubectl -n platform get secret mcp-hosted-oauth-site -o jsonpath='{.data.site\.json}' | base64 -d \
+      | python3 -c 'import sys,json;print(" ".join((json.load(sys.stdin).get("bankSigningKeys") or {}).keys()))')"
+  fi
+  local k
+  for k in $kids; do [[ " $pinned " == *" $k "* ]] && return 0; done
+  echo "ES256 kid(s) [$kids] not in mcp-hosted-oauth-site bankSigningKeys [$pinned]" >&2
+  return 1
 }
 
 realm_id() { kc get "realms/$1" --fields id --format csv --noquotes; }
@@ -124,20 +154,16 @@ verify() {
       [[ "$got" == RS256 ]] || { echo "FAIL $realm: $client $attr is '$got', expected RS256"; fail=1; }
     done < <(pins_for "$realm")
   done
-  # Independent of the hand-kept list above: EVERY bank-hosted client (the generator's own marker)
-  # must keep RS256 access tokens until HostedBankCustody holds EC pins.
+  # EVERY bank-hosted client (the generator's own marker, not a hand-kept list) must carry an
+  # explicit ES256 access-token pin, matching the EC key HostedBankCustody pins.
   local unpinned
-  unpinned="$(kc get clients -r openbank-customers | python3 -c '
-import sys,json
-for c in json.load(sys.stdin):
-    a=c.get("attributes") or {}
-    if a.get("openbank.mcp.profile")=="bank-hosted-v2" and a.get("access.token.signed.response.alg")!="RS256":
-        print(c["clientId"])' | paste -sd' ' -)"
+  unpinned="$(hosted_not_es256)"
   if [[ -n "$unpinned" ]]; then
-    echo "FAIL openbank-customers: bank-hosted client(s) without an RS256 access-token pin: $unpinned"; fail=1
+    echo "FAIL openbank-customers: bank-hosted client(s) not pinned to ES256 (run hosted-es256): $unpinned"; fail=1
   fi
   if (( fail )); then echo "verify: FAILED"; return 1; fi
-  echo "verify: OK — both realms default to ES256, publish ES256 + RS256, and every RS256 pin is set."
+  echo "verify: OK — both realms default to ES256, publish ES256 + RS256, every RS256 pin is set,"
+  echo "        and every bank-hosted client is pinned to ES256."
   echo "Now sign in to admin-ui and confirm a fresh access token header says \"alg\":\"ES256\"."
 }
 
@@ -169,6 +195,16 @@ case "$MODE" in
     verify ;;
   verify)
     verify ;;
+  hosted-es256)
+    hosted_pin_has_ec_kid || { echo "REFUSED: add the ES256 pin to HostedBankCustody first (mcp-service docs, 05-operations)." >&2; exit 1; }
+    while read -r cid client alg; do
+      [[ -n "$cid" ]] || continue
+      if [[ "$alg" == ES256 ]]; then echo "==> $client already ES256"; continue; fi
+      echo "==> openbank-customers: $client access.token.signed.response.alg ${alg:-<unset>} -> ES256"
+      kc update "clients/$cid" -r openbank-customers -s 'attributes."access.token.signed.response.alg"=ES256'
+    done < <(hosted_clients)
+    [[ -z "$(hosted_not_es256)" ]] || { echo "hosted-es256: FAILED, still not ES256: $(hosted_not_es256)"; exit 1; }
+    echo "hosted-es256: OK" ;;
   rollback)
     # Once resource servers pin ES256 (QUARKUS_OIDC_TOKEN_SIGNATURE_ALGORITHM), switching the realms
     # back to RS256 makes every service reject every new token. Unpin the services FIRST.
@@ -193,5 +229,5 @@ for i in json.load(sys.stdin)["items"]:
     done
     for realm in "${REALMS[@]}"; do show "$realm"; done ;;
   *)
-    echo "usage: $0 plan|apply|verify|rollback" >&2; exit 2 ;;
+    echo "usage: $0 plan|apply|verify|rollback|hosted-es256" >&2; exit 2 ;;
 esac
