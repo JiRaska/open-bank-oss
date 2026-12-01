@@ -121,7 +121,7 @@ def count_reads(rel: str, text: str, const_names: set[str]) -> int:
 def scan(root: pathlib.Path) -> tuple[dict[str, int], int]:
     files = [p for p in gatelib.rglob(root, "*.kt") if "/src/main/" in p.as_posix()]
     texts = {p.relative_to(root).as_posix(): gatelib.read_text(p, errors="replace") for p in files}
-    const_names = {m for rel, t in texts.items() if not rel.startswith(EXEMPT_PREFIXES) for m in CONST_DECL.findall(t)}
+    const_names = {m for rel, t in texts.items() if rel != PRIMITIVE and not rel.startswith(EXEMPT_PREFIXES) for m in CONST_DECL.findall(t)}
     found = {rel: c for rel, t in texts.items() if (c := count_reads(rel, t, const_names))}
     return found, len(texts)
 
@@ -160,6 +160,9 @@ def self_test() -> int:
             '@RegisterRestClient\ninterface Client { fun g(@HeaderParam("X-Customer-Party-Id") p: String) }\n')
         put("openbank-customer-edge/src/main/kotlin/U.kt", 'const val PARTY_HEADER = "X-Customer-Party-Id"\n')
         put("svc-e/src/test/kotlin/T.kt", 'val h = "X-Customer-Party-Id"\n')
+        # The primitive declares `const val HEADER = "X-Customer-Party-Id"`; its name must not turn
+        # every correct @HeaderParam(CustomerContext.HEADER) into a finding.
+        put(PRIMITIVE, 'object CustomerContext { const val HEADER = "X-Customer-Party-Id" }\n')
         found, _ = scan(root)
         expect = {"svc-a/src/main/kotlin/R.kt": 2, "svc-c/src/main/kotlin/Bypass.kt": 1}
         ok = found == expect
