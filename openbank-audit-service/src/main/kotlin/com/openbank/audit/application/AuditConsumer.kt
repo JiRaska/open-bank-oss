@@ -21,6 +21,7 @@ import io.smallrye.reactive.messaging.kafka.api.IncomingKafkaRecordMetadata
 import jakarta.annotation.PostConstruct
 import jakarta.enterprise.context.ApplicationScoped
 import jakarta.inject.Inject
+import kotlinx.coroutines.CancellationException
 import org.eclipse.microprofile.reactive.messaging.Incoming
 import org.eclipse.microprofile.reactive.messaging.Message
 import org.jboss.logging.Logger
@@ -78,12 +79,16 @@ class AuditConsumer {
     suspend fun consume(message: Message<String>) {
         try {
             persist(message.payload, addressOf(message))
+        } catch (cancelled: CancellationException) {
+            // Shutdown/rebalance cancellation is not a poison record: never dead-letter it.
+            throw cancelled
         } catch (failure: Exception) {
             // NACK preserves the failure for the connector's configured failure strategy.
             // Do not log the event body: audit payloads may contain personal or financial data.
             meterRegistry.counter(INGEST_FAILURES).increment()
             log.error("Failed to persist audit entry", failure)
-            Uni.createFrom().completionStage(message.nack(failure)).awaitSuspending()
+            // Transient store failures go to the retry topics, poison straight to the DLQ.
+            nackRouted(message, failure, AUDIT_DLQ_TOPIC)
             return
         }
         // Keep ACK outside the persistence catch. A lost ACK must not turn a committed row into
@@ -108,12 +113,14 @@ class AuditConsumer {
             ?.value()
             ?.toString(Charsets.UTF_8)
             ?.takeIf { it.isNotBlank() }
+        // A redelivery from a delayed-retry topic keeps its FIRST delivery's address (FailureRouting.kt).
+        val origin = originalCoordinates(record.topic, record.partition, record.offset, record.headers)
         return EventAddress(
-            topic = record.topic?.takeIf { it.isNotBlank() },
+            topic = origin.topic?.takeIf { it.isNotBlank() },
             ceType = ceType,
             ceId = ceId,
-            partition = record.partition,
-            offset = record.offset,
+            partition = origin.partition,
+            offset = origin.offset,
         )
     }
 

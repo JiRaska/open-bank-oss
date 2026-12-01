@@ -4,12 +4,17 @@
 # Egress allow-list for the standing-critical digest CronJob (ADR-0382).
 #   - DNS;
 #   - the GET-only relay in `observability` on :8080 — its ONLY in-cluster destination;
-#   - the EKS Pod Identity credential endpoint on TCP 80;
 #   - TCP 443 to non-private addresses: S3 (the envelope's destination) and the Slack webhook.
 #     The digest script ships as a ConfigMap, so nothing is cloned from GitHub at runtime. A NetworkPolicy cannot name an FQDN, so
 #     this is the narrowest form the CNI can express (same trade as
 #     analytics/networkpolicy-gate-health-puller-egress.yaml), with the VPC and the other
 #     RFC 1918 ranges carved out so the rule cannot reach any in-cluster or in-VPC listener.
+#   - TCP 80 to the EKS Pod Identity agent (169.254.170.23/32) and nothing else in link-local space.
+#     The `aws s3api put-object` upload authenticates through that node-local agent
+#     (AWS_CONTAINER_CREDENTIALS_FULL_URI). The 169.254.0.0/16 carve-out above silently dropped
+#     it: every run failed with "Connect timeout on endpoint URL: http://169.254.170.23/v1/credentials"
+#     AFTER the digest had rendered, so the job had never succeeded since it was created. The
+#     instance-metadata address (169.254.169.254) stays unreachable: this /32 is a different host.
 # Alertmanager :9093 is reachable by neither rule, and Alertmanager's own ingress allow-list
 # does not admit this namespace either — two independent drops for the direct path.
 apiVersion: networking.k8s.io/v1
@@ -49,12 +54,6 @@ spec:
           port: 8080
     - to:
         - ipBlock:
-            cidr: 169.254.170.23/32
-      ports:
-        - protocol: TCP
-          port: 80
-    - to:
-        - ipBlock:
             cidr: 0.0.0.0/0
             except:
               - 10.0.0.0/8
@@ -64,3 +63,9 @@ spec:
       ports:
         - protocol: TCP
           port: 443
+    - to:
+        - ipBlock:
+            cidr: 169.254.170.23/32
+      ports:
+        - protocol: TCP
+          port: 80

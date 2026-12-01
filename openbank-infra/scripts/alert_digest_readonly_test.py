@@ -270,6 +270,36 @@ def namespaces_admitted(policy: dict) -> set[str]:
     return out
 
 
+POD_IDENTITY_AGENT = "169.254.170.23/32"
+PRIVATE_RANGES = {"10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"}
+
+
+def ipblock_is_allowed(block, ports):
+    """An ipBlock is admitted only as (a) the public-internet rule that carves out every private
+    range, or (b) EXACTLY the EKS Pod Identity agent /32 on TCP 80 with no other link-local
+    address (169.254.169.254, the instance-metadata service, stays unreachable)."""
+    if block.get("cidr") == POD_IDENTITY_AGENT:
+        return ports == {80} and not block.get("except")
+    return PRIVATE_RANGES <= set(block.get("except", []))
+
+
+class IpBlockPolicyRejectsWiderLinkLocal(unittest.TestCase):
+    """Negative cases: the helper above must be able to say no."""
+
+    def test_pod_identity_agent_on_port_80_is_allowed(self):
+        self.assertTrue(ipblock_is_allowed({"cidr": POD_IDENTITY_AGENT}, {80}))
+
+    def test_rejects_the_agent_on_another_port(self):
+        self.assertFalse(ipblock_is_allowed({"cidr": POD_IDENTITY_AGENT}, {443}))
+
+    def test_rejects_instance_metadata_and_wider_link_local(self):
+        for cidr in ("169.254.169.254/32", "169.254.170.0/24", "169.254.0.0/16", "169.254.170.23/31"):
+            self.assertFalse(ipblock_is_allowed({"cidr": cidr}, {80}), cidr)
+
+    def test_rejects_an_open_block_without_the_private_carve_out(self):
+        self.assertFalse(ipblock_is_allowed({"cidr": "0.0.0.0/0"}, {443}))
+
+
 class NetworkLayerBlocksTheDirectPath(unittest.TestCase):
     def test_alertmanager_does_not_admit_the_digest_namespace(self):
         policy = find(AM_INGRESS, "NetworkPolicy", "alertmanager-ingress-allow-list")
@@ -287,11 +317,10 @@ class NetworkLayerBlocksTheDirectPath(unittest.TestCase):
             self.assertNotIn(9093, ports)
             self.assertTrue(ports, "an egress rule without ports opens every port")
             for peer in rule["to"]:
-                if "ipBlock" in peer and peer["ipBlock"]["cidr"] == "169.254.170.23/32":
-                    credential_rules.append(rule)
-                elif "ipBlock" in peer:
-                    excepted = set(peer["ipBlock"].get("except", []))
-                    self.assertTrue({"10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"} <= excepted)
+                if "ipBlock" in peer:
+                    self.assertTrue(ipblock_is_allowed(peer["ipBlock"], ports), peer["ipBlock"])
+                    if peer["ipBlock"]["cidr"] == POD_IDENTITY_AGENT:
+                        credential_rules.append(rule)
                 if "podSelector" in peer:
                     self.assertEqual(peer["podSelector"]["matchLabels"]["app.kubernetes.io/name"],
                                      "alertmanager-read-proxy")
