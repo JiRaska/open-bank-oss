@@ -6430,6 +6430,27 @@ gates:
     run: |
       python3 .github/scripts/check-noop-not-success.py --root .
 
+  - id: reloader-annotation-needs-controller
+    name: "reloader annotations require a declared Reloader controller (ratchet, enforced)"
+    group: data
+    mode: enforced
+    budget_seconds: 15
+    rationale: >-
+      A `reloader.stakater.com` annotation only does something if a Reloader controller runs.
+      None is declared in gitops and none runs in the cluster, so the eight rotating-credential
+      Secrets carrying `secret.reloader.stakater.com/match` restart nothing when they rotate, and
+      a consumer keeps stale credentials until an unrelated rollout (a stale ClickHouse password
+      dead-lettered analytics records the same way). The eight existing sites are baselined until
+      the controller decision is made; a new annotation without a controller fails, and a
+      baseline entry that disappears is reported so the list only shrinks.
+    review_after: '2027-03-01'
+    min_subjects: 600   # 1207 measured 2026-12-01
+    selftest: python3 .github/scripts/check-reloader-annotation-has-controller.py --self-test
+    selftest_expect: pass
+    selftest_inputs: [".github/scripts/check-reloader-annotation-has-controller.py"]
+    run: |
+      python3 .github/scripts/check-reloader-annotation-has-controller.py --root .
+
   - id: kafka-dotted-key-ratchet
     name: "kafka dotted-key ratchet (issues #686/#2945, enforced)"
     group: data
