@@ -13,6 +13,7 @@ import com.openbank.delegation.domain.model.DelegationResourceType
 import com.openbank.delegation.infrastructure.persistence.repository.HOSTED_PAYMENT_PROPOSAL_SCOPE
 import com.openbank.delegation.infrastructure.persistence.repository.McpConnectRequestStore
 import com.openbank.libs.authz.Authorize
+import com.openbank.libs.web.SyntheticTaintContext
 import jakarta.annotation.security.RolesAllowed
 import jakarta.ws.rs.ClientErrorException
 import jakarta.ws.rs.Consumes
@@ -36,6 +37,7 @@ class McpConnectCustomerResource(
     private val customerAccess: McpConnectCustomerAccess,
     private val store: McpConnectRequestStore,
     private val ownership: ResourceOwnershipClient,
+    private val taint: SyntheticTaintContext,
 ) {
     @GET
     @Path("/requests")
@@ -109,7 +111,7 @@ class McpConnectCustomerResource(
                 throw ForbiddenException("selected account ownership could not be established")
             }
         }
-        if (!store.select(party, requestRef, accounts)) {
+        if (!store.select(party, requestRef, accounts, taint.tainted)) {
             throw ClientErrorException("selection is unavailable", Response.Status.CONFLICT)
         }
         return Review.from(find(party, requestRef, includeHosted))

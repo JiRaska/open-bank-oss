@@ -15,6 +15,7 @@ import org.keycloak.models.KeycloakSession;
 import org.keycloak.models.RealmModel;
 import org.keycloak.models.UserModel;
 import org.keycloak.services.Urls;
+import org.keycloak.services.messages.Messages;
 import org.keycloak.sessions.AuthenticationSessionModel;
 
 /** Resolves the user only from a one-use bank receipt, before the usual Connect V2 SCA step. */
@@ -51,6 +52,8 @@ final class McpNativeHandoffAuthenticator implements Authenticator {
             stage = InitialStage.PAGE;
             auth.setAuthNote(McpNotes.NATIVE_HANDOFF, issued.tokenSha256());
             ctx.challenge(page);
+        } catch (McpNativeHandoff.Expired e) {
+            expired(ctx);
         } catch (IOException | WriterException | RuntimeException e) {
             LOG.warnf("MCP native handoff rejected at stage=%s", stage);
             refuse(ctx);
@@ -70,15 +73,17 @@ final class McpNativeHandoffAuthenticator implements Authenticator {
         var issued = McpNativeHandoff.recover(form == null ? null : form.getFirst("handoff"), handoffDigest);
         try {
             long now = System.currentTimeMillis();
+            var factory = factory(ctx.getSession());
+            var binding = binding(ctx, auth, factory);
             String last = auth.getAuthNote(McpNotes.LAST_POLL);
             if (last != null && McpConnectPolicy.pollTooSoon(Long.parseLong(last), now)) {
                 ctx.challenge(page(ctx, issued));
                 return;
             }
             auth.setAuthNote(McpNotes.LAST_POLL, Long.toString(now));
-            var factory = factory(ctx.getSession());
-            var binding = binding(ctx, auth, factory);
             poll(ctx, auth, factory.tokenAuthority(), binding, handoffDigest, issued);
+        } catch (McpNativeHandoff.Expired e) {
+            expired(ctx);
         } catch (IOException | WriterException | RuntimeException e) {
             refusePoll(ctx, PollRejection.AUTHORITY_OR_PAGE);
         }
@@ -180,6 +185,13 @@ final class McpNativeHandoffAuthenticator implements Authenticator {
     private static void refuse(AuthenticationFlowContext ctx) {
         ctx.getAuthenticationSession().setAuthNote(McpNotes.BURNED, "1");
         ctx.failure(AuthenticationFlowError.ACCESS_DENIED);
+    }
+
+    private static void expired(AuthenticationFlowContext ctx) {
+        ctx.getAuthenticationSession().setAuthNote(McpNotes.BURNED, "1");
+        LOG.info("MCP native handoff expired");
+        ctx.failure(AuthenticationFlowError.EXPIRED_CODE,
+                ctx.form().setError(Messages.EXPIRED_CODE).createErrorPage(Response.Status.GONE));
     }
 
     private static Response page(AuthenticationFlowContext ctx, McpNativeHandoff.Issued issued) throws WriterException, IOException {

@@ -19,6 +19,10 @@ final class McpNativeHandoff {
                    String sessionRef, String kind, String parJkt, List<String> scopes, long expiresAtEpochSecond) {
     }
 
+    static final class Expired extends IllegalArgumentException {
+        private static final long serialVersionUID = 1L;
+    }
+
     /** The opaque token is presented once. Only its digest is stored in bank authority state. */
     static final class Issued {
         private final String token;
@@ -75,8 +79,11 @@ final class McpNativeHandoff {
         }
         long started = Long.parseLong(start);
         long expires = started + McpConnectPolicy.sessionLifespan(lifespanSeconds);
-        if (started > nowEpochSecond || expires <= nowEpochSecond) {
-            throw new IllegalArgumentException("native handoff is outside its session lifetime");
+        if (started <= 0 || started > nowEpochSecond) {
+            throw new IllegalArgumentException("invalid guarded start time");
+        }
+        if (expires <= nowEpochSecond) {
+            throw new Expired();
         }
         var context = McpConnectContext.of(client.getClientId(), redirectUri, resource,
                 auth.getAuthNote(McpNotes.SCOPE), auth.getAuthNote(McpNotes.REQUEST_URI), expires);

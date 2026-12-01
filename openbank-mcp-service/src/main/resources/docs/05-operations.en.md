@@ -36,8 +36,11 @@ change or payment execution is part of this ownership correction.
 
 ## Tool-result sanitisation (ADR-0383 D7)
 
-Every tool result passes three steps in `McpToolRegistry.call`, in this order: `McpPiiMasker`
-(field-name and whole-value masking), `McpToolResultSanitiser` (D7), then `McpUntrustedData.wrap`.
+Staff tool results and customer balance and transaction reads pass through `McpPiiMasker`
+(field-name and whole-value masking), `McpToolResultSanitiser` (D7), and finally `McpUntrustedData.wrap`.
+For example, transaction categories use a single space between words, while numeric amounts retain
+their JSON type. Customer account discovery projects identifiers according to the account grant.
+Draft payment receipts keep the full instructions for reviewing and signing in OpenBank.
 The sanitiser walks every string value and every object key in the result. A key the sanitiser had
 to change is dropped when its cleaned form names another entry, so it can never shadow one. It does not use a list
 of free-text field names, so a field a new tool adds is covered without an edit here. For each
@@ -81,7 +84,7 @@ no shape to match on.
 
 ## Account handles for tool chaining (#16678)
 
-Tool results mask every IBAN to its last four characters (ADR-0383 D7), so a model cannot pass an
+Staff tool results mask every IBAN to its last four characters (ADR-0383 D7), so a model cannot pass an
 IBAN from `list_accounts` back as `accountId`. Every result object with an `iban` therefore also
 carries `accountRef`: `acr_` followed by an unpadded base64url HMAC-SHA256 over the caller scope
 (`agentId`, `consentId`, session `sid`) and the IBAN. The ref is attached after the masker and
@@ -271,6 +274,17 @@ ephemeral, so:
     (same store-emptying effect).
   - Key HMAC secret: delete Secret `platform/mcp-customer-store-hmac`, then restart every mcp-service
     pod. Keys hashed with the old secret are orphaned until they expire (at most a day).
+
+### McpCustomerReplayStoreDown
+
+Each MCP replica using shared Valkey checks that its admission client can write an expiring
+probe key every 30 seconds. The `openbank_mcp_customer_replay_store_up` gauge is 1 on
+acknowledgement and 0 on timeout or refusal. The first sample is unknown until a probe
+completes. Replicas using in-memory storage or with the customer channel disabled omit the gauge.
+
+A replica reporting 0 for two minutes triggers a critical alert even during idle periods.
+Check Valkey memory, connectivity and authentication from the affected replica. After repairs,
+confirm that the replica reports 1. The probe operates independently of pod readiness.
 
 ## The edge hop: mTLS identity, not IP (#16847)
 

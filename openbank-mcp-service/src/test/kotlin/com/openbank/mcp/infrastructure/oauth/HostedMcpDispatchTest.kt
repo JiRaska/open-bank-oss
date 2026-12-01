@@ -12,6 +12,7 @@ import io.mockk.mockk
 import kotlinx.coroutines.runBlocking
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
+import java.nio.file.Path
 import java.util.UUID
 
 class HostedMcpDispatchTest {
@@ -64,6 +65,29 @@ class HostedMcpDispatchTest {
         val names = response.reply.body!!.path("result").path("tools").map { it.path("name").textValue() }
         assertThat(names).containsExactly("list_accounts", "get_balance")
         assertThat(upstreamCalls).isEqualTo(1)
+
+        val enhanced = PgHostedVendorGrants.Identity(
+            grant.vendor,
+            grant.connectionId,
+            scope = HostedOAuthAdmission.Scope.BALANCE_AND_PROPOSAL,
+        )
+        coEvery { grants.admit("enhanced") } returns enhanced
+        val withProposals = HostedMcpDispatch(mapper, grants, bankAccess, upstream, proposalsEnabled = true)
+        val authorised = withProposals.dispatch("enhanced", list, "2025-03-26") as Outcome.Forwarded
+        assertPackageTools(mapper, names, authorised.reply.body!!.path("result").path("tools"))
+    }
+
+    private fun assertPackageTools(mapper: ObjectMapper, names: List<String>, descriptors: JsonNode) {
+        val listing = Path.of("../integrations/assistant-plugins/listing.json")
+        val profile = mapper.readTree(listing.toFile()).at("/server/chatgptHosted")
+        val readTools = profile["tools"].map { it.asText() }
+        val proposalTools = profile["proposalTools"].map { it.asText() }
+        assertThat(names).containsExactlyInAnyOrderElementsOf(readTools)
+        assertThat(descriptors.map { it.path("name").asText() })
+            .containsExactlyInAnyOrderElementsOf(readTools + proposalTools)
+        val proposal = descriptors.single { it.path("name").asText() == "propose_payment" }
+        assertThat(proposal.at("/securitySchemes/0/scopes").map { it.asText() })
+            .containsExactly("mcp:balance:read", "mcp:payment:propose")
     }
 
     @Test

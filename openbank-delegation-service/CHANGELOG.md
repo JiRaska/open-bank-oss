@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.33.0](https://github.com/JiRaska/open-bank-oss/compare/delegation-service-v0.32.0...delegation-service-v0.33.0) (2026-12-01)
+
+
+### Features
+
+* **delegation-service,admin-ui:** report active customer MCP grants and clients ([#17690](https://github.com/JiRaska/open-bank-oss/issues/17690)) ([9353bdc](https://github.com/JiRaska/open-bank-oss/commit/9353bdc46151d2a0eed89f0eb98c2eefd3771743))
+
 ## [0.32.0](https://github.com/JiRaska/open-bank-oss/compare/delegation-service-v0.31.0...delegation-service-v0.32.0) (2026-11-30)
 
 
