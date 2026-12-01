@@ -85,8 +85,6 @@ spec:
             # Clear the image default; a server URL takes precedence over public-key mode.
             - name: QUARKUS_OIDC_AUTH_SERVER_URL
               value: ""
-            - name: QUARKUS_OIDC_TOKEN_SIGNATURE_ALGORITHM
-              value: ES256
             - name: QUARKUS_OIDC_DISCOVERY_ENABLED
               value: "false"
             - name: QUARKUS_OIDC_TOKEN_ISSUER

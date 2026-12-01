@@ -159,7 +159,7 @@ If the OIDC issuer cannot be reached, Quarkus OIDC fails a presented token with 
 
 `QUARKUS_OIDC_TOKEN_SIGNATURE_ALGORITHM` pins the algorithm Quarkus accepts on the default tenant and on the `customers` tenant. Unset, a token verifies under any algorithm its `kid` key supports, so a realm that still publishes its RSA key keeps accepting RS256 after its default moves to ES256. GitOps sets `ES256` only after both realms sign with it.
 
-`customers-hosted` is deliberately not pinned: the bank-hosted clients still receive RS256 access tokens until `HostedBankCustody` holds EC pins.
+`customers-hosted` is pinned too, because it shares the customers issuer and has no path restriction, so leaving it unpinned would keep an RS256 route open. Bank-hosted clients still receive RS256 access tokens, so before hosted OAuth is enabled, move them to EC custody pins and drop their per-client RS256 pin.
 
 ## Staff-root Authorization allowlist (#16590, #17099)
 
