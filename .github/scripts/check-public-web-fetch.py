@@ -16,7 +16,7 @@
 #     2. The charter cannot act on what it reads. Fetched content is untrusted and may carry
 #        instructions (prompt injection). The blast radius stays a draft issue only while the
 #        same charter holds no `write` or `execute` allow.
-#     3. Only one workload holds the renderer credential. The Browser Run token is mounted into
+#     3. Only one workload holds the renderer credential. The renderer token is mounted into
 #        the broker and nowhere else; a second mount is a second, unbounded egress path.
 #
 #   ADR-0387 also states which of these the NETWORK layer cannot carry: the cluster's
@@ -30,7 +30,7 @@
 #   - such a charter allows no tier `write` or `execute`;
 #   - no charter declares `data_scope.public_web` WITHOUT allowing the resource (a dead allowlist
 #     reads as a control and is not one);
-#   - under openbank-infra/gitops, the Browser Run secret name is referenced by at most one
+#   - under openbank-infra/gitops, the renderer secret name is referenced by at most one
 #     workload, and that workload is the fetch broker;
 #   - (ADR-0387 D7) no NetworkPolicy selecting an agent-plane pod reaches the internet, except the
 #     broker's own `openbank-fetch-broker-egress`. "Internet" is judged on parsed CIDRs: an ipBlock

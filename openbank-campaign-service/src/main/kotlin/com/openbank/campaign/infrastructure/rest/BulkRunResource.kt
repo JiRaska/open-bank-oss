@@ -7,6 +7,7 @@ package com.openbank.campaign.infrastructure.rest
 import com.openbank.campaign.application.usecase.BulkAdmissionService
 import com.openbank.campaign.application.usecase.CampaignNotFoundException
 import com.openbank.libs.authz.Authorize
+import jakarta.annotation.security.RolesAllowed
 import jakarta.enterprise.context.ApplicationScoped
 import jakarta.ws.rs.GET
 import jakarta.ws.rs.POST
@@ -19,8 +20,10 @@ import java.util.UUID
 /** Operator control for bounded bulk admission. Campaign approval still precedes every run. */
 @ApplicationScoped
 @Path("/api/v1/campaigns/{id}/bulk-runs")
+@RolesAllowed("ROLE_OPERATOR", "ROLE_ADMIN", "ROLE_AUDITOR")
 class BulkRunResource(private val admission: BulkAdmissionService, private val jwt: JsonWebToken) {
     @POST
+    @RolesAllowed("ROLE_OPERATOR", "ROLE_ADMIN")
     @Authorize(action = "campaign.enrol", resource = "#id")
     suspend fun start(@PathParam("id") id: UUID): Response = try {
         Response.status(Response.Status.CREATED)
@@ -49,6 +52,7 @@ class BulkRunResource(private val admission: BulkAdmissionService, private val j
 
     @POST
     @Path("/{runId}/resume")
+    @RolesAllowed("ROLE_OPERATOR", "ROLE_ADMIN")
     @Authorize(action = "campaign.resume", resource = "#id")
     suspend fun resume(@PathParam("id") id: UUID, @PathParam("runId") runId: UUID): Response = try {
         val run = admission.find(runId)?.takeIf { it.campaignId == id }

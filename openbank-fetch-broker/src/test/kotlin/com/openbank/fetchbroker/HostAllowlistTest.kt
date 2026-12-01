@@ -93,9 +93,17 @@ class HostAllowlistTest {
     @Test
     fun `the real agents yaml grants the regulatory watcher exactly its register hosts`() {
         val yaml = java.io.File("../openbank-libs/governance/agents.yaml").readText()
-        assertThat(AgentsYamlCharterHosts(yaml).grantsFor("agent:regulatory-obligations-watcher").keys).containsExactlyInAnyOrder(
-            "eur-lex.europa.eu", "uoou.gov.cz", "www.cnb.cz", "www.eba.europa.eu", "www.fau.gov.cz",
-            "www.financnisprava.gov.cz", "www.gsft.cz", "www.zakonyprolidi.cz",
+        assertThat(
+            AgentsYamlCharterHosts(yaml).grantsFor("agent:regulatory-obligations-watcher").keys,
+        ).containsExactlyInAnyOrder(
+            "eur-lex.europa.eu",
+            "uoou.gov.cz",
+            "www.cnb.cz",
+            "www.eba.europa.eu",
+            "www.fau.gov.cz",
+            "www.financnisprava.gov.cz",
+            "www.gsft.cz",
+            "www.zakonyprolidi.cz",
         )
     }
 }
