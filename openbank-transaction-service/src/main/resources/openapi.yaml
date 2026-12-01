@@ -25,7 +25,7 @@ info:
   # Also additive: TransactionPage.pagination now declares the fields the server actually sends
   # (limit, hasNextPage, previousCursor, totalCount - libs `PageInfo`); `hasMore`, which the server
   # never sent, is kept and labelled. No path, parameter or status code changes.
-  version: 1.23.0
+  version: 1.24.0
   description: BIAN-aligned transaction history, search and retrieval.
   license:
     name: Apache-2.0
@@ -366,6 +366,69 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+
+  /api/v1/transactions/record-only:
+    post:
+      tags: [Transactions]
+      summary: Record a transaction for a journal already posted to the ledger (ADR-0392)
+      description: >-
+        Record-only: creates a COMPLETED transaction for a customer-pocket journal the caller
+        already posted, and posts nothing. Reserved for the named producer machine identities
+        (interest, billing; OPA action `transaction.record`); the producer is derived from the
+        verified client id, never from the body. The journal is read back from ledger-service
+        (`GET /api/v1/journals/{journalId}`) and must be POSTED, carry the same `transactionId`,
+        and have a line whose `subAccountId`, `side`, `amount` and `currencyCode` equal the
+        request. Booking and value date are taken from the journal. Idempotent on
+        `transactionId`: an identical replay by the same producer answers 200 with the existing
+        row; another producer, or different facts, is 409.
+      operationId: recordOnlyTransaction
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RecordOnlyTransactionRequest'
+      responses:
+        '201':
+          description: Recorded
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RecordOnlyTransactionResponse'
+        '200':
+          description: Identical replay; the existing row
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RecordOnlyTransactionResponse'
+        '400':
+          description: Malformed request
+        '403':
+          description: Caller is not a named record-only producer
+        '409':
+          description: transactionId already recorded by another producer or with different facts (terminal)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RecordOnlyRefusal'
+        '422':
+          description: The journal contradicts the request (terminal)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RecordOnlyRefusal'
+        '503':
+          description: Journal not found or not yet posted, or ledger unavailable (retryable)
+          headers:
+            Retry-After:
+              schema:
+                type: integer
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RecordOnlyRefusal'
 
   /api/v1/transactions/merge-sweep:
     post:
@@ -996,6 +1059,85 @@ components:
             Retrievable pointer to the maker's original request payload, when a future phase
             persists one. Null today - the persisted fingerprint is an integrity digest, not
             a payload pointer.
+    RecordOnlyTransactionRequest:
+      type: object
+      required: [transactionId, journalId, accountId, side, amount, currencyCode, type, description]
+      properties:
+        transactionId:
+          type: string
+          format: uuid
+          description: The journal's producer-minted name-based transactionId (UUIDv5; historical v3 accepted).
+        journalId:
+          type: string
+          format: uuid
+          description: The ledger journal entry id from the producer's posting receipt.
+        accountId:
+          type: string
+          format: uuid
+          description: The customer pocket (the journal line's subAccountId).
+        side:
+          type: string
+          enum: [DEBIT, CREDIT]
+        amount:
+          type: number
+          description: Amount of the pocket line in currencyCode (not baseAmount).
+        currencyCode:
+          type: string
+        type:
+          type: string
+          enum: [INTEREST, FEE]
+        description:
+          type: string
+          description: Customer-facing description, supplied by the producer.
+    RecordOnlyTransactionResponse:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        referenceNumber:
+          type: string
+        type:
+          type: string
+        status:
+          type: string
+          enum: [COMPLETED]
+        sourceAccountId:
+          type: string
+          format: uuid
+          nullable: true
+        targetAccountId:
+          type: string
+          format: uuid
+          nullable: true
+        amount:
+          type: number
+        currencyCode:
+          type: string
+        description:
+          type: string
+        bookingDate:
+          type: string
+          format: date
+        valueDate:
+          type: string
+          format: date
+        producer:
+          type: string
+          enum: [interest, billing]
+        journalId:
+          type: string
+          format: uuid
+    RecordOnlyRefusal:
+      type: object
+      properties:
+        error:
+          type: string
+        reason:
+          type: string
+          enum: [journal_not_found, journal_not_posted, ledger_unavailable, journal_mismatch, producer_conflict, fact_conflict]
+        retryable:
+          type: boolean
     MergeSweepRequest:
       type: object
       required:

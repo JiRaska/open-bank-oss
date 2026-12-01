@@ -10,6 +10,7 @@
 #   transaction.create  — initiate a transaction (resource = "")
 #   transaction.reverse — reverse a completed transaction, R-transaction return path (resource = "")
 #   transaction.sweep   — identity-merge balance sweep, four-eyes (resource = #request.idempotencyKey)
+#   transaction.record  — ADR-0392 record-only: COMPLETED row for a journal the caller already posted (resource = "")
 #
 # Base rest.rego already grants operator-read-any for *.list / *.read to any HUMAN with
 # ROLE_OPERATOR/ROLE_ADMIN — covers transaction.list and transaction.read. This extension
@@ -230,4 +231,25 @@ allowed_reasons contains "service-mcp-transaction-read" if {
 	input.principal.type == "HUMAN"
 	machine_named("service-account-openbank-mcp")
 	input.action == "transaction.list"
+}
+
+# ADR-0392 (#17821) — record-only transactions. A producer that posts a customer-pocket journal
+# itself (interest capitalization, billing fees) records it here; the operation posts nothing and
+# refuses a journal the ledger cannot confirm. Granted to the two named producer identities ONLY:
+# never the shared openbank-services / openbank-edge clients (ADR-0223 matrix-grant caution: they
+# hold ROLE_OPERATOR, which is why this is a distinct action and not transaction.create), never a
+# human operator, never the customer edge. RecordOnlyTransactionResource independently derives the
+# producer from the verified client id and 403s any other client, so this rule and the code agree.
+#   interest-service RecordOnlyTransactionClient (#17822) capitalization journals  transaction.record
+#   billing-service  RecordOnlyTransactionClient (#17823) fee journals             transaction.record
+record_only_producer_accounts := {
+	"service-account-openbank-interest",
+	"service-account-openbank-billing",
+}
+
+allowed_reasons contains "service-record-only-producer" if {
+	input.principal.type == "HUMAN"
+	input.action == "transaction.record"
+	some account in record_only_producer_accounts
+	machine_named(account)
 }

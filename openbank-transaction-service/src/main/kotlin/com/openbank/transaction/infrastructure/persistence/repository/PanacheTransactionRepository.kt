@@ -281,6 +281,10 @@ private fun TransactionEntity.toDomain(): com.openbank.transaction.domain.model.
         isReversal = isReversal,
         counterpartyName = counterpartyName,
         synthetic = synthetic,
+        recordOnlyProducer = recordOnlyProducer?.let {
+            strictPersisted(it, "recordOnlyProducer", id, com.openbank.transaction.domain.model.RecordOnlyProducer::ofPersisted)
+        },
+        ledgerJournalId = ledgerJournalId,
     )
 }
 
@@ -320,6 +324,8 @@ private fun com.openbank.transaction.domain.model.Transaction.toEntity() = Trans
     isReversal = this@toEntity.isReversal
     counterpartyName = this@toEntity.counterpartyName
     synthetic = this@toEntity.synthetic
+    recordOnlyProducer = this@toEntity.recordOnlyProducer?.name
+    ledgerJournalId = this@toEntity.ledgerJournalId
 }
 
 /**

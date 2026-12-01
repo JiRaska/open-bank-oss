@@ -1,0 +1,60 @@
+# SPDX-License-Identifier: Apache-2.0
+# ADR-0392 (#17821): record-only transactions refused by transaction-service.
+#
+# Signal: openbank_record_only_failures_total{producer,reason}, a counter with closed label sets
+# (producer in {interest, billing}; reason in {journal_not_found, journal_not_posted,
+# ledger_unavailable, journal_mismatch, producer_conflict, fact_conflict}). Every series is
+# registered at 0 when the pod boots, so `increase()` sees the FIRST failure as well; a series born
+# at 1 would be invisible to it.
+#
+# Terminal refusals (mismatch, conflicts) are dead-lettered by the producer at once: the posting
+# moved money and will never get a statement entry on its own, so any increase pages. Retryable
+# refusals (ledger 404/5xx, journal still PENDING) are retried by the producer's outbox with
+# backoff; one during a ledger deploy is expected, so that alert needs the condition to persist.
+# Either way the unrecorded posting also stays visible to the #17819 postings-without-transaction
+# sweep.
+---
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: openbank-transaction-record-only-alerts
+  namespace: payments
+  labels:
+    app.kubernetes.io/part-of: openbank
+    app.kubernetes.io/name: transaction-service
+spec:
+  groups:
+    - name: openbank.transaction.record-only
+      rules:
+        - alert: RecordOnlyTransactionTerminalFailure
+          expr: |
+            sum by (producer, reason) (
+              increase(openbank_record_only_failures_total{reason=~"journal_mismatch|producer_conflict|fact_conflict"}[15m])
+            ) > 0
+          labels:
+            severity: critical
+            service: transaction
+          annotations:
+            summary: "A record-only transaction was refused for good ({{ $labels.producer }}, {{ $labels.reason }})"
+            description: >-
+              transaction-service refused a {{ $labels.producer }} record-only call with
+              {{ $labels.reason }}. The journal is posted in the ledger and its customer will get no
+              statement entry for it; the producer has dead-lettered the command. Compare the
+              dead-lettered command with GET /api/v1/journals/{journalId} in ledger-service.
+            runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/svc-transaction.md#record-only-refusals-adr-0392"
+        - alert: RecordOnlyTransactionRetrying
+          expr: |
+            sum by (producer, reason) (
+              increase(openbank_record_only_failures_total{reason=~"journal_not_found|journal_not_posted|ledger_unavailable"}[15m])
+            ) > 0
+          for: 30m
+          labels:
+            severity: warning
+            service: transaction
+          annotations:
+            summary: "Record-only calls from {{ $labels.producer }} keep failing with {{ $labels.reason }}"
+            description: >-
+              For 30 minutes {{ $labels.producer }} record-only calls have been refused as retryable
+              ({{ $labels.reason }}). The producer's outbox is retrying; if ledger-service cannot
+              serve the journal it will dead-letter after its capped attempts.
+            runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/svc-transaction.md#record-only-refusals-adr-0392"

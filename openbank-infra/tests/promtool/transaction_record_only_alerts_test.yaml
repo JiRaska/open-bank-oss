@@ -1,0 +1,78 @@
+# SPDX-License-Identifier: Apache-2.0
+# ADR-0392 record-only refusal alerts. Each must-FIRE case has a must-NOT-fire control: a flat
+# counter, a retryable refusal routed to the terminal alert, and a single retryable blip shorter
+# than the `for:` window. The first case starts at 0 because the service registers every series at
+# boot; that is what makes the first failure visible to increase().
+rule_files:
+  - payments-openbank-transaction-record-only-alerts.yaml
+
+evaluation_interval: 1m
+
+tests:
+  - interval: 1m
+    name: "one journal mismatch fires the terminal alert"
+    input_series:
+      - series: 'openbank_record_only_failures_total{producer="interest", reason="journal_mismatch", pod="tx-a"}'
+        values: "0 0 0 1 1 1 1 1"
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: RecordOnlyTransactionTerminalFailure
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              service: transaction
+              producer: interest
+              reason: journal_mismatch
+            exp_annotations:
+              summary: "A record-only transaction was refused for good (interest, journal_mismatch)"
+              description: "transaction-service refused a interest record-only call with journal_mismatch. The journal is posted in the ledger and its customer will get no statement entry for it; the producer has dead-lettered the command. Compare the dead-lettered command with GET /api/v1/journals/{journalId} in ledger-service."
+              runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/svc-transaction.md#record-only-refusals-adr-0392"
+
+  - interval: 1m
+    name: "a flat counter does NOT fire"
+    input_series:
+      - series: 'openbank_record_only_failures_total{producer="billing", reason="producer_conflict", pod="tx-a"}'
+        values: "0x30"
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: RecordOnlyTransactionTerminalFailure
+        exp_alerts: []
+
+  - interval: 1m
+    name: "a retryable refusal does NOT fire the terminal alert"
+    input_series:
+      - series: 'openbank_record_only_failures_total{producer="billing", reason="ledger_unavailable", pod="tx-a"}'
+        values: "0 1 2 3 4 5"
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: RecordOnlyTransactionTerminalFailure
+        exp_alerts: []
+
+  - interval: 1m
+    name: "retryable refusals persisting past 30m fire the warning"
+    input_series:
+      - series: 'openbank_record_only_failures_total{producer="billing", reason="journal_not_found", pod="tx-a"}'
+        values: "0+1x60"
+    alert_rule_test:
+      - eval_time: 50m
+        alertname: RecordOnlyTransactionRetrying
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              service: transaction
+              producer: billing
+              reason: journal_not_found
+            exp_annotations:
+              summary: "Record-only calls from billing keep failing with journal_not_found"
+              description: "For 30 minutes billing record-only calls have been refused as retryable (journal_not_found). The producer's outbox is retrying; if ledger-service cannot serve the journal it will dead-letter after its capped attempts."
+              runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/svc-transaction.md#record-only-refusals-adr-0392"
+
+  - interval: 1m
+    name: "a single retryable blip does NOT fire the warning"
+    input_series:
+      - series: 'openbank_record_only_failures_total{producer="interest", reason="ledger_unavailable", pod="tx-a"}'
+        values: "0 0 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1"
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: RecordOnlyTransactionRetrying
+        exp_alerts: []
