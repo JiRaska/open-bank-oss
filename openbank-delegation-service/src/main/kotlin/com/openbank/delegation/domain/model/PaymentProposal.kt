@@ -153,6 +153,7 @@ data class PaymentProposal(
     val revision: Long = 0,
     val decidedAt: OffsetDateTime? = null,
     val executedPaymentId: UUID? = null,
+    val synthetic: Boolean? = null,
 ) {
     init {
         require(expiresAt.isAfter(createdAt)) { "proposal expiry must be after creation" }

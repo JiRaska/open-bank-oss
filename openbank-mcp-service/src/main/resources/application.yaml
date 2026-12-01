@@ -51,11 +51,19 @@ quarkus:
         issuer: ${mcp.customer.issuer}
         # RFC 9449: customer tokens arrive as `Authorization: DPoP <token>`.
         authorization-scheme: DPoP
+        # #17700: the same switch as the default tenant (gitops sets ES256 once the customers
+        # realm signs with it).
+        signature-algorithm: ${QUARKUS_OIDC_TOKEN_SIGNATURE_ALGORITHM:}
     customers-hosted:
       tenant-enabled: ${MCP_CUSTOMER_ENABLED:false}
       auth-server-url: ${MCP_CUSTOMER_OIDC_URL:http://keycloak.iam.svc:8080/realms/openbank-customers}
       token:
         issuer: ${mcp.customer.issuer}
+        # #17700: pinned like `customers`. This tenant shares their issuer and has no path
+        # restriction, so leaving it unpinned would keep an RS256 route open. Bank-hosted clients
+        # still receive RS256 until they move to EC custody pins, so enabling hosted OAuth
+        # (MCP_HOSTED_OAUTH_VENDORS) requires that move first. Hosted OAuth is disabled today.
+        signature-algorithm: ${QUARKUS_OIDC_TOKEN_SIGNATURE_ALGORITHM:}
   # Outbound M2M client-credentials auth (ADR-0195 step 3) — mirrors agent-service's oidc-client
   # exactly: DownstreamClients / ConsentValidateClient (@RegisterProvider
   # OidcClientRequestReactiveFilter) mint an `openbank-services` token and attach it as a Bearer, so

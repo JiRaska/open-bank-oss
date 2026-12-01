@@ -500,6 +500,7 @@ class CollectionTests(unittest.TestCase):
         kwargs.setdefault("performance_stage", lambda *_args, **_kwargs:
                           {"payloads": {}, "sources": [], "warnings": []})
         kwargs.setdefault("synthetic_stage", lambda: ({}, []))
+        kwargs.setdefault("pitest_stage", lambda: ({}, []))
         return COLLECTOR.collect(*args, **kwargs)
 
     def tearDown(self):
@@ -518,6 +519,83 @@ class CollectionTests(unittest.TestCase):
                 "testCases": [], "totals": {}, "warnings": [],
             }))
         return run
+
+    def test_pitest_payloads_use_latest_trusted_run_and_validate_envelope(self):
+        old_run = {
+            "id": 990, "status": "completed", "event": "schedule",
+            "path": ".github/workflows/pitest.yml", "head_branch": "main", "head_sha": SHA,
+            "head_repository": {"full_name": "org/repo"},
+            "created_at": "2026-11-29T03:00:00Z", "run_started_at": "2026-11-29T03:00:00Z",
+        }
+        new_run = old_run | {
+            "id": 991, "event": "workflow_dispatch",
+            "created_at": "2026-11-30T19:00:00Z", "run_started_at": "2026-11-30T19:00:00Z",
+        }
+        inventory = {"total_count": 2, "workflow_runs": [new_run, old_run]}
+        artifact_inventory = {"total_count": 1, "artifacts": [
+            {"id": 70, "name": f"pitest-{COMPONENT}", "expired": False},
+        ]}
+        envelope = {"component": COMPONENT, "run": {"id": "991"}}
+        xml = b"<mutations><mutation status='KILLED'/><mutation status='SURVIVED'/></mutations>"
+
+        def fetch_json(url):
+            if "/actions/workflows/pitest.yml/runs?" in url:
+                self.assertIn("branch=main", url)
+                return inventory
+            self.assertEqual(url, "https://api.github.com/repos/org/repo/actions/runs/991/artifacts?per_page=100")
+            return artifact_inventory
+
+        def fetch_bytes(url):
+            self.assertEqual(url, "https://api.github.com/repos/org/repo/actions/artifacts/70/zip")
+            return archive({"mutations.xml": xml, "test-intelligence-run.json": json.dumps(envelope).encode()})
+
+        payloads, warnings = COLLECTOR.pitest_payloads("org/repo", fetch_json, fetch_bytes)
+
+        self.assertEqual(warnings, [])
+        self.assertEqual(payloads, {
+            f"{COMPONENT}/build/reports/pitest/mutations.xml": xml,
+            f"{COMPONENT}/build/reports/pitest/test-intelligence-run.json": json.dumps(envelope).encode(),
+        })
+        for untrusted in (
+            new_run | {"event": "pull_request"},
+            new_run | {"head_branch": "feature"},
+            new_run | {"path": ".github/workflows/other.yml"},
+            new_run | {"head_repository": {"full_name": "fork/repo"}},
+            new_run | {"head_sha": "not-a-commit"},
+        ):
+            with self.subTest(untrusted=untrusted):
+                self.assertFalse(COLLECTOR.trusted_pitest_run(untrusted, "org/repo"))
+
+    def test_collect_stages_fresh_pitest_before_node_and_does_not_reuse_older_seed(self):
+        xml_path = f"{COMPONENT}/build/reports/pitest/mutations.xml"
+        envelope_path = f"{COMPONENT}/build/reports/pitest/test-intelligence-run.json"
+        xml = b"<mutations><mutation status='KILLED'/></mutations>"
+        envelope = json.dumps({"component": COMPONENT, "run": {"id": "991"}}).encode()
+        current = {"component": COMPONENT, "state": "passed", "observedAt": "2026-11-30T20:00:00Z",
+                   "run": {"id": "991"}}
+        seed = {"schemaVersion": 1, "collectedAt": "2026-11-30T20:10:00Z", "mutations": [
+            {"component": COMPONENT, "state": "failed", "observedAt": "2026-11-29T11:00:00Z"},
+        ]}
+
+        def run(command, cwd, check):
+            self.assertEqual((self.repo / xml_path).read_bytes(), xml)
+            self.assertEqual((self.repo / envelope_path).read_bytes(), envelope)
+            output = Path(command[command.index("--out") + 1])
+            output.write_text(json.dumps({"schemaVersion": 1, "collectedAt": "2026-11-30T20:20:00Z",
+                                          "components": [], "mutations": [current], "totals": {}, "warnings": []}))
+
+        output = self.repo / "result.json"
+        result = self.collect(
+            self.repo, output, "org/repo", "token", fetch_page=lambda *_: [], seed=seed,
+            run_collector=run,
+            pitest_stage=lambda: ({xml_path: xml, envelope_path: envelope}, ["fresh PIT note"]),
+        )
+
+        report = json.loads(output.read_text())
+        self.assertEqual(report["mutations"], [current])
+        self.assertIn("fresh PIT note", report["warnings"])
+        self.assertEqual(result["staged"], [])
+        self.assertFalse((self.repo / COMPONENT / "build").exists())
 
     def test_collects_latest_service_artifact_and_carries_only_ancillary_seed_fields(self):
         artifact = {"id": 7, "name": f"test-intelligence-{COMPONENT}", "expired": False,

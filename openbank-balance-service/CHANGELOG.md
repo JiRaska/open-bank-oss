@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.23.2](https://github.com/JiRaska/open-bank-oss/compare/balance-service-v1.23.1...balance-service-v1.23.2) (2026-12-01)
+
+
+### Security
+
+* **infra:** pin resource servers to ES256 Keycloak tokens ([#17709](https://github.com/JiRaska/open-bank-oss/issues/17709)) ([b397bc6](https://github.com/JiRaska/open-bank-oss/commit/b397bc63c544b863a3935bfca0817f4c0b1c7521))
+
 ## [1.23.1](https://github.com/JiRaska/open-bank-oss/compare/balance-service-v1.23.0...balance-service-v1.23.1) (2026-11-24)
 
 

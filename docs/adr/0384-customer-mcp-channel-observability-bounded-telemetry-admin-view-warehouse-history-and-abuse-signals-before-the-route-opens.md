@@ -7,7 +7,7 @@ supersedes: []
 superseded-by: []
 delivery-repos: []
 tags: [observability, ai-agents, fraud, privacy-gdpr]
-followup: "#16605 — D0 producer verification and throughput, D1 grant gauges and replay-store gauge, D2/D3 warehouse facts, D4 actions, D5, journey and SLO unbuilt"
+followup: "#16605 — verify audit continuity, operator actions, warehouse history, fraud signals and scheduled journey evidence"
 summary: "Customer MCP opens only once observable: hash-linked audit, closed-label metrics, warehouse facts under per-party shreddable keys, single-actor client suspend and connection revoke, four-eyes unsuspend and bulk revoke."
 ---
 
@@ -15,7 +15,7 @@ summary: "Customer MCP opens only once observable: hash-linked audit, closed-lab
 
 ## Context
 
-**What this ADR is for.** ADR-0383 (proposed/planned, on `main` since PR #16591) decides
+**What this ADR is for.** ADR-0383 decides
 how a customer admits a third-party MCP client: an `MCP_CLIENT` delegation grant, DPoP-bound
 tokens, layered throttling, and proposals that execute only after SCA in the bank app. It decides
 the controls. It does not decide how anyone sees whether the controls carry work, how the channel
@@ -581,20 +581,16 @@ removed. In the sandbox the route stays closed until all pass.
 
 ## Delivery status
 
-Slice 1 (this ADR's first PR, refs #16605) built:
-- D1, in mcp-service: `channel`, `client`, `synthetic` on `openbank_mcp_tool_calls_total` and
-  `openbank_mcp_tool_call_duration_seconds`, with the `none` / `false` placeholders on agent and
-  operator series; `openbank_mcp_customer_rejected_total{layer,reason,client,synthetic}` with the
-  reason enum bound to its layer; the 25-entry allowlist cap (`McpCustomerClientAllowlist`,
-  `@Startup`). Nothing calls the customer methods yet: the ADR-0383 customer path does not exist,
-  so every customer series is absent until it lands.
-- D6, partially: `McpCustomerDpopRejectSpike`, `McpCustomerClientErrorRate`, and
-  `McpCustomerReplayStoreUnavailable`, a critical alert on refusals with
-  `reason="replay_store_unavailable"`. It covers the replay-store outage until the 0/1 gauge
-  exists, because the store carries no readiness check. Each rule is promtool-tested to stay
-  silent at t=0 (absent series, and a counter born at 1).
-- D4, partially: a read-only "MCP kanál" page under `/delegations` with fixed BFF queries. An
-  absent series renders as "not measured", never 0.
+The repository includes bounded customer tool metrics, a capped client-label allowlist and an
+[Admin UI channel view](../../openbank-admin-ui/src/app/delegations/mcp-channel/page.tsx).
+The realm generator and the independent registry parity check also enforce the 25-client cap.
+The [parity self-test](../../.github/scripts/check-mcp-client-realm-parity.py) exercises registration
+at 25 and 26 clients, including clients registered for later activation.
+The [SLO definitions](../../openbank-infra/gitops/components/observability/pyrra-slo-mcp-customer.yaml)
+cover customer tool availability and latency. The [alert rules](../../openbank-infra/gitops/components/observability/prometheus-rules-mcp-customer.yaml)
+cover DPoP refusals, client errors, replay-store refusals and zero traffic.
+Their [promtool fixtures](../../openbank-infra/tests/promtool/mcp_customer_alerts_test.yaml)
+exercise alert behaviour independently of a deployment.
 
 The D0 producer stamps the fleet source identity `mcp-service` on each envelope. It uses
 the shared hash-linked publisher, a PostgreSQL head row locked until
@@ -602,26 +598,13 @@ commit, and a claim-fenced Kafka relay. `McpAuditChainOutboxIT` covers the HTTP 
 atomic rollback, duplicate delivery attempts and concurrent appends. `McpAuditRelayIT`
 verifies the sequence and producer partition key against an isolated Kafka broker.
 
-Remaining delivery and acceptance work under #16605:
-- D0: verify the producer's records in the shared audit store and measure the append rate
-  on the isolated performance database before setting the admission limit.
-- D1: the remaining three series' channel tag, `openbank_mcp_customer_replay_store_up`, the
-  proposal series (these wait on the ADR-0383 D6 store), and the delegation-service grant gauges
-  with liveness.
-- D2/D3, the warehouse. Ingestion is gated by D3 on `ANALYTICS_ERASURE_BACKEND=vault`, which is
-  not deployed, so no DWH pipeline was started.
-- D4: the Clients, Connections and Abuse views, and the operator actions.
-- D5, fraud evidence.
-- D6: `McpCustomerReplayStoreDown`, `McpCustomerProposalRejectionHigh`,
-  `McpCustomerGrantProjectionStale`, the `mcp-customer-read` journey and the SLO schema.
-- The enforcement gate `mcp-customer-channel-observable`.
-- Allowlist source: `mcp.customer.client-allowlist` is not wired yet. It must come from the same
-  allowlist that ADR-0383 admission reads (`mcp-client-allowlist.yaml`, #16664, and the customer
-  tenant, #16721; both are unmerged). The customer branch of #16721 must also set
-  `channel = CUSTOMER` on the context it admits. Until then every customer label would be
-  `unlisted`.
-- Registration tooling that refuses a 26th client. The service-side boot cap is built; the
-  tooling-side refusal is not.
+For #16605, trace a scoped synthetic read and an app-approved proposal through the hash-linked
+audit trail, operator views and warehouse facts. Record the grant and proposal lifecycle,
+the fraud context on approval, and the effect of client suspension and grant revocation.
+Check each required alert, SLO and runbook against the deployed revision. The
+[journey catalog](../../openbank-libs/governance/journeys.yaml) tracks the two scheduled
+journeys under #16617. The proposed `mcp-customer-channel-observable` gate still needs an
+entry in the [gate registry](../../.github/gates/gates.yaml) and its falsification test.
 
 ## Compliance impact
 

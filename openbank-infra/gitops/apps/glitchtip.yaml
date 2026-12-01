@@ -99,6 +99,10 @@ spec:
             # as the rollback until a later change deletes it.
             external-dns.kubernetes.io/controller: gateway-api-cutover-pending
             cert-manager.io/cluster-issuer: letsencrypt-prod
+            # #17700: ECDSA P-256 leaf key. This host is not SPKI-pinned by the mobile app, so the
+            # key may rotate (default policy Always); pinned hosts (kc, customer, rum) stay as they are.
+            cert-manager.io/private-key-algorithm: "ECDSA"
+            cert-manager.io/private-key-size: "256"
             # ADR-0234: declared exemption from the identity-aware edge gate.
             # This host carries ONLY machine traffic — a GlitchTip/Sentry SDK
             # authenticates by DSN and cannot follow a 302 to the console login,
