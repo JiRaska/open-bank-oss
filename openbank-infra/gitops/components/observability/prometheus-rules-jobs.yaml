@@ -196,6 +196,15 @@ spec:
           # labelset and Prometheus fails the whole evaluation ("vector contains metrics with
           # the same labelset after applying alert labels"). Carry them as alert_name /
           # alert_severity instead (tests/promtool/alert_hygiene_alerts_test.yaml).
+          #
+          # Aggregate BEFORE label_replace (2026-12-01). A source alert may already carry
+          # alert_name/alert_severity -- AlertRuleFlapping does, one series per flapping rule --
+          # and label_replace then overwrites them onto ONE labelset, so the function itself
+          # fails with "vector cannot contain metrics with the same labelset". AlertRuleFlapping
+          # runs at 10m, longer than the 5m lookback, so its ALERTS_FOR_STATE was visible half
+          # the time and this rule failed ~33 evaluations/h, reporting nothing. Collapsing to
+          # (alertname, severity, namespace) first makes every label_replace input unique.
+          # severity="info" is excluded: an info alert is not a page, so it is not "unresolved".
           expr: |
             (
               time()
@@ -203,7 +212,9 @@ spec:
               min by (alert_name, alert_severity, namespace) (
                 label_replace(
                   label_replace(
-                    ALERTS_FOR_STATE{alertname!~"Watchdog|InfoInhibitor|AlertFiringTooLong"},
+                    min by (alertname, severity, namespace) (
+                      ALERTS_FOR_STATE{alertname!~"Watchdog|InfoInhibitor|AlertFiringTooLong", severity!="info"}
+                    ),
                     "alert_name", "$1", "alertname", "(.*)"
                   ),
                   "alert_severity", "$1", "severity", "(.*)"
