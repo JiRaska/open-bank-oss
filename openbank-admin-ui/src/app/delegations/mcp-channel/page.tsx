@@ -77,6 +77,11 @@ export default function McpChannelPage() {
             )}</dd>
           </div>
         </dl>
+        {hasPermission('delegations:view') && (
+          <Link href="/delegations" className="btn btn-secondary mt-3">
+            {t('Vyhledat připojení klienta podle zákazníka', 'Find assistant grants by customer')}
+          </Link>
+        )}
       </section>
       {hasPermission('mcp-native-passkey-age-exception:manage') && <McpPasskeyAgeException />}
       {failed || data?.state === 'unavailable' ? (
