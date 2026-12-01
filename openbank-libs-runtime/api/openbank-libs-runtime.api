@@ -550,7 +550,6 @@ public final class com/openbank/libs/authz/CustomerContext {
 
 public final class com/openbank/libs/authz/CustomerContextResolver {
 	public fun <init> (Lio/quarkus/security/identity/SecurityIdentity;Ljava/lang/String;Z)V
-	public synthetic fun <init> (Lio/quarkus/security/identity/SecurityIdentity;Ljava/lang/String;ZILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun scope (Ljava/util/UUID;)Lcom/openbank/libs/authz/CustomerScope;
 }
 

@@ -131,7 +131,7 @@ class CustomerContextResolver @Inject constructor(
     )
     rawClients: String,
     @ConfigProperty(name = CustomerContext.ABSENT_AZP_CONFIG_KEY, defaultValue = "true")
-    private val absentAzpIsCustomerActing: Boolean = true,
+    private val absentAzpIsCustomerActing: Boolean,
 ) {
     // An empty list would make every caller Unscoped, i.e. the fail-open this class exists to remove.
     private val clients = CustomerContext.parseClients(rawClients).also {

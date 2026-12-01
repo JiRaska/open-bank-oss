@@ -99,8 +99,8 @@ class CustomerContextTest {
 
     @Test
     fun `the resolver refuses an empty client list instead of failing open`() {
-        assertThatThrownBy { CustomerContextResolver(edge, " , ") }.isInstanceOf(IllegalArgumentException::class.java)
-        assertThat(CustomerContextResolver(edge, CustomerContext.DEFAULT_CUSTOMER_ACTING_CLIENTS).scope(null))
+        assertThatThrownBy { CustomerContextResolver(edge, " , ", true) }.isInstanceOf(IllegalArgumentException::class.java)
+        assertThat(CustomerContextResolver(edge, CustomerContext.DEFAULT_CUSTOMER_ACTING_CLIENTS, true).scope(null))
             .isEqualTo(CustomerScope.MissingCustomer)
     }
 
