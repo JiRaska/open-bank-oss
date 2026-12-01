@@ -4,6 +4,7 @@
 package com.openbank.statement.infrastructure.client
 
 import com.fasterxml.jackson.databind.ObjectMapper
+import com.openbank.libs.domain.money.CurrencyCode
 import com.openbank.statement.application.port.out.AccountInfoPort
 import com.openbank.statement.application.port.out.BalancePort
 import com.openbank.statement.application.port.out.BookedEntryPort
@@ -149,8 +150,9 @@ class BalanceRestAdapter @Inject constructor(
         const val BALANCE_ROW_ABSENT = "BALANCE_ROW_ABSENT"
         const val ZERO_ANCHOR_METRIC = "openbank_statement_zero_balance_anchor_total"
         val JSON = ObjectMapper()
-        val ISO_CCY = Regex("[A-Z]{3}")
-        fun currencyLabel(c: String) = if (ISO_CCY.matches(c)) c else "invalid"
+
+        /** Metric label: a canonical ISO 4217 code (libs-domain validator), else "invalid" (bounded). */
+        fun currencyLabel(c: String) = if (CurrencyCode.isCanonical(c)) c else "invalid"
     }
 }
 
