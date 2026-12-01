@@ -228,6 +228,18 @@ allowed_reasons contains "service-tax-reporting-balance-read" if {
 	input.action == "balance.read"
 }
 
+# #10486 batch 5 — interest-service's own machine identity (client `openbank-interest`, ROLE_API
+# only) reads booked balances for the daily accrual (AccountServiceClient.getBalance ->
+# account-service GET /accounts/{id}/balance). account-service forwards the caller's bearer to
+# this service (BalanceAuthPropagationFilter), so the principal evaluated here is interest's own
+# and, with no rule for it, every read was denied (reason=unspecified) and the run wrote no
+# accruals while still recording a success. balance.read only: it moves nothing, holds nothing.
+allowed_reasons contains "service-interest-balance-read" if {
+	input.principal.type == "HUMAN"
+	machine_named("service-account-openbank-interest")
+	input.action == "balance.read"
+}
+
 prohibited if {
 	machine_named("service-account-openbank-edge")
 	input.action in {

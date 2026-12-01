@@ -178,3 +178,31 @@ spec:
               ready replicas for >15m while desiring at least one — likely a datastore outage, which
               takes its dependent services down with it. Check:
               kubectl -n {{ $labels.namespace }} describe sts {{ $labels.statefulset }}
+    # A container killed for exceeding its memory limit. Nothing in the fleet said so: the restart
+    # counter moves for any reason, CrashLoopBackOff needs repeated failures, and a single OOM of
+    # a pod that comes straight back (glitchtip-web, vpa-recommender: one kill each in 7d) is
+    # visible only to someone reading `kubectl describe`. A limit set below the real working set
+    # looks like a flaky restart until someone asks why.
+    #
+    # last_terminated_reason PERSISTS after the restart, so reading it alone would fire for the
+    # life of the pod and again on an unrelated later restart. The timestamp bounds it to the last
+    # 15 minutes of the one kill it describes. Measured on the live sandbox 2026-12-01 against 635
+    # limited containers: 2 kills in 7d, so the expected rate is a few a week, not a stream.
+    - name: openbank.workload.oomkilled
+      rules:
+        - alert: ContainerOOMKilled
+          expr: |
+            (time() - max by (namespace, pod, container) (kube_pod_container_status_last_terminated_timestamp) < 900)
+              and on (namespace, pod, container)
+            max by (namespace, pod, container) (kube_pod_container_status_last_terminated_reason{reason="OOMKilled"}) == 1
+          # A kill is a one-shot event: the 900s timestamp window above is its own debounce.
+          labels:
+            severity: warning
+          annotations:
+            summary: "{{ $labels.container }} in {{ $labels.namespace }}/{{ $labels.pod }} was OOMKilled"
+            description: >-
+              The container exceeded its memory limit and was killed in the last 15 minutes. Compare
+              the limit with the container's working-set maximum over 7d before raising it, and
+              raise it with that number in the commit message (runbook).
+            for_zero_reason: "one-shot event; the 15 minute last-terminated window is the debounce"
+            runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/oomkilled-alerts.md"
