@@ -108,6 +108,8 @@ spec:
               value: edge-gateway.envoy-gateway-system.client.open-bank.tech
             - name: QUARKUS_OIDC_AUTH_SERVER_URL
               value: http://keycloak.iam.svc:8080/realms/openbank
+            - name: QUARKUS_OIDC_TOKEN_SIGNATURE_ALGORITHM
+              value: ES256
             # ADR-0224 D2: the agent-session store — CNPG `mcp-db` cluster (postgres.yaml here),
             # its operator-generated mcp-db-app secret carries username/password.
             - name: QUARKUS_DATASOURCE_JDBC_URL

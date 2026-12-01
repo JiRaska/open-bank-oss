@@ -199,6 +199,8 @@ spec:
               value: /mnt/msg-config/override.properties
             - name: QUARKUS_OIDC_AUTH_SERVER_URL
               value: http://keycloak.iam.svc:8080/realms/openbank-customers
+            - name: QUARKUS_OIDC_TOKEN_SIGNATURE_ALGORITHM
+              value: ES256
             - name: OIDC_CLIENT_ID
               value: openbank-edge
             # Declare these callers for derived NetworkPolicies; defaults alone are invisible to the generator.
