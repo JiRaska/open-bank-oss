@@ -6,8 +6,8 @@
 #   - the delegation disclosure client secret (#9237): delegation-disclosure-service.
 # No delete, no destroy, no metadata write, no sys/*, no auth/*, no policy edits.
 
-# `patch` (runbook 0009): the realm JSON is one property of the entry; patch replaces only that
-# property server-side instead of a client-side read-modify-write of the whole entry.
+# `patch`: the realm JSON is one property of the entry; `bao kv patch` replaces only that property
+# server-side instead of a client-side read-modify-write of the whole entry.
 path "openbank/data/keycloak-realm-import" {
   capabilities = ["create", "update", "read", "patch"]
 }
