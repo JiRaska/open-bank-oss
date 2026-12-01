@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.3.1](https://github.com/JiRaska/open-bank-oss/compare/document-service-v1.3.0...document-service-v1.3.1) (2026-12-01)
+
+
+### Security
+
+* **document:** sign PAdES documents with ECDSA P-256 ([#17713](https://github.com/JiRaska/open-bank-oss/issues/17713)) ([7c2c20c](https://github.com/JiRaska/open-bank-oss/commit/7c2c20c5f006108a447ea260dbb46268f5b10b64))
+
 ## [1.3.0](https://github.com/JiRaska/open-bank-oss/compare/document-service-v1.2.0...document-service-v1.3.0) (2026-11-16)
 
 

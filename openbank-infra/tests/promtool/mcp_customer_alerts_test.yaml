@@ -312,3 +312,33 @@ tests:
       - eval_time: 1530m
         alertname: McpCustomerChannelNoTraffic
         exp_alerts: []
+
+  - name: "proposal rejection: combined replica decisions, minimum volume and trusted synthetic exclusion"
+    interval: 1h
+    input_series:
+      - series: 'openbank_mcp_customer_proposals_total{stage="rejected",client="pilot",synthetic="false",instance="a"}'
+        values: "0+1x26"
+      - series: 'openbank_mcp_customer_proposals_total{stage="approved",client="pilot",synthetic="false",instance="b"}'
+        values: "0x26"
+      - series: 'openbank_mcp_customer_proposals_total{stage="approved",client="pilot",synthetic="true"}'
+        values: "0+100x26"
+      - series: 'openbank_mcp_customer_proposals_total{stage="rejected",client="test",synthetic="true"}'
+        values: "0+100x26"
+      - series: 'openbank_mcp_customer_proposals_total{stage="rejected",client="quiet",synthetic="false"}'
+        values: "0 1x25"
+      - series: 'openbank_mcp_customer_proposals_total{stage="expired",client="quiet",synthetic="false"}'
+        values: "0+100x26"
+      - series: 'openbank_mcp_customer_proposals_total{stage="rejected",client="half",synthetic="false"}'
+        values: "0+2x26"
+      - series: 'openbank_mcp_customer_proposals_total{stage="approved",client="half",synthetic="false"}'
+        values: "0+2x26"
+    alert_rule_test:
+      - eval_time: 25h
+        alertname: McpCustomerProposalRejectionHigh
+        exp_alerts:
+          - exp_labels: {severity: warning, team: platform, client: pilot}
+            exp_annotations:
+              subject_period: continuous
+              runbook_url: https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/mcp-customer-channel.md#mcpcustomerproposalrejectionhigh
+              summary: "Customers rejected most payment drafts from MCP client pilot"
+              description: "Over half of at least 20 customer decisions for pilot in the past 24 hours were rejections."

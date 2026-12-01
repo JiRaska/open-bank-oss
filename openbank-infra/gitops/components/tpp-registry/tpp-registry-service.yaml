@@ -43,7 +43,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: tpp-registry-service
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-tpp-registry-service:sandbox-4bc0e4cc@sha256:9b54e88c3415cba9666b1faf619ac9423f1fc9f8f6fc621d0cae96c5a790b08b
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-tpp-registry-service:sandbox-ef1068f4@sha256:8669530c9b0ff900d7ac9489c5424686fa70d26a7253219375f0cd46d6d6b1d4
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
@@ -93,6 +93,8 @@ spec:
               value: "8108"
             - name: QUARKUS_OIDC_AUTH_SERVER_URL
               value: http://keycloak.iam.svc:8080/realms/openbank
+            - name: QUARKUS_OIDC_TOKEN_SIGNATURE_ALGORITHM
+              value: ES256
             - name: OIDC_CLIENT_SECRET
               valueFrom:
                 secretKeyRef:
