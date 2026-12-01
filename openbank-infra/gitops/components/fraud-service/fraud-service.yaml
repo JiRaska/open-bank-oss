@@ -104,6 +104,8 @@ spec:
                   key: ca.password
             - name: QUARKUS_OIDC_AUTH_SERVER_URL
               value: http://keycloak.iam.svc:8080/realms/openbank
+            - name: QUARKUS_OIDC_TOKEN_SIGNATURE_ALGORITHM
+              value: ES256
             # Re-added (ADR-0220 D3.5, #2749): fraud-service now has its first outbound rest-client
             # (AccountServiceClient, oidc-client block in application.yaml) — #2929 removed this
             # when there was none. See fraud-service-oidc.yaml (new in this PR, mirrors

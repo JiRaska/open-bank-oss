@@ -18,6 +18,10 @@ spec:
               name: customer-edge-mcp-oidc-origins
               key: discovery-url
           value: null
+        # This overlay points customer-edge at the PRIVATE sandbox issuer, which the realm ES256
+        # cutover (#17700) does not touch. Explicitly empty = unset, overriding the base pin.
+        - name: QUARKUS_OIDC_TOKEN_SIGNATURE_ALGORITHM
+          value: ""
         - name: QUARKUS_OIDC_TOKEN_ISSUER
           valueFrom:
             secretKeyRef:

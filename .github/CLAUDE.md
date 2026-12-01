@@ -559,6 +559,10 @@ Rationale + what does *not* cover it: `rules.yaml: dependencies.pr_time_cve_gate
   stale graph — neither goes red when it is stale. Anything whose *output* others depend on needs an
   escalation path (raise/refresh an issue, as `fleet-attestation.yml` and this one now do). Its heap
   is a ratchet with nothing measuring it — expect to raise it again.
+- **Jandex 2.3.0's shared `Banner` is not thread-safe.** Parallel project application intermittently
+  fails `dependency_snapshot.py` with `ArrayIndexOutOfBoundsException` in `checkIfVisited`; keep its
+  Gradle resolver at `--max-workers=1` (covered by `test_dependency_snapshot.py`) instead of retrying
+  or increasing heap, until the plugin is upgraded with a synchronized implementation.
 - **Fresh-cache builds fail dependency-verification on artifacts nobody has hashed yet — fix
   scoped, not by blanket regen.** `./gradlew <tasks> --write-verification-metadata sha256`
   rewrites the whole file: reorder noise, unrelated components, and (for test-classpath graphs)

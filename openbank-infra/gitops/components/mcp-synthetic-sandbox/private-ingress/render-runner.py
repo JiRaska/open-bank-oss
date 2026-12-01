@@ -106,7 +106,7 @@ def objects(args):
         "schedule": "17 3 * * *", "timeZone": "Etc/UTC", "suspend": True,
         "concurrencyPolicy": "Forbid", "startingDeadlineSeconds": 300,
         "successfulJobsHistoryLimit": 2, "failedJobsHistoryLimit": 2,
-        "jobTemplate": {"spec": {
+        "jobTemplate": {"metadata": {"labels": {"openbank.tech/mcp-journey": args.mode}}, "spec": {
             "backoffLimit": 0, "activeDeadlineSeconds": 600,
             "template": {"metadata": {"labels": selector}, "spec": pod},
         }},

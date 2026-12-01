@@ -84,6 +84,8 @@ spec:
                   key: ca.password
             - name: QUARKUS_OIDC_AUTH_SERVER_URL
               value: http://keycloak.iam.svc:8080/realms/openbank
+            - name: QUARKUS_OIDC_TOKEN_SIGNATURE_ALGORITHM
+              value: ES256
             # NOT optional (#2929) — ConsentServiceRestClient carries
             # OidcClientRequestReactiveFilter, so without this value psd2 calls consent-service
             # with no Authorization header. oidc-externalsecret.yaml provisions it.
