@@ -1,0 +1,56 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright (c) OpenBank contributors. Licensed under the Apache License, Version 2.0.
+// See LICENSE in the repository root or https://www.apache.org/licenses/LICENSE-2.0 for details.
+
+package com.openbank.delegation.infrastructure.rest
+
+import com.openbank.delegation.application.usecase.HostedProposalStatus
+import com.openbank.delegation.application.usecase.HostedProposalStatusService
+import com.openbank.delegation.domain.model.PaymentProposalNotFoundException
+import com.openbank.delegation.infrastructure.persistence.repository.McpConnectRequestStore
+import com.openbank.libs.authz.Authorize
+import com.openbank.libs.authz.ServiceAccountIdentity
+import io.quarkus.security.identity.SecurityIdentity
+import jakarta.annotation.security.RolesAllowed
+import jakarta.ws.rs.ForbiddenException
+import jakarta.ws.rs.GET
+import jakarta.ws.rs.Path
+import jakarta.ws.rs.PathParam
+import jakarta.ws.rs.Produces
+import jakarta.ws.rs.QueryParam
+import jakarta.ws.rs.core.MediaType
+import java.util.UUID
+
+@Path("/api/v1/payment-proposals/hosted/{id}/status")
+@Produces(MediaType.APPLICATION_JSON)
+class HostedProposalStatusResource(
+    private val proposals: HostedProposalStatusService,
+    private val connectRequests: McpConnectRequestStore,
+    private val identity: SecurityIdentity,
+) {
+    @GET
+    @RolesAllowed("ROLE_API")
+    @Authorize(action = "delegation.proposal.hosted-status", resource = "#id")
+    suspend fun get(
+        @PathParam("id") id: UUID,
+        @QueryParam("partyId") partyId: UUID?,
+        @QueryParam("mcpClientId") mcpClientId: String?,
+        @QueryParam("connectionId") connectionId: UUID?,
+    ): HostedProposalStatus {
+        if (!ServiceAccountIdentity.isPrincipal(identity, "service-account-openbank-mcp")) {
+            throw ForbiddenException("this payment-proposal operation is not available to the caller")
+        }
+        val party = requireNotNull(partyId) { "partyId is required" }
+        val client = requireNotNull(mcpClientId) { "mcpClientId is required" }
+        require(client.isNotBlank() && client.length <= CLIENT_ID_MAX) { "invalid mcpClientId" }
+        val connection = requireNotNull(connectionId) { "connectionId is required" }
+        if (!connectRequests.allowsHostedPaymentProposal(party, client, connection)) {
+            throw PaymentProposalNotFoundException()
+        }
+        return proposals.get(id, party, client, connection)
+    }
+
+    private companion object {
+        const val CLIENT_ID_MAX = 255
+    }
+}
