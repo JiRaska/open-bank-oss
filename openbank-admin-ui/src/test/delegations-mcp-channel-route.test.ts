@@ -66,6 +66,7 @@ describe('GET /api/delegations/mcp-channel', () => {
     expect(body.rejectsByLayer).toBeNull()
     expect(body.unavailableMetrics).toEqual([])
     expect(body.activeGrants).toBeNull()
+    expect(body.connectedClients).toBeNull()
     expect(body.firingAlerts).toEqual([])
   })
 
@@ -77,6 +78,8 @@ describe('GET /api/delegations/mcp-channel', () => {
   it('maps measured series and only ever sends the fixed queries', async () => {
     respondBy(q => {
       if (q.includes('ALERTS')) return vector([{ metric: { alertname: 'McpCustomerDpopRejectSpike' }, value: [0, '1'] }])
+      if (q === 'openbank_mcp_channel_active_grants') return vector([{ metric: {}, value: [0, '7'] }])
+      if (q === 'openbank_mcp_channel_connected_clients') return vector([{ metric: {}, value: [0, '2'] }])
       if (q.includes('by (layer)')) return vector([
         { metric: { layer: 'dpop' }, value: [0, '12.4'] },
         { metric: { layer: 'throttle' }, value: [0, '3'] },
@@ -94,12 +97,14 @@ describe('GET /api/delegations/mcp-channel', () => {
       agentCalls: 0,
       successfulBalanceReads: 8,
       successfulDraftRequests: 0,
+      activeGrants: 7,
+      connectedClients: 2,
       unavailableMetrics: [],
       rejectsByLayer: { dpop: 12, throttle: 3 },
       firingAlerts: ['McpCustomerDpopRejectSpike'],
     })
     const sent = vi.mocked(global.fetch).mock.calls.map(c => decodeURIComponent(String(c[0])))
-    expect(sent).toHaveLength(7)
+    expect(sent).toHaveLength(9)
     for (const q of sent) expect(q).not.toMatch(/party|grant_id|jkt|sub=/)
   })
 })
