@@ -108,7 +108,12 @@ def _source_urls(spec: dict) -> list:
     return [s.get("repoURL") or "" for s in srcs]
 
 
-DEPLOY_BRANCH_PREFIX = "deploy/"
+# Branches the `deploy-sandbox` ruleset protects (only the deploy App may push; signed; no
+# force-push, no deletion). `targetRevision` comes from the cluster, which is the thing being
+# verified, so it may NOT nominate its own trust anchor: a deploy/* branch outside this list is
+# never trusted and is judged against main, i.e. flagged. Adding a pin branch means adding a
+# ruleset for it AND a line here, in the same PR.
+TRUSTED_DEPLOY_BRANCHES = frozenset({"deploy/sandbox"})
 
 
 def _own_repo_targets(spec: dict) -> list:
@@ -124,7 +129,7 @@ def deploy_branches(apps: list) -> list:
     out = set()
     for app in apps:
         for t in _own_repo_targets(app.get("spec") or {}):
-            if t.startswith(DEPLOY_BRANCH_PREFIX):
+            if t in TRUSTED_DEPLOY_BRANCHES:
                 out.add(t)
     return sorted(out)
 
@@ -213,7 +218,7 @@ def make_git_check(repo: pathlib.Path, base_ref: str):
         if known.returncode != 0:
             return f"sync.revision {rev[:8]} is not a commit in this repository"
         ref = base_ref
-        if target.startswith(DEPLOY_BRANCH_PREFIX):
+        if target in TRUSTED_DEPLOY_BRANCHES:
             ref = f"origin/{target}"
             have = subprocess.run(
                 ["git", "-C", str(repo), "rev-parse", "--verify", "--quiet", ref + "^{commit}"],
@@ -375,7 +380,7 @@ def self_test() -> int:
     def stub_git(rev, target=""):
         # `a*40` is on main; `d*40` is on the deploy/sandbox pin branch only (ADR-0358).
         on = {"a" * 40: ("main",), "d" * 40: ("deploy/sandbox",)}.get(rev, ())
-        want = target if target.startswith(DEPLOY_BRANCH_PREFIX) else "main"
+        want = target if target in TRUSTED_DEPLOY_BRANCHES else "main"
         return None if want in on else f"sync.revision {rev[:8]} is not an ancestor of origin/{want}"
 
     cases_git = [
@@ -385,6 +390,9 @@ def self_test() -> int:
         # This is the REAL 2026-11-17..12-01 state that failed the verifier every six hours.
         ("pin-branch app, revision on its own deploy branch", [_app("admin-ui", revision="d" * 40, target="deploy/sandbox")], []),
         ("pin-branch app, revision NOT on its deploy branch", [_app("admin-ui", revision="a" * 40, target="deploy/sandbox")], ["UNVERIFIABLE_REVISION"]),
+        # The cluster must not be able to nominate its own trust anchor: an untrusted deploy/*
+        # branch is judged against main, so a commit that is not on main is flagged.
+        ("untrusted deploy/evil branch, commit not on main", [_app("admin-ui", revision="d" * 40, target="deploy/evil")], ["UNVERIFIABLE_REVISION"]),
         ("a main-tracking app may not borrow a deploy-branch sha", [_app("z", revision="d" * 40, target="main")], ["UNVERIFIABLE_REVISION"]),
         # An upstream-chart app carries a chart version, not a sha — it must be exempt, or the
         # detector is red on 22 of 93 apps forever.
