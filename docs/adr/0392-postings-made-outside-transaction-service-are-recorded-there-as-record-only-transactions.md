@@ -23,8 +23,11 @@ interest-service posts capitalization journals directly (`RestLedgerPostingAdapt
 needed because ADR-0035's premise — every booked entry has a transaction — is false for those
 producers, and nothing decides how they become statement entries.
 
-Measured in #17802 (2026-12-01 period close): 10 CZK pockets failed reconciliation. The delta
-equals, to the cent, 20 ledger postings with no COMPLETED transaction in the pocket currency:
+Measured in #17802 (2026-12-01 01:30Z period close): 46 failure rows, not 46 pockets. 32 rows are
+RECONCILIATION across 10 distinct CZK pockets (each open month retried); 14 rows are UPSTREAM —
+14 foreign-currency pockets that never posted and so have no balance row (404). The UPSTREAM rows
+are **out of scope** here; #17815 closes a never-posted pocket at zero. For the 10 reconciliation
+pockets the delta equals, to the cent, 20 ledger postings with no COMPLETED transaction in the pocket currency:
 14 interest capitalizations, 2 billing fees, and 4 CZK legs of cross-currency exchanges whose
 transaction row exists only in EUR. The control worked — it refused statements that omit interest
 and fees. A proposal to source entries from ledger postings (#17812) was closed after design
@@ -44,12 +47,26 @@ posts a customer-pocket journal itself to call it.
 
 1. **Record-only, never posting.** transaction-service creates a COMPLETED transaction for a
    journal that already exists. It calls no posting path; a test asserts zero journal POSTs.
-2. **Keyed by the journal's `transactionId`.** The new row takes that id. A replay returns the
-   existing row; a replay with a different account, currency, amount or direction is a conflict.
-   This is the same id the postings-without-transaction check (#17819) matches on.
-3. **Ledger-verified.** Before writing, transaction-service reads the journal back from
-   ledger-service and requires that it exists and that its customer-pocket line matches. A
-   record-only call can therefore never create a transaction for money that did not move.
+2. **Keyed by the journal's `transactionId`, namespaced per producer.** The new row takes that
+   id. New journals derive it as a UUIDv5 under a **per-producer namespace** (interest and billing
+   each get their own constant), replacing today's namespace-less `UUID.nameUUIDFromBytes`, so two
+   producers can never mint the same id from the same key. The row stores the producer
+   immutably. A replay from the same producer with identical facts returns the existing row; a
+   replay with a different producer, account, currency, amount or direction is a conflict.
+   This is the same id the postings-without-transaction check (#17819) matches on. Historical
+   journals keep their existing ids (backfill only, item 9).
+3. **Ledger-verified by journal id.** The producer sends both `journalId` (from its posting
+   receipt) and `transactionId`. transaction-service reads `GET /api/v1/journals/{journalId}` —
+   the existing ledger route; ledger has no general read by `transactionId`, only a synthetic one —
+   and requires that the journal's `transactionId` equals the one sent and that its
+   customer-pocket line matches account, currency, amount and direction. A record-only call can
+   therefore never create a transaction for money that did not move.
+3a. **Failure semantics, no infinite retry.** Ledger `404` or `5xx` (journal not yet visible, or
+   ledger unavailable) is retryable: the producer's outbox retries with exponential backoff up to
+   a capped attempt count, then dead-letters. A **mismatch** (journal found, facts differ) or a
+   producer conflict is terminal at once: dead-letter, no retry. Both paths increment
+   `openbank_record_only_failures_total{producer,reason}` and alert on any increase; the
+   unrecorded posting also stays visible to the #17819 sweep.
 4. **Dated by the journal.** Booking and value date come from the journal entry, not the call,
    so a late record lands in the period the posting belongs to.
 5. **The producer owns the description.** Interest and billing know what the posting means to
@@ -61,7 +78,9 @@ posts a customer-pocket journal itself to call it.
    accounts only — not to the shared M2M client (ADR-0223's matrix-grant caution applies).
 8. **FX is a representation fix, not a record.** A cross-currency exchange already has a
    transaction; transaction-service makes it listable from both pockets with each pocket's leg
-   amount (#17824). No record-only call for FX legs.
+   amount (#17824). No record-only call for FX legs. Invariant: each leg's amount is taken from
+   that pocket's journal line, never recomputed from the rate; the leg's currency equals the
+   pocket currency; the sign is per pocket (debit on the sell pocket, credit on the buy pocket).
 9. **Backfill uses the same operation.** The historical unbacked postings are recorded through
    record-only, driven by the #17819 list, dry run first, then an owner-run idempotent apply
    (#17825).
@@ -84,10 +103,12 @@ the independent control.
   itself a double-booking risk. transaction-service is also under two deploy holds (#13231,
   #13888). Rejected as the larger change with more money-path risk for the same statement result.
 - **(C) transaction-service consumes `journal.posted` and materialises missing transactions.**
-  Pros: covers future producers and backfill automatically. Cons: transactions become a
-  projection of the ledger, so statement entries and the closing balance derive from the same
-  postings again — the tautology #17812 was closed for; the event has no customer description;
-  and transaction-service would need to classify which postings are "customer-facing". Rejected.
+  Pros: covers future producers and backfill automatically. Cons: it is not tautological in
+  itself — transaction-service would still hold its own rows — but it loses the property that a
+  producer *asserted* the posting: every posting would get a transaction whether or not anyone
+  meant it to be customer-facing, so an unexpected posting is silently explained instead of
+  flagged. The event carries no customer description, and transaction-service would have to
+  classify which postings are customer-facing, a judgement owned by the producers. Rejected.
 - **(D) Amend ADR-0035 to take entries from the ledger.** Rejected by the #17812 design review
   and by ADR-0035's own "generate from the ledger GL" row: it removes the control rather than
   satisfying it.
@@ -116,23 +137,29 @@ the independent control.
 journal POST must declare `customer_pocket: false` with a reason or `record_only: true`, and a
 `record_only` module must call the record-only client. Advisory first with a
 `target_enforce_date` (ADR-0144). The static gate cannot see a wrong `customer_pocket: false`
-declaration; the runtime check is what catches that.
+declaration by itself, so it is closed twice: the gate cross-checks each `customer_pocket: false`
+module's journal factories for customer-pocket ledger account types (the deposit sub-ledger
+accounts) and fails on a hit; and the runtime alert is routed to on-call by **2027-01-31**,
+tracked in #17826 as a release condition of the gate graduating.
 
 ### Delivery check
 
 ```
 # 1. The operation exists in transaction-service's contract (expect one match):
 grep -n 'record-only\|recordOnly' openbank-transaction-service/src/main/resources/openapi.yaml
-# 2. Both producers call it (expect a match in each):
-git grep -l 'RecordOnly' -- openbank-interest-service/src/main openbank-billing-service/src/main
+# 2. Both producers have the client class (expect one file in each module):
+git grep -lE '(class|interface) RecordOnlyTransactionClient\b' -- \
+  openbank-interest-service/src/main openbank-billing-service/src/main
 # 3. The static gate is registered (expect an entry):
 grep -n 'pocket-posting-record-only' .github/gates/gates.yaml
-# 4. Runtime, after deployment (expect 0 for every currency):
-#    openbank_statement_unbacked_postings
 ```
 
-Not delivered if any of 1–3 prints nothing, or 4 stays above zero for postings dated after the
-producers deployed.
+4. Runtime, run no earlier than 36 h after the later of the interest and billing deployments
+   (the sweep looks back 35 days, so read the change, not the level):
+   `max_over_time(openbank_statement_unbacked_postings[24h]) - max_over_time(openbank_statement_unbacked_postings[24h] offset 7d) <= 0`
+   for every `currency`, and `sum(increase(openbank_record_only_failures_total[7d])) == 0`.
+
+Not delivered if any of 1–3 prints nothing, or 4 is false.
 
 ## Compliance impact
 
