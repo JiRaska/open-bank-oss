@@ -113,6 +113,13 @@ class LoanBookAssemblerTest {
 
         val book = assemble(listOf(live, future, delinquent) + gone, emptyList())
 
+        assertThat(LoanBookAssembler.OFF_BOOK).containsExactlyInAnyOrder(
+            LoanStatus.CLOSED,
+            LoanStatus.WRITTEN_OFF,
+            LoanStatus.UNWOUND,
+            LoanStatus.SETTLED,
+            LoanStatus.WITHDRAWN,
+        )
         assertThat(book.loans.map { it.loanId }).containsExactlyInAnyOrder(live.id.value, delinquent.id.value)
     }
 
@@ -122,5 +129,19 @@ class LoanBookAssemblerTest {
         val book = assemble(listOf(l), schedule(l, paid = 12) { LocalDate.parse("2026-09-01") })
         assertThat(book.loans.single().outstandingPrincipal).isEqualByComparingTo("0")
         assertThat(book.loans.single().remainingInstallments).isEmpty()
+    }
+
+    @Test
+    fun `book order is stable and entries expose their currency and schedule frequency`() {
+        val earlier = loan().copy(id = LoanId(UUID.fromString("00000000-0000-0000-0000-000000000001")))
+        val later = loan().copy(id = LoanId(UUID.fromString("00000000-0000-0000-0000-000000000002")))
+
+        val book = assemble(listOf(later, earlier), schedule(earlier, paid = 0).reversed())
+
+        assertThat(book.loans.map { it.loanId }).containsExactly(earlier.id.value, later.id.value)
+        assertThat(book.loans.first().currency).isEqualTo("CZK")
+        assertThat(book.loans.first().periodsPerYear).isEqualTo(12)
+        assertThat(book.loans.first().remainingInstallments.map { it.number })
+            .containsExactlyElementsOf(1..12)
     }
 }

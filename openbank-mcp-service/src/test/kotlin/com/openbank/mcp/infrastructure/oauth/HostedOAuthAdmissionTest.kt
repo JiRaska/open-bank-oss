@@ -37,6 +37,22 @@ class HostedOAuthAdmissionTest {
     }
 
     @Test
+    fun `proposal scope must be opted in and is advertised only while enabled`() {
+        val clients = setOf(Vendor.CHATGPT)
+        val scope = HostedOAuthAdmission.Scope.BALANCE_AND_PROPOSAL
+        assertThat(HostedOAuthAdmission.admit(request(scope = scope.wire), clients)).isNull()
+        val admitted = HostedOAuthAdmission.admit(request(scope = scope.wire), clients, proposalsEnabled = true)
+        assertThat(admitted?.scope).isEqualTo(scope)
+        assertThat(HostedOAuthAdmission.admit(request(), clients, proposalsEnabled = true)?.scope)
+            .isEqualTo(HostedOAuthAdmission.Scope.BALANCE)
+        assertThat(HostedOAuthAdmission.admit(request(scope = "mcp:payment:propose"), clients, proposalsEnabled = true))
+            .isNull()
+        assertThat(HostedOAuthMetadata.document(clients)?.get("scopes_supported")).isEqualTo(listOf("mcp:balance:read"))
+        assertThat(HostedOAuthMetadata.document(clients, proposalsEnabled = true)?.get("scopes_supported"))
+            .isEqualTo(listOf("mcp:balance:read", "mcp:payment:propose"))
+    }
+
+    @Test
     fun `token exchange matches only the same authenticated vendor and verifier`() {
         val code = HostedOAuthAdmission.admit(request(), setOf(Vendor.CHATGPT))!!
         assertThat(exchange(code)).isTrue()

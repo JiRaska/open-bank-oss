@@ -9,7 +9,7 @@ metadata:
     app.kubernetes.io/name: fraud-service
     app.kubernetes.io/part-of: fraud
   annotations:
-    openbank.tech/policy-checksum: "83462ef4d6eb899f"
+    openbank.tech/policy-checksum: "16c0a0f7b561cb8b"
 data:
   rest.rego: |
     # SPDX-License-Identifier: Apache-2.0
@@ -1693,7 +1693,6 @@ data:
           - github-pr
           base_refs:
           - main
-          - qualification/flaky-test-hunter
         deny:
         - tier: write
           resources:

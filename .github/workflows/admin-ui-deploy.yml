@@ -222,6 +222,7 @@ jobs:
       ECR_REPO: openbank-admin-ui
       AWS_REGION: eu-north-1
       AWS_DEFAULT_REGION: eu-north-1
+      GITOPS_APP_ID: ${{ secrets.GITOPS_APP_ID }}
       # Read-only token for the separate private customer-app repository. It is optional:
       # missing scope/evidence renders an explicit blocked client row; it never blocks deploy.
       APP_RO_TOKEN: ${{ secrets.OPENBANK_APP_RO_TOKEN }}

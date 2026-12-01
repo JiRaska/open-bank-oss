@@ -93,12 +93,15 @@ class DiagnoseAndProposeActivityImplTest {
         } returns "https://github.com/JiRaska/open-bank-oss/pull/9001"
         coEvery { findingRepository.update(any()) } answers { firstArg() }
 
+        val before = Instant.now()
         val result = activity.propose(finding)
+        val after = Instant.now()
 
         assertThat(result.proposalUrl).isEqualTo("https://github.com/JiRaska/open-bank-oss/pull/9001")
         val captured = slot<AuditEvent>()
         coVerify(exactly = 1) { auditPublisher.publish(capture(captured)) }
         val event = captured.captured
+        assertThat(event.timestamp).isBetween(before, after)
         assertThat(event.actorType).isEqualTo("AI_AGENT")
         assertThat(event.actorId).isEqualTo("flaky-test-hunter")
         assertThat(event.operation).isEqualTo("agent.github.pr_open")

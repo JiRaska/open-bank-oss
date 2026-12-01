@@ -2,14 +2,17 @@
 // Copyright (c) OpenBank contributors. Licensed under the GNU Affero General Public License v3.0 only.
 package com.openbank.mcp.infrastructure.oauth
 
+import com.fasterxml.jackson.databind.JsonNode
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.libs.security.FieldProtector
 import com.openbank.mcp.infrastructure.customer.CustomerGrant
 import com.openbank.mcp.infrastructure.customer.CustomerGrantSource
 import com.openbank.mcp.infrastructure.customer.GrantKey
+import com.openbank.mcp.infrastructure.oauth.HostedBankGrantStore.Record
 import com.openbank.mcp.infrastructure.oauth.HostedOAuthAdmission.Vendor
 import kotlinx.coroutines.runBlocking
 import org.jose4j.jws.JsonWebSignature
+import org.jose4j.keys.HmacKey
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNotNull
@@ -17,7 +20,6 @@ import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import java.security.KeyPairGenerator
-import java.security.interfaces.RSAPublicKey
 import java.time.Clock
 import java.time.Instant
 import java.time.ZoneId
@@ -32,7 +34,6 @@ class HostedBankCustodyTest {
         assertNull(fixture.custody.storeApproved(Vendor.CLAUDE, KEY, tokens))
         assertNull(fixture.custody.storeApproved(Vendor.CHATGPT, "B".repeat(43), tokens))
         assertNull(fixture.custody.storeApproved(Vendor.CHATGPT, KEY, fixture.tokens(audience = "unrelated")))
-        assertNull(fixture.custody.storeApproved(Vendor.CHATGPT, KEY, fixture.tokens(refreshSid = "other")))
         assertNull(fixture.custody.storeApproved(Vendor.CHATGPT, KEY, tokens))
         fixture.authorized = true
         val result = fixture.custody.storeApproved(Vendor.CHATGPT, KEY, tokens)
@@ -45,6 +46,100 @@ class HostedBankCustodyTest {
         assertNull(fixture.custody.loadActive(Vendor.CHATGPT, CONNECTION, KEY))
         fixture.custody.eraseRevoked(Vendor.CHATGPT, CONNECTION)
         assertNull(fixture.store.get(Vendor.CHATGPT, CONNECTION))
+    }
+
+    @Test
+    fun `native opaque refresh must use the authenticated response expiry`(): Unit = runBlocking {
+        val fixture = Fixture().apply { authorized = true }
+        assertNull(
+            fixture.custody.storeApproved(
+                Vendor.CHATGPT,
+                KEY,
+                fixture.tokens().apply {
+                    remove("refresh_expires_in")
+                },
+            ),
+        )
+        assertNull(fixture.custody.storeApproved(Vendor.CHATGPT, KEY, fixture.tokens(refreshSeconds = 0)))
+        assertNull(fixture.custody.storeApproved(Vendor.CHATGPT, KEY, fixture.tokens(refreshSeconds = 36_001)))
+        val accepted = fixture.tokens(refreshSeconds = 120)
+        assertNotNull(fixture.custody.storeApproved(Vendor.CHATGPT, KEY, accepted))
+        assertEquals(
+            fixture.now.plusSeconds(120),
+            fixture.custody.loadActive(Vendor.CHATGPT, CONNECTION, KEY)?.refreshExpiry,
+        )
+        fixture.now = fixture.now.plusSeconds(121)
+        assertFalse(
+            fixture.custody.refreshActive(Vendor.CHATGPT, CONNECTION, KEY) { _, _, _ ->
+                error("expired refresh must not leave custody")
+            },
+        )
+    }
+
+    @Test
+    fun `approved independent connector can rotate beyond online idle without extending consent`(): Unit = runBlocking {
+        val fixture = Fixture().apply { authorized = true }
+        val activated = fixture.now
+        val deadline = activated.plusSeconds(NINETY_DAYS)
+        assertNotNull(
+            fixture.custody.storeApproved(
+                Vendor.CHATGPT,
+                KEY,
+                fixture.tokens(refreshSeconds = NINETY_DAYS, approvedAt = activated),
+            ),
+        )
+        fixture.now = activated.plusSeconds(DAY_SECONDS * 60)
+        val next = fixture.tokens(revision = 2, refreshSeconds = DAY_SECONDS * 30, approvedAt = activated)
+        assertTrue(
+            fixture.custody.refreshActive(
+                Vendor.CHATGPT,
+                CONNECTION,
+                KEY,
+                independentRefresh(next),
+            ),
+        )
+        assertEquals(deadline, fixture.custody.loadActive(Vendor.CHATGPT, CONNECTION, KEY)?.refreshExpiry)
+        fixture.now = deadline
+        assertFalse(
+            fixture.custody.refreshActive(Vendor.CHATGPT, CONNECTION, KEY) { _, _, _ ->
+                error("never refresh at the hard deadline")
+            },
+        )
+    }
+
+    @Test
+    fun `refresh cannot shift a signed independent consent window`(): Unit = runBlocking {
+        val fixture = Fixture().apply { authorized = true }
+        assertNotNull(
+            fixture.custody.storeApproved(
+                Vendor.CHATGPT,
+                KEY,
+                fixture.tokens(refreshSeconds = NINETY_DAYS, approvedAt = fixture.now),
+            ),
+        )
+        fixture.now = fixture.now.plusSeconds(3_600)
+        val next = fixture.tokens(revision = 2, refreshSeconds = NINETY_DAYS, approvedAt = fixture.now)
+        assertFalse(
+            fixture.custody.refreshActive(
+                Vendor.CHATGPT,
+                CONNECTION,
+                KEY,
+                independentRefresh(next),
+            ),
+        )
+        assertNull(fixture.custody.loadActive(Vendor.CHATGPT, CONNECTION, KEY))
+    }
+
+    @Test
+    fun `rotation rejects another signed session and discards the prior credential`(): Unit = runBlocking {
+        val fixture = Fixture().apply { authorized = true }
+        assertNotNull(fixture.custody.storeApproved(Vendor.CHATGPT, KEY, fixture.tokens()))
+        assertFalse(
+            fixture.custody.refreshActive(Vendor.CHATGPT, CONNECTION, KEY) { _, _, _ ->
+                fixture.tokens(revision = 2, session = "other")
+            },
+        )
+        assertNull(fixture.custody.loadActive(Vendor.CHATGPT, CONNECTION, KEY))
     }
 
     @Test
@@ -114,6 +209,17 @@ class HostedBankCustodyTest {
         assertNull(fixture.custody.loadActive(Vendor.CHATGPT, CONNECTION, KEY))
     }
 
+    private fun independentRefresh(response: JsonNode) = object : HostedBankRefreshExchange {
+        override suspend fun refresh(vendor: Vendor, expectedDpopThumbprint: String, refreshToken: String): JsonNode? =
+            error("independent consent must not use the ordinary session")
+
+        override suspend fun refreshIndependent(
+            vendor: Vendor,
+            expectedDpopThumbprint: String,
+            refreshToken: String,
+        ): JsonNode = response
+    }
+
     private class Fixture {
         private val keys = KeyPairGenerator.getInstance("RSA").apply { initialize(2048) }.generateKeyPair()
         private val mapper = ObjectMapper()
@@ -129,7 +235,7 @@ class HostedBankCustodyTest {
         var lastLookup: GrantKey? = null
         val store = MemoryStore()
         val custody = HostedBankCustody(
-            HostedBankJwtVerifier(mapper, mapOf("fixture" to (keys.public as RSAPublicKey)), clock),
+            HostedBankJwtVerifier(mapper, mapOf("fixture" to keys.public), clock),
             object : CustomerGrantSource {
                 override fun resolve(key: GrantKey): List<CustomerGrant> {
                     lastLookup = key
@@ -148,17 +254,30 @@ class HostedBankCustodyTest {
             clock,
         )
 
-        fun tokens(audience: String = "openbank-mcp-service", refreshSid: String = "session", revision: Int = 1) =
-            mapper.createObjectNode().apply {
-                put("token_type", "DPoP")
-                put("access_token", token("DPoP", "session", audience, revision))
-                put(
-                    "refresh_token",
-                    token("Refresh", refreshSid, "https://kc.open-bank.tech/realms/openbank-customers", revision),
-                )
-            }
+        fun tokens(
+            audience: String = "openbank-mcp-service",
+            revision: Int = 1,
+            session: String = "session",
+            refreshSeconds: Long = 600,
+            approvedAt: Instant? = null,
+        ) = mapper.createObjectNode().apply {
+            put("token_type", "DPoP")
+            put("access_token", token(session, audience, revision, approvedAt))
+            put("refresh_expires_in", refreshSeconds)
+            // Model the actual Keycloak INTERNAL refresh signature. Its claims are deliberately
+            // unusable as facade identity or expiry proof.
+            put(
+                "refresh_token",
+                JsonWebSignature().apply {
+                    algorithmHeaderValue = "HS512"
+                    keyIdHeaderValue = "keycloak-internal"
+                    key = HmacKey(ByteArray(64) { 42 })
+                    payload = """{"exp":1,"jti":"fixture-revision-$revision"}"""
+                }.compactSerialization,
+            )
+        }
 
-        private fun token(type: String, session: String, audience: String, revision: Int): String =
+        private fun token(session: String, audience: String, revision: Int, approvedAt: Instant?): String =
             JsonWebSignature().apply {
                 algorithmHeaderValue = "RS256"
                 keyIdHeaderValue = "fixture"
@@ -170,26 +289,33 @@ class HostedBankCustodyTest {
                         "aud" to audience,
                         "sub" to "fixture-user",
                         "jti" to "fixture-revision-$revision",
-                        "reuse_id" to "fixture-family",
                         "sid" to session,
-                        "typ" to type,
+                        "typ" to "DPoP",
                         "iat" to clock.instant().epochSecond,
-                        "exp" to clock.instant().plusSeconds(if (type == "Refresh") 600 else 60).epochSecond,
+                        "exp" to clock.instant().plusSeconds(60).epochSecond,
                         "party_id" to PARTY.toString(),
                         "openbank_mcp_connection_id" to CONNECTION.toString(),
                         "cnf" to mapOf("jkt" to KEY),
-                    ),
+                    ) + if (approvedAt == null) {
+                        emptyMap()
+                    } else {
+                        mapOf(
+                            "openbank_mcp_grant_lifecycle" to "hosted_read_90d",
+                            "openbank_mcp_grant_activated_at" to approvedAt.epochSecond,
+                            "openbank_mcp_grant_expires_at" to approvedAt.epochSecond + NINETY_DAYS,
+                        )
+                    },
                 )
             }.compactSerialization
     }
 
     private class MemoryStore : HostedBankGrantStore {
-        private val rows = mutableMapOf<Pair<Vendor, UUID>, String>()
+        private val rows = mutableMapOf<Pair<Vendor, UUID>, Record>()
         private val rotation = mutableMapOf<Pair<Vendor, UUID>, UUID>()
         override suspend fun put(vendor: Vendor, connectionId: UUID, sealed: String, expires: Instant): Boolean =
-            rows.putIfAbsent(vendor to connectionId, sealed) == null
+            rows.putIfAbsent(vendor to connectionId, Record(sealed, expires)) == null
 
-        override suspend fun get(vendor: Vendor, connectionId: UUID): String? =
+        override suspend fun get(vendor: Vendor, connectionId: UUID): Record? =
             rows[vendor to connectionId].takeIf { (vendor to connectionId) !in rotation }
 
         override suspend fun erase(vendor: Vendor, connectionId: UUID) {
@@ -197,7 +323,7 @@ class HostedBankCustodyTest {
             rotation.remove(vendor to connectionId)
         }
 
-        override suspend fun claim(vendor: Vendor, connectionId: UUID, operation: UUID): String? {
+        override suspend fun claim(vendor: Vendor, connectionId: UUID, operation: UUID): Record? {
             val row = get(vendor, connectionId) ?: return null
             rotation[vendor to connectionId] = operation
             return row
@@ -211,7 +337,7 @@ class HostedBankCustodyTest {
             expires: Instant,
         ): Boolean {
             if (!rotation.remove(vendor to connectionId, operation)) return false
-            rows[vendor to connectionId] = sealed
+            rows[vendor to connectionId] = Record(sealed, expires)
             return true
         }
 
@@ -244,6 +370,8 @@ class HostedBankCustodyTest {
     }
 
     private companion object {
+        const val DAY_SECONDS = 86_400L
+        const val NINETY_DAYS = 90 * DAY_SECONDS
         val PARTY: UUID = UUID.fromString("11111111-1111-4111-8111-111111111111")
         val CONNECTION: UUID = UUID.fromString("22222222-2222-4222-8222-222222222222")
         val KEY = "A".repeat(43)

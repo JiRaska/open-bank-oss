@@ -1,5 +1,53 @@
 # Changelog
 
+## [0.34.0](https://github.com/JiRaska/open-bank-oss/compare/delegation-service-v0.33.0...delegation-service-v0.34.0) (2026-12-01)
+
+
+### Features
+
+* **delegation-service:** measure committed customer payment proposal decisions ([#17706](https://github.com/JiRaska/open-bank-oss/issues/17706)) ([ef1068f](https://github.com/JiRaska/open-bank-oss/commit/ef1068f4be86737905953b2d5ef1d4d4dca66352))
+
+
+### Bug Fixes
+
+* **delegation-service,admin-ui:** identify assistant grants in customer lookup ([#17707](https://github.com/JiRaska/open-bank-oss/issues/17707)) ([6cecf9a](https://github.com/JiRaska/open-bank-oss/commit/6cecf9a45819647ba877d4621fb71e7a1d2b591f))
+
+## [0.33.0](https://github.com/JiRaska/open-bank-oss/compare/delegation-service-v0.32.0...delegation-service-v0.33.0) (2026-12-01)
+
+
+### Features
+
+* **delegation-service,admin-ui:** report active customer MCP grants and clients ([#17690](https://github.com/JiRaska/open-bank-oss/issues/17690)) ([9353bdc](https://github.com/JiRaska/open-bank-oss/commit/9353bdc46151d2a0eed89f0eb98c2eefd3771743))
+
+## [0.32.0](https://github.com/JiRaska/open-bank-oss/compare/delegation-service-v0.31.0...delegation-service-v0.32.0) (2026-11-30)
+
+
+### Features
+
+* **mcp-service:** list verified identifiers for consented accounts ([#17631](https://github.com/JiRaska/open-bank-oss/issues/17631)) ([64cffd4](https://github.com/JiRaska/open-bank-oss/commit/64cffd44afaba332180d70cd8beff51b01eb00dd))
+
+## [0.31.0](https://github.com/JiRaska/open-bank-oss/compare/delegation-service-v0.30.1...delegation-service-v0.31.0) (2026-11-30)
+
+
+### Features
+
+* **mcp-service:** separate 90-day client balance consent from login ([#17551](https://github.com/JiRaska/open-bank-oss/issues/17551)) ([6b2a817](https://github.com/JiRaska/open-bank-oss/commit/6b2a817270000e1b1ee661de9630b8752bd86a7b))
+
+## [0.30.1](https://github.com/JiRaska/open-bank-oss/compare/delegation-service-v0.30.0...delegation-service-v0.30.1) (2026-11-29)
+
+
+### Bug Fixes
+
+* **delegation:** enforce hosted payment proposal scope on account selection ([#17596](https://github.com/JiRaska/open-bank-oss/issues/17596)) ([6914b38](https://github.com/JiRaska/open-bank-oss/commit/6914b38b760b47b0a79eccab9b9ffc43f505f6e6))
+
+## [0.30.0](https://github.com/JiRaska/open-bank-oss/compare/delegation-service-v0.29.0...delegation-service-v0.30.0) (2026-11-29)
+
+
+### Features
+
+* **mcp-service:** prepare hosted payment drafts with app approval ([#17545](https://github.com/JiRaska/open-bank-oss/issues/17545)) ([6948ac4](https://github.com/JiRaska/open-bank-oss/commit/6948ac4103ff2f3d225a017d0b3d191044efe5c5))
+* **mcp-service:** prepare own-account transfers for native approval ([#17562](https://github.com/JiRaska/open-bank-oss/issues/17562)) ([462001c](https://github.com/JiRaska/open-bank-oss/commit/462001c695e021a8f1155746ff6552f0e04e4689))
+
 ## [0.29.0](https://github.com/JiRaska/open-bank-oss/compare/delegation-service-v0.28.0...delegation-service-v0.29.0) (2026-11-26)
 
 

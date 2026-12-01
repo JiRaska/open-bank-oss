@@ -54,6 +54,7 @@ vynucení retence/výmazu je sledovaný follow-up (viz reziduální rizika v thr
 - ✅ Autorizace: OPA sidecar (`@Authorize`) u výše popsaných anotovaných operací; tato změna
   listeneru nerozšiřuje pokrytí OPA na ostatní endpointy.
 - ✅ Integrita obsahu: SHA-256 adresování obsahem; WORM úložiště plánováno (ADR-0161).
+- ✅ Algoritmus podpisu PAdES: odvozen z podpisového klíče (`SHA256withECDSA` pro EC, `SHA256withRSA` pro RSA; jiný typ klíče je odmítnut). Issuer OpenBao pro podepisování dokumentů je ECDSA P-256; původní RSA root zůstává, aby dříve zapečetěné dokumenty dál šly ověřit (#17700).
 - ✅ Mitigace SSTI/XSS: bezlogický renderer + HTML-escapování dosazovaných hodnot.
 - ✅ Transakční outbox s at-least-once doručením + resilience stack.
 - ✅ Bezpečnostní hlavičky: CSP `default-src 'self'`, HSTS, X-Frame-Options DENY, nosniff, …

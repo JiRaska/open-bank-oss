@@ -9,7 +9,7 @@ metadata:
     app.kubernetes.io/name: pid-service
     app.kubernetes.io/part-of: pid
   annotations:
-    openbank.tech/policy-checksum: "e5395642824a8d68"
+    openbank.tech/policy-checksum: "943e6f481a252692"
 data:
   rest.rego: |
     # SPDX-License-Identifier: Apache-2.0
@@ -1684,7 +1684,6 @@ data:
           - github-pr
           base_refs:
           - main
-          - qualification/flaky-test-hunter
         deny:
         - tier: write
           resources:

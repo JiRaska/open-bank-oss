@@ -7,7 +7,7 @@ import com.openbank.mcp.infrastructure.oauth.HostedOAuthAdmission.Vendor
 
 /** The issuer attributed to the hosted transport, separate from the bank's PAR issuer. */
 internal object HostedOAuthMetadata {
-    fun document(enabled: Set<Vendor>): Map<String, Any>? {
+    fun document(enabled: Set<Vendor>, proposalsEnabled: Boolean = false): Map<String, Any>? {
         if (enabled.isEmpty()) return null
         val issuer = HostedOAuthComplete.ISSUER
         val authentication = enabled.flatMap { it.tokenAuthentication }.distinct().sorted()
@@ -18,7 +18,7 @@ internal object HostedOAuthMetadata {
             "response_types_supported" to listOf("code"),
             "grant_types_supported" to listOf("authorization_code", "refresh_token"),
             "code_challenge_methods_supported" to listOf("S256"),
-            "scopes_supported" to listOf(HostedOAuthAdmission.OUTER_SCOPE),
+            "scopes_supported" to HostedOAuthAdmission.supportedScopes(proposalsEnabled),
             "token_endpoint_auth_methods_supported" to authentication.map(::metadataName),
             "client_id_metadata_document_supported" to (Vendor.CHATGPT in enabled),
             "require_pushed_authorization_requests" to false,

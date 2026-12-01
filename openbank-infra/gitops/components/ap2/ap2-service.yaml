@@ -39,7 +39,7 @@ spec:
       annotations:
         # Roll the pod when the OPA policy bundle changes (subPath mounts don't hot-reload).
         # Kept in sync by gen-ap2-opa-bundle.sh (do not hand-edit).
-        openbank.tech/policy-checksum: "afb892926e055f8f"
+        openbank.tech/policy-checksum: "eb0f8fcb7691801d"
     spec:
       securityContext:
         runAsNonRoot: true
@@ -88,6 +88,8 @@ spec:
               value: TLSv1.3
             - name: QUARKUS_OIDC_AUTH_SERVER_URL
               value: http://keycloak.iam.svc:8080/realms/openbank
+            - name: QUARKUS_OIDC_TOKEN_SIGNATURE_ALGORITHM
+              value: ES256
             # ADR-0034 PDP: the OPA sidecar in this pod (localhost:8181), serving
             # data.openbank.rest.allow (ap2-opa-bundle ConfigMap) — the shared PDP bridges the
             # AI_AGENT verify.mandate capability to the ap2-anonymous charter (agents.rego). A PDP

@@ -101,8 +101,8 @@ class PilotSourceTest(unittest.TestCase):
         self.assertEqual([e['name'] for e in INIT.get('env', [])], ['SNAPSHOT_REF'])
         self.assertTrue(all(set(e) == {'name', 'value'} for e in INIT['env']))
         writer_ref = {e['name']: e.get('value') for e in APP['env']}['FLAKY_TEST_HUNTER_WRITER_BASE_REF']
-        expected = {'main': 'main', 'qualification': 'qualification/flaky-test-hunter'}[writer_ref]
-        self.assertEqual(INIT['env'][0]['value'], expected)
+        self.assertEqual(writer_ref, 'main')
+        self.assertEqual(INIT['env'][0]['value'], 'main')
         self.assertEqual(INIT.get('envFrom', []), [])
         self.assertIs(POD['automountServiceAccountToken'], False)
         self.assertEqual([m['name'] for m in INIT['volumeMounts']], ['test-sources'])

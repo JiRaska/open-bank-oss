@@ -99,7 +99,27 @@ final class McpConnectAuthorityClient {
         }
     }
 
-    record Activation(UUID connectionId, FamilyReference family) {
+    static final String HOSTED_READ_LIFECYCLE = "hosted_read_90d";
+    static final String HOSTED_READ_SCOPE = "mcp:hosted:read:90d";
+    private static final long HOSTED_READ_SECONDS = 7_776_000;
+
+    record GrantLifetime(long activatedAt, long expiresAt) {
+        static GrantLifetime require(JsonNode response) throws IOException {
+            JsonNode lifetime = response.path("grantLifetime");
+            JsonNode activated = lifetime.path("activatedAtEpochSecond");
+            JsonNode expires = lifetime.path("expiresAtEpochSecond");
+            if (!textIs(lifetime, "lifecycle", HOSTED_READ_LIFECYCLE)
+                    || !activated.isIntegralNumber() || !expires.isIntegralNumber()
+                    || !activated.canConvertToLong() || !expires.canConvertToLong()
+                    || activated.longValue() <= 0 || expires.longValue() <= activated.longValue()
+                    || expires.longValue() - activated.longValue() != HOSTED_READ_SECONDS) {
+                throw new IOException("connect authority did not attest the absolute hosted read lifetime");
+            }
+            return new GrantLifetime(activated.longValue(), expires.longValue());
+        }
+    }
+
+    record Activation(UUID connectionId, FamilyReference family, GrantLifetime lifetime) {
     }
 
     record NativeReceipt(String partyId, String keycloakSubject, String contextSha256) {
@@ -228,23 +248,59 @@ final class McpConnectAuthorityClient {
     }
 
     UUID activeFamily(String partyId, String clientId, String jkt, FamilyReference family) throws IOException {
+        return activeFamily(partyId, clientId, jkt, family, false).connectionId();
+    }
+
+    Activation activeHostedReadFamily(String partyId, String clientId, String jkt, FamilyReference family) throws IOException {
+        if (jkt == null) throw new IOException("connect authority requires hosted read DPoP");
+        return activeFamily(partyId, clientId, jkt, family, true);
+    }
+
+    private Activation activeFamily(String partyId, String clientId, String jkt, FamilyReference family, boolean hostedRead)
+            throws IOException {
         var body = bindingIdentity(partyId, clientId, jkt);
         body.put("refreshFamilyRef", family.value());
-        JsonNode response = post(requestsPath(jkt) + "/family-status", family.value(), body, 200);
+        String requests = hostedRead ? REQUESTS + "-v2" : requestsPath(jkt);
+        JsonNode response = post(requests + "/family-status", family.value(), body, 200);
         UUID connection = canonicalUuid(response.path("connectionId").textValue());
         if (!textIs(response, "status", "ACTIVE") || !textIs(response, "partyId", partyId)
                 || !textIs(response, "clientId", clientId) || !bindingIs(response, jkt)
                 || !textIs(response, "refreshFamilyRef", family.value()) || connection == null) {
             throw new IOException("connect authority did not attest an active refresh family");
         }
-        return connection;
+        return activationReceipt(connection, family, response, hostedRead);
+    }
+
+    record HostedRefreshBinding(String subject, String digest) {
+        HostedRefreshBinding {
+            if (subject == null || !subject.matches("[A-Za-z0-9_:-]{1,255}") || !validReference(digest)) {
+                throw new IllegalArgumentException("invalid hosted refresh binding");
+            }
+        }
     }
 
     Activation activate(Stage stage, FamilyReference family) throws IOException {
+        return activate(stage, family, null);
+    }
+
+    Activation activateHostedRead(Stage stage, FamilyReference family, HostedRefreshBinding hosted) throws IOException {
+        String normalizedScopes = stage.request().base().scopes();
+        if (stage.request().parJkt() == null || !(HOSTED_READ_SCOPE + " openid").equals(normalizedScopes)) {
+            throw new IOException("connect authority requires the exact hosted read PAR scope and DPoP");
+        }
+        return activate(stage, family, java.util.Objects.requireNonNull(hosted));
+    }
+
+    private Activation activate(Stage stage, FamilyReference family, HostedRefreshBinding hosted) throws IOException {
         var body = stage.challenge().binding(stage.request());
         body.put("codeBindingRef", stage.codeBindingRef());
         body.put("refreshFamilyRef", family.value());
-        JsonNode response = post(path(stage.request(), "/activate"), stage.request().reference(), body, 200, 201);
+        if (hosted != null) {
+            body.put("lifecycle", HOSTED_READ_LIFECYCLE);
+            body.put("hostedRefresh", Map.of("subject", hosted.subject(), "digest", hosted.digest()));
+        }
+        String path = hosted != null ? REQUESTS + "-v2/" + stage.request().reference() + "/activate" : path(stage.request(), "/activate");
+        JsonNode response = post(path, stage.request().reference(), body, 200, 201);
         requireChallenge(stage.request(), stage.challenge(), response, "ACTIVE");
         if (!textIs(response, "codeBindingRef", stage.codeBindingRef())) {
             throw new IOException("connect activation did not attest the staged code");
@@ -256,7 +312,35 @@ final class McpConnectAuthorityClient {
         if (id == null) {
             throw new IOException("connect activation did not attest a connection");
         }
-        return new Activation(id, family);
+        return activationReceipt(id, family, response, hosted != null);
+    }
+
+    Activation rotateHostedRefresh(String partyId, String clientId, String jkt, FamilyReference family,
+                                   HostedRefreshBinding current, String nextDigest) throws IOException {
+        if (jkt == null || !validReference(nextDigest) || nextDigest.equals(current.digest())) {
+            throw new IllegalArgumentException("invalid hosted refresh rotation");
+        }
+        var body = bindingIdentity(partyId, clientId, jkt);
+        body.put("refreshFamilyRef", family.value());
+        body.put("subject", current.subject());
+        body.put("currentDigest", current.digest());
+        body.put("nextDigest", nextDigest);
+        JsonNode response = post(REQUESTS + "-v2/rotate-hosted-refresh", family.value(), body, 200);
+        UUID connection = canonicalUuid(response.path("connectionId").textValue());
+        if (!textIs(response, "status", "ACTIVE") || !textIs(response, "partyId", partyId)
+                || !textIs(response, "clientId", clientId) || !bindingIs(response, jkt)
+                || !textIs(response, "refreshFamilyRef", family.value()) || connection == null) {
+            throw new IOException("connect authority did not attest hosted refresh rotation");
+        }
+        return activationReceipt(connection, family, response, true);
+    }
+
+    private static Activation activationReceipt(UUID connection, FamilyReference family, JsonNode response, boolean hostedRead)
+            throws IOException {
+        if (!hostedRead && response.has("grantLifetime")) {
+            throw new IOException("connect authority unexpectedly attested a hosted read lifetime");
+        }
+        return new Activation(connection, family, hostedRead ? GrantLifetime.require(response) : null);
     }
 
     private static boolean validReference(String value) {
@@ -321,6 +405,11 @@ final class McpConnectAuthorityClient {
             for (JsonNode capability : account.path("capabilities")) {
                 if (!capability.isTextual()) {
                     throw new IOException("connect selection has an invalid capability");
+                }
+                if (McpConnectPolicy.PAYMENT_PROPOSAL_CAPABILITY.equals(capability.textValue())
+                        && !McpConnectPolicy.paymentProposalSelectionAllowed(
+                                request.base().clientId(), request.base().scopes())) {
+                    throw new IOException("connect selection exceeds the authorized OAuth scope");
                 }
                 capabilities.add(capability.textValue());
             }
