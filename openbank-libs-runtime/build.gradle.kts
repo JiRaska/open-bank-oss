@@ -89,6 +89,11 @@ dependencies {
     // Startup warm-up (HibernateReactiveWarmup): VertxContextSupport supplies the Vert.x context
     // Hibernate Reactive needs off the event loop. Every service already ships quarkus-vertx.
     compileOnly("io.quarkus:quarkus-vertx:${libs.versions.quarkus.asProvider().get()}")
+    // MalformedAcceptHeaderSanitizer (#17597) registers a Vert.x HTTP request filter via the
+    // io.quarkus.vertx.http.runtime.filters.Filters API — before routing/auth/negotiation, so it
+    // covers the error-response paths a JAX-RS @PreMatching filter cannot. quarkus-vertx-http is
+    // the base HTTP layer every consuming service already ships (transitively via quarkus-rest).
+    compileOnly("io.quarkus:quarkus-vertx-http:${libs.versions.quarkus.asProvider().get()}")
     // StartupWarmup (#11890): the readiness check implements MicroProfile Health, which every
     // consuming service already ships via quarkus-smallrye-health. (The reactive Pool ping is
     // reflective on purpose: the sql-client's transitive POMs are not in verification-metadata,
