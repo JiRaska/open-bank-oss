@@ -26,37 +26,83 @@ import pathlib
 import re
 import sys
 
+import yaml
+
 import gatelib
 
 ANNOTATION = re.compile(r"reloader\.stakater\.com/[A-Za-z.-]+")
-CONTROLLER_KINDS = re.compile(r"^kind:\s*(Deployment|StatefulSet|DaemonSet|HelmRelease|Application)\s*$", re.M)
+_C = r"(?:\s+#.*)?"  # optional trailing comment
+CONTROLLER_KINDS = re.compile(rf"^kind:\s*(Deployment|StatefulSet|DaemonSet|HelmRelease|Application){_C}\s*$", re.M)
 CONTROLLER_REF = re.compile(
-    r"^\s*-?\s*(image:\s*[\"']?\S*/reloader(:|@|[\"']?\s*$)|chart:\s*[\"']?(stakater/)?reloader[\"']?\s*$)",
+    rf"^\s*-?\s*(image:\s*[\"']?\S*/reloader(:|@|[\"']?{_C}\s*$)|chart:\s*[\"']?(stakater/)?reloader[\"']?{_C}\s*$)",
     re.M,
 )
+CONTROLLER_IMAGE = re.compile(r"^\S*/reloader(:|@|$)")
+CONTROLLER_CHART = re.compile(r"^(stakater/)?reloader$")
+WORKLOAD_KINDS = re.compile(rf"^kind:\s*(Deployment|StatefulSet|DaemonSet|Job|CronJob|Rollout){_C}\s*$", re.M)
+DYNAMIC_NAME = re.compile(r"^[a-z0-9-]+-db-dynamic$")
+# Regex fallback (only for a file PyYAML cannot parse, e.g. a Helm template): block or flow style.
+DYNAMIC_SECRET_REF = re.compile(
+    rf"(?:^\s*-?\s*|[{{,]\s*)(name|secretName):\s*[\"']?[a-z0-9-]+-db-dynamic[\"']?\s*(?:[,}}]|{_C}$)", re.M
+)
+CONTROLLER_KIND_NAMES = {"Deployment", "StatefulSet", "DaemonSet", "HelmRelease", "Application"}
+WORKLOAD_KIND_NAMES = {"Deployment", "StatefulSet", "DaemonSet", "Job", "CronJob", "Rollout"}
 
 
 def _strip_comments(text: str) -> str:
     return "\n".join(line for line in text.splitlines() if not line.lstrip().startswith("#"))
 
 
+def _docs(text: str):
+    """Parsed YAML documents (dicts only), or None when the file is not plain YAML."""
+    try:
+        return [d for d in yaml.safe_load_all(text) if isinstance(d, dict)]
+    except yaml.YAMLError:
+        return None
+
+
+def _walk(node):
+    """Yield (key, value) for every mapping entry at any depth."""
+    if isinstance(node, dict):
+        for k, v in node.items():
+            yield k, v
+            yield from _walk(v)
+    elif isinstance(node, list):
+        for v in node:
+            yield from _walk(v)
+
+
 def declares_controller(text: str) -> bool:
     """True only if ONE yaml document is a workload/HelmRelease/Application whose image or chart is reloader."""
+    docs = _docs(text)
+    if docs is not None:
+        return any(
+            d.get("kind") in CONTROLLER_KIND_NAMES
+            and any(
+                isinstance(v, str)
+                and ((k == "image" and CONTROLLER_IMAGE.match(v)) or (k == "chart" and CONTROLLER_CHART.match(v)))
+                for k, v in _walk(d)
+            )
+            for d in docs
+        )
     for doc in re.split(r"^---\s*$", _strip_comments(text), flags=re.M):
         if CONTROLLER_KINDS.search(doc) and CONTROLLER_REF.search(doc):
             return True
     return False
 
+
 # Empty since #17808 deleted the eight decorative annotations (owner decision, #17807). The gate
 # stays enforced as prevention; an entry needs a reason and is reported once it goes stale.
 BASELINE: set[str] = set()
 
-WORKLOAD_KINDS = re.compile(r"^kind:\s*(Deployment|StatefulSet|DaemonSet|Job|CronJob|Rollout)\s*$", re.M)
-# A secretKeyRef / secretRef / volume secretName naming a rotating dynamic DB credential.
-DYNAMIC_SECRET_REF = re.compile(r"^\s*-?\s*(name|secretName):\s*[\"']?[a-z0-9-]+-db-dynamic[\"']?\s*$", re.M)
-
-
 def dynamic_secret_consumers(text: str) -> bool:
+    docs = _docs(text)
+    if docs is not None:
+        return any(
+            d.get("kind") in WORKLOAD_KIND_NAMES
+            and any(k in ("name", "secretName") and isinstance(v, str) and DYNAMIC_NAME.match(v) for k, v in _walk(d))
+            for d in docs
+        )
     for doc in re.split(r"^---\s*$", _strip_comments(text), flags=re.M):
         if WORKLOAD_KINDS.search(doc) and DYNAMIC_SECRET_REF.search(doc):
             return True
@@ -72,12 +118,11 @@ def scan(root: pathlib.Path):
         rel = p.relative_to(root).as_posix()
         if declares_controller(text):
             controller = True
-        if ANNOTATION.search(text):
+        if ANNOTATION.search(_strip_comments(text)):
             annotated.add(rel)
         if dynamic_secret_consumers(text):
             consumers.add(rel)
-    scan.consumers = consumers
-    return annotated, controller, n
+    return annotated, controller, n, consumers
 
 
 def verdict(annotated, controller, baseline, consumers=frozenset()):
@@ -135,10 +180,40 @@ def self_test():
             (base / "s.yaml").write_text(ann)
             if extra:
                 (base / "r.yaml").write_text(extra)
-            a, c, _ = scan(pathlib.Path(d))
-            rc, _ = verdict(a, c, set())
+            a, c, _, cons = scan(pathlib.Path(d))
+            rc, _ = verdict(a, c, set(), cons)
             if rc != 1:
                 print(f"self-test: {label} tree should fail")
+                ok = False
+    # consumer shapes the line-regex rule missed: trailing comment, flow mapping, kind comment
+    for body, label in [
+        (dep.replace("ledger-db-dynamic", "ledger-db-dynamic # rotating"), "trailing comment"),
+        ("kind: Deployment\nspec:\n  env:\n    - valueFrom: {secretKeyRef: {name: ledger-db-dynamic, key: u}}\n", "flow mapping"),
+        (dep.replace("kind: Deployment", "kind: Deployment # c"), "kind comment"),
+    ]:
+        if not dynamic_secret_consumers(body):
+            print(f"self-test: consumer not detected ({label})")
+            ok = False
+    # end-to-end: a consumer file with no controller must FAIL; with a controller split across
+    # a different document in another file must PASS; a commented-out annotation must not count.
+    ctrl = "kind: Deployment\nspec:\n  containers:\n    - image: ghcr.io/stakater/reloader:v1.4.0 # pinned\n"
+    for files, want, label in [
+        ({"c.yaml": dep}, 1, "consumer, no controller"),
+        ({"c.yaml": dep.replace("ledger-db-dynamic", "ledger-db-dynamic # c")}, 1, "consumer w/ trailing comment"),
+        ({"c.yaml": dep, "r.yaml": ctrl}, 0, "consumer + controller file"),
+        ({"c.yaml": dep + "---\n" + ctrl}, 0, "controller in a later document of the same file"),
+        ({"c.yaml": "kind: ConfigMap\ndata:\n  a: b\n---\n" + dep}, 1, "consumer in a later document"),
+        ({"a.yaml": "# secret.reloader.stakater.com/match: true\nkind: Secret\n"}, 0, "commented annotation"),
+    ]:
+        with tempfile.TemporaryDirectory() as d:
+            base = pathlib.Path(d) / "openbank-infra"
+            base.mkdir()
+            for name, body in files.items():
+                (base / name).write_text(body)
+            a, c, _, cons = scan(pathlib.Path(d))
+            rc, _ = verdict(a, c, set(), cons)
+            if rc != want:
+                print(f"self-test: {label}: want rc={want}, got {rc}")
                 ok = False
     ok &= bool(ANNOTATION.search('  secret.reloader.stakater.com/match: "true"'))
     ok &= not ANNOTATION.search("  argocd.argoproj.io/compare-options: IgnoreExtraneous")
@@ -154,9 +229,9 @@ def main():
     if a.self_test:
         return self_test()
     root = pathlib.Path(a.root)
-    annotated, controller, n = scan(root)
+    annotated, controller, n, consumers = scan(root)
     gatelib.subjects(n, "openbank-infra yaml files scanned")
-    rc, msgs = verdict(annotated, controller, BASELINE, scan.consumers)
+    rc, msgs = verdict(annotated, controller, BASELINE, consumers)
     for m in msgs:
         print(f"::error::{m}")
     print(f"reloader annotations: {len(annotated)} file(s); controller declared: {controller}")
