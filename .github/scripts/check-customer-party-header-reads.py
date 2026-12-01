@@ -40,6 +40,7 @@
 # Run:  python3 .github/scripts/check-customer-party-header-reads.py [--root .] [--self-test] [--list]
 
 import argparse
+import itertools
 import pathlib
 import re
 import sys
@@ -108,7 +109,7 @@ PROPERTY = re.compile(r'\b(?:val|var)\b')
 
 
 def is_outbound_client(text: str) -> bool:
-    return "@RegisterRestClient" in text and re.search(r'^\s*(?:public\s+)?interface\s', text, re.M) is not None
+    return "@RegisterRestClient" in text and re.search(r'^\s*(?:public\s+)?interface\s', text, re.MULTILINE) is not None
 
 
 def count_reads(rel: str, text: str, const_names: set[str]) -> int:
@@ -125,9 +126,11 @@ def count_reads(rel: str, text: str, const_names: set[str]) -> int:
     chunks = function_chunks(text)
     for i, body in enumerate(chunks):
         for mods, var in PRIMITIVE_PARAM.findall(body):
-            if i == 0 or PROPERTY.search(mods):
-                n += 1
-            elif not re.search(r'(?:scope|resolve)\([^)]*\b' + re.escape(var) + r'\b', body):
+            if (
+                i == 0
+                or PROPERTY.search(mods)
+                or not re.search(r'(?:scope|resolve)\([^)]*\b' + re.escape(var) + r'\b', body)
+            ):
                 n += 1
     return n
 
@@ -140,7 +143,7 @@ def function_chunks(text: str) -> list[str]:
     starts = [m.start() for m in FUN.finditer(text)]
     # Chunk 0 is everything before the first `fun` (class header, constructor, fields): never dropped.
     bounds = [0] + starts + [len(text)]
-    return [text[a:b] for a, b in zip(bounds, bounds[1:])]
+    return [text[a:b] for a, b in itertools.pairwise(bounds)]
 
 
 def scan(root: pathlib.Path) -> tuple[dict[str, int], int]:

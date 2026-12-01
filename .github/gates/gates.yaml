@@ -4720,6 +4720,9 @@ gates:
     name: "X-Customer-Party-Id read only via CustomerContext ratchet (issue #17843, enforced)"
     group: kotlin
     mode: enforced
+    rationale: "Ownership checks gated on the X-Customer-Party-Id header's presence fail open for a customer-acting caller that omits it. CustomerContext decides from the verified azp; this ratchet keeps new direct header reads out and shrinks the 2026-12-01 baseline as services migrate (#17843)."
+    review_after: "2027-06-01"
+    budget_seconds: 30
     min_subjects: 1900   # 3855 measured 2026-12-01; half, so the fleet can shrink without a red
     selftest: python3 .github/scripts/check-customer-party-header-reads.py --self-test
     selftest_expect: pass
