@@ -33,7 +33,7 @@ spec:
         seccompProfile: {type: RuntimeDefault}
       containers:
         - name: fraud-service
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-fraud-service:sandbox-4bc0e4cc@sha256:04ebb61f081cab9d1f9f974b45a865f89d6e5f5f5af98d9b84b3fc3ab90b52b5
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-fraud-service:sandbox-e56ce62d@sha256:ffbb27edb6e9869670d4b8a0fdee3df2208724b86b381176a6380cacc485eecf
           imagePullPolicy: IfNotPresent
           ports:
             - {name: http, containerPort: 8133}

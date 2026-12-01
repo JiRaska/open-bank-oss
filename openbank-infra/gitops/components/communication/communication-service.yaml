@@ -40,7 +40,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: communication-service
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-communication-service:sandbox-4bc0e4cc@sha256:a5c45557b3030d09f97c7de853300a2c3c513395d0cf7b11dd29e038f8ecf423
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-communication-service:sandbox-e56ce62d@sha256:c668c2c247567fe8fbb490926592223fe6f4ca93846a4bbcf1599b5e85554908
           imagePullPolicy: IfNotPresent
           ports:
             - name: http

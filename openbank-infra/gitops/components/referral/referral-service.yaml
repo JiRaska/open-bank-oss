@@ -40,7 +40,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: referral-service
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-referral-service:sandbox-4bc0e4cc@sha256:db1a17b32171280a3283ba78d22f5584faca853249322dbce4b11e2785087989
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-referral-service:sandbox-e56ce62d@sha256:e8ec01363a82432abc41d3cdd58bf135d8f7b238674f7366fa8e2348bc1455b1
           imagePullPolicy: IfNotPresent
           ports:
             - name: http

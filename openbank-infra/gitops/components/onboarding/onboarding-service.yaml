@@ -59,7 +59,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: onboarding-service
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-onboarding-service:sandbox-4bc0e4cc@sha256:446206987f65a898eb0f93e63cf0c1fdd428c50355dbfb939c39a1729a35ac60
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-onboarding-service:sandbox-e56ce62d@sha256:81a899ee3032df5fc2b85eb5875ce1bc6f304f1a33038b3ad959de85d593c1a9
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
