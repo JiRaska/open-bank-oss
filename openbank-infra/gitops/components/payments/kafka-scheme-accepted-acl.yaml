@@ -354,7 +354,7 @@ spec:
           patternType: literal
         operations: [Write, Describe]
         host: "*"
-      # Old implicit name RETAINED (Write only) so anything ever parked there stays drainable.
+      # Old implicit name RETAINED (Write+Describe, as before) so anything ever parked there stays drainable.
       - resource:
           type: topic
           name: dead-letter-topic-delegation-events-in
