@@ -5,6 +5,7 @@ package com.openbank.campaign.infrastructure.rest
 
 import com.openbank.campaign.application.usecase.CampaignPlanningQuery
 import com.openbank.libs.authz.Authorize
+import jakarta.annotation.security.RolesAllowed
 import jakarta.enterprise.context.ApplicationScoped
 import jakarta.ws.rs.GET
 import jakarta.ws.rs.Path
@@ -16,6 +17,7 @@ import jakarta.ws.rs.core.Response
  */
 @Path("/api/v1/campaigns/planning")
 @ApplicationScoped
+@RolesAllowed("ROLE_OPERATOR", "ROLE_ADMIN", "ROLE_AUDITOR")
 class CampaignPlanningResource(private val planning: CampaignPlanningQuery) {
 
     @GET
