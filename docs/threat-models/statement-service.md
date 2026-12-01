@@ -89,3 +89,7 @@ trust_boundary_diff_change`), which is why this document exists.
   process (#10383). No new inbound edge, no new principal, no money mutation: the call is a read of
   template metadata plus a preview render. **Risk class:** confidentiality of the statement template read and preview in transit, now protected by mutual TLS rather than plaintext. Rollback: drop
   `DOCUMENT_SERVICE_URL` and the `document-tls` volume.
+
+## 2026-12-01 - Entries sourced from ledger postings (#17802)
+
+**Tampering / repudiation.** A statement's entries are now the ledger postings behind the booked balance (balance-service), described from transaction-service where a transaction exists, instead of the COMPLETED transaction list alone. Reconciliation against the booked closing balance stays fail-closed and is now achievable for pockets with fee, interest or exchange postings that have no transaction row, so a legal document can no longer be silently withheld for the life of the pocket. A posting is the authority on amount, direction and window; the transaction only supplies reference and description, so an inconsistent description cannot change a figure. The frozen snapshot, closed-period render path and idempotency are unchanged. A pocket with no balance row (404) closes at zero and must still net its postings to zero; one with postings and no row fails RECONCILIATION. No new credential, caller or endpoint on this service; the existing balance-service machine identity gains one more read of the same action. Rollback: revert the adapter; close then fails closed again.
