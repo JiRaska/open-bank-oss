@@ -150,6 +150,7 @@ class CustomerChannelTest {
         val c = enabledIn(LaunchMode.NORMAL, "Valkey", redis)
         assertThat(c.enabled).isTrue()
         assertThat(c.sharedThrottles).isInstanceOf(ValkeyCustomerThrottles::class.java)
+        assertThat(c.valkeyReplayStore).isSameAs(c.hostedReplayStore())
     }
 
     @Test
@@ -160,6 +161,7 @@ class CustomerChannelTest {
         val dev = enabledIn(LaunchMode.DEVELOPMENT, CustomerChannel.STORE_MEMORY)
         assertThat(dev.enabled).isTrue()
         assertThat(dev.sharedThrottles).isNull()
+        assertThat(dev.valkeyReplayStore).isNull()
     }
 
     private companion object {
@@ -173,7 +175,9 @@ class CustomerChannelTest {
     @Test
     fun `off by default - absent flag means no admission and no allowlist read`() {
         assertThat(channel(null, null, "classpath:does-not-exist.yaml").enabled).isFalse()
-        assertThat(channel(false, null, null).admission).isNull()
+        val disabled = channel(false, null, null)
+        assertThat(disabled.admission).isNull()
+        assertThat(disabled.valkeyReplayStore).isNull()
     }
 
     @Test

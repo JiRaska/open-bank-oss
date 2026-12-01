@@ -1,0 +1,58 @@
+# SPDX-License-Identifier: Apache-2.0
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: dashboard-openbank-customer-mcp
+  namespace: observability
+  labels:
+    grafana_dashboard: "1"
+data:
+  openbank-customer-mcp.json: |
+    {
+      "uid": "openbank-customer-mcp",
+      "title": "OpenBank — Customer MCP traffic",
+      "schemaVersion": 39,
+      "version": 1,
+      "refresh": "1m",
+      "time": { "from": "now-24h", "to": "now" },
+      "templating": { "list": [
+        { "name": "datasource", "type": "datasource", "query": "prometheus", "hide": 0 },
+        { "name": "synthetic", "label": "Traffic source", "type": "custom",
+          "query": "Customers : false,Synthetic checks : true", "multi": false, "includeAll": false,
+          "current": { "text": "Customers", "value": "false" },
+          "options": [
+            { "text": "Customers", "value": "false", "selected": true },
+            { "text": "Synthetic checks", "value": "true", "selected": false }
+          ]
+        }
+      ] },
+      "panels": [
+        {
+          "id": 1, "type": "timeseries", "title": "Tool calls by outcome",
+          "datasource": { "type": "prometheus", "uid": "${datasource}" },
+          "gridPos": { "h": 8, "w": 12, "x": 0, "y": 0 },
+          "fieldConfig": { "defaults": { "unit": "short", "min": 0 } },
+          "targets": [
+            { "refId": "A", "expr": "sum by (tool, result) (increase(openbank_mcp_tool_calls_total{channel=\"customer\",synthetic=\"$synthetic\"}[1h]))", "legendFormat": "{{tool}} · {{result}}" }
+          ]
+        },
+        {
+          "id": 2, "type": "timeseries", "title": "Read latency (p95)",
+          "datasource": { "type": "prometheus", "uid": "${datasource}" },
+          "gridPos": { "h": 8, "w": 12, "x": 12, "y": 0 },
+          "fieldConfig": { "defaults": { "unit": "s", "min": 0 } },
+          "targets": [
+            { "refId": "A", "expr": "histogram_quantile(0.95, sum by (tool, le) (rate(openbank_mcp_tool_call_duration_seconds_bucket{channel=\"customer\",synthetic=\"$synthetic\",tool=~\"list_accounts|get_balance|list_transactions\"}[1h])))", "legendFormat": "{{tool}}" }
+          ]
+        },
+        {
+          "id": 3, "type": "timeseries", "title": "Rejected requests by layer",
+          "datasource": { "type": "prometheus", "uid": "${datasource}" },
+          "gridPos": { "h": 8, "w": 24, "x": 0, "y": 8 },
+          "fieldConfig": { "defaults": { "unit": "short", "min": 0 } },
+          "targets": [
+            { "refId": "A", "expr": "sum by (layer) (increase(openbank_mcp_customer_rejected_total{synthetic=\"$synthetic\"}[1h]))", "legendFormat": "{{layer}}" }
+          ]
+        }
+      ]
+    }

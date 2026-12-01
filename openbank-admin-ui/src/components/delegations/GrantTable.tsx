@@ -5,7 +5,6 @@
 'use client'
 
 import Link from 'next/link'
-import { EntityChip } from '@/components/entities/EntityChip'
 import {
   effectiveResourceDetails,
   grantConditions,
@@ -16,7 +15,7 @@ import {
 import { LegacyCapabilityEvidence } from '@/components/delegations/LegacyCapabilityEvidence'
 import {
   DelegationStatusBadge,
-  grantCounterparty,
+  GrantCounterparty,
   type Grant,
 } from '@/components/delegations/GrantView'
 import { capabilityLabel, isAssignablePresetCapability } from '@/lib/delegations/rolePresets'
@@ -67,15 +66,15 @@ export function GrantTable({
             </thead>
             <tbody>
               {grants.map(g => {
-                const counterparty = grantCounterparty(g, direction)
                 const resource = grantResourcePresentation(g, details, language)
                 const role = effectiveAccess?.sources.presets === 'ok'
                   ? matchedRoleName(g, effectiveAccess.presets, language)
                   : t('Role není dostupná', 'Role unavailable')
                 return <tr key={g.id}>
                   <td><DelegationStatusBadge status={g.status} /></td>
-                  <td><EntityChip type="party" id={counterparty.id} label={counterparty.name} /></td>
-                  <td style={{ fontSize: '12px', fontWeight: 650 }}>{role}</td>
+                  <td><GrantCounterparty grant={g} direction={direction} /></td>
+                  <td style={{ fontSize: '12px', fontWeight: 650 }}>{g.granteeType === 'MCP_CLIENT'
+                    ? t('Přístup asistenta', 'Assistant access') : role}</td>
                   <td style={{ fontSize: '12px' }}><strong style={{ display: 'block' }}>{resource.label}</strong>{resource.meta && <span style={{ color: 'var(--text-tertiary)' }}>{resource.meta}</span>}</td>
                   <td><div aria-label={t('Účinná práva', 'Effective rights')} style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>{g.capabilities.filter(isAssignablePresetCapability).map(capability => <span key={capability} title={capability} style={{ borderRadius: 999, padding: '3px 7px', fontSize: 10, background: 'var(--surface-3)', border: '1px solid var(--border)' }}>{capabilityLabel(capability, language)}</span>)}</div><LegacyCapabilityEvidence capabilities={g.capabilities} /></td>
                   <td style={{ fontSize: '11px' }}>{grantConditions(g, language).map(condition => <div key={condition.label}><span style={{ color: 'var(--text-tertiary)' }}>{condition.label}:</span> <strong>{condition.value}</strong></div>)}</td>
