@@ -10,8 +10,10 @@ import com.openbank.delegation.application.port.out.ResourceOwnershipClient
 import com.openbank.delegation.domain.model.DelegationCapability
 import com.openbank.delegation.domain.model.DelegationGrant
 import com.openbank.delegation.domain.model.DelegationResourceType
+import com.openbank.delegation.infrastructure.persistence.repository.HOSTED_PAYMENT_PROPOSAL_SCOPE
 import com.openbank.delegation.infrastructure.persistence.repository.McpConnectRequestStore
 import com.openbank.libs.authz.Authorize
+import com.openbank.libs.web.SyntheticTaintContext
 import jakarta.annotation.security.RolesAllowed
 import jakarta.ws.rs.ClientErrorException
 import jakarta.ws.rs.Consumes
@@ -35,6 +37,7 @@ class McpConnectCustomerResource(
     private val customerAccess: McpConnectCustomerAccess,
     private val store: McpConnectRequestStore,
     private val ownership: ResourceOwnershipClient,
+    private val taint: SyntheticTaintContext,
 ) {
     @GET
     @Path("/requests")
@@ -86,12 +89,18 @@ class McpConnectCustomerResource(
     ): Review = select(customerAccess.requireCustomer(customerPartyId), requestRef, selection, includeHosted = true)
 
     private suspend fun select(party: UUID, requestRef: String, selection: Selection?, includeHosted: Boolean): Review {
-        find(party, requestRef, includeHosted)
+        val request = find(party, requestRef, includeHosted).request
         val accounts = requireNotNull(selection) { "selection is required" }.accounts.mapIndexed { index, account ->
             requireNotNull(account) { "accounts[$index] must not be null" }
         }
         require(accounts.size in 1..MAX_ACCOUNTS && accounts.map { it.accountId }.toSet().size == accounts.size) {
             "selection must contain distinct accounts"
+        }
+        // Bank-hosted adapters also use DPoP. The thumbprint alone does not imply direct-client consent.
+        val canPropose = HOSTED_PAYMENT_PROPOSAL_SCOPE in request.scopes ||
+            (request.parJkt != null && request.clientId !in BANK_HOSTED_CLIENTS)
+        require(canPropose || accounts.none { "ACCOUNT_PROPOSE_PAYMENT" in it.capabilities }) {
+            "hosted connection did not request payment proposal permission"
         }
         for (account in accounts) {
             require(account.capabilities.isNotEmpty() && allowedCapabilities.containsAll(account.capabilities)) {
@@ -102,7 +111,7 @@ class McpConnectCustomerResource(
                 throw ForbiddenException("selected account ownership could not be established")
             }
         }
-        if (!store.select(party, requestRef, accounts)) {
+        if (!store.select(party, requestRef, accounts, taint.tainted)) {
             throw ClientErrorException("selection is unavailable", Response.Status.CONFLICT)
         }
         return Review.from(find(party, requestRef, includeHosted))
@@ -161,6 +170,7 @@ class McpConnectCustomerResource(
 
     private companion object {
         const val MAX_ACCOUNTS = 20
+        val BANK_HOSTED_CLIENTS = setOf("mcp-bank-hosted-chatgpt", "mcp-bank-hosted-claude")
         val REQUEST_REF = Regex("^[0-9a-f]{64}$")
         val allowedCapabilities = DelegationGrant.MCP_CLIENT_PERMITTED_CAPABILITIES
             .map(DelegationCapability::name).toSet()

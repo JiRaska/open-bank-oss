@@ -9,7 +9,7 @@ metadata:
     app.kubernetes.io/name: fx-service
     app.kubernetes.io/part-of: fx
   annotations:
-    openbank.tech/policy-checksum: "7447b8293811caff"
+    openbank.tech/policy-checksum: "22ad3fe27e5858c8"
 data:
   rest.rego: |
     # SPDX-License-Identifier: Apache-2.0
@@ -1718,7 +1718,6 @@ data:
           - github-pr
           base_refs:
           - main
-          - qualification/flaky-test-hunter
         deny:
         - tier: write
           resources:

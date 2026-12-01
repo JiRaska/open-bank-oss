@@ -69,6 +69,8 @@ Všechny cesty jsou pod `/customer/v1`. Scopy jsou OAuth scopy deklarované v `o
 | `GET /holdings/{holdingId}/valuations` | `wealth:read` | historie ocenění, nejnovější první |
 | `DELETE /holdings/{holdingId}` | `wealth:write` | stáhnout; 409 `HOLDING_LOCKED`, dokud je zastavené |
 
+Oznámení k návrhu platby z AI asistenta mohou v obou seznamech a v detailu s původním `partyId` obsahovat `proposalId`. Podle něj aplikace otevře návrh ke kontrole a podpisu.
+
 ### Jednotný seznam notifikací
 
 Bez `partyId` se spojí notifikace přihlášené osoby a všech firem z aktuálního seznamu mandátů. Každá položka nese své původní `partyId`; při otevření nebo označení firemní položky jako přečtené jej předejte příslušnému endpointu. Výslovný filtr `partyId` musí patřit osobě nebo platnému mandátu. Odpověď obsahuje až 100 položek s `page: 0` a neprůhledný `nextCursor`; pro starší položky jej pošlete zpět jako `cursor`. Kurzor je vázán na sadu oprávněných profilů, takže změna mandátů nebo filtru vyžaduje začít znovu, a nové příchozí položky starší stránku neposunou. Neplatný nebo cizí kurzor vrací 400. Stránka s kurzorem vrací 502, pokud poskytovatel notifikací nepotvrdí keyset režim, aby rolling nasazení tiše neopakovalo první stránku. `total` a `unreadCount` jsou součty odpovědí jednotlivých profilů pozorovaných během požadavku, nikoli atomický snímek při souběžných zápisech. Nedostupný seznam mandátů vrací 503, cizí filtr 403 a selhání či nesoulad profilu v některém feedu 502 bez částečných položek.

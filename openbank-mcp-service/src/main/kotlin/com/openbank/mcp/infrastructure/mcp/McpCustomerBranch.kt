@@ -158,7 +158,7 @@ internal class McpCustomerBranch(
      * verified `cnf.jkt`). A missing or malformed `party_id` and a failed lookup are both [Grants.Unknown],
      * which every caller below treats as a refusal.
      */
-    private fun grantsFor(outcome: Outcome.Admitted, jwt: JsonWebToken): Grants {
+    private fun grantsFor(outcome: Outcome.Admitted, jwt: JsonWebToken, includeAccountTypes: Boolean): Grants {
         val claim = when (val raw = jwt.getClaim<Any?>(CLAIM_PARTY_ID)) {
             is String -> raw
             is JsonString -> raw.string
@@ -168,7 +168,7 @@ internal class McpCustomerBranch(
             ?: return Grants.Unknown("token carries no party_id")
         val key = GrantKey(party, outcome.client.clientId, outcome.keyThumbprint, outcome.connectionId)
         return try {
-            Grants.Known(key, deps.grantCache.grants(key))
+            Grants.Known(key, deps.grantCache.grants(key, includeAccountTypes))
         } catch (e: GrantLookupUnavailable) {
             log.warnf("customer grant lookup unavailable: %s", e.message)
             Grants.Unknown(LOOKUP_UNAVAILABLE)
@@ -190,7 +190,9 @@ internal class McpCustomerBranch(
         val startedAt = System.nanoTime()
         deps.metrics.callerIdentityResolved(CallerIdentitySource.TOKEN)
         val ctx = outcome.context
-        val grants = grantsFor(outcome, jwt)
+        val includeAccountTypes =
+            method == TOOLS_CALL && params.path("name").asText() == CustomerReadTools.LIST_ACCOUNTS
+        val grants = grantsFor(outcome, jwt, includeAccountTypes)
         if (method == TOOLS_LIST) return list(ctx, grants, id)
         if (McpInputBounds.containsNul(params)) return toolError(id, NOT_PERMITTED)
         val tool = McpInputBounds.echo(params.path("name").asText(""))
@@ -268,7 +270,7 @@ internal class McpCustomerBranch(
 
     private fun list(ctx: ConsentContext, grants: Grants, id: JsonNode): Response {
         val offered = (grants as? Grants.Known)?.let {
-            deps.tools.list(it.grants, it.key.connectionId != null)
+            deps.tools.list(it.grants, it.key.connectionId != null, it.key.keyThumbprint == null)
         }.orEmpty()
         val reason = when {
             grants is Grants.Unknown -> grants.reason

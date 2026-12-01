@@ -1,5 +1,88 @@
 # Changelog
 
+## [0.26.0](https://github.com/JiRaska/open-bank-oss/compare/mcp-service-v0.25.1...mcp-service-v0.26.0) (2026-12-01)
+
+
+### Features
+
+* **mcp-service,delegation-service:** expose hosted payment proposal status ([#17683](https://github.com/JiRaska/open-bank-oss/issues/17683)) ([ab7d927](https://github.com/JiRaska/open-bank-oss/commit/ab7d927d31b6797bde63b29c2a1aa14a4e99dd0f))
+
+## [0.25.1](https://github.com/JiRaska/open-bank-oss/compare/mcp-service-v0.25.0...mcp-service-v0.25.1) (2026-12-01)
+
+
+### Security
+
+* **infra:** pin resource servers to ES256 Keycloak tokens ([#17709](https://github.com/JiRaska/open-bank-oss/issues/17709)) ([b397bc6](https://github.com/JiRaska/open-bank-oss/commit/b397bc63c544b863a3935bfca0817f4c0b1c7521))
+* **mcp-service:** accept EC P-256 bank signing pins in hosted custody ([#17714](https://github.com/JiRaska/open-bank-oss/issues/17714)) ([db5752e](https://github.com/JiRaska/open-bank-oss/commit/db5752eb3b99cf6d6a1de5a6ca910480e19e8b57))
+
+## [0.25.0](https://github.com/JiRaska/open-bank-oss/compare/mcp-service-v0.24.1...mcp-service-v0.25.0) (2026-12-01)
+
+
+### Features
+
+* **mcp-service:** alert when the customer replay store cannot accept writes ([#17691](https://github.com/JiRaska/open-bank-oss/issues/17691)) ([b346fec](https://github.com/JiRaska/open-bank-oss/commit/b346fec42f606c42d173573a738afa304f72151e))
+
+
+### Bug Fixes
+
+* **mcp-service:** apply shared formatting to customer read results ([#17689](https://github.com/JiRaska/open-bank-oss/issues/17689)) ([3d11df7](https://github.com/JiRaska/open-bank-oss/commit/3d11df7ed4b97015cdf08f8529a78caf0e9ddea4))
+
+## [0.24.1](https://github.com/JiRaska/open-bank-oss/compare/mcp-service-v0.24.0...mcp-service-v0.24.1) (2026-11-30)
+
+
+### Bug Fixes
+
+* **keycloak:** declare ChatGPT hosted proposal consent ([#17619](https://github.com/JiRaska/open-bank-oss/issues/17619)) ([f4ec70e](https://github.com/JiRaska/open-bank-oss/commit/f4ec70e81e9fdba5354a94a0675fe7e564acf8ee))
+
+## [0.24.0](https://github.com/JiRaska/open-bank-oss/compare/mcp-service-v0.23.1...mcp-service-v0.24.0) (2026-11-30)
+
+
+### Features
+
+* **mcp-service:** separate 90-day client balance consent from login ([#17551](https://github.com/JiRaska/open-bank-oss/issues/17551)) ([6b2a817](https://github.com/JiRaska/open-bank-oss/commit/6b2a817270000e1b1ee661de9630b8752bd86a7b))
+
+
+### Bug Fixes
+
+* **mcp-service:** handle ChatGPT proposal routing metadata ([#17621](https://github.com/JiRaska/open-bank-oss/issues/17621)) ([1a4a002](https://github.com/JiRaska/open-bank-oss/commit/1a4a00297acfc092f797f2cce4bd0b5ccccaa9d3))
+* **mcp-service:** request proposal scope in initial hosted challenge ([#17617](https://github.com/JiRaska/open-bank-oss/issues/17617)) ([1314124](https://github.com/JiRaska/open-bank-oss/commit/1314124bf6bedeafb1211fa0d8886957860ac11b))
+
+## [0.23.1](https://github.com/JiRaska/open-bank-oss/compare/mcp-service-v0.23.0...mcp-service-v0.23.1) (2026-11-29)
+
+
+### Bug Fixes
+
+* **mcp-service:** advertise hosted payment proposal scope ([#17609](https://github.com/JiRaska/open-bank-oss/issues/17609)) ([178f2ed](https://github.com/JiRaska/open-bank-oss/commit/178f2ede488ed0cb290d035747f6c26a44577f75))
+
+## [0.23.0](https://github.com/JiRaska/open-bank-oss/compare/mcp-service-v0.22.4...mcp-service-v0.23.0) (2026-11-29)
+
+
+### Features
+
+* **mcp-service:** prepare hosted payment drafts with app approval ([#17545](https://github.com/JiRaska/open-bank-oss/issues/17545)) ([6948ac4](https://github.com/JiRaska/open-bank-oss/commit/6948ac4103ff2f3d225a017d0b3d191044efe5c5))
+* **mcp-service:** prepare own-account transfers for native approval ([#17562](https://github.com/JiRaska/open-bank-oss/issues/17562)) ([462001c](https://github.com/JiRaska/open-bank-oss/commit/462001c695e021a8f1155746ff6552f0e04e4689))
+
+## [0.22.4](https://github.com/JiRaska/open-bank-oss/compare/mcp-service-v0.22.3...mcp-service-v0.22.4) (2026-11-29)
+
+
+### Bug Fixes
+
+* **mcp-service:** discover accounts approved for balance ([#17527](https://github.com/JiRaska/open-bank-oss/issues/17527)) ([b25a956](https://github.com/JiRaska/open-bank-oss/commit/b25a9566aa3768cb9f8e36a5280f72ca8a87c085)), closes [#16590](https://github.com/JiRaska/open-bank-oss/issues/16590)
+
+## [0.22.3](https://github.com/JiRaska/open-bank-oss/compare/mcp-service-v0.22.2...mcp-service-v0.22.3) (2026-11-28)
+
+
+### Bug Fixes
+
+* **mcp-service:** negotiate hosted RPC capabilities accurately ([#17497](https://github.com/JiRaska/open-bank-oss/issues/17497)) ([b9f96bd](https://github.com/JiRaska/open-bank-oss/commit/b9f96bd2a1e80b161ad824e13486998560480a69))
+
+## [0.22.2](https://github.com/JiRaska/open-bank-oss/compare/mcp-service-v0.22.1...mcp-service-v0.22.2) (2026-11-28)
+
+
+### Bug Fixes
+
+* **mcp-service:** keep Keycloak refresh credentials opaque ([#17484](https://github.com/JiRaska/open-bank-oss/issues/17484)) ([292f1e2](https://github.com/JiRaska/open-bank-oss/commit/292f1e2ee210e0bb57cd523d5a71bc30c0a50b28))
+
 ## [0.22.1](https://github.com/JiRaska/open-bank-oss/compare/mcp-service-v0.22.0...mcp-service-v0.22.1) (2026-11-26)
 
 

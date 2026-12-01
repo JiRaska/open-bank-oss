@@ -51,3 +51,23 @@ test_native_connect_denies_other_clients_or_actor_context if {
 		}
 	}
 }
+
+test_customer_mcp_proposal_admits_exact_first_party_apps if {
+	every action in {"customer.mcp-native-proposals.read", "customer.mcp-native-proposals.decide"} {
+		every client in {"openbank-app", "openbank-edge-webauthn"} {
+			rest.allow with input as connect_input(action, {"token_azp": client, "token_act": false})
+		}
+	}
+}
+
+test_customer_mcp_proposal_denies_external_clients_and_actor_tokens if {
+	every action in {"customer.mcp-native-proposals.read", "customer.mcp-native-proposals.decide"} {
+		every attrs in [
+			{"token_azp": "third-party-assistant", "token_act": false},
+			{"token_azp": "openbank-edge-webauthn", "token_act": true},
+			{},
+		] {
+			not rest.allow with input as connect_input(action, attrs)
+		}
+	}
+}

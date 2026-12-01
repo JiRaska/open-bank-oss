@@ -121,6 +121,11 @@ Trust boundaries:
 | E-10 | A customer writes their own `party_id` (account console, registration, update-profile) and so receives an MCP token, and an MCP-connect consume, for another party (ADR-0385, review of #16672) | `party_id` is a declared customers-realm user-profile attribute with `view` and `edit` both `["admin"]` and no input type, so no user-facing form can set it; the edge's M2M service account (realm-management `manage-users`) remains the only writer. Held by `check-mcp-client-realm-parity.py` and proven live by `test_customer_cannot_set_party_id`. | Low — any holder of `manage-users` in the customers realm can still set it; that is E-2's exposure |
 ---
 
+Company delegation acceptance (#10247) sends the verified human actor and acting-for principal
+separately. Delegation-service accepts the actor header only from the authenticated edge service
+account and checks the actor's current sole mandate and human-owned SCA. The edge depends on that
+current Party mandate evidence for company acceptance.
+
 ## 4. Open Risks (pre-GA gate)
 
 | Risk | Severity | Owner | Target |
@@ -155,6 +160,8 @@ Trust boundaries:
 | Mobile certificate pinning | 🔲 ADR-0064 Phase F2 |
 
 ## 6. Change log
+
+- **2026-11-30** — **MCP draft navigation from the customer inbox.** The authenticated inbox scopes rows to an authorized origin party. The detail projection carries `proposalId` only for the exact draft template after origin-party validation and canonical UUID parsing. A proposal ID is navigation data. Opening the proposal still uses the personal app identity and its own ownership check. Signing still requires the existing SCA challenge bound to that exact draft.
 
 - **2026-11-22** — **`party_id` writes stop echoing account state; `party_id` is admin-only (review of #16672, ADR-0385).** New T-6: `KeycloakAdminClient.setPartyIdAttribute` now PUTs only the user-profile fields plus `attributes`, so a concurrent disable or required-action change survives the write (it did not before: measured live, the full-body PUT re-enabled a disabled user). New E-10: the customers realm declares `party_id` admin-view/admin-edit only, so a customer cannot set the party their MCP token asserts. Tests: `KeycloakAdminClientPartyIdTest`, `openbank-infra/e2e/keycloak_mcp_client_admission_test.py`.
 - **2026-11-19** — **Customer approval surface for MCP payment proposals (ADR-0383 D6, #16590).**

@@ -9,7 +9,7 @@ metadata:
     app.kubernetes.io/name: kyc-service
     app.kubernetes.io/part-of: kyc
   annotations:
-    openbank.tech/policy-checksum: "91c7ee62a1aa226a"
+    openbank.tech/policy-checksum: "9e1bb537d23719e4"
 data:
   rest.rego: |
     # SPDX-License-Identifier: Apache-2.0
@@ -1646,7 +1646,6 @@ data:
           - github-pr
           base_refs:
           - main
-          - qualification/flaky-test-hunter
         deny:
         - tier: write
           resources:

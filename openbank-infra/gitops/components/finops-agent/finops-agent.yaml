@@ -71,6 +71,8 @@ spec:
                   key: password
             - name: QUARKUS_OIDC_AUTH_SERVER_URL
               value: http://keycloak.iam.svc:8080/realms/openbank
+            - name: QUARKUS_OIDC_TOKEN_SIGNATURE_ALGORITHM
+              value: ES256
             - name: TEMPORAL_HOST
               value: temporal-frontend.temporal.svc:7233
             - name: TEMPORAL_ENABLED
@@ -89,7 +91,7 @@ spec:
             - name: PROMETHEUS_URL
               value: http://prometheus-operated.observability.svc:9090
             - name: ALERTMANAGER_URL
-              value: http://alertmanager-operated.observability.svc:9093
+              value: http://alertmanager-operated.observability.svc:9093/tools/alertmanager
             - name: LLM_GATEWAY_URL
               value: http://litellm.ai-platform.svc:4000
             - name: TEMPORAL_NAMESPACE

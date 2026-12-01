@@ -183,7 +183,7 @@ class CustomerReadToolsTest {
             issuer.issue(any(), any(), "customer-token", "original-proof", account, connectionId, null)
         } answers { boundPermit(claims) }
         assertThat(boundTools.list(listOf(g), connectionBound = true).map { it.name })
-            .containsExactly("get_balance")
+            .containsExactly("list_accounts", "get_balance")
         claims.put(connectionClaim, connectionId.toString())
         assertThat(boundTools.call(CustomerReadTools.GET_BALANCE, args, scopedCaller, listOf(g)))
             .isInstanceOf(CustomerReadTools.Outcome.Allowed::class.java)
@@ -256,6 +256,33 @@ class CustomerReadToolsTest {
     }
 
     @Test
+    fun `customer transactions retain their fields and use the shared free text formatting`() {
+        val transaction = mapper.createObjectNode()
+            .put("id", UUID.randomUUID().toString())
+            .put("amount", 42.50)
+            .put("currencyCode", "CZK")
+            .putNull("completedAt")
+            .put("category", "  Office   supplies  ")
+            .put("description", "Monthly purchase")
+        every {
+            exchange.exchange("customer-token", caller.subject, DownstreamAudience.TRANSACTION)
+        } returns "exchanged"
+        every { downstream.transactions("exchanged", account, any()) } returns
+            mapper.createArrayNode().add(transaction)
+
+        val out = tools.call(
+            CustomerReadTools.LIST_TRANSACTIONS,
+            args("accountId" to account.toString()),
+            caller,
+            listOf(grant(CustomerCapabilities.READ_TRANSACTIONS)),
+        ) as CustomerReadTools.Outcome.Allowed
+
+        val expected = transaction.deepCopy().put("category", "Office supplies").put("description", "***")
+        val rendered = mapper.writeValueAsString(mapper.createArrayNode().add(expected))
+        assertThat(out.result.content.single().text).isEqualTo(McpUntrustedData.wrap(rendered))
+    }
+
+    @Test
     fun `list_accounts returns only the granted accounts and reads nothing downstream`() {
         val other = UUID.randomUUID()
         val out = tools.call(
@@ -270,6 +297,71 @@ class CustomerReadToolsTest {
         val text = out.result.content.single().text
         assertThat(text).contains(account.toString()).doesNotContain(other.toString())
         verify(exactly = 0) { exchange.exchange(any(), any(), any()) }
+    }
+
+    @Test
+    fun `bound balance only grant discovers its own selector via the narrow PDP action`() {
+        val issuer = mockk<McpBoundBalanceIssuer>()
+        val balance = mockk<McpBoundBalanceEndpoint>()
+        val boundTools = boundBalanceTools(issuer, balance)
+        val connection = GrantKey(UUID.randomUUID(), caller.clientId, "test-key", UUID.randomUUID())
+        val scoped = caller.copy(grantKey = connection)
+        val secondBalance = UUID.randomUUID()
+        val unrelated = UUID.randomUUID()
+        val grants = listOf(
+            grant(CustomerCapabilities.READ_BALANCES, CustomerCapabilities.READ_TRANSACTIONS),
+            grant(CustomerCapabilities.READ_BALANCES, accountId = secondBalance),
+            grant(CustomerCapabilities.READ_TRANSACTIONS, accountId = unrelated),
+        )
+        assertThat(boundTools.list(grants, connectionBound = true).map { it.name })
+            .containsExactly("list_accounts", "get_balance")
+        assertThat(tools.list(grants, connectionBound = true)).isEmpty()
+        val result = boundTools.call("list_accounts", args(), scoped, grants) as CustomerReadTools.Outcome.Allowed
+        assertThat(result.capability).isEqualTo(CustomerCapabilities.READ_BALANCES)
+        assertThat(result.result.content.single().text)
+            .contains(account.toString(), secondBalance.toString(), "get_balance")
+            .doesNotContain(unrelated.toString(), "list_transactions")
+        assertThat(queries.single().action).isEqualTo("query.balance.readonly")
+        assertThat(queries.single().attributes).containsEntry("tool", "list_balance_accounts")
+            .containsEntry("grantedCapabilities", listOf(CustomerCapabilities.READ_BALANCES))
+        verify(exactly = 0) { balance.read(any(), any()) }
+        verify(exactly = 0) { issuer.issue(any(), any(), any(), any(), any(), any(), any()) }
+        verdict = { AuthzDecision(allow = false) }
+        assertThat(boundTools.call("list_accounts", args(), scoped, grants))
+            .isInstanceOf(CustomerReadTools.Outcome.Refused::class.java)
+    }
+
+    @Test
+    fun `mixed grants keep detail selection separate from balance only selectors`() {
+        val boundTools = boundBalanceTools(mockk(), mockk())
+        val connection = GrantKey(UUID.randomUUID(), caller.clientId, "test-key", UUID.randomUUID())
+        val scoped = caller.copy(grantKey = connection)
+        val balanceAccount = UUID.randomUUID()
+        val grants = listOf(
+            grant(CustomerCapabilities.VIEW_DETAILS).copy(
+                accountType = "CURRENT",
+                iban = "CZ6508000000192000145399",
+                bban = "08000000192000145399",
+            ),
+            grant(CustomerCapabilities.READ_BALANCES, accountId = balanceAccount).copy(
+                accountType = "SAVINGS",
+                iban = "CZ6508000000192000145399",
+                bban = "08000000192000145399",
+            ),
+        )
+        val result = boundTools.call("list_accounts", args(), scoped, grants) as CustomerReadTools.Outcome.Allowed
+        val text = result.result.content.single().text
+            .removePrefix("${McpUntrustedData.OPEN}\n").removeSuffix("\n${McpUntrustedData.CLOSE}")
+        val accounts = mapper.readTree(text).path("accounts")
+        val detailed = accounts.first { it.path("accountId").asText() == account.toString() }
+        assertThat(detailed.path("accountType").asText()).isEqualTo("CURRENT")
+        assertThat(detailed.path("iban").asText()).isEqualTo("CZ6508000000192000145399")
+        assertThat(detailed.path("bban").asText()).isEqualTo("08000000192000145399")
+        val balanceOnly = accounts.first { it.path("accountId").asText() == balanceAccount.toString() }
+        assertThat(balanceOnly.has("accountType")).isFalse()
+        assertThat(balanceOnly.has("iban")).isFalse()
+        assertThat(balanceOnly.has("bban")).isFalse()
+        assertThat(queries.map { it.attributes["tool"] }).containsExactly("list_accounts", "list_balance_accounts")
     }
 
     @Test

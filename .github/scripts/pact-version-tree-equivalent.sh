@@ -348,6 +348,7 @@ equivalent() {
 
   # 3. Classify every remaining changed path. Anything this script cannot place is a refusal.
   local p top changed covered s
+  local checked_assistant_readers=0
   changed="$(git diff --name-only "$pact_sha" "$dispatch_sha" 2>/dev/null)" \
     || differs "could not diff ${pact_sha} against ${dispatch_sha}"
   while IFS= read -r p; do
@@ -381,6 +382,32 @@ equivalent() {
       case "$p" in "$s"|"$s"/*) covered=1; break ;; esac
     done <<< "$scope"
     [ "$covered" = 1 ] && continue
+    case "$p" in
+      integrations/assistant-plugins/*)
+        if [ "$checked_assistant_readers" = 0 ]; then
+          # Load the exact package inventory from the trusted runner, never the candidate.
+          local proof_dir ref grep_status
+          local reader_paths=(build.gradle.kts settings.gradle.kts build-logic .github/workflows/Dockerfile.deploy)
+          proof_dir="$(dirname "$resource_helper")"
+          # shellcheck source=service-ci-pact-modules.sh
+          source "$proof_dir/service-ci-pact-modules.sh" || differs "cannot read the trusted assistant package inventory"
+          for m in $resource_modules; do reader_paths+=("$m/build.gradle.kts" "$m/src"); done
+          # Some services read these files as test fixtures. Refuse even a directory-level
+          # reference in build logic, production or tests, including the test overlay revision.
+          for ref in "$pact_sha" "$dispatch_sha"; do
+            git grep -IlF -e 'integrations' -e 'assistant-plugins' "$ref" -- "${reader_paths[@]}" >/dev/null
+            grep_status=$?
+            case "$grep_status" in
+              0) differs "assistant package may be read by ${svc} or one of its build inputs" ;;
+              1) ;;
+              *) differs "cannot prove whether ${svc} reads the assistant package" ;;
+            esac
+          done
+          checked_assistant_readers=1
+        fi
+        if is_assistant_package_path "$p"; then continue; fi
+        ;;
+    esac
     command grep -qE "$IGNORED_DIR_RE" <<< "$p" && continue
     # Inside a Gradle module directory, but not one of its compile inputs: either a sibling module
     # this service does not depend on, or a dependency's src/test, docs, governance data, version.txt
@@ -529,6 +556,16 @@ selftest() {
   #    include-list from failing silently.
   local s8; s8="$(_commit brand-new-tree/thing.txt changed)"
   _expect "unrecognised new top-level directory" DIFFERENT svc-a "$s7" "$s8"
+
+  local pkg reader changed_pkg unknown_pkg
+  pkg="$(_commit integrations/assistant-plugins/listing.json metadata)"
+  _expect "independent assistant package" EQUIVALENT svc-a "$s8" "$pkg"
+  reader="$(_commit svc-a/src/test/Listing.kt 'val path = Path.of("..", "integrations", "assistant-plugins", "listing.json")')"
+  changed_pkg="$(_commit integrations/assistant-plugins/listing.json updated)"
+  _expect "assistant package used as a service fixture" DIFFERENT svc-a "$reader" "$changed_pkg"
+  _expect "another service does not consume that fixture" EQUIVALENT svc-b "$reader" "$changed_pkg"
+  unknown_pkg="$(_commit integrations/assistant-plugins/build.gradle.kts new)"
+  _expect "unknown input next to a package manifest" DIFFERENT svc-b "$changed_pkg" "$unknown_pkg"
 
   # 9. A sha that does not exist.
   _expect "pact sha absent from the checkout" DIFFERENT svc-a 0000000000000000000000000000000000000000 "$base"
@@ -682,7 +719,7 @@ BATCH_SHIM
     echo "selftest FAIL: Git batch failure did not propagate to the verdict: $out (rc=$rc)" >&2; fail=1
   fi
 
-  [ "$fail" -eq 0 ] && echo "selftest OK: 49 cases — all original 40 production/overlay/resource/self-built verdicts plus batch tree/blob/space/absence, SHA-256, six corrupt-response failures with no partial results, and end-to-end failure propagation; verdict, exit code and failure reason asserted."
+  [ "$fail" -eq 0 ] && echo "selftest OK: image inputs, test overlays, assistant package readers, Git batch integrity and failure propagation."
   return "$fail"
 }
 

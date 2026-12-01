@@ -57,6 +57,10 @@ TEMPLATE = ROOT / "openbank-infra/gitops/components/keycloak/customers-realm-tem
 TIER_ATTR = "openbank.mcp.tier"
 HOSTED_PROFILE_ATTR = "openbank.mcp.profile"
 HOSTED_PROFILE = "bank-hosted-v2"
+HOSTED_PROPOSAL_SCOPE = "mcp:payment:propose"
+HOSTED_PROPOSAL_CLIENT = "mcp-bank-hosted-chatgpt"
+HOSTED_PROPOSAL_ATTR = "openbank.mcp.hosted-proposal"
+HOSTED_READ_SCOPE = "mcp:hosted:read:90d"
 HOSTED_CLIENTS = {"mcp-bank-hosted-chatgpt", "mcp-bank-hosted-claude"}
 HOSTED_CALLBACK = "https://mcp.open-bank.tech/oauth/hosted/callback"
 RESOURCE_ATTR = "openbank.mcp.resource"
@@ -66,6 +70,7 @@ GUARD = "openbank-mcp-client-guard"
 EXCHANGE_ATTR = "openbank.mcp.exchange"
 EXCHANGE_MAX_LIFESPAN_S = 60
 MAX_EXCEPTION_DAYS = 183
+MAX_REGISTERED_CLIENTS = 25  # ADR-0384 D1
 BUILTIN_EXECUTORS = {
     "H": {"pkce-enforcer", "reject-implicit-grant", "reject-ropc-grant"},
     "L": {"pkce-enforcer", "reject-implicit-grant", "reject-ropc-grant", "dpop-bind-enforcer"},
@@ -91,8 +96,11 @@ def check_allowlist(decl: dict, base: Path, today: dt.date) -> tuple[list[str], 
         f.append("allowlist: `native_flow.id` and `native_flow.alias` are required")
     elif any(native_flow[key] == (decl.get("flow") or {}).get(key) for key in ("id", "alias")):
         f.append("allowlist: native_flow must have a distinct ID and alias")
+    clients = decl.get("clients") or []
+    if len(clients) > MAX_REGISTERED_CLIENTS:
+        f.append(f"allowlist: ADR-0384 D1 permits at most {MAX_REGISTERED_CLIENTS} registered customer MCP clients")
     seen = set()
-    for c in decl.get("clients") or []:
+    for c in clients:
         cid = c.get("client_id")
         if cid in seen:
             f.append(f"allowlist: client `{cid}` declared twice")
@@ -114,6 +122,10 @@ def check_allowlist(decl: dict, base: Path, today: dt.date) -> tuple[list[str], 
                     or auth.get("signing_alg") != "ES256"
                     or auth.get("jwks_file") != f"mcp-clients/{cid}.jwks.json"):
                 f.append(f"allowlist `{cid}`: bank hosted adapter must be the exact disabled confidential profile")
+        if "hosted_proposal" in c and (
+            cid != HOSTED_PROPOSAL_CLIENT or profile != HOSTED_PROFILE or c["hosted_proposal"] is not True
+        ):
+            f.append(f"allowlist `{cid}`: hosted_proposal is reserved to the ChatGPT bank adapter")
         if tier == "H":
             if any(not u.startswith("https://") for u in uris):
                 f.append(f"allowlist `{cid}`: Tier H redirect must be a fixed https URI (ADR-0385 D1)")
@@ -203,6 +215,19 @@ def check_realm(decl: dict, realm: dict, jwks: dict[str, str]) -> list[str]:
     f: list[str] = []
     clients = {c.get("clientId"): c for c in realm.get("clients") or []}
     declared = {c["client_id"]: c for c in decl.get("clients") or [] if c.get("client_id")}
+    for cid, client in clients.items():
+        expected = cid == HOSTED_PROPOSAL_CLIENT and declared.get(cid, {}).get("hosted_proposal") is True
+        proposal_attr = (client.get("attributes") or {}).get(HOSTED_PROPOSAL_ATTR)
+        if proposal_attr != ("true" if expected else None):
+            f.append(f"client `{cid}`: {HOSTED_PROPOSAL_ATTR} must match the exact ChatGPT opt-in")
+        if HOSTED_PROPOSAL_SCOPE in (client.get("defaultClientScopes") or []):
+            f.append(f"client `{cid}`: hosted proposal scope must never be a default scope")
+        if cid not in HOSTED_CLIENTS and HOSTED_PROPOSAL_SCOPE in (client.get("optionalClientScopes") or []):
+            f.append(f"client `{cid}`: hosted proposal scope is reserved to bank adapters")
+    for field in ("defaultDefaultClientScopes", "defaultOptionalClientScopes"):
+        if HOSTED_PROPOSAL_SCOPE in (realm.get(field) or []):
+            f.append(f"realm: hosted proposal scope must not appear in {field}")
+
     flow_id = (decl.get("flow") or {}).get("id")
     flow_alias = (decl.get("flow") or {}).get("alias")
 
@@ -398,7 +423,7 @@ def check_realm(decl: dict, realm: dict, jwks: dict[str, str]) -> list[str]:
             f.append(f"{p}: wildcard redirect URI in the realm")
         if c.get("defaultClientScopes") != []:
             f.append(f"{p}: defaultClientScopes must be exactly [], got {c.get('defaultClientScopes')}")
-        optional = [] if hosted else ["offline_access"]
+        optional = [HOSTED_PROPOSAL_SCOPE, HOSTED_READ_SCOPE] if hosted else ["offline_access"]
         if c.get("optionalClientScopes") != optional:
             f.append(f"{p}: optionalClientScopes must be exactly {optional}, got {c.get('optionalClientScopes')}")
         if c.get("consentRequired") is not False:
@@ -421,6 +446,22 @@ def check_realm(decl: dict, realm: dict, jwks: dict[str, str]) -> list[str]:
         if aud_values != [decl.get("audience")]:
             f.append(f"{p}: audience mappers must add exactly [{decl.get('audience')}], got {aud_values}")
     return f
+
+
+def check_hosted_scope(decl: dict, realm: dict) -> list[str]:
+    expected = {client["client_id"] for client in decl["clients"] if client.get("profile") == HOSTED_PROFILE}
+    scopes = [scope for scope in realm.get("clientScopes", []) if scope.get("name") == HOSTED_READ_SCOPE]
+    actual = {client["clientId"] for client in realm.get("clients", [])
+              if HOSTED_READ_SCOPE in (client.get("optionalClientScopes") or [])}
+    if (actual != expected or len(scopes) != bool(expected)
+            or any(HOSTED_READ_SCOPE in (client.get("defaultClientScopes") or []) for client in realm.get("clients", []))
+            or any(scope.get("protocol") != "openid-connect" or scope.get("attributes") != {
+                "include.in.token.scope": "false",
+                "include.in.openid.provider.metadata": "false",
+                "display.on.consent.screen": "false",
+            } or scope.get("protocolMappers") for scope in scopes)):
+        return ["hosted read scope must be optional and mapper-free, assigned only to bank-hosted profiles"]
+    return []
 
 
 def check_exchange(decl: dict, realm: dict) -> list[str]:
@@ -525,7 +566,7 @@ def check_exchange(decl: dict, realm: dict) -> list[str]:
 
 def check(decl: dict, realm: dict, base: Path, today: dt.date) -> list[str]:
     f, jwks = check_allowlist(decl, base, today)
-    return f + check_realm(decl, realm, jwks) + check_exchange(decl, realm)
+    return f + check_realm(decl, realm, jwks) + check_hosted_scope(decl, realm) + check_exchange(decl, realm)
 
 
 def self_test() -> int:
@@ -567,6 +608,30 @@ def self_test() -> int:
     opted_in = copy.deepcopy(decl0)
     select_native(opted_in, hosted_reference)
     render = runpy.run_path(str(Path(__file__).with_name("gen-mcp-realm-clients.py")))["render"]
+    # Reserve slots at registration, including clients enabled later by the operator.
+    full = copy.deepcopy(decl0)
+    local = next(c for c in full["clients"] if c["tier"] == "L")
+    while len(full["clients"]) < 25:
+        full["clients"].append(dict(local, client_id=f"mcp-cap-{len(full['clients'])}"))
+    full_realm = render(realm0, full, base)
+    at_cap = check(full, full_realm, base, today) == []
+    cases.append(("25 registered customer clients pass generation and parity", at_cap))
+    print(f"  {'PASS' if at_cap else 'FAIL'}  {cases[-1][0]}")
+
+    over = copy.deepcopy(full)
+    over["clients"].append(dict(local, client_id="mcp-over-cap"))
+    cap_message = "at most 25 registered customer MCP clients"
+    findings, _ = check_allowlist(over, base, today)
+    try:
+        render(realm0, over, base)
+    except SystemExit as exc:
+        rejected = cap_message in str(exc)
+    else:
+        rejected = False
+    over_cap = rejected and any(cap_message in finding for finding in findings)
+    cases.append(("26th registration is refused by generator and parity check", over_cap))
+    print(f"  {'PASS' if over_cap else 'FAIL'}  {cases[-1][0]}")
+
     generated = render(realm0, opted_in, base)
     expected = copy.deepcopy(realm0)
     client(expected, hosted_reference)["authenticationFlowBindingOverrides"]["browser"] = native_id
@@ -776,6 +841,24 @@ def self_test() -> int:
     run("exchange entries without a declaration flagged",
         mutate_decl=lambda d: d.pop("exchange"), needle="declares no `exchange`")
 
+    run("hosted adapter missing proposal scope flagged",
+        mutate_realm=lambda r: client(r, "mcp-bank-hosted-chatgpt").update(optionalClientScopes=[]),
+        needle="optionalClientScopes")
+    run("non-hosted client optional proposal scope flagged",
+        mutate_realm=lambda r: client(r, H).update(optionalClientScopes=[HOSTED_PROPOSAL_SCOPE]),
+        needle="scope is reserved to bank adapters")
+    run("realm default proposal scope flagged",
+        mutate_realm=lambda r: r.update(defaultOptionalClientScopes=[HOSTED_PROPOSAL_SCOPE]),
+        needle="must not appear in defaultOptionalClientScopes")
+    run("ChatGPT hosted proposal attribute absent flagged",
+        mutate_realm=lambda r: client(r, HOSTED_PROPOSAL_CLIENT)["attributes"].pop(HOSTED_PROPOSAL_ATTR),
+        needle="must match the exact ChatGPT opt-in")
+    run("other hosted adapter proposal opt-in blocked",
+        mutate_decl=lambda d: next(c for c in d["clients"] if c["client_id"] == "mcp-bank-hosted-claude").update(
+            hosted_proposal=True), needle="hosted_proposal is reserved")
+    run("other client proposal attribute blocked",
+        mutate_realm=lambda r: client(r, H)["attributes"].update({HOSTED_PROPOSAL_ATTR: "true"}),
+        needle="must match the exact ChatGPT opt-in")
     run("hosted adapter enabled in committed realm flagged",
         mutate_realm=lambda r: client(r, 'mcp-bank-hosted-chatgpt').update(enabled=True), needle="disabled confidential DPoP")
     run("hosted adapter DPoP policy removed flagged",
@@ -783,6 +866,14 @@ def self_test() -> int:
     run("hosted adapter callback drift flagged",
         mutate_decl=lambda d: next(c for c in d["clients"] if c["client_id"] == "mcp-bank-hosted-claude").update(
             redirect_uris=["https://mcp.open-bank.tech/oauth/other"]), needle="exact disabled confidential profile")
+
+    run("hosted read scope cannot be assigned to another client",
+        mutate_realm=lambda r: client(r, H)["optionalClientScopes"].append(HOSTED_READ_SCOPE),
+        needle="hosted read scope must be optional")
+    run("hosted read scope with a protocol mapper flagged",
+        mutate_realm=lambda r: next(s for s in r["clientScopes"] if s["name"] == HOSTED_READ_SCOPE).update(
+            protocolMappers=[{"name": "unexpected"}]),
+        needle="hosted read scope must be optional")
 
     failed = [n for n, ok in cases if not ok]
     print(f"self-test: {len(cases) - len(failed)}/{len(cases)} passed")

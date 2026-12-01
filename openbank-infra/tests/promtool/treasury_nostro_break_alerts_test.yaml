@@ -53,3 +53,35 @@ tests:
       - eval_time: 125m
         alertname: TreasuryNostroBreaksAged
         exp_alerts: []
+
+  - interval: 1m
+    # The rollout case behind the 17 firing gaps measured in 7d: the old pod goes stale at 130m and
+    # the new one reads NaN until its first sweep at 190m. Without keep_firing_for the aggregate is
+    # NaN, the alert resolves at ~131m and must wait out `for: 2h` again.
+    name: "a rollout (old pod stale, new pod NaN until its first sweep) keeps TreasuryNostroBreaksAged firing"
+    input_series:
+      - series: 'openbank_treasury_nostro_breaks_aged{pod="treasury-a"}'
+        values: "1+0x129 stale"
+      - series: 'openbank_treasury_nostro_breaks_aged{pod="treasury-b"}'
+        values: "_x130 NaN+0x59 1+0x60"
+    alert_rule_test:
+      - eval_time: 160m
+        alertname: TreasuryNostroBreaksAged
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+            exp_annotations:
+              summary: "Nostro reconciliation break(s) past the age threshold"
+              description: "treasury-service reports open nostro breaks older than the configured business-day threshold. A break is never auto-posted: investigate each one on the admin-ui nostro page (or GET /api/v1/treasury/nostro/{iban}/breaks) and resolve it with the correspondent or by a ledger booking through the normal deal lifecycle."
+
+  - interval: 1m
+    # The must-resolve half: once every break is genuinely cleared (gauge reads 0) the alert does
+    # not hang on forever; it resolves 3h later.
+    name: "breaks genuinely cleared resolve TreasuryNostroBreaksAged after keep_firing_for"
+    input_series:
+      - series: 'openbank_treasury_nostro_breaks_aged{pod="treasury-a"}'
+        values: "1+0x129 0+0x300"
+    alert_rule_test:
+      - eval_time: 340m
+        alertname: TreasuryNostroBreaksAged
+        exp_alerts: []

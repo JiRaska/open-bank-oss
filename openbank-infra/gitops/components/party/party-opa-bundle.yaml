@@ -9,7 +9,7 @@ metadata:
     app.kubernetes.io/name: party-service
     app.kubernetes.io/part-of: party
   annotations:
-    openbank.tech/policy-checksum: "f73638203725ba56"
+    openbank.tech/policy-checksum: "28baa06ed9f7200e"
 data:
   rest.rego: |
     # SPDX-License-Identifier: Apache-2.0
@@ -1771,7 +1771,6 @@ data:
           - github-pr
           base_refs:
           - main
-          - qualification/flaky-test-hunter
         deny:
         - tier: write
           resources:

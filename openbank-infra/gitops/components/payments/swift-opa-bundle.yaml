@@ -9,7 +9,7 @@ metadata:
     app.kubernetes.io/name: swift-service
     app.kubernetes.io/part-of: payments
   annotations:
-    openbank.tech/policy-checksum: "5b91c8d5f55867f2"
+    openbank.tech/policy-checksum: "6781dfc187620937"
 data:
   rest.rego: |
     # SPDX-License-Identifier: Apache-2.0
@@ -1638,7 +1638,6 @@ data:
           - github-pr
           base_refs:
           - main
-          - qualification/flaky-test-hunter
         deny:
         - tier: write
           resources:

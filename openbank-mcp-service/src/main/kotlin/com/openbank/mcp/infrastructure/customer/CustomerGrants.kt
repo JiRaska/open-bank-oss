@@ -21,6 +21,9 @@ data class CustomerGrant(
     val accountId: UUID,
     val capabilities: Set<String>,
     val validTo: Instant?,
+    val accountType: String? = null,
+    val iban: String? = null,
+    val bban: String? = null,
 ) {
     fun allows(capability: String): Boolean = capability in capabilities
 }
@@ -32,6 +35,7 @@ data class CustomerGrant(
  */
 interface CustomerGrantSource {
     fun resolve(key: GrantKey): List<CustomerGrant>
+    fun resolveWithAccountTypes(key: GrantKey): List<CustomerGrant> = resolve(key)
 }
 
 class GrantLookupUnavailable(message: String, cause: Throwable? = null) : RuntimeException(message, cause)

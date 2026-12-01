@@ -5,6 +5,7 @@
 
 package com.openbank.communication.domain
 
+import com.openbank.libs.domain.error.NotFound
 import java.time.Instant
 import java.util.UUID
 
@@ -36,6 +37,11 @@ data class GoldenSetEntry(
     val createdAt: Instant,
 )
 
-class GoldenSetEntryNotFoundException(message: String) : RuntimeException(message)
+class GoldenSetEntryNotFoundException(message: String) :
+    NotFound(
+        clientMessage = message,
+        errorCode = CommunicationErrorCode.COMMUNICATION_GOLDEN_SET_ENTRY_NOT_FOUND,
+        legacyError = message,
+    )
 
 class GoldenSetEntryValidationException(message: String) : RuntimeException(message)
