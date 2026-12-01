@@ -187,7 +187,7 @@ classify_boot_failure () {
 # A malformed Accept header must never yield 5xx. schemathesis only ever sends content types the
 # OpenAPI spec declares, so it cannot generate `Accept: ;` / `Accept: @@@` — the exact input that
 # made every service answer 500 (an IllegalArgumentException deep in response serialisation, past
-# the shared mappers; fixed fleet-wide by openbank-libs-runtime's MalformedAcceptHeaderSanitizer).
+# the shared mappers; fixed fleet-wide by openbank-libs-runtime's MalformedAcceptHeaderFilter).
 # This is a DETERMINISTIC probe, not generated: a fixed handful of broken Accept values against two
 # universal paths (a live endpoint and a guaranteed 404). It hits the booted service, so it cannot
 # go vacuously green — a regression re-introduces a real 500 right here. 0 = clean, 1 = a 5xx seen.
@@ -198,7 +198,7 @@ cneg_probe () {
       code="$(curl -s -o /dev/null -w '%{http_code}' -H "Accept: ${bad}" "${base}${path}" 2>/dev/null || echo 000)"
       [ -z "${code}" ] && code=000
       if [ "${code}" != 000 ] && [ "${code}" -ge 500 ]; then
-        echo "::error::content-negotiation: Accept: '${bad}' on ${path} -> ${code} (must be <500); issue #17597 / MalformedAcceptHeaderSanitizer"
+        echo "::error::content-negotiation: Accept: '${bad}' on ${path} -> ${code} (must be <500); issue #17597 / MalformedAcceptHeaderFilter"
         rc=1
       fi
     done
@@ -692,7 +692,7 @@ OPSJSON
       # send a malformed Accept, so probe it explicitly against the live service. A 5xx here is a
       # real finding about the HTTP surface, not a harness artifact.
       if ! cneg_probe "http://localhost:${PORT}"; then
-        echo "::error::[${svc}] ${label}: malformed Accept header yields 5xx — the MalformedAcceptHeaderSanitizer fix is missing or regressed (#17597)"
+        echo "::error::[${svc}] ${label}: malformed Accept header yields 5xx — the MalformedAcceptHeaderFilter fix is missing or regressed (#17597)"
         OVERALL=1
       fi
     fi
