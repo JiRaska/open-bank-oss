@@ -9,6 +9,8 @@ import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import java.net.ConnectException
 import java.net.UnknownServiceException
+import java.time.Duration
+import java.time.Instant
 
 class TransientInfrastructureFailureTest {
 
@@ -42,12 +44,15 @@ class TransientInfrastructureFailureTest {
     }
 
     @Test
-    fun `the hold budget is bounded - past the cap the record must be dead-lettered`() {
-        val budget = TransientInfrastructureFailure.HoldBudget(maxHolds = 2)
-        assertThat(budget.tryHold("t/0/7")).isTrue()
-        assertThat(budget.tryHold("t/0/7")).isTrue()
-        assertThat(budget.tryHold("t/0/7")).isFalse()
-        // Other records keep their own budget.
-        assertThat(budget.tryHold("t/0/8")).isTrue()
+    fun `hold is bounded by the record age - young held, old and timestamp-less dead-lettered`() {
+        val now = Instant.parse("2026-12-01T12:00:00Z")
+        val maxAge = Duration.ofMinutes(30)
+        val closed = UnknownServiceException("ReactiveConnectionPool")
+        assertThat(TransientInfrastructureFailure.shouldHold(closed, now.minusSeconds(60), now, maxAge)).isTrue()
+        assertThat(TransientInfrastructureFailure.shouldHold(closed, now.minus(maxAge), now, maxAge)).isFalse()
+        assertThat(TransientInfrastructureFailure.shouldHold(closed, null, now, maxAge)).isFalse()
+        assertThat(
+            TransientInfrastructureFailure.shouldHold(IllegalArgumentException("x"), now, now, maxAge),
+        ).isFalse()
     }
 }

@@ -4,15 +4,16 @@
 
 package com.openbank.audit.application
 
-import com.openbank.libs.messaging.TransientInfrastructureFailure
 import io.smallrye.mutiny.Uni
 import io.smallrye.mutiny.coroutines.awaitSuspending
 import jakarta.enterprise.context.ApplicationScoped
 import jakarta.inject.Inject
 import kotlinx.coroutines.CancellationException
+import org.eclipse.microprofile.config.inject.ConfigProperty
 import org.eclipse.microprofile.reactive.messaging.Incoming
 import org.eclipse.microprofile.reactive.messaging.Message
 import org.jboss.logging.Logger
+import java.time.Duration
 
 /**
  * Dedicated D5 provenance stream. This handler ACKs only after the append-only audit store
@@ -32,6 +33,10 @@ import org.jboss.logging.Logger
 class AgentAuditConsumer {
     @Inject lateinit var auditConsumer: AuditConsumer
 
+    /** How long a transiently failing record may be held for redelivery before it is dead-lettered. */
+    @ConfigProperty(name = TRANSIENT_HOLD_MAX_AGE_KEY, defaultValue = TRANSIENT_HOLD_MAX_AGE_DEFAULT)
+    var transientHoldMaxAge: Duration = Duration.parse(TRANSIENT_HOLD_MAX_AGE_DEFAULT)
+
     @Incoming("agent-audit-events-in")
     @Suppress("TooGenericExceptionCaught") // Any parse/store failure must NACK at this transport boundary.
     suspend fun consume(message: Message<String>) {
@@ -41,7 +46,7 @@ class AgentAuditConsumer {
             // Shutdown/rebalance cancellation is not a poison record: never dead-letter it.
             throw cancelled
         } catch (failure: Exception) {
-            if (TransientInfrastructureFailure.isTransient(failure) && HOLD_BUDGET.tryHold(holdKey(message))) {
+            if (shouldHoldForRedelivery(message, failure, transientHoldMaxAge)) {
                 // The store is unreachable (pool closed at shutdown, DB restarting): the record is
                 // fine and a redelivery will succeed. Leave it un-acked so its offset is never
                 // committed — NACKing would dead-letter a good audit record (#DLQ 2026-12-01).
@@ -58,7 +63,6 @@ class AgentAuditConsumer {
         }
         // Keep ACK outside the persistence catch. A lost ACK must not turn a committed row into
         // a poison-record decision; broker redelivery is deduplicated by the immutable entry ID.
-        HOLD_BUDGET.settled(holdKey(message))
         Uni.createFrom().completionStage(message.ack()).awaitSuspending()
     }
 

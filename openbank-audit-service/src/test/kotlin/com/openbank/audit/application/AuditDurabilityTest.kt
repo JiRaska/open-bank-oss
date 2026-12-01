@@ -16,11 +16,14 @@ import io.mockk.verify
 import io.smallrye.reactive.messaging.kafka.api.IncomingKafkaRecordMetadata
 import kotlinx.coroutines.runBlocking
 import org.apache.kafka.clients.consumer.ConsumerRecord
+import org.apache.kafka.common.record.TimestampType
+import org.apache.kafka.common.header.internals.RecordHeaders
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.eclipse.microprofile.reactive.messaging.Message
 import org.junit.jupiter.api.Test
 import java.time.Clock
+import java.time.Instant
 import java.util.Optional
 import java.util.UUID
 import java.util.concurrent.CompletableFuture
@@ -56,6 +59,27 @@ class AuditDurabilityTest {
             verify(exactly = 0) { message.ack() }
             verify(exactly = 0) { message.nack(any()) }
         }
+
+    @Test
+    fun `a closed pool on a record older than the hold bound is dead-lettered`(): Unit = runBlocking {
+        val failure = IllegalStateException("flush", java.net.UnknownServiceException("ReactiveConnectionPool"))
+        coEvery { repository.save(any()) } throws failure
+        val message = message(payload, timestamp = Instant.now().minus(consumer.transientHoldMaxAge).minusSeconds(1))
+        consumer.consume(message)
+        verify(exactly = 1) { message.nack(failure) }
+    }
+
+    @Test
+    fun `a replayed record after a held one is de-duplicated by its entry id`(): Unit = runBlocking {
+        // Holding a record means the records after it are redelivered too; the consumer derives the
+        // same entry id from the same broker address, and AuditRepository.save skips a known id.
+        val entries = mutableListOf<AuditEntry>()
+        coEvery { repository.save(capture(entries)) } returns Unit
+        consumer.consume(message(payload, offset = 42))
+        consumer.consume(message(payload, offset = 42))
+        assertThat(entries).hasSize(2)
+        assertThat(entries[1].id).isEqualTo(entries[0].id)
+    }
 
     @Test
     fun `a poison record whose message names a connection failure is still dead-lettered`(): Unit = runBlocking {
@@ -166,9 +190,27 @@ class AuditDurabilityTest {
         verify(exactly = 1) { message.nack(any()) }
     }
 
-    private fun message(body: String, offset: Long = 0, ceId: UUID? = null, ceIdRaw: String? = null): Message<String> {
+    private fun message(
+        body: String,
+        offset: Long = 0,
+        ceId: UUID? = null,
+        ceIdRaw: String? = null,
+        timestamp: Instant = Instant.now(),
+    ): Message<String> {
         val message = mockk<Message<String>>()
-        val record = ConsumerRecord("openbank.party.events", 0, offset, null as String?, body)
+        val record = ConsumerRecord(
+            "openbank.party.events",
+            0,
+            offset,
+            timestamp.toEpochMilli(),
+            TimestampType.CREATE_TIME,
+            0,
+            0,
+            null as String?,
+            body,
+            RecordHeaders(),
+            Optional.empty(),
+        )
         (ceIdRaw ?: ceId?.toString())?.let {
             record.headers().add(OutboxKafkaHeaders.HEADER_EVENT_ID, it.toByteArray(Charsets.UTF_8))
         }

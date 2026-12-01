@@ -11,10 +11,16 @@ import io.mockk.mockk
 import io.mockk.verify
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.runBlocking
+import io.smallrye.reactive.messaging.kafka.api.IncomingKafkaRecordMetadata
+import org.apache.kafka.clients.consumer.ConsumerRecord
+import org.apache.kafka.common.header.internals.RecordHeaders
+import org.apache.kafka.common.record.TimestampType
 import org.eclipse.microprofile.reactive.messaging.Message
 import org.junit.jupiter.api.Assertions.assertSame
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
+import java.time.Instant
+import java.util.Optional
 import java.util.concurrent.CompletableFuture
 
 class AgentAuditConsumerTest {
@@ -56,44 +62,46 @@ class AgentAuditConsumerTest {
         verify(exactly = 0) { message.ack() }
     }
 
-    @Test
-    fun `a closed connection pool during shutdown is NOT dead-lettered`(): Unit = runBlocking {
+    private val closedPool = RuntimeException("flush", java.net.UnknownServiceException("ReactiveConnectionPool"))
+
+    private fun failingMessage(timestamp: Instant?): Message<String> {
         val message = mockk<Message<String>>()
         every { message.payload } returns "{}"
-        every {
-            message.getMetadata(io.smallrye.reactive.messaging.kafka.api.IncomingKafkaRecordMetadata::class.java)
-        } returns
-            java.util.Optional.empty()
-        coEvery { auditConsumer.persist(any(), any()) } throws
-            RuntimeException("flush", java.net.UnknownServiceException("ReactiveConnectionPool"))
+        val meta = timestamp?.let {
+            IncomingKafkaRecordMetadata<String, String>(
+                ConsumerRecord(
+                    "openbank.agent.audit.events", 0, 7L, it.toEpochMilli(), TimestampType.CREATE_TIME,
+                    0, 0, null as String?, "{}", RecordHeaders(), Optional.empty(),
+                ),
+                "agent-audit-events-in",
+            )
+        }
+        every { message.getMetadata(IncomingKafkaRecordMetadata::class.java) } returns Optional.ofNullable(meta)
         every { message.nack(any()) } returns CompletableFuture.completedFuture(null)
+        coEvery { auditConsumer.persist(any(), any()) } throws closedPool
+        return message
+    }
 
+    @Test
+    fun `a closed pool on a young record is held - neither acked nor dead-lettered`(): Unit = runBlocking {
+        val message = failingMessage(Instant.now())
         consumer.consume(message)
-
-        // Un-acked AND un-nacked: the offset is never committed, so the next partition owner
-        // redelivers it. A NACK here is what put 23 good audit records into the DLQ.
         verify(exactly = 0) { message.nack(any()) }
         verify(exactly = 0) { message.ack() }
     }
 
     @Test
-    fun `a record that keeps failing transiently is dead-lettered once the hold budget is spent`(): Unit = runBlocking {
-        val message = mockk<Message<String>>()
-        val failure = RuntimeException("flush", java.net.ConnectException("refused"))
-        every { message.payload } returns "{}"
-        every {
-            message.getMetadata(io.smallrye.reactive.messaging.kafka.api.IncomingKafkaRecordMetadata::class.java)
-        } returns
-            java.util.Optional.empty()
-        coEvery { auditConsumer.persist(any(), any()) } throws failure
-        every { message.nack(any()) } returns CompletableFuture.completedFuture(null)
+    fun `a closed pool on a record older than the hold bound is dead-lettered`(): Unit = runBlocking {
+        val message = failingMessage(Instant.now().minus(consumer.transientHoldMaxAge).minusSeconds(1))
+        consumer.consume(message)
+        verify(exactly = 1) { message.nack(closedPool) }
+    }
 
-        repeat(com.openbank.libs.messaging.TransientInfrastructureFailure.HoldBudget.DEFAULT_MAX_HOLDS + 1) {
-            consumer.consume(message)
-        }
-
-        verify(exactly = 1) { message.nack(failure) }
-        verify(exactly = 0) { message.ack() }
+    @Test
+    fun `a message without Kafka metadata is never held`(): Unit = runBlocking {
+        val message = failingMessage(null)
+        consumer.consume(message)
+        verify(exactly = 1) { message.nack(closedPool) }
     }
 
     @Test

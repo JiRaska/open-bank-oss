@@ -13,7 +13,6 @@ import com.openbank.audit.domain.model.AuditEntry
 import com.openbank.audit.domain.model.OccurredAtSource
 import com.openbank.audit.infrastructure.persistence.AuditRepository
 import com.openbank.audit.infrastructure.persistence.PartyMergeIndexRepository
-import com.openbank.libs.messaging.TransientInfrastructureFailure
 import com.openbank.libs.persistence.outbox.OutboxKafkaHeaders
 import io.micrometer.core.instrument.MeterRegistry
 import io.smallrye.mutiny.Uni
@@ -23,10 +22,12 @@ import jakarta.annotation.PostConstruct
 import jakarta.enterprise.context.ApplicationScoped
 import jakarta.inject.Inject
 import kotlinx.coroutines.CancellationException
+import org.eclipse.microprofile.config.inject.ConfigProperty
 import org.eclipse.microprofile.reactive.messaging.Incoming
 import org.eclipse.microprofile.reactive.messaging.Message
 import org.jboss.logging.Logger
 import java.time.Clock
+import java.time.Duration
 import java.time.Instant
 import java.util.UUID
 
@@ -46,6 +47,10 @@ class AuditConsumer {
     @Inject lateinit var clock: Clock
 
     @Inject lateinit var meterRegistry: MeterRegistry
+
+    /** How long a transiently failing record may be held for redelivery before it is dead-lettered. */
+    @ConfigProperty(name = TRANSIENT_HOLD_MAX_AGE_KEY, defaultValue = TRANSIENT_HOLD_MAX_AGE_DEFAULT)
+    var transientHoldMaxAge: Duration = Duration.parse(TRANSIENT_HOLD_MAX_AGE_DEFAULT)
 
     private val log = Logger.getLogger(AuditConsumer::class.java)
 
@@ -87,7 +92,7 @@ class AuditConsumer {
             // NACK preserves the failure for the connector's configured failure strategy.
             // Do not log the event body: audit payloads may contain personal or financial data.
             meterRegistry.counter(INGEST_FAILURES).increment()
-            if (TransientInfrastructureFailure.isTransient(failure) && HOLD_BUDGET.tryHold(holdKey(message))) {
+            if (shouldHoldForRedelivery(message, failure, transientHoldMaxAge)) {
                 // Store unreachable, record fine: leave it un-acked for redelivery instead of
                 // dead-lettering a good audit record (see TransientInfrastructureFailure).
                 log.error("Audit store unavailable — record held un-acked for redelivery", failure)
@@ -99,7 +104,6 @@ class AuditConsumer {
         }
         // Keep ACK outside the persistence catch. A lost ACK must not turn a committed row into
         // a poison-record decision; broker redelivery is deduplicated by the immutable entry ID.
-        HOLD_BUDGET.settled(holdKey(message))
         Uni.createFrom().completionStage(message.ack()).awaitSuspending()
     }
 

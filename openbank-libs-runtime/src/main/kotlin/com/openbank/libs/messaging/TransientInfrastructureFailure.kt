@@ -6,7 +6,8 @@ package com.openbank.libs.messaging
 
 import java.net.ConnectException
 import java.net.UnknownServiceException
-import java.util.concurrent.ConcurrentHashMap
+import java.time.Duration
+import java.time.Instant
 
 /**
  * Decides whether a consumer failure is the INFRASTRUCTURE being unavailable rather than the
@@ -30,9 +31,9 @@ import java.util.concurrent.ConcurrentHashMap
  *   validation failures (Jackson, `IllegalArgumentException`, …) are never on this list, whatever
  *   their message says, so they always stay poison.
  *
- * BOUNDED: [HoldBudget]
- *   A caller holds (leaves un-acked) only while [HoldBudget.tryHold] allows; past the cap the record
- *   is NACKed to the DLQ like any other failure, so no record can be held indefinitely.
+ * BOUNDED: [shouldHold]
+ *   A caller holds (leaves un-acked) only while the record is younger than a max age measured from
+ *   its Kafka timestamp; past that it is NACKed to the DLQ like any other failure.
  *
  * WHAT IT CANNOT SEE
  *   A transient failure surfaced under a type not listed here falls through to the DLQ — the
@@ -60,9 +61,10 @@ object TransientInfrastructureFailure {
     private const val HIBERNATE_EXCEPTION = "org.hibernate.HibernateException"
     private const val HR_UNABLE_TO_OPEN_CONNECTION = "HR000092:"
 
-    // 57P01 admin_shutdown, 57P02 crash_shutdown, 57P03 cannot_connect_now; class 08 = connection.
-    private val TRANSIENT_SQLSTATES = setOf("57P01", "57P02", "57P03")
-    private const val CONNECTION_SQLSTATE_CLASS = "08"
+    // 57P01 admin_shutdown, 57P02 crash_shutdown, 57P03 cannot_connect_now; 08000 connection_exception,
+    // 08001 cannot establish, 08003 does not exist, 08004 rejected, 08006 connection_failure.
+    // 08P01 protocol_violation is deliberately EXCLUDED: it can be caused by what was sent.
+    private val TRANSIENT_SQLSTATES = setOf("57P01", "57P02", "57P03", "08000", "08001", "08003", "08004", "08006")
 
     private const val MAX_CHAIN_DEPTH = 16
 
@@ -85,7 +87,7 @@ object TransientInfrastructureFailure {
         if (name == HIBERNATE_EXCEPTION) return t.message?.startsWith(HR_UNABLE_TO_OPEN_CONNECTION) == true
         if (name == PG_EXCEPTION) {
             val state = sqlStateOf(t) ?: return false
-            return state in TRANSIENT_SQLSTATES || state.startsWith(CONNECTION_SQLSTATE_CLASS)
+            return state in TRANSIENT_SQLSTATES
         }
         return false
     }
@@ -98,35 +100,28 @@ object TransientInfrastructureFailure {
     }
 
     /**
-     * Per-record cap on how many times a transient failure may be HELD (left un-acked) before the
-     * caller must NACK it to the DLQ instead. Keyed by the record's address (topic/partition/offset).
-     * In-memory: it bounds re-processing within one JVM (a channel restart redelivering the same
-     * offset); across pods the throttled commit strategy's unprocessed-record max age is the bound.
+     * Whether a failed record may be HELD (left un-acked) rather than NACKed to the DLQ.
+     *
+     * Bounded by the record's own Kafka timestamp, which survives pod restarts — an in-memory
+     * counter would not: a held record is never redelivered inside the same JVM, only after the
+     * pod restarts or the partition is rebalanced, and a restart empties any map.
+     *
+     * The recovery path a hold relies on: the throttled commit strategy cannot commit past the
+     * un-acked offset; once that record is older than `throttled.unprocessed-record-max-age.ms`
+     * the channel reports unhealthy, the liveness probe restarts the pod (or the partition moves on
+     * shutdown), and the next owner redelivers from the last committed offset — the held record and
+     * every record after it, so the consumer MUST be idempotent on redelivery.
+     *
+     * Returns false (⇒ dead-letter) when the failure is not transient, when the record carries no
+     * timestamp (no Kafka metadata), or when it is already older than [maxHoldAge] — so even a
+     * misclassified poison record reaches the DLQ after at most [maxHoldAge] of restarts.
+     * Caveat: the age is measured from the producer timestamp, so a record consumed with more lag
+     * than [maxHoldAge] is dead-lettered on its first transient failure.
      */
-    class HoldBudget(private val maxHolds: Int = DEFAULT_MAX_HOLDS) {
-        private val holds = ConcurrentHashMap<String, Int>()
-
-        init {
-            require(maxHolds >= 1) { "maxHolds must be >= 1, was $maxHolds" }
-        }
-
-        /** True ⇒ hold this record once more. False ⇒ budget spent: NACK it (dead-letter). */
-        fun tryHold(recordKey: String): Boolean {
-            val n = holds.merge(recordKey, 1, Int::plus) ?: 1
-            if (n > maxHolds) {
-                holds.remove(recordKey)
-                return false
-            }
-            return true
-        }
-
-        /** Forget a record once it has been settled (acked or nacked). */
-        fun settled(recordKey: String) {
-            holds.remove(recordKey)
-        }
-
-        companion object {
-            const val DEFAULT_MAX_HOLDS = 3
-        }
+    fun shouldHold(failure: Throwable, recordTimestamp: Instant?, now: Instant, maxHoldAge: Duration): Boolean {
+        if (recordTimestamp == null || !isTransient(failure)) return false
+        return Duration.between(recordTimestamp, now) < maxHoldAge
     }
+
+    val DEFAULT_MAX_HOLD_AGE: Duration = Duration.ofMinutes(30)
 }
