@@ -102,3 +102,7 @@ This service's `application.yaml` does not declare the HTTP security response he
 ## Shared build dependencies
 
 This service's `build.gradle.kts` does not list the dependencies every Quarkus service shares: the Quarkus BOM, quarkus-kotlin, RESTEasy Reactive with Jackson, SmallRye Health and OpenAPI, OIDC, the Micrometer Prometheus registry and config-yaml, plus the quarkus-junit5, AssertJ and REST Assured test libraries. The `openbank.quarkus-service` convention plugin in `build-logic` declares them. The resolved classpath is unchanged. `build.gradle.kts` lists only what this service adds.
+
+## MCP customer tenant has no client-id
+
+The named OIDC tenant `mcp-customer` (customer JWTs for `/api/v1/mcp-balances/*`, active only when `BALANCE_MCP_ENABLED` is true) names no `client-id`. A client-id makes Quarkus introspect any token it cannot verify against the JWKS as that client, and without a `credentials.secret` Keycloak answers `401 invalid_client`. Tokens are verified locally against the JWKS and the pinned issuer, and `token.audience: openbank-balance-service` still binds a token to this service. Guard: CI gate `oidc-inbound-introspection-secret`.
