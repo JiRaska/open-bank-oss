@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Build a current Test Intelligence aggregate from trusted main CI artifacts.
 
-This stages per-component runs and authoritative performance artifacts into a clean
+This stages per-component runs, PIT and authoritative performance artifacts into a clean
 checkout, runs the existing JS collector, then carries only cross-workflow observations
 not restaged here from the latest trusted Admin UI snapshot. Missing optional sources are
 called out in the report; API failures and malformed present artifacts abort instead
@@ -43,6 +43,11 @@ if not PERFORMANCE_SPEC or not PERFORMANCE_SPEC.loader:
     raise RuntimeError("performance artifact helper is unavailable")
 PERFORMANCE = importlib.util.module_from_spec(PERFORMANCE_SPEC)
 PERFORMANCE_SPEC.loader.exec_module(PERFORMANCE)
+PITEST_SPEC = importlib.util.spec_from_file_location("stage_pitest_artifacts", HERE / "stage-pitest-artifacts.py")
+if not PITEST_SPEC or not PITEST_SPEC.loader:
+    raise RuntimeError("PIT artifact helper is unavailable")
+PITEST = importlib.util.module_from_spec(PITEST_SPEC)
+PITEST_SPEC.loader.exec_module(PITEST)
 
 API_ORIGIN = "https://api.github.com"
 PER_PAGE = 100
@@ -327,6 +332,53 @@ def synthetic_payloads(repo_slug: str, fetch_json, fetch_bytes) -> tuple[dict[st
         except CollectionError as exc:
             warnings.append(f"synthetic producer {name} unreadable ({exc}); journey verdicts are carried, not fresh.")
     return payloads, warnings
+
+
+def trusted_pitest_run(run: dict, repo_slug: str) -> bool:
+    repository = run.get("head_repository")
+    repository_name = repository.get("full_name") if isinstance(repository, dict) else repository
+    return (
+        run.get("event") in {"schedule", "workflow_dispatch"}
+        and run.get("head_branch") == "main"
+        and run.get("path") == ".github/workflows/pitest.yml"
+        and run.get("status") == "completed"
+        and repository_name == repo_slug
+        and isinstance(run.get("head_sha"), str)
+        and re.fullmatch(r"[0-9a-f]{40}", run["head_sha"]) is not None
+    )
+
+
+def pitest_payloads(repo_slug: str, fetch_json, fetch_bytes) -> tuple[dict[str, bytes], list[str]]:
+    """Stage the newest PIT attempt directly instead of waiting for an Admin UI build."""
+    base = f"{API_ORIGIN}/repos/{repo_slug}"
+    try:
+        completed = fetch_json(f"{base}/actions/workflows/pitest.yml/runs?branch=main&status=completed&per_page={PER_PAGE}")
+        every = fetch_json(f"{base}/actions/workflows/pitest.yml/runs?branch=main&per_page={PER_PAGE}")
+        run_id = PITEST.select_run(completed, every)
+        if run_id is None:
+            return {}, ["No completed main PIT run was available; mutation evidence is carried from the last aggregate."]
+        selected = next(run for run in every["workflow_runs"] if run.get("id") == run_id)
+        if not trusted_pitest_run(selected, repo_slug):
+            raise CollectionError("selected PIT run is not trusted main schedule/dispatch evidence")
+        inventory = fetch_json(f"{base}/actions/runs/{run_id}/artifacts?per_page={PER_PAGE}")
+        planned = PITEST.plan(inventory)
+        if not planned:
+            return {}, [f"No PIT artifacts were available from run {run_id}; mutation evidence is carried from the last aggregate."]
+        payloads: dict[str, bytes] = {}
+        with tempfile.TemporaryDirectory(prefix="admin-ui-pitest-payloads-") as directory:
+            temporary = Path(directory)
+            for artifact_id, _artifact_name, owner in planned:
+                archive_path = temporary / f"{artifact_id}.zip"
+                archive_path.write_bytes(fetch_bytes(f"{base}/actions/artifacts/{artifact_id}/zip"))
+                root = temporary / f"staged-{artifact_id}"
+                PITEST.stage(archive_path, owner, root, str(run_id))
+                for file in (root / owner / "build" / "reports" / "pitest").rglob("*"):
+                    if file.is_file():
+                        relative = PurePosixPath(*file.relative_to(root).parts)
+                        payloads[str(relative)] = file.read_bytes()
+        return payloads, []
+    except (ValueError, OSError, StopIteration, zipfile.BadZipFile, json.JSONDecodeError) as exc:
+        raise CollectionError(f"PIT artifact collection failed: {exc}") from exc
 
 
 def safe_archive_members(archive: bytes) -> list[tuple[zipfile.ZipInfo, PurePosixPath]]:
@@ -794,7 +846,8 @@ def performance_authority(core: dict, staging: dict, repo_slug: str) -> set[str]
 
 def collect(repo: Path, output: Path, repo_slug: str, token: str, *,
             fetch_page=None, fetch_run=None, fetch_attempt=None, fetch_archive=None,
-            seed=SEED_UNSET, run_collector=None, performance_stage=None, synthetic_stage=None) -> dict:
+            seed=SEED_UNSET, run_collector=None, performance_stage=None, synthetic_stage=None,
+            pitest_stage=None) -> dict:
     components = repo_components(repo)
     if not token:
         raise CollectionError("GITHUB_TOKEN is required to read trusted CI artifacts")
@@ -952,6 +1005,13 @@ def collect(repo: Path, output: Path, repo_slug: str, token: str, *,
             )
             stage_payloads(payloads)
 
+        if pitest_stage:
+            pitest, pitest_warnings = pitest_stage()
+        else:
+            pitest, pitest_warnings = pitest_payloads(
+                repo_slug, lambda url: api_json(url, token), lambda url: api_bytes(url, token))
+        stage_payloads(pitest)
+
         try:
             performance = (performance_stage or PERFORMANCE.stage_performance)(
                 repo, repo_slug, performance_json, performance_bytes,
@@ -968,7 +1028,7 @@ def collect(repo: Path, output: Path, repo_slug: str, token: str, *,
                 repo_slug, lambda url: api_json(url, token), lambda url: api_bytes(url, token))
         stage_payloads(synthetic)
 
-        warnings = list(performance["warnings"]) + synthetic_warnings
+        warnings = list(performance["warnings"]) + pitest_warnings + synthetic_warnings
         if conformance_id is None:
             warnings.append(f"No trusted main {CONFORMANCE_ARTIFACT} artifact was available; spec conformance is no evidence, not passed.")
         else:
