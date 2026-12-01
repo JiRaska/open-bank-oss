@@ -30,7 +30,7 @@ spec:
   template:
     metadata:
       annotations:
-        openbank.tech/policy-checksum: "e969305a6b747f5d"
+        openbank.tech/policy-checksum: "38cfc82fb85dbaf9"
       labels:
         app.kubernetes.io/name: finrep-service
         app.kubernetes.io/part-of: finrep
@@ -44,7 +44,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: finrep-service
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-finrep-service:sandbox-e27b7ab3@sha256:70f474f0479f22b713606cd334ec6350385358170426cdcf361f3a385343dece
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-finrep-service:sandbox-4bc0e4cc@sha256:361768ad2d0f043cfb15068b81079dc7c68826f797f00a6359984f69a9827918
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
@@ -58,6 +58,8 @@ spec:
               value: "0.1"
             - name: QUARKUS_OIDC_AUTH_SERVER_URL
               value: http://keycloak.iam.svc:8080/realms/openbank
+            - name: QUARKUS_OIDC_TOKEN_SIGNATURE_ALGORITHM
+              value: ES256
             # Enforced after an advisory window with no would-DENY decision logged.
             - name: AUTHZ_ENFORCE
               value: "true"

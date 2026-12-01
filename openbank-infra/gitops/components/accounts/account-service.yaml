@@ -37,7 +37,7 @@ spec:
       annotations:
         # Rolls the pod when the OPA bundle changes — subPath mounts do NOT hot-reload.
         # Kept in sync by gen-account-opa-bundle.sh (do not hand-edit).
-        openbank.tech/policy-checksum: "683f5e43a5fe85f8"
+        openbank.tech/policy-checksum: "e163133ced74956a"
     spec:
       securityContext:
         runAsNonRoot: true
@@ -48,7 +48,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: account-service
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-account-service:sandbox-243f130f@sha256:d2e5bb2313ad22c4aa63bcd2f277e1d10dcaf4636c897b3f4b3941953fc5c766
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-account-service:sandbox-a96f2cae@sha256:56643d361114f0ed3e073e16ab181be2fcaf73b76998f7f4cde638cdfe432656
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
@@ -63,6 +63,10 @@ spec:
             # reviewed migrations; same shape as party-service's 8443 listener.
             - name: QUARKUS_HTTP_SSL_CERTIFICATE_FILES
               value: /mnt/internal-tls/tls.crt
+            # Re-read the pair cert-manager rewrites 15 days before expiry; without this the
+            # pod serves the old leaf until it expires (check-tls-certificate-reload.py).
+            - name: QUARKUS_HTTP_SSL_CERTIFICATE_RELOAD_PERIOD
+              value: 1h
             - name: QUARKUS_HTTP_SSL_CERTIFICATE_KEY_FILES
               value: /mnt/internal-tls/tls.key
             - name: QUARKUS_HTTP_SSL_PORT
@@ -128,6 +132,8 @@ spec:
             # user tokens validate here without the edge cert.
             - name: QUARKUS_OIDC_AUTH_SERVER_URL
               value: http://keycloak.iam.svc:8080/realms/openbank
+            - name: QUARKUS_OIDC_TOKEN_SIGNATURE_ALGORITHM
+              value: ES256
             # ADR-0083 T1 re-entry: product-catalog reads route through the KEDA HTTP
             # interceptor (dispatches on Host) so a scaled-to-zero pod wakes instead of
             # refusing the connection (#668's fail-open hid exactly that refusal).

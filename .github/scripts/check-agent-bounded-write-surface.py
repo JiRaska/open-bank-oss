@@ -85,11 +85,9 @@ CONFIG = (
     / "FlakyTestHunterConfig.kt"
 )
 
-# ADR-0031 D9 amendment 2026-11-14: the ONLY refs the writer may read from or open a PR against.
-# `main` is production; the qualification branch is the protected, seeded target that proves the
-# live write path (the one eligible repair is a defect test-runblocking-unit-guard keeps off main).
-# Widening this set is a write-surface decision, so it lives here and not in Kotlin alone.
-ALLOWED_BASE_REFS = {"main", "qualification/flaky-test-hunter"}
+# ADR-0390: `main` is the only live ref the writer may read from or open a PR against.
+# Reintroducing any other target requires an ADR and an atomic code/charter/gate change.
+ALLOWED_BASE_REFS = {"main"}
 BASE_REF_ENUM = re.compile(r"enum\s+class\s+WriterBaseRef\b[^{]*\{(.*?)\}", re.S)
 BASE_REF_VALUE = re.compile(r'\b[A-Z][A-Z0-9_]*\s*\(\s*"([^"]*)"\s*\)')
 # A ref spelled directly in a GitHub path bypasses WriterBaseRef: the writer must take its ref
@@ -97,6 +95,7 @@ BASE_REF_VALUE = re.compile(r'\b[A-Z][A-Z0-9_]*\s*\(\s*"([^"]*)"\s*\)')
 HARDCODED_REF_PATH = re.compile(r"(/git/ref/heads/[A-Za-z0-9]|[?&]ref=[A-Za-z0-9])")
 
 MANIFEST = REPO / "openbank-infra" / "gitops" / "components" / "flaky-test-hunter" / "flaky-test-hunter.yaml"
+CLONE_BRANCH = re.compile(r"--branch\s+(\S+)")
 ENV_VALUE = r"-\s*name:\s*{name}\s*\n\s*value:\s*\"?([^\"\n]+?)\"?\s*$"
 
 
@@ -106,6 +105,11 @@ def evaluate_manifest(manifest: str, config_source: str) -> list[str]:
     writer = re.search(ENV_VALUE.format(name="FLAKY_TEST_HUNTER_WRITER_BASE_REF"), manifest, re.M)
     if not snap or not writer:
         return ["the flaky-test-hunter manifest must set both SNAPSHOT_REF and FLAKY_TEST_HUNTER_WRITER_BASE_REF"]
+    # The variable is only evidence if the clone READS it: a literal `--branch main` beside a
+    # qualification SNAPSHOT_REF scans main while the writer targets the seeded branch.
+    branches = CLONE_BRANCH.findall(manifest)
+    if branches != ['"$SNAPSHOT_REF"']:
+        return [f"the snapshot clone must use exactly `--branch \"$SNAPSHOT_REF\"`, found {branches!r}"]
     enum = BASE_REF_ENUM.search(config_source)
     names = dict(re.findall(r'\b([A-Z][A-Z0-9_]*)\s*\(\s*"([^"]*)"\s*\)', enum.group(1))) if enum else {}
     ref = names.get(writer.group(1).strip().upper().replace("-", "_"))
@@ -320,9 +324,14 @@ def self_test() -> int:
         if bool(got) != want_findings:
             fails.append(f"{label}: expected findings={want_findings}, got {got}")
 
-    good_enum = 'enum class WriterBaseRef(val ref: String) {\n MAIN("main"),\n QUALIFICATION("qualification/flaky-test-hunter"),\n}\n'
+    good_enum = 'enum class WriterBaseRef(val ref: String) {\n MAIN("main"),\n}\n'
+    qualification_enum = good_enum.replace(
+        ' MAIN("main"),\n',
+        ' MAIN("main"),\n QUALIFICATION("qualification/flaky-test-hunter"),\n',
+    )
     good_adapter = 'send("GET", "/git/ref/heads/${baseRef.ref}", null)\nsend("GET", "/contents/$path?ref=${baseRef.ref}", null)\n'
-    ref_case("the two declared refs, taken from config, are clean", good_enum, good_adapter, False)
+    ref_case("the singleton main ref, taken from config, is clean", good_enum, good_adapter, False)
+    ref_case("the retired qualification enum value is FLAGGED", qualification_enum, good_adapter, True)
     ref_case(
         "an extra ref value is FLAGGED",
         good_enum.replace("}\n", ' RELEASE("release/x"),\n}\n'),
@@ -330,19 +339,20 @@ def self_test() -> int:
         True,
     )
     ref_case("a removed enum is FLAGGED", "", good_adapter, True)
-    ref_case("an enum without main is FLAGGED", 'enum class WriterBaseRef(val ref: String) { Q("qualification/flaky-test-hunter") }', good_adapter, True)
+    ref_case("an enum without main is FLAGGED", 'enum class WriterBaseRef(val ref: String) { Q("release/x") }', good_adapter, True)
     ref_case("a hard-coded heads ref is FLAGGED", good_enum, 'send("GET", "/git/ref/heads/main", null)\n', True)
     ref_case("a hard-coded contents ref is FLAGGED", good_enum, 'send("GET", "/contents/$path?ref=release", null)\n', True)
 
-    def manifest(snap: str, writer: str) -> str:
+    def manifest(snap: str, writer: str, clone: str = '--branch "$SNAPSHOT_REF"') -> str:
         return (
             f"          env:\n            - name: SNAPSHOT_REF\n              value: {snap}\n"
             f"            - name: FLAKY_TEST_HUNTER_WRITER_BASE_REF\n              value: {writer}\n"
+            f"  git clone --single-branch {clone} \\\n"
         )
 
     for label, snap, writer, want in [
         ("main/main is clean", "main", "main", False),
-        ("qualification on both sides is clean", "qualification/flaky-test-hunter", "qualification", False),
+        ("qualification on both sides is FLAGGED", "qualification/flaky-test-hunter", "qualification", True),
         ("snapshot main, writer qualification is FLAGGED", "main", "qualification", True),
         ("snapshot qualification, writer main is FLAGGED", "qualification/flaky-test-hunter", "main", True),
         ("an unknown writer value is FLAGGED", "main", "release", True),
@@ -350,6 +360,13 @@ def self_test() -> int:
         got = evaluate_manifest(manifest(snap, writer), good_enum)
         if bool(got) != want:
             fails.append(f"manifest {label}: expected findings={want}, got {got}")
+    for label, clone in [
+        ("a literal --branch main beside the variable is FLAGGED", "--branch main"),
+        ("a clone with no --branch is FLAGGED", ""),
+        ("a second literal --branch is FLAGGED", '--branch "$SNAPSHOT_REF" --branch main'),
+    ]:
+        if evaluate_manifest(manifest("main", "main", clone), good_enum) == []:
+            fails.append(f"manifest {label}: not flagged")
     if evaluate_manifest("", good_enum) == []:
         fails.append("a manifest with neither env var is not flagged")
 
@@ -360,9 +377,10 @@ def self_test() -> int:
         return {"agents": [{"id": "flaky-test-hunter", "tools": {"allow": [entry]}}]}
 
     for label, refs, want in [
-        ("charter refs equal to the enum are clean", ["main", "qualification/flaky-test-hunter"], False),
-        ("a charter ref the enum lacks is FLAGGED", ["main", "qualification/flaky-test-hunter", "x"], True),
-        ("a charter missing an enum ref is FLAGGED", ["main"], True),
+        ("main-only charter refs equal to the enum are clean", ["main"], False),
+        ("the retired qualification charter ref is FLAGGED", ["main", "qualification/flaky-test-hunter"], True),
+        ("a charter ref the enum lacks is FLAGGED", ["main", "release/x"], True),
+        ("a charter missing an enum ref is FLAGGED", [], True),
         ("a charter with no base_refs is FLAGGED", None, True),
     ]:
         got = evaluate_charter_refs(charter(refs), good_enum)

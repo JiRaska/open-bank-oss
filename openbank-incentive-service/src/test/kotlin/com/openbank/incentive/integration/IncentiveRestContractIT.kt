@@ -30,12 +30,14 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import org.assertj.core.api.Assertions.assertThat
+import org.awaitility.Awaitility.await
 import org.eclipse.microprofile.reactive.messaging.Message
 import org.eclipse.microprofile.reactive.messaging.spi.Connector
 import org.hamcrest.Matchers.equalTo
 import org.hamcrest.Matchers.hasItem
 import org.hamcrest.Matchers.hasKey
 import org.hamcrest.Matchers.not
+import org.hamcrest.Matchers.notNullValue
 import org.junit.jupiter.api.Test
 import java.nio.charset.StandardCharsets
 import java.time.Duration
@@ -117,7 +119,21 @@ class IncentiveRestContractIT {
 
         Given { contentType("application/json") }
             .When { post("/api/v1/incentives/offers/$offerId/publish") }
-            .Then { statusCode(409) }
+            .Then {
+                statusCode(409)
+                body("error", equalTo("offer is not pending approval"))
+                body("code", equalTo("INCENTIVE_CONFLICT"))
+                body("type", equalTo("urn:openbank:error:incentive-conflict"))
+                body("title", equalTo("The incentive request conflicts with the current state"))
+                body("status", equalTo(409))
+                body("detail", equalTo("offer is not pending approval"))
+                body("message", equalTo("offer is not pending approval"))
+                body("retryable", equalTo(false))
+                body("instance", notNullValue())
+                body("correlationId", notNullValue())
+                body("traceId", notNullValue())
+                body("timestamp", notNullValue())
+            }
         assertThat(meterRegistry.counter("openbank.incentive.offers.published").count())
             .isEqualTo(publicationsBefore)
 
@@ -265,6 +281,18 @@ class IncentiveRestContractIT {
             post("/api/v1/customer-incentives/offers/${java.util.UUID.randomUUID()}/reservations")
         } Then {
             statusCode(404)
+            body("error", equalTo("offer not found"))
+            body("code", equalTo("INCENTIVE_NOT_FOUND"))
+            body("type", equalTo("urn:openbank:error:incentive-not-found"))
+            body("title", equalTo("The incentive resource does not exist"))
+            body("status", equalTo(404))
+            body("detail", equalTo("offer not found"))
+            body("message", equalTo("offer not found"))
+            body("retryable", equalTo(false))
+            body("instance", notNullValue())
+            body("correlationId", notNullValue())
+            body("traceId", notNullValue())
+            body("timestamp", notNullValue())
         }
 
         assertThat(string("select party_ref from promo_reservation where id = '$attributedId'"))
@@ -473,14 +501,20 @@ class IncentiveRestContractIT {
         ).isEqualTo(count("select count(*) from incentive_outbox"))
 
         val eventCount = count("select count(*) from incentive_outbox")
-        onVertxContext { dispatcher.dispatchForTest() }
+        drainOutbox()
+        // Delivery to the in-memory sink is asynchronous: on a loaded machine the last ack can
+        // land after dispatchForTest returns, so await the full batch instead of racing it.
+        await().atMost(Duration.ofSeconds(10)).untilAsserted {
+            @Suppress("UNCHECKED_CAST")
+            val received = connector.sink<String>("incentive-events-out").received().map { it as Message<String> }
+            assertThat(received)
+                .describedAs(
+                    string("select string_agg(status || ':' || coalesce(last_error, ''), ',') from incentive_outbox"),
+                )
+                .hasSize(eventCount.toInt())
+        }
         @Suppress("UNCHECKED_CAST")
         val published = connector.sink<String>("incentive-events-out").received().map { it as Message<String> }
-        assertThat(published)
-            .describedAs(
-                string("select string_agg(status || ':' || coalesce(last_error, ''), ',') from incentive_outbox"),
-            )
-            .hasSize(eventCount.toInt())
         published.forEach { message ->
             val metadata = message.getMetadata(OutgoingKafkaRecordMetadata::class.java).orElseThrow()
             val eventId = message.payload.substringAfter("\"eventId\":\"").substringBefore('"')
@@ -494,8 +528,10 @@ class IncentiveRestContractIT {
             assertThat(eventType).isIn(CONTRACTED_EVENT_TYPES)
         }
         assertThat(count("select count(*) from incentive_outbox where status = 'SENT'")).isEqualTo(eventCount)
-        onVertxContext { dispatcher.dispatchForTest() }
-        assertThat(connector.sink<String>("incentive-events-out").received()).hasSize(eventCount.toInt())
+        drainOutbox()
+        await().atMost(Duration.ofSeconds(10)).untilAsserted {
+            assertThat(connector.sink<String>("incentive-events-out").received()).hasSize(eventCount.toInt())
+        }
 
         // A real attributed reservation generated these audit and outbox rows in one transaction.
         // Simulate the delivery age, then prove retention removes only delivery metadata: the
@@ -549,6 +585,27 @@ class IncentiveRestContractIT {
         assertThat(string("select status from incentive_outbox where id = '$raceEventId'")).isEqualTo("SENT")
     }
 
+    @Test
+    fun `missing offer read returns the legacy and typed not found envelope`() {
+        useStaffIdentity("maker@openbank.test")
+
+        When { get("/api/v1/incentives/offers/${java.util.UUID.randomUUID()}") } Then {
+            statusCode(404)
+            body("error", equalTo("offer not found"))
+            body("code", equalTo("INCENTIVE_NOT_FOUND"))
+            body("type", equalTo("urn:openbank:error:incentive-not-found"))
+            body("title", equalTo("The incentive resource does not exist"))
+            body("status", equalTo(404))
+            body("detail", equalTo("offer not found"))
+            body("message", equalTo("offer not found"))
+            body("retryable", equalTo(false))
+            body("instance", notNullValue())
+            body("correlationId", notNullValue())
+            body("traceId", notNullValue())
+            body("timestamp", notNullValue())
+        }
+    }
+
     private fun useStaffIdentity(username: String) = useIdentity("openbank-admin-ui", username, "ROLE_OPERATOR")
 
     private fun useEdgeIdentity() = useIdentity("openbank-edge", "service-account-openbank-edge", "ROLE_API")
@@ -565,6 +622,23 @@ class IncentiveRestContractIT {
         val identity = OidcTestSecurityIdentityAugmentor(Optional.empty()).augment(base, arrayOf(annotation))
         TestJsonWebToken.actor = username
         testIdentity.setTestIdentity(identity)
+    }
+
+    /**
+     * Drives the dispatcher until the module outbox has no PENDING row left. A single
+     * [IncentiveOutboxDispatcher.dispatchForTest] pass claims at most the dispatcher batch size
+     * (25) rows, and every @QuarkusTest class in the module shares one outbox table, so one pass
+     * under-runs as soon as this journey plus the rows other classes left behind exceed the batch.
+     */
+    private fun drainOutbox() {
+        onVertxContext {
+            repeat(OUTBOX_DRAIN_MAX_PASSES) {
+                dispatcher.dispatchForTest()
+                if (count("select count(*) from incentive_outbox where status = 'PENDING'") == 0L) {
+                    return@onVertxContext
+                }
+            }
+        }
     }
 
     private fun <T> onVertxContext(block: suspend () -> T): T = VertxContextSupport.subscribeAndAwait {
@@ -620,6 +694,8 @@ class IncentiveRestContractIT {
     } When { post("/api/v1/customer-incentives/offers/${java.util.UUID.randomUUID()}/reservations") }
 
     companion object {
+        private const val OUTBOX_DRAIN_MAX_PASSES = 5
+
         private val CONTRACTED_EVENT_TYPES =
             setOf(
                 "incentive.offer.created.v1",

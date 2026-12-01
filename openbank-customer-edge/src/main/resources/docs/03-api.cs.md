@@ -69,6 +69,8 @@ Všechny cesty jsou pod `/customer/v1`. Scopy jsou OAuth scopy deklarované v `o
 | `GET /holdings/{holdingId}/valuations` | `wealth:read` | historie ocenění, nejnovější první |
 | `DELETE /holdings/{holdingId}` | `wealth:write` | stáhnout; 409 `HOLDING_LOCKED`, dokud je zastavené |
 
+Oznámení k návrhu platby z AI asistenta mohou v obou seznamech a v detailu s původním `partyId` obsahovat `proposalId`. Podle něj aplikace otevře návrh ke kontrole a podpisu.
+
 ### Jednotný seznam notifikací
 
 Bez `partyId` se spojí notifikace přihlášené osoby a všech firem z aktuálního seznamu mandátů. Každá položka nese své původní `partyId`; při otevření nebo označení firemní položky jako přečtené jej předejte příslušnému endpointu. Výslovný filtr `partyId` musí patřit osobě nebo platnému mandátu. Odpověď obsahuje až 100 položek s `page: 0` a neprůhledný `nextCursor`; pro starší položky jej pošlete zpět jako `cursor`. Kurzor je vázán na sadu oprávněných profilů, takže změna mandátů nebo filtru vyžaduje začít znovu, a nové příchozí položky starší stránku neposunou. Neplatný nebo cizí kurzor vrací 400. Stránka s kurzorem vrací 502, pokud poskytovatel notifikací nepotvrdí keyset režim, aby rolling nasazení tiše neopakovalo první stránku. `total` a `unreadCount` jsou součty odpovědí jednotlivých profilů pozorovaných během požadavku, nikoli atomický snímek při souběžných zápisech. Nedostupný seznam mandátů vrací 503, cizí filtr 403 a selhání či nesoulad profilu v některém feedu 502 bez částečných položek.
@@ -99,6 +101,10 @@ Content-Type: application/json
 Edge obohatí `debtorAccountNumber`/`debtorBankCode` (z českého IBANu účtu), `debtorName` (party-service), rozdělí kredit `number/bankcode`, namapuje `reference`→`messageForPayee`, nastaví `priority=STANDARD` a přepošle na `domestic-payment-service`. Peníze se nehýbou — iniciace jen vytvoří a proscreenuje; settlement je pod SCA.
 
 Domácí platební rail přijímá pouze CZK. Jiná měna vrátí `400 CURRENCY_NOT_ALLOWED` ještě před dohledáním účtu, rezervací delegovaného limitu nebo SCA; `Idempotency-Key` zůstane použitelný pro platný pokus. Volající bez práva odepsat peníze dostane stejnou odpověď `403` bez ohledu na existenci účtu či delegace, takže odpověď jejich existenci neprozrazuje.
+
+**Delegované platby a rezervace limitu (#16000).** Platba zmocněnce nejprve rezervuje svou částku proti kumulativnímu limitu zmocnění v delegation-service. Při `openbank.edge.delegated-payment-bound-create.enabled=false` (výchozí) edge založí platbu běžnou domácí cestou a rezervaci potvrdí, jakmile ji rail přijme, takže platba později ZAMÍTNUTÁ nebo ZRUŠENÁ limit dál spotřebovává. Se zapnutým přepínačem edge založí platbu cestou domestic-payment vázanou na rezervaci, s vlastním `Idempotency-Key` rezervace, a nikdy ji nepotvrzuje: rezervaci vypořádá výsledek platby v delegation-service, takže zamítnutá platba limit vrátí. Odmítnuté navázání vrátí `409 PAYMENT_NOT_ACCEPTED`; edge rezervaci sám uvolní jen tehdy, když odmítnutí railu dokazuje, že nic nebylo navázáno, a rezervace není replay, jinak ji vypořádá delegation-service; rail, který ještě není připraven, se zkouší znovu (omezeně, podle `Retry-After`) a pak vrátí `503 PAYMENT_TEMPORARILY_UNAVAILABLE` s uvolněnou rezervací (opakujte s novým klíčem); ztracená odpověď railu je `503 PAYMENT_STATUS_UNKNOWN` s ponechanou rezervací (opakujte se stejným klíčem). Platby vlastníka se nemění. Přepínač zapněte až po nasazení konzumenta výsledků v delegation-service a vázané cesty railu.
+
+**Odvolané zmocnění při vázaném založení.** Když rail odmítne vázané založení delegované platby kódem `DELEGATION_AUTHORITY_WITHDRAWN` (zmocnění bylo po rezervaci odvoláno nebo pozastaveno), nic nebylo navázáno, a edge proto rezervaci limitu uvolní právě jednou, bez opakování; zákazník dostane neutrální `409 PAYMENT_NOT_ACCEPTED` bez jakýchkoli údajů o zmocnění. Rezervace, která je replay (`X-Idempotency-Replayed`), se neuvolňuje; vypořádá ji delegation-service.
 
 ### Začátek onboardingu (anonymně)
 
@@ -214,3 +220,32 @@ původní částku v CZK jako `amount`.
 `FOUND` obsahuje trvalé `paymentId` a aktuální `status`. Při `UNKNOWN` ponechte
 upozornění na neověřený stav a nezadávejte novou platbu. Dohledání nespotřebovává SCA
 a nevytváří platební příkaz.
+
+## Platební symboly (#16748)
+
+`variableSymbol` a `specificSymbol` musí mít 1-10 číslic ASCII a `constantSymbol` 1-4 (`CzechPaymentSymbol` z libs-domain; KS odpovídá sloupci v domestic-payment); prázdná hodnota znamená, že symbol chybí. Cokoli jiného je odmítnuto s 400 dřív, než požadavek pokračuje.
+
+## Schválení platebních návrhů z MCP v aplikaci (ADR-0383 D6)
+
+Připojený MCP klient může platbu pouze navrhnout; rozhoduje zákazník v aplikaci. Trasy: `GET /mcp-proposals`, `GET /mcp-proposals/{id}`, `POST /mcp-proposals/{id}/reject` a `POST /mcp-proposals/{id}/approve`. Odpovídají pouze vlastní aplikační session zákazníka (`azp` `openbank-app`, bez `act`); jinak 403. Návrhy se čtou z delegation-service podle strany z tokenu a výpadek úložiště je 503, nikdy ne „nenalezeno".
+
+`approve` přijímá `{ "payloadSha256" }` (64 hex znaků) a hlavičku `X-SCA-Challenge-Id`. Dříve, než se spotřebuje jakákoli výzva, edge přepočítá kanonický SHA-256 z uložené instrukce a odmítne s 409, pokud návrh není `PENDING` (nebo `APPROVED` bez platby), vypršel, je poškozený, má neplatný uložený hash nebo se dodaný hash liší. Debetní účet musí patřit zákazníkovi.
+
+SCA výzva musí být schvalovací a její dynamic linking musí pokrývat částku, měnu a příjemce plus `approvalRequestId` (`mcp-proposal:<id>`) a `payloadSha256`; žádná výjimka ze SCA neplatí. Pořadí: spotřebování výzvy, schválení v úložišti, poté vytvoření tuzemské nebo SEPA platby jako vlastní platby zákazníka sestavené pouze z uložené instrukce. `Idempotency-Key` platby je `mcp-proposal-<id>`, takže opakování po neúspěšné platbě (nutná nová SCA) platbu zopakuje, nikdy ji nezdvojí. Vytvořená platba se poté zapíše k návrhu jako provedená.
+
+Auditní události: `CUSTOMER_MCP_PROPOSAL_APPROVED` po schválení v úložišti, `CUSTOMER_MCP_PROPOSAL_EXECUTION_UNRECORDED`, když platba existuje, ale úložiště provedení nezaznamenalo (návrh zůstává `APPROVED` do odsouhlasení), a `CUSTOMER_MCP_PROPOSAL_REFUSED` pro odmítnuté schválení.
+
+## Nativní passkey pro MCP Connect V2
+
+Bankovní aplikace převezme jednorázovou žádost přes
+`POST /mcp/connect-requests-v2/native-handoff/claim`. Po potvrzení výběru účtů vrátí
+`POST /mcp/connect-requests-v2/{requestRef}/native-passkey/begin` krátkodobou výzvu WebAuthn.
+Odpovídající endpoint `/native-passkey/complete` zaznamená ověření u bankovní autority
+a vrátí stav 204. Samostatné schválení SCA zůstává povinné. Nativní Connect je ve výchozím
+nastavení vypnutý.
+
+Po zapnutí nativního Connect může zákazník ve vlastní nativní relaci zobrazit svá připojení
+pomocí `GET /mcp/connections` a odvolat konkrétní připojení přes
+`POST /mcp/connections/{connectionId}/revoke`. Edge odvodí identitu zákazníka z ověřené relace
+a Delegation ověří vlastnictví připojení. Úspěšné odvolání vrací 204. Připojení mimo rozsah
+zákazníka vrací 404. Při opakování požadavku zůstává klíčem idempotence stejné ID připojení.

@@ -19,8 +19,14 @@ cases=[('governance-reader',['openbank-libs/governance/agents.yaml'],'charter'),
  ('recipe-helper',['.github/scripts/service-ci-steps/build-test.sh'],'canary'),
  ('root-security-md',['SECURITY.md'],'empty'),
  ('root-readme',['README.md'],'readers:openbank-docs-truth-agent'),
- ('governance-rules',['openbank-libs/governance/rules.yaml'],'readers:openbank-authz-policy-auditor,openbank-docs-truth-agent,openbank-domestic-payment,openbank-flaky-test-hunter,openbank-libs-runtime,openbank-sca-service,openbank-sdd-service'),
+ # authz-policy-auditor dropped: its only governance/ reference is a @TempDir fixture checkout
+ # (PolicyScanAdapterTest mocks repoRoot() to the temp dir); its build copies prompts/ only.
+ ('governance-rules',['openbank-libs/governance/rules.yaml'],'readers:openbank-docs-truth-agent,openbank-domestic-payment,openbank-fetch-broker,openbank-flaky-test-hunter,openbank-libs-runtime,openbank-sca-service,openbank-sdd-service'),
  ('gitops-payments',['openbank-infra/gitops/components/payments/payments-services.yaml'],'readers:openbank-domestic-payment,openbank-mcp-service,openbank-sepa-instant,openbank-settlement-service'),
+ # A real admin-ui reader survives the NIO root-probe narrowing via its string-template read.
+ ('admin-ui-lion-quest',['openbank-admin-ui/public/lion-quest/embankment.json'],'readers:openbank-engagement-service,openbank-release-steward'),
+ ('admin-ui-unrelated',['openbank-admin-ui/src/app/page.tsx'],'readers:openbank-release-steward'),
+ ('opa-policy-unnamed',['openbank-infra/opa/policies/case_collaboration.rego'],'empty'),
  ('gitops-no-reader',['openbank-infra/gitops/components/analytics/cronjob-gate-health-puller.yaml'],'empty'),
  ('detekt-config',['config/detekt/detekt.yml'],'full')]
 # Tool-only config is inert (no Gradle/Dockerfile/JVM-test reader, measured 2026-11-09);
@@ -38,6 +44,14 @@ lend='openbank-libs-lending/src/test/kotlin/com/openbank/libs/lending/Amortizati
 cases += [('shared-lib-test-only', [lend], 'lending'), ('shared-lib-test-and-docs', [lend, 'docs/ROADMAP.md'], 'lending-docs')]
 cases += [('ownership-resource', ['openbank-pension-service/governance.yaml'], 'resource-copy'),
           ('ownership-resource-test-negative', ['openbank-pension-service/src/test/kotlin/Sample.kt'], 'resource-copy-negative')]
+cases += [
+    ('delegation-resource', ['openbank-delegation-service/src/main/resources/docs/mutation-testing.en.md'],
+     'readers:openbank-delegation-service'),
+    ('delegation-gauge', ['openbank-delegation-service/src/main/kotlin/a/NewOutboxDeadLetterGauge.kt'],
+     'readers:openbank-delegation-service,openbank-libs-runtime'),
+    ('referral-alert-rule', ['openbank-infra/gitops/components/referral/prometheus-rules-referral.yaml'],
+     'referral-alert-reader'),
+]
 results=[]
 with tempfile.TemporaryDirectory(prefix='ob-selector-') as tmp:
  t=Path(tmp);g=t/'git';g.write_text('#!/bin/bash\nif [ "$1" = diff ] && [[ " $* " == *" --name-only "* ]]; then printf "%s\\n" "$OB_TEST_FILES"; elif [ "$1" = fetch ]; then exit 0; elif [ "$1" = merge-base ]; then /usr/bin/git rev-parse HEAD; else /usr/bin/git "$@"; fi\n');g.chmod(0o755)
@@ -54,10 +68,11 @@ with tempfile.TemporaryDirectory(prefix='ob-selector-') as tmp:
    elif expected=='lending':assert selected=={'openbank-libs-lending'},(event,name,sorted(selected))
    elif expected=='lending-docs':assert 'openbank-libs-lending' in selected and selected!=allmods and not {m for m in selected if m.startswith('openbank-libs-')}-{'openbank-libs-lending'},(event,name,sorted(selected))
    elif expected=='charter':assert {'openbank-agent-service','openbank-mcp-service'} <= selected and selected!=allmods,(event,name,selected)
-   elif expected=='resource-copy':assert {'openbank-pension-service','openbank-agent-service','openbank-mcp-service','openbank-libs-runtime'} <= selected and selected!=allmods,(event,name,selected)
+   elif expected=='resource-copy':assert {'openbank-pension-service','openbank-agent-service','openbank-mcp-service'} <= selected and 'openbank-libs-runtime' not in selected and selected!=allmods,(event,name,selected)
    elif expected=='resource-copy-negative':assert 'openbank-pension-service' in selected and not {'openbank-agent-service','openbank-mcp-service'} & selected and selected!=allmods,(event,name,selected)
    elif expected=='account-scoped':assert 'openbank-account-service' in selected and selected!=allmods,(event,name,sorted(selected))
    elif expected=='vmeta':assert selected==(set() if event=='pull_request' else allmods),(event,name,sorted(selected))
+   elif expected=='referral-alert-reader':assert 'openbank-libs-runtime' in selected and selected!=allmods,(event,name,selected)
    elif expected=='canary':assert selected=={'openbank-libs'},(event,name,selected)
    elif expected.startswith('readers:'):assert selected==set(expected[8:].split(',')),(event,name,sorted(selected))
    else:assert 'openbank-account-service' in selected and 'openbank-libs-runtime' in selected and selected!=allmods,(event,name,selected)

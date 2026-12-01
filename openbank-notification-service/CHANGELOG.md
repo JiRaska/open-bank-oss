@@ -1,5 +1,33 @@
 # Changelog
 
+## [0.41.1](https://github.com/JiRaska/open-bank-oss/compare/notification-service-v0.41.0...notification-service-v0.41.1) (2026-11-30)
+
+
+### Bug Fixes
+
+* **notification-service:** link MCP payment drafts from the inbox ([#17642](https://github.com/JiRaska/open-bank-oss/issues/17642)) ([44229f3](https://github.com/JiRaska/open-bank-oss/commit/44229f38648d514767bf555b4cedce3d75596c6e))
+
+## [0.41.0](https://github.com/JiRaska/open-bank-oss/compare/notification-service-v0.40.4...notification-service-v0.41.0) (2026-11-29)
+
+
+### Features
+
+* **customer-edge:** share draft preparation and notify for in-app approval ([#17552](https://github.com/JiRaska/open-bank-oss/issues/17552)) ([059bad1](https://github.com/JiRaska/open-bank-oss/commit/059bad1d39807d3ce9696ca66cc77c5c51a76061))
+
+## [0.40.4](https://github.com/JiRaska/open-bank-oss/compare/notification-service-v0.40.3...notification-service-v0.40.4) (2026-11-28)
+
+
+### Bug Fixes
+
+* **notification:** render AI assistant connection approvals ([#17498](https://github.com/JiRaska/open-bank-oss/issues/17498)) ([e4b2d6e](https://github.com/JiRaska/open-bank-oss/commit/e4b2d6e4c614810d0fac74744c6238fa09af9afe))
+
+## [0.40.3](https://github.com/JiRaska/open-bank-oss/compare/notification-service-v0.40.2...notification-service-v0.40.3) (2026-11-16)
+
+
+### Bug Fixes
+
+* **lending,notification,pension-fund:** reload outbound mTLS client certificates ([#16415](https://github.com/JiRaska/open-bank-oss/issues/16415)) ([6ca4700](https://github.com/JiRaska/open-bank-oss/commit/6ca470012614bd5b0d4f5497352088d25655464a))
+
 ## [0.40.2](https://github.com/JiRaska/open-bank-oss/compare/notification-service-v0.40.1...notification-service-v0.40.2) (2026-11-12)
 
 

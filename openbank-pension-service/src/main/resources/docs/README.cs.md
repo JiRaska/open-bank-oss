@@ -92,8 +92,11 @@ Nejprve nasaďte Certificate a serverový listener. Před přepnutím klienta ov
 Certificate Ready, DNS SAN služby, důvěryhodný TLS handshake a síťové politiky pro
 port 8443. HTTP zachovejte během souběhu verzí; jeho odstranění vyžaduje samostatnou
 inventuru klientů a nasazení. Při chybě nového listeneru ponechte původní klientskou
-URL a vraťte přidanou serverovou konfiguraci. Tato fáze ověřuje identitu serveru,
-neposkytuje vzájemné TLS.
+URL a vraťte přidanou serverovou konfiguraci. Produkční listener 8443 vyžaduje
+důvěryhodný klientský certifikát; API navíc nezávisle ověřuje bearer token.
+Tax-reporting používá vlastní klientský certifikát a trust store interní CA.
+`ListenerAuthParityIT` lokálně ověřuje certifikát i bearer autentizaci na obou
+listenerech; neprokazuje připravenost certifikátů ani kompatibilitu klientů v clusteru.
 
 `ServerTlsIT` ověřuje načtení PEM, vyjednání TLS 1.3, odmítnutí nedůvěryhodného
 certifikátu a zachování HTTP s dočasnými testovacími klíči. Deklarace ani tento
@@ -152,3 +155,16 @@ Soubor `build.gradle.kts` této služby neuvádí závislosti, které sdílí ka
 ## Zasílání zpráv při lokálním vývoji
 
 Profil `%dev` nemá žádné přepsání konektorů. `smallrye-in-memory` je závislost jen pro testy, proto v dev zůstávají kanály na konektoru `smallrye-kafka` a broker spouští Quarkus Kafka Dev Services. Konektor v paměti používá jen profil `%test` (#13175).
+
+## Mutation testování
+
+Build používá pitest na doménový balíček této money-path služby. Spouští se pouze týdenním nebo
+ručním workflow `pitest.yml` jako advisory skóre (ADR-0063); není součástí `check` ani PR gate.
+Běhové chování, API ani výsledná runtime classpath se nemění.
+
+Glob `*` v PIT neprochází hranice package. `targetTests` proto explicitně uvádí doménové,
+aplikační a feature-oriented unit suity včetně onboardingu, údržby, státních příspěvků, financování,
+ocenění a reportingu. Tyto testy popisují doménové chování i tam, kde package odpovídá funkci spíše
+než mutované třídě. Quarkus, Pact, migrační a infrastrukturní suity zůstávají mimo PIT a nadále
+běží v běžném test gate. Lokální měření spustí `./gradlew :openbank-pension-service:pitest`;
+report zapíše do `openbank-pension-service/build/reports/pitest/`.

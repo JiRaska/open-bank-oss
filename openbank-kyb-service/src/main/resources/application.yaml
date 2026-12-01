@@ -275,10 +275,13 @@ openbank:
       # `openbank.sanctions.monitoring.enabled` (registration is answered 503 without it), the
       # route to sanctions-service that `screening.enabled` above also needs, and that switch
       # itself — a case approved with screening off carries nobody to register. Turn them on in
-      # that order. While this is off the service logs a warning at boot, calls nothing, opens no
-      # consumer for the findings topic, and keeps recording what it owes the registry, which is
-      # sent once it is on. Nothing is registered while it is off, so no finding for this service
-      # is produced; after an off/on cycle the consumer group resumes where it stopped.
+      # that order. While this is off the service logs a warning at boot, registers nothing, opens
+      # no consumer for the findings topic, and keeps recording what it owes the registry, which is
+      # sent once it is on. The one call it still makes is the withdrawal of a subject the registry
+      # already holds (a row delivered while it was on): ending the monitoring of a customer whose
+      # case ended is privacy-positive and cannot raise a finding (#16028). Nothing is registered
+      # while it is off, so no finding for this service is produced; after an off/on cycle the
+      # consumer group resumes where it stopped.
       enabled: ${OPENBANK_KYB_MONITORING_ENABLED:false}
       # A confirmed registration is sent again after this long. Lower it to re-assert the whole
       # book after the registry lost state, then restore it.
@@ -382,6 +385,24 @@ authz:
           every: "off"
 "%prod":
   quarkus:
+    http:
+      # Only an image with the required client-auth setting reads these certificate aliases.
+      # An older image can receive the GitOps config without opening a server-only TLS listener.
+      ssl:
+        client-auth: required
+        port: 8443
+        protocols: TLSv1.3
+        certificate:
+          files: ${KYB_INTERNAL_TLS_CERT_FILES:}
+          key-files: ${KYB_INTERNAL_TLS_KEY_FILES:}
+          trust-store-files: ${KYB_INTERNAL_TLS_TRUST_FILES:}
+      insecure-requests: enabled
+      auth:
+        permission:
+          bearer-only:
+            paths: /api/*
+            policy: permit
+            auth-mechanism: bearer
     # The sanctions-service rest-client uses a named TLS bucket over sanctions-service's
     # private-CA mTLS listener (8443, client auth REQUIRED), the same shape as every other new
     # east-west edge (#15723). Local/test fixtures speak plain HTTP, so this stays under %prod:
@@ -389,6 +410,8 @@ authz:
     # cluster. The certificate is transport authentication; the OIDC bearer stays the identity.
     tls:
       sanctions-authority:
+        # Re-read the client pair cert-manager rewrites before expiry (check-tls-certificate-reload.py).
+        reload-period: 1h
         key-store:
           pem:
             client:

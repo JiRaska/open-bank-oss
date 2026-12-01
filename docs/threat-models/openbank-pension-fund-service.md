@@ -58,6 +58,13 @@ contact data.
    `compliance-read-any` lets the shared service-account reach it. Proven by `opa test` (must-ALLOW/must-DENY) and by `opa eval`
    on the materialised bundle, including the sabotage run with the exclusion removed (the shared
    account is then admitted by `operator-read-any`).
+   Transport (#12468): NetworkPolicy in `pension-fund` admits the `tax-reporting` namespace,
+   derived from tax-reporting's `PENSION_FUND_SERVICE_URL`, which targets the private-CA TLS
+   listener (8443, TLSv1.3; the caller trusts only `openbank-ca` and verifies the hostname).
+   Disclosure: aggregate fund figures only, no holdings or participant data. Elevation: the
+   principal holds no other grant here — not holdings, orders or NAV writes. 8443 requires a
+   client certificate (tax-reporting presents `tax-reporting-internal-tls`); the certificate is
+   transport authentication only and the OIDC bearer still identifies the caller.
 6. The REST exception mappers (#12442 observability) now count optimistic-lock conflicts on the
    unit holding (`optimisticLockConflict("unit_holding")`) before answering 409. The boundary
    itself is unchanged: same status, same body, no new route or caller; the metric carries a
@@ -230,3 +237,7 @@ traffic rather than widening it.
 ## 2026-11-14 - tax-reporting-service caller wired in the deployed manifest (#16074)
 
 The network policy now admits the `tax-reporting` namespace, and tax-reporting-service's manifest names `PENSION_FUND_SERVICE_URL=https://pension-fund-service.pension-fund.svc:8443`. This is the period-end fund aggregate read already admitted for `service-account-openbank-tax-reporting` alone. It is now reachable in the deployed pod. Transport is the 8443 client-auth-required listener (see "Required client authentication on the parallel TLS listener"), with the server hostname verified. Residual risk: none new.
+
+## 2026-12-01 — Resource server pins the Keycloak token signature algorithm (#17700)
+
+**Spoofing.** Quarkus OIDC selects the verification key by `kid` and, unless told otherwise, accepts any algorithm that key supports. While a realm still publishes its RSA key, an RS256 token therefore keeps verifying after the realm default moves to ES256 — so a party able to forge RSA signatures could still mint a token this service accepts. The deployment now sets `QUARKUS_OIDC_TOKEN_SIGNATURE_ALGORITHM=ES256`, and the verifier refuses every token not signed with ES256. No new endpoint, caller, privilege, credential or event. **Availability:** a pinned verifier rejects RS256 tokens outright, so this is deployed only after both realms issue ES256 (verified by the cutover procedure in #17700). Rollback: unset the variable on the deployment.

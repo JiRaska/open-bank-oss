@@ -8,7 +8,7 @@ info:
   # payloadRef — all optional) on ApprovalResponse; no breaking change.
   # 1.13.0 -> 1.14.0 (#12165): additive governed notification templates and dispatch controls.
   # 1.14.0 -> 1.15.0 (#12216): additive keyset paging (beforeCreatedAt/beforeId, pageMode).
-  version: 1.15.0
+  version: 1.16.0
   description: Notification delivery management — query sent/pending notifications, manage push device tokens.
   license:
     name: Apache-2.0
@@ -611,6 +611,10 @@ components:
         template:
           type: string
           description: Template enum name the body was rendered from.
+        proposalId:
+          type: string
+          format: uuid
+          description: Target proposal exposed only for a party-scoped MCP payment draft with a stored proposal ID.
         templateRevision:
           type: integer
           format: int64
@@ -688,6 +692,10 @@ components:
         template:
           type: string
           description: Template enum name the body was rendered from.
+        proposalId:
+          type: string
+          format: uuid
+          description: Target proposal exposed only for a party-scoped MCP payment draft with a stored proposal ID.
         templateRevision:
           type: integer
           format: int64

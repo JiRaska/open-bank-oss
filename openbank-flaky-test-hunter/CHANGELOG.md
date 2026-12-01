@@ -1,5 +1,27 @@
 # Changelog
 
+## [0.16.2](https://github.com/JiRaska/open-bank-oss/compare/flaky-test-hunter-v0.16.1...flaky-test-hunter-v0.16.2) (2026-11-29)
+
+
+### Bug Fixes
+
+* **flaky-test-hunter:** retire qualification write target ([#17581](https://github.com/JiRaska/open-bank-oss/issues/17581)) ([ea77bc4](https://github.com/JiRaska/open-bank-oss/commit/ea77bc4e875a2d4bb333eb990ae01919dd535249))
+
+## [0.16.1](https://github.com/JiRaska/open-bank-oss/compare/flaky-test-hunter-v0.16.0...flaky-test-hunter-v0.16.1) (2026-11-29)
+
+
+### Bug Fixes
+
+* **flaky-test-hunter:** log failed GitHub request stages ([#17499](https://github.com/JiRaska/open-bank-oss/issues/17499)) ([fd3fc5d](https://github.com/JiRaska/open-bank-oss/commit/fd3fc5d5ae7f99f9b2cbe53e7234667654c11338))
+* **flaky-test-hunter:** persist AI audit through outbox ([#17509](https://github.com/JiRaska/open-bank-oss/issues/17509)) ([07edc1c](https://github.com/JiRaska/open-bank-oss/commit/07edc1c552d49b4e13b26b991728ee20be1be8a2))
+
+## [0.16.0](https://github.com/JiRaska/open-bank-oss/compare/flaky-test-hunter-v0.15.6...flaky-test-hunter-v0.16.0) (2026-11-14)
+
+
+### Features
+
+* **flaky-test-hunter:** target a seeded qualification branch for the phase-3 write proof ([#16131](https://github.com/JiRaska/open-bank-oss/issues/16131)) ([819a4a9](https://github.com/JiRaska/open-bank-oss/commit/819a4a91439a570435b52c47dbd28ed26d7174f5))
+
 ## [0.15.6](https://github.com/JiRaska/open-bank-oss/compare/flaky-test-hunter-v0.15.5...flaky-test-hunter-v0.15.6) (2026-11-11)
 
 

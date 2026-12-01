@@ -1,6 +1,6 @@
 # API
 
-The REST contract is formalised in [`openapi.yaml`](../openapi.yaml) (OpenAPI 3.1.0, `info.version: 1.0.0`). All endpoints live under `/api/v1/tpp-registry` — the URL major version (`v1`) corresponds to `openbank.api.version = "1"` (ADR-0048). Swagger UI is served at `/api/docs`.
+The REST contract is formalised in [`openapi.yaml`](../openapi.yaml) (OpenAPI 3.1.0, `info.version: 1.3.0`). All endpoints live under `/api/v1/tpp-registry` — the URL major version (`v1`) corresponds to `openbank.api.version = "1"` (ADR-0048). Swagger UI is served at `/api/docs`.
 
 > **Contract/code note:** `openapi.yaml` uses the `permission` query parameter with enum `[AIS, PIS, PIIS]` on `/check`, whereas the implemented `TppRegistryResource` reads a `role` query parameter mapped to the `TppRole` enum `[AISP, PISP, PIISP, ASPSP]`. Treat the code as the running behaviour; the OpenAPI naming is being reconciled. Likewise the OpenAPI `servers` block still shows a placeholder port (`8123`); the service actually binds **8108**.
 
@@ -23,7 +23,7 @@ Returns `200` with a `TppAuthorizationResult` when authorised, **`403`** with th
 
 ### `POST /api/v1/tpp-registry` — register
 
-Body: `RegisterTppRequest` (`tppId`, `name`, `permissions`/roles, `eidasCertFingerprint`, `countryCode`, `nca`). The implementation maps to `RegisterTppCommand` (`tppId`, `name`, `countryCode`, `nca`, `roles`, `qwacSubjectDn?`, `qsealSubjectDn?`). New entries are created `ACTIVE`. Duplicate `tppId` → `409 CONFLICT`. Returns `201` with the created `TppEntry`.
+Body: `RegisterTppRequest` (`tppId`, `name`, `permissions`/roles, `eidasCertFingerprint`, `countryCode`, `nca`). The implementation maps to `RegisterTppCommand` (`tppId`, `name`, `countryCode`, `nca`, `roles`, `qwacSubjectDn?`, `qsealSubjectDn?`). New entries are created `ACTIVE`. Duplicate `tppId` → `409` with legacy `error=CONFLICT`, typed `code=TPP_ALREADY_EXISTS`, and the established message `TPP <id> already registered`. Returns `201` with the created `TppEntry`.
 
 ### `GET /api/v1/tpp-registry` — list
 
@@ -31,7 +31,7 @@ Query params (all optional): `countryCode`, `role`, `status`, `limit` (default 5
 
 ### `POST /{tppId}/blacklist`
 
-Body: `{ "reason": "<text>" }` (defaults to "No reason provided" if absent). Sets status `BLACKLISTED`, records `blacklistedAt` and `blacklistReason`. Guarded by `@Authorize(action = "tppRegistry.blacklist", resource = "#tppId")` (OPA). Returns `200` with the updated `TppEntry`.
+Body: `{ "reason": "<text>" }` (defaults to "No reason provided" if absent). Sets status `BLACKLISTED`, records `blacklistedAt` and `blacklistReason`. Guarded by `@Authorize(action = "tppRegistry.blacklist", resource = "#tppId")` (OPA). Returns `200` with the updated `TppEntry`. A missing `tppId` returns `404` with legacy `error=NOT_FOUND`, typed `code=TPP_NOT_FOUND`, and `TPP <id> not found` in both `message` and `detail`.
 
 ### `POST /sync/eba` & `GET /sync/state`
 
@@ -49,18 +49,18 @@ A replay returns the cached status + body with header `X-Idempotency-Replayed: t
 
 ## Error model
 
-`ExceptionMappers` produce JSON bodies of the shape `{"error": "<CODE>", "message": "..."}`:
+`TppNotFoundException` and `TppAlreadyExistsException` use libs-runtime's `DomainExceptionMapper` (ADR-0326). Their responses preserve the legacy `error` and `message` members and add RFC 9457/`ApiError`-compatible members (`type`, `title`, `status`, `detail`, `instance`, `code`, `correlationId`, `retryable`, `traceId`, and `timestamp`). `message` and `detail` carry the same established caller-safe text; `retryable` is `false`.
 
-| Exception | HTTP | `error` |
-|---|---|---|
-| `TppNotFoundException` | 404 | `NOT_FOUND` |
-| `TppAlreadyExistsException` | 409 | `CONFLICT` |
-| `EbaSyncUnavailableException` | 503 | `SERVICE_UNAVAILABLE` |
-| `IllegalArgumentException` | 400 | canonical libs `ApiError` (traceId/code/status) — ADR-0049 D4 |
+| Exception | HTTP | Legacy `error` | Typed `code` |
+|---|---|---|---|
+| `TppNotFoundException` | 404 | `NOT_FOUND` | `TPP_NOT_FOUND` |
+| `TppAlreadyExistsException` | 409 | `CONFLICT` | `TPP_ALREADY_EXISTS` |
 
-The OpenAPI `ApiError` schema (`code`, `message`) documents the canonical libs error contract used for `404`/validation responses.
+The OpenAPI `TppRegistryError` schema documents the business 404 responses. Registration 409 uses `TppRegistrationConflict`: common `ApiError` members are required, a closed three-value `code` selects the variant, and OpenAPI 3.1 conditional constraints distinguish the business problem detail from the pure idempotency `ApiError`. Empty objects, unknown codes, and mixed non-null variants are invalid. Blacklist 409 remains `IdempotencyConflict`, and sync 409 remains `IdempotencyRequestInProgress`.
+
+`EbaSyncUnavailableException` deliberately retains its local `EbaSyncUnavailableMapper` and legacy 503 body (`error=SERVICE_UNAVAILABLE`, fixed message). `IllegalArgumentException` remains with the canonical libs mapper (ADR-0049 D4).
 
 ## Versioning
 
-- **API contract axis:** `openapi.yaml:info.version` (`1.0.0`); URL major `v1` == `openbank.api.version`. An API change classifies its own bump from the OpenAPI diff (`oasdiff`), independent of the release version (ADR-0048).
+- **API contract axis:** `openapi.yaml:info.version` (`1.3.0`); URL major `v1` == `openbank.api.version`. An API change classifies its own bump from the OpenAPI diff (`oasdiff`), independent of the release version (ADR-0048).
 - `X-API-Version` / `X-Service-Version` response headers and `/api/v1/info` are served by openbank-libs.

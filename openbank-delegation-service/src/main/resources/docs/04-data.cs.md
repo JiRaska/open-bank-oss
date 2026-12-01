@@ -70,3 +70,70 @@ záznam se počítá v `openbank_delegation_payment_outcome_events_total{outcome
 Konzument je vypnutý, dokud není `OPENBANK_DELEGATION_PAYMENT_OUTCOME_CONSUMER_ENABLED=true`;
 vypnutý kanál vůbec neexistuje. Pořadí zapnutí: tento konzument, potom vazba rezervace v platebním
 kanálu, potom edge přestane potvrzovat na odpověď 2xx.
+
+## Oprávnění pro klienty MCP (ADR-0383 D3)
+
+Grant rozlišuje zákazníka (výchozí typ u starších záznamů) a registrovaného asistenta. V seznamu
+i detailu oprávnění označuje `granteeType` druh příjemce. U asistenta obsahuje
+`granteeClientId` identifikátor registrovaného klienta OAuth. Pole `granteePartyId` u něj slouží
+ke zpětné kompatibilitě a obsahuje UUID odvozené z identifikátoru klienta. Pro zobrazení asistenta
+slouží registrovaný identifikátor. Otisk klíče a vazba na konkrétní spojení zůstávají uvnitř služby.
+
+OpenBank aktivuje oprávnění pro účty a operace, které zákazník schválí v aplikaci. Přímý klient
+je vázán na svůj klíč, hostovaný klient na schválené spojení. Mezi povolené operace patří čtení
+údajů o účtu a příprava návrhu platby. Platbu zákazník schvaluje zvlášť v bankovní aplikaci.
+
+Běžná nabídka a přijetí delegace slouží stranám banky. Publikování událostí o těchto delegacích
+vynechává granty pro asistenty, aby na ně odběratelé nepřenesli oprávnění určená zákazníkům.
+
+- **Vyhledání pro mcp-service:** `POST /api/v1/delegations/mcp-client/resolve` vrátí aktivní granty
+  `MCP_CLIENT` pro trojici (poskytovatel, ID klienta, otisk klíče DPoP). Volat ho smí jen vlastní
+  servisní účet mcp-service (OPA `delegation.mcp-client.resolve` + kontrola v kódu). Odpověď nese
+  jen ID grantu, typ a ID zdroje, oprávnění a `validTo`; prázdný seznam znamená odmítnutí.
+
+## Návrhy plateb z hostovaného MCP
+
+Ověřená služba MCP může pro aktivní hostované připojení uložit návrh pouze tehdy, pokud oprávnění pro daný účet zahrnuje návrhy plateb. Opakované požadavky znovu ověřují platnost oprávnění. Zákazník návrh kontroluje a podepisuje v bankovní aplikaci.
+
+U propojení ChatGPT a Claude provozovaných bankou lze při výběru účtů povolit návrhy plateb pouze tehdy, když OAuth žádost výslovně obsahuje oprávnění `mcp:payment:propose`. Pravidlo platí i pro žádosti vázané na klíč DPoP.
+
+### Rozhodnutí o návrzích plateb
+
+Od migrace V46 se původ zaznamená při prvním výběru účtů v aplikaci. Customer Edge ověří
+původ podle ADR-0331. Návrh platby ho převezme z vybraného účtu svázaného se stejným
+aktivním grantem a připojením. Opakování výběru zachová první klasifikaci. Hlavičky MCP
+ji nemohou změnit. U starších a nesvázaných záznamů zůstane původ neznámý a jejich stavy
+vykáže `openbank_mcp_customer_proposals_unclassified_total{stage}`. Ve stávající obálce událostí
+se syntetický příznak nastaví pouze u ověřeného syntetického původu.
+
+Po potvrzení transakce služba aktualizuje `openbank_mcp_customer_proposals_total` pro vznik
+návrhu, nalezenou duplicitu, odmítnutí kvůli limitu, schválení, zamítnutí zákazníkem nebo
+expiraci. Opakování stejného požadavku vrací uložený výsledek. Automatické ukončení souhlasu
+se do zákaznických zamítnutí nezapočítá. Čas do rozhodnutí měří
+`openbank_mcp_customer_proposal_decision_seconds`. Dokladem o průběhu zůstává řádek návrhu
+a jeho transakční outbox i při pádu procesu mezi potvrzením transakce a zápisem metriky.
+
+## Pevná platnost souhlasu pro čtení zůstatku
+
+Po výslovném zapnutí může vydavatel V2 aktivovat souhlas na 90 dní pro jeden ze dvou
+bankovních adaptérů. Aktivace dál vyžaduje potvrzené SCA a ověření vlastnictví účtů.
+Delegation požaduje vyhrazený rozsah v potvrzené žádosti, odpovídající klíč DPoP a výběr
+pouze s oprávněním číst zůstatky. Připojení i jeho oprávnění k účtům získají stejný
+pevný konec platnosti v jedné transakci. Vydavatel získá čas aktivace a konce platnosti
+v objektu `grantLifetime`. U odvolaného nebo vypršelého připojení nelze potvrdit aktivní
+rodinu tokenů. Příznak `DELEGATION_MCP_HOSTED_ABSOLUTE_LIFETIME_ENABLED` zůstává
+vypnutý do zavedení nezávislého bankovního vydavatele a obnovy pověření.
+
+## Aktivní souhlasy pro klientské MCP
+
+Delegation každou minutu počítá platné granty typu `MCP_CLIENT` a klientské aplikace,
+které je mají. Zahrnuje hostované klienty i připojení s DPoP. Když zákazník zpřístupní
+jedné aplikaci dva účty, jde o dva granty pro jednoho klienta. Každý grant musí být
+aktivní v době své platnosti a případné navázané připojení musí být stále platné.
+
+Metrika `openbank_delegation_mcp_active_grants{client}` vrací počty podle schválených
+krátkých identifikátorů v `openbank.delegation.mcp-metric-clients`. Ostatní identifikátory
+seskupuje pod `unlisted`. Metrika `openbank_delegation_mcp_connected_clients` počítá
+různé klientské aplikace v celé množině. Po úspěšném měření může Admin UI zobrazit
+nulu. Pokud měření `mcp-grant-projection` chybí nebo je zastaralé, obě hodnoty jsou
+nedostupné.

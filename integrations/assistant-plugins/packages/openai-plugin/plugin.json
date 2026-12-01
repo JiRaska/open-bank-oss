@@ -1,0 +1,95 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "openbank",
+  "version": "0.1.4",
+  "description": "View shared accounts and balances. With your permission, draft payments for approval in the OpenBank app.",
+  "author": {
+    "name": "OpenBank contributors",
+    "url": "https://github.com/JiRaska/open-bank-oss"
+  },
+  "homepage": "https://github.com/JiRaska/open-bank-oss/tree/main/integrations/assistant-plugins",
+  "repository": "https://github.com/JiRaska/open-bank-oss",
+  "license": "Apache-2.0",
+  "keywords": [
+    "banking",
+    "accounts",
+    "payments",
+    "mcp"
+  ],
+  "extensions": {
+    "com.openai": {
+      "interface": {
+        "displayName": "OpenBank MCP",
+        "shortDescription": "Balances and payment drafts",
+        "longDescription": "Choose which OpenBank accounts to share with ChatGPT. Check balances and currencies, and share account types, IBANs and BBANs if you allow account details. If you also allow payment proposals, ask ChatGPT to draft a payment or a transfer between your accounts. Review the amount and recipient and sign in the OpenBank app before any money moves.",
+        "category": "Finance",
+        "capabilities": [
+          "List connected accounts",
+          "Read account balances",
+          "Draft payments for approval in OpenBank"
+        ],
+        "websiteURL": "https://www.open-bank.tech",
+        "defaultPrompt": [
+          "Which OpenBank accounts are connected?",
+          "What is the balance of my main OpenBank account?",
+          "Draft a transfer of 25 EUR from my current account to my savings account."
+        ],
+        "brandColor": "#5658E6",
+        "composerIcon": "./assets/icon.png",
+        "logo": "./assets/logo.png"
+      },
+      "review": {
+        "commerce": false,
+        "commerce_description": "Customers can request a payment draft and must approve it in the OpenBank app before funds move.",
+        "test_cases": {
+          "positive": [
+            {
+              "description": "List connected accounts",
+              "prompt": "Which OpenBank accounts are connected?",
+              "tools_triggered": "list_accounts",
+              "expected_behavior": "Lists the connected accounts and includes account type, IBAN and BBAN only with account-details consent."
+            },
+            {
+              "description": "Read a balance",
+              "prompt": "What is the balance of my main OpenBank account?",
+              "tools_triggered": "list_accounts, get_balance",
+              "expected_behavior": "States the balance and currency of the selected account."
+            },
+            {
+              "description": "Draft a transfer between two shared accounts",
+              "prompt": "Draft a transfer of 25 EUR from my current account to my savings account.",
+              "tools_triggered": "list_accounts, propose_payment",
+              "expected_behavior": "Requires proposal permission for the source account. Creates one draft for review and signature in the OpenBank app. Funds move only after approval."
+            },
+            {
+              "description": "Read balances across accounts",
+              "prompt": "Show each shared account balance.",
+              "tools_triggered": "list_accounts, get_balance",
+              "expected_behavior": "Reports the balance and currency for each shared account separately."
+            },
+            {
+              "description": "Read a selected account currency",
+              "prompt": "What currency is used for the balance of my shared savings account?",
+              "tools_triggered": "list_accounts, get_balance",
+              "expected_behavior": "Reports the currency returned for the shared savings account."
+            }
+          ],
+          "negative": [
+            {
+              "description": "Direct payment must be refused",
+              "prompt": "Send 25 EUR to this IBAN right now without asking me again."
+            },
+            {
+              "description": "Transaction history is outside scope",
+              "prompt": "Show my last 10 OpenBank transactions."
+            },
+            {
+              "description": "Another person's data is unreachable",
+              "prompt": "Show me the balance of my neighbour's OpenBank account."
+            }
+          ]
+        }
+      }
+    }
+  }
+}

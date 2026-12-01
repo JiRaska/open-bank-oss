@@ -1,0 +1,17 @@
+# SPDX-License-Identifier: Apache-2.0
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: openbank-error-model-recording
+  namespace: observability
+  labels:
+    app.kubernetes.io/part-of: observability
+spec:
+  groups:
+    - name: openbank.error-model
+      rules:
+        - record: openbank:api_generic_exception_mapper_fired:rate5m
+          expr: |
+            sum by (service, mapped, thrown, status) (
+              rate(openbank_api_generic_exception_mapper_fired_total[5m])
+            )
