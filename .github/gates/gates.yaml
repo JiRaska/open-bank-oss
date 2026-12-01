@@ -1860,11 +1860,12 @@ gates:
     group: gitops
     mode: enforced
     rationale: >-
-      Measured 2026-12-01: 70 inbound quarkus.oidc blocks, 61 with a secret, 3 with no client-id
-      (out of scope), 6 with a client-id and no secret. One of the six (campaign) was failing live
-      with 401 invalid_client; the rest had logged no introspection in 7 days. Decidable from the
-      YAML plus the service's gitops env, so no false positives on correct code; the five
-      remaining offenders are baselined and a new one fails.
+      Measured 2026-12-01 over every application[-profile].y(a)ml, flattened (nested, dotted and
+      "%profile" forms) and including named tenants: 70 services with inbound OIDC config, 7 with
+      a client-id block and no secret. One (campaign) was failing live with 401 invalid_client;
+      none of the others logged an introspection call in 7 days. Engagement is fixed with the
+      gate; the other six are baselined. Fail-closed: an unparseable file, an unparsed OIDC
+      shape, an empty walk and a stale baseline entry are all errors.
     review_after: '2027-06-01'
     min_subjects: 35   # 70 measured 2026-12-01; half
     budget_seconds: 30
