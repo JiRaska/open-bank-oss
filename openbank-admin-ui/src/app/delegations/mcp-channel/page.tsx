@@ -16,6 +16,7 @@ import { useLanguage } from '@/lib/i18n/LanguageContext'
 import { PageHeader } from '@/components/ui/PageHeader'
 import { DataUnavailable } from '@/components/feedback/DataUnavailable'
 import { McpChannelHealth, isMcpChannelPayload, type McpChannelPayload } from '@/components/delegations/McpChannelHealth'
+import { McpReadVerification } from '@/components/delegations/McpReadVerification'
 
 export default function McpChannelPage() {
   const { t, language } = useLanguage()
@@ -78,6 +79,7 @@ export default function McpChannelPage() {
           </div>
         </dl>
       </section>
+      {hasPermission('delegations:view') && <McpReadVerification />}
       {hasPermission('mcp-native-passkey-age-exception:manage') && <McpPasskeyAgeException />}
       {failed || data?.state === 'unavailable' ? (
         <DataUnavailable kind="unreachable" service="Prometheus" lang={language} />

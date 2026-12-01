@@ -103,6 +103,22 @@ Ověřená služba MCP může pro aktivní hostované připojení uložit návrh
 
 U propojení ChatGPT a Claude provozovaných bankou lze při výběru účtů povolit návrhy plateb pouze tehdy, když OAuth žádost výslovně obsahuje oprávnění `mcp:payment:propose`. Pravidlo platí i pro žádosti vázané na klíč DPoP.
 
+### Rozhodnutí o návrzích plateb
+
+Od migrace V46 se původ zaznamená při prvním výběru účtů v aplikaci. Customer Edge ověří
+původ podle ADR-0331. Návrh platby ho převezme z vybraného účtu svázaného se stejným
+aktivním grantem a připojením. Opakování výběru zachová první klasifikaci. Hlavičky MCP
+ji nemohou změnit. U starších a nesvázaných záznamů zůstane původ neznámý a jejich stavy
+vykáže `openbank_mcp_customer_proposals_unclassified_total{stage}`. Ve stávající obálce událostí
+se syntetický příznak nastaví pouze u ověřeného syntetického původu.
+
+Po potvrzení transakce služba aktualizuje `openbank_mcp_customer_proposals_total` pro vznik
+návrhu, nalezenou duplicitu, odmítnutí kvůli limitu, schválení, zamítnutí zákazníkem nebo
+expiraci. Opakování stejného požadavku vrací uložený výsledek. Automatické ukončení souhlasu
+se do zákaznických zamítnutí nezapočítá. Čas do rozhodnutí měří
+`openbank_mcp_customer_proposal_decision_seconds`. Dokladem o průběhu zůstává řádek návrhu
+a jeho transakční outbox i při pádu procesu mezi potvrzením transakce a zápisem metriky.
+
 ## Pevná platnost souhlasu pro čtení zůstatku
 
 Po výslovném zapnutí může vydavatel V2 aktivovat souhlas na 90 dní pro jeden ze dvou
