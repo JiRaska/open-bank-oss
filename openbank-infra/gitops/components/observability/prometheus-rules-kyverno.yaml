@@ -60,7 +60,9 @@ spec:
               CANNOT start and will stay down until the policy passes or is relaxed — already-running
               pods are NOT re-admitted, so this may be silent until a pod reschedules. Find the policy
               with the KyvernoEnforcePolicyBlocking alert, or:
-              kubectl -n {{ $labels.resource_namespace }} describe <kind> / kubectl logs -n kyverno -l app.kubernetes.io/component=admission-controller
+              kubectl -n {{ $labels.resource_namespace }} describe <kind> / kubectl logs -n kyverno -l app.kubernetes.io/component=admission-controller.
+              Resolution is delayed: the alert keeps firing for 30m after the last denial
+              (keep_firing_for), so a fix shows as resolved up to 30m later.
         # Same event, attributed to the policy + rule that did the blocking. Split from
         # the alert above because kyverno_admission_requests_total carries no policy_name
         # (the webhook handler does not know which policy denied) and

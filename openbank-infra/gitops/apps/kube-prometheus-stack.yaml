@@ -125,14 +125,15 @@ spec:
               # a second, unrelated fault in a namespace whose app is already Degraded is muted
               # too, which is why the source is only the ArgoCD health/sync alerts (for: 1h, so
               # the symptoms still notify during the first hour).
-              # Targets are an EXACT symptom list (anchored alternation, no wildcard): any other
-              # alert in the namespace, every other critical included, is never muted. The only
-              # critical target is KyvernoAdmissionDenied — the admission denial IS why the app is
-              # Degraded. Proven with amtool against a running Alertmanager (PR #17784): target
-              # inhibited in the same namespace, not in another namespace, and an unrelated
-              # critical in the same namespace not inhibited.
+              # Targets are an EXACT symptom list (anchored alternation, no wildcard) of two
+              # warning-level symptoms; nothing else in the namespace is ever muted. No critical
+              # is a target: KyvernoAdmissionDenied deliberately stays out, because a standing
+              # Degraded app (fetch-broker sat ~9 days) would otherwise mute every real policy
+              # violation in its namespace. Proven with amtool against a running Alertmanager
+              # (PR #17784): targets inhibited in the same namespace, not in another one, and
+              # KyvernoAdmissionDenied / an unrelated critical in the same namespace not inhibited.
               - source_matchers: ['alertname =~ "ArgoCDAppDegraded|ArgoCDAppOutOfSyncNotHealing"']
-                target_matchers: ['alertname =~ "ExpectedWorkloadAbsent|ExternalSecretNotReady|KyvernoAdmissionDenied"']
+                target_matchers: ['alertname =~ "ExpectedWorkloadAbsent|ExternalSecretNotReady"']
                 equal: ['namespace']
             route:
               receiver: 'null'
