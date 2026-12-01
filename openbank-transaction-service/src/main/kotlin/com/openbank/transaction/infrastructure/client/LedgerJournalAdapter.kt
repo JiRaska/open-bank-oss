@@ -46,6 +46,7 @@ class LedgerJournalAdapter(@RestClient private val ledgerClient: LedgerRestClien
             entryDate = LocalDate.parse(entry.entryDate),
             valueDate = LocalDate.parse(entry.valueDate),
             lines = entry.lines.map { LedgerJournalLineView(it.subAccountId, it.side, it.amount, it.currencyCode) },
+            originSubmitter = entry.origin?.submitter?.takeIf { it.isNotBlank() },
         )
     }
 

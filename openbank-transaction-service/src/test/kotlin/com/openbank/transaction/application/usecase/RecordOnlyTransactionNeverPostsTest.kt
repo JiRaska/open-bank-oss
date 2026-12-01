@@ -55,6 +55,7 @@ class RecordOnlyTransactionNeverPostsTest {
         eventPublisher = Payloads,
         metrics = MicrometerRecordOnlyMetrics(SimpleMeterRegistry()),
         clock = Clock.fixed(Instant.parse("2026-12-01T08:00:00Z"), ZoneOffset.UTC),
+        policy = { false },
     )
 
     private fun command(amount: String) = RecordOnlyTransactionCommand(

@@ -48,7 +48,7 @@ class RecordOnlyTransactionServiceTest {
     private val repo = FakeRepo()
     private val ledger = FakeLedger()
     private val metrics = FakeMetrics()
-    private val service = RecordOnlyTransactionService(repo, ledger, FakePublisher(), metrics, clock)
+    private val service = RecordOnlyTransactionService(repo, ledger, FakePublisher(), metrics, clock, { false })
 
     private fun command(
         producer: RecordOnlyProducer = RecordOnlyProducer.INTEREST,
@@ -81,6 +81,8 @@ class RecordOnlyTransactionServiceTest {
         status = status,
         entryDate = entryDate,
         valueDate = entryDate,
+        // The producer's own ledger origin: these tests are about everything except ownership.
+        originSubmitter = "service-account-openbank-interest",
         lines = listOf(
             LedgerJournalLineView(null, "DEBIT", BigDecimal(lineAmount), lineCurrency),
             LedgerJournalLineView(subAccount, lineSide, BigDecimal(lineAmount), lineCurrency),

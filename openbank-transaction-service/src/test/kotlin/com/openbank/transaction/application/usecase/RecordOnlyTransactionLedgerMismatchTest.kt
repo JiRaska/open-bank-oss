@@ -55,6 +55,7 @@ class RecordOnlyTransactionLedgerMismatchTest {
             eventPublisher = Payloads,
             metrics = MicrometerRecordOnlyMetrics(registry),
             clock = Clock.fixed(Instant.parse("2026-12-01T08:00:00Z"), ZoneOffset.UTC),
+            policy = { false },
         )
         fun mismatches() = registry.get(MicrometerRecordOnlyMetrics.METRIC)
             .tag("producer", "interest").tag("reason", "ledger_mismatch").counter().count()

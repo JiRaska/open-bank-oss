@@ -31,7 +31,11 @@ journal's `transactionId`.
   reversal; settlement `TRANSFER`, the existing account-to-account type for its payer/payee
   pocket legs; anything else is 422 `RECORD_ONLY_TYPE_NOT_ALLOWED`),
   `description` (customer-facing, from the producer).
-- Verified: journal `POSTED`, same `transactionId`, a line with that `subAccountId`, `side`,
+- Verified: journal `POSTED`, posted by this producer (ledger API 1.36.0 `origin.submitter` must be
+  `service-account-openbank-<producer>`; another submitter is always 422 `RECORD_ONLY_JOURNAL_NOT_OWNED`;
+  no origin is accepted and counted as `journal_origin_missing` while
+  `openbank.transaction.record-only.require-journal-origin` is false (default), and is 422 once it is true),
+  same `transactionId`, a line with that `subAccountId`, `side`,
   `amount` and `currencyCode`. Booking and value date are the journal's.
 - Idempotency key is the composite (producer, `transactionId`) — `record-only:<producer>:<id>` — and
   the id is additionally claimed across producers (V26 `record_only_transaction_ids`). A `producer`

@@ -20,6 +20,7 @@ enum class RecordOnlyProducer(
     /** The only transaction types this producer may record (security review, ADR-0392). */
     val allowedTypes: Set<TransactionType>,
 ) {
+
     /** Capitalization journals. */
     INTEREST("interest", "openbank-interest", setOf(TransactionType.INTEREST)),
 
@@ -34,6 +35,9 @@ enum class RecordOnlyProducer(
      */
     SETTLEMENT("settlement", "openbank-settlement", setOf(TransactionType.TRANSFER)),
     ;
+
+    /** The principal the ledger stamps as a journal's `origin.submitter` when this producer posts it. */
+    val ledgerSubmitter: String get() = "service-account-$clientId"
 
     companion object {
         fun ofClientId(clientId: String?): RecordOnlyProducer? = entries.firstOrNull { it.clientId == clientId }
@@ -65,6 +69,15 @@ enum class RecordOnlyFailureReason(
 
     /** The transactionId is already recorded by ANOTHER producer. Terminal. */
     PRODUCER_CONFLICT("producer_conflict", ErrorCategory.CONFLICT, "The transaction id belongs to another producer"),
+
+    /** The journal's ledger origin names another poster (or none, once origin is required). Terminal. */
+    JOURNAL_NOT_OWNED("journal_not_owned", ErrorCategory.RULE_VIOLATION, "The journal was not posted by this producer"),
+
+    /**
+     * NOT a refusal: the journal carries no origin and origin is not yet required, so the record is
+     * accepted and only counted. Never thrown; its category is nominal.
+     */
+    JOURNAL_ORIGIN_MISSING("journal_origin_missing", ErrorCategory.RULE_VIOLATION, "The journal carries no origin"),
 
     /** The producer asked for a transaction type it is not allowed to record. Terminal. */
     TYPE_NOT_ALLOWED(

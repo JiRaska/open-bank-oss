@@ -117,7 +117,7 @@ class RecordOnlyTransactionContractTest {
             val r = mapper.toResponse(RecordOnlyRejectedException(reason, "x"))
             val expected = when {
                 reason.retryable -> 503
-                reason in setOf(RecordOnlyFailureReason.LEDGER_MISMATCH, RecordOnlyFailureReason.TYPE_NOT_ALLOWED) ->
+                reason.category == com.openbank.libs.domain.error.ErrorCategory.RULE_VIOLATION ->
                     422
                 else -> 409
             }

@@ -376,7 +376,9 @@ paths:
         already posted, and posts nothing. Reserved for the named producer machine identities
         (interest, billing, settlement; OPA action `transaction.record`); the producer is derived from the
         verified client id, never from the body. The journal is read back from ledger-service
-        (`GET /api/v1/journals/{journalId}`) and must be POSTED, carry the same `transactionId`,
+        (`GET /api/v1/journals/{journalId}`) and must be POSTED, posted by this producer (ledger
+        `origin.submitter`; a journal with no origin is accepted and counted until
+        `openbank.transaction.record-only.require-journal-origin` is true), carry the same `transactionId`,
         and have a line whose `subAccountId`, `side`, `amount` and `currencyCode` equal the
         request. Booking and value date are taken from the journal. Idempotent on the composite
         (producer, `transactionId`), the producer being the authenticated machine identity (a
@@ -418,7 +420,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/RecordOnlyRefusal'
         '422':
-          description: The journal contradicts the request, or the producer may not record this type (terminal)
+          description: The journal contradicts the request, was not posted by this producer, or the producer may not record this type (terminal)
           content:
             application/json:
               schema:
@@ -1139,7 +1141,7 @@ components:
       properties:
         code:
           type: string
-          enum: [RECORD_ONLY_JOURNAL_NOT_FOUND, RECORD_ONLY_JOURNAL_NOT_POSTED, RECORD_ONLY_LEDGER_UNAVAILABLE, RECORD_ONLY_LEDGER_MISMATCH, RECORD_ONLY_PRODUCER_CONFLICT, RECORD_ONLY_FACT_MISMATCH, RECORD_ONLY_TYPE_NOT_ALLOWED]
+          enum: [RECORD_ONLY_JOURNAL_NOT_FOUND, RECORD_ONLY_JOURNAL_NOT_POSTED, RECORD_ONLY_LEDGER_UNAVAILABLE, RECORD_ONLY_LEDGER_MISMATCH, RECORD_ONLY_PRODUCER_CONFLICT, RECORD_ONLY_FACT_MISMATCH, RECORD_ONLY_TYPE_NOT_ALLOWED, RECORD_ONLY_JOURNAL_NOT_OWNED]
         status:
           type: integer
         retryable:

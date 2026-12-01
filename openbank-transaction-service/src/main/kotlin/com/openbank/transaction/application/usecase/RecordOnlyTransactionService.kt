@@ -17,6 +17,7 @@ import com.openbank.transaction.application.port.out.LedgerJournalPort
 import com.openbank.transaction.application.port.out.LedgerJournalUnavailableException
 import com.openbank.transaction.application.port.out.LedgerJournalView
 import com.openbank.transaction.application.port.out.RecordOnlyMetricsPort
+import com.openbank.transaction.application.port.out.RecordOnlyPolicy
 import com.openbank.transaction.application.port.out.TransactionEventPublisher
 import com.openbank.transaction.application.port.out.TransactionRepository
 import com.openbank.transaction.domain.model.RecordOnlyFailureReason
@@ -54,6 +55,7 @@ class RecordOnlyTransactionService(
     private val eventPublisher: TransactionEventPublisher,
     private val metrics: RecordOnlyMetricsPort,
     private val clock: Clock,
+    private val policy: RecordOnlyPolicy,
 ) : RecordOnlyTransactionUseCase {
 
     companion object {
@@ -168,6 +170,25 @@ class RecordOnlyTransactionService(
         }
         if (!pocketLine) {
             reject(command, RecordOnlyFailureReason.LEDGER_MISMATCH, "journal has no matching customer-pocket line")
+        }
+        // Last: only a journal that otherwise matches is counted as journal_origin_missing.
+        verifyOrigin(journal, command)
+    }
+
+    /**
+     * ADR-0392: the journal must have been posted by THIS producer. A present origin naming anyone
+     * else is refused always. A missing origin is refused only once origin is required; until then
+     * it is accepted and counted, so the rollout is visible on `journal_origin_missing`.
+     */
+    private fun verifyOrigin(journal: LedgerJournalView, command: RecordOnlyTransactionCommand) {
+        val submitter = journal.originSubmitter
+        when {
+            submitter == command.producer.ledgerSubmitter -> Unit
+            submitter != null ->
+                reject(command, RecordOnlyFailureReason.JOURNAL_NOT_OWNED, "journal was posted by $submitter")
+            policy.requireJournalOrigin() ->
+                reject(command, RecordOnlyFailureReason.JOURNAL_NOT_OWNED, "journal carries no origin")
+            else -> metrics.failure(command.producer, RecordOnlyFailureReason.JOURNAL_ORIGIN_MISSING)
         }
     }
 

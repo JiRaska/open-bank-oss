@@ -4,7 +4,7 @@
 # Signal: openbank_record_only_failures_total{producer,reason}, a counter with closed label sets
 # (producer in {interest, billing, settlement}; reason in {journal_not_found, journal_not_posted,
 # ledger_unavailable, ledger_mismatch, producer_conflict, fact_mismatch,
-# type_not_allowed}). Every series is
+# type_not_allowed, journal_not_owned, journal_origin_missing}). Every series is
 # registered at 0 when the pod boots, so `increase()` sees the FIRST failure as well; a series born
 # at 1 would be invisible to it.
 #
@@ -30,7 +30,7 @@ spec:
         - alert: RecordOnlyTransactionTerminalFailure
           expr: |
             sum by (producer, reason) (
-              increase(openbank_record_only_failures_total{reason=~"ledger_mismatch|producer_conflict|fact_mismatch|type_not_allowed"}[15m])
+              increase(openbank_record_only_failures_total{reason=~"ledger_mismatch|producer_conflict|fact_mismatch|type_not_allowed|journal_not_owned"}[15m])
             ) > 0
           labels:
             severity: critical
@@ -61,4 +61,24 @@ spec:
               For 30 minutes {{ $labels.producer }} record-only calls have been refused as retryable
               ({{ $labels.reason }}). The producer's outbox is retrying; if ledger-service cannot
               serve the journal it will dead-letter after its capped attempts.
+            runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/svc-transaction.md"
+        - alert: RecordOnlyJournalOriginMissing
+          # Not a refusal: the record was accepted because origin is not yet required. Expected to
+          # fire until interest, billing and settlement all send `origin` when posting (#17822,
+          # #17823, #17837); it is the signal that says when the require-journal-origin flag can flip.
+          expr: |
+            sum by (producer) (
+              increase(openbank_record_only_failures_total{reason="journal_origin_missing"}[1h])
+            ) > 0
+          for: 1h
+          labels:
+            severity: warning
+            service: transaction
+          annotations:
+            subject_period: continuous
+            summary: "{{ $labels.producer }} records journals that carry no ledger origin"
+            description: >-
+              transaction-service accepted {{ $labels.producer }} record-only calls for journals with
+              no `origin.submitter`, so it could not confirm the producer posted them. Once every
+              producer sends origin, set openbank.transaction.record-only.require-journal-origin=true.
             runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/svc-transaction.md"

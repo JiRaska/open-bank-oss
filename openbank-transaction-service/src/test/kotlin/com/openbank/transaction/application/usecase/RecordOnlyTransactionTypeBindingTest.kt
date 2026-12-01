@@ -62,6 +62,7 @@ class RecordOnlyTransactionTypeBindingTest {
         eventPublisher = Payloads,
         metrics = MicrometerRecordOnlyMetrics(registry),
         clock = Clock.fixed(Instant.parse("2026-12-01T08:00:00Z"), ZoneOffset.UTC),
+        policy = { false },
     )
 
     private fun command(producer: RecordOnlyProducer, type: TransactionType, txId: UUID) = RecordOnlyTransactionCommand(

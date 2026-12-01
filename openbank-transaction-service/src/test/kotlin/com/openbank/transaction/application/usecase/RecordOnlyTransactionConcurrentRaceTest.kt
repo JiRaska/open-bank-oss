@@ -65,6 +65,7 @@ class RecordOnlyTransactionConcurrentRaceTest {
         eventPublisher = Payloads,
         metrics = MicrometerRecordOnlyMetrics(SimpleMeterRegistry()),
         clock = Clock.fixed(Instant.parse("2026-12-01T08:00:00Z"), ZoneOffset.UTC),
+        policy = { false },
     )
 
     @ParameterizedTest(name = "losing on {0}")

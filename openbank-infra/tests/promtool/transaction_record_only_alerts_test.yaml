@@ -79,3 +79,46 @@ tests:
       - eval_time: 15m
         alertname: RecordOnlyTransactionRetrying
         exp_alerts: []
+
+  - interval: 1m
+    name: "journal_origin_missing persisting an hour fires the origin warning"
+    input_series:
+      - series: 'openbank_record_only_failures_total{producer="settlement", reason="journal_origin_missing", pod="tx-a"}'
+        values: "0+1x180"
+    alert_rule_test:
+      - eval_time: 150m
+        alertname: RecordOnlyJournalOriginMissing
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              service: transaction
+              producer: settlement
+            exp_annotations:
+              subject_period: continuous
+              summary: "settlement records journals that carry no ledger origin"
+              description: "transaction-service accepted settlement record-only calls for journals with no `origin.submitter`, so it could not confirm the producer posted them. Once every producer sends origin, set openbank.transaction.record-only.require-journal-origin=true."
+              runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/svc-transaction.md"
+
+  - interval: 1m
+    name: "journal_not_owned fires the terminal alert, origin_missing does not"
+    input_series:
+      - series: 'openbank_record_only_failures_total{producer="billing", reason="journal_not_owned", pod="tx-a"}'
+        values: "0 0 1 1 1 1"
+      - series: 'openbank_record_only_failures_total{producer="interest", reason="journal_origin_missing", pod="tx-a"}'
+        values: "0 0 1 2 3 4"
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: RecordOnlyTransactionTerminalFailure
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              service: transaction
+              producer: billing
+              reason: journal_not_owned
+            exp_annotations:
+              subject_period: continuous
+              for_zero_reason: "each increase is one terminal refusal that will never retry; a for: would only delay a page about an unrecorded posting"
+              summary: "A record-only transaction was refused for good (billing, journal_not_owned)"
+              description: "transaction-service refused a billing record-only call with journal_not_owned. The journal is posted in the ledger and its customer will get no statement entry for it; the producer has dead-lettered the command. Compare the dead-lettered command with GET /api/v1/journals/{journalId} in ledger-service."
+              runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/svc-transaction.md"
+
