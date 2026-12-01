@@ -56,11 +56,16 @@ posts a customer-pocket journal itself to call it.
    This is the same id the postings-without-transaction check (#17819) matches on. Historical
    journals keep their existing ids (backfill only, item 9).
 3. **Ledger-verified by journal id.** The producer sends both `journalId` (from its posting
-   receipt) and `transactionId`. transaction-service reads `GET /api/v1/journals/{journalId}` —
-   the existing ledger route; ledger has no general read by `transactionId`, only a synthetic one —
-   and requires that the journal's `transactionId` equals the one sent and that its
-   customer-pocket line matches account, currency, amount and direction. A record-only call can
-   therefore never create a transaction for money that did not move.
+   receipt) and `transactionId`. transaction-service reads `GET /api/v1/journals/{journalId}`
+   (`getJournal`). Ledger also offers `GET /api/v1/journals/transaction/{transactionId}`
+   (`getJournalsByTransaction`), but it returns an array — a transaction can own several entries,
+   reversals included — so the single-entry read is chosen: it names exactly one unambiguous
+   entry, and the `transactionId` is then matched on it. The checks: the entry's
+   `transactionId` (an entry-level field of `JournalEntryResponse`, not per line) equals the one
+   sent; and the entry has a line whose `subAccountId` is the customer pocket, whose `side` is the
+   direction sent, and whose `amount` in `currencyCode` (not `baseAmount`) equals the amount and
+   currency sent. A record-only call can therefore never create a transaction for money that did
+   not move.
 3a. **Failure semantics, no infinite retry.** Ledger `404` or `5xx` (journal not yet visible, or
    ledger unavailable) is retryable: the producer's outbox retries with exponential backoff up to
    a capped attempt count, then dead-letters. A **mismatch** (journal found, facts differ) or a
@@ -154,7 +159,7 @@ git grep -lE '(class|interface) RecordOnlyTransactionClient\b' -- \
 grep -n 'pocket-posting-record-only' .github/gates/gates.yaml
 ```
 
-4. Runtime, run no earlier than 36 h after the later of the interest and billing deployments
+4. **Runtime** (step 4 of the check), run no earlier than 36 h after the later of the interest and billing deployments
    (the sweep looks back 35 days, so read the change, not the level):
    `max_over_time(openbank_statement_unbacked_postings[24h]) - max_over_time(openbank_statement_unbacked_postings[24h] offset 7d) <= 0`
    for every `currency`, and `sum(increase(openbank_record_only_failures_total[7d])) == 0`.
