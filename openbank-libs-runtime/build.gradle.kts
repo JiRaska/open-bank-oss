@@ -224,6 +224,9 @@ tasks.test {
     inputs.file(rootProject.file("openbank-infra/gitops/components/billing/prometheus-rules-billing.yaml"))
         .withPropertyName("billingAlertRulesUnderTest")
         .withPathSensitivity(PathSensitivity.RELATIVE)
+    inputs.file(rootProject.file("openbank-infra/gitops/components/referral/prometheus-rules-referral.yaml"))
+        .withPropertyName("referralAlertRulesUnderTest")
+        .withPathSensitivity(PathSensitivity.RELATIVE)
 
     // `every dead-letter gauge binding is covered here` derives its scope by walking the service
     // modules for `*OutboxDeadLetterGauge.kt`. Without these as declared inputs the task is
