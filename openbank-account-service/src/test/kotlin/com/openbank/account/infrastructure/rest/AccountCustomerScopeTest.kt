@@ -5,6 +5,7 @@
 package com.openbank.account.infrastructure.rest
 
 import com.openbank.account.application.port.`in`.AccountUseCase
+import com.openbank.account.application.port.`in`.AuthorizationUseCase
 import com.openbank.account.domain.model.Account
 import com.openbank.libs.authz.CustomerContext
 import com.openbank.libs.authz.CustomerContextResolver
@@ -83,5 +84,17 @@ class AccountCustomerScopeTest {
         val uc = useCase()
         assertThat(resource(uc, staff).listPockets(accountId, null).status).isEqualTo(200)
         coVerify(exactly = 0) { uc.getAccount(any()) }
+    }
+
+    @Test
+    fun `effective access - customer edge without the header learns nothing`(): Unit = runBlocking {
+        val uc = mockk<AuthorizationUseCase>(relaxed = true)
+        val r = AuthorizationResource(uc).also {
+            it.customerContext = CustomerContextResolver(edge, CustomerContext.DEFAULT_CUSTOMER_ACTING_CLIENTS)
+        }
+        val res = r.effective(accountId, null)
+        assertThat(res.status).isEqualTo(200)
+        assertThat(res.entity as List<*>).isEmpty()
+        coVerify(exactly = 0) { uc.effectiveAccess(any()) }
     }
 }

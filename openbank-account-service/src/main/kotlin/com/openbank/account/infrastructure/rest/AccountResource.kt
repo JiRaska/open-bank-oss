@@ -131,7 +131,6 @@ class AccountResource(
         // Contract: matches customer-edge UpstreamClient.PARTY_HEADER. The edge stamps every
         // customer-scoped upstream call with the caller's validated party id under this header.
         const val CUSTOMER_PARTY_HEADER = "X-Customer-Party-Id"
-
     }
 
     @POST
