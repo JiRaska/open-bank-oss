@@ -26,12 +26,21 @@ Fails closed: if any HEAD reference cannot be resolved to a digest, nothing is u
 from __future__ import annotations
 
 import argparse
+import datetime
 import json
 import re
 import subprocess
 import sys
 
 WINDOW_DAYS = 14
+# A first-registration placeholder pin (fleet-attestation-placeholders.txt) legitimately names an
+# image that is absent from ECR until the first deploy builds it. The REPOSITORY, though, is
+# created by the platform OpenTofu apply (ecr-service-repositories.tf derives it from the very
+# pin), and CI cannot create it. Past this grace the missing repository is a stuck owner step,
+# not a deploy in flight: fetch-broker sat 9 days with its Argo app Degraded and every 3-hourly
+# auto-deploy reconcile failing at "docker push", and the only red was a job nobody was watching.
+PLACEHOLDER_GRACE_DAYS = 3.0
+PLACEHOLDER_FILE = ".github/scripts/fleet-attestation-placeholders.txt"
 LIVE_PREFIX = "live-"
 SCAN_PATHS = ["openbank-infra/gitops", "openbank-infra/aws/envs/sandbox-platform/arc-runners.tf"]
 
@@ -140,6 +149,51 @@ def resolve(refs, tags_by_repo: dict[str, dict[str, str]]):
     return out, unresolved
 
 
+def missing_repository_errors(unresolved, placeholder_age_days, grace_days=PLACEHOLDER_GRACE_DAYS):
+    """Errors for HEAD pins whose ECR repository does not exist.
+
+    unresolved: resolve()'s fourth return. placeholder_age_days: (repo, tag) -> age in days of the
+    placeholder-allowlist line naming it. A missing repository is tolerated only for a declared
+    placeholder younger than the grace; an undeclared one, or an old one, is an error. A pin whose
+    repository EXISTS but whose tag does not is a different state ("tag not found") and is left to
+    the existing warning, because it is also what an expired rollback target looks like.
+    """
+    errors = []
+    for repo, tag, _digest, reason in unresolved:
+        if reason != "no repository":
+            continue
+        age = placeholder_age_days.get((repo, tag))
+        if age is None:
+            errors.append(f"{repo}:{tag} is pinned in gitops, its ECR repository does not exist and the pin is "
+                          f"not a declared placeholder")
+        elif age > grace_days:
+            errors.append(f"{repo}:{tag} has been a first-registration placeholder for {age:.1f} days "
+                          f"(grace {grace_days:g}) and its ECR repository still does not exist: the platform "
+                          f"OpenTofu apply that creates it is pending")
+    return errors
+
+
+def placeholder_ages(now=None) -> dict[tuple[str, str | None], float]:
+    """(repo, tag) -> days since the commit that added its placeholder-allowlist line."""
+    now = now or datetime.datetime.now(datetime.timezone.utc)
+    ages = {}
+    try:
+        lines = open(PLACEHOLDER_FILE, encoding="utf-8").read().splitlines()
+    except OSError:
+        return ages
+    for line in lines:
+        line = line.strip()
+        if not line or line.startswith("#"):
+            continue
+        for repo, tag, _d in parse_refs(line):
+            log = sh("git", "log", "-S" + line, "--format=%cI", "--", PLACEHOLDER_FILE).split()
+            if log:  # the line is present now, so the newest commit that changed its count added it;
+                # no history leaves the pin undeclared, which is the strict reading
+                added = datetime.datetime.fromisoformat(log[0])
+                ages[(repo, tag)] = (now - added).total_seconds() / 86400
+    return ages
+
+
 def live_tags(tags_by_repo: dict[str, dict[str, str]]) -> dict[str, dict[str, str]]:
     out = {}
     for repo, tags in tags_by_repo.items():
@@ -198,7 +252,10 @@ def main() -> int:
         put_live(repo, d)
     for repo, t in remove:
         sh("aws", "ecr", "batch-delete-image", "--repository-name", repo, "--image-ids", f"imageTag={t}")
-    return 0
+    errors = missing_repository_errors(head_unresolved, placeholder_ages())
+    for e in errors:
+        print(f"::error::{e}")
+    return 1 if errors else 0
 
 
 def selftest() -> int:
@@ -230,7 +287,14 @@ def selftest() -> int:
     assert tags["gone"] == fake["gone"], tags
     _, rm = plan({"used": {d1}}, live_tags(tags), tags)
     assert rm == [("gone", "live-bbbbbbbbbbbb")], rm
-    print("SUBJECTS=6")
+    # Missing repository: undeclared -> error; fresh placeholder -> tolerated; stale placeholder -> error;
+    # a missing TAG in an existing repository is not this check's business.
+    miss = [("openbank-x", "sandbox-1", None, "no repository")]
+    assert len(missing_repository_errors(miss, {})) == 1
+    assert missing_repository_errors(miss, {("openbank-x", "sandbox-1"): 1.0}) == []
+    assert len(missing_repository_errors(miss, {("openbank-x", "sandbox-1"): 9.0})) == 1
+    assert missing_repository_errors([("openbank-x", "sandbox-1", None, "tag not found")], {}) == []
+    print("SUBJECTS=10")
     print("ecr-live-tags selftest: OK")
     return 0
 
