@@ -1,0 +1,75 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright (c) OpenBank contributors. Licensed under the Apache License, Version 2.0.
+// See LICENSE in the repository root or https://www.apache.org/licenses/LICENSE-2.0 for details.
+
+package com.openbank.balance.infrastructure.rest
+
+import com.openbank.balance.application.port.out.BookedMovementReadPort
+import com.openbank.balance.infrastructure.client.AccountServiceClient
+import com.openbank.libs.authz.Authorize
+import com.openbank.libs.security.Roles
+import jakarta.annotation.security.RolesAllowed
+import jakarta.ws.rs.GET
+import jakarta.ws.rs.HeaderParam
+import jakarta.ws.rs.Path
+import jakarta.ws.rs.PathParam
+import jakarta.ws.rs.Produces
+import jakarta.ws.rs.QueryParam
+import jakarta.ws.rs.core.MediaType
+import jakarta.ws.rs.core.Response
+import java.time.LocalDate
+import java.util.UUID
+
+/**
+ * The ledger postings behind a pocket's booked balance, for statement period close (ADR-0035 §E).
+ * Same access class as the balance read it complements: `balance.read`, plus the customer-ownership
+ * 404 rule of [BalanceResource]. A bounded, offset-paged read of the dated projection audit.
+ */
+@Path("/api/v1/balances")
+@Produces(MediaType.APPLICATION_JSON)
+class BalanceMovementsResource(
+    private val movements: BookedMovementReadPort,
+    private val accountClient: AccountServiceClient,
+) {
+
+    companion object {
+        private const val CUSTOMER_PARTY_HEADER = "X-Customer-Party-Id"
+        private const val MAX_LIMIT = 1000
+        private const val DEFAULT_LIMIT = 500
+        private val NOT_FOUND: Response = Response.status(404)
+            .entity("""{"error":"not found"}""").type(MediaType.APPLICATION_JSON).build()
+        private val BAD_REQUEST: Response = Response.status(400)
+            .entity("""{"error":"from and to are required, from <= to"}""").type(MediaType.APPLICATION_JSON).build()
+    }
+
+    @GET
+    @Path("/{accountId}/{currency}/movements")
+    @RolesAllowed(Roles.API, Roles.VIEWER, Roles.OPERATOR, Roles.ADMIN)
+    @Authorize(action = "balance.read", resource = "#accountId")
+    suspend fun listMovements(
+        @PathParam("accountId") accountId: UUID,
+        @PathParam("currency") currency: String,
+        // Nullable on purpose: JAX-RS injects null for an absent parameter, and a non-null Kotlin
+        // type would turn that into a 500 instead of the 400 below.
+        @QueryParam("from") from: LocalDate?,
+        @QueryParam("to") to: LocalDate?,
+        @QueryParam("limit") limit: Int?,
+        @QueryParam("offset") offset: Int?,
+        @HeaderParam(CUSTOMER_PARTY_HEADER) customerPartyId: UUID?,
+    ): Response {
+        if (from == null || to == null || from.isAfter(to)) return BAD_REQUEST
+        if (customerPartyId != null) {
+            val ownerPartyId = accountClient.getPartyId(accountId)
+            if (ownerPartyId == null || ownerPartyId != customerPartyId) return NOT_FOUND
+        }
+        val page = movements.listBookedMovements(
+            accountId,
+            currency,
+            from,
+            to,
+            (limit ?: DEFAULT_LIMIT).coerceIn(1, MAX_LIMIT),
+            (offset ?: 0).coerceAtLeast(0),
+        )
+        return Response.ok(mapOf("movements" to page)).build()
+    }
+}
