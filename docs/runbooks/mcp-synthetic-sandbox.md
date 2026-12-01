@@ -10,6 +10,29 @@ workload overlay declares the router, database and scheduled runner. Use pull re
 changes to the component. The public MCP release has its own delivery,
 observability and availability prerequisites.
 
+## Provision the three inputs for the balance check
+
+Use one bank-owned test customer, one account owned by that customer and the private
+customer realm for this journey. Keep its credentials separate from customer and staff sessions.
+The following manifests define the input formats and where the secret controller expects them.
+
+| Input in Admin UI | Source and verification |
+| --- | --- |
+| Test identity | Enrol the customer through the private bank app flow and register its passkey and SCA device. Store the fixture for that account and the enrolled device using the [runner input contract](../../openbank-infra/gitops/components/mcp-synthetic-sandbox/workloads/runner/fixture-externalsecret.yaml). Initialize the persistent passkey counter once at registration. |
+| Service trust | Have the issuer operator verify the issuing CA of the private MCP read client against the approved bank PKI. Supply its public trust chain in the [read-issuer truststore](../../openbank-infra/gitops/sandbox-overlays/mcp-sandbox-keycloak/keycloak-tls/trust-externalsecret.yaml). Keep signing keys with their issuer. |
+| Sign-in configuration | Have the realm operator materialize the [isolated realm import](../../openbank-infra/gitops/sandbox-overlays/mcp-sandbox-keycloak/site-inputs.yaml) for the private issuer, scoped clients and exact redirect addresses. Validate its advertised issuer and public keys against the private services. |
+
+Supply these through the existing sandbox secret-management workflow. Keep credential values and
+customer identifiers out of issues, CI logs and Admin UI. A service-account login cannot exercise
+the customer's QR, passkey and SCA steps.
+
+After all three inputs are synchronized, check that the private issuer, MCP, Customer Edge,
+Balance, Delegation and their dependencies are serving the candidate revisions. Run one
+read-and-revoke journey with the schedule paused. Record the deployed revisions, the Job
+outcome and the time of the successful balance read and revocation check without recording
+account data. Enable the recurring read-and-revoke schedule after that proof. If it fails,
+keep the schedule paused and use the failing stage for diagnosis.
+
 ## Build and pin the browser runner
 
 The `Platform images` workflow builds, scans, signs and attests the image from
