@@ -50,18 +50,24 @@ posts a customer-pocket journal itself to call it.
 
 1. **Record-only, never posting.** transaction-service creates a COMPLETED transaction for a
    journal that already exists. It calls no posting path; a test asserts zero journal POSTs.
-2. **Keyed by the journal's `transactionId`, namespaced per producer.** The new row takes that
-   id. New journals derive it as a UUIDv5 under a **per-producer namespace** (interest and billing
-   each get their own constant), replacing today's namespace-less `UUID.nameUUIDFromBytes`, so two
-   producers can never mint the same id from the same key. The row stores the producer
-   immutably. A replay from the same producer with identical facts returns the existing row; a
-   replay with a different producer, account, currency, amount or direction is a conflict.
-   This is the same id the postings-without-transaction check (#17819) matches on. Historical
-   journals keep their existing ids (backfill only, item 9).
-   **settlement-service keeps `settlementId` as the `transactionId`** and gets no namespace:
-   it is the settlement aggregate's own identifier, not a name-based hash of a key, so it cannot
-   collide with another producer's derived ids, and re-keying it would break settlement's own
-   replay identity. The stored producer still makes a cross-producer replay a conflict.
+2. **Unique on (producer, `transactionId`); producers keep their id derivation.** The new row
+   takes the journal's `transactionId`. Producers do **not** change how they derive it: a
+   renumbering would give the same idempotency key a different id across a deploy boundary, the
+   ledger's `transactionId` idempotency would not recognise a replay spanning that boundary, and
+   the journal could post twice. Stated honestly, those ids are name-based v3 (MD5) hashes of
+   each producer's idempotency key (`UUID.nameUUIDFromBytes`): interest hashes
+   `interest-capitalization-{account}-{product}-{periodTo}` (`CapitalizationJournalFactory`),
+   billing hashes its fee key (`BillingJournalFactory`; reversals use `fee-reversal-...`), and
+   settlement uses `settlementId = nameUUIDFromBytes("settlement:" + idempotencyKey)`
+   (`SettlementService`). Separation between producers is by key-prefix convention only.
+   What makes a cross-producer collision harmless is transaction-service: uniqueness is enforced
+   on the composite (producer, `transactionId`), and the producer is the **authenticated machine
+   identity** of the caller, never a request field. A replay from the same producer with
+   identical facts returns the existing row; the same producer with different account, currency,
+   amount or direction is a conflict; the same `transactionId` from a different producer is a
+   409 conflict counted in `openbank_record_only_failures_total{reason="producer_conflict"}` —
+   never an overwrite. This is the same id the postings-without-transaction check (#17819)
+   matches on.
 3. **Ledger-verified by journal id.** The producer sends both `journalId` (from its posting
    receipt) and `transactionId`. transaction-service reads `GET /api/v1/journals/{journalId}`
    (`getJournal`). Ledger also offers `GET /api/v1/journals/transaction/{transactionId}`
