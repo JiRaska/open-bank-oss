@@ -95,7 +95,7 @@ def pocket_signals(module: Path) -> list[str]:
 def calls_record_only(module: Path) -> bool:
     declared = False
     used = False
-    for path, text in kotlin(module):
+    for _, text in kotlin(module):
         if CLIENT_DECL_RE.search(text):
             declared = True
         elif CLIENT in text:
