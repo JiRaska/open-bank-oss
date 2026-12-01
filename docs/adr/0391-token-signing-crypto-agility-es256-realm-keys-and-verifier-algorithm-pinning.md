@@ -77,6 +77,8 @@ only.
   (`defaultSignatureAlgorithm=RS256`).
 
 **Negative**
+- Rollback is ordered too: unpin the verifiers before putting a realm back on RS256, or every
+  service rejects every new token. The cutover script's `rollback` refuses while any workload pins.
 - The rollout needs an ordered live sequence: add the key, switch the default, then pin the
   verifiers. Pinning a verifier before the realm switches would reject every token.
 - Third-party relying parties stay on RS256 ID tokens until each one is verified with ES256.

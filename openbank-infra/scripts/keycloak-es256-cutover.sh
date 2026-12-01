@@ -36,11 +36,18 @@ REALMS=(openbank openbank-customers)
 
 pins_for() {
   case "$1" in
-    openbank) printf '%s\n' "openbao id.token.signed.response.alg" "openbank-glitchtip id.token.signed.response.alg" ;;
+    openbank) printf '%s\n' "openbao id.token.signed.response.alg" "openbank-glitchtip id.token.signed.response.alg" \
+      "goalert id.token.signed.response.alg" ;;
     openbank-customers) printf '%s\n' "mcp-bank-hosted-chatgpt access.token.signed.response.alg" \
       "mcp-bank-hosted-claude access.token.signed.response.alg" ;;
   esac
 }
+
+# Clients that are pinned in the template but known NOT to exist in this live realm. A missing pinned
+# client is otherwise a verify FAILURE: silently skipping it is how verify would pass vacuously
+# after a rename. Example: ABSENT_OK="openbank/openbank-glitchtip".
+ABSENT_OK="${ABSENT_OK:-}"
+absent_ok() { [[ " $ABSENT_OK " == *" $1/$2 "* ]]; }
 
 # KC_DOCKER=<container> runs everything against a local Keycloak container instead of the cluster
 # (how this script is tested; pair it with ISSUER_BASE=http://localhost:<port>).
@@ -55,6 +62,8 @@ fi
 # </dev/null: `exec -i` would otherwise swallow the stdin of the `while read` loops below, and only
 # the first pin of each realm would ever be applied or checked (caught by the local test run).
 kc() { kexec /opt/keycloak/bin/kcadm.sh "$@" --config "$CFG" </dev/null; }
+# The kcadm config holds an admin token; never leave it behind in the pod.
+trap 'kexec rm -f "$CFG" </dev/null >/dev/null 2>&1 || true' EXIT
 
 login() {
   local user="${KC_ADMIN_USER:-}" pw="${KC_ADMIN_PASSWORD:-}"
@@ -105,12 +114,28 @@ verify() {
     while read -r line; do
       client="${line% *}"; attr="${line#* }"
       cid="$(client_id "$realm" "$client")"
-      [[ -n "$cid" ]] || continue
+      if [[ -z "$cid" ]]; then
+        absent_ok "$realm" "$client" && continue
+        echo "FAIL $realm: pinned client $client not found (renamed? list it in ABSENT_OK only if it truly does not exist)"
+        fail=1; continue
+      fi
       got="$(kc get "clients/$cid" -r "$realm" \
         | python3 -c "import sys,json;print(json.load(sys.stdin).get('attributes',{}).get('$attr',''))")"
       [[ "$got" == RS256 ]] || { echo "FAIL $realm: $client $attr is '$got', expected RS256"; fail=1; }
     done < <(pins_for "$realm")
   done
+  # Independent of the hand-kept list above: EVERY bank-hosted client (the generator's own marker)
+  # must keep RS256 access tokens until HostedBankCustody holds EC pins.
+  local unpinned
+  unpinned="$(kc get clients -r openbank-customers | python3 -c '
+import sys,json
+for c in json.load(sys.stdin):
+    a=c.get("attributes") or {}
+    if a.get("openbank.mcp.profile")=="bank-hosted-v2" and a.get("access.token.signed.response.alg")!="RS256":
+        print(c["clientId"])' | paste -sd' ' -)"
+  if [[ -n "$unpinned" ]]; then
+    echo "FAIL openbank-customers: bank-hosted client(s) without an RS256 access-token pin: $unpinned"; fail=1
+  fi
   if (( fail )); then echo "verify: FAILED"; return 1; fi
   echo "verify: OK — both realms default to ES256, publish ES256 + RS256, and every RS256 pin is set."
   echo "Now sign in to admin-ui and confirm a fresh access token header says \"alg\":\"ES256\"."
@@ -145,6 +170,23 @@ case "$MODE" in
   verify)
     verify ;;
   rollback)
+    # Once resource servers pin ES256 (QUARKUS_OIDC_TOKEN_SIGNATURE_ALGORITHM), switching the realms
+    # back to RS256 makes every service reject every new token. Unpin the services FIRST.
+    if [[ -z "${KC_DOCKER:-}" && "${FORCE_ROLLBACK:-}" != 1 ]]; then
+      pinned="$(kubectl get deploy,rollouts.argoproj.io -A -o json 2>/dev/null | python3 -c '
+import sys,json
+for i in json.load(sys.stdin)["items"]:
+    for c in i["spec"]["template"]["spec"].get("containers",[]):
+        for e in c.get("env") or []:
+            if e.get("name")=="QUARKUS_OIDC_TOKEN_SIGNATURE_ALGORITHM" and e.get("value"):
+                print(i["metadata"]["namespace"]+"/"+i["metadata"]["name"]); break' | sort -u)"
+      if [[ -n "$pinned" ]]; then
+        echo "REFUSED: $(wc -l <<<"$pinned" | tr -d ' ') workload(s) still pin the token algorithm, e.g.:" >&2
+        head -5 <<<"$pinned" >&2
+        echo "Revert the verifier pin first (unset QUARKUS_OIDC_TOKEN_SIGNATURE_ALGORITHM), or FORCE_ROLLBACK=1." >&2
+        exit 1
+      fi
+    fi
     for realm in "${REALMS[@]}"; do
       echo "==> $realm: defaultSignatureAlgorithm=RS256 (EC key and client pins left in place, harmless)"
       kc update "realms/$realm" -s defaultSignatureAlgorithm=RS256

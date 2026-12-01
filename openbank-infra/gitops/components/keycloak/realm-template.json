@@ -1980,6 +1980,7 @@
     },
     {
       "clientId": "goalert",
+      "attributes": {"id.token.signed.response.alg": "RS256"},
       "fullScopeAllowed": false,
       "name": "GoAlert (SSO)",
       "enabled": true,

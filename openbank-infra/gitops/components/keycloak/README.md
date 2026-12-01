@@ -556,7 +556,11 @@ verifies their access tokens against deployment-pinned RSA public keys
 (`HostedOAuthKeyPins.bank`), so moving them needs EC pins in that service first.
 
 Import runs on cold start only, so a running realm keeps RS256 until someone applies the same
-change. **Use `openbank-infra/scripts/keycloak-es256-cutover.sh plan|apply|verify|rollback`**, which
+change. **Rollback order matters:** once the resource servers pin ES256 (`QUARKUS_OIDC_TOKEN_SIGNATURE_ALGORITHM`),
+putting a realm back on RS256 makes every service reject every new token. Unpin the services first;
+the script's `rollback` refuses while any workload still carries the pin (override: `FORCE_ROLLBACK=1`).
+
+**Use `openbank-infra/scripts/keycloak-es256-cutover.sh plan|apply|verify|rollback`**, which
 runs the steps below in order, is idempotent, and was tested end to end against a local Keycloak
 26.4 (verify fails before, passes after, tokens come out ES256 with the pins honoured, and rollback
 restores RS256). The manual equivalent, per realm:
@@ -568,13 +572,14 @@ kcadm.sh create components -r <realm> -s name=ecdsa-p256-token-signing -s provid
 kcadm.sh update realms/<realm> -s defaultSignatureAlgorithm=ES256
 # customers realm only, for each bank-hosted client:
 kcadm.sh update clients/<id> -r openbank-customers -s 'attributes."access.token.signed.response.alg"=RS256'
-# staff realm only, for openbao and openbank-glitchtip (ID token only):
+# staff realm only, for openbao, openbank-glitchtip and goalert (ID token only):
 kcadm.sh update clients/<id> -r openbank -s 'attributes."id.token.signed.response.alg"=RS256'
 ```
 
-Set the client pins BEFORE switching a realm's default. `openbao` and `openbank-glitchtip` keep
-RS256 ID tokens because OpenBao's OIDC auth accepts only RS256 unless `jwt_supported_algs` is set,
-and GlitchTip's verifier has not been checked against ES256. Their access tokens are not consumed
+Set the client pins BEFORE switching a realm's default. `openbao`, `openbank-glitchtip` and
+`goalert` keep RS256 ID tokens because OpenBao's OIDC auth accepts only RS256 unless
+`jwt_supported_algs` is set, and the GlitchTip and GoAlert verifiers have not been checked against
+ES256. Their access tokens are not consumed
 by any of our resource servers. A `kcadm update` with `-s attributes...` replaces nothing else,
 but read the client first: a JSON `attributes` key written twice in a template is legal and keeps
 only the last one. Then mirror the change
