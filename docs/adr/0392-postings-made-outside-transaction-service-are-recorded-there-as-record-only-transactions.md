@@ -39,7 +39,7 @@ reconciliation becomes nearly tautological and stops catching exactly this class
 
 transaction-service has no way to record a transaction without posting:
 `POST /api/v1/transactions` posts to the ledger itself, so calling it from interest or billing
-would double-book. Both producers already mint a deterministic journal `transactionId`
+would double-book. All three producers already mint a deterministic journal `transactionId`
 (`CapitalizationJournalFactory`, `BillingJournalFactory`: a name-based UUID of their idempotency
 key), which is also the id balance-service projects per posting.
 
@@ -87,11 +87,13 @@ posts a customer-pocket journal itself to call it.
    unrecorded posting also stays visible to the #17819 sweep.
 4. **Dated by the journal.** Booking and value date come from the journal entry, not the call,
    so a late record lands in the period the posting belongs to.
-5. **The producer owns the description.** Interest and billing know what the posting means to
+5. **The producer owns the description.** Interest, billing and settlement know what the posting means to
    the customer; they send type and description. transaction-service does not invent them.
 6. **At least once from the producer's outbox** (ADR-0003). The record-only call is an outbox
    command written in the same transaction as the producer's journal receipt, so a crash between
-   posting and recording is retried rather than lost.
+   posting and recording is retried rather than lost. In phase 2 (item 10) the reserve step comes
+   first: a synchronous reserve call before the journal POST, so a failed reserve means nothing
+   was posted; the completing record-only call stays the outbox command described here.
 7. **Authorization.** The operation has its own action, granted to the named producer service
    accounts only (interest, billing and settlement) — not to the shared M2M client (ADR-0223's matrix-grant caution applies).
 8. **FX is a representation fix, not a record.** A cross-currency exchange already has a
@@ -111,9 +113,15 @@ posts a customer-pocket journal itself to call it.
     call. Ledger's posting path has no outbound call today, and transaction-service itself posts to
     the ledger, so a synchronous check would create a call cycle and make every money-path posting
     depend on transaction-service being up. A posting that races ahead of the projection gets a
-    retryable refusal. It rolls out in warn mode first
-    (`openbank_ledger_unreserved_pocket_postings_total`, no refusal, at least 14 days at zero),
-    then in reject mode behind a flag. Reject mode replaces the static gate. ledger-service is
+    retryable refusal, handled by the same capped backoff and dead-letter queue as item 3a, and
+    counted in `openbank_record_only_failures_total{reason="unreserved"}`. A reservation whose
+    posting never succeeds expires: a sweep in transaction-service cancels reservations with no
+    completing record after a bounded age and counts them. The #17819 sweep ignores open
+    reservations, because it compares postings to COMPLETED transactions. It rolls out in warn mode
+    first (`openbank_ledger_unreserved_pocket_postings_total`, no refusal, at least 14 days at
+    zero), then in reject mode behind a flag. Reject mode may be turned on only once an alert
+    exists on the reservation projection's lag (transaction-service outbox backlog to ledger
+    projection), so a backlog shows up as a lag alert and not as a wall of refused postings. Reject mode replaces the static gate. ledger-service is
     not under deploy_holds; the producers are, so phase 2's producer side follows their holds.
 
 ADR-0035 is unchanged: entries still come from transaction-service, and balance-service stays
@@ -190,9 +198,10 @@ preventive control and the static gate is retired.
 ```
 # 1. The operation exists in transaction-service's contract (expect one match):
 grep -n 'record-only\|recordOnly' openbank-transaction-service/src/main/resources/openapi.yaml
-# 2. Both producers have the client class (expect one file in each module):
+# 2. All three producers have the client class (expect one file in each module):
 git grep -lE '(class|interface) RecordOnlyTransactionClient\b' -- \
-  openbank-interest-service/src/main openbank-billing-service/src/main
+  openbank-interest-service/src/main openbank-billing-service/src/main \
+  openbank-settlement-service/src/main
 # 3. The static gate is registered (expect an entry):
 grep -n 'pocket-posting-record-only' .github/gates/gates.yaml
 ```
@@ -220,10 +229,11 @@ Not delivered if any of 1–3 prints nothing, or 4 is false. Phase 2 is not deli
 - CNB: not applicable — no supervisory return changes.
 
 Money-path threat models to update with the implementation: transaction-service (a new write
-path that must not post and must refuse unverified journals), interest-service and
-billing-service (a new outbound call and its authorization) —
+path that must not post and must refuse unverified journals), interest-service,
+billing-service and settlement-service (a new outbound call and its authorization), and in
+phase 2 ledger-service (a new refusal path) —
 `docs/threat-models/openbank-transaction-service.md`, `openbank-interest-service.md`,
-`openbank-billing-service.md`.
+`openbank-billing-service.md`, `openbank-settlement-service.md`, `openbank-ledger-service.md`.
 
 ## References
 
