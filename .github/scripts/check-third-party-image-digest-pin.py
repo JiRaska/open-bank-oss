@@ -22,7 +22,7 @@
 #
 # PINNED          @sha256:<64 hex> present (a tag next to it is allowed and is documentation).
 # UNPINNED        tag only, `latest`, or no tag at all.
-# OUT OF SCOPE    in-house images (repo path starting `openbank`), templated refs ($, {{ }}, __X__),
+# OUT OF SCOPE    in-house images (ECR host pattern AND repo `openbank-*`, never path alone), templated refs ($, {{ }}, __X__),
 #                 `oci://` chart URLs (a chart, not an image: different pin mechanism), comments.
 #
 # RATCHET
@@ -76,10 +76,17 @@ DYNAMIC = re.compile(r"[$]|\{\{|__[A-Z0-9_]+__|<[^>]+>")
 DIGEST = re.compile(r"@sha256:[0-9a-f]{64}")
 
 
-def in_house(path: str) -> bool:
-    # ECR pull-through prefixes (ghcr/, docker-hub/, ...) are third-party, so only the first
-    # path segment decides, and `ghcr/cloudnative-pg/...` is NOT in-house.
-    return path.split("/", 1)[0].startswith("openbank")
+ECR_HOST = re.compile(r"^[0-9]{12}\.dkr\.ecr\.[a-z0-9-]+\.amazonaws\.com$")
+
+
+def in_house(host: str, path: str) -> bool:
+    # First-party only when BOTH the registry is an ECR host (matched by pattern, so no account id
+    # lives in this file) AND the repo is `openbank-*`. A path prefix alone is attacker-spellable:
+    # docker.io/openbank-evil/x or ghcr.io/openbank/x are third-party. This repo publishes no
+    # first-party images to GHCR (checked), so there is no GHCR exemption. ECR pull-through
+    # prefixes (ghcr/, docker-hub/, ...) never start with `openbank-`, so they stay third-party.
+    # An unknown host (Helm block with no registry) is NOT in-house.
+    return bool(ECR_HOST.match(host or "")) and path.startswith("openbank-")
 
 
 def strip_comment(line: str) -> str:
@@ -134,8 +141,10 @@ def scan_text(text: str, rel: str):
                     if DYNAMIC.search(blob):
                         yield (None, None, "dynamic")
                     else:
-                        path = full.split("/", 1)[1] if re.match(r"^[^/]+\.[^/]+/", full) else full
-                        if path and not in_house(path):
+                        hm = re.match(r"^([^/]+\.[^/]+)/(.*)$", full)
+                        hhost = hm.group(1) if hm else reg
+                        path = hm.group(2) if hm else full
+                        if path and not in_house(hhost, path):
                             pinned = bool(kids.get("digest")) or "@sha256:" in kids.get("tag", "")
                             ident = path or "helm:" + ".".join(k for _, k in stack)
                             yield (f"{rel}|{ident}", pinned, "helm")
@@ -164,7 +173,7 @@ def scan_text(text: str, rel: str):
             if DYNAMIC.search(m.group(0)) or (keyed_ref and DYNAMIC.search(keyed_ref)):
                 yield (None, None, "dynamic")
                 continue
-            if in_house(path):
+            if in_house(host, path):
                 continue
             yield (f"{rel}|{path}", bool(digest), "token")
 
@@ -232,6 +241,12 @@ FIXTURE = {
             image: quay.io/foo/notag
           - name: inh
             image: 111111111111.dkr.ecr.eu-north-1.amazonaws.com/openbank-ledger-service:sandbox-1
+          - name: evil1
+            image: docker.io/openbank-evil/x:latest
+          - name: evil2
+            image: ghcr.io/openbank-x/y:1
+          - name: evil3
+            image: ghcr.io/openbank/foo:latest
           - name: pull
             image: 111111111111.dkr.ecr.eu-north-1.amazonaws.com/ghcr/cloudnative-pg/postgresql:18.6
           - name: tmpl
@@ -262,9 +277,18 @@ FIXTURE = {
             image:
               repository: openbank-thing
               tag: "1"
+          inhouse:
+            image:
+              registry: 111111111111.dkr.ecr.eu-north-1.amazonaws.com
+              repository: openbank-ok
+              tag: "1"
     ''' % ("b" * 64),
 }
 FIXTURE_UNPINNED = {
+    "a/values.yaml|openbank-evil/x": 1,
+    "a/values.yaml|openbank-x/y": 1,
+    "a/values.yaml|openbank/foo": 1,
+    "a/helm.yaml|openbank-thing": 1,
     "a/values.yaml|foo/tagonly": 1,
     "a/values.yaml|foo/latest": 1,
     "a/values.yaml|foo/notag": 1,
