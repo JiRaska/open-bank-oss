@@ -348,11 +348,18 @@ def check_openai(rendered: dict, listing: dict) -> list[str]:
     }:
         errs.append("openai: ChatGPT must use the hosted MCP resource and issuer")
     grants = REPO / "openbank-mcp-service/src/main/kotlin/com/openbank/mcp/infrastructure/oauth/HostedVendorGrants.kt"
-    allowed = parse_hosted_tools(grants.read_text())
-    tool_names = set(hosted["tools"])
-    included_reads = {t["name"] for t in listing["tools"]["included"] if t["readOnlyHint"]}
-    if tool_names != allowed or len(hosted["tools"]) != len(allowed) or not allowed <= included_reads:
-        errs.append("openai: ChatGPT tools must match the hosted read-only grants")
+    base_tools = parse_hosted_tools(grants.read_text())
+    reads = hosted["tools"]
+    proposals = hosted["proposalTools"]
+    included = listing["tools"]["included"]
+    included_reads = {tool["name"] for tool in included if tool["readOnlyHint"]}
+    if set(reads) != base_tools or len(reads) != len(base_tools) or not base_tools <= included_reads:
+        errs.append("openai: default ChatGPT tools must match the hosted read grants")
+    if proposals != ["propose_payment"] or base_tools.intersection(proposals):
+        errs.append("openai: payment drafts must require separate proposal permission")
+    tool_names = set(reads + proposals)
+    if not tool_names <= {tool["name"] for tool in included}:
+        errs.append("openai: hosted ChatGPT tool missing from shared customer registry")
     pj = json.loads(rendered["openai-plugin/plugin.json"])
     if not re.fullmatch(r"[a-z0-9]+(-[a-z0-9]+)*", pj["name"]) or len(pj["name"]) > 64:
         errs.append("openai plugin.json: name must be kebab-case, <= 64 chars")
@@ -396,6 +403,7 @@ def check_openai(rendered: dict, listing: dict) -> list[str]:
     pos, neg = tc.get("positive", []), tc.get("negative", [])
     if len(pos) != 5 or len(neg) != 3:
         errs.append(f"openai review.test_cases: exactly 5 positive and 3 negative required, got {len(pos)}/{len(neg)}")
+    reviewed_tools = set()
     for c in pos:
         if not all(c.get(k) for k in ("description", "prompt", "tools_triggered", "expected_behavior")):
             errs.append("openai positive test case missing a required field")
@@ -404,8 +412,11 @@ def check_openai(rendered: dict, listing: dict) -> list[str]:
             errs.append("openai positive tools_triggered must be a comma-separated import string")
         else:
             for t in triggered.split(","):
+                reviewed_tools.add(t.strip())
                 if t.strip() not in tool_names:
                     errs.append(f"openai test case triggers unknown tool '{t.strip()}'")
+    if tool_names - reviewed_tools:
+        errs.append("openai: positive review cases must cover every advertised hosted tool")
     for c in neg:
         if not all(c.get(k) for k in ("description", "prompt")):
             errs.append("openai negative test case missing a required field")
@@ -667,6 +678,10 @@ def selftest(listing: dict, registry_text: tuple[str, str]) -> int:
             "openai-plugin/mcp.json", lambda o: o["mcpServers"]["openbank"].update(url=listing["server"]["url"]))),
         "ChatGPT lists an out-of-scope tool": ("openai", with_listing(
             lambda l: l["server"]["chatgptHosted"]["tools"].append("list_transactions"))),
+        "ChatGPT proposals disappear from the profile": ("openai", with_listing(
+            lambda l: l["server"]["chatgptHosted"].update(proposalTools=[]))),
+        "ChatGPT declares proposals on read-only consent": ("openai", with_listing(
+            lambda l: l["server"]["chatgptHosted"]["tools"].append("propose_payment"))),
         "ChatGPT review tools_triggered has incompatible array type": ("openai", with_rendered(
             "openai-plugin/plugin.json", lambda o: o["extensions"]["com.openai"]["review"]["test_cases"]
             ["positive"][0].update(tools_triggered=["list_accounts"]))),

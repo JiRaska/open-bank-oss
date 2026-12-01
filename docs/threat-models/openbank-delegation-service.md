@@ -24,6 +24,16 @@ is now stated in the row rather than implied away.
   external recipient. It holds only recipient label, document/delegation ids, state timestamps and
   domain-separated SHA-256 hashes of the link secret and OTP; it never stores either raw secret.
 
+## Customer MCP grant projection (ADR-0384)
+
+Delegation publishes two aggregate counts from one database snapshot. One counts live
+account grants per registered client label and the other counts distinct clients holding
+such grants. The database groups every unknown client into the same bucket before returning
+results. Party, grant, account, connection and key identifiers never become metric labels.
+The configured label set is bounded at startup. A failed count preserves the previous
+snapshot and does not advance workflow liveness. Before the first successful count the
+gauges report no measured value.
+
 ## Lifecycle approval execution
 
 Bank-side lifecycle proposals bind to the exact `lifecycleRevision` observed by the maker. An
@@ -666,3 +676,20 @@ The resolver reads the account only when MCP explicitly requests its type or ide
 ## Independent hosted MCP balance consent
 
 The bank issuer binds refresh to the original hosted connector, customer subject and proof-of-possession key. Refresh is available only for an active, app-approved connection and preserves the original absolute expiry. Delegation stores only the refresh credential digest and rotates it atomically under the same row lock used by connection revocation. The absolute lifetime and revocation check apply independently of the ordinary banking session. Disable independent consent and revoke affected grants before rolling back to the previous issuer.
+
+### Customer payment proposal telemetry
+
+Customer Edge is the trusted ADR-0331 relay for the bank app's authenticated account
+selection. Delegation records its origin with each selected account on the first successful
+selection. A repeat selection cannot change it. When locked for proposal creation, the grant
+must match that selection, account, connection, party and MCP client before its origin can
+be copied to the draft. The MCP request's headers have no authority over this classification.
+
+Historical or unlinked grants with no retained origin produce an unclassified count. They
+are excluded from the customer rejection ratio. In existing boolean outbox envelopes only
+a proven synthetic origin can set the synthetic flag. The durable origin concerns telemetry.
+
+The counter accepts six fixed stages, a registered short client label or the shared
+`unlisted` bucket, and the origin flag. Decisions counted as customer rejections originate
+in the authenticated customer decision path. Grant revocation and expiry cannot manufacture
+a customer rejection. Proposal IDs, parties, amounts and instructions never become labels.

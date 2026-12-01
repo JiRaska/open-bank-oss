@@ -275,6 +275,17 @@ ephemeral, so:
   - Key HMAC secret: delete Secret `platform/mcp-customer-store-hmac`, then restart every mcp-service
     pod. Keys hashed with the old secret are orphaned until they expire (at most a day).
 
+### McpCustomerReplayStoreDown
+
+Each MCP replica using shared Valkey checks that its admission client can write an expiring
+probe key every 30 seconds. The `openbank_mcp_customer_replay_store_up` gauge is 1 on
+acknowledgement and 0 on timeout or refusal. The first sample is unknown until a probe
+completes. Replicas using in-memory storage or with the customer channel disabled omit the gauge.
+
+A replica reporting 0 for two minutes triggers a critical alert even during idle periods.
+Check Valkey memory, connectivity and authentication from the affected replica. After repairs,
+confirm that the replica reports 1. The probe operates independently of pod readiness.
+
 ## The edge hop: mTLS identity, not IP (#16847)
 
 The edge is trusted by its client-certificate IDENTITY, never by source IP. No
