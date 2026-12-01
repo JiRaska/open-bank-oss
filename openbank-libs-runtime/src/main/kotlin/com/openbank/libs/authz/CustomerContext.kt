@@ -95,7 +95,13 @@ object CustomerContext {
         // deployed service runs OIDC, so a deployed request always carries a verified JWT here.
         val jwt = identity?.principal as? JsonWebToken ?: return false
         // A verified JWT that names no client cannot be shown NOT to act for a customer: fail closed.
-        return runCatching { (jwt.getClaim<Any?>("azp") as? String)?.takeIf { it.isNotBlank() }?.let { it in customerActingClients } ?: true }
+        return runCatching {
+            (jwt.getClaim<Any?>("azp") as? String)?.takeIf { it.isNotBlank() }?.let {
+                it in
+                    customerActingClients
+            }
+                ?: true
+        }
             .getOrDefault(true)
     }
 

@@ -106,12 +106,16 @@ class CustomerContextTest {
 
     @Test
     fun `a verified JWT with no azp fails towards customer-acting`() {
-        assertThat(CustomerContext.resolve(jwt(null, "service-account-x"), null, clients)).isEqualTo(CustomerScope.MissingCustomer)
+        assertThat(
+            CustomerContext.resolve(jwt(null, "service-account-x"), null, clients),
+        ).isEqualTo(CustomerScope.MissingCustomer)
         assertThat(CustomerContext.resolve(jwt("", "alice"), null, clients)).isEqualTo(CustomerScope.MissingCustomer)
     }
 
     @Test
     fun `the resolver is a startup bean so an empty list fails the boot`() {
-        assertThat(CustomerContextResolver::class.java.isAnnotationPresent(io.quarkus.runtime.Startup::class.java)).isTrue()
+        assertThat(
+            CustomerContextResolver::class.java.isAnnotationPresent(io.quarkus.runtime.Startup::class.java),
+        ).isTrue()
     }
 }
