@@ -623,7 +623,7 @@ class DomainMetrics {
                 successRecorded.get().toDouble()
             }.tag(WorkflowLivenessMetrics.WORKFLOW_TAG, workflow).strongReference(true).register(r)
         }
-        return WorkflowLivenessRecorder(lastSuccessEpochMillis, successRecorded)
+        return WorkflowLivenessRecorder(lastSuccessEpochMillis, successRecorded, reg(), workflow)
     }
 
     // ── Workflow run duration (issue #6169) ────────────────────────────────────
@@ -901,9 +901,56 @@ class WorkflowRunRecorder internal constructor(private val success: Timer?, priv
 class WorkflowLivenessRecorder internal constructor(
     private val lastSuccessEpochMillis: java.util.concurrent.atomic.AtomicLong,
     private val successRecorded: java.util.concurrent.atomic.AtomicLong,
+    private val registry: MeterRegistry? = null,
+    private val workflow: String = "",
 ) {
+    /**
+     * Unconditional success. Prefer [recordRun] for any job that iterates over units of work and
+     * survives a per-unit failure: a bare `recordSuccess()` after a loop that swallowed every unit
+     * reports a run that produced nothing as healthy (see [WorkflowLivenessMetrics.UNITS]).
+     */
     fun recordSuccess() {
         lastSuccessEpochMillis.set(java.time.Instant.now().toEpochMilli())
         successRecorded.set(1)
     }
+
+    /**
+     * Record one run of a per-unit job and decide its liveness from what it actually did.
+     *
+     * Counts every unit into [WorkflowLivenessMetrics.UNITS] (`outcome=succeeded|failed`, failures
+     * tagged by reason), then records liveness success ONLY when the run was not a zero-output
+     * failure:
+     * - [RunPolicy.ALL_UNITS] (default): success iff no unit failed — for money-path jobs where a
+     *   skipped unit is money not posted.
+     * - [RunPolicy.ANY_UNIT]: success iff no unit failed OR at least one succeeded — for jobs that
+     *   legitimately retry a failed unit next run, where only "everything failed" means broken.
+     *
+     * A run with zero units and zero failures (nothing due) is a success under both policies.
+     *
+     * @return whether liveness success was recorded.
+     */
+    fun recordRun(succeeded: Int, failedByReason: Map<String, Int> = emptyMap(), policy: RunPolicy = RunPolicy.ALL_UNITS): Boolean {
+        require(succeeded >= 0) { "succeeded must be >= 0, was $succeeded" }
+        val failed = failedByReason.values.sumOf { require(it >= 0) { "failure counts must be >= 0" }; it }
+        registry?.let { r ->
+            if (succeeded > 0) unitCounter(r, "succeeded", "none").increment(succeeded.toDouble())
+            failedByReason.forEach { (reason, n) -> if (n > 0) unitCounter(r, "failed", reason).increment(n.toDouble()) }
+        }
+        val healthy = when (policy) {
+            RunPolicy.ALL_UNITS -> failed == 0
+            RunPolicy.ANY_UNIT -> failed == 0 || succeeded > 0
+        }
+        if (healthy) recordSuccess()
+        return healthy
+    }
+
+    private fun unitCounter(r: MeterRegistry, outcome: String, reason: String) =
+        Counter.builder(WorkflowLivenessMetrics.UNITS)
+            .tag(WorkflowLivenessMetrics.WORKFLOW_TAG, workflow)
+            .tag(WorkflowLivenessMetrics.OUTCOME_TAG, outcome)
+            .tag(WorkflowLivenessMetrics.REASON_TAG, reason)
+            .register(r)
+
+    /** How [recordRun] turns unit outcomes into a liveness verdict. */
+    enum class RunPolicy { ALL_UNITS, ANY_UNIT }
 }

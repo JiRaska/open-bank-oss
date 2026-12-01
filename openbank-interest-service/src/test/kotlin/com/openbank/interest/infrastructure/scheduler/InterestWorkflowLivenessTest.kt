@@ -17,6 +17,8 @@ import io.mockk.every
 import io.mockk.mockk
 import io.quarkus.runtime.StartupEvent
 import io.smallrye.mutiny.Uni
+import com.openbank.interest.application.port.`in`.AccrualRunOutcome
+import com.openbank.interest.application.port.`in`.CapitalizationRunOutcome
 import jakarta.enterprise.inject.Instance
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
@@ -151,6 +153,57 @@ class InterestWorkflowLivenessTest {
 
         assertThat(successRecordedOf(registry, "interest-capitalization"))
             .describedAs("a failed run must not record a success")
+            .isEqualTo(NOT_YET_SUCCEEDED)
+    }
+
+    @Test
+    fun `an accrual run that skipped every account records no success and counts the skips`() {
+        // Dec 2026 shape: every balance read refused, 0 accrued, the run itself "completed".
+        val registry = SimpleMeterRegistry()
+        val clock = Clock.fixed(Instant.parse("2026-07-01T04:00:00Z"), ZoneOffset.UTC)
+        val useCase = object : AccrueInterestUseCase {
+            override fun accrue(request: AccrualRequest): Uni<InterestAccrual> = error("unused")
+            override fun accrueAll(date: LocalDate): Uni<Int> = error("unused")
+            override fun accrueAllWithOutcome(date: LocalDate): Uni<AccrualRunOutcome> =
+                Uni.createFrom().item(AccrualRunOutcome(0, 0, 106, "balance unavailable"))
+        }
+        val scheduler = InterestAccrualScheduler(useCase, clock, metricsOver(registry), RecordingCloseJobRuns())
+        scheduler.onStart(StartupEvent())
+
+        scheduler.runDailyAccrual().await().indefinitely()
+
+        assertThat(successRecordedOf(registry, "interest-accrual"))
+            .describedAs("a run that accrued nothing because every balance was unavailable is not a success")
+            .isEqualTo(NOT_YET_SUCCEEDED)
+        assertThat(
+            registry.find(WorkflowLivenessMetrics.UNITS)
+                .tags(WorkflowLivenessMetrics.WORKFLOW_TAG, "interest-accrual", "outcome", "failed", "reason", "balance_unavailable")
+                .counter()?.count(),
+        ).isEqualTo(106.0)
+    }
+
+    @Test
+    fun `a capitalization run whose every pair failed records no success`() {
+        val registry = SimpleMeterRegistry()
+        val clock = Clock.fixed(Instant.parse("2026-07-01T04:00:00Z"), ZoneOffset.UTC)
+        val useCase = object : CapitalizeInterestUseCase {
+            override fun capitalize(
+                accountId: UUID,
+                productId: String,
+                toDate: LocalDate,
+            ): Uni<InterestCapitalization> = error("unused")
+            override fun capitalizeAll(toDate: LocalDate): Uni<Int> = error("unused")
+            override fun capitalizeAllWithOutcome(toDate: LocalDate): Uni<CapitalizationRunOutcome> =
+                Uni.createFrom().item(CapitalizationRunOutcome(0, 0, null, failed = 4, failureReason = "ledger 5xx"))
+            override fun recoverOutstandingClaims(): Uni<Int> = Uni.createFrom().item(0)
+        }
+        val scheduler = InterestCapitalizationScheduler(useCase, clock, metricsOver(registry), RecordingCloseJobRuns())
+        scheduler.onStart(StartupEvent())
+
+        scheduler.runMonthlyCapitalization().await().indefinitely()
+
+        assertThat(successRecordedOf(registry, "interest-capitalization"))
+            .describedAs("every pair failed: recording success here is the zero-output-success defect")
             .isEqualTo(NOT_YET_SUCCEEDED)
     }
 
