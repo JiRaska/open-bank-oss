@@ -297,3 +297,42 @@ test_tax_reporting_false_or_bad_client_binding_denied if {
 		not rest.allow.allow with input as {"principal": object.union(tax_reporting_guard_identity, changed), "action": "balance.read"}
 	}
 }
+
+# --- #17802: the diagnostic posting read is the statement check's grant, plus staff ---
+
+statement_m2m := {"service_account": true, "client_id": "openbank-statement", "type": "HUMAN", "id": "service-account-openbank-statement", "roles": ["ROLE_API"]}
+
+# The mock matrix grants the new action to ROLE_OPERATOR, so the edge veto is tested against a
+# live grant, not against an absence.
+movements_mock := object.union(rules_mock, {"authz": {"role_action_matrix": {"ROLE_OPERATOR": {"grant": ["balance.movements.read"]}}}})
+
+test_statement_check_may_read_movements if {
+	rest.allow.allow with input as {"principal": statement_m2m, "action": "balance.movements.read"}
+		with data.rules as movements_mock
+}
+
+test_operator_may_read_movements if {
+	rest.allow.allow with input as {"principal": operator, "action": "balance.movements.read"}
+		with data.rules as movements_mock
+}
+
+test_other_role_api_service_account_denied_movements if {
+	not rest.allow.allow with input as {"principal": other_role_api_sa, "action": "balance.movements.read"}
+		with data.rules as movements_mock
+	not rest.allow.allow with input as {"principal": tax_reporting_m2m, "action": "balance.movements.read"}
+		with data.rules as movements_mock
+}
+
+test_customer_edge_and_shared_client_denied_movements_despite_matrix if {
+	not rest.allow.allow with input as {"principal": edge, "action": "balance.movements.read"}
+		with data.rules as movements_mock
+	not rest.allow.allow with input as {"principal": services_m2m, "action": "balance.movements.read"}
+		with data.rules as movements_mock
+}
+
+test_statement_identity_gets_nothing_else if {
+	every action in balance_actions {
+		not rest.allow.allow with input as {"principal": statement_m2m, "action": action}
+			with data.rules as rules_mock
+	}
+}

@@ -46,7 +46,10 @@ class BalanceMovementsResource(private val movements: BookedMovementReadPort) {
     @GET
     @Path("/{accountId}/{currency}/movements")
     @RolesAllowed(Roles.API, Roles.OPERATOR, Roles.ADMIN)
-    @Authorize(action = "balance.read", resource = "#accountId")
+    // Own action, not balance.read (#17802 review): OPA grants it only to statement-service's named
+    // client and to staff, and vetoes every other machine. ROLE_API stays in @RolesAllowed solely so
+    // that one ROLE_API-only machine passes RBAC; see balance_rest_ext.rego.
+    @Authorize(action = "balance.movements.read", resource = "#accountId")
     suspend fun listMovements(
         @PathParam("accountId") accountId: UUID,
         @PathParam("currency") currency: String,

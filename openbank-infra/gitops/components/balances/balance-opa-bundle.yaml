@@ -9,7 +9,7 @@ metadata:
     app.kubernetes.io/name: balance-service
     app.kubernetes.io/part-of: balances
   annotations:
-    openbank.tech/policy-checksum: "63139a2961e4bb96"
+    openbank.tech/policy-checksum: "59bf2b04371caa7b"
 data:
   rest.rego: |
     # SPDX-License-Identifier: Apache-2.0
@@ -1080,6 +1080,36 @@ data:
     		"balance.overdraftLimit",
     		"balance.approval.decide",
     	}
+    }
+
+    # #17802 - the DIAGNOSTIC posting read (GET /{accountId}/{currency}/movements) is its own action,
+    # not balance.read: it exposes a pocket's full posting history and has exactly one machine
+    # consumer, statement-service's postings-without-a-transaction check, which calls it with its own
+    # named client `openbank-statement` (oidc-client `m2m`, ROLE_API only). Staff read it through the
+    # operator/admin rule below. ROLE_API stays in the resource's @RolesAllowed only so that this one
+    # machine passes RBAC; OPA is the identity control, and the prohibition makes it the WHOLE grant.
+    allowed_reasons contains "service-statement-posting-check" if {
+    	input.principal.type == "HUMAN"
+    	machine_named("service-account-openbank-statement")
+    	input.action == "balance.movements.read"
+    }
+
+    allowed_reasons contains "operator-balance-movements-read" if {
+    	input.principal.type == "HUMAN"
+    	some role in {"ROLE_OPERATOR", "ROLE_ADMIN"}
+    	role in input.principal.roles
+    	not principal_is_machine
+    	input.action == "balance.movements.read"
+    }
+
+    # Every machine other than the statement check is vetoed at the allow head, whatever a present or
+    # future matrix grant says - the customer-edge identity (which carries ROLE_OPERATOR) and the
+    # shared `openbank-services` client included. The resource additionally answers 404 to any request
+    # carrying X-Customer-Party-Id before OPA is consulted for data.
+    prohibited if {
+    	input.action == "balance.movements.read"
+    	principal_is_machine
+    	not machine_named("service-account-openbank-statement")
     }
   agents.rego: |
     # SPDX-License-Identifier: Apache-2.0
