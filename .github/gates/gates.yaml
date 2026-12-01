@@ -6126,11 +6126,11 @@ gates:
     verified: "2026-12-01 — 5 findings on the deployed pins: 4 = held transaction-service image (#17778, confirmed in live logs and KafkaUser), 1 = card-issuance implicit DLQ without KafkaTopic CR (#17779)"
     min_subjects: 40   # 51 deployed services with Kafka channels and a KafkaUser on 2026-12-01
     budget_seconds: 120   # ~70 pins, one git show (and at most one shallow fetch) each
-    selftest_inputs: [".github/scripts/check-kafka-acl-coverage.py"]
+    selftest_inputs: [".github/scripts/check-kafka-acl-coverage-deployed.py", ".github/scripts/check-kafka-acl-coverage.py"]
     selftest: |
-      python3 .github/scripts/check-kafka-acl-coverage.py --selftest
+      python3 .github/scripts/check-kafka-acl-coverage-deployed.py --selftest
     run: |
-      python3 .github/scripts/check-kafka-acl-coverage.py --deployed
+      python3 .github/scripts/check-kafka-acl-coverage-deployed.py
 
   # billing-service's outbox producer read KAFKA_BOOTSTRAP_SERVERS from its own
   # application.yaml since ADR-0248 shipped it, and its Deployment never supplied it — no env

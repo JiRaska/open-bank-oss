@@ -286,7 +286,7 @@ change_requirements:
     gate: kafka-acl-coverage-deployed
     enforced: advisory
     target_enforce_date: "2027-03-01"   # enforce once #17778 (held transaction-service image) and #17779 are closed, so a finding means a new drift rather than an owner-gated hold
-    ci_producer: ".github/scripts/check-kafka-acl-coverage.py"
+    ci_producer: ".github/scripts/check-kafka-acl-coverage-deployed.py"
   ci_artifact_fetch_via_resolver:
     detect: ["curl / wget / helm pull / helm repo add of github.com/*/releases/download, *.github.io or openpolicyagent.org/downloads under .github/, outside fetch-artifact.py"]
     require:
