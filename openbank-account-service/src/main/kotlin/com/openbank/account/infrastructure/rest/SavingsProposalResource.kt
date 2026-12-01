@@ -12,6 +12,7 @@ import com.openbank.account.domain.model.SavingsWithdrawalScaReference
 import com.openbank.account.domain.model.WithdrawalProposal
 import com.openbank.account.domain.model.WithdrawalProposalStatus
 import com.openbank.libs.authz.Authorize
+import com.openbank.libs.authz.CustomerContext
 import com.openbank.libs.security.Roles
 import jakarta.annotation.security.RolesAllowed
 import jakarta.ws.rs.Consumes
@@ -91,7 +92,7 @@ data class ProposalResponse(
  *
  * ## Who the caller is comes from the edge, never from the request
  *
- * Every party id these endpoints act on is read from [PARTY_HEADER],
+ * Every party id these endpoints act on is read from [CustomerContext.HEADER],
  * which customer-edge stamps with the caller's validated party. It used to arrive as a query
  * parameter (`decidedByPartyId`) and a body field (`delegatePartyId`), which made the service's
  * own guard — `account.partyId != decidedByPartyId`, "only the owner may decide" — a comparison
@@ -117,7 +118,7 @@ class SavingsProposalResource(private val proposalService: SavingsProposalServic
     @Operation(summary = "Propose a savings-goal withdrawal (delegate maker; 202 + approvalId)")
     suspend fun propose(
         @PathParam("accountId") accountId: UUID,
-        @HeaderParam(PARTY_HEADER) callerPartyId: UUID?,
+        @HeaderParam(CustomerContext.HEADER) callerPartyId: UUID?,
         request: ProposeWithdrawalRequest?,
     ): Response {
         requireNotNull(request) { "request body is required" }
@@ -142,7 +143,7 @@ class SavingsProposalResource(private val proposalService: SavingsProposalServic
     suspend fun list(
         @PathParam("accountId") accountId: UUID,
         @QueryParam("status") status: WithdrawalProposalStatus?,
-        @HeaderParam(PARTY_HEADER) callerPartyId: UUID?,
+        @HeaderParam(CustomerContext.HEADER) callerPartyId: UUID?,
     ): List<ProposalResponse> = proposalService.listForAccount(accountId, status, callerPartyId)
         .map { ProposalResponse.from(it) }
 
@@ -154,7 +155,7 @@ class SavingsProposalResource(private val proposalService: SavingsProposalServic
     suspend fun decide(
         @PathParam("accountId") accountId: UUID,
         @PathParam("proposalId") proposalId: UUID,
-        @HeaderParam(PARTY_HEADER) callerPartyId: UUID?,
+        @HeaderParam(CustomerContext.HEADER) callerPartyId: UUID?,
         request: DecideProposalRequest?,
     ): ProposalResponse {
         requireNotNull(request) { "request body is required" }
@@ -177,15 +178,12 @@ class SavingsProposalResource(private val proposalService: SavingsProposalServic
     suspend fun cancel(
         @PathParam("accountId") accountId: UUID,
         @PathParam("proposalId") proposalId: UUID,
-        @HeaderParam(PARTY_HEADER) callerPartyId: UUID?,
+        @HeaderParam(CustomerContext.HEADER) callerPartyId: UUID?,
     ): ProposalResponse = ProposalResponse.from(proposalService.cancel(accountId, proposalId, caller(callerPartyId)))
 
     /** Fail closed: a call with no attributable caller is refused, never defaulted. */
     private fun caller(callerPartyId: UUID?): UUID = callerPartyId
         ?: throw ProposalForbiddenException(
-            "${PARTY_HEADER} is required — the caller's party cannot come from the request",
+            "${CustomerContext.HEADER} is required — the caller's party cannot come from the request",
         )
 }
-
-/** The customer-edge party header; required on these customer-only routes (absent = 400). */
-private const val PARTY_HEADER = "X-Customer-Party-Id"
