@@ -374,13 +374,17 @@ paths:
       description: >-
         Record-only: creates a COMPLETED transaction for a customer-pocket journal the caller
         already posted, and posts nothing. Reserved for the named producer machine identities
-        (interest, billing; OPA action `transaction.record`); the producer is derived from the
+        (interest, billing, settlement; OPA action `transaction.record`); the producer is derived from the
         verified client id, never from the body. The journal is read back from ledger-service
         (`GET /api/v1/journals/{journalId}`) and must be POSTED, carry the same `transactionId`,
         and have a line whose `subAccountId`, `side`, `amount` and `currencyCode` equal the
-        request. Booking and value date are taken from the journal. Idempotent on
-        `transactionId`: an identical replay by the same producer answers 200 with the existing
-        row; another producer, or different facts, is 409.
+        request. Booking and value date are taken from the journal. Idempotent on the composite
+        (producer, `transactionId`), the producer being the authenticated machine identity (a
+        `producer` field in the body is ignored): an identical replay by the same producer
+        answers 200 with the existing row; the same id from another producer is 409
+        `producer_conflict` and never overwrites; different facts are 409 `fact_mismatch`. Each producer module calls this
+        through its own MicroProfile REST client interface named `RecordOnlyTransactionClient`
+        (no shared client in openbank-libs).
       operationId: recordOnlyTransaction
       security:
         - bearerAuth: []
@@ -1066,7 +1070,7 @@ components:
         transactionId:
           type: string
           format: uuid
-          description: The journal's producer-minted name-based transactionId (UUIDv5; historical v3 accepted).
+          description: The journal's producer-minted transactionId (any UUID; unique per producer).
         journalId:
           type: string
           format: uuid
@@ -1124,20 +1128,23 @@ components:
           format: date
         producer:
           type: string
-          enum: [interest, billing]
+          enum: [interest, billing, settlement]
         journalId:
           type: string
           format: uuid
     RecordOnlyRefusal:
       type: object
+      description: Typed error body (ADR-0326 problem detail); only the fields a producer acts on are listed.
       properties:
-        error:
+        code:
           type: string
-        reason:
-          type: string
-          enum: [journal_not_found, journal_not_posted, ledger_unavailable, journal_mismatch, producer_conflict, fact_conflict]
+          enum: [RECORD_ONLY_JOURNAL_NOT_FOUND, RECORD_ONLY_JOURNAL_NOT_POSTED, RECORD_ONLY_LEDGER_UNAVAILABLE, RECORD_ONLY_LEDGER_MISMATCH, RECORD_ONLY_PRODUCER_CONFLICT, RECORD_ONLY_FACT_MISMATCH]
+        status:
+          type: integer
         retryable:
           type: boolean
+        detail:
+          type: string
     MergeSweepRequest:
       type: object
       required:

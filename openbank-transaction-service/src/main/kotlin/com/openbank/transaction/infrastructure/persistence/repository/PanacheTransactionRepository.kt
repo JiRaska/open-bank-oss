@@ -282,7 +282,12 @@ private fun TransactionEntity.toDomain(): com.openbank.transaction.domain.model.
         counterpartyName = counterpartyName,
         synthetic = synthetic,
         recordOnlyProducer = recordOnlyProducer?.let {
-            strictPersisted(it, "recordOnlyProducer", id, com.openbank.transaction.domain.model.RecordOnlyProducer::ofPersisted)
+            strictPersisted(
+                it,
+                "recordOnlyProducer",
+                id,
+                com.openbank.transaction.domain.model.RecordOnlyProducer::ofPersisted,
+            )
         },
         ledgerJournalId = ledgerJournalId,
     )

@@ -138,6 +138,13 @@ BASELINE: dict[str, str] = {
     # send log to ('EMAIL','PUSH','BANNER') while V12's engagement projection constrains
     # `channel` to ('PUSH','BANNER'), the narrower set this enum matches exactly. The gate pairs a
     # placement-scoped enum with the full Channel enum and cannot see the restriction.
+    # NOT drift — a DELIBERATE SUBSET (ADR-0392, #17821). The record-only request `type` accepts
+    # only the two TransactionType values a producer may record (RecordOnlyTransactionService.
+    # RECORDABLE_TYPES); every other TransactionType is refused with 400. The gate pairs the
+    # two-value enum with CashFlowKind by overlap and cannot see the restriction.
+    "openbank-transaction-service:FEE,INTEREST":
+        "ADR-0392 — record-only `type`: deliberate subset of TransactionType (RECORDABLE_TYPES); "
+        "the other values are refused by the operation.",
     "openbank-campaign-service:BANNER,PUSH":
         "#5962 — attribution response `channel`: NOT drift. A deliberate subset of Channel; the "
         "attribution query filters `channel in (PUSH, BANNER)`, so EMAIL is unreturnable.",

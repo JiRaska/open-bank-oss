@@ -4,14 +4,29 @@
 
 package com.openbank.transaction.infrastructure.rest
 
+import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
+import com.openbank.libs.api.error.DomainExceptionMapper
 import com.openbank.libs.authz.Authorize
+import com.openbank.transaction.application.port.`in`.RecordOnlyResult
+import com.openbank.transaction.application.port.`in`.RecordOnlyTransactionCommand
+import com.openbank.transaction.application.port.`in`.RecordOnlyTransactionUseCase
 import com.openbank.transaction.application.usecase.RecordOnlyRejectedException
 import com.openbank.transaction.domain.model.RecordOnlyFailureReason
 import com.openbank.transaction.domain.model.RecordOnlyProducer
 import com.openbank.transaction.infrastructure.observability.MicrometerRecordOnlyMetrics
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry
+import io.mockk.coEvery
+import io.mockk.coVerify
+import io.mockk.every
+import io.mockk.mockk
+import io.mockk.slot
 import jakarta.annotation.security.RolesAllowed
+import jakarta.ws.rs.ForbiddenException
+import jakarta.ws.rs.core.SecurityContext
+import kotlinx.coroutines.runBlocking
 import org.assertj.core.api.Assertions.assertThat
+import org.assertj.core.api.Assertions.assertThatThrownBy
+import org.eclipse.microprofile.jwt.JsonWebToken
 import org.junit.jupiter.api.Test
 import org.yaml.snakeyaml.Yaml
 
@@ -30,12 +45,52 @@ class RecordOnlyTransactionContractTest {
     }
 
     @Test
-    fun `producers are exactly interest and billing, keyed by verified client id`() {
+    fun `producers are exactly interest, billing and settlement, keyed by verified client id`() {
         assertThat(RecordOnlyProducer.ofClientId("openbank-interest")).isEqualTo(RecordOnlyProducer.INTEREST)
         assertThat(RecordOnlyProducer.ofClientId("openbank-billing")).isEqualTo(RecordOnlyProducer.BILLING)
+        assertThat(RecordOnlyProducer.ofClientId("openbank-settlement")).isEqualTo(RecordOnlyProducer.SETTLEMENT)
+        assertThat(RecordOnlyProducer.entries).hasSize(3)
         listOf("openbank-edge", "openbank-services", "openbank-transaction", null, "").forEach {
             assertThat(RecordOnlyProducer.ofClientId(it)).describedAs("client %s", it).isNull()
         }
+    }
+
+    @Test
+    fun `a spoofed producer field in the body is ignored, the identity decides`(): Unit = runBlocking {
+        val body = """{"transactionId":"$TX","journalId":"$TX","accountId":"$TX","side":"CREDIT",
+            "amount":1.00,"currencyCode":"CZK","type":"FEE","description":"Fee","producer":"interest"}"""
+        val request = jacksonObjectMapper().readValue(body, RecordOnlyTransactionRequest::class.java)
+        val useCase = mockk<RecordOnlyTransactionUseCase>()
+        val seen = slot<RecordOnlyTransactionCommand>()
+        coEvery { useCase.record(capture(seen)) } answers {
+            RecordOnlyResult(mockk(relaxed = true), true)
+        }
+        val billing = mockk<JsonWebToken>()
+        every { billing.subject } returns "sa"
+        every { billing.getClaim<Any?>("azp") } returns "openbank-billing"
+        every { billing.getClaim<Any?>("preferred_username") } returns "service-account-openbank-billing"
+        val ctx = mockk<SecurityContext>()
+        every { ctx.userPrincipal } returns billing
+
+        runCatching { RecordOnlyTransactionResource(useCase).record(request, ctx) }
+
+        assertThat(seen.captured.producer).isEqualTo(RecordOnlyProducer.BILLING)
+    }
+
+    @Test
+    fun `a client that is not a named producer is 403 before the use case runs`(): Unit = runBlocking {
+        val useCase = mockk<RecordOnlyTransactionUseCase>()
+        val edge = mockk<JsonWebToken>()
+        every { edge.subject } returns "sa"
+        every { edge.getClaim<Any?>("azp") } returns "openbank-edge"
+        every { edge.getClaim<Any?>("preferred_username") } returns "service-account-openbank-edge"
+        val ctx = mockk<SecurityContext>()
+        every { ctx.userPrincipal } returns edge
+        assertThatThrownBy {
+            runBlocking { RecordOnlyTransactionResource(useCase).record(RecordOnlyTransactionRequest(), ctx) }
+        }
+            .isInstanceOf(ForbiddenException::class.java)
+        coVerify(exactly = 0) { useCase.record(any()) }
     }
 
     @Test
@@ -57,17 +112,20 @@ class RecordOnlyTransactionContractTest {
 
     @Test
     fun `retryable refusals are 503 with Retry-After, mismatch 422, conflicts 409`() {
-        val mapper = RecordOnlyRejectedExceptionMapper()
+        val mapper = DomainExceptionMapper()
         RecordOnlyFailureReason.entries.forEach { reason ->
             val r = mapper.toResponse(RecordOnlyRejectedException(reason, "x"))
             val expected = when {
                 reason.retryable -> 503
-                reason == RecordOnlyFailureReason.JOURNAL_MISMATCH -> 422
+                reason == RecordOnlyFailureReason.LEDGER_MISMATCH -> 422
                 else -> 409
             }
             assertThat(r.status).describedAs("%s", reason).isEqualTo(expected)
-            assertThat(r.getHeaderString("Retry-After") != null).describedAs("%s Retry-After", reason).isEqualTo(reason.retryable)
+            assertThat(
+                r.getHeaderString("Retry-After") != null,
+            ).describedAs("%s Retry-After", reason).isEqualTo(reason.retryable)
         }
+        assertThat(RecordOnlyFailureReason.entries.map { it.isWellFormedCode() }).containsOnly(true)
         assertThat(RecordOnlyFailureReason.entries.filter { it.retryable }.map { it.label })
             .containsExactlyInAnyOrder("journal_not_found", "journal_not_posted", "ledger_unavailable")
     }
@@ -80,9 +138,13 @@ class RecordOnlyTransactionContractTest {
         assertThat(counters).hasSize(RecordOnlyProducer.entries.size * RecordOnlyFailureReason.entries.size)
         assertThat(counters.map { it.count() }).containsOnly(0.0)
 
-        metrics.failure(RecordOnlyProducer.BILLING, RecordOnlyFailureReason.JOURNAL_MISMATCH)
+        metrics.failure(RecordOnlyProducer.BILLING, RecordOnlyFailureReason.LEDGER_MISMATCH)
         val hit = registry.get(MicrometerRecordOnlyMetrics.METRIC)
-            .tag("producer", "billing").tag("reason", "journal_mismatch").counter()
+            .tag("producer", "billing").tag("reason", "ledger_mismatch").counter()
         assertThat(hit.count()).isEqualTo(1.0)
     }
 }
+
+private const val TX = "6f1d2c3b-0000-4000-8000-000000000001"
+
+private fun RecordOnlyFailureReason.isWellFormedCode() = com.openbank.libs.domain.error.ErrorCode.isWellFormed(code)

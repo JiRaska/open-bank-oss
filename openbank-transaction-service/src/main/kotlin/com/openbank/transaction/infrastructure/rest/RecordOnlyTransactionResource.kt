@@ -4,14 +4,13 @@
 
 package com.openbank.transaction.infrastructure.rest
 
+import com.fasterxml.jackson.annotation.JsonIgnoreProperties
 import com.openbank.libs.authz.Authorize
 import com.openbank.libs.authz.ServiceAccountIdentity
 import com.openbank.libs.security.Roles
 import com.openbank.transaction.application.port.`in`.PocketSide
 import com.openbank.transaction.application.port.`in`.RecordOnlyTransactionCommand
 import com.openbank.transaction.application.port.`in`.RecordOnlyTransactionUseCase
-import com.openbank.transaction.application.usecase.RecordOnlyRejectedException
-import com.openbank.transaction.domain.model.RecordOnlyFailureReason
 import com.openbank.transaction.domain.model.RecordOnlyProducer
 import com.openbank.transaction.domain.model.Transaction
 import com.openbank.transaction.domain.model.TransactionType
@@ -25,8 +24,6 @@ import jakarta.ws.rs.core.Context
 import jakarta.ws.rs.core.MediaType
 import jakarta.ws.rs.core.Response
 import jakarta.ws.rs.core.SecurityContext
-import jakarta.ws.rs.ext.ExceptionMapper
-import jakarta.ws.rs.ext.Provider
 import org.eclipse.microprofile.openapi.annotations.Operation
 import org.eclipse.microprofile.openapi.annotations.tags.Tag
 import java.math.BigDecimal
@@ -39,9 +36,9 @@ import java.util.UUID
  * Posts nothing.
  *
  * Two independent gates on who may call it:
- *  - OPA: `transaction.record` is granted only to `service-account-openbank-interest` and
- *    `-billing` (transaction_rest_ext.rego); every other identity, the customer edge included, is
- *    denied once AUTHZ_ENFORCE is on.
+ *  - OPA: `transaction.record` is granted only to `service-account-openbank-interest`,
+ *    `-billing` and `-settlement` (transaction_rest_ext.rego); every other identity, the customer
+ *    edge included, is denied once AUTHZ_ENFORCE is on.
  *  - In code, always: the producer is DERIVED from the verified client id, never read from the
  *    body, and an unknown client is 403 before anything is read. So even with OPA in shadow mode
  *    no other identity can record, and a producer cannot record under another producer's name.
@@ -57,8 +54,9 @@ class RecordOnlyTransactionResource(private val useCase: RecordOnlyTransactionUs
     @Authorize(action = "transaction.record", resource = "")
     @Operation(summary = "Record a transaction for a journal already posted to the ledger (ADR-0392)")
     suspend fun record(request: RecordOnlyTransactionRequest?, @Context securityContext: SecurityContext): Response {
-        val producer = RecordOnlyProducer.ofClientId(ServiceAccountIdentity.verifiedClientId(securityContext.userPrincipal))
-            ?: throw ForbiddenException("record-only is reserved for the named producer services")
+        val producer =
+            RecordOnlyProducer.ofClientId(ServiceAccountIdentity.verifiedClientId(securityContext.userPrincipal))
+                ?: throw ForbiddenException("record-only is reserved for the named producer services")
         requireNotNull(request) { "request body is required" }
         val result = useCase.record(
             RecordOnlyTransactionCommand(
@@ -88,6 +86,11 @@ private inline fun <reified E : Enum<E>> parse(name: String, raw: String?): E {
         ?: throw IllegalArgumentException("$name must be one of ${enumValues<E>().joinToString { it.name }}")
 }
 
+/**
+ * There is deliberately no `producer` field: the producer is the authenticated machine identity.
+ * A body that carries one anyway (a spoofing attempt, or a stale client) has it ignored, never read.
+ */
+@JsonIgnoreProperties(ignoreUnknown = true)
 data class RecordOnlyTransactionRequest(
     val transactionId: UUID? = null,
     val journalId: UUID? = null,
@@ -130,32 +133,3 @@ private fun Transaction.toRecordOnlyResponse() = RecordOnlyTransactionResponse(
     producer = recordOnlyProducer?.label ?: "",
     journalId = ledgerJournalId,
 )
-
-/**
- * ADR-0392 3a: retryable refusals are 503 + Retry-After (the producer's outbox backs off and
- * retries); a producer or fact conflict is 409 and a journal mismatch 422 (both terminal: dead-letter).
- */
-@Provider
-class RecordOnlyRejectedExceptionMapper : ExceptionMapper<RecordOnlyRejectedException> {
-    override fun toResponse(exception: RecordOnlyRejectedException): Response {
-        val status = when {
-            exception.reason.retryable -> Response.Status.SERVICE_UNAVAILABLE.statusCode
-            exception.reason == RecordOnlyFailureReason.JOURNAL_MISMATCH -> UNPROCESSABLE
-            else -> Response.Status.CONFLICT.statusCode
-        }
-        val builder = Response.status(status)
-            .entity(
-                mapOf(
-                    "error" to (exception.message ?: "record-only refused"),
-                    "reason" to exception.reason.label,
-                    "retryable" to exception.reason.retryable,
-                ),
-            )
-            .type(MediaType.APPLICATION_JSON)
-        if (exception.reason.retryable) builder.header("Retry-After", RETRY_AFTER_SECONDS)
-        return builder.build()
-    }
-}
-
-private const val UNPROCESSABLE = 422
-private const val RETRY_AFTER_SECONDS = 30

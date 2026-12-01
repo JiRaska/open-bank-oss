@@ -35,7 +35,7 @@ SmallRye Health is on the management interface (`/q`, port 8085):
 - **Liveness:** `/q/health/live`
 - **Readiness:** `/q/health/ready` (DB connectivity)
 - **Metrics:** `/q/metrics` (Micrometer / Prometheus)
-- **Record-only refusals (ADR-0392):** `openbank_record_only_failures_total{producer,reason}` — producer `interest|billing`, reason `journal_not_found|journal_not_posted|ledger_unavailable` (retryable, 503) or `journal_mismatch|producer_conflict|fact_conflict` (terminal, 422/409). All 12 series are registered at 0 at boot. Alerts `RecordOnlyTransactionTerminalFailure` (critical, any increase) and `RecordOnlyTransactionRetrying` (warning, persisting 30m) in `prometheus-rules-record-only.yaml`; runbook `docs/runbooks/svc-transaction.md`.
+- **Record-only refusals (ADR-0392):** `openbank_record_only_failures_total{producer,reason}` — producer `interest|billing|settlement`, reason `journal_not_found|journal_not_posted|ledger_unavailable` (retryable, 503) or `ledger_mismatch|producer_conflict|fact_mismatch` (terminal, 422/409). All 18 series are registered at 0 at boot. Alerts `RecordOnlyTransactionTerminalFailure` (critical, any increase) and `RecordOnlyTransactionRetrying` (warning, persisting 30m) in `prometheus-rules-record-only.yaml`; triage: terminal `ledger_mismatch` = compare the dead-lettered command with ledger `GET /api/v1/journals/{journalId}`; `producer_conflict` = namespace collision, escalate; `fact_mismatch` = same producer different facts or an id owned by an ordinary transaction; retryable reasons clear once ledger serves the journal. Never fix a refusal by posting.
 - **Docs:** `/q/openbank/docs` (this documentation)
 
 OpenTelemetry traces export to OTLP `http://localhost:4317` (`service.name = openbank-transaction-service`).

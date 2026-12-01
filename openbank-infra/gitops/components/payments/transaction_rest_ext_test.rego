@@ -209,7 +209,7 @@ test_operator_sweep_grant_does_not_leak_to_other_actions if {
 record_in(principal) := {"principal": principal, "action": "transaction.record"}
 
 test_named_producers_may_record if {
-	every name in ["interest", "billing"] {
+	every name in ["interest", "billing", "settlement"] {
 		decision := rest.allow with input as record_in(sa(name)) with data.rules as rules_mock
 		decision.allow == true
 		"service-record-only-producer" in rest.allowed_reasons with input as record_in(sa(name))
@@ -217,11 +217,27 @@ test_named_producers_may_record if {
 	}
 }
 
+# Coordinator-required named cases (ADR-0392 delivery check): the shared M2M client and the
+# customer edge must be denied the record-only action, as plain ROLE_API and as ROLE_OPERATOR.
+test_shared_m2m_client_denied_record if {
+	every roles in [["ROLE_API"], ["ROLE_OPERATOR"], ["ROLE_OPERATOR", "ROLE_API"]] {
+		p := {"service_account": true, "client_id": "openbank-services", "type": "HUMAN", "id": "service-account-openbank-services", "roles": roles}
+		rest.allow == false with input as record_in(p) with data.rules as rules_mock
+	}
+}
+
+test_customer_edge_denied_record if {
+	every roles in [["ROLE_API"], ["ROLE_OPERATOR"]] {
+		p := {"service_account": true, "client_id": "openbank-edge", "type": "HUMAN", "id": "service-account-openbank-edge", "roles": roles}
+		rest.allow == false with input as record_in(p) with data.rules as rules_mock
+	}
+}
+
 test_every_other_identity_denied_record if {
 	every name in [
 		"edge", "services", "transaction", "account", "sdd", "standing-order", "lending",
 		"sepa-payment", "domestic-payment", "sepa-instant", "swift", "statement", "agent", "mcp",
-		"party", "treasury", "lending",
+		"party", "treasury", "clearing", "ledger",
 	] {
 		rest.allow == false with input as record_in(sa(name)) with data.rules as rules_mock
 	}
@@ -240,7 +256,7 @@ test_human_operator_and_admin_denied_record if {
 }
 
 test_record_grant_does_not_leak_to_other_actions if {
-	every name in ["billing"] {
+	every name in ["billing", "settlement"] {
 		every action in all_actions {
 			rest.allow == false with input as {"principal": sa(name), "action": action}
 				with data.rules as rules_mock

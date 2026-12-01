@@ -17,7 +17,7 @@ import jakarta.enterprise.context.ApplicationScoped
  *
  * Every producer x reason series is registered at 0 at BOOT (@Startup): `increase()` cannot see a
  * counter whose first sample is already 1, so a series born on the first failure would never
- * fire RecordOnlyTransactionFailure. Both label sets are closed enums: 2 x 6 = 12 series, fixed.
+ * fire RecordOnlyTransactionTerminalFailure. Both label sets are closed enums: 3 x 6 = 18 series, fixed.
  */
 @Startup
 @ApplicationScoped

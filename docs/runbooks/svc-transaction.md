@@ -51,18 +51,6 @@ triaging an incident that starts on `transaction`.
 - **Downstream errors:** verify the upstream dependencies above are healthy before
   assuming the fault is local.
 
-### Record-only refusals (ADR-0392)
-
-`RecordOnlyTransactionTerminalFailure` / `RecordOnlyTransactionRetrying` read
-`openbank_record_only_failures_total{producer,reason}`. Terminal reasons: `journal_mismatch`
-(the journal contradicts the request: compare the producer's dead-lettered command with
-ledger `GET /api/v1/journals/{journalId}`), `producer_conflict` (the `transactionId` is already
-recorded by the other producer: a namespace collision, escalate), `fact_conflict` (same producer,
-different facts, or the id belongs to an ordinary transaction). Retryable reasons
-(`journal_not_found`, `journal_not_posted`, `ledger_unavailable`) clear on their own once
-ledger-service serves the journal; if they persist, check ledger-service first. Never fix a
-refusal by posting: record-only exists so the journal is not posted twice.
-
 ## Disaster recovery
 
 - **RPO target:** ≤ 5 min (continuous archiving). **RTO target:** ≤ 30 min (restore + warm-up).

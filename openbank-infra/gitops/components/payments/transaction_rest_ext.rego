@@ -235,16 +235,18 @@ allowed_reasons contains "service-mcp-transaction-read" if {
 
 # ADR-0392 (#17821) — record-only transactions. A producer that posts a customer-pocket journal
 # itself (interest capitalization, billing fees) records it here; the operation posts nothing and
-# refuses a journal the ledger cannot confirm. Granted to the two named producer identities ONLY:
+# refuses a journal the ledger cannot confirm. Granted to the named producer identities ONLY:
 # never the shared openbank-services / openbank-edge clients (ADR-0223 matrix-grant caution: they
 # hold ROLE_OPERATOR, which is why this is a distinct action and not transaction.create), never a
 # human operator, never the customer edge. RecordOnlyTransactionResource independently derives the
 # producer from the verified client id and 403s any other client, so this rule and the code agree.
 #   interest-service RecordOnlyTransactionClient (#17822) capitalization journals  transaction.record
 #   billing-service  RecordOnlyTransactionClient (#17823) fee journals             transaction.record
+#   settlement-service RecordOnlyTransactionClient (#17837) customer-pocket postings transaction.record
 record_only_producer_accounts := {
 	"service-account-openbank-interest",
 	"service-account-openbank-billing",
+	"service-account-openbank-settlement",
 }
 
 allowed_reasons contains "service-record-only-producer" if {

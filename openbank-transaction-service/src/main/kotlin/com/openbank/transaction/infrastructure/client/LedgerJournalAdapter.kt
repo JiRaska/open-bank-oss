@@ -12,6 +12,7 @@ import io.smallrye.mutiny.Uni
 import io.smallrye.mutiny.coroutines.awaitSuspending
 import jakarta.enterprise.context.ApplicationScoped
 import jakarta.ws.rs.WebApplicationException
+import kotlinx.coroutines.CancellationException
 import org.eclipse.microprofile.rest.client.inject.RestClient
 import java.time.Duration
 import java.time.LocalDate
@@ -31,7 +32,11 @@ class LedgerJournalAdapter(@RestClient private val ledgerClient: LedgerRestClien
         } catch (e: WebApplicationException) {
             if (e.response?.status == NOT_FOUND) return null
             throw LedgerJournalUnavailableException("ledger answered ${e.response?.status}", e)
-        } catch (e: RuntimeException) {
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // Exception, not RuntimeException: a refused connection is a checked
+            // java.net.ConnectException and must still become the retryable answer, not a 500.
             throw LedgerJournalUnavailableException("ledger journal read failed: ${e.javaClass.simpleName}", e)
         }
         return LedgerJournalView(

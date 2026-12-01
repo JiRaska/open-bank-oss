@@ -4,6 +4,7 @@
 
 package com.openbank.transaction.application.usecase
 
+import com.openbank.libs.domain.error.DomainException
 import com.openbank.libs.domain.money.CurrencyCode
 import com.openbank.libs.domain.money.Money
 import com.openbank.libs.domain.money.RoundingPolicy
@@ -26,19 +27,23 @@ import io.vertx.pgclient.PgException
 import jakarta.enterprise.context.ApplicationScoped
 import jakarta.persistence.PersistenceException
 import java.time.Clock
+import java.time.Duration
 import java.time.Instant
 
 /**
- * ADR-0392 — record a COMPLETED transaction for a journal a producer (interest, billing) already
+ * ADR-0392 — record a COMPLETED transaction for a journal a producer (interest, billing, settlement) already
  * posted to the ledger.
  *
  * **It never posts.** The only ledger dependency is [LedgerJournalPort], a read port; no payment
  * workflow is started and no journal POST is made (asserted in RecordOnlyTransactionServiceTest).
  *
- * Idempotent on the producer-minted `transactionId`: the row takes that id and claims the global
- * idempotency key `record-only:<transactionId>` (V22 registry, so it is unique across booking-date
- * partitions). An identical replay from the same producer returns the existing row; any other
- * producer, or the same producer with different facts, is a 409. A journal that is missing or not
+ * Idempotent on the COMPOSITE (producer, transactionId), the producer being derived from the
+ * authenticated machine identity: the row takes the journal's id and claims the global idempotency
+ * key `record-only:<producer>:<transactionId>` (V22 registry, unique across booking-date
+ * partitions). No id format is required of producers. An identical replay from the same producer
+ * returns the existing row; the same id from another producer is a 409 `producer_conflict` and is
+ * never overwritten (V26 `record_only_transaction_ids` makes the id unique across producers, so
+ * a concurrent cross-producer race also loses); the same producer with different facts is 409. A journal that is missing or not
  * yet POSTED is retryable (503); a journal that contradicts the request is terminal (422).
  */
 @ApplicationScoped
@@ -54,19 +59,21 @@ class RecordOnlyTransactionService(
         const val IDEMPOTENCY_PREFIX = "record-only:"
         private const val TRANSACTION_COMPLETED_EVENT = "openbank.transactions.transaction.completed"
         val RECORDABLE_TYPES = setOf(TransactionType.INTEREST, TransactionType.FEE)
-        private val NAME_BASED_UUID_VERSIONS = setOf(3, 5)
+
+        fun keyOf(command: RecordOnlyTransactionCommand): String =
+            "$IDEMPOTENCY_PREFIX${command.producer.label}:${command.transactionId}"
     }
 
     override suspend fun record(command: RecordOnlyTransactionCommand): RecordOnlyResult {
         validate(command)
-        val key = IDEMPOTENCY_PREFIX + command.transactionId
+        val key = keyOf(command)
 
         // Replay first: an identical replay must not depend on the ledger being reachable.
-        transactionRepository.findByIdempotencyKey(key)?.let { return RecordOnlyResult(verifyReplay(it, command), false) }
-        // A row this service posted itself already owns this id: never shadow it.
-        transactionRepository.findById(command.transactionId)?.let {
-            reject(command, RecordOnlyFailureReason.FACT_CONFLICT, "transactionId is already used by another transaction")
+        transactionRepository.findByIdempotencyKey(key)?.let {
+            return RecordOnlyResult(verifyReplay(it, command), false)
         }
+        // Another producer, or a row this service posted itself, already owns this id: never shadow it.
+        transactionRepository.findById(command.transactionId)?.let { rejectForeignOwner(it, command) }
 
         val journal = readJournal(command)
         verifyJournal(journal, command)
@@ -109,17 +116,14 @@ class RecordOnlyTransactionService(
                 ),
             )
         } catch (e: PersistenceException) {
-            return recoverConcurrentReplay(e, key, command)
+            return recoverConcurrentRace(e, key, command)
         } catch (e: PgException) {
-            return recoverConcurrentReplay(e, key, command)
+            return recoverConcurrentRace(e, key, command)
         }
         return RecordOnlyResult(saved, true)
     }
 
     private fun validate(command: RecordOnlyTransactionCommand) {
-        require(command.transactionId.version() in NAME_BASED_UUID_VERSIONS) {
-            "transactionId must be the producer's name-based (UUIDv5, or historical v3) journal transaction id"
-        }
         require(command.type in RECORDABLE_TYPES) { "type must be one of $RECORDABLE_TYPES" }
         require(command.description.isNotBlank()) { "description is required" }
         require(command.amount.signum() > 0) { "amount must be positive" }
@@ -139,10 +143,10 @@ class RecordOnlyTransactionService(
         when (journal.status) {
             "POSTED" -> Unit
             "PENDING" -> reject(command, RecordOnlyFailureReason.JOURNAL_NOT_POSTED, "journal is not posted yet")
-            else -> reject(command, RecordOnlyFailureReason.JOURNAL_MISMATCH, "journal status is ${journal.status}")
+            else -> reject(command, RecordOnlyFailureReason.LEDGER_MISMATCH, "journal status is ${journal.status}")
         }
         if (journal.transactionId != command.transactionId) {
-            reject(command, RecordOnlyFailureReason.JOURNAL_MISMATCH, "journal transactionId differs")
+            reject(command, RecordOnlyFailureReason.LEDGER_MISMATCH, "journal transactionId differs")
         }
         val pocketLine = journal.lines.any { line ->
             line.subAccountId == command.accountId &&
@@ -151,7 +155,7 @@ class RecordOnlyTransactionService(
                 line.amount.compareTo(command.amount) == 0
         }
         if (!pocketLine) {
-            reject(command, RecordOnlyFailureReason.JOURNAL_MISMATCH, "journal has no matching customer-pocket line")
+            reject(command, RecordOnlyFailureReason.LEDGER_MISMATCH, "journal has no matching customer-pocket line")
         }
     }
 
@@ -166,7 +170,7 @@ class RecordOnlyTransactionService(
             existing.type == command.type &&
             pocketOf(existing) == (command.accountId to command.side)
         if (!sameFacts) {
-            reject(command, RecordOnlyFailureReason.FACT_CONFLICT, "transactionId is recorded with different facts")
+            reject(command, RecordOnlyFailureReason.FACT_MISMATCH, "transactionId is recorded with different facts")
         }
         return existing
     }
@@ -174,14 +178,35 @@ class RecordOnlyTransactionService(
     private fun pocketOf(t: Transaction): Pair<java.util.UUID?, PocketSide> =
         if (t.targetAccountId != null) t.targetAccountId to PocketSide.CREDIT else t.sourceAccountId to PocketSide.DEBIT
 
-    private suspend fun recoverConcurrentReplay(
+    private fun rejectForeignOwner(owner: Transaction, command: RecordOnlyTransactionCommand): Nothing =
+        if (owner.recordOnlyProducer != null && owner.recordOnlyProducer != command.producer) {
+            reject(command, RecordOnlyFailureReason.PRODUCER_CONFLICT, "transactionId is recorded by another producer")
+        } else {
+            reject(
+                command,
+                RecordOnlyFailureReason.FACT_MISMATCH,
+                "transactionId is already used by another transaction",
+            )
+        }
+
+    /**
+     * Lost a concurrent insert. Same producer: the idempotency registry conflict, answered like a
+     * sequential replay. Another producer: the V26 cross-producer id claim, answered 409. Anything
+     * else propagates untouched.
+     */
+    private suspend fun recoverConcurrentRace(
         e: RuntimeException,
         key: String,
         command: RecordOnlyTransactionCommand,
     ): RecordOnlyResult {
-        if (!TransactionIdempotencyConflict.isConflict(e)) throw e
-        val winner = transactionRepository.findByIdempotencyKey(key) ?: throw e
-        return RecordOnlyResult(verifyReplay(winner, command), false)
+        if (TransactionIdempotencyConflict.isConflict(e)) {
+            val winner = transactionRepository.findByIdempotencyKey(key) ?: throw e
+            return RecordOnlyResult(verifyReplay(winner, command), false)
+        }
+        if (RecordOnlyIdClaimConflict.isConflict(e)) {
+            transactionRepository.findById(command.transactionId)?.let { rejectForeignOwner(it, command) }
+        }
+        throw e
     }
 
     private fun reject(
@@ -197,9 +222,19 @@ class RecordOnlyTransactionService(
 
 private const val REFERENCE_SUFFIX = 16
 
-/** One dedicated type for every refusal; the REST mapper picks 503 / 409 / 422 from [reason]. */
-class RecordOnlyRejectedException(
-    val reason: RecordOnlyFailureReason,
-    message: String,
-    cause: Throwable? = null,
-) : RuntimeException(message, cause)
+private const val RETRY_AFTER_SECONDS = 30L
+private val RETRY_AFTER: Duration = Duration.ofSeconds(RETRY_AFTER_SECONDS)
+
+/**
+ * One typed refusal (ADR-0326): libs-runtime's DomainExceptionMapper renders it from [reason]'s
+ * category (503 + Retry-After / 409 / 422), so this service declares no mapper of its own.
+ */
+class RecordOnlyRejectedException(val reason: RecordOnlyFailureReason, message: String, cause: Throwable? = null) :
+    DomainException(
+        category = reason.category,
+        errorCode = reason,
+        clientMessage = reason.title,
+        retryAfter = RETRY_AFTER.takeIf { reason.retryable },
+        internalDetail = message,
+        cause = cause,
+    )

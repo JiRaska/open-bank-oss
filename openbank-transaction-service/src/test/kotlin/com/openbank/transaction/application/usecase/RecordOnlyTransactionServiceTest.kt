@@ -31,7 +31,9 @@ import java.time.ZoneOffset
 import java.util.UUID
 
 /**
- * ADR-0392 record-only. Every refusal is asserted for its reason AND its metric, and every test
+ * ADR-0392 record-only. Cross-producer replay, ledger mismatch and never-posting each have their
+ * own delivery-check class (RecordOnlyTransaction{ProducerConflict,LedgerMismatch,NeverPosts}Test).
+ * Every refusal is asserted for its reason AND its metric, and every test
  * asserts the service never reached a posting path (the ledger fake has no posting method, and the
  * only write is the repository row with a `completed` outbox message).
  */
@@ -39,7 +41,7 @@ class RecordOnlyTransactionServiceTest {
 
     private val pocket = UUID.fromString("11111111-1111-1111-1111-111111111111")
     private val journalId = UUID.fromString("22222222-2222-2222-2222-222222222222")
-    private val txId: UUID = UUID.nameUUIDFromBytes("interest:cap:2026-11".toByteArray()) // v3, historical shape
+    private val txId: UUID = UUID.nameUUIDFromBytes("interest:cap:2026-11".toByteArray())
     private val entryDate = LocalDate.of(2026, 11, 30)
     private val clock = Clock.fixed(Instant.parse("2026-12-01T10:00:00Z"), ZoneOffset.UTC)
 
@@ -108,7 +110,7 @@ class RecordOnlyTransactionServiceTest {
         assertThat(tx.sourceAccountId).isNull()
         assertThat(tx.recordOnlyProducer).isEqualTo(RecordOnlyProducer.INTEREST)
         assertThat(tx.ledgerJournalId).isEqualTo(journalId)
-        assertThat(tx.idempotencyKey).isEqualTo("record-only:$txId")
+        assertThat(tx.idempotencyKey).isEqualTo("record-only:interest:$txId")
         assertThat(repo.outbox.single().eventType).isEqualTo("openbank.transactions.transaction.completed")
         assertThat(metrics.calls).isEmpty()
     }
@@ -129,25 +131,16 @@ class RecordOnlyTransactionServiceTest {
     }
 
     @Test
-    fun `double record with different facts is a terminal fact conflict`(): Unit = runBlocking {
+    fun `same producer replaying with different facts is a terminal 409 fact_mismatch`(): Unit = runBlocking {
         ledger.journal = journal()
         service.record(command())
 
         val e = rejected { service.record(command(amount = "99.00")) }
-        assertThat(e.reason).isEqualTo(RecordOnlyFailureReason.FACT_CONFLICT)
+        assertThat(e.reason).isEqualTo(RecordOnlyFailureReason.FACT_MISMATCH)
+        assertThat(e.reason.label).isEqualTo("fact_mismatch")
+        assertThat(com.openbank.libs.api.error.DomainExceptionMapper().toResponse(e).status).isEqualTo(409)
         assertThat(repo.rows).hasSize(1)
-        assertThat(metrics.calls).containsExactly(RecordOnlyProducer.INTEREST to RecordOnlyFailureReason.FACT_CONFLICT)
-    }
-
-    @Test
-    fun `a replay of the same id by another producer is a producer conflict`(): Unit = runBlocking {
-        ledger.journal = journal()
-        service.record(command())
-
-        val e = rejected { service.record(command(producer = RecordOnlyProducer.BILLING)) }
-        assertThat(e.reason).isEqualTo(RecordOnlyFailureReason.PRODUCER_CONFLICT)
-        assertThat(repo.rows.single().recordOnlyProducer).isEqualTo(RecordOnlyProducer.INTEREST)
-        assertThat(metrics.calls).containsExactly(RecordOnlyProducer.BILLING to RecordOnlyFailureReason.PRODUCER_CONFLICT)
+        assertThat(metrics.calls).containsExactly(RecordOnlyProducer.INTEREST to RecordOnlyFailureReason.FACT_MISMATCH)
     }
 
     @Test
@@ -155,7 +148,7 @@ class RecordOnlyTransactionServiceTest {
         ledger.journal = journal()
         repo.rows += repo.foreign(txId)
         val e = rejected { service.record(command()) }
-        assertThat(e.reason).isEqualTo(RecordOnlyFailureReason.FACT_CONFLICT)
+        assertThat(e.reason).isEqualTo(RecordOnlyFailureReason.FACT_MISMATCH)
     }
 
     @Test
@@ -165,7 +158,9 @@ class RecordOnlyTransactionServiceTest {
         assertThat(e.reason).isEqualTo(RecordOnlyFailureReason.JOURNAL_NOT_FOUND)
         assertThat(e.reason.retryable).isTrue()
         assertThat(repo.rows).isEmpty()
-        assertThat(metrics.calls).containsExactly(RecordOnlyProducer.INTEREST to RecordOnlyFailureReason.JOURNAL_NOT_FOUND)
+        assertThat(metrics.calls).containsExactly(
+            RecordOnlyProducer.INTEREST to RecordOnlyFailureReason.JOURNAL_NOT_FOUND,
+        )
     }
 
     @Test
@@ -182,43 +177,25 @@ class RecordOnlyTransactionServiceTest {
         ledger.journal = journal(status = "PENDING")
         assertThat(rejected { service.record(command()) }.reason).isEqualTo(RecordOnlyFailureReason.JOURNAL_NOT_POSTED)
         ledger.journal = journal(status = "REVERSED")
-        assertThat(rejected { service.record(command()) }.reason).isEqualTo(RecordOnlyFailureReason.JOURNAL_MISMATCH)
+        assertThat(rejected { service.record(command()) }.reason).isEqualTo(RecordOnlyFailureReason.LEDGER_MISMATCH)
         assertThat(repo.rows).isEmpty()
     }
 
     @Test
-    fun `every mismatch is terminal and records nothing`() {
-        val mismatches = listOf(
-            journal(transactionId = UUID.nameUUIDFromBytes("other".toByteArray())),
-            journal(lineAmount = "12.35"),
-            journal(lineSide = "DEBIT"),
-            journal(lineCurrency = "EUR"),
-            journal(subAccount = UUID.randomUUID()),
-            journal(subAccount = null),
-        )
-        mismatches.forEach { j ->
-            ledger.journal = j
-            val e = rejected { service.record(command()) }
-            assertThat(e.reason).describedAs("journal %s", j).isEqualTo(RecordOnlyFailureReason.JOURNAL_MISMATCH)
-            assertThat(e.reason.retryable).isFalse()
-        }
-        assertThat(repo.rows).isEmpty()
-        assertThat(metrics.calls).hasSize(mismatches.size)
+    fun `no id format is required of producers`(): Unit = runBlocking {
+        val v4 = UUID.randomUUID()
+        ledger.journal = journal(transactionId = v4)
+        assertThat(service.record(command(id = v4)).created).isTrue()
     }
 
     @Test
-    fun `the amount is matched in the line currency, never in baseAmount`() {
-        // A EUR pocket line whose base (CZK) amount equals the request must not match a CZK request.
-        ledger.journal = journal(lineCurrency = "EUR")
-        assertThat(rejected { service.record(command(currency = "CZK")) }.reason)
-            .isEqualTo(RecordOnlyFailureReason.JOURNAL_MISMATCH)
-    }
-
-    @Test
-    fun `a random v4 id is refused before anything is read`() {
-        assertThatThrownBy { runBlocking { service.record(command(id = UUID.randomUUID())) } }
-            .isInstanceOf(IllegalArgumentException::class.java)
-        assertThat(ledger.reads).isZero()
+    fun `the same producer replaying is idempotent under the composite key`(): Unit = runBlocking {
+        ledger.journal = journal()
+        val first = service.record(command())
+        val again = service.record(command())
+        assertThat(again.transaction).isEqualTo(first.transaction)
+        assertThat(repo.rows).hasSize(1)
+        assertThat(metrics.calls).isEmpty()
     }
 
     @Test
