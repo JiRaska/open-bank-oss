@@ -67,9 +67,40 @@ def cnpg_resources(gitops_dir: pathlib.Path):
                 yield doc, path
 
 
+EXEMPT_RECORD = "openbank:cnpg_backup_exempt"
+
+
+def alert_exempt_clusters(gitops_dir: pathlib.Path) -> set[tuple[str, str]]:
+    """(namespace, cluster) pairs the PostgresNoRecoveryPoint alert is told to excuse.
+
+    The alert subtracts `openbank:cnpg_backup_exempt`, a recording rule that lives in a
+    PrometheusRule far from the Cluster manifests. The annotation excuses a cluster from THIS
+    gate; only an entry in that rule excuses it from the alert. They are two lists kept by hand
+    in two places, and 2026-12-01 showed what that costs: `mcp-synthetic-keycloak-db` carried
+    the annotation, this gate passed it, and PostgresNoRecoveryPoint paged critical on it for
+    as long as the cluster existed.
+    """
+    found: set[tuple[str, str]] = set()
+    for path in sorted(gitops_dir.rglob("*.yaml")):
+        try:
+            docs = list(yaml.safe_load_all(path.read_text()))
+        except yaml.YAMLError:
+            continue
+        for doc in docs:
+            if not isinstance(doc, dict) or doc.get("kind") != "PrometheusRule":
+                continue
+            for group in ((doc.get("spec") or {}).get("groups") or []):
+                for rule in group.get("rules") or []:
+                    if rule.get("record") == EXEMPT_RECORD:
+                        labels = rule.get("labels") or {}
+                        found.add((str(labels.get("namespace", "")), str(labels.get("cluster", ""))))
+    return found
+
+
 def check(gitops_dir: pathlib.Path) -> tuple[int, int]:
     findings = 0
     subjects = 0
+    alert_exempt = alert_exempt_clusters(gitops_dir)
     cluster_messages = []
     scheduled_messages = []
 
@@ -100,6 +131,15 @@ def check(gitops_dir: pathlib.Path) -> tuple[int, int]:
             reason = ((meta.get("annotations") or {}).get(EXEMPT_ANNOTATION) or "").strip()
             if reason:
                 cluster_messages.append(f"  exempt: {ns}/{name} — {reason}")
+                if (ns, name) not in alert_exempt:
+                    findings += 1
+                    cluster_messages.append(
+                        f"::error file={path}::CNPG Cluster {ns}/{name} is annotated "
+                        f"{EXEMPT_ANNOTATION} but has no `record: {EXEMPT_RECORD}` entry "
+                        f"(labels namespace={ns}, cluster={name}) in any PrometheusRule, so "
+                        f"PostgresNoRecoveryPoint pages critical on it forever. Add the entry "
+                        f"next to the existing ones in prometheus-rules-db.yaml."
+                    )
                 continue
             findings += 1
             cluster_messages.append(
@@ -134,6 +174,15 @@ def self_test() -> int:
     """
     import tempfile
 
+    def _exempt_rule(namespace: str, cluster: str) -> dict:
+        return {
+            "apiVersion": "monitoring.coreos.com/v1", "kind": "PrometheusRule",
+            "metadata": {"name": "r", "namespace": "observability"},
+            "spec": {"groups": [{"name": "g", "rules": [
+                {"record": EXEMPT_RECORD, "expr": "vector(1)",
+                 "labels": {"namespace": namespace, "cluster": cluster}}]}]},
+        }
+
     cases = [
         ("declares a backup", {
             "apiVersion": "postgresql.cnpg.io/v1", "kind": "Cluster",
@@ -145,12 +194,24 @@ def self_test() -> int:
             "metadata": {"name": "b", "namespace": "n"},
             "spec": {"instances": 1},
         }, 1),
-        ("no backup, exempt with a reason", {
+        ("no backup, exempt with a reason, alert told — ok", [{
             "apiVersion": "postgresql.cnpg.io/v1", "kind": "Cluster",
             "metadata": {"name": "c", "namespace": "n",
                          "annotations": {EXEMPT_ANNOTATION: "scratch data, rebuilt on boot"}},
             "spec": {"instances": 1},
-        }, 0),
+        }, _exempt_rule("n", "c")], 0),
+        ("exempt by annotation but alert NOT told — MUST fire", {
+            "apiVersion": "postgresql.cnpg.io/v1", "kind": "Cluster",
+            "metadata": {"name": "c", "namespace": "n",
+                         "annotations": {EXEMPT_ANNOTATION: "scratch data, rebuilt on boot"}},
+            "spec": {"instances": 1},
+        }, 1),
+        ("alert exempts a different cluster with the same name elsewhere — MUST fire", [{
+            "apiVersion": "postgresql.cnpg.io/v1", "kind": "Cluster",
+            "metadata": {"name": "c", "namespace": "n",
+                         "annotations": {EXEMPT_ANNOTATION: "scratch data, rebuilt on boot"}},
+            "spec": {"instances": 1},
+        }, _exempt_rule("other", "c")], 1),
         ("empty reason is not a reason — MUST fire", {
             "apiVersion": "postgresql.cnpg.io/v1", "kind": "Cluster",
             "metadata": {"name": "d", "namespace": "n",
@@ -186,7 +247,7 @@ def self_test() -> int:
     for label, doc, want in cases:
         with tempfile.TemporaryDirectory() as d:
             p = pathlib.Path(d)
-            (p / "m.yaml").write_text(yaml.safe_dump(doc))
+            (p / "m.yaml").write_text(yaml.safe_dump_all(doc if isinstance(doc, list) else [doc]))
             _, got = check(p)
         status = "ok" if got == want else "FAIL"
         if got != want:

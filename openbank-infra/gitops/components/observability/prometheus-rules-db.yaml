@@ -298,3 +298,12 @@ spec:
             namespace: observability
             cluster: glitchtip-pg
             reason: disposable-crash-events-1444
+        # mcp-synthetic-keycloak-db: synthetic sandbox identities, re-enrolled from the fixture
+        # (the cluster's own backup-exempt-reason annotation). Kept in step with that annotation
+        # by check-cnpg-backup-declared.py, which fails when one exists without the other.
+        - record: openbank:cnpg_backup_exempt
+          expr: vector(1)
+          labels:
+            namespace: mcp-synthetic-sandbox
+            cluster: mcp-synthetic-keycloak-db
+            reason: disposable-synthetic-sandbox-fixture
