@@ -21,7 +21,8 @@ info:
   # 1.43 -> 1.44: optional consented account type in grant discovery.
   # 1.44 -> 1.45: optional identifiers for explicitly consented account details.
   # The grant read model identifies assistant recipients on list and detail responses.
-  version: 1.46.0
+  # 1.46 -> 1.47: additive hosted payment proposal status lookup.
+  version: 1.47.0
 servers:
   - url: http://localhost:8126
 tags:
@@ -99,6 +100,29 @@ paths:
         '403': { description: Caller is not mcp-service, or no active grant permits it }
         '409': { description: Idempotency-Key reused for a different request, or in progress }
         '429': { description: Per-customer proposal limit reached }
+  /api/v1/payment-proposals/hosted/{id}/status:
+    get:
+      operationId: getHostedPaymentProposalStatus
+      tags: [Payment proposals]
+      summary: Read the lifecycle status of a hosted MCP payment proposal
+      description: >-
+        Available only to the authenticated MCP service for the exact active hosted
+        connection and the original source-account proposal grant. This read does
+        not update the proposal. EXECUTED acknowledges execution, not settlement.
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: partyId, in: query, required: true, schema: { type: string, format: uuid } }
+        - { name: mcpClientId, in: query, required: true, schema: { type: string, minLength: 1, maxLength: 255 } }
+        - { name: connectionId, in: query, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: Lifecycle status and proposal expiry
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/HostedProposalStatus' }
+        '400': { description: Missing required query parameters or invalid MCP client identifier }
+        '403': { description: Caller is not mcp-service }
+        '404': { description: Proposal is unavailable for this connection or a UUID parameter is malformed }
   /api/v1/payment-proposals:
     post:
       tags: [Payment proposals]
@@ -2843,6 +2867,16 @@ components:
         amount: { type: string, description: 'Positive decimal, at most two fractional digits' }
         currency: { type: string, enum: [CZK, EUR] }
         reference: { type: string, maxLength: 140 }
+    HostedProposalStatus:
+      type: object
+      additionalProperties: false
+      required: [proposalId, status, expiresAt]
+      properties:
+        proposalId: { type: string, format: uuid }
+        status:
+          type: string
+          enum: [PENDING, APPROVED, REJECTED, EXPIRED, EXECUTED, EXECUTION_FAILED]
+        expiresAt: { type: string, format: date-time }
     McpProposalReceipt:
       type: object
       required: [proposalId, status, deduplicated, expiresAt, summary]
