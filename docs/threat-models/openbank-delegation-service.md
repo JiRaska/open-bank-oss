@@ -16,6 +16,10 @@ is now stated in the row rather than implied away.
   service now holds personal names at rest, not only party ids. Nothing else about the party is
   stored: the pid client materialises `givenName`/`familyName` and drops the rest of
   `coreAttributes` (birthdate, birth number, documents, nationality) at the parser.
+- Grant list and detail responses identify an assistant recipient by its registered OAuth client
+  identifier. Existing party and staff read policy applies. The response omits the proof-key
+  thumbprint and connection binding. The administrative view renders the client identifier as
+  text and reserves party lookups and party eligibility checks for actual parties.
 - Enforcement integrity of the whole platform: every product service's delegation
   projection trusts this service's event stream.
 - SCA ceremony integrity (grant + acceptance).
@@ -702,3 +706,7 @@ The counter accepts six fixed stages, a registered short client label or the sha
 `unlisted` bucket, and the origin flag. Decisions counted as customer rejections originate
 in the authenticated customer decision path. Grant revocation and expiry cannot manufacture
 a customer rejection. Proposal IDs, parties, amounts and instructions never become labels.
+
+## 2026-12-01 — Resource server pins the Keycloak token signature algorithm (#17700)
+
+**Spoofing.** Quarkus OIDC selects the verification key by `kid` and, unless told otherwise, accepts any algorithm that key supports. While a realm still publishes its RSA key, an RS256 token therefore keeps verifying after the realm default moves to ES256 — so a party able to forge RSA signatures could still mint a token this service accepts. The deployment now sets `QUARKUS_OIDC_TOKEN_SIGNATURE_ALGORITHM=ES256`, and the verifier refuses every token not signed with ES256. No new endpoint, caller, privilege, credential or event. **Availability:** a pinned verifier rejects RS256 tokens outright, so this is deployed only after both realms issue ES256 (verified by the cutover procedure in #17700). Rollback: unset the variable on the deployment.

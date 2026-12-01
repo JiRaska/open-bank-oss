@@ -20,8 +20,9 @@ info:
   # 1.42 -> 1.43: additive issuer contract for absolute hosted balance consent.
   # 1.43 -> 1.44: optional consented account type in grant discovery.
   # 1.44 -> 1.45: optional identifiers for explicitly consented account details.
-  # 1.45 -> 1.46: independent read/proposal consent and explicit refresh inactivity policy.
-  version: 1.46.0
+  # 1.45 -> 1.46: assistant recipient fields on grant list and detail responses.
+  # 1.46 -> 1.47: independent read/proposal consent and explicit refresh inactivity policy.
+  version: 1.47.0
 servers:
   - url: http://localhost:8126
 tags:
@@ -3254,7 +3255,17 @@ components:
       properties:
         id: { type: string, format: uuid }
         grantorPartyId: { type: string, format: uuid }
-        granteePartyId: { type: string, format: uuid }
+        granteePartyId:
+          type: string
+          format: uuid
+          description: For MCP_CLIENT this is a compatibility identifier derived from the registered client id.
+        granteeType:
+          type: string
+          enum: [PARTY, MCP_CLIENT]
+          description: Kind of recipient. Older responses omitted this field.
+        granteeClientId:
+          type: [string, "null"]
+          description: Registered OAuth client identifier for an MCP_CLIENT recipient.
         grantorName:
           type: string
           description: |

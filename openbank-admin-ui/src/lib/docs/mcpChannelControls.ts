@@ -34,6 +34,15 @@ export interface EvidenceSnapshot {
   adrs: Record<string, AdrFact> | null
 }
 
+export function channelDelivery(adrs: EvidenceSnapshot['adrs']) {
+  const areas = [
+    { id: '0383', name: ['Zákaznický kanál', 'Customer channel'] },
+    { id: '0384', name: ['Provozní dohled', 'Observability'] },
+    { id: '0385', name: ['Registrace a ověření klientů', 'Client admission and authentication'] },
+  ] as const
+  return areas.map(area => ({ ...area, adr: adrs?.[area.id] ?? null }))
+}
+
 export interface ResolvedEvidence {
   evidence: Evidence
   status: EvidenceStatus
@@ -81,7 +90,7 @@ export interface ChannelControl {
   foundations: { label: Bi; evidence: Evidence }[]
 }
 
-const ADR_0383: Evidence = { kind: 'adr', adr: '0383', issue: 16590 }
+const ADR_0383: Evidence = { kind: 'adr', adr: '0383', issue: 16617 }
 
 export const CHANNEL_CONTROLS: readonly ChannelControl[] = [
   {
@@ -94,13 +103,22 @@ export const CHANNEL_CONTROLS: readonly ChannelControl[] = [
     foundations: [{ label: ['Zákaznická brána a samostatný zákaznický realm (ADR-0065)', 'Customer edge and a separate customer realm (ADR-0065)'], evidence: { kind: 'adr', adr: '0065' } }],
   },
   {
+    id: 'client-realm-parity', decision: 'D1',
+    name: ['Shoda registrace klientů', 'Client registration parity'],
+    stops: ['Nesoulad mezi deklarovanou třídou klienta a jeho konfigurací v zákaznickém realmu.', 'Drift between a client’s declared tier and its configuration in the customer realm.'],
+    attack: ['Podvržení klienta', 'Client impersonation'],
+    proof: ['Kontrola podle ADR-0385 D1 porovnává seznam povolených klientů se šablonou realmu a ověřuje požadavky na autentizaci pro každou třídu.', 'The ADR-0385 D1 gate compares the client allowlist with the realm template and checks each tier’s authentication requirements.'],
+    evidence: { kind: 'gate', gateId: 'mcp-client-realm-parity' },
+    foundations: [],
+  },
+  {
     id: 'dpop', decision: 'D2',
     name: ['Token lokálního klienta (DPoP)', 'Local-client token (DPoP)'],
     stops: ['Použití ukradeného tokenu a přehrání zachyceného požadavku.', 'Use of a stolen token and replay of a captured request.'],
     attack: ['Ukradený token, přehraný důkaz', 'Stolen token, replayed proof'],
     proof: ['Access token nejvýš 5 minut, publikum MCP, svázaný s klíčem klienta (cnf.jkt). Každý požadavek nese nový DPoP důkaz; jti se ukládá ve sdíleném úložišti, které při výpadku vše odmítne. IT: bez důkazu 401, cizí klíč 401, opakované jti 401.', 'Access token at most 5 minutes, MCP audience, bound to the client key (cnf.jkt). Every request carries a fresh DPoP proof; the jti goes to a shared store that rejects everything when unavailable. IT: no proof 401, other key 401, replayed jti 401.'],
     evidence: ADR_0383,
-    foundations: [{ label: ['Sdílená knihovna sender-constrained tokenů (ADR-0320); DPoP ověřovač v ní zatím není', 'Shared sender-constrained token library (ADR-0320); it has no DPoP verifier yet'], evidence: { kind: 'adr', adr: '0320' } }],
+    foundations: [{ label: ['Sdílený ověřovač důkazů DPoP (ADR-0320)', 'Shared DPoP proof verifier (ADR-0320)'], evidence: { kind: 'adr', adr: '0320' } }],
   },
   {
     id: 'throttle', decision: 'D5',

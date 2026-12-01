@@ -80,27 +80,24 @@ The consumer is off until `OPENBANK_DELEGATION_PAYMENT_OUTCOME_CONSUMER_ENABLED=
 the channel does not exist. Switch-on order: this consumer, then the rail's reservation binding,
 then the edge stops confirming on the rail's 2xx.
 
-## MCP client grantees (ADR-0383 D3) — dormant
+## MCP client grantees (ADR-0383 D3)
 
-A grant names its grantee class in `grantee_type` (V34): `PARTY` (the default; every grant before
-V34) or `MCP_CLIENT`, a customer-admitted third-party MCP client.
+A grant records whether its recipient is a party (the default for older grants) or a registered
+assistant client. On the authorized grant list and detail routes, `granteeType` identifies that
+recipient and `granteeClientId` names the OAuth client for an assistant grant. Its
+`granteePartyId` is a compatibility UUID derived from the client identifier. Use the registered
+identifier to display the assistant. The read response omits the proof-key thumbprint and the
+connection binding.
 
-- An `MCP_CLIENT` grant records the client id (`grantee_client_id`, the token's `azp`) and the DPoP
-  key thumbprint (`grantee_key_thumbprint`, `cnf.jkt`) at grant time. Database CHECKs pin the shape:
-  both bindings present for `MCP_CLIENT`, both absent for `PARTY`. Its `grantee_party_id` is a
-  name-based (version 3) UUID derived from the client id, and a `PARTY` grant may never use that
-  shape.
-- Capabilities are an allow-list: the account reads (`ACCOUNT_READ_BALANCES`,
-  `ACCOUNT_READ_TRANSACTIONS`, `ACCOUNT_VIEW_DETAILS`, `ACCOUNT_DOWNLOAD_STATEMENTS`) and
-  `ACCOUNT_PROPOSE_PAYMENT`. Anything executing or managing is refused whatever the ceilings.
-- It is never accepted by a party. `accept()` refuses it; activation belongs to the future
-  SCA-bound connect flow in the bank app (ADR-0383 D1).
-- Lifecycle events carry optional `granteeType` (absent = `PARTY`) and `granteeClientId`
-  (AsyncAPI 1.7.0). Consumers must ignore a grant whose `granteeType` is not `PARTY`.
-- **Dormant today:** every write path refuses an `MCP_CLIENT` grant
-  (`400 MCP_CLIENT_GRANTEE_DORMANT`) and no lifecycle event can be built for one, because the
-  current consumers (account-service, card-issuance-service, context-service) know only parties.
-  The guard is lifted only after they skip non-PARTY grants.
+The OpenBank app activates grants for the accounts and capabilities the customer approves.
+A direct client is bound to its proof key. A hosted client is bound to the approved connection.
+The allowed capabilities cover account reads and payment drafts. Executing a payment requires
+separate customer approval in the bank app.
+
+The general party grant offer and acceptance paths remain reserved for party recipients. The
+ordinary party lifecycle publisher excludes assistant grants so its consumers cannot apply
+party rights to an assistant.
+
 - **Lookup for mcp-service:** `POST /api/v1/delegations/mcp-client/resolve` returns the ACTIVE
   `MCP_CLIENT` grants for the triple (grantor, client id, DPoP key thumbprint). Only mcp-service's own
   service-account may call it (OPA `delegation.mcp-client.resolve` plus an in-code client-id check).

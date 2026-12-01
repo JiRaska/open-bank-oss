@@ -7,7 +7,7 @@ supersedes: []
 superseded-by: []
 delivery-repos: [openbank-app]
 tags: [ai-agents, authn, security]
-followup: "#16590 — realm tier admission and its parity gate are built; the authorize-endpoint passkey + in-app SCA flow is not yet"
+followup: "#16617 — verify the native handoff and in-app approval, and record independent ChatGPT and Claude qualification under #16614"
 summary: "Amends ADR-0383: MCP clients are admitted by allowlist tier — hosted ones only as authenticated confidential clients, local ones only with DPoP; authorize = fresh request-bound passkey plus a separate context-linked SCA in the app."
 ---
 
@@ -15,7 +15,7 @@ summary: "Amends ADR-0383: MCP clients are admitted by allowlist tier — hosted
 
 ## Context
 
-**This ADR amends ADR-0383 (`proposed/planned` on main). It does not supersede it.**
+**This ADR amends ADR-0383.**
 `supersedes` stays empty and every amended section is listed in D6. This follows the precedent
 of ADR-0260, which amends ADR-0006 in its text. SCHEMA.md has no field for a partial amendment.
 
@@ -456,6 +456,16 @@ Any failure keeps the channel closed.
 is the gate. `docs/threat-models/openbank-mcp-service.md` gains the tiers and D5 before any route
 exists. Fixing `openbank-app` `http://localhost:*` is tracked in #16612.
 
+### Sandbox delivery evidence
+
+The [sandbox harness](../../e2e/mcp-harness/README.md) exercises the bank-side passkey,
+account selection, app approval and grant revocation. The hosted adapter has a separate
+qualification for each assistant. For #16614, record the registered client, deployed
+revision and outcomes for the hosted pilot checks below. Each assistant must demonstrate
+an approved account read in a new chat and refusal of both access and refresh after app
+revocation. The [package listing](../../integrations/assistant-plugins/listing.json) records
+the release checks.
+
 ### Delivery check
 
 **Admission**
@@ -495,7 +505,9 @@ exists. Fixing `openbank-app` `http://localhost:*` is tracked in #16612.
   DPoP-bound. A seeded mismatch fails the gate, and mcp-service refuses to boot.
 - A client secret used after its exception expiry → `invalid_client`.
 - The registration endpoint cannot be reached from an MCP authorize.
-- A passkey or SCA device younger than 72 h → connect refused.
+- An SCA device younger than 72 h → connect refused. A native passkey must meet the effective
+  minimum in D2.5. Verify the default and the eligible sandbox override, including expiry and
+  lookup failure. The browser flow retains the 72 h minimum.
 
 **SCA linking**
 - `MCP_CLIENT_CONNECT` initiate without `approvalRequestId`/`payloadSha256` → 400.
@@ -513,7 +525,9 @@ exists. Fixing `openbank-app` `http://localhost:*` is tracked in #16612.
 **Same device**
 - A handle presented from another browser session → refused.
 - A handle presented by another party's app → refused.
-- The same-device flow without a fresh passkey assertion in the phone browser → no code.
+- On the browser WebAuthn path, a missing fresh assertion in the phone browser → no code.
+- On the hosted native path, a missing fresh assertion in the bank app or a missing matching
+  bank-internal receipt → no code.
 - An `apple-app-site-association`/`assetlinks` check: the new path is claimed only by
   `tech.openbank.app` and is not matched by `/pay/v1*`.
 

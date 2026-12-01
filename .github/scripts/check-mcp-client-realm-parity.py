@@ -71,6 +71,7 @@ GUARD = "openbank-mcp-client-guard"
 EXCHANGE_ATTR = "openbank.mcp.exchange"
 EXCHANGE_MAX_LIFESPAN_S = 60
 MAX_EXCEPTION_DAYS = 183
+MAX_REGISTERED_CLIENTS = 25  # ADR-0384 D1
 BUILTIN_EXECUTORS = {
     "H": {"pkce-enforcer", "reject-implicit-grant", "reject-ropc-grant"},
     "L": {"pkce-enforcer", "reject-implicit-grant", "reject-ropc-grant", "dpop-bind-enforcer"},
@@ -96,8 +97,11 @@ def check_allowlist(decl: dict, base: Path, today: dt.date) -> tuple[list[str], 
         f.append("allowlist: `native_flow.id` and `native_flow.alias` are required")
     elif any(native_flow[key] == (decl.get("flow") or {}).get(key) for key in ("id", "alias")):
         f.append("allowlist: native_flow must have a distinct ID and alias")
+    clients = decl.get("clients") or []
+    if len(clients) > MAX_REGISTERED_CLIENTS:
+        f.append(f"allowlist: ADR-0384 D1 permits at most {MAX_REGISTERED_CLIENTS} registered customer MCP clients")
     seen = set()
-    for c in decl.get("clients") or []:
+    for c in clients:
         cid = c.get("client_id")
         if cid in seen:
             f.append(f"allowlist: client `{cid}` declared twice")
@@ -607,6 +611,30 @@ def self_test() -> int:
     opted_in = copy.deepcopy(decl0)
     select_native(opted_in, hosted_reference)
     render = runpy.run_path(str(Path(__file__).with_name("gen-mcp-realm-clients.py")))["render"]
+    # Reserve slots at registration, including clients enabled later by the operator.
+    full = copy.deepcopy(decl0)
+    local = next(c for c in full["clients"] if c["tier"] == "L")
+    while len(full["clients"]) < 25:
+        full["clients"].append(dict(local, client_id=f"mcp-cap-{len(full['clients'])}"))
+    full_realm = render(realm0, full, base)
+    at_cap = check(full, full_realm, base, today) == []
+    cases.append(("25 registered customer clients pass generation and parity", at_cap))
+    print(f"  {'PASS' if at_cap else 'FAIL'}  {cases[-1][0]}")
+
+    over = copy.deepcopy(full)
+    over["clients"].append(dict(local, client_id="mcp-over-cap"))
+    cap_message = "at most 25 registered customer MCP clients"
+    findings, _ = check_allowlist(over, base, today)
+    try:
+        render(realm0, over, base)
+    except SystemExit as exc:
+        rejected = cap_message in str(exc)
+    else:
+        rejected = False
+    over_cap = rejected and any(cap_message in finding for finding in findings)
+    cases.append(("26th registration is refused by generator and parity check", over_cap))
+    print(f"  {'PASS' if over_cap else 'FAIL'}  {cases[-1][0]}")
+
     generated = render(realm0, opted_in, base)
     expected = copy.deepcopy(realm0)
     client(expected, hosted_reference)["authenticationFlowBindingOverrides"]["browser"] = native_id
