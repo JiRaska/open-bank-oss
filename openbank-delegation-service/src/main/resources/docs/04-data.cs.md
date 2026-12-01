@@ -113,3 +113,17 @@ pevný konec platnosti v jedné transakci. Vydavatel získá čas aktivace a kon
 v objektu `grantLifetime`. U odvolaného nebo vypršelého připojení nelze potvrdit aktivní
 rodinu tokenů. Příznak `DELEGATION_MCP_HOSTED_ABSOLUTE_LIFETIME_ENABLED` zůstává
 vypnutý do zavedení nezávislého bankovního vydavatele a obnovy pověření.
+
+## Aktivní souhlasy pro klientské MCP
+
+Delegation každou minutu počítá platné granty typu `MCP_CLIENT` a klientské aplikace,
+které je mají. Zahrnuje hostované klienty i připojení s DPoP. Když zákazník zpřístupní
+jedné aplikaci dva účty, jde o dva granty pro jednoho klienta. Každý grant musí být
+aktivní v době své platnosti a případné navázané připojení musí být stále platné.
+
+Metrika `openbank_delegation_mcp_active_grants{client}` vrací počty podle schválených
+krátkých identifikátorů v `openbank.delegation.mcp-metric-clients`. Ostatní identifikátory
+seskupuje pod `unlisted`. Metrika `openbank_delegation_mcp_connected_clients` počítá
+různé klientské aplikace v celé množině. Po úspěšném měření může Admin UI zobrazit
+nulu. Pokud měření `mcp-grant-projection` chybí nebo je zastaralé, obě hodnoty jsou
+nedostupné.
