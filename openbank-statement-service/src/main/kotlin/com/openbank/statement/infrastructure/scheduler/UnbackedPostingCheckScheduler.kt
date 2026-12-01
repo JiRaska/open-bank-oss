@@ -108,6 +108,7 @@ class UnbackedPostingCheckScheduler(
         val BANK_ZONE: ZoneId = ZoneId.of("Europe/Prague")
         const val GRACE_DAYS = 2L
         const val INVALID_CURRENCY = "invalid"
+
         /** The metric label: a canonical ISO 4217 code (libs-domain validator), else "invalid" (bounded). */
         fun currencyLabel(currency: String): String =
             if (CurrencyCode.isCanonical(currency)) currency else INVALID_CURRENCY
