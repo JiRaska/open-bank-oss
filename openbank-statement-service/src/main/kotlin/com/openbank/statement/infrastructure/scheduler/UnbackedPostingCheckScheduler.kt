@@ -63,23 +63,37 @@ class UnbackedPostingCheckScheduler(
     suspend fun sweep() {
         if (!enabled) return
         val today = LocalDate.now(clock)
-        publish(check.run(today.minusDays(lookbackDays), today.minusDays(1)).awaitSuspending())
-        liveness?.recordSuccess()
+        // Postings stop GRACE_DAYS short of yesterday, transactions run to today: a transaction that
+        // completes a day or two after its journal posted is not reported as missing.
+        val result = check.run(
+            from = today.minusDays(lookbackDays),
+            to = today.minusDays(1 + GRACE_DAYS),
+            transactionsTo = today,
+        ).awaitSuspending()
+        publish(result)
+        if (isCompleteRun(result)) liveness?.recordSuccess()
     }
 
+    /**
+     * A sweep is a success only if it read at least one pocket and every pocket it tried was read.
+     * Recording success for an all-unreadable or empty sweep would let the liveness alert stay quiet
+     * while the control checks nothing (the zero-output class of #17811).
+     */
+    internal fun isCompleteRun(result: UnbackedCheckResult): Boolean =
+        result.pocketsChecked > 0 && result.pocketErrors == 0
+
     internal fun publish(result: UnbackedCheckResult) {
-        val counts = result.unbacked.groupingBy { it.currency }.eachCount()
+        val counts = result.unbacked.groupingBy { currencyLabel(it.currency) }.eachCount()
         // Every currency seen this sweep, plus every one published before, so a gauge returns to 0
-        // when its orphans are resolved instead of holding a stale count.
-        (result.currencies + byCurrency.keys).forEach { ccy ->
+        // when its orphans are resolved instead of holding a stale count. Labels are ISO-shaped
+        // codes or "invalid", so a malformed upstream value cannot mint unbounded series.
+        (result.currencies.map(::currencyLabel) + byCurrency.keys + counts.keys).toSet().forEach { ccy ->
             gaugeFor(ccy).set((counts[ccy] ?: 0).toLong())
         }
         pocketErrors.set(result.pocketErrors.toLong())
     }
 
-    internal fun value(currency: String): Long? = byCurrency[currency]?.get()
-
-    private fun gaugeFor(currency: String): AtomicLong = byCurrency.computeIfAbsent(currency) { ccy ->
+    private fun gaugeFor(currency: String): AtomicLong = byCurrency.computeIfAbsent(currencyLabel(currency)) { ccy ->
         AtomicLong(0).also { holder ->
             Gauge.builder(UNBACKED_METRIC, holder) { it.get().toDouble() }.tag("currency", ccy).register(registry)
         }
@@ -91,5 +105,11 @@ class UnbackedPostingCheckScheduler(
         const val WORKFLOW_NAME = "statement-unbacked-posting-check"
         val EXPECTED_INTERVAL: Duration = Duration.ofDays(1)
         val BANK_ZONE: ZoneId = ZoneId.of("Europe/Prague")
+        const val GRACE_DAYS = 2L
+        const val INVALID_CURRENCY = "invalid"
+        private val ISO_CURRENCY = Regex("[A-Z]{3}")
+
+        /** The metric label: an ISO-shaped code, else "invalid" (bounded cardinality). */
+        fun currencyLabel(currency: String): String = if (ISO_CURRENCY.matches(currency)) currency else INVALID_CURRENCY
     }
 }

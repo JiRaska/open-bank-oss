@@ -41,4 +41,20 @@ class UnbackedPostingCheckSchedulerTest {
         sut.publish(UnbackedCheckResult(1, 0, emptyList(), setOf("EUR")))
         assertThat(gauge("CZK")).isEqualTo(0.0)
     }
+
+    @Test
+    fun `liveness success only when at least one pocket was read and none failed`() {
+        assertThat(sut.isCompleteRun(UnbackedCheckResult(3, 0, emptyList(), setOf("CZK")))).isTrue()
+        assertThat(sut.isCompleteRun(UnbackedCheckResult(0, 5, emptyList(), emptySet()))).isFalse() // all unreadable
+        assertThat(sut.isCompleteRun(UnbackedCheckResult(0, 0, emptyList(), emptySet()))).isFalse() // read nothing
+        assertThat(sut.isCompleteRun(UnbackedCheckResult(3, 1, emptyList(), setOf("CZK")))).isFalse() // partial
+    }
+
+    @Test
+    fun `a non-ISO currency is published under the bounded invalid label`() {
+        sut.publish(UnbackedCheckResult(1, 0, listOf(orphan("czk"), orphan("CZK1")), setOf("czk", "CZK1")))
+        assertThat(gauge("invalid")).isEqualTo(2.0)
+        assertThat(registry.find("openbank_statement_unbacked_postings").tag("currency", "czk").gauge()).isNull()
+        assertThat(registry.find("openbank_statement_unbacked_postings").tag("currency", "CZK1").gauge()).isNull()
+    }
 }

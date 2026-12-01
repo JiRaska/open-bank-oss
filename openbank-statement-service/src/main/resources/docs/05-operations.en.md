@@ -57,6 +57,14 @@ _These are design-target SLOs for a production-shaped deployment — they are no
 
 ## Runbooks
 
+### Postings without a customer-facing transaction (`openbank_statement_unbacked_postings`)
+A daily sweep (`openbank.statement.unbacked-posting-check.*`, 04:15 Europe/Prague) compares each pocket's ledger postings with its COMPLETED same-currency transactions. Postings are read up to today minus 3 days; transactions are read up to today, which leaves a two-day grace for late completion.
+- `openbank_statement_unbacked_postings{currency}` holds the last sweep's count of unbacked postings. Its label is an ISO code, or `invalid`.
+- `openbank_statement_unbacked_check_pocket_errors` counts the pockets that could not be read.
+- Liveness (`statement-unbacked-posting-check`) is recorded only when at least one pocket was read and none failed.
+
+The full procedure is in `docs/runbooks/svc-statement.md` (#17802).
+
 ### Period-close fails with 409 (reconciliation mismatch)
 The computed closing (`opening ± booked net movement`) disagreed with balance-service's reported closing. This is **by design** — no inconsistent statement is issued. Investigate: (1) compare the close error `delta`; (2) check for un-booked or late transactions in transaction-service for the period; (3) confirm balance-service's closing for the pocket/date; (4) once the source data agrees, re-run the close (idempotent). The failure is recorded in `statement_close_failure` with `reason=RECONCILIATION`.
 

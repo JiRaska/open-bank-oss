@@ -70,7 +70,9 @@ such postings it found per currency.
    posting read, transaction-service read, or a posting missing a field). Those pockets are
    unverified, not clean. Look for the WARN log `unbacked-posting check`.
 
-A posting whose transaction is booked more than 3 days away from its ledger entry date is also
+Postings are checked up to today minus 3 days and transactions up to today (two days' grace for a
+late completion). Liveness is recorded only when at least one pocket was read and none failed.
+A posting whose transaction is booked more than 3 days before its ledger entry date is also
 reported. That is a deliberate false positive: it is visible and cheap, whereas a wider window could
 hide a real orphan.
 

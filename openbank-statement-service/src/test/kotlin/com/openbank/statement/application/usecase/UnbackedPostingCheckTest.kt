@@ -33,6 +33,7 @@ class UnbackedPostingCheckTest {
     private fun posting(tx: String, delta: String) =
         PocketPosting(UUID.randomUUID().toString(), tx, LocalDate.parse("2026-11-15"), BigDecimal(delta))
 
+    private val backingWindowEnds = mutableListOf<LocalDate>()
     private val paid = UUID.randomUUID().toString()
     private val fx = UUID.randomUUID().toString()
     private val postingsByPocket = mapOf(
@@ -70,6 +71,7 @@ class UnbackedPostingCheckTest {
         backing = object : BackingTransactionPort {
             override fun completedTransactionIds(accountId: UUID, currency: String, from: LocalDate, to: LocalDate) =
                 Uni.createFrom().item(if (currency == "CZK") setOf(paid.uppercase()) else setOf(fx))
+                    .also { backingWindowEnds += to }
         },
     )
 
@@ -89,5 +91,16 @@ class UnbackedPostingCheckTest {
         assertThat(r.pocketErrors).isEqualTo(1)
         assertThat(r.pocketsChecked).isEqualTo(3) // acct CZK + EUR, broken CZK
         assertThat(r.currencies).containsExactlyInAnyOrder("CZK", "EUR")
+    }
+
+    @Test
+    fun `the transaction window never ends before the posting window plus its grace`() {
+        sut.run(from, to).subscribe().withSubscriber(UniAssertSubscriber.create()).awaitItem()
+        assertThat(backingWindowEnds).isNotEmpty.allMatch { !it.isBefore(to.plusDays(3)) }
+
+        backingWindowEnds.clear()
+        sut.run(from, to, transactionsTo = to.plusDays(10))
+            .subscribe().withSubscriber(UniAssertSubscriber.create()).awaitItem()
+        assertThat(backingWindowEnds).isNotEmpty.allMatch { it == to.plusDays(10) }
     }
 }

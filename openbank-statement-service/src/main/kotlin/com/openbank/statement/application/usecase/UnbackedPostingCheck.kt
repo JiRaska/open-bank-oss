@@ -56,25 +56,37 @@ class UnbackedPostingCheck(
         data object NotViable : PocketOutcome
     }
 
-    fun run(from: LocalDate, to: LocalDate): Uni<UnbackedCheckResult> = registry.allAccountIds()
-        .onItem().transformToMulti { ids -> Multi.createFrom().iterable(ids) }
-        .onItem().transformToMultiAndConcatenate { id -> pocketsOf(id, from, to) }
-        .collect().asList()
-        .map { outcomes ->
-            val checked = outcomes.filterIsInstance<PocketOutcome.Checked>()
-            val failed = outcomes.filterIsInstance<PocketOutcome.Failed>()
-            UnbackedCheckResult(
-                pocketsChecked = checked.size,
-                pocketErrors = failed.size,
-                unbacked = checked.flatMap { it.unbacked },
-                currencies = checked.map { it.currency }.toSet() + failed.mapNotNull { it.currency },
-            )
-        }
+    /**
+     * Postings in `from..to`; transactions read over `from - skew .. max(to + skew, transactionsTo)`.
+     * The caller passes [transactionsTo] past the posting window (a grace for a transaction that
+     * completes after its journal posts), so a posting at the window edge is never judged against a
+     * transaction window that ends before it could complete.
+     */
+    fun run(from: LocalDate, to: LocalDate, transactionsTo: LocalDate = to): Uni<UnbackedCheckResult> {
+        val txTo = maxOf(to.plusDays(BOOKING_SKEW_DAYS), transactionsTo)
+        return runWindow(from, to, txTo)
+    }
 
-    private fun pocketsOf(accountId: UUID, from: LocalDate, to: LocalDate): Multi<PocketOutcome> =
+    private fun runWindow(from: LocalDate, to: LocalDate, txTo: LocalDate): Uni<UnbackedCheckResult> =
+        registry.allAccountIds()
+            .onItem().transformToMulti { ids -> Multi.createFrom().iterable(ids) }
+            .onItem().transformToMultiAndConcatenate { id -> pocketsOf(id, from, to, txTo) }
+            .collect().asList()
+            .map { outcomes ->
+                val checked = outcomes.filterIsInstance<PocketOutcome.Checked>()
+                val failed = outcomes.filterIsInstance<PocketOutcome.Failed>()
+                UnbackedCheckResult(
+                    pocketsChecked = checked.size,
+                    pocketErrors = failed.size,
+                    unbacked = checked.flatMap { it.unbacked },
+                    currencies = checked.map { it.currency }.toSet() + failed.mapNotNull { it.currency },
+                )
+            }
+
+    private fun pocketsOf(accountId: UUID, from: LocalDate, to: LocalDate, txTo: LocalDate): Multi<PocketOutcome> =
         accounts.pocketAccount(accountId)
             .onItem().transformToMulti { info -> Multi.createFrom().iterable(info.currencies) }
-            .onItem().transformToUniAndConcatenate { ccy -> checkPocket(accountId, ccy, from, to) }
+            .onItem().transformToUniAndConcatenate { ccy -> checkPocket(accountId, ccy, from, to, txTo) }
             .onFailure().recoverWithMulti { e ->
                 if (e is NotViableAccountException) {
                     Multi.createFrom().item(PocketOutcome.NotViable)
@@ -84,38 +96,43 @@ class UnbackedPostingCheck(
                 }
             }
 
-    private fun checkPocket(accountId: UUID, currency: String, from: LocalDate, to: LocalDate): Uni<PocketOutcome> =
-        postings.postings(accountId, currency, from, to).flatMap { posted ->
-            if (posted.isEmpty()) {
-                Uni.createFrom().item<PocketOutcome>(PocketOutcome.Checked(currency, emptyList()))
-            } else {
-                backing.completedTransactionIds(
-                    accountId,
-                    currency,
-                    from.minusDays(BOOKING_SKEW_DAYS),
-                    to.plusDays(BOOKING_SKEW_DAYS),
-                ).map { ids ->
-                    val found = UnbackedPostings.find(posted, PocketPosting::transactionId, ids)
-                        .map { UnbackedPosting(accountId, currency, it) }
-                    found.forEach {
-                        log.warnf(
-                            "posting without a customer-facing transaction: account=%s currency=%s journal=%s " +
-                                "transaction=%s entryDate=%s delta=%s",
-                            accountId,
-                            currency,
-                            it.posting.journalEntryId,
-                            it.posting.transactionId,
-                            it.posting.entryDate,
-                            it.posting.delta.toPlainString(),
-                        )
-                    }
-                    PocketOutcome.Checked(currency, found)
+    private fun checkPocket(
+        accountId: UUID,
+        currency: String,
+        from: LocalDate,
+        to: LocalDate,
+        txTo: LocalDate,
+    ): Uni<PocketOutcome> = postings.postings(accountId, currency, from, to).flatMap { posted ->
+        if (posted.isEmpty()) {
+            Uni.createFrom().item<PocketOutcome>(PocketOutcome.Checked(currency, emptyList()))
+        } else {
+            backing.completedTransactionIds(
+                accountId,
+                currency,
+                from.minusDays(BOOKING_SKEW_DAYS),
+                txTo,
+            ).map { ids ->
+                val found = UnbackedPostings.find(posted, PocketPosting::transactionId, ids)
+                    .map { UnbackedPosting(accountId, currency, it) }
+                found.forEach {
+                    log.warnf(
+                        "posting without a customer-facing transaction: account=%s currency=%s journal=%s " +
+                            "transaction=%s entryDate=%s delta=%s",
+                        accountId,
+                        currency,
+                        it.posting.journalEntryId,
+                        it.posting.transactionId,
+                        it.posting.entryDate,
+                        it.posting.delta.toPlainString(),
+                    )
                 }
+                PocketOutcome.Checked(currency, found)
             }
-        }.onFailure().recoverWithItem { e ->
-            log.warnf("unbacked-posting check: pocket %s/%s unreadable: %s", accountId, currency, e.toString())
-            PocketOutcome.Failed(currency)
         }
+    }.onFailure().recoverWithItem { e ->
+        log.warnf("unbacked-posting check: pocket %s/%s unreadable: %s", accountId, currency, e.toString())
+        PocketOutcome.Failed(currency)
+    }
 
     private companion object {
         const val BOOKING_SKEW_DAYS = 3L

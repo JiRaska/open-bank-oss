@@ -57,6 +57,14 @@ _Toto jsou cílové návrhové SLO pro produkčně tvarované nasazení — v je
 
 ## Runbooky
 
+### Zápisy bez klientské transakce (`openbank_statement_unbacked_postings`)
+Denní kontrola (`openbank.statement.unbacked-posting-check.*`, 04:15 Europe/Prague) porovná účetní zápisy každé kapsy s jejími transakcemi COMPLETED ve stejné měně. Zápisy čte do dneška minus 3 dny, transakce do dneška; zbývají tak dva dny rezervy na pozdní dokončení.
+- `openbank_statement_unbacked_postings{currency}` drží počet zápisů bez transakce z posledního běhu. Label je ISO kód, jinak `invalid`.
+- `openbank_statement_unbacked_check_pocket_errors` počítá kapsy, které nešlo přečíst.
+- Liveness (`statement-unbacked-posting-check`) se zaznamená jen tehdy, když se přečetla aspoň jedna kapsa a žádná neselhala.
+
+Postup je v `docs/runbooks/svc-statement.md` (#17802).
+
 ### Uzávěrka období selže s 409 (nesoulad rekonciliace)
 Vypočtený koncový zůstatek (`opening ± zaúčtovaný čistý pohyb`) nesouhlasil s koncovým zůstatkem hlášeným balance-service. To je **záměrné** — žádný nekonzistentní výpis se nevydá. Vyšetři: (1) porovnej `delta` chyby uzávěrky; (2) zkontroluj nezaúčtované nebo opožděné transakce v transaction-service pro období; (3) ověř koncový zůstatek balance-service pro kapsu/datum; (4) jakmile zdrojová data souhlasí, spusť uzávěrku znovu (idempotentní). Selhání je zaznamenáno v `statement_close_failure` s `reason=RECONCILIATION`.
 
