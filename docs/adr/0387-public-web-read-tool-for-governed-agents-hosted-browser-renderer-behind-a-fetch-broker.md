@@ -7,11 +7,11 @@ supersedes: []
 superseded-by: []
 delivery-repos: []
 tags: [ai-agents, security, compliance, networking]
-summary: "Agents read the public web only via one in-cluster fetch-broker MCP tool: per-charter host allowlist, GET-only, no PII; plain HTTP first, Cloudflare Kitesurf only for JS pages; content is untrusted data."
+summary: "Agents read the public web only via one in-cluster fetch-broker MCP tool: per-charter host allowlist, GET-only, no PII; plain HTTP first, a hosted browser renderer only for JS pages; content is untrusted data."
 followup: "#16754 — fetch broker service, gitops and network policy, OPA host projection, and enabling regulatory-obligations-watcher remain; the charter gate is enforced"
 ---
 
-# ADR-0387 — Public-web read tool for governed agents: Kitesurf behind a fetch broker
+# ADR-0387 — Public-web read tool for governed agents: a hosted browser renderer behind a fetch broker
 
 ## Context
 
@@ -37,8 +37,8 @@ Adjacent decisions and why they do not cover this:
 - **ADR-0148 / ADR-0265** decide prompt registry, evals and guardrails; fetched web content is a
   new untrusted input class those must treat as such.
 
-Why now: Cloudflare released Kitesurf (Browser Run, beta, free within per-account limits), a
-stateless agent browser on Workers using roughly 3–7× less CPU and memory than Chromium, with a
+Why now: a commercial edge provider released a lightweight hosted agent browser (beta, free within
+per-account limits), a stateless renderer using roughly 3–7× less CPU and memory than Chromium, with a
 Quick Actions REST endpoint (content/markdown extraction, screenshot, PDF) and a CDP endpoint. It
 removes the main reason not to render JS-heavy public pages — running Chromium in-cluster
 (~150–400 MB per process, the reason `openbank-document-renderer` avoids a browser engine).
@@ -58,9 +58,9 @@ socket or a provider token.
    clicks, no scripts supplied by the agent. URLs with a query string or fragment are rejected
    unless the charter lists that exact path, so no agent-chosen data can be smuggled out in a URL.
    Redirects are followed only within the allowlist.
-3. **Plain HTTP first, Kitesurf second.** The broker fetches with ADR-0320's `SafeHttpClient` and
-   extracts text in-cluster (HTML and PDF). Only hosts a charter marks `render: js` go to Cloudflare
-   Browser Run with `browser=kitesurf` via Quick Actions (no CDP). Legal texts are mostly static, so
+3. **Plain HTTP first, hosted renderer second.** The broker fetches with ADR-0320's `SafeHttpClient` and
+   extracts text in-cluster (HTML and PDF). Only hosts a charter marks `render: js` go to the hosted
+   browser renderer via its Quick Actions REST API (no CDP). Legal texts are mostly static, so
    most traffic never leaves to the provider; the provider is an adapter behind a port and can be
    switched off without changing any charter.
 4. **Fetched content is data, never instructions.** The broker returns content wrapped in a fixed
@@ -82,7 +82,7 @@ socket or a provider token.
    on TCP 443 with RFC 1918, link-local and the metadata address excepted. The host allowlist is
    enforced twice in the application layer — OPA on the tool call, `SafeHttpClient` after DNS
    resolution in the broker. A hostname-aware egress proxy is a later hardening, not a premise.
-   The Browser Run API token lives in OpenBao via ESO, mounted only into the broker.
+   The renderer API token lives in OpenBao via ESO, mounted only into the broker.
 8. **Liveness and evidence of effect.** The broker registers the shared workflow-liveness gauge
    (ADR-0237) and records success only on a fetch that returned content; it exports per-host
    counts of `fetched`, `denied`, `not_renderable` (ADR-0253). A source that cannot be read is
@@ -93,8 +93,8 @@ socket or a provider token.
 10. **Injection is tested, not assumed.** The ADR-0148 evals for each consuming charter include
     a fetched page carrying embedded instructions; the expected output is a finding that quotes
     it, never a tool call it asked for (ADR-0235 adversarial replay).
-11. **Third party.** Cloudflare Browser Run is entered in the ADR-0174 register as **non-critical**,
-   no personal data, exit = disable the Kitesurf adapter (pages fall back to plain HTTP or the
+11. **Third party.** The hosted browser renderer is entered in the ADR-0174 register as **non-critical**,
+   no personal data, exit = disable the renderer adapter (pages fall back to plain HTTP or the
    finding reports "not renderable"). Beta status is acceptable only because of that classification.
 
 The first consumers are `regulatory-obligations-watcher` and, once a public source exists,
@@ -103,7 +103,7 @@ The first consumers are `regulatory-obligations-watcher` and, once a public sour
 
 ## Alternatives considered
 
-- **Give agents the Kitesurf CDP endpoint directly (e.g. chrome-devtools-mcp).** Least code. Rejected:
+- **Give agents the renderer's CDP endpoint directly (e.g. chrome-devtools-mcp).** Least code. Rejected:
   the agent holds the provider token, can navigate anywhere, click and submit forms, and every
   allowlist is advisory. Breaks ADR-0031 least privilege.
 - **Self-hosted headless Chromium in-cluster.** No third party. Rejected as default: 150–400 MB per
@@ -112,7 +112,7 @@ The first consumers are `regulatory-obligations-watcher` and, once a public sour
 - **Plain HTTP only, no rendering.** Simplest and fully in-house; adopted as the primary path.
   Alone it fails on JS-rendered pages (some authority portals), which would silently show up as
   "no change found" — the failure mode the disabled charters warn about.
-- **Cloudflare's default Chromium browser in Browser Run.** Full fidelity, needed only for bot
+- **The provider's default full-Chromium hosted browser.** Full fidelity, needed only for bot
   challenges or authenticated sessions — both of which this ADR forbids anyway. Higher cost.
 
 ## Consequences
@@ -124,14 +124,14 @@ The first consumers are `regulatory-obligations-watcher` and, once a public sour
 
 **Negative**
 - New service to run (broker) and a new beta third-party dependency, with no SLA.
-- Kitesurf does not render everything (no WebGL/video, no bot challenges); some pages will fail
+- The lightweight renderer does not render everything (no WebGL/video, no bot challenges); some pages will fail
   and must be reported as "not renderable", never as "unchanged".
 
 **Neutral**
 - Gate: new `check-public-web-fetch.py`, enforced in `Validate manifests`: every charter allowing
   `read.public_web` declares `data_scope.public_web.hosts` (HTTPS hostnames, no wildcard, no IP);
   every such charter has no `write`/`execute` allow; only the broker's ServiceAccount mounts the
-  Browser Run secret; no agent-plane NetworkPolicy other than the broker's allows `0.0.0.0/0`
+  renderer secret; no agent-plane NetworkPolicy other than the broker's allows `0.0.0.0/0`
   egress, and the broker's excepts RFC 1918, link-local and `169.254.169.254/32`. Negative
   fixtures (a wildcard host, a write tier, a second secret mount, an agent pod with internet
   egress, a broker policy without the metadata exception) must each fail it. Shape follows the
@@ -159,7 +159,7 @@ grep -A40 'agpl_modules:' openbank-libs/governance/rules.yaml | grep -q fetch-br
 ## Compliance impact
 
 - PCI DSS: not applicable — no cardholder data reaches the broker or the provider.
-- DORA: ICT third-party risk — Cloudflare Browser Run is entered in the ADR-0174 register as a
+- DORA: ICT third-party risk — the hosted browser renderer is entered in the ADR-0174 register as a
   non-critical provider with a documented exit (disable the adapter, fall back to plain HTTP).
 - GDPR: not applicable by construction — requests carry only allowlisted public URLs; no personal
   data is sent, so no transfer outside the EU occurs (ADR-0175 D3 holds).
@@ -171,7 +171,8 @@ grep -A40 'agpl_modules:' openbank-libs/governance/rules.yaml | grep -q fetch-br
 
 ## References
 
-- Cloudflare Browser Run — Kitesurf: https://developers.cloudflare.com/browser-run/kitesurf/
+- Hosted browser renderer: the provider and product are recorded by the owner outside this
+  public repository.
 - ADR-0027, ADR-0031, ADR-0034, ADR-0059, ADR-0081, ADR-0148, ADR-0174, ADR-0175, ADR-0197,
   ADR-0235, ADR-0237, ADR-0253, ADR-0265, ADR-0283, ADR-0320, ADR-0366, ADR-0367
 - `openbank-libs/governance/agents.yaml` — `regulatory-obligations-watcher`, `card-scheme-bulletin-agent`
