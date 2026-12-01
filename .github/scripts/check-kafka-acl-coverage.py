@@ -55,7 +55,6 @@ import pathlib
 import re
 import subprocess
 import sys
-import tempfile
 
 import yaml
 
@@ -184,7 +183,7 @@ def requirements(doc: object, overrides: dict[str, str] | None = None) -> set[tu
                 continue
             prefix = f"mp.messaging.{direction}.{channel}."
 
-            def get(key: str, nested: object = None) -> object:
+            def get(key: str, nested: object = None, prefix: str = prefix) -> object:
                 return overrides.get(prefix + key, nested)
 
             enabled = str(get("enabled", cfg.get("enabled", True))).strip()
@@ -378,6 +377,8 @@ def selftest() -> int:
         "      demo-events-out:\n"
         "        topic: openbank.demo.events\n",
     )
+    # Overrides are keyed per channel; a `get` bound to the wrong channel's prefix would move
+    # demo-party onto payment-scheme-accepted (or drop it), and the expected set below differs.
     overrides = {"mp.messaging.incoming.party-events-in.group.id": "demo-party"}
     got = requirements(fixture, overrides)
     expected = {

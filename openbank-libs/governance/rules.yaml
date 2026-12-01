@@ -279,6 +279,14 @@ change_requirements:
     enforced: advisory
     target_enforce_date: "2027-01-17"   # ADR-0342: enforce once billing and lending participants have landed through it
     ci_producer: ".github/scripts/check-close-participants.py"
+  kafka_acl_coverage_deployed:
+    detect: ["channel config of each service's application.yaml/properties AT its gitops sandbox image pin, plus its msg-override ConfigMap, vs the KafkaUser ACLs and KafkaTopic CRs under openbank-infra/gitops"]
+    require:
+      - "every topic, consumer group and DLQ the RUNNING image needs is granted to its KafkaUser and every DLQ topic has a KafkaTopic CR (#17778)"
+    gate: kafka-acl-coverage-deployed
+    enforced: advisory
+    target_enforce_date: "2027-03-01"   # enforce once #17778 (held transaction-service image) and #17779 are closed, so a finding means a new drift rather than an owner-gated hold
+    ci_producer: ".github/scripts/check-kafka-acl-coverage.py"
   ci_artifact_fetch_via_resolver:
     detect: ["curl / wget / helm pull / helm repo add of github.com/*/releases/download, *.github.io or openpolicyagent.org/downloads under .github/, outside fetch-artifact.py"]
     require:
