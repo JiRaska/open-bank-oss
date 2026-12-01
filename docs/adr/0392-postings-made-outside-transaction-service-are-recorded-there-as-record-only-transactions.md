@@ -64,7 +64,7 @@ posts a customer-pocket journal itself to call it.
    on the composite (producer, `transactionId`), and the producer is the **authenticated machine
    identity** of the caller, never a request field. A replay from the same producer with
    identical facts returns the existing row; the same producer with different account, currency,
-   amount or direction is a conflict; the same `transactionId` from a different producer is a
+   amount or direction is a 409 conflict counted with `reason="fact_mismatch"`; the same `transactionId` from a different producer is a
    409 conflict counted in `openbank_record_only_failures_total{reason="producer_conflict"}` —
    never an overwrite. This is the same id the postings-without-transaction check (#17819)
    matches on.
@@ -81,8 +81,8 @@ posts a customer-pocket journal itself to call it.
    not move.
 3a. **Failure semantics, no infinite retry.** Ledger `404` or `5xx` (journal not yet visible, or
    ledger unavailable) is retryable: the producer's outbox retries with exponential backoff up to
-   a capped attempt count, then dead-letters. A **mismatch** (journal found, facts differ) or a
-   producer conflict is terminal at once: dead-letter, no retry. Both paths increment
+   a capped attempt count, then dead-letters. A **ledger mismatch** (journal found, facts differ:
+   422, `reason="ledger_mismatch"`) or a 409 conflict is terminal at once: dead-letter, no retry. Both paths increment
    `openbank_record_only_failures_total{producer,reason}` and alert on any increase; the
    unrecorded posting also stays visible to the #17819 sweep.
 4. **Dated by the journal.** Booking and value date come from the journal entry, not the call,
@@ -102,7 +102,6 @@ posts a customer-pocket journal itself to call it.
 9. **Backfill uses the same operation.** The historical unbacked postings are recorded through
    record-only, driven by the #17819 list, dry run first, then an owner-run idempotent apply
    (#17825).
-
 10. **Successor control, decided separately.** Ledger-side enforcement (reject unreserved
     customer-pocket journals) is the intended successor to the static gate; its design — reserve
     operation, sync vs async, availability coupling — is decided in a follow-up ADR, tracked in
@@ -185,7 +184,7 @@ git grep -lE '(class|interface) RecordOnlyTransactionClient\b' -- \
 grep -n 'pocket-posting-record-only' .github/gates/gates.yaml
 ```
 
-4. **Runtime** (step 4 of the check), run no earlier than 36 h after the later of the interest and billing deployments
+4. **Runtime**, run no earlier than 36 h after the later of the interest, billing and settlement deployments
    (the sweep looks back 35 days, so read the change, not the level):
    `max_over_time(openbank_statement_unbacked_postings[24h]) - max_over_time(openbank_statement_unbacked_postings[24h] offset 7d) <= 0`
    for every `currency`, and `sum(increase(openbank_record_only_failures_total[7d])) == 0`.
@@ -196,7 +195,33 @@ grep -n 'pocket-posting-record-only' .github/gates/gates.yaml
    and asserts a 409, an unchanged stored row, and
    `openbank_record_only_failures_total{reason="producer_conflict"}` incremented by one.
 
-Not delivered if any of 1–3 prints nothing, 4 is false, or 5 fails or does not exist.
+6. **Item 1, never posts:**
+   `./gradlew :openbank-transaction-service:test --tests '*RecordOnlyTransactionNeverPostsTest'`
+   passes; it asserts that the ledger posting client is never invoked by the record-only path.
+
+7. **Item 3, ledger mismatch is terminal:**
+   `./gradlew :openbank-transaction-service:test --tests '*RecordOnlyTransactionLedgerMismatchTest'`
+   passes; it asserts a 422 with reason `ledger_mismatch`, no row written, and
+   `openbank_record_only_failures_total{reason="ledger_mismatch"}` incremented, so the producer
+   dead-letters instead of retrying.
+
+8. **Item 7, authorization:** against the transaction-service bundle
+   (`openbank-infra/gitops/components/payments/transaction-opa-bundle.yaml`), materialised into the
+   sidecar's directory layout (`rules-data.yaml` becomes `rules/data.yaml`), with the action named in
+   #17821:
+   ```
+   opa eval -d <bundle-dir> -i <input.json> 'data.openbank.rest.allow'
+   ```
+   It must return `false` for `service-account-openbank-services` (the shared M2M client) and for the
+   customer-edge service account, and `true` for `service-account-openbank-interest`. Every run
+   includes both a must-DENY and a must-ALLOW case.
+
+9. **FX invariant (#17824):**
+   `./gradlew :openbank-transaction-service:test --tests '*CrossCurrencyLegEntryTest'` passes; it
+   asserts that each leg's amount equals its journal line amount, that its currency equals the
+   pocket currency, and that the sign is per pocket.
+
+Not delivered if any of 1–3 prints nothing, 4 is false, or any of 5–9 fails or does not exist.
 
 ## Compliance impact
 
