@@ -346,4 +346,11 @@ test_operator_movements_reason_never_fires_for_machines if {
 		with data.rules as movements_mock
 	not "service-statement-posting-check" in rest.allowed_reasons with input as {"principal": services_m2m, "action": "balance.movements.read"}
 		with data.rules as movements_mock
+
+	# Final decision, not only the reason: the matrix mock still grants ROLE_OPERATOR, so only the
+	# machine prohibition at the allow head stands between these identities and the read.
+	not rest.allow.allow with input as {"principal": edge, "action": "balance.movements.read"}
+		with data.rules as movements_mock
+	not rest.allow.allow with input as {"principal": services_m2m, "action": "balance.movements.read"}
+		with data.rules as movements_mock
 }
