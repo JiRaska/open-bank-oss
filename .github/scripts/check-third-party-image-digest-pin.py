@@ -22,7 +22,9 @@
 #
 # PINNED          @sha256:<64 hex> present (a tag next to it is allowed and is documentation).
 # UNPINNED        tag only, `latest`, or no tag at all.
-# OUT OF SCOPE    in-house images (ECR host pattern AND repo `openbank-*`, never path alone), templated refs ($, {{ }}, __X__),
+# TEMPLATED       `image: ${REG}/x:1.2` (literal tag, no digest) is UNPINNED; a templated tag or digest
+#                 cannot be judged and is counted as `dynamic`, never as pinned.
+# OUT OF SCOPE    in-house images (ECR host pattern AND repo `openbank-*`, never path alone),
 #                 `oci://` chart URLs (a chart, not an image: different pin mechanism), comments.
 #
 # RATCHET
@@ -33,6 +35,8 @@
 #   the line is lowered/removed, so the list can only shrink and cannot rot.
 #
 # WHAT IT CANNOT CATCH (measured limits, not hopes)
+#   * a templated ref containing a SPACE (`"{{ .Values.reg }}/x:1"`) -- the key scan stops at the
+#     space; measured 0 such refs in the tree on 2026-12-01 (templated refs in total: 0);
 #   * a host-less ref outside an `image:` key (`docker run nginx:1`)  -- only registry-qualified
 #     tokens are recognised there;
 #   * a Helm chart whose DEFAULT image is not overridden in our values (no reference to scan);
@@ -160,6 +164,15 @@ def scan_text(text: str, rel: str):
             continue
         keyed = KEYED.match(line)
         keyed_ref = keyed.group("ref") if keyed else None
+        if keyed_ref and DYNAMIC.search(keyed_ref) and "/" in keyed_ref:
+            # Templated ref. A LITERAL tag with no digest is still an unpinned pointer, whatever
+            # the registry part expands to. A templated tag/digest cannot be judged -> dynamic.
+            tm = re.match(r"^(?P<repo>.+?):(?P<tag>[A-Za-z0-9_][A-Za-z0-9_.-]*)$", keyed_ref)
+            if "@sha256:" in keyed_ref or not tm:
+                yield (None, None, "dynamic")
+            else:
+                yield (f"{rel}|{tm.group('repo')}", False, "templated")
+            continue
         for m in TOKEN.finditer(line):
             host, path, tag, digest = m.group("host", "path", "tag", "digest")
             is_keyed = keyed_ref is not None and line[m.start():].startswith(keyed_ref.split("@")[0])
@@ -251,6 +264,12 @@ FIXTURE = {
             image: 111111111111.dkr.ecr.eu-north-1.amazonaws.com/ghcr/cloudnative-pg/postgresql:18.6
           - name: tmpl
             image: docker.io/foo/${APP}:1
+          - name: tmpl2
+            image: ${REGISTRY}/foo/lit:7
+          - name: tmpl3
+            image: "{{ .Values.reg }}/foo/pinnedtpl:7@sha256:%s"
+          - name: tmpl4
+            image: ${REGISTRY}/foo/dyntag:${TAG}
         spec:
           imageName: ghcr.io/cloudnative-pg/postgresql:18.6
           env:
@@ -258,7 +277,7 @@ FIXTURE = {
               value: "ghcr.io/foo/envval:2"
         chart: oci://docker.io/envoyproxy/gateway-helm:v1
         url: https://example.com/a/b.json:80
-    ''' % ("a" * 64),
+    ''' % ("a" * 64, "e" * 64),
     "a/helm.yaml": '''
         values: |
           server:
@@ -289,6 +308,8 @@ FIXTURE_UNPINNED = {
     "a/values.yaml|openbank-x/y": 1,
     "a/values.yaml|openbank/foo": 1,
     "a/helm.yaml|openbank-thing": 1,
+    "a/values.yaml|docker.io/foo/${APP}": 1,
+    "a/values.yaml|${REGISTRY}/foo/lit": 1,
     "a/values.yaml|foo/tagonly": 1,
     "a/values.yaml|foo/latest": 1,
     "a/values.yaml|foo/notag": 1,

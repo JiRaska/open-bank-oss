@@ -4731,6 +4731,8 @@ gates:
     selftest: python3 .github/scripts/check-third-party-image-digest-pin.py --self-test
     selftest_expect: pass
     selftest_inputs: [".github/scripts/check-third-party-image-digest-pin.py"]
+    # Templated refs (${REG}/x:1) with a literal tag count as unpinned (0 in the tree today); a
+    # templated tag/digest, or a ref with a space inside a template, is not judged (see script docstring).
     min_subjects: 120   # 249 references scanned 2026-12-01; roughly half, so pinning can shrink it
     run: |
       python3 .github/scripts/check-third-party-image-digest-pin.py --root .
