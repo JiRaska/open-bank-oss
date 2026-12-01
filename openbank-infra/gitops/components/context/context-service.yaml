@@ -47,6 +47,7 @@ spec:
             - name: POSTGRES_PASSWORD
               valueFrom: { secretKeyRef: { name: context-db-app, key: password } }
             - { name: QUARKUS_OIDC_AUTH_SERVER_URL, value: http://keycloak.iam.svc:8080/realms/openbank }
+            - { name: QUARKUS_OIDC_TOKEN_SIGNATURE_ALGORITHM, value: ES256 }
             - name: OIDC_CLIENT_SECRET
               valueFrom: { secretKeyRef: { name: context-service-oidc, key: OIDC_CLIENT_SECRET } }
             # aml-service's private-CA mTLS listener (8443, client auth REQUIRED, %prod bucket

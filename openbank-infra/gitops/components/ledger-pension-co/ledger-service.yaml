@@ -139,6 +139,8 @@ spec:
             # OIDC resource server: same realm as the bank instance.
             - name: QUARKUS_OIDC_AUTH_SERVER_URL
               value: http://keycloak.iam.svc:8080/realms/openbank
+            - name: QUARKUS_OIDC_TOKEN_SIGNATURE_ALGORITHM
+              value: ES256
             # Outbound oidc-client: this instance's OWN client, not the shared openbank-services
             # (oidc-externalsecret.yaml). The resource-server block keeps its client id: it
             # validates bearer tokens against the realm JWKS and never presents the secret.

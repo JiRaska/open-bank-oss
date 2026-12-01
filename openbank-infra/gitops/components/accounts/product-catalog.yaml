@@ -150,6 +150,8 @@ spec:
             # already permitted (accounts ns has no egress policy; account-service validates here too).
             - name: QUARKUS_OIDC_AUTH_SERVER_URL
               value: http://keycloak.iam.svc:8080/realms/openbank
+            - name: QUARKUS_OIDC_TOKEN_SIGNATURE_ALGORITHM
+              value: ES256
             # OPA sidecar (ADR-0034, issue #12823) answers data.openbank.rest.allow for every
             # @Authorize endpoint. AUTHZ_ENFORCE stays false: decisions are advisory (a deny is
             # logged and the request proceeds) while @RolesAllowed remains the enforcing gate.

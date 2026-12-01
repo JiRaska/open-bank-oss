@@ -75,7 +75,7 @@ spec:
         - name: flaky-test-hunter
           # Pending first CI build (ADR-0168 initial PR) — build-push-service.sh publishes the
           # real sandbox-<sha> tag on merge; ArgoCD will not sync a healthy pod until then.
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-flaky-test-hunter:sandbox-aed9f12b@sha256:17db727b9dc32ddea647c58e7324386baf9f0e603cbdaa1e5bc9b72a8815af68
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-flaky-test-hunter:sandbox-724cb1a8@sha256:a92dec1a96c260ea49b7176d5376d0f510ef8da1ada7943faeb25340ac02bbf3
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
@@ -85,6 +85,8 @@ spec:
           env:
             - name: QUARKUS_OIDC_AUTH_SERVER_URL
               value: http://keycloak.iam.svc:8080/realms/openbank
+            - name: QUARKUS_OIDC_TOKEN_SIGNATURE_ALGORITHM
+              value: ES256
             # Postgres (CNPG flakytest-db) — findings + their HITL lifecycle survive pod restarts.
             # Reactive URL for the app (Panache); JDBC URL for Flyway migrations.
             - name: QUARKUS_DATASOURCE_REACTIVE_URL
