@@ -132,6 +132,12 @@ coverage-guided targets; its result must be inspected separately from the determ
 Four intentionally disabled negative conformance fixtures in `libs-testing` are reported as
 skipped; the conformance self-test exercises their rejection directly.
 
+`OutboxDeadLetterAlertNamingTest` in `libs-runtime` compares the selectors in the Payments,
+Billing, and Referral Prometheus rules with the metrics the library registers. When adding a
+rule file to that test, declare it as a relative input to Gradle's `test` task so a rule-only
+edit invalidates the cached test result. Module selection and test result reuse are separate
+decisions.
+
 The shared dependency graph selects transitive consumers, including umbrella dependencies.
 Deployment excludes recognized test-only edges; CI includes them. Unknown syntax or ambiguous
 dependency ownership selects the complete supplied fleet. Code updates use coherent consumer
