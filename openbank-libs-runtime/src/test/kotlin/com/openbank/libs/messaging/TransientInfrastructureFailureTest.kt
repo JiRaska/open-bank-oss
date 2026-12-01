@@ -18,7 +18,9 @@ class TransientInfrastructureFailureTest {
         assertThat(TransientInfrastructureFailure.isTransient(pool)).isTrue()
         assertThat(TransientInfrastructureFailure.isTransient(RuntimeException("flush", pool))).isTrue()
         assertThat(
-            TransientInfrastructureFailure.isTransient(RuntimeException("a", RuntimeException("b", ConnectException("x")))),
+            TransientInfrastructureFailure.isTransient(
+                RuntimeException("a", RuntimeException("b", ConnectException("x"))),
+            ),
         ).isTrue()
     }
 
