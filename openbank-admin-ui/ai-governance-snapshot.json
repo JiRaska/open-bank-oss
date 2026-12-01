@@ -351,6 +351,7 @@
         "control-liveness-sentinel",
         "customer-copilot",
         "devops-agent",
+        "regulatory-obligations-watcher",
         "ui-assistant"
       ],
       "missingSuiteCharters": [
@@ -362,9 +363,7 @@
         "governance-auditor",
         "release-steward"
       ],
-      "missingRecordingCharters": [
-        "regulatory-obligations-watcher"
-      ]
+      "missingRecordingCharters": []
     },
     "registryPromptLoaders": {
       "services": [
