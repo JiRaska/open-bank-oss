@@ -43,8 +43,14 @@ spec:
               increase(kyverno_admission_requests_total{request_allowed="false"}[10m])
             ) > 0
           for: 5m
+          # A denied workload is retried by its controller with growing backoff, so arrivals
+          # gap past the 10m window and the alert re-onsets: 59 onsets/7d (2026-12-01), all
+          # one namespace with one standing cause. Hold it across the backoff gaps so one
+          # incident is one notification.
+          keep_firing_for: 30m
           labels:
             severity: critical
+            namespace: "{{ $labels.resource_namespace }}"
           annotations:
             summary: "Kyverno is BLOCKING admission of {{ $labels.resource_kind }} in {{ $labels.resource_namespace }}"
             description: >-

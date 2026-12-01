@@ -117,6 +117,17 @@ spec:
               - source_matchers: ['alertname = SLOBelowVolumeFloor']
                 target_matchers: ['alertname = ErrorBudgetBurn']
                 equal: ['slo']
+              # Namespace fan-out (2026-12-01): one broken app produced 5-7 alerts in its
+              # namespace (fetch-broker: ArgoCD Degraded + OutOfSync, ExpectedWorkloadAbsent,
+              # ExternalSecretNotReady, KyvernoAdmissionDenied, then AlertFiringTooLong on each).
+              # The ArgoCD alerts carry the app's DESTINATION namespace as `namespace`, so they
+              # mute the symptoms there and the root cause is the one notification. Trade-off:
+              # a second, unrelated fault in a namespace whose app is already Degraded is muted
+              # too, which is why the source is only the ArgoCD health/sync alerts (for: 1h, so
+              # the symptoms still notify during the first hour).
+              - source_matchers: ['alertname =~ "ArgoCDAppDegraded|ArgoCDAppOutOfSyncNotHealing"']
+                target_matchers: ['alertname =~ "ExpectedWorkloadAbsent|ExternalSecretNotReady|KyvernoAdmissionDenied|AlertFiringTooLong"']
+                equal: ['namespace']
             route:
               receiver: 'null'
               group_by: ['alertname', 'service']
