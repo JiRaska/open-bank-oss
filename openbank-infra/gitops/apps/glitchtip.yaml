@@ -83,13 +83,18 @@ spec:
         replicaCount: 1
         budget:
           minAvailable: 0   # single-replica sandbox — allow voluntary eviction
+        # Measured 7d (glitchtip-web): sampled working-set max 364Mi, but one replica was
+        # OOMKilled at the 512Mi limit on 2026-12-01, so the sampling undercounts the true peak,
+        # which is at least 512Mi. 1Gi is ~2x that known floor. Request follows the sampled
+        # working set (384Mi). CPU p95 307m / max 458m against the old 500m limit, 11% of CFS
+        # periods throttled: limit 1 core, request 250m.
         resources:
           requests:
-            cpu: 100m
-            memory: 256Mi
+            cpu: 250m
+            memory: 384Mi
           limits:
-            cpu: 500m
-            memory: 512Mi
+            cpu: "1"
+            memory: 1Gi
         ingress:
           enabled: true
           className: nginx
@@ -99,6 +104,10 @@ spec:
             # as the rollback until a later change deletes it.
             external-dns.kubernetes.io/controller: gateway-api-cutover-pending
             cert-manager.io/cluster-issuer: letsencrypt-prod
+            # #17700: ECDSA P-256 leaf key. This host is not SPKI-pinned by the mobile app, so the
+            # key may rotate (default policy Always); pinned hosts (kc, customer, rum) stay as they are.
+            cert-manager.io/private-key-algorithm: "ECDSA"
+            cert-manager.io/private-key-size: "256"
             # ADR-0234: declared exemption from the identity-aware edge gate.
             # This host carries ONLY machine traffic — a GlitchTip/Sentry SDK
             # authenticates by DSN and cannot follow a 302 to the console login,

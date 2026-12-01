@@ -6,12 +6,14 @@
 #   - the delegation disclosure client secret (#9237): delegation-disclosure-service.
 # No delete, no destroy, no metadata write, no sys/*, no auth/*, no policy edits.
 
+# `patch`: the realm JSON is one property of the entry; `bao kv patch` replaces only that property
+# server-side instead of a client-side read-modify-write of the whole entry.
 path "openbank/data/keycloak-realm-import" {
-  capabilities = ["create", "update", "read"]
+  capabilities = ["create", "update", "read", "patch"]
 }
 
 path "openbank/data/keycloak-customers-realm-import" {
-  capabilities = ["create", "update", "read"]
+  capabilities = ["create", "update", "read", "patch"]
 }
 
 path "openbank/data/keycloak/*" {
@@ -27,4 +29,16 @@ path "openbank/data/delegation-disclosure-service" {
 # the v2 and v3 deployments must share).
 path "openbank/data/langfuse" {
   capabilities = ["create", "update", "read", "patch"]
+}
+
+# ADR-0383 synthetic sandbox bootstrap. Keep this list explicit so other
+# sandbox data and live realm inputs retain their current access policy.
+path "openbank/data/mcp-synthetic-sandbox/sandbox-keycloak-realm-import" {
+  capabilities = ["create", "update", "read"]
+}
+path "openbank/data/mcp-synthetic-sandbox/read-issuer-client-trust" {
+  capabilities = ["create", "update", "read"]
+}
+path "openbank/data/mcp-synthetic/runner" {
+  capabilities = ["create", "update", "read"]
 }

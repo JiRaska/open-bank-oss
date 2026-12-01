@@ -34,6 +34,6 @@ class LedgerScopeTest {
         // tell apart from data they did. libs-runtime maps this to 400.
         assertThatThrownBy { LedgerScope.parse("rael") }
             .isInstanceOf(IllegalArgumentException::class.java)
-            .hasMessageContaining("rael")
+            .hasMessage("unknown scope 'rael'; expected one of REAL_ONLY, SYNTHETIC_ONLY, ALL")
     }
 }

@@ -109,6 +109,8 @@ The committed contract declares a minimal `ApiError` (`{ code, message }`). Mapp
 
 > The unified RFC-7807-style problem detail used by money-path services is not yet wired here — error shape is the minimal `ApiError`. Reconcile as part of the contract clean-up (TBD).
 
+The `CURRENCY_NOT_ALLOWED` contract includes the stable title `The currency is not allowed by the payment scheme`, category `VALIDATION`, and non-retryable classification. `EUR` and `eur` are both accepted for SEPA credit; a non-EUR request is rejected without echoing the supplied currency.
+
 ## Events
 
 Topic: `openbank.standing-orders.order.event` (Kafka, JSON payload, `String` key/value serializers). Published via the transactional outbox.
@@ -119,7 +121,7 @@ Topic: `openbank.standing-orders.order.event` (Kafka, JSON payload, `String` key
 | `StandingOrderExecuted` | (planned) scheduler materializes a due order | id, partyId, at |
 | `StandingOrderCancelled` | `DELETE /standing-orders/{id}` | id, partyId, at |
 
-Events are append-only; corrections are made by a compensating event, not by rewriting.
+Events are append-only; corrections are made by a compensating event, not by rewriting. In `StandingOrderCreated`, `amountMinorUnits` and `currency` are contractual payment data and retain the exact values of the created order.
 
 ## Versioning & backward compatibility
 

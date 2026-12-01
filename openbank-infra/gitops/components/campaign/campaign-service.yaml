@@ -34,7 +34,7 @@ spec:
       annotations:
         # Rolls the pod when the OPA bundle changes — subPath mounts do NOT hot-reload.
         # Kept in sync by gen-campaign-opa-bundle.sh (do not hand-edit).
-        openbank.tech/policy-checksum: "ef2637e89dd995e1"
+        openbank.tech/policy-checksum: "274015dc20055f81"
       labels:
         app.kubernetes.io/name: campaign-service
         app.kubernetes.io/part-of: campaign
@@ -48,7 +48,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: campaign-service
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-campaign-service:sandbox-1d0ff238@sha256:4a1829f2fadb473dde7107b2fb0f3007cf8990053c376320a014a1b934e2dfe3
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-campaign-service:sandbox-a96f2cae@sha256:ceeb34de58fc583ec81a095ac1d2aa08e3d028556532e9df5d6773e8f365240e
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
@@ -189,6 +189,8 @@ spec:
             # later with `Name does not resolve`.
             - name: KEYCLOAK_URL
               value: http://keycloak.iam.svc:8080
+            - name: QUARKUS_OIDC_TOKEN_SIGNATURE_ALGORITHM
+              value: ES256
             # Four-eyes approval store (campaign.activate) is Redis-backed via
             # libs' RedisApprovalStore. Without this the ReactiveRedisDataSource bean is
             # inactive and the app dies at boot with InactiveBeanException.

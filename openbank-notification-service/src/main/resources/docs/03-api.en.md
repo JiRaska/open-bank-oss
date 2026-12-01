@@ -1,6 +1,6 @@
 # API
 
-The REST contract is formalized in [`openapi.yaml`](../../openapi.yaml) (`Notification Service API`, OpenAPI 3.1.0, `info.version 1.15.0`). All endpoints are under `/api/v1` — the URL major version equals `openbank.api.version` (`1`), per [ADR 0048](../../../../docs/adr/0048-two-version-axes.md). The interactive Swagger UI is served at `/api/docs`, the raw spec at `/q/openapi`.
+The REST contract is formalized in [`openapi.yaml`](../../openapi.yaml) (`Notification Service API`, OpenAPI 3.1.0, `info.version 1.16.0`). All endpoints are under `/api/v1` — the URL major version equals `openbank.api.version` (`1`), per [ADR 0048](../../../../docs/adr/0048-two-version-axes.md). The interactive Swagger UI is served at `/api/docs`, the raw spec at `/q/openapi`.
 
 > The bulk of business traffic is **not** REST — it is the Kafka consumer (`openbank.notification.requests`). The REST surface is for device registration, read access, and the dispatch-control break-glass workflow.
 
@@ -26,6 +26,8 @@ List notifications, paginated. Query params: `partyId` (uuid, optional), `page` 
 Returns `{ items: [...], total, unreadCount, page, size, pageMode }`. `total` and `unreadCount` cover the selected party's full history, independent of the returned page. Created-time and ID ordering remains stable when timestamps match. Each item: `id, partyId, channel, template, recipient, subject, status, sentAt, createdAt`.
 
 Party-scoped history accepts `beforeCreatedAt` and `beforeId` together for stable keyset paging under new arrivals. A cursor response has `pageMode: KEYSET`, which the customer edge requires before using that page; a provider without keyset support fails closed.
+
+Party-scoped history includes an optional `proposalId` for `MCP_PAYMENT_DRAFT` when the proposal reference is available. The party-scoped `GET /api/v1/notifications/{id}/self` returns the same field. The app uses it to open the authenticated proposal detail. Approval remains bound to the draft and requires SCA in the app.
 
 ### `GET /api/v1/notifications/{id}`
 
