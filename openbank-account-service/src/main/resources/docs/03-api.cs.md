@@ -184,4 +184,5 @@ Pod `/api/*` je na obou listenerech přijímán jen mechanismus bearer a oprávn
 customer-edge, nesou `X-Customer-Party-Id`; účet musí patřit této straně, jinak odpověď 404. Zda jde o
 volání za zákazníka, rozhoduje ověřený volající (libs `CustomerContext`), ne přítomnost hlavičky:
 servisní účet customer-edge bez hlavičky dostane stejné 404. Personál a stroje bez hlavičky mají dosah,
-který určuje jejich OPA oprávnění.
+který určuje jejich OPA oprávnění. Čtení `/authorizations/effective` odpovídá 404 stejně, i pro účet bez
+záznamu vlastníka.

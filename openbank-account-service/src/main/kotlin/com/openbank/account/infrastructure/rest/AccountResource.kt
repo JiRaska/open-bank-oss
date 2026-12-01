@@ -109,15 +109,14 @@ class AccountResource(
     /**
      * Customer-mediated ownership guard — defense-in-depth for the edge IDOR fix (security finding A1).
      * The customer-edge proxies customer reads with its operator M2M token but tags the call with the
-     * caller's party via [CUSTOMER_PARTY_HEADER]. When that header is present the account MUST belong
+     * caller's party via `X-Customer-Party-Id` ([CustomerContext.HEADER]). When that header is present the account MUST belong
      * to that party. Whether a call is made FOR a customer comes from the verified caller, not from the
      * header's presence (#17843): a customer-acting client without the header is refused like a
      * non-owner, while staff and named machine readers keep their OPA-decided reach. Returns 404 (not
      * 403) so a customer-scoped caller cannot use the endpoint as an account-existence oracle.
      * Owner-only, matching the edge's check. `null` return = allowed.
      */
-    private suspend fun ownershipRefusal(accountId: UUID, customerPartyId: UUID?, knownOwner: UUID? = null): Response? {
-        val scope = customerContext.scope(customerPartyId)
+    private suspend fun ownershipRefusal(accountId: UUID, scope: CustomerScope, knownOwner: UUID? = null): Response? {
         if (scope == CustomerScope.Unscoped) return null
         if (scope == CustomerScope.MissingCustomer) return accountNotFound()
         val owner = knownOwner ?: accountUseCase.getAccount(GetAccountQuery(accountId)).partyId
@@ -126,12 +125,6 @@ class AccountResource(
 
     private fun accountNotFound(): Response =
         Response.status(Response.Status.NOT_FOUND).entity(mapOf("error" to "Account not found")).build()
-
-    companion object {
-        // Contract: matches customer-edge UpstreamClient.PARTY_HEADER. The edge stamps every
-        // customer-scoped upstream call with the caller's validated party id under this header.
-        const val CUSTOMER_PARTY_HEADER = "X-Customer-Party-Id"
-    }
 
     @POST
     @RolesAllowed(Roles.OPERATOR, Roles.ADMIN)
@@ -211,7 +204,7 @@ class AccountResource(
         @HeaderParam(CustomerContext.HEADER) customerPartyId: UUID?,
     ): Response {
         val account = accountUseCase.getAccount(GetAccountQuery(accountId))
-        ownershipRefusal(account.id, customerPartyId, account.partyId)?.let { return it }
+        ownershipRefusal(account.id, customerContext.scope(customerPartyId), account.partyId)?.let { return it }
         return Response.ok(account.toResponse()).build()
     }
 
@@ -225,7 +218,7 @@ class AccountResource(
         @HeaderParam(CustomerContext.HEADER) customerPartyId: UUID?,
     ): Response {
         val account = accountUseCase.getAccountByIban(GetAccountByIbanQuery(iban))
-        ownershipRefusal(account.id, customerPartyId, account.partyId)?.let { return it }
+        ownershipRefusal(account.id, customerContext.scope(customerPartyId), account.partyId)?.let { return it }
         return Response.ok(account.toResponse()).build()
     }
 
@@ -286,7 +279,7 @@ class AccountResource(
         @PathParam("accountId") accountId: UUID,
         @HeaderParam(CustomerContext.HEADER) customerPartyId: UUID?,
     ): Response {
-        ownershipRefusal(accountId, customerPartyId)?.let { return it }
+        ownershipRefusal(accountId, customerContext.scope(customerPartyId))?.let { return it }
         val balance = accountUseCase.getBalance(accountId)
         return Response.ok(
             AccountBalanceResponse(
@@ -310,7 +303,7 @@ class AccountResource(
         @PathParam("accountId") accountId: UUID,
         @HeaderParam(CustomerContext.HEADER) customerPartyId: UUID?,
     ): Response {
-        ownershipRefusal(accountId, customerPartyId)?.let { return it }
+        ownershipRefusal(accountId, customerContext.scope(customerPartyId))?.let { return it }
         val pockets = accountUseCase.listPockets(ListPocketsQuery(accountId))
         return Response.ok(mapOf("pockets" to pockets.map { it.toResponse() })).build()
     }
@@ -327,7 +320,7 @@ class AccountResource(
     ): Response {
         // Customer self-service (ADR-0104): when the edge forwards the party header, the
         // pocket must belong to that party and the customer is the audited actor.
-        ownershipRefusal(accountId, customerPartyId)?.let { return it }
+        ownershipRefusal(accountId, customerContext.scope(customerPartyId))?.let { return it }
         val pocket = accountUseCase.addPocket(
             AddPocketCommand(
                 accountId = accountId,
@@ -348,7 +341,7 @@ class AccountResource(
         @PathParam("currency") currency: String,
         @HeaderParam(CustomerContext.HEADER) customerPartyId: UUID?,
     ): Response {
-        ownershipRefusal(accountId, customerPartyId)?.let { return it }
+        ownershipRefusal(accountId, customerContext.scope(customerPartyId))?.let { return it }
         val pocket = accountUseCase.closePocket(
             ClosePocketCommand(
                 accountId = accountId,
@@ -369,7 +362,7 @@ class AccountResource(
         request: SavingsGoalRequest,
         @HeaderParam(CustomerContext.HEADER) customerPartyId: UUID?,
     ): Response {
-        ownershipRefusal(accountId, customerPartyId)?.let { return it }
+        ownershipRefusal(accountId, customerContext.scope(customerPartyId))?.let { return it }
         val account = accountUseCase.updateSavingsGoal(
             UpdateSavingsGoalCommand(
                 accountId = accountId,
@@ -391,7 +384,7 @@ class AccountResource(
         @PathParam("accountId") accountId: UUID,
         @HeaderParam(CustomerContext.HEADER) customerPartyId: UUID?,
     ): Response {
-        ownershipRefusal(accountId, customerPartyId)?.let { return it }
+        ownershipRefusal(accountId, customerContext.scope(customerPartyId))?.let { return it }
         val account = accountUseCase.clearSavingsGoal(
             ClearSavingsGoalCommand(accountId = accountId, requestedBy = customerPartyId ?: operatorId()),
         )
@@ -408,7 +401,7 @@ class AccountResource(
         request: RenameAccountRequest,
         @HeaderParam(CustomerContext.HEADER) customerPartyId: UUID?,
     ): Response {
-        ownershipRefusal(accountId, customerPartyId)?.let { return it }
+        ownershipRefusal(accountId, customerContext.scope(customerPartyId))?.let { return it }
         val account = accountUseCase.renameAccount(
             RenameAccountCommand(
                 accountId = accountId,
@@ -432,7 +425,7 @@ class AccountResource(
     ): Response {
         // #3104 — absent `currency` used to reach CurrencyCode.of(null) and answer 500.
         requireNotNull(currency) { "query parameter 'currency' is required" }
-        ownershipRefusal(accountId, customerPartyId)?.let { return it }
+        ownershipRefusal(accountId, customerContext.scope(customerPartyId))?.let { return it }
         val resolution = accountUseCase.resolvePocket(
             ResolvePocketQuery(
                 accountId = accountId,
@@ -453,7 +446,7 @@ class AccountResource(
         request: CloseAccountRequest,
         @HeaderParam(CustomerContext.HEADER) customerPartyId: UUID?,
     ): Response {
-        ownershipRefusal(accountId, customerPartyId)?.let { return it }
+        ownershipRefusal(accountId, customerContext.scope(customerPartyId))?.let { return it }
         val account = accountUseCase.closeAccount(
             CloseAccountCommand(
                 accountId = accountId,

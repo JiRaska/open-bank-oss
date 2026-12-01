@@ -92,9 +92,25 @@ class AccountCustomerScopeTest {
         val r = AuthorizationResource(uc).also {
             it.customerContext = CustomerContextResolver(edge, CustomerContext.DEFAULT_CUSTOMER_ACTING_CLIENTS)
         }
-        val res = r.effective(accountId, null)
-        assertThat(res.status).isEqualTo(200)
-        assertThat(res.entity as List<*>).isEmpty()
+        assertThat(r.effective(accountId, null).status).isEqualTo(404)
         coVerify(exactly = 0) { uc.effectiveAccess(any()) }
+    }
+
+    @Test
+    fun `effective access - customer-scoped read of an account with no owner entry is refused`(): Unit = runBlocking {
+        val uc = mockk<AuthorizationUseCase> { coEvery { effectiveAccess(any()) } returns emptyList() }
+        val r = AuthorizationResource(uc).also {
+            it.customerContext = CustomerContextResolver(edge, CustomerContext.DEFAULT_CUSTOMER_ACTING_CLIENTS)
+        }
+        assertThat(r.effective(accountId, owner).status).isEqualTo(404)
+    }
+
+    @Test
+    fun `effective access - staff without the header still read`(): Unit = runBlocking {
+        val uc = mockk<AuthorizationUseCase> { coEvery { effectiveAccess(any()) } returns emptyList() }
+        val r = AuthorizationResource(uc).also {
+            it.customerContext = CustomerContextResolver(staff, CustomerContext.DEFAULT_CUSTOMER_ACTING_CLIENTS)
+        }
+        assertThat(r.effective(accountId, null).status).isEqualTo(200)
     }
 }

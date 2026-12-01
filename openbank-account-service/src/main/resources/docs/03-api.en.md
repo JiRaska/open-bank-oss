@@ -197,4 +197,5 @@ accepts this request only from the verified tax-reporting service identity.
 forwards carry `X-Customer-Party-Id`; the account must belong to that party or the answer is 404.
 Whether a call is made for a customer is decided by the verified caller (libs `CustomerContext`), not
 by the header's presence: customer-edge's own service-account without the header gets the same 404.
-Staff and machine callers without the header keep the reach their OPA grant decides.
+Staff and machine callers without the header keep the reach their OPA grant decides. The
+`/authorizations/effective` read answers 404 the same way, also for an account with no owner entry.
