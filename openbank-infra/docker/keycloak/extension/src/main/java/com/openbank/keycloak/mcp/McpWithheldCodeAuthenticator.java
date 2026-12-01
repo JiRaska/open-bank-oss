@@ -86,9 +86,23 @@ public class McpWithheldCodeAuthenticator implements Authenticator {
         }
         UserModel user = ctx.getUser();
         Optional<String> party = partyOf(user);
-        if (party.isEmpty() || user.getRequiredActionsStream().findAny().isPresent()) {
+        boolean nativeVerified = auth.getAuthNote(McpNotes.NATIVE_PROOF) != null;
+        if (party.isEmpty() || McpNativeEnrollment.blocks(auth, user, nativeVerified)) {
             // A pending required action would be served AFTER the consume; refuse before it instead.
             refuse(ctx, AuthenticationFlowError.INVALID_USER, "no party, or required actions pending");
+            return;
+        }
+        if (nativeVerified) {
+            if (!connectV2 || !party.get().equals(auth.getAuthNote(McpNotes.PARTY_ID))) {
+                burn(ctx, AuthenticationFlowError.ACCESS_DENIED, "native connect identity mismatch");
+                return;
+            }
+            try {
+                auth.setAuthNote(McpNotes.CONNECT_V2, "1");
+                pollV2(ctx, auth, contextOf(auth, started), party.get(), null);
+            } catch (IllegalArgumentException e) {
+                burn(ctx, AuthenticationFlowError.ACCESS_DENIED, "native connect context incomplete");
+            }
             return;
         }
         Optional<CredentialModel> passkey = assertedPasskey(ctx, user);
@@ -240,6 +254,10 @@ public class McpWithheldCodeAuthenticator implements Authenticator {
                 return;
             }
             String digest = McpConnectContextV2.of(context, party, request.parJkt(), accounts).payloadSha256();
+            String nativeProof = auth.getAuthNote(McpNotes.NATIVE_PROOF);
+            if (nativeProof != null && !digest.equals(nativeProof)) {
+                throw new IllegalArgumentException("native proof does not bind the selected accounts");
+            }
             if (challengeId == null) {
                 String id = sca.initiate(party, request.approvalRequestId(), digest);
                 authority.bindChallenge(request, new McpConnectAuthorityClient.Challenge(id, digest));
@@ -266,7 +284,7 @@ public class McpWithheldCodeAuthenticator implements Authenticator {
             }
             auth.setAuthNote(McpNotes.BURNED, "1");
             if (result != ScaClient.Outcome.CONSUMED || !ctx.getUser().isEnabled()
-                    || ctx.getUser().getRequiredActionsStream().findAny().isPresent()
+                    || McpNativeEnrollment.blocks(auth, ctx.getUser(), nativeProof != null)
                     || context.expiresAt() <= now()) {
                 refuse(ctx, AuthenticationFlowError.ACCESS_DENIED, "v2 post-consume checks failed");
                 return;
@@ -275,6 +293,9 @@ public class McpWithheldCodeAuthenticator implements Authenticator {
             if (context.expiresAt() <= now()) {
                 refuse(ctx, AuthenticationFlowError.EXPIRED_CODE, "v2 staged request expired");
                 return;
+            }
+            if (nativeProof != null && McpNativeEnrollment.appliesTo(auth)) {
+                auth.setAuthNote(McpNotes.NATIVE_STAGED_CONTEXT, digest);
             }
             // The guarded token response links the now-created refresh family and activates the
             // connection before any OAuth token can leave Keycloak. The code is only staging.
@@ -286,11 +307,19 @@ public class McpWithheldCodeAuthenticator implements Authenticator {
 
     private static McpConnectAuthorityClient.Request v2Request(AuthenticationSessionModel auth, McpConnectContext base,
                                                               String party) {
-        if (!"L".equals(auth.getClient().getAttribute(McpConnectPolicy.TIER_ATTRIBUTE))
-                || Arrays.asList(base.scopes().split(" ")).contains("offline_access")) {
-            throw new IllegalArgumentException("V2 requires an online Tier L connection");
+        var client = auth.getClient();
+        String tier = client.getAttribute(McpConnectPolicy.TIER_ATTRIBUTE);
+        String proof = auth.getAuthNote(McpNotes.PAR_PROOF_JKT);
+        if (Arrays.asList(base.scopes().split(" ")).contains("offline_access")
+                || ("L".equals(tier) && proof == null)
+                || (McpConnectPolicy.bankAdapterReserved(client)
+                    && (!McpConnectPolicy.bankAdapterAllowed(client) || proof == null
+                        || auth.getAuthNote(McpNotes.NATIVE_PROOF) == null))
+                || ("H".equals(tier) && !McpConnectTokenPolicy.hostedClientAuthenticationAllowed(client))
+                || !McpConnectPolicy.isMcpClient(tier)) {
+            throw new IllegalArgumentException("V2 requires an authenticated online MCP connection");
         }
-        return new McpConnectAuthorityClient.Request(base, party, auth.getAuthNote(McpNotes.PAR_PROOF_JKT));
+        return new McpConnectAuthorityClient.Request(base, party, proof);
     }
 
     private static String codeBinding(AuthenticationFlowContext ctx, McpConnectAuthorityClient.Request request) {
@@ -361,9 +390,13 @@ public class McpWithheldCodeAuthenticator implements Authenticator {
 
     private static Response waitingPage(AuthenticationFlowContext ctx, McpConnectContext context, int status, String notice) {
         String action = ctx.getActionUrl(ctx.generateAccessCode()).toString();
-        String name = Optional.ofNullable(ctx.getAuthenticationSession().getClient().getName())
-                .orElse(context.clientId());
-        boolean v2 = ctx.getAuthenticationSession().getAuthNote(McpNotes.CONNECT_V2) != null;
+        var auth = ctx.getAuthenticationSession();
+        String name = Optional.ofNullable(auth.getClient().getName()).orElse(context.clientId());
+        boolean v2 = auth.getAuthNote(McpNotes.CONNECT_V2) != null;
+        if (v2 && auth.getAuthNote(McpNotes.NATIVE_PROOF) != null && McpNativeEnrollment.appliesTo(auth)) {
+            return McpNativeHandoffPage.renderWaiting(action, name, status,
+                    auth.getAuthNote(McpNotes.CHALLENGE_ID) != null);
+        }
         String capabilities = v2
                 ? "Review the selected accounts and permissions in your bank app."
                 : "Reads your data and can propose payments; it can never pay by itself.";

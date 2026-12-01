@@ -9,6 +9,7 @@ import com.openbank.delegation.application.port.out.ResourceOwnershipClient
 import com.openbank.delegation.domain.model.DelegationGrant
 import com.openbank.delegation.domain.model.DelegationResourceType
 import com.openbank.delegation.infrastructure.client.McpConnectScaReceiptClient
+import com.openbank.delegation.infrastructure.persistence.repository.HOSTED_MCP_GRANT_LIFECYCLE
 import com.openbank.delegation.infrastructure.persistence.repository.McpConnectRequestStore
 import com.openbank.libs.authz.Authorize
 import com.openbank.libs.authz.ServiceAccountIdentity
@@ -35,7 +36,7 @@ import java.time.OffsetDateTime
 import java.time.ZoneOffset
 import java.util.UUID
 
-@Path("/api/v1/delegations/mcp-connect/requests")
+@Path("/api/v1/delegations/mcp-connect")
 @Consumes(MediaType.APPLICATION_JSON)
 @Produces(MediaType.APPLICATION_JSON)
 @RolesAllowed("ROLE_API")
@@ -47,6 +48,8 @@ class McpConnectIssuerResource(
     @RestClient private val sca: McpConnectScaReceiptClient,
     @ConfigProperty(name = "openbank.delegation.mcp-connect-enabled", defaultValue = "false")
     private val enabled: Boolean,
+    @ConfigProperty(name = "openbank.delegation.mcp-hosted-absolute-lifetime-enabled", defaultValue = "false")
+    private val hostedLifetimeEnabled: Boolean,
     @ConfigProperty(name = "quarkus.rest-client.mcp-connect-sca-receipt.url")
     scaReceiptOrigin: URI,
 ) {
@@ -61,13 +64,31 @@ class McpConnectIssuerResource(
     }
 
     @POST
+    @Path("/requests")
     @Authorize(action = "delegation.mcp-connect.issuer.register")
     suspend fun register(
         @HeaderParam("Idempotency-Key") idempotencyKey: String?,
         @HeaderParam(DelegationResource.CUSTOMER_PARTY_HEADER) customerParty: String?,
         body: Registration?,
-    ): Map<String, Any> {
+    ): Map<String, Any?> = registerImpl(idempotencyKey, customerParty, body, includeHosted = false)
+
+    @POST
+    @Path("/requests-v2")
+    @Authorize(action = "delegation.mcp-connect.issuer.register")
+    suspend fun registerV2(
+        @HeaderParam("Idempotency-Key") idempotencyKey: String?,
+        @HeaderParam(DelegationResource.CUSTOMER_PARTY_HEADER) customerParty: String?,
+        body: Registration?,
+    ): Map<String, Any?> = registerImpl(idempotencyKey, customerParty, body, includeHosted = true)
+
+    private suspend fun registerImpl(
+        idempotencyKey: String?,
+        customerParty: String?,
+        body: Registration?,
+        includeHosted: Boolean,
+    ): Map<String, Any?> {
         requireIssuer(customerParty)
+        require(includeHosted || body?.parJkt != null) { "legacy MCP issuer requests require DPoP" }
         val request = requireNotNull(body) { "registration is required" }.toRequest()
         requireMcpConnectIdempotencyKey(idempotencyKey, request.requestRef)
         if (!store.register(request)) throw conflict()
@@ -79,15 +100,34 @@ class McpConnectIssuerResource(
     }
 
     @POST
-    @Path("/{requestRef}/selection")
+    @Path("/requests/{requestRef}/selection")
     @Authorize(action = "delegation.mcp-connect.issuer.selection")
     suspend fun selection(
         @HeaderParam("Idempotency-Key") idempotencyKey: String?,
         @HeaderParam(DelegationResource.CUSTOMER_PARTY_HEADER) customerParty: String?,
         @PathParam("requestRef") requestRef: String,
         body: McpConnectRequestStore.Binding?,
-    ): Map<String, Any> {
+    ): Map<String, Any?> = selectionImpl(idempotencyKey, customerParty, requestRef, body, includeHosted = false)
+
+    @POST
+    @Path("/requests-v2/{requestRef}/selection")
+    @Authorize(action = "delegation.mcp-connect.issuer.selection")
+    suspend fun selectionV2(
+        @HeaderParam("Idempotency-Key") idempotencyKey: String?,
+        @HeaderParam(DelegationResource.CUSTOMER_PARTY_HEADER) customerParty: String?,
+        @PathParam("requestRef") requestRef: String,
+        body: McpConnectRequestStore.Binding?,
+    ): Map<String, Any?> = selectionImpl(idempotencyKey, customerParty, requestRef, body, includeHosted = true)
+
+    private suspend fun selectionImpl(
+        idempotencyKey: String?,
+        customerParty: String?,
+        requestRef: String,
+        body: McpConnectRequestStore.Binding?,
+        includeHosted: Boolean,
+    ): Map<String, Any?> {
         requireIssuer(customerParty)
+        require(includeHosted || body?.parJkt != null) { "legacy MCP issuer requests require DPoP" }
         requireMcpConnectIdempotencyKey(idempotencyKey, requestRef)
         val review = find(requestRef, requireNotNull(body) { "binding is required" })
         val status = if (review.accounts.isEmpty()) "PENDING_SELECTION" else "SELECTED"
@@ -95,15 +135,34 @@ class McpConnectIssuerResource(
     }
 
     @POST
-    @Path("/{requestRef}/challenge")
+    @Path("/requests/{requestRef}/challenge")
     @Authorize(action = "delegation.mcp-connect.issuer.challenge")
     suspend fun challenge(
         @HeaderParam("Idempotency-Key") idempotencyKey: String?,
         @HeaderParam(DelegationResource.CUSTOMER_PARTY_HEADER) customerParty: String?,
         @PathParam("requestRef") requestRef: String,
         body: ChallengeBinding?,
-    ): Map<String, Any> {
+    ): Map<String, Any?> = challengeImpl(idempotencyKey, customerParty, requestRef, body, includeHosted = false)
+
+    @POST
+    @Path("/requests-v2/{requestRef}/challenge")
+    @Authorize(action = "delegation.mcp-connect.issuer.challenge")
+    suspend fun challengeV2(
+        @HeaderParam("Idempotency-Key") idempotencyKey: String?,
+        @HeaderParam(DelegationResource.CUSTOMER_PARTY_HEADER) customerParty: String?,
+        @PathParam("requestRef") requestRef: String,
+        body: ChallengeBinding?,
+    ): Map<String, Any?> = challengeImpl(idempotencyKey, customerParty, requestRef, body, includeHosted = true)
+
+    private suspend fun challengeImpl(
+        idempotencyKey: String?,
+        customerParty: String?,
+        requestRef: String,
+        body: ChallengeBinding?,
+        includeHosted: Boolean,
+    ): Map<String, Any?> {
         requireIssuer(customerParty)
+        require(includeHosted || body?.parJkt != null) { "legacy MCP issuer requests require DPoP" }
         requireMcpConnectIdempotencyKey(idempotencyKey, requestRef)
         val link = requireNotNull(body) { "challenge binding is required" }
         val binding = McpConnectRequestStore.Binding(link.partyId, link.clientId, link.parJkt)
@@ -125,15 +184,34 @@ class McpConnectIssuerResource(
     }
 
     @POST
-    @Path("/{requestRef}/stage")
+    @Path("/requests/{requestRef}/stage")
     @Authorize(action = "delegation.mcp-connect.issuer.stage")
     suspend fun stage(
         @HeaderParam("Idempotency-Key") idempotencyKey: String?,
         @HeaderParam(DelegationResource.CUSTOMER_PARTY_HEADER) customerParty: String?,
         @PathParam("requestRef") requestRef: String,
         body: StagedRequest?,
-    ): Map<String, Any> {
+    ): Map<String, Any?> = stageImpl(idempotencyKey, customerParty, requestRef, body, includeHosted = false)
+
+    @POST
+    @Path("/requests-v2/{requestRef}/stage")
+    @Authorize(action = "delegation.mcp-connect.issuer.stage")
+    suspend fun stageV2(
+        @HeaderParam("Idempotency-Key") idempotencyKey: String?,
+        @HeaderParam(DelegationResource.CUSTOMER_PARTY_HEADER) customerParty: String?,
+        @PathParam("requestRef") requestRef: String,
+        body: StagedRequest?,
+    ): Map<String, Any?> = stageImpl(idempotencyKey, customerParty, requestRef, body, includeHosted = true)
+
+    private suspend fun stageImpl(
+        idempotencyKey: String?,
+        customerParty: String?,
+        requestRef: String,
+        body: StagedRequest?,
+        includeHosted: Boolean,
+    ): Map<String, Any?> {
         requireIssuer(customerParty)
+        require(includeHosted || body?.parJkt != null) { "legacy MCP issuer requests require DPoP" }
         requireMcpConnectIdempotencyKey(idempotencyKey, requestRef)
         val link = requireNotNull(body) { "code binding is required" }
         val review = find(requestRef, link.binding())
@@ -143,14 +221,31 @@ class McpConnectIssuerResource(
     }
 
     @POST
-    @Path("/staged")
+    @Path("/requests/staged")
     @Authorize(action = "delegation.mcp-connect.issuer.staged")
     suspend fun staged(
         @HeaderParam("Idempotency-Key") idempotencyKey: String?,
         @HeaderParam(DelegationResource.CUSTOMER_PARTY_HEADER) customerParty: String?,
         body: CodeLookup?,
-    ): Map<String, Any> {
+    ): Map<String, Any?> = stagedImpl(idempotencyKey, customerParty, body, includeHosted = false)
+
+    @POST
+    @Path("/requests-v2/staged")
+    @Authorize(action = "delegation.mcp-connect.issuer.staged")
+    suspend fun stagedV2(
+        @HeaderParam("Idempotency-Key") idempotencyKey: String?,
+        @HeaderParam(DelegationResource.CUSTOMER_PARTY_HEADER) customerParty: String?,
+        body: CodeLookup?,
+    ): Map<String, Any?> = stagedImpl(idempotencyKey, customerParty, body, includeHosted = true)
+
+    private suspend fun stagedImpl(
+        idempotencyKey: String?,
+        customerParty: String?,
+        body: CodeLookup?,
+        includeHosted: Boolean,
+    ): Map<String, Any?> {
         requireIssuer(customerParty)
+        require(includeHosted || body?.parJkt != null) { "legacy MCP issuer requests require DPoP" }
         val lookup = requireNotNull(body) { "code binding is required" }
         requireMcpConnectIdempotencyKey(idempotencyKey, lookup.codeBindingRef)
         require(REQUEST_REF.matches(lookup.codeBindingRef)) { "invalid code binding" }
@@ -164,17 +259,37 @@ class McpConnectIssuerResource(
     }
 
     @POST
-    @Path("/{requestRef}/activate")
+    @Path("/requests/{requestRef}/activate")
     @Authorize(action = "delegation.mcp-connect.issuer.activate")
     suspend fun activate(
         @HeaderParam("Idempotency-Key") idempotencyKey: String?,
         @HeaderParam(DelegationResource.CUSTOMER_PARTY_HEADER) customerParty: String?,
         @PathParam("requestRef") requestRef: String,
         body: StagedRequest?,
-    ): Map<String, Any> {
+    ): Map<String, Any?> = activateImpl(idempotencyKey, customerParty, requestRef, body, includeHosted = false)
+
+    @POST
+    @Path("/requests-v2/{requestRef}/activate")
+    @Authorize(action = "delegation.mcp-connect.issuer.activate")
+    suspend fun activateV2(
+        @HeaderParam("Idempotency-Key") idempotencyKey: String?,
+        @HeaderParam(DelegationResource.CUSTOMER_PARTY_HEADER) customerParty: String?,
+        @PathParam("requestRef") requestRef: String,
+        body: StagedRequest?,
+    ): Map<String, Any?> = activateImpl(idempotencyKey, customerParty, requestRef, body, includeHosted = true)
+
+    private suspend fun activateImpl(
+        idempotencyKey: String?,
+        customerParty: String?,
+        requestRef: String,
+        body: StagedRequest?,
+        includeHosted: Boolean,
+    ): Map<String, Any?> {
         requireIssuer(customerParty)
+        require(includeHosted || body?.parJkt != null) { "legacy MCP issuer requests require DPoP" }
         requireMcpConnectIdempotencyKey(idempotencyKey, requestRef)
         val link = requireNotNull(body) { "refresh family is required" }
+        val hosted = hostedRefreshBinding(link, includeHosted)
         val family = requireNotNull(link.refreshFamilyRef) { "refresh family is required" }
         require(REQUEST_REF.matches(family)) { "invalid refresh family" }
         val review = find(requestRef, link.binding())
@@ -183,42 +298,108 @@ class McpConnectIssuerResource(
             val verdict = ownership.verifyOwnership(link.partyId, DelegationResourceType.ACCOUNT, account.accountId)
             if (verdict != OwnershipVerdict.OWNED) throw ForbiddenException("account ownership is unavailable")
         }
-        val connectionId = store.activate(stage, family) ?: throw conflict()
+        val receipt = store.activate(stage, family, hosted) ?: throw conflict()
         return stagedEnvelope(review, stage) + mapOf(
             "status" to "ACTIVE",
             "refreshFamilyRef" to family,
-            "connectionId" to connectionId,
-        )
+            "connectionId" to receipt.connectionId,
+        ) + (receipt.grantLifetime()?.let { mapOf("grantLifetime" to it) } ?: emptyMap())
+    }
+
+    private fun hostedRefreshBinding(
+        link: StagedRequest,
+        includeHosted: Boolean,
+    ): McpConnectRequestStore.HostedRefreshBinding? {
+        require(link.lifecycle == null || includeHosted && link.lifecycle == HOSTED_MCP_GRANT_LIFECYCLE) {
+            "unsupported MCP grant lifecycle"
+        }
+        if (link.lifecycle == null) {
+            require(link.hostedRefresh == null) { "unexpected hosted refresh binding" }
+            return null
+        }
+        if (!hostedLifetimeEnabled) throw NotFoundException()
+        val binding = requireNotNull(link.hostedRefresh) { "hosted refresh binding is required" }
+        require(HOSTED_SUBJECT.matches(binding.subject) && REQUEST_REF.matches(binding.digest)) {
+            "invalid hosted refresh binding"
+        }
+        return McpConnectRequestStore.HostedRefreshBinding(binding.subject, binding.digest)
     }
 
     @POST
-    @Path("/family-status")
+    @Path("/requests/family-status")
     @Authorize(action = "delegation.mcp-connect.issuer.family-status")
     suspend fun familyStatus(
         @HeaderParam("Idempotency-Key") idempotencyKey: String?,
         @HeaderParam(DelegationResource.CUSTOMER_PARTY_HEADER) customerParty: String?,
         body: FamilyLookup?,
-    ): Map<String, Any> {
+    ): Map<String, Any?> = familyStatusImpl(idempotencyKey, customerParty, body, includeHosted = false)
+
+    @POST
+    @Path("/requests-v2/family-status")
+    @Authorize(action = "delegation.mcp-connect.issuer.family-status")
+    suspend fun familyStatusV2(
+        @HeaderParam("Idempotency-Key") idempotencyKey: String?,
+        @HeaderParam(DelegationResource.CUSTOMER_PARTY_HEADER) customerParty: String?,
+        body: FamilyLookup?,
+    ): Map<String, Any?> = familyStatusImpl(idempotencyKey, customerParty, body, includeHosted = true)
+
+    private suspend fun familyStatusImpl(
+        idempotencyKey: String?,
+        customerParty: String?,
+        body: FamilyLookup?,
+        includeHosted: Boolean,
+    ): Map<String, Any?> {
         requireIssuer(customerParty)
+        require(includeHosted || body?.parJkt != null) { "legacy MCP issuer requests require DPoP" }
         val lookup = requireNotNull(body) { "refresh family is required" }
         requireMcpConnectIdempotencyKey(idempotencyKey, lookup.refreshFamilyRef)
         require(REQUEST_REF.matches(lookup.refreshFamilyRef)) { "invalid refresh family" }
         val binding = McpConnectRequestStore.Binding(lookup.partyId, lookup.clientId, lookup.parJkt)
-        val connectionId = store.activeFamily(binding, lookup.refreshFamilyRef) ?: throw NotFoundException()
+        val receipt = store.activeFamily(binding, lookup.refreshFamilyRef) ?: throw NotFoundException()
+        val grantLifetime = receipt.grantLifetime()
+        if (grantLifetime != null && (!includeHosted || !hostedLifetimeEnabled)) throw NotFoundException()
         return mapOf(
             "status" to "ACTIVE",
             "partyId" to lookup.partyId,
             "clientId" to lookup.clientId,
             "parJkt" to lookup.parJkt,
             "refreshFamilyRef" to lookup.refreshFamilyRef,
-            "connectionId" to connectionId,
+            "connectionId" to receipt.connectionId,
+        ) + (grantLifetime?.let { mapOf("grantLifetime" to it) } ?: emptyMap())
+    }
+
+    @POST
+    @Path("/requests-v2/rotate-hosted-refresh")
+    @Authorize(action = "delegation.mcp-connect.issuer.rotate-hosted-refresh")
+    suspend fun rotateHostedRefresh(
+        @HeaderParam("Idempotency-Key") idempotencyKey: String?,
+        @HeaderParam(DelegationResource.CUSTOMER_PARTY_HEADER) customerParty: String?,
+        body: HostedRefreshRotation?,
+    ): Map<String, Any?> {
+        requireIssuer(customerParty)
+        if (!hostedLifetimeEnabled) throw NotFoundException()
+        val rotation = requireNotNull(body) { "hosted refresh rotation is required" }
+        rotation.validate()
+        requireMcpConnectIdempotencyKey(idempotencyKey, rotation.refreshFamilyRef)
+        val binding = McpConnectRequestStore.Binding(rotation.partyId, rotation.clientId, rotation.parJkt)
+        val current = McpConnectRequestStore.HostedRefreshBinding(rotation.subject, rotation.currentDigest)
+        val receipt = store.rotateHostedRefresh(binding, rotation.refreshFamilyRef, current, rotation.nextDigest)
+            ?: throw NotFoundException()
+        return mapOf(
+            "status" to "ACTIVE",
+            "partyId" to rotation.partyId,
+            "clientId" to rotation.clientId,
+            "parJkt" to rotation.parJkt,
+            "refreshFamilyRef" to rotation.refreshFamilyRef,
+            "connectionId" to receipt.connectionId,
+            "grantLifetime" to receipt.grantLifetime(),
         )
     }
 
     private fun stagedEnvelope(
         review: McpConnectRequestStore.Review,
         stage: McpConnectRequestStore.StageBinding,
-    ): Map<String, Any> = envelope(review.request, "APPROVED_AWAITING_FAMILY") + mapOf(
+    ): Map<String, Any?> = envelope(review.request, "APPROVED_AWAITING_FAMILY") + mapOf(
         "redirectHost" to review.request.redirectHost,
         "resource" to review.request.resource,
         "scopes" to review.request.scopes.sorted(),
@@ -280,7 +461,7 @@ class McpConnectIssuerResource(
         return McpConnectRequestStore.Challenge(id, hash)
     }
 
-    private fun envelope(request: McpConnectRequestStore.Request, status: String): Map<String, Any> = mapOf(
+    private fun envelope(request: McpConnectRequestStore.Request, status: String): Map<String, Any?> = mapOf(
         "requestRef" to request.requestRef,
         "partyId" to request.partyId,
         "clientId" to request.clientId,
@@ -310,14 +491,16 @@ class McpConnectIssuerResource(
         val requestRef: String,
         val partyId: UUID,
         val clientId: String,
-        val parJkt: String,
+        val parJkt: String?,
         val redirectHost: String,
         val resource: String,
         val scopes: Set<String?>,
         val expiresAtEpochSecond: Long,
     ) {
         fun toRequest(): McpConnectRequestStore.Request {
-            require(REQUEST_REF.matches(requestRef) && JKT.matches(parJkt)) { "invalid connect binding" }
+            require(REQUEST_REF.matches(requestRef) && (parJkt == null || JKT.matches(parJkt))) {
+                "invalid connect binding"
+            }
             require(clientId.isNotBlank() && clientId.length <= DelegationGrant.CLIENT_ID_MAX_LENGTH) {
                 "invalid client"
             }
@@ -351,7 +534,7 @@ class McpConnectIssuerResource(
     data class ChallengeBinding(
         val partyId: UUID,
         val clientId: String,
-        val parJkt: String,
+        val parJkt: String?,
         val challengeId: UUID,
         val approvalRequestId: String,
         val contextSha256: String,
@@ -360,21 +543,47 @@ class McpConnectIssuerResource(
     data class StagedRequest(
         val partyId: UUID,
         val clientId: String,
-        val parJkt: String,
+        val parJkt: String?,
         val challengeId: UUID,
         val approvalRequestId: String,
         val contextSha256: String,
         val codeBindingRef: String,
         val refreshFamilyRef: String? = null,
+        val lifecycle: String? = null,
+        val hostedRefresh: HostedRefresh? = null,
     ) {
         fun binding() = McpConnectRequestStore.Binding(partyId, clientId, parJkt)
     }
 
-    data class CodeLookup(val partyId: UUID, val clientId: String, val parJkt: String, val codeBindingRef: String)
+    data class HostedRefresh(val subject: String, val digest: String)
 
-    data class FamilyLookup(val partyId: UUID, val clientId: String, val parJkt: String, val refreshFamilyRef: String)
+    data class CodeLookup(val partyId: UUID, val clientId: String, val parJkt: String?, val codeBindingRef: String)
+
+    data class FamilyLookup(val partyId: UUID, val clientId: String, val parJkt: String?, val refreshFamilyRef: String)
+
+    data class HostedRefreshRotation(
+        val partyId: UUID,
+        val clientId: String,
+        val parJkt: String,
+        val refreshFamilyRef: String,
+        val subject: String,
+        val currentDigest: String,
+        val nextDigest: String,
+    ) {
+        fun validate() {
+            require(clientId in HOSTED_BANK_ADAPTERS && JKT.matches(parJkt) && HOSTED_SUBJECT.matches(subject)) {
+                "invalid hosted refresh identity"
+            }
+            require(listOf(refreshFamilyRef, currentDigest, nextDigest).all(REQUEST_REF::matches)) {
+                "invalid hosted refresh references"
+            }
+            require(currentDigest != nextDigest) { "hosted refresh must rotate" }
+        }
+    }
 
     private companion object {
+        val HOSTED_BANK_ADAPTERS = setOf("mcp-bank-hosted-chatgpt", "mcp-bank-hosted-claude")
+        val HOSTED_SUBJECT = Regex("[A-Za-z0-9_:-]{1,255}")
         const val KEYCLOAK_CONNECT_CLIENT = "openbank-keycloak-mcp"
         const val MAX_HOST_LENGTH = 253
         const val MAX_RESOURCE_LENGTH = 2_048

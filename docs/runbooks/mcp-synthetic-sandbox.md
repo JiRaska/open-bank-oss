@@ -5,7 +5,8 @@ component establishes a permanent namespace with restricted pod security and
 default-deny ingress and egress. Argo CD creates the namespace before applying
 the policy. Namespace pruning and deletion require separate confirmation.
 
-The foundation provisions its private CA and a keyless runner service account. It has no workloads or endpoints. Use pull requests for all
+The foundation provisions its private CA and a keyless runner service account. The separate
+workload overlay declares the router, database and scheduled runner. Use pull requests for
 changes to the component. The public MCP release has its own delivery,
 observability and availability prerequisites.
 
@@ -140,6 +141,13 @@ for the aged synthetic SCA device, and `party-id`, `device-id`,
 the sandbox's secret workflow. The pod stages owner-only credential copies
 in its temporary volume and mounts just the public root certificate from the
 ingress server leaf's Secret. It can connect only to the router and cluster DNS.
+
+In Admin UI, open **Delegations → Customer MCP channel → Scheduled balance check**.
+The panel shows whether the schedule is paused, the last recorded outcome and the last
+successful run time. It also shows whether the secret controller has supplied the test
+identity, service trust and sign-in configuration. A ready input confirms that the
+controller synchronized it. A successful scheduled run verifies both the balance and revocation.
+The page matches retained Jobs to the runner and the `read-revoke` mode stamped when the Job was created. A proposal check or an older, unlabelled Job cannot establish a successful balance check. The page reads aggregate monitoring data with the existing delegation-view permission.
 
 The CronJob starts suspended and runs the online balance and revoke journey.
 Before the first run, initialize the dedicated counter volume as UID 1001
@@ -360,3 +368,52 @@ issuer, Balance HTTPS origin and named client TLS configuration. Enable
 `MCP_CUSTOMER_BOUND_PROPOSAL_ENABLED` only for the separate synthetic proposal run after
 the synthetic settlement boundary has been confirmed. Record the deployed revision, both
 journey outcomes and the revoked connection check.
+
+## Enable the synthetic native passkey age policy
+
+The Party, Customer Edge and Admin UI workloads read the optional
+`mcp-sandbox-passkey-age-policy` ConfigMap in their own namespaces. The
+application default stays off when the object or its `enabled` key is absent.
+Provision these ConfigMaps only through the shared sandbox's site GitOps
+configuration. Set `data.enabled` to the string `"true"` for each stage below.
+
+1. Confirm the new Party, Customer Edge and Admin UI images are healthy. Confirm
+   Party's Flyway V29 migration and the matching Party authorization bundle.
+2. Provision the ConfigMap in `party`. Roll Party through its
+   GitOps pod template and confirm the effective-policy API returns no exception
+   for a synthetic party with no policy.
+3. Provision it in `customer-edge`. Roll Customer Edge and verify the 72-hour
+   default still applies when no valid per-party policy is available.
+4. Provision it in `admin-ui`. Change the Admin UI pod template on `main` under
+   `openbank-infra/gitops/components/admin-ui`. The Admin UI deployment workflow
+   updates `deploy/sandbox:pins/admin-ui`, which the live Argo Application tracks.
+   Wait for its pin and rollout before exercising the staff form.
+5. Set an audited, short-lived policy for one active synthetic individual and
+   verify the app journey. The policy applies only to the request's bound party.
+   A native passkey and the separate SCA confirmation remain required.
+
+ConfigMap values supplied through environment variables are read at pod start.
+After provisioning, changing or removing a map, wait for that GitOps change
+to sync before changing the workload pod template. Verify every ready replica
+uses the updated template.
+To restore the 72-hour floor, turn off and roll Customer Edge first, then Admin
+UI and Party.
+
+### Enable the global age policy in the shared sandbox
+
+Set `data.globalEnabled` to the string `"true"` in the namespace-local
+`mcp-sandbox-passkey-age-policy` ConfigMap. This key enables the global policy
+for active individual CUSTOMER and SYNTHETIC profiles. The existing `data.enabled` key controls
+individual exceptions separately. Keep both keys absent from reusable manifests.
+
+After deploying images with global-policy support, provision and roll Party,
+Customer Edge and Admin UI in that order, following the ConfigMap sync and Admin
+UI pin steps above. Use the staff interface to configure the time-limited
+policy. Verify both ordinary and synthetic individual profiles. An active
+per-profile synthetic exception takes precedence. Ineligible parties use the
+72-hour default. A missing or expired global policy also falls back to the
+default if no individual exception is active.
+
+To stop applying the global policy, remove `globalEnabled` from Customer Edge
+first and roll it. Then remove the key and roll Admin UI and Party. Preserve
+`enabled` if individual sandbox exceptions should remain available.

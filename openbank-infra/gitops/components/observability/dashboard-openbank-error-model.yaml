@@ -1,0 +1,137 @@
+# SPDX-License-Identifier: Apache-2.0
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: dashboard-openbank-error-model
+  namespace: observability
+  labels:
+    grafana_dashboard: "1"
+    app.kubernetes.io/part-of: observability
+data:
+  openbank-error-model.json: |
+    {
+      "id": null,
+      "uid": "openbank-error-model",
+      "title": "OpenBank — Error Model Phase C",
+      "tags": ["openbank", "error-model", "adr-0326"],
+      "schemaVersion": 39,
+      "version": 1,
+      "refresh": "30s",
+      "time": {
+        "from": "now-6h",
+        "to": "now"
+      },
+      "timepicker": {},
+      "templating": {
+        "list": [
+          {
+            "name": "datasource",
+            "type": "datasource",
+            "pluginId": "prometheus",
+            "label": "Datasource",
+            "hide": 0,
+            "refresh": 1,
+            "options": [],
+            "current": {},
+            "query": "prometheus"
+          }
+        ]
+      },
+      "annotations": {
+        "list": []
+      },
+      "editable": true,
+      "graphTooltip": 1,
+      "links": [],
+      "panels": [
+        {
+          "id": 1,
+          "type": "text",
+          "title": "Measurement prerequisite",
+          "gridPos": { "x": 0, "y": 0, "w": 24, "h": 3 },
+          "options": {
+            "mode": "markdown",
+            "content": "No series means not measured, not zero. Do not flip a service until its raw counter series and every concrete thrown class have been reviewed."
+          }
+        },
+        {
+          "id": 2,
+          "type": "timeseries",
+          "title": "Generic JDK firing rate by concrete class",
+          "gridPos": { "x": 0, "y": 3, "w": 24, "h": 9 },
+          "datasource": { "type": "prometheus", "uid": "${datasource}" },
+          "targets": [
+            {
+              "datasource": { "type": "prometheus", "uid": "${datasource}" },
+              "expr": "sum by (service, mapped, thrown, status) (openbank:api_generic_exception_mapper_fired:rate5m)",
+              "legendFormat": "{{service}} {{mapped}} / {{thrown}} / {{status}}",
+              "refId": "A"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "ops",
+              "color": { "mode": "palette-classic" },
+              "custom": { "lineWidth": 1, "fillOpacity": 10, "spanNulls": false }
+            },
+            "overrides": []
+          }
+        },
+        {
+          "id": 3,
+          "type": "timeseries",
+          "title": "Generic JDK firings — 1h increase",
+          "gridPos": { "x": 0, "y": 12, "w": 24, "h": 9 },
+          "datasource": { "type": "prometheus", "uid": "${datasource}" },
+          "targets": [
+            {
+              "datasource": { "type": "prometheus", "uid": "${datasource}" },
+              "expr": "sum by (service, mapped, thrown, status) (increase(openbank_api_generic_exception_mapper_fired_total[1h]))",
+              "legendFormat": "{{service}} {{mapped}} / {{thrown}} / {{status}}",
+              "refId": "A"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short",
+              "color": { "mode": "palette-classic" },
+              "custom": { "lineWidth": 1, "fillOpacity": 10, "spanNulls": false }
+            },
+            "overrides": []
+          }
+        },
+        {
+          "id": 4,
+          "type": "stat",
+          "title": "Services with raw generic-mapper series",
+          "gridPos": { "x": 0, "y": 21, "w": 24, "h": 6 },
+          "datasource": { "type": "prometheus", "uid": "${datasource}" },
+          "targets": [
+            {
+              "datasource": { "type": "prometheus", "uid": "${datasource}" },
+              "expr": "count by (service) (openbank_api_generic_exception_mapper_fired_total)",
+              "legendFormat": "{{service}}",
+              "refId": "A",
+              "instant": true,
+              "range": false
+            }
+          ],
+          "fieldConfig": {
+            "defaults": { "unit": "short" },
+            "overrides": []
+          },
+          "options": {
+            "reduceOptions": {
+              "calcs": ["lastNotNull"],
+              "fields": "",
+              "values": false
+            },
+            "colorMode": "value",
+            "graphMode": "none",
+            "textMode": "auto",
+            "justifyMode": "auto",
+            "orientation": "auto"
+          }
+        }
+      ]
+    }

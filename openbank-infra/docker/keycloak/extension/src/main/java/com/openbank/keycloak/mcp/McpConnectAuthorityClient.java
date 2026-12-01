@@ -4,6 +4,7 @@
 package com.openbank.keycloak.mcp;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import org.jboss.logging.Logger;
 import org.keycloak.util.JsonSerialization;
 
 import java.io.IOException;
@@ -18,7 +19,10 @@ import java.util.UUID;
 
 /** Delegation's internal, machine-authenticated authority for a V2 connect. */
 final class McpConnectAuthorityClient {
+    private static final Logger LOG = Logger.getLogger(McpConnectAuthorityClient.class);
     private static final String REQUESTS = "/api/v1/delegations/mcp-connect/requests";
+
+    private static final String NATIVE_HANDOFFS = "/api/v1/delegations/mcp-connect/native-handoffs/issuer";
 
     private final String origin;
     private final ScaClient transport;
@@ -39,7 +43,9 @@ final class McpConnectAuthorityClient {
             if (base == null || canonicalUuid(partyId) == null) {
                 throw new IllegalArgumentException("connect identity is incomplete");
             }
-            McpConnectContextV2.requireCanonicalThumbprint(parJkt);
+            if (parJkt != null) {
+                McpConnectContextV2.requireCanonicalThumbprint(parJkt);
+            }
         }
 
         String reference() {
@@ -51,7 +57,7 @@ final class McpConnectAuthorityClient {
         }
 
         Map<String, Object> identity() {
-            return Map.of("partyId", partyId, "clientId", base.clientId(), "parJkt", parJkt);
+            return bindingIdentity(partyId, base.clientId(), parJkt);
         }
 
         Map<String, Object> registration() {
@@ -93,11 +99,100 @@ final class McpConnectAuthorityClient {
         }
     }
 
-    record Activation(UUID connectionId, FamilyReference family) {
+    static final String HOSTED_READ_LIFECYCLE = "hosted_read_90d";
+    static final String HOSTED_READ_SCOPE = "mcp:hosted:read:90d";
+    private static final long HOSTED_READ_SECONDS = 7_776_000;
+
+    record GrantLifetime(long activatedAt, long expiresAt) {
+        static GrantLifetime require(JsonNode response) throws IOException {
+            JsonNode lifetime = response.path("grantLifetime");
+            JsonNode activated = lifetime.path("activatedAtEpochSecond");
+            JsonNode expires = lifetime.path("expiresAtEpochSecond");
+            if (!textIs(lifetime, "lifecycle", HOSTED_READ_LIFECYCLE)
+                    || !activated.isIntegralNumber() || !expires.isIntegralNumber()
+                    || !activated.canConvertToLong() || !expires.canConvertToLong()
+                    || activated.longValue() <= 0 || expires.longValue() <= activated.longValue()
+                    || expires.longValue() - activated.longValue() != HOSTED_READ_SECONDS) {
+                throw new IOException("connect authority did not attest the absolute hosted read lifetime");
+            }
+            return new GrantLifetime(activated.longValue(), expires.longValue());
+        }
+    }
+
+    record Activation(UUID connectionId, FamilyReference family, GrantLifetime lifetime) {
+    }
+
+    record NativeReceipt(String partyId, String keycloakSubject, String contextSha256) {
+    }
+
+    void issueNativeHandoff(String tokenSha256, McpNativeHandoff.Binding binding) throws IOException {
+        if (nativeHandoff("issue", tokenSha256, binding, null) != null) {
+            throw new IOException("unexpected native handoff issue response");
+        }
+    }
+
+    String claimedNativeParty(String tokenSha256, McpNativeHandoff.Binding binding) throws IOException {
+        JsonNode evidence = nativeHandoff("claimed-party", tokenSha256, binding, null);
+        if (evidence == null) {
+            return null;
+        }
+        UUID party = canonicalUuid(requiredText(evidence, "partyId"));
+        if (party == null) {
+            throw new IOException("native handoff party is invalid");
+        }
+        return party.toString();
+    }
+
+    void attestNativeSelection(String tokenSha256, McpNativeHandoff.Binding binding, String digest)
+            throws IOException {
+        if (!validReference(digest) || nativeHandoff("attest-selection", tokenSha256, binding, digest) != null) {
+            throw new IOException("native handoff selection was not attested");
+        }
+    }
+
+    NativeReceipt consumeNativeHandoff(String tokenSha256, McpNativeHandoff.Binding binding) throws IOException {
+        JsonNode evidence = nativeHandoff("consume", tokenSha256, binding, null);
+        if (evidence == null) {
+            return null;
+        }
+        UUID party = canonicalUuid(requiredText(evidence, "partyId"));
+        String subject = requiredText(evidence, "keycloakSubject");
+        String digest = requiredText(evidence, "contextSha256");
+        if (party == null || subject.length() > 255 || !validReference(digest)) {
+            throw new IOException("native handoff receipt is invalid");
+        }
+        return new NativeReceipt(party.toString(), subject, digest);
+    }
+
+    private JsonNode nativeHandoff(String action, String tokenSha256, McpNativeHandoff.Binding binding,
+                                   String contextSha256) throws IOException {
+        if (!validReference(tokenSha256)) {
+            throw new IllegalArgumentException("expected a native handoff digest");
+        }
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("tokenSha256", tokenSha256);
+        body.put("binding", binding);
+        if (contextSha256 != null) {
+            body.put("contextSha256", contextSha256);
+        }
+        var response = transport.postWithBankIdentity(
+                HttpRequest.newBuilder(URI.create(origin + NATIVE_HANDOFFS + "/" + action))
+                        .header("Idempotency-Key", tokenSha256),
+                body);
+        if (response.statusCode() == 204) {
+            return null;
+        }
+        if ("issue".equals(action)) {
+            LOG.warnf("MCP native handoff issuer returned HTTP status=%d", response.statusCode());
+        }
+        if (response.statusCode() == 200) {
+            return JsonSerialization.readValue(response.body(), JsonNode.class);
+        }
+        throw new IOException("native handoff authority refused the operation");
     }
 
     void register(Request request) throws IOException {
-        JsonNode response = post(REQUESTS, request.reference(), request.registration(), 200, 201);
+        JsonNode response = post(requestsPath(request.parJkt()), request.reference(), request.registration(), 200, 201);
         requireIdentity(request, response);
         if (!textIs(response, "status", "PENDING_SELECTION")
                 || !textIs(response, "redirectHost", request.base().redirectHost())
@@ -135,8 +230,9 @@ final class McpConnectAuthorityClient {
     }
 
     Stage staged(String partyId, String clientId, String jkt, String codeBindingRef) throws IOException {
-        JsonNode response = post(REQUESTS + "/staged", codeBindingRef,
-                Map.of("partyId", partyId, "clientId", clientId, "parJkt", jkt, "codeBindingRef", codeBindingRef), 200);
+        var body = bindingIdentity(partyId, clientId, jkt);
+        body.put("codeBindingRef", codeBindingRef);
+        JsonNode response = post(requestsPath(jkt) + "/staged", codeBindingRef, body, 200);
         // The bank authority binds the same immutable registered context to the verified code reference.
         var base = new McpConnectContext(clientId, response.path("redirectHost").textValue(),
                 response.path("resource").textValue(), canonicalScopes(response),
@@ -152,22 +248,59 @@ final class McpConnectAuthorityClient {
     }
 
     UUID activeFamily(String partyId, String clientId, String jkt, FamilyReference family) throws IOException {
-        JsonNode response = post(REQUESTS + "/family-status", family.value(),
-                Map.of("partyId", partyId, "clientId", clientId, "parJkt", jkt, "refreshFamilyRef", family.value()), 200);
+        return activeFamily(partyId, clientId, jkt, family, false).connectionId();
+    }
+
+    Activation activeHostedReadFamily(String partyId, String clientId, String jkt, FamilyReference family) throws IOException {
+        if (jkt == null) throw new IOException("connect authority requires hosted read DPoP");
+        return activeFamily(partyId, clientId, jkt, family, true);
+    }
+
+    private Activation activeFamily(String partyId, String clientId, String jkt, FamilyReference family, boolean hostedRead)
+            throws IOException {
+        var body = bindingIdentity(partyId, clientId, jkt);
+        body.put("refreshFamilyRef", family.value());
+        String requests = hostedRead ? REQUESTS + "-v2" : requestsPath(jkt);
+        JsonNode response = post(requests + "/family-status", family.value(), body, 200);
         UUID connection = canonicalUuid(response.path("connectionId").textValue());
         if (!textIs(response, "status", "ACTIVE") || !textIs(response, "partyId", partyId)
-                || !textIs(response, "clientId", clientId) || !textIs(response, "parJkt", jkt)
+                || !textIs(response, "clientId", clientId) || !bindingIs(response, jkt)
                 || !textIs(response, "refreshFamilyRef", family.value()) || connection == null) {
             throw new IOException("connect authority did not attest an active refresh family");
         }
-        return connection;
+        return activationReceipt(connection, family, response, hostedRead);
+    }
+
+    record HostedRefreshBinding(String subject, String digest) {
+        HostedRefreshBinding {
+            if (subject == null || !subject.matches("[A-Za-z0-9_:-]{1,255}") || !validReference(digest)) {
+                throw new IllegalArgumentException("invalid hosted refresh binding");
+            }
+        }
     }
 
     Activation activate(Stage stage, FamilyReference family) throws IOException {
+        return activate(stage, family, null);
+    }
+
+    Activation activateHostedRead(Stage stage, FamilyReference family, HostedRefreshBinding hosted) throws IOException {
+        String normalizedScopes = stage.request().base().scopes();
+        if (stage.request().parJkt() == null || !(HOSTED_READ_SCOPE + " openid").equals(normalizedScopes)) {
+            throw new IOException("connect authority requires the exact hosted read PAR scope and DPoP");
+        }
+        return activate(stage, family, java.util.Objects.requireNonNull(hosted));
+    }
+
+    private Activation activate(Stage stage, FamilyReference family, HostedRefreshBinding hosted) throws IOException {
         var body = stage.challenge().binding(stage.request());
         body.put("codeBindingRef", stage.codeBindingRef());
         body.put("refreshFamilyRef", family.value());
-        JsonNode response = post(path(stage.request(), "/activate"), stage.request().reference(), body, 200, 201);
+        if (hosted != null) {
+            body.put("lifecycle", HOSTED_READ_LIFECYCLE);
+            body.put("hostedRefresh", Map.of("subject", hosted.subject(), "digest", hosted.digest()));
+        }
+        String path = hosted != null ? REQUESTS + "-v2/" + stage.request().reference() + "/activate" : path(stage.request(), "/activate");
+        JsonNode response = post(path, stage.request().reference(), body, 200, 201);
         requireChallenge(stage.request(), stage.challenge(), response, "ACTIVE");
         if (!textIs(response, "codeBindingRef", stage.codeBindingRef())) {
             throw new IOException("connect activation did not attest the staged code");
@@ -179,7 +312,35 @@ final class McpConnectAuthorityClient {
         if (id == null) {
             throw new IOException("connect activation did not attest a connection");
         }
-        return new Activation(id, family);
+        return activationReceipt(id, family, response, hosted != null);
+    }
+
+    Activation rotateHostedRefresh(String partyId, String clientId, String jkt, FamilyReference family,
+                                   HostedRefreshBinding current, String nextDigest) throws IOException {
+        if (jkt == null || !validReference(nextDigest) || nextDigest.equals(current.digest())) {
+            throw new IllegalArgumentException("invalid hosted refresh rotation");
+        }
+        var body = bindingIdentity(partyId, clientId, jkt);
+        body.put("refreshFamilyRef", family.value());
+        body.put("subject", current.subject());
+        body.put("currentDigest", current.digest());
+        body.put("nextDigest", nextDigest);
+        JsonNode response = post(REQUESTS + "-v2/rotate-hosted-refresh", family.value(), body, 200);
+        UUID connection = canonicalUuid(response.path("connectionId").textValue());
+        if (!textIs(response, "status", "ACTIVE") || !textIs(response, "partyId", partyId)
+                || !textIs(response, "clientId", clientId) || !bindingIs(response, jkt)
+                || !textIs(response, "refreshFamilyRef", family.value()) || connection == null) {
+            throw new IOException("connect authority did not attest hosted refresh rotation");
+        }
+        return activationReceipt(connection, family, response, true);
+    }
+
+    private static Activation activationReceipt(UUID connection, FamilyReference family, JsonNode response, boolean hostedRead)
+            throws IOException {
+        if (!hostedRead && response.has("grantLifetime")) {
+            throw new IOException("connect authority unexpectedly attested a hosted read lifetime");
+        }
+        return new Activation(connection, family, hostedRead ? GrantLifetime.require(response) : null);
     }
 
     private static boolean validReference(String value) {
@@ -245,6 +406,11 @@ final class McpConnectAuthorityClient {
                 if (!capability.isTextual()) {
                     throw new IOException("connect selection has an invalid capability");
                 }
+                if (McpConnectPolicy.PAYMENT_PROPOSAL_CAPABILITY.equals(capability.textValue())
+                        && !McpConnectPolicy.paymentProposalSelectionAllowed(
+                                request.base().clientId(), request.base().scopes())) {
+                    throw new IOException("connect selection exceeds the authorized OAuth scope");
+                }
                 capabilities.add(capability.textValue());
             }
             selected.add(new McpConnectContextV2.AccountScope(account.path("accountId").textValue(),
@@ -269,19 +435,35 @@ final class McpConnectAuthorityClient {
         if (!textIs(response, "requestRef", request.reference())
                 || !textIs(response, "partyId", request.partyId())
                 || !textIs(response, "clientId", request.base().clientId())
-                || !textIs(response, "parJkt", request.parJkt())
+                || !bindingIs(response, request.parJkt())
                 || !expiry.isIntegralNumber() || !expiry.canConvertToLong()
                 || expiry.longValue() != request.base().expiresAt()) {
             throw new IOException("connect authority did not attest the exact request");
         }
     }
 
+    private static Map<String, Object> bindingIdentity(String partyId, String clientId, String jkt) {
+        var body = new LinkedHashMap<String, Object>();
+        body.put("partyId", partyId);
+        body.put("clientId", clientId);
+        body.put("parJkt", jkt);
+        return body;
+    }
+
+    private static boolean bindingIs(JsonNode response, String jkt) {
+        return jkt == null ? response.path("parJkt").isNull() : textIs(response, "parJkt", jkt);
+    }
+
     private static boolean textIs(JsonNode response, String name, String expected) {
         return expected.equals(response.path(name).textValue());
     }
 
+    private static String requestsPath(String jkt) {
+        return jkt == null ? REQUESTS + "-v2" : REQUESTS;
+    }
+
     private static String path(Request request, String suffix) {
-        return REQUESTS + "/" + request.reference() + suffix;
+        return requestsPath(request.parJkt()) + "/" + request.reference() + suffix;
     }
 
     private JsonNode post(String path, String idempotencyKey, Object body, int... successStatuses) throws IOException {

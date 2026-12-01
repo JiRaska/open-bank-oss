@@ -293,6 +293,15 @@ test_mcp_may_create_a_proposal if {
 	allow with input as {"principal": mcp, "action": "delegation.proposal.create"}
 }
 
+test_hosted_proposal_status_requires_verified_mcp_service if {
+	action := "delegation.proposal.hosted-status"
+	allow with input as {"principal": mcp, "action": action}
+	every principal in [edge, operator, admin, services_m2m, markerless_mcp] {
+		not allow with input as {"principal": principal, "action": action}
+		prohibited with input as {"principal": principal, "action": action}
+	}
+}
+
 test_mcp_may_not_read_approve_reject_or_record_execution if {
 	every action in proposal_decisions {
 		not allow with input as {"principal": mcp, "action": action}
@@ -437,9 +446,40 @@ test_mcp_connect_issuer_actions_require_keycloak_machine if {
         "service_account": true,
         "roles": ["ROLE_API"],
     }
-    every action in {"stage", "activate", "family-status"} {
+    every action in {"stage", "activate", "family-status", "rotate-hosted-refresh"} {
         operation := sprintf("delegation.mcp-connect.issuer.%s", [action])
         "mcp-connect-issuer" in allowed_reasons with input as {"action": operation, "principal": issuer}
         prohibited with input as {"action": operation, "principal": object.remove(issuer, {"service_account"})}
+    }
+}
+
+test_native_handoff_roles_are_issuer_and_edge_scoped if {
+    issuer := {
+        "id": "service-account-openbank-keycloak-mcp",
+        "type": "HUMAN",
+        "client_id": "openbank-keycloak-mcp",
+        "service_account": true,
+        "roles": ["ROLE_API"],
+    }
+    edge := {
+        "id": "service-account-openbank-edge",
+        "type": "HUMAN",
+        "client_id": "openbank-edge",
+        "service_account": true,
+        "roles": ["ROLE_OPERATOR"],
+    }
+    every action in {"native-issue", "native-claimed-party", "native-attest-selection", "native-consume"} {
+        operation := sprintf("delegation.mcp-connect.issuer.%s", [action])
+        "mcp-native-handoff-issuer" in allowed_reasons with input as {"action": operation, "principal": issuer}
+        prohibited with input as {"action": operation, "principal": edge}
+        prohibited with input as {"action": operation, "principal": object.remove(issuer, {"service_account"})}
+        prohibited with input as {"action": operation, "principal": object.union(issuer, {"roles": ["ROLE_OPERATOR"]})}
+    }
+    every action in {"native-claim", "native-selected-binding", "native-mark-verified"} {
+        operation := sprintf("delegation.mcp-connect.customer.%s", [action])
+        "mcp-native-handoff-edge" in allowed_reasons with input as {"action": operation, "principal": edge}
+        prohibited with input as {"action": operation, "principal": issuer}
+        prohibited with input as {"action": operation, "principal": object.remove(edge, {"service_account"})}
+        prohibited with input as {"action": operation, "principal": object.union(edge, {"roles": ["ROLE_API"]})}
     }
 }

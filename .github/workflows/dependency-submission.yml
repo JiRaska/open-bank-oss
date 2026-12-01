@@ -154,8 +154,9 @@ jobs:
           #
           # Why THIS job is the right one to demote rather than fleet-lint or CodeQL:
           # it is the only fleet-wide Gradle job nobody waits on. It is not a required
-          # check, it is push/schedule-triggered, and it currently runs 4.8-8.5 min against
-          # a 30 min timeout. The cost of a colder cache here is re-downloading the
+          # check and it is push/schedule-triggered. It ran 4.8-8.5 min when this
+          # cache policy was chosen; its 30 min job timeout now also contains the
+          # generator's bounded serial resolution. The cost of a colder cache is re-downloading the
           # runtime-only artifacts `assemble` pulls beyond fleet-lint's `testClasses` set —
           # minutes, inside that headroom. fleet-lint is a required check, and CodeQL's
           # java-kotlin leg documents a 25-30 min cold penalty and is the most

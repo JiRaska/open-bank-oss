@@ -8,6 +8,7 @@ import com.openbank.delegation.application.port.out.OwnershipVerdict
 import com.openbank.delegation.application.port.out.ResourceOwnershipClient
 import com.openbank.delegation.domain.model.DelegationResourceType
 import com.openbank.delegation.infrastructure.persistence.repository.McpConnectRequestStore
+import com.openbank.libs.web.SyntheticTaintContext
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
@@ -47,7 +48,7 @@ class McpConnectCustomerResourceTest {
         )
         assertThatThrownBy { runBlocking { resource().select(party, reference, input) } }
             .isInstanceOf(ForbiddenException::class.java)
-        coVerify(exactly = 0) { store.select(any(), any(), any()) }
+        coVerify(exactly = 0) { store.select(any(), any(), any(), any()) }
     }
 
     @Test
@@ -58,7 +59,31 @@ class McpConnectCustomerResourceTest {
             .isInstanceOf(IllegalArgumentException::class.java)
             .hasMessage("accounts[0] must not be null")
         coVerify(exactly = 0) { ownership.verifyOwnership(any(), any(), any()) }
-        coVerify(exactly = 0) { store.select(any(), any(), any()) }
+        coVerify(exactly = 0) { store.select(any(), any(), any(), any()) }
+    }
+
+    @Test
+    fun `hosted selection requires explicit proposal scope before checking ownership`() {
+        val input = McpConnectCustomerResource.Selection(
+            listOf(McpConnectRequestStore.AccountSelection(account, setOf("ACCOUNT_PROPOSE_PAYMENT"))),
+        )
+        for (clientId in listOf("mcp-bank-hosted-chatgpt", "mcp-bank-hosted-claude")) {
+            pendingReview(clientId = clientId)
+            assertThatThrownBy { runBlocking { resource().selectWithHosted(party, reference, input) } }
+                .isInstanceOf(IllegalArgumentException::class.java)
+                .hasMessage("hosted connection did not request payment proposal permission")
+        }
+        coVerify(exactly = 0) { ownership.verifyOwnership(any(), any(), any()) }
+        coVerify(exactly = 0) { store.select(any(), any(), any(), any()) }
+
+        coEvery { ownership.verifyOwnership(party, DelegationResourceType.ACCOUNT, account) } returns
+            OwnershipVerdict.OWNED
+        coEvery { store.select(party, reference, any(), true) } returns true
+        pendingReview(scopes = setOf("openid", "mcp:payment:propose"), clientId = "mcp-bank-hosted-chatgpt")
+        runBlocking { resource().selectWithHosted(party, reference, input) }
+        pendingReview()
+        runBlocking { resource().selectWithHosted(party, reference, input) }
+        coVerify(exactly = 2) { store.select(party, reference, any(), true) }
     }
 
     @Test
@@ -83,21 +108,25 @@ class McpConnectCustomerResourceTest {
         val connectionId = UUID.randomUUID()
         coEvery { store.revoke(party, connectionId) } returns true
         coEvery { store.revoke(OTHER_PARTY, connectionId) } returns false
-        val resource = resource()
+        val resource = McpConnectCustomerConnectionResource(access(), store)
         assertThat(runBlocking { resource.revoke(party, connectionId, connectionId.toString()).status }).isEqualTo(204)
         assertThatThrownBy { runBlocking { resource.revoke(OTHER_PARTY, connectionId, connectionId.toString()) } }
             .isInstanceOf(NotFoundException::class.java)
     }
 
-    private fun pendingReview() {
+    private fun pendingReview(
+        thumbprint: String? = "A".repeat(43),
+        scopes: Set<String> = setOf("openid"),
+        clientId: String = "mcp-local-reference",
+    ) {
         val request = McpConnectRequestStore.Request(
             reference,
             party,
-            "mcp-local-reference",
-            "A".repeat(43),
+            clientId,
+            thumbprint,
             "example.test",
             "https://example.test/customer/mcp",
-            setOf("openid"),
+            scopes,
             OffsetDateTime.now().plusMinutes(1),
         )
         coEvery { store.findForParty(party, reference) } returns
@@ -107,7 +136,7 @@ class McpConnectCustomerResourceTest {
     @Test
     fun `missing and mismatched revocation keys stop before changing state`() {
         val connectionId = UUID.randomUUID()
-        val resource = resource()
+        val resource = McpConnectCustomerConnectionResource(access(), store)
         for (key in listOf(null, UUID.randomUUID().toString())) {
             assertThatThrownBy { runBlocking { resource.revoke(party, connectionId, key) } }
                 .isInstanceOf(IllegalArgumentException::class.java)
@@ -115,14 +144,17 @@ class McpConnectCustomerResourceTest {
         coVerify(exactly = 0) { store.revoke(any(), any()) }
     }
 
-    private fun resource(client: String = "openbank-edge"): McpConnectCustomerResource {
+    private fun resource(client: String = "openbank-edge") =
+        McpConnectCustomerResource(access(client), store, ownership, SyntheticTaintContext().also { it.tainted = true })
+
+    private fun access(client: String = "openbank-edge"): McpConnectCustomerAccess {
         val token = mockk<JsonWebToken>()
         every { token.subject } returns "subject"
         every { token.getClaim<Any?>("azp") } returns client
         every { token.getClaim<Any?>("preferred_username") } returns "service-account-$client"
         val identity = mockk<SecurityIdentity>()
         every { identity.principal } returns token
-        return McpConnectCustomerResource(identity, store, ownership, enabled = true)
+        return McpConnectCustomerAccess(identity, enabled = true)
     }
 
     private companion object {

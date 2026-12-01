@@ -29,10 +29,11 @@ class McpConnectProxyTest {
     private val mergedParty = UUID.randomUUID()
     private val account = UUID.randomUUID()
     private val requestRef = "e".repeat(64)
-    private val requestsUrl = "http://delegation/api/v1/delegations/mcp-connect/customer/requests"
-    private val reviewUrl = "$requestsUrl/$requestRef"
+    private val delegationOrigin = "http://delegation-service.delegation.svc:8126"
+    private val requestsUrl = "$delegationOrigin/api/v1/delegations/mcp-connect/customer/requests"
+    private val reviewPath = "/api/v1/delegations/mcp-connect/customer/requests/$requestRef"
     private val connectionId = UUID.randomUUID()
-    private val connectionsUrl = "http://delegation/api/v1/delegations/mcp-connect/customer/connections"
+    private val connectionsUrl = "$delegationOrigin/api/v1/delegations/mcp-connect/customer/connections"
     private val mapper = jacksonObjectMapper()
 
     private fun edge(
@@ -41,6 +42,8 @@ class McpConnectProxyTest {
         act: Boolean = false,
         tokenAudience: Set<String> = setOf("openbank-edge"),
         enabled: Boolean = true,
+        nativeEnabled: Boolean = false,
+        actingFor: String? = null,
     ) = CustomerEdgeResource(
         upstream,
         mockk(relaxed = true),
@@ -58,8 +61,12 @@ class McpConnectProxyTest {
         }
         objectMapper = mapper
         partyMergeResolver = mockk { every { resolve(caller) } returns mergedParty }
-        delegationServiceUrl = "http://delegation"
+        delegationServiceUrl = delegationOrigin
         configureMcpConnect(enabled)
+        mcpNativeConnectEnabled = nativeEnabled
+        if (actingFor != null) {
+            requestHeaders = mockk { every { getHeaderString("X-Acting-For") } returns actingFor }
+        }
     }
 
     private fun reviewJson(party: UUID = mergedParty) = """
@@ -75,7 +82,9 @@ class McpConnectProxyTest {
         val upstream = mockk<UpstreamClient>()
         every { upstream.get(requestsUrl, mergedParty.toString()) } returns
             Response.ok("""{"requests":[${reviewJson()}],"unexpected":"private"}""").build()
-        every { upstream.get(reviewUrl, mergedParty.toString()) } returns Response.ok(reviewJson()).build()
+        every {
+            upstream.getToService(delegationOrigin, reviewPath, emptyMap(), mergedParty.toString())
+        } returns Response.ok(reviewJson()).build()
 
         val edge = edge(upstream)
         val list = edge.listMcpConnectRequests()
@@ -95,24 +104,99 @@ class McpConnectProxyTest {
     }
 
     @Test
+    fun `hosted review uses the configured delegation authority and separate path`() {
+        val upstream = mockk<UpstreamClient>()
+        val path = "/api/v1/delegations/mcp-connect/customer/requests-v2/$requestRef"
+        val hosted = mapper.readTree(reviewJson()).deepCopy<com.fasterxml.jackson.databind.node.ObjectNode>()
+        hosted.remove("parJkt")
+        hosted.put("parBinding", "confidential_client")
+        every { upstream.getToService(delegationOrigin, path, emptyMap(), mergedParty.toString()) } returns
+            Response.ok(mapper.writeValueAsString(hosted)).build()
+
+        val edge = edge(upstream)
+        assertThat(edge.getMcpConnectRequestV2("invalid/ref").status).isEqualTo(400)
+        val review = edge.getMcpConnectRequestV2(requestRef)
+        assertThat(review.status).isEqualTo(200)
+        val json = mapper.writeValueAsString(review.entity)
+        assertThat(json).contains("confidential_client").doesNotContain("parJkt", "ownerOnly")
+        assertThat(OpenApiWireValidator().violations(json, "/mcp/connect-requests-v2/{requestRef}")).isEmpty()
+        verify(exactly = 1) { upstream.getToService(any(), any(), any(), any()) }
+    }
+
+    @Test
+    fun `native app session may review and select V2 only for its authenticated party`() {
+        val upstream = mockk<UpstreamClient>()
+        val path = "/api/v1/delegations/mcp-connect/customer/requests-v2/$requestRef"
+        val selection = CustomerMcpConnectSelection(
+            listOf(CustomerMcpConnectAccountScope(account, listOf("ACCOUNT_READ_BALANCES"))),
+        )
+        every { upstream.getToService(delegationOrigin, path, emptyMap(), caller.toString()) } returns
+            Response.ok(reviewJson(caller)).build()
+        every {
+            upstream.putToService(
+                delegationOrigin,
+                "$path/selection",
+                caller.toString(),
+                mapper.writeValueAsString(selection),
+            )
+        } returns Response.ok(reviewJson(caller)).build()
+        val nativeClient = "openbank-edge-webauthn"
+        val allowed = edge(upstream, azp = nativeClient, nativeEnabled = true)
+        assertThat(allowed.getMcpConnectRequestV2(requestRef).status).isEqualTo(200)
+        assertThat(allowed.selectMcpConnectAccountsV2(requestRef, selection).status).isEqualTo(200)
+        assertThat(allowed.getMcpConnectRequest(requestRef).status).isEqualTo(403)
+        assertThat(allowed.listMcpConnectRequestsV2().status).isEqualTo(403)
+
+        val refused = listOf(
+            edge(upstream, azp = nativeClient),
+            edge(upstream, azp = nativeClient, nativeEnabled = true, act = true),
+            edge(upstream, azp = nativeClient, nativeEnabled = true, actingFor = account.toString()),
+            edge(upstream, azp = nativeClient, nativeEnabled = true, tokenAudience = setOf("openbank-app")),
+        )
+        refused.forEach { candidate ->
+            assertThat(candidate.getMcpConnectRequestV2(requestRef).status).isEqualTo(403)
+            assertThat(candidate.selectMcpConnectAccountsV2(requestRef, selection).status).isEqualTo(403)
+        }
+        verify(exactly = 1) { upstream.getToService(any(), any(), any(), any()) }
+        verify(exactly = 1) { upstream.putToService(any(), any(), any(), any()) }
+    }
+
+    @Test
     fun `selection forwards typed accounts on PUT using only the authenticated party`() {
         val upstream = mockk<UpstreamClient>()
         val selection = CustomerMcpConnectSelection(
             listOf(CustomerMcpConnectAccountScope(account, listOf("ACCOUNT_READ_BALANCES"))),
         )
         every {
-            upstream.put("$reviewUrl/selection", mergedParty.toString(), mapper.writeValueAsString(selection))
+            upstream.putToService(
+                delegationOrigin,
+                "$reviewPath/selection",
+                mergedParty.toString(),
+                mapper.writeValueAsString(selection),
+            )
         } returns Response.ok(reviewJson()).build()
         val edge = edge(upstream)
         val reply = edge.selectMcpConnectAccounts(requestRef, selection)
         assertThat(reply.status).isEqualTo(200)
         assertThat(reply.entity).isInstanceOf(CustomerMcpConnectReview::class.java)
-        verify(exactly = 1) { upstream.put(any(), any(), any()) }
-        every { upstream.put("$reviewUrl/selection", mergedParty.toString(), any()) } returns
+        verify(exactly = 1) { upstream.putToService(any(), any(), any(), any()) }
+        every {
+            upstream.putToService(delegationOrigin, "$reviewPath/selection", mergedParty.toString(), any())
+        } returns
             Response.status(403).entity("""{"internalReason":"never forwarded"}""").build()
         val denied = edge.selectMcpConnectAccounts(requestRef, selection)
         assertThat(denied.status).isEqualTo(403)
         assertThat(denied.entity.toString()).doesNotContain("internalReason")
+
+        every {
+            upstream.putToService(
+                delegationOrigin,
+                "/api/v1/delegations/mcp-connect/customer/requests-v2/$requestRef/selection",
+                mergedParty.toString(),
+                mapper.writeValueAsString(selection),
+            )
+        } returns Response.ok(reviewJson()).build()
+        assertThat(edge.selectMcpConnectAccountsV2(requestRef, selection).status).isEqualTo(200)
     }
 
     @Test
@@ -131,7 +215,7 @@ class McpConnectProxyTest {
             assertThat(reply.entity.toString()).contains(expectedIndex)
             assertThat(reply.getHeaderString(HttpHeaders.CACHE_CONTROL)).isEqualTo("no-store")
         }
-        verify(exactly = 0) { upstream.put(any(), any(), any()) }
+        verify(exactly = 0) { upstream.putToService(any(), any(), any(), any()) }
     }
 
     @Test
@@ -150,7 +234,8 @@ class McpConnectProxyTest {
         assertThat(edge(upstream).getMcpConnectRequest("invalid/ref").status).isEqualTo(400)
         assertThat(edge(upstream).selectMcpConnectAccounts(requestRef, null).status).isEqualTo(400)
         verify(exactly = 0) { upstream.get(any(), any()) }
-        verify(exactly = 0) { upstream.put(any(), any(), any()) }
+        verify(exactly = 0) { upstream.getToService(any(), any(), any(), any()) }
+        verify(exactly = 0) { upstream.putToService(any(), any(), any(), any()) }
     }
 
     @Test
@@ -170,6 +255,40 @@ class McpConnectProxyTest {
         every { upstream.get(connectionsUrl, mergedParty.toString()) } returns
             Response.ok(connectionListJson(caller)).build()
         assertThat(edge.listMcpConnections().status).isEqualTo(503)
+    }
+
+    @Test
+    fun `native connection management is limited to the authenticated party`() {
+        val upstream = mockk<UpstreamClient>()
+        val nativeClient = "openbank-edge-webauthn"
+        val revokeUrl = "$connectionsUrl/$connectionId/revoke"
+        every { upstream.get(connectionsUrl, caller.toString()) } returnsMany listOf(
+            Response.ok(connectionListJson(caller)).build(),
+            Response.ok(connectionListJson(mergedParty)).build(),
+        )
+        every {
+            upstream.post(revokeUrl, caller.toString(), "", idempotencyKey = connectionId.toString())
+        } returnsMany listOf(Response.noContent().build(), Response.status(404).build())
+
+        val native = edge(upstream, azp = nativeClient, nativeEnabled = true)
+        assertThat(native.listMcpConnections().status).isEqualTo(200)
+        assertThat(native.listMcpConnections().status).isEqualTo(503)
+        assertThat(native.revokeMcpConnection(connectionId).status).isEqualTo(204)
+        assertThat(native.revokeMcpConnection(connectionId).status).isEqualTo(404)
+
+        val refused = listOf(
+            edge(upstream, azp = nativeClient),
+            edge(upstream, azp = "synthetic-assistant", nativeEnabled = true),
+            edge(upstream, azp = nativeClient, nativeEnabled = true, act = true),
+            edge(upstream, azp = nativeClient, nativeEnabled = true, actingFor = account.toString()),
+            edge(upstream, azp = nativeClient, nativeEnabled = true, tokenAudience = setOf("openbank-app")),
+        )
+        refused.forEach { candidate ->
+            assertThat(candidate.listMcpConnections().status).isEqualTo(403)
+            assertThat(candidate.revokeMcpConnection(connectionId).status).isEqualTo(403)
+        }
+        verify(exactly = 2) { upstream.get(any(), any()) }
+        verify(exactly = 2) { upstream.post(any(), any(), any(), idempotencyKey = any()) }
     }
 
     @Test
@@ -208,11 +327,15 @@ class McpConnectProxyTest {
     @Test
     fun `owner not found remains not found and invalid owner data fails as unavailable`() {
         val upstream = mockk<UpstreamClient>()
-        every { upstream.get(reviewUrl, mergedParty.toString()) } returns Response.status(404).build()
+        every {
+            upstream.getToService(delegationOrigin, reviewPath, emptyMap(), mergedParty.toString())
+        } returns Response.status(404).build()
         every { upstream.get(requestsUrl, mergedParty.toString()) } returns Response.ok("{}").build()
         assertThat(edge(upstream).getMcpConnectRequest(requestRef).status).isEqualTo(404)
         assertThat(edge(upstream).listMcpConnectRequests().status).isEqualTo(503)
-        every { upstream.get(reviewUrl, mergedParty.toString()) } returns Response.ok(reviewJson(caller)).build()
+        every {
+            upstream.getToService(delegationOrigin, reviewPath, emptyMap(), mergedParty.toString())
+        } returns Response.ok(reviewJson(caller)).build()
         assertThat(edge(upstream).getMcpConnectRequest(requestRef).status).isEqualTo(503)
         every { upstream.get(requestsUrl, mergedParty.toString()) } returns
             Response.ok("""{"requests":[${reviewJson(caller)}]}""").build()

@@ -385,10 +385,12 @@ async function attachLiveClientExperience(report: TestIntelligenceReport): Promi
   ])
   if (tempoTraces === null && spanCounterIncrements === null && adminTempoTraces === null && adminSpanCounterIncrements === null) return report
 
-  const backendCorrelations = tempoTraces === null ? null
-    : await queryTempoBackendCorrelation(tracesBase!, tempoTraces.traceIds, tempoTraces.truncated, 'openbank-app')
-  const adminBackendCorrelations = adminTempoTraces === null ? null
-    : await queryTempoBackendCorrelation(tracesBase!, adminTempoTraces.traceIds, adminTempoTraces.truncated, ADMIN_RUM_SERVICE_NAME)
+  const [backendCorrelations, adminBackendCorrelations] = await Promise.all([
+    tempoTraces === null ? Promise.resolve(null)
+      : queryTempoBackendCorrelation(tracesBase!, tempoTraces.traceIds, tempoTraces.truncated, 'openbank-app'),
+    adminTempoTraces === null ? Promise.resolve(null)
+      : queryTempoBackendCorrelation(tracesBase!, adminTempoTraces.traceIds, adminTempoTraces.truncated, ADMIN_RUM_SERVICE_NAME),
+  ])
 
   const observedAt = new Date().toISOString()
   const sampled = tempoTraces?.count ?? Math.max(0, Math.round(spanCounterIncrements ?? 0))
@@ -532,8 +534,12 @@ async function assembleReport(file: string, publishedReader: ReturnType<typeof c
     const running = await loadRunningCommits().catch(() => null)
     const joined = await overlayRunningEvidence(compatible, running, (component, commit) => commitEvidence.read(component, commit))
     const current = enforceRuntimeFreshness(joined)
-    const withJourneys = await attachLiveJourneys(current)
-    return { report: attachAiEvalAssurance(await attachLiveClientExperience(withJourneys)), runningKnown: running !== null, dataset }
+    const [withJourneys, withClientExperience] = await Promise.all([
+      attachLiveJourneys(current),
+      attachLiveClientExperience(current),
+    ])
+    const report = { ...withJourneys, clientExperiences: withClientExperience.clientExperiences }
+    return { report: attachAiEvalAssurance(report), runningKnown: running !== null, dataset }
   } catch {
     return { report: emptyReport(published.status === 'stale'
       ? `Published Test Intelligence snapshot stale and no usable snapshot was available: ${published.error ?? 'unknown reason'}`

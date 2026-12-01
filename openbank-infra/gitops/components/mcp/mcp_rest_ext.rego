@@ -24,9 +24,11 @@ import rego.v1
 
 mcp_customer_tools := {
 	"list_accounts": {"action": "query.account.readonly", "capability": "ACCOUNT_VIEW_DETAILS"},
+	"list_balance_accounts": {"action": "query.balance.readonly", "capability": "ACCOUNT_READ_BALANCES"},
 	"get_balance": {"action": "query.balance.readonly", "capability": "ACCOUNT_READ_BALANCES"},
 	"list_transactions": {"action": "query.transaction.readonly", "capability": "ACCOUNT_READ_TRANSACTIONS"},
 	"propose_payment": {"action": "propose.payment", "capability": "ACCOUNT_PROPOSE_PAYMENT"},
+	"get_payment_proposal_status": {"action": "query.payment_proposal.readonly", "capability": "ACCOUNT_PROPOSE_PAYMENT"},
 }
 
 mcp_customer_channel if object.get(input, ["attributes", "channel"], "") == "mcp-customer"

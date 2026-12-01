@@ -417,3 +417,24 @@ checks the party and context against its pending connection before granting acce
 A compromised authorized Delegation workload could read receipt metadata for a known
 challenge ID; the private listener and explicit network policy limit access to
 the service path.
+
+## Sandbox Connect V2 transport
+
+Keycloak uses SCA's private 8443 listener with the existing authority workload certificate. TLS authenticates the connection. SCA still requires the scoped `openbank-keycloak-mcp` staff OAuth bearer and authorizes only MCP connect challenge initiation and consumption. The connection continues to require the customer's approval, the bound request context and the existing device-age rule. Roll back by reverting the Connect V2 flags and Keycloak endpoint settings through GitOps. Leave the existing SCA listener and policy in place for other consumers.
+
+## MCP connect push delivery
+
+The scoped MCP initiation sends the dedicated `MCP_CONNECT_APPROVAL` security
+notification. Its optional navigation hint is derived from the validated request
+binding and can contain only the canonical public request reference. The payload
+does not contain the browser handoff token or the approval context. Tapping it
+requires a personal app session and an authenticated request lookup. The bound
+challenge and device signature still govern approval.
+
+Deploy Notification before the SCA producer when enabling this event. Notification
+validates the template and route together. Retain the consumer while rolling
+back the SCA producer so any in-flight events remain readable.
+
+## 2026-12-01 — Resource server pins the Keycloak token signature algorithm (#17700)
+
+**Spoofing.** Quarkus OIDC selects the verification key by `kid` and, unless told otherwise, accepts any algorithm that key supports. While a realm still publishes its RSA key, an RS256 token therefore keeps verifying after the realm default moves to ES256 — so a party able to forge RSA signatures could still mint a token this service accepts. The deployment now sets `QUARKUS_OIDC_TOKEN_SIGNATURE_ALGORITHM=ES256`, and the verifier refuses every token not signed with ES256. No new endpoint, caller, privilege, credential or event. **Availability:** a pinned verifier rejects RS256 tokens outright, so this is deployed only after both realms issue ES256 (verified by the cutover procedure in #17700). Rollback: unset the variable on the deployment.

@@ -424,6 +424,54 @@ step 1 starts. "Open PR" means not on `main`; the PR number is the only claim ma
 | C-E2 | Elevation of privilege | The edge reaches management or other ports | NetworkPolicy `mcp-service-ingress-allow-list` (generated): `envoy-gateway-system` admitted on `:8443` (mTLS, client auth required) only; route matches only `/customer/mcp` and its two RFC 9728 metadata paths | Policy: in this PR; route off |
 | C-E3 | Elevation of privilege | Abuse is invisible, so none of the above is noticed in time | ADR-0384: three alerts on main (`prometheus-rules-mcp-customer.yaml`), `McpMetricsAdapter` series, admin health page; the rest of #16605 (lifecycle events, proposal funnel, SLOs, kill switch, warehouse, fraud signals) is missing | **OPEN — blocks go-live** |
 
+### Hosted OAuth adapter
+
+The hosted clients use an OpenBank authorization server on the MCP origin. The adapter starts a
+second authorization transaction as the bank-owned client for that vendor. The bank transaction
+requires PAR, S256 PKCE, DPoP, and the same native OpenBank approval and SCA policy as the direct
+customer channel.
+
+- **Client spoofing.** Authorization and token exchange pin the client identity, callback, canonical
+  resource, and read scope. ChatGPT authenticates with a pinned client assertion key and replay
+  check. The optional private ChatGPT registration uses its own exact identifier, callback and
+  site-pinned assertion key. The assertion issuer and subject identify that registration.
+  Claude's sandbox client secret has a fixed expiry. Both vendors have distinct bank client
+  identities and distinct Transit keys for assertions and DPoP.
+- **Callback substitution and replay.** A secure browser binding and one-time, expiring PostgreSQL
+  state link the bank callback to the outer PKCE request. The adapter exchanges an approved bank
+  code before issuing an outer code. The sealed request records the original client and callback.
+  A scoped outer code is consumed only by the matching registration and PKCE verifier.
+- **Token theft and privilege expansion.** The adapter stores only hashes of outer tokens and
+  returns them for the canonical MCP resource. Bank tokens stay encrypted in custody and
+  are sent only on the dedicated bank-side DPoP and mTLS transport. Discovery and dispatch
+  restrict the outer grant to account listing and balance reading.
+  A separately enabled hosted proposal scope is restricted to newly authorized sessions.
+  The sealed authorization transaction and persisted token family carry the exact scope.
+  Issuance and refresh require the customer-approved proposal capability from the live
+  bank grant. Legacy families remain read-only and refresh cannot expand their scope.
+  Proposal admission never permits approval or execution.
+  For a connection that carries balance permission but no account-details permission,
+  account listing returns only opaque account IDs approved for its balance tool. A
+  dedicated customer PDP check covers that projection. It reads neither the account
+  service nor balances and grants no account-detail capability.
+- **Refresh races and stale consent.** Refresh rotation is fenced in the database. A replay of
+  a spent outer refresh credential revokes its family. Rotation requires the same outer client
+  registration as issuance. The private Keycloak refresh credential remains opaque in encrypted
+  custody. The authenticated token response sets its bounded deadline. The adapter verifies the
+  successor's signed access token and requires the same approved connection, vendor client,
+  subject, session and DPoP binding. Keycloak validates the exact online refresh family before
+  issuing that successor and Delegation confirms the live balance grant before use.
+  The optional independent balance grant has a signed, immutable 90-day window from
+  activation after SCA. Keycloak accepts its separately typed refresh credential only
+  for the original bank adapter and DPoP key. Delegation stores a digest and checks the
+  active consent, expiry and one-use rotation. Neither bank nor vendor rotation may
+  extend the signed window. The public vendor never receives the bank credential.
+- **Operations.** Keep adapter activation disabled until the scoped OpenBao identity, public
+  key pins and mTLS identities are verified. Disable both hosted clients to stop new authorizations
+  and clear grant custody through the supported revocation path when rolling back the adapter.
+  Log stage, vendor and derived correlation only. Keep codes, assertions, cookies and tokens out
+  of logs, including gateway access logs.
+
 ## 5. Documented-but-unenforced controls (summary)
 
 > **2026-07-31 — ADR-0224 D2 (agent sessions) landed.** The service is stateful now: the
@@ -1007,3 +1055,24 @@ markers. Entries recorded before this section adopted fragments follow the block
   already holds. **Residual:** a leaked key lets someone forge a ref, but only for an IBAN they
   already know and only usable by that same caller, whose consent still bounds the read. Rotation
   invalidates all refs. Rollback: revert the commit (chaining breaks again, nothing else changes).
+- **2026-11-30** — **Customer downstream reads (ADR-0383 D7, #16620).** The customer tool
+  boundary applies the same free-text formatting to balances and transactions after PII masking
+  and before wrapping the JSON. Account discovery still emits only the selectors allowed by the
+  grant. Payment proposal receipts use bank-generated text with the full mobile approval instructions.
+
+### Hosted MCP draft creation
+
+The bank-side dispatcher addresses the hosted proposal store only after verified customer-token
+admission and a grant carrying the proposal capability for the exact debtor account. The bank
+connection supplies the idempotency boundary across OAuth refreshes. Delegation independently
+checks the exact active grant and current account ownership. MCP accepts only a PENDING receipt
+and has no credential or route for approval or execution.
+
+### Hosted proposal status
+
+The read-only `get_payment_proposal_status` tool uses the authenticated hosted connection and existing
+proposal capability. The customer supplies only a proposal ID. The bank independently validates that
+the proposal belongs to the same party, client and live grant of that connection before returning its
+ID, effective state and expiry. Cross-connection and missing IDs produce the same refusal.
+The result contains no payment instructions, account identifiers, or approval material. It cannot
+approve a draft, consume SCA or initiate execution. `EXECUTED` is proposal execution evidence only.

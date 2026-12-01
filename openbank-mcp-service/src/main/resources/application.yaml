@@ -51,6 +51,19 @@ quarkus:
         issuer: ${mcp.customer.issuer}
         # RFC 9449: customer tokens arrive as `Authorization: DPoP <token>`.
         authorization-scheme: DPoP
+        # #17700: the same switch as the default tenant (gitops sets ES256 once the customers
+        # realm signs with it).
+        signature-algorithm: ${QUARKUS_OIDC_TOKEN_SIGNATURE_ALGORITHM:}
+    customers-hosted:
+      tenant-enabled: ${MCP_CUSTOMER_ENABLED:false}
+      auth-server-url: ${MCP_CUSTOMER_OIDC_URL:http://keycloak.iam.svc:8080/realms/openbank-customers}
+      token:
+        issuer: ${mcp.customer.issuer}
+        # #17700: pinned like `customers`. This tenant shares their issuer and has no path
+        # restriction, so leaving it unpinned would keep an RS256 route open. Bank-hosted clients
+        # still receive RS256 until they move to EC custody pins, so enabling hosted OAuth
+        # (MCP_HOSTED_OAUTH_VENDORS) requires that move first. Hosted OAuth is disabled today.
+        signature-algorithm: ${QUARKUS_OIDC_TOKEN_SIGNATURE_ALGORITHM:}
   # Outbound M2M client-credentials auth (ADR-0195 step 3) — mirrors agent-service's oidc-client
   # exactly: DownstreamClients / ConsentValidateClient (@RegisterProvider
   # OidcClientRequestReactiveFilter) mint an `openbank-services` token and attach it as a Bearer, so
@@ -289,12 +302,19 @@ openbank:
             paths: /mcp,/mcp/*,/api/v1/mcp/sessions,/api/v1/mcp/sessions/*,/.well-known/oauth-protected-resource,/.well-known/oauth-protected-resource/*
             policy: permit
             auth-mechanism: bearer
-          # #16847 (owner decision 2026-11-21, option b): the customer channel's own root takes the
-          # RFC 9449 DPoP scheme ONLY. Measured: under `bearer` an `Authorization: DPoP` request is never
-          # authenticated by the customers tenant (its htu check never runs), and the permission is
-          # global to both listeners, so the two schemes need two roots. CustomerMcpEndpoint also
-          # answers 404 off the mTLS listener.
-          customer-dpop:
+          # These endpoints validate their own OAuth requests and client authentication.
+          # Their TLS peer certificate is transport authentication only.
+          hosted-oauth:
+            paths: /oauth/hosted,/oauth/hosted/*,/.well-known/oauth-authorization-server/oauth/hosted,/.well-known/oauth-authorization-server/oauth/hosted/*,/customer/hosted-mcp/*
+            policy: permit
+            auth-mechanism: bearer
+          # The hosted resource verifies opaque tokens in its dedicated handler.
+          hosted-mcp:
+            paths: /customer/hosted-mcp
+            policy: permit
+            auth-mechanism: hosted-mcp
+          # Bind both customer OAuth schemes to OIDC, never to the Gateway certificate.
+          customer-oidc:
             paths: /customer/mcp,/customer/mcp/*
             policy: permit
-            auth-mechanism: DPoP
+            auth-mechanism: customer-oidc

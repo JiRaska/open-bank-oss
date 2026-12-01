@@ -12,24 +12,27 @@ import io.quarkus.oidc.client.filter.OidcClientFilter
 import jakarta.enterprise.context.ApplicationScoped
 import jakarta.inject.Inject
 import jakarta.ws.rs.Consumes
+import jakarta.ws.rs.GET
 import jakarta.ws.rs.HeaderParam
 import jakarta.ws.rs.POST
 import jakarta.ws.rs.Path
+import jakarta.ws.rs.PathParam
 import jakarta.ws.rs.Produces
+import jakarta.ws.rs.QueryParam
 import jakarta.ws.rs.WebApplicationException
 import jakarta.ws.rs.core.MediaType
 import org.eclipse.microprofile.rest.client.annotation.RegisterProvider
 import org.eclipse.microprofile.rest.client.inject.RegisterRestClient
 import org.eclipse.microprofile.rest.client.inject.RestClient
+import java.time.OffsetDateTime
 import java.util.UUID
 import kotlin.coroutines.cancellation.CancellationException
 
 /**
  * delegation-service `POST /api/v1/payment-proposals` (ADR-0383 D6), the proposal store. Called on
  * mcp-service's OWN service-account (named oidc-client `m2m`, Keycloak client `openbank-mcp`), which
- * is the only identity the store admits to this route — and the only route of the store that
- * identity may call: it can create a PENDING proposal and nothing else (no read-back, no approve,
- * no execution). This interface deliberately declares no other method.
+ * is the only identity the store admits to create a proposal and read its minimal hosted status.
+ * Approval and execution remain on the native banking channel.
  */
 @RegisterRestClient(configKey = "delegation-service")
 @RegisterProvider(SyntheticTaintClientFilter::class)
@@ -44,9 +47,35 @@ interface PaymentProposalStoreClient {
         request: CreatePaymentProposalRequest,
     ): McpProposalReceipt
 
+    @POST
+    @Path("/hosted")
+    fun createHosted(
+        @HeaderParam(IDEMPOTENCY_KEY_HEADER) idempotencyKey: String,
+        request: CreateHostedPaymentProposalRequest,
+    ): McpProposalReceipt
+
+    @GET
+    @Path("/hosted/{id}/status")
+    fun getHostedStatus(
+        @PathParam("id") proposalId: UUID,
+        @QueryParam("partyId") partyId: UUID,
+        @QueryParam("mcpClientId") clientId: String,
+        @QueryParam("connectionId") connectionId: UUID,
+    ): McpProposalStatus
+
     companion object {
         const val IDEMPOTENCY_KEY_HEADER = "Idempotency-Key"
     }
+}
+
+data class McpProposalStatus(val proposalId: UUID, val status: String, val expiresAt: OffsetDateTime)
+
+@ApplicationScoped
+class HostedPaymentProposalStatusReader @Inject constructor(
+    @RestClient private val client: PaymentProposalStoreClient,
+) {
+    fun get(proposalId: UUID, key: GrantKey): McpProposalStatus =
+        client.getHostedStatus(proposalId, key.partyId, key.clientId, requireNotNull(key.connectionId))
 }
 
 /**
@@ -59,12 +88,27 @@ data class CreatePaymentProposalRequest(
     val keyThumbprint: String,
     val operationType: String,
     val debtorAccountId: UUID,
-    val creditorIban: String,
-    val creditorName: String,
+    val creditorIban: String?,
+    val creditorName: String?,
     val amount: String,
     val currency: String,
     val reference: String? = null,
     @get:JsonInclude(JsonInclude.Include.NON_NULL) val connectionId: UUID? = null,
+    @get:JsonInclude(JsonInclude.Include.NON_NULL) val destinationAccountId: UUID? = null,
+)
+
+data class CreateHostedPaymentProposalRequest(
+    val partyId: UUID,
+    val mcpClientId: String,
+    val connectionId: UUID,
+    val operationType: String,
+    val debtorAccountId: UUID,
+    val creditorIban: String?,
+    val creditorName: String?,
+    val amount: String,
+    val currency: String,
+    val reference: String? = null,
+    @get:JsonInclude(JsonInclude.Include.NON_NULL) val destinationAccountId: UUID? = null,
 )
 
 /** The store's answer to mcp-service: an id, a state and an expiry — never an approval handle. */
@@ -79,6 +123,7 @@ data class McpProposalReceipt(
 /** The store, as the propose tool sees it. Every failure is a [ProposalStoreRefusal] or a transport error. */
 interface PaymentProposalStore {
     fun create(idempotencyKey: String, request: CreatePaymentProposalRequest): McpProposalReceipt
+    fun createHosted(idempotencyKey: String, request: CreateHostedPaymentProposalRequest): McpProposalReceipt
 }
 
 /** A 4xx from the store, with its machine-readable `code` when it sent one. */
@@ -90,8 +135,16 @@ class RestPaymentProposalStore @Inject constructor(
     @RestClient private val client: PaymentProposalStoreClient,
     private val mapper: ObjectMapper,
 ) : PaymentProposalStore {
-    override fun create(idempotencyKey: String, request: CreatePaymentProposalRequest): McpProposalReceipt = try {
-        client.create(idempotencyKey, request)
+    override fun create(idempotencyKey: String, request: CreatePaymentProposalRequest): McpProposalReceipt =
+        callStore { client.create(idempotencyKey, request) }
+
+    override fun createHosted(
+        idempotencyKey: String,
+        request: CreateHostedPaymentProposalRequest,
+    ): McpProposalReceipt = callStore { client.createHosted(idempotencyKey, request) }
+
+    private inline fun callStore(call: () -> McpProposalReceipt): McpProposalReceipt = try {
+        call()
     } catch (e: CancellationException) {
         throw e
     } catch (e: WebApplicationException) {

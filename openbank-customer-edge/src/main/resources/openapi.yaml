@@ -69,7 +69,7 @@ info:
   # approve with SCA bound to the proposal's payload hash). App session only.
   # 1.97.0 -> 1.98.0 (ADR-0385, #16650): additive app-only MCP connect review and account selection.
   # 1.98.0 -> 1.99.0 (#16650): additive app-only MCP connection list and customer revocation.
-  version: 1.99.0
+  version: 1.102.0
   description: >-
     Customer-facing edge proxy (ADR-0065). Single internet-facing entry point for the
     retail customer app. Validates JWTs from the openbank-customers Keycloak realm,
@@ -2676,6 +2676,7 @@ paths:
                         partyId: {type: string, format: uuid}
                         channel: {type: string}
                         template: {type: string}
+                        proposalId: {type: string, format: uuid, description: Present only for MCP payment draft notifications with a valid proposal ID}
                         recipient: {type: string}
                         subject: {type: string}
                         status: {type: string}
@@ -2754,6 +2755,7 @@ paths:
                   id: {type: string, format: uuid}
                   partyId: {type: string, format: uuid, description: Present when origin partyId was requested}
                   template: {type: string}
+                  proposalId: {type: string, format: uuid, description: Present only in explicit origin-party detail for MCP payment draft notifications with a valid proposal ID}
                   subject: {type: string}
                   body: {type: string}
                   status: {type: string}
@@ -3678,7 +3680,9 @@ paths:
     get:
       tags: [Delegation]
       summary: List this customer's assistant connections
-      description: Requires the customer's own app session. Includes retained revoked and expired connections.
+      description: >-
+        Requires the customer's own first-party app session, including eligible native sessions when enabled.
+        Includes retained revoked and expired connections.
       security: [{customerOidc: []}]
       responses:
         '200':
@@ -3699,7 +3703,9 @@ paths:
     post:
       tags: [Delegation]
       summary: Revoke one of this customer's assistant connections
-      description: The customer is derived from the app session. No request body is needed.
+      description: >-
+        The customer is derived from the first-party app session, including eligible native sessions when enabled.
+        No request body is needed.
       security: [{customerOidc: []}]
       parameters:
         - name: connectionId
@@ -3779,6 +3785,144 @@ paths:
         '404': { description: Request is unavailable to this customer or MCP connect is disabled }
         '409': { description: Request is no longer selectable }
         '503': { description: The authoritative connect request store is unavailable }
+  /mcp/connect-requests-v2:
+    get:
+      tags: [Delegation]
+      summary: List this customer's pending assistant connection requests
+      description: Requires the customer's own bank app session. Disabled until the bank enables MCP connect.
+      security: [{customerOidc: []}]
+      responses:
+        '200':
+          description: Pending requests owned by the authenticated customer
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [requests]
+                properties:
+                  requests:
+                    type: array
+                    items: { $ref: '#/components/schemas/McpConnectReviewV2' }
+        '403': { description: An eligible personal app session is required }
+        '404': { description: MCP connect is disabled }
+        '503': { description: The authoritative connect request store is unavailable }
+  /mcp/connect-requests-v2/{requestRef}:
+    parameters:
+      - $ref: '#/components/parameters/McpConnectRequestRef'
+    get:
+      tags: [Delegation]
+      summary: Read the bank-owned context for one assistant connection request
+      security: [{customerOidc: []}]
+      responses:
+        '200':
+          description: Owned connection request and its SCA linkage when the challenge is bound
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/McpConnectReviewV2' }
+        '400': { description: Malformed request reference }
+        '403': { description: An eligible personal app session is required }
+        '404': { description: Request is unavailable to this customer or MCP connect is disabled }
+        '503': { description: The authoritative connect request store is unavailable }
+  /mcp/connect-requests-v2/{requestRef}/selection:
+    parameters:
+      - $ref: '#/components/parameters/McpConnectRequestRef'
+    post:
+      tags: [Delegation]
+      summary: Submit the accounts and capabilities to review for an assistant connection
+      description: The selection does not approve the challenge or establish a connection.
+      security: [{customerOidc: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [accounts]
+              properties:
+                accounts:
+                  type: array
+                  items: { $ref: '#/components/schemas/McpConnectAccountScope' }
+      responses:
+        '200':
+          description: The current authoritative review
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/McpConnectReviewV2' }
+        '400': { description: Invalid request reference or account selection }
+        '403': { description: An eligible personal app session and ownership of the selected accounts are required }
+        '404': { description: Request is unavailable to this customer or MCP connect is disabled }
+        '409': { description: Request is no longer selectable }
+        '503': { description: The authoritative connect request store is unavailable }
+  /mcp/connect-requests-v2/native-handoff/claim:
+    post:
+      tags: [Delegation]
+      summary: Claim a native assistant Connect handoff for the authenticated app customer
+      security: [{customerOidc: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [handoff]
+              properties:
+                handoff: { type: string, pattern: '^[A-Za-z0-9_-]{43}$' }
+      responses:
+        '200':
+          description: The reference of the customer-bound Connect request
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [requestRef]
+                properties:
+                  requestRef: { type: string, pattern: '^[0-9a-f]{64}$' }
+        '400': { description: Invalid handoff }
+        '401': { description: A valid customer app token is required }
+        '403': { description: The customer's own app session and unclaimed handoff are required }
+        '404': { description: Handoff unavailable or native Connect disabled }
+        '409': { description: Connect is not ready for this step }
+        '503': { description: Connect authority unavailable }
+  /mcp/connect-requests-v2/{requestRef}/native-passkey/begin:
+    parameters:
+      - $ref: '#/components/parameters/McpConnectRequestRef'
+    post:
+      tags: [Delegation]
+      summary: Begin native passkey verification for the bank-confirmed selected accounts
+      security: [{customerOidc: []}]
+      responses:
+        '200':
+          description: One-use challenge bound to the selected Connect request
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AuthenticationChallenge' }
+        '400': { description: Invalid Connect reference }
+        '401': { description: A valid customer app token is required }
+        '403': { description: The customer's own app session is required }
+        '404': { description: Connect request unavailable or native Connect disabled }
+        '409': { description: Connect is not ready for this step }
+        '503': { description: Connect authority unavailable }
+  /mcp/connect-requests-v2/{requestRef}/native-passkey/complete:
+    parameters:
+      - $ref: '#/components/parameters/McpConnectRequestRef'
+    post:
+      tags: [Delegation]
+      summary: Verify the selected Connect request with a native passkey
+      description: Confirms only the passkey step. Customer SCA is separate.
+      security: [{customerOidc: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AuthCompleteRequest' }
+      responses:
+        '204': { description: The bank authority recorded the verified step without returning credentials }
+        '400': { description: Malformed request body or Connect reference }
+        '401': { description: A valid customer app token is required }
+        '403': { description: The caller or passkey proof was refused }
+        '404': { description: Connect request unavailable or native Connect disabled }
+        '409': { description: Connect is not ready for this step }
+        '503': { description: Connect authority unavailable }
   /mcp-proposals:
     get:
       tags: [Payments]
@@ -7365,6 +7509,31 @@ components:
         challengeId: { type: string, format: uuid }
         approvalRequestId: { type: string }
         contextSha256: { type: string }
+    McpConnectReviewV2:
+      type: object
+      required: [requestRef, partyId, clientId, redirectHost, resource, scopes, expiresAtEpochSecond, status, accounts]
+      properties:
+        requestRef:
+          type: string
+          pattern: '^[0-9a-f]{64}$'
+          description: SHA-256 of the authorizer's PAR request URI.
+        partyId: { type: string, format: uuid, description: Canonical party owning this request }
+        clientId: { type: string }
+        redirectHost: { type: string }
+        resource: { type: string, format: uri }
+        scopes:
+          type: array
+          items: { type: string }
+        parJkt: { type: [string, 'null'], pattern: '^[A-Za-z0-9_-]{43}$' }
+        parBinding: { type: string, enum: [confidential_client] }
+        expiresAtEpochSecond: { type: integer, format: int64 }
+        status: { type: string }
+        accounts:
+          type: array
+          items: { $ref: '#/components/schemas/McpConnectAccountScope' }
+        challengeId: { type: string, format: uuid }
+        approvalRequestId: { type: string }
+        contextSha256: { type: string }
     DomesticPaymentSubmission:
       oneOf:
         - type: object
@@ -8734,6 +8903,7 @@ components:
         partyId: {type: string, format: uuid}
         channel: {type: string}
         template: {type: string}
+        proposalId: {type: string, format: uuid, description: Present only for MCP payment draft notifications with a valid proposal ID}
         templateRevision: {type: [integer, 'null'], format: int64}
         recipient: {type: string}
         subject: {type: [string, 'null']}

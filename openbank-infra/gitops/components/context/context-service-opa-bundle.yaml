@@ -10,7 +10,7 @@ metadata:
     app.kubernetes.io/name: context-service
     app.kubernetes.io/part-of: context
   annotations:
-    openbank.tech/policy-checksum: "3b77b170806bfa8e"
+    openbank.tech/policy-checksum: "663a5575f9d87056"
 data:
   rest.rego: |
     # SPDX-License-Identifier: Apache-2.0
@@ -2480,7 +2480,6 @@ data:
           - github-pr
           base_refs:
           - main
-          - qualification/flaky-test-hunter
         deny:
         - tier: write
           resources:

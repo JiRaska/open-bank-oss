@@ -53,6 +53,10 @@ ROOT = pathlib.Path(__file__).resolve().parents[2]
 KC = ROOT / "openbank-infra/gitops/components/keycloak"
 ALLOWLIST = ROOT / "openbank-mcp-service/src/main/resources/mcp-client-allowlist.yaml"
 H, L = "mcp-hosted-reference", "mcp-local-reference"
+HOSTED_SCOPE = "mcp:hosted:read:90d"
+HOSTED_REFRESH_GRANT = "urn:openbank:oauth:grant-type:hosted-mcp-refresh"
+BANK, BANK_CB = "mcp-bank-hosted-chatgpt", "https://mcp.open-bank.tech/oauth/hosted/callback"
+WEB_ENROLLMENT = "webauthn-register-passwordless"
 H_CB, L_CB = "https://client.test/cb", "http://127.0.0.1:53682/callback"
 USER, PARTY = "mcp-it@example.test", "11111111-1111-4111-8111-111111111111"
 USER_ID = "9a7e0c1e-0385-4d00-8000-00000000a11c"
@@ -78,9 +82,13 @@ def b64(value):
     return base64.urlsafe_b64encode(value).rstrip(b"=").decode()
 
 
-def claims(token):
-    part = token.split(".")[1]
+def token_part(token, index):
+    part = token.split(".")[index]
     return json.loads(base64.urlsafe_b64decode(part + "=" * (-len(part) % 4)))
+
+
+def claims(token):
+    return token_part(token, 1)
 
 
 def cbor(o):
@@ -153,9 +161,9 @@ class Browser:
     """A minimal cookie-carrying user agent. Keycloak marks its cookies Secure; this disposable
     instance is plain http, so the jar returns them regardless (test transport only)."""
 
-    def __init__(self, base):
+    def __init__(self, base, tls=None):
         self.base, self.cookies = base, {}
-        self.opener = urllib.request.build_opener(NoRedirect)
+        self.opener = urllib.request.build_opener(NoRedirect, urllib.request.HTTPSHandler(context=tls))
 
     def request(self, method, url, data=None, headers=None):
         hdrs = dict(headers or {})
@@ -202,8 +210,11 @@ class ScaStub:
                 pass
 
             def reply(self, status, body):
-                data = json.dumps(body).encode()
                 self.send_response(status)
+                if status == 204:
+                    self.end_headers()
+                    return
+                data = json.dumps(body).encode()
                 self.send_header("Content-Type", "application/json")
                 self.send_header("Content-Length", str(len(data)))
                 self.end_headers()
@@ -218,7 +229,7 @@ class ScaStub:
                 if self.headers.get("Authorization") != f"Bearer {stub.token}":
                     return self.reply(401, {})
                 body = json.loads(raw or b"{}")
-                if authority and self.path.startswith(ConnectAuthority.PATH):
+                if authority and self.path.startswith((ConnectAuthority.PATH, ConnectAuthority.NATIVE_PATH)):
                     return self.reply(*authority.answer(self.path, body, self.headers.get("Idempotency-Key")))
                 if self.path == "/api/v1/sca/challenges":
                     return self.reply(*stub.initiate(body, self.headers.get("Idempotency-Key")))
@@ -301,6 +312,7 @@ class ConnectAuthority:
 
     PATH = "/api/v1/delegations/mcp-connect/requests"
     ACCOUNT = "11111111-0000-4000-8000-111111111111"
+    NATIVE_PATH = "/api/v1/delegations/mcp-connect/native-handoffs/issuer/"
 
     def __init__(self):
         self.connection = str(uuid.uuid4())
@@ -310,8 +322,13 @@ class ConnectAuthority:
         self.family = None
         self.revoked = False
         self.checks = []
+        self.handoff = self.attested = None
+        self.native_proved = False
+        self.credential_digest = self.lifetime = None
 
     def answer(self, path, body, idempotency_key):
+        if path.startswith(self.NATIVE_PATH):
+            return self.answer_native(path.removeprefix(self.NATIVE_PATH), body, idempotency_key)
         if path == self.PATH:
             assert idempotency_key == body["requestRef"]
             assert body["partyId"] == PARTY and body["clientId"] == L
@@ -321,8 +338,8 @@ class ConnectAuthority:
         identity = {k: self.request[k] for k in ("partyId", "clientId", "parJkt")}
         assert all(body.get(k) == v for k, v in identity.items())
         ref = self.request["requestRef"]
-        operation = path.removeprefix(self.PATH)
-        key_field = {"/staged": "codeBindingRef", "/family-status": "refreshFamilyRef"}.get(operation)
+        operation = path.removeprefix(self.PATH).removeprefix("-v2")
+        key_field = {"/staged": "codeBindingRef", "/family-status": "refreshFamilyRef", "/rotate-hosted-refresh": "refreshFamilyRef"}.get(operation)
         assert idempotency_key == (body[key_field] if key_field else ref)
         if operation == f"/{ref}/selection":
             return 200, {**self.request, "status": "SELECTED", "accounts": [
@@ -343,7 +360,17 @@ class ConnectAuthority:
                 assert all(body.get(k) == v for k, v in self.challenge.items())
                 assert re.fullmatch(r"[0-9a-f]{64}", body["refreshFamilyRef"])
                 self.family = body["refreshFamilyRef"]
-                return 200, {**state, "status": "ACTIVE", "refreshFamilyRef": self.family, "connectionId": self.connection}
+                active = {**state, "status": "ACTIVE", "refreshFamilyRef": self.family, "connectionId": self.connection}
+                if body.get("lifecycle") == "hosted_read_90d":
+                    assert self.request["scopes"] == [HOSTED_SCOPE, "openid"]
+                    assert body["hostedRefresh"]["subject"] == USER_ID
+                    self.credential_digest = body["hostedRefresh"]["digest"]
+                    assert re.fullmatch(r"[0-9a-f]{64}", self.credential_digest)
+                    now = int(time.time())
+                    self.lifetime = {"lifecycle": "hosted_read_90d", "activatedAtEpochSecond": now,
+                                     "expiresAtEpochSecond": now + 7_776_000}
+                    active["grantLifetime"] = self.lifetime
+                return 200, active
             return 200, {**state, "status": "APPROVED_AWAITING_FAMILY"}
         if operation == "/family-status":
             assert body["refreshFamilyRef"] == self.family
@@ -351,11 +378,47 @@ class ConnectAuthority:
             if self.revoked:
                 return 404, {}
             return 200, {**body, "status": "ACTIVE", "connectionId": self.connection}
+        if operation == "/rotate-hosted-refresh":
+            assert body["refreshFamilyRef"] == self.family and body["subject"] == USER_ID
+            if self.revoked or self.credential_digest != body["currentDigest"]:
+                return 404, {}
+            assert re.fullmatch(r"[0-9a-f]{64}", body["nextDigest"])
+            assert body["nextDigest"] != self.credential_digest
+            self.credential_digest = body["nextDigest"]
+            return 200, {**identity, "status": "ACTIVE", "connectionId": self.connection,
+                         "refreshFamilyRef": self.family, "grantLifetime": self.lifetime}
+        return 404, {}
+
+    def answer_native(self, operation, body, idempotency_key):
+        assert idempotency_key == body["tokenSha256"]
+        binding = body["binding"]
+        assert binding["clientId"] == BANK and binding["redirectUri"] == BANK_CB
+        assert binding["resource"] == RESOURCE and binding["kind"] == "DPOP"
+        assert binding["scopes"] in (["openid"], [HOSTED_SCOPE, "openid"])
+        if operation == "issue":
+            self.handoff = body
+            self.request = {"partyId": PARTY, "clientId": BANK, "parJkt": binding["parJkt"],
+                            "requestRef": binding["requestRef"], "resource": RESOURCE, "scopes": binding["scopes"],
+                            "expiresAtEpochSecond": binding["expiresAtEpochSecond"], "redirectHost": urllib.parse.urlparse(BANK_CB).hostname}
+            return 204, {}
+        assert all(body[key] == value for key, value in self.handoff.items())
+        if operation == "claimed-party":
+            return 200, {"partyId": PARTY}
+        if operation == "attest-selection":
+            self.attested = body["contextSha256"]
+            return 204, {}
+        if operation == "consume":
+            if not self.native_proved:
+                return 204, {}
+            self.native_proved = False
+            return 200, {"keycloakSubject": USER_ID, "partyId": PARTY, "contextSha256": self.attested}
         return 404, {}
 
 
 class McpClientAdmission(unittest.TestCase):
     V2 = False
+    NATIVE = False
+    ABSOLUTE = False
 
     @classmethod
     def setUpClass(cls):
@@ -396,7 +459,11 @@ class McpClientAdmission(unittest.TestCase):
         weak["attributes"]["dpop.bound.access.tokens"] = "false"
         weak["attributes"]["require.pushed.authorization.requests"] = "false"
         realm["clients"].append(weak)
-        clients[H]["attributes"]["jwks.string"] = json.dumps({"keys": [{**cls.hkey.jwk(), "alg": "ES256", "use": "sig", "kid": "it-1"}]})
+        keyset = json.dumps({"keys": [{**cls.hkey.jwk(), "alg": "ES256", "use": "sig", "kid": "it-1"}]})
+        clients[H]["attributes"]["jwks.string"] = keyset
+        if cls.NATIVE:
+            clients[BANK]["enabled"] = True
+            clients[BANK]["attributes"]["jwks.string"] = keyset
         realm["clients"].append({"clientId": "local-cookie-seeder", "publicClient": True, "enabled": True,
                                  "standardFlowEnabled": True, "directAccessGrantsEnabled": False,
                                  "redirectUris": ["https://client.test/*"], "protocol": "openid-connect",
@@ -446,6 +513,9 @@ class McpClientAdmission(unittest.TestCase):
                             passkey_credential(cls.passkey, cls.cred_id, 100)],
             "clientRoles": {"account": ["manage-account", "view-profile"]},
             "realmRoles": ["ROLE_CUSTOMER", "offline_access", "default-roles-openbank-customers"]})
+        if cls.NATIVE:
+            realm["users"][-1]["credentials"] = realm["users"][-1]["credentials"][:1]
+            realm["users"][-1]["requiredActions"] = [WEB_ENROLLMENT]
         realm["users"].append({
             "id": YOUNG_USER_ID, "username": YOUNG_USER, "email": YOUNG_USER, "firstName": "Young", "lastName": "It",
             "enabled": True, "emailVerified": True, "attributes": {"party_id": [YOUNG_PARTY]},
@@ -465,6 +535,7 @@ class McpClientAdmission(unittest.TestCase):
         run("docker", "buildx", "build", "--target", "extension-jar", "--output", f"type=local,dest={providers}",
             str(ROOT / "openbank-infra/docker/keycloak"))
         providers.chmod(0o755)
+        cls.image, cls.features, cls.providers = image, features, providers
         cls.admin_password = secrets.token_urlsafe(18)
         cls.container = "ob-mcp-admission-test-" + secrets.token_hex(6)
         cls.addClassCleanup(lambda: run("docker", "rm", "-f", cls.container))
@@ -476,9 +547,24 @@ class McpClientAdmission(unittest.TestCase):
             test_mode = [f"{spi}connect-v2-enabled=true", f"{spi}connect-authority-url={sca}"]
             docker_tls = ["-v", f"{trust_certificate}:/fixture-authority.crt:ro",
                           "-e", "KC_TRUSTSTORE_PATHS=/fixture-authority.crt"]
-        run("docker", "run", "--detach", "--name", cls.container, "--memory=1g",
+        cls.browser_tls = None
+        container_port = "8080"
+        if cls.NATIVE:
+            # The native handoff enforces an HTTPS issuer, including in this disposable fixture.
+            certificate = work / "browser.crt"
+            key = certificate.with_suffix(".key")
+            run("openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "2",
+                "-subj", "/CN=localhost", "-addext", "subjectAltName=IP:127.0.0.1",
+                "-keyout", str(key), "-out", str(certificate))
+            key.chmod(0o644)
+            docker_tls.extend(["-v", f"{certificate}:/fixture-browser.crt:ro", "-v", f"{key}:/fixture-browser.key:ro"])
+            test_mode.extend(["--https-certificate-file=/fixture-browser.crt", "--https-certificate-key-file=/fixture-browser.key"])
+            container_port = "8443"
+            cls.browser_tls = ssl.create_default_context(cafile=str(certificate))
+        hosted_lifetime = ["-e", "MCP_HOSTED_ABSOLUTE_LIFETIME_ENABLED=true"] if cls.ABSOLUTE else []
+        run("docker", "run", "--detach", "--name", cls.container, "--memory=1g", *hosted_lifetime,
             "--add-host=host.docker.internal:host-gateway",
-            "-e", "JAVA_OPTS_APPEND=-XX:ActiveProcessorCount=2", "-p", "127.0.0.1::8080",
+            "-e", "JAVA_OPTS_APPEND=-XX:ActiveProcessorCount=2", "-p", f"127.0.0.1::{container_port}",
             "-e", "KC_BOOTSTRAP_ADMIN_USERNAME=it-admin", "-e", f"KC_BOOTSTRAP_ADMIN_PASSWORD={cls.admin_password}",
             "-v", f"{realm_file}:/opt/keycloak/data/import/openbank-customers-realm.json:ro",
             "-v", f"{providers}:/opt/keycloak/providers:ro", *docker_tls, image,
@@ -486,8 +572,8 @@ class McpClientAdmission(unittest.TestCase):
             *test_mode,
             f"{spi}sca-url={sca}", f"{spi}token-url={sca}/token", f"{spi}client-id=openbank-keycloak-mcp",
             f"{spi}client-secret={secrets.token_urlsafe(16)}", f"{spi}session-lifespan-seconds={SESSION_LIFESPAN_S}")
-        port = run("docker", "port", cls.container, "8080/tcp").decode().strip().splitlines()[0].rsplit(":", 1)[1]
-        cls.origin = f"http://127.0.0.1:{port}"
+        port = run("docker", "port", cls.container, f"{container_port}/tcp").decode().strip().splitlines()[0].rsplit(":", 1)[1]
+        cls.origin = f"{'https' if cls.NATIVE else 'http'}://127.0.0.1:{port}"
         cls.iss = f"{cls.origin}/realms/openbank-customers"
         oidc = f"{cls.iss}/protocol/openid-connect"
         cls.par_url, cls.auth_url, cls.token_url = f"{oidc}/ext/par/request", f"{oidc}/auth", f"{oidc}/token"
@@ -495,7 +581,7 @@ class McpClientAdmission(unittest.TestCase):
         deadline = time.monotonic() + 240
         while time.monotonic() < deadline:
             try:
-                with urllib.request.urlopen(cls.iss, timeout=2) as response:
+                with urllib.request.urlopen(cls.iss, timeout=2, context=cls.browser_tls) as response:
                     if response.status == 200:
                         return
             except (urllib.error.URLError, TimeoutError, http.client.RemoteDisconnected, ConnectionError):
@@ -504,12 +590,12 @@ class McpClientAdmission(unittest.TestCase):
 
     # ---- protocol helpers -------------------------------------------------------------------
     def post(self, url, data, headers=None):
-        return Browser(self.origin).request("POST", url, data, headers)
+        return Browser(self.origin, self.browser_tls).request("POST", url, data, headers)
 
-    def client_auth(self):
+    def client_auth(self, client=H):
         now = int(time.time())
         assertion = self.hkey.jws({"alg": "ES256", "typ": "JWT", "kid": "it-1"},
-                                  {"iss": H, "sub": H, "aud": self.iss, "jti": str(uuid.uuid4()), "iat": now, "exp": now + 60})
+                                  {"iss": client, "sub": client, "aud": self.iss, "jti": str(uuid.uuid4()), "iat": now, "exp": now + 60})
         return {"client_assertion_type": "urn:ietf:params:oauth:client-assertion-type:jwt-bearer", "client_assertion": assertion}
 
     def proof(self, key=None, htu=None):
@@ -524,8 +610,8 @@ class McpClientAdmission(unittest.TestCase):
         if pkce:
             data["code_challenge"] = b64(hashlib.sha256(verifier.encode()).digest()) if method == "S256" else verifier
             data["code_challenge_method"] = method
-        if client == H and authenticate:
-            data.update(self.client_auth())
+        if client in (H, BANK) and authenticate:
+            data.update(self.client_auth(client))
         data.update(extra)
         headers = {"DPoP": self.proof(htu=self.par_url)} if self.V2 else None
         return self.post(self.par_url, data, headers), verifier
@@ -1029,6 +1115,83 @@ class McpClientAdmission(unittest.TestCase):
 class McpV2Admission(McpClientAdmission):
     V2 = True
 
+    def test_chatgpt_cimd_discovery_is_scoped(self):
+        template = json.loads((KC / "customers-realm-template.json").read_text())
+        client = next(c for c in template["clients"] if c["clientId"] == "https://chatgpt.com/oauth/client.json")
+        flow_id = client["authenticationFlowBindingOverrides"]["browser"]
+        flow = next(f for f in template["authenticationFlows"] if f.get("id") == flow_id)
+        pin = hashlib.sha256(client["attributes"]["jwks.string"].encode()).hexdigest()
+        # Clone only the reviewed public ChatGPT registration and its flow into an isolated server.
+        # This fixture never performs PAR on behalf of ChatGPT.
+        fixture_client = {key: value for key, value in client.items()
+                          if key not in {"secret", "protocolMappers", "optionalClientScopes", "defaultClientScopes"}}
+        fixture = {"realm": "openbank-customers", "enabled": True, "sslRequired": "none",
+                   "authenticationFlows": [{**flow, "authenticationExecutions": []}],
+                   "clients": [fixture_client]}
+        reads = {
+            "oidc": "/realms/{realm}/.well-known/openid-configuration",
+            "oauth": "/.well-known/oauth-authorization-server/realms/{realm}",
+        }
+        claim = "client_id_metadata_document_supported"
+
+        def metadata(container, endpoint):
+            response = run("docker", "exec", container, "bash", "-ceu",
+                           'exec 3<>/dev/tcp/127.0.0.1/8080; '
+                           'printf "GET %s HTTP/1.0\r\nHost: kc.open-bank.tech\r\nConnection: close\r\n\r\n" "$1" >&3; '
+                           'cat <&3', "--", endpoint)
+            headers, _, body = response.partition(b"\r\n\r\n")
+            self.assertEqual(headers.splitlines()[0].split()[1], b"200", endpoint)
+            document = json.loads(body)
+            # Scope enumeration order varies across independent realm imports.
+            document["scopes_supported"].sort()
+            return document
+
+        baseline, control = {}, {}
+        for case, client_enabled, deployment_pin in (
+            ("disabled", False, pin), ("missing-pin", True, None), ("approved", True, pin),
+        ):
+            with self.subTest(case=case):
+                fixture_client["enabled"] = client_enabled
+                realm_file = pathlib.Path(self.tmp.name) / f"cimd-{case}.json"
+                realm_file.write_text(json.dumps(fixture))
+                realm_file.chmod(0o644)
+                container = "ob-mcp-cimd-test-" + secrets.token_hex(6)
+                pin_option = [] if deployment_pin is None else [
+                    "-e", f"MCP_CHATGPT_CIMD_STATIC_JWKS_SHA256={deployment_pin}",
+                ]
+                run("docker", "run", "--detach", "--name", container, "--network", "none", "--memory=1g",
+                    "-e", "JAVA_OPTS_APPEND=-XX:ActiveProcessorCount=2",
+                    "-v", f"{realm_file}:/opt/keycloak/data/import/cimd.json:ro",
+                    "-v", f"{self.providers}:/opt/keycloak/providers:ro", *pin_option, self.image,
+                    "start-dev", "--import-realm", f"--features={self.features}", "--hostname=https://kc.open-bank.tech")
+                try:
+                    deadline = time.monotonic() + 120
+                    while True:
+                        try:
+                            metadata(container, reads["oidc"].format(realm="master"))
+                            break
+                        except (RuntimeError, AssertionError, ValueError, IndexError):
+                            if time.monotonic() >= deadline:
+                                self.fail(f"Disposable CIMD Keycloak did not become ready: {case}")
+                            time.sleep(1)
+                    for kind, endpoint in reads.items():
+                        unrelated = metadata(container, endpoint.format(realm="master"))
+                        self.assertNotIn(claim, unrelated)
+                        customer = metadata(container, endpoint.format(realm="openbank-customers"))
+                        self.assertNotIn("none", customer["token_endpoint_auth_methods_supported"])
+                        if case == "disabled":
+                            self.assertNotIn(claim, customer)
+                            baseline[kind], control[kind] = customer, unrelated
+                        else:
+                            self.assertEqual(unrelated, control[kind])
+                            if case == "approved":
+                                self.assertIs(customer.pop(claim, None), True)
+                            else:
+                                self.assertNotIn(claim, customer)
+                            self.assertEqual(customer, baseline[kind])
+                finally:
+                    run("docker", "rm", "-f", container)
+
     def test_v2_code_and_refresh_family(self):
         browser, waiting, uri, verifier = self.connect(L, L_CB, scope="openid", resource=RESOURCE,
                                                        dpop_jkt=self.dpop.thumbprint())
@@ -1071,10 +1234,144 @@ class McpV2Admission(McpClientAdmission):
         self.assertEqual(self.authority.checks, [True, False])
 
 
+class McpNativeEnrollmentAdmission(McpV2Admission):
+    NATIVE = True
+
+    def assert_native_poll(self, page):
+        if page.status != 200 or 'id="native-mcp-check"' not in page.text:
+            details = subprocess.run(("docker", "logs", self.container), capture_output=True, check=True)
+            events = re.findall(r'stage=[A-Z_]+(?: reason=[A-Z_]+)?|error="[a-z_]+"', (details.stdout + details.stderr).decode())
+            self.fail(f"native handoff did not wait (HTTP {page.status}, events {events})")
+
+    def native_approval(self, scope):
+        browser = Browser(self.origin, self.browser_tls)
+        uri, verifier = self.request_uri(BANK, BANK_CB, scope=scope, resource=RESOURCE,
+                                         dpop_jkt=self.dpop.thumbprint())
+        page = self.authorize(browser, BANK, uri)
+        self.assert_native_poll(page)
+        action = html.unescape(re.search(r'id="native-mcp-check" method="post" action="([^"]+)"', page.text).group(1))
+        handoff = re.search(r'name="handoff" value="([^"]+)"', page.text).group(1)
+        waiting = browser.follow(browser.request("POST", action, {"handoff": handoff, "check": "1"}))
+        self.assert_native_poll(waiting)
+        self.assertNotIn("code", waiting.query())
+        self.assertIsNone(self.authority.challenge)
+        self.authority.native_proved = True
+        time.sleep(2.1)
+        action = html.unescape(re.search(r'id="native-mcp-check" method="post" action="([^"]+)"', waiting.text).group(1))
+        sca = browser.follow(browser.request("POST", action, {"check": "1"}))
+        self.assertTrue(self.is_waiting_page(sca), "proved app handoff must reach separate SCA")
+        self.assertIn("Potvrďte vybrané účty", sca.text)
+        self.assertIn("Confirm the selected accounts", sca.text)
+        self.assertIn("requestSubmit();", sca.text)
+        self.assertNotIn("I have approved it", sca.text)
+        self.assertNotIn("code", sca.query())
+        self.assertIsNotNone(self.authority.challenge)
+        self.assertIsNone(self.authority.code)
+        self.sca.approve(uri, v2=True)
+        time.sleep(2.1)
+        callback = self.poll(browser, sca)
+        self.assertIn("code", callback.query())
+        self.assertEqual(self.sca.for_request(uri, v2=True)["spent"], 1)
+        tokens = self.post(self.token_url, {
+            "grant_type": "authorization_code", "client_id": BANK, "code": callback.query()["code"][0],
+            "redirect_uri": BANK_CB, "code_verifier": verifier, **self.client_auth(BANK),
+        }, {"DPoP": self.proof()})
+        self.assertEqual(tokens.status, 200, tokens.text if tokens.status != 200 else "")
+        return browser, tokens.json()
+
+    def test_native_sca_does_not_complete_browser_enrollment(self):
+        disabled, _ = self.par(BANK, BANK_CB, scope=f"openid {HOSTED_SCOPE}", resource=RESOURCE,
+                               dpop_jkt=self.dpop.thumbprint())
+        self.assertEqual(disabled.status, 400)
+        self.assertEqual(disabled.json()["error"], "invalid_scope")
+        browser, response = self.native_approval("openid")
+        access = self.assert_hosted_token_response(response)
+        rotated = self.post(self.token_url, {
+            "grant_type": "refresh_token", "client_id": BANK, "refresh_token": response["refresh_token"],
+            **self.client_auth(BANK),
+        }, {"DPoP": self.proof()})
+        self.assertEqual(rotated.status, 200)
+        next_response = rotated.json()
+        next_access = self.assert_hosted_token_response(next_response)
+        self.assertTrue(next_response["refresh_token"] != response["refresh_token"], "refresh must rotate")
+        self.assertEqual((next_access["sub"], next_access["sid"]), (access["sub"], access["sid"]))
+
+        user_info = Browser(self.origin, self.browser_tls).request("GET",
+            f"{self.origin}/admin/realms/openbank-customers/users/{USER_ID}",
+            headers={"Authorization": f"Bearer {self.admin_token()}"})
+        self.assertEqual(user_info.status, 200)
+        self.assertEqual(user_info.json()["requiredActions"], [WEB_ENROLLMENT])
+
+        # Reuse the genuinely authenticated browser session for an ordinary client. Its code
+        # remains withheld behind the stock browser enrollment despite the completed native link.
+        verifier = b64(secrets.token_bytes(32))
+        ordinary = browser.follow(browser.request("GET", self.auth_url + "?" + urllib.parse.urlencode({
+            "client_id": "local-cookie-seeder", "response_type": "code", "redirect_uri": "https://client.test/x",
+            "scope": "openid", "code_challenge": b64(hashlib.sha256(verifier.encode()).digest()),
+            "code_challenge_method": "S256"})))
+        self.assertEqual(ordinary.status, 200)
+        self.assertIn('id="registerWebAuthn"', ordinary.text)
+        self.assertNotIn("code", ordinary.query())
+
+    def assert_hosted_token_response(self, response):
+        # The facade independently verifies the public RS256 access credential, but Keycloak's
+        # INTERNAL refresh signature uses the realm's non-exportable symmetric signing key.
+        self.assertEqual(response["token_type"].lower(), "dpop")
+        self.assertEqual(token_part(response["access_token"], 0)["alg"], "RS256")
+        self.assertEqual(token_part(response["refresh_token"], 0)["alg"], "HS512")
+        self.assertTrue(0 < response["refresh_expires_in"] <= 36000)
+        access = claims(response["access_token"])
+        self.assertEqual(access["openbank_mcp_connection_id"], self.authority.connection)
+        self.assertEqual(access["cnf"]["jkt"], self.dpop.thumbprint())
+        return access
+
+
+class McpAbsoluteHostedAdmission(McpNativeEnrollmentAdmission):
+    ABSOLUTE = True
+
+    def test_hosted_refresh_survives_logout_and_has_absolute_expiry(self):
+        discovery = Browser(self.origin, self.browser_tls).request("GET", self.iss + "/.well-known/openid-configuration")
+        self.assertEqual(discovery.status, 200)
+        self.assertNotIn(HOSTED_SCOPE, discovery.json()["scopes_supported"])
+        _, tokens = self.native_approval(f"openid {HOSTED_SCOPE}")
+        access = claims(tokens["access_token"])
+        refresh = tokens["refresh_token"]
+        self.assertEqual(claims(refresh)["typ"], "OpenBankHostedMcpRefresh")
+        self.assertEqual(access["sid"], access["openbank_mcp_connection_id"])
+        self.assertEqual(access["openbank_mcp_grant_lifecycle"], "hosted_read_90d")
+        self.assertEqual(access["openbank_mcp_grant_expires_at"] - access["openbank_mcp_grant_activated_at"], 7_776_000)
+
+        logout = Browser(self.origin, self.browser_tls).request("POST",
+            f"{self.origin}/admin/realms/openbank-customers/users/{USER_ID}/logout",
+            headers={"Authorization": f"Bearer {self.admin_token()}"})
+        self.assertEqual(logout.status, 204)
+
+        def redeem(grant_type, credential):
+            return self.post(self.token_url, {
+                "grant_type": grant_type, "client_id": BANK, "refresh_token": credential, **self.client_auth(BANK),
+            }, {"DPoP": self.proof()})
+
+        self.assertEqual(redeem("refresh_token", refresh).status, 400)
+        rotated = redeem(HOSTED_REFRESH_GRANT, refresh)
+        self.assertEqual(rotated.status, 200, rotated.text if rotated.status != 200 else "")
+        replacement = rotated.json()
+        self.assertNotEqual(refresh, replacement["refresh_token"])
+        next_access = claims(replacement["access_token"])
+        for key in ("sub", "sid", "azp", "aud", "cnf", "party_id", "openbank_mcp_connection_id",
+                    "openbank_mcp_grant_lifecycle", "openbank_mcp_grant_activated_at", "openbank_mcp_grant_expires_at"):
+            self.assertEqual(next_access[key], access[key], key)
+        self.assertEqual(redeem(HOSTED_REFRESH_GRANT, refresh).status, 400)
+        self.authority.revoked = True
+        self.assertEqual(redeem(HOSTED_REFRESH_GRANT, replacement["refresh_token"]).status, 400)
+
+
 def load_tests(loader, _suite, _pattern):
     return unittest.TestSuite((
         loader.loadTestsFromTestCase(McpClientAdmission),
         McpV2Admission("test_v2_code_and_refresh_family"),
+        McpV2Admission("test_chatgpt_cimd_discovery_is_scoped"),
+        McpNativeEnrollmentAdmission("test_native_sca_does_not_complete_browser_enrollment"),
+        McpAbsoluteHostedAdmission("test_hosted_refresh_survives_logout_and_has_absolute_expiry"),
     ))
 
 

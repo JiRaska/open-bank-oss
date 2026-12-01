@@ -14,7 +14,7 @@ import { useLanguage } from '@/lib/i18n/LanguageContext'
 import { DocsPageHeader } from '@/components/docs/DocsPageHeader'
 import {
   ATTACKS, CHANNEL_CONTROLS, FLOW_STEPS, RESIDUAL_RISK,
-  type AdrFact, type Evidence, type EvidenceStatus, type ResolvedControl, type ResolvedEvidence,
+  type AdrFact, type channelDelivery, type Evidence, type EvidenceStatus, type ResolvedControl, type ResolvedEvidence,
 } from '@/lib/docs/mcpChannelControls'
 
 type T = (cs: string, en: string) => string
@@ -25,7 +25,7 @@ const STEP_MS = 4000
 
 export interface McpChannelExplainerProps {
   resolved: Record<string, ResolvedControl>
-  adr: AdrFact | null
+  delivery: ReturnType<typeof channelDelivery>
   sourcesAvailable: { gates: boolean; adrs: boolean }
   asOf?: EvidenceAsOf
 }
@@ -48,11 +48,10 @@ export function combineStatus(statuses: EvidenceStatus[]): EvidenceStatus {
   return statuses.reduce((low, next) => (STATUS_RANK[next] < STATUS_RANK[low] ? next : low))
 }
 
-export function McpChannelExplainer({ resolved, adr, sourcesAvailable, asOf }: McpChannelExplainerProps) {
+export function McpChannelExplainer({ resolved, delivery, sourcesAvailable, asOf }: McpChannelExplainerProps) {
   const { t } = useLanguage()
   const tr = (pair: Bi) => t(pair[0], pair[1])
   const statusOf = (...ids: string[]) => combineStatus(ids.map(id => resolved[id]?.own.status ?? 'unknown'))
-  const adrHref = adr ? `/docs/adr/${adr.slug}` : '/docs/adr'
 
   return (
     <div className="docs-printable">
@@ -77,13 +76,32 @@ export function McpChannelExplainer({ resolved, adr, sourcesAvailable, asOf }: M
         }
       />
 
-      <DeliveryBanner adr={adr} adrHref={adrHref} sourcesAvailable={sourcesAvailable} asOf={asOf} />
+      <DeliveryBanner delivery={delivery} sourcesAvailable={sourcesAvailable} asOf={asOf} />
+
+      <Section title={t('Připojení ChatGPT a Claude', 'Connecting ChatGPT and Claude')}>
+        <p>{t(
+          'Integrace ChatGPT a Claude vychází z hostovaného OAuth toku Tier H podle ADR-0385. Klient zahájí připojení a zákazník v bankovní aplikaci vybere vlastní účty a schválí přístup pomocí SCA. Udělené připojení může v aplikaci odvolat.',
+          'The ChatGPT and Claude integrations follow the hosted Tier H OAuth design in ADR-0385. The client starts the connection, then the customer selects their own accounts and approves access using SCA in the banking app. The customer can revoke the connection in the app.',
+        )}</p>
+        <p>{t(
+          'Lokální klienti používají DPoP. U hostovaných klientů banka ověřuje registrovaného klienta a podepsanou vazbu tokenu na schválené připojení. Pro načtení zůstatku vydá bankovní autorizační server krátkodobý token pro konkrétní účet. Služba Balance ověřuje grant, vlastníka účtu a certifikát volající služby.',
+          'Local clients use DPoP. For hosted clients the bank verifies the registered client and the signed token binding to the approved connection. For a balance read, the bank authorization server issues a short-lived token for the selected account. Balance verifies the grant, account owner, and caller certificate.',
+        )}</p>
+        <p>{t(
+          'V pilotu ve sdíleném sandboxu zákazník připojil ChatGPT přes QR, načetl zůstatek a v aplikaci OpenBank podepsal převod mezi vlastními účty navržený v chatu. Zobrazení typu účtu, IBAN a BBAN vyžaduje souhlas se sdílením údajů o účtu. Návrh platby vyžaduje samostatné oprávnění na zdrojovém účtu.',
+          'In the shared sandbox pilot, a customer connected ChatGPT by QR code, read a balance and signed a transfer between their own accounts in OpenBank after requesting it in chat. Sharing account details allows the assistant to see the account type, IBAN and BBAN when available. Drafting a payment requires separate permission on the source account.',
+        )}</p>
+        <p>{t(
+          'Pro ověření Claude je třeba zaznamenat jeho vlastní připojení, schválení v aplikaci a načtení zůstatku. Podmínky pro produkční vydání najdete v ',
+          'Verifying Claude requires a separate record of its connection, in-app approval and balance read. Production release criteria are in the ',
+        )}<a href={`${REPO}/blob/main/docs/runbooks/mcp-customer-channel-go-live.md`}>{t('postupu pro produkční nasazení', 'go-live runbook')}</a>.</p>
+      </Section>
 
       {/* One-screen story */}
       <Section title={t('Příběh na jednu obrazovku', 'The story on one screen')}>
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: 12 }}>
           <StoryCard status={statusOf('client-admission')} n={1} title={t('Připojí', 'Connect')} body={t('Zákazník připojí asistenta. Banka mu ukáže, co asistent smí, a zákazník to potvrdí v bance.', 'The customer connects the assistant. The bank shows what it may do, and the customer confirms at the bank.')} />
-          <StoryCard status={statusOf('dpop', 'grant', 'scoped-read')} n={2} title={t('Čte', 'Read')} body={t('Asistent čte jen data tohoto zákazníka, s tokenem, který bez klíče klienta nefunguje.', 'The assistant reads only this customer\'s data, with a token that does not work without the client\'s key.')} />
+          <StoryCard status={statusOf('dpop', 'grant', 'scoped-read')} n={2} title={t('Čte', 'Read')} body={t('Asistent čte jen data z vlastních účtů, které zákazník vybral při schválení.', 'The assistant reads only the accounts the customer selected during approval.')} />
           <StoryCard status={statusOf('proposal', 'policy', 'downstream-no-write')} n={3} title={t('Navrhne', 'Propose')} body={t('Asistent může platbu jen navrhnout. Peníze se tím nepohnou.', 'The assistant can only propose a payment. No money moves.')} />
           <StoryCard status={statusOf('sca', 'admission')} n={4} title={t('Zákazník schválí', 'Customer approves')} body={t('Platba odejde jen po schválení v bankovní aplikaci se SCA, stejně jako kdyby ji zákazník zadal sám.', 'The payment leaves only after approval in the banking app with SCA, exactly as if the customer had entered it.')} />
         </div>
@@ -104,8 +122,8 @@ export function McpChannelExplainer({ resolved, adr, sourcesAvailable, asOf }: M
       <Section
         title={t('Obrana do hloubky', 'Defence in depth')}
         subtitle={t(
-          'Každá vrstva: co zastaví, jaký útok porazí a čím se to dokazuje. Stav se odvozuje z repozitáře. Dokud vrstva nemá vlastní důkaz (gate nebo test), její stav je stav dodávky ADR-0383 jako celku; vlastní důkaz má zatím jen CI pojistka (gate mcp-customer-channel-propose-only).',
-          'Each layer: what it stops, which attack it defeats and how it is proven. Status is derived from the repository. Until a layer has evidence of its own (a gate or a test), its status is ADR-0383\'s delivery status as a whole; so far only the CI tripwire has its own (gate mcp-customer-channel-propose-only).',
+          'U každé vrstvy najdete zdroj jejího stavu. Kontroly CI samostatně ověřují shodu registrace klientů a omezení plateb na návrhy. U vrstev odkazujících na ADR-0383 se zobrazuje stav dodávky tohoto rozhodnutí jako celku.',
+          'Each layer identifies its source. CI checks client registration parity and the restriction to payment proposals independently. Layers linked to ADR-0383 show the delivery status of that decision as a whole.',
         )}
       >
         <div style={{ overflowX: 'auto' }}>
@@ -196,22 +214,24 @@ export function McpChannelExplainer({ resolved, adr, sourcesAvailable, asOf }: M
       {/* Links */}
       <Section title={t('Odkazy', 'Links')}>
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
-          <Link href={adrHref} style={linkBtn}>ADR-0383</Link>
           <Link href="/docs/threat-models/mcp-service" style={linkBtn}>{t('Model hrozeb mcp-service', 'mcp-service threat model')}</Link>
           <a href={`${REPO}/blob/main/docs/runbooks/svc-mcp.md`} style={linkBtn} target="_blank" rel="noreferrer">
             {t('Runbook mcp-service', 'mcp-service runbook')} <ExternalLink size={11} aria-hidden="true" />
           </a>
-          <a href={`${REPO}/issues/16605`} style={linkBtn} target="_blank" rel="noreferrer">
-            {t('Pozorovatelnost kanálu (#16605)', 'Channel observability (#16605)')} <ExternalLink size={11} aria-hidden="true" />
+          <Link href="/delegations/mcp-channel" style={linkBtn}>
+            {t('Pozorovatelnost kanálu', 'Channel observability')}
+          </Link>
+          <a href={`${REPO}/issues/16617`} style={linkBtn} target="_blank" rel="noreferrer">
+            {t('Ověření zákaznických scénářů (#16617)', 'Customer journey verification (#16617)')} <ExternalLink size={11} aria-hidden="true" />
           </a>
-          <a href={`${REPO}/issues/16590`} style={linkBtn} target="_blank" rel="noreferrer">
-            {t('Plán dodávky (#16590)', 'Delivery plan (#16590)')} <ExternalLink size={11} aria-hidden="true" />
+          <a href={`${REPO}/issues/16614`} style={linkBtn} target="_blank" rel="noreferrer">
+            {t('Ověření hostovaných klientů (#16614)', 'Hosted client verification (#16614)')} <ExternalLink size={11} aria-hidden="true" />
           </a>
         </div>
         <p style={{ fontSize: 12, color: 'var(--text-tertiary)', margin: '10px 0 0' }}>
           {t(
-            'Model hrozeb a runbook dnes popisují mcp-service pro řízené agenty; zákaznický kanál do modelu hrozeb přibude před vytvořením jakékoli cesty (#16590).',
-            'The threat model and runbook describe mcp-service for governed agents today; the customer channel is added to the threat model before any route exists (#16590).',
+            'Model hrozeb popisuje také zákaznické čtení, vazbu na schválený grant a odvolání přístupu.',
+            'The threat model also covers customer reads, the approved grant binding, and revocation.',
           )}
         </p>
       </Section>
@@ -219,33 +239,19 @@ export function McpChannelExplainer({ resolved, adr, sourcesAvailable, asOf }: M
   )
 }
 
-// ── Delivery banner: derived from ADR-0383's own front-matter ─────────────────
-
-function DeliveryBanner({ adr, adrHref, sourcesAvailable, asOf }: { adr: AdrFact | null; adrHref: string; sourcesAvailable: { gates: boolean; adrs: boolean }; asOf?: EvidenceAsOf }) {
+function DeliveryBanner({ delivery, sourcesAvailable, asOf }: Pick<McpChannelExplainerProps, 'delivery' | 'sourcesAvailable' | 'asOf'>) {
   const { t } = useLanguage()
-  const decision = adr?.decision ?? null
-  const delivery = adr?.deliveryStatus ?? null
-  const deliveryText = delivery === 'shipped' ? t('dodáno', 'shipped')
-    : delivery === 'partial' ? t('částečně dodáno', 'partially delivered')
-      : delivery === 'planned' ? t('plánováno', 'planned') : t('neznámý', 'unknown')
-  const decisionText = decision === 'Accepted' ? t('schváleno', 'accepted') : decision === 'Proposed' ? t('navrženo, v review', 'proposed, in review') : t('neznámý', 'unknown')
   return (
-    <div role="note" className="card" style={{ padding: 14, marginBottom: 16, display: 'flex', gap: 10, alignItems: 'flex-start', background: delivery === 'shipped' ? 'var(--success-bg)' : 'var(--warning-bg)', border: `1px solid ${delivery === 'shipped' ? 'var(--success-border)' : 'var(--warning-border)'}` }}>
-      <Info size={16} aria-hidden="true" style={{ color: delivery === 'shipped' ? 'var(--success-text)' : 'var(--warning-text)', flexShrink: 0, marginTop: 2 }} />
+    <div role="note" className="card" style={{ padding: 14, marginBottom: 16, display: 'flex', gap: 10, alignItems: 'flex-start' }}>
+      <Info size={16} aria-hidden="true" style={{ color: 'var(--text-secondary)', flexShrink: 0, marginTop: 2 }} />
       <div style={{ fontSize: 13, color: 'var(--text-primary)', lineHeight: 1.55 }}>
-        <div>
-          <Link href={adrHref} style={{ color: 'inherit', fontWeight: 700 }}>ADR-0383</Link>
-          {' · '}{t('rozhodnutí', 'decision')}: <strong>{decisionText}</strong>
-          {' · '}{t('dodávka', 'delivery')}: <strong>{deliveryText}</strong>
-        </div>
-        {delivery !== 'shipped' && (
-          <div style={{ color: 'var(--text-secondary)' }}>
-            {t(
-              'Tato stránka popisuje návrh. Podle ADR se ke mcp-service nevytvoří žádná cesta pro zákazníky, dokud nebudou hotové všechny předpoklady; jejich stav je níže u každé vrstvy.',
-              'This page describes the design. Per the ADR, no customer route to mcp-service is created until every prerequisite has landed; their status is shown below for each layer.',
-            )}
+        {delivery.map(({ id, name, adr }) => (
+          <div key={id} data-delivery-adr={id}>
+            {adr ? <Link href={`/docs/adr/${adr.slug}`} style={{ color: 'inherit', fontWeight: 700 }}>ADR-{id}</Link> : <strong>ADR-{id}</strong>}
+            {' · '}{t(name[0], name[1])}{' · '}{t('rozhodnutí', 'decision')}: {decisionLabel(adr, t)}
+            {' · '}{t('dodávka', 'delivery')}: <strong>{deliveryLabel(adr, t)}</strong>
           </div>
-        )}
+        ))}
         <AsOfLine asOf={asOf} />
         {(!sourcesAvailable.gates || !sourcesAvailable.adrs) && (
           <div style={{ color: 'var(--text-secondary)' }}>
@@ -255,6 +261,27 @@ function DeliveryBanner({ adr, adrHref, sourcesAvailable, asOf }: { adr: AdrFact
       </div>
     </div>
   )
+}
+
+function decisionLabel(adr: AdrFact | null, t: T) {
+  switch (adr?.decision.toLowerCase()) {
+    case 'accepted': return t('schváleno', 'accepted')
+    case 'proposed': return t('navrženo, v posouzení', 'proposed, in review')
+    case 'superseded': return t('nahrazeno', 'superseded')
+    case 'deprecated': return t('zastaralé', 'deprecated')
+    case 'rejected': return t('zamítnuto', 'rejected')
+    default: return t('neznámý', 'unknown')
+  }
+}
+
+function deliveryLabel(adr: AdrFact | null, t: T) {
+  switch (adr?.deliveryStatus) {
+    case 'shipped': return t('dodáno', 'shipped')
+    case 'partial': return t('částečně dodáno', 'partially delivered')
+    case 'planned': return t('plánováno', 'planned')
+    case 'n-a': return t('nevztahuje se', 'not applicable')
+    default: return t('neznámý', 'unknown')
+  }
 }
 
 function shortSha(sha: string | null): string | null {
@@ -414,18 +441,18 @@ function CustomerViewMock() {
     <Section
       title={t('Co vidí zákazník', 'What the customer sees')}
       subtitle={t(
-        'Ilustrativní maketa, ne skutečné obrazovky. Zákaznické obrazovky patří do samostatné zákaznické aplikace (ADR-0064) a zatím nejsou postavené. Klient i data jsou smyšlené.',
-        'Illustrative mock, not real screens. The customer screens belong to the separate customer app (ADR-0064) and are not built yet. The client and the data are invented.',
+        'Příklady z bankovní aplikace ukazují, co zákazník při připojení, schválení a odvolání kontroluje. Jména klientů i účty jsou smyšlené.',
+        'These examples illustrate what the customer reviews in the banking app when connecting an assistant, approving a proposal or revoking access. They use fictional clients and accounts.',
       )}
     >
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(230px, 1fr))', gap: 12 }}>
         <Phone label={t('Připojení', 'Connect')}>
           <MockTitle>{t('Připojit „Example Assistant“?', 'Connect "Example Assistant"?')}</MockTitle>
           <MockList items={[
-            t('Uvidí zůstatky a pohyby na vybraných účtech', 'Will see balances and transactions on the chosen accounts'),
+            t('Uvidí zůstatky na vybraných účtech', 'Can read balances on the selected accounts'),
             t('Může navrhnout platbu; schválíte ji vy, tady', 'May propose a payment; you approve it, here'),
             t('Data odcházejí k poskytovateli klienta', 'Data leaves the bank to the client\'s provider'),
-            t('Přístup vyprší za 180 dní', 'Access expires in 180 days'),
+            t('Přístup můžete kdykoli odvolat v aplikaci', 'You can revoke access at any time in the app'),
           ]} />
           <MockButton primary>{t('Potvrdit se SCA', 'Confirm with SCA')}</MockButton>
         </Phone>

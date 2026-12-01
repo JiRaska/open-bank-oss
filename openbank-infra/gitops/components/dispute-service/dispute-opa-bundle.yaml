@@ -9,7 +9,7 @@ metadata:
     app.kubernetes.io/name: dispute-service
     app.kubernetes.io/part-of: dispute
   annotations:
-    openbank.tech/policy-checksum: "f4bb38ac08258c53"
+    openbank.tech/policy-checksum: "9fed52f9a618ff64"
 data:
   rest.rego: |
     # SPDX-License-Identifier: Apache-2.0
@@ -1779,7 +1779,6 @@ data:
           - github-pr
           base_refs:
           - main
-          - qualification/flaky-test-hunter
         deny:
         - tier: write
           resources:

@@ -561,6 +561,8 @@ rules:
       # #12378: payout-settlement consumer, ns pension (first ESO client there). Without this the
       # keystore ExternalSecret sits at SecretSyncedError and no pod is ever created (#2749).
       - pension-service
+      # ADR-0031 D5: durable AI-audit producer, ns flaky-test-hunter (first ESO client there).
+      - flaky-test-hunter
       - openbank-cluster-cluster-ca-cert
 ---
 apiVersion: rbac.authorization.k8s.io/v1

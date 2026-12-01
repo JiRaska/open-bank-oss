@@ -913,7 +913,7 @@ change_requirements:
       - "or split the src/main change and the non-src/main change into separate commits/PRs when both a release and a non-releasing change are intended"
     gate: release-scope-mismatch
     enforced: advisory
-    target_enforce_date: "2026-11-30"   # ADR-0144; moved 2026-11-01: advisory false-positive measurement still pending (#11692)
+    target_enforce_date: "2027-02-28"   # ADR-0144; moved 2026-12-01: #11692 (false-positive measurement) still open
     # CI producer is LIVE (advisory): openbank-infra/scripts/check-release-scope-mismatch.py runs
     # in the "Validate manifests" job on every PR, right after release-registration consistency.
     # Classifies from the PR title (the default squash-commit subject). Findings are ::warning
@@ -1073,7 +1073,7 @@ change_requirements:
     # gate fails 95% of admin-ui page commits. What is missing is a decidable DEFINITION of
     # currency scoped to changed controls, which is design work, not a checker. The `blocked_on`
     # field below already said this; the date did not reflect it.
-    target_enforce_date: "2026-11-30"   # ADR-0144
+    target_enforce_date: "2027-02-28"   # ADR-0144; moved 2026-12-01: the currency definition (design work) still does not exist
     # MEASURED 2026-09-04, and the number is the argument: 451 commits in 30 days touch an
     # admin-ui `page.tsx`, and of a 60-commit sample only 3 (5%) also touch docs/, a .mmd
     # diagram or process.yaml. So the rule as written — "the section's documentation updated
@@ -2930,7 +2930,7 @@ ci_runners:
     deploy_only_signed_digests: true
   gate: ci-runner-governance
   enforced: planned                     # ADR-0053 Accepted; the full runtime/trust control remains pending
-  target_enforce_date: "2026-11-30"   # ADR-0144. Moved from 2026-08-31, which passed with the
+  target_enforce_date: "2027-02-28"   # ADR-0144. Moved 2026-12-01 (blocker below unchanged); before that from 2026-08-31, which passed with the
                                       # blocker unresolved and turned an enforced gate red on every
                                       # PR regardless of its diff. The remaining runtime/trust
                                       # assertions need proof before this umbrella rule can enforce.
@@ -4783,6 +4783,49 @@ security_sensitive_paths:
       - "src/main/kotlin/**/*Address*.kt"
       - "src/main/kotlin/**/*Contact*.kt"
     cardholder: []
+  openbank-card-processing-service:
+    auth_crypto_payment:
+      - "src/main/kotlin/**/ApprovalResource.kt"
+      - "src/main/kotlin/**/approval/**"
+      - "src/main/kotlin/**/security/**"
+      - "src/main/kotlin/**/filter/**"
+      - "src/main/kotlin/**/authz/**"
+      - "src/main/kotlin/**/webauthn/**"
+      - "src/main/kotlin/**/*Signer*.kt"
+      - "src/main/kotlin/**/*Signature*.kt"
+      - "src/main/kotlin/**/*Jwt*.kt"
+      - "src/main/kotlin/**/*Mtls*.kt"
+      - "src/main/kotlin/**/*Qseal*.kt"
+      - "src/main/kotlin/**/*Fingerprint*.kt"
+      - "src/main/kotlin/**/*Idempoten*.kt"
+      - "src/main/kotlin/**/*Posting*.kt"
+      - "src/main/kotlin/**/*Journal*.kt"
+      - "src/main/kotlin/**/*Settlement*.kt"
+      - "src/main/kotlin/**/*SchemeGateway*.kt"
+      - "src/main/kotlin/**/*SchemeAccepted*.kt"
+      - "src/main/kotlin/**/*TransactionServiceClient*.kt"
+      - "src/main/kotlin/**/*LedgerClient*.kt"
+      - "src/main/kotlin/**/*PaymentService*.kt"
+      - "src/main/kotlin/**/*PaymentConfirmation*.kt"
+      - "src/main/kotlin/**/scheme/**"
+      - "src/main/kotlin/com/openbank/cardprocessing/application/usecase/CardProcessingService.kt"
+      - "src/main/kotlin/com/openbank/cardprocessing/application/usecase/ClearingLedgerPoster.kt"
+      - "src/main/kotlin/com/openbank/cardprocessing/application/usecase/CardTokenService.kt"
+      - "src/main/kotlin/com/openbank/cardprocessing/application/usecase/CardDisputeService.kt"
+      - "src/main/kotlin/com/openbank/cardprocessing/domain/policy/AuthorizationLifecycle.kt"
+      - "src/main/kotlin/com/openbank/cardprocessing/infrastructure/client/CardIssuanceClient.kt"
+      - "src/main/kotlin/com/openbank/cardprocessing/infrastructure/client/FraudScoringAdapter.kt"
+      - "src/main/kotlin/com/openbank/cardprocessing/infrastructure/processor/SandboxAcquirerResource.kt"
+    pii:
+      - "src/main/kotlin/**/*Party*.kt"
+      - "src/main/kotlin/**/*Customer*.kt"
+      - "src/main/kotlin/**/*Kyc*.kt"
+      - "src/main/kotlin/**/*Address*.kt"
+      - "src/main/kotlin/**/*Contact*.kt"
+    cardholder:
+      - "src/main/kotlin/**/infrastructure/rest/**"
+      - "src/main/kotlin/**/processor/**"
+      - "src/main/kotlin/**/*Token*.kt"
   openbank-transaction-service:
     auth_crypto_payment:
       - "src/main/kotlin/**/ApprovalResource.kt"
@@ -5507,3 +5550,67 @@ outgoing_payment_rails_screening:
     - openbank-fx-service
     - openbank-swift-service
     - openbank-sdd-service
+
+repository_root_layout:
+  gate: repository-root-layout
+  enforced: block
+  ci_producer: .github/scripts/check-repository-root.py
+  files:
+    - .dockerignore
+    - .editorconfig
+    - .gitattributes
+    - .gitignore
+    - .gitleaks.toml
+    - .gitleaksignore
+    - .pre-commit-config.yaml
+    - .release-please-manifest.json
+    - .trivyignore
+    - AGENTS.md
+    - ARCHITECTURE.md
+    - CITATION.cff
+    - CLAUDE.md
+    - CODEOWNERS
+    - CODE_OF_CONDUCT.md
+    - CONTRIBUTING.md
+    - DEPLOYMENT.md
+    - GOVERNANCE.md
+    - LICENSE
+    - NOTICE
+    - README.md
+    - RELEASE_NOTES.md
+    - REUSE.toml
+    - SECURITY.md
+    - SPONSORS.md
+    - SUPPORT.md
+    - TRADEMARKS.md
+    - build.gradle.kts
+    - codecov.yml
+    - gradle.properties
+    - gradlew
+    - release-please-config.json
+    - settings.gradle.kts
+  directories:
+    - .clusterfuzzlite
+    - .devcontainer
+    - .github
+    - .security
+    - .semgrep
+    - LICENSES
+    - build-logic
+    - ci
+    - config
+    - docs
+    - e2e
+    - evals
+    - fuzz
+    - gradle
+    - integrations
+    - openbank-admin-ui
+    - openbank-api-gateway
+    - openbank-contracts
+    - openbank-developer-portal
+    - openbank-document-renderer
+    - openbank-infra
+    - pacts
+    - perf
+    - scripts

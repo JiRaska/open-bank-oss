@@ -260,7 +260,16 @@ openbao:
     - keycloak/kyb-service
     - keycloak/ledger-pension-co
     - keycloak/lending-service
+    - keycloak/mcp-authority-tls
+    - keycloak/mcp-read-client-truststore
+    - keycloak/mcp-balance-client-trust
+    - keycloak/mcp-balance-delegation-trust
+    - keycloak/mcp-bound-read-server-trust
+    - keycloak/mcp-read-issuer
+    - keycloak/mcp-read-nonce
+    - keycloak/mcp-read-proof
     - keycloak/mcp-service
+    - keycloak/mcp-service-customer-exchange
     - keycloak/party-service
     - keycloak/pension-fund-service
     - keycloak/pension-service
@@ -291,6 +300,11 @@ openbao:
       issue: 16667
       review_by: 2027-01-31
     - kind: openbao
+      names: [mcp-synthetic/runner]
+      reason: "The suspended runner needs the independently enrolled synthetic account, passkey and SCA fixture before enablement."
+      issue: 16617
+      review_by: 2027-02-22
+    - kind: openbao
       names: [fetch-broker/browser-run]
       reason: "optional JS renderer for the fetch broker (ADR-0387); without it the broker serves plain HTTP only and render: js hosts answer NOT_RENDERABLE"
       issue: 16754
@@ -303,10 +317,8 @@ openbao:
         - mcp-synthetic-sandbox/customer-edge-mcp-oidc-trust
         - mcp-synthetic-sandbox/mcp-customer-oidc-origins
         - mcp-synthetic-sandbox/mcp-customer-oidc-trust
-        - mcp-synthetic-sandbox/sandbox-keycloak-postgres-credentials
-        - mcp-synthetic-sandbox/sandbox-keycloak-postgres-trust
         - mcp-synthetic-sandbox/sandbox-keycloak-realm-import
-        - mcp-synthetic-sandbox/sandbox-keycloak-settings
+        - mcp-synthetic-sandbox/read-issuer-client-trust
       reason: "Site-owned private MCP sandbox bootstrap, discovery and trust inputs. The sandbox overlays are dormant until the owner provisions and verifies the exact synthetic inputs."
       issue: 16996
       review_by: 2027-01-31

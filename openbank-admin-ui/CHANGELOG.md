@@ -1,5 +1,128 @@
 # Changelog
 
+## [4.30.0](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v4.29.0...admin-ui-v4.30.0) (2026-12-01)
+
+
+### Features
+
+* **admin-ui:** show customer MCP delivery evidence across channel decisions ([#17685](https://github.com/JiRaska/open-bank-oss/issues/17685)) ([6169de1](https://github.com/JiRaska/open-bank-oss/commit/6169de1260bb08ceede2301010780461f87ab09f))
+* **admin-ui:** show the last scheduled customer MCP verification ([#17699](https://github.com/JiRaska/open-bank-oss/issues/17699)) ([0470581](https://github.com/JiRaska/open-bank-oss/commit/047058180bf7bd56e98db582ed04bc3f347b73f2))
+
+
+### Bug Fixes
+
+* **delegation-service,admin-ui:** identify assistant grants in customer lookup ([#17707](https://github.com/JiRaska/open-bank-oss/issues/17707)) ([6cecf9a](https://github.com/JiRaska/open-bank-oss/commit/6cecf9a45819647ba877d4621fb71e7a1d2b591f))
+
+## [4.29.0](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v4.28.4...admin-ui-v4.29.0) (2026-12-01)
+
+
+### Features
+
+* **admin-ui:** show live customer MCP traffic by source ([#17696](https://github.com/JiRaska/open-bank-oss/issues/17696)) ([7252d81](https://github.com/JiRaska/open-bank-oss/commit/7252d817ff76f8c34bcff5118610b8a696e6f9b4))
+* **delegation-service,admin-ui:** report active customer MCP grants and clients ([#17690](https://github.com/JiRaska/open-bank-oss/issues/17690)) ([9353bdc](https://github.com/JiRaska/open-bank-oss/commit/9353bdc46151d2a0eed89f0eb98c2eefd3771743))
+
+## [4.28.4](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v4.28.3...admin-ui-v4.28.4) (2026-11-30)
+
+
+### Bug Fixes
+
+* **admin-ui:** clarify customer MCP operations and measurements ([#17646](https://github.com/JiRaska/open-bank-oss/issues/17646)) ([5d6872f](https://github.com/JiRaska/open-bank-oss/commit/5d6872fe85552cf055d0b6ef48637627c1700207))
+
+## [4.28.3](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v4.28.2...admin-ui-v4.28.3) (2026-11-29)
+
+
+### Bug Fixes
+
+* **flaky-test-hunter:** retire qualification write target ([#17581](https://github.com/JiRaska/open-bank-oss/issues/17581)) ([ea77bc4](https://github.com/JiRaska/open-bank-oss/commit/ea77bc4e875a2d4bb333eb990ae01919dd535249))
+
+
+### Performance
+
+* **admin-ui:** parallelize test evidence runtime reads ([#17578](https://github.com/JiRaska/open-bank-oss/issues/17578)) ([d6042a3](https://github.com/JiRaska/open-bank-oss/commit/d6042a322133c2dea3e200039316b33df49ece4f))
+
+## [4.28.2](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v4.28.1...admin-ui-v4.28.2) (2026-11-29)
+
+
+### Bug Fixes
+
+* **flaky-test-hunter:** persist AI audit through outbox ([#17509](https://github.com/JiRaska/open-bank-oss/issues/17509)) ([07edc1c](https://github.com/JiRaska/open-bank-oss/commit/07edc1c552d49b4e13b26b991728ee20be1be8a2))
+
+## [4.28.1](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v4.28.0...admin-ui-v4.28.1) (2026-11-27)
+
+
+### Bug Fixes
+
+* **admin-ui:** link the MCP explainer to channel observability ([#17318](https://github.com/JiRaska/open-bank-oss/issues/17318)) ([45d31db](https://github.com/JiRaska/open-bank-oss/commit/45d31db573e7f344489537a8364f1b128a0e1b47)), closes [#16606](https://github.com/JiRaska/open-bank-oss/issues/16606)
+
+## [4.28.0](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v4.27.0...admin-ui-v4.28.0) (2026-11-27)
+
+
+### Features
+
+* **mcp:** configure the shared sandbox passkey age ([#17407](https://github.com/JiRaska/open-bank-oss/issues/17407)) ([647fa7e](https://github.com/JiRaska/open-bank-oss/commit/647fa7ea3ead2bca6752474c5b4376c73d670084))
+
+## [4.27.0](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v4.26.5...admin-ui-v4.27.0) (2026-11-27)
+
+
+### Features
+
+* **mcp:** manage sandbox passkey age in Admin UI ([#17396](https://github.com/JiRaska/open-bank-oss/issues/17396)) ([9e9f101](https://github.com/JiRaska/open-bank-oss/commit/9e9f101371d086dda011ed3040418a8ac6af22f5))
+
+## [4.26.5](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v4.26.4...admin-ui-v4.26.5) (2026-11-25)
+
+
+### Bug Fixes
+
+* **infra:** trust the MCP client CA in Keycloak OAuth ([#17309](https://github.com/JiRaska/open-bank-oss/issues/17309)) ([0a8fbfd](https://github.com/JiRaska/open-bank-oss/commit/0a8fbfd883ae4661376161cdf7e68c5f2dd1801a))
+
+## [4.26.4](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v4.26.3...admin-ui-v4.26.4) (2026-11-25)
+
+
+### Bug Fixes
+
+* **infra:** connect the shared MCP issuer to Delegation TLS ([#17300](https://github.com/JiRaska/open-bank-oss/issues/17300)) ([beeba0d](https://github.com/JiRaska/open-bank-oss/commit/beeba0d05544445ef810cc8695af90ea27132e73))
+* **infra:** wire shared MCP balance TLS material ([#17302](https://github.com/JiRaska/open-bank-oss/issues/17302)) ([6e2edd8](https://github.com/JiRaska/open-bank-oss/commit/6e2edd8bf142f394b8e9ed1eac1caefaca58d95e))
+
+## [4.26.3](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v4.26.2...admin-ui-v4.26.3) (2026-11-25)
+
+
+### Bug Fixes
+
+* **infra:** wire private MCP authorization transport in Delegation ([#17297](https://github.com/JiRaska/open-bank-oss/issues/17297)) ([b2934f3](https://github.com/JiRaska/open-bank-oss/commit/b2934f3dabd0399f83aad8a21d4ba1e92ad8b571))
+
+## [4.26.2](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v4.26.1...admin-ui-v4.26.2) (2026-11-25)
+
+
+### Bug Fixes
+
+* **infra:** stage shared MCP issuer mTLS listener ([#17288](https://github.com/JiRaska/open-bank-oss/issues/17288)) ([fa4c587](https://github.com/JiRaska/open-bank-oss/commit/fa4c5874b9891e05a131ec029a2e766677173b18))
+
+## [4.26.1](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v4.26.0...admin-ui-v4.26.1) (2026-11-25)
+
+
+### Bug Fixes
+
+* **infra:** wire shared sandbox MCP customer dependencies ([#17271](https://github.com/JiRaska/open-bank-oss/issues/17271)) ([9fdee4e](https://github.com/JiRaska/open-bank-oss/commit/9fdee4ea0b0f96e55cd519e77e8abc2fa9494e56))
+
+## [4.26.0](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v4.25.0...admin-ui-v4.26.0) (2026-11-25)
+
+
+### Features
+
+* **infra:** compose isolated MCP sandbox Keycloak runtime ([#17262](https://github.com/JiRaska/open-bank-oss/issues/17262)) ([1e7a246](https://github.com/JiRaska/open-bank-oss/commit/1e7a2463d1e90e46bdfec83ce706d2d07c87d192))
+
+## [4.25.0](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v4.24.0...admin-ui-v4.25.0) (2026-11-24)
+
+
+### Features
+
+* **infra:** stage synthetic MCP sandbox workloads ([#17251](https://github.com/JiRaska/open-bank-oss/issues/17251)) ([1253c2e](https://github.com/JiRaska/open-bank-oss/commit/1253c2ea151d44c6c171ad6794e3d8270c9cf3ab))
+
+
+### Bug Fixes
+
+* **admin-ui:** describe hosted MCP approval and balance flow ([#17256](https://github.com/JiRaska/open-bank-oss/issues/17256)) ([95759c6](https://github.com/JiRaska/open-bank-oss/commit/95759c6ce05070e780c3f8485b83f7bfb2bf7f17))
+
 ## [4.24.0](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v4.23.2...admin-ui-v4.24.0) (2026-11-24)
 
 

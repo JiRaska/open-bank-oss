@@ -4,6 +4,7 @@
 
 package com.openbank.notification.infrastructure.rest
 
+import com.openbank.notification.domain.model.NotificationTemplate
 import com.openbank.notification.infrastructure.persistence.entity.NotificationEntity
 import com.openbank.notification.infrastructure.persistence.repository.NotificationRepository
 import io.mockk.coEvery
@@ -12,6 +13,7 @@ import io.mockk.mockk
 import jakarta.ws.rs.core.Response
 import kotlinx.coroutines.runBlocking
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Test
 import java.time.Instant
 import java.util.UUID
@@ -72,5 +74,52 @@ class NotificationResourceReadTest {
         val response = resource.getOwnNotification(UUID.randomUUID(), partyId = null)
 
         assertEquals(Response.Status.BAD_REQUEST.statusCode, response.status)
+    }
+
+    @Test
+    fun `party list exposes a linked draft target without exposing unrelated correlations`(): Unit = runBlocking {
+        val partyId = UUID.randomUUID()
+        val proposalId = UUID.randomUUID()
+        val draft = entity(UUID.randomUUID(), partyId).apply {
+            template = NotificationTemplate.MCP_PAYMENT_DRAFT.name
+            correlationId = proposalId
+        }
+        val unrelated = entity(UUID.randomUUID(), partyId).apply { correlationId = UUID.randomUUID() }
+        val legacyDraft = entity(UUID.randomUUID(), partyId).apply {
+            template = NotificationTemplate.MCP_PAYMENT_DRAFT.name
+        }
+        val rows = listOf(draft, unrelated, legacyDraft)
+        coEvery { repo.pageByParty(partyId, 0, 20) } returns Triple(rows, 3L, 3L)
+        coEvery { repo.pageAll(0, 20) } returns (rows to 3L)
+
+        val scoped = items(resource.listNotifications(0, 20, partyId))
+        assertEquals(proposalId, scoped.first()["proposalId"])
+        scoped.drop(1).forEach { assertFalse(it.containsKey("proposalId")) }
+        items(resource.listNotifications(0, 20, null)).forEach { assertFalse(it.containsKey("proposalId")) }
+    }
+
+    @Test
+    fun `party detail includes exactly the correlated draft target`(): Unit = runBlocking {
+        val id = UUID.randomUUID()
+        val partyId = UUID.randomUUID()
+        val proposalId = UUID.randomUUID()
+        val draft = entity(id, partyId).apply {
+            template = NotificationTemplate.MCP_PAYMENT_DRAFT.name
+            correlationId = proposalId
+        }
+        coEvery { repo.findByIdAndParty(id, partyId) } returns draft
+        coEvery { repo.findById(id) } returns draft
+
+        val scoped = resource.getOwnNotification(id, partyId).entity as Map<*, *>
+        val unscoped = resource.getNotification(id).entity as Map<*, *>
+        assertEquals(id, scoped["id"])
+        assertEquals(proposalId, scoped["proposalId"])
+        assertFalse(scoped.containsKey("correlationId"))
+        assertFalse(unscoped.containsKey("proposalId"))
+    }
+
+    private fun items(response: Response): List<Map<*, *>> {
+        assertEquals(Response.Status.OK.statusCode, response.status)
+        return ((response.entity as Map<*, *>)["items"] as List<*>).map { it as Map<*, *> }
     }
 }
