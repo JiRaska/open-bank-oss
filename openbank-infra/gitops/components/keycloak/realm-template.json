@@ -14,6 +14,7 @@
   },
   "enabled": true,
   "sslRequired": "external",
+  "defaultSignatureAlgorithm": "ES256",
   "registrationAllowed": false,
   "loginWithEmailAllowed": true,
   "duplicateEmailsAllowed": false,
@@ -1922,6 +1923,7 @@
     },
     {
       "clientId": "openbank-glitchtip",
+      "attributes": {"id.token.signed.response.alg": "RS256"},
       "fullScopeAllowed": false,
       "name": "GlitchTip (mobile crash sink SSO)",
       "enabled": true,
@@ -1978,6 +1980,7 @@
     },
     {
       "clientId": "goalert",
+      "attributes": {"id.token.signed.response.alg": "RS256"},
       "fullScopeAllowed": false,
       "name": "GoAlert (SSO)",
       "enabled": true,
@@ -2038,7 +2041,7 @@
       "redirectUris": ["http://localhost:8200/ui/vault/auth/oidc/oidc/callback", "http://localhost:8250/oidc/callback"],
       "webOrigins": ["http://localhost:8200"],
       "defaultClientScopes": ["profile", "email", "roles", "acr"],
-      "attributes": { "minimum.acr.value": "mfa" },
+      "attributes": { "minimum.acr.value": "mfa", "id.token.signed.response.alg": "RS256" },
       "authenticationFlowBindingOverrides": { "browser": "d735dbf2-1d7b-4ee2-8374-d682069e994a" }
     }
   ],
@@ -2690,6 +2693,44 @@
     }
   ],
   "components": {
+    "org.keycloak.keys.KeyProvider": [
+      {
+        "name": "ecdsa-p256-token-signing",
+        "providerId": "ecdsa-generated",
+        "subComponents": {},
+        "config": {
+          "priority": ["200"],
+          "enabled": ["true"],
+          "active": ["true"],
+          "ecdsaEllipticCurveKey": ["P-256"],
+          "ecGenerateCertificate": ["true"]
+        }
+      },
+      {
+        "name": "rsa-generated",
+        "providerId": "rsa-generated",
+        "subComponents": {},
+        "config": {"priority": ["100"], "keySize": ["2048"], "algorithm": ["RS256"]}
+      },
+      {
+        "name": "rsa-enc-generated",
+        "providerId": "rsa-enc-generated",
+        "subComponents": {},
+        "config": {"priority": ["100"], "keySize": ["2048"], "algorithm": ["RSA-OAEP"]}
+      },
+      {
+        "name": "hmac-generated-hs512",
+        "providerId": "hmac-generated",
+        "subComponents": {},
+        "config": {"priority": ["100"], "algorithm": ["HS512"]}
+      },
+      {
+        "name": "aes-generated",
+        "providerId": "aes-generated",
+        "subComponents": {},
+        "config": {"priority": ["100"]}
+      }
+    ],
     "org.keycloak.userprofile.UserProfileProvider": [
       {
         "providerId": "declarative-user-profile",

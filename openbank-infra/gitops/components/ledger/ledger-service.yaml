@@ -145,6 +145,8 @@ spec:
             # tokens validate here without the edge cert.
             - name: QUARKUS_OIDC_AUTH_SERVER_URL
               value: http://keycloak.iam.svc:8080/realms/openbank
+            - name: QUARKUS_OIDC_TOKEN_SIGNATURE_ALGORITHM
+              value: ES256
             - name: FX_SERVICE_URL
               value: http://fx-service.fx.svc:8119
             - name: OIDC_CLIENT_SECRET

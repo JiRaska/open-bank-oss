@@ -17,7 +17,12 @@ import kotlinx.coroutines.withContext
 import org.jose4j.jwa.AlgorithmConstraints
 import org.jose4j.jws.JsonWebSignature
 import java.nio.charset.StandardCharsets.UTF_8
+import java.security.AlgorithmParameters
+import java.security.PublicKey
+import java.security.interfaces.ECPublicKey
 import java.security.interfaces.RSAPublicKey
+import java.security.spec.ECGenParameterSpec
+import java.security.spec.ECParameterSpec
 import java.time.Clock
 import java.time.Instant
 import java.util.UUID
@@ -45,17 +50,23 @@ internal data class HostedConsentWindow(val activatedAt: Instant, val expiresAt:
     }
 }
 
-/** Customer realm signing keys are explicitly pinned by the deployment. */
+/**
+ * Customer realm signing keys are explicitly pinned by the deployment. Each pin fixes its own
+ * algorithm: an RSA pin (>= 2048 bits) verifies RS256 only, an EC P-256 pin verifies ES256 only,
+ * so a token can never pick its algorithm against a key of another type.
+ */
 internal class HostedBankJwtVerifier(
     private val mapper: ObjectMapper,
-    keyPins: Map<String, RSAPublicKey>,
+    keyPins: Map<String, PublicKey>,
     private val clock: Clock,
 ) {
-    private val pins = keyPins.toMap()
+    private val pins: Map<String, Pin> = keyPins.mapValues { (_, key) -> pin(key) }
 
     init {
-        require(pins.isNotEmpty() && pins.values.all { it.modulus.bitLength() >= MIN_RSA_BITS })
+        require(pins.isNotEmpty())
     }
+
+    private class Pin(val key: PublicKey, val algorithm: String)
 
     class OwnedTokens(
         val key: GrantKey,
@@ -131,9 +142,10 @@ internal class HostedBankJwtVerifier(
     ): JsonNode {
         check(token.length in 1..MAX_TOKEN_CHARS)
         val jws = JsonWebSignature().apply {
-            setAlgorithmConstraints(AlgorithmConstraints(AlgorithmConstraints.ConstraintType.PERMIT, "RS256"))
             compactSerialization = token
-            key = checkNotNull(pins[keyIdHeaderValue])
+            val pin = checkNotNull(pins[keyIdHeaderValue])
+            setAlgorithmConstraints(AlgorithmConstraints(AlgorithmConstraints.ConstraintType.PERMIT, pin.algorithm))
+            key = pin.key
         }
         check(jws.verifySignature())
         val claims = mapper.readTree(jws.payload)
@@ -158,7 +170,30 @@ internal class HostedBankJwtVerifier(
 
     private fun uuid(value: String?): UUID = UUID.fromString(value).also { check(it.toString() == value) }
 
-    private companion object {
+    internal companion object {
+        private val P256: ECParameterSpec = AlgorithmParameters.getInstance("EC")
+            .apply { init(ECGenParameterSpec("secp256r1")) }
+            .getParameterSpec(ECParameterSpec::class.java)
+
+        fun isP256(key: ECPublicKey): Boolean = key.params.let {
+            it.curve == P256.curve &&
+                it.generator == P256.generator &&
+                it.order == P256.order &&
+                it.cofactor == P256.cofactor
+        }
+
+        private fun pin(key: PublicKey): Pin = when (key) {
+            is RSAPublicKey -> {
+                require(key.modulus.bitLength() >= MIN_RSA_BITS) { "RSA bank signing pin is too short" }
+                Pin(key, "RS256")
+            }
+            is ECPublicKey -> {
+                require(isP256(key)) { "EC bank signing pin must be P-256" }
+                Pin(key, "ES256")
+            }
+            else -> throw IllegalArgumentException("Unsupported bank signing pin type")
+        }
+
         const val ISSUER = "https://kc.open-bank.tech/realms/openbank-customers"
         const val AUDIENCE = "openbank-mcp-service"
         const val MIN_RSA_BITS = 2048
