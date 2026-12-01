@@ -10,6 +10,9 @@
 'use client'
 
 import { StatusBadge } from '@/components/ui'
+import { EntityChip } from '@/components/entities/EntityChip'
+import { HumanReference } from '@/components/ui/HumanReference'
+import { useLanguage } from '@/lib/i18n/LanguageContext'
 
 /** Mirrors delegation-service's DelegationResponse (rest/dto/DelegationDtos.kt). */
 export type Money = { amount: number; currency: string }
@@ -18,6 +21,8 @@ export type Grant = {
   id: string
   grantorPartyId: string
   granteePartyId: string
+  granteeType?: 'PARTY' | 'MCP_CLIENT'
+  granteeClientId?: string | null
   /**
    * Counterparty display names snapshotted onto the grant at offer time (issue #3604). Null on
    * grants offered before delegation-service carried the field, which is why every render goes
@@ -47,6 +52,19 @@ export function grantCounterparty(grant: Grant, direction: 'granted' | 'received
   return direction === 'granted'
     ? { id: grant.granteePartyId, name: counterpartyLabel(grant.granteeName) }
     : { id: grant.grantorPartyId, name: counterpartyLabel(grant.grantorName) }
+}
+
+export function GrantCounterparty({ grant, direction }: { grant: Grant; direction: 'granted' | 'received' }) {
+  const { t } = useLanguage()
+  if (direction === 'granted' && grant.granteeType === 'MCP_CLIENT') {
+    const label = t('AI asistent', 'AI assistant')
+    return grant.granteeClientId
+      ? <HumanReference label={label} reference={grant.granteeClientId}
+        copyLabel={t('Kopírovat identifikátor klienta', 'Copy client identifier')} />
+      : <span>{label}</span>
+  }
+  const party = grantCounterparty(grant, direction)
+  return <EntityChip type="party" id={party.id} label={party.name} />
 }
 
 /**

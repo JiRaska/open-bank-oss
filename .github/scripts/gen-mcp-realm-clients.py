@@ -81,6 +81,7 @@ DPOP_EXECUTORS = [
 ]
 EXCHANGE_ATTR = "openbank.mcp.exchange"  # marks the ADR-0383 D4 exchange entries this script owns
 EXCHANGE_MAX_LIFESPAN_S = 60  # ADR-0383 D4: exchanged downstream tokens live at most 60 s
+MAX_REGISTERED_CLIENTS = 25  # ADR-0384 D1: bound the per-client metric dimension
 
 ACCESS_TOKEN_LIFESPAN_S = 300  # ADR-0385 D1: access tokens live at most 5 minutes
 
@@ -413,6 +414,8 @@ class OwnedPrefix:
 
 
 def render(template: dict, decl: dict, base: Path) -> dict:
+    if len(decl["clients"]) > MAX_REGISTERED_CLIENTS:
+        raise SystemExit(f"ADR-0384 D1 permits at most {MAX_REGISTERED_CLIENTS} registered customer MCP clients")
     out = copy.deepcopy(template)
     wanted = [build_client(decl, c, base) for c in decl["clients"]]
     ex_clients, ex_scopes = build_exchange(decl) if decl.get("exchange") else ([], [])

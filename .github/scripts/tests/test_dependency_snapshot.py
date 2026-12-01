@@ -209,10 +209,13 @@ class RunnerTests(unittest.TestCase):
                         [':OpenBankResolveDependencyGraph',
                          *(f':openbank-test-{i}:OpenBankResolveDependencyGraph' for i in range(17))],
                     )
-                    self.assertEqual(timeouts, [240, 10] if case == 'budget-truncated' else [240, 180])
+                    self.assertEqual(timeouts, [600, 10] if case == 'budget-truncated' else [600, 300])
                     self.assertTrue((output / 'merged.json').is_file())
                     self.assertTrue(all('--continue' not in cmd for cmd in calls))
                     self.assertTrue(all('--stacktrace' in cmd for cmd in calls))
+                    # Jandex 2.3.0 shares an unsynchronized Banner project list across
+                    # projects; parallel application has failed twice on main.
+                    self.assertTrue(all('--max-workers=1' in cmd for cmd in calls))
                     self.assertTrue(all('--configure-on-demand' in cmd for cmd in calls))
                     self.assertTrue(all('--no-configure-on-demand' not in cmd for cmd in calls))
                 else:
@@ -227,7 +230,7 @@ class RunnerTests(unittest.TestCase):
                         self.assertEqual(len(calls), 1, 'reject the first bad shard before resolving the fleet')
                     if case == 'budget-expired':
                         self.assertEqual(len(calls), 1)
-                        self.assertEqual(timeouts, [240])
+                        self.assertEqual(timeouts, [600])
 
     def test_real_failed_process_is_not_accepted(self):
         with tempfile.TemporaryDirectory() as directory:
