@@ -71,6 +71,11 @@ dependencies {
         "io.quarkus:quarkus-hibernate-reactive-panache-kotlin:${libs.versions.quarkus.asProvider().get()}",
     )
     compileOnly("io.quarkus:quarkus-scheduler:${libs.versions.quarkus.asProvider().get()}")
+    // ShutdownQuiescer (lifecycle/): pauses incoming channels at ShutdownEvent. compileOnly and only
+    // linked after a class-presence probe, so services without messaging never load these types.
+    // Versions = what quarkus-bom 3.40.1.2 manages (already in verification-metadata.xml).
+    compileOnly("io.smallrye.reactive:smallrye-reactive-messaging-api:4.37.0")
+    compileOnly("io.smallrye.reactive:smallrye-reactive-messaging-kafka:4.37.0")
     compileOnly("org.eclipse.microprofile.fault-tolerance:microprofile-fault-tolerance-api:4.1.1")
     // 1.14.5 -> 1.17.0: GHSA-g3pr-3p32-fp23 / CVE-2026-40984 (HIGH, DoS in Micrometer's HTTP
     // server instrumentations). The 1.14.x line has NO fix (advisory's first_patched_version
@@ -166,6 +171,8 @@ dependencies {
     testImplementation("com.fasterxml.jackson.module:jackson-module-kotlin:2.22.1")
     testImplementation("io.quarkus:quarkus-jackson:${libs.versions.quarkus.asProvider().get()}")
     testImplementation("io.opentelemetry:opentelemetry-api:1.62.0")
+    // ShutdownQuiescerTest constructs the real scheduler event types the observer matches by name.
+    testImplementation("io.quarkus:quarkus-scheduler-api:${libs.versions.quarkus.asProvider().get()}")
     testImplementation("io.smallrye.reactive:mutiny-kotlin:3.1.1")
     // HashLinkedOutboxAuditEventPublisherTest asserts the @IfBuildProperty opt-in gate by reflection
     // (ADR-0323), so the annotation class must be on the test classpath; compileOnly above.

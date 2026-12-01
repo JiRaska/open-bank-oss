@@ -1,0 +1,62 @@
+# Shutdown quiesce (`ShutdownQuiescer`)
+
+`openbank-libs-runtime` ships `com.openbank.libs.lifecycle.ShutdownQuiescer`, active in every
+service. At `ShutdownEvent` it stops admitting new background work and drains what is running
+**before** the datasources close.
+
+## Why
+
+Quarkus (3.40) stops in this order:
+
+1. graceful `ShutdownListener` phase — readiness goes DOWN if `quarkus.shutdown.delay-enabled`,
+   and logging switches into the mode that suffixes every ERROR with
+   `[Error Occurred After Shutdown]` (`LogCleanupFilter`, `LoggingSetupRecorder$ShutdownNotifier`);
+2. `ShutdownEvent` observers (ordered by `@Priority`, lowest first);
+3. container destruction — `@BeforeDestroyed(ApplicationScoped)` (SmallRye Kafka's connector
+   `terminate`, priority 50, which runs the channel's `graceful-shutdown`), then the beans in no
+   defined order: the scheduler's `@PreDestroy stop()`, the Hibernate Reactive session factory, the
+   reactive and Agroal pools.
+
+Nothing paused the scheduler before step 3, so an interval trigger firing during it ran an outbox
+claim or a backlog-gauge refresh against a closed pool (`HR000092`,
+`UnknownServiceException ... ReactiveConnectionPool`). Over 72 h (2026-11-28..12-01), 301 of 322 fleet ERRORs
+carrying the shutdown suffix were logged by the scheduler's `StatusEmitterInvoker` for an
+`IntervalTrigger`; of the other 21, 9 were Hibernate Reactive connection errors, 5 gauge refreshes
+(also scheduler- or Micrometer-driven), 3 SmallRye messaging and 4 JGroups (cache cluster leave).
+
+## What it does
+
+At `ShutdownEvent`, priority `-100000` (before every default-priority observer):
+
+1. `Scheduler.pause()` — no trigger fires afterwards; running executions continue;
+2. pauses incoming messaging: channels declared `pausable=true` via `ChannelRegistry.getPausable`,
+   and every Kafka consumer via `KafkaClientService` (best effort — SmallRye's
+   `pause-if-no-requests` loop can resume a non-pausable channel once its queue drains);
+3. waits up to `openbank.shutdown.quiesce.timeout` for running scheduled executions, counted from
+   the scheduler's own `StartedExecution` / `SuccessfulExecution` / `FailedExecution` events.
+
+Records already handed to a consumer are completed by SmallRye's `graceful-shutdown` in step 3 of
+the Quarkus order above, which still precedes the pools' destruction.
+
+Services without `quarkus-scheduler` or `quarkus-messaging` are unaffected: those types are touched
+only after a class-presence probe.
+
+## Configuration
+
+| Key | Default | Meaning |
+|---|---|---|
+| `openbank.shutdown.quiesce.enabled` | `true` | Off switch. |
+| `openbank.shutdown.quiesce.timeout` | `PT10S` | Upper bound of the drain wait. Keep well inside the pod's `terminationGracePeriodSeconds` (Kubernetes default 30 s). |
+
+## Health
+
+Health checks are not touched. Liveness stays UP during the wait (the HTTP server closes after
+`ShutdownEvent` observers return); readiness is governed by Quarkus' own shutdown delay.
+
+## Limits
+
+- A scheduled execution still running when the timeout elapses is not cancelled; shutdown proceeds
+  and that execution can still fail against a closed pool (logged as a WARN by the quiescer first).
+- Work started outside the scheduler and messaging (e.g. a fire-and-forget coroutine) is not seen.
+- A database outage unrelated to shutdown is out of scope; transient-failure handling in consumers
+  is still required for that.
