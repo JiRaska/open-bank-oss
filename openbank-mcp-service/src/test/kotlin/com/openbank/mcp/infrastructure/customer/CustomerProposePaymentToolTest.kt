@@ -14,8 +14,10 @@ import com.openbank.mcp.application.McpUntrustedData
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
+import jakarta.ws.rs.NotFoundException
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
+import java.time.OffsetDateTime
 import java.util.UUID
 
 /**
@@ -71,6 +73,82 @@ class CustomerProposePaymentToolTest {
     ) = tools.call(CustomerReadTools.PROPOSE_PAYMENT, arguments, who, grants)
 
     private fun pending() = McpProposalReceipt(UUID.randomUUID(), "PENDING", false, "2026-11-20T10:00:00Z", "s")
+
+    private val statusReader: HostedPaymentProposalStatusReader = mockk()
+    private val statusTools = CustomerReadTools(
+        pdp,
+        exchange,
+        downstream,
+        McpPiiMasker(mapper),
+        mapper,
+        CustomerPaymentProposer(store, mapper),
+        boundBalance = null,
+        boundProposalEnabled = true,
+        proposalStatus = statusReader,
+    )
+    private val hostedKey = GrantKey(key.partyId, "mcp-bank-hosted-chatgpt", null, UUID.randomUUID())
+    private val hostedCaller = caller.copy(clientId = hostedKey.clientId, grantKey = hostedKey, sessionId = null)
+    private val proposalId = UUID.randomUUID()
+    private val statusArgs = mapper.createObjectNode().put("proposalId", proposalId.toString())
+    private val statusTool = CustomerReadTools.GET_PAYMENT_PROPOSAL_STATUS
+
+    @Test
+    fun `status is only listed and callable for a hosted connection with a proposal grant`() {
+        val propose = listOf(grant(CustomerCapabilities.PROPOSE_PAYMENT))
+        val readOnly = listOf(grant(CustomerCapabilities.READ_BALANCES))
+        assertThat(statusTools.list(propose, connectionBound = true, hosted = true).map { it.name })
+            .contains(statusTool)
+        assertThat(statusTools.list(propose, connectionBound = true).map { it.name }).doesNotContain(statusTool)
+        assertThat(statusTools.list(readOnly, connectionBound = true, hosted = true).map { it.name })
+            .doesNotContain(statusTool)
+        assertThat(statusTools.call(statusTool, statusArgs, caller, propose))
+            .isInstanceOf(CustomerReadTools.Outcome.Refused::class.java)
+        assertThat(statusTools.call(statusTool, statusArgs, hostedCaller, readOnly))
+            .isInstanceOf(CustomerReadTools.Outcome.Refused::class.java)
+        val injectedParty = statusArgs.deepCopy().put("partyId", UUID.randomUUID().toString())
+        assertThat(statusTools.call(statusTool, injectedParty, hostedCaller, propose))
+            .isInstanceOf(CustomerReadTools.Outcome.Refused::class.java)
+        verify(exactly = 0) { statusReader.get(any(), any()) }
+        assertThat(queries).isEmpty()
+    }
+
+    @Test
+    fun `status reads only through the verified grant key and reports the bank state`() {
+        val expiry = OffsetDateTime.parse("2026-11-20T10:00:00Z")
+        every { statusReader.get(proposalId, hostedKey) } returns
+            McpProposalStatus(proposalId, "EXECUTION_FAILED", expiry)
+        val result = statusTools.call(
+            statusTool,
+            statusArgs,
+            hostedCaller,
+            listOf(grant(CustomerCapabilities.PROPOSE_PAYMENT)),
+        ) as CustomerReadTools.Outcome.Allowed
+        assertThat(result.result.content.single().text).contains("EXECUTION_FAILED", proposalId.toString())
+        assertThat(queries.single().action).isEqualTo("query.payment_proposal.readonly")
+        verify(exactly = 0) { store.createHosted(any(), any()) }
+    }
+
+    @Test
+    fun `missing proposal status is refused and upstream cannot substitute another proposal id`() {
+        val grants = listOf(grant(CustomerCapabilities.PROPOSE_PAYMENT))
+        every { statusReader.get(proposalId, hostedKey) } throws NotFoundException()
+        val missing = statusTools.call(
+            statusTool,
+            statusArgs,
+            hostedCaller,
+            grants,
+        ) as CustomerReadTools.Outcome.Refused
+        assertThat(missing.unavailable).isFalse()
+        every { statusReader.get(proposalId, hostedKey) } returns
+            McpProposalStatus(UUID.randomUUID(), "EXECUTED", OffsetDateTime.parse("2026-11-20T10:00:00Z"))
+        val wrongId = statusTools.call(
+            statusTool,
+            statusArgs,
+            hostedCaller,
+            grants,
+        ) as CustomerReadTools.Outcome.Refused
+        assertThat(wrongId.unavailable).isTrue()
+    }
 
     @Test
     fun `offered only to a grant that carries the propose capability`() {
@@ -200,6 +278,7 @@ class CustomerProposePaymentToolTest {
         assertThat(out.capability).isEqualTo(CustomerCapabilities.PROPOSE_PAYMENT)
         assertThat(text).startsWith(McpUntrustedData.wrap("").substringBefore("\n"))
         assertThat(text).contains("PENDING").contains("****5399").doesNotContain("CZ6508000000192000145399")
+        assertThat(text).contains("with strong customer authentication before it expires.")
         verify(exactly = 0) { exchange.exchange(any(), any(), any()) }
     }
 

@@ -13,8 +13,8 @@ import java.text.Normalizer
 /**
  * ADR-0383 D7 free-text sanitisation of MCP tool results (#16620).
  *
- * Applied at the same single seam as [McpPiiMasker] and [McpUntrustedData] (`McpToolRegistry.call`),
- * after masking and before wrapping. Masking redacts free text wholesale only where the FIELD NAME
+ * Applied to staff tool results and customer downstream reads after [McpPiiMasker] and before
+ * [McpUntrustedData] wraps the JSON. Masking redacts free text wholesale only where the FIELD NAME
  * says it is a name or narrative; a payment reference, a statement `detail`, a merchant category or
  * a statement label is passed through by the masker and is just as attacker-influenceable.
  *

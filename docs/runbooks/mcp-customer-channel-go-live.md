@@ -1,14 +1,18 @@
 # Customer MCP channel — go-live (ADR-0383 / ADR-0384 / ADR-0385)
 
-Tracking: #16590 (delivery), #16605 (observability), #16847 (route prerequisites).
+Delivery evidence is tracked under #16617 (customer journeys), #16614 (hosted clients) and
+#16605 (observability). The route prerequisites were tracked under #16847.
 Alerts and their responses: [`mcp-customer-channel.md`](mcp-customer-channel.md).
 Service runbook: [`svc-mcp.md`](svc-mcp.md).
 
-The route to `openbank-mcp-service` for customers lives in
-`openbank-infra/gitops/components/mcp-customer-route/` and is **off by construction**: no ArgoCD
-Application points at that directory, and the Gateway declares no `https-mcp` listener, so the
-route can never be Accepted. Nothing in this runbook is done by merging a PR that only edits that
-directory. Each step below is its own PR, merged and synced before the next one starts.
+The shared sandbox declares the [customer route application](../../openbank-infra/gitops/apps/mcp-customer-route.yaml),
+the [Gateway listener](../../openbank-infra/gitops/components/envoy-gateway/gateway.yaml)
+and the [customer and hosted routes](../../openbank-infra/gitops/components/mcp-customer-route/httproute.yaml).
+For the existing shared deployment, verify the synced revision, route conditions and
+external checks in step 6. Run the [isolated synthetic journey](mcp-synthetic-sandbox.md#add-and-verify-the-synthetic-journey)
+against its own private entry point. Record these results separately from each hosted
+assistant's approval and balance check. Use the ordered changes in section 1 when opening
+a new environment. The checkboxes below are qualification criteria for the target environment.
 
 ## 0. Preconditions — every box, or stop
 
@@ -51,11 +55,10 @@ the sandbox. Check each against the code, not against this list.
 - [ ] One bounded tool-call event per call from mcp-service, separate from the audit trail.
 - [ ] Proposal funnel events and metrics (created / approved / rejected / expired, time to decision).
 - [ ] Active-connection and connected-client gauges from a delegation-service projection.
-- [ ] SLOs as code for availability and p95 per read tool.
-- [ ] Alerts: proposal-rejection ratio and zero-traffic liveness, next to the three on main
-      (`prometheus-rules-mcp-customer.yaml`).
-- [ ] Admin page: per-client kill switch, connection search and revoke (today the page says these
-      are not built: `openbank-admin-ui/src/app/delegations/mcp-channel/page.tsx`).
+- [ ] Verify the deployed availability and latency SLOs and p95 for each read tool.
+- [ ] Verify the proposal-rejection and zero-traffic alerts as well as the DPoP, replay-store
+      and client-error alerts against the target deployment.
+- [ ] Exercise the per-client kill switch, connection search and revoke from Admin UI.
 - [ ] Warehouse silver and gold marts for connections, tool calls and proposals, party pseudonymised.
 - [ ] Fraud-service signals for the channel, in shadow.
 - [ ] A synthetic customer (ADR-0252) driving the channel appears in every view above.
@@ -63,9 +66,8 @@ the sandbox. Check each against the code, not against this list.
 ### Availability
 
 - [ ] `mcp-service` survives losing a pod: >= 2 replicas, a PodDisruptionBudget and a hostname
-      spread. Today it is single-replica by constraint (per-pod in-memory state), and the three
-      `public-workload-ha` findings for it are baselined in `.github/public-workload-ha-baseline.txt`
-      only because the route is off. Delete those three lines in the same PR that fixes them.
+      spread. Check the deployed workload against the `public-workload-ha` findings in
+      `.github/public-workload-ha-baseline.txt` and remove each exception when it is resolved.
 
 ## Open decision — who can mint the pinned client SAN
 
@@ -113,8 +115,8 @@ that Secret) and the ref switched to `kind: ConfigMap`.
    `BackendTLSPolicy` `mcp-customer-backend`, and the edge policies). external-dns publishes
    `mcp.open-bank.tech` once the route is Accepted.
 6. **Verify by effect, from outside the cluster** (each must give the stated answer):
-   - `curl -s -o /dev/null -w '%{http_code}' https://mcp.open-bank.tech/anything` -> 404 (only
-     `/customer/mcp` and the metadata paths); `POST /mcp` (staff root) -> 404 too.
+   - An unlisted public path and `POST /mcp` (staff root) both return 404. The route manifest
+     lists the customer MCP, hosted OAuth and discovery paths.
    - `GET /.well-known/oauth-protected-resource/customer/mcp` -> 200, with the same canonical
      `resource` as the deployed allowlist and Keycloak registration.
    - `POST /customer/mcp` with no token -> 401 with a `DPoP` challenge carrying `resource_metadata`.

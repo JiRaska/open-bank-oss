@@ -189,6 +189,8 @@ spec:
             # later with `Name does not resolve`.
             - name: KEYCLOAK_URL
               value: http://keycloak.iam.svc:8080
+            - name: QUARKUS_OIDC_TOKEN_SIGNATURE_ALGORITHM
+              value: ES256
             # Four-eyes approval store (campaign.activate) is Redis-backed via
             # libs' RedisApprovalStore. Without this the ReactiveRedisDataSource bean is
             # inactive and the app dies at boot with InactiveBeanException.

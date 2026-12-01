@@ -36,8 +36,11 @@ change or payment execution is part of this ownership correction.
 
 ## Tool-result sanitisation (ADR-0383 D7)
 
-Every tool result passes three steps in `McpToolRegistry.call`, in this order: `McpPiiMasker`
-(field-name and whole-value masking), `McpToolResultSanitiser` (D7), then `McpUntrustedData.wrap`.
+Staff tool results and customer balance and transaction reads pass through `McpPiiMasker`
+(field-name and whole-value masking), `McpToolResultSanitiser` (D7), and finally `McpUntrustedData.wrap`.
+For example, transaction categories use a single space between words, while numeric amounts retain
+their JSON type. Customer account discovery projects identifiers according to the account grant.
+Draft payment receipts keep the full instructions for reviewing and signing in OpenBank.
 The sanitiser walks every string value and every object key in the result. A key the sanitiser had
 to change is dropped when its cleaned form names another entry, so it can never shadow one. It does not use a list
 of free-text field names, so a field a new tool adds is covered without an edit here. For each
@@ -81,7 +84,7 @@ no shape to match on.
 
 ## Account handles for tool chaining (#16678)
 
-Tool results mask every IBAN to its last four characters (ADR-0383 D7), so a model cannot pass an
+Staff tool results mask every IBAN to its last four characters (ADR-0383 D7), so a model cannot pass an
 IBAN from `list_accounts` back as `accountId`. Every result object with an `iban` therefore also
 carries `accountRef`: `acr_` followed by an unpadded base64url HMAC-SHA256 over the caller scope
 (`agentId`, `consentId`, session `sid`) and the IBAN. The ref is attached after the masker and
@@ -151,6 +154,12 @@ The check lives in `McpEndpoint` and again in `CallerContextResolver`, not in `q
 The only caller in the tree today is admin-ui's OBO route, which exchanges for `audience=openbank-mcp-service` and so already carries it. No realm client mints `agent:` tokens yet; an issuer that starts to must add an audience mapper for `openbank-mcp-service`, or its tokens will get 401.
 
 If the OIDC issuer cannot be reached, Quarkus OIDC fails a presented token with HTTP 500 rather than 401. That is fail-closed (nothing reaches the endpoint) and is left as is here.
+
+## Token signature algorithm (#17700)
+
+`QUARKUS_OIDC_TOKEN_SIGNATURE_ALGORITHM` pins the algorithm Quarkus accepts on the default tenant and on the `customers` tenant. Unset, a token verifies under any algorithm its `kid` key supports, so a realm that still publishes its RSA key keeps accepting RS256 after its default moves to ES256. GitOps sets `ES256` only after both realms sign with it.
+
+`customers-hosted` is pinned too, because it shares the customers issuer and has no path restriction, so leaving it unpinned would keep an RS256 route open. Bank-hosted clients still receive RS256 access tokens, so before hosted OAuth is enabled, move them to EC custody pins and drop their per-client RS256 pin.
 
 ## Staff-root Authorization allowlist (#16590, #17099)
 
@@ -272,6 +281,17 @@ ephemeral, so:
   - Key HMAC secret: delete Secret `platform/mcp-customer-store-hmac`, then restart every mcp-service
     pod. Keys hashed with the old secret are orphaned until they expire (at most a day).
 
+### McpCustomerReplayStoreDown
+
+Each MCP replica using shared Valkey checks that its admission client can write an expiring
+probe key every 30 seconds. The `openbank_mcp_customer_replay_store_up` gauge is 1 on
+acknowledgement and 0 on timeout or refusal. The first sample is unknown until a probe
+completes. Replicas using in-memory storage or with the customer channel disabled omit the gauge.
+
+A replica reporting 0 for two minutes triggers a critical alert even during idle periods.
+Check Valkey memory, connectivity and authentication from the affected replica. After repairs,
+confirm that the replica reports 1. The probe operates independently of pod readiness.
+
 ## The edge hop: mTLS identity, not IP (#16847)
 
 The edge is trusted by its client-certificate IDENTITY, never by source IP. No
@@ -337,6 +357,11 @@ A successful call returns a `PENDING` proposal ID. The customer reviews and auth
 with transaction-bound SCA in the banking app. The MCP service can create a proposal and has no
 route to approve or execute it.
 
+On an active hosted connection with proposal permission, `get_payment_proposal_status` takes
+that same `proposalId` and returns the bank's proposal state and expiry. For a pending draft,
+the customer can open Payment proposals from assistants in OpenBank independently of push
+delivery. `EXECUTED` records execution on the proposal and does not attest settlement.
+
 A grant denial or inaccessible account yields a tool error without creating a proposal.
 For a store outage, investigate the delegation-service create route and its policy decision.
 Match the bounded `propose_payment` tool-call counter and customer channel tag with the MCP audit
@@ -384,6 +409,8 @@ separately with valid synthetic accounts and the settlement boundary in place.
 ### Hosted customer credentials
 
 The customer MCP endpoint accepts bearer tokens for enabled Tier H clients with a signed connection claim. Local clients still need DPoP. Hosted balance reads require the bank read issuer and its dedicated mTLS identity. The issuer checks the original access token and obtains an account-scoped permit from Delegation before issuing a certificate-bound read token.
+
+`bankSigningKeys` in the `mcp-hosted-oauth-site` secret pins the customers realm keys by `kid`, as DER SubjectPublicKeyInfo. RSA (at least 2048 bits) and EC P-256 pins are both accepted, and each pin fixes its algorithm: RSA verifies RS256 only, EC verifies ES256 only. During a realm key rollover, carry both kids, then remove the old one (#17700).
 
 ### ChatGPT hosted client registration
 

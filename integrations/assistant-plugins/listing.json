@@ -48,7 +48,7 @@
     "resource": "https://mcp.open-bank.tech/customer/mcp",
     "chatgptHosted": {
       "displayName": "OpenBank MCP",
-      "packageVersion": "0.1.3",
+      "packageVersion": "0.1.4",
       "url": "https://mcp.open-bank.tech/customer/hosted-mcp",
       "protectedResourceMetadata": "https://mcp.open-bank.tech/.well-known/oauth-protected-resource/customer/hosted-mcp",
       "authorizationServer": "https://mcp.open-bank.tech/oauth/hosted",
@@ -56,8 +56,11 @@
         "list_accounts",
         "get_balance"
       ],
-      "description": "Read connected OpenBank accounts and balances.",
-      "longDescription": "Connect your OpenBank account in the bank app and choose which accounts to share. ChatGPT can list those accounts and read their balances and currencies. If you approve account details, ChatGPT can also read the account type, IBAN and BBAN for those accounts."
+      "proposalTools": [
+        "propose_payment"
+      ],
+      "description": "View shared accounts and balances. With your permission, draft payments for approval in the OpenBank app.",
+      "longDescription": "Choose which OpenBank accounts to share with ChatGPT. Check balances and currencies, and share account types, IBANs and BBANs if you allow account details. If you also allow payment proposals, ask ChatGPT to draft a payment or a transfer between your accounts. Review the amount and recipient and sign in the OpenBank app before any money moves."
     },
     "audience": "openbank-mcp-service",
     "authorizationServer": "https://kc.open-bank.tech/realms/openbank-customers",
@@ -158,6 +161,18 @@
           "clientRequestId"
         ],
         "description": "Draft a payment proposal for separate approval in the OpenBank app with strong customer authentication. Reuse the same clientRequestId to retry."
+      }
+    ],
+    "enhancedHosted": [
+      {
+        "name": "get_payment_proposal_status",
+        "title": "Check payment proposal status",
+        "capability": "query.payment_proposal.readonly",
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "properties": ["proposalId"],
+        "required": ["proposalId"],
+        "description": "Check the bank's status for a proposal created by this assistant connection. Use the proposal ID returned when it was created."
       }
     ],
     "excluded": [
