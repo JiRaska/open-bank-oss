@@ -6,6 +6,7 @@ package com.openbank.balance.infrastructure.rest
 
 import com.openbank.balance.application.port.out.BookedMovementReadPort
 import com.openbank.libs.authz.Authorize
+import com.openbank.libs.domain.calendar.AccountingClock
 import com.openbank.libs.security.Roles
 import jakarta.annotation.security.RolesAllowed
 import jakarta.ws.rs.GET
@@ -31,7 +32,10 @@ import java.util.UUID
  */
 @Path("/api/v1/balances")
 @Produces(MediaType.APPLICATION_JSON)
-class BalanceMovementsResource(private val movements: BookedMovementReadPort) {
+class BalanceMovementsResource(
+    private val movements: BookedMovementReadPort,
+    private val accountingClock: AccountingClock,
+) {
 
     companion object {
         private const val CUSTOMER_PARTY_HEADER = "X-Customer-Party-Id"
@@ -41,6 +45,9 @@ class BalanceMovementsResource(private val movements: BookedMovementReadPort) {
             .entity("""{"error":"not found"}""").type(MediaType.APPLICATION_JSON).build()
         private val BAD_REQUEST: Response = Response.status(400)
             .entity("""{"error":"from and to are required, from <= to"}""").type(MediaType.APPLICATION_JSON).build()
+        private val OPEN_DAY: Response = Response.status(400)
+            .entity("""{"error":"to must be before the current accounting day"}""").type(MediaType.APPLICATION_JSON)
+            .build()
     }
 
     @GET
@@ -62,6 +69,9 @@ class BalanceMovementsResource(private val movements: BookedMovementReadPort) {
         @HeaderParam(CUSTOMER_PARTY_HEADER) customerPartyId: UUID?,
     ): Response {
         if (from == null || to == null || from.isAfter(to)) return BAD_REQUEST
+        // Closed days only: offset paging over a day that is still receiving postings can skip or
+        // repeat a row between pages, so `to` must be strictly before today's accounting day.
+        if (!to.isBefore(accountingClock.today())) return OPEN_DAY
         if (customerPartyId != null) return NOT_FOUND
         val page = movements.listBookedMovements(
             accountId,

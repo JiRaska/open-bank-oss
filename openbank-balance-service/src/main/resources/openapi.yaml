@@ -117,7 +117,8 @@ paths:
         keeps entries on transaction-service and uses the booked balance as the independent control;
         this read lets a checker find postings that reached a pocket with no customer-facing
         transaction (#17802). Not a customer read: a request carrying X-Customer-Party-Id answers
-        404. Offset-paged in a total order (entryDate, journalEntryId).
+        404. Offset-paged in a total order (entryDate, journalEntryId); `to` must be before the
+        current accounting day (400 otherwise), so no page can shift under a still-moving day.
       operationId: listBalanceMovements
       parameters:
         - $ref: '#/components/parameters/accountId'
@@ -588,7 +589,10 @@ components:
           schema:
             $ref: '#/components/schemas/ApiError'
     NotFound:
-      description: Not found
+      description: >-
+        Not found. A pocket with no balance row yet (it has never been posted to) answers with
+        `code: BALANCE_ROW_ABSENT`; that value is a stable contract (statement-service closes such a
+        pocket at zero). Any other 404 carries no such code.
       content:
         application/json:
           schema:

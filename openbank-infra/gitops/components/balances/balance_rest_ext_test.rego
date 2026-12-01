@@ -336,3 +336,14 @@ test_statement_identity_gets_nothing_else if {
 			with data.rules as rules_mock
 	}
 }
+
+# The edge identity carries ROLE_OPERATOR: prove the operator ALLOW reason does not fire for it at
+# all (principal_is_machine), and that the shared client gets no movements reason either.
+test_operator_movements_reason_never_fires_for_machines if {
+	not "operator-balance-movements-read" in rest.allowed_reasons with input as {"principal": edge, "action": "balance.movements.read"}
+		with data.rules as movements_mock
+	not "operator-balance-movements-read" in rest.allowed_reasons with input as {"principal": services_m2m, "action": "balance.movements.read"}
+		with data.rules as movements_mock
+	not "service-statement-posting-check" in rest.allowed_reasons with input as {"principal": services_m2m, "action": "balance.movements.read"}
+		with data.rules as movements_mock
+}
