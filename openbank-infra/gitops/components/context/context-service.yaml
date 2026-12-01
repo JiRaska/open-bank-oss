@@ -14,7 +14,7 @@ spec:
   selector: { matchLabels: { app.kubernetes.io/name: context-service } }
   template:
     metadata:
-      annotations: { openbank.tech/policy-checksum: "3b77b170806bfa8e" }
+      annotations: { openbank.tech/policy-checksum: "663a5575f9d87056" }
       labels: { app.kubernetes.io/name: context-service, app.kubernetes.io/part-of: context }
     spec:
       securityContext:
@@ -47,6 +47,7 @@ spec:
             - name: POSTGRES_PASSWORD
               valueFrom: { secretKeyRef: { name: context-db-app, key: password } }
             - { name: QUARKUS_OIDC_AUTH_SERVER_URL, value: http://keycloak.iam.svc:8080/realms/openbank }
+            - { name: QUARKUS_OIDC_TOKEN_SIGNATURE_ALGORITHM, value: ES256 }
             - name: OIDC_CLIENT_SECRET
               valueFrom: { secretKeyRef: { name: context-service-oidc, key: OIDC_CLIENT_SECRET } }
             # aml-service's private-CA mTLS listener (8443, client auth REQUIRED, %prod bucket

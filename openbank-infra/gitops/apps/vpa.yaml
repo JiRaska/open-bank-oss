@@ -38,13 +38,15 @@ spec:
             # Lower confidence threshold → recommendations appear faster on
             # low-traffic sandbox pods (default 0.95 needs >100 samples).
             recommendation-margin-fraction: "0.15"
+          # Memory grows with the number of VPA objects it tracks. Measured 7d: working set peaked
+          # at 250Mi against the old 256Mi limit (97.6%) and the pod was OOMKilled on 2026-11-28.
           resources:
             requests:
               cpu: 50m
-              memory: 128Mi
+              memory: 256Mi
             limits:
               cpu: 200m
-              memory: 256Mi
+              memory: 512Mi
 
         # Updater would evict pods to apply recommendations — keep OFF.
         updater:

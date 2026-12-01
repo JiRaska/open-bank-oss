@@ -42,7 +42,7 @@ spec:
       annotations:
         # Rolls the pod when the OPA bundle changes — subPath mounts do NOT hot-reload.
         # Kept in sync by gen-delegation-opa-bundle.sh (do not hand-edit).
-        openbank.tech/policy-checksum: "c5c1facd647e7e47"
+        openbank.tech/policy-checksum: "ede7a907d054acfc"
       labels:
         app.kubernetes.io/name: delegation-service
         app.kubernetes.io/part-of: delegation
@@ -63,7 +63,7 @@ spec:
             # be DISPATCHED explicitly (`-f services=openbank-delegation-service`): the push
             # path only matches <svc>/src/main or build.gradle.kts, and this change touches
             # neither. The auto-deploy gitops PR then rewrites the pin to the built sha.
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-delegation-service:sandbox-4bc0e4cc@sha256:fc109c94ddd4cf6a188c54feb7ed2509b038571c2e3b6eed76a82a435e700aaf
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-delegation-service:sandbox-ef1068f4@sha256:82dbd2722e8c32755a1d7a81b2030420a7c47e86bfb75b53ae1a9c039ca7b899
           imagePullPolicy: IfNotPresent
           ports:
             # HTTP 8126 and management 8090 — both read off the service's own
@@ -132,13 +132,22 @@ spec:
             # delegated access silently never works.
             - name: OPENBANK_OUTBOX_DISPATCH_ENABLED
               value: "true"
+            # Capture account selection provenance only from the existing authenticated Customer Edge relay.
+            - name: OPENBANK_SYNTHETIC_TRUSTED_PRINCIPALS
+              value: service-account-openbank-edge
             # Dual-consent ceremony: the grantor's DELEGATION_GRANT challenge and the
             # grantee's own DELEGATION_ACCEPT one are both minted and spent here.
             - name: SCA_SERVICE_URL
               value: http://sca-service.sca.svc:8110
             # Connect receipt uses SCA's private mTLS listener and the mounted Delegation certificate.
+            # ADR-0384: expose only registered short IDs as metric labels. URL and retired
+            # clients share one unlisted bucket. Changes are checked against the admission list.
+            - name: OPENBANK_DELEGATION_MCP_METRIC_CLIENTS
+              value: mcp-bank-hosted-chatgpt,mcp-bank-hosted-claude
             - name: DELEGATION_MCP_CONNECT_ENABLED
               value: "true"
+            - name: DELEGATION_MCP_HOSTED_ABSOLUTE_LIFETIME_ENABLED
+              value: "false"
             - name: DELEGATION_MCP_NATIVE_HANDOFF_ENABLED
               value: "true"
             - name: MCP_CONNECT_SCA_RECEIPT_URL
@@ -175,6 +184,8 @@ spec:
             # authenticated call fail later with `Name does not resolve`.
             - name: QUARKUS_OIDC_AUTH_SERVER_URL
               value: http://keycloak.iam.svc:8080/realms/openbank
+            - name: QUARKUS_OIDC_TOKEN_SIGNATURE_ALGORITHM
+              value: ES256
             - name: OIDC_CLIENT_SECRET
               valueFrom:
                 secretKeyRef:

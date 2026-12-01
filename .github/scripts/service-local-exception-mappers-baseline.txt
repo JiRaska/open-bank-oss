@@ -22,15 +22,9 @@ openbank-card-issuance-service	openbank-card-issuance-service/src/main/kotlin/co
 openbank-card-issuance-service	openbank-card-issuance-service/src/main/kotlin/com/openbank/cardissuance/infrastructure/rest/CardExceptionMappers.kt	SecureDetailsForbiddenExceptionMapper
 openbank-card-issuance-service	openbank-card-issuance-service/src/main/kotlin/com/openbank/cardissuance/infrastructure/rest/CardExceptionMappers.kt	SecureDetailsNotStoredExceptionMapper
 openbank-card-processing-service	openbank-card-processing-service/src/main/kotlin/com/openbank/cardprocessing/infrastructure/rest/CardNotFoundExceptionMapper.kt	CardNotFoundExceptionMapper
-openbank-communication-service	openbank-communication-service/src/main/kotlin/com/openbank/communication/infrastructure/rest/CommunicationExceptionMappers.kt	PersonaNotFoundMapper
-openbank-communication-service	openbank-communication-service/src/main/kotlin/com/openbank/communication/infrastructure/rest/CommunicationExceptionMappers.kt	StyleVersionNotFoundMapper
-openbank-communication-service	openbank-communication-service/src/main/kotlin/com/openbank/communication/infrastructure/rest/CommunicationExceptionMappers.kt	StyleVersionConflictMapper
 openbank-communication-service	openbank-communication-service/src/main/kotlin/com/openbank/communication/infrastructure/rest/CommunicationExceptionMappers.kt	StyleVersionValidationMapper
 openbank-communication-service	openbank-communication-service/src/main/kotlin/com/openbank/communication/infrastructure/rest/CommunicationExceptionMappers.kt	StyleLintRejectedMapper
-openbank-communication-service	openbank-communication-service/src/main/kotlin/com/openbank/communication/infrastructure/rest/CommunicationExceptionMappers.kt	PlaybookVersionNotFoundMapper
-openbank-communication-service	openbank-communication-service/src/main/kotlin/com/openbank/communication/infrastructure/rest/CommunicationExceptionMappers.kt	PlaybookVersionConflictMapper
 openbank-communication-service	openbank-communication-service/src/main/kotlin/com/openbank/communication/infrastructure/rest/CommunicationExceptionMappers.kt	PlaybookVersionValidationMapper
-openbank-communication-service	openbank-communication-service/src/main/kotlin/com/openbank/communication/infrastructure/rest/CommunicationExceptionMappers.kt	GoldenSetEntryNotFoundMapper
 openbank-communication-service	openbank-communication-service/src/main/kotlin/com/openbank/communication/infrastructure/rest/CommunicationExceptionMappers.kt	GoldenSetEntryValidationMapper
 openbank-consent-service	openbank-consent-service/src/main/kotlin/com/openbank/consent/infrastructure/rest/ExceptionMappers.kt	ConsentNotOwnedMapper
 openbank-consent-service	openbank-consent-service/src/main/kotlin/com/openbank/consent/infrastructure/rest/ExceptionMappers.kt	ConsentGranteeMismatchMapper
@@ -76,8 +70,6 @@ openbank-domestic-payment	openbank-domestic-payment/src/main/kotlin/com/openbank
 openbank-domestic-payment	openbank-domestic-payment/src/main/kotlin/com/openbank/domestic/infrastructure/rest/ExceptionMappers.kt	PaymentNotSettledMapper
 openbank-domestic-payment	openbank-domestic-payment/src/main/kotlin/com/openbank/domestic/infrastructure/rest/ExceptionMappers.kt	PaymentConfirmationRenderMapper
 openbank-domestic-payment	openbank-domestic-payment/src/main/kotlin/com/openbank/domestic/infrastructure/rest/ExceptionMappers.kt	InitiatorScopeViolationMapper
-openbank-incentive-service	openbank-incentive-service/src/main/kotlin/com/openbank/incentive/infrastructure/rest/IncentiveExceptionMappers.kt	IncentiveConflictMapper
-openbank-incentive-service	openbank-incentive-service/src/main/kotlin/com/openbank/incentive/infrastructure/rest/IncentiveExceptionMappers.kt	IncentiveNotFoundMapper
 openbank-kyb-service	openbank-kyb-service/src/main/kotlin/com/openbank/kyb/infrastructure/rest/ExceptionMappers.kt	StaleAttestationMapper
 openbank-kyb-service	openbank-kyb-service/src/main/kotlin/com/openbank/kyb/infrastructure/rest/ExceptionMappers.kt	SeparationOfDutiesMapper
 openbank-kyb-service	openbank-kyb-service/src/main/kotlin/com/openbank/kyb/infrastructure/rest/ExceptionMappers.kt	CaseNotFoundMapper
@@ -164,8 +156,6 @@ openbank-tax-reporting-service	openbank-tax-reporting-service/src/main/kotlin/co
 openbank-tax-reporting-service	openbank-tax-reporting-service/src/main/kotlin/com/openbank/tax/infrastructure/rest/TaxFilingResource.kt	TaxFilingNotFoundExceptionMapper
 openbank-tax-reporting-service	openbank-tax-reporting-service/src/main/kotlin/com/openbank/tax/infrastructure/rest/TaxFilingResource.kt	TaxConflictExceptionMapper
 openbank-tax-reporting-service	openbank-tax-reporting-service/src/main/kotlin/com/openbank/tax/infrastructure/rest/TaxFilingResource.kt	TaxValidationExceptionMapper
-openbank-tpp-registry-service	openbank-tpp-registry-service/src/main/kotlin/com/openbank/tppregistry/infrastructure/rest/ExceptionMappers.kt	TppNotFoundMapper
-openbank-tpp-registry-service	openbank-tpp-registry-service/src/main/kotlin/com/openbank/tppregistry/infrastructure/rest/ExceptionMappers.kt	TppAlreadyExistsMapper
-openbank-tpp-registry-service	openbank-tpp-registry-service/src/main/kotlin/com/openbank/tppregistry/infrastructure/rest/ExceptionMappers.kt	EbaSyncUnavailableMapper
+openbank-tpp-registry-service	openbank-tpp-registry-service/src/main/kotlin/com/openbank/tppregistry/infrastructure/rest/EbaSyncUnavailableMapper.kt	EbaSyncUnavailableMapper
 openbank-transaction-service	openbank-transaction-service/src/main/kotlin/com/openbank/transaction/infrastructure/rest/ExceptionMappers.kt	TransactionNotFoundExceptionMapper
 openbank-transaction-service	openbank-transaction-service/src/main/kotlin/com/openbank/transaction/infrastructure/rest/ExceptionMappers.kt	TransactionUpdateConflictExceptionMapper

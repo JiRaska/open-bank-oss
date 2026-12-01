@@ -5,6 +5,7 @@
 package com.openbank.delegation.application.port.out
 
 import com.openbank.delegation.domain.model.PaymentProposal
+import com.openbank.delegation.domain.model.PaymentProposalStatus
 import java.time.OffsetDateTime
 import java.util.UUID
 
@@ -20,6 +21,13 @@ sealed interface ProposalCreateOutcome {
 
 data class ProposalLimits(val maxOpenPerParty: Int, val maxCreatedPerPartyPerDay: Int)
 
+data class PaymentProposalStatusProjection(
+    val grantId: UUID,
+    val debtorAccountId: UUID,
+    val status: PaymentProposalStatus,
+    val expiresAt: OffsetDateTime,
+)
+
 /**
  * Every write commits its lifecycle outbox event in the same transaction. Every transition is a
  * compare-and-set under a row lock: two concurrent approvals of one proposal produce one APPROVED.
@@ -33,6 +41,13 @@ interface PaymentProposalRepository {
     suspend fun create(candidate: PaymentProposal, limits: ProposalLimits, now: OffsetDateTime): ProposalCreateOutcome
 
     suspend fun findById(id: UUID): PaymentProposal?
+
+    suspend fun findHostedStatus(
+        id: UUID,
+        partyId: UUID,
+        clientId: String,
+        grantIds: Set<UUID>,
+    ): PaymentProposalStatusProjection?
 
     suspend fun findByParty(partyId: UUID, limit: Int): List<PaymentProposal>
 

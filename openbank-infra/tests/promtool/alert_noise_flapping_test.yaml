@@ -34,3 +34,29 @@ tests:
               for_zero_reason: "the expression is already a 7-day count; a for: would only delay a weekly-scale signal"
               runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/openbank-infra/scripts/alert-backtest.py"
               subject_period: continuous
+
+  # 2026-12-01: AlertFiringTooLong's ALERTS series carry alert_name; overwriting it made two
+  # flapping AlertFiringTooLong series collide in label_replace. Falsified by removing the
+  # inner `sum by (alertname, severity)`: the evaluation errors.
+  - interval: 1m
+    name: "a flapping source that already carries alert_name does not collide"
+    input_series:
+      - series: 'ALERTS{alertname="AlertFiringTooLong",alert_name="A",alertstate="firing",severity="warning"}'
+        values: '1 _x9 1 _x9 1 _x9 1 _x9 1 _x9 1 _x9 1 _x9 1 _x9 1 _x9 1 _x9 1 _x9 1 _x9 1 _x9 1 _x9 1 _x9'
+      - series: 'ALERTS{alertname="AlertFiringTooLong",alert_name="B",alertstate="firing",severity="warning"}'
+        values: '1 _x9 1 _x9 1 _x9 1 _x9 1 _x9 1 _x9 1 _x9 1 _x9 1 _x9 1 _x9 1 _x9 1 _x9 1 _x9 1 _x9 1 _x9'
+    alert_rule_test:
+      - eval_time: 150m
+        alertname: AlertRuleFlapping
+        exp_alerts:
+          - exp_labels:
+              alert_name: AlertFiringTooLong
+              alert_severity: warning
+              severity: info
+              team: platform
+            exp_annotations:
+              summary: "AlertFiringTooLong (warning) fired 30 separate times in 7 days"
+              description: "More than two firing onsets a day on average. Each one reaches Alertmanager as a new notification, so a flapping rule trains on-call to ignore it and buries the real ones. Backtest a fix before changing the rule (openbank-infra/scripts/alert-backtest.py --calibrate), then retune (magnitude floor, longer for:, keep_firing_for over scrape gaps), demote to a recording rule plus dashboard, or fix the subject."
+              for_zero_reason: "the expression is already a 7-day count; a for: would only delay a weekly-scale signal"
+              runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/openbank-infra/scripts/alert-backtest.py"
+              subject_period: continuous

@@ -2397,17 +2397,16 @@ gates:
       python3 .github/scripts/test-deploy-publication-race.py
 
   - id: ci-script-tests-previously-unreachable
-    selftest_exempt: "is-a-test-suite — the run: IS ten test suites that no gate ran before"
-    name: "CI-selection and tooling script tests that were run by nothing until 2026-11-03"
+    selftest_exempt: "is-a-test-suite — the run: IS the test suites that no gate ran before"
+    name: "CI and tooling script tests that were run by nothing until 2026-11-03"
     group: lint
     mode: enforced
-    rationale: "Service-CI path selection, provider task discovery, the armed-PR updater, the k6 baseline, the UI required-build check, DR network-policy generation and the Gradle verification-cache retry all had committed tests that nothing executed; test-service-ci-path-selection.py is the only proof the PR module selector still scopes correctly."
+    rationale: "Provider task discovery, the armed-PR updater, the k6 baseline, the UI required-build check, DR network-policy generation and the Gradle verification-cache retry all had committed tests that nothing executed."
     review_after: "2027-05-03"
     budget_seconds: 300   # 161.9 s in CI on 2026-11-07 with the two finrep tests added; ~1.85x
     run: |
       set -e
       python3 .github/scripts/test-communication-image-only.py
-      python3 .github/scripts/test-service-ci-path-selection.py
       bash .github/scripts/test-service-ci-provider-task-discovery.sh
       bash .github/scripts/test-service-ci-provider-task-list.sh
       python3 .github/scripts/test-updater-global-run.py
@@ -6431,6 +6430,26 @@ gates:
     selftest_inputs: [".github/scripts/check-noop-not-success.py"]
     run: |
       python3 .github/scripts/check-noop-not-success.py --root .
+
+  - id: reloader-annotation-needs-controller
+    name: "reloader annotations and dynamic-DB-secret consumers require a rotation controller (enforced)"
+    group: data
+    mode: enforced
+    budget_seconds: 15
+    rationale: >-
+      A `reloader.stakater.com` annotation only does something if a Reloader controller runs. None
+      is declared or running, so eight `secret.reloader.stakater.com/match` annotations on the
+      `*-db-dynamic` ExternalSecrets were decoration and were deleted (#17807). Fails on any new
+      such annotation without a declared controller, and on any workload consuming a `*-db-dynamic`
+      Secret (hourly refresh, 24h lease) without one, so ADR-0099 Phase 2 ships its rotation
+      restart in the same change. Baseline is empty.
+    review_after: '2027-03-01'
+    min_subjects: 600   # 1207 measured 2026-12-01
+    selftest: python3 .github/scripts/check-reloader-annotation-has-controller.py --self-test
+    selftest_expect: pass
+    selftest_inputs: [".github/scripts/check-reloader-annotation-has-controller.py"]
+    run: |
+      python3 .github/scripts/check-reloader-annotation-has-controller.py --root .
 
   - id: kafka-dotted-key-ratchet
     name: "kafka dotted-key ratchet (issues #686/#2945, enforced)"

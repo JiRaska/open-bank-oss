@@ -42,7 +42,7 @@ spec:
         # Rolls the pods when the OPA bundle changes — subPath mounts do NOT hot-reload.
         # Kept in sync by gen-transaction-opa-bundle.sh via the trailing marker comment
         # (do not hand-edit, do not drop the marker).
-        openbank.tech/policy-checksum: "c13b3381a9562f8e" # transaction-opa-bundle
+        openbank.tech/policy-checksum: "6a3da4546f9c9b52" # transaction-opa-bundle
     spec:
       securityContext:
         runAsNonRoot: true
@@ -121,6 +121,8 @@ spec:
                   key: ca.password
             - name: QUARKUS_OIDC_AUTH_SERVER_URL
               value: http://keycloak.iam.svc:8080/realms/openbank
+            - name: QUARKUS_OIDC_TOKEN_SIGNATURE_ALGORITHM
+              value: ES256
             - name: OIDC_CLIENT_SECRET
               valueFrom:
                 secretKeyRef:
@@ -428,7 +430,7 @@ spec:
       annotations:
         # Rolls the pods when the OPA bundle changes — subPath mounts do NOT hot-reload.
         # Kept in sync by gen-sepa-payment-opa-bundle.sh (do not hand-edit).
-        openbank.tech/policy-checksum: "b418f8876164f072"
+        openbank.tech/policy-checksum: "851d6e7ec2c7fc9a"
     spec:
       securityContext:
         runAsNonRoot: true
@@ -502,6 +504,8 @@ spec:
                   key: ca.password
             - name: QUARKUS_OIDC_AUTH_SERVER_URL
               value: http://keycloak.iam.svc:8080/realms/openbank
+            - name: QUARKUS_OIDC_TOKEN_SIGNATURE_ALGORITHM
+              value: ES256
             - name: OIDC_CLIENT_SECRET
               valueFrom:
                 secretKeyRef:
@@ -831,7 +835,7 @@ spec:
         # Rolls the pods when the OPA bundle changes — subPath mounts do NOT hot-reload.
         # Kept in sync by gen-domestic-payment-opa-bundle.sh via the trailing marker
         # comment (do not hand-edit, do not drop the marker).
-        openbank.tech/policy-checksum: "6d4dd609ec851ea4" # domestic-payment-opa-bundle
+        openbank.tech/policy-checksum: "97808b8d38a91575" # domestic-payment-opa-bundle
     spec:
       securityContext:
         runAsNonRoot: true
@@ -844,7 +848,7 @@ spec:
         - name: domestic-payment
 
 
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-domestic-payment:sandbox-4bc0e4cc@sha256:6289551059b5e362dac37d9bc586aa2600f49f5f02cb629acac0a4cf1945f894
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-domestic-payment:sandbox-a418c230@sha256:f6b685e43f934d4d7098a3f1a00d405726e9d5990828dfda26f33ac27b20f645
 
           imagePullPolicy: IfNotPresent
           ports:
@@ -909,6 +913,8 @@ spec:
                   key: ca.password
             - name: QUARKUS_OIDC_AUTH_SERVER_URL
               value: http://keycloak.iam.svc:8080/realms/openbank
+            - name: QUARKUS_OIDC_TOKEN_SIGNATURE_ALGORITHM
+              value: ES256
             - name: OIDC_CLIENT_SECRET
               valueFrom:
                 secretKeyRef:
@@ -1238,7 +1244,7 @@ spec:
       annotations:
         # Rolls the pods when the OPA bundle changes — subPath mounts do NOT hot-reload.
         # Kept in sync by gen-sepa-instant-opa-bundle.sh (do not hand-edit).
-        openbank.tech/policy-checksum: "62957aa630f25a72"
+        openbank.tech/policy-checksum: "6f6c7c8132dd32dd"
     spec:
       securityContext:
         runAsNonRoot: true
@@ -1251,7 +1257,7 @@ spec:
         - name: sepa-instant
 
 
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-sepa-instant:sandbox-4bc0e4cc@sha256:1de16b98e8ea8fd4c0ff503a127e865aa1763ab341808bd9eafae2ba3eb4c5f7
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-sepa-instant:sandbox-ef1068f4@sha256:d429e12e70c17cc82857a82bb37967ea7dce96696bf9b84c1e64d4f23e2a6658
 
           imagePullPolicy: IfNotPresent
           ports:
@@ -1298,6 +1304,8 @@ spec:
                   key: ca.password
             - name: QUARKUS_OIDC_AUTH_SERVER_URL
               value: http://keycloak.iam.svc:8080/realms/openbank
+            - name: QUARKUS_OIDC_TOKEN_SIGNATURE_ALGORITHM
+              value: ES256
             - name: OIDC_CLIENT_SECRET
               valueFrom:
                 secretKeyRef:
@@ -1579,7 +1587,7 @@ spec:
         # Rolls the pods when the OPA bundle changes — subPath mounts do NOT hot-reload.
         # Kept in sync by gen-clearing-opa-bundle.sh via the trailing marker comment
         # (do not hand-edit, do not drop the marker).
-        openbank.tech/policy-checksum: "6b13d9926c7f6d58" # clearing-opa-bundle
+        openbank.tech/policy-checksum: "d11f6fb835bf7d5e" # clearing-opa-bundle
     spec:
       securityContext:
         runAsNonRoot: true
@@ -1637,6 +1645,8 @@ spec:
                   key: ca.password
             - name: QUARKUS_OIDC_AUTH_SERVER_URL
               value: http://keycloak.iam.svc:8080/realms/openbank
+            - name: QUARKUS_OIDC_TOKEN_SIGNATURE_ALGORITHM
+              value: ES256
             - name: OIDC_CLIENT_SECRET
               valueFrom:
                 secretKeyRef:
@@ -1910,7 +1920,7 @@ spec:
       annotations:
         # Rolls the pod when the OPA bundle changes (ADR-0034). Value is stamped by
         # gen-standing-order-opa-bundle.sh — do not hand-edit.
-        openbank.tech/policy-checksum: "45033815daf25831" # standing-order-opa-bundle
+        openbank.tech/policy-checksum: "1772ca0dd6ad3aaf" # standing-order-opa-bundle
     spec:
       securityContext:
         runAsNonRoot: true
@@ -1921,7 +1931,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: standing-order-service
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-standing-order-service:sandbox-4bc0e4cc@sha256:48332c8cfff5608d689e05de5350721676117c51933df4f48afb18e78dbe967d
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-standing-order-service:sandbox-724cb1a8@sha256:cdaf586d4beb56063de81869b021c0847df8a1e744d3d611a6f3beaa9e44e931
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
@@ -1987,6 +1997,8 @@ spec:
                   key: ca.password
             - name: QUARKUS_OIDC_AUTH_SERVER_URL
               value: http://keycloak.iam.svc:8080/realms/openbank
+            - name: QUARKUS_OIDC_TOKEN_SIGNATURE_ALGORITHM
+              value: ES256
             - name: OIDC_CLIENT_SECRET
               valueFrom:
                 secretKeyRef:
@@ -2229,7 +2241,7 @@ spec:
       annotations:
         # Rolls the pods when the OPA bundle changes — subPath mounts do NOT hot-reload.
         # Kept in sync by gen-card-issuance-opa-bundle.sh (do not hand-edit).
-        openbank.tech/policy-checksum: "55fa15d6f4cc91c8"
+        openbank.tech/policy-checksum: "ad57017f0f54c754"
     spec:
       securityContext:
         runAsNonRoot: true
@@ -2304,6 +2316,8 @@ spec:
               value: redis://redis.payments.svc:6379
             - name: QUARKUS_OIDC_AUTH_SERVER_URL
               value: http://keycloak.iam.svc:8080/realms/openbank
+            - name: QUARKUS_OIDC_TOKEN_SIGNATURE_ALGORITHM
+              value: ES256
             - name: OIDC_CLIENT_SECRET
               valueFrom:
                 secretKeyRef:
@@ -2529,7 +2543,7 @@ spec:
       annotations:
         # Rolls the pods when the OPA bundle changes — subPath mounts do NOT hot-reload.
         # Kept in sync by gen-card-processing-opa-bundle.sh (do not hand-edit).
-        openbank.tech/policy-checksum: "e88b7ae80ccfe1fb"
+        openbank.tech/policy-checksum: "870e22a3ba583d67"
     spec:
       securityContext:
         runAsNonRoot: true
@@ -2601,6 +2615,8 @@ spec:
               value: "false"
             - name: QUARKUS_OIDC_AUTH_SERVER_URL
               value: http://keycloak.iam.svc:8080/realms/openbank
+            - name: QUARKUS_OIDC_TOKEN_SIGNATURE_ALGORITHM
+              value: ES256
             - name: OIDC_CLIENT_SECRET
               valueFrom:
                 secretKeyRef:
@@ -2799,7 +2815,7 @@ spec:
         # Rolls the pods when the OPA bundle changes — subPath mounts do NOT hot-reload.
         # Kept in sync by gen-settlement-opa-bundle.sh via the trailing marker comment
         # (do not hand-edit, do not drop the marker).
-        openbank.tech/policy-checksum: "da8aa54a76cdf705" # settlement-opa-bundle
+        openbank.tech/policy-checksum: "c4c3fd4767ee01b8" # settlement-opa-bundle
     spec:
       securityContext:
         runAsNonRoot: true
@@ -2867,6 +2883,8 @@ spec:
                   key: ca.password
             - name: QUARKUS_OIDC_AUTH_SERVER_URL
               value: http://keycloak.iam.svc:8080/realms/openbank
+            - name: QUARKUS_OIDC_TOKEN_SIGNATURE_ALGORITHM
+              value: ES256
             - name: OIDC_CLIENT_SECRET
               valueFrom:
                 secretKeyRef:
@@ -3165,7 +3183,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: clearing-simulator
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-clearing-simulator:sandbox-4bc0e4cc@sha256:3b83d8baafbd525ac8c699a2803378a82e67dbcea6f9abb862e0d47e96312b83
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-clearing-simulator:sandbox-ef1068f4@sha256:ee9f095eeb201056490f53504ca717e876827b4301ae29c3c6204c36493c3f99
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
@@ -3175,6 +3193,8 @@ spec:
           env:
             - name: QUARKUS_OIDC_AUTH_SERVER_URL
               value: http://keycloak.iam.svc:8080/realms/openbank
+            - name: QUARKUS_OIDC_TOKEN_SIGNATURE_ALGORITHM
+              value: ES256
             - name: OIDC_CLIENT_SECRET
               valueFrom:
                 secretKeyRef:
@@ -3271,7 +3291,7 @@ spec:
       annotations:
         # Rolls the pods when the OPA bundle changes — subPath mounts do NOT hot-reload.
         # Kept in sync by gen-swift-opa-bundle.sh (do not hand-edit).
-        openbank.tech/policy-checksum: "5b91c8d5f55867f2"
+        openbank.tech/policy-checksum: "6781dfc187620937"
     spec:
       securityContext:
         runAsNonRoot: true
@@ -3336,6 +3356,8 @@ spec:
                   key: ca.password
             - name: QUARKUS_OIDC_AUTH_SERVER_URL
               value: http://keycloak.iam.svc:8080/realms/openbank
+            - name: QUARKUS_OIDC_TOKEN_SIGNATURE_ALGORITHM
+              value: ES256
             - name: OIDC_CLIENT_SECRET
               valueFrom:
                 secretKeyRef:
@@ -3613,7 +3635,7 @@ spec:
       annotations:
         # Rolls the pods when the OPA bundle changes — subPath mounts do NOT hot-reload.
         # Kept in sync by gen-vop-opa-bundle.sh (do not hand-edit).
-        openbank.tech/policy-checksum: "0b3fc69cfdaa5ebd"
+        openbank.tech/policy-checksum: "45cb50c4f5c9ea08"
     spec:
       securityContext:
         runAsNonRoot: true
@@ -3650,6 +3672,8 @@ spec:
                   key: password
             - name: QUARKUS_OIDC_AUTH_SERVER_URL
               value: http://keycloak.iam.svc:8080/realms/openbank
+            - name: QUARKUS_OIDC_TOKEN_SIGNATURE_ALGORITHM
+              value: ES256
             - name: OIDC_CLIENT_SECRET
               valueFrom:
                 secretKeyRef:

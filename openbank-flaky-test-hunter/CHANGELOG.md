@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.16.2](https://github.com/JiRaska/open-bank-oss/compare/flaky-test-hunter-v0.16.1...flaky-test-hunter-v0.16.2) (2026-11-29)
+
+
+### Bug Fixes
+
+* **flaky-test-hunter:** retire qualification write target ([#17581](https://github.com/JiRaska/open-bank-oss/issues/17581)) ([ea77bc4](https://github.com/JiRaska/open-bank-oss/commit/ea77bc4e875a2d4bb333eb990ae01919dd535249))
+
 ## [0.16.1](https://github.com/JiRaska/open-bank-oss/compare/flaky-test-hunter-v0.16.0...flaky-test-hunter-v0.16.1) (2026-11-29)
 
 

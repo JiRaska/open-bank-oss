@@ -107,6 +107,22 @@ class McpClientGrantResourceIT {
         post(body(jkt = "short")).statusCode(400)
     }
 
+    @Test
+    @TestSecurity(user = "operator", roles = ["ROLE_OPERATOR"])
+    fun `staff list and detail identify an assistant without disclosing its proof binding`() {
+        seed(customer, account, "ACTIVE")
+        val prefix = "/api/v1/delegations"
+        val listed = given().get("$prefix/grantor/$customer").then().statusCode(200)
+            .extract().jsonPath().getList<Map<String, Any?>>("$").single()
+        val detail = given().get("$prefix/${listed["id"]}").then().statusCode(200)
+            .extract().jsonPath().getMap<String, Any?>("$")
+        listOf(listed, detail).forEach { grant ->
+            assertThat(grant["granteeType"]).isEqualTo("MCP_CLIENT")
+            assertThat(grant["granteeClientId"]).isEqualTo(CLIENT)
+            assertThat(grant).doesNotContainKeys("granteeKeyThumbprint", "mcpConnectionId")
+        }
+    }
+
     private fun seed(grantor: UUID, resource: UUID, status: String) = jdbc().use { c ->
         val id = UUID.randomUUID()
         c.prepareStatement(

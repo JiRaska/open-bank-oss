@@ -17,22 +17,56 @@ import kotlinx.coroutines.withContext
 import org.jose4j.jwa.AlgorithmConstraints
 import org.jose4j.jws.JsonWebSignature
 import java.nio.charset.StandardCharsets.UTF_8
+import java.security.AlgorithmParameters
+import java.security.PublicKey
+import java.security.interfaces.ECPublicKey
 import java.security.interfaces.RSAPublicKey
+import java.security.spec.ECGenParameterSpec
+import java.security.spec.ECParameterSpec
 import java.time.Clock
 import java.time.Instant
 import java.util.UUID
 
-/** Customer realm signing keys are explicitly pinned by the deployment. */
+internal data class HostedConsentWindow(val activatedAt: Instant, val expiresAt: Instant) {
+    companion object {
+        private const val LIFECYCLE = "openbank_mcp_grant_lifecycle"
+        private const val ACTIVATED = "openbank_mcp_grant_activated_at"
+        private const val EXPIRES = "openbank_mcp_grant_expires_at"
+        private const val DURATION_SECONDS = 7_776_000L
+
+        fun fromSignedClaims(claims: JsonNode, issuedAt: Long): HostedConsentWindow? {
+            if (!claims.has(LIFECYCLE) && !claims.has(ACTIVATED) && !claims.has(EXPIRES)) return null
+            check(claims.path(LIFECYCLE).textValue() == "hosted_read_90d")
+            val activated = epochSecond(claims.path(ACTIVATED))
+            val expires = epochSecond(claims.path(EXPIRES))
+            check(activated in 1..issuedAt && expires == Math.addExact(activated, DURATION_SECONDS))
+            return HostedConsentWindow(Instant.ofEpochSecond(activated), Instant.ofEpochSecond(expires))
+        }
+
+        private fun epochSecond(value: JsonNode): Long {
+            check(value.isIntegralNumber && value.canConvertToLong())
+            return value.longValue()
+        }
+    }
+}
+
+/**
+ * Customer realm signing keys are explicitly pinned by the deployment. Each pin fixes its own
+ * algorithm: an RSA pin (>= 2048 bits) verifies RS256 only, an EC P-256 pin verifies ES256 only,
+ * so a token can never pick its algorithm against a key of another type.
+ */
 internal class HostedBankJwtVerifier(
     private val mapper: ObjectMapper,
-    keyPins: Map<String, RSAPublicKey>,
+    keyPins: Map<String, PublicKey>,
     private val clock: Clock,
 ) {
-    private val pins = keyPins.toMap()
+    private val pins: Map<String, Pin> = keyPins.mapValues { (_, key) -> pin(key) }
 
     init {
-        require(pins.isNotEmpty() && pins.values.all { it.modulus.bitLength() >= MIN_RSA_BITS })
+        require(pins.isNotEmpty())
     }
+
+    private class Pin(val key: PublicKey, val algorithm: String)
 
     class OwnedTokens(
         val key: GrantKey,
@@ -42,6 +76,7 @@ internal class HostedBankJwtVerifier(
         val refreshExpiry: Instant,
         val subject: String,
         val session: String,
+        val consentWindow: HostedConsentWindow?,
     )
 
     /** Only call for a response from the authenticated, pinned Keycloak token endpoint. */
@@ -79,7 +114,9 @@ internal class HostedBankJwtVerifier(
         val issued = time(accessClaims, "iat")
         val accessExpires = time(accessClaims, "exp")
         val refreshExpires = refreshDeadline(issued)
-        check(refreshExpires > now && refreshExpires in (issued + 1)..(issued + MAX_ONLINE_REFRESH_SECONDS))
+        val consentWindow = HostedConsentWindow.fromSignedClaims(accessClaims, issued)
+        val upperRefreshLimit = consentWindow?.expiresAt?.epochSecond ?: (issued + MAX_ONLINE_REFRESH_SECONDS)
+        check(refreshExpires > now && refreshExpires in (issued + 1)..upperRefreshLimit)
         check(audience(accessClaims.path("aud")))
         check(accessExpires - issued <= MAX_ACCESS_SECONDS)
         val party = uuid(accessClaims.path("party_id").textValue())
@@ -92,6 +129,7 @@ internal class HostedBankJwtVerifier(
             Instant.ofEpochSecond(refreshExpires),
             accessClaims.path("sub").textValue(),
             accessClaims.path("sid").textValue(),
+            consentWindow,
         )
     }.getOrNull()
 
@@ -104,9 +142,10 @@ internal class HostedBankJwtVerifier(
     ): JsonNode {
         check(token.length in 1..MAX_TOKEN_CHARS)
         val jws = JsonWebSignature().apply {
-            setAlgorithmConstraints(AlgorithmConstraints(AlgorithmConstraints.ConstraintType.PERMIT, "RS256"))
             compactSerialization = token
-            key = checkNotNull(pins[keyIdHeaderValue])
+            val pin = checkNotNull(pins[keyIdHeaderValue])
+            setAlgorithmConstraints(AlgorithmConstraints(AlgorithmConstraints.ConstraintType.PERMIT, pin.algorithm))
+            key = pin.key
         }
         check(jws.verifySignature())
         val claims = mapper.readTree(jws.payload)
@@ -131,7 +170,30 @@ internal class HostedBankJwtVerifier(
 
     private fun uuid(value: String?): UUID = UUID.fromString(value).also { check(it.toString() == value) }
 
-    private companion object {
+    internal companion object {
+        private val P256: ECParameterSpec = AlgorithmParameters.getInstance("EC")
+            .apply { init(ECGenParameterSpec("secp256r1")) }
+            .getParameterSpec(ECParameterSpec::class.java)
+
+        fun isP256(key: ECPublicKey): Boolean = key.params.let {
+            it.curve == P256.curve &&
+                it.generator == P256.generator &&
+                it.order == P256.order &&
+                it.cofactor == P256.cofactor
+        }
+
+        private fun pin(key: PublicKey): Pin = when (key) {
+            is RSAPublicKey -> {
+                require(key.modulus.bitLength() >= MIN_RSA_BITS) { "RSA bank signing pin is too short" }
+                Pin(key, "RS256")
+            }
+            is ECPublicKey -> {
+                require(isP256(key)) { "EC bank signing pin must be P-256" }
+                Pin(key, "ES256")
+            }
+            else -> throw IllegalArgumentException("Unsupported bank signing pin type")
+        }
+
         const val ISSUER = "https://kc.open-bank.tech/realms/openbank-customers"
         const val AUDIENCE = "openbank-mcp-service"
         const val MIN_RSA_BITS = 2048
@@ -180,7 +242,7 @@ internal class HostedBankCustody(
                 verified.refreshExpiry,
             )
         ) {
-            VerifiedConnection(connection, vendor)
+            VerifiedConnection(connection, vendor, verified.consentWindow?.expiresAt)
         } else {
             null
         }
@@ -214,7 +276,11 @@ internal class HostedBankCustody(
             val old = open(vendor, connectionId, dpopThumbprint, record, allowExpiredAccess = true)
                 ?.takeIf { it.key.connectionId == connectionId && active(it.key) } ?: return false
             exchangeStarted = true
-            val response = bank.refresh(vendor, dpopThumbprint, old.refresh) ?: return false
+            val response = if (old.consentWindow == null) {
+                bank.refresh(vendor, dpopThumbprint, old.refresh)
+            } else {
+                bank.refreshIndependent(vendor, dpopThumbprint, old.refresh)
+            } ?: return false
             val next = verifier.validateResponse(vendor, dpopThumbprint, response) ?: return false
             if (!sameFamily(old, next) || !active(next.key)) return false
             val updated = seal(vendor, connectionId, next)
@@ -239,6 +305,7 @@ internal class HostedBankCustody(
         old.key == next.key &&
             old.subject == next.subject &&
             old.session == next.session &&
+            old.consentWindow == next.consentWindow &&
             old.refresh != next.refresh
 
     private suspend fun open(

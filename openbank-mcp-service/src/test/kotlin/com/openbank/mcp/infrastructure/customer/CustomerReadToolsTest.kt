@@ -256,6 +256,33 @@ class CustomerReadToolsTest {
     }
 
     @Test
+    fun `customer transactions retain their fields and use the shared free text formatting`() {
+        val transaction = mapper.createObjectNode()
+            .put("id", UUID.randomUUID().toString())
+            .put("amount", 42.50)
+            .put("currencyCode", "CZK")
+            .putNull("completedAt")
+            .put("category", "  Office   supplies  ")
+            .put("description", "Monthly purchase")
+        every {
+            exchange.exchange("customer-token", caller.subject, DownstreamAudience.TRANSACTION)
+        } returns "exchanged"
+        every { downstream.transactions("exchanged", account, any()) } returns
+            mapper.createArrayNode().add(transaction)
+
+        val out = tools.call(
+            CustomerReadTools.LIST_TRANSACTIONS,
+            args("accountId" to account.toString()),
+            caller,
+            listOf(grant(CustomerCapabilities.READ_TRANSACTIONS)),
+        ) as CustomerReadTools.Outcome.Allowed
+
+        val expected = transaction.deepCopy().put("category", "Office supplies").put("description", "***")
+        val rendered = mapper.writeValueAsString(mapper.createArrayNode().add(expected))
+        assertThat(out.result.content.single().text).isEqualTo(McpUntrustedData.wrap(rendered))
+    }
+
+    @Test
     fun `list_accounts returns only the granted accounts and reads nothing downstream`() {
         val other = UUID.randomUUID()
         val out = tools.call(
@@ -311,11 +338,29 @@ class CustomerReadToolsTest {
         val scoped = caller.copy(grantKey = connection)
         val balanceAccount = UUID.randomUUID()
         val grants = listOf(
-            grant(CustomerCapabilities.VIEW_DETAILS),
-            grant(CustomerCapabilities.READ_BALANCES, accountId = balanceAccount),
+            grant(CustomerCapabilities.VIEW_DETAILS).copy(
+                accountType = "CURRENT",
+                iban = "CZ6508000000192000145399",
+                bban = "08000000192000145399",
+            ),
+            grant(CustomerCapabilities.READ_BALANCES, accountId = balanceAccount).copy(
+                accountType = "SAVINGS",
+                iban = "CZ6508000000192000145399",
+                bban = "08000000192000145399",
+            ),
         )
         val result = boundTools.call("list_accounts", args(), scoped, grants) as CustomerReadTools.Outcome.Allowed
-        assertThat(result.result.content.single().text).contains(account.toString(), balanceAccount.toString())
+        val text = result.result.content.single().text
+            .removePrefix("${McpUntrustedData.OPEN}\n").removeSuffix("\n${McpUntrustedData.CLOSE}")
+        val accounts = mapper.readTree(text).path("accounts")
+        val detailed = accounts.first { it.path("accountId").asText() == account.toString() }
+        assertThat(detailed.path("accountType").asText()).isEqualTo("CURRENT")
+        assertThat(detailed.path("iban").asText()).isEqualTo("CZ6508000000192000145399")
+        assertThat(detailed.path("bban").asText()).isEqualTo("08000000192000145399")
+        val balanceOnly = accounts.first { it.path("accountId").asText() == balanceAccount.toString() }
+        assertThat(balanceOnly.has("accountType")).isFalse()
+        assertThat(balanceOnly.has("iban")).isFalse()
+        assertThat(balanceOnly.has("bban")).isFalse()
         assertThat(queries.map { it.attributes["tool"] }).containsExactly("list_accounts", "list_balance_accounts")
     }
 

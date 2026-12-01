@@ -39,7 +39,7 @@ spec:
       annotations:
         # Rolls the pod when the OPA bundle changes — subPath mounts do NOT hot-reload.
         # Kept in sync by gen-copilot-opa-bundle.sh (do not hand-edit).
-        openbank.tech/policy-checksum: "bc341a70e818f396"
+        openbank.tech/policy-checksum: "288a4fe5aead9cd9"
     spec:
       securityContext:
         runAsNonRoot: true
@@ -193,6 +193,8 @@ spec:
             # needs no client secret (mirrors customer-edge), so no ESO secret dependency.
             - name: QUARKUS_OIDC_AUTH_SERVER_URL
               value: http://keycloak.iam.svc:8080/realms/openbank-customers
+            - name: QUARKUS_OIDC_TOKEN_SIGNATURE_ALGORITHM
+              value: ES256
             - name: QUARKUS_OIDC_CLIENT_ID
               value: openbank-edge
             - name: QUARKUS_OIDC_APPLICATION_TYPE

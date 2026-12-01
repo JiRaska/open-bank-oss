@@ -38,7 +38,7 @@ spec:
       annotations:
         # Roll the pod when the OPA policy bundle changes (subPath mounts don't hot-reload).
         # Must match case-coordinator-opa-bundle's openbank.tech/policy-checksum (CI verifies).
-        openbank.tech/policy-checksum: "07f4c4a9df11cb87"
+        openbank.tech/policy-checksum: "52802b88da085881"
     spec:
       securityContext:
         runAsNonRoot: true
@@ -59,6 +59,8 @@ spec:
           env:
             - name: QUARKUS_OIDC_AUTH_SERVER_URL
               value: http://keycloak.iam.svc:8080/realms/openbank
+            - name: QUARKUS_OIDC_TOKEN_SIGNATURE_ALGORITHM
+              value: ES256
             # Shared `openbank-services` realm client secret (ESO case-coordinator-oidc,
             # remoteRef account-service/OIDC_CLIENT_SECRET — the entry 28 services read).
             # NOT optional (gate oidc-client-secret-wiring, #2929): a missing credential must

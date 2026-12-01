@@ -5,7 +5,7 @@
 // Server component (ADR-0056). ADR-0383 customer MCP channel explainer (#16606). The status badges
 // are derived from build-baked repository data (gate catalog + ADR corpus), never hand-written.
 import { McpChannelExplainer } from '@/components/docs/McpChannelExplainer'
-import { resolveControls } from '@/lib/docs/mcpChannelControls'
+import { channelDelivery, resolveControls } from '@/lib/docs/mcpChannelControls'
 import { loadMcpChannelEvidence } from '@/lib/docs/mcpChannelEvidence'
 
 export const dynamic = 'force-dynamic'
@@ -15,7 +15,7 @@ export default async function McpChannelPage() {
   return (
     <McpChannelExplainer
       resolved={resolveControls(snapshot)}
-      adr={snapshot.adrs?.['0383'] ?? null}
+      delivery={channelDelivery(snapshot.adrs)}
       sourcesAvailable={{ gates: snapshot.gates !== null, adrs: snapshot.adrs !== null }}
       asOf={asOf}
     />

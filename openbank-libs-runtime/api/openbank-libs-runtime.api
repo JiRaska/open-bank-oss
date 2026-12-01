@@ -2273,6 +2273,15 @@ public final class com/openbank/libs/web/CorrelationIdResponseFilter : jakarta/w
 	public fun filter (Ljakarta/ws/rs/container/ContainerRequestContext;Ljakarta/ws/rs/container/ContainerResponseContext;)V
 }
 
+public final class com/openbank/libs/web/MalformedAcceptHeaderSanitizer {
+	public static final field Companion Lcom/openbank/libs/web/MalformedAcceptHeaderSanitizer$Companion;
+	public fun <init> ()V
+	public final fun register (Lio/quarkus/vertx/http/runtime/filters/Filters;)V
+}
+
+public final class com/openbank/libs/web/MalformedAcceptHeaderSanitizer$Companion {
+}
+
 public final class com/openbank/libs/web/RateLimitConfig {
 	public fun <init> (I)V
 	public final fun component1 ()I

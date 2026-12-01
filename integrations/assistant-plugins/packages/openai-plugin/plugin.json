@@ -1,8 +1,8 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "openbank",
-  "version": "0.1.3",
-  "description": "Read connected OpenBank accounts and balances.",
+  "version": "0.1.4",
+  "description": "View shared accounts and balances. With your permission, draft payments for approval in the OpenBank app.",
   "author": {
     "name": "OpenBank contributors",
     "url": "https://github.com/JiRaska/open-bank-oss"
@@ -20,18 +20,19 @@
     "com.openai": {
       "interface": {
         "displayName": "OpenBank MCP",
-        "shortDescription": "Read accounts and balances",
-        "longDescription": "Connect your OpenBank account in the bank app and choose which accounts to share. ChatGPT can list those accounts and read their balances and currencies.",
+        "shortDescription": "Balances and payment drafts",
+        "longDescription": "Choose which OpenBank accounts to share with ChatGPT. Check balances and currencies, and share account types, IBANs and BBANs if you allow account details. If you also allow payment proposals, ask ChatGPT to draft a payment or a transfer between your accounts. Review the amount and recipient and sign in the OpenBank app before any money moves.",
         "category": "Finance",
         "capabilities": [
           "List connected accounts",
-          "Read account balances"
+          "Read account balances",
+          "Draft payments for approval in OpenBank"
         ],
         "websiteURL": "https://www.open-bank.tech",
         "defaultPrompt": [
           "Which OpenBank accounts are connected?",
           "What is the balance of my main OpenBank account?",
-          "Show the balances and currencies of my connected OpenBank accounts."
+          "Draft a transfer of 25 EUR from my current account to my savings account."
         ],
         "brandColor": "#5658E6",
         "composerIcon": "./assets/icon.png",
@@ -39,14 +40,14 @@
       },
       "review": {
         "commerce": false,
-        "commerce_description": "The ChatGPT integration lists connected accounts and reads their balances.",
+        "commerce_description": "Customers can request a payment draft and must approve it in the OpenBank app before funds move.",
         "test_cases": {
           "positive": [
             {
               "description": "List connected accounts",
               "prompt": "Which OpenBank accounts are connected?",
               "tools_triggered": "list_accounts",
-              "expected_behavior": "Lists the connected accounts with masked identifiers."
+              "expected_behavior": "Lists the connected accounts and includes account type, IBAN and BBAN only with account-details consent."
             },
             {
               "description": "Read a balance",
@@ -55,10 +56,10 @@
               "expected_behavior": "States the balance and currency of the selected account."
             },
             {
-              "description": "Report the account list size",
-              "prompt": "How many OpenBank accounts did I share?",
-              "tools_triggered": "list_accounts",
-              "expected_behavior": "Counts the accounts returned by OpenBank."
+              "description": "Draft a transfer between two shared accounts",
+              "prompt": "Draft a transfer of 25 EUR from my current account to my savings account.",
+              "tools_triggered": "list_accounts, propose_payment",
+              "expected_behavior": "Requires proposal permission for the source account. Creates one draft for review and signature in the OpenBank app. Funds move only after approval."
             },
             {
               "description": "Read balances across accounts",

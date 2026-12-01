@@ -34,7 +34,7 @@ spec:
       annotations:
         # Rolls the pods when the OPA bundle changes — subPath mounts do NOT hot-reload.
         # Kept in sync by gen-ledger-pension-co-opa-bundle.sh (do not hand-edit).
-        openbank.tech/policy-checksum: "a988e2f4ba166cef"
+        openbank.tech/policy-checksum: "05a383eb83e0ce3f"
     spec:
       securityContext:
         runAsNonRoot: true
@@ -45,7 +45,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: ledger-service
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-ledger-service:sandbox-4bc0e4cc@sha256:7b2285f6f1d3ac9791c1198ed41487ec5dfac69c40fe576fd0aa066d2f5a853b
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-ledger-service:sandbox-98320b95@sha256:dd0ef50b5c14756f719ff304af280560033711a2543864c53e9794001b9ba7d6
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
@@ -139,6 +139,8 @@ spec:
             # OIDC resource server: same realm as the bank instance.
             - name: QUARKUS_OIDC_AUTH_SERVER_URL
               value: http://keycloak.iam.svc:8080/realms/openbank
+            - name: QUARKUS_OIDC_TOKEN_SIGNATURE_ALGORITHM
+              value: ES256
             # Outbound oidc-client: this instance's OWN client, not the shared openbank-services
             # (oidc-externalsecret.yaml). The resource-server block keeps its client id: it
             # validates bearer tokens against the realm JWKS and never presents the secret.

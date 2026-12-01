@@ -9,7 +9,7 @@ metadata:
     app.kubernetes.io/name: kyb-service
     app.kubernetes.io/part-of: kyb
   annotations:
-    openbank.tech/policy-checksum: "6d480d4af3afa4d5"
+    openbank.tech/policy-checksum: "525e7bb7a152c82d"
 data:
   rest.rego: |
     # SPDX-License-Identifier: Apache-2.0
@@ -1672,7 +1672,6 @@ data:
           - github-pr
           base_refs:
           - main
-          - qualification/flaky-test-hunter
         deny:
         - tier: write
           resources:

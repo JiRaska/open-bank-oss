@@ -26,7 +26,7 @@
   "3_listing": {
     "serverName": "OpenBank",
     "oneLiner": "Read connected OpenBank accounts and balances, and draft payment proposals that you approve yourself in the OpenBank app.",
-    "description": "Connect your personal OpenBank account to ask about the accounts you shared and their balances. The assistant can also draft a payment proposal. Nothing leaves your account until you open the OpenBank app and approve that exact proposal with strong customer authentication. Data you ask about is sent to the assistant platform's provider. You can see and revoke every connected assistant in the OpenBank app.",
+    "description": "Connect your personal OpenBank account to ask about the accounts you shared and their balances. If you approve account details, the assistant can read the account type, IBAN and BBAN for those accounts. The assistant can also draft a payment proposal. Nothing leaves your account until you open the OpenBank app and approve that exact proposal with strong customer authentication. Data you ask about is sent to the assistant platform's provider. You can see and revoke every connected assistant in the OpenBank app.",
     "categories": [
       "Finance"
     ],

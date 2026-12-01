@@ -63,6 +63,24 @@ public final class McpConnectPolicy {
                 && Set.of(BANK_ADAPTER_CALLBACK).equals(client.getRedirectUris());
     }
 
+    static final String PAYMENT_PROPOSAL_SCOPE = "mcp:payment:propose";
+    static final String PAYMENT_PROPOSAL_CAPABILITY = "ACCOUNT_PROPOSE_PAYMENT";
+    static final String PAYMENT_PROPOSAL_ATTRIBUTE = "openbank.mcp.hosted-proposal";
+
+    static boolean hasPaymentProposalScope(String scope) {
+        return scope != null && java.util.Arrays.asList(scope.split(" ")).contains(PAYMENT_PROPOSAL_SCOPE);
+    }
+
+    static boolean paymentProposalScopeAllowed(ClientModel client, String scope) {
+        return !hasPaymentProposalScope(scope)
+                || (client != null && bankAdapterAllowed(client)
+                && "true".equals(client.getAttribute(PAYMENT_PROPOSAL_ATTRIBUTE)));
+    }
+
+    static boolean paymentProposalSelectionAllowed(String clientId, String scope) {
+        return !BANK_ADAPTERS.contains(clientId) || hasPaymentProposalScope(scope);
+    }
+
     /** Lifespan in seconds: configuration may shorten it, never lengthen it past 300 s. */
     public static long sessionLifespan(long configured) {
         return configured <= 0 ? MAX_SESSION_SECONDS : Math.min(configured, MAX_SESSION_SECONDS);

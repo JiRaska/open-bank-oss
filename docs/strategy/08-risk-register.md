@@ -84,7 +84,7 @@
 - Inherent: L4 × I3 = **12**
 - Residual: L2 × I2 = **4**
 - Description: Volumetric or application-layer attack degrades availability.
-- Mitigation: Edge DDoS protection (cloud provider or Cloudflare); WAF; rate limiting at multiple layers; CDN; autoscaling.
+- Mitigation: Edge DDoS protection (cloud provider or a third-party edge service); WAF; rate limiting at multiple layers; CDN; autoscaling.
 - Owner: Operator.
 
 ### R-009 Region-wide outage (cloud provider failure)

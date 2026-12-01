@@ -24,7 +24,10 @@ class DelegationRecertificationCycleTest {
         assertThat(confirmed.status).isEqualTo(DelegationRecertificationStatus.CONFIRMED)
         assertThat(confirmed.confirmedAt).isEqualTo(now)
         assertThat(confirmed.confirmedBy).isEqualTo(grantor)
-        assertThat(confirmed.expectedLifecycleRevision).isEqualTo(pending.expectedLifecycleRevision)
+        assertThat(confirmed.expectedLifecycleRevision).isEqualTo(7)
+        assertThat(confirmed.sequence).isEqualTo(1)
+        assertThat(confirmed.audience).isEqualTo(DelegationRecertificationAudience.SME)
+        assertThat(confirmed.dueAt).isEqualTo(now.minusDays(1))
     }
 
     @Test
@@ -35,6 +38,15 @@ class DelegationRecertificationCycleTest {
             .isInstanceOf(IllegalStateException::class.java)
         assertThatThrownBy { pending.confirm(grantor, now).confirm(grantor, now) }
             .isInstanceOf(IllegalStateException::class.java)
+    }
+
+    @Test
+    fun `revision zero is valid but sequence zero is not`() {
+        assertThat(cycle().copy(expectedLifecycleRevision = 0).expectedLifecycleRevision).isZero()
+        assertThatThrownBy { cycle().copy(expectedLifecycleRevision = -1) }
+            .isInstanceOf(IllegalArgumentException::class.java)
+        assertThatThrownBy { cycle().copy(sequence = 0) }
+            .isInstanceOf(IllegalArgumentException::class.java)
     }
 
     private fun cycle() = DelegationRecertificationCycle(

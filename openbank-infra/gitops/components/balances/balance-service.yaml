@@ -34,7 +34,7 @@ spec:
       annotations:
         # Rolls the pods when the OPA bundle changes — subPath mounts do NOT hot-reload.
         # Kept in sync by gen-balance-opa-bundle.sh (do not hand-edit).
-        openbank.tech/policy-checksum: "8ce4ce24bde2ebd0"
+        openbank.tech/policy-checksum: "95ee4350910c305f"
     spec:
       securityContext:
         runAsNonRoot: true
@@ -134,6 +134,8 @@ spec:
             # leg; shares the openbank-services client with account-service.
             - name: QUARKUS_OIDC_AUTH_SERVER_URL
               value: http://keycloak.iam.svc:8080/realms/openbank
+            - name: QUARKUS_OIDC_TOKEN_SIGNATURE_ALGORITHM
+              value: ES256
             # OIDC CLIENT (outbound M2M): the ownership-check call to account-service
             # (getBalances → AccountServiceClient.getPartyId) fetches a service token via
             # client_credentials. Without this it falls back to the app.yaml default

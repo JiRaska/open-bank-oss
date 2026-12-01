@@ -68,6 +68,7 @@
 #   CONCLUSION         its conclusion: `cancelled` or `failure`
 #   RUN_EVENT          event from the discovery API (`pull_request`, `push`, ...)
 #   RUN_URL            its html_url (for the human-readable notices)
+#   SUPERSEDED_BY      optional; bound PR head observed in the discovery snapshot
 #   GITHUB_STEP_SUMMARY  optional; the `decide` table is appended here when set
 #   RETRY_DECISIONS_FILE optional; append JSONL decisions, not proof a rerun was accepted
 #   GH_BIN             optional; the `gh` executable (the self-test points it at a stub)
@@ -389,7 +390,9 @@ job_log() { # job_log <job_id>  -> the log on stdout
     [ "$(wc -l < "${LOG_CACHE_DIR}/reads")" -le "${LOG_READ_CAP}" ] || return 1
   fi
   local log
-  log="$(gh_ api "repos/${GITHUB_REPOSITORY}/actions/jobs/$1/logs" 2>/dev/null)" || return 1
+  # Recent gh rejects ANSI in job logs by default. Keep raw bytes inside the
+  # cached classifier input, never displayed as terminal output.
+  log="$(gh_ api --allow-escape-sequences "repos/${GITHUB_REPOSITORY}/actions/jobs/$1/logs" 2>/dev/null)" || return 1
   if [ -n "${LOG_CACHE_DIR:-}" ]; then printf '%s\n' "${log}" > "${f}"; fi
   printf '%s\n' "${log}"
 }
@@ -579,12 +582,21 @@ ARTIFACT_SETTLE_SECONDS="${ARTIFACT_SETTLE_SECONDS:-1800}"
 
 main() {
   : "${GITHUB_REPOSITORY:?}" "${RUN_ID:?}" "${CONCLUSION:?}" "${RUN_EVENT:?}"
-  LOG_CACHE_DIR="$(mktemp -d)"
   if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
     printf '%s\n' '| triggering conclusion | run | decision | detail |' '|---|---|---|---|' \
       >> "${GITHUB_STEP_SUMMARY}"
   fi
 
+  # The workflow-runs listing already includes the current head of associated PRs.
+  # Discovery supplies it only if the PR identity matched and the run SHA differed.
+  # This is a skip only; guarded_rerun still checks the live head before any action.
+  if [[ "${RUN_EVENT}" == pull_request && "${SUPERSEDED_BY:-}" =~ ^[0-9a-f]{40}$ ]]; then
+    echo "::notice title=spot-kill auto-retry::Skipping ${RUN_URL:-${RUN_ID}}; discovery found newer PR head ${SUPERSEDED_BY}."
+    decide skipped-stale-pr-head "the discovery snapshot already identified a different PR head ${SUPERSEDED_BY}"
+    return 0
+  fi
+
+  LOG_CACHE_DIR="$(mktemp -d)"
   local q count
   if [ "${CONCLUSION}" = "cancelled" ]; then
     # A reclaim kills a RUNNING job. So if not one cancelled job ever started a step, nothing
@@ -757,6 +769,11 @@ fi
 echo "$position" > "${CALL_LOG}.position"
 [ -n "${line}" ] || { echo "stub: no scripted answer for call ${n}: $*" >&2; exit 99; }
 out="${line#*|}"
+# Model the transport guard for logs containing terminal escape sequences.
+if [[ "$*" == *'/actions/jobs/'*'/logs' && " $* " != *' --allow-escape-sequences '* ]]; then
+  echo 'the response contains terminal escape sequences' >&2
+  exit 1
+fi
 case "${out}" in
   @raw:*) cat "${FIXTURE_DIR}/${out#@raw:}.json"; exit "${line%%|*}" ;;
   @*) if [[ "$*" == *'/attempts/1/jobs?'* ]]; then
@@ -1030,8 +1047,12 @@ FIX
   # An old PR run with a real cancelled step is NOT a spot retry candidate once its branch
   # advances: the full rerun would cancel the newer run through the same concurrency group.
   RUN_EVENT=pull_request
+  SUPERSEDED_BY=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb WANT_CALLS=0 WANT_DECISION=skipped-stale-pr-head \
+    case_ "bound stale PR avoids all inventory and log reads" failure 0 0
+  SUPERSEDED_BY=malformed WANT_CALLS=1 WANT_DECISION=skipped-queue-cancel \
+    case_ "unproven stale head still reads the original job inventory" cancelled 0 0 "0|@queue-cancel"
   case_ "stale PR head cannot cancel current CI" cancelled 0 0 "0|@reclaim" "0|@raw:stale-pr" "0|@raw:stale-pr-head"
-  case_ "current PR head may retry a genuine reclaim" cancelled 0 1 "0|@reclaim" "0|@raw:current-pr" "0|@raw:stale-pr-head" "0|ok"
+  WANT_CALLS=4 case_ "current PR head may retry a genuine reclaim" cancelled 0 1 "0|@reclaim" "0|@raw:current-pr" "0|@raw:stale-pr-head" "0|ok"
   case_ "missing PR association never authorizes a rerun" cancelled 1 0 "0|@reclaim" "0|@raw:unknown-pr"
   case_ "merged PR with omitted run association is skipped" cancelled 0 0 "0|@reclaim" "0|@raw:merged-pr-unassociated" "0|@raw:closed-branch-prs"
   case_ "open PR with omitted run association remains red" cancelled 1 0 "0|@reclaim" "0|@raw:merged-pr-unassociated" "0|@raw:open-branch-prs"

@@ -49,6 +49,11 @@ ROOT = Path(__file__).resolve().parents[2]
 ALLOWLIST = ROOT / "openbank-mcp-service/src/main/resources/mcp-client-allowlist.yaml"
 TEMPLATE = ROOT / "openbank-infra/gitops/components/keycloak/customers-realm-template.json"
 TIER_ATTR = "openbank.mcp.tier"
+HOSTED_CLIENTS = {"mcp-bank-hosted-chatgpt", "mcp-bank-hosted-claude"}
+HOSTED_PROPOSAL_SCOPE = "mcp:payment:propose"
+HOSTED_PROPOSAL_CLIENT = "mcp-bank-hosted-chatgpt"
+HOSTED_PROPOSAL_ATTR = "openbank.mcp.hosted-proposal"
+HOSTED_READ_SCOPE = "mcp:hosted:read:90d"
 RESOURCE_ATTR = "openbank.mcp.resource"
 WITHHELD_CODE_AUTHENTICATOR = "openbank-mcp-withheld-code"
 GUARD_EXECUTOR = "openbank-mcp-client-guard"
@@ -76,6 +81,7 @@ DPOP_EXECUTORS = [
 ]
 EXCHANGE_ATTR = "openbank.mcp.exchange"  # marks the ADR-0383 D4 exchange entries this script owns
 EXCHANGE_MAX_LIFESPAN_S = 60  # ADR-0383 D4: exchanged downstream tokens live at most 60 s
+MAX_REGISTERED_CLIENTS = 25  # ADR-0384 D1: bound the per-client metric dimension
 
 ACCESS_TOKEN_LIFESPAN_S = 300  # ADR-0385 D1: access tokens live at most 5 minutes
 
@@ -128,6 +134,9 @@ def _mapper_sub() -> dict:
 def build_client(decl: dict, c: dict, base: Path) -> dict:
     tier = c["tier"]
     hosted = c.get("profile") == "bank-hosted-v2"
+    optional_scopes = ["offline_access"]
+    if hosted:
+        optional_scopes = [HOSTED_PROPOSAL_SCOPE, HOSTED_READ_SCOPE] if c["client_id"] in HOSTED_CLIENTS else []
     attrs = {
         TIER_ATTR: tier,
         RESOURCE_ATTR: decl["resource"],
@@ -168,11 +177,18 @@ def build_client(decl: dict, c: dict, base: Path) -> dict:
         "webOrigins": [],
         "authenticationFlowBindingOverrides": {"browser": flow["id"]},
         "defaultClientScopes": [],
-        "optionalClientScopes": [] if hosted else ["offline_access"],
+        "optionalClientScopes": optional_scopes,
         "protocolMappers": [_mapper_sub(), _mapper_party_id(), _mapper_audience(decl["audience"])],
     }
     if hosted:
         attrs["openbank.mcp.profile"] = "bank-hosted-v2"
+        # HostedBankCustody verifies these clients' access tokens against deployment-pinned keys
+        # (HostedOAuthKeyPins.bank), and each pin fixes its algorithm. The pin set carries the
+        # realm's EC P-256 key, so the tokens are ES256. Pinned explicitly rather than inherited
+        # from the realm default, so a realm-default rollback cannot silently move them to RS256.
+        attrs["access.token.signed.response.alg"] = "ES256"
+        if c["client_id"] == HOSTED_PROPOSAL_CLIENT and c.get("hosted_proposal") is True:
+            attrs[HOSTED_PROPOSAL_ATTR] = "true"
     if tier == "H":
         auth = c["auth"]
         client["publicClient"] = False
@@ -399,6 +415,8 @@ class OwnedPrefix:
 
 
 def render(template: dict, decl: dict, base: Path) -> dict:
+    if len(decl["clients"]) > MAX_REGISTERED_CLIENTS:
+        raise SystemExit(f"ADR-0384 D1 permits at most {MAX_REGISTERED_CLIENTS} registered customer MCP clients")
     out = copy.deepcopy(template)
     wanted = [build_client(decl, c, base) for c in decl["clients"]]
     ex_clients, ex_scopes = build_exchange(decl) if decl.get("exchange") else ([], [])
@@ -409,7 +427,30 @@ def render(template: dict, decl: dict, base: Path) -> dict:
 
     kept = [c for c in out.get("clients", []) if not _owned(c)]
     out["clients"] = kept + wanted + ex_clients
-    out["clientScopes"] = [s for s in out.get("clientScopes", []) if not _owned(s)] + ex_scopes
+    hosted_scopes = []
+    if any(c.get("profile") == "bank-hosted-v2" for c in decl["clients"]):
+        hosted_scopes.extend([
+            {
+                "name": HOSTED_PROPOSAL_SCOPE,
+                "description": "Allow an approved hosted assistant to create a payment proposal for app approval",
+                "protocol": "openid-connect",
+                "attributes": {"include.in.token.scope": "true", "display.on.consent.screen": "false"},
+            },
+            {
+                "name": HOSTED_READ_SCOPE,
+                "description": "Internal immutable 90-day hosted balance consent",
+                "protocol": "openid-connect",
+                "attributes": {
+                    "include.in.token.scope": "false",
+                    "include.in.openid.provider.metadata": "false",
+                    "display.on.consent.screen": "false",
+                },
+            },
+        ])
+    out["clientScopes"] = [
+        s for s in out.get("clientScopes", [])
+        if not _owned(s) and s.get("name") not in {HOSTED_PROPOSAL_SCOPE, HOSTED_READ_SCOPE}
+    ] + hosted_scopes + ex_scopes
     # fullScopeAllowed=false, and the offline_access client scope's own role mapping does NOT make
     # the role reachable (measured on Keycloak 26.8.1: "Offline tokens not allowed for the user or
     # client"). Legacy MCP clients are scope-mapped to offline_access and NOTHING else: the token

@@ -9,7 +9,7 @@ metadata:
     app.kubernetes.io/name: openbank-fetch-broker
     app.kubernetes.io/part-of: fetch-broker
   annotations:
-    openbank.tech/policy-checksum: "afb892926e055f8f"
+    openbank.tech/policy-checksum: "eb0f8fcb7691801d"
 data:
   rest.rego: |
     # SPDX-License-Identifier: Apache-2.0
@@ -1584,7 +1584,6 @@ data:
           - github-pr
           base_refs:
           - main
-          - qualification/flaky-test-hunter
         deny:
         - tier: write
           resources:

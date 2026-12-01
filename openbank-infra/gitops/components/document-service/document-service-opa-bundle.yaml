@@ -10,7 +10,7 @@ metadata:
     app.kubernetes.io/name: document-service
     app.kubernetes.io/part-of: documents
   annotations:
-    openbank.tech/policy-checksum: "6df9c54cd4237a62"
+    openbank.tech/policy-checksum: "52af4d5a1dba71e0"
 data:
   rest.rego: |
     # SPDX-License-Identifier: Apache-2.0
@@ -2486,7 +2486,6 @@ data:
           - github-pr
           base_refs:
           - main
-          - qualification/flaky-test-hunter
         deny:
         - tier: write
           resources:

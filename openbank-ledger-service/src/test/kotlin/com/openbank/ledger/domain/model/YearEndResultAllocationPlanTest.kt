@@ -41,6 +41,7 @@ class YearEndResultAllocationPlanTest {
             ResultAllocationLeg("5100", JournalSide.CREDIT, BigDecimal("300")),
             ResultAllocationLeg("6020", JournalSide.CREDIT, BigDecimal("700")),
         )
+        assertThat(p.fiscalYear).isEqualTo(2025)
         assertThat(p.netResult).isEqualByComparingTo("-700")
         assertThat(p.balance()).isEqualByComparingTo("0")
     }
@@ -78,6 +79,18 @@ class YearEndResultAllocationPlanTest {
     }
 
     @Test
+    fun `all blocking foreign balances are named in deterministic order`() {
+        assertThatThrownBy {
+            plan(
+                line("4004", GlAccountType.INCOME, "7", "0", "USD"),
+                line("4003", GlAccountType.EXPENSE, "7", "0", "USD"),
+                line("4004", GlAccountType.INCOME, "0", "5", "EUR"),
+            )
+        }.isInstanceOf(LedgerConflictException::class.java)
+            .hasMessageContaining("4003 USD 7, 4004 EUR -5, 4004 USD 7")
+    }
+
+    @Test
     fun `a zero-net non-CZK account does not block`() {
         val p = plan(line("4100", GlAccountType.INCOME, "0", "10"), line("4004", GlAccountType.INCOME, "5", "5", "EUR"))
         assertThat(p.legs).hasSize(2)
@@ -90,5 +103,17 @@ class YearEndResultAllocationPlanTest {
         val residual = plan(line("4100", GlAccountType.INCOME, "0", "40"))
         assertThat(a.digest()).isEqualTo(b.digest())
         assertThat(a.digest()).isNotEqualTo(residual.digest())
+    }
+
+    @Test
+    fun `digest canonicalizes directly supplied legs by account code`() {
+        val legs = listOf(
+            ResultAllocationLeg("5100", JournalSide.CREDIT, BigDecimal("300")),
+            ResultAllocationLeg("4100", JournalSide.DEBIT, BigDecimal("1000")),
+        )
+        val forward = YearEndResultAllocationPlan(2025, legs, BigDecimal("-700"))
+        val reversed = YearEndResultAllocationPlan(2025, legs.reversed(), BigDecimal("-700"))
+
+        assertThat(forward.digest()).isEqualTo(reversed.digest())
     }
 }

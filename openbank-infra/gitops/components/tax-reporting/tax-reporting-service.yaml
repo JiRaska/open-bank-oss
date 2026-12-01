@@ -33,7 +33,7 @@ spec:
       annotations:
         # Rolls the pod when the OPA bundle changes — subPath mounts do NOT hot-reload.
         # Kept in sync by gen-tax-reporting-opa-bundle.sh (do not hand-edit).
-        openbank.tech/policy-checksum: "7f2933489ca1d97e"
+        openbank.tech/policy-checksum: "e51203af1d875dd6"
       labels:
         app.kubernetes.io/name: tax-reporting-service
         app.kubernetes.io/part-of: tax-reporting
@@ -105,6 +105,8 @@ spec:
             # fail later with `Name does not resolve`.
             - name: QUARKUS_OIDC_AUTH_SERVER_URL
               value: http://keycloak.iam.svc:8080/realms/openbank
+            - name: QUARKUS_OIDC_TOKEN_SIGNATURE_ALGORITHM
+              value: ES256
             # Its OWN machine identity, Keycloak client `openbank-tax-reporting` (ROLE_API only),
             # for the outbound reads of the pension returns (#12425, ADR-0337): pension-service's
             # reporting aggregates, pension-fund-service's reporting read model, and the frozen

@@ -4,11 +4,14 @@
 
 package com.openbank.delegation.integration
 
+import com.openbank.delegation.infrastructure.McpGrantProjectionJob
 import com.openbank.delegation.infrastructure.persistence.repository.McpConnectRequestStore
 import com.openbank.delegation.infrastructure.persistence.repository.McpOAuthHandoffStore
 import com.openbank.delegation.it.PostgresTestResource
+import com.openbank.libs.observability.DomainMetrics
 import com.openbank.libs.security.McpConnectContext
 import com.openbank.libs.security.McpConnectContextV2
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry
 import io.quarkus.test.common.QuarkusTestResource
 import io.quarkus.test.junit.QuarkusTest
 import io.quarkus.vertx.VertxContextSupport
@@ -26,6 +29,7 @@ import org.junit.jupiter.api.Test
 import java.time.Instant
 import java.time.OffsetDateTime
 import java.time.ZoneOffset
+import java.util.Optional
 import java.util.UUID
 
 @QuarkusTest
@@ -39,6 +43,9 @@ class McpOAuthHandoffStoreIT {
 
     @Inject
     lateinit var pool: Pool
+
+    @Inject
+    lateinit var domainMetrics: DomainMetrics
 
     @Test
     fun `concurrent claims register one visible request and allow same owner retry`(): Unit = onEventLoop {
@@ -100,7 +107,11 @@ class McpOAuthHandoffStoreIT {
         assertThat(handoffs.selectedBinding(binding.requestRef, owner)).isNull()
         assertThat(handoffs.markProven(binding.requestRef, owner, digest)).isFalse()
         val selection = listOf(McpConnectRequestStore.AccountSelection(accountId, capabilities))
-        assertThat(requests.select(owner.partyId, binding.requestRef, selection)).isTrue()
+        assertThat(requests.select(owner.partyId, binding.requestRef, selection, synthetic = true)).isTrue()
+        assertThat(requests.select(owner.partyId, binding.requestRef, selection, synthetic = false)).isTrue()
+        val origin = pool.preparedQuery("SELECT synthetic FROM mcp_connect_selected_accounts WHERE request_ref = $1")
+            .execute(Tuple.of(binding.requestRef)).awaitSuspending().single().getBoolean("synthetic")
+        assertThat(origin).isTrue()
         assertThat(handoffs.selectedBinding(binding.requestRef, owner.copy(keycloakSubject = "other"))).isNull()
         assertThat(handoffs.markProven(binding.requestRef, owner, digest)).isFalse()
         assertThat(handoffs.selectedBinding(binding.requestRef, owner)?.contextSha256).isEqualTo(digest)
@@ -140,6 +151,108 @@ class McpOAuthHandoffStoreIT {
         assertThat(handoffs.issue(tokens[2], recent)).isFalse()
         assertThat(handoffs.issue(tokens[3], active)).isFalse()
         assertThat(requests.findForParty(owner.partyId, older.requestRef)).isNotNull()
+    }
+
+    @Test
+    fun `hosted refresh rotates once and revocation remains authoritative`(): Unit = onEventLoop {
+        val party = UUID.randomUUID()
+        val request = binding().request(party).copy(
+            clientId = "mcp-bank-hosted-chatgpt",
+            parJkt = "A".repeat(43),
+            scopes = setOf("openid", "mcp:hosted:read:90d"),
+        )
+        val identity = McpConnectRequestStore.Binding(party, request.clientId, request.parJkt)
+        val challenge = McpConnectRequestStore.Challenge(UUID.randomUUID(), reference())
+        val stage = McpConnectRequestStore.StageBinding(request.requestRef, identity, challenge, reference())
+        assertThat(requests.register(request)).isTrue()
+        val selection =
+            listOf(McpConnectRequestStore.AccountSelection(UUID.randomUUID(), setOf("ACCOUNT_READ_BALANCES")))
+        assertThat(requests.select(party, request.requestRef, selection)).isTrue()
+        assertThat(requests.bindChallenge(request.requestRef, identity, challenge)).isTrue()
+        assertThat(requests.stage(stage)).isTrue()
+
+        val family = reference()
+        val initial = McpConnectRequestStore.HostedRefreshBinding(UUID.randomUUID().toString(), reference())
+        assertThat(requests.activate(stage, family, null)).isNull()
+        val receipt = checkNotNull(requests.activate(stage, family, initial))
+        val lifetime = checkNotNull(receipt.grantLifetime())
+        assertThat(lifetime.expiresAtEpochSecond - lifetime.activatedAtEpochSecond).isEqualTo(7_776_000L)
+        assertThat(requests.activeFamily(identity, family)).isEqualTo(receipt)
+
+        val replacements = List(2) { reference() }
+        val results = coroutineScope {
+            replacements.map { nonce ->
+                async { requests.rotateHostedRefresh(identity, family, initial, nonce) }
+            }.map { it.await() }
+        }
+        assertThat(results).containsExactlyInAnyOrder(receipt, null)
+        val winningCredential = initial.copy(digest = replacements[results.indexOf(receipt)])
+        assertThat(requests.rotateHostedRefresh(identity, family, initial, reference())).isNull()
+        assertThat(requests.revoke(party, receipt.connectionId)).isTrue()
+        assertThat(requests.rotateHostedRefresh(identity, family, winningCredential, reference())).isNull()
+        assertThat(requests.activeFamily(identity, family)).isNull()
+    }
+
+    @Test
+    fun `projection counts live grants across hosted and local clients without identifying customers`(): Unit =
+        onEventLoop {
+            val party = UUID.randomUUID()
+            val named = "client-" + reference().take(12)
+            val registry = SimpleMeterRegistry()
+            val job = McpGrantProjectionJob(pool, registry, domainMetrics, Optional.of(listOf(named)))
+            fun grants(client: String) = registry.get("openbank.delegation.mcp.active.grants")
+                .tag("client", client).gauge().value()
+            fun clients() = registry.get("openbank.delegation.mcp.connected.clients").gauge().value()
+
+            assertThat(clients()).isNaN()
+            assertThat(grants(named)).isNaN()
+            job.refresh()
+            val previousClients = clients()
+            val previousUnlisted = grants("unlisted")
+            assertThat(grants(named)).isZero()
+
+            val hosted = activateForProjection(party, named, null, accountCount = 2)
+            val local = activateForProjection(party, "urn:test:" + reference(), "A".repeat(43), accountCount = 1)
+            val legacy = activateForProjection(party, "urn:test:" + reference(), "B".repeat(43), accountCount = 1)
+            pool.preparedQuery("UPDATE delegation_grants SET mcp_connection_id = NULL WHERE mcp_connection_id = $1")
+                .execute(Tuple.of(legacy)).awaitSuspending()
+
+            job.refresh()
+            assertThat(grants(named)).isEqualTo(2.0)
+            assertThat(grants("unlisted")).isEqualTo(previousUnlisted + 2.0)
+            assertThat(clients()).isEqualTo(previousClients + 3.0)
+            val labels = registry.find("openbank.delegation.mcp.active.grants").gauges()
+                .flatMap { it.id.tags }.map { it.value }
+            assertThat(labels).containsExactlyInAnyOrder(named, "unlisted")
+
+            assertThat(requests.revoke(party, hosted)).isTrue()
+            pool.preparedQuery(
+                """UPDATE delegation_grants SET valid_from = now() - interval '2 days',
+                   valid_to = now() - interval '1 day' WHERE mcp_connection_id = $1""",
+            ).execute(Tuple.of(local)).awaitSuspending()
+            pool.preparedQuery(
+                """UPDATE delegation_grants SET valid_from = now() + interval '1 hour'
+                   WHERE grantor_party_id = $1 AND mcp_connection_id IS NULL""",
+            ).execute(Tuple.of(party)).awaitSuspending()
+            job.refresh()
+            assertThat(grants(named)).isZero()
+            assertThat(grants("unlisted")).isEqualTo(previousUnlisted)
+            assertThat(clients()).isEqualTo(previousClients)
+        }
+
+    private suspend fun activateForProjection(party: UUID, client: String, key: String?, accountCount: Int): UUID {
+        val request = binding().request(party).copy(clientId = client, parJkt = key)
+        val owner = McpConnectRequestStore.Binding(party, client, key)
+        val challenge = McpConnectRequestStore.Challenge(UUID.randomUUID(), reference())
+        val stage = McpConnectRequestStore.StageBinding(request.requestRef, owner, challenge, reference())
+        val selection = List(accountCount) {
+            McpConnectRequestStore.AccountSelection(UUID.randomUUID(), setOf("ACCOUNT_READ_BALANCES"))
+        }
+        check(requests.register(request))
+        check(requests.select(party, request.requestRef, selection))
+        check(requests.bindChallenge(request.requestRef, owner, challenge))
+        check(requests.stage(stage))
+        return checkNotNull(requests.activate(stage, reference(), null)).connectionId
     }
 
     private suspend fun agePendingHandoff(token: String, minutes: Int) {

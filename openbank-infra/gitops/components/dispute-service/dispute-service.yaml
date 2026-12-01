@@ -24,7 +24,7 @@ spec:
       annotations:
         # Rolls the pod when the OPA bundle changes — subPath mounts do NOT hot-reload.
         # Kept in sync by gen-dispute-opa-bundle.sh (do not hand-edit).
-        openbank.tech/policy-checksum: "f4bb38ac08258c53"
+        openbank.tech/policy-checksum: "9fed52f9a618ff64"
       labels: {app.kubernetes.io/name: dispute-service, app.kubernetes.io/part-of: dispute}
     spec:
       securityContext:
@@ -84,6 +84,8 @@ spec:
                   key: ca.password
             - name: QUARKUS_OIDC_AUTH_SERVER_URL
               value: http://keycloak.iam.svc:8080/realms/openbank
+            - name: QUARKUS_OIDC_TOKEN_SIGNATURE_ALGORITHM
+              value: ES256
             # OIDC_CLIENT_SECRET removed (#2929): dispute-service has no rest-client carrying
             # OidcClientRequestReactiveFilter, so it mints no M2M token and never read this. The
             # ref pointed at a Secret nothing creates, which is only ever confusing — a service

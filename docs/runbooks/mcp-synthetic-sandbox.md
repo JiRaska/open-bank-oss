@@ -5,9 +5,33 @@ component establishes a permanent namespace with restricted pod security and
 default-deny ingress and egress. Argo CD creates the namespace before applying
 the policy. Namespace pruning and deletion require separate confirmation.
 
-The foundation provisions its private CA and a keyless runner service account. It has no workloads or endpoints. Use pull requests for all
+The foundation provisions its private CA and a keyless runner service account. The separate
+workload overlay declares the router, database and scheduled runner. Use pull requests for
 changes to the component. The public MCP release has its own delivery,
 observability and availability prerequisites.
+
+## Provision the three inputs for the balance check
+
+Use one bank-owned test customer, one account owned by that customer and the private
+customer realm for this journey. Keep its credentials separate from customer and staff sessions.
+The following manifests define the input formats and where the secret controller expects them.
+
+| Input in Admin UI | Source and verification |
+| --- | --- |
+| Test identity | Enrol the customer through the private bank app flow and register its passkey and SCA device. Store the fixture for that account and the enrolled device using the [runner input contract](../../openbank-infra/gitops/components/mcp-synthetic-sandbox/workloads/runner/fixture-externalsecret.yaml). Initialize the persistent passkey counter once at registration. |
+| Service trust | Have the issuer operator verify the issuing CA of the private MCP read client against the approved bank PKI. Supply its public trust chain in the [read-issuer truststore](../../openbank-infra/gitops/sandbox-overlays/mcp-sandbox-keycloak/keycloak-tls/trust-externalsecret.yaml). Keep signing keys with their issuer. |
+| Sign-in configuration | Have the realm operator materialize the [isolated realm import](../../openbank-infra/gitops/sandbox-overlays/mcp-sandbox-keycloak/site-inputs.yaml) for the private issuer, scoped clients and exact redirect addresses. Validate its advertised issuer and public keys against the private services. |
+
+Supply these through the existing sandbox secret-management workflow. Keep credential values and
+customer identifiers out of issues, CI logs and Admin UI. A service-account login cannot exercise
+the customer's QR, passkey and SCA steps.
+
+After all three inputs are synchronized, check that the private issuer, MCP, Customer Edge,
+Balance, Delegation and their dependencies are serving the candidate revisions. Run one
+read-and-revoke journey with the schedule paused. Record the deployed revisions, the Job
+outcome and the time of the successful balance read and revocation check without recording
+account data. Enable the recurring read-and-revoke schedule after that proof. If it fails,
+keep the schedule paused and use the failing stage for diagnosis.
 
 ## Build and pin the browser runner
 
@@ -140,6 +164,13 @@ for the aged synthetic SCA device, and `party-id`, `device-id`,
 the sandbox's secret workflow. The pod stages owner-only credential copies
 in its temporary volume and mounts just the public root certificate from the
 ingress server leaf's Secret. It can connect only to the router and cluster DNS.
+
+In Admin UI, open **Delegations → Customer MCP channel → Scheduled balance check**.
+The panel shows whether the schedule is paused, the last recorded outcome and the last
+successful run time. It also shows whether the secret controller has supplied the test
+identity, service trust and sign-in configuration. A ready input confirms that the
+controller synchronized it. A successful scheduled run verifies both the balance and revocation.
+The page matches retained Jobs to the runner and the `read-revoke` mode stamped when the Job was created. A proposal check or an older, unlabelled Job cannot establish a successful balance check. The page reads aggregate monitoring data with the existing delegation-view permission.
 
 The CronJob starts suspended and runs the online balance and revoke journey.
 Before the first run, initialize the dedicated counter volume as UID 1001

@@ -15,7 +15,7 @@
           "X-Customer-Party-Id": "c0ffee00-2222-4333-8444-555566667777"
         },
         "method": "GET",
-        "path": "/api/v1/payment-proposals/c0ffee00-1111-4222-8333-444455556666",
+        "path": "/api/v1/payment-proposals/native/c0ffee00-1111-4222-8333-444455556666",
         "query": {
           "partyId": [
             "c0ffee00-2222-4333-8444-555566667777"
@@ -88,7 +88,7 @@
           }
         },
         "method": "POST",
-        "path": "/api/v1/payment-proposals/c0ffee00-1111-4222-8333-444455556666/approve"
+        "path": "/api/v1/payment-proposals/native/c0ffee00-1111-4222-8333-444455556666/approve"
       },
       "response": {
         "body": {
@@ -155,7 +155,7 @@
           }
         },
         "method": "POST",
-        "path": "/api/v1/payment-proposals/c0ffee00-1111-4222-8333-444455556666/reject"
+        "path": "/api/v1/payment-proposals/native/c0ffee00-1111-4222-8333-444455556666/reject"
       },
       "response": {
         "body": {
@@ -224,7 +224,7 @@
           }
         },
         "method": "POST",
-        "path": "/api/v1/payment-proposals/c0ffee00-1111-4222-8333-444455556666/execution"
+        "path": "/api/v1/payment-proposals/native/c0ffee00-1111-4222-8333-444455556666/execution"
       },
       "response": {
         "body": {

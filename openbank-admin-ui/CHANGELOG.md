@@ -1,5 +1,45 @@
 # Changelog
 
+## [4.30.0](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v4.29.0...admin-ui-v4.30.0) (2026-12-01)
+
+
+### Features
+
+* **admin-ui:** show customer MCP delivery evidence across channel decisions ([#17685](https://github.com/JiRaska/open-bank-oss/issues/17685)) ([6169de1](https://github.com/JiRaska/open-bank-oss/commit/6169de1260bb08ceede2301010780461f87ab09f))
+* **admin-ui:** show the last scheduled customer MCP verification ([#17699](https://github.com/JiRaska/open-bank-oss/issues/17699)) ([0470581](https://github.com/JiRaska/open-bank-oss/commit/047058180bf7bd56e98db582ed04bc3f347b73f2))
+
+
+### Bug Fixes
+
+* **delegation-service,admin-ui:** identify assistant grants in customer lookup ([#17707](https://github.com/JiRaska/open-bank-oss/issues/17707)) ([6cecf9a](https://github.com/JiRaska/open-bank-oss/commit/6cecf9a45819647ba877d4621fb71e7a1d2b591f))
+
+## [4.29.0](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v4.28.4...admin-ui-v4.29.0) (2026-12-01)
+
+
+### Features
+
+* **admin-ui:** show live customer MCP traffic by source ([#17696](https://github.com/JiRaska/open-bank-oss/issues/17696)) ([7252d81](https://github.com/JiRaska/open-bank-oss/commit/7252d817ff76f8c34bcff5118610b8a696e6f9b4))
+* **delegation-service,admin-ui:** report active customer MCP grants and clients ([#17690](https://github.com/JiRaska/open-bank-oss/issues/17690)) ([9353bdc](https://github.com/JiRaska/open-bank-oss/commit/9353bdc46151d2a0eed89f0eb98c2eefd3771743))
+
+## [4.28.4](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v4.28.3...admin-ui-v4.28.4) (2026-11-30)
+
+
+### Bug Fixes
+
+* **admin-ui:** clarify customer MCP operations and measurements ([#17646](https://github.com/JiRaska/open-bank-oss/issues/17646)) ([5d6872f](https://github.com/JiRaska/open-bank-oss/commit/5d6872fe85552cf055d0b6ef48637627c1700207))
+
+## [4.28.3](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v4.28.2...admin-ui-v4.28.3) (2026-11-29)
+
+
+### Bug Fixes
+
+* **flaky-test-hunter:** retire qualification write target ([#17581](https://github.com/JiRaska/open-bank-oss/issues/17581)) ([ea77bc4](https://github.com/JiRaska/open-bank-oss/commit/ea77bc4e875a2d4bb333eb990ae01919dd535249))
+
+
+### Performance
+
+* **admin-ui:** parallelize test evidence runtime reads ([#17578](https://github.com/JiRaska/open-bank-oss/issues/17578)) ([d6042a3](https://github.com/JiRaska/open-bank-oss/commit/d6042a322133c2dea3e200039316b33df49ece4f))
+
 ## [4.28.2](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v4.28.1...admin-ui-v4.28.2) (2026-11-29)
 
 

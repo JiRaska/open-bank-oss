@@ -39,7 +39,7 @@ spec:
       annotations:
         # Rolls the pod when the OPA bundle changes — subPath mounts do NOT hot-reload.
         # Kept in sync by gen-mcp-opa-bundle.sh (do not hand-edit).
-        openbank.tech/policy-checksum: "875af34c04bc1f90"
+        openbank.tech/policy-checksum: "91aa9eb130b2b088"
     spec:
       serviceAccountName: mcp-service
       automountServiceAccountToken: false
@@ -52,7 +52,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: mcp-service
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-mcp-service:sandbox-2aec7b2a@sha256:4bf241d5821fdbd632a5fd1a39e1895e1f7e70d3c0778565c80d36457ca87314
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-mcp-service:sandbox-a9d3bb3e@sha256:a9797c58b2993a19b99f055d91c4c9bf227bd376439e3071889657356d206d0d
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
@@ -108,6 +108,8 @@ spec:
               value: edge-gateway.envoy-gateway-system.client.open-bank.tech
             - name: QUARKUS_OIDC_AUTH_SERVER_URL
               value: http://keycloak.iam.svc:8080/realms/openbank
+            - name: QUARKUS_OIDC_TOKEN_SIGNATURE_ALGORITHM
+              value: ES256
             # ADR-0224 D2: the agent-session store — CNPG `mcp-db` cluster (postgres.yaml here),
             # its operator-generated mcp-db-app secret carries username/password.
             - name: QUARKUS_DATASOURCE_JDBC_URL
@@ -140,6 +142,11 @@ spec:
             - name: MCP_CUSTOMER_CONNECTION_BINDING_ENABLED
               value: "true"
             - name: MCP_BOUND_BALANCE_ENABLED
+              value: "true"
+            # Sandbox assistant drafts require both the bound tool and explicit hosted OAuth scope.
+            - name: MCP_CUSTOMER_BOUND_PROPOSAL_ENABLED
+              value: "true"
+            - name: MCP_HOSTED_OAUTH_PROPOSALS_ENABLED
               value: "true"
             - name: MCP_CUSTOMER_ALLOWLIST
               value: /mnt/mcp-customer-allowlist/allowlist.yaml
@@ -329,6 +336,10 @@ spec:
             - name: opa-bundle
               mountPath: /bundle/rest.rego
               subPath: rest.rego
+              readOnly: true
+            - name: opa-bundle
+              mountPath: /bundle/mcp_rest_ext.rego
+              subPath: mcp_rest_ext.rego
               readOnly: true
             - name: opa-bundle
               mountPath: /bundle/agents.rego
