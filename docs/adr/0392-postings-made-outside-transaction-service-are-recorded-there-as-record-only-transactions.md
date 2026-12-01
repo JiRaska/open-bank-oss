@@ -19,7 +19,10 @@ and that balance-service's booked balance is the independent, fail-closed contro
 "generate from the ledger GL". ADR-0039 made the ledger the golden source and balance-service its
 projection. Neither covers money that reaches a customer pocket **without** passing through
 transaction-service: ADR-0143 has billing-service post fee journals directly, and
-interest-service posts capitalization journals directly (`RestLedgerPostingAdapter`). This ADR is
+interest-service posts capitalization journals directly (`RestLedgerPostingAdapter`), and
+settlement-service books GL 2100 journals with the payer and payee pockets as `subAccountId`
+and `transactionId = settlementId`, again with no transaction (#17830; zero live settlements
+today, so no historical gap from it). This ADR is
 needed because ADR-0035's premise — every booked entry has a transaction — is false for those
 producers, and nothing decides how they become statement entries.
 
@@ -55,6 +58,10 @@ posts a customer-pocket journal itself to call it.
    replay with a different producer, account, currency, amount or direction is a conflict.
    This is the same id the postings-without-transaction check (#17819) matches on. Historical
    journals keep their existing ids (backfill only, item 9).
+   **settlement-service keeps `settlementId` as the `transactionId`** and gets no namespace:
+   it is the settlement aggregate's own identifier, not a name-based hash of a key, so it cannot
+   collide with another producer's derived ids, and re-keying it would break settlement's own
+   replay identity. The stored producer still makes a cross-producer replay a conflict.
 3. **Ledger-verified by journal id.** The producer sends both `journalId` (from its posting
    receipt) and `transactionId`. transaction-service reads `GET /api/v1/journals/{journalId}`
    (`getJournal`). Ledger also offers `GET /api/v1/journals/transaction/{transactionId}`
@@ -80,7 +87,7 @@ posts a customer-pocket journal itself to call it.
    command written in the same transaction as the producer's journal receipt, so a crash between
    posting and recording is retried rather than lost.
 7. **Authorization.** The operation has its own action, granted to the named producer service
-   accounts only — not to the shared M2M client (ADR-0223's matrix-grant caution applies).
+   accounts only (interest, billing and settlement) — not to the shared M2M client (ADR-0223's matrix-grant caution applies).
 8. **FX is a representation fix, not a record.** A cross-currency exchange already has a
    transaction; transaction-service makes it listable from both pockets with each pocket's leg
    amount (#17824). No record-only call for FX legs. Invariant: each leg's amount is taken from
@@ -133,7 +140,7 @@ the independent control.
   transaction exists; a close that runs inside it fails closed and retries on the next run.
 
 **Neutral**
-- Postings that never touch a customer pocket (treasury, clearing, settlement, risk-engine GL-only
+- Postings that never touch a customer pocket (treasury, clearing, risk-engine GL-only
   journals) are unaffected; the gate makes each module declare which side it is on.
 
 **Enforcement.** Runtime: the #17819 postings-without-transaction sweep and its
@@ -186,5 +193,5 @@ billing-service (a new outbound call and its authorization) —
 
 - #17802 (measurement), #17812 (closed: ledger-sourced entries), #17815, #17818, #17819
 - Implementation: #17821 (transaction record-only), #17822 (interest), #17823 (billing),
-  #17824 (FX legs), #17825 (backfill), #17826 (gate)
+  #17824 (FX legs), #17825 (backfill), #17826 (gate), #17837 (settlement)
 - ADR-0003, ADR-0035, ADR-0039, ADR-0143, ADR-0144, ADR-0223, ADR-0342
