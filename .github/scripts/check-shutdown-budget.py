@@ -97,13 +97,24 @@ def app_config(repo_root: Path, image_basename: str) -> dict:
     return doc if isinstance(doc, dict) else {}
 
 
+def strict_duration(label: str, raw) -> float | None:
+    """None only when the value is absent; a present value that does not parse is an error."""
+    if raw is None:
+        return None
+    v = parse_duration(raw)
+    if v is None:
+        raise ValueError(f"{label}={raw!r} is not a parseable duration (or an unresolvable placeholder)")
+    return v
+
+
 def budget(cfg: dict, envs: dict) -> tuple[float, float]:
-    """(quarkus graceful timeout, quiesce timeout) in seconds for one container."""
-    q = parse_duration(envs.get("QUARKUS_SHUTDOWN_TIMEOUT", dig(cfg, "quarkus", "shutdown", "timeout"))) or 0.0
+    """(quarkus graceful timeout, quiesce timeout) in seconds; ValueError on an unparseable value."""
+    q = strict_duration("quarkus.shutdown.timeout", envs.get("QUARKUS_SHUTDOWN_TIMEOUT", dig(cfg, "quarkus", "shutdown", "timeout"))) or 0.0
     enabled = str(envs.get("OPENBANK_SHUTDOWN_QUIESCE_ENABLED", dig(cfg, "openbank", "shutdown", "quiesce", "enabled")))
     if enabled.lower() == "false":
         return q, 0.0
-    qt = parse_duration(envs.get("OPENBANK_SHUTDOWN_QUIESCE_TIMEOUT", dig(cfg, "openbank", "shutdown", "quiesce", "timeout")))
+    qt = strict_duration("openbank.shutdown.quiesce.timeout",
+                         envs.get("OPENBANK_SHUTDOWN_QUIESCE_TIMEOUT", dig(cfg, "openbank", "shutdown", "quiesce", "timeout")))
     return q, QUIESCE_DEFAULT if qt is None else qt
 
 
@@ -118,7 +129,9 @@ def evaluate(components_dir: Path, repo_root: Path):
             continue
         try:
             docs = list(yaml.safe_load_all(text))
-        except yaml.YAMLError:
+        except yaml.YAMLError as exc:
+            # A file that declares a workload kind but cannot be parsed is unverified, not clean.
+            findings.append((str(path.relative_to(components_dir)), None, 0, 0, 0, f"unparseable YAML ({type(exc).__name__})"))
             continue
         for doc in docs:
             if not isinstance(doc, dict) or doc.get("kind") not in WORKLOAD_KINDS:
@@ -130,12 +143,16 @@ def evaluate(components_dir: Path, repo_root: Path):
                 if not m or not is_quarkus_service(repo_root, m.group(1)):
                     continue
                 envs = {e["name"]: e["value"] for e in (c.get("env") or []) if isinstance(e, dict) and "value" in e}
-                q, qt = budget(app_config(repo_root, m.group(1)), envs)
-                need = q + qt + MARGIN_SECONDS
                 name = f"{path.relative_to(components_dir)}:{doc['metadata'].get('name')}/{c.get('name')}"
                 subjects.append(name)
+                try:
+                    q, qt = budget(app_config(repo_root, m.group(1)), envs)
+                except ValueError as exc:
+                    findings.append((name, grace, 0, 0, 0, str(exc)))
+                    continue
+                need = q + qt + MARGIN_SECONDS
                 if not isinstance(grace, (int, float)) or grace < need:
-                    findings.append((name, grace, q, qt, need))
+                    findings.append((name, grace, q, qt, need, ""))
     return subjects, findings
 
 
@@ -170,6 +187,12 @@ def selftest() -> int:
         ("env QUARKUS_SHUTDOWN_TIMEOUT=60S overrides yaml 30S, grace 45 -> FAIL", "30S", 45, "",
          "          env:\n            - name: QUARKUS_SHUTDOWN_TIMEOUT\n              value: 60S\n", True),
         ("non-numeric grace -> FAIL", "30S", '"45"', "", "", True),
+        ("garbage QUARKUS_SHUTDOWN_TIMEOUT env, grace 45 -> FAIL (not read as 0)", "30S", 45, "",
+         "          env:\n            - name: QUARKUS_SHUTDOWN_TIMEOUT\n              value: soon\n", True),
+        ("unresolvable ${VAR} timeout without default in yaml -> FAIL", "${SHUTDOWN_T}", 45, "", "", True),
+        ("empty-default placeholder timeout -> FAIL", "${SHUTDOWN_T:}", 45, "", "", True),
+        ("garbage quiesce timeout in yaml -> FAIL", "30S", 45,
+         "openbank:\n  shutdown:\n    quiesce:\n      timeout: later\n", "", True),
     ]
     bad = 0
     for label, sd, g, cfg, env, want in cases:
@@ -185,6 +208,15 @@ def selftest() -> int:
             if len(subjects) != 1 or bool(findings) != want:
                 print(f"selftest FAIL: {label}: subjects={subjects} findings={findings}")
                 bad += 1
+    # An unparseable workload file is a finding, not a skip.
+    with tempfile.TemporaryDirectory() as t:
+        td = Path(t)
+        comp = mk(td, "30S", 45)
+        (comp / "broken.yaml").write_text("kind: Deployment\nspec: [unclosed\n  - x: : :\n")
+        _, findings = evaluate(comp, td)
+        if [f[0] for f in findings] != ["broken.yaml"]:
+            print(f"selftest FAIL: unparseable workload file was not reported: {findings}")
+            bad += 1
     # Out-of-scope image: a non-Quarkus openbank image is not a subject at all.
     with tempfile.TemporaryDirectory() as t:
         td = Path(t)
@@ -213,7 +245,10 @@ def main() -> int:
         return selftest()
     subjects, findings = evaluate(COMPONENTS, ROOT)
     print(f"SUBJECTS={len(subjects)}")
-    for name, grace, q, qt, need in findings:
+    for name, grace, q, qt, need, why in findings:
+        if why:
+            print(f"::error::check-shutdown-budget: {name} cannot be checked: {why} — fix the value or the file")
+            continue
         print(f"::error::check-shutdown-budget: {name} terminationGracePeriodSeconds={grace} but "
               f"quarkus.shutdown.timeout {q:g}s + quiesce {qt:g}s + {MARGIN_SECONDS:g}s margin = {need:g}s — "
               "the kubelet SIGKILLs the pod mid-shutdown; raise terminationGracePeriodSeconds on the pod spec")
