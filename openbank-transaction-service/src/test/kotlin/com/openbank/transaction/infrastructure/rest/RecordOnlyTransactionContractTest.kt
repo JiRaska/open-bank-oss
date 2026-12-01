@@ -117,7 +117,8 @@ class RecordOnlyTransactionContractTest {
             val r = mapper.toResponse(RecordOnlyRejectedException(reason, "x"))
             val expected = when {
                 reason.retryable -> 503
-                reason == RecordOnlyFailureReason.LEDGER_MISMATCH -> 422
+                reason in setOf(RecordOnlyFailureReason.LEDGER_MISMATCH, RecordOnlyFailureReason.TYPE_NOT_ALLOWED) ->
+                    422
                 else -> 409
             }
             assertThat(r.status).describedAs("%s", reason).isEqualTo(expected)

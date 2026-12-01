@@ -418,7 +418,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/RecordOnlyRefusal'
         '422':
-          description: The journal contradicts the request (terminal)
+          description: The journal contradicts the request, or the producer may not record this type (terminal)
           content:
             application/json:
               schema:
@@ -1089,7 +1089,8 @@ components:
           type: string
         type:
           type: string
-          enum: [INTEREST, FEE]
+          enum: [INTEREST, FEE, REVERSAL, TRANSFER]
+          description: Bound per producer (interest INTEREST; billing FEE, REVERSAL; settlement TRANSFER); any other is 422 RECORD_ONLY_TYPE_NOT_ALLOWED.
         description:
           type: string
           description: Customer-facing description, supplied by the producer.
@@ -1138,7 +1139,7 @@ components:
       properties:
         code:
           type: string
-          enum: [RECORD_ONLY_JOURNAL_NOT_FOUND, RECORD_ONLY_JOURNAL_NOT_POSTED, RECORD_ONLY_LEDGER_UNAVAILABLE, RECORD_ONLY_LEDGER_MISMATCH, RECORD_ONLY_PRODUCER_CONFLICT, RECORD_ONLY_FACT_MISMATCH]
+          enum: [RECORD_ONLY_JOURNAL_NOT_FOUND, RECORD_ONLY_JOURNAL_NOT_POSTED, RECORD_ONLY_LEDGER_UNAVAILABLE, RECORD_ONLY_LEDGER_MISMATCH, RECORD_ONLY_PRODUCER_CONFLICT, RECORD_ONLY_FACT_MISMATCH, RECORD_ONLY_TYPE_NOT_ALLOWED]
         status:
           type: integer
         retryable:

@@ -14,10 +14,25 @@ import com.openbank.libs.domain.error.ErrorCode
  * caller's verified Keycloak client id, so a producer cannot claim another producer's postings.
  * [label] is also the bounded `producer` label of `openbank_record_only_failures_total`.
  */
-enum class RecordOnlyProducer(val label: String, val clientId: String) {
-    INTEREST("interest", "openbank-interest"),
-    BILLING("billing", "openbank-billing"),
-    SETTLEMENT("settlement", "openbank-settlement"),
+enum class RecordOnlyProducer(
+    val label: String,
+    val clientId: String,
+    /** The only transaction types this producer may record (security review, ADR-0392). */
+    val allowedTypes: Set<TransactionType>,
+) {
+    /** Capitalization journals. */
+    INTEREST("interest", "openbank-interest", setOf(TransactionType.INTEREST)),
+
+    /** Fee journals, and the reversal journal billing posts when a fee is reversed (refund to the pocket). */
+    BILLING("billing", "openbank-billing", setOf(TransactionType.FEE, TransactionType.REVERSAL)),
+
+    /**
+     * Settlement journals move money from the payer's pocket to the payee's pocket inside the bank
+     * (SettlementJournalFactory: one deposit-control leg per party). TRANSFER is the existing type
+     * for an account-to-account movement that never leaves the ledger, so each pocket's leg is a
+     * TRANSFER; settlement never records interest, fees or reversals.
+     */
+    SETTLEMENT("settlement", "openbank-settlement", setOf(TransactionType.TRANSFER)),
     ;
 
     companion object {
@@ -50,6 +65,13 @@ enum class RecordOnlyFailureReason(
 
     /** The transactionId is already recorded by ANOTHER producer. Terminal. */
     PRODUCER_CONFLICT("producer_conflict", ErrorCategory.CONFLICT, "The transaction id belongs to another producer"),
+
+    /** The producer asked for a transaction type it is not allowed to record. Terminal. */
+    TYPE_NOT_ALLOWED(
+        "type_not_allowed",
+        ErrorCategory.RULE_VIOLATION,
+        "The producer may not record this transaction type",
+    ),
 
     /** Same producer replayed the id with different facts, or the id is a non-record-only row. Terminal. */
     FACT_MISMATCH("fact_mismatch", ErrorCategory.CONFLICT, "The transaction id is recorded with different facts"),

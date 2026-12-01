@@ -20,6 +20,7 @@ import com.openbank.transaction.application.port.out.RecordOnlyMetricsPort
 import com.openbank.transaction.application.port.out.TransactionEventPublisher
 import com.openbank.transaction.application.port.out.TransactionRepository
 import com.openbank.transaction.domain.model.RecordOnlyFailureReason
+import com.openbank.transaction.domain.model.RecordOnlyProducer
 import com.openbank.transaction.domain.model.Transaction
 import com.openbank.transaction.domain.model.TransactionStatus
 import com.openbank.transaction.domain.model.TransactionType
@@ -58,7 +59,9 @@ class RecordOnlyTransactionService(
     companion object {
         const val IDEMPOTENCY_PREFIX = "record-only:"
         private const val TRANSACTION_COMPLETED_EVENT = "openbank.transactions.transaction.completed"
-        val RECORDABLE_TYPES = setOf(TransactionType.INTEREST, TransactionType.FEE)
+
+        /** Union of every producer's allowed types: what the request schema can carry at all. */
+        val RECORDABLE_TYPES: Set<TransactionType> = RecordOnlyProducer.entries.flatMap { it.allowedTypes }.toSet()
 
         fun keyOf(command: RecordOnlyTransactionCommand): String =
             "$IDEMPOTENCY_PREFIX${command.producer.label}:${command.transactionId}"
@@ -75,6 +78,16 @@ class RecordOnlyTransactionService(
         // Another producer, or a row this service posted itself, already owns this id: never shadow it.
         transactionRepository.findById(command.transactionId)?.let { rejectForeignOwner(it, command) }
 
+        // Each producer may record only its own kind of posting: interest cannot book a fee, billing
+        // cannot book a transfer. After the ownership checks (a cross-producer replay is a
+        // producer_conflict whatever its type), before the ledger is read.
+        if (command.type !in command.producer.allowedTypes) {
+            reject(
+                command,
+                RecordOnlyFailureReason.TYPE_NOT_ALLOWED,
+                "${command.producer} may not record ${command.type}",
+            )
+        }
         val journal = readJournal(command)
         verifyJournal(journal, command)
 
@@ -124,7 +137,6 @@ class RecordOnlyTransactionService(
     }
 
     private fun validate(command: RecordOnlyTransactionCommand) {
-        require(command.type in RECORDABLE_TYPES) { "type must be one of $RECORDABLE_TYPES" }
         require(command.description.isNotBlank()) { "description is required" }
         require(command.amount.signum() > 0) { "amount must be positive" }
         CurrencyCode.of(command.currencyCode)

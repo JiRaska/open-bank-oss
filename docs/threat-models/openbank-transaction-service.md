@@ -322,6 +322,7 @@ move money itself.
 | **R**epudiation | A producer denies having asserted a posting | The producer and journal id are stored on the row; the identity is the verified client id, not a body field. |
 | **I**nformation disclosure | The 4xx/5xx body leaks journal content | Refusals are the shared typed error (ADR-0326): a fixed title per closed `RECORD_ONLY_*` code and `retryable`; the internal detail is logged, never returned; no amounts or account ids. |
 | **D**enial of service | A producer double-books by replaying | Idempotent on the composite (producer from the authenticated identity, `transactionId`): global key `record-only:<producer>:<id>` in the V22 registry. An identical replay returns the existing row without touching the ledger. The same id from another producer is 409 `producer_conflict` and never overwrites: V26 `record_only_transaction_ids` claims the id across producers and partitions, so a concurrent cross-producer race loses at the database too. A `producer` body field is ignored. |
+| **T**ampering | A producer books its posting as a misleading type (interest recorded as a fee, a settlement as interest) | Each producer is bound to its own types in code (`RecordOnlyProducer.allowedTypes`): interest `INTEREST`; billing `FEE`, `REVERSAL` (fee reversal); settlement `TRANSFER`. Anything else is a terminal 422 `type_not_allowed`, checked before the ledger is read, and counted. DEBIT, CREDIT and ADJUSTMENT are recordable by nobody. |
 | **E**oP | The operation becomes a back door to post or to start a payment | `RecordOnlyTransactionService` depends on a read-only `LedgerJournalPort` and no posting client, guard or Temporal client (asserted by reflection in `LedgerJournalAdapterTest`, which also asserts zero journal POSTs). It emits `transaction.completed` only, never `transaction.initiated`, so fraud velocity and AML do not see interest or fees as customer initiations. |
 
 Failure semantics (ADR-0392 3a): ledger 404, PENDING journal and ledger 5xx/timeout are 503 with
@@ -331,9 +332,7 @@ producer conflict / fact mismatch 409 (terminal, dead-lettered by the producer).
 0 at boot); `RecordOnlyTransactionTerminalFailure` pages on any terminal increase and
 `RecordOnlyTransactionRetrying` warns when retryable refusals persist 30 minutes.
 
-Residual: the check proves the journal exists and matches; it cannot prove the producer chose
-the right customer-facing `type`/`description` (restricted to INTEREST/FEE, text is the
-producer's). transaction-service is under deploy holds (#13231, #13888), so the code can merge
+Residual: the check proves the journal exists and matches, and the type is bound per producer; it cannot prove the customer-facing `description` is right (the text is the producer's). transaction-service is under deploy holds (#13231, #13888), so the code can merge
 while deployment follows the holds' release conditions.
 
 ## 5. Residual risks / assumptions

@@ -27,7 +27,9 @@ journal's `transactionId`.
   `-billing` and `-settlement`. The producer is derived from the verified client id; any other client is 403.
 - Body: `transactionId` (the journal's producer-minted id; no format required),
   `journalId`, `accountId` (the pocket), `side` (`DEBIT`/`CREDIT` of the pocket line), `amount`
-  and `currencyCode` (the line's own currency, not `baseAmount`), `type` (`INTEREST`/`FEE`),
+  and `currencyCode` (the line's own currency, not `baseAmount`), `type` bound per producer (interest `INTEREST`; billing `FEE`, `REVERSAL` for a fee
+  reversal; settlement `TRANSFER`, the existing account-to-account type for its payer/payee
+  pocket legs; anything else is 422 `RECORD_ONLY_TYPE_NOT_ALLOWED`),
   `description` (customer-facing, from the producer).
 - Verified: journal `POSTED`, same `transactionId`, a line with that `subAccountId`, `side`,
   `amount` and `currencyCode`. Booking and value date are the journal's.
