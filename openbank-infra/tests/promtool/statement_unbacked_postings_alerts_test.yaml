@@ -1,0 +1,67 @@
+# SPDX-License-Identifier: Apache-2.0
+# Behavioural tests for StatementPostingWithoutTransaction / StatementUnbackedPostingCheckIncomplete
+# (#17802). Each firing case is paired with a must-NOT-fire control: a gauge at 0, and a gauge that
+# returns to 0 when the orphans are resolved (a rule reading increase() or a counter would keep
+# firing, or never fire, on these inputs).
+rule_files:
+  - prometheus-rules-statement-unbacked-postings.yaml
+
+evaluation_interval: 1m
+
+tests:
+  - interval: 1m
+    name: "an orphan posting in one currency fires for that currency only"
+    input_series:
+      - series: 'openbank_statement_unbacked_postings{currency="CZK",pod="statement-0"}'
+        values: "2x60"
+      - series: 'openbank_statement_unbacked_postings{currency="EUR",pod="statement-0"}'
+        values: "0x60"
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: StatementPostingWithoutTransaction
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              team: platform
+              service: statement-service
+              currency: CZK
+            exp_annotations:
+              runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/svc-statement.md#postings-without-a-customer-facing-transaction"
+              summary: "Ledger postings reached CZK customer pockets with no customer-facing transaction"
+              description: >-
+                The last daily sweep found 2 posting(s) in CZK pockets with no COMPLETED transaction in that currency. These pockets cannot close their statement period until the posting has a transaction. The statement-service WARN log line "posting without a customer-facing transaction" names the account, journal and transaction. Fix the producer (interest, billing or exchange path) so that it records the transaction; do not edit the ledger. Refs #17802.
+      - eval_time: 10m
+        alertname: StatementPostingWithoutTransaction
+        exp_alerts: []
+
+  - interval: 1m
+    name: "resolved orphans stop the alert"
+    input_series:
+      - series: 'openbank_statement_unbacked_postings{currency="CZK",pod="statement-0"}'
+        values: "3x30 0x60"
+    alert_rule_test:
+      - eval_time: 80m
+        alertname: StatementPostingWithoutTransaction
+        exp_alerts: []
+
+  - interval: 1m
+    name: "unreadable pockets fire the incomplete alert; zero does not"
+    input_series:
+      - series: 'openbank_statement_unbacked_check_pocket_errors{pod="statement-0"}'
+        values: "0x30 1x60"
+    alert_rule_test:
+      - eval_time: 25m
+        alertname: StatementUnbackedPostingCheckIncomplete
+        exp_alerts: []
+      - eval_time: 60m
+        alertname: StatementUnbackedPostingCheckIncomplete
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              team: platform
+              service: statement-service
+            exp_annotations:
+              runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/svc-statement.md#postings-without-a-customer-facing-transaction"
+              summary: "The unbacked-posting sweep could not read some pockets"
+              description: >-
+                1 pocket(s) could not be checked in the last sweep because the balance-service posting read or the transaction-service read failed, or a posting was missing a field. Those pockets are unverified, not clean. See the statement-service WARN log "unbacked-posting check". Refs #17802.

@@ -1,0 +1,58 @@
+# Postings that reached a customer pocket with no customer-facing transaction (#17802).
+# Picked up by the Prometheus operator automatically, same as every PrometheusRule here.
+#
+# WHY THIS EXISTS: statement entries come from transaction-service COMPLETED transactions and the
+# closing balance from balance-service (ADR-0035). A ledger posting with no COMPLETED transaction in
+# the pocket's currency (interest capitalized straight to the ledger, a billing fee, the other-currency
+# leg of an exchange) moves the balance but can never appear on the statement, so every period from
+# then on fails reconciliation - and the close only discovers it at month end, as an unexplained
+# delta. statement-service's daily sweep names the journal within a day; this pages on it.
+#
+# The gauges hold the LAST sweep's result (a standing state of the data, not an event), so no
+# increase() window is involved. The sweep is daily (period 24h); a stopped sweep is covered by the
+# fleet workflow-liveness alert on workflow="statement-unbacked-posting-check".
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: openbank-statement-unbacked-postings-alerts
+  namespace: observability
+  labels:
+    app.kubernetes.io/part-of: observability
+spec:
+  groups:
+    - name: openbank.statement.unbacked-postings
+      rules:
+        - alert: StatementPostingWithoutTransaction
+          # max by (currency): collapse the brief two-pod overlap during a rollout.
+          expr: max by (currency) (openbank_statement_unbacked_postings) > 0
+          for: 15m
+          labels:
+            severity: warning
+            team: platform
+            service: statement-service
+          annotations:
+            runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/svc-statement.md#postings-without-a-customer-facing-transaction"
+            summary: "Ledger postings reached {{ $labels.currency }} customer pockets with no customer-facing transaction"
+            description: >-
+              The last daily sweep found {{ $value }} posting(s) in {{ $labels.currency }} pockets
+              with no COMPLETED transaction in that currency. These pockets cannot close their
+              statement period until the posting has a transaction. The statement-service WARN log line
+              "posting without a customer-facing transaction" names the account, journal and
+              transaction. Fix the producer (interest, billing or exchange path) so that it records
+              the transaction; do not edit the ledger. Refs #17802.
+        - alert: StatementUnbackedPostingCheckIncomplete
+          # An unreadable pocket is reported separately so it is never mistaken for a clean one.
+          expr: max(openbank_statement_unbacked_check_pocket_errors) > 0
+          for: 15m
+          labels:
+            severity: warning
+            team: platform
+            service: statement-service
+          annotations:
+            runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/svc-statement.md#postings-without-a-customer-facing-transaction"
+            summary: "The unbacked-posting sweep could not read some pockets"
+            description: >-
+              {{ $value }} pocket(s) could not be checked in the last sweep because the
+              balance-service posting read or the transaction-service read failed, or a posting
+              was missing a field. Those pockets are unverified, not clean. See the
+              statement-service WARN log "unbacked-posting check". Refs #17802.
