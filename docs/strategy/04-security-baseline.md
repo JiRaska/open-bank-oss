@@ -34,7 +34,7 @@ Primary attack surfaces:
 | Egress filtering — no service may dial arbitrary internet | Required | Egress gateway with allowlist |
 | Private cluster control plane | Required | No public K8s API |
 | DNS over HTTPS / DNSSEC | Required | Prevent DNS hijacking |
-| DDoS protection at edge | Required | Cloud provider native or Cloudflare |
+| DDoS protection at edge | Required | Cloud provider native or a third-party edge service |
 
 ### Layer 2: Identity and access
 
