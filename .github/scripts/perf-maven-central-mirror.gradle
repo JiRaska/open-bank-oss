@@ -8,8 +8,12 @@
 allprojects {
     repositories.all { repo ->
         if (repo instanceof MavenArtifactRepository) {
-            def url = repo.url.toString()
-            if (url.contains("repo1.maven.org") || url.contains("repo.maven.apache.org")) {
+            def uri = repo.url
+            if ("https".equalsIgnoreCase(uri.scheme) &&
+                (uri.port == -1 || uri.port == 443) &&
+                uri.userInfo == null && uri.query == null && uri.fragment == null &&
+                ("repo1.maven.org".equalsIgnoreCase(uri.host) || "repo.maven.apache.org".equalsIgnoreCase(uri.host)) &&
+                (uri.rawPath == "/maven2" || uri.rawPath == "/maven2/")) {
                 repo.setUrl("https://maven-central.storage-download.googleapis.com/maven2/")
             }
         }
