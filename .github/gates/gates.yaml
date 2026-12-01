@@ -7167,6 +7167,25 @@ gates:
     selftest_inputs: [".github/scripts/check-oidc-tls-verification-profile.py"]
     run: |
       python3 .github/scripts/check-oidc-tls-verification-profile.py
+  # Quarkus OIDC checks `aud` on a bearer token only when `token.audience` is set; the tenant's
+  # client-id is never the expected audience. A tenant without it accepts every token its realm
+  # signs, whoever it was minted for (issue #17835). Only 2 of 72 tenants set it, and the `openbank`
+  # realm has no per-service audience mapper, so this is a RATCHET: the fleet is baselined, new
+  # tenants must declare an audience, a baselined tenant that gains one must leave the list.
+  - id: oidc-inbound-token-audience
+    name: "inbound OIDC tenant declares token.audience (issue #17835, enforced, baseline-ratcheted)"
+    group: security
+    budget_seconds: 20
+    mode: enforced
+    rationale: "Without `token.audience` an inbound tenant accepts any validly signed token of its realm - the issuer binds the token to the realm, nothing binds it to this service. Setting the key before the realm issues the audience turns every call into a 401, so the existing 70 tenants are baselined and only new ones are gated; fail-closed on unparseable YAML, unparsed OIDC shapes, an empty walk and a stale baseline entry."
+    review_after: "2027-06-01"
+    verified: "2026-12-01 -- real tree: PASS with 70 baselined tenants; removing fetch-broker's `token.audience` turns it red with a finding naming the tenant. Self-test falsifies: a missing audience (default, dotted, named, profile-file, %prod-only, public-key, hybrid, blank-value), a stale baseline entry (compliant or gone), a new tenant next to baselined ones, an unparseable file, an unparsed shape and an empty walk, against compliant controls (audience set, list, expression, tenant-enabled false, enabled false, web-app, %dev/%test-only, env entry vs a comment mention). Sabotaging the audience check or the offender collection makes the self-test fail."
+    min_subjects: 35   # 70 services with inbound oidc config measured 2026-12-01; half
+    selftest: python3 .github/scripts/check-oidc-inbound-token-audience.py --self-test
+    selftest_expect: pass
+    selftest_inputs: [".github/scripts/check-oidc-inbound-token-audience.py"]
+    run: |
+      python3 .github/scripts/check-oidc-inbound-token-audience.py --enforce
   - id: pr-build-cloud-credentials
     name: "reusable PR build lane carries no cloud credentials (enforced)"
     group: security
