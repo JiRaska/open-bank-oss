@@ -1,5 +1,13 @@
 # Changelog
 
+## [4.29.0](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v4.28.4...admin-ui-v4.29.0) (2026-11-30)
+
+
+### Features
+
+* **admin-ui:** show live customer MCP traffic by source ([#17696](https://github.com/JiRaska/open-bank-oss/issues/17696)) ([7252d81](https://github.com/JiRaska/open-bank-oss/commit/7252d817ff76f8c34bcff5118610b8a696e6f9b4))
+* **delegation-service,admin-ui:** report active customer MCP grants and clients ([#17690](https://github.com/JiRaska/open-bank-oss/issues/17690)) ([9353bdc](https://github.com/JiRaska/open-bank-oss/commit/9353bdc46151d2a0eed89f0eb98c2eefd3771743))
+
 ## [4.28.4](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v4.28.3...admin-ui-v4.28.4) (2026-11-30)
 
 
