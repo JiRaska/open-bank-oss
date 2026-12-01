@@ -402,7 +402,10 @@ class ConnectAuthority:
                     self.credential_digest = body["hostedRefresh"]["digest"]
                     assert re.fullmatch(r"[0-9a-f]{64}", self.credential_digest)
                     now = int(time.time())
-                    self.lifetime = {"lifecycle": body["lifecycle"], "idleTimeoutSeconds": HOSTED_IDLE_SECONDS,
+                    # Delegation's GrantLifetime: `lifecycle` is the fixed lifetime class, the approved
+                    # profile travels as `consentProfile` (delegation openapi.yaml, grantLifetime).
+                    self.lifetime = {"lifecycle": "hosted_read_90d", "consentProfile": body["lifecycle"],
+                                     "idleTimeoutSeconds": HOSTED_IDLE_SECONDS,
                                      "activatedAtEpochSecond": now,
                                      "expiresAtEpochSecond": now + 7_776_000}
                     active["grantLifetime"] = self.lifetime
@@ -416,7 +419,7 @@ class ConnectAuthority:
             return 200, {**body, "status": "ACTIVE", "connectionId": self.connection}
         if operation == "/rotate-hosted-refresh":
             assert body["refreshFamilyRef"] == self.family and body["subject"] == USER_ID
-            assert body["lifecycle"] == self.lifetime["lifecycle"]
+            assert body["lifecycle"] == self.lifetime["consentProfile"]
             if self.revoked or self.credential_digest != body["currentDigest"]:
                 return 404, {}
             assert re.fullmatch(r"[0-9a-f]{64}", body["nextDigest"])
