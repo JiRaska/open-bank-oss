@@ -5,6 +5,7 @@ package com.openbank.delegation.integration
 
 import com.openbank.delegation.application.port.out.OwnershipVerdict
 import com.openbank.delegation.application.port.out.PaymentProposalRepository
+import com.openbank.delegation.application.usecase.PaymentProposalService
 import com.openbank.delegation.domain.model.DelegationGrant
 import com.openbank.delegation.domain.model.DelegationResourceType
 import com.openbank.delegation.domain.model.OwnAccountTransferProposalPayload
@@ -313,6 +314,33 @@ class PaymentProposalApiIT {
         assertThat(staleEligibility).isNull()
     }
 
+    @Test
+    @TestSecurity(user = MCP, roles = ["ROLE_API"])
+    @OidcSecurity(
+        claims = [
+            Claim(key = "sub", value = SUB),
+            Claim(key = "azp", value = "openbank-mcp"),
+            Claim(key = "preferred_username", value = MCP),
+        ],
+    )
+    fun `hosted status follows committed approval and recorded execution`() {
+        val connection = seedConnection(thumbprint = null, proposalScope = true)
+        val grant = seedGrant(connection, thumbprint = null)
+        val id = seedProposal(grant = grant)
+        val hash = hashOf(id)
+
+        val expiresAt = hostedStatus(id, connection).statusCode(200).body("status", equalTo("PENDING"))
+            .extract().path<String>("expiresAt")
+        // Drive the same transitions as the native routes while the HTTP fixture assumes the MCP identity.
+        onEventLoop { proposalService.approve(id, party, hash) }
+        hostedStatus(id, connection).statusCode(200).body("status", equalTo("APPROVED"))
+        onEventLoop { proposalService.recordExecution(id, party, hash, UUID.randomUUID()) }
+        val executed = hostedStatus(id, connection).statusCode(200)
+            .body("proposalId", equalTo(id.toString())).body("status", equalTo("EXECUTED"))
+            .body("expiresAt", equalTo(expiresAt)).extract().jsonPath().getMap<String, Any>("")
+        assertThat(executed.keys).containsExactlyInAnyOrder("proposalId", "status", "expiresAt")
+    }
+
     // ---- customer-edge: read + decide only ----
 
     @Test
@@ -582,6 +610,9 @@ class PaymentProposalApiIT {
 
     @Inject
     lateinit var proposalRepository: PaymentProposalRepository
+
+    @Inject
+    lateinit var proposalService: PaymentProposalService
 
     private fun <T> onEventLoop(block: suspend () -> T): T = io.quarkus.vertx.VertxContextSupport.subscribeAndAwait {
         io.smallrye.mutiny.coroutines.uni(
