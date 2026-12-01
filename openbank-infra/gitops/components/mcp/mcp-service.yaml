@@ -409,8 +409,8 @@ spec:
         - name: mcp-read-tls-config
           configMap:
             name: mcp-bound-read-tls
-        # Quarkus loads config/application.properties from the image's /app working directory.
-        # Project the same TLS settings as the optional private-discovery deployment overlays.
+        # Quarkus reads this directory at startup. The optional private-discovery overlays
+        # retain their original mount for the same TLS settings.
         - name: mcp-default-config
           configMap:
             name: mcp-bound-read-tls
