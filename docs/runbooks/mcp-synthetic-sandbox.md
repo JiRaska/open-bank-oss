@@ -5,7 +5,8 @@ component establishes a permanent namespace with restricted pod security and
 default-deny ingress and egress. Argo CD creates the namespace before applying
 the policy. Namespace pruning and deletion require separate confirmation.
 
-The foundation provisions its private CA and a keyless runner service account. It has no workloads or endpoints. Use pull requests for all
+The foundation provisions its private CA and a keyless runner service account. The separate
+workload overlay declares the router, database and scheduled runner. Use pull requests for
 changes to the component. The public MCP release has its own delivery,
 observability and availability prerequisites.
 
@@ -163,6 +164,13 @@ for the aged synthetic SCA device, and `party-id`, `device-id`,
 the sandbox's secret workflow. The pod stages owner-only credential copies
 in its temporary volume and mounts just the public root certificate from the
 ingress server leaf's Secret. It can connect only to the router and cluster DNS.
+
+In Admin UI, open **Delegations → Customer MCP channel → Scheduled balance check**.
+The panel shows whether the schedule is paused, the last recorded outcome and the last
+successful run time. It also shows whether the secret controller has supplied the test
+identity, service trust and sign-in configuration. A ready input confirms that the
+controller synchronized it. A successful scheduled run verifies both the balance and revocation.
+The page matches retained Jobs to the runner and the `read-revoke` mode stamped when the Job was created. A proposal check or an older, unlabelled Job cannot establish a successful balance check. The page reads aggregate monitoring data with the existing delegation-view permission.
 
 The CronJob starts suspended and runs the online balance and revoke journey.
 Before the first run, initialize the dedicated counter volume as UID 1001

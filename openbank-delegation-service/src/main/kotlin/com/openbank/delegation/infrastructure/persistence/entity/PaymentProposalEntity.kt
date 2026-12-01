@@ -38,6 +38,9 @@ class PaymentProposalEntity : PanacheEntityBase() {
     @Column(name = "mcp_client_id", nullable = false, updatable = false, length = 255)
     lateinit var mcpClientId: String
 
+    @Column(name = "synthetic", updatable = false)
+    var synthetic: Boolean? = null
+
     @Enumerated(EnumType.STRING)
     @Column(name = "operation_type", nullable = false, updatable = false, length = 32)
     lateinit var operationType: PaymentProposalOperationType
@@ -100,6 +103,7 @@ class PaymentProposalEntity : PanacheEntityBase() {
         revision = revision,
         decidedAt = decidedAt,
         executedPaymentId = executedPaymentId,
+        synthetic = synthetic,
     )
 
     private fun instruction(): PaymentProposalInstruction = when (operationType) {
@@ -127,6 +131,7 @@ class PaymentProposalEntity : PanacheEntityBase() {
             partyId = p.partyId
             grantId = p.grantId
             mcpClientId = p.mcpClientId
+            synthetic = p.synthetic
             operationType = p.payload.operationType
             debtorAccountId = p.payload.debtorAccountId
             val external = p.payload as? PaymentProposalPayload
