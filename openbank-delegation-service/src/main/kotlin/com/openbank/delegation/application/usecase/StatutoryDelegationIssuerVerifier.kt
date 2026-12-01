@@ -34,3 +34,21 @@ internal suspend fun StatutoryDelegationIssuerVerifier?.requireCurrentOrUnavaila
     val verifier = this ?: throw DelegationGrantorAuthorityUnavailableException("joint issuer evidence is unavailable")
     verifier.requireCurrent(grant)
 }
+
+/** A jointly issued grant is accepted only through the statutory flow, never the plain accept route. */
+internal fun requireNotJointlyIssued(grant: DelegationGrant) {
+    if (grant.grantorStatutoryOperationId != null) {
+        throw DelegationGrantorAuthorityException("a jointly issued grant requires statutory acceptance")
+    }
+}
+
+/**
+ * Statutory acceptance only: a jointly issued grant is checked against its committed joint issue,
+ * any other grant by [otherwise]. The plain accept route never calls this and refuses joint grants.
+ */
+internal suspend fun StatutoryDelegationIssuerVerifier?.verifyJointIssuerOr(
+    grant: DelegationGrant,
+    otherwise: suspend () -> Unit,
+) {
+    if (grant.grantorStatutoryOperationId != null) requireCurrentOrUnavailable(grant) else otherwise()
+}

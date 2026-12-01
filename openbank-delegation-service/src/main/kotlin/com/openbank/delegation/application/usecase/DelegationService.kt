@@ -283,7 +283,7 @@ class DelegationService(
 
     internal suspend fun verifyStatutoryAcceptance(grant: DelegationGrant, terms: StatutoryDelegationTerms) {
         rejectLegacyExposure(grant)
-        verifyIssuedAuthority(grant)
+        statutoryIssuer.verifyJointIssuerOr(grant) { verifyIssuedAuthority(grant) }
         verifyResourceOwnership(terms)
         val grantee = partyEligibilityClient.eligibilityOf(grant.granteePartyId)
         require(grantee.active && grantee.partyType == "COMPANY") { "a current company grantee is required" }
@@ -404,8 +404,8 @@ class DelegationService(
         return delegationRepository.save(accepted, accepted.activatedEvent(clock.instant()))
     }
 
-    internal suspend fun verifyIssuedAuthority(grant: DelegationGrant) {
-        grant.grantorStatutoryOperationId?.let { return statutoryIssuer.requireCurrentOrUnavailable(grant) }
+    private suspend fun verifyIssuedAuthority(grant: DelegationGrant) {
+        requireNotJointlyIssued(grant)
         val evidence = grant.grantorSigningEvidence
         if (evidence != null && evidence.soleMandateId == null) return
 
