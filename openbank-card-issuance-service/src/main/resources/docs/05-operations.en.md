@@ -88,6 +88,8 @@ This is by design: the `Idempotency-Key` matched an existing `cards.idempotency_
 ### Kafka consumer group or offset reset looks ignored
 - The consumer `group.id` and `auto.offset.reset` are not taken from dotted YAML keys (SmallRye quotes them, so the connector never sees them). In the cluster they come from the `card-issuance-service-msg-override` ConfigMap (a properties file loaded with `config_ordinal=500`). If a consumer polls with the wrong group or offset, check that ConfigMap first, not `application.yaml`.
 
+- Dead letters for `delegation-events-in` go to the explicit topic `openbank.dlq.card-issuance.delegation-events-in` (nested `dead-letter-queue: topic:` in `application.yaml`, KafkaTopic CR in `kafka-dlq-topics.yaml`, Write ACL on the service KafkaUser). The implicit `dead-letter-topic-delegation-events-in` was shared with account-service and is no longer used.
+
 ## Testing & CI
 
 - Unit: `CardTest` (state machine), `CardServiceTest`, `CardOutboxDispatchTest`.
