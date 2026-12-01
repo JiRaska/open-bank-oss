@@ -100,7 +100,11 @@ BASELINE: dict[str, int] = {
 
 LITERAL = re.compile(r'"' + re.escape(HEADER) + r'"')
 CONST_DECL = re.compile(r'const\s+val\s+(\w+)\s*(?::\s*String\s*)?=\s*"' + re.escape(HEADER) + r'"')
-PRIMITIVE_PARAM = re.compile(r'@HeaderParam\(\s*CustomerContext\.HEADER\s*\)\s*(?:@\w+\s*)*(\w+)\s*:')
+PRIMITIVE_PARAM = re.compile(
+    r'@HeaderParam\(\s*CustomerContext\.HEADER\s*\)\s*(?:@\w+(?:\([^)]*\))?\s*)*'
+    r'((?:(?:private|protected|internal|public|lateinit|override|open|final|val|var)\s+)*)(\w+)\s*:'
+)
+PROPERTY = re.compile(r'\b(?:val|var)\b')
 
 
 def is_outbound_client(text: str) -> bool:
@@ -115,9 +119,15 @@ def count_reads(rel: str, text: str, const_names: set[str]) -> int:
         n += len(re.findall(r'(?:@HeaderParam|getHeaderString)\(\s*(?:\w+\.)?' + re.escape(name) + r'\s*\)', text))
     # Per FUNCTION: the variable must reach scope(/resolve( inside the body of the function that
     # declares it, so one correct route cannot cover a sibling that branches on the header by hand.
-    for body in function_chunks(text):
-        for var in PRIMITIVE_PARAM.findall(body):
-            if not re.search(r'(?:scope|resolve)\([^)]*\b' + re.escape(var) + r'\b', body):
+    # A header bound to a PROPERTY (constructor `val`/`var`, field injection) or declared before the
+    # first function is class state, not a route parameter: always a finding, because no single
+    # route can be shown to resolve it.
+    chunks = function_chunks(text)
+    for i, body in enumerate(chunks):
+        for mods, var in PRIMITIVE_PARAM.findall(body):
+            if i == 0 or PROPERTY.search(mods):
+                n += 1
+            elif not re.search(r'(?:scope|resolve)\([^)]*\b' + re.escape(var) + r'\b', body):
                 n += 1
     return n
 
@@ -126,9 +136,11 @@ FUN = re.compile(r'\bfun\s+(?:<[^>]*>\s*)?(?:[\w.]+\.)?\w+\s*\(')
 
 
 def function_chunks(text: str) -> list[str]:
-    """Each `fun` from its keyword to the next `fun` (signature + body; nested lambdas stay inside)."""
+    """[prefix before the first `fun`] + each `fun` up to the next one (nested lambdas stay inside)."""
     starts = [m.start() for m in FUN.finditer(text)]
-    return [text[a:b] for a, b in zip(starts, starts[1:] + [len(text)])]
+    # Chunk 0 is everything before the first `fun` (class header, constructor, fields): never dropped.
+    bounds = [0] + starts + [len(text)]
+    return [text[a:b] for a, b in zip(bounds, bounds[1:])]
 
 
 def scan(root: pathlib.Path) -> tuple[dict[str, int], int]:
@@ -170,6 +182,13 @@ def self_test() -> int:
         put("svc-c/src/main/kotlin/Bypass.kt",
             'class Bypass { fun f(@HeaderParam(CustomerContext.HEADER) p: UUID?) { if (p != null) check() } }\n')
         # Two routes, one correct: the sibling that never calls scope( must still be a finding.
+        # Class-level headers: constructor parameter and field injection, both resolved later.
+        put("svc-g/src/main/kotlin/Ctor.kt",
+            'class C(@HeaderParam(CustomerContext.HEADER) private val p: UUID?) {\n'
+            '  fun a() { ctx.scope(p).requireOwnership(o) }\n}\n')
+        put("svc-h/src/main/kotlin/Field.kt",
+            'class F {\n  fun a() { ctx.scope(p).requireOwnership(o) }\n'
+            '  @HeaderParam(CustomerContext.HEADER) lateinit var p: UUID\n  fun b() { if (::p.isInitialized) check() }\n}\n')
         put("svc-f/src/main/kotlin/Sibling.kt",
             'class S {\n  fun a(@HeaderParam(CustomerContext.HEADER) p: UUID?) { ctx.scope(p).requireOwnership(o) }\n'
             '  fun b(@HeaderParam(CustomerContext.HEADER) p: UUID?) { if (p != null) check() }\n}\n')
@@ -182,7 +201,8 @@ def self_test() -> int:
         put(PRIMITIVE, 'object CustomerContext { const val HEADER = "X-Customer-Party-Id" }\n')
         found, _ = scan(root)
         expect = {"svc-a/src/main/kotlin/R.kt": 2, "svc-c/src/main/kotlin/Bypass.kt": 1,
-                  "svc-f/src/main/kotlin/Sibling.kt": 1}
+                  "svc-f/src/main/kotlin/Sibling.kt": 1,
+                  "svc-g/src/main/kotlin/Ctor.kt": 1, "svc-h/src/main/kotlin/Field.kt": 1}
         ok = found == expect
         # Known-negative for the ratchet: a baselined file must not fail, a lowered one must.
         ok &= compare(found, expect) == []
