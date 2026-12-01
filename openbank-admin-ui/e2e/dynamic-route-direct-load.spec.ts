@@ -95,7 +95,11 @@ test.describe('read-only direct loads for dynamic pages', () => {
         // The fleet's error envelope (libs-runtime ApiError), which every service declares for 404,
         // so the mock is a response the real BFF could relay; `error` stays for the BFF classifier.
         return route.fulfill({ status: 404, contentType: 'application/json', body: JSON.stringify({
-          traceId: 'e2e-direct-load', status: 404, code: 'NOT_FOUND', message: 'fixture_not_found', error: 'fixture_not_found',
+          traceId: 'e2e-direct-load', status: 404,
+          code: url.pathname.includes('/communication-service/') ? 'COMMUNICATION_PERSONA_NOT_FOUND' : 'NOT_FOUND', message: 'fixture_not_found', error: 'fixture_not_found',
+          // RFC 9457 members, so the same body also satisfies communication-service's problem+json 404s.
+          type: 'about:blank', title: 'Not Found', detail: 'fixture_not_found', instance: url.pathname,
+          correlationId: 'e2e-direct-load', retryable: false, timestamp: '2026-01-01T00:00:00Z',
         }) })
       })
 

@@ -6,6 +6,7 @@ from __future__ import annotations
 import argparse
 import datetime as dt
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -94,6 +95,22 @@ def flatten_pages(pages: object) -> list[dict]:
     return runs
 
 
+def superseding_pr_head(run: dict) -> str | None:
+    """Only a uniquely bound PR association can rule out work on this discovery tick."""
+    match run:
+        case {"event": "pull_request", "head_sha": str(run_sha), "head_branch": str(branch),
+              "repository": {"id": base_id}, "head_repository": {"id": fork_id},
+              "pull_requests": [{"number": number, "base": {"repo": {"id": pr_base_id}},
+                                 "head": {"ref": pr_branch, "sha": str(pr_sha), "repo": {"id": pr_fork_id}}}]}:
+            ids = (base_id, pr_base_id, fork_id, pr_fork_id, number)
+            if (all(type(v) is int and v > 0 for v in ids)
+                    and (base_id, fork_id, branch) == (pr_base_id, pr_fork_id, pr_branch) and branch
+                    and re.fullmatch(r"[a-f0-9]{40}", run_sha) and re.fullmatch(r"[a-f0-9]{40}", pr_sha)
+                    and run_sha != pr_sha):
+                return pr_sha
+    return None
+
+
 def select(runs: list[dict], now: dt.datetime, lookback_minutes: int) -> dict[str, list[dict]]:
     cutoff = now - dt.timedelta(minutes=lookback_minutes)
     retry: dict[int, dict] = {}
@@ -115,6 +132,8 @@ def select(runs: list[dict], now: dt.datetime, lookback_minutes: int) -> dict[st
         }
         retryable = {"failure"} if item["workflow_name"] in FAILURE_ONLY else {"failure", "cancelled"}
         if item["run_attempt"] == 1 and item["conclusion"] in retryable:
+            if superseded_by := superseding_pr_head(run):
+                item["superseded_by"] = superseded_by
             retry[item["run_id"]] = item
         elif item["run_attempt"] > 1 and item["conclusion"] == "success":
             flakes[item["run_id"]] = item
@@ -141,6 +160,25 @@ def self_test() -> int:
     assert [x["run_id"] for x in got["retry"]] == [1, 2, 9], got["retry"]
     assert [x["run_id"] for x in got["flakes"]] == [3]
     assert all(x["event"] == "pull_request" for x in got["retry"])
+    old_sha, current_sha = "a" * 40, "b" * 40
+    head = {"ref": "b", "sha": current_sha, "repo": {"id": 2}}
+    association = {"number": 7, "head": head, "base": {"repo": {"id": 1}}}
+    old = runs[0] | {"head_sha": old_sha, "repository": {"id": 1}, "head_repository": {"id": 2},
+                     "pull_requests": [association]}
+    current = old | {"id": 2, "head_sha": current_sha}
+    flake = old | {"id": 3, "run_attempt": 2, "conclusion": "success"}
+    snapshot = select([old, current, old, flake], now, 90)
+    assert [(r["run_id"], r.get("superseded_by")) for r in snapshot["retry"]] == [(1, current_sha), (2, None)]
+    assert [(r["run_id"], r.get("superseded_by")) for r in snapshot["flakes"]] == [(3, None)]
+    incomplete = (
+        {"pull_requests": []}, {"pull_requests": [association, association]}, {"pull_requests": [None]},
+        {"repository": {"id": 3}}, {"head_repository": {"id": 1}}, {"head_branch": "other"},
+        {"pull_requests": [association | {"number": True}]}, {"head_sha": "invalid"},
+        {"pull_requests": [association | {"head": head | {"sha": "invalid"}}]},
+        {"event": "push"}, {"event": "pull_request_target"},
+    )
+    for fields in incomplete:
+        assert "superseded_by" not in select([old | fields], now, 90)["retry"][0], fields
     short = query_window("short", now)
     deep = query_window("deep", now)
     assert short == {"created_query": "2026-09-10T20:30:00Z..2026-09-11T00:30:00Z", "updated_lookback_minutes": 30}
@@ -202,8 +240,9 @@ def self_test() -> int:
             pass
         else:
             raise AssertionError(f"incomplete API result passed: {invalid!r}")
-    print("SUBJECTS=33")
-    print("select-ci-reconcile-candidates self-test: 33 cases passed, 0 failed")
+    subjects = 33 + 2 + len(incomplete)
+    print(f"SUBJECTS={subjects}")
+    print(f"select-ci-reconcile-candidates self-test: {subjects} cases passed, 0 failed")
     return 0
 
 

@@ -51,7 +51,8 @@ class TopicAttributionCoverageTest {
         val yaml = File("src/main/resources/application.yaml").readText()
         val line = yaml.lineSequence()
             .map { it.trim() }
-            .first { it.startsWith("topics:") && it.contains("openbank.") }
+            // `delayed-retry-topic.topics` lists are the connector's own retry topics, not subscriptions.
+            .first { it.startsWith("topics:") && it.contains("openbank.") && !it.contains("openbank.retry.") }
         return line.removePrefix("topics:").trim().split(',').map { it.trim() }.filter { it.isNotEmpty() }.toSet()
     }
 }
