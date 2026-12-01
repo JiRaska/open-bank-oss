@@ -66,6 +66,7 @@ class McpAuditChainOutboxIT {
         val envelope = rows.last()
         assertThat(envelope).containsEntry("eventType", "mcp.tool.call")
             .containsEntry("resourceId", "list_accounts").containsEntry("channel", "mcp")
+            .containsEntry("sourceService", "mcp-service").containsEntry("producer", "mcp-service")
         val encoded = mapper.writeValueAsString(envelope)
         assertThat(
             encoded,

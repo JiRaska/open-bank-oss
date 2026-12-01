@@ -504,6 +504,12 @@ unavailable, the ordered relay retains the pending head and retries with backoff
 consumer deduplicates a redelivery using the event ID. The source relay requires its own Kafka mTLS
 identity with write and describe access to the existing AI audit topic.
 
+For the first deployment, roll out `OPENBANK_OUTBOX_DISPATCH_ENABLED=false` to every MCP pod
+before applying Flyway V9. Keep delivery paused during the application rollout. Once every pod
+is ready on V9, check the chain head, outbox, claim indexes and Kafka credentials. Enable delivery
+through GitOps and confirm that a new audited request reaches central audit with the same event ID
+and chain hash. A pause stops delivery while the writer continues to commit records.
+
 The envelope identifies the tool, decision and outcome. Actor, delegation and session references
 use a keyed digest in an audit-specific domain. Discovery can include counts. Tool arguments,
 results, device or network identifiers and free-text refusal reasons are excluded. Configure the

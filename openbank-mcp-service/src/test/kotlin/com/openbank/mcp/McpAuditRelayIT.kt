@@ -91,7 +91,7 @@ class McpAuditRelayIT {
         assertThat(events.map { it.second }).containsExactly(true, false)
         val headers = mutableListOf<String?>()
         val received = mutableListOf<Map<String, Any?>>()
-        val partitionKey = HashLinkedOutboxAuditEventPublisher.producerAggregateId("openbank-mcp-service").toString()
+        val partitionKey = HashLinkedOutboxAuditEventPublisher.producerAggregateId("mcp-service").toString()
         val config = mapOf(
             "bootstrap.servers" to broker,
             "group.id" to "mcp-audit-contract",
@@ -109,6 +109,8 @@ class McpAuditRelayIT {
             }
         }
         assertThat(received.map { it["eventId"] }).containsExactlyElementsOf(events.map { it.first.toString() })
+        assertThat(received.map { it["sourceService"] }).containsOnly("mcp-service")
+        assertThat(received.map { it["producer"] }).containsOnly("mcp-service")
         assertThat(headers).containsExactly("true", null)
         assertThat(AuditChain.verify(received).intact).isTrue()
         runBlocking {

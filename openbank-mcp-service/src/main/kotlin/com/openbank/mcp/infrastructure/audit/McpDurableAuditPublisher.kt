@@ -2,6 +2,7 @@
 // Copyright (c) OpenBank contributors. Licensed under the GNU Affero General Public License v3.0 only.
 package com.openbank.mcp.infrastructure.audit
 
+import com.openbank.libs.audit.AuditChainOutbox
 import com.openbank.libs.audit.AuditEvent
 import com.openbank.libs.audit.AuditEventPublisher
 import com.openbank.libs.audit.HashLinkedOutboxAuditEventPublisher
@@ -24,11 +25,15 @@ import jakarta.enterprise.inject.Alternative
     stringValue = HashLinkedOutboxAuditEventPublisher.MODE,
 )
 class McpDurableAuditPublisher(
-    private val chain: HashLinkedOutboxAuditEventPublisher,
+    outbox: AuditChainOutbox,
     private val refs: McpAccountRefs,
     private val agentTools: McpToolRegistry,
     private val customerTools: CustomerReadTools,
 ) : AuditEventPublisher {
+    // The audit source is the fleet's canonical service identity; application names include a deployment prefix.
+    private val sourceService = "mcp-service"
+    private val chain = HashLinkedOutboxAuditEventPublisher(outbox, sourceService)
+
     override suspend fun publish(event: AuditEvent) {
         val name = event.resourceId.orEmpty()
         val capability = customerTools.capabilityOf(name) ?: agentTools.capabilities[name]

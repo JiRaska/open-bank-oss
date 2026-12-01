@@ -506,7 +506,7 @@ removed. In the sandbox the route stays closed until all pass.
   shows a `tools/call` commits one chained outbox row, and that removing the build property makes
   the test fail (the bean disappears). In the sandbox, after the journey, audit-service holds the
   journey's `mcp.tool.call` events with `channel` set, and its chain verify endpoint reports no
-  broken link for producer `openbank-mcp-service`.
+  broken link for producer `mcp-service`.
 - **Client cap.** `McpClientAllowlistCapTest` shows a 26-entry allowlist fails to boot and a
   25-entry one boots. `McpMetricsAdapterTest` *(exists, extended)* drives a 25-client fixture plus
   one unknown `azp` and asserts exactly 26 `client` values (25 plus `unlisted`). With the mapping
@@ -596,7 +596,8 @@ Slice 1 (this ADR's first PR, refs #16605) built:
 - D4, partially: a read-only "MCP kanál" page under `/delegations` with fixed BFF queries. An
   absent series renders as "not measured", never 0.
 
-The D0 producer uses the shared hash-linked publisher, a PostgreSQL head row locked until
+The D0 producer stamps the fleet source identity `mcp-service` on each envelope. It uses
+the shared hash-linked publisher, a PostgreSQL head row locked until
 commit, and a claim-fenced Kafka relay. `McpAuditChainOutboxIT` covers the HTTP call,
 atomic rollback, duplicate delivery attempts and concurrent appends. `McpAuditRelayIT`
 verifies the sequence and producer partition key against an isolated Kafka broker.

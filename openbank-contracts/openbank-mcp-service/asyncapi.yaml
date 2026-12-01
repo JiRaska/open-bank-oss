@@ -33,7 +33,7 @@ components:
   schemas:
     AuditEnvelope:
       type: object
-      required: [eventId, eventType, producer, seq, prevHash, hash, occurredAt, actorId, channel, result, payload]
+      required: [eventId, eventType, sourceService, producer, seq, prevHash, hash, occurredAt, actorId, channel, result, payload]
       properties:
         eventId:
           type: string
@@ -41,7 +41,7 @@ components:
         eventType:
           enum: [mcp.tool.call, mcp.tools.list]
         producer:
-          const: openbank-mcp-service
+          const: mcp-service
         seq:
           type: integer
           minimum: 1
@@ -67,7 +67,7 @@ components:
         sessionId:
           type: [string, "null"]
         sourceService:
-          const: openbank-mcp-service
+          const: mcp-service
         aggregateType:
           const: mcp.tool
         aggregateId:
