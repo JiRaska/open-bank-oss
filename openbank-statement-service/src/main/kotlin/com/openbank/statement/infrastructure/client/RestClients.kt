@@ -24,6 +24,7 @@ import java.util.UUID
 // per-account from source/target (no `direction` field), and the currency field is `currencyCode`.
 @JsonIgnoreProperties(ignoreUnknown = true)
 data class TransactionDto(
+    val id: String? = null,
     val referenceNumber: String? = null,
     val amount: BigDecimal? = null,
     val currencyCode: String? = null,
@@ -92,7 +93,31 @@ interface BalanceRestClient {
         @PathParam("currency") currency: String,
         @QueryParam("asOf") asOf: String,
     ): Uni<BalanceDto>
+
+    /** The ledger postings behind the booked balance for `from..to` (offset-paged, stable order). */
+    @GET
+    @Path("/api/v1/balances/{accountId}/{currency}/movements")
+    fun movements(
+        @PathParam("accountId") accountId: UUID,
+        @PathParam("currency") currency: String,
+        @QueryParam("from") from: String,
+        @QueryParam("to") to: String,
+        @QueryParam("limit") limit: Int,
+        @QueryParam("offset") offset: Int,
+    ): Uni<BalanceMovementsResponse>
 }
+
+/** One ledger posting of a pocket (balance-service `ledger_projection_event`); [delta] is signed. */
+@JsonIgnoreProperties(ignoreUnknown = true)
+data class BalanceMovementDto(
+    val journalEntryId: String? = null,
+    val transactionId: String? = null,
+    val entryDate: String? = null,
+    val delta: BigDecimal? = null,
+)
+
+@JsonIgnoreProperties(ignoreUnknown = true)
+data class BalanceMovementsResponse(val movements: List<BalanceMovementDto> = emptyList())
 
 // Pocket account identity read from account-service (ADR-0024). The account-service AccountResponse
 // exposes the IBAN as `accountNumber` (NOT `iban`) and carries no holder name — only the owning

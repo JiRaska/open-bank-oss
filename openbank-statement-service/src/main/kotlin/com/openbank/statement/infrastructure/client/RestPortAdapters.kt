@@ -17,19 +17,33 @@ import com.openbank.statement.domain.model.StatementEntry
 import io.smallrye.mutiny.Uni
 import jakarta.enterprise.context.ApplicationScoped
 import jakarta.inject.Inject
+import jakarta.ws.rs.WebApplicationException
 import org.eclipse.microprofile.rest.client.inject.RestClient
 import java.math.BigDecimal
 import java.time.LocalDate
 import java.util.UUID
 
 /**
- * Maps transaction-service DTOs into the framework-free [StatementEntry] the domain works with.
- * Sign convention: a `DBIT` direction (or a negative amount) becomes [CreditDebit.DBIT]; the entry
- * amount the domain carries is always non-negative (ADR-0035 §E).
+ * The booked entries of a statement window, built from the ledger postings that make up the booked
+ * balance (balance-service), described by transaction-service where a payment transaction exists.
+ *
+ * Why the postings and not the transaction list (#17802): the closing balance the statement must
+ * reconcile to is the sum of ledger postings, and a posting does not always have a COMPLETED
+ * transaction row - interest capitalization and billing fees post to the ledger directly, and the
+ * ledger leg of a cross-currency exchange sits on a transaction whose own currency is the other
+ * pocket's. Sourcing entries from transactions alone made every such pocket unreconcilable, and
+ * permanently so, because the next period's opening is derived from the closing it failed to mint.
+ * Postings define amount, direction and window (entry date, the key the point-in-time balance
+ * uses); the transaction only supplies the human-facing reference and description.
+ *
+ * Sign convention: a negative delta becomes [CreditDebit.DBIT]; the entry amount is non-negative
+ * (ADR-0035 section E).
  */
 @ApplicationScoped
-class BookedEntryRestAdapter @Inject constructor(@RestClient private val client: TransactionRestClient) :
-    BookedEntryPort {
+class BookedEntryRestAdapter @Inject constructor(
+    @RestClient private val transactions: TransactionRestClient,
+    @RestClient private val balances: BalanceRestClient,
+) : BookedEntryPort {
 
     override fun bookedEntries(
         accountId: UUID,
@@ -37,19 +51,53 @@ class BookedEntryRestAdapter @Inject constructor(@RestClient private val client:
         from: LocalDate,
         to: LocalDate,
     ): Uni<List<StatementEntry>> =
-        // transaction-service search returns a {"data":[...]} envelope of entries touching the account
-        // (no currency filter param), so filter to this pocket's currency client-side. The endpoint is
-        // paged (limit defaults to 50, coerced to max 200) — page through the whole window, or a busy
-        // pocket's statement would be silently truncated and could never pass reconciliation.
-        fetchAllPages(accountId, from.toString(), to.toString(), offset = 0, acc = emptyList()).map { dtos ->
-            dtos.filter { it.currencyCode == null || it.currencyCode == currency }
-                .map { it.toEntry(accountId, currency) }
+        fetchAllMovements(accountId, currency, from.toString(), to.toString(), offset = 0, acc = emptyList())
+            .flatMap { postings ->
+                if (postings.isEmpty()) {
+                    Uni.createFrom().item(emptyList())
+                } else {
+                    // Enrichment window: a transaction may be booked a day either side of its ledger
+                    // entry date, so widen it; whatever is still not found is described generically.
+                    fetchAllPages(
+                        accountId,
+                        from.minusDays(ENRICH_MARGIN_DAYS).toString(),
+                        to.plusDays(ENRICH_MARGIN_DAYS).toString(),
+                        offset = 0,
+                        acc = emptyList(),
+                    )
+                        .map { dtos ->
+                            val byId = dtos.filter { it.id != null }.associateBy { it.id!! }
+                            postings.map { it.toEntry(currency, byId[it.transactionId]) }
+                        }
+                }
+            }
+
+    // Fail-closed paging, same contract as the transaction read: a short page ends the loop, and a
+    // window beyond MAX_ENTRIES fails loudly rather than minting a truncated statement.
+    private fun fetchAllMovements(
+        accountId: UUID,
+        currency: String,
+        from: String,
+        to: String,
+        offset: Int,
+        acc: List<BalanceMovementDto>,
+    ): Uni<List<BalanceMovementDto>> =
+        balances.movements(accountId, currency, from, to, MOVEMENT_PAGE_SIZE, offset).flatMap { resp ->
+            val all = acc + resp.movements
+            when {
+                resp.movements.size < MOVEMENT_PAGE_SIZE -> Uni.createFrom().item(all)
+                all.size >= MAX_ENTRIES -> Uni.createFrom().failure(
+                    IllegalStateException(
+                        "ledger-posting pagination exceeded $MAX_ENTRIES entries for account $accountId " +
+                            "($from..$to) - refusing to mint a possibly-truncated statement",
+                    ),
+                )
+                else -> fetchAllMovements(accountId, currency, from, to, offset + MOVEMENT_PAGE_SIZE, all)
+            }
         }
 
-    // Accumulates pages in upstream order (transaction-service sorts by initiatedAt desc; concatenating
-    // consecutive offsets preserves that ordering) until a short page signals the end. Fail-closed: if
-    // the window somehow exceeds MAX_ENTRIES the Uni fails loudly — a truncated statement must never be
-    // minted silently (the close records the pocket as failed and a later run retries).
+    // The transaction-service search is paged (limit defaults to 50, coerced to max 200) and carries
+    // no currency filter; it is read only to describe postings, never to decide an amount.
     private fun fetchAllPages(
         accountId: UUID,
         from: String,
@@ -57,14 +105,14 @@ class BookedEntryRestAdapter @Inject constructor(@RestClient private val client:
         offset: Int,
         acc: List<TransactionDto>,
     ): Uni<List<TransactionDto>> =
-        client.searchByAccount(accountId, from, to, "COMPLETED", PAGE_SIZE, offset).flatMap { resp ->
+        transactions.searchByAccount(accountId, from, to, "COMPLETED", PAGE_SIZE, offset).flatMap { resp ->
             val all = acc + resp.data
             when {
                 resp.data.size < PAGE_SIZE -> Uni.createFrom().item(all)
                 all.size >= MAX_ENTRIES -> Uni.createFrom().failure(
                     IllegalStateException(
                         "booked-entry pagination exceeded $MAX_ENTRIES entries for account $accountId " +
-                            "($from..$to) — refusing to mint a possibly-truncated statement",
+                            "($from..$to) - refusing to mint a possibly-truncated statement",
                     ),
                 )
                 else -> fetchAllPages(accountId, from, to, offset + PAGE_SIZE, all)
@@ -72,32 +120,31 @@ class BookedEntryRestAdapter @Inject constructor(@RestClient private val client:
         }
 
     private companion object {
-        /** transaction-service coerces `limit` into 1..200 — ask for the max to minimize round-trips. */
+        /** transaction-service coerces `limit` into 1..200 - ask for the max to minimize round-trips. */
         const val PAGE_SIZE = 200
 
-        /** Hard cap (100 pages) guarding against a non-terminating upstream; far beyond any real month. */
+        /** balance-service coerces `limit` into 1..1000. */
+        const val MOVEMENT_PAGE_SIZE = 1000
+
+        /** Hard cap guarding against a non-terminating upstream; far beyond any real month. */
         const val MAX_ENTRIES = 20_000
+
+        const val ENRICH_MARGIN_DAYS = 3L
+
+        const val UNDESCRIBED_POSTING = "Ledger posting"
     }
 
-    private fun TransactionDto.toEntry(accountId: UUID, pocketCurrency: String): StatementEntry {
-        val raw = amount ?: BigDecimal.ZERO
-        // Direction is per-account: an entry whose target is this account is incoming (CRDT), whose
-        // source is this account is outgoing (DBIT). Fall back to the signed amount.
-        val acct = accountId.toString()
-        val cd = when {
-            targetAccountId == acct -> CreditDebit.CRDT
-            sourceAccountId == acct -> CreditDebit.DBIT
-            raw.signum() < 0 -> CreditDebit.DBIT
-            else -> CreditDebit.CRDT
-        }
+    private fun BalanceMovementDto.toEntry(pocketCurrency: String, tx: TransactionDto?): StatementEntry {
+        val signed = delta ?: BigDecimal.ZERO
+        val posted = entryDate?.let(LocalDate::parse) ?: LocalDate.EPOCH
         return StatementEntry(
-            entryRef = referenceNumber ?: "",
-            amount = raw.abs(),
-            currency = currencyCode ?: pocketCurrency,
-            creditDebit = cd,
-            bookingDate = bookingDate?.let(LocalDate::parse) ?: LocalDate.EPOCH,
-            valueDate = valueDate?.let(LocalDate::parse) ?: (bookingDate?.let(LocalDate::parse) ?: LocalDate.EPOCH),
-            description = description ?: (type ?: ""),
+            entryRef = tx?.referenceNumber ?: journalEntryId.orEmpty(),
+            amount = signed.abs(),
+            currency = pocketCurrency,
+            creditDebit = if (signed.signum() < 0) CreditDebit.DBIT else CreditDebit.CRDT,
+            bookingDate = posted,
+            valueDate = tx?.valueDate?.let(LocalDate::parse) ?: posted,
+            description = tx?.description ?: tx?.type ?: UNDESCRIBED_POSTING,
             counterparty = null,
         )
     }
@@ -111,9 +158,24 @@ class BalanceRestAdapter @Inject constructor(@RestClient private val client: Bal
         // balance to the end-of-day balance as of that date. This anchors statement opening/closing at
         // the true period boundaries; with the upstream projection ledger empty it degrades to the
         // current balance (unchanged from prior behavior).
-        client.pocketBalance(accountId, currency, asOf.toString()).map { dto ->
-            BalanceAnchor(dto.bookedAmount ?: BigDecimal.ZERO, dto.currency ?: currency, asOf)
-        }
+        client.pocketBalance(accountId, currency, asOf.toString())
+            .onFailure(
+                ::isNoBalanceRow,
+            ).recoverWithItem(BalanceDto(currency = currency, bookedAmount = BigDecimal.ZERO))
+            .map { dto ->
+                BalanceAnchor(dto.bookedAmount ?: BigDecimal.ZERO, dto.currency ?: currency, asOf)
+            }
+
+    // balance-service creates a pocket's balance row on its first posting, so an ACTIVE pocket that
+    // has never moved has no row and the read answers 404 (14 such pockets failed every close as
+    // UPSTREAM, #17802). "No row" means a booked balance of zero - and it is safe to say so only
+    // because reconciliation still has to net the window's postings to that zero: a pocket that does
+    // have postings but no row fails as RECONCILIATION instead of being waved through.
+    private fun isNoBalanceRow(t: Throwable): Boolean = t is WebApplicationException && t.response?.status == NOT_FOUND
+
+    private companion object {
+        const val NOT_FOUND = 404
+    }
 }
 
 @ApplicationScoped

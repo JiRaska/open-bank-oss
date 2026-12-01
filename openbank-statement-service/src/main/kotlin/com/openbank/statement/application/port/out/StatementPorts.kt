@@ -21,7 +21,10 @@ data class PocketAccountInfo(
     val currencies: List<String>,
 )
 
-/** Reads the customer-facing booked entries (transaction-service, `status = COMPLETED`). */
+/**
+ * Reads the booked entries of a window: the ledger postings behind the booked balance
+ * (balance-service), described from transaction-service where a payment transaction exists (#17802).
+ */
 interface BookedEntryPort {
     fun bookedEntries(accountId: UUID, currency: String, from: LocalDate, to: LocalDate): Uni<List<StatementEntry>>
 }

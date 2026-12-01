@@ -76,6 +76,8 @@ class UpstreamServicesStubResource : QuarkusTestResourceLifecycleManager {
         path.matches(Regex("/api/v1/parties/[^/]+")) ->
             200 to """{"id":"$PARTY_ID","legalName":"$HOLDER_NAME"}"""
 
+        path.matches(Regex("/api/v1/balances/[^/]+/[^/]+/movements")) -> movementsRoute(path)
+
         path.matches(Regex("/api/v1/balances/[^/]+/[^/]+")) -> balanceRoute(path, query)
 
         path == "/api/v1/transactions/search" -> transactionsRoute(query)
@@ -97,6 +99,19 @@ class UpstreamServicesStubResource : QuarkusTestResourceLifecycleManager {
             """{"accountId":"$account","currency":"CZK","bookedAmount":$booked,"availableAmount":$booked}"""
         return 200 to body
     }
+
+    // The ledger postings behind the stubbed booked balance: the same +100.00 / -25.00 as the
+    // transaction stub, each carrying that transaction's id, plus the late +10.00 correction.
+    private fun movementsRoute(path: String): Pair<Int, String> {
+        val account = path.substringAfter("/api/v1/balances/").substringBefore("/")
+        val corrected = restateCorrectionApplied && account == reconcilingAccount.toString()
+        val extra = if (corrected) ",${movementJson(TX_ID_3, "2026-01-25", "10.00")}" else ""
+        return 200 to """{"movements":[${movementJson(TX_ID_1, "2026-01-15", "100.00")},""" +
+            """${movementJson(TX_ID_2, "2026-01-20", "-25.00")}$extra]}"""
+    }
+
+    private fun movementJson(tx: String, date: String, delta: String) =
+        """{"journalEntryId":"${UUID.randomUUID()}","transactionId":"$tx","entryDate":"$date","delta":$delta}"""
 
     private fun closingBalanceFor(account: String, asOf: String?): String = when {
         account != reconcilingAccount.toString() || asOf != "2026-01-31" -> "1000.00"
@@ -121,6 +136,7 @@ class UpstreamServicesStubResource : QuarkusTestResourceLifecycleManager {
 
     private fun entriesJson(account: String): String = """
         {
+          "id": "$TX_ID_1",
           "referenceNumber": "TX-E2E-1",
           "amount": 100.00,
           "currencyCode": "CZK",
@@ -133,6 +149,7 @@ class UpstreamServicesStubResource : QuarkusTestResourceLifecycleManager {
           "status": "COMPLETED"
         },
         {
+          "id": "$TX_ID_2",
           "referenceNumber": "TX-E2E-2",
           "amount": 25.00,
           "currencyCode": "CZK",
@@ -148,6 +165,7 @@ class UpstreamServicesStubResource : QuarkusTestResourceLifecycleManager {
 
     private fun lateCorrectionJson(account: String): String = """
         {
+          "id": "$TX_ID_3",
           "referenceNumber": "TX-E2E-3",
           "amount": 10.00,
           "currencyCode": "CZK",
@@ -166,6 +184,9 @@ class UpstreamServicesStubResource : QuarkusTestResourceLifecycleManager {
             ?: reconcilingAccount.toString()
 
     companion object {
+        private const val TX_ID_1 = "11111111-1111-4111-8111-111111111111"
+        private const val TX_ID_2 = "22222222-2222-4222-8222-222222222222"
+        private const val TX_ID_3 = "33333333-3333-4333-8333-333333333333"
         const val IBAN = "CZ6508000000192000145399"
         const val HOLDER_NAME = "E2E Statement Holder"
         private const val TEMPLATE_LIST_JSON =
