@@ -71,6 +71,8 @@ spec:
             # oidc-client (client-credentials) the MCP tool clients use to authenticate.
             - name: QUARKUS_OIDC_AUTH_SERVER_URL
               value: http://keycloak.iam.svc:8080/realms/openbank
+            - name: QUARKUS_OIDC_TOKEN_SIGNATURE_ALGORITHM
+              value: ES256
             # openbank-services client secret — lets the agent mint a client-credentials
             # token (ROLE_OPERATOR) so its read tools reach the banking services as a
             # least-privilege service principal. Projected by the same ExternalSecret as the

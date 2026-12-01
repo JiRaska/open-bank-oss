@@ -7,6 +7,7 @@ package com.openbank.delegation.infrastructure.rest.dto
 import com.openbank.delegation.domain.model.DelegationCapability
 import com.openbank.delegation.domain.model.DelegationCheckResult
 import com.openbank.delegation.domain.model.DelegationGrant
+import com.openbank.delegation.domain.model.DelegationGranteeType
 import com.openbank.delegation.domain.model.DelegationRecertificationAudience
 import com.openbank.delegation.domain.model.DelegationResourceType
 import com.openbank.delegation.domain.model.DelegationStatus
@@ -37,6 +38,8 @@ class DelegationDtosTest {
     @Test
     fun `DelegationResponse maps the aggregate including exposure`() {
         val response = DelegationResponse.from(grant())
+        assertThat(response.granteeType).isEqualTo(DelegationGranteeType.PARTY)
+        assertThat(response.granteeClientId).isNull()
         assertThat(response.resourceType).isEqualTo(DelegationResourceType.STATEMENT)
         assertThat(response.exposure?.maxViews).isEqualTo(1)
         assertThat(response.exposure?.redactionRules).containsExactly("credits-only")

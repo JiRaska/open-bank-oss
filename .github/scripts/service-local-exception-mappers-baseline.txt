@@ -22,15 +22,9 @@ openbank-card-issuance-service	openbank-card-issuance-service/src/main/kotlin/co
 openbank-card-issuance-service	openbank-card-issuance-service/src/main/kotlin/com/openbank/cardissuance/infrastructure/rest/CardExceptionMappers.kt	SecureDetailsForbiddenExceptionMapper
 openbank-card-issuance-service	openbank-card-issuance-service/src/main/kotlin/com/openbank/cardissuance/infrastructure/rest/CardExceptionMappers.kt	SecureDetailsNotStoredExceptionMapper
 openbank-card-processing-service	openbank-card-processing-service/src/main/kotlin/com/openbank/cardprocessing/infrastructure/rest/CardNotFoundExceptionMapper.kt	CardNotFoundExceptionMapper
-openbank-communication-service	openbank-communication-service/src/main/kotlin/com/openbank/communication/infrastructure/rest/CommunicationExceptionMappers.kt	PersonaNotFoundMapper
-openbank-communication-service	openbank-communication-service/src/main/kotlin/com/openbank/communication/infrastructure/rest/CommunicationExceptionMappers.kt	StyleVersionNotFoundMapper
-openbank-communication-service	openbank-communication-service/src/main/kotlin/com/openbank/communication/infrastructure/rest/CommunicationExceptionMappers.kt	StyleVersionConflictMapper
 openbank-communication-service	openbank-communication-service/src/main/kotlin/com/openbank/communication/infrastructure/rest/CommunicationExceptionMappers.kt	StyleVersionValidationMapper
 openbank-communication-service	openbank-communication-service/src/main/kotlin/com/openbank/communication/infrastructure/rest/CommunicationExceptionMappers.kt	StyleLintRejectedMapper
-openbank-communication-service	openbank-communication-service/src/main/kotlin/com/openbank/communication/infrastructure/rest/CommunicationExceptionMappers.kt	PlaybookVersionNotFoundMapper
-openbank-communication-service	openbank-communication-service/src/main/kotlin/com/openbank/communication/infrastructure/rest/CommunicationExceptionMappers.kt	PlaybookVersionConflictMapper
 openbank-communication-service	openbank-communication-service/src/main/kotlin/com/openbank/communication/infrastructure/rest/CommunicationExceptionMappers.kt	PlaybookVersionValidationMapper
-openbank-communication-service	openbank-communication-service/src/main/kotlin/com/openbank/communication/infrastructure/rest/CommunicationExceptionMappers.kt	GoldenSetEntryNotFoundMapper
 openbank-communication-service	openbank-communication-service/src/main/kotlin/com/openbank/communication/infrastructure/rest/CommunicationExceptionMappers.kt	GoldenSetEntryValidationMapper
 openbank-consent-service	openbank-consent-service/src/main/kotlin/com/openbank/consent/infrastructure/rest/ExceptionMappers.kt	ConsentNotOwnedMapper
 openbank-consent-service	openbank-consent-service/src/main/kotlin/com/openbank/consent/infrastructure/rest/ExceptionMappers.kt	ConsentGranteeMismatchMapper

@@ -48,6 +48,9 @@ enum class PaymentProposalStatus {
     ;
 
     val isTerminal: Boolean get() = this != PENDING && this != APPROVED
+
+    fun effectiveAt(expiresAt: OffsetDateTime, now: OffsetDateTime): PaymentProposalStatus =
+        if (this == PENDING && !now.isBefore(expiresAt)) EXPIRED else this
 }
 
 sealed interface PaymentProposalInstruction {
@@ -163,13 +166,7 @@ data class PaymentProposal(
     }
 
     /** The status a reader must see: a PENDING proposal past its expiry is EXPIRED, persisted or not. */
-    fun effectiveStatus(now: OffsetDateTime): PaymentProposalStatus = if (status == PaymentProposalStatus.PENDING &&
-        !now.isBefore(expiresAt)
-    ) {
-        PaymentProposalStatus.EXPIRED
-    } else {
-        status
-    }
+    fun effectiveStatus(now: OffsetDateTime): PaymentProposalStatus = status.effectiveAt(expiresAt, now)
 
     fun isOpen(now: OffsetDateTime): Boolean = effectiveStatus(now) == PaymentProposalStatus.PENDING
 
