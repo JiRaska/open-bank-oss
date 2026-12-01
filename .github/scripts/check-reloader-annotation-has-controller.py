@@ -13,6 +13,11 @@ Ratchet: the annotation sites present when this gate landed are listed in BASELI
 until the controller decision is made; a NEW site fails, and a baseline entry that disappears is
 reported so the list only shrinks.
 
+Second rule (ADR-0099 Phase 2 guard): a workload that consumes a `*-db-dynamic` Secret — hourly
+refresh, fresh credentials, 24h lease TTL — needs a rotation-restart mechanism shipped with it.
+The only one this gate recognises is a declared Reloader controller; a workload referencing such a
+Secret without one fails.
+
 Cannot catch: a declared controller that is not actually synced/running in the cluster (that is a
 runtime question), nor a `match` annotation whose consuming Deployment lacks `search: "true"`.
 """
@@ -42,20 +47,25 @@ def declares_controller(text: str) -> bool:
             return True
     return False
 
-BASELINE = {
-    "openbank-infra/gitops/components/accounts/db-dynamic-externalsecret.yaml",
-    "openbank-infra/gitops/components/audit/db-dynamic-externalsecret.yaml",
-    "openbank-infra/gitops/components/balances/db-dynamic-externalsecret.yaml",
-    "openbank-infra/gitops/components/fx-service/db-dynamic-externalsecret.yaml",
-    "openbank-infra/gitops/components/ledger-pension-co/db-dynamic-externalsecret.yaml",
-    "openbank-infra/gitops/components/ledger/db-dynamic-externalsecret.yaml",
-    "openbank-infra/gitops/components/notifications/db-dynamic-externalsecret.yaml",
-    "openbank-infra/gitops/components/payments/db-dynamic-externalsecret.yaml",
-}
+# Empty since #17808 deleted the eight decorative annotations (owner decision, #17807). The gate
+# stays enforced as prevention; an entry needs a reason and is reported once it goes stale.
+BASELINE: set[str] = set()
+
+WORKLOAD_KINDS = re.compile(r"^kind:\s*(Deployment|StatefulSet|DaemonSet|Job|CronJob|Rollout)\s*$", re.M)
+# A secretKeyRef / secretRef / volume secretName naming a rotating dynamic DB credential.
+DYNAMIC_SECRET_REF = re.compile(r"^\s*-?\s*(name|secretName):\s*[\"']?[a-z0-9-]+-db-dynamic[\"']?\s*$", re.M)
+
+
+def dynamic_secret_consumers(text: str) -> bool:
+    for doc in re.split(r"^---\s*$", _strip_comments(text), flags=re.M):
+        if WORKLOAD_KINDS.search(doc) and DYNAMIC_SECRET_REF.search(doc):
+            return True
+    return False
 
 
 def scan(root: pathlib.Path):
     annotated, controller, n = set(), False, 0
+    consumers = set()
     for p in sorted((root / "openbank-infra").rglob("*.y*ml")):
         n += 1
         text = p.read_text(errors="replace")
@@ -64,13 +74,21 @@ def scan(root: pathlib.Path):
             controller = True
         if ANNOTATION.search(text):
             annotated.add(rel)
+        if dynamic_secret_consumers(text):
+            consumers.add(rel)
+    scan.consumers = consumers
     return annotated, controller, n
 
 
-def verdict(annotated, controller, baseline):
+def verdict(annotated, controller, baseline, consumers=frozenset()):
     if controller:
         return 0, []
-    msgs = [f"{f}: reloader annotation but no Reloader controller declared in gitops" for f in sorted(annotated - baseline)]
+    msgs = [
+        f"{f}: workload consumes a rotating *-db-dynamic Secret but no rotation-restart mechanism "
+        "(Reloader controller) is declared — ship one in the same change (#17807)"
+        for f in sorted(consumers)
+    ]
+    msgs += [f"{f}: reloader annotation but no Reloader controller declared in gitops" for f in sorted(annotated - baseline)]
     stale = sorted(baseline - annotated)
     msgs += [f"{f}: baseline entry no longer annotated — remove it from BASELINE" for f in stale]
     return (1 if msgs else 0), msgs
@@ -95,6 +113,18 @@ def self_test():
     ok &= not declares_controller("kind: Application\nspec:\n  source:\n    repoURL: https://stakater.github.io/x\n")
     ok &= not declares_controller("kind: ConfigMap\ndata:\n  image: ghcr.io/stakater/reloader:v1\n")
     ok &= declares_controller("kind: Application\nspec:\n  source:\n    chart: reloader\n")
+    # empty baseline, nothing annotated => clean
+    rc, _ = verdict(set(), False, set())
+    ok &= rc == 0
+    # Phase-2 rule
+    dep = "kind: Deployment\nspec:\n  env:\n    - valueFrom:\n        secretKeyRef:\n          name: ledger-db-dynamic\n"
+    ok &= dynamic_secret_consumers(dep)
+    ok &= not dynamic_secret_consumers("kind: ExternalSecret\nspec:\n  target:\n    name: ledger-db-dynamic\n")
+    ok &= not dynamic_secret_consumers(dep.replace("name: ledger", "# name: ledger"))
+    rc, _ = verdict(set(), False, set(), {"d.yaml"})
+    ok &= rc == 1
+    rc, _ = verdict(set(), True, set(), {"d.yaml"})
+    ok &= rc == 0
     # tmpdir end-to-end: scan() + verdict() on real trees
     import tempfile
     ann = 'metadata:\n  annotations:\n    secret.reloader.stakater.com/match: "true"\n'
@@ -126,7 +156,7 @@ def main():
     root = pathlib.Path(a.root)
     annotated, controller, n = scan(root)
     gatelib.subjects(n, "openbank-infra yaml files scanned")
-    rc, msgs = verdict(annotated, controller, BASELINE)
+    rc, msgs = verdict(annotated, controller, BASELINE, scan.consumers)
     for m in msgs:
         print(f"::error::{m}")
     print(f"reloader annotations: {len(annotated)} file(s); controller declared: {controller}")
