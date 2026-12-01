@@ -59,7 +59,7 @@ esac
 # new generator being added and silently never invoked — the failure mode a hand-kept list has.
 GENERATORS=(
   "rules-opa-data|python3 .github/scripts/gen-rules-opa-data.py|openbank-libs/governance/rules.yaml"
-  "agents-opa-data|python3 .github/scripts/gen-agents-opa-data.py|openbank-libs/governance/agents.yaml"
+  "agents-opa-data|python3 .github/scripts/gen-agents-opa-data.py|openbank-libs/governance/agents.yaml .rego"
   "case-collaboration-opa-data|python3 .github/scripts/gen-case-collaboration-opa-data.py|openbank-libs/governance/agents.yaml openbank-libs/governance/rules.yaml .rego"
   "eu-ai-act|python3 .github/scripts/gen-eu-ai-act.py|openbank-libs/governance/agents.yaml"
   "ai-governance-snapshot|python3 .github/scripts/gen-ai-governance-snapshot.py|openbank-libs/governance/agents.yaml prompts/registry.yaml"
@@ -69,6 +69,9 @@ GENERATORS=(
   "release-registry|python3 .github/scripts/gen-release-registry.py --write|version.txt"
   "service-alert-rules|python3 openbank-infra/scripts/gen-service-alert-rules.py|openbank-infra/gitops/components/"
   "slo-dashboard|python3 .github/scripts/gen-slo-dashboard.py|pyrra-slo-money-path.yaml slo-dashboard-base.json"
+  "mcp-realm-clients|python3 .github/scripts/gen-mcp-realm-clients.py|mcp-client-allowlist.yaml mcp-clients/"
+  "changelog-fragments|python3 .github/scripts/gen-changelog-fragments.py|docs/threat-models/"
+  "error-code-catalogue|python3 .github/scripts/gen-error-code-catalogue.py|src/main .github/scripts/error-code-catalogue-baseline.tsv .github/scripts/error-code-duplicate-owners.tsv"
   "bundles|__BUNDLES__|openbank-libs/governance/rules.yaml openbank-libs/governance/agents.yaml .rego"
 )
 
@@ -93,6 +96,8 @@ DERIVED_OUTPUTS=(
   "docs/adr/index.json"
   "docs/adr/checks/*.sh"
   "docs/cards/capability-matrix.md"
+  "docs/reference/error-codes.md"
+  "openbank-libs/governance/error-model.openapi.yaml"
   ".release-please-manifest.json"
   "release-please-config.json"
   "openbank-infra/gitops/components/observability/dashboard-openbank-slo.yaml"

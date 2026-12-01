@@ -1,0 +1,82 @@
+{
+  "schema": "openbank.flaky-test-hunter.qualification-cleanup-precondition/v1",
+  "recorded_at": "2026-11-29T07:43:05Z",
+  "execution_status": "proposed_not_executed",
+  "live_cleanup_performed": false,
+  "qualification": {
+    "issue_number": 16130,
+    "issue_state": "CLOSED",
+    "issue_closed_at": "2026-11-29T07:31:15Z",
+    "pull_request_number": 17543,
+    "merge_commit": "91e987ddd2453d7a918900c7a6a5cb0d44919af6",
+    "merge_readback_run_id": 46234760045,
+    "merge_readback_conclusion": "success"
+  },
+  "production": {
+    "gitops_merge_commit": "84a9eb8fc86f31ce8503bfca777bf8447d6ab987",
+    "writer_base_ref": "main",
+    "snapshot_ref": "main",
+    "image_digest": "sha256:c84919440642fff38bc2b40d602c1f826b88830b3b75c727e65028b849f68ade"
+  },
+  "branch": {
+    "name": "qualification/flaky-test-hunter",
+    "head": "91e987ddd2453d7a918900c7a6a5cb0d44919af6",
+    "protected": true,
+    "open_pull_request_count": 0
+  },
+  "ruleset": {
+    "id": 27308825,
+    "name": "qualification-flaky-test-hunter",
+    "enforcement": "active",
+    "target_refs": [
+      "refs/heads/qualification/flaky-test-hunter"
+    ],
+    "bypass_actor_count": 0,
+    "current_user_can_bypass": "never"
+  },
+  "archive": {
+    "annotated_tag": "qualification/flaky-test-hunter-final-2026-11-29",
+    "required_peeled_commit": "91e987ddd2453d7a918900c7a6a5cb0d44919af6",
+    "created": false
+  },
+  "ruleset_recovery_payload": {
+    "name": "qualification-flaky-test-hunter",
+    "target": "branch",
+    "enforcement": "active",
+    "conditions": {
+      "ref_name": {
+        "exclude": [],
+        "include": [
+          "refs/heads/qualification/flaky-test-hunter"
+        ]
+      }
+    },
+    "rules": [
+      {
+        "type": "deletion"
+      },
+      {
+        "type": "non_fast_forward"
+      },
+      {
+        "type": "pull_request",
+        "parameters": {
+          "required_approving_review_count": 0,
+          "dismiss_stale_reviews_on_push": false,
+          "required_reviewers": [],
+          "require_code_owner_review": false,
+          "require_last_push_approval": false,
+          "required_review_thread_resolution": false,
+          "require_extra_approval_for_unattributed_changes": true,
+          "allowed_merge_methods": [
+            "merge",
+            "squash",
+            "rebase"
+          ]
+        }
+      }
+    ],
+    "bypass_actors": []
+  },
+  "sanitization": "Operational fields only; raw commit signatures, payload text, personal email addresses, avatar URLs, tokens, and credential references are excluded."
+}

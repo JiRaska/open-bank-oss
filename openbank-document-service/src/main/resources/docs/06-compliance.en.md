@@ -55,6 +55,7 @@ retention/erasure enforcement is a tracked follow-up (see the threat model resid
 - ✅ Authorization: OPA sidecar (`@Authorize`) on the annotated operations described above; this
   listener change does not extend OPA coverage to other endpoints.
 - ✅ Content integrity: SHA-256 content addressing; WORM object store planned (ADR-0161).
+- ✅ PAdES signature algorithm: derived from the signing key (`SHA256withECDSA` for EC, `SHA256withRSA` for RSA; any other key type is refused). The OpenBao document-signing issuer is ECDSA P-256; the original RSA root is kept so documents sealed under it keep verifying (#17700).
 - ✅ SSTI/XSS mitigation: logic-less renderer + HTML-escaping of substituted values.
 - ✅ Transactional outbox with at-least-once delivery + resilience stack.
 - ✅ Security response headers: CSP `default-src 'self'`, HSTS, X-Frame-Options DENY, nosniff, …

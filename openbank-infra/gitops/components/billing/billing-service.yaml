@@ -36,7 +36,7 @@ spec:
       annotations:
         # Rolls the pods when the OPA bundle changes — subPath mounts do NOT hot-reload.
         # Kept in sync by gen-billing-opa-bundle.sh (do not hand-edit).
-        openbank.tech/policy-checksum: "1a831180d09ee20f"
+        openbank.tech/policy-checksum: "f35fd38e97b56d1a"
     spec:
       # ADR-0352: a dedicated ServiceAccount so OpenBao's kubernetes-auth role binds to THIS
       # workload, not to every pod running as `default` in the namespace.
@@ -62,6 +62,8 @@ spec:
               value: "0.0.0.0"
             - name: QUARKUS_OIDC_AUTH_SERVER_URL
               value: http://keycloak.iam.svc:8080/realms/openbank
+            - name: QUARKUS_OIDC_TOKEN_SIGNATURE_ALGORITHM
+              value: ES256
             # ADR-0352 phase 3: the product-IR shadow verifies revision signatures with OpenBao Transit
             # `verify`. Declared here so gen-network-policies.py derives the billing -> vault:8203 edge.
             # MODE=openbao verifies through billing's verify-only role (runbook 0027); the application

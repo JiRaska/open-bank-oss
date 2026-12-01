@@ -7,7 +7,7 @@ supersedes: []
 superseded-by: []
 delivery-repos: []
 tags: [ai-agents, authn, security, payments]
-followup: "#16590 — customer route, tenant, DPoP, grant lookup, proposal store and SCA approval not yet built"
+followup: "#16617 — record the read/revoke and propose/approve journeys and verify rollout observability under #16605"
 summary: "Customer MCP clients are MCP_CLIENT delegation grantees with read+propose only: allowlisted OAuth+PKCE, DPoP 5-min tokens, grant per party+client+key, throttled before OPA; MCP cannot write, the app authorises via SCA."
 ---
 
@@ -171,6 +171,8 @@ prerequisite below has landed. Until then no route to mcp-service is created.
   - lifetime is at most 60 s.
 - The exchanged token is in-cluster only and never leaves MCP, so it does not need to be
   sender-constrained. Its value is in the short lifetime and the per-service audience.
+  *(Premise corrected by the 2026-11-19 amendment below: the token does leave MCP, to one
+  downstream service.)*
 - Downstream services enforce party ownership themselves. A defect in an MCP read port can
   therefore no longer read another party. The shared `openbank-services` principal is not used on
   this channel.
@@ -252,6 +254,28 @@ Throttled and denied calls are audited and metered like any other deny.
 - Tool descriptions are static and versioned in the repository. `tools/list` is policy-filtered
   (ADR-0225).
 
+## Amendment — 2026-11-19: D4 exchanged-token premise corrected
+
+D4 said the exchanged token "never leaves MCP". That is false. mcp-service sends it as
+`Authorization: Bearer` to exactly one downstream service over in-cluster HTTP. It stays in the
+cluster and is never returned to the MCP client, but it does cross a process and network boundary.
+
+The decision not to sender-constrain it stands. It now rests on two groups of controls.
+
+Enforced by mcp-service at exchange time, where a token failing any check is refused:
+- lifetime `expires_in` at most 60 s;
+- a single audience: the one service the token is sent to;
+- a single read scope, with no other scope accepted;
+- `azp` equal to mcp-service's exchange client.
+
+Enforced downstream, by the receiving service:
+- its PDP's read-only rule for the MCP actor (D4 item 2);
+- its own party-ownership check.
+
+**Residual:** the in-cluster hop is plaintext HTTP unless the target namespace's mesh or mTLS
+encrypts it. A capture from pod memory, from the receiving service or from that hop yields at most
+60 s of reads of one service for one customer. Recorded in `docs/threat-models/openbank-mcp-service.md`.
+
 ## Alternatives considered
 
 - **Extend ADR-0195 unchanged (client = consent grantee, bearer tokens).** Least work. Rejected:
@@ -299,12 +323,27 @@ Throttled and denied calls are audited and metered like any other deny.
 **Enforcement.**
 - The primary write control is D4: OPA data grants this channel no write action, proven by
   `opa eval`.
-- A tripwire gate `mcp-customer-channel-propose-only` (planned, enforced once it lands) fails on
+- The `mcp-customer-channel-propose-only` gate fails on
   any non-GET REST client in mcp-service other than the proposal store. It is a backstop, not
   proof.
 - The `MCP_CLIENT` capability allow-list is an aggregate invariant with a negative unit test.
 - The existing `mcp-real-port-requires-caller-auth-first` gate stays.
 - `docs/threat-models/openbank-mcp-service.md` gains the customer channel before any route exists.
+
+### Sandbox delivery evidence
+
+The [customer route](../../openbank-infra/gitops/components/mcp-customer-route/httproute.yaml)
+and its [Gateway listener](../../openbank-infra/gitops/components/envoy-gateway/gateway.yaml)
+are in GitOps. The [journey harness](../../e2e/mcp-harness/README.md) can read a consented
+balance, check that revocation prevents both a read and a refresh, and read a pending payment
+proposal back through the owner's app endpoint. Its optional app-approval observation checks
+for an executed proposal with a payment ID. Settlement needs separate evidence.
+
+For rollout, record the deployed revision and the result of each required journey as described
+in the [sandbox verification runbook](../runbooks/mcp-synthetic-sandbox.md#add-and-verify-the-synthetic-journey).
+The [journey catalog](../../openbank-libs/governance/journeys.yaml) tracks the remaining
+scheduled coverage for account isolation, revocation and app-only approval under #16617.
+ADR-0384 tracks the corresponding audit and operational evidence under #16605.
 
 ### Delivery check
 

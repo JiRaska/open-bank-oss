@@ -386,3 +386,17 @@ the same rule sepa-payment, domestic-payment and fx-service use.
 **Residual:** MT202 institution transfers (treasury release, BICs only) are not name-screened here.
 Held messages need an operator to act. Rollback: revert the commit. MT103 then releases unscreened
 again, so roll back only together with a compensating hold.
+
+## 2026-11-18 - Released-payment IBANs validated by the shared Iban validator (#16748)
+
+`ReleasedPaymentValidator.isAccount` carried its own mod-97 copy. It now calls
+`com.openbank.libs.domain.account.Iban.isValid`, which also checks the SWIFT registry length per
+country and the 02..98 check-digit range. **Tampering:** a treasury release naming an IBAN that
+passes a bare mod-97 but cannot exist (wrong length for its country, unknown country) is now refused at
+intake instead of reaching an MT202. No new caller, grant or data class. Test:
+`ReleasedPaymentValidatorTest` (impossible-for-country IBAN refused, registry-length boundary
+accepted; red on the old copy). Rollback: revert; the rail returns to the weaker local check.
+
+## 2026-12-01 — Resource server pins the Keycloak token signature algorithm (#17700)
+
+**Spoofing.** Quarkus OIDC selects the verification key by `kid` and, unless told otherwise, accepts any algorithm that key supports. While a realm still publishes its RSA key, an RS256 token therefore keeps verifying after the realm default moves to ES256 — so a party able to forge RSA signatures could still mint a token this service accepts. The deployment now sets `QUARKUS_OIDC_TOKEN_SIGNATURE_ALGORITHM=ES256`, and the verifier refuses every token not signed with ES256. No new endpoint, caller, privilege, credential or event. **Availability:** a pinned verifier rejects RS256 tokens outright, so this is deployed only after both realms issue ES256 (verified by the cutover procedure in #17700). Rollback: unset the variable on the deployment.

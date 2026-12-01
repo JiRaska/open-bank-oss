@@ -102,3 +102,11 @@ that is actually enforced.
 the refusal must stay, the sealed path's row lock must stay, every file referencing grant exposure
 must be classified in `rules.yaml: delegation_exposure_delivery.referenced_in`, and `role:
 enforcement` is refused outright.
+
+
+### Hosted MCP proposal status
+
+The MCP service can read a draft's lifecycle status through its original approved
+connection while the source-account proposal grant remains active. This read returns
+only the proposal ID, status and expiry. Payment approval remains in the mobile app.
+An executed draft is acknowledged by the payment flow, with settlement tracked separately.
