@@ -33,6 +33,23 @@ Charter: ADR-0168, `openbank-libs/governance/agents.yaml` id `flaky-test-hunter`
   disposition recorded `proposalUrl = null` and the HITL queue never saw it. Same token, same
   fail-closed rule.
 
+## Durable audit (ADR-0031 D5)
+
+- **Loki is not the audit store.** `LoggingAuditEventPublisher` emits operational logs only and
+  discards the structured payload needed by `audit_entries`. Every disposition instead uses the
+  service-local `flakytest_audit_outbox`; its publisher returns only after PostgreSQL acknowledges
+  the complete event envelope and payload.
+- `FlakyTestAuditOutboxDispatcher` publishes to the existing `openbank.agent.audit.events` topic
+  and marks a row published only after Kafka acknowledgement. Failed sends retain the row with
+  `last_error`; redelivery is deduplicated by `eventId`. The suspend repository uses the shared
+  reactive ADR-0327 kernel, with claim, retry, acknowledgement and retention owned by that kernel.
+- Rollback with `FLAKY_TEST_HUNTER_AUDIT_KAFKA_ENABLED=false` retains unsent evidence. Export
+  unpublished rows before any destructive table rollback. GitOps grants the service mTLS identity
+  only Write/Describe on the existing AI-audit topic; do not broaden it to topic management.
+- Verify changes with `DurableFlakyTestAuditPublisherTest`, `FlakyTestAuditOutboxHeartbeatTest`,
+  `FlakyTestAuditOutboxIT`, the existing `DiagnoseAndProposeActivityImplTest`, and `quarkusBuild`.
+  The AsyncAPI contract is under `openbank-contracts/openbank-flaky-test-hunter/`.
+
 ## Tests worth knowing
 
 - `GitHubProposalAdapterTest` drives both writers against an in-JVM GitHub REST stub (real

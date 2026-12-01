@@ -42,6 +42,18 @@ When `openbank.kyb.monitoring.enabled` is true, the service registers the entity
 
 - **OPA policy decision point.** `openbank.authz.opa-pdp-producer.enabled: true` makes libs-runtime's `OpaPolicyDecisionPointProducer` supply the OPA sidecar client, configured by `opa.url`, `opa.path` and `opa.timeout-ms` (default 500 ms). It is read at build time.
 
+## Private application listener
+
+The KYB image fixes client certificate authentication at build time. The sandbox listener on
+8443 verifies the private CA and still requires an OIDC bearer for API calls. Its ingress admits
+only the Delegation workload. Port 8157 continues serving the existing callers.
+
+The mounted certificate is supplied through KYB-specific environment variables. Earlier images
+ignore these variables and continue serving 8157 during the rollout. After the certificate is ready,
+verify the new image's two-listener posture. Deploy the statutory authority route from #15662 and
+verify its policy admits the named Delegation workload before deploying the collection consumer.
+The sandbox collection flag stays off while those checks run.
+
 ## Shared build dependencies
 
 This service's `build.gradle.kts` does not list the dependencies every Quarkus service shares: the Quarkus BOM, quarkus-kotlin, RESTEasy Reactive with Jackson, SmallRye Health and OpenAPI, OIDC, the Micrometer Prometheus registry and config-yaml, plus the quarkus-junit5, AssertJ and REST Assured test libraries. The `openbank.quarkus-service` convention plugin in `build-logic` declares them. The resolved classpath is unchanged. `build.gradle.kts` lists only what this service adds.
@@ -55,3 +67,7 @@ signed the case's own agreement ceremony. A fixed quorum needs enough verified s
 the attested count and offices. Joint-all requires all register representatives.
 Delegation-service can verify that the exact source attestation remains current, including
 before KYB publishes its replacement to Party.
+
+## Operator logs
+
+Operator identities, screening subject identifiers and diagnostic exception text are sanitized before they enter operational logs. Control characters and Unicode line separators are replaced with underscores. Case records and emitted events retain their original values.

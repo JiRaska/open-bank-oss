@@ -51,7 +51,7 @@ Služba dodržuje hexagonální architekturu OpenBank (ADR-0002): doména bez fr
 ### Adaptéry (`com.openbank.tppregistry.infrastructure` a `com.openbank.tpp.infrastructure`)
 
 - `rest.TppRegistryResource` — JAX-RS resource pod `/api/v1/tpp-registry`; řeší idempotenční replay přes `IdempotencyStore`; `@Authorize(action = "tppRegistry.blacklist", resource = "#tppId")` na blacklistu.
-- `rest.ExceptionMappers` — mapuje `TppNotFoundException`→404, `TppAlreadyExistsException`→409, `EbaSyncUnavailableException`→503. `IllegalArgumentException` je záměrně ponechán kanonickému mapperu z libs (ADR-0049 D4).
+- `rest.EbaSyncUnavailableMapper` — ponechává pouze lokální mapování `EbaSyncUnavailableException`→503. `TppNotFoundException` a `TppAlreadyExistsException` jsou kernel podtypy `NotFound`/`Conflict` obsluhované `DomainExceptionMapper` z libs-runtime (ADR-0326); zachovávají staré `error`/`message` a přidávají typované problem details. `IllegalArgumentException` je záměrně ponechán kanonickému mapperu z libs (ADR-0049 D4).
 - `persistence.TppRepositoryImpl` + Panache repos — Hibernate Reactive nad PostgreSQL.
 - `authz.AuthzProducer` — produkuje bean `PolicyDecisionPoint` napojený na OPA sidecar.
 - `idempotency.IdempotencyConfig` — per-service `@Produces` Redis-backed `IdempotencyStore`.

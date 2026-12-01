@@ -52,7 +52,9 @@ class EvidenceUnavailable(RuntimeError):
 # pagination pages included, is charged to a hard per-invocation budget; exhausting it is
 # NOT_EVALUATED, never a pass.
 MAX_API_CALLS = 25
+DEFAULT_TIMEOUT_SECONDS = 1200  # includes the producer's hosted runner queue time
 POLL_DELAYS = (30, 60, 120, 240)
+API_READ_TIMEOUT = 30
 LOW_QUOTA_REMAINING = 100
 
 
@@ -141,7 +143,7 @@ def api(endpoint, *, budget):
         try:
             response = subprocess.run(
                 ["gh", "api", "--include", "--paginate", endpoint], text=True,
-                capture_output=True, check=False, timeout=min(30, budget.remaining()),
+                capture_output=True, check=False, timeout=min(API_READ_TIMEOUT, budget.remaining()),
             )
             budget.remaining()
             pages = responses(response.stdout)
@@ -165,29 +167,52 @@ def api(endpoint, *, budget):
     raise AssertionError("unreachable retry exhaustion")
 
 
+def changed_paths(base, head, *, budget):
+    if any(not re.fullmatch(r"[0-9a-f]{40}", sha) for sha in (base, head)):
+        raise EvidenceUnavailable("event base and head must be full commit SHAs")
+    try:
+        # GitHub's PR comparison uses a merge base. Include both sides of renames
+        # so removing a path from the proof scope still requires the proof.
+        result = subprocess.run(
+            ["git", "diff", "--name-only", "-z", "--no-renames", f"{base}...{head}", "--"],
+            check=True, capture_output=True, timeout=min(30, budget.remaining()),
+        )
+        budget.remaining()
+    except (OSError, subprocess.SubprocessError) as exc:
+        raise EvidenceUnavailable(f"event PR diff unavailable: {type(exc).__name__}") from exc
+    return result.stdout.decode("utf-8", errors="surrogateescape").split("\0")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--repo", required=True)
-    parser.add_argument("--pr", required=True, type=int)
-    parser.add_argument("--head", required=True)
-    parser.add_argument("--timeout", type=int, default=900)
+    mode = parser.add_subparsers(dest="mode", required=True)
+    classify = mode.add_parser("classify")
+    classify.add_argument("--base", required=True)
+    classify.add_argument("--head", required=True)
+    verify = mode.add_parser("verify")
+    verify.add_argument("--repo", required=True)
+    verify.add_argument("--head", required=True)
+    verify.add_argument("--applicable", choices=("true", "false"), required=True)
+    verify.add_argument("--timeout", type=int, default=DEFAULT_TIMEOUT_SECONDS)
     args = parser.parse_args()
-    budget = ReadBudget(args.timeout)
     try:
-        return require_proofs(args, budget)
+        if args.mode == "classify":
+            paths = changed_paths(args.base, args.head, budget=ReadBudget(30))
+            print("applicable=" + str(applicable(paths)).lower())
+            return 0
+        return require_proofs(args, ReadBudget(args.timeout))
     except EvidenceUnavailable as exc:
         print(f"::error::Library quality evidence NOT_EVALUATED: {exc}; refusing all-green")
         return 1
 
 
 def require_proofs(args, budget):
-    paths = [f["filename"] for page in api(f"repos/{args.repo}/pulls/{args.pr}/files?per_page=100", budget=budget) for f in page]
-    if not applicable(paths):
-        budget.remaining()
+    if args.applicable == "false":
         print("Library proofs: not applicable to these paths")
         return 0
     completed_jobs = {}
     polls = 0
+    final_poll = False
     while True:
         generation = budget.recoveries
         runs = [r for page in api(f"repos/{args.repo}/actions/runs?head_sha={args.head}&event=pull_request&per_page=100", budget=budget)
@@ -221,10 +246,17 @@ def require_proofs(args, budget):
         if state == "success":
             budget.remaining()
             return 0
-        if state == "failure" or time.monotonic() >= budget.deadline:
+        if state == "failure" or final_poll:
             print("::error::Library quality evidence failed or is missing; refusing all-green")
             return 1
-        time.sleep(min(budget.poll_delay(polls), max(0, budget.deadline - time.monotonic())))
+        remaining = budget.remaining()
+        delay = budget.poll_delay(polls)
+        final_poll = delay >= remaining
+        if final_poll:
+            # Leave time for the last inventory and newly completed job evidence.
+            # Smaller deadlines still get a bounded read, without polling in a loop.
+            delay = remaining - min(2 * API_READ_TIMEOUT, remaining / 2)
+        time.sleep(delay)
         polls += 1
 
 
