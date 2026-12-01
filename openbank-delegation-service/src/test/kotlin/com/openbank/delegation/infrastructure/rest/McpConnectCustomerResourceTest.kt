@@ -97,13 +97,13 @@ class McpConnectCustomerResourceTest {
             assertThatThrownBy { runBlocking { resource().selectWithHosted(party, reference, selection(incomplete)) } }
                 .isInstanceOf(IllegalArgumentException::class.java)
         }
-        coVerify(exactly = 0) { store.select(any(), any(), any()) }
+        coVerify(exactly = 0) { store.select(any(), any(), any(), any()) }
         coEvery { ownership.verifyOwnership(party, DelegationResourceType.ACCOUNT, account) } returns
             OwnershipVerdict.OWNED
-        coEvery { store.select(party, reference, any()) } returns true
+        coEvery { store.select(party, reference, any(), true) } returns true
         val input = selection(setOf("ACCOUNT_READ_BALANCES", "ACCOUNT_VIEW_DETAILS", "ACCOUNT_PROPOSE_PAYMENT"))
         runBlocking { resource().selectWithHosted(party, reference, input) }
-        coVerify(exactly = 1) { store.select(party, reference, input.accounts.filterNotNull()) }
+        coVerify(exactly = 1) { store.select(party, reference, input.accounts.filterNotNull(), true) }
     }
 
     @Test
