@@ -245,17 +245,7 @@ class PaymentProposalApiIT {
             .extract().path<String>("proposalId")
         val proposalId = UUID.fromString(id)
         assertThat(grantOf(proposalId)).isEqualTo(grant)
-        val matchingStatus = hostedStatus(proposalId, connection).statusCode(200)
-            .body("proposalId", equalTo(id)).body("status", equalTo("PENDING"))
-            .extract().jsonPath().getMap<String, Any>("")
-        assertThat(matchingStatus.keys).containsExactlyInAnyOrder("proposalId", "status", "expiresAt")
-        val unrelatedConnection = seedConnection(thumbprint = null, proposalScope = true)
-        seedGrant(unrelatedConnection, thumbprint = null)
-        val missing = hostedStatus(UUID.randomUUID(), connection).statusCode(404).extract().asString()
-        assertThat(hostedStatus(proposalId, unrelatedConnection).statusCode(404).extract().asString())
-            .isEqualTo(missing)
-        hostedStatus(proposalId, connection, asParty = UUID.randomUUID()).statusCode(404)
-        hostedStatus(proposalId, connection, client = "unrelated").statusCode(404)
+        assertHostedStatusBinding(proposalId, connection)
         createHosted(connection, key).statusCode(201).header("X-Idempotency-Replayed", equalTo("true"))
         assertThat(count("created", synthetic = true)).isEqualTo(created + 1)
         assertThat(outboxCount(UUID.fromString(id), "PaymentProposalCreated", synthetic = true)).isEqualTo(1)
@@ -280,6 +270,20 @@ class PaymentProposalApiIT {
         createHosted(connection, key).statusCode(403)
         hostedStatus(proposalId, connection).statusCode(404)
         assertThat(rowStatus(proposalId)).isEqualTo("PENDING")
+    }
+
+    private fun assertHostedStatusBinding(proposalId: UUID, connection: UUID) {
+        val matchingStatus = hostedStatus(proposalId, connection).statusCode(200)
+            .body("proposalId", equalTo(proposalId.toString())).body("status", equalTo("PENDING"))
+            .extract().jsonPath().getMap<String, Any>("")
+        assertThat(matchingStatus.keys).containsExactlyInAnyOrder("proposalId", "status", "expiresAt")
+        val unrelatedConnection = seedConnection(thumbprint = null, proposalScope = true)
+        seedGrant(unrelatedConnection, thumbprint = null)
+        val missing = hostedStatus(UUID.randomUUID(), connection).statusCode(404).extract().asString()
+        assertThat(hostedStatus(proposalId, unrelatedConnection).statusCode(404).extract().asString())
+            .isEqualTo(missing)
+        hostedStatus(proposalId, connection, asParty = UUID.randomUUID()).statusCode(404)
+        hostedStatus(proposalId, connection, client = "unrelated").statusCode(404)
     }
 
     @Test
