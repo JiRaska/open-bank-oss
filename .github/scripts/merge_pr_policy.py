@@ -145,6 +145,8 @@ REVIEWED_POLICY_BLOBS = frozenset({
     'a2dcce5daa332417152fddf57a13d5764d5f041f',
     # merge-train.py of #17123 (real-tree receiver case expects `ui-e2e` in validate's needs, a one-line change over main's pinned source), reviewed with that PR.
     '811903a6b2a9c794928ff84122babd0c32fb19eb',
+    # Controller for the strict-aging timeline read optimization, for review with this change.
+    'b84f1d9b52054ebb20559ec1b0354eb5f6533992',
     # merge-train.py of #17123 (real-tree receiver case expects `ui-e2e` in validate's needs) merged over main's #17108 bot-move hold (#17112), reviewed with #17123.
     'dedc258eebfb37b502915e468a7f1cd144bfeda2',
     # merge-train.py of #17115's failed-only retry planner merged with #17123's `ui-e2e` receiver needs (validate keeps both), reviewed with #17115.
