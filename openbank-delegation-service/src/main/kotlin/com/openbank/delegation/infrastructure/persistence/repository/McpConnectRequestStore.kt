@@ -230,12 +230,17 @@ class McpConnectRequestStore(private val pool: Pool, private val proposals: Paym
      * The application validates current ownership before passing the selection. The request lock
      * serializes selection with challenge binding and activation for this authenticated party.
      */
-    suspend fun select(partyId: UUID, requestRef: String, accounts: List<AccountSelection>): Boolean {
+    suspend fun select(
+        partyId: UUID,
+        requestRef: String,
+        accounts: List<AccountSelection>,
+        synthetic: Boolean? = null,
+    ): Boolean {
         require(accounts.isNotEmpty() && accounts.distinctBy { it.accountId }.size == accounts.size)
         return pool.withTransaction { connection ->
             connection.preparedQuery(LOCK_REVIEW).execute(Tuple.of(partyId, requestRef)).flatMap { rows ->
                 val review = rows.firstOrNull() ?: return@flatMap Uni.createFrom().item(false)
-                selectLocked(connection, requestRef, accounts, review.getUUID("challenge_id") == null)
+                selectLocked(connection, requestRef, accounts, review.getUUID("challenge_id") == null, synthetic)
             }
         }.awaitSuspending()
     }
@@ -245,6 +250,7 @@ class McpConnectRequestStore(private val pool: Pool, private val proposals: Paym
         requestRef: String,
         accounts: List<AccountSelection>,
         canSelect: Boolean,
+        synthetic: Boolean?,
     ): Uni<Boolean> = connection.preparedQuery(EXISTING_SELECTION).execute(Tuple.of(requestRef)).flatMap { rows ->
         val prior = rows.mapNotNull { it.accountSelection() }
         when {
@@ -254,7 +260,7 @@ class McpConnectRequestStore(private val pool: Pool, private val proposals: Paym
 
             else -> {
                 val selection = accounts.map { account ->
-                    Tuple.of(requestRef, account.accountId, account.capabilities.sorted().toTypedArray())
+                    Tuple.of(requestRef, account.accountId, account.capabilities.sorted().toTypedArray(), synthetic)
                 }
                 connection.preparedQuery(INSERT_SELECTION).executeBatch(selection).replaceWith(true)
             }
@@ -479,8 +485,8 @@ class McpConnectRequestStore(private val pool: Pool, private val proposals: Paym
             SELECT account_id, capabilities FROM mcp_connect_selected_accounts WHERE request_ref = $1
         """
         const val INSERT_SELECTION = """
-            INSERT INTO mcp_connect_selected_accounts (request_ref, account_id, capabilities)
-            VALUES ($1, $2, $3)
+            INSERT INTO mcp_connect_selected_accounts (request_ref, account_id, capabilities, synthetic)
+            VALUES ($1, $2, $3, $4)
         """
         const val REGISTER = """
             INSERT INTO mcp_connect_requests

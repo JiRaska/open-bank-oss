@@ -28,6 +28,7 @@ import java.security.KeyPairGenerator
 import java.security.PrivateKey
 import java.security.Security
 import java.security.cert.X509Certificate
+import java.security.spec.ECGenParameterSpec
 import java.time.Duration
 import java.time.Instant
 import java.util.Calendar
@@ -65,8 +66,9 @@ data class SigningIdentity(
  */
 object PadesSigning {
     const val BC_PROVIDER = "BC"
-    const val SIGNATURE_ALGORITHM = "SHA256withRSA"
-    const val RSA_KEY_SIZE = 2048
+    private const val ECDSA_SIGNATURE_ALGORITHM = "SHA256withECDSA"
+    private const val RSA_SIGNATURE_ALGORITHM = "SHA256withRSA"
+    private const val EPHEMERAL_CURVE = "secp256r1"
     private const val NOT_BEFORE_SKEW_MINUTES = 5L
     private const val EPHEMERAL_VALIDITY_DAYS = 365L
 
@@ -99,14 +101,25 @@ object PadesSigning {
     }
 
     /**
+     * The CMS signature algorithm for [key]. Derived from the key rather than fixed, so a seal
+     * keystore or an OpenBao issuer can move between RSA and ECDSA without a paired code change
+     * (issue #17700): ECDSA keys sign SHA256withECDSA, RSA keys SHA256withRSA, anything else is refused.
+     */
+    fun signatureAlgorithm(key: PrivateKey): String = when (key.algorithm) {
+        "EC", "ECDSA" -> ECDSA_SIGNATURE_ALGORITHM
+        "RSA" -> RSA_SIGNATURE_ALGORITHM
+        else -> throw IllegalArgumentException("Unsupported PAdES signing key algorithm: ${key.algorithm}")
+    }
+
+    /**
      * A throwaway, self-signed, in-memory-only identity — the DEV-ONLY fallback shared by every
      * PAdES adapter when it has no real key custody configured (a keystore file for the seal, a
      * reachable OpenBao for a client signature). Worthless as evidence: never issued by any
      * trusted CA, never persisted, gone on restart.
      */
     fun generateEphemeralIdentity(commonName: String, validityDays: Long = EPHEMERAL_VALIDITY_DAYS): SigningIdentity {
-        val keyPairGenerator = KeyPairGenerator.getInstance("RSA", BC_PROVIDER)
-        keyPairGenerator.initialize(RSA_KEY_SIZE)
+        val keyPairGenerator = KeyPairGenerator.getInstance("EC", BC_PROVIDER)
+        keyPairGenerator.initialize(ECGenParameterSpec(EPHEMERAL_CURVE))
         val keyPair = keyPairGenerator.generateKeyPair()
 
         val now = Instant.now()
@@ -119,7 +132,7 @@ object PadesSigning {
             subject,
             keyPair.public,
         )
-        val contentSigner = JcaContentSignerBuilder(SIGNATURE_ALGORITHM)
+        val contentSigner = JcaContentSignerBuilder(signatureAlgorithm(keyPair.private))
             .setProvider(BC_PROVIDER)
             .build(keyPair.private)
         val certificate = JcaX509CertificateConverter()
@@ -238,7 +251,7 @@ object PadesSigning {
             val digestCalculatorProvider = JcaDigestCalculatorProviderBuilder()
                 .setProvider(BC_PROVIDER)
                 .build()
-            val contentSigner = JcaContentSignerBuilder(SIGNATURE_ALGORITHM)
+            val contentSigner = JcaContentSignerBuilder(signatureAlgorithm(identity.privateKey))
                 .setProvider(BC_PROVIDER)
                 .build(identity.privateKey)
             val signerInfoGenerator = JcaSignerInfoGeneratorBuilder(digestCalculatorProvider)

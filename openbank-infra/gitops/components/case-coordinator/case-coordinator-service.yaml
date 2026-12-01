@@ -59,6 +59,8 @@ spec:
           env:
             - name: QUARKUS_OIDC_AUTH_SERVER_URL
               value: http://keycloak.iam.svc:8080/realms/openbank
+            - name: QUARKUS_OIDC_TOKEN_SIGNATURE_ALGORITHM
+              value: ES256
             # Shared `openbank-services` realm client secret (ESO case-coordinator-oidc,
             # remoteRef account-service/OIDC_CLIENT_SECRET — the entry 28 services read).
             # NOT optional (gate oidc-client-secret-wiring, #2929): a missing credential must

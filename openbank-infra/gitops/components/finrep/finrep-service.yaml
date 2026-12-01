@@ -58,6 +58,8 @@ spec:
               value: "0.1"
             - name: QUARKUS_OIDC_AUTH_SERVER_URL
               value: http://keycloak.iam.svc:8080/realms/openbank
+            - name: QUARKUS_OIDC_TOKEN_SIGNATURE_ALGORITHM
+              value: ES256
             # Enforced after an advisory window with no would-DENY decision logged.
             - name: AUTHZ_ENFORCE
               value: "true"

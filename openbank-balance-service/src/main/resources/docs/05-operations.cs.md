@@ -31,6 +31,7 @@ docker compose -f openbank-infra/docker-compose.yml up -d balance-service
 | `QUARKUS_REDIS_HOSTS` | `redis://localhost:6379` | idempotency |
 | `OPENBANK_BALANCE_LOW_THRESHOLD_EUR` | `100.00` | trigger `balance.low.v1` |
 | `OPENBANK_HOLDS_EXPIRY_INTERVAL` | `5m` | sken expirovaných holdů |
+| `QUARKUS_OIDC_TOKEN_SIGNATURE_ALGORITHM` | nenastaveno (jakýkoli algoritmus, který JWKS realmu podporuje) | Pevně určuje algoritmus podpisu tokenů Keycloaku pro výchozí tenant i tenant `mcp-customer`. GitOps nastaví `ES256`, jakmile realmy podepisují přes ES256; token RS256 je pak odmítnut, i když realm ještě publikuje RSA klíč (#17700). |
 
 ⬜ **Toto se nekoná.** Žádný `BootstrapVerifier` neexistuje (`git grep BootstrapVerifier -- '*.kt'` vrací 0; ADR-0017 ho předepisuje a jeho delivery note uvádí, že dodán nebyl), takže `CHANGE_ME_LOCAL_DEV_ONLY` výše start v prod nepřeruší. V nasazení bere `balance-service.yaml` credentials přes `secretKeyRef` z ESO/OpenBao (ADR-0007) a placeholder v něm není — vlastnost drží konfigurace, ne boot-time kontrola (#8426).
 
