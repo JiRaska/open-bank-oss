@@ -24,7 +24,23 @@ import sys
 import gatelib
 
 ANNOTATION = re.compile(r"reloader\.stakater\.com/[A-Za-z.-]+")
-CONTROLLER = re.compile(r"(image:\s*\S*stakater/reloader|chart:\s*[\"']?reloader[\"']?\s*$|repoURL:\s*\S*stakater)", re.M)
+CONTROLLER_KINDS = re.compile(r"^kind:\s*(Deployment|StatefulSet|DaemonSet|HelmRelease|Application)\s*$", re.M)
+CONTROLLER_REF = re.compile(
+    r"^\s*-?\s*(image:\s*[\"']?\S*/reloader(:|@|[\"']?\s*$)|chart:\s*[\"']?(stakater/)?reloader[\"']?\s*$)",
+    re.M,
+)
+
+
+def _strip_comments(text: str) -> str:
+    return "\n".join(line for line in text.splitlines() if not line.lstrip().startswith("#"))
+
+
+def declares_controller(text: str) -> bool:
+    """True only if ONE yaml document is a workload/HelmRelease/Application whose image or chart is reloader."""
+    for doc in re.split(r"^---\s*$", _strip_comments(text), flags=re.M):
+        if CONTROLLER_KINDS.search(doc) and CONTROLLER_REF.search(doc):
+            return True
+    return False
 
 BASELINE = {
     "openbank-infra/gitops/components/accounts/db-dynamic-externalsecret.yaml",
@@ -44,7 +60,7 @@ def scan(root: pathlib.Path):
         n += 1
         text = p.read_text(errors="replace")
         rel = p.relative_to(root).as_posix()
-        if CONTROLLER.search(text):
+        if declares_controller(text):
             controller = True
         if ANNOTATION.search(text):
             annotated.add(rel)
@@ -74,7 +90,26 @@ def self_test():
     # controller declared => annotations meaningful
     rc, _ = verdict({"x.yaml"}, True, set())
     ok &= rc == 0
-    ok &= bool(CONTROLLER.search("        image: ghcr.io/stakater/reloader:v1.4.0\n"))
+    ok &= declares_controller("kind: Deployment\nspec:\n  containers:\n    - image: ghcr.io/stakater/reloader:v1.4.0\n")
+    ok &= not declares_controller("kind: Deployment\nspec:\n  containers:\n    # image: ghcr.io/stakater/reloader:v1.4.0\n")
+    ok &= not declares_controller("kind: Application\nspec:\n  source:\n    repoURL: https://stakater.github.io/x\n")
+    ok &= not declares_controller("kind: ConfigMap\ndata:\n  image: ghcr.io/stakater/reloader:v1\n")
+    ok &= declares_controller("kind: Application\nspec:\n  source:\n    chart: reloader\n")
+    # tmpdir end-to-end: scan() + verdict() on real trees
+    import tempfile
+    ann = 'metadata:\n  annotations:\n    secret.reloader.stakater.com/match: "true"\n'
+    for extra, label in [(None, "no controller"), ("kind: Deployment\n# image: stakater/reloader:v1\n", "commented controller")]:
+        with tempfile.TemporaryDirectory() as d:
+            base = pathlib.Path(d) / "openbank-infra"
+            base.mkdir()
+            (base / "s.yaml").write_text(ann)
+            if extra:
+                (base / "r.yaml").write_text(extra)
+            a, c, _ = scan(pathlib.Path(d))
+            rc, _ = verdict(a, c, set())
+            if rc != 1:
+                print(f"self-test: {label} tree should fail")
+                ok = False
     ok &= bool(ANNOTATION.search('  secret.reloader.stakater.com/match: "true"'))
     ok &= not ANNOTATION.search("  argocd.argoproj.io/compare-options: IgnoreExtraneous")
     print("self-test", "PASS" if ok else "FAIL")
