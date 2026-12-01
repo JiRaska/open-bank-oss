@@ -61,7 +61,10 @@ class CustomerGrantCache(
     private var generation = 0L
 
     /** The active grants for [key]; throws [GrantLookupUnavailable] when the answer is unknown. */
-    fun grants(key: GrantKey): List<CustomerGrant> {
+    fun grants(key: GrantKey, includeAccountTypes: Boolean = false): List<CustomerGrant> {
+        // Fetch optional discovery metadata on demand. The shared cache stays grant-only and
+        // metadata cannot survive past the grant check that authorized its lookup.
+        if (includeAccountTypes) return source.resolveWithAccountTypes(key)
         val now = clock.instant()
         val startedAt = synchronized(lock) {
             val held = entries[key]

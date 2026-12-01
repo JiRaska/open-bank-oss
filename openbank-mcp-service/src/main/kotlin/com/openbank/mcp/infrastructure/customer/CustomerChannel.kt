@@ -75,6 +75,8 @@ class CustomerChannel @Inject constructor(
     /** The shared D5.3 budgets in `valkey` mode; null = the caller uses the in-process limiter. */
     val sharedThrottles: CustomerChannelAdmission.Throttles? get() = shared?.throttles
 
+    internal val valkeyReplayStore: ValkeyDpopReplayStore? get() = shared?.replayStore as? ValkeyDpopReplayStore
+
     val enabled: Boolean get() = admission != null
 
     internal fun hostedReplayStore(): DpopReplayStore = checkNotNull(shared?.takeIf { it.mode == STORE_VALKEY }) {

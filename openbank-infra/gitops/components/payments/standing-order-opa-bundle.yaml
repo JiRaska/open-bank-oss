@@ -9,7 +9,7 @@ metadata:
     app.kubernetes.io/name: standing-order-service
     app.kubernetes.io/part-of: payments
   annotations:
-    openbank.tech/policy-checksum: "45033815daf25831"
+    openbank.tech/policy-checksum: "1772ca0dd6ad3aaf"
 data:
   rest.rego: |
     # SPDX-License-Identifier: Apache-2.0
@@ -1656,7 +1656,6 @@ data:
           - github-pr
           base_refs:
           - main
-          - qualification/flaky-test-hunter
         deny:
         - tier: write
           resources:

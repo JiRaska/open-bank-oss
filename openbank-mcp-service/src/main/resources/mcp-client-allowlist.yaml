@@ -124,6 +124,7 @@ clients:
   - client_id: mcp-bank-hosted-chatgpt
     tier: H
     profile: bank-hosted-v2
+    hosted_proposal: true
     browser_flow: native-passkey
     enabled: false
     display_name: "ChatGPT via OpenBank"

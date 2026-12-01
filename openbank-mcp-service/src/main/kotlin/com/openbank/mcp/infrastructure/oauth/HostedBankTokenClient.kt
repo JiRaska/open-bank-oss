@@ -24,6 +24,9 @@ internal fun interface HostedBankGrantVault {
 
 internal fun interface HostedBankRefreshExchange {
     suspend fun refresh(vendor: Vendor, expectedDpopThumbprint: String, refreshToken: String): JsonNode?
+
+    suspend fun refreshIndependent(vendor: Vendor, expectedDpopThumbprint: String, refreshToken: String): JsonNode? =
+        null
 }
 
 internal class HostedBankTokenClient(
@@ -54,6 +57,16 @@ internal class HostedBankTokenClient(
             mapOf("grant_type" to "refresh_token", "refresh_token" to refreshToken),
             expectedDpopThumbprint,
         )?.first
+
+    override suspend fun refreshIndependent(
+        vendor: Vendor,
+        expectedDpopThumbprint: String,
+        refreshToken: String,
+    ): JsonNode? = request(
+        vendor,
+        mapOf("grant_type" to HOSTED_REFRESH_GRANT, "refresh_token" to refreshToken),
+        expectedDpopThumbprint,
+    )?.first
 
     private suspend fun request(
         vendor: Vendor,
@@ -115,6 +128,7 @@ internal class HostedBankTokenClient(
         val TOKEN_ENDPOINT = URI.create(
             "https://kc.open-bank.tech/realms/openbank-customers/protocol/openid-connect/token",
         )
+        const val HOSTED_REFRESH_GRANT = "urn:openbank:oauth:grant-type:hosted-mcp-refresh"
         val TIMEOUT: Duration = Duration.ofSeconds(5)
         const val MAX_RESPONSE_BYTES = 16_384L
         val NONCE = Regex("[A-Za-z0-9._~-]{1,512}")

@@ -178,6 +178,20 @@ class FiscalYearTrialBalanceTest {
                     """{"code":"1100","type":"ASSET","currency":"CZK","debit":"100.5","credit":"0"}]}""",
             )
         }
+
+        @Test
+        fun `canonical json uses currency as the tie-breaker within one account`() {
+            val czk = line("1100", GlAccountType.ASSET, "1", "0", "CZK")
+            val usd = line("1100", GlAccountType.ASSET, "0", "2", "USD")
+            val forward = FiscalYearTrialBalance(2025, listOf(czk, usd))
+            val reversed = FiscalYearTrialBalance(2025, listOf(usd, czk))
+
+            assertThat(forward.canonicalJson()).contains(
+                """"currency":"CZK","debit":"1","credit":"0"},""" +
+                    """{"code":"1100","type":"ASSET","currency":"USD"""",
+            )
+            assertThat(forward.contentHash()).isEqualTo(reversed.contentHash())
+        }
     }
 
     @Nested
@@ -240,10 +254,17 @@ class FiscalYearTrialBalanceTest {
         }
 
         @Test
-        fun `fiscal year outside the supported range is rejected`() {
-            assertThatThrownBy {
-                YearCloseRecord.draftOf(FiscalYearTrialBalance(1999, emptyList()), Instant.now())
-            }.isInstanceOf(LedgerValidationException::class.java)
+        fun `fiscal year accepts both exact boundaries and rejects either side`() {
+            listOf(2000, 2999).forEach { year ->
+                val record = YearCloseRecord.draftOf(FiscalYearTrialBalance(year, emptyList()), Instant.now())
+                assertThat(record.fiscalYear).isEqualTo(year)
+            }
+            listOf(1999, 3000).forEach { year ->
+                assertThatThrownBy {
+                    YearCloseRecord.draftOf(FiscalYearTrialBalance(year, emptyList()), Instant.now())
+                }.isInstanceOf(LedgerValidationException::class.java)
+                    .hasMessageContaining(year.toString())
+            }
         }
     }
 }

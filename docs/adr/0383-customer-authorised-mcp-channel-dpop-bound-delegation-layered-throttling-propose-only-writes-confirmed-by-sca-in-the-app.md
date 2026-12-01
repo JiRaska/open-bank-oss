@@ -7,7 +7,7 @@ supersedes: []
 superseded-by: []
 delivery-repos: []
 tags: [ai-agents, authn, security, payments]
-followup: "#16590 — customer route, tenant, DPoP, grant lookup, proposal store and SCA approval not yet built"
+followup: "#16617 — record the read/revoke and propose/approve journeys and verify rollout observability under #16605"
 summary: "Customer MCP clients are MCP_CLIENT delegation grantees with read+propose only: allowlisted OAuth+PKCE, DPoP 5-min tokens, grant per party+client+key, throttled before OPA; MCP cannot write, the app authorises via SCA."
 ---
 
@@ -323,12 +323,27 @@ encrypts it. A capture from pod memory, from the receiving service or from that 
 **Enforcement.**
 - The primary write control is D4: OPA data grants this channel no write action, proven by
   `opa eval`.
-- A tripwire gate `mcp-customer-channel-propose-only` (planned, enforced once it lands) fails on
+- The `mcp-customer-channel-propose-only` gate fails on
   any non-GET REST client in mcp-service other than the proposal store. It is a backstop, not
   proof.
 - The `MCP_CLIENT` capability allow-list is an aggregate invariant with a negative unit test.
 - The existing `mcp-real-port-requires-caller-auth-first` gate stays.
 - `docs/threat-models/openbank-mcp-service.md` gains the customer channel before any route exists.
+
+### Sandbox delivery evidence
+
+The [customer route](../../openbank-infra/gitops/components/mcp-customer-route/httproute.yaml)
+and its [Gateway listener](../../openbank-infra/gitops/components/envoy-gateway/gateway.yaml)
+are in GitOps. The [journey harness](../../e2e/mcp-harness/README.md) can read a consented
+balance, check that revocation prevents both a read and a refresh, and read a pending payment
+proposal back through the owner's app endpoint. Its optional app-approval observation checks
+for an executed proposal with a payment ID. Settlement needs separate evidence.
+
+For rollout, record the deployed revision and the result of each required journey as described
+in the [sandbox verification runbook](../runbooks/mcp-synthetic-sandbox.md#add-and-verify-the-synthetic-journey).
+The [journey catalog](../../openbank-libs/governance/journeys.yaml) tracks the remaining
+scheduled coverage for account isolation, revocation and app-only approval under #16617.
+ADR-0384 tracks the corresponding audit and operational evidence under #16605.
 
 ### Delivery check
 

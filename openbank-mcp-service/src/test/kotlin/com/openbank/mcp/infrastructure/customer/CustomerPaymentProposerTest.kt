@@ -52,6 +52,30 @@ class CustomerPaymentProposerTest {
             .isEqualTo("SEPA_PAYMENT")
     }
 
+    @Test
+    fun `hosted drafts are connection-bound and only a pending receipt is accepted`() {
+        val instruction = CustomerPaymentProposer.parse(args())
+        val hosted = key.copy(keyThumbprint = null, connectionId = UUID.randomUUID())
+        val request = slot<CreateHostedPaymentProposalRequest>()
+        val idempotencyKeys = mutableListOf<String>()
+        every { store.createHosted(capture(idempotencyKeys), capture(request)) } returns
+            McpProposalReceipt(proposalId = UUID.randomUUID(), status = "PENDING")
+
+        assertThat(proposer.proposeHosted(instruction, hosted))
+            .isInstanceOf(CustomerPaymentProposer.Result.Proposed::class.java)
+        assertThat(request.captured.connectionId).isEqualTo(hosted.connectionId)
+        assertThat(request.captured.debtorAccountId).isEqualTo(instruction.debtorAccountId)
+        proposer.proposeHosted(instruction, hosted)
+        proposer.proposeHosted(instruction, hosted.copy(connectionId = UUID.randomUUID()))
+        assertThat(idempotencyKeys[0]).isEqualTo(idempotencyKeys[1]).isNotEqualTo(idempotencyKeys[2])
+
+        every { store.createHosted(any(), any()) } returns
+            McpProposalReceipt(proposalId = UUID.randomUUID(), status = "APPROVED")
+        assertThat(proposer.proposeHosted(instruction, hosted))
+            .isInstanceOf(CustomerPaymentProposer.Result.Refused::class.java)
+        verify(exactly = 0) { store.create(any(), any()) }
+    }
+
     @ParameterizedTest
     @ValueSource(strings = ["1e3", "-1", "+1", "0", "0.00", "0.001", "1,00", "1000000.01", "01", " 1", "", "NaN"])
     fun `an amount outside the store's bounds is refused`(amount: String) {

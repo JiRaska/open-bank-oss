@@ -13,10 +13,10 @@ import { fireEvent, render, screen, within } from '@testing-library/react'
 import { LanguageProvider } from '@/lib/i18n/LanguageContext'
 import { McpChannelExplainer, FlowStepper } from '@/components/docs/McpChannelExplainer'
 import {
-  ATTACKS, CHANNEL_CONTROLS, FLOW_STEPS, deriveEvidenceStatus, resolveControls,
+  ATTACKS, CHANNEL_CONTROLS, FLOW_STEPS, channelDelivery, deriveEvidenceStatus, resolveControls,
   type AdrFact, type Evidence, type EvidenceSnapshot,
 } from '@/lib/docs/mcpChannelControls'
-import { gatesFromCatalog } from '@/lib/docs/mcpChannelEvidence'
+import { gatesFromCatalog, loadMcpChannelEvidence } from '@/lib/docs/mcpChannelEvidence'
 
 const root = process.cwd()
 const src = (file: string) => fs.readFileSync(path.resolve(root, 'src', file), 'utf8')
@@ -49,7 +49,7 @@ function backedByShippedEvidence(evidence: Evidence, snapshot: EvidenceSnapshot)
 function renderPage(snapshot: EvidenceSnapshot) {
   return render(
     <LanguageProvider initialLanguage="en">
-      <McpChannelExplainer resolved={resolveControls(snapshot)} adr={snapshot.adrs?.['0383'] ?? null}
+      <McpChannelExplainer resolved={resolveControls(snapshot)} delivery={channelDelivery(snapshot.adrs)}
         sourcesAvailable={{ gates: snapshot.gates !== null, adrs: snapshot.adrs !== null }} />
     </LanguageProvider>,
   )
@@ -139,11 +139,26 @@ describe('deriveEvidenceStatus', () => {
 })
 
 describe('customer MCP channel explainer — rendered status is backed by repository evidence', () => {
+  it('loads the three delivery records through the same gate catalog and ADR registry as the page', async () => {
+    const repository = repoSnapshot()
+    const { snapshot } = await loadMcpChannelEvidence()
+    for (const { id, adr } of channelDelivery(snapshot.adrs)) {
+      expect(adr?.slug).toBe(repository.adrs?.[id]?.slug)
+      expect(adr?.deliveryStatus).toBe(repository.adrs?.[id]?.deliveryStatus)
+      expect(adr?.decision.toLowerCase()).toBe(repository.adrs?.[id]?.decision.toLowerCase())
+    }
+    expect(snapshot.gates?.['mcp-client-realm-parity']).toEqual(repository.gates?.['mcp-client-realm-parity'])
+  })
+
   it('renders no "in force" badge the gate catalog or ADR corpus does not back (real repository data)', () => {
     const snapshot = repoSnapshot()
     expect(snapshot.gates && Object.keys(snapshot.gates).length).toBeGreaterThan(100)
-    expect(snapshot.adrs?.['0383'], 'ADR-0383 must be in the corpus').toBeDefined()
     const { container } = renderPage(snapshot)
+    for (const id of ['0383', '0384', '0385']) {
+      const adr = snapshot.adrs?.[id]
+      expect(adr, `ADR-${id} must be in the corpus`).toBeDefined()
+      expect(screen.getByRole('link', { name: `ADR-${id}`, exact: true })).toHaveAttribute('href', `/docs/adr/${adr!.slug}`)
+    }
     expect(lyingRows(container, snapshot)).toEqual([])
     expect(mismatchedBadges(container, snapshot)).toEqual([])
   })
@@ -187,7 +202,7 @@ describe('customer MCP channel explainer — rendered status is backed by reposi
   it('shows what repository state the badges describe', () => {
     render(
       <LanguageProvider initialLanguage="en">
-        <McpChannelExplainer resolved={resolveControls({ gates: null, adrs: null })} adr={null} sourcesAvailable={{ gates: false, adrs: false }}
+        <McpChannelExplainer resolved={resolveControls({ gates: null, adrs: null })} delivery={channelDelivery(null)} sourcesAvailable={{ gates: false, adrs: false }}
           asOf={{ gateRef: 'a'.repeat(40), gateGeneratedAt: '2026-11-17T09:00:00.000Z', adrSource: 'image-baked', adrSha: 'b'.repeat(40), adrCollectedAt: '2026-11-17T08:00:00Z', adrImageBuiltAt: null }} />
       </LanguageProvider>,
     )
@@ -214,10 +229,11 @@ describe('customer MCP channel explainer — rendered status is backed by reposi
     }
   })
 
-  it('a hostile snapshot (all foundations enforced/shipped, channel planned, tripwire gate absent) still renders the channel as planned', () => {
+  it('renders the channel as planned when its own gates are absent, even with shipped foundations', () => {
     const real = repoSnapshot()
     const gates = Object.fromEntries(Object.keys(real.gates ?? {}).map(id => [id, { mode: 'enforced' as const, name: id }]))
     delete gates['mcp-customer-channel-propose-only']
+    delete gates['mcp-client-realm-parity']
     const adrs = Object.fromEntries(Object.entries(real.adrs ?? {}).map(([id, adr]) => [id, { ...adr, deliveryStatus: 'shipped' as const }]))
     adrs['0383'] = { ...adrs['0383'], deliveryStatus: 'planned' }
     const snapshot = { gates, adrs }
@@ -235,7 +251,7 @@ describe('customer MCP channel explainer — rendered status is backed by reposi
     for (const key of Object.keys(resolved)) resolved[key] = { ...resolved[key], own: { ...resolved[key].own, status: 'active' } }
     const { container } = render(
       <LanguageProvider initialLanguage="en">
-        <McpChannelExplainer resolved={resolved} adr={snapshot.adrs?.['0383'] ?? null} sourcesAvailable={{ gates: true, adrs: true }} />
+        <McpChannelExplainer resolved={resolved} delivery={channelDelivery(snapshot.adrs)} sourcesAvailable={{ gates: true, adrs: true }} />
       </LanguageProvider>,
     )
     expect(lyingRows(container, snapshot).length).toBeGreaterThan(0)
@@ -246,6 +262,24 @@ describe('customer MCP channel explainer — rendered status is backed by reposi
     const { container } = renderPage({ gates: null, adrs: null })
     expect(container.querySelectorAll('[data-status="active"]').length).toBe(0)
     expect(screen.getByText(/Some source data/)).toBeInTheDocument()
+  })
+
+  it('reports the decision and delivery independently for each ADR, including a missing entry', () => {
+    const snapshot: EvidenceSnapshot = {
+      gates: { 'mcp-client-realm-parity': { mode: 'enforced', name: 'Client registration parity' } },
+      adrs: {
+        '0383': { decision: 'Proposed', deliveryStatus: 'partial', slug: '0383-channel' },
+        '0384': { decision: 'Accepted', deliveryStatus: 'planned', slug: '0384-observability' },
+      },
+    }
+    const { container } = renderPage(snapshot)
+    expect(container.querySelector('[data-delivery-adr="0383"]')).toHaveTextContent('decision: proposed, in review · delivery: partially delivered')
+    expect(container.querySelector('[data-delivery-adr="0384"]')).toHaveTextContent('decision: accepted · delivery: planned')
+    const missing = container.querySelector('[data-delivery-adr="0385"]')!
+    expect(missing).toHaveTextContent('decision: unknown · delivery: unknown')
+    expect(missing.querySelector('a')).toBeNull()
+    expect(container.querySelector('#layer-client-realm-parity [data-status]')).toHaveAttribute('data-status', 'active')
+    expect(container.querySelector('#layer-client-admission [data-status]')).toHaveAttribute('data-status', 'partial')
   })
 })
 
@@ -328,7 +362,7 @@ describe('content contract', () => {
 
   it('labels the customer screens as illustrative', () => {
     renderPage({ gates: null, adrs: null })
-    expect(screen.getByText(/Illustrative mock, not real screens/)).toBeInTheDocument()
+    expect(screen.getByText(/These examples illustrate what the customer reviews/)).toBeInTheDocument()
     expect(screen.getAllByText('illustrative')).toHaveLength(4)
   })
 })

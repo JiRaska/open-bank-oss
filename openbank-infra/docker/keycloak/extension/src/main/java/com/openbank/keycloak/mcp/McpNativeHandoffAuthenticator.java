@@ -15,6 +15,7 @@ import org.keycloak.models.KeycloakSession;
 import org.keycloak.models.RealmModel;
 import org.keycloak.models.UserModel;
 import org.keycloak.services.Urls;
+import org.keycloak.services.messages.Messages;
 import org.keycloak.sessions.AuthenticationSessionModel;
 
 /** Resolves the user only from a one-use bank receipt, before the usual Connect V2 SCA step. */
@@ -22,6 +23,11 @@ final class McpNativeHandoffAuthenticator implements Authenticator {
     private static final Logger LOG = Logger.getLogger(McpNativeHandoffAuthenticator.class);
 
     private enum InitialStage { BINDING, PAGE, AUTHORITY }
+
+    private enum PollRejection {
+        SESSION, AUTHORITY_OR_PAGE, RECEIPT_UNAVAILABLE, RECEIPT_CONTEXT, USER_LOOKUP,
+        USER_NOT_FOUND, USER_DISABLED, REQUIRED_ACTIONS, PARTY_MISMATCH, BROWSER_USER_MISMATCH
+    }
 
     @Override
     public void authenticate(AuthenticationFlowContext ctx) {
@@ -46,6 +52,8 @@ final class McpNativeHandoffAuthenticator implements Authenticator {
             stage = InitialStage.PAGE;
             auth.setAuthNote(McpNotes.NATIVE_HANDOFF, issued.tokenSha256());
             ctx.challenge(page);
+        } catch (McpNativeHandoff.Expired e) {
+            expired(ctx);
         } catch (IOException | WriterException | RuntimeException e) {
             LOG.warnf("MCP native handoff rejected at stage=%s", stage);
             refuse(ctx);
@@ -59,23 +67,25 @@ final class McpNativeHandoffAuthenticator implements Authenticator {
         String handoffDigest = auth.getAuthNote(McpNotes.NATIVE_HANDOFF);
         if (auth.getAuthNote(McpNotes.BURNED) != null || handoffDigest == null
                 || (form != null && form.containsKey("cancel"))) {
-            refuse(ctx);
+            refusePoll(ctx, PollRejection.SESSION);
             return;
         }
         var issued = McpNativeHandoff.recover(form == null ? null : form.getFirst("handoff"), handoffDigest);
         try {
             long now = System.currentTimeMillis();
+            var factory = factory(ctx.getSession());
+            var binding = binding(ctx, auth, factory);
             String last = auth.getAuthNote(McpNotes.LAST_POLL);
             if (last != null && McpConnectPolicy.pollTooSoon(Long.parseLong(last), now)) {
                 ctx.challenge(page(ctx, issued));
                 return;
             }
             auth.setAuthNote(McpNotes.LAST_POLL, Long.toString(now));
-            var factory = factory(ctx.getSession());
-            var binding = binding(ctx, auth, factory);
             poll(ctx, auth, factory.tokenAuthority(), binding, handoffDigest, issued);
+        } catch (McpNativeHandoff.Expired e) {
+            expired(ctx);
         } catch (IOException | WriterException | RuntimeException e) {
-            refuse(ctx);
+            refusePoll(ctx, PollRejection.AUTHORITY_OR_PAGE);
         }
     }
 
@@ -98,7 +108,13 @@ final class McpNativeHandoffAuthenticator implements Authenticator {
         }
         String digest = McpConnectContextV2.of(base, party, binding.parJkt(), accounts).payloadSha256();
         authority.attestNativeSelection(handoffDigest, binding, digest);
-        var receipt = authority.consumeNativeHandoff(handoffDigest, binding);
+        McpConnectAuthorityClient.NativeReceipt receipt;
+        try {
+            receipt = authority.consumeNativeHandoff(handoffDigest, binding);
+        } catch (IOException | RuntimeException e) {
+            refusePoll(ctx, PollRejection.RECEIPT_UNAVAILABLE);
+            return;
+        }
         if (receipt == null) {
             ctx.challenge(page(ctx, null));
             return;
@@ -109,12 +125,17 @@ final class McpNativeHandoffAuthenticator implements Authenticator {
     private static void resolveUser(AuthenticationFlowContext ctx, AuthenticationSessionModel auth, String party,
                                     String digest, McpConnectAuthorityClient.NativeReceipt receipt) {
         var existing = ctx.getUser();
-        var user = ctx.getSession().users().getUserById(ctx.getRealm(), receipt.keycloakSubject());
-        if (!party.equals(receipt.partyId()) || !digest.equals(receipt.contextSha256()) || user == null
-                || !user.isEnabled() || user.getRequiredActionsStream().findAny().isPresent()
-                || !McpWithheldCodeAuthenticator.partyOf(user).map(party::equals).orElse(false)
-                || (existing != null && !existing.getId().equals(user.getId()))) {
-            refuse(ctx);
+        UserModel user;
+        PollRejection rejection;
+        try {
+            user = ctx.getSession().users().getUserById(ctx.getRealm(), receipt.keycloakSubject());
+            rejection = receiptRejection(auth, existing, user, party, digest, receipt);
+        } catch (RuntimeException e) {
+            refusePoll(ctx, PollRejection.USER_LOOKUP);
+            return;
+        }
+        if (rejection != null) {
+            refusePoll(ctx, rejection);
             return;
         }
         ctx.setUser(user);
@@ -123,6 +144,27 @@ final class McpNativeHandoffAuthenticator implements Authenticator {
         auth.setAuthNote(McpNotes.PARTY_ID, party);
         auth.setAuthNote(McpNotes.NATIVE_PROOF, digest);
         ctx.success();
+    }
+
+    private static PollRejection receiptRejection(AuthenticationSessionModel auth, UserModel existing, UserModel user,
+                                                   String party, String digest,
+                                                   McpConnectAuthorityClient.NativeReceipt receipt) {
+        if (!party.equals(receipt.partyId()) || !digest.equals(receipt.contextSha256())) {
+            return PollRejection.RECEIPT_CONTEXT;
+        }
+        if (user == null) return PollRejection.USER_NOT_FOUND;
+        if (!user.isEnabled()) return PollRejection.USER_DISABLED;
+        if (McpNativeEnrollment.blocks(auth, user, true)) return PollRejection.REQUIRED_ACTIONS;
+        if (!McpWithheldCodeAuthenticator.partyOf(user).map(party::equals).orElse(false)) {
+            return PollRejection.PARTY_MISMATCH;
+        }
+        if (existing != null && !existing.getId().equals(user.getId())) return PollRejection.BROWSER_USER_MISMATCH;
+        return null;
+    }
+
+    private static void refusePoll(AuthenticationFlowContext ctx, PollRejection rejection) {
+        LOG.warnf("MCP native handoff rejected at stage=POLL reason=%s", rejection);
+        refuse(ctx);
     }
 
     private static McpNativeHandoff.Binding binding(AuthenticationFlowContext ctx, AuthenticationSessionModel auth,
@@ -143,6 +185,13 @@ final class McpNativeHandoffAuthenticator implements Authenticator {
     private static void refuse(AuthenticationFlowContext ctx) {
         ctx.getAuthenticationSession().setAuthNote(McpNotes.BURNED, "1");
         ctx.failure(AuthenticationFlowError.ACCESS_DENIED);
+    }
+
+    private static void expired(AuthenticationFlowContext ctx) {
+        ctx.getAuthenticationSession().setAuthNote(McpNotes.BURNED, "1");
+        LOG.info("MCP native handoff expired");
+        ctx.failure(AuthenticationFlowError.EXPIRED_CODE,
+                ctx.form().setError(Messages.EXPIRED_CODE).createErrorPage(Response.Status.GONE));
     }
 
     private static Response page(AuthenticationFlowContext ctx, McpNativeHandoff.Issued issued) throws WriterException, IOException {

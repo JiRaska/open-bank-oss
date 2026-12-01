@@ -293,6 +293,15 @@ test_mcp_may_create_a_proposal if {
 	allow with input as {"principal": mcp, "action": "delegation.proposal.create"}
 }
 
+test_hosted_proposal_status_requires_verified_mcp_service if {
+	action := "delegation.proposal.hosted-status"
+	allow with input as {"principal": mcp, "action": action}
+	every principal in [edge, operator, admin, services_m2m, markerless_mcp] {
+		not allow with input as {"principal": principal, "action": action}
+		prohibited with input as {"principal": principal, "action": action}
+	}
+}
+
 test_mcp_may_not_read_approve_reject_or_record_execution if {
 	every action in proposal_decisions {
 		not allow with input as {"principal": mcp, "action": action}
@@ -437,7 +446,7 @@ test_mcp_connect_issuer_actions_require_keycloak_machine if {
         "service_account": true,
         "roles": ["ROLE_API"],
     }
-    every action in {"stage", "activate", "family-status"} {
+    every action in {"stage", "activate", "family-status", "rotate-hosted-refresh"} {
         operation := sprintf("delegation.mcp-connect.issuer.%s", [action])
         "mcp-connect-issuer" in allowed_reasons with input as {"action": operation, "principal": issuer}
         prohibited with input as {"action": operation, "principal": object.remove(issuer, {"service_account"})}

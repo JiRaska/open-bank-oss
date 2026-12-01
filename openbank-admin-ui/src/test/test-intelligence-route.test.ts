@@ -357,6 +357,57 @@ describe('GET /api/test-intelligence', () => {
     expect(body.clientExperiences[0].rum).toMatchObject({ state: 'passed', backendCorrelations: { inspectedTraces: 2, correlatedTraces: 1, backendServices: ['openbank-copilot-service'], truncated: false } })
   })
 
+  it('starts independent journey and RUM correlation reads without serializing their timeouts', async () => {
+    const dir = mkdtempSync(path.join(tmpdir(), 'test-intelligence-runtime-fanout-'))
+    dirs.push(dir)
+    const file = path.join(dir, 'report.json')
+    writeFileSync(file, JSON.stringify({
+      schemaVersion: 1, collectedAt: new Date().toISOString(), components: [], contracts: [], mutations: [], performance: [], history: [], runHistory: [], testCases: [],
+      syntheticJourneys: [{ id: 'public-edge', title: 'Public edge', status: 'active', state: 'unknown', severity: 'page', schedule: '*/5 * * * *', environment: 'sandbox', covers: [], falsifies: 'Break the edge.', blocker: null }],
+      clientExperiences: [
+        { id: 'openbank-app', title: 'OpenBank customer app', surface: 'mobile', platforms: ['android'], evidence: [], rum: { state: 'unknown', policy: 'consent-gated', detail: 'static capability', observedAt: null }, blocker: null },
+        { id: 'admin-ui', title: 'OpenBank Admin UI', surface: 'web', platforms: ['web'], evidence: [], rum: { state: 'unknown', policy: 'authenticated', detail: 'static capability', observedAt: null }, blocker: null },
+      ],
+      totals: { components: 0, componentsWithExecutionEvidence: 0, moneyPathComponents: 0, failingEvidence: 0, missingEvidence: 0, staleEvidence: 0 }, warnings: [],
+    }))
+    process.env.OPENBANK_TEST_INTELLIGENCE = file
+    process.env.PROMETHEUS_URL = 'http://prometheus.test'
+    process.env.TEMPO_URL = 'http://tempo.test'
+    const started: string[] = []
+    let openGate!: () => void
+    const gate = new Promise<void>(resolve => { openGate = resolve })
+    vi.stubGlobal('fetch', vi.fn(async (input: string | URL) => {
+      const url = new URL(String(input))
+      if (url.pathname === '/api/search') {
+        const mobile = url.searchParams.get('tags') === 'service.name="openbank-app"'
+        return Response.json({ traces: [{ traceID: mobile ? 'mobile' : 'browser' }] })
+      }
+      if (url.pathname === '/api/v2/search/tag/.os.type/values') return Response.json({ tagValues: [] })
+      if (url.pathname === '/api/traces/mobile' || url.pathname === '/api/traces/browser') {
+        started.push(`${url.pathname.endsWith('mobile') ? 'mobile' : 'browser'}-correlation`)
+        await gate
+        return Response.json({ batches: [] })
+      }
+      if ((url.searchParams.get('query') ?? '').includes('cronjob="journey-public-edge"')) {
+        started.push('journey')
+        await gate
+      }
+      return Response.json({ status: 'success', data: { result: [] } })
+    }))
+    const { GET } = await import('@/app/api/test-intelligence/route')
+    const pending = GET(new Request('http://admin.test/api/test-intelligence'))
+    try {
+      await vi.waitFor(() => {
+        expect(started).toEqual(expect.arrayContaining(['journey', 'mobile-correlation', 'browser-correlation']))
+      }, { timeout: 250, interval: 5 })
+    } finally {
+      openGate()
+    }
+    const body = await (await pending).json()
+    expect(body.clientExperiences).toHaveLength(2)
+    expect(body.syntheticJourneys[0].state).toBe('not-run')
+  })
+
   it('projects authenticated Admin UI browser RUM and its backend correlation separately from mobile RUM', async () => {
     const dir = mkdtempSync(path.join(tmpdir(), 'test-intelligence-admin-rum-route-'))
     dirs.push(dir)

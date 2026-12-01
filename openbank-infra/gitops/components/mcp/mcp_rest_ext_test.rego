@@ -8,6 +8,12 @@ package openbank.rest
 
 import rego.v1
 
+test_hosted_proposal_status_requires_proposal_grant_and_read_action if {
+	allow with input as call("get_payment_proposal_status", "query.payment_proposal.readonly", ["ACCOUNT_PROPOSE_PAYMENT"])
+	not allow with input as call("get_payment_proposal_status", "query.payment_proposal.readonly", ["ACCOUNT_READ_BALANCES"])
+	not allow with input as call("get_payment_proposal_status", "propose.payment", ["ACCOUNT_PROPOSE_PAYMENT"])
+}
+
 customer := {"type": "HUMAN", "id": "c0ffee00-0000-0000-0000-000000000001", "service_account": false, "roles": []}
 
 call(tool, action, caps) := {
@@ -18,6 +24,13 @@ call(tool, action, caps) := {
 
 test_balance_read_with_balance_grant_allowed if {
 	allow with input as call("get_balance", "query.balance.readonly", ["ACCOUNT_READ_BALANCES"])
+}
+
+test_balance_account_discovery_requires_balance_grant_only_on_its_own_tuple if {
+	allow with input as call("list_balance_accounts", "query.balance.readonly", ["ACCOUNT_READ_BALANCES"])
+	not allow with input as call("list_balance_accounts", "query.balance.readonly", ["ACCOUNT_VIEW_DETAILS"])
+	not allow with input as call("list_accounts", "query.account.readonly", ["ACCOUNT_READ_BALANCES"])
+	not allow with input as call("list_balance_accounts", "query.account.readonly", ["ACCOUNT_READ_BALANCES"])
 }
 
 test_transactions_with_transaction_grant_allowed if {

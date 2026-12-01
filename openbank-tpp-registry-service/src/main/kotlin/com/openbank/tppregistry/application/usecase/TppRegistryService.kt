@@ -4,9 +4,21 @@
 
 package com.openbank.tppregistry.application.usecase
 
-import com.openbank.tppregistry.application.port.`in`.*
+import com.openbank.libs.domain.error.Conflict
+import com.openbank.libs.domain.error.NotFound
+import com.openbank.tppregistry.application.port.`in`.BlacklistTppCommand
+import com.openbank.tppregistry.application.port.`in`.CheckTppAuthorizationQuery
+import com.openbank.tppregistry.application.port.`in`.GetTppQuery
+import com.openbank.tppregistry.application.port.`in`.ListTppsQuery
+import com.openbank.tppregistry.application.port.`in`.RegisterTppCommand
+import com.openbank.tppregistry.application.port.`in`.TppRegistryUseCase
 import com.openbank.tppregistry.application.port.out.TppRepository
-import com.openbank.tppregistry.domain.model.*
+import com.openbank.tppregistry.domain.model.EbaRegisterSyncState
+import com.openbank.tppregistry.domain.model.TppAuthorizationResult
+import com.openbank.tppregistry.domain.model.TppEntry
+import com.openbank.tppregistry.domain.model.TppEvents
+import com.openbank.tppregistry.domain.model.TppRegistryErrorCode
+import com.openbank.tppregistry.domain.model.TppStatus
 import jakarta.enterprise.context.ApplicationScoped
 import org.eclipse.microprofile.faulttolerance.CircuitBreaker
 import org.eclipse.microprofile.faulttolerance.Retry
@@ -17,8 +29,20 @@ import java.time.OffsetDateTime
 import java.util.UUID
 
 class ConsentNotFoundException(msg: String) : RuntimeException(msg)
-class TppNotFoundException(msg: String) : RuntimeException(msg)
-class TppAlreadyExistsException(msg: String) : RuntimeException(msg)
+class TppNotFoundException(msg: String) :
+    NotFound(
+        clientMessage = msg,
+        errorCode = TppRegistryErrorCode.TPP_NOT_FOUND,
+        legacyError = "NOT_FOUND",
+    )
+
+class TppAlreadyExistsException(msg: String) :
+    Conflict(
+        clientMessage = msg,
+        errorCode = TppRegistryErrorCode.TPP_ALREADY_EXISTS,
+        legacyError = "CONFLICT",
+    )
+
 class EbaSyncUnavailableException : RuntimeException("EBA sync temporarily unavailable")
 
 @ApplicationScoped

@@ -17,6 +17,16 @@ is the only signal of the outage.
 2. Check mcp-service logs for store connection errors.
 3. Do not disable replay protection to restore service: failing closed is the control.
 
+## McpCustomerGrantProjectionStale
+
+The delegation service reports its projection schedule, but none of its replicas has produced
+a fresh grant count for 15 minutes. The operator console withholds both totals until a worker
+successfully counts grants again.
+
+1. Check the delegation service scrape targets, pod restarts and the `mcp-grant-projection` heartbeat.
+2. Check the scheduler and database connection errors since the last successful count.
+3. Verify that both totals reappear after a successful refresh. Zero is a valid measured count.
+
 ## McpCustomerDpopRejectSpike
 
 Warning. Over 20% of one client's real requests fail DPoP for 10m (nonce handshakes excluded).
@@ -36,6 +46,18 @@ Warning. One client's policy and downstream refusals are over three times the ch
    a client asking for tools its grants do not allow.
 2. `downstream_error` concentrated on one client points at the arguments it sends; check the
    downstream service's error logs for the same window.
+
+## McpCustomerProposalRejectionHigh
+
+Over the last 24 hours, customers rejected more than half of at least 20 decisions
+for the same MCP client. The condition must hold for 15 minutes. Compare the client's
+draft descriptions, recipients and amounts in the customer's approval journey using
+the authorised support tools. Check whether an affected client version changed how
+it describes draft instructions. The ratio uses only approvals and rejections with a
+confirmed customer origin. Check `openbank_mcp_customer_proposals_unclassified_total`
+for activity on grants with no retained selection evidence. Customer and synthetic traffic
+are kept distinct. An approval records the customer's decision in the app.
+Check the payment service independently for settlement.
 
 ## McpCustomerChannelNoTraffic
 

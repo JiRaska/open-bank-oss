@@ -95,8 +95,8 @@ assert "unknown agent denied by default" \
 # removed or re-tiered, the drift guard fails here, not in the running service.
 assert "flaky-test-hunter may open a proposal PR on github-pr (charter tier grant)" \
 	'{"agent":"flaky-test-hunter","tool":"gh.pr.open","resource":"github-pr","tier":"write_proposal","base_ref":"main"}' true
-assert "flaky-test-hunter may open a PR into the seeded qualification branch (ADR-0031 D9 2026-11-14)" \
-	'{"agent":"flaky-test-hunter","tool":"gh.pr.open","resource":"github-pr","tier":"write_proposal","base_ref":"qualification/flaky-test-hunter"}' true
+assert "flaky-test-hunter may not open a PR into the retired qualification branch" \
+	'{"agent":"flaky-test-hunter","tool":"gh.pr.open","resource":"github-pr","tier":"write_proposal","base_ref":"qualification/flaky-test-hunter"}' false
 assert "flaky-test-hunter may not open a PR into an ungranted ref" \
 	'{"agent":"flaky-test-hunter","tool":"gh.pr.open","resource":"github-pr","tier":"write_proposal","base_ref":"release/ledger"}' false
 assert "flaky-test-hunter may not open a PR without naming its target ref" \

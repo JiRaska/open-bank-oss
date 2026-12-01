@@ -9,7 +9,7 @@ metadata:
     app.kubernetes.io/name: card-processing-service
     app.kubernetes.io/part-of: payments
   annotations:
-    openbank.tech/policy-checksum: "e88b7ae80ccfe1fb"
+    openbank.tech/policy-checksum: "870e22a3ba583d67"
 data:
   rest.rego: |
     # SPDX-License-Identifier: Apache-2.0
@@ -1678,7 +1678,6 @@ data:
           - github-pr
           base_refs:
           - main
-          - qualification/flaky-test-hunter
         deny:
         - tier: write
           resources:

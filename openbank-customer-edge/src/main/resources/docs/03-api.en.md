@@ -73,6 +73,8 @@ All paths are under `/customer/v1`. Scopes are the OAuth scopes declared in `ope
 | `GET /holdings/{holdingId}/valuations` | `wealth:read` | valuation history, newest first |
 | `DELETE /holdings/{holdingId}` | `wealth:write` | withdraw; 409 `HOLDING_LOCKED` while pledged |
 
+MCP payment draft notifications can include a `proposalId` in both lists and in detail requested with the origin `partyId`. This opens the draft in the app for review and signing.
+
 ### Unified notification inbox
 
 Omitting `partyId` merges the authenticated person and every company in the current mandate inventory. Each item carries its origin `partyId`; pass that value to the detail and mark-read routes when opening a company item. An explicit `partyId` filter must belong to the person or a current mandate. The response contains up to 100 items with `page: 0` and an opaque `nextCursor`; send it back as `cursor` to read older items. The cursor is bound to the authorized profile set, so a changed mandate inventory or filter requires starting again, and new arrivals do not shift an older page. An invalid or foreign cursor returns 400. A cursor page also returns 502 when the notification provider does not confirm keyset mode, so a rolling deployment cannot silently repeat the first page. `total` and `unreadCount` sum the party responses seen during this request, so concurrent writes do not form one atomic snapshot. A failed mandate inventory returns 503; an unauthorized filter returns 403; a failed or mismatched party feed returns 502 without partial items.
@@ -263,3 +265,11 @@ connections at `GET /mcp/connections` and revoke one at `POST /mcp/connections/{
 Edge derives the party from the authenticated app session. Delegation checks that the connection
 belongs to that party. A successful revocation returns 204, and a connection outside that party's
 scope returns 404. The same connection ID remains the idempotency key on retries.
+
+### Native review of assistant payment drafts
+
+The native OpenBank app can open an assistant payment proposal for the signed-in account owner. Customer Edge checks the native client audience and account ownership before admitting review. Czech domestic and SEPA instruction preparation is shared with the ordinary app payment flow. Approval and transaction-linked SCA use the existing app flow.
+
+### Assistant draft for an own-account transfer
+
+The native approval path checks both accounts against the signed-in customer and verifies the stored proposal hash. Its SCA challenge binds the destination IBAN, amount, currency and proposal hash. The hash binds both account IDs. Once the challenge is consumed, Customer Edge submits the usual transfer instruction using the proposal ID as its idempotency key.

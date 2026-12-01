@@ -5,6 +5,8 @@
 
 package com.openbank.communication.domain
 
+import com.openbank.libs.domain.error.Conflict
+import com.openbank.libs.domain.error.NotFound
 import java.time.Instant
 import java.util.UUID
 
@@ -59,8 +61,18 @@ data class PublishedPlaybook(
     val publishedAt: Instant,
 )
 
-class PlaybookVersionNotFoundException(message: String) : RuntimeException(message)
+class PlaybookVersionNotFoundException(message: String) :
+    NotFound(
+        clientMessage = message,
+        errorCode = CommunicationErrorCode.COMMUNICATION_PLAYBOOK_VERSION_NOT_FOUND,
+        legacyError = message,
+    )
 
-class PlaybookVersionConflictException(message: String) : RuntimeException(message)
+class PlaybookVersionConflictException(message: String) :
+    Conflict(
+        clientMessage = message,
+        errorCode = CommunicationErrorCode.COMMUNICATION_PLAYBOOK_VERSION_CONFLICT,
+        legacyError = message,
+    )
 
 class PlaybookVersionValidationException(message: String) : RuntimeException(message)

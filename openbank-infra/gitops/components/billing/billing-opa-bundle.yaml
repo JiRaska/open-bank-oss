@@ -9,7 +9,7 @@ metadata:
     app.kubernetes.io/name: billing-service
     app.kubernetes.io/part-of: billing
   annotations:
-    openbank.tech/policy-checksum: "c39e93fba5455333"
+    openbank.tech/policy-checksum: "f35fd38e97b56d1a"
 data:
   rest.rego: |
     # SPDX-License-Identifier: Apache-2.0
@@ -1651,7 +1651,6 @@ data:
           - github-pr
           base_refs:
           - main
-          - qualification/flaky-test-hunter
         deny:
         - tier: write
           resources:
