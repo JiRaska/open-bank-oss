@@ -20,7 +20,6 @@ import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import java.security.KeyPairGenerator
-import java.security.interfaces.RSAPublicKey
 import java.time.Clock
 import java.time.Instant
 import java.time.ZoneId
@@ -236,7 +235,7 @@ class HostedBankCustodyTest {
         var lastLookup: GrantKey? = null
         val store = MemoryStore()
         val custody = HostedBankCustody(
-            HostedBankJwtVerifier(mapper, mapOf("fixture" to (keys.public as RSAPublicKey)), clock),
+            HostedBankJwtVerifier(mapper, mapOf("fixture" to keys.public), clock),
             object : CustomerGrantSource {
                 override fun resolve(key: GrantKey): List<CustomerGrant> {
                     lastLookup = key
