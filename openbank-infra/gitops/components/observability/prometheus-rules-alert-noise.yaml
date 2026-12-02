@@ -26,13 +26,17 @@ spec:
             sum by (alert_name, alert_severity) (
               label_replace(
                 label_replace(
-                  count_over_time(
+                  # Collapse to (alertname, severity) BEFORE label_replace: AlertFiringTooLong
+                  # carries alert_name/alert_severity itself, and overwriting them would put
+                  # several series on one labelset and fail the evaluation (see
+                  # AlertFiringTooLong in prometheus-rules-jobs.yaml, 2026-12-01).
+                  sum by (alertname, severity) (count_over_time(
                     (
                       ALERTS{alertstate="firing", alertname!~"Watchdog|InfoInhibitor|AlertRuleFlapping"}
                         unless
                       ALERTS{alertstate="firing"} offset 1m
                     )[7d:1m]
-                  ),
+                  )),
                   "alert_name", "$1", "alertname", "(.*)"
                 ),
                 "alert_severity", "$1", "severity", "(.*)"

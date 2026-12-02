@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.35.0](https://github.com/JiRaska/open-bank-oss/compare/delegation-service-v0.34.0...delegation-service-v0.35.0) (2026-12-01)
+
+
+### Features
+
+* **delegation:** pin the statutory KYB authority contract ([#15708](https://github.com/JiRaska/open-bank-oss/issues/15708)) ([1cb58d4](https://github.com/JiRaska/open-bank-oss/commit/1cb58d413c78a4d0cf2a2ab28061728ab6c0b9c5))
+* **mcp-service,delegation-service:** expose hosted payment proposal status ([#17683](https://github.com/JiRaska/open-bank-oss/issues/17683)) ([ab7d927](https://github.com/JiRaska/open-bank-oss/commit/ab7d927d31b6797bde63b29c2a1aa14a4e99dd0f))
+
 ## [0.34.0](https://github.com/JiRaska/open-bank-oss/compare/delegation-service-v0.33.0...delegation-service-v0.34.0) (2026-12-01)
 
 
