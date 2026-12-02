@@ -132,6 +132,12 @@ quarkus:
     # ADR-0383 D3: the customer's MCP_CLIENT grant lookup (mcp-service's own m2m identity).
     delegation-service:
       url: http://localhost:8126
+      # ADR-0383 D3: in production this hop is mTLS to delegation-service's 8443 listener, which
+      # serves the MCP-only operations solely to this identity. The `delegation-mtls` bucket is NOT
+      # defined in this artefact: its files exist only in the pod, and a bucket whose files are
+      # missing stops ANY production launch (CustomerChannelBootGuardIT launches the real jar). It
+      # is delivered with its mounts by gitops (ConfigMap mcp-delegation-tls -> /app/config).
+      tls-configuration-name: ${MCP_DELEGATION_TLS_CONFIGURATION:}
       connect-timeout: 2000
       read-timeout: 3000
     # ADR-0383 D4: the customers-realm token endpoint for the RFC 8693 exchange.

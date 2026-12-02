@@ -51,3 +51,21 @@ stores only a definitive answer. A 5xx is released from the idempotency store, n
 customer-edge sends a FIXED key per proposal for reject (`mcp-proposal-reject-<id>`), so a stored
 transient failure would be replayed to every retry for the record's whole TTL and the customer
 could never reject that proposal. A retry after a 5xx therefore executes again.
+
+## MCP-only operations: served only to the pinned mcp-service mTLS identity
+
+`McpTransportGuard` answers 403 (`MCP_TRANSPORT_REFUSED`) for every operation marked
+`@McpTransportOnly` (the MCP grant resolve, proposal create and hosted create, hosted proposal
+status) unless the request arrived on the 8443 listener with a verified client certificate whose
+DNS SAN equals `openbank.delegation.mcp-transport.caller-identity`. This is in addition to the
+bearer token and the in-code service-account checks. The listener requests (not requires) a
+certificate, because balance-service and customer-edge call other routes there with server-only
+TLS. Decisions are counted in `openbank.delegation.mcp.transport.refused{reason,decision}`, where
+reason is `plaintext`, `no_certificate` or `identity_mismatch`. `mode` (`openbank.delegation.mcp-transport.mode`)
+is `report` or `enforce`:
+- `report` counts `decision=would_refuse` and admits;
+- `enforce` answers 403 and counts `decision=refused`.
+
+Gitops ships `report` first and flips to `enforce` per the runbook (`docs/runbooks/mcp-transport-mtls-cutover.md`). Unset means
+`enforce`. An unknown mode, or `enforce` with no pinned identity, refuses to start. A new MCP-only
+endpoint needs only the annotation.

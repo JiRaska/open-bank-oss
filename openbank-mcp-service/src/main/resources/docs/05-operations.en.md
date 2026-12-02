@@ -527,3 +527,13 @@ mobile consent disclosure have been verified. Existing connections retain the li
 they were issued with. A new mobile approval is needed to obtain the independent
 lifetime. For rollback, revoke independent grant families through the existing
 connection revocation path before restoring older service code.
+
+## delegation-service hop is mTLS (ADR-0383 D3)
+
+The `delegation-service` REST client (grant resolve and the proposal store) calls
+`https://delegation-service.delegation.svc:8443` through the named TLS bucket `delegation-mtls`
+(`MCP_DELEGATION_TLS_CONFIGURATION`, defined under `%prod`). It presents
+`mcp-delegation-client-tls` (DNS SAN `mcp-delegation-client.platform.svc`), the one identity
+delegation-service admits to its MCP-only operations, and trusts the fleet CA mounted at
+`/mnt/internal-tls/ca.crt`. A 403 with code `MCP_TRANSPORT_REFUSED` from delegation-service means
+the certificate is missing, or it is not this one.

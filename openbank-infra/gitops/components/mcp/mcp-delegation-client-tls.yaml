@@ -1,0 +1,58 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright (c) OpenBank contributors. Licensed under the Apache License, Version 2.0.
+#
+# ADR-0383 D3: mcp-service's CLIENT identity for the delegation-service hop (8443, client auth
+# requested). delegation-service serves its MCP-only operations (McpTransportGuard) only to a
+# verified certificate carrying this exact DNS SAN, pinned there as
+# OPENBANK_DELEGATION_MCP_CALLER_IDENTITY. A distinct name on purpose: mcp-service.platform.svc is
+# already this service's SERVER certificate (mcp-service-internal-tls), and the pin must name a
+# certificate that only this Secret holds. Issued by the fleet CA delegation-service trusts.
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: mcp-delegation-client-tls
+  namespace: platform
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+spec:
+  secretName: mcp-delegation-client-tls
+  duration: 2160h
+  renewBefore: 360h
+  privateKey:
+    algorithm: ECDSA
+    size: 256
+    rotationPolicy: Always
+  usages:
+    - client auth
+    - digital signature
+  dnsNames:
+    - mcp-delegation-client.platform.svc
+  issuerRef:
+    name: openbank-ca
+    kind: ClusterIssuer
+    group: cert-manager.io
+---
+# The named TLS bucket the delegation-service REST client selects
+# (MCP_DELEGATION_TLS_CONFIGURATION=delegation-mtls). Projected into /app/config as
+# application.yaml by mcp-service.yaml, so it is defined only where its files are mounted.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: mcp-delegation-tls
+  namespace: platform
+data:
+  application.yaml: |
+    quarkus:
+      tls:
+        delegation-mtls:
+          # Re-read the pair cert-manager rewrites before expiry.
+          reload-period: 1h
+          key-store:
+            pem:
+              client:
+                cert: /mnt/delegation-client-tls/tls.crt
+                key: /mnt/delegation-client-tls/tls.key
+          trust-store:
+            pem:
+              certs: /mnt/internal-tls/ca.crt
+          protocols: TLSv1.3
