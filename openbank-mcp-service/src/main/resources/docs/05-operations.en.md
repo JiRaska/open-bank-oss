@@ -527,3 +527,12 @@ mobile consent disclosure have been verified. Existing connections retain the li
 they were issued with. A new mobile approval is needed to obtain the independent
 lifetime. For rollback, revoke independent grant families through the existing
 connection revocation path before restoring older service code.
+
+## Spending-mandate refusals (ADR-0400)
+
+When delegation-service refuses a `propose_payment` with `422 PROPOSAL_MANDATE_REFUSED`, the tool
+returns one fixed sentence per closed reason (`PER_PAYMENT_LIMIT`, `PERIOD_LIMIT`,
+`CURRENCY_NOT_ALLOWED`, `PAYEE_NOT_ALLOWED`, `MANDATE_EXPIRED`, `MANDATE_REQUIRED`). A reason outside
+that set is dropped and the generic sentence is used. The model never receives the limit, the
+remaining room, the period total or any payee; the cached grant is kept, because the grant is
+still valid — only this payment is outside the customer's mandate.

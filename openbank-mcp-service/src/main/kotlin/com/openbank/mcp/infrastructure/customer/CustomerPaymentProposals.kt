@@ -127,7 +127,12 @@ interface PaymentProposalStore {
 }
 
 /** A 4xx from the store, with its machine-readable `code` when it sent one. */
-class ProposalStoreRefusal(val status: Int, val code: String?) :
+class ProposalStoreRefusal(
+    val status: Int,
+    val code: String?,
+    /** ADR-0400 D3: the store's closed mandate reason, or null when absent or not in the vocabulary. */
+    val mandateReason: String? = null,
+) :
     RuntimeException("proposal store refused ($status${code?.let { " $it" } ?: ""})")
 
 @ApplicationScoped
@@ -149,19 +154,35 @@ class RestPaymentProposalStore @Inject constructor(
         throw e
     } catch (e: WebApplicationException) {
         val status = e.response?.status ?: 0
-        if (status in CLIENT_ERRORS) throw ProposalStoreRefusal(status, codeOf(e)) else throw e
+        if (status !in CLIENT_ERRORS) throw e
+        val body = bodyOf(e)
+        throw ProposalStoreRefusal(status, codeOf(body), mandateReasonOf(body))
     }
 
     @Suppress("TooGenericExceptionCaught") // an unreadable error body only loses the code, never the refusal
-    private fun codeOf(e: WebApplicationException): String? = try {
-        val body: JsonNode = mapper.readTree(e.response.readEntity(String::class.java))
-        body.path("code").takeIf { it.isTextual }?.asText()?.takeIf { CODE_SHAPE.matches(it) }
+    private fun bodyOf(e: WebApplicationException): JsonNode? = try {
+        mapper.readTree(e.response.readEntity(String::class.java))
     } catch (ignored: Exception) {
         null
     }
 
+    private fun codeOf(body: JsonNode?): String? =
+        body?.path("code")?.takeIf { it.isTextual }?.asText()?.takeIf { CODE_SHAPE.matches(it) }
+
+    /** Only a value of the closed ADR-0400 vocabulary survives; anything else is dropped, never relayed. */
+    private fun mandateReasonOf(body: JsonNode?): String? =
+        body?.path("reason")?.takeIf { it.isTextual }?.asText()?.takeIf { it in MANDATE_REASONS }
+
     private companion object {
         val CLIENT_ERRORS = 400..499
         val CODE_SHAPE = Regex("^[A-Z_]{1,64}$")
+        val MANDATE_REASONS = setOf(
+            "PER_PAYMENT_LIMIT",
+            "PERIOD_LIMIT",
+            "CURRENCY_NOT_ALLOWED",
+            "PAYEE_NOT_ALLOWED",
+            "MANDATE_EXPIRED",
+            "MANDATE_REQUIRED",
+        )
     }
 }
