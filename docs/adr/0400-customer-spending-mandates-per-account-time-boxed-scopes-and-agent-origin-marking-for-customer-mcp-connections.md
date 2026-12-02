@@ -76,14 +76,23 @@ closed reason code: `PER_PAYMENT_LIMIT`, `PERIOD_LIMIT`, `CURRENCY_NOT_ALLOWED`,
 sentence for the model. Neither returns the limit, the remaining headroom, the period total or any
 listed payee: the model learns which rule it hit, never the customer's other spending.
 
-**D4 — Narrowing is free; widening needs SCA.** The customer may create, lower or delete-to-narrower
-a mandate at any time from an authenticated app session. A change is a *widening* if any component
-is looser — a higher or removed amount, a longer period total, a later expiry, or a broader payee
-policy (`LISTED ⊂ KNOWN ⊂ ANY`, or added listed payees). A widening is accepted only with a
-consumed single-use SCA challenge (ADR-0086) whose dynamic linking covers the canonical hash of the
-new mandate; customer-edge recomputes that hash before it spends the challenge. Creating the first
-mandate on a grant that has none is a narrowing, so the app sets the mandate right after the connect
-flow without a second SCA and without touching the connect activation SQL.
+**D4 — Only a provable narrowing is free; everything else needs SCA.** The customer may change a
+mandate from an authenticated app session without SCA only when the new mandate is the same or
+stricter on **every** dimension, each proven by an explicit rule: currency unchanged; per-payment
+and period total not above the old value (a missing limit is unlimited, so value → none widens and
+none → value narrows); **period unchanged**, because the same total over a shorter window is more
+spend per day and windows are not comparable; expiry not later; and the allowed **payee set**
+provably inside the old one. Payee policies are sets, not an order. ANY is every payee, KNOWN is
+the party's active trusted payees, which change over time, and LISTED is the list. So ANY → any
+policy qualifies, KNOWN → KNOWN qualifies, and LISTED → LISTED qualifies only as a subset.
+KNOWN → LISTED qualifies only if every listed IBAN is an active trusted payee at edit time; a
+failed lookup requires SCA. LISTED → KNOWN and anything → ANY always need SCA. IBANs are compared
+normalised on both sides. Any other change, including a dimension added later, needs a consumed
+single-use SCA challenge (ADR-0086) whose dynamic linking covers the canonical hash of the new
+mandate; customer-edge recomputes that hash before it spends the challenge. Removing a mandate
+always needs SCA. Creating the first mandate on a grant that has none is a narrowing, so the app
+sets it right after the connect flow without a second SCA and without touching the connect
+activation SQL.
 
 **D5 — Per-account scopes may be shortened per account.** The customer may move one grant's
 `validTo` earlier (never later — that is a new connect). Expiry continues through
@@ -151,8 +160,10 @@ only (no party, client or grant labels).
 
 - `git grep -n "McpSpendingMandate" origin/main -- openbank-delegation-service/src/main` lists the
   aggregate, its repository and the evaluation called from `PaymentProposalRepositoryImpl`.
-- `McpSpendingMandateTest` and `PaymentProposalMandateEnforcementIT` exist and pass; removing the
-  mandate evaluation from the create path or from the approve path turns each red.
+- `McpSpendingMandateTest`, `McpSpendingMandateNarrowingPropertyTest` (jqwik, set oracle) and the
+  ADR-0400 cases in `PaymentProposalApiIT` pass. Removing the mandate evaluation from the create
+  path or the approve path, accepting a shorter period without SCA, or restoring an order on payee
+  policies, each turns them red.
 - `openbank-delegation-service/src/main/resources/openapi.yaml` declares
   `/api/v1/delegations/mcp/grants/{grantId}/spending-mandate` (GET, PUT, DELETE).
 - `git grep -n "initiationOrigin" origin/main -- openbank-domestic-payment/src/main openbank-sepa-payment/src/main`
