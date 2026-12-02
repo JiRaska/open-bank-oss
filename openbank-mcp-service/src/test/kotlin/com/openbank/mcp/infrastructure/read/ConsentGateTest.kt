@@ -35,6 +35,7 @@ class ConsentGateTest {
 
         assertThatThrownBy { gate.validate(ctx, ConsentScopes.ACCOUNTS_READ, "CZ01") }
             .isInstanceOf(IllegalStateException::class.java)
+            .hasMessageNotContaining("CZ01")
     }
 
     @Test
