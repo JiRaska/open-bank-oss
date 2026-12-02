@@ -39,6 +39,19 @@ GET /api/v1/balances/{accountId}
 }
 ```
 
+### Ledger postings behind a pocket (diagnostic)
+
+```http
+GET /api/v1/balances/{accountId}/{currency}/movements?from=2026-11-01&to=2026-11-30&limit=1000&offset=0
+```
+
+Lists the dated ledger postings (signed `delta`, `entryDate`, `journalEntryId`, `transactionId`) of one pocket. It is not a statement entry source: statement entries stay on transaction-service (ADR-0035). The only machine consumer is statement-service's postings-without-a-transaction check (#17802).
+- OPA action `balance.movements.read` is granted only to `service-account-openbank-statement` and to human operators/admins. Every other machine identity is vetoed.
+- A request carrying `X-Customer-Party-Id` answers 404.
+- `to` must be before the current accounting day. Otherwise the answer is 400, because offset paging over a still-moving day can skip or repeat a row.
+
+A pocket with no balance row yet answers the balance read with `404` and `code: BALANCE_ROW_ABSENT`, which is a stable contract. Any other 404 carries no such code.
+
 ### Create hold
 
 ```http
