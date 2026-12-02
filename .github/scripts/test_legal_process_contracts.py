@@ -10,12 +10,16 @@ import io
 import json
 import pathlib
 import shutil
+import sys
 import tempfile
 import unittest
 
 SCRIPT = pathlib.Path(__file__).with_name("check-legal-process-contracts.py")
 SPEC = importlib.util.spec_from_file_location("legal_process_contracts", SCRIPT)
 CHECK = importlib.util.module_from_spec(SPEC)
+# Register before exec: @dataclass resolves string annotations via sys.modules[cls.__module__]
+# (Python 3.14 raises AttributeError otherwise).
+sys.modules[SPEC.name] = CHECK
 SPEC.loader.exec_module(CHECK)
 TODAY = dt.date(2026, 12, 2)
 
