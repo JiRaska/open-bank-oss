@@ -97,7 +97,7 @@ class ValkeyReplayFailoverIT {
         margin: Duration = MARGIN,
     ) = ValkeyDpopReplayStore(ds(node), TIMEOUT, HASHER, durability, margin)
 
-    private fun awaitLinkUp(node: GenericContainer<*>) = runBlocking {
+    private fun awaitLinkUp(node: GenericContainer<*>): Unit = runBlocking {
         val conn = ds(node)
         repeat(LINK_POLLS) {
             val info = conn.execute("INFO", "replication").awaitSuspending().toString()
@@ -108,7 +108,7 @@ class ValkeyReplayFailoverIT {
     }
 
     /** What Sentinel does on failover: the old primary is gone and the replica becomes the primary. */
-    private fun failover() = runBlocking {
+    private fun failover(): Unit = runBlocking {
         primary.stop()
         ds(replica).execute("REPLICAOF", "NO", "ONE").awaitSuspending()
     }
