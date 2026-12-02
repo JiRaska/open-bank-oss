@@ -102,3 +102,7 @@ Mutations and lookups return the shared `ApiError` envelope from `openbank-libs`
 ## Versioning
 
 Single contract major `v1`. `X-API-Version` / `X-Service-Version` response headers and `/api/v1/info` are served by `openbank-libs`. There are no deprecated paths (`api_deprecation.deprecated_paths: []`).
+
+### `POST /api/v1/consents/{id}/validate` request body
+
+The body is `{ granteeId, requiredScope, accountIban? }`. `requiredScope` is one `ConsentScope` value. When `accountIban` is present the consent must list that account explicitly: a consent without an explicit account list covers no account and is answered `valid: false`. The published schema is pinned to the request DTO by `ValidateConsentSpecContractTest` (#16877); it previously described a `scopes` array the service never read.

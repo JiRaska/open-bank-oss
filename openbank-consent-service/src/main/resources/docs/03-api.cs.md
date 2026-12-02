@@ -101,3 +101,7 @@ Mutace a vyhledávání vracejí sdílenou obálku `ApiError` z `openbank-libs` 
 ## Verzování
 
 Jediný major kontraktu `v1`. Hlavičky `X-API-Version` / `X-Service-Version` a `/api/v1/info` obsluhuje `openbank-libs`. Žádné zastaralé cesty (`api_deprecation.deprecated_paths: []`).
+
+### Tělo požadavku `POST /api/v1/consents/{id}/validate`
+
+Tělo je `{ granteeId, requiredScope, accountIban? }`. `requiredScope` je jedna hodnota `ConsentScope`. Je-li uveden `accountIban`, musí ho souhlas výslovně uvádět: souhlas bez výslovného seznamu účtů nepokrývá žádný účet a odpověď je `valid: false`. Publikované schéma je svázáno s DTO požadavku testem `ValidateConsentSpecContractTest` (#16877); dříve popisovalo pole `scopes`, které služba nikdy nečetla.
