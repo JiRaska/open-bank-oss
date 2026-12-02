@@ -1173,6 +1173,11 @@ public final class com/openbank/libs/messaging/SyntheticTaintKafkaRail {
 	public final fun withTaintFrom (Ljava/util/Map;Lkotlin/jvm/functions/Function1;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 }
 
+public final class com/openbank/libs/messaging/TransientInfrastructureFailure {
+	public static final field INSTANCE Lcom/openbank/libs/messaging/TransientInfrastructureFailure;
+	public final fun isTransient (Ljava/lang/Throwable;)Z
+}
+
 public final class com/openbank/libs/observability/ContentSafetyMetrics : com/openbank/libs/llm/ContentSafetyMetricsPort {
 	public field registryInstance Ljakarta/enterprise/inject/Instance;
 	public fun <init> ()V

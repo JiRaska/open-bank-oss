@@ -1336,10 +1336,11 @@ class McpNativeEnrollmentAdmission(McpV2Admission):
         self.assertNotIn("code", ordinary.query())
 
     def assert_hosted_token_response(self, response):
-        # The facade independently verifies the public RS256 access credential, but Keycloak's
-        # INTERNAL refresh signature uses the realm's non-exportable symmetric signing key.
+        # The facade independently verifies the public ES256 access credential against its pinned
+        # EC key (ADR-0391), but Keycloak's INTERNAL refresh signature uses the realm's
+        # non-exportable symmetric signing key.
         self.assertEqual(response["token_type"].lower(), "dpop")
-        self.assertEqual(token_part(response["access_token"], 0)["alg"], "RS256")
+        self.assertEqual(token_part(response["access_token"], 0)["alg"], "ES256")
         self.assertEqual(token_part(response["refresh_token"], 0)["alg"], "HS512")
         self.assertTrue(0 < response["refresh_expires_in"] <= 36000)
         access = claims(response["access_token"])

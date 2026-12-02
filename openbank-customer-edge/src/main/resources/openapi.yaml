@@ -69,7 +69,8 @@ info:
   # approve with SCA bound to the proposal's payload hash). App session only.
   # 1.97.0 -> 1.98.0 (ADR-0385, #16650): additive app-only MCP connect review and account selection.
   # 1.98.0 -> 1.99.0 (#16650): additive app-only MCP connection list and customer revocation.
-  version: 1.102.0
+  # 1.102.0 -> 1.103.0 (#15681): document the accepting human for organization delegation acceptance.
+  version: 1.103.0
   description: >-
     Customer-facing edge proxy (ADR-0065). Single internet-facing entry point for the
     retail customer app. Validates JWTs from the openbank-customers Keycloak realm,
@@ -6952,9 +6953,9 @@ paths:
       tags: [Delegation]
       summary: Accept an offered grant (grantee's own SCA)
       description: >-
-        granteePartyId is the authenticated party, so a caller can only accept an offer addressed to
-        themselves. scaSessionId is the grantee's OWN challenge (purpose DELEGATION_ACCEPT) — the
-        grantor's ceremony does not carry over.
+        The offer must be addressed to the active profile. An organization requires a verified sole
+        signatory. The edge supplies that human's identity from the customer session, and
+        scaSessionId must name the human's DELEGATION_ACCEPT challenge.
       operationId: acceptDelegation
       security:
         - customerOidc: [delegations:write]
@@ -6964,7 +6965,8 @@ paths:
       responses:
         '200': {description: Grant accepted and now ACTIVE}
         '400': {description: scaSessionId missing}
-        '403': {description: Offer is not addressed to the caller, or SCA invalid}
+        '403': {description: Offer is not addressed to the active profile or signing authority is missing}
+        '503': {description: Signing authority could not be verified}
 
   /delegations/{id}/decline:
     post:
