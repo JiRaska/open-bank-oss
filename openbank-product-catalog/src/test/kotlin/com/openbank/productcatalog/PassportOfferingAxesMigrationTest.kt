@@ -107,6 +107,28 @@ class PassportOfferingAxesMigrationTest {
                 db.scalar("SELECT distribution_arrangement FROM passport_account_permits WHERE id = ?", permit),
             )
             assertEquals(programme, db.scalar("SELECT programme_id FROM passport_account_permits WHERE id = ?", permit))
+
+            for ((column, value) in listOf<Pair<String, Any?>>(
+                "distribution_arrangement" to "DIRECT",
+                "programme_id" to UUID.randomUUID(),
+                "programme_id" to null,
+            )) {
+                val rewritten = runCatching {
+                    db.prepareStatement("UPDATE passport_account_permits SET $column = ? WHERE id = ?").use {
+                        it.setObject(1, value)
+                        it.setObject(2, permit)
+                        it.executeUpdate()
+                    }
+                }
+                assertTrue(rewritten.exceptionOrNull() is SQLException, "$column must be immutable, got $rewritten")
+            }
+            db.prepareStatement(
+                "UPDATE passport_account_permits SET expires_at = expires_at + interval '1 minute' WHERE id = ?",
+            ).use {
+                it.setObject(1, permit)
+                assertEquals(1, it.executeUpdate())
+            }
+            assertEquals(programme, db.scalar("SELECT programme_id FROM passport_account_permits WHERE id = ?", permit))
         }
     }
 

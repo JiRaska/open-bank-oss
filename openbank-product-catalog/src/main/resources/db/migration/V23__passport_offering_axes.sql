@@ -22,7 +22,7 @@
 -- do not change their behaviour; they never depended on the dropped CHECKs.
 --
 -- Rollback note: before any grant with a new home country, arrangement or programme is written,
--- drop the permit inheritance trigger, restore preserve_passport_booking_scope from V22, drop
+-- drop the permit inheritance and immutability triggers, restore preserve_passport_booking_scope from V22, drop
 -- the new FKs/columns and the two reference tables, and re-add V17's two CHECKs. After such rows
 -- exist, the old CHECKs cannot be restored without deleting evidence: revert writers instead and
 -- retain rows for reconciliation and audit.
@@ -88,6 +88,19 @@ END;
 $$;
 CREATE TRIGGER trg_inherit_passport_permit_distribution BEFORE INSERT ON passport_account_permits
     FOR EACH ROW EXECUTE FUNCTION inherit_passport_permit_distribution();
+
+-- Inheritance at insert is only half the rule: a permit's distribution must also never change after.
+CREATE FUNCTION preserve_passport_permit_distribution() RETURNS TRIGGER LANGUAGE plpgsql AS $$
+BEGIN
+    IF (NEW.distribution_arrangement, NEW.programme_id)
+       IS DISTINCT FROM (OLD.distribution_arrangement, OLD.programme_id) THEN
+        RAISE EXCEPTION 'passport permit distribution is immutable' USING ERRCODE = '23514';
+    END IF;
+    RETURN NEW;
+END;
+$$;
+CREATE TRIGGER trg_preserve_passport_permit_distribution BEFORE UPDATE ON passport_account_permits
+    FOR EACH ROW EXECUTE FUNCTION preserve_passport_permit_distribution();
 
 CREATE OR REPLACE FUNCTION preserve_passport_booking_scope() RETURNS TRIGGER LANGUAGE plpgsql AS $$
 BEGIN
