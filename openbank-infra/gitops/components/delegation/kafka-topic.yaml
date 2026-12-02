@@ -90,24 +90,3 @@ spec:
   config:
     retention.ms: 604800000
     cleanup.policy: delete
----
-# ADR-0384 D2 — customer-MCP grant lifecycle (Activated / Revoked / Expired / Suspended /
-# Reinstated, plus the per-client suspension facts), produced by delegation-service through its
-# transactional outbox. Deliberately NOT openbank.delegation.events: an MCP_CLIENT grant has no
-# grantee party, so it must never reach the party-grant consumers. Declared by the consumer's PR
-# (notification-service) so the subscription never names a topic that does not exist (#2598); the
-# producer's PR owns the KafkaUser Write grant and the event contract. If that PR declares the
-# same resource, keep exactly one copy.
-apiVersion: kafka.strimzi.io/v1
-kind: KafkaTopic
-metadata:
-  name: openbank.delegation.mcp-client-events
-  namespace: messaging
-  labels:
-    strimzi.io/cluster: openbank-cluster
-spec:
-  partitions: 1
-  replicas: 1
-  config:
-    retention.ms: 604800000
-    cleanup.policy: delete

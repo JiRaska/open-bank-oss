@@ -75,15 +75,11 @@ class McpAssistantNotificationConsumer(
 
     private fun requestFor(node: JsonNode): NotificationRequest? {
         val kind = kindOf(node.text("eventType")) ?: return null
-        val granteeType = node.text("granteeType")
-        if ((granteeType != null && granteeType != MCP_CLIENT) || node.path("synthetic").asBoolean(false)) return null
-        val grantId = (node.canonicalId("aggregateId") ?: node.canonicalId("grantId")) ?: return null
-        val partyId = (node.canonicalId("grantorPartyId") ?: node.canonicalId("partyId")) ?: return null
-        val client = McpNotificationSupport.clientLabel(
-            node.text("granteeClientId") ?: node.text("clientId") ?: node.text("mcpClientId"),
-        )
+        if (!isForMcpClientGrant(node)) return null
+        val grantId = firstId(node, "aggregateId", "grantId") ?: return null
+        val partyId = firstId(node, "grantorPartyId", "partyId") ?: return null
+        val client = McpNotificationSupport.clientLabel(firstText(node, "granteeClientId", "clientId", "mcpClientId"))
         val revision = node.path("revision").takeIf { it.isIntegralNumber }?.asLong()
-        val language = McpNotificationSupport.language(node.text("locale"))
         val connected = kind == Kind.ACTIVATED
         return NotificationRequest(
             partyId = partyId,
@@ -94,17 +90,31 @@ class McpAssistantNotificationConsumer(
                 NotificationTemplate.MCP_ASSISTANT_DISCONNECTED
             },
             recipient = partyId.toString(),
-            variables = buildMap {
-                client?.let { put("client", it) }
-                if (!connected) causeOf(kind, node.text("reasonCode"))?.let { put("cause", it) }
-            },
+            variables = variablesFor(kind, client, node.text("reasonCode")),
             correlationId = grantId,
             deduplicationKey = UUID.nameUUIDFromBytes(
                 "mcp-assistant:v1:${kind.name}:$grantId:$partyId:${revision ?: ""}".toByteArray(UTF_8),
             ),
             deepLink = CONNECTIONS_LINK,
-            language = language,
+            language = McpNotificationSupport.language(node.text("locale")),
         )
+    }
+
+    /** Absent `granteeType` is accepted on this MCP-only topic; any other class, or synthetic traffic, is not. */
+    private fun isForMcpClientGrant(node: JsonNode): Boolean {
+        val granteeType = node.text("granteeType")
+        return (granteeType == null || granteeType == MCP_CLIENT) && !node.path("synthetic").asBoolean(false)
+    }
+
+    private fun firstId(node: JsonNode, vararg fields: String): UUID? =
+        fields.firstNotNullOfOrNull { node.canonicalId(it) }
+
+    private fun firstText(node: JsonNode, vararg fields: String): String? =
+        fields.firstNotNullOfOrNull { node.text(it) }
+
+    private fun variablesFor(kind: Kind, client: String?, reasonCode: String?): Map<String, String> = buildMap {
+        client?.let { put("client", it) }
+        if (kind != Kind.ACTIVATED) causeOf(kind, reasonCode)?.let { put("cause", it) }
     }
 
     private enum class Kind { ACTIVATED, REVOKED, EXPIRED, SUSPENDED }

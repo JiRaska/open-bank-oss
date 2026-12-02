@@ -173,8 +173,8 @@ mp:
       # A SEPARATE topic from delegation-events-in on purpose — an MCP_CLIENT grant has no grantee
       # party, so it never rides the party-grant topic. group.id / client.id / auto.offset.reset
       # are in application.properties (dotted keys, issue #686). KafkaTopic CRs and ACLs:
-      # components/delegation/kafka-topic.yaml, components/kafka/kafka-dlq-topics.yaml,
-      # components/notifications/kafka-notification-mtls.yaml.
+      # components/kafka/kafka-dlq-topics.yaml (the DLQ topic), components/notifications/
+      # kafka-notification-mtls.yaml. The source topic's CR belongs to its producer, delegation-service.
       mcp-assistant-events-in:
         connector: smallrye-kafka
         topic: openbank.delegation.mcp-client-events

@@ -117,6 +117,7 @@ class DelegationNotificationConsumer @Inject constructor(
         // Event-specific recipient and validation rules must remain visibly adjacent to the event map.
     )
     private fun requestsFor(node: JsonNode, payload: String): List<NotificationRequest> {
+        if (!isPartyGrant(node)) return emptyList()
         val eventType = node.path("eventType").asText("")
         val template = TEMPLATE_BY_EVENT_TYPE[eventType]
         if (template == null) {
@@ -127,14 +128,6 @@ class DelegationNotificationConsumer @Inject constructor(
         }
         if (eventType == SPEND_CONFIRMED && node.path("sourceService").asText() != DELEGATION_SOURCE_SERVICE) {
             log.warnf("Dropping SpendConfirmed event with an unexpected source service")
-            return emptyList()
-        }
-        // ADR-0384 D2 defence in depth: an MCP_CLIENT grant has no grantee party (its
-        // `granteePartyId` is a name-based UUID of the client id), so a record that reaches this
-        // topic with another grantee type must never address a phantom party. Absent = PARTY.
-        val granteeType = node.path("granteeType").asText("PARTY")
-        if (granteeType != "PARTY") {
-            log.debug("delegation event with a non-party grantee type is not in party notification scope")
             return emptyList()
         }
         val grantId = node.path("aggregateId").asText(null)?.let { runCatching { UUID.fromString(it) }.getOrNull() }
@@ -186,6 +179,13 @@ class DelegationNotificationConsumer @Inject constructor(
             )
         }
     }
+
+    /**
+     * ADR-0384 D2 defence in depth: an MCP_CLIENT grant has no grantee party (its `granteePartyId`
+     * is a name-based UUID of the client id), so a record carrying another grantee type must never
+     * address a phantom party. Absent means PARTY, which is every grant published before the field.
+     */
+    private fun isPartyGrant(node: JsonNode): Boolean = node.path("granteeType").asText("PARTY") == "PARTY"
 
     private companion object {
         /** Cap on the producer-supplied payload echoed into a poison-pill warning (untrusted input). */

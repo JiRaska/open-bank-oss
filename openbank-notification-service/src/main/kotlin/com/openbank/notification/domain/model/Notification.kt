@@ -338,7 +338,8 @@ data class NotificationRequest(
  * Security notices (connected/disconnected) are never coalesced.
  */
 object McpProposalPushCoalescing {
-    val WINDOW: java.time.Duration = java.time.Duration.ofMinutes(15)
+    private const val WINDOW_MINUTES = 15L
+    val WINDOW: java.time.Duration = java.time.Duration.ofMinutes(WINDOW_MINUTES)
     val TEMPLATES: Set<NotificationTemplate> =
         setOf(NotificationTemplate.MCP_PAYMENT_DRAFT, NotificationTemplate.MCP_PROPOSAL_EXPIRED)
 }
