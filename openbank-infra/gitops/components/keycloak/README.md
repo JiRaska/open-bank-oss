@@ -518,19 +518,22 @@ supported realm administration interface. Preserve its existing client fields, k
 authentication policy. Read back the attribute and verify the exact optional scope is still
 registered before running a new mobile consent flow. Remove the attribute to disable this lane.
 
-### Absolute hosted MCP balance consent
+### Absolute hosted MCP consent
 
-The customer's connection authorizes balance reads for exactly 90 days after approval. The two bank
-adapter clients can request the optional internal `mcp:hosted:read:90d` scope. The bank verifies the
-existing private-key client authentication, PAR, PKCE and DPoP binding, and waits for native passkey
-verification and a separate SCA approval. Ordinary customer sessions keep their current lifetime.
+Newly approved independent hosted families have an absolute 90-day end and stop after 30
+days without a successful refresh. The optional bank-side balance profile requests
+`mcp:hosted:read:90d` and `openid`. The combined profile requests
+`mcp:hosted:read-propose:90d`, `mcp:payment:propose` and `openid`.
+Both use native passkey verification, separate app consent, bank-authenticated PAR,
+PKCE and the bank DPoP key. The approved per-account permissions govern each proposal.
+Signing an individual transfer remains a separate SCA operation in OpenBank.
+A pre-existing independent balance family keeps its original expiry and permissions.
 
-Keep `MCP_HOSTED_ABSOLUTE_LIFETIME_ENABLED` and the matching Delegation and MCP client flags
-off until the separately reviewed issuer image, V44 and Delegation policy are live and the mobile
-review displays the duration. Reconcile the canonical optional scope on the two bank adapter
-clients in the existing customer realm and update the realm import through the standard runbook.
-Verify the ordinary connection path, exact signed 90-day receipt, refresh after ordinary logout and
-refusal after customer revocation before enabling a cohort. Activate the bank PAR opt-in last.
+The issuer, Delegation and MCP opt-ins require deployment of the reviewed issuer,
+the hosted consent lifecycle migration and the mobile pre-sign disclosure. Reconcile the
+generated optional scopes in the existing realm. Verify the signed receipt, independent
+refresh after ordinary logout, and revocation for both profiles before enabling a cohort.
+Activate the bank PAR opt-in last.
 
 ## Token signing algorithm: ES256 by default
 

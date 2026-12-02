@@ -188,9 +188,81 @@ class McpOAuthHandoffStoreIT {
         assertThat(results).containsExactlyInAnyOrder(receipt, null)
         val winningCredential = initial.copy(digest = replacements[results.indexOf(receipt)])
         assertThat(requests.rotateHostedRefresh(identity, family, initial, reference())).isNull()
+        assertThat(lifetime.idleTimeoutSeconds).isNull()
+        ageHostedFamily(request.requestRef)
+        val legacy = checkNotNull(requests.activeFamily(identity, family)).grantLifetime()
+        assertThat(legacy?.lifecycle).isEqualTo("hosted_read_90d")
+        assertThat(legacy?.idleTimeoutSeconds).isNull()
         assertThat(requests.revoke(party, receipt.connectionId)).isTrue()
         assertThat(requests.rotateHostedRefresh(identity, family, winningCredential, reference())).isNull()
         assertThat(requests.activeFamily(identity, family)).isNull()
+    }
+
+    @Test
+    fun `hosted proposal consent keeps per-account selection and stops after thirty idle days`(): Unit = onEventLoop {
+        val party = UUID.randomUUID()
+        val request = binding().request(party).copy(
+            clientId = "mcp-bank-hosted-chatgpt",
+            parJkt = "A".repeat(43),
+            scopes = setOf("openid", "mcp:payment:propose", "mcp:hosted:read-propose:90d"),
+        )
+        val identity = McpConnectRequestStore.Binding(party, request.clientId, request.parJkt)
+        val challenge = McpConnectRequestStore.Challenge(UUID.randomUUID(), reference())
+        val stage = McpConnectRequestStore.StageBinding(request.requestRef, identity, challenge, reference())
+        val selection = listOf(
+            McpConnectRequestStore.AccountSelection(
+                UUID.randomUUID(),
+                setOf("ACCOUNT_READ_BALANCES", "ACCOUNT_VIEW_DETAILS", "ACCOUNT_PROPOSE_PAYMENT"),
+            ),
+            McpConnectRequestStore.AccountSelection(UUID.randomUUID(), setOf("ACCOUNT_READ_BALANCES")),
+        )
+        assertThat(requests.register(request)).isTrue()
+        assertThat(requests.select(party, request.requestRef, selection)).isTrue()
+        assertThat(requests.bindChallenge(request.requestRef, identity, challenge)).isTrue()
+        assertThat(requests.stage(stage)).isTrue()
+        val family = reference()
+        val initial = McpConnectRequestStore.HostedRefreshBinding(
+            UUID.randomUUID().toString(),
+            reference(),
+            "hosted_read_propose_90d",
+            2_592_000,
+        )
+        assertThat(requests.activate(stage, family, initial.copy(lifecycle = "hosted_read_90d"))).isNull()
+        val receipt = checkNotNull(requests.activate(stage, family, initial))
+        assertThat(requests.activate(stage, family, initial)).isEqualTo(receipt)
+        val lifetime = checkNotNull(receipt.grantLifetime())
+        assertThat(lifetime.lifecycle).isEqualTo("hosted_read_90d")
+        assertThat(lifetime.consentProfile).isEqualTo("hosted_read_propose_90d")
+        assertThat(lifetime.idleTimeoutSeconds).isEqualTo(2_592_000L)
+        assertThat(lifetime.expiresAtEpochSecond - lifetime.activatedAtEpochSecond).isEqualTo(7_776_000L)
+        val persisted = pool.preparedQuery(
+            """SELECT g.resource_id, c.capability FROM delegation_grants g
+               JOIN delegation_capabilities c ON c.grant_id = g.id
+               WHERE g.mcp_connection_id = $1""",
+        ).execute(Tuple.of(receipt.connectionId)).awaitSuspending()
+            .groupBy({ it.getUUID("resource_id") }, { it.getString("capability") })
+        assertThat(persisted.mapValues { it.value.toSet() }).isEqualTo(
+            selection.associate {
+                it.accountId to
+                    it.capabilities
+            },
+        )
+        val next = reference()
+        assertThat(requests.rotateHostedRefresh(identity, family, initial, next)).isEqualTo(receipt)
+        ageHostedFamily(request.requestRef)
+        assertThat(requests.activeFamily(identity, family)).isNull()
+        assertThat(requests.listConnections(party).single().status)
+            .isEqualTo(McpConnectRequestStore.McpConnectionStatus.EXPIRED)
+        assertThat(requests.rotateHostedRefresh(identity, family, initial.copy(digest = next), reference())).isNull()
+    }
+
+    private suspend fun ageHostedFamily(requestRef: String) {
+        pool.preparedQuery(
+            """UPDATE mcp_connect_requests SET staged_at = staged_at - interval '31 days',
+               activated_at = activated_at - interval '31 days',
+               grant_valid_until = grant_valid_until - interval '31 days',
+               hosted_refresh_last_used_at = hosted_refresh_last_used_at - interval '31 days' WHERE request_ref = $1""",
+        ).execute(Tuple.of(requestRef)).awaitSuspending()
     }
 
     @Test

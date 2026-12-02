@@ -99,23 +99,35 @@ final class McpConnectAuthorityClient {
         }
     }
 
-    static final String HOSTED_READ_LIFECYCLE = "hosted_read_90d";
-    static final String HOSTED_READ_SCOPE = "mcp:hosted:read:90d";
-    private static final long HOSTED_READ_SECONDS = 7_776_000;
+    private static final long HOSTED_LIFETIME_SECONDS = 7_776_000;
 
-    record GrantLifetime(long activatedAt, long expiresAt) {
-        static GrantLifetime require(JsonNode response) throws IOException {
+    record GrantLifetime(McpHostedConsentProfile profile, long activatedAt, long expiresAt, Long idleSeconds) {
+        static GrantLifetime require(JsonNode response, McpHostedConsentProfile expected) throws IOException {
             JsonNode lifetime = response.path("grantLifetime");
             JsonNode activated = lifetime.path("activatedAtEpochSecond");
             JsonNode expires = lifetime.path("expiresAtEpochSecond");
-            if (!textIs(lifetime, "lifecycle", HOSTED_READ_LIFECYCLE)
+            // `lifecycle` is the lifetime class (always READ's value on the wire); the approved profile
+            // is `consentProfile`, absent only on pre-profile families, which are read-only.
+            JsonNode consentProfile = lifetime.get("consentProfile");
+            boolean profileMatches = consentProfile == null
+                    ? expected == McpHostedConsentProfile.READ
+                    : textIs(lifetime, "consentProfile", expected.lifecycle);
+            if (!textIs(lifetime, "lifecycle", McpHostedConsentProfile.READ.lifecycle) || !profileMatches
                     || !activated.isIntegralNumber() || !expires.isIntegralNumber()
                     || !activated.canConvertToLong() || !expires.canConvertToLong()
                     || activated.longValue() <= 0 || expires.longValue() <= activated.longValue()
-                    || expires.longValue() - activated.longValue() != HOSTED_READ_SECONDS) {
-                throw new IOException("connect authority did not attest the absolute hosted read lifetime");
+                    || expires.longValue() - activated.longValue() != HOSTED_LIFETIME_SECONDS) {
+                throw new IOException("connect authority did not attest the absolute hosted lifetime");
             }
-            return new GrantLifetime(activated.longValue(), expires.longValue());
+            JsonNode idle = lifetime.get("idleTimeoutSeconds");
+            if (idle == null) {
+                if (expected != McpHostedConsentProfile.READ) throw new IOException("missing hosted idle timeout");
+                return new GrantLifetime(expected, activated.longValue(), expires.longValue(), null);
+            }
+            if (!idle.isIntegralNumber() || !idle.canConvertToLong() || idle.longValue() != McpHostedConsentProfile.IDLE_SECONDS) {
+                throw new IOException("invalid hosted idle timeout");
+            }
+            return new GrantLifetime(expected, activated.longValue(), expires.longValue(), idle.longValue());
         }
     }
 
@@ -248,19 +260,19 @@ final class McpConnectAuthorityClient {
     }
 
     UUID activeFamily(String partyId, String clientId, String jkt, FamilyReference family) throws IOException {
-        return activeFamily(partyId, clientId, jkt, family, false).connectionId();
+        return activeFamily(partyId, clientId, jkt, family, null).connectionId();
     }
 
-    Activation activeHostedReadFamily(String partyId, String clientId, String jkt, FamilyReference family) throws IOException {
-        if (jkt == null) throw new IOException("connect authority requires hosted read DPoP");
-        return activeFamily(partyId, clientId, jkt, family, true);
+    Activation activeHostedFamily(String partyId, String clientId, String jkt, FamilyReference family, McpHostedConsentProfile profile) throws IOException {
+        if (jkt == null) throw new IOException("connect authority requires hosted DPoP");
+        return activeFamily(partyId, clientId, jkt, family, java.util.Objects.requireNonNull(profile));
     }
 
-    private Activation activeFamily(String partyId, String clientId, String jkt, FamilyReference family, boolean hostedRead)
+    private Activation activeFamily(String partyId, String clientId, String jkt, FamilyReference family, McpHostedConsentProfile profile)
             throws IOException {
         var body = bindingIdentity(partyId, clientId, jkt);
         body.put("refreshFamilyRef", family.value());
-        String requests = hostedRead ? REQUESTS + "-v2" : requestsPath(jkt);
+        String requests = profile != null ? REQUESTS + "-v2" : requestsPath(jkt);
         JsonNode response = post(requests + "/family-status", family.value(), body, 200);
         UUID connection = canonicalUuid(response.path("connectionId").textValue());
         if (!textIs(response, "status", "ACTIVE") || !textIs(response, "partyId", partyId)
@@ -268,7 +280,7 @@ final class McpConnectAuthorityClient {
                 || !textIs(response, "refreshFamilyRef", family.value()) || connection == null) {
             throw new IOException("connect authority did not attest an active refresh family");
         }
-        return activationReceipt(connection, family, response, hostedRead);
+        return activationReceipt(connection, family, response, profile);
     }
 
     record HostedRefreshBinding(String subject, String digest) {
@@ -280,23 +292,25 @@ final class McpConnectAuthorityClient {
     }
 
     Activation activate(Stage stage, FamilyReference family) throws IOException {
-        return activate(stage, family, null);
+        return activate(stage, family, null, null);
     }
 
-    Activation activateHostedRead(Stage stage, FamilyReference family, HostedRefreshBinding hosted) throws IOException {
+    Activation activateHosted(Stage stage, FamilyReference family, HostedRefreshBinding hosted) throws IOException {
         String normalizedScopes = stage.request().base().scopes();
-        if (stage.request().parJkt() == null || !(HOSTED_READ_SCOPE + " openid").equals(normalizedScopes)) {
-            throw new IOException("connect authority requires the exact hosted read PAR scope and DPoP");
+        var profile = McpHostedConsentProfile.forScopes(normalizedScopes);
+        if (stage.request().parJkt() == null || profile == null) {
+            throw new IOException("connect authority requires the exact hosted PAR scope and DPoP");
         }
-        return activate(stage, family, java.util.Objects.requireNonNull(hosted));
+        return activate(stage, family, java.util.Objects.requireNonNull(hosted), profile);
     }
 
-    private Activation activate(Stage stage, FamilyReference family, HostedRefreshBinding hosted) throws IOException {
+    private Activation activate(Stage stage, FamilyReference family, HostedRefreshBinding hosted, McpHostedConsentProfile profile) throws IOException {
         var body = stage.challenge().binding(stage.request());
         body.put("codeBindingRef", stage.codeBindingRef());
         body.put("refreshFamilyRef", family.value());
         if (hosted != null) {
-            body.put("lifecycle", HOSTED_READ_LIFECYCLE);
+            body.put("lifecycle", profile.lifecycle);
+            body.put("idleTimeoutSeconds", McpHostedConsentProfile.IDLE_SECONDS);
             body.put("hostedRefresh", Map.of("subject", hosted.subject(), "digest", hosted.digest()));
         }
         String path = hosted != null ? REQUESTS + "-v2/" + stage.request().reference() + "/activate" : path(stage.request(), "/activate");
@@ -312,11 +326,15 @@ final class McpConnectAuthorityClient {
         if (id == null) {
             throw new IOException("connect activation did not attest a connection");
         }
-        return activationReceipt(id, family, response, hosted != null);
+        var receipt = activationReceipt(id, family, response, profile);
+        if (profile != null && receipt.lifetime().idleSeconds() == null) {
+            throw new IOException("new hosted consent requires an inactivity limit");
+        }
+        return receipt;
     }
 
     Activation rotateHostedRefresh(String partyId, String clientId, String jkt, FamilyReference family,
-                                   HostedRefreshBinding current, String nextDigest) throws IOException {
+                                   HostedRefreshBinding current, String nextDigest, McpHostedConsentProfile profile) throws IOException {
         if (jkt == null || !validReference(nextDigest) || nextDigest.equals(current.digest())) {
             throw new IllegalArgumentException("invalid hosted refresh rotation");
         }
@@ -325,6 +343,7 @@ final class McpConnectAuthorityClient {
         body.put("subject", current.subject());
         body.put("currentDigest", current.digest());
         body.put("nextDigest", nextDigest);
+        body.put("lifecycle", profile.lifecycle);
         JsonNode response = post(REQUESTS + "-v2/rotate-hosted-refresh", family.value(), body, 200);
         UUID connection = canonicalUuid(response.path("connectionId").textValue());
         if (!textIs(response, "status", "ACTIVE") || !textIs(response, "partyId", partyId)
@@ -332,15 +351,15 @@ final class McpConnectAuthorityClient {
                 || !textIs(response, "refreshFamilyRef", family.value()) || connection == null) {
             throw new IOException("connect authority did not attest hosted refresh rotation");
         }
-        return activationReceipt(connection, family, response, true);
+        return activationReceipt(connection, family, response, profile);
     }
 
-    private static Activation activationReceipt(UUID connection, FamilyReference family, JsonNode response, boolean hostedRead)
+    private static Activation activationReceipt(UUID connection, FamilyReference family, JsonNode response, McpHostedConsentProfile profile)
             throws IOException {
-        if (!hostedRead && response.has("grantLifetime")) {
+        if (profile == null && response.has("grantLifetime")) {
             throw new IOException("connect authority unexpectedly attested a hosted read lifetime");
         }
-        return new Activation(connection, family, hostedRead ? GrantLifetime.require(response) : null);
+        return new Activation(connection, family, profile == null ? null : GrantLifetime.require(response, profile));
     }
 
     private static boolean validReference(String value) {

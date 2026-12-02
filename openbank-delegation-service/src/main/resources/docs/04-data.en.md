@@ -173,16 +173,20 @@ MCP grant resolution can return the personal account type and, on a separate exp
 
 For bank-hosted ChatGPT and Claude connections, account selection accepts the payment proposal capability only when the OAuth request explicitly includes `mcp:payment:propose`. This also applies when the request is bound to a DPoP key.
 
-## Absolute hosted balance consent
+## Absolute hosted consent
 
-When explicitly enabled, the V2 issuer can activate a 90-day consent for either dedicated
-bank-hosted adapter after the same consumed SCA and verified account ownership checks.
-Delegation requires the dedicated scope in the approved request, its DPoP key and a selection
-containing only balance grants. The connection and its account grants commit with the same
-absolute deadline. The issuer reads back the activation and expiry timestamps in the
-`grantLifetime` receipt. Expired and revoked connections cannot attest an active family.
-Keep `DELEGATION_MCP_HOSTED_ABSOLUTE_LIFETIME_ENABLED` off until the independent bank
-credential issuer and rotation path are available.
+With independent consent enabled, the issuer can activate either profile for a bank-hosted
+adapter after checking account ownership and consuming the native SCA challenge. The
+read-only profile grants balance access on the selected accounts. For the combined
+profile, every selected account must allow balance access and at least one must allow
+payment proposals. Access to account details and permission to propose a payment are
+granted individually on each account. Each payment needs a separate signature in the app.
+
+Delegation returns the signed profile's activation and fixed 90-day end in `grantLifetime`.
+New families expire after 30 days without a successful refresh. Each rotation preserves
+the original absolute end, including after logout from the mobile app. Existing independent
+balance-only families retain their original deadline and permissions. Revocation prevents
+renewal. Keep independent consent disabled until the issuer, adapter and app are ready.
 
 ## Active customer MCP grants
 
