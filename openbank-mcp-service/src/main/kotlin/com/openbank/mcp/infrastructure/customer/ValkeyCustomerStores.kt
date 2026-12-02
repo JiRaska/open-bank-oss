@@ -46,6 +46,41 @@ internal class ValkeyCommands(private val redis: ReactiveRedisDataSource, privat
         throw SharedStoreUnavailableException("customer-channel shared store unavailable ($command)", e)
     }
 
+    /**
+     * `SET key 1 NX PX ttl` followed by `WAIT replicas waitMs` ON THE SAME CONNECTION, inside one
+     * bounded guard. WAIT counts the replicas that acknowledged every write THIS connection made, so
+     * on a different pooled connection (no writes of its own) it would return immediately with the
+     * connected-replica count and prove nothing — hence [ReactiveRedisDataSource.withConnection].
+     * Returns the raw SET reply as text (`OK`, or null when the key already existed) and the ack count;
+     * WAIT runs only when the SET wrote.
+     */
+    @Suppress("TooGenericExceptionCaught") // any client or parse failure must fail closed
+    suspend fun setNxThenWait(key: String, ttlMs: Long, replicas: Int, waitMs: Long): Pair<String?, Long?> = try {
+        var set: String? = null
+        var acks: Long? = null
+        redis.withConnection { conn ->
+            conn.execute("SET", key, "1", "NX", "PX", ttlMs.toString()).chain { reply ->
+                set = reply?.toString()
+                if (set == "OK" && replicas > 0) {
+                    conn.execute("WAIT", replicas.toString(), waitMs.toString()).map { w ->
+                        acks = w?.toLong()
+                            ?: throw SharedStoreUnavailableException("customer-channel shared store gave no WAIT reply")
+                        null
+                    }
+                } else {
+                    Uni.createFrom().nullItem()
+                }
+            }.replaceWithVoid()
+        }.ifNoItem().after(timeout).fail().awaitSuspending()
+        set to acks
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: SharedStoreUnavailableException) {
+        throw e
+    } catch (e: Exception) {
+        throw SharedStoreUnavailableException("customer-channel shared store unavailable (SET NX + WAIT)", e)
+    }
+
     /** One expiring housekeeping key across replicas. PING alone would also succeed on a read-only store. */
     fun canWrite(): Uni<Boolean> =
         Uni.createFrom().deferred { redis.execute("SET", "mcp:customer:health:replay-store", "1", "EX", "60") }
@@ -115,18 +150,47 @@ class ValkeyKeyHasher(secret: String) {
 class ValkeyDpopReplayStore internal constructor(
     private val commands: ValkeyCommands,
     private val hasher: ValkeyKeyHasher,
+    private val durability: Durability = Durability.NONE,
 ) : DpopReplayStore {
-    constructor(redis: ReactiveRedisDataSource, timeout: Duration, hasher: ValkeyKeyHasher) :
-        this(ValkeyCommands(redis, timeout), hasher)
+    constructor(
+        redis: ReactiveRedisDataSource,
+        timeout: Duration,
+        hasher: ValkeyKeyHasher,
+        durability: Durability = Durability.NONE,
+    ) : this(ValkeyCommands(redis, timeout), hasher, durability)
+
+    /**
+     * How many replicas must acknowledge a claim before it counts (ADR-0383 P4, Sentinel HA).
+     * Replication is asynchronous: a primary that answers `OK` and then dies before its replica has
+     * the key lets the promoted replica accept the same proof again. With [replicas] >= 1 a claim is
+     * FIRST_USE only once `WAIT` reports that many acknowledgements within [waitMs]; fewer is
+     * [ReplayClaim.UNAVAILABLE] (503), never an admission. The key stays written on the primary, so a
+     * retry of that same proof is still refused there.
+     */
+    data class Durability(val replicas: Int, val waitMs: Long) {
+        init {
+            require(replicas >= 0) { "replica acks must be >= 0, was $replicas" }
+            require(replicas == 0 || waitMs > 0) { "WAIT timeout must be positive, was $waitMs" }
+        }
+
+        companion object {
+            val NONE = Durability(0, 0)
+        }
+    }
 
     override suspend fun firstUse(jkt: String, jti: String, ttl: Duration, now: Instant): ReplayClaim = try {
-        commands.execute("SET", key(jkt, jti), "1", "NX", "PX", ttl.toMillis().coerceAtLeast(1).toString()) {
-            // SET NX answers OK when it wrote, a null reply when the key already existed; else odd.
-            when {
-                it == null -> ReplayClaim.REPLAYED
-                it.toString() == "OK" -> ReplayClaim.FIRST_USE
-                else -> throw SharedStoreUnavailableException("customer-channel shared store gave an odd SET reply")
-            }
+        val (set, acks) = commands.setNxThenWait(
+            key(jkt, jti),
+            ttl.toMillis().coerceAtLeast(1),
+            durability.replicas,
+            durability.waitMs,
+        )
+        // SET NX answers OK when it wrote, a null reply when the key already existed; else odd.
+        when {
+            set == null -> ReplayClaim.REPLAYED
+            set != "OK" -> ReplayClaim.UNAVAILABLE
+            durability.replicas > 0 && (acks ?: 0) < durability.replicas -> ReplayClaim.UNAVAILABLE
+            else -> ReplayClaim.FIRST_USE
         }
     } catch (_: SharedStoreUnavailableException) {
         ReplayClaim.UNAVAILABLE

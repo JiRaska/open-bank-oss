@@ -243,13 +243,26 @@ With the customer channel on, an admitted customer sees only the read tools its 
 ## Customer-channel Valkey (`mcp-valkey`)
 
 The customer MCP channel's shared DPoP replay store and D5.3 budgets live in `mcp-valkey`
-(namespace `platform`, `openbank-infra/gitops/components/mcp/valkey.yaml`). It is deliberately
-ephemeral, so:
+(namespace `platform`, `openbank-infra/gitops/components/mcp/valkey.yaml`): a StatefulSet of three
+Valkey nodes (one primary, two replicas) with a Sentinel beside each (master name `mcp`, quorum 2,
+`down-after` 5 s). mcp-service connects through `mcp-valkey-sentinel:26379`
+(`quarkus.redis.client-type=sentinel`, `role=master`) and follows a failover by itself.
 
-- **A restart, reschedule or OOM-kill empties it.** For up to 365 s afterwards a proof that was
-  already used can be accepted once more, and every customer budget restarts from zero. Do not roll
-  it during customer traffic; if it restarts unexpectedly, treat the next 365 s as a reduced-assurance
-  window and check `mcp-valkey` for OOM (`kubectl -n platform describe pod -l app.kubernetes.io/name=mcp-valkey`).
+- **Replay claims survive failover.** Every claim is `SET NX` then `WAIT 1` on the same connection;
+  unless one replica acknowledged it, the call answers 503 `replay_store_unavailable`
+  (`mcp.customer.shared-store-replica-acks=1`; a production launch refuses to boot without it). The
+  primary also refuses writes once no replica has acked for 10 s (`min-replicas-to-write 1`). Budgets
+  do not wait: a failover can forget at most the last unreplicated instant of a counter.
+- **What a failover looks like:** ~5-15 s of 503 on the customer channel (primary gone, Sentinel
+  electing, client reconnecting), then normal. No proof admitted before it can be admitted again.
+- **Still ephemeral (no persistence).** A node restarts empty and resyncs. A former primary that
+  Sentinel still names waits up to 60 s for a failover to a replica holding the data instead of
+  wiping it; only when no other node answers does it start as an empty primary — then for up to 365 s
+  a used proof can be accepted once more and budgets restart. Losing all three nodes at once is that case.
+- **Which node is primary:**
+  `kubectl -n platform exec mcp-valkey-0 -c sentinel -- sh -c 'REDISCLI_AUTH=$(cat /secrets/valkey/valkey_password) valkey-cli -p 26379 SENTINEL get-master-addr-by-name mcp'`.
+- **Rolling it** (image bump, config): the StatefulSet rolls one pod at a time, highest ordinal first;
+  each primary restart is one failover window above. The PDB allows one node down at a time.
 - **Full store:** `--maxmemory 128mb` with `noeviction` makes writes fail rather than evict; the channel
   then answers 503 `replay_store_unavailable`. Never change the policy to an evicting one — eviction
   silently reopens replay.
@@ -265,16 +278,19 @@ ephemeral, so:
   `exec`s `valkey-server`: they are in neither the process arguments, the container environment, nor
   the node's disk. The exporter's least-privilege `metrics` password is an env var in its own
   container (redis_exporter has no single-target password file).
-- **Rollout:** merging this restarts the live mcp-service pod once (its env gains the Valkey host,
-  password and HMAC refs; terminate-first, ~160 s unavailable). mcp-valkey is created fresh.
+- **Cut-over to Sentinel (2026-12-02):** the single-pod Deployment is replaced by the StatefulSet,
+  so the store starts empty once (the 365 s window above) and mcp-service rolls onto the Sentinel
+  client. Do it outside customer traffic.
 - **Exporter:** the `redis_exporter` sidecar uses the `metrics` ACL user (own generated password in
   `mcp-customer-store-metrics`, introspection commands only, no `CONFIG GET`), its `/scrape`
   multi-target endpoint is disabled, and port 9121 admits only the Prometheus pods.
-- **Alerts:** `MCPValkeyMemoryNearMax` (> 80% of maxmemory for 5m, warning) and
-  `MCPValkeyMemoryFull` (> 95% for 2m, critical) from the redis_exporter sidecar.
+- **Alerts:** `MCPValkeyMemoryNearMax` (> 80% of maxmemory for 5m, warning),
+  `MCPValkeyMemoryFull` (> 95% for 2m, critical), `MCPValkeyReplicaDegraded` (one replica attached
+  for 10m, warning) and `MCPValkeyNoReplica` (none for 2m, critical: every claim is refused) from the
+  redis_exporter sidecars.
 - **Rotation** (customer channel drained):
   - Valkey password: delete Secret `platform/mcp-customer-store-valkey` (ESO regenerates it), then
-    restart `mcp-valkey` and every mcp-service pod. The Valkey restart empties the store: live replay
+    restart every `mcp-valkey` pod at once (`kubectl -n platform delete pod -l app.kubernetes.io/name=mcp-valkey`) and every mcp-service pod: replication and Sentinel share the one password, so a rolling change cannot work. This empties the store: live replay
     entries and budgets reset.
   - Metrics password: delete Secret `platform/mcp-customer-store-metrics`, then restart `mcp-valkey`
     (same store-emptying effect).

@@ -35,6 +35,29 @@ spec:
             summary: "Customer MCP cannot write to its replay store"
             description: "The MCP replica has been unable to write its replay-store probe for two minutes. Check Valkey availability, memory, credentials and network reachability."
             runbook_url: https://github.com/JiRaska/open-bank-oss/blob/main/openbank-mcp-service/src/main/resources/docs/05-operations.en.md#mcpcustomerreplaystoredown
+        # Sentinel HA (mcp/valkey.yaml): every DPoP claim needs ONE replica to acknowledge it (WAIT 1)
+        # and the primary refuses writes with none attached (min-replicas-to-write 1). Only the primary
+        # reports connected replicas, so the fleet-wide sum is the primary's count.
+        - alert: MCPValkeyNoReplica
+          expr: sum(redis_connected_slaves{namespace="platform", pod=~"mcp-valkey-.*"}) < 1
+          for: 2m
+          labels:
+            severity: critical
+            team: platform
+          annotations:
+            summary: "mcp-valkey has no attached replica: every customer MCP claim is refused"
+            description: "No replica is attached to the mcp-valkey primary, so WAIT 1 cannot be satisfied and min-replicas-to-write refuses writes. The customer channel answers 503 replay_store_unavailable (fail closed) until a replica resyncs."
+            runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/openbank-mcp-service/src/main/resources/docs/05-operations.en.md#customer-channel-valkey-mcp-valkey"
+        - alert: MCPValkeyReplicaDegraded
+          expr: sum(redis_connected_slaves{namespace="platform", pod=~"mcp-valkey-.*"}) < 2
+          for: 10m
+          labels:
+            severity: warning
+            team: platform
+          annotations:
+            summary: "mcp-valkey runs with one replica: the next loss stops the customer channel"
+            description: "Only {{ $value }} replica is attached to the mcp-valkey primary (3 nodes expected). Still serving, but one more node loss leaves no replica to acknowledge DPoP claims."
+            runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/openbank-mcp-service/src/main/resources/docs/05-operations.en.md#customer-channel-valkey-mcp-valkey"
         - alert: MCPValkeyMemoryNearMax
           expr: |
             redis_memory_used_bytes{namespace="platform", pod=~"mcp-valkey-.*"}

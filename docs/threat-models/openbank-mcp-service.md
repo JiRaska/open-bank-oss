@@ -406,7 +406,7 @@ step 1 starts. "Open PR" means not on `main`; the PR number is the only claim ma
 | ID | STRIDE | Threat | Control (what enforces it) | State |
 |----|--------|--------|----------------------------|-------|
 | C-S1 | Spoofing | A stolen access token is replayed from another device | DPoP: `CustomerChannelAdmission` requires `cnf.jkt` and the `DPoP` scheme, and `DpopProofVerifier` checks signature, `htm`, `htu` against the allowlist's published resource, `iat`, `ath`, proof key = `cnf.jkt` | LIVE (channel off by default) |
-| C-S2 | Spoofing | A captured proof is replayed within its `iat` window | `jti` replay claim; today `InMemoryDpopReplayStore`, bounded and per pod, accepted only while `mcp-service` is single-replica (ADR-0383 P4) | PARTIAL — shared fail-closed store is open PR #16791; **blocks go-live** together with the HA row C-D3 |
+| C-S2 | Spoofing | A captured proof is replayed within its `iat` window | `jti` replay claim in shared `mcp-valkey` (`SET NX PX`), now a Sentinel set (3 nodes, quorum 2); each claim is followed by `WAIT 1` on the same connection and refused (503) unless a replica acknowledged it, plus `min-replicas-to-write 1`; prod refuses to boot without `shared-store-replica-acks >= 1` | LIVE in code + gitops (2026-12-02); `ValkeyReplayFailoverIT` proves an acknowledged claim survives failover. Residual: losing all three nodes at once empties the store |
 | C-S3 | Spoofing | An unlisted or disabled MCP client obtains a customer token | `azp` must be declared AND enabled in `McpClientAllowlist`; tier is read from the allowlist, never the token; `CustomerChannel` refuses to boot on a missing or malformed list | LIVE; realm-side admission tiers are open PRs #16664, #16672 |
 | C-S4 | Spoofing | A client forges `X-Forwarded-Host`/`-Proto` to satisfy `htu`, or a client address to choose its audit key | Service: no `quarkus.http.proxy.*` forwarding at all (`ProxyForwardingGuard` refuses it); `htu` is checked by quarkus-oidc against the request's absolute URI on the `:8443` listener with the external Host passed through. The edge client-address header is honoured only from a verified client certificate whose DNS SAN equals `MCP_EDGE_GATEWAY_IDENTITY`. Edge: the route removes `X-Forwarded-For`, `Forwarded`, `X-Forwarded-Proto/-Host/-Port/-Prefix/-Server`, `X-Real-IP`; `ClientTrafficPolicy` `mcp-edge` trusts zero XFF hops; `BackendTLSPolicy` `mcp-customer-backend` validates the server certificate | Edge: in this route (off). Service mTLS identity pin: open PR #17004. Who may mint the pinned SAN (`openbank-ca` has no approver policy): **OPEN, blocks go-live** |
 | C-T1 | Tampering | An MCP client turns a proposal into an executed payment | Propose-only: `ProposedOnly` whitelists `PROPOSED` on every `status`; `UnwiredProposalPort` refuses while no store exists; gate `mcp-customer-channel-propose-only` (enforced) forbids any non-GET REST client in `openbank-mcp-service/src/main` unless allow-listed | LIVE |
@@ -583,6 +583,33 @@ change-log fragment generator (run the repo's regen-derived entrypoint), so neve
 markers. Entries recorded before this section adopted fragments follow the block.
 
 <!-- changelog-fragments:begin (generated from openbank-mcp-service.d/ — do not edit between markers) -->
+
+- **2026-12-02 (ADR-0383 P4, C-S2)** — The replay store is highly available and its claims survive failover.
+  - *Availability.* `mcp-valkey` is now a StatefulSet of three Valkey nodes (one primary, two replicas)
+    with a Sentinel beside each (quorum 2), a PDB (`maxUnavailable: 1`) and a hard hostname spread.
+    mcp-service uses the Sentinel client (`role=master`). Owner decision: replication + Sentinel, no operator.
+  - *Spoofing (replay across failover).* Replication is asynchronous, so a primary that answered `OK`
+    to a `SET NX` and died before replicating it let the promoted replica admit the same proof again.
+    Every claim is now followed by `WAIT 1 <timeout/2>` on the SAME connection
+    (`ReactiveRedisDataSource.withConnection`; WAIT on another pooled connection proves nothing). Fewer
+    acknowledgements is `UNAVAILABLE` → 503, never an admission. The primary also refuses writes with no
+    replica acked for 10 s (`min-replicas-to-write 1`). A production launch refuses to boot unless
+    `mcp.customer.shared-store-replica-acks >= 1`.
+  - *Evidence.* `ValkeyReplayFailoverIT` runs a real primary and replica. An acknowledged claim is
+    REPLAYED on the promoted replica. A claim with the replica paused is UNAVAILABLE. With the primary
+    down, claims are UNAVAILABLE until promotion, and they recover once a replica re-attaches. The
+    control (no WAIT, lagging replica) shows the same proof admitted twice across the failover — the
+    window this closes. Boot refusal: `CustomerChannelTest`, `CustomerChannelBootGuardIT`.
+  - *Budgets do not wait (by decision).* A D5.3 counter a failover forgets lets a caller re-spend at
+    most the last unreplicated instant of one window. That bounds a rate, not a security decision, and
+    a WAIT per counter would double the store round trips of every call.
+  - *Detection.* `MCPValkeyNoReplica` (critical, 2m) and `MCPValkeyReplicaDegraded` (warning, 10m),
+    promtool-tested including the cold set.
+  - **Residual:** no persistence. Losing all three nodes at once empties the store (replay reopened for
+    up to 365 s), as one pod's loss did before. A former primary waits up to 60 s for a failover rather
+    than wiping its replicas. The Sentinel election itself and the client's master discovery are
+    Valkey's and Vert.x's, and are verified on the deployment (runbook), not in the IT.
+  - Rollback: revert the commit. The single-pod Deployment returns and the store restarts empty.
 
 <!-- changelog-fragments:end -->
 

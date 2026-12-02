@@ -65,6 +65,12 @@ the sandbox. Check each against the code, not against this list.
 
 ### Availability
 
+- [x] `mcp-valkey` survives losing a node: 3-node Sentinel set, PDB, hostname spread; replay claims
+      wait for one replica (`WAIT 1`) and fail closed otherwise. Verify on the deployment:
+      `kubectl -n platform get sts,pdb mcp-valkey` shows 3/3, Sentinel names a primary (see
+      05-operations "Which node is primary"), then delete the primary pod and confirm the channel
+      answers 503 for seconds, recovers, and a proof used before the delete is still refused.
+
 - [ ] `mcp-service` survives losing a pod: >= 2 replicas, a PodDisruptionBudget and a hostname
       spread. Check the deployed workload against the `public-workload-ha` findings in
       `.github/public-workload-ha-baseline.txt` and remove each exception when it is resolved.

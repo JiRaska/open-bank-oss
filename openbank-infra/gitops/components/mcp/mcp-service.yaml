@@ -166,8 +166,20 @@ spec:
                   name: mcp-customer-exchange-oidc
                   key: client_secret
                   optional: true
+            # Sentinel HA (valkey.yaml): the client asks any Sentinel for the current primary of `mcp`
+            # and follows a failover. role=master: claims and budgets are writes, never served by a replica.
+            - name: QUARKUS_REDIS_CLIENT_TYPE
+              value: sentinel
             - name: QUARKUS_REDIS_HOSTS
-              value: redis://mcp-valkey.platform.svc:6379
+              value: redis://mcp-valkey-sentinel.platform.svc:26379
+            - name: QUARKUS_REDIS_MASTER_NAME
+              value: mcp
+            - name: QUARKUS_REDIS_ROLE
+              value: master
+            # Every DPoP replay claim waits for one replica to acknowledge it (WAIT 1) and is refused
+            # (503) otherwise, so a failover cannot forget an admitted proof. Prod refuses to boot without it.
+            - name: MCP_CUSTOMER_SHARED_STORE_REPLICA_ACKS
+              value: "1"
             - name: QUARKUS_REDIS_PASSWORD
               valueFrom:
                 secretKeyRef:

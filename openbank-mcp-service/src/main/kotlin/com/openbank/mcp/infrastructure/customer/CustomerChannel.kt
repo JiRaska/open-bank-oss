@@ -145,6 +145,15 @@ class CustomerChannel @Inject constructor(
             }
             val hasher = ValkeyKeyHasher(secret)
             val timeout = Duration.ofMillis(timeoutMs)
+            val acks = settings.replicaAcks.orElse(0)
+            check(acks >= 1 || launchMode != LaunchMode.NORMAL) {
+                "mcp.customer.shared-store=valkey in a production launch requires " +
+                    "mcp.customer.shared-store-replica-acks >= 1: an unacknowledged replay claim can be " +
+                    "lost on failover and the same DPoP proof admitted twice (ADR-0383 P4)"
+            }
+            // WAIT must give up well inside the command guard, or the guard's timeout wins the race
+            // and a claim that WAS acknowledged reads as a store failure.
+            val durability = ValkeyDpopReplayStore.Durability(acks, (timeoutMs / 2).coerceAtLeast(1))
             val ds = redis.get()
             val limits = ValkeyCustomerThrottles.Limits(
                 perMinute = limiter.callsPerMinute,
@@ -154,7 +163,7 @@ class CustomerChannel @Inject constructor(
             )
             return SharedState(
                 mode,
-                ValkeyDpopReplayStore(ds, timeout, hasher),
+                ValkeyDpopReplayStore(ds, timeout, hasher, durability),
                 ValkeyCustomerThrottles(ds, timeout, limits, Clock.systemUTC(), hasher),
             )
         }
@@ -235,4 +244,10 @@ class CustomerStoreSettings @Inject constructor(
     @ConfigProperty(name = "quarkus.redis.hosts") val redisHosts: Optional<String>,
     @ConfigProperty(name = "quarkus.redis.password") val redisPassword: Optional<String>,
     @ConfigProperty(name = "mcp.customer.key-hmac-secret") val keyHmacSecret: Optional<String>,
+    /**
+     * Replicas that must acknowledge (`WAIT`) a DPoP replay claim before it admits. Required, and
+     * >= 1, in a production launch: the store is a primary/replica set behind Sentinel, and an
+     * unacknowledged claim can be forgotten by a failover.
+     */
+    @ConfigProperty(name = "mcp.customer.shared-store-replica-acks") val replicaAcks: Optional<Int> = Optional.empty(),
 )

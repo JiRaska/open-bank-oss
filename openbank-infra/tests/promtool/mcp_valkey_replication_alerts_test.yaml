@@ -1,0 +1,79 @@
+# SPDX-License-Identifier: Apache-2.0
+#
+# What MCPValkeyNoReplica / MCPValkeyReplicaDegraded PREVENT: a Sentinel set that has silently lost
+# the replicas every DPoP claim needs (WAIT 1). Must-fire, must-not-fire, and a cold set whose replicas
+# attach within the for-window.
+rule_files:
+  - prometheus-rules-mcp-valkey.yaml
+
+evaluation_interval: 1m
+
+tests:
+  - interval: 1m
+    name: "healthy set: primary with two replicas is silent"
+    input_series:
+      - series: 'redis_connected_slaves{namespace="platform",pod="mcp-valkey-0"}'
+        values: "2+0x20"
+      - series: 'redis_connected_slaves{namespace="platform",pod="mcp-valkey-1"}'
+        values: "0+0x20"
+      - series: 'redis_connected_slaves{namespace="platform",pod="mcp-valkey-2"}'
+        values: "0+0x20"
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: MCPValkeyNoReplica
+        exp_alerts: []
+      - eval_time: 15m
+        alertname: MCPValkeyReplicaDegraded
+        exp_alerts: []
+
+  - interval: 1m
+    name: "cold set (t=0): replicas attach within a minute, nothing fires"
+    input_series:
+      - series: 'redis_connected_slaves{namespace="platform",pod="mcp-valkey-0"}'
+        values: "0 2+0x20"
+    alert_rule_test:
+      - eval_time: 0m
+        alertname: MCPValkeyNoReplica
+        exp_alerts: []
+      - eval_time: 15m
+        alertname: MCPValkeyNoReplica
+        exp_alerts: []
+
+  - interval: 1m
+    name: "one replica left: warning after 10m, not the critical"
+    input_series:
+      - series: 'redis_connected_slaves{namespace="platform",pod="mcp-valkey-1"}'
+        values: "1+0x20"
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: MCPValkeyReplicaDegraded
+        exp_alerts: []
+      - eval_time: 12m
+        alertname: MCPValkeyReplicaDegraded
+        exp_alerts:
+          - exp_labels: {severity: warning, team: platform}
+            exp_annotations:
+              summary: "mcp-valkey runs with one replica: the next loss stops the customer channel"
+              description: "Only 1 replica is attached to the mcp-valkey primary (3 nodes expected). Still serving, but one more node loss leaves no replica to acknowledge DPoP claims."
+              runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/openbank-mcp-service/src/main/resources/docs/05-operations.en.md#customer-channel-valkey-mcp-valkey"
+      - eval_time: 12m
+        alertname: MCPValkeyNoReplica
+        exp_alerts: []
+
+  - interval: 1m
+    name: "no replica attached: critical after 2m"
+    input_series:
+      - series: 'redis_connected_slaves{namespace="platform",pod="mcp-valkey-2"}'
+        values: "0+0x10"
+    alert_rule_test:
+      - eval_time: 1m
+        alertname: MCPValkeyNoReplica
+        exp_alerts: []
+      - eval_time: 3m
+        alertname: MCPValkeyNoReplica
+        exp_alerts:
+          - exp_labels: {severity: critical, team: platform}
+            exp_annotations:
+              summary: "mcp-valkey has no attached replica: every customer MCP claim is refused"
+              description: "No replica is attached to the mcp-valkey primary, so WAIT 1 cannot be satisfied and min-replicas-to-write refuses writes. The customer channel answers 503 replay_store_unavailable (fail closed) until a replica resyncs."
+              runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/openbank-mcp-service/src/main/resources/docs/05-operations.en.md#customer-channel-valkey-mcp-valkey"
