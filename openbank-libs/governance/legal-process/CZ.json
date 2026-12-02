@@ -1,0 +1,829 @@
+{
+  "schema": "urn:openbank:schema:jurisdiction-pack:1",
+  "jurisdiction": "CZ",
+  "revision": 2,
+  "state": "design",
+  "currency": "CZK",
+  "timezone": "Europe/Prague",
+  "reviewed_on": "2026-12-02",
+  "effective_from": null,
+  "effective_to": null,
+  "activation": null,
+  "product_scope": {
+    "natural_person_single_owner": "planned",
+    "joint_accounts": "not_offered"
+  },
+  "sources": [
+    {
+      "id": "architecture",
+      "ref": "docs/adr/0395-jurisdictional-legal-processes-and-protected-funds.md",
+      "locator": "Decision sections 1-6",
+      "kind": "architecture"
+    },
+    {
+      "id": "osr",
+      "ref": "https://www.e-sbirka.cz/sb/1963/99",
+      "locator": "Act 99/1963 Coll. (o.s.r.), sections 262a, 304-309 (vykon rozhodnuti prikazem k vyplate z uctu)",
+      "kind": "legislation"
+    },
+    {
+      "id": "subsistence-minimum",
+      "ref": "https://www.e-sbirka.cz/sb/2025/361",
+      "locator": "Government regulation 361/2025 Coll., section 1 (individual amount) and section 4 (validity)",
+      "kind": "legislation"
+    },
+    {
+      "id": "civil-code",
+      "ref": "https://www.e-sbirka.cz/sb/2012/89",
+      "locator": "Act 89/2012 Coll., section 31 (minors' ordinary acts) and section 64 (limited capacity)",
+      "kind": "legislation"
+    },
+    {
+      "id": "tax-code",
+      "ref": "https://www.e-sbirka.cz/sb/2009/280",
+      "locator": "Act 280/2009 Coll., sections 57 (cooperation) and 191-193 (enforcement against accounts)",
+      "kind": "legislation"
+    },
+    {
+      "id": "banking-act",
+      "ref": "https://www.e-sbirka.cz/sb/1992/21",
+      "locator": "Act 21/1992 Coll., section 38(3) (bank secrecy exceptions)",
+      "kind": "legislation"
+    },
+    {
+      "id": "criminal-procedure",
+      "ref": "https://www.e-sbirka.cz/sb/1961/141",
+      "locator": "Act 141/1961 Coll., section 8 (requests and no-notice)",
+      "kind": "legislation"
+    },
+    {
+      "id": "aml-act",
+      "ref": "https://www.e-sbirka.cz/sb/2008/253",
+      "locator": "Act 253/2008 Coll., section 38 (confidentiality, tipping-off) and section 16 (record retention)",
+      "kind": "legislation"
+    },
+    {
+      "id": "isds-act",
+      "ref": "https://www.e-sbirka.cz/sb/2008/300",
+      "locator": "Act 300/2008 Coll., section 17 (delivery fiction) and message retention",
+      "kind": "legislation"
+    },
+    {
+      "id": "protected-account",
+      "ref": "https://www.cnb.cz/cs/casto-kladene-dotazy/Co-je-chraneny-ucet-a-jak-jej-zridit-a-uzivat",
+      "locator": "Protected account establishment and operation",
+      "kind": "authority-guidance"
+    },
+    {
+      "id": "bank-exchange",
+      "ref": "https://www.ekcr.cz/financni-instituce-vymena-dat",
+      "locator": "Bank/executor exchange; select schema by instrument type",
+      "kind": "channel-specification"
+    }
+  ],
+  "parameters": [
+    {
+      "id": "one-off-unseizable-multiple",
+      "unit": "multiple",
+      "source_id": "osr",
+      "provision": "o.s.r. s.304b(1)",
+      "periods": [
+        {
+          "valid_from": "2025-10-01",
+          "valid_to": null,
+          "value": 3,
+          "verification": "verified"
+        }
+      ]
+    },
+    {
+      "id": "subsistence-minimum-individual",
+      "unit": "CZK/month",
+      "source_id": "subsistence-minimum",
+      "provision": "Government regulation 361/2025 s.1, s.4",
+      "periods": [
+        {
+          "valid_from": "2025-10-01",
+          "valid_to": "2026-09-30",
+          "value": 4860,
+          "verification": "verified"
+        },
+        {
+          "valid_from": "2026-10-01",
+          "valid_to": null,
+          "value": 5500,
+          "verification": "unverified"
+        }
+      ]
+    }
+  ],
+  "lists": [
+    {
+      "id": "authorised-requesters",
+      "source_id": "banking-act",
+      "provision": "Act 21/1992 s.38(3)",
+      "verification": "unverified",
+      "entries": [
+        "court",
+        "court-executor",
+        "tax-administrator",
+        "criminal-proceedings-authority",
+        "financial-intelligence-unit",
+        "central-bank-supervisor"
+      ]
+    }
+  ],
+  "pending_calendars": [
+    {
+      "id": "CZ-STATUTORY",
+      "follow_up": "Add a Czech statutory working-day calendar to openbank-libs-domain calendar (public holidays per Act 245/2000); do not assume it equals CERTIS until verified."
+    }
+  ],
+  "out_of_scope": [
+    {
+      "id": "funded-cohorts",
+      "reason": "German P-account credit-cohort and carry-forward model (DE pack); no Czech counterpart"
+    },
+    {
+      "id": "three-month-carry",
+      "reason": "German P-account credit-cohort and carry-forward model (DE pack); no Czech counterpart"
+    },
+    {
+      "id": "oldest-credit-first",
+      "reason": "German P-account credit-cohort and carry-forward model (DE pack); no Czech counterpart"
+    },
+    {
+      "id": "conversion-timing",
+      "reason": "German P-account credit-cohort and carry-forward model (DE pack); no Czech counterpart"
+    }
+  ],
+  "requirements": [
+    {
+      "id": "instrument-revisions",
+      "owner": "legal-process",
+      "source_ids": [
+        "architecture",
+        "osr"
+      ],
+      "provision": "o.s.r. s.304(1), s.309(2)",
+      "expected": "Duplicate delivery is a no-op; old release cannot undo a newer effect; conflicting equal revisions fail.",
+      "obligations": [
+        "cz-account-attachment-order"
+      ],
+      "controls": [
+        "legal-order-enforcement"
+      ],
+      "deadline": null,
+      "applies_when": "always",
+      "verification": "verified"
+    },
+    {
+      "id": "identity-and-issuer",
+      "owner": "legal-process",
+      "source_ids": [
+        "architecture",
+        "osr"
+      ],
+      "provision": "o.s.r. s.304(1)",
+      "expected": "Authenticated transport alone does not establish competent issuer or the correct debtor; ambiguity requires review.",
+      "obligations": [
+        "cz-account-attachment-order"
+      ],
+      "controls": [
+        "legal-order-enforcement"
+      ],
+      "deadline": null,
+      "applies_when": "always",
+      "verification": "verified"
+    },
+    {
+      "id": "service-evidence",
+      "owner": "legal-process",
+      "source_ids": [
+        "architecture",
+        "osr"
+      ],
+      "provision": "o.s.r. s.304(1) and (3): effect runs from delivery to the bank",
+      "expected": "Retain originals and service receipt; issued, served, known and applied timestamps remain distinct.",
+      "obligations": [
+        "cz-account-attachment-order"
+      ],
+      "controls": [
+        "legal-order-enforcement"
+      ],
+      "deadline": null,
+      "applies_when": "always",
+      "verification": "verified"
+    },
+    {
+      "id": "disclosure-scope",
+      "owner": "legal-process",
+      "source_ids": [
+        "architecture",
+        "banking-act"
+      ],
+      "provision": "Act 21/1992 s.38(3)",
+      "expected": "A response contains only authorized fields from the required snapshot and records what was sent.",
+      "obligations": [
+        "court-executor-requests"
+      ],
+      "controls": [
+        "legal-disclosure-scope"
+      ],
+      "deadline": null,
+      "applies_when": "always",
+      "verification": "unverified"
+    },
+    {
+      "id": "notice-permission",
+      "owner": "legal-process",
+      "source_ids": [
+        "architecture",
+        "criminal-procedure",
+        "aml-act"
+      ],
+      "provision": "Act 141/1961 s.8; Act 253/2008 s.38",
+      "expected": "Prohibited customer notice is suppressed while permitted notices retain their own deadline.",
+      "obligations": [
+        "court-executor-requests",
+        "fau-information-request"
+      ],
+      "controls": [
+        "legal-disclosure-scope"
+      ],
+      "deadline": null,
+      "applies_when": "always",
+      "verification": "unverified"
+    },
+    {
+      "id": "independent-release",
+      "owner": "balance",
+      "source_ids": [
+        "architecture",
+        "osr"
+      ],
+      "provision": "o.s.r. s.304(1)",
+      "expected": "Releasing one legal effect does not release another; payment TTL and payment cover release cannot cancel attachment.",
+      "obligations": [
+        "cz-account-attachment-order"
+      ],
+      "controls": [
+        "legal-order-enforcement"
+      ],
+      "deadline": null,
+      "applies_when": "always",
+      "verification": "verified"
+    },
+    {
+      "id": "allocation-cap",
+      "owner": "balance",
+      "source_ids": [
+        "architecture",
+        "osr"
+      ],
+      "provision": "o.s.r. s.304(1): up to the claim with interest and costs",
+      "expected": "Concurrent reservations across accounts cannot exceed the order-wide allocation budget or count the same funds twice.",
+      "obligations": [
+        "cz-account-attachment-order"
+      ],
+      "controls": [
+        "legal-order-enforcement"
+      ],
+      "deadline": null,
+      "applies_when": "always",
+      "verification": "verified"
+    },
+    {
+      "id": "no-overdraft",
+      "owner": "balance",
+      "source_ids": [
+        "architecture",
+        "osr"
+      ],
+      "provision": "o.s.r. s.304(1)",
+      "expected": "Legal allocation uses funded money only and never consumes an unused arranged overdraft.",
+      "obligations": [
+        "cz-account-attachment-order"
+      ],
+      "controls": [
+        "legal-order-enforcement"
+      ],
+      "deadline": null,
+      "applies_when": "always",
+      "verification": "unverified"
+    },
+    {
+      "id": "capacity-and-representation",
+      "owner": "party",
+      "source_ids": [
+        "architecture",
+        "civil-code"
+      ],
+      "provision": "Act 89/2012 s.31, s.64",
+      "expected": "Evaluate self-capacity, representative scope and required consent independently; a guardian does not own the funds.",
+      "obligations": [
+        "cz-legal-capacity-representation"
+      ],
+      "controls": [
+        "legal-capacity-authority"
+      ],
+      "deadline": null,
+      "applies_when": "always",
+      "verification": "unverified"
+    },
+    {
+      "id": "combined-protection-and-capacity",
+      "owner": "admission",
+      "source_ids": [
+        "architecture",
+        "osr",
+        "civil-code"
+      ],
+      "provision": "o.s.r. s.304c; Act 89/2012 s.64",
+      "expected": "A protected-funds transaction must satisfy both funds protection and the acting persons legal authority.",
+      "obligations": [
+        "cz-protected-account",
+        "cz-legal-capacity-representation"
+      ],
+      "controls": [
+        "protected-funds",
+        "legal-capacity-authority"
+      ],
+      "deadline": null,
+      "applies_when": "always",
+      "verification": "unverified"
+    },
+    {
+      "id": "admission-reachability",
+      "owner": "admission",
+      "source_ids": [
+        "architecture",
+        "osr"
+      ],
+      "provision": "o.s.r. s.304(1) and (3)",
+      "expected": "All instructed value sinks invoke applicable production controls; staff release and direct booking cannot bypass them.",
+      "obligations": [
+        "cz-account-attachment-order"
+      ],
+      "controls": [
+        "legal-order-enforcement"
+      ],
+      "deadline": null,
+      "applies_when": "always",
+      "verification": "verified"
+    },
+    {
+      "id": "outbox-and-recovery",
+      "owner": "legal-process",
+      "source_ids": [
+        "architecture",
+        "osr"
+      ],
+      "provision": "o.s.r. s.307(2)",
+      "expected": "Crash and retry preserve the atomic state/outbox boundary; uncertain remittance is reconciled before retry.",
+      "obligations": [
+        "cz-account-attachment-order"
+      ],
+      "controls": [
+        "legal-order-enforcement"
+      ],
+      "deadline": null,
+      "applies_when": "always",
+      "verification": "verified"
+    },
+    {
+      "id": "stale-input",
+      "owner": "legal-process",
+      "source_ids": [
+        "architecture",
+        "osr"
+      ],
+      "provision": "o.s.r. s.304(1)",
+      "expected": "A stale inbox or projection produces an explicit unavailable result, never a claim that no legal order exists.",
+      "obligations": [
+        "cz-account-attachment-order"
+      ],
+      "controls": [
+        "legal-order-enforcement"
+      ],
+      "deadline": null,
+      "applies_when": "always",
+      "verification": "verified"
+    },
+    {
+      "id": "law-transition",
+      "owner": "legal-process",
+      "source_ids": [
+        "architecture",
+        "subsistence-minimum"
+      ],
+      "provision": "Government regulation 361/2025 s.4",
+      "expected": "Each decision records its pack revision; effective law changes apply to existing cases where transition rules require.",
+      "obligations": [
+        "cz-account-attachment-order"
+      ],
+      "controls": [
+        "legal-order-enforcement"
+      ],
+      "deadline": null,
+      "applies_when": "always",
+      "verification": "verified"
+    },
+    {
+      "id": "protected-account-link",
+      "owner": "account",
+      "source_ids": [
+        "osr",
+        "protected-account"
+      ],
+      "provision": "o.s.r. s.304c(1)",
+      "expected": "Keep the distinct protected account linked to the attached account; a generic exemption flag is insufficient.",
+      "obligations": [
+        "cz-protected-account"
+      ],
+      "controls": [
+        "protected-funds"
+      ],
+      "deadline": null,
+      "applies_when": "always",
+      "verification": "verified"
+    },
+    {
+      "id": "qualified-income",
+      "owner": "balance",
+      "source_ids": [
+        "osr",
+        "protected-account"
+      ],
+      "provision": "o.s.r. s.304c, s.304d",
+      "expected": "Only qualifying income follows the protected routing; an unrelated payer must not acquire protection.",
+      "obligations": [
+        "cz-protected-account"
+      ],
+      "controls": [
+        "protected-funds"
+      ],
+      "deadline": null,
+      "applies_when": "always",
+      "verification": "unverified"
+    },
+    {
+      "id": "protected-transfer-deadline",
+      "owner": "balance",
+      "source_ids": [
+        "osr",
+        "protected-account"
+      ],
+      "provision": "o.s.r. s.304d",
+      "expected": "Qualifying credits reach the protected account by the legally applicable working-day deadline, including after recovery.",
+      "obligations": [
+        "cz-protected-account"
+      ],
+      "controls": [
+        "protected-funds"
+      ],
+      "deadline": null,
+      "applies_when": "always",
+      "verification": "unverified"
+    },
+    {
+      "id": "protected-account-fees",
+      "owner": "account",
+      "source_ids": [
+        "osr",
+        "protected-account"
+      ],
+      "provision": "o.s.r. s.304c(1): no fee for establishment and maintenance",
+      "expected": "Establishment and maintenance respect the protected-account fee rules rather than commercial product defaults.",
+      "obligations": [
+        "cz-protected-account"
+      ],
+      "controls": [
+        "protected-funds"
+      ],
+      "deadline": null,
+      "applies_when": "always",
+      "verification": "verified"
+    },
+    {
+      "id": "ordinary-daily-acts",
+      "owner": "party",
+      "source_ids": [
+        "civil-code"
+      ],
+      "provision": "Act 89/2012 s.31 (minors), s.64 (limited capacity)",
+      "expected": "Limited capacity does not remove permitted ordinary daily acts; restrictions follow the individual court order.",
+      "obligations": [
+        "cz-legal-capacity-representation"
+      ],
+      "controls": [
+        "legal-capacity-authority"
+      ],
+      "deadline": null,
+      "applies_when": "always",
+      "verification": "unverified"
+    },
+    {
+      "id": "one-off-unseizable-amount",
+      "owner": "balance",
+      "source_ids": [
+        "osr",
+        "subsistence-minimum"
+      ],
+      "provision": "o.s.r. s.304b(1), (2)",
+      "expected": "Pay the debtor on request once per proceedings an amount equal to the dated pack parameter one-off-unseizable-multiple times subsistence-minimum-individual valid on the delivery day; never a code constant.",
+      "obligations": [
+        "cz-account-attachment-order"
+      ],
+      "controls": [
+        "protected-funds"
+      ],
+      "deadline": null,
+      "applies_when": "always",
+      "verification": "verified"
+    },
+    {
+      "id": "unseizable-amount-shared-across-proceedings",
+      "owner": "balance",
+      "source_ids": [
+        "osr"
+      ],
+      "provision": "o.s.r. s.304b(2)",
+      "expected": "When several proceedings attach the same account the one-off unseizable amount is a single shared limit, not paid once per order.",
+      "obligations": [
+        "cz-account-attachment-order"
+      ],
+      "controls": [
+        "protected-funds"
+      ],
+      "deadline": null,
+      "applies_when": "always",
+      "verification": "unverified"
+    },
+    {
+      "id": "blocking-from-delivery",
+      "owner": "balance",
+      "source_ids": [
+        "osr"
+      ],
+      "provision": "o.s.r. s.304(1), (3)",
+      "expected": "From the moment the order is delivered to the bank, funds up to the attached amount are blocked and the debtor loses the right to dispose of them.",
+      "obligations": [
+        "cz-account-attachment-order"
+      ],
+      "controls": [
+        "legal-order-enforcement"
+      ],
+      "deadline": null,
+      "applies_when": "always",
+      "verification": "verified"
+    },
+    {
+      "id": "payout-after-legal-force",
+      "owner": "legal-process",
+      "source_ids": [
+        "osr"
+      ],
+      "provision": "o.s.r. s.305, s.307(2)",
+      "expected": "Remit to the creditor or executor on the day following delivery of the notice of legal force, never before it.",
+      "obligations": [
+        "cz-account-attachment-order"
+      ],
+      "controls": [
+        "legal-order-enforcement"
+      ],
+      "deadline": {
+        "rule": "calendar-days-after",
+        "amount": 1,
+        "anchor": "legal-force-notice-delivery",
+        "calendar": null,
+        "zone": "Europe/Prague",
+        "verification": "verified"
+      },
+      "applies_when": "always",
+      "verification": "verified"
+    },
+    {
+      "id": "priority-by-delivery-day",
+      "owner": "balance",
+      "source_ids": [
+        "osr"
+      ],
+      "provision": "o.s.r. s.309(2)",
+      "expected": "Multiple orders on one account rank by the day each was delivered to the bank; orders delivered the same day rank equally and share pro rata.",
+      "obligations": [
+        "cz-account-attachment-order"
+      ],
+      "controls": [
+        "legal-order-enforcement"
+      ],
+      "deadline": null,
+      "applies_when": "always",
+      "verification": "verified"
+    },
+    {
+      "id": "later-credits-six-months",
+      "owner": "balance",
+      "source_ids": [
+        "osr"
+      ],
+      "provision": "o.s.r. s.306(1), s.307(3)",
+      "expected": "Credits arriving within six months after delivery are captured for an unsatisfied order and remitted the day after arrival.",
+      "obligations": [
+        "cz-account-attachment-order"
+      ],
+      "controls": [
+        "legal-order-enforcement"
+      ],
+      "deadline": {
+        "rule": "months-after",
+        "amount": 6,
+        "anchor": "order-delivery",
+        "calendar": null,
+        "zone": "Europe/Prague",
+        "verification": "verified"
+      },
+      "applies_when": "always",
+      "verification": "verified"
+    },
+    {
+      "id": "protected-account-establishment",
+      "owner": "account",
+      "source_ids": [
+        "osr",
+        "protected-account"
+      ],
+      "provision": "o.s.r. s.304c(1)",
+      "expected": "A protected account is established within 5 working days of the debtor's request, measured on the Czech working-day calendar.",
+      "obligations": [
+        "cz-protected-account"
+      ],
+      "controls": [
+        "protected-funds"
+      ],
+      "deadline": {
+        "rule": "working-days-after",
+        "amount": 5,
+        "anchor": "protected-account-request",
+        "calendar": "CZ-STATUTORY",
+        "zone": "Europe/Prague",
+        "verification": "verified"
+      },
+      "applies_when": "always",
+      "verification": "verified"
+    },
+    {
+      "id": "one-protected-account-per-debtor",
+      "owner": "account",
+      "source_ids": [
+        "osr"
+      ],
+      "provision": "o.s.r. s.304e(1)",
+      "expected": "A debtor holds at most one protected account; a second request is refused regardless of which account is attached.",
+      "obligations": [
+        "cz-protected-account"
+      ],
+      "controls": [
+        "protected-funds"
+      ],
+      "deadline": null,
+      "applies_when": "always",
+      "verification": "verified"
+    },
+    {
+      "id": "spouse-community-property-account",
+      "owner": "legal-process",
+      "source_ids": [
+        "osr"
+      ],
+      "provision": "o.s.r. s.262a(4), s.304b(4), s.306",
+      "expected": "An order against a spouse's account for community-property debt applies the spouse-specific half-balance protection and is not treated as the account holder's own debt.",
+      "obligations": [
+        "cz-account-attachment-order"
+      ],
+      "controls": [
+        "protected-funds"
+      ],
+      "deadline": null,
+      "applies_when": "always",
+      "verification": "unverified"
+    },
+    {
+      "id": "tax-enforcement",
+      "owner": "legal-process",
+      "source_ids": [
+        "tax-code"
+      ],
+      "provision": "Act 280/2009 s.57, s.191-193",
+      "expected": "Tax administrator account orders and cooperation requests follow the tax-code regime, not the civil-procedure defaults.",
+      "obligations": [
+        "cz-tax-enforcement-account"
+      ],
+      "controls": [
+        "legal-order-enforcement"
+      ],
+      "deadline": null,
+      "applies_when": "always",
+      "verification": "unverified"
+    },
+    {
+      "id": "bank-secrecy-requesters",
+      "owner": "legal-process",
+      "source_ids": [
+        "banking-act"
+      ],
+      "provision": "Act 21/1992 s.38(3)",
+      "expected": "Disclosure without client consent is allowed only to a requester on the machine-readable authorised_requesters list for the stated purpose.",
+      "obligations": [
+        "court-executor-requests"
+      ],
+      "controls": [
+        "legal-disclosure-scope"
+      ],
+      "deadline": null,
+      "applies_when": "always",
+      "verification": "unverified"
+    },
+    {
+      "id": "criminal-procedure-requests",
+      "owner": "legal-process",
+      "source_ids": [
+        "criminal-procedure"
+      ],
+      "provision": "Act 141/1961 s.8",
+      "expected": "Criminal-procedure requests are answered within the set term and the client is not notified where the request forbids it.",
+      "obligations": [
+        "court-executor-requests"
+      ],
+      "controls": [
+        "legal-disclosure-scope"
+      ],
+      "deadline": null,
+      "applies_when": "always",
+      "verification": "unverified"
+    },
+    {
+      "id": "aml-tipping-off-and-retention",
+      "owner": "legal-process",
+      "source_ids": [
+        "aml-act"
+      ],
+      "provision": "Act 253/2008 s.38 (confidentiality), s.16 (record retention) - section numbers unverified",
+      "expected": "AML-related requests are never disclosed to the client and their records are retained for ten years.",
+      "obligations": [
+        "fau-suspicious-transaction",
+        "fau-information-request"
+      ],
+      "controls": [
+        "legal-disclosure-scope"
+      ],
+      "deadline": null,
+      "applies_when": "always",
+      "verification": "unverified"
+    },
+    {
+      "id": "isds-delivery-fiction-and-deletion",
+      "owner": "legal-process",
+      "source_ids": [
+        "isds-act"
+      ],
+      "provision": "Act 300/2008 s.17",
+      "expected": "An unopened data-box message is deemed delivered after 10 days and the bank archives it before the 90-day deletion.",
+      "obligations": [
+        "court-executor-requests"
+      ],
+      "controls": [
+        "legal-order-enforcement"
+      ],
+      "deadline": {
+        "rule": "calendar-days-after",
+        "amount": 10,
+        "anchor": "data-box-message-dispatch",
+        "calendar": null,
+        "zone": "Europe/Prague",
+        "verification": "unverified"
+      },
+      "applies_when": "always",
+      "verification": "unverified"
+    },
+    {
+      "id": "exchange-not-statutory-channel",
+      "owner": "legal-process",
+      "source_ids": [
+        "isds-act",
+        "bank-exchange"
+      ],
+      "provision": "Act 300/2008 s.17",
+      "expected": "The executor-chamber data exchange is not a statutory delivery channel and never replaces data-box delivery as the service event.",
+      "obligations": [
+        "court-executor-requests"
+      ],
+      "controls": [
+        "legal-order-enforcement"
+      ],
+      "deadline": null,
+      "applies_when": "always",
+      "verification": "unverified"
+    }
+  ]
+}
