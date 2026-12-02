@@ -200,7 +200,7 @@ class McpCustomerChaosIT {
      * down or hanging; once Keycloak is back the rotated key verifies again.
      */
     @Test
-    @Timeout(value = 120, unit = TimeUnit.SECONDS)
+    @Timeout(value = 180, unit = TimeUnit.SECONDS)
     fun `Keycloak unreachable - cached key still verifies, an unseen key is refused 401, rotation recovers`() {
         ChaosJwks.publish(ChaosJwks.CURRENT)
         assertAdmitted(call(LIST, kid = ChaosJwks.CURRENT))
@@ -223,8 +223,10 @@ class McpCustomerChaosIT {
         // A forged token signed by a key NO JWKS ever published is refused however reachable Keycloak is.
         assertTenantRefused(call(LIST, kid = "chaos-forged"))
 
+        // Recovery is bounded by the forced-JWK-refresh interval (30 s in application.yaml): the failed
+        // refreshes above started that throttle, so the rotated key may wait at most one interval.
         ChaosJwks.publish(ChaosJwks.CURRENT, ChaosJwks.ROTATED)
-        assertRecovers { call(LIST, kid = ChaosJwks.ROTATED) }
+        assertRecovers(JWKS_RECOVERY) { call(LIST, kid = ChaosJwks.ROTATED) }
     }
 
     // ------------------------------------------------------------- downstream latency ---------------
@@ -299,8 +301,8 @@ class McpCustomerChaosIT {
         assertThat(r.body().asString()).doesNotContain("result")
     }
 
-    private fun assertRecovers(attempt: () -> ExtractableResponse<Response>) {
-        val deadline = System.nanoTime() + RECOVERY.toNanos()
+    private fun assertRecovers(within: Duration = RECOVERY, attempt: () -> ExtractableResponse<Response>) {
+        val deadline = System.nanoTime() + within.toNanos()
         var last = attempt()
         while (last.statusCode() != 200 && System.nanoTime() < deadline) {
             Thread.sleep(POLL_MS)
@@ -345,5 +347,8 @@ class McpCustomerChaosIT {
         const val POLL_MS = 250L
         const val RSA_BITS = 2048
         val RECOVERY: Duration = Duration.ofSeconds(20)
+
+        /** application.yaml's forced-jwk-refresh-interval (30 s) plus margin; the old 10-minute default fails it. */
+        val JWKS_RECOVERY: Duration = Duration.ofSeconds(45)
     }
 }

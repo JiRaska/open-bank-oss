@@ -584,6 +584,12 @@ markers. Entries recorded before this section adopted fragments follow the block
 
 <!-- changelog-fragments:begin (generated from openbank-mcp-service.d/ — do not edit between markers) -->
 
+- **2026-12-02 - OIDC forced JWKS refresh bounded to 30 s; Valkey `CONNECTION_CLOSED` answers 503 (#16617 chaos layer).** `McpCustomerChaosIT` found two defects.
+  1. With Quarkus's default `token.forced-jwk-refresh-interval` (10 minutes), a Keycloak outage that spanned a key rotation refused every token signed by the new key for up to 10 minutes. The interval is now 30 s on all three tenants.
+     - Spoofing/DoS trade-off: an unknown or forged `kid` still forces at most one JWKS fetch per tenant every 30 s. Forged kids cannot amplify load on Keycloak, and they are never accepted, because their signatures cannot be verified against any published key.
+  2. A connection Valkey dropped mid-command escaped `ValkeyCommands` as a 500, because Vert.x's `ErrorType` is a `Throwable`, not an `Exception`. It now answers the store-unavailable 503.
+     - The request was never admitted either way, so this was not a fail-open, but the status contract was wrong and the error body named an internal type.
+
 <!-- changelog-fragments:end -->
 
 - **2026-11-22 (#16590 follow-up, #17099)** — Staff-root `Authorization` parsing is an ALLOWLIST.

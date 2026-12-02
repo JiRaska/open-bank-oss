@@ -74,13 +74,22 @@ each dependency it calls. The Keycloak stand-in serves the customers realm's key
 | Valkey down, hosted-OAuth client assertion | not authenticated |
 | Keycloak down or hanging, token signed by a key the tenant has never seen | 401 at the OIDC tenant |
 | Keycloak down, token signed by a key the tenant already cached | still verified (the cached key is used, the signature is still checked) |
-| Keycloak back with a rotated key | the rotated key verifies |
+| Keycloak back with a rotated key | the rotated key verifies within one forced-refresh interval (30 s) |
 | balance-service slower than its read timeout | transport error within 5 s, never treated as a refused customer token |
 
 A connection Valkey drops mid-command (Vert.x `CONNECTION_CLOSED`, which is a `Throwable` but not an
 `Exception`) is a 503 like any other store failure. Before the chaos layer found it, the request escaped
 as a 500. It was still refused, but with the wrong status, and the error body named the client's
 internal type.
+
+## OIDC forced JWKS refresh
+
+`token.forced-jwk-refresh-interval` is 30 s on the staff, customers and customers-hosted tenants. A token
+signed by a key the tenant has not cached forces one JWKS fetch. Quarkus then refuses another forced fetch
+for the interval, even after a failed fetch. With the 10-minute default, a Keycloak outage that spanned a
+key rotation refused every token signed by the new key for up to 10 minutes afterwards. At 30 s the load
+stays bounded: at most one JWKS request per tenant every 30 s, however many unknown or forged `kid` values
+arrive.
 
 None of the customer read clients has a circuit breaker. During a downstream outage every call waits for
 the full read timeout.
