@@ -71,8 +71,11 @@ spec:
                   optional: true
             - name: MCP_HOSTED_OAUTH_SITE_FILE
               value: /mnt/mcp-hosted-oauth-site/site.json
-            - name: QUARKUS_CONFIG_LOCATIONS
-              value: /mnt/mcp-read-tls-config/runtime.properties
+            # TEMPORARY pause, tracked by #17766 (deadline 2026-12-15): keep audit delivery off until
+            # the #17717 schema and relay are on every pod. Dispatch=false is the silent path (rows
+            # written, nothing sent), so remove this entry in the PR that closes #17766.
+            - name: OPENBANK_OUTBOX_DISPATCH_ENABLED
+              value: "false"
             - name: MCP_BOUND_TLS_CONFIGURATION
               value: mcp-bound-read
             - name: MCP_READ_NONCE_KEY
@@ -150,6 +153,9 @@ spec:
               value: "true"
             - name: MCP_CUSTOMER_ALLOWLIST
               value: /mnt/mcp-customer-allowlist/allowlist.yaml
+            # Only enabled, registered short IDs may label metrics. URL-valued IDs stay in the unlisted bucket.
+            - name: MCP_CUSTOMER_CLIENT_ALLOWLIST
+              value: mcp-bank-hosted-chatgpt,mcp-bank-hosted-claude
             - name: MCP_CUSTOMER_SHARED_STORE
               value: valkey
             # Reuse the exchange client registered in the existing customer realm.
@@ -292,6 +298,9 @@ spec:
             - name: mcp-read-tls-config
               mountPath: /mnt/mcp-read-tls-config
               readOnly: true
+            - name: mcp-default-config
+              mountPath: /app/config
+              readOnly: true
             - name: tmp
               mountPath: /tmp
             - name: internal-tls
@@ -407,6 +416,15 @@ spec:
         - name: mcp-read-tls-config
           configMap:
             name: mcp-bound-read-tls
+        # Quarkus reads $PWD/config/application.properties at startup; Dockerfile.deploy sets
+        # WORKDIR /app and runs `java -jar /app/quarkus-run.jar`, so the directory is /app/config. The optional private-discovery overlays
+        # retain their original mount for the same TLS settings.
+        - name: mcp-default-config
+          configMap:
+            name: mcp-bound-read-tls
+            items:
+              - key: runtime.properties
+                path: application.properties
         - name: tmp
           emptyDir: {}
         - name: internal-tls

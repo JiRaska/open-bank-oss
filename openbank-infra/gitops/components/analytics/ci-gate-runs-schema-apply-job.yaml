@@ -8,7 +8,8 @@
 # are synced, so the DDL runs against a service that is actually there. `CREATE DATABASE/TABLE IF
 # NOT EXISTS` and `CREATE OR REPLACE VIEW` are idempotent, so this is safe to re-run on every sync
 # where either schema ConfigMap (or anything else in this directory) changes, which is what
-# BeforeHookCreation causes to happen.
+# BeforeHookCreation causes to happen. The live replay skips historical view definitions
+# that V9 replaces with synthetic-event exclusion.
 #
 # The generated replay plan applies non-view prerequisites before each final authoritative view,
 # dependency-ordered, one statement per mounted file. Historical migrations remain immutable;
