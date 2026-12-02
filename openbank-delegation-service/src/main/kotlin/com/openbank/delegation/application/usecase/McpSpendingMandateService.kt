@@ -4,6 +4,7 @@
 
 package com.openbank.delegation.application.usecase
 
+import com.openbank.delegation.application.port.out.BusinessSigningRepository
 import com.openbank.delegation.application.port.out.DelegationRepository
 import com.openbank.delegation.application.port.out.McpSpendingMandateRepository
 import com.openbank.delegation.application.port.out.ScaChallengeClient
@@ -12,6 +13,7 @@ import com.openbank.delegation.domain.model.DelegationCapability
 import com.openbank.delegation.domain.model.DelegationGrant
 import com.openbank.delegation.domain.model.DelegationGranteeType
 import com.openbank.delegation.domain.model.MANDATE_SCA_REFERENCE_PREFIX
+import com.openbank.delegation.domain.model.MandatePayeePolicy
 import com.openbank.delegation.domain.model.MandateWideningRequiresScaException
 import com.openbank.delegation.domain.model.McpSpendingMandate
 import com.openbank.delegation.domain.model.canonicalSha256
@@ -29,7 +31,7 @@ data class McpSpendingMandateSpec(
     val maxPerPayment: java.math.BigDecimal?,
     val maxPerPeriod: java.math.BigDecimal?,
     val period: Duration?,
-    val payeePolicy: com.openbank.delegation.domain.model.MandatePayeePolicy,
+    val payeePolicy: MandatePayeePolicy,
     val listedPayeeIbans: Set<String>,
     val expiresAt: OffsetDateTime?,
 )
@@ -47,11 +49,16 @@ class McpSpendingMandateService(
     private val grants: DelegationRepository,
     private val mandates: McpSpendingMandateRepository,
     private val sca: ScaChallengeClient,
+    private val trustedPayees: BusinessSigningRepository,
     private val clock: Clock,
 ) {
     @Inject
-    constructor(grants: DelegationRepository, mandates: McpSpendingMandateRepository, sca: ScaChallengeClient) :
-        this(grants, mandates, sca, Clock.systemUTC())
+    constructor(
+        grants: DelegationRepository,
+        mandates: McpSpendingMandateRepository,
+        sca: ScaChallengeClient,
+        trustedPayees: BusinessSigningRepository,
+    ) : this(grants, mandates, sca, trustedPayees, Clock.systemUTC())
 
     suspend fun get(partyId: UUID, grantId: UUID): McpSpendingMandate? {
         ownedGrant(partyId, grantId)
@@ -82,7 +89,7 @@ class McpSpendingMandateService(
             revision = current?.revision ?: 0,
         )
         // No mandate yet means "no customer restriction": any first mandate narrows it.
-        val widened = current != null && current.requiresScaToBecome(next)
+        val widened = current != null && current.requiresScaToBecome(next, trustedFor(partyId, current, next))
         if (widened) consumeSca(partyId, scaChallengeId, MANDATE_SCA_REFERENCE_PREFIX + next.canonicalSha256())
         return requireNotNull(
             mandates.write(current?.revision, grantId, next) { stored -> event(grant, stored, widened) },
@@ -95,6 +102,26 @@ class McpSpendingMandateService(
         val current = mandates.find(grantId) ?: return
         consumeSca(partyId, scaChallengeId, "${MANDATE_SCA_REFERENCE_PREFIX}remove:$grantId")
         mandates.write(current.revision, grantId, null) { event(grant, null, widened = true) }
+    }
+
+    /**
+     * The party's ACTIVE trusted payees, read only for KNOWN -> LISTED (the one transition that
+     * needs them). A failed read returns null, which the domain rule turns into "SCA required".
+     */
+    @Suppress("TooGenericExceptionCaught") // any lookup failure must fail SAFE (require SCA), never open
+    private suspend fun trustedFor(partyId: UUID, current: McpSpendingMandate, next: McpSpendingMandate): Set<String>? {
+        if (current.payeePolicy != MandatePayeePolicy.KNOWN_PAYEES ||
+            next.payeePolicy != MandatePayeePolicy.LISTED_PAYEES
+        ) {
+            return null
+        }
+        return try {
+            trustedPayees.listActivePayees(partyId).mapTo(HashSet()) { it.iban }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            null
+        }
     }
 
     private suspend fun consumeSca(partyId: UUID, challengeId: UUID?, reference: String) {

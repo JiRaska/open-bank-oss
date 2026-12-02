@@ -84,41 +84,53 @@ class McpSpendingMandateTest {
     @Test
     fun `only a change that is the same or stricter on every dimension is SCA-free`() {
         val base = mandate(policy = MandatePayeePolicy.LISTED_PAYEES, listed = setOf(payee, other))
-        assertThat(base.requiresScaToBecome(base)).isFalse()
-        assertThat(base.requiresScaToBecome(base.copy(maxPerPayment = BigDecimal("1000.00")))).isFalse()
-        assertThat(base.requiresScaToBecome(base.copy(maxPerPeriod = BigDecimal("4000.00")))).isFalse()
-        assertThat(base.requiresScaToBecome(base.copy(expiresAt = now.plusDays(1)))).isFalse()
-        assertThat(base.requiresScaToBecome(base.copy(listedPayeeIbans = setOf(payee)))).isFalse()
-        assertThat(base.requiresScaToBecome(base.copy(maxPerPayment = BigDecimal("2000.01")))).isTrue()
-        assertThat(base.requiresScaToBecome(base.copy(expiresAt = now.plusDays(31)))).isTrue()
+        assertThat(base.needsSca(base)).isFalse()
+        assertThat(base.needsSca(base.copy(maxPerPayment = BigDecimal("1000.00")))).isFalse()
+        assertThat(base.needsSca(base.copy(maxPerPeriod = BigDecimal("4000.00")))).isFalse()
+        assertThat(base.needsSca(base.copy(expiresAt = now.plusDays(1)))).isFalse()
+        assertThat(base.needsSca(base.copy(listedPayeeIbans = setOf(payee)))).isFalse()
+        assertThat(base.needsSca(base.copy(maxPerPayment = BigDecimal("2000.01")))).isTrue()
+        assertThat(base.needsSca(base.copy(expiresAt = now.plusDays(31)))).isTrue()
         assertThat(
-            base.requiresScaToBecome(base.copy(payeePolicy = MandatePayeePolicy.KNOWN_PAYEES, listedPayeeIbans = emptySet())),
+            base.needsSca(base.copy(payeePolicy = MandatePayeePolicy.KNOWN_PAYEES, listedPayeeIbans = emptySet())),
         ).isTrue()
         val listed = mandate(policy = MandatePayeePolicy.LISTED_PAYEES, listed = setOf(payee))
-        assertThat(listed.requiresScaToBecome(listed.copy(listedPayeeIbans = setOf(other)))).isTrue()
+        assertThat(listed.needsSca(listed.copy(listedPayeeIbans = setOf(other)))).isTrue()
+    }
+
+    @Test
+    fun `payee rules are sets - KNOWN to LISTED is SCA-free only for currently trusted payees`() {
         val known = mandate(policy = MandatePayeePolicy.KNOWN_PAYEES)
-        assertThat(known.requiresScaToBecome(known.copy(payeePolicy = MandatePayeePolicy.LISTED_PAYEES, listedPayeeIbans = setOf(other)))).isFalse()
+        val toListed = known.copy(payeePolicy = MandatePayeePolicy.LISTED_PAYEES, listedPayeeIbans = setOf(other))
+        assertThat(known.requiresScaToBecome(toListed, setOf("cz69 0710 1781 2400 0000 4159"))).isFalse()
+        assertThat(known.requiresScaToBecome(toListed, setOf(payee))).isTrue()
+        assertThat(known.requiresScaToBecome(toListed, null)).`as`("lookup failed: fail safe").isTrue()
+        val listed = mandate(policy = MandatePayeePolicy.LISTED_PAYEES, listed = setOf(payee))
+        val toKnown = listed.copy(payeePolicy = MandatePayeePolicy.KNOWN_PAYEES, listedPayeeIbans = emptySet())
+        assertThat(listed.requiresScaToBecome(toKnown, setOf(payee))).isTrue()
+        val any = mandate()
+        assertThat(any.requiresScaToBecome(toKnown.copy(maxPerPayment = any.maxPerPayment), null)).isFalse()
     }
 
     @Test
     fun `any period change needs SCA - the same total over a shorter window is more spend per day`() {
         val week = mandate()
-        assertThat(week.requiresScaToBecome(week.copy(period = Duration.ofDays(1)))).isTrue()
-        assertThat(week.requiresScaToBecome(week.copy(period = Duration.ofDays(14)))).isTrue()
+        assertThat(week.needsSca(week.copy(period = Duration.ofDays(1)))).isTrue()
+        assertThat(week.needsSca(week.copy(period = Duration.ofDays(14)))).isTrue()
     }
 
     @Test
     fun `null limits are unlimited - value to null widens, null to value narrows`() {
         val limited = mandate()
         val unlimited = mandate(perPayment = null, perPeriod = null, expiresAt = null)
-        assertThat(limited.requiresScaToBecome(limited.copy(maxPerPayment = null))).isTrue()
-        assertThat(limited.requiresScaToBecome(limited.copy(maxPerPeriod = null, period = null))).isTrue()
-        assertThat(limited.requiresScaToBecome(limited.copy(expiresAt = null))).isTrue()
-        assertThat(unlimited.requiresScaToBecome(unlimited.copy(maxPerPayment = BigDecimal("10.00")))).isFalse()
-        assertThat(unlimited.requiresScaToBecome(unlimited.copy(expiresAt = now))).isFalse()
+        assertThat(limited.needsSca(limited.copy(maxPerPayment = null))).isTrue()
+        assertThat(limited.needsSca(limited.copy(maxPerPeriod = null, period = null))).isTrue()
+        assertThat(limited.needsSca(limited.copy(expiresAt = null))).isTrue()
+        assertThat(unlimited.needsSca(unlimited.copy(maxPerPayment = BigDecimal("10.00")))).isFalse()
+        assertThat(unlimited.needsSca(unlimited.copy(expiresAt = now))).isFalse()
         // Adding a period total also introduces a period: a window change, so SCA. Fail-safe, not minimal.
         assertThat(
-            unlimited.requiresScaToBecome(unlimited.copy(maxPerPeriod = BigDecimal("10.00"), period = Duration.ofDays(7))),
+            unlimited.needsSca(unlimited.copy(maxPerPeriod = BigDecimal("10.00"), period = Duration.ofDays(7))),
         ).isTrue()
     }
 
@@ -128,6 +140,8 @@ class McpSpendingMandateTest {
             .filterNot { java.lang.reflect.Modifier.isStatic(it.modifiers) }.map { it.name }.toSet()
         assertThat(params).isEqualTo(McpSpendingMandate.NARROWING_DIMENSIONS)
     }
+
+    private fun McpSpendingMandate.needsSca(next: McpSpendingMandate) = requiresScaToBecome(next, emptySet())
 
     @Test
     fun `the widening hash changes with every component`() {

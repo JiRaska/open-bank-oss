@@ -8,16 +8,20 @@ import com.openbank.libs.domain.account.Iban
 import java.math.BigDecimal
 import java.time.Duration
 import java.time.OffsetDateTime
+import java.util.Locale
 import java.util.UUID
 
-/** ADR-0400 D1 — payee restriction, ordered from narrowest to widest. */
-enum class MandatePayeePolicy(val breadth: Int) {
+/**
+ * ADR-0400 D1 — which payees a mandate allows. These are SETS, not an order: KNOWN is dynamic and
+ * may contain payees a LISTED set does not, and the reverse. See [McpSpendingMandate.isPointwiseNarrowedBy].
+ */
+enum class MandatePayeePolicy {
     /** Only [McpSpendingMandate.listedPayeeIbans]. */
-    LISTED_PAYEES(0),
+    LISTED_PAYEES,
 
     /** The party's ACTIVE trusted payees (ADR-0312 store), read at decision time. */
-    KNOWN_PAYEES(1),
-    ANY_PAYEE(2),
+    KNOWN_PAYEES,
+    ANY_PAYEE,
 }
 
 /** ADR-0400 D3 — the closed refusal vocabulary. Never carries amounts, totals or payees. */
@@ -93,11 +97,11 @@ data class McpSpendingMandate(
     /** An own-account transfer (null payee) is always to the customer's own account. */
     private fun payeeAllowed(creditorIban: String?, known: () -> Set<String>): Boolean {
         if (creditorIban == null) return true
-        val iban = Iban.normalize(creditorIban)
+        val iban = normalizeMandateIban(creditorIban)
         return when (payeePolicy) {
             MandatePayeePolicy.ANY_PAYEE -> true
-            MandatePayeePolicy.LISTED_PAYEES -> iban in listedPayeeIbans
-            MandatePayeePolicy.KNOWN_PAYEES -> iban in known()
+            MandatePayeePolicy.LISTED_PAYEES -> listedPayeeIbans.any { normalizeMandateIban(it) == iban }
+            MandatePayeePolicy.KNOWN_PAYEES -> known().any { normalizeMandateIban(it) == iban }
         }
     }
 
@@ -114,24 +118,47 @@ data class McpSpendingMandate(
      * value -> null widens, null -> value narrows. The test pins [NARROWING_DIMENSIONS] to the
      * constructor, so a field added later is refused here until someone writes its rule.
      */
-    fun requiresScaToBecome(next: McpSpendingMandate): Boolean = !isPointwiseNarrowedBy(next)
+    fun requiresScaToBecome(next: McpSpendingMandate, trustedPayeeIbans: Set<String>?): Boolean =
+        !isPointwiseNarrowedBy(next, trustedPayeeIbans)
 
-    /** True only when [next] is the same or stricter on every dimension listed in [NARROWING_DIMENSIONS]. */
-    fun isPointwiseNarrowedBy(next: McpSpendingMandate): Boolean =
+    /**
+     * True only when [next] is the same or stricter on every dimension in [NARROWING_DIMENSIONS].
+     * [trustedPayeeIbans] is the party's ACTIVE trusted payees read at edit time, or null when that
+     * lookup failed — which can only ever cost an SCA, never save one.
+     */
+    fun isPointwiseNarrowedBy(next: McpSpendingMandate, trustedPayeeIbans: Set<String>?): Boolean =
         next.grantId == grantId &&
             next.currency == currency &&
             notAbove(next.maxPerPayment, maxPerPayment) &&
             notAbove(next.maxPerPeriod, maxPerPeriod) &&
             next.period == period &&
             notLater(next.expiresAt, expiresAt) &&
-            payeeNotWider(next)
+            payeeSetShrinks(next, trustedPayeeIbans)
 
-    /** Total order ANY_PAYEE > KNOWN_PAYEES > LISTED_PAYEES; LISTED narrows only to a subset. */
-    private fun payeeNotWider(next: McpSpendingMandate): Boolean = when {
-        next.payeePolicy.breadth > payeePolicy.breadth -> false
-        next.payeePolicy == MandatePayeePolicy.LISTED_PAYEES && payeePolicy == MandatePayeePolicy.LISTED_PAYEES ->
-            listedPayeeIbans.containsAll(next.listedPayeeIbans)
-        else -> true
+    /**
+     * SET semantics, not an order: the allowed payees of ANY are everything, of KNOWN the party's
+     * active trusted payees (which change over time), of LISTED the list. SCA-free only where the
+     * new set is PROVABLY inside the old one:
+     *  - from ANY: anything;
+     *  - KNOWN -> KNOWN;
+     *  - KNOWN -> LISTED only if every listed IBAN is currently a trusted payee (needs the lookup);
+     *  - LISTED -> LISTED only as a subset;
+     *  - LISTED -> KNOWN never (the trusted set may hold payees outside the list), nor -> ANY.
+     */
+    private fun payeeSetShrinks(next: McpSpendingMandate, trusted: Set<String>?): Boolean {
+        val nextListed = next.listedPayeeIbans.mapTo(HashSet(), ::normalizeMandateIban)
+        return when (payeePolicy) {
+            MandatePayeePolicy.ANY_PAYEE -> true
+            MandatePayeePolicy.KNOWN_PAYEES -> when (next.payeePolicy) {
+                MandatePayeePolicy.KNOWN_PAYEES -> true
+                MandatePayeePolicy.LISTED_PAYEES ->
+                    trusted != null && trusted.mapTo(HashSet(), ::normalizeMandateIban).containsAll(nextListed)
+                MandatePayeePolicy.ANY_PAYEE -> false
+            }
+            MandatePayeePolicy.LISTED_PAYEES ->
+                next.payeePolicy == MandatePayeePolicy.LISTED_PAYEES &&
+                    listedPayeeIbans.mapTo(HashSet(), ::normalizeMandateIban).containsAll(nextListed)
+        }
     }
 
     companion object {
@@ -190,3 +217,6 @@ fun McpSpendingMandate.canonicalSha256(): String {
 }
 
 const val MANDATE_SCA_REFERENCE_PREFIX = "mcp-mandate:"
+
+/** Uppercase, no whitespace — applied to BOTH sides of every payee comparison. Never throws. */
+internal fun normalizeMandateIban(raw: String): String = raw.filterNot(Char::isWhitespace).uppercase(Locale.ROOT)
