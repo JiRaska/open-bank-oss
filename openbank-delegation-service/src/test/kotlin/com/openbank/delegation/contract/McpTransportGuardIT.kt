@@ -4,6 +4,10 @@
 
 package com.openbank.delegation.contract
 
+import com.openbank.delegation.contract.McpClientGrantProviderFixture.Companion.CLIENT
+import com.openbank.delegation.contract.McpClientGrantProviderFixture.Companion.GRANT
+import com.openbank.delegation.contract.McpClientGrantProviderFixture.Companion.JKT
+import com.openbank.delegation.contract.McpClientGrantProviderFixture.Companion.PARTY
 import com.openbank.delegation.integration.SpendReservationOutboxWriteIT
 import com.openbank.delegation.it.PostgresTestResource
 import io.micrometer.core.instrument.MeterRegistry
@@ -19,10 +23,6 @@ import io.restassured.RestAssured.given
 import io.restassured.config.SSLConfig
 import io.restassured.http.ContentType
 import io.restassured.specification.RequestSpecification
-import com.openbank.delegation.contract.McpClientGrantProviderFixture.Companion.CLIENT
-import com.openbank.delegation.contract.McpClientGrantProviderFixture.Companion.GRANT
-import com.openbank.delegation.contract.McpClientGrantProviderFixture.Companion.JKT
-import com.openbank.delegation.contract.McpClientGrantProviderFixture.Companion.PARTY
 import jakarta.inject.Inject
 import org.assertj.core.api.Assertions.assertThat
 import org.eclipse.microprofile.config.inject.ConfigProperty
@@ -49,7 +49,8 @@ class McpTransportGuardIT {
 
     /** The resolver double plus a TLS listener (client auth REQUEST) and enforcement on. */
     class EnforcedTransport : QuarkusTestProfile {
-        override fun getEnabledAlternatives(): Set<Class<*>> = setOf(McpClientGrantProviderFixture.FakeResolver::class.java)
+        override fun getEnabledAlternatives(): Set<Class<*>> =
+            setOf(McpClientGrantProviderFixture.FakeResolver::class.java)
 
         override fun testResources(): List<QuarkusTestProfile.TestResourceEntry> =
             listOf(QuarkusTestProfile.TestResourceEntry(Material::class.java))
@@ -100,9 +101,8 @@ class McpTransportGuardIT {
     @ConfigProperty(name = "quarkus.http.test-port", defaultValue = "8081")
     lateinit var plainPort: String
 
-    private fun refused(reason: String): Double =
-        meters.get("openbank.delegation.mcp.transport.refused")
-            .tags("reason", reason, "decision", "refused").counter().count()
+    private fun refused(reason: String): Double = meters.get("openbank.delegation.mcp.transport.refused")
+        .tags("reason", reason, "decision", "refused").counter().count()
 
     private fun tls(cert: String?): RequestSpecification {
         val dir = Path.of(System.getProperty(DIR))

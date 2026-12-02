@@ -69,8 +69,9 @@ class McpTransportReportModeIT {
     @ConfigProperty(name = "quarkus.http.test-port", defaultValue = "8081")
     lateinit var plainPort: String
 
-    private fun count(reason: String, decision: String): Double = meters.get("openbank.delegation.mcp.transport.refused")
-        .tags("reason", reason, "decision", decision).counter().count()
+    private fun count(reason: String, decision: String): Double =
+        meters.get("openbank.delegation.mcp.transport.refused")
+            .tags("reason", reason, "decision", decision).counter().count()
 
     private fun tls(cert: String?): RequestSpecification {
         val dir = Path.of(System.getProperty(McpTransportGuardIT.DIR))
