@@ -100,8 +100,7 @@ internal data class AccountBookingContext(
     val bookingBookId: UUID,
     val operatingMode: BookingOperatingMode,
     val establishmentId: UUID?,
-) {
-}
+)
 
 internal fun parseAccountBookingContext(node: JsonNode): AccountBookingContext {
     val version = node.path("schemaVersion")
