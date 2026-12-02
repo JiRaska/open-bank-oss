@@ -419,6 +419,209 @@ export const REPORT_REGISTRY: readonly ReportEntry[] = [
       GROUP BY day, step, action, kyc_method
       ORDER BY day DESC, sessions DESC`,
   },
+  // ── Customer MCP channel history (ADR-0384 D3/D4, #16605) ──────────────────────────────────
+  // The admin Customer MCP page reads these. Every view except the abuse table aggregates across
+  // parties and carries no party reference; synthetic traffic (ADR-0252) is excluded in the view.
+  {
+    id: 'mcp-channel-daily',
+    titleCs: 'MCP kanál: denní aktivita',
+    titleEn: 'MCP channel: daily activity',
+    descriptionCs: 'Volání nástrojů podle dne, klienta a nástroje: počet, zamítnutí, chyby, p95 latence.',
+    descriptionEn: 'Tool calls per day, client and tool: calls, denials, errors, distinct parties, p95 latency.',
+    permission: 'delegations:view',
+    params: [FROM, TO],
+    columns: [
+      { key: 'day', labelCs: 'Den', labelEn: 'Day', format: 'text' },
+      { key: 'client_id', labelCs: 'Klient', labelEn: 'Client', format: 'text' },
+      { key: 'tool', labelCs: 'Nástroj', labelEn: 'Tool', format: 'text' },
+      { key: 'calls', labelCs: 'Volání', labelEn: 'Calls', format: 'number' },
+      { key: 'denied', labelCs: 'Zamítnuto', labelEn: 'Denied', format: 'number' },
+      { key: 'errors', labelCs: 'Chyby', labelEn: 'Errors', format: 'number' },
+      { key: 'active_parties', labelCs: 'Aktivních klientů banky', labelEn: 'Active parties', format: 'number' },
+      { key: 'p95_latency_ms', labelCs: 'p95 latence (ms)', labelEn: 'p95 latency (ms)', format: 'number' },
+    ],
+    sql: (p) => `
+      SELECT day, client_id, tool, calls, denied, errors, active_parties, p95_latency_ms
+      FROM ${DB}.gold_mcp_channel_daily
+      WHERE ${dayRange(p)}
+      ORDER BY day DESC, calls DESC
+      LIMIT 1000`,
+  },
+  {
+    id: 'mcp-reject-mix',
+    titleCs: 'MCP kanál: skladba zamítnutí',
+    titleEn: 'MCP channel: deny and throttle mix',
+    descriptionCs: 'Zamítnutá volání podle vrstvy a důvodu (DPoP, token, throttling, politika…).',
+    descriptionEn: 'Rejected calls by layer and reason (DPoP, token, throttle, policy…).',
+    permission: 'delegations:view',
+    params: [FROM, TO],
+    columns: [
+      { key: 'day', labelCs: 'Den', labelEn: 'Day', format: 'text' },
+      { key: 'client_id', labelCs: 'Klient', labelEn: 'Client', format: 'text' },
+      { key: 'reject_layer', labelCs: 'Vrstva', labelEn: 'Layer', format: 'text' },
+      { key: 'reject_reason', labelCs: 'Důvod', labelEn: 'Reason', format: 'text' },
+      { key: 'rejects', labelCs: 'Zamítnutí', labelEn: 'Rejects', format: 'number' },
+    ],
+    sql: (p) => `
+      SELECT day, client_id, reject_layer, reject_reason, rejects
+      FROM ${DB}.gold_mcp_reject_mix_daily
+      WHERE ${dayRange(p)}
+      ORDER BY day DESC, rejects DESC
+      LIMIT 1000`,
+  },
+  {
+    id: 'mcp-client-scorecard',
+    titleCs: 'MCP kanál: scorecard klientů',
+    titleEn: 'MCP channel: client scorecard',
+    descriptionCs: 'Denně za klienta: volání, zamítnutí, nová a ukončená propojení, návrhy plateb.',
+    descriptionEn: 'Per client and day: calls, rejects, connections opened/ended, payment proposals.',
+    permission: 'delegations:view',
+    params: [FROM, TO],
+    columns: [
+      { key: 'day', labelCs: 'Den', labelEn: 'Day', format: 'text' },
+      { key: 'client_id', labelCs: 'Klient', labelEn: 'Client', format: 'text' },
+      { key: 'calls', labelCs: 'Volání', labelEn: 'Calls', format: 'number' },
+      { key: 'rejects', labelCs: 'Zamítnutí', labelEn: 'Rejects', format: 'number' },
+      { key: 'grants_activated', labelCs: 'Nová propojení', labelEn: 'Connections opened', format: 'number' },
+      { key: 'grants_ended', labelCs: 'Ukončená propojení', labelEn: 'Connections ended', format: 'number' },
+      { key: 'proposals_created', labelCs: 'Návrhy', labelEn: 'Proposals', format: 'number' },
+      { key: 'proposals_approved', labelCs: 'Schválené', labelEn: 'Approved', format: 'number' },
+      { key: 'proposals_rejected', labelCs: 'Odmítnuté', labelEn: 'Rejected', format: 'number' },
+    ],
+    sql: (p) => `
+      SELECT day, client_id, calls, rejects, grants_activated, grants_ended,
+             proposals_created, proposals_approved, proposals_rejected
+      FROM ${DB}.gold_mcp_client_scorecard
+      WHERE ${dayRange(p)}
+      ORDER BY day DESC, client_id`,
+  },
+  {
+    id: 'mcp-connection-cohorts',
+    titleCs: 'MCP kanál: kohorty propojení',
+    titleEn: 'MCP channel: connection cohorts',
+    descriptionCs: 'Propojení podle týdne aktivace: kolik trvá, kolik bylo odvoláno či vypršelo a proč.',
+    descriptionEn: 'Connections by activation week: how many are still active, revoked or expired, and why.',
+    permission: 'delegations:view',
+    params: [FROM, TO],
+    columns: [
+      { key: 'cohort_week', labelCs: 'Týden', labelEn: 'Week', format: 'text' },
+      { key: 'client_id', labelCs: 'Klient', labelEn: 'Client', format: 'text' },
+      { key: 'end_state', labelCs: 'Stav', labelEn: 'State', format: 'text' },
+      { key: 'reason_code', labelCs: 'Důvod', labelEn: 'Reason', format: 'text' },
+      { key: 'connections', labelCs: 'Propojení', labelEn: 'Connections', format: 'number' },
+      { key: 'avg_days_to_end', labelCs: 'Průměrná doba (dny)', labelEn: 'Avg days to end', format: 'number' },
+    ],
+    sql: (p) => `
+      SELECT cohort_week, client_id, end_state, reason_code, connections, avg_days_to_end
+      FROM ${DB}.gold_mcp_connection_cohorts
+      WHERE ${dayRange(p, 'cohort_week')}
+      ORDER BY cohort_week DESC, client_id, end_state`,
+  },
+  {
+    id: 'mcp-proposal-funnel',
+    titleCs: 'MCP kanál: trychtýř návrhů plateb',
+    titleEn: 'MCP channel: payment proposal funnel',
+    descriptionCs: 'Návrhy podle dne vytvoření: rozhodnuté, schválené, odmítnuté, vypršelé, provedené; doba do rozhodnutí.',
+    descriptionEn: 'Proposals by creation day: decided, approved, rejected, expired, executed; time to decision.',
+    permission: 'delegations:view',
+    params: [FROM, TO],
+    columns: [
+      { key: 'day', labelCs: 'Den', labelEn: 'Day', format: 'text' },
+      { key: 'client_id', labelCs: 'Klient', labelEn: 'Client', format: 'text' },
+      { key: 'created', labelCs: 'Vytvořeno', labelEn: 'Created', format: 'number' },
+      { key: 'approved', labelCs: 'Schváleno', labelEn: 'Approved', format: 'number' },
+      { key: 'rejected', labelCs: 'Odmítnuto', labelEn: 'Rejected', format: 'number' },
+      { key: 'expired', labelCs: 'Vypršelo', labelEn: 'Expired', format: 'number' },
+      { key: 'executed', labelCs: 'Provedeno', labelEn: 'Executed', format: 'number' },
+      { key: 'p50_decision_seconds', labelCs: 'Medián rozhodnutí (s)', labelEn: 'Median decision (s)', format: 'number' },
+      { key: 'p95_decision_seconds', labelCs: 'p95 rozhodnutí (s)', labelEn: 'p95 decision (s)', format: 'number' },
+    ],
+    sql: (p) => `
+      SELECT day, client_id, created, approved, rejected, expired, executed,
+             p50_decision_seconds, p95_decision_seconds
+      FROM ${DB}.gold_mcp_proposal_funnel
+      WHERE ${dayRange(p)}
+      ORDER BY day DESC, client_id`,
+  },
+  {
+    id: 'mcp-abuse-indicators',
+    titleCs: 'MCP kanál: indikátory zneužití',
+    titleEn: 'MCP channel: abuse indicators',
+    descriptionCs: 'Měření, ne verdikty: pseudonymy nad zvolenou hranicí denně (volání, zamítnutí, rozsah čtení, návrhy).',
+    descriptionEn: 'Measurements, not verdicts: pseudonyms above a chosen daily threshold (calls, denials, read sweep, proposals).',
+    permission: 'compliance:view',
+    params: [
+      FROM,
+      TO,
+      {
+        name: 'indicator', labelCs: 'Indikátor', labelEn: 'Indicator', type: 'enum', required: true,
+        options: ['calls_per_party', 'denies_per_party', 'read_sweep_score', 'proposals_created_per_party'] as const,
+      },
+      {
+        name: 'threshold', labelCs: 'Hranice', labelEn: 'Threshold', type: 'number', required: false, defaultValue: '100',
+      },
+    ],
+    columns: [
+      { key: 'day', labelCs: 'Den', labelEn: 'Day', format: 'text' },
+      { key: 'client_id', labelCs: 'Klient', labelEn: 'Client', format: 'text' },
+      { key: 'party_ref', labelCs: 'Pseudonym', labelEn: 'Pseudonym', format: 'text' },
+      { key: 'value', labelCs: 'Hodnota', labelEn: 'Value', format: 'number' },
+    ],
+    // party_ref leaves the warehouse ONLY for rows at or above the threshold (ADR-0384 D3).
+    sql: (p) => `
+      SELECT day, client_id, party_ref, sum(value) AS value
+      FROM ${DB}.gold_mcp_abuse_indicators
+      WHERE ${dayRange(p)} AND indicator = '${p.indicator}'
+      GROUP BY day, client_id, party_ref
+      HAVING value >= ${p.threshold}
+      ORDER BY value DESC
+      LIMIT 500`,
+  },
+  {
+    id: 'mcp-key-reuse',
+    titleCs: 'MCP kanál: sdílené klíče',
+    titleEn: 'MCP channel: key reuse',
+    descriptionCs: 'Otisky klíčů (jktRef) navázané na více než jednoho klienta banky.',
+    descriptionEn: 'Token key references (jktRef) bound to more than one party.',
+    permission: 'compliance:view',
+    params: [FROM, TO],
+    columns: [
+      { key: 'jkt_ref', labelCs: 'jktRef', labelEn: 'jktRef', format: 'text' },
+      { key: 'client_id', labelCs: 'Klient', labelEn: 'Client', format: 'text' },
+      { key: 'distinct_parties', labelCs: 'Klientů banky', labelEn: 'Parties', format: 'number' },
+      { key: 'last_seen', labelCs: 'Naposledy', labelEn: 'Last seen', format: 'datetime' },
+    ],
+    sql: (p) => `
+      SELECT jkt_ref, client_id, distinct_parties, last_seen
+      FROM ${DB}.gold_mcp_key_reuse
+      WHERE distinct_parties > 1 AND ${dayRange(p, 'toDate(last_seen)')}
+      ORDER BY distinct_parties DESC
+      LIMIT 500`,
+  },
+  {
+    id: 'mcp-grant-bursts',
+    titleCs: 'MCP kanál: nárazová propojení',
+    titleEn: 'MCP channel: grant bursts',
+    descriptionCs: 'Nová propojení za klienta v desetiminutových oknech nad zvolenou hranicí.',
+    descriptionEn: 'New connections per client per 10-minute window, at or above a chosen threshold.',
+    permission: 'compliance:view',
+    params: [
+      FROM,
+      TO,
+      { name: 'threshold', labelCs: 'Hranice', labelEn: 'Threshold', type: 'number', required: false, defaultValue: '20' },
+    ],
+    columns: [
+      { key: 'window_start', labelCs: 'Okno', labelEn: 'Window', format: 'datetime' },
+      { key: 'client_id', labelCs: 'Klient', labelEn: 'Client', format: 'text' },
+      { key: 'new_grants', labelCs: 'Nových propojení', labelEn: 'New grants', format: 'number' },
+    ],
+    sql: (p) => `
+      SELECT window_start, client_id, new_grants
+      FROM ${DB}.gold_mcp_grant_bursts
+      WHERE ${dayRange(p, 'toDate(window_start)')} AND new_grants >= ${p.threshold}
+      ORDER BY new_grants DESC
+      LIMIT 500`,
+  },
 ]
 
 const BY_ID = new Map(REPORT_REGISTRY.map((e) => [e.id, e]))

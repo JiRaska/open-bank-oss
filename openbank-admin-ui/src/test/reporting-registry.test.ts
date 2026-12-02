@@ -113,3 +113,37 @@ describe('reporting registry — catalogue integrity', () => {
     }
   })
 })
+
+describe('reporting registry — customer MCP channel history (ADR-0384 D3/D4)', () => {
+  const MCP_IDS = [
+    'mcp-channel-daily', 'mcp-reject-mix', 'mcp-client-scorecard', 'mcp-connection-cohorts',
+    'mcp-proposal-funnel', 'mcp-abuse-indicators', 'mcp-key-reuse', 'mcp-grant-bursts',
+  ]
+
+  it('registers every MCP history query the admin page reads', () => {
+    for (const id of MCP_IDS) expect(getReport(id), id).not.toBeNull()
+  })
+
+  it('exposes a party pseudonym only from the compliance-gated abuse query', () => {
+    for (const id of MCP_IDS) {
+      const e = getReport(id)!
+      const exposesRef = e.columns.some((c) => c.key === 'party_ref')
+      expect(exposesRef, id).toBe(id === 'mcp-abuse-indicators')
+      if (exposesRef) expect(e.permission).toBe('compliance:view')
+    }
+  })
+
+  it('abuse indicators: the indicator is a closed enum and the threshold a number — nothing else reaches SQL', () => {
+    const e = getReport('mcp-abuse-indicators')!
+    expect(validateParams(e, { from: '2026-12-01', to: '2026-12-02', indicator: "x' OR 1=1 --" }).ok).toBe(false)
+    expect(validateParams(e, { from: '2026-12-01', to: '2026-12-02', indicator: 'calls_per_party', threshold: '1;DROP' }).ok).toBe(false)
+    const ok = validateParams(e, { from: '2026-12-01', to: '2026-12-02', indicator: 'read_sweep_score' })
+    expect(ok.ok).toBe(true)
+    if (ok.ok) {
+      const sql = e.sql(ok.params)
+      expect(sql).toContain("indicator = 'read_sweep_score'")
+      // The ref leaves the warehouse only above the threshold.
+      expect(sql).toMatch(/HAVING value >= 100\b/)
+    }
+  })
+})
