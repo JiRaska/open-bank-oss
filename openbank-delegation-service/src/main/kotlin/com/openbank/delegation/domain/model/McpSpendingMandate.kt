@@ -37,6 +37,14 @@ enum class MandateRefusal {
 class MandateRefusedException(val refusal: MandateRefusal) :
     RuntimeException("proposal refused by the customer's spending mandate: $refusal")
 
+/**
+ * ADR-0400 D2: a fact the mandate decision needs (today: the party's trusted payees) could not be
+ * read. Nothing is admitted or written; the caller gets a stable, retryable error — never a refusal
+ * reason that would read as a decision, and never an admission.
+ */
+class MandateCheckUnavailableException(cause: Throwable) :
+    RuntimeException("spending mandate could not be evaluated", cause)
+
 /** A widening was submitted without a consumed SCA challenge bound to it (ADR-0400 D4). */
 class MandateWideningRequiresScaException : RuntimeException("widening a spending mandate requires SCA")
 

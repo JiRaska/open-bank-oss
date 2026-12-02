@@ -940,6 +940,69 @@ class PaymentProposalApiIT {
         decide(id, "approve", hashOf(id), party).statusCode(200)
     }
 
+    @Test
+    @TestSecurity(user = MCP, roles = ["ROLE_API"])
+    @OidcSecurity(
+        claims = [
+            Claim(key = "sub", value = SUB),
+            Claim(key = "azp", value = "openbank-mcp"),
+            Claim(key = "preferred_username", value = MCP),
+        ],
+    )
+    fun `ADR-0400 an unreadable trusted-payee set at create admits nothing and answers a stable 503`() {
+        val grant = seedGrant()
+        seedMandate(grant, policy = "KNOWN_PAYEES")
+        seedTrustedPayee(IBAN)
+        withTrustedPayeesUnreadable {
+            create().statusCode(503).body("code", equalTo("MANDATE_CHECK_UNAVAILABLE"))
+        }
+        assertThat(proposalCount()).isZero()
+    }
+
+    @Test
+    @TestSecurity(user = EDGE, roles = ["ROLE_OPERATOR"])
+    @OidcSecurity(
+        claims = [
+            Claim(key = "sub", value = SUB), Claim(key = "azp", value = "openbank-edge"),
+            Claim(key = "preferred_username", value = EDGE),
+        ],
+    )
+    fun `ADR-0400 an unreadable trusted-payee set at approval leaves the proposal PENDING with a stable 503`() {
+        val grant = seedGrant()
+        val id = seedProposal(grant = grant)
+        seedMandate(grant, policy = "KNOWN_PAYEES")
+        seedTrustedPayee(IBAN)
+        withTrustedPayeesUnreadable {
+            decide(id, "approve", hashOf(id), party).statusCode(503).body("code", equalTo("MANDATE_CHECK_UNAVAILABLE"))
+        }
+        assertThat(rowStatus(id)).isEqualTo("PENDING")
+        assertThat(outboxCount(id, "PaymentProposalApproved")).isZero()
+    }
+
+    @Test
+    fun `ADR-0400 the mandate expiry clamp trigger exists after migration`() {
+        jdbc().use { c ->
+            c.createStatement().executeQuery(
+                "select count(*) from pg_trigger t join pg_class r on r.oid = t.tgrelid " +
+                    "where t.tgname = 'trg_mcp_spending_mandate_clamp_to_grant' and r.relname = 'delegation_grants' " +
+                    "and not t.tgisinternal and t.tgenabled <> 'D'",
+            ).use {
+                it.next()
+                assertThat(it.getInt(1)).isEqualTo(1)
+            }
+        }
+    }
+
+    /** Fault injection: the trusted-payee table is unreachable for the duration of [block]. */
+    private fun withTrustedPayeesUnreadable(block: () -> Unit) {
+        jdbc().use { it.createStatement().executeUpdate("alter table trusted_payees rename to trusted_payees_fault") }
+        try {
+            block()
+        } finally {
+            jdbc().use { it.createStatement().executeUpdate("alter table trusted_payees_fault rename to trusted_payees") }
+        }
+    }
+
     private fun seedTrustedPayee(iban: String) = jdbc().use { c ->
         c.prepareStatement(
             "insert into trusted_payees (id, entity_party_id, iban, name, status, added_at, added_by_approval_id) " +

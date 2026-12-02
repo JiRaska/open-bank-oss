@@ -12,6 +12,7 @@ import com.openbank.delegation.domain.model.OwnAccountTransferProposalPayload
 import com.openbank.delegation.domain.model.PaymentProposal
 import com.openbank.delegation.domain.model.PaymentProposalHashMismatchException
 import com.openbank.delegation.domain.model.PaymentProposalInstruction
+import com.openbank.delegation.domain.model.MandateCheckUnavailableException
 import com.openbank.delegation.domain.model.MandateRefusedException
 import com.openbank.delegation.domain.model.PaymentProposalLimitException
 import com.openbank.delegation.domain.model.PaymentProposalNotFoundException
@@ -636,4 +637,11 @@ class MandateRefusedMapper : ExceptionMapper<MandateRefusedException> {
     private companion object {
         const val UNPROCESSABLE = 422
     }
+}
+
+/** ADR-0400 D2 — the mandate could not be evaluated; nothing was admitted. Retryable, stable code. */
+@Provider
+class MandateCheckUnavailableMapper : ExceptionMapper<MandateCheckUnavailableException> {
+    override fun toResponse(exception: MandateCheckUnavailableException): Response =
+        proposalError(Response.Status.SERVICE_UNAVAILABLE, "MANDATE_CHECK_UNAVAILABLE", "spending mandate check unavailable")
 }

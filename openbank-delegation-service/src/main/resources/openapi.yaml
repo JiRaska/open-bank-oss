@@ -104,6 +104,7 @@ paths:
         '409': { description: Idempotency-Key reused for a different request, or in progress }
         '422': { description: Refused by the customer's spending mandate (closed reason code, ADR-0400 D3) }
         '429': { description: Per-customer proposal limit reached }
+        '503': { description: "MANDATE_CHECK_UNAVAILABLE: the spending mandate could not be evaluated; nothing was admitted (ADR-0400 D2)" }
   /api/v1/payment-proposals/hosted/{id}/status:
     get:
       operationId: getHostedPaymentProposalStatus
@@ -157,6 +158,7 @@ paths:
         '403': { description: Caller is not mcp-service, or no active grant permits it }
         '409': { description: Idempotency-Key reused for a different request, or in progress }
         '429': { description: Per-customer proposal limit reached }
+        '503': { description: "MANDATE_CHECK_UNAVAILABLE: the spending mandate could not be evaluated; nothing was admitted (ADR-0400 D2)" }
     get:
       tags: [Payment proposals]
       summary: List the customer's open proposals (customer-edge only)
@@ -211,6 +213,7 @@ paths:
         '404': { description: No such proposal for this customer }
         '409': { description: Hash mismatch, or not PENDING (expired, replayed, rejected, grant inactive) }
         '422': { description: Refused by the customer's spending mandate re-checked at approval (ADR-0400 D2) }
+        '503': { description: "MANDATE_CHECK_UNAVAILABLE: the spending mandate could not be evaluated; the proposal stays PENDING (ADR-0400 D2)" }
   /api/v1/payment-proposals/{id}/reject:
     post:
       tags: [Payment proposals]

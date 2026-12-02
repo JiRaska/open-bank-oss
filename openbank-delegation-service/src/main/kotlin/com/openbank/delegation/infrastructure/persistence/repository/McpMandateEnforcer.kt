@@ -4,6 +4,7 @@
 
 package com.openbank.delegation.infrastructure.persistence.repository
 
+import com.openbank.delegation.domain.model.MandateCheckUnavailableException
 import com.openbank.delegation.domain.model.MandatePayeePolicy
 import com.openbank.delegation.domain.model.MandateRefusal
 import com.openbank.delegation.domain.model.MandateRefusedException
@@ -123,6 +124,9 @@ internal object McpMandateEnforcer {
             .setParameter("party", proposal.partyId)
             .resultList
             .map { it.toSet() }
+            // Fail closed with a STABLE error: an unreadable trusted-payee set is neither "no payees"
+            // (a refusal reason) nor "any payee" (an admission).
+            .onFailure().transform(::MandateCheckUnavailableException)
     }
 
     private fun toOffset(value: Any?): OffsetDateTime? = when (value) {

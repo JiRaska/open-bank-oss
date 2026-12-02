@@ -286,8 +286,13 @@ markers. Entries recorded before this section adopted fragments follow the block
   KNOWN payees re-read, so a payee no longer trusted is refused) against APPROVED and EXECUTED
   proposals decided in the rolling period ending then; create runs the same rule as an advisory
   precheck. A lowered mandate binds every unapproved proposal; two approvals cannot jointly pass the
-  total. Errors refuse; nothing admits. The mandate never outlives its grant: a trigger clamps its
-  expiry when the grant's `valid_to` shortens, and the check uses the earlier of the two.
+  total. Errors refuse; nothing admits: an unreadable trusted-payee set answers a stable
+  `503 MANDATE_CHECK_UNAVAILABLE` at create and approval (no proposal written, none approved), and at
+  mandate edit it forces SCA. The mandate never outlives its grant, and **part of that control lives
+  outside Kotlin**: the V54 trigger `trg_mcp_spending_mandate_clamp_to_grant` on `delegation_grants`
+  clamps the mandate expiry when `valid_to` shortens, in the same transaction, for every writer.
+  Reviewers of grant-lifecycle changes must read it; `PaymentProposalApiIT` asserts it exists and
+  is enabled. The Kotlin check additionally uses the earlier of the two dates.
   *Tampering (assistant or edge widens the mandate):* creating the first mandate, every removal and
   every change that is not a provable narrowing on every dimension (payee rules as sets; any period
   change counts as widening) require an SCA challenge this service consumes with reference
