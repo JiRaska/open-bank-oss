@@ -54,6 +54,15 @@ class RestrictionTest {
     }
 
     @Test
+    fun `an amount read back at another scale is a duplicate, not a conflict`() {
+        val stored = hold(amount = RestrictionAmount.Limited(BigDecimal("1000.0000"), czk))
+        assertThat(RevisionGuard.evaluate(stored, hold())).isEqualTo(RevisionOutcome.DUPLICATE)
+        assertThat(stored.amount.hashCode()).isEqualTo(hold().amount.hashCode())
+        assertThat(stored.amount.toString()).contains("1000")
+        assertThat(RestrictionAmount.Limited(BigDecimal("1"), czk)).isNotEqualTo(RestrictionAmount.Limited(BigDecimal("1"), CurrencyCode.EUR))
+    }
+
+    @Test
     fun `older revision is stale and cannot undo a newer release`() {
         assertThat(RevisionGuard.evaluate(release(), hold())).isEqualTo(RevisionOutcome.STALE)
         assertThat(RevisionGuard.evaluate(hold(), release())).isEqualTo(RevisionOutcome.APPLY)

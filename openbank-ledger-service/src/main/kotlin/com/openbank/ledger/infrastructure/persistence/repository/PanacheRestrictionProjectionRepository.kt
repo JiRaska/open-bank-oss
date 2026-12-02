@@ -34,7 +34,10 @@ class PanacheRestrictionProjectionRepository(
         outbox: (accountRevision: Long) -> OutboxMessage,
     ): RestrictionProjection = Panache.withTransaction {
         Panache.getSession().flatMap { session ->
-            RestrictionRows.lock(session, accountId)
+            // Restriction id first, then account: two first deliveries of one id naming different
+            // accounts serialise here instead of racing to a primary-key violation.
+            RestrictionRows.lockRestriction(session, restriction.restrictionId)
+                .flatMap { RestrictionRows.lock(session, accountId) }
                 .flatMap { RestrictionRows.byId(session, restriction.restrictionId) }
                 .flatMap { current ->
                     when (val outcome = RevisionGuard.evaluate(current, restriction)) {
@@ -88,6 +91,10 @@ class PanacheRestrictionProjectionRepository(
                 .setParameter("sha", r.contentSha256)
                 .setParameter("now", now)
                 .executeUpdate()
+                .invoke { rows ->
+                    // The guard proved identity; a write that matches nothing must not report APPLY.
+                    check(rows == 1) { "Restriction ${r.restrictionId} snapshot write matched $rows rows" }
+                }
                 .flatMap { outboxRepository.persistInTransaction(outbox(revision)) }
                 .replaceWith(revision)
         }

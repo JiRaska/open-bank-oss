@@ -93,3 +93,21 @@ CREATE TRIGGER ledger_restriction_account_guard
 CREATE TRIGGER ledger_restriction_guard
     BEFORE UPDATE OR DELETE ON ledger_restriction
     FOR EACH ROW EXECUTE FUNCTION guard_ledger_restriction_rows();
+
+-- Permits are evidence too: only the one-way claim (consumed_by NULL -> set) may change a row.
+CREATE FUNCTION guard_ledger_restriction_permit() RETURNS TRIGGER LANGUAGE plpgsql AS $$
+BEGIN
+    IF TG_OP = 'DELETE' THEN
+        RAISE EXCEPTION 'ledger_restriction_permit rows are evidence and cannot be deleted' USING ERRCODE = '23514';
+    END IF;
+    IF OLD.consumed_by IS NOT NULL OR NEW.consumed_by IS NULL
+        OR (to_jsonb(NEW) - 'consumed_by') IS DISTINCT FROM (to_jsonb(OLD) - 'consumed_by') THEN
+        RAISE EXCEPTION 'a permit may only be claimed once and is otherwise immutable' USING ERRCODE = '23514';
+    END IF;
+    RETURN NEW;
+END;
+$$;
+
+CREATE TRIGGER ledger_restriction_permit_guard
+    BEFORE UPDATE OR DELETE ON ledger_restriction_permit
+    FOR EACH ROW EXECUTE FUNCTION guard_ledger_restriction_permit();

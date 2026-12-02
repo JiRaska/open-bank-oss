@@ -116,10 +116,12 @@ class RestrictionResource(private val useCase: RestrictionProjectionUseCase) {
 
     private fun amount(dto: RestrictionAmountDto): RestrictionAmount = when (dto.type) {
         "FULL" -> RestrictionAmount.Full
-        "LIMITED" -> RestrictionAmount.Limited(
-            requireNotNull(dto.value) { "amount.value is required" },
-            currency(dto.currency, "amount.currency"),
-        )
+        "LIMITED" -> {
+            val value = requireNotNull(dto.value) { "amount.value is required" }
+            // Stored as NUMERIC(19,4): a finer amount would be rounded silently, so refuse it.
+            require(value.stripTrailingZeros().scale() <= MAX_SCALE) { "amounts carry at most $MAX_SCALE decimal places" }
+            RestrictionAmount.Limited(value, currency(dto.currency, "amount.currency"))
+        }
         else -> throw IllegalArgumentException("amount.type must be FULL or LIMITED")
     }
 
@@ -135,5 +137,6 @@ class RestrictionResource(private val useCase: RestrictionProjectionUseCase) {
 
     companion object {
         const val SCHEMA_VERSION = 1
+        private const val MAX_SCALE = 4
     }
 }

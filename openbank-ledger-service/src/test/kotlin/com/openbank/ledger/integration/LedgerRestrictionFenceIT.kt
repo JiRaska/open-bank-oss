@@ -212,6 +212,38 @@ class LedgerRestrictionFenceIT {
     }
 
     @Test
+    fun `a limited hold redelivered unchanged is a duplicate, and an over-precise amount is refused`() {
+        val id = UUID.randomUUID()
+        assertThat(put(legalHold(id, 1)).outcome).isEqualTo("APPLY")
+        // Stored as NUMERIC(19,4) and read back as 1000.0000: must still compare equal.
+        assertThat(put(legalHold(id, 1)).outcome).isEqualTo("DUPLICATE")
+        val tooFine = snapshot(UUID.randomUUID(), 1, amount = mapOf("type" to "LIMITED", "value" to "1.00001", "currency" to "CZK"))
+        given().contentType(ContentType.JSON).body(tooFine - "_id")
+            .put("/api/v1/ledger/restrictions/${UUID.randomUUID()}").then().statusCode(400)
+    }
+
+    @Test
+    fun `a consumed permit cannot be unclaimed or deleted`() {
+        val revision = put(legalHold(UUID.randomUUID(), 1)).accountRevision
+        val command = debit()
+        assertThat(issue(command, reservation(command, revision))).isTrue()
+        post(command)
+        connection().use { db ->
+            listOf(
+                "UPDATE ledger_restriction_permit SET consumed_by = NULL WHERE transaction_id = ?",
+                "DELETE FROM ledger_restriction_permit WHERE transaction_id = ?",
+            ).forEach { sql ->
+                assertThatThrownBy {
+                    db.prepareStatement(sql).use {
+                        it.setObject(1, command.transactionId)
+                        it.executeUpdate()
+                    }
+                }.hasMessageContaining("permit")
+            }
+        }
+    }
+
+    @Test
     fun `stale, duplicate, conflicting and unsupported deliveries`() {
         val id = UUID.randomUUID()
         assertThat(put(snapshot(id, 2, disposition = "RELEASE", sha = "c")).outcome).isEqualTo("APPLY")

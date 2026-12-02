@@ -13,7 +13,10 @@ enum class RestrictionSource { LEGAL, FRAUD, AML, OPERATOR, PARTY_STANDING }
 
 /**
  * Desired state of ONE restriction.
- * - PENDING: a restriction exists but its terms are not projected yet. The scope is blocked (scoped fail-closed).
+ * - PENDING: a restriction exists but its terms are not projected yet. A non-legal PENDING blocks
+ *   its scope (scoped fail-closed). A LEGAL PENDING maps to the posting permit like any LEGAL
+ *   restriction, and the issuer refuses permits while it is pending; while the ledger's legal
+ *   enforcement flag is off it therefore blocks nothing (see LedgerRestrictionPolicy).
  * - HOLD: the terms in [Restriction.amount] apply.
  * - RELEASE: durable tombstone. Retained so an old HOLD cannot resurrect it.
  */
@@ -40,10 +43,23 @@ sealed interface RestrictionScope {
 sealed interface RestrictionAmount {
     data object Full : RestrictionAmount
 
-    data class Limited(val value: BigDecimal, val currency: CurrencyCode) : RestrictionAmount {
+    /**
+     * Value-equal, not scale-equal: `1000.00` and `1000.0000` are the same amount. A snapshot read
+     * back from storage at another scale must compare DUPLICATE, never CONFLICT.
+     */
+    class Limited(value: BigDecimal, val currency: CurrencyCode) : RestrictionAmount {
+        val value: BigDecimal = value.stripTrailingZeros()
+
         init {
-            require(value.signum() > 0) { "Restricted amount must be positive" }
+            require(this.value.signum() > 0) { "Restricted amount must be positive" }
         }
+
+        override fun equals(other: Any?): Boolean =
+            this === other || (other is Limited && value.compareTo(other.value) == 0 && currency == other.currency)
+
+        override fun hashCode(): Int = 31 * value.hashCode() + currency.hashCode()
+
+        override fun toString(): String = "Limited(value=${value.toPlainString()}, currency=$currency)"
     }
 }
 
