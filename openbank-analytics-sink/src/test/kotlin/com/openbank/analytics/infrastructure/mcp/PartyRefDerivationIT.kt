@@ -37,8 +37,8 @@ import java.util.UUID
  *  3. erasure returns ERASED, not NO_BACKEND, and the key is gone;
  *  4. recomputing the HMAC is impossible;
  *  5. a new ingest for P yields `null` and leaves no key behind (the tombstone held).
- * Sabotage: drop the tombstone read in VaultPartyRefDeriver and step 5 re-creates a key; make
- * `deriveExisting` create keys and step 0 leaves one behind. Both were run; both went red.
+ * Sabotage this test must catch: drop the tombstone read in VaultPartyRefDeriver (step 5 would
+ * re-create a key); make `deriveExisting` create keys (step 0 would leave one behind).
  *
  * Image: `OB_IT_OPENBAO_IMAGE`, default `quay.io/openbao/openbao:2.7.1` (the gitops pin).
  */
