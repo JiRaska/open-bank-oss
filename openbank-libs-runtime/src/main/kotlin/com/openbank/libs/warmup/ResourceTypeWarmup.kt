@@ -4,10 +4,10 @@
 
 package com.openbank.libs.warmup
 
-import com.fasterxml.jackson.databind.JavaType
-import com.fasterxml.jackson.databind.ObjectMapper
 import jakarta.ws.rs.HttpMethod
 import jakarta.ws.rs.Path
+import tools.jackson.databind.JavaType
+import tools.jackson.databind.ObjectMapper
 import java.lang.reflect.Method
 import java.lang.reflect.Modifier
 import java.lang.reflect.ParameterizedType

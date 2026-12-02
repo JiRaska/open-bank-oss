@@ -4,8 +4,6 @@
 
 package com.openbank.libs.persistence.outbox
 
-import com.fasterxml.jackson.databind.JsonNode
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.libs.security.OpenBaoTransitFieldProtectorIT.Companion.requireDocker
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.AfterAll
@@ -21,6 +19,8 @@ import org.testcontainers.DockerClientFactory
 import org.testcontainers.containers.GenericContainer
 import org.testcontainers.containers.wait.strategy.Wait
 import org.testcontainers.utility.DockerImageName
+import tools.jackson.databind.JsonNode
+import tools.jackson.databind.ObjectMapper
 import java.sql.Connection
 import java.sql.DriverManager
 import java.sql.ResultSet

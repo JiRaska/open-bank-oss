@@ -4,9 +4,9 @@
 
 package com.openbank.libs.idempotency
 
-import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
+import tools.jackson.module.kotlin.jacksonObjectMapper
 import java.math.BigDecimal
 
 class RequestFingerprintsTest {

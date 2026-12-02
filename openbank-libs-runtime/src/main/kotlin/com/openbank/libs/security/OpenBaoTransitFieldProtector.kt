@@ -4,8 +4,8 @@
 
 package com.openbank.libs.security
 
-import com.fasterxml.jackson.databind.JsonNode
-import com.fasterxml.jackson.databind.ObjectMapper
+import tools.jackson.databind.JsonNode
+import tools.jackson.databind.ObjectMapper
 import java.io.IOException
 import java.net.http.HttpRequest
 import java.net.http.HttpResponse

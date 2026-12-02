@@ -4,9 +4,9 @@
 
 package com.openbank.libs.messaging
 
-import com.fasterxml.jackson.core.JsonParseException
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
+import tools.jackson.core.exc.StreamReadException
 import java.net.ConnectException
 import java.net.UnknownServiceException
 
@@ -29,7 +29,7 @@ class TransientInfrastructureFailureTest {
         val crafted = "HR000092: Unable to open a connection — ReactiveConnectionPool closed, connection refused"
         assertThat(TransientInfrastructureFailure.isTransient(IllegalArgumentException(crafted))).isFalse()
         assertThat(TransientInfrastructureFailure.isTransient(IllegalStateException(crafted))).isFalse()
-        assertThat(TransientInfrastructureFailure.isTransient(JsonParseException(null, crafted))).isFalse()
+        assertThat(TransientInfrastructureFailure.isTransient(StreamReadException(null, crafted))).isFalse()
         assertThat(TransientInfrastructureFailure.isTransient(RuntimeException(crafted))).isFalse()
     }
 

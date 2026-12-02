@@ -4,12 +4,12 @@
 
 package com.openbank.libs.authz
 
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.libs.security.BoundedBodyHandlers
 import com.openbank.libs.security.HttpExchangeDeadline
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import tools.jackson.databind.ObjectMapper
 import java.net.URI
 import java.net.http.HttpClient
 import java.net.http.HttpRequest

@@ -1,11 +1,12 @@
 package com.openbank.libs.json
 
-import com.fasterxml.jackson.databind.DeserializationFeature
-import com.fasterxml.jackson.databind.MapperFeature
-import com.fasterxml.jackson.databind.ObjectMapper
-import com.fasterxml.jackson.databind.SerializationFeature
-import io.quarkus.jackson.ObjectMapperCustomizer
+import io.quarkus.jackson.JsonMapperBuilderCustomizer
 import jakarta.inject.Singleton
+import tools.jackson.databind.DeserializationFeature
+import tools.jackson.databind.MapperFeature
+import tools.jackson.databind.SerializationFeature
+import tools.jackson.databind.cfg.DateTimeFeature
+import tools.jackson.databind.json.JsonMapper
 
 /**
  * The Jackson features whose default flips between Jackson 2 and Jackson 3, pinned to the value
@@ -32,7 +33,12 @@ object WireDefaults {
     val serialization: Map<SerializationFeature, Boolean> =
         mapOf(
             SerializationFeature.FAIL_ON_EMPTY_BEANS to true,
-            SerializationFeature.WRITE_DURATIONS_AS_TIMESTAMPS to true,
+        )
+
+    /** Jackson 3 moved the java.time switches out of [SerializationFeature] into [DateTimeFeature]. */
+    val dateTime: Map<DateTimeFeature, Boolean> =
+        mapOf(
+            DateTimeFeature.WRITE_DURATIONS_AS_TIMESTAMPS to true,
         )
     val mapper: Map<MapperFeature, Boolean> =
         mapOf(
@@ -40,19 +46,29 @@ object WireDefaults {
             MapperFeature.USE_GETTERS_AS_SETTERS to true,
         )
 
-    @Suppress("DEPRECATION") // ObjectMapper.configure(MapperFeature) is the only post-build hook in Jackson 2.
-    fun apply(objectMapper: ObjectMapper) {
-        deserialization.forEach { (feature, on) -> objectMapper.configure(feature, on) }
-        serialization.forEach { (feature, on) -> objectMapper.configure(feature, on) }
-        mapper.forEach { (feature, on) -> objectMapper.configure(feature, on) }
+    /** Jackson 3 mappers are immutable: the pin is applied to the builder, before the mapper exists. */
+    fun apply(builder: JsonMapper.Builder) {
+        deserialization.forEach { (feature, on) -> builder.configure(feature, on) }
+        serialization.forEach { (feature, on) -> builder.configure(feature, on) }
+        dateTime.forEach { (feature, on) -> builder.configure(feature, on) }
+        mapper.forEach { (feature, on) -> builder.configure(feature, on) }
     }
 }
 
-/** Applies [WireDefaults] to every service's `ObjectMapper` (same discovery path as `NulByteObjectMapperCustomizer`). */
+/**
+ * Applies [WireDefaults] to every service's `JsonMapper` builder (same discovery path as
+ * `NulByteObjectMapperCustomizer`).
+ *
+ * Under Quarkus 4 the `quarkus.jackson.*` keys for the same six features (set in this module's
+ * `microprofile-config.properties`) are applied by Quarkus' own customizer, which shares
+ * [JsonMapperBuilderCustomizer.MAXIMUM_PRIORITY] with this one — so their relative order is not
+ * defined. Both carry the same values, so either order yields the pinned mapper; the config keys are
+ * the primary pin and this customizer is the belt that a config edit alone cannot remove.
+ */
 @Singleton
-class WireDefaultsObjectMapperCustomizer : ObjectMapperCustomizer {
+class WireDefaultsObjectMapperCustomizer : JsonMapperBuilderCustomizer {
     // Run first, so a service-local customizer that deliberately changes one of these still wins.
-    override fun priority(): Int = ObjectMapperCustomizer.MAXIMUM_PRIORITY
+    override fun priority(): Int = JsonMapperBuilderCustomizer.MAXIMUM_PRIORITY
 
-    override fun customize(objectMapper: ObjectMapper) = WireDefaults.apply(objectMapper)
+    override fun customize(builder: JsonMapper.Builder) = WireDefaults.apply(builder)
 }

@@ -29,7 +29,6 @@ dependencies {
     // runtime/umbrella consumer classpath after narrowing the domain dependency API.
     api(libs.kotlin.reflect)
     api(libs.jackson.module.kotlin)
-    api(libs.jackson.datatype.jsr310)
 
     // EXCEPTION: BearerTokenClientHeadersFactory implements microprofile-rest-client's
     // ClientHeadersFactory. Shipped transitively as api() — see openbank-libs build.gradle.kts
@@ -48,19 +47,19 @@ dependencies {
     // months of unnoticed drift into a fleet-wide dependency-review failure on every PR
     // (issue #5482). Re-check this whole block against the BOM's actual managed versions on
     // every Quarkus platform bump, not just the ones a compile error would catch.
-    compileOnly("jakarta.ws.rs:jakarta.ws.rs-api:3.1.0")
+    compileOnly("jakarta.ws.rs:jakarta.ws.rs-api:4.0.0")
     compileOnly("jakarta.annotation:jakarta.annotation-api:3.0.0")
-    compileOnly("jakarta.enterprise:jakarta.enterprise.cdi-api:4.1.0")
+    compileOnly("jakarta.enterprise:jakarta.enterprise.cdi-api:5.0.0")
     // @InterceptorBinding / @Nonbinding for the Authorize and FeatureFlag annotations, which
     // moved here from libs-domain in #3670 (CDI is framework — ADR-0122's runtime side).
     // Declared explicitly rather than leaned on transitively via cdi-api.
     compileOnly("jakarta.interceptor:jakarta.interceptor-api:2.2.0")
     compileOnly("jakarta.inject:jakarta.inject-api:2.0.1")
-    compileOnly("org.eclipse.microprofile.config:microprofile-config-api:3.1")
-    compileOnly("org.jboss.logging:jboss-logging:3.6.2.Final")
+    compileOnly("org.eclipse.microprofile.config:microprofile-config-api:3.1.3")
+    compileOnly("org.jboss.logging:jboss-logging:3.6.3.Final")
     compileOnly("io.quarkus:quarkus-redis-client:${libs.versions.quarkus.asProvider().get()}")
-    compileOnly("io.smallrye.reactive:mutiny-kotlin:3.1.1")
-    compileOnly("jakarta.persistence:jakarta.persistence-api:3.2.0")
+    compileOnly("io.smallrye.reactive:mutiny-kotlin:3.3.1")
+    compileOnly("jakarta.persistence:jakarta.persistence-api:4.0.0-M8")
     compileOnly("org.eclipse.microprofile.rest.client:microprofile-rest-client-api:4.0")
     compileOnly("io.quarkus:quarkus-hibernate-reactive-panache-kotlin:${libs.versions.quarkus.asProvider().get()}")
     // Test-only, and deliberately not `implementation`: the persistence exception mappers reference
@@ -71,7 +70,7 @@ dependencies {
         "io.quarkus:quarkus-hibernate-reactive-panache-kotlin:${libs.versions.quarkus.asProvider().get()}",
     )
     compileOnly("io.quarkus:quarkus-scheduler:${libs.versions.quarkus.asProvider().get()}")
-    compileOnly("org.eclipse.microprofile.fault-tolerance:microprofile-fault-tolerance-api:4.1.1")
+    compileOnly("org.eclipse.microprofile.fault-tolerance:microprofile-fault-tolerance-api:4.1.2")
     // 1.14.5 -> 1.17.0: GHSA-g3pr-3p32-fp23 / CVE-2026-40984 (HIGH, DoS in Micrometer's HTTP
     // server instrumentations). The 1.14.x line has NO fix (advisory's first_patched_version
     // is null for 1.14.0-1.14.14); the fix landed in 1.15.12+/1.16.6+. This module doesn't apply
@@ -82,9 +81,9 @@ dependencies {
     // confirms real services already land on 1.17.0). 1.17.0 matches that resolved version
     // exactly, consistent with this block's "MUST equal what quarkus-bom ships" convention.
     // Issue #5482.
-    compileOnly("io.micrometer:micrometer-core:1.17.1")
+    compileOnly("io.micrometer:micrometer-core:1.17.2")
     compileOnly("io.quarkus:quarkus-security:${libs.versions.quarkus.asProvider().get()}")
-    compileOnly("org.eclipse.microprofile.jwt:microprofile-jwt-auth-api:2.1")
+    compileOnly("org.eclipse.microprofile.jwt:microprofile-jwt-auth-api:2.2.1")
     compileOnly("io.quarkus:quarkus-arc:${libs.versions.quarkus.asProvider().get()}")
     // Startup warm-up (HibernateReactiveWarmup): VertxContextSupport supplies the Vert.x context
     // Hibernate Reactive needs off the event loop. Every service already ships quarkus-vertx.
@@ -98,11 +97,11 @@ dependencies {
     // consuming service already ships via quarkus-smallrye-health. (The reactive Pool ping is
     // reflective on purpose: the sql-client's transitive POMs are not in verification-metadata,
     // and four services carry no reactive datasource at all.)
-    compileOnly("org.eclipse.microprofile.health:microprofile-health-api:4.0.1")
+    compileOnly("org.eclipse.microprofile.health:microprofile-health-api:4.0.2")
     // SyntheticTaintRequestFilter binds the trusted synthetic classification into OTel baggage
     // for the lifetime of an inbound request. Keep this compileOnly: Quarkus services already
     // supply the API at runtime, and libs-runtime must not bring an observability SDK with it.
-    compileOnly("io.opentelemetry:opentelemetry-api:1.62.0")
+    compileOnly("io.opentelemetry:opentelemetry-api:1.67.0")
 
     // NulByteGuards: the fleet-wide U+0000 rejection (#5913). jackson-databind supplies
     // StringDeserializer/SimpleModule; quarkus-jackson supplies ObjectMapperCustomizer, the
@@ -110,12 +109,12 @@ dependencies {
     // service already brings them via quarkus-rest-jackson.
     //
     // Keep Quarkus API coordinates aligned with the service platform catalog.
-    compileOnly("com.fasterxml.jackson.core:jackson-databind:2.22.3")
+    compileOnly(libs.jackson.databind)
     // ADR-0320 P2 (#16590): Jose4jDpopProofParser compiles against jose4j, which services get
     // transitively from quarkus-oidc (67 of 68 modules). compileOnly, so libs-runtime ships no JOSE
     // runtime dependency; the parser is a plain class a service constructs only when it opts in.
     // Version = what the current Quarkus BOM resolves (already in verification-metadata.xml).
-    compileOnly("org.bitbucket.b_c:jose4j:0.9.6")
+    compileOnly("org.bitbucket.b_c:jose4j:0.9.7")
     compileOnly("io.quarkus:quarkus-jackson:${libs.versions.quarkus.asProvider().get()}")
 
     // S3ObjectStore (ADR-0161 D2) compiles against the real AWS SDK v2 `s3` module
@@ -136,25 +135,25 @@ dependencies {
     testImplementation(libs.junit.jupiter)
     testImplementation(libs.assertj)
     testImplementation(libs.mockk)
-    testImplementation("jakarta.ws.rs:jakarta.ws.rs-api:3.1.0")
-    testImplementation("jakarta.persistence:jakarta.persistence-api:3.2.0")
+    testImplementation("jakarta.ws.rs:jakarta.ws.rs-api:4.0.0")
+    testImplementation("jakarta.persistence:jakarta.persistence-api:4.0.0-M8")
     testImplementation("io.quarkus:quarkus-security:${libs.versions.quarkus.asProvider().get()}")
-    testImplementation("org.bitbucket.b_c:jose4j:0.9.6")
-    testImplementation("org.eclipse.microprofile.jwt:microprofile-jwt-auth-api:2.1")
+    testImplementation("org.bitbucket.b_c:jose4j:0.9.7")
+    testImplementation("org.eclipse.microprofile.jwt:microprofile-jwt-auth-api:2.2.1")
     // OpaPolicyDecisionPointProducerTest reads @IfBuildProperty reflectively; an annotation whose
     // class is absent at runtime is silently dropped, so the test needs arc itself.
     testImplementation("io.quarkus:quarkus-arc:${libs.versions.quarkus.asProvider().get()}")
-    testImplementation("org.eclipse.microprofile.health:microprofile-health-api:4.0.1")
-    testImplementation("org.eclipse.microprofile.config:microprofile-config-api:3.1")
-    testImplementation("org.jboss.resteasy:resteasy-core:6.2.12.Final")
+    testImplementation("org.eclipse.microprofile.health:microprofile-health-api:4.0.2")
+    testImplementation("org.eclipse.microprofile.config:microprofile-config-api:3.1.3")
+    testImplementation("org.jboss.resteasy:resteasy-core:7.0.5.Final")
     // MultipartParser.MalformedMessageException lives in the reactive-server artifact; the
     // classification test instantiates the real class so the by-name map key can never drift
     // from the class it names. Already in gradle/verification-metadata.xml (services resolve it).
     testImplementation("io.quarkus.resteasy.reactive:resteasy-reactive:${libs.versions.quarkus.asProvider().get()}")
-    testImplementation("org.jboss.logging:jboss-logging:3.6.2.Final")
-    testImplementation("jakarta.enterprise:jakarta.enterprise.cdi-api:4.1.0")
+    testImplementation("org.jboss.logging:jboss-logging:3.6.3.Final")
+    testImplementation("jakarta.enterprise:jakarta.enterprise.cdi-api:5.0.0")
     // Kept in sync with the compileOnly pin above — CVE-2026-40984, issue #5482.
-    testImplementation("io.micrometer:micrometer-core:1.17.1")
+    testImplementation("io.micrometer:micrometer-core:1.17.2")
     // RedisApprovalStoreTest drives the REAL store — the four-eyes self-approval guard is the
     // single fleet-wide enforcement point for segregation of duties (#3349), and until that test
     // existed deleting it left every suite green. Both are compileOnly above, so the test source
@@ -162,22 +161,22 @@ dependencies {
     testImplementation("io.quarkus:quarkus-redis-client:${libs.versions.quarkus.asProvider().get()}")
     // NulByteGuardsTest drives the REAL ObjectMapper through the REAL customizer, so the module
     // registration and the deserializer are both exercised rather than asserted about.
-    testImplementation("com.fasterxml.jackson.core:jackson-databind:2.22.3")
-    testImplementation("com.fasterxml.jackson.module:jackson-module-kotlin:2.22.1")
+    testImplementation(libs.jackson.databind)
+    testImplementation(libs.jackson.module.kotlin)
     testImplementation("io.quarkus:quarkus-jackson:${libs.versions.quarkus.asProvider().get()}")
-    testImplementation("io.opentelemetry:opentelemetry-api:1.62.0")
-    testImplementation("io.smallrye.reactive:mutiny-kotlin:3.1.1")
+    testImplementation("io.opentelemetry:opentelemetry-api:1.67.0")
+    testImplementation("io.smallrye.reactive:mutiny-kotlin:3.3.1")
     // HashLinkedOutboxAuditEventPublisherTest asserts the @IfBuildProperty opt-in gate by reflection
     // (ADR-0323), so the annotation class must be on the test classpath; compileOnly above.
     testImplementation("io.quarkus:quarkus-arc:${libs.versions.quarkus.asProvider().get()}")
-    testImplementation("org.eclipse.microprofile.config:microprofile-config-api:3.1")
+    testImplementation("org.eclipse.microprofile.config:microprofile-config-api:3.1.3")
     // ResilientCallMetrics classifies CircuitBreakerOpenException; the API is compileOnly above.
-    testImplementation("org.eclipse.microprofile.fault-tolerance:microprofile-fault-tolerance-api:4.1.1")
+    testImplementation("org.eclipse.microprofile.fault-tolerance:microprofile-fault-tolerance-api:4.1.2")
     // Test-only: WorkflowLivenessMetricNamingTest checks the dotted meter name against Micrometer's
     // REAL PrometheusNamingConvention rather than trusting the hand-rolled dot -> underscore
     // rendering that the sentinel's PromQL depends on. The registry itself is never used at runtime
     // here — each service brings quarkus-micrometer-registry-prometheus itself.
-    testImplementation("io.micrometer:micrometer-registry-prometheus:1.17.1")
+    testImplementation("io.micrometer:micrometer-registry-prometheus:1.17.2")
     // OpenBaoTransitFieldProtectorIT drives a REAL openbao/openbao container (ADR-0320 P3 security
     // review): the stub-based AAD/rewrap tests cannot tell whether the stub matches the server.
     // 2.0.5 (the line the Quarkus BOM resolves for every service), not the catalog's 1.20.4: 1.20.x
@@ -191,7 +190,7 @@ dependencies {
     // OutboxClaimPlanIT (ADR-0327 D12) EXPLAINs the kernel's claim SQL over plain JDBC against a
     // Testcontainers Postgres — no Hibernate needed for a plan. Same driver line the fleet forces
     // (openbank.dependency-vulnerability-pins) and openbank-libs-testing already declares.
-    testImplementation("org.postgresql:postgresql:42.7.12")
+    testImplementation("org.postgresql:postgresql:42.7.14")
     // KeyedCallFilterClientTest drives the REAL Quarkus REST client engine (the JAX-RS client under
     // quarkus-rest-client) against a stub HTTP server, so the keyed-only retry classification of
     // ADR-0321 D2 is proven on actual 5xx / connect-refused / timeout failures rather than mocks.

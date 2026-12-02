@@ -4,7 +4,6 @@
 
 package com.openbank.libs.warmup
 
-import com.fasterxml.jackson.databind.ObjectMapper
 import io.smallrye.mutiny.Uni
 import jakarta.ws.rs.GET
 import jakarta.ws.rs.POST
@@ -13,6 +12,7 @@ import jakarta.ws.rs.PathParam
 import jakarta.ws.rs.core.Response
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.ObjectMapper
 import java.lang.reflect.ParameterizedType
 import java.lang.reflect.Type
 

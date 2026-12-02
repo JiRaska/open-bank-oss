@@ -7,7 +7,7 @@ package com.openbank.libs.api.error
 import org.assertj.core.api.Assertions.assertThat
 import org.hibernate.exception.ConstraintViolationException
 import org.hibernate.exception.DataException
-import org.jboss.resteasy.reactive.server.core.multipart.MultipartParser
+import org.jboss.resteasy.reactive.common.util.MultipartParser
 import org.junit.jupiter.api.Test
 import java.io.CharConversionException
 import java.io.IOException

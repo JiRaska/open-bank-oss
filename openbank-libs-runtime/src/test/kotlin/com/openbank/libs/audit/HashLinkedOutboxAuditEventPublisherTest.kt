@@ -4,9 +4,6 @@
 
 package com.openbank.libs.audit
 
-import com.fasterxml.jackson.databind.DeserializationFeature
-import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
-import com.fasterxml.jackson.module.kotlin.readValue
 import io.quarkus.arc.properties.IfBuildProperty
 import jakarta.enterprise.inject.Alternative
 import jakarta.enterprise.inject.Default
@@ -22,6 +19,9 @@ import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.yield
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.DeserializationFeature
+import tools.jackson.module.kotlin.jacksonMapperBuilder
+import tools.jackson.module.kotlin.readValue
 import java.math.BigDecimal
 import java.time.Instant
 import kotlin.coroutines.AbstractCoroutineContextElement
@@ -30,7 +30,7 @@ import kotlin.coroutines.coroutineContext
 
 class HashLinkedOutboxAuditEventPublisherTest {
 
-    private val mapper = jacksonObjectMapper().enable(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS)
+    private val mapper = jacksonMapperBuilder().enable(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS).build()
 
     /**
      * In-memory port honouring the AuditChainOutbox contract: its own lock (auto-commit per call)

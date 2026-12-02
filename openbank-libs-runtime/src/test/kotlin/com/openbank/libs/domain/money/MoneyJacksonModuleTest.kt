@@ -4,21 +4,22 @@
 
 package com.openbank.libs.domain.money
 
-import com.fasterxml.jackson.databind.JsonMappingException
-import com.fasterxml.jackson.databind.ObjectMapper
-import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
-import com.fasterxml.jackson.module.kotlin.readValue
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Nested
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.DatabindException
+import tools.jackson.databind.ObjectMapper
+import tools.jackson.module.kotlin.jacksonMapperBuilder
+import tools.jackson.module.kotlin.jacksonObjectMapper
+import tools.jackson.module.kotlin.readValue
 import java.math.BigDecimal
 
 class MoneyJacksonModuleTest {
 
-    private val canonical: ObjectMapper = jacksonObjectMapper().registerModule(MoneyJacksonModule())
+    private val canonical: ObjectMapper = jacksonMapperBuilder().addModule(MoneyJacksonModule()).build()
     private val legacy: ObjectMapper =
-        jacksonObjectMapper().registerModule(MoneyJacksonModule(MoneyWireShape.LEGACY_OBJECT))
+        jacksonMapperBuilder().addModule(MoneyJacksonModule(MoneyWireShape.LEGACY_OBJECT)).build()
 
     data class Carrier(val price: Money, val settlement: CurrencyCode, val fee: Money? = null)
 
@@ -69,7 +70,7 @@ class MoneyJacksonModuleTest {
 
         @Test
         fun `the module is discoverable, so findAndRegisterModules is enough`() {
-            val discovered = jacksonObjectMapper().findAndRegisterModules()
+            val discovered = jacksonMapperBuilder().findAndAddModules().build()
             val money = Money.of("7.50", "EUR")
             assertThat(discovered.readValue<Money>(discovered.writeValueAsString(money))).isEqualTo(money)
         }
@@ -142,7 +143,7 @@ class MoneyJacksonModuleTest {
         private fun rejects(json: String, fragment: String) {
             assertThatThrownBy { canonical.readValue<Money>(json) }
                 .describedAs(json)
-                .isInstanceOf(JsonMappingException::class.java)
+                .isInstanceOf(DatabindException::class.java)
                 .hasMessageContaining(fragment)
         }
 
@@ -187,7 +188,7 @@ class MoneyJacksonModuleTest {
         @Test
         fun `a mapper that never registered the module cannot read Money - the omission is loud on the read side`() {
             assertThatThrownBy { jacksonObjectMapper().readValue<Money>("""{"amount":"1.00","currency":"EUR"}""") }
-                .isInstanceOf(JsonMappingException::class.java)
+                .isInstanceOf(DatabindException::class.java)
         }
     }
 }
@@ -205,7 +206,7 @@ class MoneyFingerprintStabilityTest {
         // trailing zeros from decimals, and RequestFingerprints.normalise strips them again.
         val before = """{"requestedAmount":{"amount":10000,"currency":{"code":"EUR","defaultFractionDigits":2},""" +
             """"isNonNegative":true,"isZero":false,"isNegative":false,"isPositive":true}}"""
-        val legacy = jacksonObjectMapper().registerModule(MoneyJacksonModule(MoneyWireShape.LEGACY_OBJECT))
+        val legacy = jacksonMapperBuilder().addModule(MoneyJacksonModule(MoneyWireShape.LEGACY_OBJECT)).build()
         val after = Request(Money.of("10000", "EUR"))
         val fp = { dto: Any -> com.openbank.libs.idempotency.RequestFingerprints.of(legacy, "POST", "/x", dto) }
         assertThat(fp(after)).isEqualTo(fp(before))

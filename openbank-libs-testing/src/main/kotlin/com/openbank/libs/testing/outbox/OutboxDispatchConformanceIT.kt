@@ -4,7 +4,6 @@
 
 package com.openbank.libs.testing.outbox
 
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.libs.domain.identifiers.Ids
 import com.openbank.libs.persistence.outbox.OutboxEntry
 import com.openbank.libs.persistence.outbox.OutboxKafkaHeaders
@@ -19,6 +18,7 @@ import kotlinx.coroutines.Dispatchers
 import org.assertj.core.api.Assertions.assertThat
 import org.eclipse.microprofile.reactive.messaging.Message
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.ObjectMapper
 import java.nio.charset.StandardCharsets
 import java.time.Instant
 import java.util.UUID
@@ -146,7 +146,7 @@ abstract class OutboxDispatchConformanceIT {
             // stamping module to fork the shared harness.
             val producedJson = PAYLOAD_MAPPER.readTree(produced.payload)
             val seededJson = PAYLOAD_MAPPER.readTree(msg.payload)
-            seededJson.fieldNames().forEach { field ->
+            seededJson.propertyNames().forEach { field ->
                 assertThat(producedJson.get(field))
                     .describedAs("relay preserved producer field %s of %s", field, msg.eventId)
                     .isEqualTo(seededJson.get(field))
@@ -154,8 +154,8 @@ abstract class OutboxDispatchConformanceIT {
             // The only addition the relay is permitted to make is attribution. Anything else is a
             // payload rewrite this suite exists to catch, and would pass silently once the equality
             // assertion above was relaxed.
-            val added = producedJson.fieldNames().asSequence().toSet() -
-                seededJson.fieldNames().asSequence().toSet()
+            val added = producedJson.propertyNames().asSequence().toSet() -
+                seededJson.propertyNames().asSequence().toSet()
             assertThat(added)
                 .describedAs("relay added only attribution to %s", msg.eventId)
                 .isSubsetOf(setOf("sourceService"))

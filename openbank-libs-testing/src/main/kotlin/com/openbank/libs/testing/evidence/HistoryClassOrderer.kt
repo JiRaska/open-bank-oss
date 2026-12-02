@@ -1,12 +1,13 @@
 // SPDX-License-Identifier: Apache-2.0
 package com.openbank.libs.testing.evidence
 
-import com.fasterxml.jackson.core.JsonParser
-import com.fasterxml.jackson.databind.DeserializationFeature
-import com.fasterxml.jackson.databind.JsonNode
-import com.fasterxml.jackson.databind.ObjectMapper
 import org.junit.jupiter.api.ClassOrderer
 import org.junit.jupiter.api.ClassOrdererContext
+import tools.jackson.core.JacksonException
+import tools.jackson.core.StreamReadFeature
+import tools.jackson.databind.DeserializationFeature
+import tools.jackson.databind.JsonNode
+import tools.jackson.databind.json.JsonMapper
 import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.InvalidPathException
@@ -51,11 +52,15 @@ class HistoryClassOrderer internal constructor(private val priorityLoader: () ->
                 if (!Files.isRegularFile(path)) return emptyMap()
                 val bytes = Files.newInputStream(path).use { it.readNBytes(MAX_BYTES + 1) }
                 if (bytes.size > MAX_BYTES) return emptyMap()
-                val document = ObjectMapper()
-                    .enable(JsonParser.Feature.STRICT_DUPLICATE_DETECTION)
+                val document = JsonMapper.builder()
+                    .enable(StreamReadFeature.STRICT_DUPLICATE_DETECTION)
                     .enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
+                    .build()
                     .readTree(bytes)
                 parsePriorities(document, component, now)
+            } catch (_: JacksonException) {
+                // Jackson 3 parse errors are unchecked and no longer IOExceptions.
+                emptyMap()
             } catch (_: IOException) {
                 // History is an optional scheduling hint. Its failure cannot suppress the full suite.
                 emptyMap()
@@ -69,7 +74,7 @@ class HistoryClassOrderer internal constructor(private val priorityLoader: () ->
         }
 
         private fun parsePriorities(document: JsonNode?, component: String, now: Instant): Map<String, Int> {
-            if (document == null || !document.isObject || document.fieldNames().asSequence().toSet() != FIELDS) {
+            if (document == null || !document.isObject || document.propertyNames().asSequence().toSet() != FIELDS) {
                 return emptyMap()
             }
             val versionMatches = document["schemaVersion"].isIntegralNumber && document["schemaVersion"].asText() == "1"
@@ -89,7 +94,7 @@ class HistoryClassOrderer internal constructor(private val priorityLoader: () ->
 
         private fun classPriorities(classes: JsonNode): Map<String, Int> {
             if (!classes.isArray || classes.size() > MAX_CLASSES) return emptyMap()
-            val names = classes.map {
+            val names = classes.values().map {
                 if (!it.isTextual || !CLASS_NAME.matches(it.textValue())) return emptyMap()
                 it.textValue()
             }

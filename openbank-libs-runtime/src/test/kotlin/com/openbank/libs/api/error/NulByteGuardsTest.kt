@@ -4,9 +4,6 @@
 
 package com.openbank.libs.api.error
 
-import com.fasterxml.jackson.databind.ObjectMapper
-import com.fasterxml.jackson.databind.exc.MismatchedInputException
-import com.fasterxml.jackson.module.kotlin.registerKotlinModule
 import io.mockk.every
 import io.mockk.mockk
 import jakarta.ws.rs.BadRequestException
@@ -18,6 +15,10 @@ import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatCode
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.ObjectMapper
+import tools.jackson.databind.exc.MismatchedInputException
+import tools.jackson.module.kotlin.jacksonMapperBuilder
+import tools.jackson.module.kotlin.jacksonObjectMapper
 
 /**
  * Drives the REAL customizer over a REAL `ObjectMapper`, so both halves are exercised: that the
@@ -42,9 +43,9 @@ class NulByteGuardsTest {
     private val escapedNul = "\\u0000"
 
     private fun guarded(): ObjectMapper =
-        ObjectMapper().registerKotlinModule().also { NulByteObjectMapperCustomizer().customize(it) }
+        jacksonMapperBuilder().also { NulByteObjectMapperCustomizer().customize(it) }.build()
 
-    private fun unguarded(): ObjectMapper = ObjectMapper().registerKotlinModule()
+    private fun unguarded(): ObjectMapper = jacksonObjectMapper()
 
     @Test
     fun `a NUL in a top-level string field is rejected`() {

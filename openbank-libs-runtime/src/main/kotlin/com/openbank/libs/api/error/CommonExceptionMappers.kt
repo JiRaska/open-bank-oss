@@ -388,7 +388,9 @@ private val PERSISTENCE_STATUS: Map<String, ErrorCode> = mapOf(
     // multipart body (run 34017868446). By name, like everything here: a typed @Provider would
     // name a resteasy-reactive-server type in its supertype and make ArC load it in consumers
     // that serve no multipart at all.
-    "org.jboss.resteasy.reactive.server.core.multipart.MultipartParser\$MalformedMessageException" to
+    // Quarkus 4 moved the parser to resteasy-reactive-common (`common.util`); a by-name entry for the
+    // old location matched nothing after the bump, so the test below names the class by import.
+    "org.jboss.resteasy.reactive.common.util.MultipartParser\$MalformedMessageException" to
         ErrorCode.VALIDATION_ERROR,
 )
 
@@ -411,7 +413,10 @@ private const val MAX_CAUSE_DEPTH = 8
  * `java.io.IOException` ("Connection terminated reading multipart data"), so the by-name table above
  * cannot hold it without classifying every IOException as the caller's fault. It is identified by
  * BOTH its exact message and the frame that threw it (the multipart parser package): the parser
- * can also fail on genuine server I/O (temp file, disk), and those must stay 500. Found by fleet fuzzing on party-service's /parties/{id}/documents/upload (run 41631915107).
+ * can also fail on genuine server I/O (temp file, disk), and those must stay 500.
+ * Quarkus 4.0.1's server multipart package no longer contains this message (checked in the
+ * resteasy-reactive 4.0.1 jar), so this branch may be inert under Quarkus 4; what a truncated body
+ * raises now has not been measured — re-fuzz a multipart endpoint before relying on it (#17914). Found by fleet fuzzing on party-service's /parties/{id}/documents/upload (run 41631915107).
  */
 private const val MULTIPART_PARSER_PACKAGE = "org.jboss.resteasy.reactive.server.core.multipart."
 

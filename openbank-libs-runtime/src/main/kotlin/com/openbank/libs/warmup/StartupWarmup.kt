@@ -4,7 +4,6 @@
 
 package com.openbank.libs.warmup
 
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.libs.authz.PolicyDecisionPoint
 import io.micrometer.core.instrument.MeterRegistry
 import io.micrometer.core.instrument.Timer
@@ -21,6 +20,7 @@ import org.eclipse.microprofile.health.HealthCheck
 import org.eclipse.microprofile.health.HealthCheckResponse
 import org.eclipse.microprofile.health.Readiness
 import org.jboss.logging.Logger
+import tools.jackson.databind.ObjectMapper
 import java.math.BigDecimal
 import java.net.URI
 import java.net.http.HttpClient
