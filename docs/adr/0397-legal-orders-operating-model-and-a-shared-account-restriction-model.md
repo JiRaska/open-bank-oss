@@ -122,7 +122,9 @@ context's contracts, the coupling ADR-0317 measured as 57 rebuilds per change).
 **Need-to-know, at the source.** Each source service publishes restriction events
 **already stripped**: opaque restriction id, scope, extent, protected amount, effect
 flags, revision, validity, `tippingOffClass`. `source`, `legalKind`, reason codes,
-`sourceRef` and `representationRef` stay in the source service and are resolvable only
+`sourceRef` and `representationRef` stay in the source service (one exemption: the Ledger
+fence receives `source`, because precedence between a LEGAL permit and an OPERATOR, AML or
+FRAUD FULL restriction depends on it; it never receives a reason code) and are resolvable only
 through its audited, permissioned lookup. For `AML` and `CRIMINAL_SEIZURE` the source
 defaults `tippingOffClass` to `RESTRICTED` and cannot lower it, and their streams carry
 topic ACLs (D5). The projection and its readers — account-service included — therefore
@@ -134,6 +136,18 @@ and publishes the effective set per scope to a compacted topic with a watermark.
 authoritative only for **standing** (FULL extent at party or account scope). An
 amount-extent restriction is authoritative only as a Balance encumbrance (ADR-0039,
 ADR-0395 D2); the projection mirrors it for display and gating, never for arithmetic.
+
+**Ledger fence scope (S2) — a second, enforcing copy.** The posting fence is hosted in
+**ledger-service** (`RestrictionProjectionService`, Flyway `V46__restriction_posting_fence.sql`,
+`PUT /api/v1/ledger/restrictions/{restrictionId}`). The restriction owner pushes each
+decided restriction revision there; Ledger is the **enforcement point** and is
+authoritative for whether a posting may proceed. The account-service projection (Kafka,
+effect-only) remains the **read model** for standing and channels and is authoritative for
+nothing that moves money. Both copies are keyed by `(restrictionId, revision)`: each
+applies a revision only if it is higher than the one it holds, so replays and reordering
+converge, and the account-service watermark plus a periodic reconciliation (Ledger's
+revisions versus the projection's, per restriction id) report any divergence as a finding.
+Where they disagree, Ledger's fence decides the posting and the stricter outcome is shown.
 
 **Freshness and proof of absence.** A reader may treat a scope as unrestricted only if it
 has consumed the topic up to watermark W and W is within its declared freshness bound.
@@ -243,6 +257,13 @@ open CRIMINAL_SEIZURE cases and any restriction with `tippingOffClass = RESTRICT
 - **No service account may emit, release or pay out a legal restriction**: no `legal.*`
   write appears in `shared_m2m_matrix_write_grants.declared`, and no role held by a
   service account in any realm is granted a `legal.*` write.
+- **One exception, for projection only.** Exactly one machine identity,
+  `service-account-openbank-legal-process`, may call `ledger.restriction.apply` to push a
+  restriction revision into the Ledger fence; the rego rule denies every other principal.
+  This does not breach the rule above: the call **projects** a restriction already decided
+  and four-eyes-approved in legal-process-service; it creates, widens or releases nothing
+  that was not decided upstream, and the revision check refuses anything older. The grant
+  is recorded in `shared_m2m_matrix_write_grants.declared` with this reason.
 - Frontline roles see only the minimal restriction panel (D6).
 - Kafka ACLs: the unstripped AML and criminal-seizure restriction streams (and the
   source lookups behind them) are readable only by their source service and the
