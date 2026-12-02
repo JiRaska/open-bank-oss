@@ -6,7 +6,7 @@ authors: [OpenBank contributors]
 supersedes: []
 superseded-by: []
 delivery-repos: []
-followup: "#16324 #17926 #6646 — ADR-0395 permit fence and revision guard are on its branch, not main; restriction library, projection, roles and Legal cases UI do not exist; slices S1-S7 deliver them."
+followup: "#16324, #17926, #6646 — the ADR-0395 posting permit is designed, not delivered; the restriction library, projection, Ledger fence, roles and Legal cases UI are not on main; slices S1-S7 deliver them."
 tags: [accounts, compliance, authz, admin-ui]
 summary: "Legal orders run in one LegalCase domain (enforcement, info request, insolvency, estate, seizure). Every blocking source emits one Restriction type; one projection feeds ledger, balance, cards, payments, lending and channels, fail-closed."
 ---
@@ -18,8 +18,9 @@ summary: "Legal orders run in one LegalCase domain (enforcement, info request, i
 ADR-0395 (jurisdictional legal processes and protected funds; `accepted/partial`, on its
 own branch and not yet on `main`) decided how a served court or executor order becomes
 versioned legal effects applied through the existing money owners, with shared contracts
-in `openbank-libs-legal`. It already delivers a `LegalEffectRevisionGuard` and a Ledger
-posting permit consumed in the same transaction as the journal. ADR-0396 (generic insolvency)
+in `openbank-libs-legal`. Per its own delivery section (PR #17949) it delivers a pure
+`LegalEffectRevisionGuard` with no production consumer yet; the Ledger posting permit is
+**designed, not delivered**, and follows in a later slice. ADR-0396 (generic insolvency)
 decided that insolvency is fed by a monitored register rather than a served instrument
 and has its own effect kinds (stay, redirect, stop set-off). ADR-0374 gave payments one
 HELD state; ADR-0247 made a fraud hold a party-level hold/release pair. None of them
@@ -58,8 +59,8 @@ Corrections to the brief this ADR was drafted from, from repository evidence:
 - `StandingReason` in `Account.kt` is documented as deliberately excluding the freeze
   origin. That is the existing tipping-off seam D7 builds on, not a gap to close.
 - `AccountService.freezeAccount` always notifies the customer, which ADR-0395 already
-  calls unsuitable for orders with notification restrictions. A legal block therefore
-  cannot simply be a new `FreezeOrigin` on the existing freeze path (D2).
+  calls unsuitable for orders with notification restrictions. A legal block therefore is
+  not a freeze at all (D2).
 - A blanket fail-closed on a stale projection would contradict ADR-0395 D2 ("not an
   automatic freeze of all customers during a connector outage") and would block
   protected amounts the law requires to stay payable. D2 scopes it.
@@ -80,6 +81,8 @@ every type:
 - four distinct instants: `issuedAt`, `servedAt` (or `publishedAt` for register-triggered
   types), `knownAt`, `appliedAt` — never inferred from queue processing time; the gap
   `servedAt→appliedAt` is a reported exposure (D8);
+- a `representationRef` to the Party representation of whoever may act for the debtor
+  (ADR-0396 Decision 3) — never an authoritative disposition holder of its own;
 - original evidence (document hash, channel receipt), an append-only revision history,
   deadlines, assignment and an audit trail of every read and write.
 
@@ -87,81 +90,103 @@ Types differ by **trigger** (delivery for ENFORCEMENT, INFO_REQUEST, CRIMINAL_SE
 ESTATE; register publication for INSOLVENCY per ADR-0396), by their typed body and effect
 kinds (ADR-0395 attachment/disclosure/protection; ADR-0396 stay/redirect/stop set-off),
 and by country pack. INFO_REQUEST produces no restriction, only a disclosure response.
-ESTATE (death of a client, heir and estate-administrator disposition) and
-CRIMINAL_SEIZURE are added as types now so the shell, roles and screens are not reshaped
-later; their effect kinds are specified per pack before any is activated.
+ESTATE (death of a client) and CRIMINAL_SEIZURE are reserved as enum values now so the
+shell and screens are not reshaped later, but are **deferred**: no intake, effect kinds or
+pack until a later ADR or amendment specifies them.
 
 ### D2 — One `Restriction` type, one projection, owners unchanged
 
 **Type.** A `Restriction` carries: `source ∈ { LEGAL, FRAUD, AML, OPERATOR, PARTY_STANDING }`
-(closed enum, extended only by ADR); `scope` = party | account | pocket | instrument;
-`extent` = FULL or an amount with currency; `protectedAmount` where a pack defines one;
-`dispositionHolder` (owner, administrator, court representative, nobody); `revision`;
-reason codes; `tippingOffClass ∈ { NONE, RESTRICTED }`; `sourceRef` (case, fraud hold,
-AML case) and validity. `tippingOffClass` defaults to `RESTRICTED` for `AML` and for
-`CRIMINAL_SEIZURE`-sourced legal restrictions; the source cannot lower it. It is emitted as a **hold/release pair** with a monotonic
+(closed enum, extended only by ADR); for `source = LEGAL` a `legalKind ∈ { ENFORCEMENT,
+INFO_REQUEST, INSOLVENCY, ESTATE, CRIMINAL_SEIZURE }` mirroring the case type (ADR-0396's
+"source LEGAL, subtype INSOLVENCY" is this field); `scope` = party | account | pocket |
+instrument; `extent` = FULL or an amount with currency; `protectedAmount` where a pack
+defines one; effect flags such as `DEBTOR_DISPOSITION_SUSPENDED`; an optional
+`representationRef`; `revision`; reason codes; `tippingOffClass ∈ { NONE, RESTRICTED }`;
+`sourceRef` and validity. It is emitted as a **hold/release pair** with a monotonic
 revision per `(sourceRef, scope)` — the ADR-0247 wire shape, generalised. An old release
 can never lift a newer hold.
+
+**Who may act is not on the Restriction.** Who may act for the debtor (insolvency
+administrator, court representative, heir) is a Party representation (ADR-0232, ADR-0284;
+ADR-0396 Decision 3). A Restriction or `LegalCase` carries only a `representationRef` to
+that Party record and the effect `DEBTOR_DISPOSITION_SUSPENDED`; it is never an
+authoritative disposition holder. Admission resolves the acting party through Party.
 
 **Placement.** A new `openbank-libs-restriction` module (pure Kotlin; depends only on
 `openbank-libs-domain` identifiers), accepted explicitly as a new bounded-context lib
 under ADR-0317 — not `libs-domain` (ADR-0317 keeps business packages out of the core) and
 not `libs-legal` or `libs-fincrime` (either would make every reader depend on another
 context's contracts, the coupling ADR-0317 measured as 57 rebuilds per change).
-`libs-legal` maps a `LegalEffect` to a `Restriction`; fraud and AML map their own holds.
+
+**Need-to-know, at the source.** Each source service publishes restriction events
+**already stripped**: opaque restriction id, scope, extent, protected amount, effect
+flags, revision, validity, `tippingOffClass`. `source`, `legalKind`, reason codes,
+`sourceRef` and `representationRef` stay in the source service and are resolvable only
+through its audited, permissioned lookup. For `AML` and `CRIMINAL_SEIZURE` the source
+defaults `tippingOffClass` to `RESTRICTED` and cannot lower it, and their streams carry
+topic ACLs (D5). The projection and its readers — account-service included — therefore
+never learn that a restriction is AML- or seizure-sourced.
 
 **Projection and authority.** One restriction projection, hosted in **account-service**
-(which already owns `FreezeOrigin` and `AccountStanding`), consumes the hold/release
-streams of all sources and publishes the effective set per scope to a compacted topic
-with a watermark. It is authoritative only for **standing** (FULL extent at party or
-account scope). An amount-extent restriction is authoritative only as a Balance
-encumbrance (ADR-0039, ADR-0395 D2); the projection mirrors it for display and gating,
-never for arithmetic.
-
-**Need-to-know.** The published projection carries the effect only — scope, extent,
-protected amount, disposition holder, revision, `tippingOffClass` and an opaque
-restriction id. Source, reason codes and `sourceRef` stay with the source service and are
-resolvable only through an audited, permissioned lookup. Cards, lending, engagement and
-customer-edge therefore never learn that a restriction is AML- or seizure-sourced.
+(which already owns `FreezeOrigin` and `AccountStanding`), consumes the stripped streams
+and publishes the effective set per scope to a compacted topic with a watermark. It is
+authoritative only for **standing** (FULL extent at party or account scope). An
+amount-extent restriction is authoritative only as a Balance encumbrance (ADR-0039,
+ADR-0395 D2); the projection mirrors it for display and gating, never for arithmetic.
 
 **Freshness and proof of absence.** A reader may treat a scope as unrestricted only if it
 has consumed the topic up to watermark W and W is within its declared freshness bound.
 Consumers embed the library reader; no value movement makes a synchronous call to the
 projection on its hot path.
 
+**Restriction versus permit.** Two different questions, two mechanisms:
+
+- *Is a customer debit blocked?* — the **restriction**. For a LEGAL amount restriction
+  this is the Balance encumbrance, placed by an idempotent outbox command from
+  legal-process-service and read synchronously by Balance's own cover check; it does not
+  depend on the projection, so projection staleness does not open it. A LEGAL FULL
+  restriction is enforced by the projection (standing) and the Ledger fence below.
+- *May a legal payout leave?* — the **posting permit** of ADR-0395: a single-use,
+  revision-bound permission for the forced remittance, consumed in the journal's
+  transaction. It authorises the payout; it is not what blocks the customer.
+
 **Readers and what each does with it** (each keeps its own truth):
 
 | Reader | Effect |
 | --- | --- |
-| Ledger | For `LEGAL` restrictions the fence **is** the ADR-0395 posting permit, checked and consumed in the journal's transaction — strongly consistent, not replaced by the projection. For other sources the projection is a backstop: a debit against an effective FULL restriction is refused. Where they disagree the stricter outcome wins. |
+| Ledger | Restriction fence on the posting path: a debit against an effective FULL restriction is refused. For LEGAL it additionally requires and consumes an ADR-0395 posting permit for a forced remittance. **Staged activation:** the fence and permit check ship behind `openbank.ledger.restriction.legal-enforcement-enabled`, default `false`, and are switched on only once Balance-funded permit issuance exists — before then LEGAL is not enforced at Ledger, and Balance encumbrances are the only legal block. Where fence and projection disagree the stricter outcome wins. |
 | Balance | Splits available / blocked / protected; owns the amount arithmetic and allocation per ADR-0395 D2. Available already nets legal and other holds. |
 | Cards | Read Balance only (the ADR-0039 cover hold); no second, asynchronous restriction view in the authorisation. |
-| Payments | ADR-0374 standing stage reads the projection; HELD references the restriction id. A HELD timeout never releases a restriction. |
+| Payments | Admission's standing stage reads the projection (proposed amendment to ADR-0374, below). |
 | Lending | Default/acceleration trigger and no new credit, per pack (ADR-0396 decision item 5, termination ground keyed to the case id). |
-| Engagement | `AdverseState` gains `INSOLVENCY` and `ENFORCEMENT`, closing #6646. |
+| Engagement | `AdverseState` gains `INSOLVENCY` and `ENFORCEMENT` from the stripped effect plus a permissioned lookup, closing #6646. |
 | Customer edge | Reason class and amounts only (D7). |
 
-**Account freeze.** A legal block is **not** an `AccountStatus.FROZEN` transition on the
-existing freeze path, because that path always notifies the customer. Instead
-`StandingReason` is derived from the restriction set, and `FreezeOrigin` gains `LEGAL`
-only as a recorded origin with defined precedence: an `OPERATOR` or `PARTY_STANDING`
-unfreeze never lifts a `LEGAL` origin and vice versa, and a `LEGAL` block sends no
-customer notice unless the case's notice permission (ADR-0395) allows it. Partial legal
-blocking is a Balance hold; the all-or-nothing freeze stops being the default response to
-an order.
+**Account standing, no new freeze origin.** A legal block is **not** an
+`AccountStatus.FROZEN` transition and `FreezeOrigin` does **not** gain `LEGAL`: the freeze
+path (`AccountService.freezeAccount`) always notifies the customer, and a second origin
+would need precedence rules against `OPERATOR` and `PARTY_STANDING`. Instead
+`AccountStanding` is derived from the restriction set: `StandingReason` gains
+`ACCOUNT_RESTRICTED`, which by design carries no origin. Customer notice of a legal block
+follows the case's notice permission (ADR-0395), never the freeze notification. Partial
+legal blocking is a Balance hold; the all-or-nothing freeze stops being the default
+response to an order.
 
 **Fail-closed, scoped.** With a stale projection a reader blocks debits on scopes that
-carried a restriction at the last good watermark, and escalates (alert, legal-ops queue)
-for everything else rather than stopping every customer — ADR-0395 D2 forbids an
-automatic fleet-wide freeze on a connector outage. Debits within a protected amount stay
-payable. An empty list read from a stale projection is "unknown", never "unrestricted".
-Legal debits remain safe throughout because the Ledger permit does not depend on the
-projection.
+carried a restriction at the last good watermark, and admits-and-escalates (alert,
+legal-ops queue) everything else rather than stopping every customer — ADR-0395 D2
+forbids an automatic fleet-wide freeze on a connector outage. Debits within a protected
+amount stay payable. An empty list read from a stale projection is "unknown", never
+"unrestricted". LEGAL amount restrictions are unaffected by staleness because they live
+in Balance.
 
-**Migration.** ADR-0247 fraud hold and ADR-0374 HELD are both still `planned`; they are
-built on this type from the start rather than migrated. ADR-0396 depends on this ADR for
-the shared type, not the reverse. Existing `OPERATOR` and
-`PARTY_STANDING` freezes are re-emitted as restrictions by account-service.
+**Adjacent ADRs — proposed amendments, not decided here.** ADR-0247 (fraud hold) and
+ADR-0374 (payment HELD) are owned by their own ADRs. Follow-ups propose that ADR-0247 emit
+its hold/release pair as a `Restriction` with `source = FRAUD`, and that ADR-0374's
+standing stage read this projection with HELD referencing the opaque restriction id and a
+HELD timeout never releasing a restriction. ADR-0396 depends on this ADR for the shared
+type, not the reverse.
 
 ### D3 — Packs: one envelope, obligations, typed deadlines, evidenced activation
 
@@ -172,7 +197,7 @@ and control in `openbank-libs/governance/regulatory-obligations.yaml` /
 `from` instant, calendar id) evaluated against a statutory calendar supplied as pack data and
 implemented in `openbank-libs-legal` against the `BusinessCalendar` interface in
 `openbank-libs-domain` (a legal calendar is not the ledger business date — ADR-0395).
-Payout ordering and the disposition-holder vocabulary are pack-defined too. Activation requires attestations and ADR-0253
+Payout ordering is pack-defined too. Activation requires attestations and ADR-0253
 evidence that the effects carried work in a non-production run; `state: active` alone
 activates nothing.
 
@@ -196,8 +221,8 @@ A new navigation area with its own owner `legal`, containing:
 Reused, not rebuilt: `ApprovalStore`/`PendingApproval` (ADR-0155) with a new `legal`
 source in the unified approval inbox (ADR-0227); the AML case and four-eyes panel
 template; `DocumentsPanel` and the document renderer; PII reveal-with-reason; Temporal
-(ADR-0101) for deadlines and payouts. One new generic **SLA work-queue component** is
-built once and offered to AML, KYC and complaints.
+(ADR-0101) for deadlines and payouts. A generic **SLA work-queue component** is built
+for legal and kept reusable; adoption by AML, KYC or complaints is not committed here.
 
 ### D5 — Roles and access
 
@@ -205,7 +230,9 @@ New realm roles in the staff realm files — `openbank-infra/gitops/components/k
 `openbank-infra/docker/keycloak/realm/openbank-realm.json` and
 `.github/workflows/keycloak/openbank-realm.json`; never in `customers-realm-template.json`: `ROLE_LEGAL_INTAKE`, `ROLE_LEGAL_OFFICER`, `ROLE_LEGAL_APPROVER`,
 `ROLE_LEGAL_COUNSEL`, `ROLE_LEGAL_SUPERVISOR` (`PENSION_LEGAL_APPROVER` stays a
-product-scoped approver and is not subsumed); OPA actions `legal.*` in
+product-scoped approver and is not subsumed). The minimal operating set is intake,
+officer and approver; counsel and supervisor are kept because PR #17945 already ships all
+five, and may stay unassigned until needed; OPA actions `legal.*` in
 `rules.yaml: authz.role_action_matrix`; matching admin-ui permissions. `COMPLIANCE`, `DPO`
 and `AUDITOR` keep their existing meaning. A `legal:restricted` permission is required to
 open CRIMINAL_SEIZURE cases and any restriction with `tippingOffClass = RESTRICTED`.
@@ -217,6 +244,10 @@ open CRIMINAL_SEIZURE cases and any restriction with `tippingOffClass = RESTRICT
   write appears in `shared_m2m_matrix_write_grants.declared`, and no role held by a
   service account in any realm is granted a `legal.*` write.
 - Frontline roles see only the minimal restriction panel (D6).
+- Kafka ACLs: the unstripped AML and criminal-seizure restriction streams (and the
+  source lookups behind them) are readable only by their source service and the
+  legal/compliance case services; every other consumer, account-service included, reads
+  the stripped stream only.
 
 ### D6 — Customer 360 "Legal restrictions" panel
 
@@ -237,6 +268,16 @@ customer-edge exposes the restriction reason **class** (`LEGAL_ORDER`, `INSOLVEN
 what the customer can still do. For `tippingOffClass = RESTRICTED` nothing beyond the
 existing `StandingReason` is exposed — the account reads as restricted with no source.
 
+What frontline and the customer may be told is bounded by statute, and the section numbers
+below are **unverified** against the current consolidated texts (to be confirmed in the
+CZ pack): the enforcement order is delivered to the debtor by the court or executor, not
+by the bank (Civil Procedure Code, o.s.ř., provisions on enforcement by attachment of a
+bank account — cited around §§ 303–304, unverified; Executions Code, ex. řád, parallel
+provisions, unverified); the bank must not disclose to the client that a suspicious-
+transaction report or AML investigation exists (Act No. 253/2008 Coll. on AML,
+confidentiality provision cited as § 38, unverified). For those, the bank shows only
+that the account is restricted and the available and protected amounts.
+
 ### D8 — KPIs as declared metrics
 
 Declared as SLOs-as-code (ADR-0088): time served→applied, deadline breaches, backlog age,
@@ -248,10 +289,11 @@ release after case closure. Names state what is established — `applied`, `acce
 
 A Legal cases screen whose actions do not yet move a restriction is a facade. Slices:
 
-1. **S1** `openbank-libs-restriction` type + watermark reader; account-service projection; `FreezeOrigin.LEGAL` with precedence and no-notice path.
-2. **S2** Land ADR-0395's Ledger permit and revision guard on `main`; Balance available/blocked/protected; scoped fail-closed tests with a stale projection.
-3. **S3** Payments admission standing stage, cards, lending, engagement `AdverseState` (#6646).
-4. **S4** `LegalCase` shell around ADR-0395's delivered persistence, importer and receipt store; ENFORCEMENT and INSOLVENCY (ADR-0396) bodies emitting restrictions.
+1. **S1** `openbank-libs-restriction` type + watermark reader; stripped source streams; account-service projection; `StandingReason.ACCOUNT_RESTRICTED`.
+2. **S2** Ledger restriction fence and permit check behind `openbank.ledger.restriction.legal-enforcement-enabled=false` (branch `agent/shared-restriction-fence`); Balance available/blocked/protected and legal encumbrances; scoped fail-closed tests.
+2b. **S2b** Balance-funded permit issuance (ADR-0395); only then the Ledger flag is switched on per environment, with evidence (ADR-0253).
+3. **S3** Lending and engagement `AdverseState` (#6646); payments and fraud once the ADR-0374/ADR-0247 amendments are accepted.
+4. **S4** `LegalCase` shell in legal-process-service using ADR-0395's revision guard; ENFORCEMENT and INSOLVENCY (ADR-0396) bodies emitting restrictions.
 5. **S5** Roles, OPA `legal.*`, realm templates; approval-inbox `legal` source.
 6. **S6** Admin UI Legal cases area, Customer 360 panel, SLA work-queue component.
 7. **S7** customer-edge reason class + app banner; KPIs/SLOs.
@@ -287,10 +329,15 @@ A Legal cases screen whose actions do not yet move a restriction is a facade. Sl
 - **Projection availability is critical.** A stale projection blocks previously
   restricted scopes and escalates the rest; its freshness needs an SLO and an alert before
   S2 ships, and the escalation path needs staffing, or an outage either stops payments or
-  leaves new restrictions unapplied for the staleness window (legal ones excepted via the
-  Ledger permit).
-- **Three hold models converge.** ADR-0247 and ADR-0374 must be built on this type; the
-  existing freeze must be re-emitted. Each is a cross-service change with ordering risk.
+  leaves new restrictions unapplied for the staleness window (legal amount restrictions
+  excepted, since they live in Balance).
+- **Legal-block gaps.** Until S2b switches the Ledger flag on, a LEGAL FULL restriction is
+  enforced only by the projection-fed standing and Balance; a stale projection leaves a
+  newly served FULL restriction unapplied for the staleness window. Independently, the
+  interval `knownAt → appliedAt` (before the Balance encumbrance commits) is open for
+  every legal order; it is measured (D8) and alerted, not closed by design.
+- **Three hold models converge.** ADR-0247 and ADR-0374 need amendments to build on this
+  type; the existing freeze must be re-emitted. Each is a cross-service change with ordering risk.
 - **Frontline UX is not researched.** The D6/D7 wording for tipping-off classes needs
   legal review and user research before S6; until then frontline sees amounts only.
 - Five new roles add realm, OPA-bundle and admin-ui surface (bundle restamp per the root
@@ -304,7 +351,9 @@ A Legal cases screen whose actions do not yet move a restriction is a facade. Sl
 
 No existing gate covers this. Planned, advisory first: (a) a checker that every module in
 `rules.yaml: money_path_services` that debits money depends on the
-`openbank-libs-restriction` reader; (b) a deny check that no `legal.*` write is declared
+`openbank-libs-restriction` reader, with explicit exemptions for modules that read only
+Balance available (card authorisation, per D2) — the exemption list is in the checker and
+must name its reason; (b) a deny check that no `legal.*` write is declared
 in `shared_m2m_matrix_write_grants` and that no role held by a service account in any of
 the three staff realms is granted one. `check-matrix-write-grants.py` does not cover (b):
 it inspects only roles a service account already holds, and a declaration permits rather
@@ -313,11 +362,14 @@ than forbids.
 ### Delivery check
 
 - `ls -d openbank-libs-restriction openbank-legal-process-service` lists both.
-- `grep -n 'LEGAL' openbank-account-service/src/main/kotlin/com/openbank/account/domain/model/Account.kt` finds `FreezeOrigin.LEGAL`.
+- `grep -nE '^\s+ACCOUNT_RESTRICTED,?\s*$' openbank-account-service/src/main/kotlin/com/openbank/account/domain/model/Account.kt` finds the `StandingReason` constant, and `grep -nE '^\s+LEGAL,?\s*$'` in the same file prints nothing (no `FreezeOrigin.LEGAL`).
+- `grep -n 'legal-enforcement-enabled: true' openbank-ledger-service/src/main/resources/application.yaml` (or its gitops override) once Balance-funded permit issuance is live.
 - `grep -n 'INSOLVENCY\|ENFORCEMENT' openbank-engagement-service/src/main/kotlin/com/openbank/engagement/domain/model/Eligibility.kt` finds both `AdverseState` values.
 - `grep -c 'ROLE_LEGAL_'` ≥ 5 in each of the three staff realm files, and 0 in `customers-realm-template.json`.
 - `grep -n "owner: 'legal'" openbank-admin-ui/src/lib/navigation/catalog.ts` finds the area.
-- A ledger test posting a debit with a stale projection is refused (named test in S2).
+- Three named S2 tests with a stale projection: a debit on a previously restricted scope
+  is refused; a debit on a scope never restricted is admitted and an escalation is
+  recorded; a debit within the protected amount of a restricted account succeeds.
 
 ## What this ADR does not decide
 
