@@ -7,12 +7,12 @@ package com.openbank.notification.infrastructure.kafka
 import com.fasterxml.jackson.databind.JsonNode
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.notification.application.NotificationConsumer
-import com.openbank.notification.infrastructure.kafka.McpNotificationSupport.canonicalId
-import com.openbank.notification.infrastructure.kafka.McpNotificationSupport.text
 import com.openbank.notification.domain.model.MobileDeepLink
 import com.openbank.notification.domain.model.NotificationChannel
 import com.openbank.notification.domain.model.NotificationRequest
 import com.openbank.notification.domain.model.NotificationTemplate
+import com.openbank.notification.infrastructure.kafka.McpNotificationSupport.canonicalId
+import com.openbank.notification.infrastructure.kafka.McpNotificationSupport.text
 import io.smallrye.mutiny.Uni
 import jakarta.enterprise.context.ApplicationScoped
 import org.eclipse.microprofile.config.inject.ConfigProperty

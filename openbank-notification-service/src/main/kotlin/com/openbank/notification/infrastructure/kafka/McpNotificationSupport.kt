@@ -5,6 +5,7 @@
 package com.openbank.notification.infrastructure.kafka
 
 import com.fasterxml.jackson.databind.JsonNode
+import com.openbank.libs.domain.money.CurrencyCode
 import com.openbank.notification.domain.model.NotificationLanguage
 import java.math.BigDecimal
 import java.text.DecimalFormat
@@ -23,12 +24,12 @@ import java.util.UUID
 internal object McpNotificationSupport {
     /** An allow-listed OAuth client id as the bank admits them: short, printable, no markup. */
     private val CLIENT_LABEL = Regex("[A-Za-z0-9][A-Za-z0-9._:-]{0,63}")
-    private val CURRENCY = Regex("[A-Z]{3}")
     private const val MAX_AMOUNT_DIGITS = 15
 
     fun clientLabel(raw: String?): String? = raw?.takeIf { CLIENT_LABEL.matches(it) }
 
-    fun currency(raw: String?): String? = raw?.takeIf { CURRENCY.matches(it) }
+    /** Validated by the shared domain type, not a hand-rolled pattern (identifier-validator ratchet). */
+    fun currency(raw: String?): String? = raw?.takeIf { CurrencyCode.isCanonical(it) }
 
     /** `1 234,50` (cs) / `1,234.50` (en); `null` unless a positive, plain decimal of sane size. */
     fun amount(raw: String?, language: NotificationLanguage): String? {

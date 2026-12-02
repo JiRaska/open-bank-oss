@@ -128,7 +128,8 @@ class McpAssistantNotificationConsumer(
             val type = eventType?.lowercase() ?: return null
             // The per-client facts carry no party, and an unsuspend/reinstate restores access
             // silently: neither is a notice this consumer can or should address.
-            if (type.endsWith("clientsuspended") || type.contains("unsuspend") || type.contains("reinstate")) return null
+            val restores = type.contains("unsuspend") || type.contains("reinstate")
+            if (type.endsWith("clientsuspended") || restores) return null
             return when {
                 type.endsWith("activated") -> Kind.ACTIVATED
                 type.endsWith("revoked") -> Kind.REVOKED
