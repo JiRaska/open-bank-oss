@@ -10,6 +10,43 @@ rule_files:
 evaluation_interval: 1m
 
 tests:
+  - name: "A denied rollout request fires even if current replicas can serve"
+    interval: 1m
+    input_series:
+      - series: 'kyverno_admission_requests_total{resource_kind="Deployment",resource_namespace="example",resource_request_operation="CREATE",request_allowed="false"}'
+        values: "0 1+0x59"
+      - series: 'kube_deployment_status_replicas_available{namespace="example",deployment="service"}'
+        values: "2x60"
+    alert_rule_test:
+      - eval_time: 6m
+        alertname: KyvernoAdmissionDenied
+        exp_alerts:
+          - exp_labels:
+              resource_kind: Deployment
+              resource_namespace: example
+              resource_request_operation: CREATE
+              namespace: example
+              severity: critical
+            exp_annotations:
+              summary: "Kyverno denied admission for Deployment in example"
+              description: "Kyverno denied CREATE admission for Deployment in namespace example. The 10m counter window has contained a denial for 5m. Check rollout status and available replicas to establish serving impact. Use KyvernoEnforcePolicyBlocking and admission-controller logs to identify the policy and check whether a later retry succeeded. Resolution is delayed: the alert keeps firing for 30m after the last denial (keep_firing_for), so a fix shows as resolved up to 30m later."
+      # The 10m window drops the single denial at ~11m; keep_firing_for holds it 30m more.
+      - eval_time: 50m
+        alertname: KyvernoAdmissionDenied
+        exp_alerts: []
+
+  - name: "Allowed requests and a historic denial outside the counter window stay quiet"
+    interval: 1m
+    input_series:
+      - series: 'kyverno_admission_requests_total{resource_kind="Deployment",resource_namespace="example",resource_request_operation="CREATE",request_allowed="true"}'
+        values: "0+1x12"
+      - series: 'kyverno_admission_requests_total{resource_kind="Deployment",resource_namespace="example",resource_request_operation="CREATE",request_allowed="false"}'
+        values: "1x12"
+    alert_rule_test:
+      - eval_time: 12m
+        alertname: KyvernoAdmissionDenied
+        exp_alerts: []
+
   - interval: 1m
     name: "a denial in fetch-broker fires with namespace=fetch-broker and holds across a retry gap"
     input_series:
@@ -27,8 +64,8 @@ tests:
               resource_namespace: fetch-broker
               resource_request_operation: create
             exp_annotations:
-              summary: "Kyverno is BLOCKING admission of Deployment in fetch-broker"
-              description: "Kyverno denied 10 create admission request(s) for Deployment in namespace fetch-broker over the last 10m, sustained for >5m. The workload CANNOT start and will stay down until the policy passes or is relaxed — already-running pods are NOT re-admitted, so this may be silent until a pod reschedules. Find the policy with the KyvernoEnforcePolicyBlocking alert, or: kubectl -n fetch-broker describe <kind> / kubectl logs -n kyverno -l app.kubernetes.io/component=admission-controller. Resolution is delayed: the alert keeps firing for 30m after the last denial (keep_firing_for), so a fix shows as resolved up to 30m later."
+              summary: "Kyverno denied admission for Deployment in fetch-broker"
+              description: "Kyverno denied create admission for Deployment in namespace fetch-broker. The 10m counter window has contained a denial for 5m. Check rollout status and available replicas to establish serving impact. Use KyvernoEnforcePolicyBlocking and admission-controller logs to identify the policy and check whether a later retry succeeded. Resolution is delayed: the alert keeps firing for 30m after the last denial (keep_firing_for), so a fix shows as resolved up to 30m later."
       # No denial since 15m, so the 10m increase is 0 from ~26m; keep_firing_for holds it.
       - eval_time: 40m
         alertname: KyvernoAdmissionDenied
@@ -40,8 +77,8 @@ tests:
               resource_namespace: fetch-broker
               resource_request_operation: create
             exp_annotations:
-              summary: "Kyverno is BLOCKING admission of Deployment in fetch-broker"
-              description: "Kyverno denied 1 create admission request(s) for Deployment in namespace fetch-broker over the last 10m, sustained for >5m. The workload CANNOT start and will stay down until the policy passes or is relaxed — already-running pods are NOT re-admitted, so this may be silent until a pod reschedules. Find the policy with the KyvernoEnforcePolicyBlocking alert, or: kubectl -n fetch-broker describe <kind> / kubectl logs -n kyverno -l app.kubernetes.io/component=admission-controller. Resolution is delayed: the alert keeps firing for 30m after the last denial (keep_firing_for), so a fix shows as resolved up to 30m later."
+              summary: "Kyverno denied admission for Deployment in fetch-broker"
+              description: "Kyverno denied create admission for Deployment in namespace fetch-broker. The 10m counter window has contained a denial for 5m. Check rollout status and available replicas to establish serving impact. Use KyvernoEnforcePolicyBlocking and admission-controller logs to identify the policy and check whether a later retry succeeded. Resolution is delayed: the alert keeps firing for 30m after the last denial (keep_firing_for), so a fix shows as resolved up to 30m later."
       - eval_time: 70m
         alertname: KyvernoAdmissionDenied
         exp_alerts: []

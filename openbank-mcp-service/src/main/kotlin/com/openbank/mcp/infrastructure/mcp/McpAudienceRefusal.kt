@@ -4,7 +4,6 @@ package com.openbank.mcp.infrastructure.mcp
 
 import com.fasterxml.jackson.databind.JsonNode
 import com.openbank.mcp.application.McpInputBounds
-import com.openbank.mcp.application.port.out.CallerIdentitySource
 import com.openbank.mcp.application.port.out.McpMetricsPort
 import jakarta.ws.rs.core.Response
 import org.jboss.logging.Logger
@@ -20,7 +19,6 @@ internal class McpAudienceRefusal(private val throttle: McpThrottleSupport, priv
     fun respond(method: String, params: JsonNode): Response {
         // The method is caller-supplied and this runs before the NUL guard: bounded and control-free.
         log.warnf("rejected %s: bearer token audience does not include this server", McpInputBounds.logSafe(method))
-        metrics.callerIdentityResolved(CallerIdentitySource.RESOLUTION_FAILED)
         // Bounded like every other audit write (#16628); a NUL-carrying request is not audited at all.
         if (method == "tools/call" && !McpInputBounds.containsNul(params)) {
             throttle.auditAnonymousCall(
@@ -43,14 +41,13 @@ internal class McpAudienceRefusal(private val throttle: McpThrottleSupport, priv
         method: String,
         params: JsonNode,
         reason: McpMetricsPort.CustomerRejectReason,
-        client: String?,
     ): Response {
         log.warnf(
             "rejected %s on the staff root: customer credential (%s)",
             McpInputBounds.logSafe(method),
             reason.name.lowercase(),
         )
-        metrics.customerRejected(reason, client, synthetic = false)
+        metrics.customerRejected(reason, client = null, synthetic = false)
         // The credential is unverified here (a junk `DPoP x` reaches this line), so the audit write is
         // bounded by the shared anonymous bucket FIRST: beyond it, only the throttle's once-per-window
         // row is written, never one per request (review of #17086).
@@ -69,7 +66,6 @@ internal class McpAudienceRefusal(private val throttle: McpThrottleSupport, priv
     /** More than one `Authorization` header: which credential the OIDC layer validated is ambiguous. */
     fun respondAmbiguousCredential(method: String): Response {
         log.warnf("rejected %s on the staff root: more than one Authorization header", McpInputBounds.logSafe(method))
-        metrics.callerIdentityResolved(CallerIdentitySource.RESOLUTION_FAILED)
         return Response.status(Response.Status.BAD_REQUEST)
             .header("WWW-Authenticate", AMBIGUOUS_CHALLENGE)
             .build()
@@ -78,7 +74,6 @@ internal class McpAudienceRefusal(private val throttle: McpThrottleSupport, priv
     /** The `Authorization` header could not be read: refused, never served as anonymous (fail closed). */
     fun respondUnreadableCredential(method: String): Response {
         log.warnf("rejected %s on the staff root: Authorization header unreadable", McpInputBounds.logSafe(method))
-        metrics.callerIdentityResolved(CallerIdentitySource.RESOLUTION_FAILED)
         return Response.status(Response.Status.BAD_REQUEST)
             .header("WWW-Authenticate", UNREADABLE_CHALLENGE)
             .build()
@@ -87,7 +82,6 @@ internal class McpAudienceRefusal(private val throttle: McpThrottleSupport, priv
     /** An `Authorization` value outside the staff root's `Bearer <b64token>` allowlist. */
     fun respondMalformedCredential(method: String): Response {
         log.warnf("rejected %s on the staff root: malformed Authorization header", McpInputBounds.logSafe(method))
-        metrics.callerIdentityResolved(CallerIdentitySource.RESOLUTION_FAILED)
         return Response.status(Response.Status.BAD_REQUEST)
             .header("WWW-Authenticate", MALFORMED_CHALLENGE)
             .build()

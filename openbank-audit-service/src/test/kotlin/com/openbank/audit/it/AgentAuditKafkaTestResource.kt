@@ -37,7 +37,12 @@ class AgentAuditKafkaTestResource : QuarkusTestResourceLifecycleManager {
             kafka.start()
             TestInfrastructureEvidence.record("redpanda", REDPANDA_IMAGE, "started")
             Admin.create(mapOf("bootstrap.servers" to kafka.bootstrapServers)).use { admin ->
-                admin.createTopics(listOf(NewTopic(AGENT_TOPIC, 1, 1), NewTopic(AGENT_DLQ_TOPIC, 1, 1)))
+                admin.createTopics(
+                    listOf(
+                        NewTopic(AGENT_TOPIC, 1, 1),
+                        NewTopic(AGENT_DLQ_TOPIC, 1, 1),
+                    ) + RETRY_TOPICS.map { NewTopic(it, 1, 1) },
+                )
                     .all().get(20, TimeUnit.SECONDS)
             }
             return settings + mapOf(
@@ -72,6 +77,10 @@ class AgentAuditKafkaTestResource : QuarkusTestResourceLifecycleManager {
     }
 
     companion object {
+        /** The delayed-retry-topic list from application.yaml; Redpanda here does not auto-create. */
+        val RETRY_TOPICS = listOf(10_000, 60_000, 600_000).map {
+            "openbank.retry.audit.%s_retry_%d".format("agent-audit-events-in", it)
+        }
         const val REDPANDA_IMAGE = "redpandadata/redpanda:v24.1.2"
         const val AGENT_TOPIC = "openbank.agent.audit.events.it"
 

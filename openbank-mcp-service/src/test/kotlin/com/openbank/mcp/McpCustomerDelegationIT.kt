@@ -17,6 +17,7 @@ import com.openbank.mcp.infrastructure.customer.DpopTestProofs
 import com.openbank.mcp.infrastructure.customer.GrantKey
 import com.openbank.mcp.infrastructure.customer.GrantLookupUnavailable
 import com.openbank.mcp.infrastructure.customer.TokenExchangeRefused
+import io.micrometer.core.instrument.MeterRegistry
 import io.quarkus.test.common.QuarkusTestResource
 import io.quarkus.test.common.ResourceArg
 import io.quarkus.test.junit.QuarkusTest
@@ -47,7 +48,8 @@ class McpCustomerDelegationIT {
 
     /** The customer channel ON, with the three ports replaced by the doubles below. */
     class DataPlaneDoubles : QuarkusTestProfile {
-        override fun getConfigOverrides(): Map<String, String> = McpCustomerChannelIT.CustomerOn().configOverrides
+        override fun getConfigOverrides(): Map<String, String> = McpCustomerChannelIT.CustomerOn().configOverrides +
+            ("mcp.customer.client-allowlist" to "mcp-local-test")
 
         override fun testResources() = GatewayTls.resources
 
@@ -61,6 +63,9 @@ class McpCustomerDelegationIT {
 
     @Inject
     lateinit var recorder: RecordingAuditEventPublisher
+
+    @Inject
+    lateinit var meters: MeterRegistry
 
     private val key = DpopTestProofs.newKey()
     private val account: UUID = UUID.randomUUID()
@@ -176,7 +181,12 @@ class McpCustomerDelegationIT {
     @Test
     fun `an active balance grant offers get_balance and reads on an exchanged customer token`() {
         grants.answer = grant(CustomerCapabilities.READ_BALANCES)
+        fun discoveries() = meters.find("openbank.mcp.tools_list")
+            .tags("channel", "customer", "client", "mcp-local-test", "synthetic", "false", "outcome", "ok")
+            .counter()?.count() ?: 0.0
+        val before = discoveries()
         assertThat(toolNames()).containsExactly("get_balance")
+        assertThat(discoveries() - before).isEqualTo(1.0)
         call("get_balance").body("result.isError", equalTo(false))
         // The grant was looked up by the TOKEN's party, client and key — never by an argument.
         assertThat(grants.asked).allMatch {
