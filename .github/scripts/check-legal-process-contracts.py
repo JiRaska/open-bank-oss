@@ -57,7 +57,7 @@ OWNERS = {"legal-process", "party", "account", "balance", "transaction", "admiss
 # Schema 2 (statute-anchored): every requirement cites a legislation source and a concrete
 # provision, and carries its own verification state. Packs listed here must use it.
 SCHEMA_2 = {"CZ"}
-VERIFICATION = {"verified", "unverified"}
+VERIFICATION = {"verified", "derived", "unverified"}
 IDENTIFIER = re.compile(r"[a-z][a-z0-9]*(?:-[a-z0-9]+)*\Z")
 
 
@@ -110,6 +110,7 @@ def unique_entries(value, where):
     return result
 
 
+DERIVED = []  # per-run list of `derived` points, reported by --require-evidence
 SCHEMA_ID = "urn:openbank:schema:jurisdiction-pack:1"
 SCHEMA_PATH = pathlib.Path("openbank-libs/governance/schemas/jurisdiction-pack-v1.schema.json")
 MANIFEST = DIRECTORY / "manifest.json"
@@ -122,7 +123,10 @@ V1_FIELDS = {"schema_version", "jurisdiction", "revision", "state", "currency", 
 
 def canonical_sha256(value):
     """ADR-0258 canonical JSON: sorted keys, no insignificant whitespace, UTF-8."""
-    data = json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+    try:
+        data = json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+    except UnicodeEncodeError as exc:
+        raise ContractError("pack contains text that is not encodable as UTF-8") from exc
     return hashlib.sha256(data).hexdigest()
 
 
@@ -148,7 +152,9 @@ class Context:
                       ("source", "parameter", "period", "list", "pendingCalendar", "outOfScope", "deadline", "requirement")}
         self.rules = set(defs["deadline"]["properties"]["rule"]["enum"])
         self.owners = set(defs["requirement"]["properties"]["owner"]["enum"])
-        self.states = set(schema["properties"]["state"]["enum"])
+        self.calendar_pattern = re.compile(defs["pendingCalendar"]["properties"]["id"]["pattern"])
+        if set(defs["verification"]["enum"]) != VERIFICATION:
+            raise ContractError("validator and schema disagree on verification states")
         try:
             obligations = yaml.safe_load((root / OBLIGATIONS).read_text(encoding="utf-8"))
             controls = yaml.safe_load((root / CONTROLS).read_text(encoding="utf-8"))
@@ -166,10 +172,12 @@ def provision(value, where):
 
 
 def verification(value, where, unverified):
-    if value not in VERIFICATION:
+    if not isinstance(value, str) or value not in VERIFICATION:
         raise ContractError(f"{where}: verification must be verified or unverified")
     if value == "unverified":
         unverified.append(where)
+    elif value == "derived":
+        DERIVED.append(where)
 
 
 def check_sources(pack, country, root):
@@ -260,20 +268,26 @@ def validate_v1(pack, country, today, root):
 
 
 def ids(value, where):
-    if (not isinstance(value, list) or not value or len(value) != len(set(value))
-            or any(not isinstance(v, str) or not IDENTIFIER.fullmatch(v) for v in value)):
+    if (not isinstance(value, list) or not value
+            or any(not isinstance(v, str) or not IDENTIFIER.fullmatch(v) for v in value)
+            or len(value) != len(set(value))):
         raise ContractError(f"{where}: expected distinct identifiers")
     return value
 
 
 def legislation(sources, source_id, where):
-    if source_id not in sources or sources[source_id]["kind"] != "legislation":
+    if not isinstance(source_id, str) or source_id not in sources or sources[source_id]["kind"] != "legislation":
         raise ContractError(f"{where}: must cite a legislation source")
 
 
 def validate_v2(pack, country, today, root, ctx, unverified):
     """Statute-anchored pack on the shared jurisdiction-pack schema (ADR-0258 profile)."""
-    required = check_envelope(pack, country, today, ctx.top, pack.get("schema") == SCHEMA_ID)
+    for key in ("parameters", "lists", "pending_calendars", "out_of_scope"):
+        if key in pack and not isinstance(pack[key], list):
+            raise ContractError(f"{country}.{key}: expected a list")
+    if "schema" in pack and pack["schema"] != SCHEMA_ID:
+        raise ContractError(f"{country}: schema must be {SCHEMA_ID}")
+    required = check_envelope(pack, country, today, ctx.top, True)
     if pack["effective_to"] is not None:
         date(pack["effective_to"], f"{country}.effective_to")
         raise ContractError(f"{country}: design contract cannot assert effective_to")
@@ -289,6 +303,10 @@ def validate_v2(pack, country, today, root, ctx, unverified):
     for item in pack["pending_calendars"]:
         fields(item, ctx.shape["pendingCalendar"], f"{country}.pending_calendars")
         text(item["follow_up"], f"{country}.pending_calendars.follow_up", minimum=10)
+        if not isinstance(item["id"], str) or not ctx.calendar_pattern.fullmatch(item["id"]):
+            raise ContractError(f"{country}: pending calendar id must match the schema pattern")
+        if item["id"] in pending:
+            raise ContractError(f"{country}: duplicate pending calendar {item['id']}")
         if item["id"] in ctx.calendars:
             raise ContractError(f"{country}: calendar {item['id']} exists; remove it from pending_calendars")
         pending[item["id"]] = item
@@ -297,7 +315,6 @@ def validate_v2(pack, country, today, root, ctx, unverified):
         where = f"{country}.parameters.{key}"
         fields(param, ctx.shape["parameter"], where)
         text(param["unit"], f"{where}.unit")
-        legislation(sources, param["source_id"], where)
         provision(param["provision"], f"{where}.provision")
         periods = param["periods"]
         if not isinstance(periods, list) or not periods:
@@ -306,6 +323,7 @@ def validate_v2(pack, country, today, root, ctx, unverified):
         for index, period in enumerate(periods):
             at = f"{where}.periods[{index}]"
             fields(period, ctx.shape["period"], at)
+            legislation(sources, period["source_id"], at)
             start = date(period["valid_from"], f"{at}.valid_from")
             end = None if period["valid_to"] is None else date(period["valid_to"], f"{at}.valid_to")
             if end is not None and end < start:
@@ -346,7 +364,7 @@ def validate_v2(pack, country, today, root, ctx, unverified):
         deadline = requirement["deadline"]
         if deadline is not None:
             fields(deadline, ctx.shape["deadline"], f"{where}.deadline")
-            if deadline["rule"] not in ctx.rules:
+            if not isinstance(deadline["rule"], str) or deadline["rule"] not in ctx.rules:
                 raise ContractError(f"{where}: unknown deadline rule")
             if type(deadline["amount"]) is not int or deadline["amount"] <= 0:
                 raise ContractError(f"{where}: deadline amount must be a positive integer")
@@ -355,6 +373,8 @@ def validate_v2(pack, country, today, root, ctx, unverified):
             calendar = deadline["calendar"]
             if (deadline["rule"] == "working-days-after") != (calendar is not None):
                 raise ContractError(f"{where}: working-day deadlines need a calendar id; calendar-day rules must not name one")
+            if calendar is not None and not isinstance(calendar, str):
+                raise ContractError(f"{where}: calendar must be an id or null")
             if calendar is not None and calendar not in ctx.calendars and calendar not in pending:
                 raise ContractError(f"{where}: unknown calendar {calendar}; declare it in pending_calendars")
             if calendar is not None:
@@ -413,21 +433,29 @@ def main(argv=None):
     args = parser.parse_args(argv)
     if args.self_test:
         return subprocess.call([sys.executable, str(pathlib.Path(__file__).with_name("test_legal_process_contracts.py"))])
-    if args.write_manifest:
-        (args.root / MANIFEST).write_text(json.dumps(manifest_for(args.root), indent=2, sort_keys=True) + "\n",
-                                          encoding="utf-8")
     try:
+        if args.write_manifest:
+            # Validate first (manifest check aside) so a re-pin can never bless a malformed pack.
+            for path in sorted((args.root / DIRECTORY).glob("[A-Z][A-Z].json")):
+                validate(read_json(path), path.stem, dt.datetime.now(dt.timezone.utc).date(), args.root)
+            (args.root / MANIFEST).write_text(json.dumps(manifest_for(args.root), indent=2, sort_keys=True) + "\n",
+                                              encoding="utf-8")
         if args.require_jurisdictions is not None:
             codes = args.require_jurisdictions.split(",")
             if not codes or len(codes) != len(set(codes)) or any(code not in COUNTRIES for code in codes):
                 raise ContractError("required jurisdictions must be distinct supported country codes: CZ,SK,DE")
         unverified = []
+        DERIVED.clear()
         count = inspect(args.root, dt.datetime.now(dt.timezone.utc).date(), unverified)
     except (ContractError, OSError) as exc:
         print(f"LEGAL_PROCESS_CONTRACT_ERROR: {exc}", file=sys.stderr)
         print("SUBJECTS=UNRESOLVED")
         return 1
+    derived = list(DERIVED)
     if args.require_evidence:
+        if derived:
+            print(f"LEGAL_PROCESS_DERIVED={len(derived)} (engineering invariants needing legal sign-off): "
+                  + ", ".join(derived), file=sys.stderr)
         if unverified:
             print(f"LEGAL_PROCESS_UNVERIFIED={len(unverified)}: " + ", ".join(unverified), file=sys.stderr)
         print("LEGAL_PROCESS_NOT_READY: execution evidence, source transitions, production callers, connector "

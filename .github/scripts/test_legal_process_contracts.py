@@ -194,7 +194,7 @@ class LegalProcessContractsTest(unittest.TestCase):
         self.rejects("contiguous")
 
     def test_cz_parameter_must_cite_legislation(self):
-        self.mutate(lambda p: p["parameters"][0].update(source_id="architecture"), "CZ")
+        self.mutate(lambda p: p["parameters"][0]["periods"][0].update(source_id="no-such-source"), "CZ")
         self.rejects("legislation source")
 
     def test_cz_out_of_scope_cannot_shadow_a_requirement(self):
@@ -203,7 +203,7 @@ class LegalProcessContractsTest(unittest.TestCase):
 
     def test_cz_schema_id_is_pinned(self):
         self.mutate(lambda p: p.update(schema="urn:openbank:schema:jurisdiction-pack:2"), "CZ")
-        self.rejects("schema_version")
+        self.rejects("schema must be")
 
     def test_cz_unknown_obligation_id_fails(self):
         self.mutate(lambda p: p["requirements"][0].update(obligations=["no-such-obligation"]), "CZ")
@@ -255,6 +255,63 @@ class LegalProcessContractsTest(unittest.TestCase):
         self.assertEqual(1, code)
         self.assertIn("LEGAL_PROCESS_UNVERIFIED=", err)
         self.assertIn("CZ.tax-enforcement", err)
+
+    def test_cz_wrong_types_fail_as_contract_errors_not_tracebacks(self):
+        original = self.path("CZ").read_text()
+        bad_values = ([["x"]], [{}], None, 5, {"a": 1}, "\ud800")
+        targets = [
+            ("requirements", 0, "obligations"), ("requirements", 0, "controls"), ("requirements", 0, "verification"),
+            ("requirements", 0, "deadline"), ("requirements", 0, "source_ids"), ("requirements", 0, "provision"),
+            ("parameters", 0, "periods"), ("lists", 0, "entries"), ("lists", 0, "source_id"),
+            ("lists", 0, "verification"), ("pending_calendars", 0, "id"),
+        ]
+        for collection, index, key in targets:
+            for value in bad_values:
+                if key == "deadline" and value is None:
+                    continue  # null deadline is valid: not every requirement has one
+                with self.subTest(target=(collection, key), value=value):
+                    self.path("CZ").write_text(original)
+                    self.mutate(lambda p: p[collection][index].__setitem__(key, value), "CZ")
+                    with self.assertRaises(CHECK.ContractError):
+                        CHECK.inspect(self.root, TODAY)
+        for key in ("parameters", "lists", "pending_calendars", "out_of_scope", "requirements", "sources"):
+            for value in (None, 5, "x", {}):
+                with self.subTest(top=key, value=value):
+                    self.path("CZ").write_text(original)
+                    self.mutate(lambda p: p.__setitem__(key, value), "CZ")
+                    with self.assertRaises(CHECK.ContractError):
+                        CHECK.inspect(self.root, TODAY)
+        deadline = {"rule": ["working-days-after"], "amount": 5, "anchor": "x", "calendar": ["CERTIS"],
+                    "zone": "Europe/Prague", "verification": "verified"}
+        self.path("CZ").write_text(original)
+        self.mutate(lambda p: p["requirements"][0].update(deadline=deadline), "CZ")
+        self.rejects("deadline rule")
+
+    def test_cz_pending_calendar_id_follows_schema_and_is_unique(self):
+        original = self.path("CZ").read_text()
+        self.mutate(lambda p: p["pending_calendars"][0].update(id="cz-statutory"), "CZ")
+        self.rejects("schema pattern")
+        self.path("CZ").write_text(original)
+        self.mutate(lambda p: p["pending_calendars"].append(dict(p["pending_calendars"][0])), "CZ")
+        self.rejects("duplicate pending calendar")
+
+    def test_cz_parameter_period_must_cite_legislation(self):
+        self.mutate(lambda p: p["parameters"][1]["periods"][0].update(source_id="architecture"), "CZ")
+        self.rejects("legislation source")
+
+    def test_write_manifest_refuses_a_malformed_pack(self):
+        before = (self.root / CHECK.MANIFEST).read_text()
+        self.mutate(lambda p: p["requirements"][0].update(controls=["no-such-control"]), "CZ")
+        code, _, err = self.cli("--write-manifest")
+        self.assertEqual(1, code)
+        self.assertIn("unknown control ids", err)
+        self.assertEqual(before, (self.root / CHECK.MANIFEST).read_text())
+
+    def test_readiness_reports_derived_points_separately(self):
+        code, _, err = self.cli("--require-evidence")
+        self.assertEqual(1, code)
+        self.assertIn("LEGAL_PROCESS_DERIVED=", err)
+        self.assertIn("CZ.outbox-and-recovery", err)
 
     def test_requirement_owner_wrong_type_fails_cleanly(self):
         self.mutate(lambda p: p["requirements"][0].update(owner=[]))

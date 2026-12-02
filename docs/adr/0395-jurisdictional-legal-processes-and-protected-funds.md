@@ -204,7 +204,7 @@ An unknown outbound outcome is reconciled using message identity/receipts before
 Report accepted, served, applied and remitted separately; a disabled connector or a
 stored document is never reported as successful compliance.
 
-The [Admin UI screen design](../design/legal-process-admin-ui.md) maps these states
+A later Admin UI screen design will map these states
 to inbox triage, assignment, enforcement and disclosure casework, connector
 operations, and read-only summaries on the Party and Account pages.
 
@@ -328,7 +328,7 @@ re-pin fails. The envelope carries `revision`, `state` (`design`/`approved`/`act
 signatures and an ADR-0253 attestation reference; until a trusted signature/attestation
 verifier exists the validator refuses any state other than `design` and any non-null
 activation. Requirements map to obligation ids in `regulatory-obligations.yaml` and control
-ids in `compliance-controls.yaml` (unknown ids fail), replacing the earlier parallel
+ids in `compliance-controls.yaml` (unknown ids fail), replacing, for CZ, the earlier parallel
 `delivery: unimplemented` posture; the controls are `planned`. Deadlines are typed rules
 (`working-days-after`, `calendar-days-after`, `months-after`) with an anchor event and a
 calendar id from `openbank-libs-domain` calendar; a needed calendar that does not exist yet
@@ -339,7 +339,9 @@ other pack families onto this schema is out of scope.
 
 In addition, the CZ pack is statute-anchored: every requirement cites at least one `legislation` source and
 a concrete provision (for example `o.s.r. s.304b(1)`), and carries its own
-`verification` state. Amounts that change by regulation are dated, contiguous
+`verification` state: `verified` (the cited provision text was read and states the rule),
+`derived` (an engineering invariant the bank needs to honour a verified provision; the
+statute does not itself state it) or `unverified` (blocks readiness). Amounts that change by regulation are dated, contiguous
 `parameters` periods (the one-off unseizable amount is the multiple from o.s.r. s.304b(1)
 times the individual subsistence minimum valid on the delivery day), never code
 constants. Requester lists such as the bank-secrecy exceptions are machine-readable

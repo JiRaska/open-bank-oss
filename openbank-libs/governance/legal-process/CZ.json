@@ -33,6 +33,12 @@
       "kind": "legislation"
     },
     {
+      "id": "subsistence-minimum-successor",
+      "ref": "https://www.e-sbirka.cz/sb/2026/57",
+      "locator": "UNVERIFIED lead: regulation setting the individual subsistence minimum from 2026-10-01 (amends 361/2025); text not yet read",
+      "kind": "legislation"
+    },
+    {
       "id": "civil-code",
       "ref": "https://www.e-sbirka.cz/sb/2012/89",
       "locator": "Act 89/2012 Coll., section 31 (minors' ordinary acts) and section 64 (limited capacity)",
@@ -85,13 +91,13 @@
     {
       "id": "one-off-unseizable-multiple",
       "unit": "multiple",
-      "source_id": "osr",
       "provision": "o.s.r. s.304b(1)",
       "periods": [
         {
           "valid_from": "2025-10-01",
           "valid_to": null,
           "value": 3,
+          "source_id": "osr",
           "verification": "verified"
         }
       ]
@@ -99,20 +105,21 @@
     {
       "id": "subsistence-minimum-individual",
       "unit": "CZK/month",
-      "source_id": "subsistence-minimum",
-      "provision": "Government regulation 361/2025 s.1, s.4",
+      "provision": "Government regulation 361/2025 s.1, s.4; successor regulation unverified",
       "periods": [
         {
           "valid_from": "2025-10-01",
           "valid_to": "2026-09-30",
           "value": 4860,
-          "verification": "verified"
+          "verification": "verified",
+          "source_id": "subsistence-minimum"
         },
         {
           "valid_from": "2026-10-01",
           "valid_to": null,
           "value": 5500,
-          "verification": "unverified"
+          "verification": "unverified",
+          "source_id": "subsistence-minimum-successor"
         }
       ]
     }
@@ -175,7 +182,7 @@
       ],
       "deadline": null,
       "applies_when": "always",
-      "verification": "verified"
+      "verification": "derived"
     },
     {
       "id": "identity-and-issuer",
@@ -194,7 +201,7 @@
       ],
       "deadline": null,
       "applies_when": "always",
-      "verification": "verified"
+      "verification": "derived"
     },
     {
       "id": "service-evidence",
@@ -213,7 +220,7 @@
       ],
       "deadline": null,
       "applies_when": "always",
-      "verification": "verified"
+      "verification": "derived"
     },
     {
       "id": "disclosure-scope",
@@ -272,7 +279,7 @@
       ],
       "deadline": null,
       "applies_when": "always",
-      "verification": "verified"
+      "verification": "derived"
     },
     {
       "id": "allocation-cap",
@@ -291,7 +298,7 @@
       ],
       "deadline": null,
       "applies_when": "always",
-      "verification": "verified"
+      "verification": "derived"
     },
     {
       "id": "no-overdraft",
@@ -370,7 +377,7 @@
       ],
       "deadline": null,
       "applies_when": "always",
-      "verification": "verified"
+      "verification": "derived"
     },
     {
       "id": "outbox-and-recovery",
@@ -389,7 +396,7 @@
       ],
       "deadline": null,
       "applies_when": "always",
-      "verification": "verified"
+      "verification": "derived"
     },
     {
       "id": "stale-input",
@@ -408,7 +415,7 @@
       ],
       "deadline": null,
       "applies_when": "always",
-      "verification": "verified"
+      "verification": "derived"
     },
     {
       "id": "law-transition",
@@ -427,7 +434,7 @@
       ],
       "deadline": null,
       "applies_when": "always",
-      "verification": "verified"
+      "verification": "derived"
     },
     {
       "id": "protected-account-link",
@@ -475,7 +482,7 @@
         "protected-account"
       ],
       "provision": "o.s.r. s.304d",
-      "expected": "Qualifying credits reach the protected account by the legally applicable working-day deadline, including after recovery.",
+      "expected": "Qualifying credits reach the protected account within the statutory deadline, including after recovery; the deadline is not yet established from the text and must become a typed deadline before readiness.",
       "obligations": [
         "cz-protected-account"
       ],
@@ -549,7 +556,7 @@
         "osr"
       ],
       "provision": "o.s.r. s.304b(2)",
-      "expected": "When several proceedings attach the same account the one-off unseizable amount is a single shared limit, not paid once per order.",
+      "expected": "s.304b(2) as read limits the one-off amount to once per proceedings; whether concurrent proceedings on the same account share one limit or each grant it is not settled by the text read. Until verified, the bank must not pay it more than once without legal review.",
       "obligations": [
         "cz-account-attachment-order"
       ],
