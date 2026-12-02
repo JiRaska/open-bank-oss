@@ -5624,3 +5624,39 @@ repository_root_layout:
     - pacts
     - perf
     - scripts
+
+signing_algorithm_exceptions:
+  # ADR-0391: the bank signs and verifies tokens with ES256. Every remaining RSA (RS*/PS*) use in
+  # the DERIVED inventory (.github/scripts/gen-signing-algorithm-inventory.py — realm templates and
+  # gitops OIDC pins) must be declared here with a reason, an owner and an issue. The gate fails in
+  # BOTH directions: an undeclared RSA use, and a declaration whose row no longer exists (a stale
+  # exception is how a list like this quietly grows). The ids are the inventory row ids.
+  # Read by no .rego (not part of the OPA data subset), so editing it restamps no bundle.
+  gate: signing-algorithm-exceptions
+  enforced: true
+  ci_producer: ".github/scripts/check-signing-algorithm-exceptions.py"
+  allowed:
+    - id: "client:openbank:openbao:id.token.signed.response.alg"
+      reason: "OpenBao's OIDC auth method verifies ID tokens with RS256 only; pinned per client so the realm default stays ES256."
+      owner: platform-security
+      issue: "#17863"
+    - id: "client:openbank:openbank-glitchtip:id.token.signed.response.alg"
+      reason: "GlitchTip's OIDC login accepts RS256 ID tokens only; pinned per client so the realm default stays ES256."
+      owner: platform-security
+      issue: "#17863"
+    - id: "client:openbank:goalert:id.token.signed.response.alg"
+      reason: "GoAlert's OIDC login accepts RS256 ID tokens only; pinned per client so the realm default stays ES256."
+      owner: platform-security
+      issue: "#17863"
+    - id: "realm-key:openbank:rsa-generated"
+      reason: "The staff realm must keep an RS256 signing key for the three RS256-pinned ID-token clients above. Removable only when all three accept ES256."
+      owner: platform-security
+      issue: "#17863"
+    - id: "realm-key:openbank-customers:rsa-generated"
+      reason: "Kept published for rollback during the ES256 cutover; no customer-realm client is pinned to RS256, so it signs nothing by default. Candidate for removal."
+      owner: platform-security
+      issue: "#17863"
+    - id: "client:openbank-customers:https://chatgpt.com/oauth/client.json:token.endpoint.auth.signing.alg"
+      reason: "The third-party client signs its own client_assertion with RS256; the bank only VERIFIES it with the client's public key and signs nothing with RSA for it."
+      owner: platform-security
+      issue: "#17863"
