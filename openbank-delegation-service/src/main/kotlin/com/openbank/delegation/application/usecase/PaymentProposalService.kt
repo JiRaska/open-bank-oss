@@ -100,6 +100,15 @@ class PaymentProposalService(
         ProposalLimits(maxOpen, maxPerDay),
     )
 
+    /**
+     * ADR-0400 D6 rollout switch. Field-injected so the constructor stays under detekt's
+     * LongParameterList threshold (the fleet's documented pattern for one extra dependency).
+     */
+    @field:ConfigProperty(name = "openbank.delegation.mcp-mandate.required", defaultValue = "false")
+    var mandateRequired: Boolean = false
+
+    private val effectiveLimits: ProposalLimits get() = limits.copy(mandateRequired = mandateRequired)
+
     init {
         require(!ttl.isNegative && !ttl.isZero && ttl <= MAX_TTL) { "proposal ttl must be within (0, $MAX_TTL]" }
     }
@@ -119,7 +128,7 @@ class PaymentProposalService(
             createdAt = now,
             expiresAt = now.plus(ttl),
         )
-        return when (val outcome = proposals.create(candidate, limits, now)) {
+        return when (val outcome = proposals.create(candidate, effectiveLimits, now)) {
             is ProposalCreateOutcome.Created -> CreatedPaymentProposal(outcome.proposal, deduplicated = false)
             is ProposalCreateOutcome.Deduplicated -> CreatedPaymentProposal(outcome.proposal, deduplicated = true)
             is ProposalCreateOutcome.LimitReached -> throw PaymentProposalLimitException(outcome.reason)
@@ -167,7 +176,11 @@ class PaymentProposalService(
             }
             return current.confirmRetry(payloadSha256, now)
         }
-        return mutate(id) { it.approve(payloadSha256, now) }.also { funnel.record(Stage.APPROVED, it) }
+        // ADR-0400 D2: the mandate is re-checked under the grant lock; a lowered mandate binds here.
+        return (
+            proposals.approveWithinMandate(id, mandateRequired) { it.approve(payloadSha256, now) }
+                ?: throw PaymentProposalNotFoundException()
+            ).also { funnel.record(Stage.APPROVED, it) }
     }
 
     suspend fun reject(id: UUID, partyId: UUID): PaymentProposal {
@@ -201,10 +214,13 @@ class PaymentProposalService(
         val thumbprint = command.keyThumbprint
         val candidates = when {
             connection == null && thumbprint != null -> grants.findByGrantorId(command.partyId)
+
             connection != null && thumbprint == null ->
                 mcpGrants.resolveHostedConnection(command.partyId, command.mcpClientId, connection)
+
             connection != null && thumbprint != null ->
                 mcpGrants.resolveForConnection(command.partyId, command.mcpClientId, thumbprint, connection)
+
             else -> emptyList()
         }
         val eligible = candidates.filter { it.coversProposal(command, now) }

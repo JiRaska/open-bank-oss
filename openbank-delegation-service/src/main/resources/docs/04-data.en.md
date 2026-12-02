@@ -196,3 +196,20 @@ window and any linked connection must still be active.
 `openbank_delegation_mcp_connected_clients` counts distinct clients across the full set.
 Admin UI shows a measured zero after a successful count. An unavailable or stale
 `mcp-grant-projection` workflow leaves both figures unavailable.
+
+## Customer spending mandates (ADR-0400)
+
+`mcp_spending_mandates` holds at most one customer-set mandate per propose-capable `MCP_CLIENT` grant:
+currency, per-payment limit, a rolling-period total (`period_seconds`, 1–31 days), payee policy
+(`LISTED_PAYEES`, `KNOWN_PAYEES` = the party's active `trusted_payees`, `ANY_PAYEE`), optional expiry
+and a revision. Listed payees live in `mcp_spending_mandate_payees` only; the
+`McpSpendingMandateChanged` event carries the policy kind, never IBANs or amounts.
+
+The proposal store evaluates the FULL mandate (payee policy included; KNOWN payees re-read) with one
+period definition: APPROVED and EXECUTED proposals of the grant decided in the rolling period ending
+now. The binding check runs at approval under a `FOR UPDATE` lock on the grant; create runs the same
+rule as an advisory precheck. The mandate expiry is capped by the grant's `valid_to` (a trigger clamps
+it when the grant shortens). A refusal answers `422 PROPOSAL_MANDATE_REFUSED` (fleet problem body, ADR-0326) whose single
+violation on field `mandate` carries the closed reason as its `code`, and no numbers. An unreadable
+trusted-payee set answers `503 MANDATE_CHECK_UNAVAILABLE` and writes nothing. Creating the first mandate needs SCA, as does every change that is not a provable
+narrowing. `openbank.delegation.mcp-mandate.required` (default `false`) refuses grants without a mandate.
