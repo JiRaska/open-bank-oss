@@ -9,7 +9,7 @@ metadata:
     app.kubernetes.io/name: fraud-service
     app.kubernetes.io/part-of: fraud
   annotations:
-    openbank.tech/policy-checksum: "16c0a0f7b561cb8b"
+    openbank.tech/policy-checksum: "d0f5ae3b7bd20b35"
 data:
   rest.rego: |
     # SPDX-License-Identifier: Apache-2.0
@@ -1481,13 +1481,26 @@ data:
           resources:
           - '*'
     - id: regulatory-obligations-watcher
-      enabled: false
-      data_scope: {}
+      enabled: true
+      data_scope:
+        public_web:
+          hosts:
+          - eur-lex.europa.eu
+          - uoou.gov.cz
+          - www.cnb.cz
+          - www.eba.europa.eu
+          - www.fau.gov.cz
+          - www.financnisprava.gov.cz
+          - www.gsft.cz
+          - www.zakonyprolidi.cz
       tools:
         allow:
         - tier: read
           resources:
           - read.governance
+        - tier: read
+          resources:
+          - read.public_web
         - tier: write_proposal
           resources:
           - draft.ticket

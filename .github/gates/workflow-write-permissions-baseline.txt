@@ -169,6 +169,7 @@ services-ci.yml|job:build_other_openbank_product_catalog|id-token
 services-ci.yml|job:build_other_openbank_products|id-token
 services-ci.yml|job:build_other_openbank_psd2_service|id-token
 services-ci.yml|job:build_other_openbank_referral_service|id-token
+services-ci.yml|job:build_other_openbank_regulatory_obligations_watcher|id-token
 services-ci.yml|job:build_other_openbank_release_steward|id-token
 services-ci.yml|job:build_other_openbank_risk_engine|id-token
 services-ci.yml|job:build_other_openbank_sanctions_service|id-token
@@ -257,6 +258,7 @@ services-ci.yml|job:build_pr_openbank_product_catalog|id-token
 services-ci.yml|job:build_pr_openbank_products|id-token
 services-ci.yml|job:build_pr_openbank_psd2_service|id-token
 services-ci.yml|job:build_pr_openbank_referral_service|id-token
+services-ci.yml|job:build_pr_openbank_regulatory_obligations_watcher|id-token
 services-ci.yml|job:build_pr_openbank_release_steward|id-token
 services-ci.yml|job:build_pr_openbank_risk_engine|id-token
 services-ci.yml|job:build_pr_openbank_sanctions_service|id-token
