@@ -7,7 +7,7 @@ supersedes: []
 superseded-by: []
 delivery-repos: []
 tags: [payments, audit, crypto-keys, ai-agents]
-summary: "An approved customer MCP payment proposal gets a bank-signed receipt (ECDSA P-256, non-exportable KMS key, published key ids), signed after commit via the outbox so KMS never blocks approval; verifiable offline."
+summary: "An approved customer MCP payment proposal gets a bank-signed JCS/ES256 receipt from a non-exportable HSM key with published, time-bounded key ids, signed after commit via the outbox so signing never blocks approval."
 ---
 
 # ADR-0401 — Signed approval receipts for customer MCP payment proposals
@@ -46,53 +46,86 @@ Adjacent decisions and why they do not cover this:
 We will issue one signed receipt for every customer MCP payment proposal that reaches
 `APPROVED`.
 
-**D1 — What is signed.** The receipt is a canonical JSON statement, `mcp.proposal.receipt.v1`,
-with sorted keys, no insignificant whitespace and UTF-8 encoding:
+**D1 — What is signed, and how.** The receipt is a JSON object of type
+`openbank.mcp.proposal.receipt`, version `1`.
 
-- `receiptId`
-- `proposalId`
-- `payloadSha256`
-- `mcpClientId`
-- `grantId`: the MCP_CLIENT delegation grant, which is the customer's mandate to that client
-- `approvedAt`: the transition's `decidedAt`
-- `auditRef`: `{producer, seq, hash}` of the approval's audit event in delegation-service's
-  hash chain
-- `keyId`
-- `alg`: always `ES256`
+- **Fields.** `type`, `v`, `receiptId`, `proposalId`, `payloadSha256`, `mcpClientId`,
+  `grantId`, `approvedAt`, `auditRef`, `kid` and `alg`.
+  - `grantId` is the MCP_CLIENT delegation grant, which is the customer's mandate to that
+    client.
+  - `approvedAt` is the transition's `decidedAt`, as UTC RFC 3339 with a `Z` suffix.
+  - `auditRef` is `{producer, seq, hash}` of the approval's audit event in delegation-service's
+    hash chain.
+  - `alg` is always `ES256`.
 
-It contains **no** party id, IBAN, name, amount or reference. Those are already bound through
-`payloadSha256`, and a receipt is designed to be forwarded. A holder who has the instruction can
-recompute the hash. A holder who has only the receipt learns nothing personal.
+  It contains **no** party id, IBAN, name, amount or reference. Those are already bound through
+  `payloadSha256`, and a receipt is designed to be forwarded. A holder who has the instruction
+  can recompute the hash. A holder who has only the receipt learns nothing personal.
+- **Canonicalisation.** RFC 8785, the JSON Canonicalization Scheme (JCS), applied to the object
+  *without* its `signature` field. No other serialisation is ever signed or verified.
+- **Domain separation.** The signing input is the ASCII bytes `openbank.mcp.proposal.receipt.v1`,
+  then one `0x00` byte, then the JCS bytes. The type and version are also inside the signed
+  body. So a signature from this key can never be replayed as any other statement, and a
+  version 2 cannot be confused with version 1.
+- **Envelope and encoding.** The published receipt is the signed object plus one field,
+  `signature`. Its value is the JOSE ES256 encoding: base64url, without padding, of the raw
+  64-byte `r || s` (RFC 7518 §3.4). The signing key returns DER-encoded ECDSA signatures, and
+  the signer converts them to `r || s` before storing. A verifier removes `signature`, rebuilds
+  the signing input and verifies.
+- **Test vector.** A committed vector pins all of the above:
+  `openbank-contracts/openbank-delegation-service/receipt-test-vector/`. It contains:
+  - `receipt-keys.json`: the public key, with its `kid`, `notBefore` and `notAfter`
+  - `receipt.json`: a signed receipt
+  - `receipt.tampered.json`: the same receipt with `payloadSha256` changed, which must fail
+  - `signing-input.txt`: the exact signing-input bytes, as hex
 
-**D2 — Key.** The signing key is a dedicated AWS KMS asymmetric key (`ECC_NIST_P256`,
-`SIGN_VERIFY`). It is declared in OpenTofu with its key policy, which ADR-0172 D3 requires of
-every new key. It is used through the existing `AnchorSigner` port pattern
-(`AwsKmsAnchorSigner`, `ECDSA_SHA_256`), with a separate key from the audit anchors so that the
-two compromise domains stay apart.
+  It uses a throwaway test key whose private half was discarded. An implementation that does
+  not verify `receipt.json` and reject the tampered copy is wrong.
 
-- The private key never leaves KMS.
-- Public keys are published by `keyId` in a versioned key set. delegation-service serves it,
-  customer-edge proxies it, and every published key is also committed under
-  `openbank-contracts/`.
-- Rotation creates a new key and a new `keyId`. Old public keys stay published for the 10-year
-  retention of payment evidence (ADR-0118), so old receipts stay verifiable.
-- The dev and test profiles use a local EC key, as `LocalHmacAnchorSigner` does for anchors.
-  The sandbox uses KMS.
+**D2 — Key.** Receipts are signed with a dedicated, managed, non-exportable, HSM-backed
+asymmetric key (P-256, sign/verify only).
+
+- **Declaration.** The key and its key policy are declared in infrastructure-as-code, which
+  ADR-0172 D3 requires of every new key. It is used through the existing `AnchorSigner` port
+  pattern, with a separate key from the audit anchors so that the two compromise domains stay
+  apart. The private key never leaves the HSM.
+- **Publication.** Public keys are published as a key set with one entry per `kid`. Each entry
+  carries a `notBefore` and a `notAfter`. delegation-service serves the set, customer-edge
+  proxies it, and every published key is also committed under `openbank-contracts/`.
+- **Rotation.** A new key and `kid` every 12 months, and immediately on any suspected
+  compromise. The previous key's `notAfter` is set to the moment of rotation, after which it
+  never signs again. Public keys stay published for the 10-year retention of payment evidence
+  (ADR-0118). A verifier rejects a receipt whose `approvedAt` is outside its key's
+  `[notBefore, notAfter)` window, so a key that has been retired or found compromised cannot
+  vouch for a later approval.
+- **Dev and test.** These profiles use a local EC key, as `LocalHmacAnchorSigner` does for
+  anchors. The sandbox uses the managed key.
 
 **D3 — Where and when it is signed.** delegation-service signs the receipt *after* the approval
-commits, never inside the approval transaction. The approval transaction writes the proposal
-transition, its audit event (D5) and a `receipt` row in state `PENDING`, all in one commit
-(ADR-0003). A relay on the fleet outbox kernel (ADR-0050 / ADR-0327) claims each `PENDING` row,
-calls KMS `Sign` over the canonical bytes and stores the signature with the row moving to
-`SIGNED`. It then emits `mcp.proposal.receipt-signed.v1`. The customer-facing read
-(`GET …/proposals/{id}/receipt`, proxied by customer-edge) returns `PENDING` until the receipt is
-signed, then the full receipt.
+commits, never inside the approval transaction.
 
-**D4 — Failure mode.** A KMS outage never blocks, delays or rolls back an approval. Claims back
-off and retry indefinitely, as the audit relay does. A receipt is evidence and is never dropped.
-The relay exposes `openbank_outbox_oldest_age_seconds{service="delegation-receipt"}`. An alert
-fires when a receipt has been `PENDING` for more than 15 minutes, and a liveness gauge
-(ADR-0237) covers the relay.
+- **At approval.** The approval transaction writes the proposal transition, its audit event
+  (D5) and a `receipt` row in state `PENDING`, all in one commit (ADR-0003).
+- **Signing.** A relay on the fleet outbox kernel (ADR-0050 / ADR-0327) claims and signs rows
+  **individually**: one claim and one signing call per row, with per-row backoff
+  (`next_attempt_at`). One failing row therefore never holds back the others; the queue does not
+  stall on a single bad row. A signed row moves to `SIGNED` and emits
+  `mcp.proposal.receipt-signed.v1`.
+- **Customer read.** The customer-facing read (`GET …/proposals/{id}/receipt`, proxied by
+  customer-edge) returns `PENDING` until the receipt is signed, then the full receipt.
+
+**D4 — Failure mode.** Unavailability of the signing key never blocks, delays or rolls back an
+approval. A receipt is evidence and is never dropped. Retries continue for each row, with
+backoff, until it is signed. Two signals make lag visible:
+
+- `openbank_outbox_oldest_age_seconds{service="delegation-receipt"}`. An alert fires when a
+  receipt has been `PENDING` for more than 15 minutes.
+- `openbank_delegation_receipt_stuck{reason}`. It counts rows whose attempts exceed a threshold,
+  with a closed reason set: `signer_unavailable`, `canonicalisation_error` or `other`. It is
+  alerted when non-zero, so a single row that keeps failing is named rather than hidden in an
+  age.
+
+A liveness gauge (ADR-0237) covers the relay.
 
 **D5 — Prerequisite slice.** delegation-service opts in to the ADR-0323 hash-linked audit
 publisher (`openbank.audit.publisher=hash-linked-outbox`), as mcp-service does in ADR-0384 D0.
@@ -115,8 +148,8 @@ carries an `auditRef` that is absent or made up.
   Rejected. An anchor is signed per range and only later, so a receipt could not be verified
   until the next anchor. Proving inclusion would also require the holder to obtain audit-log
   entries, which are personal data of other customers.
-- **Sign inside the approval transaction.** Rejected. The approval would depend on KMS
-  availability and latency, the exact coupling ADR-0384 D0 avoided for the audit chain.
+- **Sign inside the approval transaction.** Rejected. The approval would depend on the signing
+  key's availability and latency, the exact coupling ADR-0384 D0 avoided for the audit chain.
 
 ## Consequences
 
@@ -134,27 +167,34 @@ carries an `auditRef` that is absent or made up.
 **Neutral**
 - The gate is a new offline verifier, `verify-approval-receipt.py --self-test`, enforced in the
   `security` group from the implementation PR, on the model of
-  `audit-anchor-offline-verifier-unit-test`. It accepts a clean receipt and rejects:
-  - an altered field
-  - a swapped `payloadSha256`
-  - a signature made with a foreign key
-  - an unknown `keyId`
-  - a missing signature, with its own outcome distinct from success
-  - a non-canonical encoding
+  `audit-anchor-offline-verifier-unit-test`.
+  - It accepts the committed test vector.
+  - It rejects:
+    - the tampered copy
+    - an altered field
+    - a signature made with a foreign key
+    - an unknown `kid`
+    - an `approvedAt` outside the key's validity window
+    - a wrong domain prefix
+    - a DER-encoded signature where `r || s` is required
+  - A missing signature gets its own outcome, distinct from success.
 
   Existing gates cover the rest: `event-contract-code-agreement` for the new event, the
   Flyway checks and the money-path threat model.
 
 ### Delivery check
 
+Each line below is checked by its exit code, not its output.
+
+- `python3 .github/scripts/verify-approval-receipt.py
+  openbank-contracts/openbank-delegation-service/receipt-test-vector/receipt.json --keys
+  openbank-contracts/openbank-delegation-service/receipt-test-vector/receipt-keys.json` prints
+  `VERIFIED` and exits 0.
+- The same command on `receipt.tampered.json` exits non-zero.
 - `grep -n 'id: approval-receipt-offline-verifier' .github/gates/gates.yaml` prints a line with
   `mode: enforced`.
 - `git grep -n 'hash-linked-outbox' -- openbank-delegation-service/src/main/resources/application.yaml`
   prints one line. That is D5.
-- In the sandbox, for an approved proposal, `GET /api/v1/payment-proposals/{id}/receipt`
-  returns `status: SIGNED`. `python3 .github/scripts/verify-approval-receipt.py <receipt.json>
-  --keys openbank-contracts/openbank-delegation-service/receipt-keys.json` prints `VERIFIED`, and
-  the same command on a copy with one changed field prints a rejection.
 
 ## Compliance impact
 
