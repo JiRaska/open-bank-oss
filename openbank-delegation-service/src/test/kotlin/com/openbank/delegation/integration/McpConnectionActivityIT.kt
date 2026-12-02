@@ -446,12 +446,14 @@ class McpConnectionActivityIT {
     private fun grantIds(connection: UUID): List<UUID?> = jdbc().use { c ->
         c.prepareStatement("select grant_id from mcp_connection_activity where connection_id = ?").use { s ->
             s.setObject(1, connection)
-            s.executeQuery().use { r ->
-                val ids = mutableListOf<UUID?>()
-                while (r.next()) ids += r.getObject(1) as? UUID
-                ids
-            }
+            s.executeQuery().use(::readIds)
         }
+    }
+
+    private fun readIds(r: java.sql.ResultSet): List<UUID?> {
+        val ids = mutableListOf<UUID?>()
+        while (r.next()) ids += r.getObject(1) as? UUID
+        return ids
     }
 
     private fun lastUsed(connection: UUID): Instant? = jdbc().use { c ->
