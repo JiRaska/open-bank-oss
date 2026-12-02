@@ -60,15 +60,16 @@ payee IBANs for `LISTED_PAYEES`, an `expiresAt` no later than the grant's `valid
 decision time. The grant's own `perTransactionLimit`/`dailyLimit`/`monthlyLimit` are not reused:
 they are execution ceilings with ADR-0249 semantics, and an MCP grant has no execution.
 
-**D2 — The mandate is enforced in the proposal store, twice, inside the lock that already
-serialises it.** At **create**, inside the existing per-party lock and grant-row lock, the
-candidate is refused unless it satisfies the mandate, counting PENDING (unexpired), APPROVED and
-EXECUTED proposals of the same grant created within the rolling period. At **approve**, under a
-`FOR UPDATE` lock on the grant row, the mandate is re-read and re-evaluated against APPROVED and
-EXECUTED proposals of the grant decided within the period; a mandate lowered after creation
-therefore binds every proposal not yet approved. `EXECUTION_FAILED`, `REJECTED` and `EXPIRED` do not
-count. A mandate that cannot be read, has expired, or is in a different currency refuses; there is
-no path where an error admits a proposal.
+**D2 — One period total; the binding check is at approval.** The period total is defined once:
+the sum of the grant's APPROVED and EXECUTED proposals decided within the rolling `period` ending
+now. The **binding** check runs at **approve**, under a `FOR UPDATE` lock on the grant row. It
+re-reads and re-evaluates the **full** mandate: expiry, currency, payee policy, per-payment limit,
+and the period total plus this amount. KNOWN payees are dynamic, so a payee that is no longer an
+active trusted payee is refused at approval. Create runs the **same rule as an advisory precheck**,
+inside the existing per-party and grant locks, so the assistant hears early what approval would
+refuse. PENDING proposals never count. `REJECTED`, `EXPIRED` and `EXECUTION_FAILED` never count.
+Every failure to read refuses, including a failed trusted-payee lookup at create or at approval.
+No error path admits a proposal.
 
 **D3 — Refusals are precise about the rule and silent about the numbers.** The store answers a
 closed reason code: `PER_PAYMENT_LIMIT`, `PERIOD_LIMIT`, `CURRENCY_NOT_ALLOWED`,
@@ -90,14 +91,17 @@ failed lookup requires SCA. LISTED → KNOWN and anything → ANY always need SC
 normalised on both sides. Any other change, including a dimension added later, needs a consumed
 single-use SCA challenge (ADR-0086) whose dynamic linking covers the canonical hash of the new
 mandate; customer-edge recomputes that hash before it spends the challenge. Removing a mandate
-always needs SCA. Creating the first mandate on a grant that has none is a narrowing, so the app
-sets it right after the connect flow without a second SCA and without touching the connect
-activation SQL.
+always needs SCA. **Creating the first mandate always needs SCA**, in both states of D6: "no
+mandate" means unrestricted while the flag is off and refused while it is on, so no narrowing
+argument holds for both. The app creates the default mandate inside the connect ceremony that
+already performs SCA, bound to that same challenge, so the customer sees no extra prompt.
 
-**D5 — Per-account scopes may be shortened per account.** The customer may move one grant's
-`validTo` earlier (never later — that is a new connect). Expiry continues through
-`DelegationExpirationJob` and the existing `DelegationExpired` v1 event; no new lifecycle event is
-introduced. A mandate never outlives its grant.
+**D5 — Per-account scopes may be shortened per account; a mandate never outlives its grant.** The
+customer may move one grant's `validTo` earlier, never later; a later date is a new connect. When a
+grant's `validTo` shortens, a database trigger clamps the mandate's `expiresAt` to it in the same
+transaction, whatever code path made the change. The check also uses `min(validTo, expiresAt)` as a
+second safeguard. Expiry continues through `DelegationExpirationJob` and the existing
+`DelegationExpired` v1 event. No new lifecycle event is introduced.
 
 **D6 — Absence of a mandate is a rollout switch, not a permanent default.**
 `openbank.delegation.mcp-mandate.required` (default `false`) decides whether a propose-capable
@@ -164,6 +168,14 @@ only (no party, client or grant labels).
   ADR-0400 cases in `PaymentProposalApiIT` pass. Removing the mandate evaluation from the create
   path or the approve path, accepting a shorter period without SCA, or restoring an order on payee
   policies, each turns them red.
+- Negative case: with `openbank.delegation.mcp-mandate.required=true`, a grant without a mandate is
+  refused at proposal create with `MANDATE_REQUIRED`, and `PUT .../spending-mandate` without an SCA
+  challenge answers `403 MANDATE_WIDENING_REQUIRES_SCA` and writes nothing
+  (`McpSpendingMandateRequiredIT`).
+- A KNOWN-payee mandate refuses a payee that is not an active trusted payee at create and at
+  approval, and admits it once the payee is trusted (`PaymentProposalApiIT`).
+- Shortening a grant's `valid_to` sets its mandate's `expires_at` to the same instant
+  (`PaymentProposalApiIT`, trigger `trg_mcp_spending_mandate_clamp_to_grant`).
 - `openbank-delegation-service/src/main/resources/openapi.yaml` declares
   `/api/v1/delegations/mcp/grants/{grantId}/spending-mandate` (GET, PUT, DELETE).
 - `git grep -n "initiationOrigin" origin/main -- openbank-domestic-payment/src/main openbank-sepa-payment/src/main`
