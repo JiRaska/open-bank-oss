@@ -55,17 +55,13 @@ class KafkaDelegationOutboxEventPublisher(
 
     private fun emitterFor(entry: OutboxEntry): MutinyEmitter<String> = when (entry.eventType) {
         DelegationSpendReservationStateChanged.EVENT_TYPE -> spendReservationStateEmitter
-
         // ADR-0312 business-signing lifecycle: its own topic, consumed by notification-service.
         in APPROVAL_EVENT_TYPES -> approvalEventsEmitter
-
         in APPROVAL_GROUP_EVENT_TYPES -> approvalGroupRevisionEmitter
-
         in PaymentProposalEvents.EVENT_TYPES -> paymentProposalEventsEmitter
 
         // ADR-0400 D8: same topic as the proposals it governs; unknown to every older consumer there.
         McpSpendingMandateChanged.EVENT_TYPE, McpGrantValidityShortened.EVENT_TYPE -> paymentProposalEventsEmitter
-
         else -> delegationEventsEmitter
     }
 
