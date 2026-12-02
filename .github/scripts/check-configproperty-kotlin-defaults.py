@@ -47,18 +47,188 @@ import sys
 REPO = pathlib.Path(__file__).resolve().parents[2]
 BASELINE = pathlib.Path(__file__).with_name("configproperty-kotlin-defaults-baseline.txt")
 
-# @ConfigProperty(...) or @param:ConfigProperty(...), then a `val`/`var` parameter carrying
-# `= <default>`. The parameter may be on the SAME line as the annotation or the next, and may be
-# `private`. Multi-line annotation arguments are tolerated by allowing anything but a closing paren
-# inside. The TYPE may contain anything but `=` or a newline (generics with commas: `Map<String, Int>`,
-# wrappers: `Optional<Int>`, nullables: `String?`). The first version required a newline after the
-# annotation and no comma in the type, so `@ConfigProperty(name = "x") val v: Optional<Int> =
-# Optional.empty()` passed. That shape reached #17992 unflagged.
-PATTERN = re.compile(
-    r"@(?:param:)?ConfigProperty\s*\([^)]*\)[ \t]*\n?"
-    r"[ \t]*(?:private\s+|internal\s+)?(?:val|var)\s+(\w+)\s*:\s*[^=\n]+?=\s*([^\n]+?),?[ \t]*$",
-    re.MULTILINE,
-)
+# A tokenizer, not a regex: two regex versions each leaked. The first missed a parameter on the
+# annotation's own line, and a type with a comma (#17992's `Optional<Int> = Optional.empty()`). The
+# second flagged `@ConfigProperty(name = "a") val a: Int, val b: Int = 2`, a false positive on correct
+# code. A gate that cries wolf about correct code is worse than none.
+#
+# For each @ConfigProperty (bare, or with an @param:/@field: use-site target):
+#   1. Comments are blanked and string literals hollowed, so a `)`, `,` or `=` inside either is inert.
+#      `defaultValue = ")"` is an ordinary string here.
+#   2. The annotation's own arguments are skipped with balanced parentheses.
+#   3. Only a CONSTRUCTOR parameter counts: the innermost bracket enclosing the annotation must be
+#      `(`. A `{` means a class body, which is field injection, a different mechanism, never flagged.
+#   4. Further annotations and modifiers are skipped, then ONE parameter is read up to the next
+#      top-level `,` or `)`, tracking (), [], {}, <> and `->`. It is flagged only if it has a top-level
+#      `=` that is not part of `==`, `!=`, `<=`, `>=`.
+ANNOTATION = re.compile(r"@(?:param:|field:)?ConfigProperty\b")
+OPENERS = {"(": ")", "[": "]", "{": "}"}
+
+
+def mask(text: str) -> str:
+    """Same length as [text]: comments become spaces, string/char literal contents become `_`."""
+    out = list(text)
+    i, n = 0, len(text)
+    while i < n:
+        c = text[i]
+        if text.startswith("//", i):
+            while i < n and text[i] != "\n":
+                out[i] = " "
+                i += 1
+        elif text.startswith("/*", i):
+            depth = 0
+            while i < n:
+                if text.startswith("/*", i):
+                    depth += 1
+                    out[i] = out[i + 1] = " "
+                    i += 2
+                elif text.startswith("*/", i):
+                    depth -= 1
+                    out[i] = out[i + 1] = " "
+                    i += 2
+                    if depth == 0:
+                        break
+                else:
+                    if text[i] != "\n":
+                        out[i] = " "
+                    i += 1
+        elif text.startswith('"""', i):
+            i += 3
+            while i < n and not text.startswith('"""', i):
+                if text[i] != "\n":
+                    out[i] = "_"
+                i += 1
+            i += 3
+        elif c in "\"'":
+            i += 1
+            while i < n and text[i] != c and text[i] != "\n":
+                if text[i] == "\\" and i + 1 < n:
+                    out[i] = out[i + 1] = "_"
+                    i += 2
+                    continue
+                out[i] = "_"
+                i += 1
+            i += 1
+        else:
+            i += 1
+    return "".join(out)
+
+
+def _balanced_end(code: str, i: int) -> int:
+    """[i] is an opening bracket; return the index just past its match (or len)."""
+    stack = [OPENERS[code[i]]]
+    i += 1
+    while i < len(code) and stack:
+        ch = code[i]
+        if ch in OPENERS:
+            stack.append(OPENERS[ch])
+        elif ch == stack[-1]:
+            stack.pop()
+        i += 1
+    return i
+
+
+def _enclosing_is_paren(code: str, pos: int) -> bool:
+    """True when the innermost unmatched bracket before [pos] is `(`."""
+    closing = {")": "(", "]": "[", "}": "{"}
+    pending: list[str] = []
+    i = pos - 1
+    while i >= 0:
+        ch = code[i]
+        if ch in closing:
+            pending.append(closing[ch])
+        elif ch in OPENERS:
+            if pending and pending[-1] == ch:
+                pending.pop()
+            elif not pending:
+                return ch == "("
+        i -= 1
+    return False
+
+
+def _skip_annotations_and_space(code: str, i: int) -> int:
+    while i < len(code):
+        while i < len(code) and code[i].isspace():
+            i += 1
+        if i < len(code) and code[i] == "@":
+            m = re.compile(r"@[\w:.]+").match(code, i)
+            i = m.end() if m else i + 1
+            while i < len(code) and code[i] in " \t":
+                i += 1
+            if i < len(code) and code[i] == "(":
+                i = _balanced_end(code, i)
+            continue
+        return i
+    return i
+
+
+def _read_parameter(code: str, i: int) -> tuple[str, int]:
+    """One parameter from [i] up to the next top-level `,` or `)`; returns (text, end)."""
+    start = i
+    stack: list[str] = []
+    while i < len(code):
+        ch = code[i]
+        if code.startswith("->", i):
+            i += 2
+            continue
+        if ch in OPENERS or ch == "<":
+            stack.append(OPENERS.get(ch, ">"))
+        elif stack and ch == stack[-1]:
+            stack.pop()
+        elif not stack and ch in ",)":
+            break
+        elif ch in ")]}" and stack:
+            # Unbalanced `>` handling: a stray close of an outer bracket ends `<` contexts.
+            while stack and stack[-1] == ">":
+                stack.pop()
+            if stack and ch == stack[-1]:
+                stack.pop()
+            elif not stack and ch == ")":
+                break
+        i += 1
+    return code[start:i], i
+
+
+def _top_level_default(param: str) -> int:
+    """Index of a top-level assignment `=` in [param], or -1."""
+    depth = 0
+    for i, ch in enumerate(param):
+        if param.startswith("->", i):
+            continue
+        if ch in "([{<":
+            depth += 1
+        elif ch in ")]}>" and depth > 0 and not (ch == ">" and i > 0 and param[i - 1] == "-"):
+            depth -= 1
+        elif ch == "=" and depth == 0:
+            prev = param[i - 1] if i else ""
+            nxt = param[i + 1] if i + 1 < len(param) else ""
+            if prev not in "=!<>" and nxt != "=":
+                return i
+    return -1
+
+
+def scan_text(text: str) -> list[tuple[int, str, str]]:
+    code = mask(text)
+    found: list[tuple[int, str, str]] = []
+    for m in ANNOTATION.finditer(code):
+        if not _enclosing_is_paren(code, m.start()):
+            continue
+        i = m.end()
+        while i < len(code) and code[i] in " \t":
+            i += 1
+        if i < len(code) and code[i] == "(":
+            i = _balanced_end(code, i)
+        i = _skip_annotations_and_space(code, i)
+        param, _ = _read_parameter(code, i)
+        eq = _top_level_default(param)
+        if eq < 0:
+            continue
+        name = re.findall(r"(\w+)\s*:", param[:eq])
+        if not name:
+            continue
+        raw = text[i + eq + 1 : i + len(param)].strip()
+        found.append((text[: m.start()].count("\n") + 1, name[0], raw))
+    return found
 
 
 def scan(root: pathlib.Path) -> list[tuple[str, int, str, str]]:
@@ -70,9 +240,8 @@ def scan(root: pathlib.Path) -> list[tuple[str, int, str, str]]:
             continue
         if "ConfigProperty" not in text:
             continue
-        for m in PATTERN.finditer(text):
-            line = text[: m.start()].count("\n") + 1
-            findings.append((str(path.relative_to(root)), line, m.group(1), m.group(2).strip().rstrip(",")))
+        for line, name, default in scan_text(text):
+            findings.append((str(path.relative_to(root)), line, name, default))
     return findings
 
 
@@ -174,6 +343,100 @@ def self_test() -> int:
                 @ConfigProperty(name = "a.acks") val acks: Optional<Int>,
                 @ConfigProperty(name = "a.b", defaultValue = "x") val b: String,
             )
+            """,
+            0,
+        ),
+        (
+            "review 1: a following un-annotated param on the same line has the default — must NOT flag",
+            """
+            class S @Inject constructor(@ConfigProperty(name = "a") val a: Int, val b: Int = 2)
+            """,
+            0,
+        ),
+        (
+            "review 1b: the annotated param itself defaulted, same line as a sibling — MUST flag",
+            """
+            class S @Inject constructor(val b: Int, @ConfigProperty(name = "a") val a: Int = 2)
+            """,
+            1,
+        ),
+        (
+            "review 2: a `)` inside the annotation's string argument — MUST flag",
+            """
+            class S @Inject constructor(
+                @ConfigProperty(name = "a", defaultValue = ")") val a: String = ")",
+            )
+            """,
+            1,
+        ),
+        (
+            "review 2b: a `)` and `=` inside the annotation's string, no Kotlin default — must NOT flag",
+            """
+            class S @Inject constructor(
+                @ConfigProperty(name = "a", defaultValue = "x=)") val a: String,
+            )
+            """,
+            0,
+        ),
+        (
+            "review 3: @field: use-site target on a ctor property with a default — MUST flag",
+            """
+            class S @Inject constructor(
+                @field:ConfigProperty(name = "a") val a: Boolean = false,
+            )
+            """,
+            1,
+        ),
+        (
+            "review 4: plain constructor parameter (no val/var) with a default — MUST flag",
+            """
+            class S @Inject constructor(
+                @ConfigProperty(name = "a") enabled: Boolean = false,
+            ) { val on = enabled }
+            """,
+            1,
+        ),
+        (
+            "review 5: a commented-out annotated default — must NOT flag",
+            """
+            class S @Inject constructor(
+                // @ConfigProperty(name = "a") val a: Boolean = false,
+                /* @ConfigProperty(name = "b") val b: Int = 1, */
+                @ConfigProperty(name = "c") val c: Boolean,
+            )
+            """,
+            0,
+        ),
+        (
+            "review 6: blank lines, a comment and a second annotation before a defaulted param — MUST flag",
+            """
+            class S @Inject constructor(
+                @ConfigProperty(name = "a")
+
+                // why this exists
+                @Suppress("x")
+                private val a: Map<String, List<Int>> = emptyMap(),
+            )
+            """,
+            1,
+        ),
+        (
+            "review 6b: a comparison and a lambda type in a param are not assignments — must NOT flag",
+            """
+            class S @Inject constructor(
+                @ConfigProperty(name = "a") val a: (Int) -> Boolean,
+                @ConfigProperty(name = "b") val b: Map<String, Int>,
+            )
+            """,
+            0,
+        ),
+        (
+            "field with a default in a class body — must NOT flag (field injection)",
+            """
+            class S {
+                @ConfigProperty(name = "a")
+                var a: Int = 5
+            }
             """,
             0,
         ),
