@@ -1,0 +1,148 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: Apache-2.0
+# Copyright (c) OpenBank contributors. Licensed under the Apache License, Version 2.0.
+"""Verdict of the nightly customer-MCP journeys lane (issue #16617 layer 8).
+
+WHY THIS EXISTS
+  The lane has four honest outcomes and only one of them is a pass:
+
+    passed          every configured lane ran, evaluated something, and nothing failed
+    not-configured  the sandbox inputs are absent; the run did NOT test the channel
+    not-covered     the attack suite exited 3: an ACTIVE case could not run (missing precondition)
+    failed          a check failed, a lane crashed, or a summary is missing/unreadable
+
+  A nightly that skips because nobody configured it must not read as green coverage, and a
+  harness that exits 3 must not read as a pass. Both are easy to get wrong in shell: `|| true`
+  turns 3 into 0, and an `if: vars.X` that skips a job leaves the workflow green. So the
+  decision is made here, from the harness's own JSON summaries, and self-tested with the
+  negative cases first.
+
+  `not-configured` exits 0 on purpose (the run itself did nothing wrong) but is distinct
+  everywhere it is read: the `outcome` step output, a NOT CONFIGURED job-summary banner, a
+  `::warning::` annotation, and `not-run` Test Intelligence evidence from the envelope.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import sys
+import tempfile
+from pathlib import Path
+
+LANES = ("journey", "attacks")
+
+
+def read(path: str) -> dict | None:
+    try:
+        data = json.loads(Path(path).read_text())
+    except (OSError, json.JSONDecodeError):
+        return None
+    ok = (isinstance(data, dict) and data.get("schemaVersion") == 1 and data.get("channel") == "mcp"
+          and data.get("lane") in LANES
+          and all(type(data.get(k)) is int and data[k] >= 0 for k in ("passed", "failed", "notCovered", "exitCode")))
+    return data if ok else None
+
+
+def verdict(summaries: list[str], not_configured: str | None) -> tuple[str, list[str]]:
+    """Return (outcome, markdown lines)."""
+    if not_configured is not None:
+        return "not-configured", [
+            "## MCP journeys nightly: NOT CONFIGURED",
+            "",
+            "The customer MCP channel was **not tested** in this run. Missing inputs:",
+            f"`{not_configured}`",
+            "",
+            "See `docs/runbooks/mcp-synthetic-sandbox.md` (owner checklist). This is not a pass.",
+        ]
+    if not summaries:
+        return "failed", ["## MCP journeys nightly: FAILED", "", "Configured, but no harness summary was produced."]
+    lines = ["| lane | mode | passed | failed | not covered | exit |", "| --- | --- | --- | --- | --- | --- |"]
+    outcome = "passed"
+    for path in summaries:
+        s = read(path)
+        if s is None:
+            lines.append(f"| `{Path(path).name}` | unreadable | – | – | – | – |")
+            outcome = "failed"
+            continue
+        lines.append(f"| {s['lane']} | {s.get('mode', '')} | {s['passed']} | {s['failed']} | {s['notCovered']} | {s['exitCode']} |")
+        if s["failed"] or s["exitCode"] not in (0, 3):
+            outcome = "failed"
+        elif s["exitCode"] == 3 and outcome == "passed":
+            outcome = "not-covered"
+        elif s["passed"] == 0 and outcome == "passed":
+            outcome = "failed"  # nothing was evaluated: an empty run is not evidence
+    title = {"passed": "PASSED", "not-covered": "NOT COVERED (ACTIVE cases skipped; exit 3)",
+             "failed": "FAILED"}[outcome]
+    return outcome, [f"## MCP journeys nightly: {title}", "", *lines, "",
+                     "`not covered` counts PENDING journey steps, skipped ACTIVE cases and PENDING attack cases; "
+                     "none of them is ever counted as passed."]
+
+
+def emit(outcome: str, lines: list[str], summary_out: str | None, output: str | None) -> int:
+    text = "\n".join(lines) + "\n"
+    print(text)
+    if summary_out:
+        with open(summary_out, "a", encoding="utf-8") as fh:
+            fh.write(text)
+    if output:
+        with open(output, "a", encoding="utf-8") as fh:
+            fh.write(f"outcome={outcome}\n")
+    if outcome == "not-configured":
+        print("::warning title=MCP journeys NOT CONFIGURED::the customer MCP channel was not tested; see the job summary")
+        return 0
+    if outcome == "not-covered":
+        print("::error title=MCP journeys NOT COVERED::an ACTIVE attack case was skipped (harness exit 3); this is not a pass")
+        return 1
+    if outcome == "failed":
+        print("::error title=MCP journeys FAILED::see the job summary")
+        return 1
+    return 0
+
+
+def self_test() -> None:
+    with tempfile.TemporaryDirectory() as d:
+        def summary(name: str, **over) -> str:
+            p = Path(d, name)
+            p.write_text(json.dumps({"schemaVersion": 1, "channel": "mcp", "lane": "attacks", "mode": "default",
+                                     "passed": 5, "failed": 0, "notCovered": 3, "exitCode": 0} | over))
+            return str(p)
+        # Negative cases first: every one of these must NOT be a pass.
+        assert verdict([summary("a.json", exitCode=3)], None)[0] == "not-covered", "exit 3 read as a pass"
+        assert verdict([summary("b.json", failed=1, exitCode=1)], None)[0] == "failed"
+        assert verdict([summary("c.json", exitCode=2)], None)[0] == "failed", "a crash/usage exit read as a pass"
+        assert verdict([summary("d.json", passed=0)], None)[0] == "failed", "an empty run read as a pass"
+        assert verdict([str(Path(d, "missing.json"))], None)[0] == "failed", "a missing summary read as a pass"
+        Path(d, "junk.json").write_text("{")
+        assert verdict([str(Path(d, "junk.json"))], None)[0] == "failed"
+        assert verdict([summary("e.json", channel="web")], None)[0] == "failed", "a foreign summary was accepted"
+        assert verdict([], None)[0] == "failed", "configured with no summary read as a pass"
+        assert verdict([summary("f.json"), summary("g.json", lane="journey", exitCode=1, failed=1)], None)[0] == "failed"
+        assert verdict([summary("h.json", exitCode=3), summary("i.json", lane="journey", failed=1, exitCode=1)], None)[0] == "failed", \
+            "a failure was masked by a skip"
+        nc, lines = verdict([], "MCP_SANDBOX_RESOURCE_URL")
+        assert nc == "not-configured" and "NOT CONFIGURED" in lines[0] and "not a pass" in lines[-1]
+        out = Path(d, "out")
+        assert emit("not-covered", ["x"], None, str(out)) == 1 and out.read_text().endswith("outcome=not-covered\n")
+        assert emit("not-configured", ["x"], None, None) == 0
+        # The one positive: evaluated, nothing failed, both lanes clean.
+        assert verdict([summary("j.json"), summary("k.json", lane="journey", mode="read-revoke")], None)[0] == "passed"
+    print("SUBJECTS=12  # verdict cases proven")
+    print("mcp-nightly-verdict self-test: not-configured, exit 3, crash, empty and missing summaries never pass")
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--summary", action="append", default=[], help="harness --summary JSON (repeatable)")
+    parser.add_argument("--not-configured", help="names of the missing sandbox inputs")
+    parser.add_argument("--self-test", action="store_true")
+    args = parser.parse_args()
+    if args.self_test:
+        self_test()
+        return 0
+    outcome, lines = verdict(args.summary, args.not_configured)
+    return emit(outcome, lines, os.environ.get("GITHUB_STEP_SUMMARY"), os.environ.get("GITHUB_OUTPUT"))
+
+
+if __name__ == "__main__":
+    sys.exit(main())

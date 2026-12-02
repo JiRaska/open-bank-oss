@@ -1,0 +1,275 @@
+# SPDX-License-Identifier: Apache-2.0
+# Customer MCP channel nightly (issue #16617 layer 8; ADR-0383/0385; journeys
+# mcp-customer-read + mcp-propose-approve, both still `planned`).
+#
+# Three lanes, three honest outcomes:
+#   harness   — always: the harness's own known-positive/sabotage suite on a hosted runner.
+#   sandbox   — schedule/dispatch only, and only once the owner has configured the sandbox
+#               inputs (docs/runbooks/mcp-synthetic-sandbox.md). It runs the SAME
+#               digest-pinned image the in-cluster CronJobs run: the attack suite (`--run`) and,
+#               when a CI journey fixture with a durable passkey counter exists, the journey.
+#   evidence  — turns the harness summaries into one verdict and one Test Intelligence envelope
+#               (ADR-0273, synthetic evidence with channel=mcp).
+# Absent inputs are NOT CONFIGURED (warning + job-summary banner + not-run evidence), never a
+# green test of the channel; harness exit 3 (an ACTIVE case skipped) is NOT COVERED and red.
+name: MCP journeys nightly
+
+on:
+  schedule:
+    - cron: "23 2 * * *"
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - "e2e/mcp-harness/**"
+      - ".github/workflows/mcp-journeys-nightly.yml"
+      - ".github/scripts/mcp-nightly-verdict.py"
+
+permissions:
+  contents: read
+
+concurrency:
+  # Never cancel a running sandbox journey: an interrupted run still consumed passkey counts.
+  group: mcp-journeys-nightly-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  harness:
+    name: harness / known-positive suite
+    if: github.event_name != 'schedule' || (vars.MCP_JOURNEYS_NIGHTLY_SCHEDULE_PAUSED != 'true' && vars.SCHEDULES_PAUSED != 'true')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '26'
+      - name: Install the exact locked harness dependencies
+        working-directory: e2e/mcp-harness
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Run the harness suite (every defence has a broken twin that must fail)
+        working-directory: e2e/mcp-harness
+        run: |
+          mkdir -p ../../mcp-harness-evidence
+          node --test \
+            --test-reporter=spec --test-reporter-destination=stdout \
+            --test-reporter=junit --test-reporter-destination=../../mcp-harness-evidence/harness-junit.xml \
+            test/
+          node src/cli.ts --list --json > ../../mcp-harness-evidence/attack-inventory.json
+      - name: Prove the verdict never reads not-configured or exit 3 as a pass
+        run: python3 .github/scripts/mcp-nightly-verdict.py --self-test
+      - name: Retain harness evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mcp-harness-suite-${{ github.run_id }}-${{ github.run_attempt }}
+          path: mcp-harness-evidence/
+          retention-days: 30
+          if-no-files-found: error
+
+  configuration:
+    name: sandbox / configuration
+    if: (github.event_name != 'schedule' || (vars.MCP_JOURNEYS_NIGHTLY_SCHEDULE_PAUSED != 'true' && vars.SCHEDULES_PAUSED != 'true')) && (github.event_name != 'pull_request')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      attacks: ${{ steps.inputs.outputs.attacks }}
+      journey: ${{ steps.inputs.outputs.journey }}
+      missing: ${{ steps.inputs.outputs.missing }}
+    steps:
+      - name: Report which sandbox inputs exist (names only, never values)
+        id: inputs
+        env:
+          RUNNER_LABEL: ${{ vars.MCP_SANDBOX_RUNNER_LABEL }}
+          HARNESS_IMAGE: ${{ vars.MCP_SANDBOX_HARNESS_IMAGE }}
+          RESOURCE_URL: ${{ vars.MCP_SANDBOX_RESOURCE_URL }}
+          ALLOWED_SUFFIXES: ${{ vars.MCP_SANDBOX_ALLOWED_SUFFIXES }}
+          AUTH_SERVER: ${{ vars.MCP_SANDBOX_AUTH_SERVER }}
+          CUSTOMER_EDGE_URL: ${{ vars.MCP_SANDBOX_CUSTOMER_EDGE_URL }}
+          CLIENT_ID: ${{ vars.MCP_SANDBOX_CLIENT_ID }}
+          JOURNEY_STATE_DIR: ${{ vars.MCP_SANDBOX_JOURNEY_STATE_DIR }}
+          HAS_JOURNEY_FIXTURE: ${{ secrets.MCP_SANDBOX_JOURNEY_FIXTURE != '' }}
+        run: |
+          missing=()
+          for name in RUNNER_LABEL HARNESS_IMAGE RESOURCE_URL ALLOWED_SUFFIXES; do
+            [ -n "${!name}" ] || missing+=("MCP_SANDBOX_${name}")
+          done
+          if [ -n "$HARNESS_IMAGE" ] && ! [[ "$HARNESS_IMAGE" =~ ^[a-z0-9.-]+(:[0-9]+)?/([a-z0-9._-]+/)*openbank-mcp-harness@sha256:[a-f0-9]{64}$ ]]; then
+            missing+=("MCP_SANDBOX_HARNESS_IMAGE(digest-pinned openbank-mcp-harness)")
+          fi
+          attacks=false; journey=false
+          [ "${#missing[@]}" -eq 0 ] && attacks=true
+          journey_missing=()
+          for name in AUTH_SERVER CUSTOMER_EDGE_URL CLIENT_ID JOURNEY_STATE_DIR; do
+            [ -n "${!name}" ] || journey_missing+=("MCP_SANDBOX_${name}")
+          done
+          [ "$HAS_JOURNEY_FIXTURE" = true ] || journey_missing+=("secret MCP_SANDBOX_JOURNEY_FIXTURE")
+          [ "$attacks" = true ] && [ "${#journey_missing[@]}" -eq 0 ] && journey=true
+          all=("${missing[@]}" "${journey_missing[@]}")
+          {
+            echo "attacks=$attacks"
+            echo "journey=$journey"
+            echo "missing=${missing[*]}"
+          } >> "$GITHUB_OUTPUT"
+          {
+            echo "### MCP sandbox inputs"
+            echo "- attack suite configured: \`$attacks\`"
+            echo "- journey configured: \`$journey\`"
+            [ "${#all[@]}" -eq 0 ] || echo "- missing: \`${all[*]}\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+          if [ "$attacks" = true ] && [ "$journey" != true ]; then
+            echo "::warning title=MCP journey NOT CONFIGURED::journey inputs missing: ${journey_missing[*]}"
+          fi
+
+  sandbox:
+    name: sandbox / journey + attacks
+    needs: [harness, configuration]
+    if: needs.configuration.outputs.attacks == 'true'
+    runs-on: ${{ vars.MCP_SANDBOX_RUNNER_LABEL }}
+    timeout-minutes: 20
+    env:
+      IMAGE: ${{ vars.MCP_SANDBOX_HARNESS_IMAGE }}
+    steps:
+      - name: Prepare owner-only fixture and output directories
+        env:
+          JOURNEY_FIXTURE: ${{ secrets.MCP_SANDBOX_JOURNEY_FIXTURE }}
+          CA_PEM: ${{ vars.MCP_SANDBOX_CA_PEM }}
+        run: |
+          umask 077
+          work="$RUNNER_TEMP/mcp"
+          mkdir -p "$work/fixture" "$work/ca" "$work/out"
+          # The harness container runs as uid 1001; it may write only the output directory.
+          chmod 0777 "$work/out"
+          if [ -n "$CA_PEM" ]; then printf '%s\n' "$CA_PEM" > "$work/ca/ca.crt"; chmod 0644 "$work/ca/ca.crt"; chmod 0755 "$work/ca"; fi
+          if [ -n "$JOURNEY_FIXTURE" ]; then
+            printf '%s' "$JOURNEY_FIXTURE" | python3 -c '
+          import json, os, sys
+          fixture = json.load(sys.stdin)
+          need = ["passkey.json", "device.pem", "party-id", "device-id", "read-tool-args.json", "currency", "foreign-account-id"]
+          missing = [k for k in need if not isinstance(fixture.get(k), str) or not fixture[k]]
+          if missing:
+              sys.exit("journey fixture secret lacks: " + ", ".join(missing))
+          for k in need:
+              path = os.path.join(sys.argv[1], k)
+              with open(path, "w") as fh:
+                  fh.write(fixture[k])
+              os.chmod(path, 0o444 if k in ("passkey.json", "device.pem") else 0o400)
+          ' "$work/fixture"
+            chmod 0755 "$work/fixture"
+          fi
+          echo "MCP_WORK=$work" >> "$GITHUB_ENV"
+
+      - name: Run the attack suite against the sandbox (exit code is captured, never swallowed)
+        env:
+          RESOURCE_URL: ${{ vars.MCP_SANDBOX_RESOURCE_URL }}
+          ALLOWED_SUFFIXES: ${{ vars.MCP_SANDBOX_ALLOWED_SUFFIXES }}
+          CLIENT_ID: ${{ vars.MCP_SANDBOX_CLIENT_ID }}
+          FOREIGN_TOKEN: ${{ secrets.MCP_SANDBOX_FOREIGN_TOKEN }}
+        run: |
+          ca=()
+          [ -f "$MCP_WORK/ca/ca.crt" ] && ca=(--volume "$MCP_WORK/ca:/ca:ro" --env NODE_EXTRA_CA_CERTS=/ca/ca.crt)
+          set +e
+          docker run --rm --pull always --read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges \
+            --volume "$MCP_WORK/out:/out" "${ca[@]}" \
+            --env MCP_HARNESS_RESOURCE_URL="$RESOURCE_URL" \
+            --env MCP_HARNESS_ALLOWED_SUFFIXES="$ALLOWED_SUFFIXES" \
+            --env MCP_HARNESS_CLIENT_ID="$CLIENT_ID" \
+            --env MCP_HARNESS_FOREIGN_TOKEN="$FOREIGN_TOKEN" \
+            --entrypoint node "$IMAGE" src/cli.ts --run --junit /out/attacks-junit.xml --summary /out/attacks.json
+          echo "attacks_exit=$?" >> "$GITHUB_ENV"
+
+      - name: Run the read-and-revoke journey (CI fixture + durable counter only)
+        if: needs.configuration.outputs.journey == 'true'
+        env:
+          RESOURCE_URL: ${{ vars.MCP_SANDBOX_RESOURCE_URL }}
+          AUTH_SERVER: ${{ vars.MCP_SANDBOX_AUTH_SERVER }}
+          CUSTOMER_EDGE_URL: ${{ vars.MCP_SANDBOX_CUSTOMER_EDGE_URL }}
+          ALLOWED_SUFFIXES: ${{ vars.MCP_SANDBOX_ALLOWED_SUFFIXES }}
+          CLIENT_ID: ${{ vars.MCP_SANDBOX_CLIENT_ID }}
+          STATE_DIR: ${{ vars.MCP_SANDBOX_JOURNEY_STATE_DIR }}
+        run: |
+          # The counter file must already exist (initialised once for THIS credential, see the
+          # harness README). A missing file fails the journey closed; it is never re-created here.
+          ca_env=()
+          [ -f "$MCP_WORK/ca/ca.crt" ] && ca_env=(--volume "$MCP_WORK/ca:/ca:ro" --env MCP_HARNESS_PRIVATE_CA_FILE=/ca/ca.crt)
+          f="$MCP_WORK/fixture"
+          set +e
+          docker run --rm --pull always --read-only --tmpfs /tmp --tmpfs /home/pwuser --cap-drop ALL --security-opt no-new-privileges \
+            --user 1001:1001 \
+            --volume "$f:/fixture:ro" --volume "$STATE_DIR:/state" --volume "$MCP_WORK/out:/out" "${ca_env[@]}" \
+            --env MCP_HARNESS_SYNTHETIC_SANDBOX=true \
+            --env MCP_HARNESS_SOFTWARE_CONNECT_APPROVAL=true \
+            --env MCP_HARNESS_APP_SIGN_IN=true \
+            --env MCP_HARNESS_ALLOWED_SUFFIXES="$ALLOWED_SUFFIXES" \
+            --env MCP_HARNESS_RESOURCE_URL="$RESOURCE_URL" \
+            --env MCP_HARNESS_AUTH_SERVER="$AUTH_SERVER" \
+            --env MCP_HARNESS_CUSTOMER_EDGE_URL="$CUSTOMER_EDGE_URL" \
+            --env MCP_HARNESS_CLIENT_ID="$CLIENT_ID" \
+            --env MCP_HARNESS_SCOPE=openid \
+            --env MCP_HARNESS_READ_TOOL=get_balance \
+            --env MCP_HARNESS_PASSKEY_FILE=/tmp/passkey.json \
+            --env MCP_HARNESS_CONNECT_PRIVATE_KEY_FILE=/tmp/device.pem \
+            --env MCP_HARNESS_APP_COUNTER_FILE=/state/counter.json \
+            --env MCP_HARNESS_PARTY_ID="$(cat "$f/party-id")" \
+            --env MCP_HARNESS_CONNECT_CREDENTIAL_ID="$(cat "$f/device-id")" \
+            --env MCP_HARNESS_READ_TOOL_ARGS="$(cat "$f/read-tool-args.json")" \
+            --env MCP_HARNESS_VERIFY_BALANCE_CURRENCY="$(cat "$f/currency")" \
+            --env MCP_HARNESS_FOREIGN_ACCOUNT_ID="$(cat "$f/foreign-account-id")" \
+            --entrypoint sh "$IMAGE" -euc 'umask 077; cp /fixture/passkey.json /tmp/passkey.json; cp /fixture/device.pem /tmp/device.pem; exec sh ./run-sandbox-journey.sh "$@"' \
+            sandbox-journey --read-only --verify-revocation --junit /out/journey-junit.xml --summary /out/journey.json
+          echo "journey_exit=$?" >> "$GITHUB_ENV"
+
+      - name: Retain sandbox evidence (summaries + JUnit; no tokens or tool payloads)
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mcp-sandbox-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ env.MCP_WORK }}/out/
+          retention-days: 30
+          if-no-files-found: warn
+
+      - name: Remove the fixture copy
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/mcp/fixture"
+
+  evidence:
+    name: evidence / verdict + Test Intelligence
+    needs: [harness, configuration, sandbox]
+    if: (github.event_name != 'schedule' || (vars.MCP_JOURNEYS_NIGHTLY_SCHEDULE_PAUSED != 'true' && vars.SCHEDULES_PAUSED != 'true')) && (always() && github.event_name != 'pull_request' && needs.configuration.result == 'success')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Download sandbox evidence
+        if: needs.configuration.outputs.attacks == 'true'
+        continue-on-error: true  # a missing artifact must surface as a missing summary below, i.e. FAILED
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: mcp-sandbox-${{ github.run_id }}-${{ github.run_attempt }}
+          path: mcp-evidence/
+      - name: Verdict and envelope
+        env:
+          ATTACKS_CONFIGURED: ${{ needs.configuration.outputs.attacks }}
+          JOURNEY_CONFIGURED: ${{ needs.configuration.outputs.journey }}
+          MISSING: ${{ needs.configuration.outputs.missing }}
+        run: |
+          mkdir -p mcp-evidence
+          evidence=(); verdict=()
+          if [ "$ATTACKS_CONFIGURED" != true ]; then
+            evidence=(--mcp-not-configured "${MISSING:-sandbox inputs}")
+            verdict=(--not-configured "${MISSING:-sandbox inputs}")
+          else
+            summaries=(mcp-evidence/attacks.json)
+            [ "$JOURNEY_CONFIGURED" = true ] && summaries+=(mcp-evidence/journey.json)
+            for s in "${summaries[@]}"; do evidence+=(--mcp-summary "$s"); verdict+=(--summary "$s"); done
+          fi
+          python3 .github/scripts/collect-test-run-evidence.py \
+            --service mcp-evidence --component openbank-platform "${evidence[@]}" --out mcp-evidence/run.json
+          python3 .github/scripts/mcp-nightly-verdict.py "${verdict[@]}"
+      - name: Retain immutable Test Intelligence history
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-intelligence-run-openbank-platform-mcp-${{ github.run_id }}-a${{ github.run_attempt }}
+          path: mcp-evidence/run.json
+          retention-days: 30
+          if-no-files-found: error

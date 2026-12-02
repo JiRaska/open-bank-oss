@@ -25,6 +25,12 @@ import { assertScaTarget } from './guard.ts'
 import { signInSandboxApp } from './app-sign-in.ts'
 import { prepareSyntheticConnectApproval } from './connect-approval.ts'
 import { verifyConnectionRevocation } from './connection-revocation.ts'
+import {
+  assertBalancesGranted, assertForeignReadRefused, assertOnlyGrantedAccounts, assertTransactionsOfAccount,
+} from './isolation.ts'
+
+/** Named in every PENDING SYNTHETIC-propagation result, so the gap points at the slice that closes it. */
+export const SYNTHETIC_PROPAGATION_SLICE = 'ADR-0252 phase 1 (#4348): SYNTHETIC propagation to the ledger and exclusion from regulatory aggregates is not black-box observable yet'
 
 /** Only the error text, truncated — never the whole tool payload (it may carry customer data). */
 export function toolErrorText(content: unknown): string {
@@ -33,7 +39,10 @@ export function toolErrorText(content: unknown): string {
   return t.length > 200 ? `${t.slice(0, 200)}…` : t
 }
 
-export interface StepResult { step: string; ok: boolean; detail: string }
+/** `pending`: coverage this run could NOT exercise. It is never a pass and never counted as one. */
+export interface StepResult { step: string; ok: boolean; detail: string; pending?: boolean }
+
+export type PendingStep = (name: string, reason: string) => void
 
 export type JourneyStep = <T>(name: string, run: () => Promise<T>, describe?: (value: T) => string) => Promise<T>
 
@@ -70,6 +79,10 @@ export async function runJourney(cfg: JourneyConfig, log: (r: StepResult) => voi
       results.push(r); log(r)
       throw Object.assign(new Error(`${name}: ${r.detail}`), { results })
     }
+  }
+  const pending: PendingStep = (name, reason) => {
+    const r = { step: name, ok: true, pending: true, detail: reason }
+    results.push(r); log(r)
   }
   if (!cfg.clientId) throw new Error('MCP_HARNESS_CLIENT_ID is required for the journey')
   const clientId = cfg.clientId
@@ -160,7 +173,7 @@ export async function runJourney(cfg: JourneyConfig, log: (r: StepResult) => voi
 
   const client = await step('MCP initialize (SDK)', () => connectMcp(cfg.resourceUrl, cred))
   try {
-    const proposalId = await exerciseTools(client, cfg, step)
+    const proposalId = await exerciseTools(client, cfg, step, pending)
     if (cfg.revocationVerification) {
       if (!dpop) throw new Error('revocation verification requires DPoP')
       await verifyConnectionRevocation({ ...cfg.revocationVerification,
@@ -174,6 +187,7 @@ export async function runJourney(cfg: JourneyConfig, log: (r: StepResult) => voi
       if (!app) throw new Error('proposal verification requires the synthetic software approver')
       await step('verify the owner sees the same pending proposal', () =>
         verifyPendingOwnerProposal({ ...app, appToken: appToken ?? app.appToken }, proposalId, cfg.proposeArgs, clientId, cfg.timeoutMs))
+      pending('SYNTHETIC ledger propagation and regulatory exclusion', SYNTHETIC_PROPAGATION_SLICE)
     } else if (proposalId && cfg.approvalObservation) {
       const observation = cfg.approvalObservation
       await step('observe in-app SCA approval and payment initiation', () =>
@@ -192,12 +206,15 @@ export async function exerciseTools(
   client: Pick<Awaited<ReturnType<typeof connectMcp>>, 'listTools' | 'callTool'>,
   cfg: JourneyConfig,
   step: JourneyStep,
+  pending: PendingStep = () => {},
 ): Promise<string | undefined> {
   const tools = await step('tools/list', () => client.listTools(), (v) => v.tools.map((t) => t.name).join(','))
-  if (!tools.tools.some((t) => t.name === cfg.readTool)) throw new Error(`read tool ${cfg.readTool} not listed`)
-  if (cfg.verifyProposal && !tools.tools.some((t) => t.name === 'propose_payment')) {
+  const listed = (name: string): boolean => tools.tools.some((t) => t.name === name)
+  if (!listed(cfg.readTool)) throw new Error(`read tool ${cfg.readTool} not listed`)
+  if (cfg.verifyProposal && !listed('propose_payment')) {
     throw new Error('propose_payment not listed for the selected V2 account')
   }
+  const granted = cfg.grantedAccountIds ? new Set(cfg.grantedAccountIds) : undefined
   await step(`tools/call ${cfg.readTool}`, async () => {
     const r = await client.callTool({ name: cfg.readTool, arguments: cfg.readToolArgs })
     if (r.isError) throw new Error(`tool error: ${toolErrorText(r.content)}`)
@@ -205,7 +222,50 @@ export async function exerciseTools(
     if (cfg.revocationVerification) {
       assertBalanceRead(r.content, cfg.revocationVerification.accountId, cfg.revocationVerification.currency)
     }
+    if (granted && cfg.readTool === 'get_balance') assertBalancesGranted(r.content, granted)
+    if (granted && cfg.readTool === 'list_accounts') assertOnlyGrantedAccounts(r.content, granted)
+    if (cfg.readTool === 'list_transactions') assertTransactionsOfAccount(r.content, String(cfg.readToolArgs.accountId))
   })
+
+  // Isolation (journey falsification: "a second synthetic party's account is ever returned").
+  if (!granted) {
+    pending('isolation: only granted accounts returned', 'no granted account set configured (MCP_HARNESS_GRANTED_ACCOUNT_IDS)')
+  } else if (cfg.readTool !== 'list_accounts' && listed('list_accounts')) {
+    await step('isolation: list_accounts returns only granted accounts', async () => {
+      const r = await client.callTool({ name: 'list_accounts', arguments: {} })
+      if (r.isError) throw new Error(`tool error: ${toolErrorText(r.content)}`)
+      return assertOnlyGrantedAccounts(r.content, granted)
+    }, (n) => `${n} account(s), all granted`)
+  }
+
+  // Recent-transactions coverage (journey capability: "a balance and recent transactions").
+  const txAccount = cfg.grantedAccountIds?.[0] ?? cfg.readToolArgs.accountId
+  if (cfg.readTool !== 'list_transactions') {
+    if (listed('list_transactions') && typeof txAccount === 'string') {
+      await step('tools/call list_transactions (recent, own account only)', async () => {
+        const r = await client.callTool({ name: 'list_transactions', arguments: { accountId: txAccount, limit: 10 } })
+        if (r.isError) throw new Error(`tool error: ${toolErrorText(r.content)}`)
+        return assertTransactionsOfAccount(r.content, txAccount)
+      }, (n) => `${n} transaction(s), all on the requested account`)
+    } else if (cfg.transactions === 'required') {
+      await step('tools/call list_transactions (recent, own account only)', async () => {
+        throw new Error('list_transactions is required but not offered to this connection')
+      })
+    } else {
+      pending('tools/call list_transactions', 'not offered to this connection: connection-bound transaction reads await their downstream grant check (ADR-0383 P5)')
+    }
+  }
+
+  // A second party's account must be refused with the precise error and no data.
+  if (cfg.foreignAccountId) {
+    const foreignTool = listed('get_balance') ? 'get_balance' : listed('list_transactions') ? 'list_transactions' : undefined
+    if (!foreignTool) throw new Error('no account-scoped read tool is listed for the foreign account check')
+    await step(`isolation: ${foreignTool} on a second party's account is refused`, async () => {
+      assertForeignReadRefused(await client.callTool({ name: foreignTool, arguments: { accountId: cfg.foreignAccountId } }))
+    })
+  } else {
+    pending('isolation: second-party account read refused', 'no second synthetic party account configured (MCP_HARNESS_FOREIGN_ACCOUNT_ID)')
+  }
   if (cfg.readOnly) return
 
   return step('tools/call propose_payment (proposal only, never a debit)', async () => {
