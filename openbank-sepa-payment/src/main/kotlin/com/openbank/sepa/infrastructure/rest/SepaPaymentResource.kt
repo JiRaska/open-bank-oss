@@ -20,8 +20,10 @@ import com.openbank.sepa.application.port.`in`.HandlePaymentReturnCommand
 import com.openbank.sepa.application.port.`in`.ListSepaPaymentsQuery
 import com.openbank.sepa.application.port.`in`.PaymentConfirmationUseCase
 import com.openbank.sepa.application.port.`in`.SepaPaymentUseCase
+import com.openbank.sepa.domain.model.InitiationOrigin
 import com.openbank.sepa.domain.model.SepaPaymentStatus
 import com.openbank.sepa.infrastructure.rest.dto.CreateSepaPaymentRequest
+import com.openbank.sepa.infrastructure.rest.dto.InitiationOriginRequest
 import com.openbank.sepa.infrastructure.rest.dto.TransitionSepaPaymentStatusRequest
 import com.openbank.sepa.infrastructure.rest.dto.toResponse
 import io.quarkus.security.identity.SecurityIdentity
@@ -99,12 +101,7 @@ class SepaPaymentResource(
         // non-EUR currency (SCT is euro-only) as 400 CURRENCY_NOT_ALLOWED, equally before the key.
         // ADR-0400 D7: only the verified customer-edge workload may say a payment came from an MCP
         // proposal; anyone else naming an origin is refused (403) before the key is reserved.
-        val origin = request.initiationOrigin?.let {
-            if (!ServiceAccountIdentity.isPrincipal(identity, CUSTOMER_EDGE)) {
-                throw ForbiddenException("An initiation origin is accepted only from customer-edge")
-            }
-            it.toDomain()
-        }
+        val origin = request.initiationOrigin?.let(::edgeAssertedOrigin)
         val command = request.toCommand(idempotencyKey, requestHash).copy(initiationOrigin = origin)
         when (
             val reservation = idempotencyStore.reserve(
@@ -154,6 +151,14 @@ class SepaPaymentResource(
         return Response.created(URI.create("/api/v1/sepa-payments/${payment.id}"))
             .entity(responseBody)
             .build()
+    }
+
+    /** ADR-0400 D7: only the verified customer-edge workload may assert where a payment came from. */
+    private fun edgeAssertedOrigin(origin: InitiationOriginRequest): InitiationOrigin {
+        if (!ServiceAccountIdentity.isPrincipal(identity, CUSTOMER_EDGE)) {
+            throw ForbiddenException("An initiation origin is accepted only from customer-edge")
+        }
+        return origin.toDomain()
     }
 
     @GET
