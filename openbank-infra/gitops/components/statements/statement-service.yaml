@@ -47,6 +47,7 @@ spec:
         fsGroup: 101
         seccompProfile:
           type: RuntimeDefault
+      terminationGracePeriodSeconds: 45
       containers:
         - name: statement-service
           # Re-pinned to an SBOM-attested image (open-bank-oss#759). The previous tag
