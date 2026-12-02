@@ -133,7 +133,7 @@ class CustomerEdgeMcpConnectionPactConsumerTest {
                     c.stringValue("partyId", PARTY)
                     c.stringValue("clientId", CLIENT)
                     c.stringType("resource", "https://mcp.test/customer/mcp")
-                    c.integerType("expiresAtEpochSecond", 1_900_000_000L)
+                    c.integerType("expiresAtEpochSecond", 1_900_000_000)
                     c.stringMatcher("status", "ACTIVE|REVOKED|EXPIRED", "ACTIVE")
                     c.minArrayLike("accounts", 1) { a ->
                         a.uuid("accountId")
