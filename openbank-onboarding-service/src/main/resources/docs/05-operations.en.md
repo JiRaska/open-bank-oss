@@ -122,3 +122,7 @@ Every endpoint carries `@Authorize`, and the deployed pod runs an OPA sidecar re
 Onboarding inspection actions require a verified human staff principal in the advisory policy. Each action
 is scoped to an individual endpoint and carries no tenant target. This keeps the shared read and tenant
 grants from allowing service accounts that carry staff roles.
+
+## Telemetry export settings
+
+The OTLP exporter protocol (`grpc`) and the trace sampler are pinned in `application.yaml` to the values this service ran with before the pin, so the Quarkus 4 default changes (http/protobuf, 10% sampler) cannot alter them silently (#17914). The sampler ratio itself is tracked in #17923.

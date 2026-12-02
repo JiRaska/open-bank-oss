@@ -123,3 +123,7 @@ Party owns the effective rule and its append-only administrator audit history. A
 Enable `PARTY_SANDBOX_MCP_NATIVE_AGE_POLICY` only in the shared sandbox. It defaults to false.
 
 Both effective MCP age endpoints accept the verified Customer Edge service account with its operator realm role. An operator role by itself gives no access to either endpoint.
+
+## Telemetry export settings
+
+The OTLP exporter protocol (`grpc`) and the trace sampler are pinned in `application.yaml` to the values this service ran with before the pin, so the Quarkus 4 default changes (http/protobuf, 10% sampler) cannot alter them silently (#17914). The sampler ratio itself is tracked in #17923.

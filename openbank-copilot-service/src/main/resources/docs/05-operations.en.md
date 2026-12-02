@@ -70,3 +70,7 @@ After a renewal the new certificate is in use within an hour, with no restart. T
 ## Proposal input validation (#16748)
 
 `propose_payment` checks the payee IBAN with libs-domain `Iban.isValid` and the currency with `CurrencyCode.isCanonical`. An absent currency defaults to CZK; a present but unknown or withdrawn one is an error and is never replaced with CZK. `propose_fx_conversion` applies the same currency check.
+
+## Telemetry export settings
+
+The OTLP exporter protocol (`grpc`) and the trace sampler are pinned in `application.yaml` to the values this service ran with before the pin, so the Quarkus 4 default changes (http/protobuf, 10% sampler) cannot alter them silently (#17914). The sampler ratio itself is tracked in #17923.

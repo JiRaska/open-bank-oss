@@ -196,3 +196,7 @@ window and any linked connection must still be active.
 `openbank_delegation_mcp_connected_clients` counts distinct clients across the full set.
 Admin UI shows a measured zero after a successful count. An unavailable or stale
 `mcp-grant-projection` workflow leaves both figures unavailable.
+
+## Telemetry export settings
+
+The OTLP exporter protocol (`grpc`) and the trace sampler are pinned in `application.yaml` to the values this service ran with before the pin, so the Quarkus 4 default changes (http/protobuf, 10% sampler) cannot alter them silently (#17914). The sampler ratio itself is tracked in #17923.

@@ -144,3 +144,7 @@ retained lending events before using the facts for reporting.
 The report still reads the existing exposure register. #9890 tracks historical population and
 reconciliation at the reference date, debtor classification, the reference-date FX conversion,
 and regulatory arrears and default attributes needed before these facts can supply report rows.
+
+## Telemetry export settings
+
+The OTLP exporter protocol (`grpc`) and the trace sampler are pinned in `application.yaml` to the values this service ran with before the pin, so the Quarkus 4 default changes (http/protobuf, 10% sampler) cannot alter them silently (#17914). The sampler ratio itself is tracked in #17923.

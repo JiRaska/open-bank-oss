@@ -49,3 +49,7 @@ The V12 rollback leaves evidence rows in place and stops the shadow reader.
 - **When a payee becomes established.** A payee is recorded only when the verdict is `ALLOW`; a challenged, reviewed or declined payment does not make the payee count as known.
 - **Missing key.** Without a key the payee signal is unavailable: there is no unkeyed fallback, the service logs one warning at startup and counts each affected request in `openbank.fraud.counterparty.key.missing`.
 - **Retention.** Unchanged by this feature: pseudonym rows follow the same retention as the rest of `payee_history`.
+
+## Telemetry export settings
+
+The OTLP exporter protocol (`grpc`) and the trace sampler are pinned in `application.yaml` to the values this service ran with before the pin, so the Quarkus 4 default changes (http/protobuf, 10% sampler) cannot alter them silently (#17914). The sampler ratio itself is tracked in #17923.
