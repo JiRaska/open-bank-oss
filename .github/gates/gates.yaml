@@ -4320,6 +4320,7 @@ gates:
     mode: advisory
     rationale: "A step-up list the policy no longer reads, or that names an action no endpoint serves, protects nothing while reading as protection; a step-up action declared M2M-reachable contradicts ADR-0399 D2."
     review_after: "2027-03-31"
+    verified: "2026-12-02 — real tree green (opa eval proves catalog.publish-ir computes step_up_required); self-test 7 cases incl. empty list, unknown action, M2M-declared, membership rule removed, deny reason removed, behaviour defeated with text intact. Advisory because ADR-0399 is proposed and the policy is in shadow mode."
     budget_seconds: 40                   # self-test runs opa eval per case; measured 15.5s
     min_subjects: 1                      # step_up.actions entries, 1 at introduction (catalog.publish-ir)
     run: |
