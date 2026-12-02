@@ -57,9 +57,10 @@ every requirement cites a concrete statutory provision.
    (no second revision model; it may later generalise into a libs-domain revision guard):
    - **Restrictions** — debtor disposition restriction, enforcement stay, commencement
      limits — are instances of the **one shared restriction type** (source `LEGAL`,
-     subtype `INSOLVENCY`; scope, amount, revision, hold/release) projected by the single
-     restriction projection that ledger, balance, cards and payments already read for
-     ADR-0374 `HELD` and ADR-0247 fraud holds. No new block flag.
+     `legalKind: INSOLVENCY`; scope, amount, revision, hold/release) projected by the
+     single restriction projection planned in ADR-0397, which ledger, balance and payments
+     will read alongside ADR-0374 `HELD` and ADR-0247 fraud holds (cards read Balance
+     only). Nothing of that projection is built yet. No new block flag.
    - **Authority changes** — administrator disposition — are Party representation
      (court-appointed, scoped by the case), not a restriction: a restriction can only
      remove rights, while the administrator *gains* them. Admission checks it as acting
@@ -105,7 +106,7 @@ every requirement cites a concrete statutory provision.
 
 Ownership: Party — identity, administrator representation; Account — regime, payout
 routing, contract termination; Balance and the restriction projection — holds and stays;
-Ledger — booked money and posting fence; Lending — claims, set-off, interest; Legal
+Ledger — booked money and the ADR-0395 posting permit (not delivered yet); Lending — claims, set-off, interest; Legal
 Orders (ADR-0395) — the case, register evidence and effect issuance.
 
 ## Alternatives considered
