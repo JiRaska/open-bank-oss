@@ -16,6 +16,7 @@ import org.jboss.resteasy.reactive.server.ServerRequestFilter
 import org.jboss.resteasy.reactive.server.SimpleResourceInfo
 import java.security.cert.X509Certificate
 import java.util.Optional
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * Marks an operation only mcp-service may call. Such an operation is served only over the 8443
@@ -86,10 +87,7 @@ class McpTransportGuard(
 
     @ServerRequestFilter
     fun guard(resource: SimpleResourceInfo, request: HttpServerRequest): Response? {
-        val method = resource.resourceClass.methods.firstOrNull {
-            it.name == resource.methodName && it.parameterTypes.contentEquals(resource.parameterTypes())
-        } ?: resource.resourceClass.methods.firstOrNull { it.name == resource.methodName }
-        if (method?.isAnnotationPresent(McpTransportOnly::class.java) != true) return null
+        if (!isMcpOnly(resource.resourceClass, resource.methodName)) return null
         val reason = refusal(request) ?: return null
         if (!enforce) {
             counter(reason, WOULD_REFUSE).increment()
@@ -103,6 +101,21 @@ class McpTransportGuard(
             .entity(mapOf("code" to CODE, "message" to "this operation requires the mcp-service mTLS identity"))
             .build()
     }
+
+    /**
+     * Fail closed on the method NAME: an operation is MCP-only when ANY public method of that name on
+     * the resource class carries [McpTransportOnly]. Matching the exact invoked overload is not
+     * reliable here: a Kotlin `suspend` method carries a trailing `Continuation` parameter the
+     * resource info does not report, so an exact parameter match misses and a name-only fallback
+     * then depends on reflection order, which an unannotated overload can win. Cached per class and
+     * name; the set of resource classes is fixed at build time.
+     */
+    internal fun isMcpOnly(resourceClass: Class<*>, methodName: String): Boolean =
+        mcpOnly.computeIfAbsent(resourceClass to methodName) { (cls, name) ->
+            cls.methods.any { it.name == name && it.isAnnotationPresent(McpTransportOnly::class.java) }
+        }
+
+    private val mcpOnly = ConcurrentHashMap<Pair<Class<*>, String>, Boolean>()
 
     /** Null when admitted; otherwise the closed refusal reason. */
     internal fun refusal(request: HttpServerRequest): String? {

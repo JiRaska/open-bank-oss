@@ -13,3 +13,15 @@
   unchanged from before this entry; only visibility is added. A certificate is never an authenticated
   principal (`/api/*` stays bearer-only). Other 8443 callers are unchanged: balance-service and
   customer-edge present no certificate, and keycloak's identity chains to the same CA.
+  **Accepted residual: any namespace can mint the pinned SAN.** `mcp-delegation-client-tls` is issued
+  by the `openbank-ca` ClusterIssuer, and no cert-manager approver policy constrains issuance, so
+  anyone able to create a `Certificate` in any namespace can obtain `mcp-delegation-client.platform.svc`
+  and pass the transport pin. This is the same class as the mcp edge gateway SAN (mcp-service threat
+  model, "The pinned gateway SAN can be minted by any namespace", #16847). The impact is bounded: the
+  pin is defence in depth, not the authorization. A minted certificate alone cannot call an MCP-only
+  operation, because the bearer token must still be mcp-service's own service account (OPA and the
+  in-code identity checks). What the residual weakens is the extra hurdle for an attacker who
+  already holds a stolen mcp-service token.
+  **Follow-up:** issue this client identity from a dedicated namespaced `Issuer` in `platform` (the
+  approach being built for the gateway identity) rather than the ClusterIssuer, and pin its CA on the
+  delegation side; no approver-policy work in this change.
