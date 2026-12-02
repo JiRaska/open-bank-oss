@@ -8,6 +8,7 @@ import com.openbank.delegation.application.port.out.BusinessSigningRepository
 import com.openbank.delegation.application.port.out.DelegationRepository
 import com.openbank.delegation.application.port.out.McpSpendingMandateRepository
 import com.openbank.delegation.application.port.out.ScaChallengeClient
+import com.openbank.delegation.domain.event.McpGrantValidityShortened
 import com.openbank.delegation.domain.event.McpSpendingMandateChanged
 import com.openbank.delegation.domain.model.DelegationCapability
 import com.openbank.delegation.domain.model.DelegationGrant
@@ -104,6 +105,28 @@ class McpSpendingMandateService(
         if (widened) consumeSca(partyId, scaChallengeId, MANDATE_SCA_REFERENCE_PREFIX + next.canonicalSha256())
         return requireNotNull(
             mandates.write(current?.revision, grantId, next) { stored -> event(grant, stored, widened) },
+        )
+    }
+
+    /**
+     * ADR-0400 D5 — end one account's MCP scope earlier. A narrowing, so the customer session is
+     * enough. The grant row change fires the V54 trigger, which clamps the mandate expiry and
+     * publishes its own event; this publishes the grant-side event in the same transaction.
+     */
+    suspend fun shortenValidity(partyId: UUID, grantId: UUID, validTo: OffsetDateTime): DelegationGrant {
+        val grant = ownedGrant(partyId, grantId)
+        val now = OffsetDateTime.now(clock)
+        val shortened = grant.shortenValidity(validTo, now)
+        return grants.save(
+            shortened,
+            McpGrantValidityShortened(
+                aggregateId = grant.id,
+                partyId = grant.grantorPartyId,
+                mcpClientId = requireNotNull(grant.granteeClientId),
+                previousValidTo = grant.validTo,
+                validTo = validTo,
+                occurredAt = now.toInstant(),
+            ),
         )
     }
 

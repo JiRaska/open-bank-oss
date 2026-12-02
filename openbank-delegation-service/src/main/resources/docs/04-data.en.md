@@ -213,3 +213,16 @@ it when the grant shortens). A refusal answers `422 PROPOSAL_MANDATE_REFUSED` (f
 violation on field `mandate` carries the closed reason as its `code`, and no numbers. An unreadable
 trusted-payee set answers `503 MANDATE_CHECK_UNAVAILABLE` and writes nothing. Creating the first mandate needs SCA, as does every change that is not a provable
 narrowing. `openbank.delegation.mcp-mandate.required` (default `false`) refuses grants without a mandate.
+
+### Default mandate at connect, and shortening one account's scope (ADR-0400 D4–D6)
+
+With `openbank.delegation.mcp-mandate.required=true` (production), connect activation inserts a
+default mandate for every propose-capable grant it creates, in the activation transaction under the
+connect ceremony's SCA: `openbank.delegation.mcp-mandate.default.*` (CZK, 5 000 per payment, 20 000
+per 7 rolling days, KNOWN payees only, expiry = the grant's own end). Each insert publishes
+`McpSpendingMandateChanged` with reason `CONNECT_DEFAULT`. Grants activated before the switch carry
+no mandate and are refused with `MANDATE_REQUIRED` until the customer sets one in the app.
+
+`PUT /api/v1/delegations/mcp/grants/{grantId}/validity` moves one grant's `valid_to` earlier (never
+later, never into the past). The V54 trigger clamps the mandate in the same transaction, and
+`McpGrantValidityShortened` is published.

@@ -25,7 +25,7 @@ info:
   # 1.48 -> 1.49 (#10247, #15681): accept a verified human actor from customer-edge and report
   # unavailable signer evidence.
   # 1.49 -> 1.50 (#15732): additive domestic submission claim, receipt lookup and release claim.
-  version: 1.52.0
+  version: 1.56.0
 servers:
   - url: http://localhost:8126
 tags:
@@ -1589,6 +1589,40 @@ paths:
         '400': { description: Invalid binding }
         '403': { description: Caller or authenticated evidence refused }
         '404': { description: Inactive, spent or unavailable hosted credential }
+  /api/v1/delegations/mcp/grants/{grantId}/validity:
+    parameters:
+      - { name: grantId, in: path, required: true, schema: { type: string, format: uuid } }
+    put:
+      tags: [Delegations]
+      summary: End one account's MCP scope earlier (ADR-0400 D5)
+      description: >-
+        Moves the grant's validTo earlier; never later and never into the past. A narrowing, so the
+        customer session suffices. The grant's spending mandate expiry is clamped to the new end in
+        the same transaction (McpSpendingMandateChanged, reason GRANT_EXPIRY_CLAMP) and
+        McpGrantValidityShortened is published.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [validTo]
+              properties:
+                validTo: { type: string, format: date-time }
+      responses:
+        '200':
+          description: The new end of the grant
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [grantId, validTo]
+                properties:
+                  grantId: { type: string, format: uuid }
+                  validTo: { type: string, format: date-time }
+        '400': { description: The new end is not in the future or not earlier than the current one }
+        '403': { description: Caller is not the customer edge }
+        '404': { description: No active propose-capable MCP grant of this customer }
   /api/v1/delegations/mcp/grants/{grantId}/spending-mandate:
     parameters:
       - { name: grantId, in: path, required: true, schema: { type: string, format: uuid } }
