@@ -161,6 +161,13 @@ current Party mandate evidence for company acceptance.
 
 ## 6. Change log
 
+- **2026-12-02** — **Customer MCP connection activity (#16650).** New route `GET /mcp/connections/{connectionId}/activity` and two optional fields on `GET /mcp/connections` (`clientName`, `lastUsedAtEpochSecond`), read from delegation-service.
+  - **Elevation of privilege / spoofing.** New OPA action `customer.mcp-native-connect.connections.activity.read` joins the native-connect set: only a first-party app session (`azp` `openbank-app` or `openbank-edge-webauthn`, no `act`). Staff, service-account and assistant tokens are denied in rego (`customer_edge_rest_ext_test.rego`) and again in the handler (403 before any upstream call).
+  - **Information disclosure (IDOR).** The party comes from the token, never the request. Delegation answers 404 for an unknown or other party's connection, and the edge keeps it a 404.
+  - **Tampering (query injection).** `limit` (1..100) and `cursor` (base64url, max 64) are checked at the edge before the upstream URL is built. A bad value answers 400 and is never forwarded.
+  - **Information disclosure (pass-through).** The upstream page is read into closed types and written back out. Unknown fields are dropped. An entry whose tool, capability, time or cursor does not match the contract fails the whole page as 503. Entries never carry arguments, results or account ids.
+  - Tests: `McpConnectProxyTest`, `CustomerEdgeMcpConnectionPactConsumerTest` (replayed by delegation-service's `DelegationMcpConnectionPactFolderProviderVerificationTest`).
+
 - **2026-11-30** — **MCP draft navigation from the customer inbox.** The authenticated inbox scopes rows to an authorized origin party. The detail projection carries `proposalId` only for the exact draft template after origin-party validation and canonical UUID parsing. A proposal ID is navigation data. Opening the proposal still uses the personal app identity and its own ownership check. Signing still requires the existing SCA challenge bound to that exact draft.
 
 - **2026-11-22** — **`party_id` writes stop echoing account state; `party_id` is admin-only (review of #16672, ADR-0385).** New T-6: `KeycloakAdminClient.setPartyIdAttribute` now PUTs only the user-profile fields plus `attributes`, so a concurrent disable or required-action change survives the write (it did not before: measured live, the full-body PUT re-enabled a disabled user). New E-10: the customers realm declares `party_id` admin-view/admin-edit only, so a customer cannot set the party their MCP token asserts. Tests: `KeycloakAdminClientPartyIdTest`, `openbank-infra/e2e/keycloak_mcp_client_admission_test.py`.

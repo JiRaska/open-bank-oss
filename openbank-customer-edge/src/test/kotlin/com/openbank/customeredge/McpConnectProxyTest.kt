@@ -10,6 +10,7 @@ import com.openbank.customeredge.infrastructure.rest.CustomerMcpConnectAccountSc
 import com.openbank.customeredge.infrastructure.rest.CustomerMcpConnectRequests
 import com.openbank.customeredge.infrastructure.rest.CustomerMcpConnectReview
 import com.openbank.customeredge.infrastructure.rest.CustomerMcpConnectSelection
+import com.openbank.customeredge.infrastructure.rest.CustomerMcpConnectionActivityPage
 import com.openbank.customeredge.infrastructure.rest.CustomerMcpConnections
 import com.openbank.customeredge.infrastructure.rest.UpstreamClient
 import com.openbank.customeredge.infrastructure.rest.inMemoryPaymentSessionStore
@@ -340,5 +341,118 @@ class McpConnectProxyTest {
         every { upstream.get(requestsUrl, mergedParty.toString()) } returns
             Response.ok("""{"requests":[${reviewJson(caller)}]}""").build()
         assertThat(edge(upstream).listMcpConnectRequests().status).isEqualTo(503)
+    }
+
+    // --- #16650: connection metadata and activity ---
+
+    private val activityUrl get() = "$connectionsUrl/$connectionId/activity"
+
+    private fun activityJson(tool: String = "get_balance", cursor: String? = "djE6MTIzOjQ1") = """
+        {
+          "entries": [{
+            "occurredAt":"2027-01-15T08:00:00Z","tool":"$tool","capability":"ACCOUNT_READ_BALANCES",
+            "outcome":"ALLOWED","arguments":{"accountId":"never forwarded"}
+          }],
+          "nextCursor": ${cursor?.let { "\"$it\"" } ?: "null"},
+          "ownerOnly": "never forwarded"
+        }
+    """.trimIndent()
+
+    @Test
+    fun `connection list carries client name and last use through the typed view`() {
+        val upstream = mockk<UpstreamClient>()
+        every { upstream.get(connectionsUrl, mergedParty.toString()) } returns Response.ok(
+            connectionListJson(mergedParty).replace(
+                "\"accounts\":[]",
+                "\"accounts\":[],\"clientName\":\"Reference Assistant\",\"lastUsedAtEpochSecond\":1800000000",
+            ),
+        ).build()
+        val body = edge(upstream).listMcpConnections().entity as CustomerMcpConnections
+        val connection = body.connections.single()
+        assertThat(connection.clientName).isEqualTo("Reference Assistant")
+        assertThat(connection.lastUsedAtEpochSecond).isEqualTo(1_800_000_000L)
+        val json = mapper.writeValueAsString(body)
+        assertThat(OpenApiWireValidator().violations(json, "/mcp/connections")).isEmpty()
+    }
+
+    @Test
+    fun `activity is read for the authenticated party only and re-serialised through the closed view`() {
+        val upstream = mockk<UpstreamClient>()
+        every { upstream.get("$activityUrl?limit=20&cursor=djE6MTIzOjQ1", mergedParty.toString()) } returns
+            Response.ok(activityJson()).build()
+        val resp = edge(upstream).listMcpConnectionActivity(connectionId, 20, "djE6MTIzOjQ1")
+        assertThat(resp.status).isEqualTo(200)
+        assertThat(resp.getHeaderString(HttpHeaders.CACHE_CONTROL)).isEqualTo("no-store")
+        val page = resp.entity as CustomerMcpConnectionActivityPage
+        assertThat(page.entries.single().tool).isEqualTo("get_balance")
+        val json = mapper.writeValueAsString(page)
+        assertThat(json).doesNotContain("never forwarded").doesNotContain("ownerOnly").doesNotContain("arguments")
+        assertThat(OpenApiWireValidator().violations(json, "/mcp/connections/{connectionId}/activity")).isEmpty()
+        verify(exactly = 1) { upstream.get(any(), mergedParty.toString()) }
+    }
+
+    @Test
+    fun `activity of a connection the owner does not attribute to this party is not found`() {
+        val upstream = mockk<UpstreamClient>()
+        every { upstream.get(activityUrl, mergedParty.toString()) } returns Response.status(404).build()
+        assertThat(edge(upstream).listMcpConnectionActivity(connectionId, null, null).status).isEqualTo(404)
+    }
+
+    @Test
+    fun `activity rejects an out of range limit or malformed cursor before any upstream call`() {
+        val upstream = mockk<UpstreamClient>()
+        listOf(0 to null, 101 to null, -1 to null, null to "", null to "a&partyId=x", null to "x".repeat(65))
+            .forEach { (limit, cursor) ->
+                assertThat(edge(upstream).listMcpConnectionActivity(connectionId, limit, cursor).status)
+                    .describedAs("limit=$limit cursor=$cursor").isEqualTo(400)
+            }
+        verify(exactly = 0) { upstream.get(any(), any()) }
+        every { upstream.get(activityUrl, mergedParty.toString()) } returns Response.status(400).build()
+        assertThat(edge(upstream).listMcpConnectionActivity(connectionId, null, null).status).isEqualTo(400)
+    }
+
+    @Test
+    fun `activity fails as unavailable when the owner is down or answers something unrecognisable`() {
+        val upstream = mockk<UpstreamClient>()
+        every { upstream.get(activityUrl, mergedParty.toString()) } returnsMany listOf(
+            Response.status(503).build(),
+            Response.status(500).build(),
+            Response.status(403).build(),
+            Response.ok("{}").build(),
+            Response.ok(activityJson(tool = "Get Balance; DROP")).build(),
+            Response.ok(activityJson(cursor = "not a cursor")).build(),
+        )
+        repeat(6) {
+            assertThat(edge(upstream).listMcpConnectionActivity(connectionId, null, null).status)
+                .describedAs("upstream answer #$it").isEqualTo(503)
+        }
+    }
+
+    @Test
+    fun `activity admits an eligible native session and refuses every other caller`() {
+        val upstream = mockk<UpstreamClient>()
+        val nativeClient = "openbank-edge-webauthn"
+        every { upstream.get(activityUrl, caller.toString()) } returns Response.ok(activityJson()).build()
+        assertThat(
+            edge(upstream, azp = nativeClient, nativeEnabled = true).listMcpConnectionActivity(connectionId, null, null)
+                .status,
+        ).isEqualTo(200)
+        val refused = listOf(
+            edge(upstream, azp = nativeClient),
+            edge(upstream, azp = "synthetic-assistant", nativeEnabled = true),
+            edge(upstream, azp = "openbank-admin-ui", nativeEnabled = true),
+            edge(upstream, azp = "openbank-edge", nativeEnabled = true),
+            edge(upstream, azp = nativeClient, nativeEnabled = true, act = true),
+            edge(upstream, act = true),
+            edge(upstream, actingFor = account.toString()),
+            edge(upstream, tokenAudience = setOf("mcp-service")),
+        )
+        refused.forEachIndexed { i, candidate ->
+            assertThat(candidate.listMcpConnectionActivity(connectionId, null, null).status)
+                .describedAs("refused caller #$i").isEqualTo(403)
+        }
+        assertThat(edge(upstream, enabled = false).listMcpConnectionActivity(connectionId, null, null).status)
+            .isEqualTo(404)
+        verify(exactly = 1) { upstream.get(any(), any()) }
     }
 }

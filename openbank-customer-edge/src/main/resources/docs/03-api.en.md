@@ -266,6 +266,15 @@ Edge derives the party from the authenticated app session. Delegation checks tha
 belongs to that party. A successful revocation returns 204, and a connection outside that party's
 scope returns 404. The same connection ID remains the idempotency key on retries.
 
+Each listed connection also carries the optional `clientName` (the display name captured when it
+was granted) and `lastUsedAtEpochSecond` (its last tool call, up to about 5 minutes stale); both
+are null when unknown. `GET /mcp/connections/{connectionId}/activity?limit=&cursor=` returns the
+connection's recent tool calls, newest first: tool, capability, outcome
+(`ALLOWED`/`DENIED`/`FAILED`/`PROPOSED`) and time, never arguments or results. `limit` is 1-100
+(default 50) and `cursor` is the previous page's `nextCursor`; an invalid value is a 400 before
+any upstream call. A connection that is unknown or belongs to another party is 404, and an
+unavailable or malformed upstream answer is 503. Only the customer's own app session may call it.
+
 ### Native review of assistant payment drafts
 
 The native OpenBank app can open an assistant payment proposal for the signed-in account owner. Customer Edge checks the native client audience and account ownership before admitting review. Czech domestic and SEPA instruction preparation is shared with the ordinary app payment flow. Approval and transaction-linked SCA use the existing app flow.

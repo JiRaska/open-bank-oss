@@ -6,6 +6,7 @@ package com.openbank.customeredge.infrastructure.rest
 
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties
 import com.fasterxml.jackson.annotation.JsonInclude
+import java.time.OffsetDateTime
 import java.util.UUID
 
 data class CustomerMcpConnectSelection(val accounts: List<CustomerMcpConnectAccountScope?>) {
@@ -56,10 +57,61 @@ data class CustomerMcpConnection(
     val expiresAtEpochSecond: Long,
     val status: CustomerMcpConnectionStatus,
     val accounts: List<CustomerMcpConnectAccountScope>,
+    /** Display name captured with the connection's grants (#16650); null when none was configured. */
+    val clientName: String? = null,
+    /** Last tool call, at most ~5 minutes stale (#16650); null when never used. */
+    val lastUsedAtEpochSecond: Long? = null,
 )
 
 enum class CustomerMcpConnectionStatus {
     ACTIVE,
     REVOKED,
     EXPIRED,
+}
+
+/**
+ * One page of a connection's recent tool calls (#16650). Read into these closed types and written
+ * back out, so the app only ever receives the four fields the edge contract names: an upstream
+ * field the edge does not know is dropped, and an entry that does not look like a registered tool
+ * call fails the whole page (the caller answers 503 rather than relaying it).
+ */
+@JsonIgnoreProperties(ignoreUnknown = true)
+data class CustomerMcpConnectionActivityPage(
+    val entries: List<CustomerMcpConnectionActivityEntry>,
+    val nextCursor: String?,
+) {
+    internal fun isWellFormed(maxEntries: Int): Boolean =
+        entries.size <= maxEntries &&
+            entries.all { it.isWellFormed() } &&
+            (nextCursor == null || ACTIVITY_CURSOR.matches(nextCursor))
+
+    companion object {
+        /** The owner's opaque keyset cursor is unpadded base64url, at most 64 characters. */
+        val ACTIVITY_CURSOR = Regex("^[A-Za-z0-9_-]{1,64}$")
+    }
+}
+
+@JsonIgnoreProperties(ignoreUnknown = true)
+data class CustomerMcpConnectionActivityEntry(
+    val occurredAt: String,
+    val tool: String,
+    val capability: String,
+    val outcome: CustomerMcpConnectionActivityOutcome,
+) {
+    internal fun isWellFormed(): Boolean =
+        TOOL.matches(tool) &&
+            CAPABILITY.matches(capability) &&
+            runCatching { OffsetDateTime.parse(occurredAt) }.isSuccess
+
+    private companion object {
+        val TOOL = Regex("^[a-z][a-z0-9_]{0,63}$")
+        val CAPABILITY = Regex("^[A-Z][A-Z0-9_]{0,63}$")
+    }
+}
+
+enum class CustomerMcpConnectionActivityOutcome {
+    ALLOWED,
+    DENIED,
+    FAILED,
+    PROPOSED,
 }
