@@ -60,11 +60,12 @@ enum class McpMandateErrorCode(override val category: ErrorCategory, override va
 }
 
 /** ADR-0400 D3 — 422 with a closed reason code and no limit, headroom, total or payee. */
-class MandateRefusedException(val refusal: MandateRefusal) : RuleViolation(
-    clientMessage = "The customer's spending mandate does not allow this payment",
-    errorCode = McpMandateErrorCode.PROPOSAL_MANDATE_REFUSED,
-    violations = listOf(Violation(MANDATE_FIELD, "refused by the spending mandate", refusal.name)),
-)
+class MandateRefusedException(val refusal: MandateRefusal) :
+    RuleViolation(
+        clientMessage = "The customer's spending mandate does not allow this payment",
+        errorCode = McpMandateErrorCode.PROPOSAL_MANDATE_REFUSED,
+        violations = listOf(Violation(MANDATE_FIELD, "refused by the spending mandate", refusal.name)),
+    )
 
 const val MANDATE_FIELD = "mandate"
 
@@ -73,18 +74,20 @@ const val MANDATE_FIELD = "mandate"
  * read. Nothing is admitted or written; the caller gets a stable, retryable error — never a refusal
  * reason that would read as a decision, and never an admission.
  */
-class MandateCheckUnavailableException(cause: Throwable) : Unavailable(
-    clientMessage = "The spending mandate could not be checked; nothing was created or approved",
-    errorCode = McpMandateErrorCode.MANDATE_CHECK_UNAVAILABLE,
-    internalDetail = "spending mandate could not be evaluated",
-    cause = cause,
-)
+class MandateCheckUnavailableException(cause: Throwable) :
+    Unavailable(
+        clientMessage = "The spending mandate could not be checked; nothing was created or approved",
+        errorCode = McpMandateErrorCode.MANDATE_CHECK_UNAVAILABLE,
+        internalDetail = "spending mandate could not be evaluated",
+        cause = cause,
+    )
 
 /** A widening was submitted without a consumed SCA challenge bound to it (ADR-0400 D4). */
-class MandateWideningRequiresScaException : AccessDenied(
-    clientMessage = "This change to the spending mandate requires strong customer authentication",
-    errorCode = McpMandateErrorCode.MANDATE_WIDENING_REQUIRES_SCA,
-)
+class MandateWideningRequiresScaException :
+    AccessDenied(
+        clientMessage = "This change to the spending mandate requires strong customer authentication",
+        errorCode = McpMandateErrorCode.MANDATE_WIDENING_REQUIRES_SCA,
+    )
 
 /**
  * ADR-0400 D1 — the customer's spending room for ONE propose-capable MCP_CLIENT grant (one account,
@@ -137,10 +140,15 @@ data class McpSpendingMandate(
     ): MandateRefusal? = when {
         // ADR-0400 D5: the mandate never outlives its grant, whatever its own expiry says.
         effectiveExpiry(grantValidTo)?.let { !now.isBefore(it) } == true -> MandateRefusal.MANDATE_EXPIRED
+
         amountCurrency != currency -> MandateRefusal.CURRENCY_NOT_ALLOWED
+
         !payeeAllowed(creditorIban, knownPayeeIbans) -> MandateRefusal.PAYEE_NOT_ALLOWED
+
         maxPerPayment != null && amount > maxPerPayment -> MandateRefusal.PER_PAYMENT_LIMIT
+
         maxPerPeriod != null && committedInPeriod.add(amount) > maxPerPeriod -> MandateRefusal.PERIOD_LIMIT
+
         else -> null
     }
 
@@ -205,12 +213,16 @@ data class McpSpendingMandate(
         val nextListed = next.listedPayeeIbans.mapTo(HashSet(), ::normalizeMandateIban)
         return when (payeePolicy) {
             MandatePayeePolicy.ANY_PAYEE -> true
+
             MandatePayeePolicy.KNOWN_PAYEES -> when (next.payeePolicy) {
                 MandatePayeePolicy.KNOWN_PAYEES -> true
+
                 MandatePayeePolicy.LISTED_PAYEES ->
                     trusted != null && trusted.mapTo(HashSet(), ::normalizeMandateIban).containsAll(nextListed)
+
                 MandatePayeePolicy.ANY_PAYEE -> false
             }
+
             MandatePayeePolicy.LISTED_PAYEES ->
                 next.payeePolicy == MandatePayeePolicy.LISTED_PAYEES &&
                     listedPayeeIbans.mapTo(HashSet(), ::normalizeMandateIban).containsAll(nextListed)

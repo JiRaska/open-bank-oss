@@ -23,7 +23,8 @@ interface McpSpendingMandateRepository {
     ): McpSpendingMandate?
 }
 
-class McpSpendingMandateConflictException : Conflict(
-    clientMessage = "The spending mandate changed; read it again and retry",
-    errorCode = McpMandateErrorCode.MANDATE_CHANGED,
-)
+class McpSpendingMandateConflictException :
+    Conflict(
+        clientMessage = "The spending mandate changed; read it again and retry",
+        errorCode = McpMandateErrorCode.MANDATE_CHANGED,
+    )

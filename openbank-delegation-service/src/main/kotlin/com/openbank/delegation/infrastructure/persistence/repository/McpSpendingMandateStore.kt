@@ -24,10 +24,8 @@ import java.util.UUID
  * mandate rows with their outbox event in one transaction.
  */
 @ApplicationScoped
-class McpSpendingMandateStore(
-    private val outbox: DelegationOutboxRepository,
-    private val objectMapper: ObjectMapper,
-) : McpSpendingMandateRepository {
+class McpSpendingMandateStore(private val outbox: DelegationOutboxRepository, private val objectMapper: ObjectMapper) :
+    McpSpendingMandateRepository {
     override suspend fun find(grantId: UUID): McpSpendingMandate? = Panache.withSession {
         Panache.getSession().flatMap { McpMandateEnforcer.load(it, grantId) }
     }.awaitSuspending()

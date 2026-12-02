@@ -197,8 +197,10 @@ class PaymentProposalRepositoryImpl(
                     session.createNativeQuery<String>(McpMandateEnforcer.LOCK_GRANT_FOR_APPROVAL_SQL)
                         .setParameter("grant", grantId)
                         .resultList
-                        .flatMap { session.createNativeQuery(LOCK_BY_ID_SQL, PaymentProposalEntity::class.java)
-                            .setParameter("id", id).resultList }
+                        .flatMap {
+                            session.createNativeQuery(LOCK_BY_ID_SQL, PaymentProposalEntity::class.java)
+                                .setParameter("id", id).resultList
+                        }
                         .flatMap { rows ->
                             val current = rows.firstOrNull()?.toDomain()
                                 ?: return@flatMap Uni.createFrom().nullItem<PaymentProposal>()
