@@ -279,6 +279,43 @@ markers. Entries recorded before this section adopted fragments follow the block
 
 <!-- changelog-fragments:begin (generated from openbank-delegation-service.d/ — do not edit between markers) -->
 
+- **2026-12-03 — ADR-0400 D4–D6: default mandate at connect, per-account scope shortening.**
+  `openbank.delegation.mcp-mandate.required` is now `true` in production. *Elevation (a new
+  connection proposes without any customer limit):* activation creates a conservative default
+  mandate (5 000 CZK per payment, 20 000 CZK per 7 days, KNOWN payees only, expiry = grant end) for
+  every propose-capable grant in the same transaction as the grants, under the connect SCA, and
+  publishes one `CONNECT_DEFAULT` event per mandate. A replayed activation inserts nothing.
+  Grants created before the switch carry no mandate and are refused (`MANDATE_REQUIRED`). The
+  default values are policy constants, not part of the signed connect context: changing them is a
+  reviewed config change. *Tampering:* shortening a grant's `valid_to` is edge-only, may only move
+  earlier and stay in the future; the V54 trigger clamps the mandate and both changes publish
+  events in the same transaction.
+
+- **2026-12-02 — ADR-0400 customer spending mandates on MCP grants.** New asset: the customer's
+  per-grant mandate (`mcp_spending_mandates`, listed payees in `mcp_spending_mandate_payees`).
+  *Elevation (injected model proposes past what the customer allowed):* the BINDING check is at
+  approval, under a `FOR UPDATE` grant lock, re-evaluating the full mandate (payee policy included;
+  KNOWN payees re-read, so a payee no longer trusted is refused) against APPROVED and EXECUTED
+  proposals decided in the rolling period ending then; create runs the same rule as an advisory
+  precheck. A lowered mandate binds every unapproved proposal; two approvals cannot jointly pass the
+  total. Errors refuse; nothing admits: an unreadable trusted-payee set answers a stable
+  `503 MANDATE_CHECK_UNAVAILABLE` at create and approval (no proposal written, none approved), and at
+  mandate edit it forces SCA. The mandate never outlives its grant, and **part of that control lives
+  outside Kotlin**: the V54 trigger `trg_mcp_spending_mandate_clamp_to_grant` on `delegation_grants`
+  clamps the mandate expiry when `valid_to` shortens, in the same transaction, for every writer,
+  and writes the `McpSpendingMandateChanged` outbox row itself (reason `GRANT_EXPIRY_CLAMP`), so the
+  audit trail sees that change too.
+  Reviewers of grant-lifecycle changes must read it; `PaymentProposalApiIT` asserts it exists and
+  is enabled. The Kotlin check additionally uses the earlier of the two dates.
+  *Tampering (assistant or edge widens the mandate):* creating the first mandate, every removal and
+  every change that is not a provable narrowing on every dimension (payee rules as sets; any period
+  change counts as widening) require an SCA challenge this service consumes with reference
+  `mcp-mandate:` + the canonical hash of the new mandate. The routes accept only the verified customer edge (OPA
+  `mcp-connect-customer-edge`; mcp-service is denied by test). *Information disclosure:* a refusal
+  carries a closed reason code only — no limit, headroom, total or payee — and the change event
+  carries no IBANs or amounts. Residual: `openbank.delegation.mcp-mandate.required` defaults to
+  `false` until the app sets a mandate at connect (ADR-0400 D6).
+
 <!-- changelog-fragments:end -->
 
 - **2026-11-23** — **Customer MCP consent, bound balance-read permit and proposal revocation**

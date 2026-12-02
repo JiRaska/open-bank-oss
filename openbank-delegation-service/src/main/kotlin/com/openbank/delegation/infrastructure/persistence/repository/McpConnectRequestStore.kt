@@ -6,6 +6,8 @@ package com.openbank.delegation.infrastructure.persistence.repository
 
 import com.openbank.delegation.application.port.out.PaymentProposalRepository
 import com.openbank.delegation.domain.model.DelegationGrant
+import com.openbank.delegation.domain.model.MandatePayeePolicy
+import com.openbank.delegation.domain.model.McpSpendingMandate
 import io.quarkus.hibernate.reactive.panache.Panache
 import io.smallrye.mutiny.Uni
 import io.smallrye.mutiny.coroutines.awaitSuspending
@@ -14,6 +16,9 @@ import io.vertx.mutiny.sqlclient.Row
 import io.vertx.mutiny.sqlclient.SqlConnection
 import io.vertx.mutiny.sqlclient.Tuple
 import jakarta.enterprise.context.ApplicationScoped
+import org.eclipse.microprofile.config.inject.ConfigProperty
+import java.math.BigDecimal
+import java.time.Duration
 import java.time.OffsetDateTime
 import java.util.UUID
 
@@ -25,6 +30,27 @@ internal const val HOSTED_MCP_GRANT_LIFECYCLE = "hosted_read_90d"
 @ApplicationScoped
 @Suppress("TooManyFunctions") // All stages serialize on the same persisted connect request.
 class McpConnectRequestStore(private val pool: Pool, private val proposals: PaymentProposalRepository) {
+    /**
+     * ADR-0400 D4/D6: while mandates are required, activation also creates the DEFAULT spending
+     * mandate for every propose-capable grant it creates, in the same transaction and under the
+     * same connect SCA challenge, and publishes one McpSpendingMandateChanged (reason
+     * CONNECT_DEFAULT) per mandate. Field-injected so the constructor and its callers are unchanged.
+     */
+    @field:ConfigProperty(name = "openbank.delegation.mcp-mandate.required", defaultValue = "false")
+    var mandateRequired: Boolean = false
+
+    @field:ConfigProperty(name = "openbank.delegation.mcp-mandate.default.currency", defaultValue = "CZK")
+    var defaultMandateCurrency: String = "CZK"
+
+    @field:ConfigProperty(name = "openbank.delegation.mcp-mandate.default.max-per-payment", defaultValue = "5000.00")
+    var defaultMaxPerPayment: BigDecimal = BigDecimal("5000.00")
+
+    @field:ConfigProperty(name = "openbank.delegation.mcp-mandate.default.max-per-period", defaultValue = "20000.00")
+    var defaultMaxPerPeriod: BigDecimal = BigDecimal("20000.00")
+
+    @field:ConfigProperty(name = "openbank.delegation.mcp-mandate.default.period-days", defaultValue = "7")
+    var defaultPeriodDays: Long = DEFAULT_PERIOD_DAYS
+
     data class Request(
         val requestRef: String,
         val partyId: UUID,
@@ -107,6 +133,7 @@ class McpConnectRequestStore(private val pool: Pool, private val proposals: Paym
         connection.preparedQuery(
             ACTIVATE,
         ).execute(args.addUUID(grantee).addString(hosted?.subject).addString(hosted?.digest))
+            .flatMap { activated -> defaultMandates(connection, stage, activated.rowCount()) }
             .flatMap {
                 connection.preparedQuery(ACTIVATION_RECEIPT)
                     .execute(
@@ -116,6 +143,31 @@ class McpConnectRequestStore(private val pool: Pool, private val proposals: Paym
                     )
             }.map { rows -> rows.firstOrNull()?.activationReceipt() }
     }.awaitSuspending()
+
+    /** Only when this call activated the request (a replayed activation inserts nothing). */
+    private fun defaultMandates(connection: SqlConnection, stage: StageBinding, activatedRows: Int): Uni<Unit> {
+        if (!mandateRequired || activatedRows == 0) return Uni.createFrom().item(Unit)
+        // Built through the aggregate first, so a misconfigured default fails the activation
+        // (fail closed) instead of writing a mandate the domain would reject.
+        val defaults = McpSpendingMandate(
+            id = UUID(0, 0),
+            grantId = UUID(0, 0),
+            currency = defaultMandateCurrency,
+            maxPerPayment = defaultMaxPerPayment,
+            maxPerPeriod = defaultMaxPerPeriod,
+            period = Duration.ofDays(defaultPeriodDays),
+            payeePolicy = MandatePayeePolicy.KNOWN_PAYEES,
+            listedPayeeIbans = emptySet(),
+            expiresAt = null,
+        )
+        val parameters = Tuple.of(
+            stage.requestRef,
+            defaults.currency,
+            requireNotNull(defaults.maxPerPayment).toPlainString(),
+            requireNotNull(defaults.maxPerPeriod).toPlainString(),
+        ).addLong(requireNotNull(defaults.period).seconds)
+        return connection.preparedQuery(DEFAULT_MANDATES).execute(parameters).replaceWith(Unit)
+    }
 
     suspend fun rotateHostedRefresh(
         binding: Binding,
@@ -398,6 +450,51 @@ class McpConnectRequestStore(private val pool: Pool, private val proposals: Paym
             FROM grants AS g JOIN selection AS s ON s.grant_id = g.id
             WHERE a.request_ref = s.request_ref AND a.account_id = s.account_id
         """
+        const val DEFAULT_PERIOD_DAYS = 7L
+
+        /**
+         * ADR-0400 D4/D6/D8: one default mandate per propose-capable grant of the connection this
+         * request just activated (expiry = the grant's own valid_to, payees = KNOWN), and one
+         * McpSpendingMandateChanged outbox row per mandate, ids from Hibernate's pooled
+         * delegation_outbox_seq. ON CONFLICT keeps an existing mandate untouched.
+         */
+        const val DEFAULT_MANDATES = """
+            WITH g AS (
+                SELECT d.id, d.grantor_party_id, d.grantee_client_id, d.valid_to
+                FROM mcp_connect_requests AS r JOIN delegation_grants AS d ON d.mcp_connection_id = r.connection_id
+                WHERE r.request_ref = $1
+                  AND EXISTS (
+                    SELECT 1 FROM delegation_capabilities AS k
+                    WHERE k.grant_id = d.id AND k.capability = 'ACCOUNT_PROPOSE_PAYMENT'
+                  )
+            ), m AS (
+                INSERT INTO mcp_spending_mandates (
+                    id, grant_id, currency, max_per_payment, max_per_period, period_seconds, payee_policy,
+                    expires_at, revision, updated_at
+                )
+                SELECT gen_random_uuid(), g.id, $2, $3::numeric, $4::numeric, $5, 'KNOWN_PAYEES', g.valid_to, 0,
+                       statement_timestamp()
+                FROM g
+                ON CONFLICT (grant_id) DO NOTHING
+                RETURNING id, grant_id, revision, payee_policy
+            ), e AS (
+                SELECT m.*, gen_random_uuid() AS event_id, g.grantor_party_id, g.grantee_client_id
+                FROM m JOIN g ON g.id = m.grant_id
+            )
+            INSERT INTO delegation_outbox (id, event_id, aggregate_id, event_type, payload, created_at)
+            SELECT nextval('delegation_outbox_seq'), e.event_id, e.grant_id, 'McpSpendingMandateChanged',
+                   jsonb_build_object(
+                       'eventId', e.event_id, 'eventType', 'McpSpendingMandateChanged',
+                       'aggregateType', 'McpSpendingMandate', 'version', 1, 'aggregateId', e.grant_id,
+                       'mandateId', e.id, 'partyId', e.grantor_party_id, 'mcpClientId', e.grantee_client_id,
+                       'revision', e.revision, 'payeePolicy', e.payee_policy, 'removed', FALSE,
+                       'widened', FALSE, 'scaConsumed', TRUE, 'reason', 'CONNECT_DEFAULT',
+                       'occurredAt', to_char(statement_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')
+                   )::text,
+                   statement_timestamp()
+            FROM e
+        """
+
         const val ACTIVATION_RECEIPT = """
             SELECT r.connection_id, r.activated_at, r.grant_valid_until FROM mcp_connect_requests AS r
             WHERE r.request_ref = $1 AND r.party_id = $2 AND r.client_id = $3 AND r.par_jkt IS NOT DISTINCT FROM $4
