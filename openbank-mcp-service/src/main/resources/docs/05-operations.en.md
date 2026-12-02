@@ -14,7 +14,7 @@ The read ports call account-service through the client generated from its `opena
 
 ## Test task forks
 
-The `test` task runs on two forks (`maxParallelForks = 2` in `build.gradle.kts`). Each `@QuarkusTest` profile boots its own application and dev services, and on a four-vCPU CI runner those boots were serial. Every Quarkus test port is ephemeral and each fork owns its containers, so the forks do not share state. This changes how long the build takes, not what any test asserts or what the service does when deployed.
+The `test` task runs on two forks (`maxParallelForks = 2` in `build.gradle.kts`). Each `@QuarkusTest` profile boots its own application and dev services, and on a four-vCPU CI runner those boots were serial. Every Quarkus test port is ephemeral and each fork owns its containers, so the forks do not share state. The one file the tests used to share, the RSA key pair `OidcItKeys` writes under `build/customer-tenant-it-keys`, is now kept per Gradle test worker: with one shared directory, two forks overwrote each other's keys and a fork signed tokens its own configuration did not trust. Forks can also log `409 a prune operation is already running` as they exit. That comes from a Testcontainers shutdown hook cleaning up while the other fork is doing the same, and it does not change any test's result. This changes how long the build takes, not what any test asserts or what the service does when deployed.
 
 ## Business ownership advertised by tools/list
 
