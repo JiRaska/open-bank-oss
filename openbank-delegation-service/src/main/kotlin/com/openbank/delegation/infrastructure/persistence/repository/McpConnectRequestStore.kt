@@ -5,6 +5,9 @@
 package com.openbank.delegation.infrastructure.persistence.repository
 
 import com.openbank.delegation.application.port.out.PaymentProposalRepository
+import com.openbank.delegation.domain.event.McpClientGrantActivated
+import com.openbank.delegation.domain.event.McpClientGrantRevoked
+import com.openbank.delegation.domain.event.McpRevocationReason
 import com.openbank.delegation.domain.model.DelegationGrant
 import io.quarkus.hibernate.reactive.panache.Panache
 import io.smallrye.mutiny.Uni
@@ -14,6 +17,9 @@ import io.vertx.mutiny.sqlclient.Row
 import io.vertx.mutiny.sqlclient.SqlConnection
 import io.vertx.mutiny.sqlclient.Tuple
 import jakarta.enterprise.context.ApplicationScoped
+import jakarta.inject.Inject
+import org.hibernate.reactive.mutiny.Mutiny
+import java.time.Clock
 import java.time.OffsetDateTime
 import java.util.UUID
 
@@ -24,7 +30,16 @@ internal const val HOSTED_MCP_GRANT_LIFECYCLE = "hosted_read_90d"
 
 @ApplicationScoped
 @Suppress("TooManyFunctions") // All stages serialize on the same persisted connect request.
-class McpConnectRequestStore(private val pool: Pool, private val proposals: PaymentProposalRepository) {
+class McpConnectRequestStore(
+    private val pool: Pool,
+    private val proposals: PaymentProposalRepository,
+    private val lifecycle: McpLifecycleOutbox,
+    private val clock: Clock,
+) {
+    @Inject
+    constructor(pool: Pool, proposals: PaymentProposalRepository, lifecycle: McpLifecycleOutbox) :
+        this(pool, proposals, lifecycle, Clock.systemUTC())
+
     data class Request(
         val requestRef: String,
         val partyId: UUID,
@@ -115,7 +130,24 @@ class McpConnectRequestStore(private val pool: Pool, private val proposals: Paym
                         ).addString(hosted?.subject).addString(hosted?.digest),
                     )
             }.map { rows -> rows.firstOrNull()?.activationReceipt() }
+            .flatMap { receipt ->
+                // ADR-0384 D2: one McpClientGrantActivated per committed grant, in this transaction.
+                if (receipt == null) {
+                    Uni.createFrom().nullItem()
+                } else {
+                    emitActivated(connection, stage.requestRef).replaceWith(receipt)
+                }
+            }
     }.awaitSuspending()
+
+    private fun emitActivated(connection: SqlConnection, requestRef: String): Uni<Void> =
+        connection.preparedQuery(REQUEST_SYNTHETIC).execute(Tuple.of(requestRef)).flatMap { rows ->
+            val synthetic = rows.firstOrNull()?.getBoolean("synthetic") == true
+            lifecycle.factsForRequest(connection, requestRef).flatMap { facts ->
+                val at = clock.instant()
+                lifecycle.persist(connection, facts.map { McpClientGrantActivated(it, at) }, synthetic)
+            }
+        }
 
     suspend fun rotateHostedRefresh(
         binding: Binding,
@@ -148,11 +180,25 @@ class McpConnectRequestStore(private val pool: Pool, private val proposals: Paym
                 .setParameter("party", partyId)
                 .setParameter("connection", connectionId)
                 .resultList
-                .flatMap { rows -> rejectPending(rows) }
+                .flatMap { rows ->
+                    rejectPending(rows).flatMap { found ->
+                        emitRevoked(session, rows, McpRevocationReason.CUSTOMER).replaceWith(found)
+                    }
+                }
         }
     }.awaitSuspending()
 
-    private fun rejectPending(rows: List<Array<Any?>>): Uni<Boolean> {
+    /** Rows are `(newly revoked grant id or null, revokedAt text)`; only newly revoked grants emit. */
+    internal fun emitRevoked(session: Mutiny.Session, rows: List<Array<Any?>>, reason: McpRevocationReason): Uni<Void> {
+        val ids = rows.mapNotNull { it[0] as UUID? }
+        if (ids.isEmpty()) return Uni.createFrom().voidItem()
+        val at = OffsetDateTime.parse(rows.first()[1] as String).toInstant()
+        return lifecycle.facts(session, ids).flatMap { facts ->
+            lifecycle.persist(session, facts.map { McpClientGrantRevoked(it, reason, at) })
+        }
+    }
+
+    internal fun rejectPending(rows: List<Array<Any?>>): Uni<Boolean> {
         if (rows.isEmpty()) return Uni.createFrom().item(false)
         var closed = Uni.createFrom().voidItem()
         rows.forEach { row ->
@@ -376,6 +422,9 @@ class McpConnectRequestStore(private val pool: Pool, private val proposals: Paym
                   AND expires_at > statement_timestamp() AND connection_id IS NULL
                   AND ($11::text IS NOT NULL) = ('mcp:hosted:read:90d' = ANY(scopes))
                   AND ($11::text IS NULL OR ($HOSTED_LIFETIME_ELIGIBLE))
+                  -- ADR-0384 D4: a suspended client gets no new connection until the stop is lifted.
+                  AND NOT EXISTS (SELECT 1 FROM mcp_client_suspensions AS s
+                                  WHERE s.client_id = $3 AND s.state = 'SUSPENDED')
                 RETURNING *
             ), selection AS MATERIALIZED (
                 SELECT r.*, a.account_id, a.capabilities, gen_random_uuid() AS grant_id
@@ -421,10 +470,13 @@ class McpConnectRequestStore(private val pool: Pool, private val proposals: Paym
               AND revoked_at IS NULL AND grant_valid_until > statement_timestamp()
             RETURNING connection_id, activated_at, grant_valid_until
         """
+        // Newly revoked grants only (RETURNING), so a repeated revoke is a no-op that emits nothing.
         const val REVOKE = """
             WITH revoked AS (
                 UPDATE mcp_connect_requests
-                SET revoked_at = coalesce(revoked_at, statement_timestamp())
+                SET revoked_at = coalesce(revoked_at, statement_timestamp()),
+                    revoked_reason_code = coalesce(revoked_reason_code, 'customer'),
+                    revoked_by_kind = coalesce(revoked_by_kind, 'CUSTOMER')
                 WHERE party_id = :party AND connection_id = :connection
                 RETURNING connection_id, revoked_at
             ), grants AS (
@@ -433,10 +485,15 @@ class McpConnectRequestStore(private val pool: Pool, private val proposals: Paym
                     closed_by = :party, closed_reason = 'MCP connection revoked'
                 FROM revoked AS r
                 WHERE g.mcp_connection_id = r.connection_id AND g.status IN ('ACTIVE', 'SUSPENDED')
+                RETURNING g.id
             )
             SELECT g.id, to_char(r.revoked_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')
             FROM revoked AS r
-            LEFT JOIN delegation_grants AS g ON g.mcp_connection_id = r.connection_id
+            LEFT JOIN grants AS g ON TRUE
+        """
+        const val REQUEST_SYNTHETIC = """
+            SELECT coalesce(bool_or(a.synthetic), FALSE) AS synthetic
+            FROM mcp_connect_selected_accounts AS a WHERE a.request_ref = $1
         """
         const val HOSTED_PAYMENT_PROPOSAL_CONNECTION = """
             SELECT 1 FROM mcp_connect_requests

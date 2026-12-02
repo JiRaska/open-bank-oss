@@ -4,6 +4,10 @@
 
 package com.openbank.delegation.application.usecase
 
+import com.openbank.delegation.domain.event.McpClientGrantReinstated
+import com.openbank.delegation.domain.event.McpClientGrantRevoked
+import com.openbank.delegation.domain.event.McpClientGrantSuspended
+import com.openbank.delegation.domain.event.McpRevocationReason
 import com.openbank.delegation.application.port.`in`.DecideDelegationLifecycleCommand
 import com.openbank.delegation.application.port.`in`.DelegationLifecycleApprovalQuery
 import com.openbank.delegation.application.port.`in`.DelegationLifecycleApprovalUseCase
@@ -17,6 +21,7 @@ import com.openbank.delegation.domain.event.DelegationRevoked
 import com.openbank.delegation.domain.event.DelegationSuspended
 import com.openbank.delegation.domain.event.EventMoney
 import com.openbank.delegation.domain.model.DelegationGrant
+import com.openbank.delegation.domain.model.DelegationGranteeType
 import com.openbank.delegation.domain.model.DelegationLifecycleAction
 import com.openbank.delegation.domain.model.DelegationLifecycleApproval
 import com.openbank.delegation.domain.model.DelegationLifecycleOperation
@@ -55,6 +60,10 @@ class DelegationLifecycleApprovalService(
         approvals: DelegationLifecycleApprovalRepository,
         delegations: DelegationRepository,
     ) : this(approvals, delegations, Clock.systemUTC())
+
+    /** ADR-0384 D2: an MCP_CLIENT grant's lifecycle is published on its own topic, never the shared one. */
+    @Inject
+    var jktRefs: McpJktRefHasher = McpJktRefHasher(java.util.Optional.empty())
 
     override suspend fun propose(command: ProposeDelegationLifecycleCommand): DelegationLifecycleApproval {
         val actor = command.proposedBy.trim()
@@ -211,6 +220,29 @@ class DelegationLifecycleApprovalService(
     }
 
     private fun lifecycleEvent(
+        action: DelegationLifecycleAction,
+        grant: DelegationGrant,
+        at: java.time.Instant,
+    ): DomainEvent = if (grant.granteeType == DelegationGranteeType.MCP_CLIENT) {
+        mcpLifecycleEvent(action, grant, at)
+    } else {
+        partyLifecycleEvent(action, grant, at)
+    }
+
+    private fun mcpLifecycleEvent(
+        action: DelegationLifecycleAction,
+        grant: DelegationGrant,
+        at: java.time.Instant,
+    ): DomainEvent {
+        val facts = jktRefs.factsOf(grant)
+        return when (action.operation) {
+            DelegationLifecycleOperation.SUSPEND -> McpClientGrantSuspended(facts, at)
+            DelegationLifecycleOperation.REINSTATE -> McpClientGrantReinstated(facts, at)
+            DelegationLifecycleOperation.REVOKE -> McpClientGrantRevoked(facts, McpRevocationReason.OPERATOR, at)
+        }
+    }
+
+    private fun partyLifecycleEvent(
         action: DelegationLifecycleAction,
         grant: DelegationGrant,
         at: java.time.Instant,

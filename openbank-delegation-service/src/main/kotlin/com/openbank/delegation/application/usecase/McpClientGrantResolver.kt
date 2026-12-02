@@ -6,6 +6,7 @@ package com.openbank.delegation.application.usecase
 
 import com.openbank.delegation.application.port.`in`.ResolveMcpClientGrantUseCase
 import com.openbank.delegation.application.port.out.DelegationRepository
+import com.openbank.delegation.application.port.out.McpClientSuspensionQuery
 import com.openbank.delegation.domain.model.DelegationGrant
 import com.openbank.delegation.domain.model.DelegationGranteeType
 import jakarta.enterprise.context.ApplicationScoped
@@ -25,14 +26,18 @@ import java.util.UUID
  *
  * Why not `delegation.check`: that question is keyed by grantee + resource. Every customer of one
  * MCP client shares the same derived grantee id, so a grantee-keyed check answers "did ANY customer
- * grant this client that account" — the shared-grantee defect ADR-0383 Context item 1 names. The
+* grant this client that account" — the shared-grantee defect ADR-0383 Context item 1 names. The
  * grantor party is part of THIS key, so a grant made by another party never matches.
  */
 @ApplicationScoped
-class McpClientGrantResolver(private val delegationRepository: DelegationRepository, private val clock: Clock) :
-    ResolveMcpClientGrantUseCase {
+class McpClientGrantResolver(
+    private val delegationRepository: DelegationRepository,
+    private val suspensions: McpClientSuspensionQuery,
+    private val clock: Clock,
+) : ResolveMcpClientGrantUseCase {
     @Inject
-    constructor(delegationRepository: DelegationRepository) : this(delegationRepository, Clock.systemUTC())
+    constructor(delegationRepository: DelegationRepository, suspensions: McpClientSuspensionQuery) :
+        this(delegationRepository, suspensions, Clock.systemUTC())
 
     override suspend fun resolve(grantorPartyId: UUID, clientId: String, keyThumbprint: String): List<DelegationGrant> =
         resolveBound(grantorPartyId, clientId, keyThumbprint, null)
@@ -49,6 +54,7 @@ class McpClientGrantResolver(private val delegationRepository: DelegationReposit
         clientId: String,
         connectionId: UUID,
     ): List<DelegationGrant> {
+        if (suspensions.isSuspended(clientId)) return emptyList()
         val now = OffsetDateTime.now(clock)
         val granteeId = DelegationGrant.mcpClientGranteeId(clientId)
         return delegationRepository.findActiveHostedMcpClientGrants(grantorPartyId, clientId, connectionId).filter {
@@ -69,6 +75,9 @@ class McpClientGrantResolver(private val delegationRepository: DelegationReposit
         keyThumbprint: String,
         connectionId: UUID?,
     ): List<DelegationGrant> {
+        // ADR-0384 D4 kill switch: a suspended client resolves to "no grant" for every customer. The
+        // read is not caught: a failed lookup is a 5xx, which mcp-service already refuses on.
+        if (suspensions.isSuspended(clientId)) return emptyList()
         val now = OffsetDateTime.now(clock)
         val granteeId = DelegationGrant.mcpClientGranteeId(clientId)
         // The query already filters on all three keys and ACTIVE; the checks below repeat it as

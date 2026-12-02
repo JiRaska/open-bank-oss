@@ -23,6 +23,12 @@
 #   delegation.proposal.approve   — the edge records the customer's SCA-consumed approval
 #   delegation.proposal.reject    — the edge records the customer's rejection
 #   delegation.proposal.execution — the edge records the outcome of the customer's own payment
+#   delegation.mcpOperator.read / .connections.read — ADR-0384 D4 admin view of the MCP channel
+#   delegation.operatorRevoke      — revoke one MCP connection (single actor)
+#   delegation.mcpClientSuspend    — client kill switch (single-actor break-glass)
+#   delegation.mcpClientUnsuspend / delegation.mcpClientBulkRevoke — four-eyes proposals
+#   delegation.mcpClientAction.decide — checker decision on those proposals
+#   delegation.mcpBreakglassReview.close — independent post-hoc review of a suspension
 #
 # WHY THIS FILE IS NARROW. Every backend service authenticates on the shared `openbank-services`
 # Keycloak client, and that service account carries ROLE_OPERATOR in the realm — the trap
@@ -55,7 +61,36 @@ allowed_reasons contains "operator-delegation-write" if {
     not startswith(input.action, "delegation.approval.")
     not startswith(input.action, "delegation.signing.")
     not startswith(input.action, "delegation.proposal.")
+    not input.action in mcp_operator_actions
     input.action != "delegation.recertification.confirm"
+}
+
+# ADR-0384 D4 — the bank's operator surface over the customer MCP channel. Enumerated (not the
+# broad `delegation.` prefix above) and vetoed for every machine below: a kill switch or a bulk
+# revoke must only ever be a named human's act, and the shared backend identity is classified
+# HUMAN + ROLE_OPERATOR, so a role-only rule would hand it to every service in the fleet.
+mcp_operator_actions := {
+    "delegation.mcpOperator.read",
+    "delegation.mcpOperator.connections.read",
+    "delegation.operatorRevoke",
+    "delegation.mcpClientSuspend",
+    "delegation.mcpClientUnsuspend",
+    "delegation.mcpClientBulkRevoke",
+    "delegation.mcpClientAction.decide",
+    "delegation.mcpBreakglassReview.close",
+}
+
+allowed_reasons contains "operator-mcp-channel" if {
+    input.principal.type == "HUMAN"
+    not principal_is_machine
+    some role in {"ROLE_OPERATOR", "ROLE_ADMIN"}
+    role in input.principal.roles
+    input.action in mcp_operator_actions
+}
+
+prohibited if {
+    machine_grant_ok
+    input.action in mcp_operator_actions
 }
 
 # Durable lifecycle approvals are enumerated rather than inheriting the broad delegation prefix:

@@ -8,6 +8,7 @@ import com.fasterxml.jackson.databind.ObjectMapper
 import com.fasterxml.jackson.databind.node.ObjectNode
 import com.openbank.delegation.domain.event.APPROVAL_EVENT_TYPES
 import com.openbank.delegation.domain.event.DelegationSpendReservationStateChanged
+import com.openbank.delegation.domain.event.McpClientLifecycleEvents
 import com.openbank.delegation.domain.event.PaymentProposalEvents
 import com.openbank.libs.persistence.outbox.OutboxEntry
 import com.openbank.libs.persistence.outbox.OutboxEventPublisher
@@ -41,6 +42,15 @@ class KafkaDelegationOutboxEventPublisher(
     @Channel("payment-proposal-events-out")
     lateinit var paymentProposalEventsEmitter: MutinyEmitter<String>
 
+    /**
+     * ADR-0384 D2 MCP_CLIENT connection lifecycle and client kill-switch facts, on their own topic
+     * so `openbank.delegation.events` (PARTY grantees only, six consumers, pinned Pacts) never
+     * carries a grantee class its consumers do not model.
+     */
+    @Inject
+    @Channel("mcp-client-events-out")
+    lateinit var mcpClientEventsEmitter: MutinyEmitter<String>
+
     override suspend fun publish(entry: OutboxEntry) {
         val kafkaHeaders = RecordHeaders()
         OutboxKafkaHeaders.headersFor(entry).forEach { (k, v) -> kafkaHeaders.add(k, v.toByteArray()) }
@@ -57,6 +67,7 @@ class KafkaDelegationOutboxEventPublisher(
         in APPROVAL_EVENT_TYPES -> approvalEventsEmitter
         in APPROVAL_GROUP_EVENT_TYPES -> approvalGroupRevisionEmitter
         in PaymentProposalEvents.EVENT_TYPES -> paymentProposalEventsEmitter
+        in McpClientLifecycleEvents.EVENT_TYPES -> mcpClientEventsEmitter
         else -> delegationEventsEmitter
     }
 

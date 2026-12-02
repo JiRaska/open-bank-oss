@@ -5,7 +5,12 @@
 package com.openbank.delegation.infrastructure
 
 import com.openbank.delegation.application.port.out.DelegationRepository
+import com.openbank.delegation.application.usecase.McpJktRefHasher
 import com.openbank.delegation.domain.event.DelegationExpired
+import com.openbank.delegation.domain.event.McpClientGrantExpired
+import com.openbank.delegation.domain.model.DelegationGrant
+import com.openbank.delegation.domain.model.DelegationGranteeType
+import com.openbank.libs.domain.event.DomainEvent
 import com.openbank.libs.observability.DomainMetrics
 import com.openbank.libs.observability.WorkflowLivenessRecorder
 import io.quarkus.logging.Log
@@ -39,6 +44,10 @@ class DelegationExpirationJob {
 
     @Inject
     lateinit var domainMetrics: DomainMetrics
+
+    /** ADR-0384 D2: keys the `jktRef` of an expiring MCP_CLIENT grant's lifecycle event. */
+    @Inject
+    lateinit var jktRefs: McpJktRefHasher
 
     private var liveness: WorkflowLivenessRecorder? = null
 
@@ -89,20 +98,34 @@ class DelegationExpirationJob {
                         grant.id,
                         grant.lifecycleRevision,
                         threshold,
-                        DelegationExpired(
-                            aggregateId = grant.id,
-                            lifecycleRevision = Math.addExact(grant.lifecycleRevision, 1),
-                            grantorPartyId = grant.grantorPartyId,
-                            granteePartyId = grant.granteePartyId,
-                            granteeType = grant.granteeType,
-                            granteeClientId = grant.granteeClientId,
-                            resourceType = grant.resourceType,
-                            resourceId = grant.resourceId,
-                            occurredAt = threshold.toInstant(),
-                        ),
+                        expiryEvent(grant, threshold),
                     ).map { transitioned -> if (transitioned) 1 else 0 }
                 }
                 .collect().asList()
                 .map { results -> results.sum() }
+        }
+
+    /**
+     * ADR-0384 D2. An MCP_CLIENT grant's expiry goes to `openbank.delegation.mcp-client-events` as
+     * [McpClientGrantExpired] and never to the shared topic. Before this, the sweep built a
+     * `DelegationExpired` for it, whose dormancy guard throws for a non-PARTY grantee — so the first
+     * expiring MCP grant failed the WHOLE sweep, and every party grant after it in the batch stayed
+     * ACTIVE past `validTo` with nothing but one ERROR line per hour to show for it.
+     */
+    internal fun expiryEvent(grant: DelegationGrant, threshold: OffsetDateTime): DomainEvent =
+        if (grant.granteeType == DelegationGranteeType.MCP_CLIENT) {
+            McpClientGrantExpired(jktRefs.factsOf(grant), threshold.toInstant())
+        } else {
+            DelegationExpired(
+                aggregateId = grant.id,
+                lifecycleRevision = Math.addExact(grant.lifecycleRevision, 1),
+                grantorPartyId = grant.grantorPartyId,
+                granteePartyId = grant.granteePartyId,
+                granteeType = grant.granteeType,
+                granteeClientId = grant.granteeClientId,
+                resourceType = grant.resourceType,
+                resourceId = grant.resourceId,
+                occurredAt = threshold.toInstant(),
+            )
         }
 }

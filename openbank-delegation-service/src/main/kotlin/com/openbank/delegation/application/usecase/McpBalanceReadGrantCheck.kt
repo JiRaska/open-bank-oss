@@ -5,6 +5,7 @@
 package com.openbank.delegation.application.usecase
 
 import com.openbank.delegation.application.port.out.DelegationRepository
+import com.openbank.delegation.application.port.out.McpClientSuspensionQuery
 import com.openbank.delegation.domain.model.DelegationCapability
 import com.openbank.delegation.domain.model.DelegationGrant
 import com.openbank.delegation.domain.model.DelegationGranteeType
@@ -14,7 +15,10 @@ import java.time.OffsetDateTime
 import java.util.UUID
 
 @ApplicationScoped
-class McpBalanceReadGrantCheck(private val repository: DelegationRepository) {
+class McpBalanceReadGrantCheck(
+    private val repository: DelegationRepository,
+    private val suspensions: McpClientSuspensionQuery,
+) {
     data class Binding(
         val grantId: UUID,
         val partyId: UUID,
@@ -25,6 +29,8 @@ class McpBalanceReadGrantCheck(private val repository: DelegationRepository) {
 
     suspend fun isActive(binding: Binding): Boolean {
         val grant = repository.findById(binding.grantId) ?: return false
+        // ADR-0384 D4: a suspended client's per-read recheck fails like a revoked grant's.
+        if (suspensions.isSuspended(binding.clientId)) return false
         return grant.id == binding.grantId &&
             grant.mcpConnectionId == binding.connectionId &&
             grant.granteeType == DelegationGranteeType.MCP_CLIENT &&

@@ -90,3 +90,19 @@ spec:
   config:
     retention.ms: 604800000
     cleanup.policy: delete
+---
+# ADR-0384 D2: MCP_CLIENT connection lifecycle + client kill-switch facts. Producer: delegation-service
+# (mcp-client-events-out). Consumers: notification-service, analytics-sink, fraud-service.
+apiVersion: kafka.strimzi.io/v1
+kind: KafkaTopic
+metadata:
+  name: openbank.delegation.mcp-client-events
+  namespace: messaging
+  labels:
+    strimzi.io/cluster: openbank-cluster
+spec:
+  partitions: 1
+  replicas: 1
+  config:
+    retention.ms: 604800000
+    cleanup.policy: delete

@@ -4,6 +4,9 @@
 
 package com.openbank.delegation.infrastructure.rest
 
+import com.openbank.delegation.domain.model.McpOperatorConflict
+import com.openbank.delegation.domain.model.McpOperatorNotFound
+import com.openbank.delegation.domain.model.McpOperatorSelfReviewException
 import com.openbank.delegation.application.port.out.ApprovalGroupConcurrentUpdateException
 import com.openbank.delegation.application.port.out.DelegationConcurrentTransitionException
 import com.openbank.delegation.application.usecase.ApprovalGroupForbiddenException
@@ -287,5 +290,31 @@ class SpendReservationStateExceptionMapper : ExceptionMapper<SpendReservationSta
     override fun toResponse(exception: SpendReservationStateException): Response =
         Response.status(Response.Status.CONFLICT)
             .entity(errorBody(Response.Status.CONFLICT.statusCode, exception.message))
+            .build()
+}
+
+/** ADR-0384 D4: a stale or already-decided operator action, or a client in the wrong state. */
+@Provider
+class McpOperatorConflictMapper : ExceptionMapper<McpOperatorConflict> {
+    override fun toResponse(exception: McpOperatorConflict): Response =
+        Response.status(Response.Status.CONFLICT)
+            .entity(errorBody(Response.Status.CONFLICT.statusCode, exception.message))
+            .build()
+}
+
+@Provider
+class McpOperatorNotFoundMapper : ExceptionMapper<McpOperatorNotFound> {
+    override fun toResponse(exception: McpOperatorNotFound): Response =
+        Response.status(Response.Status.NOT_FOUND)
+            .entity(errorBody(Response.Status.NOT_FOUND.statusCode, exception.message))
+            .build()
+}
+
+/** The suspending operator may not review their own break-glass stop (segregation of duties). */
+@Provider
+class McpOperatorSelfReviewMapper : ExceptionMapper<McpOperatorSelfReviewException> {
+    override fun toResponse(exception: McpOperatorSelfReviewException): Response =
+        Response.status(Response.Status.FORBIDDEN)
+            .entity(errorBody(Response.Status.FORBIDDEN.statusCode, exception.message))
             .build()
 }

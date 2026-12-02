@@ -1,0 +1,53 @@
+# Customer MCP channel: operator controls and lifecycle events
+
+ADR-0384 D2 and D4. The bank's controls over the customer MCP channel (ADR-0383), and the facts this
+service publishes about MCP connections.
+
+## Lifecycle events
+
+Topic `openbank.delegation.mcp-client-events` (channel `mcp-client-events-out`, AsyncAPI
+`mcpClientEvents`), written through the transactional outbox in the same transaction as the change.
+This topic is never `openbank.delegation.events`.
+
+| Event | When | `reasonCode` |
+|---|---|---|
+| `McpClientGrantActivated` | A connect ceremony commits a grant (one event per account) | — |
+| `McpClientGrantRevoked` | The customer revokes, an operator revokes, or a bulk revoke executes | `customer`, `operator`, `client_bulk_revoke` (and `family_revoked_reported`, reserved for #16608) |
+| `McpClientGrantExpired` | The hourly expiry sweep closes a grant past `validTo` | `expiry` |
+| `McpClientGrantSuspended` / `McpClientGrantReinstated` | A lifecycle approval acts on one MCP grant | — |
+| `McpClientSuspended` / `McpClientUnsuspended` | The client kill switch is engaged or lifted | operator reason code |
+
+`jktRef` is HMAC-SHA256 of the DPoP key thumbprint under `openbank.delegation.mcp-jkt-ref-key` (env
+`OPENBANK_DELEGATION_MCP_JKT_REF_KEY`, at least 32 characters). If the key is missing it is `null`, and
+the service logs that once at boot. The raw thumbprint never leaves the grant row.
+
+## Operator API (`/api/v1/delegations/mcp-operator`)
+
+Callers must be human `ROLE_OPERATOR` or `ROLE_ADMIN`. Service accounts are refused by OPA and in code.
+
+| Action | Route | Who |
+|---|---|---|
+| Client list (counts, suspension state) | `GET /clients` | one operator |
+| One party's connections | `GET /connections?partyId=` (audited) | one operator |
+| Revoke one connection | `POST /connections/{id}/revoke` | one operator, immediate |
+| Kill switch | `POST /clients/{clientId}/suspend` | one operator, immediate, opens a 24h review |
+| Lift a suspension | `POST /clients/{clientId}/unsuspend-requests`, then `POST /action-approvals/{id}/decision` | maker + a different checker |
+| Bulk revoke a client | `POST /clients/{clientId}/bulk-revoke-requests`, then decision | maker + a different checker |
+| Close a break-glass review | `POST /breakglass-reviews/{id}/close` | anyone except the suspending operator |
+
+While a client is suspended:
+- every grant lookup for it answers "no grant", so mcp-service refuses the call;
+- the per-read balance recheck fails;
+- a new connection cannot activate.
+
+Grants are untouched, so lifting the suspension restores exactly what existed.
+
+Every action writes an audit event with a closed reason code. The suspension is recorded as
+`breakglass.mcpClientSuspend`.
+
+## Operating
+
+- Alert on `openbank_delegation_breakglass_review_overdue > 0`. It means a suspension has gone 24h
+  without an independent review.
+- An unsuspend proposal is bound to the suspension revision it saw. If the client was suspended
+  again in the meantime, the decision answers 409 and a new proposal is needed.
