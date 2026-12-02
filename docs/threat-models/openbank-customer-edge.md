@@ -166,7 +166,7 @@ current Party mandate evidence for company acceptance.
   - **Information disclosure (IDOR).** The party comes from the token, never the request. Delegation answers 404 for an unknown or other party's connection, and the edge keeps it a 404.
   - **Tampering (query injection).** `limit` (1..100) and `cursor` (base64url, max 64) are checked at the edge before the upstream URL is built. A bad value answers 400 and is never forwarded.
   - **Information disclosure (pass-through).** The upstream page is read into closed types and written back out. Unknown fields are dropped. An entry whose tool, capability, time or cursor does not match the contract fails the whole page as 503. Entries never carry arguments, results or account ids.
-  - Tests: `McpConnectProxyTest`, `CustomerEdgeMcpConnectionPactConsumerTest` (replayed by delegation-service's `@PactFolder` provider verification added in #18001).
+  - Tests: `McpConnectProxyTest`, `CustomerEdgeDelegationProposalPactConsumerTest` (MCP connection interactions; replayed by delegation-service's `@PactFolder` provider verification added in #18001).
 
 - **2026-11-30** — **MCP draft navigation from the customer inbox.** The authenticated inbox scopes rows to an authorized origin party. The detail projection carries `proposalId` only for the exact draft template after origin-party validation and canonical UUID parsing. A proposal ID is navigation data. Opening the proposal still uses the personal app identity and its own ownership check. Signing still requires the existing SCA challenge bound to that exact draft.
 

@@ -15,7 +15,11 @@ import au.com.dius.pact.core.model.PactSpecVersion
 import au.com.dius.pact.core.model.RequestResponsePact
 import au.com.dius.pact.core.model.annotations.Pact
 import com.fasterxml.jackson.databind.ObjectMapper
+import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
 import com.openbank.customeredge.infrastructure.rest.CustomerEdgeResource
+import com.openbank.customeredge.infrastructure.rest.CustomerMcpConnectionActivityOutcome
+import com.openbank.customeredge.infrastructure.rest.CustomerMcpConnectionActivityPage
+import com.openbank.customeredge.infrastructure.rest.CustomerMcpConnections
 import com.openbank.customeredge.infrastructure.rest.CustomerMcpProposal
 import com.openbank.customeredge.infrastructure.rest.UpstreamClient
 import com.openbank.customeredge.infrastructure.rest.inMemoryPaymentSessionStore
@@ -34,6 +38,8 @@ import java.util.UUID
 /**
  * Consumer-driven contract for customer-edge's calls to delegation-service's payment-proposal store
  * (ADR-0383 D6): read one proposal, approve it (hash CAS), record its execution, and reject it.
+ * Also the customer's own MCP connection reads (#16650): the list with client name and last use,
+ * one connection's activity page, and the 404 for another customer's connection.
  *
  * Like every other edge contract, the request side is produced by the REAL production handler
  * (`getMcpProposal`, `approveMcpProposal`, `rejectMcpProposal`) through the REAL [UpstreamClient],
@@ -80,6 +86,17 @@ class CustomerEdgeDelegationProposalPactConsumerTest {
             CURRENCY,
             null,
         )
+
+        // #16650 MCP connection reads — must match McpConnectionProviderFixture in delegation-service.
+        const val MCP_PARTY = "5f0c2a8e-7d1b-4c3e-9a6f-2b8d4e1c7a90"
+        const val MCP_CONNECTION = "c0ffee00-aaaa-4bbb-8ccc-16650a000001"
+        const val MCP_HOSTED_CLIENT = "mcp-hosted-reference"
+        const val MCP_CLIENT_NAME = "Reference Assistant"
+        const val MCP_LAST_USED = 1_800_000_000L
+        const val MCP_TOOL = "get_balance"
+        const val MCP_CAPABILITY = "ACCOUNT_READ_BALANCES"
+        const val MCP_WITH_ACTIVITY = "an MCP connection with activity exists for the customer"
+        const val MCP_NOT_OWNED = "the MCP connection belongs to another customer"
         const val ISO_INSTANT = "\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?(Z|[+-]\\d{2}:\\d{2})"
     }
 
@@ -272,5 +289,120 @@ class CustomerEdgeDelegationProposalPactConsumerTest {
     fun `the edge rejects through the contracted route`(mockServer: MockServer) {
         val resp = edgeResource(mockServer.getUrl()).rejectMcpProposal(UUID.fromString(PROPOSAL_ID))
         assertThat(resp.status).isEqualTo(200)
+    }
+
+    /**
+     * #16650: the connection-read routes, as the MCP connection's owner ([MCP_PARTY]) in their own
+     * app session, through the same real [UpstreamClient]. Provider replay:
+     * `DelegationMcpConnectionPactFolderProviderVerificationTest` (states named "MCP connection").
+     * One class writes this pact file because `pact.writer.overwrite` is on: a second consumer
+     * class for the same pair would replace these interactions, not join them.
+     */
+    private fun mcpConnectionEdge(delegationBaseUrl: String): CustomerEdgeResource =
+        edgeResource(delegationBaseUrl).apply {
+            jwt = mockk(relaxed = true) {
+                every { getClaim<String>("party_id") } returns MCP_PARTY
+                every { subject } returns MCP_PARTY
+                every { getClaim<Any?>("azp") } returns "openbank-app"
+                every { containsClaim("act") } returns false
+                every { audience } returns setOf("openbank-edge")
+            }
+            objectMapper = jacksonObjectMapper()
+            configureMcpConnect(true)
+        }
+
+    @Pact(consumer = "openbank-customer-edge", provider = "openbank-delegation-service")
+    fun listConnectionsPact(builder: PactDslWithProvider): RequestResponsePact = builder
+        .given(MCP_WITH_ACTIVITY)
+        .uponReceiving("GET the customer's MCP connections with client name and last use")
+        .path("/api/v1/delegations/mcp-connect/customer/connections")
+        .method("GET")
+        .headers(mapOf("X-Customer-Party-Id" to MCP_PARTY))
+        .willRespondWith()
+        .status(200)
+        .headers(mapOf("Content-Type" to "application/json"))
+        .body(
+            newJsonBody { root ->
+                root.minArrayLike("connections", 1) { c ->
+                    c.stringValue("connectionId", MCP_CONNECTION)
+                    c.stringValue("partyId", MCP_PARTY)
+                    c.stringValue("clientId", MCP_HOSTED_CLIENT)
+                    c.stringType("resource", "https://mcp.test/customer/mcp")
+                    c.integerType("expiresAtEpochSecond", 1_900_000_000)
+                    c.stringMatcher("status", "ACTIVE|REVOKED|EXPIRED", "ACTIVE")
+                    c.minArrayLike("accounts", 1) { a ->
+                        a.uuid("accountId")
+                        a.array("capabilities") { it.stringValue(MCP_CAPABILITY) }
+                    }
+                    c.stringValue("clientName", MCP_CLIENT_NAME)
+                    c.numberValue("lastUsedAtEpochSecond", MCP_LAST_USED)
+                }
+            }.build(),
+        )
+        .toPact()
+
+    @Test
+    @PactTestFor(pactMethod = "listConnectionsPact")
+    fun `the edge lists connections with client name and last use`(mockServer: MockServer) {
+        val resp = mcpConnectionEdge(mockServer.getUrl()).listMcpConnections()
+        assertThat(resp.status).isEqualTo(200)
+        val connection = (resp.entity as CustomerMcpConnections).connections.single()
+        assertThat(connection.connectionId).isEqualTo(UUID.fromString(MCP_CONNECTION))
+        assertThat(connection.clientName).isEqualTo(MCP_CLIENT_NAME)
+        assertThat(connection.lastUsedAtEpochSecond).isEqualTo(MCP_LAST_USED)
+    }
+
+    @Pact(consumer = "openbank-customer-edge", provider = "openbank-delegation-service")
+    fun activityPact(builder: PactDslWithProvider): RequestResponsePact = builder
+        .given(MCP_WITH_ACTIVITY)
+        .uponReceiving("GET one page of an owned MCP connection's activity")
+        .path("/api/v1/delegations/mcp-connect/customer/connections/$MCP_CONNECTION/activity")
+        .query("limit=20")
+        .method("GET")
+        .headers(mapOf("X-Customer-Party-Id" to MCP_PARTY))
+        .willRespondWith()
+        .status(200)
+        .headers(mapOf("Content-Type" to "application/json"))
+        .body(
+            newJsonBody { root ->
+                root.minArrayLike("entries", 1) { e ->
+                    e.stringMatcher("occurredAt", ISO_INSTANT, "2027-01-15T08:00:00Z")
+                    e.stringValue("tool", MCP_TOOL)
+                    e.stringValue("capability", MCP_CAPABILITY)
+                    e.stringValue("outcome", "ALLOWED")
+                }
+                root.nullValue("nextCursor")
+            }.build(),
+        )
+        .toPact()
+
+    @Test
+    @PactTestFor(pactMethod = "activityPact")
+    fun `the edge reads a connection's activity through the contracted route`(mockServer: MockServer) {
+        val resp = mcpConnectionEdge(mockServer.getUrl())
+            .listMcpConnectionActivity(UUID.fromString(MCP_CONNECTION), 20, null)
+        assertThat(resp.status).isEqualTo(200)
+        val entry = (resp.entity as CustomerMcpConnectionActivityPage).entries.single()
+        assertThat(entry.tool).isEqualTo(MCP_TOOL)
+        assertThat(entry.outcome).isEqualTo(CustomerMcpConnectionActivityOutcome.ALLOWED)
+    }
+
+    @Pact(consumer = "openbank-customer-edge", provider = "openbank-delegation-service")
+    fun notOwnedActivityPact(builder: PactDslWithProvider): RequestResponsePact = builder
+        .given(MCP_NOT_OWNED)
+        .uponReceiving("GET the activity of an MCP connection owned by another customer")
+        .path("/api/v1/delegations/mcp-connect/customer/connections/$MCP_CONNECTION/activity")
+        .method("GET")
+        .headers(mapOf("X-Customer-Party-Id" to MCP_PARTY))
+        .willRespondWith()
+        .status(404)
+        .toPact()
+
+    @Test
+    @PactTestFor(pactMethod = "notOwnedActivityPact")
+    fun `the edge answers 404 for another customer's connection`(mockServer: MockServer) {
+        val resp = mcpConnectionEdge(mockServer.getUrl())
+            .listMcpConnectionActivity(UUID.fromString(MCP_CONNECTION), null, null)
+        assertThat(resp.status).isEqualTo(404)
     }
 }
