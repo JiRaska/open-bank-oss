@@ -96,7 +96,7 @@ spec:
             # mcp-delegation-client-tls. Unset with enforcement on refuses to boot.
             - name: OPENBANK_DELEGATION_MCP_CALLER_IDENTITY
               value: mcp-delegation-client.platform.svc
-            # Phase 1 of 2 (runbook svc-delegation.md, "MCP transport mTLS cutover"): count what would
+            # Phase 1 of 2 (runbook docs/runbooks/mcp-transport-mtls-cutover.md): count what would
             # be refused and admit, so a rollout in either order never refuses a customer call. Flip
             # to enforce only after both services have rolled and would_refuse has been 0 for 24 h.
             - name: OPENBANK_DELEGATION_MCP_TRANSPORT_MODE

@@ -290,7 +290,7 @@ markers. Entries recorded before this section adopted fragments follow the block
   and enforcement with no pinned identity refuses to boot. It rolls out in two phases: `report`
   (count `would_refuse`, admit) ships first, so a rollout in either order never refuses a live
   customer call. A one-line flip to `enforce` follows once `would_refuse` has been 0 for 24 h
-  (runbook `svc-delegation.md`). Until that flip, the residual risk (plaintext still accepted) is
+  (runbook `docs/runbooks/mcp-transport-mtls-cutover.md`). Until that flip, the residual risk (plaintext still accepted) is
   unchanged from before this entry; only visibility is added. A certificate is never an authenticated
   principal (`/api/*` stays bearer-only). Other 8443 callers are unchanged: balance-service and
   customer-edge present no certificate, and keycloak's identity chains to the same CA.

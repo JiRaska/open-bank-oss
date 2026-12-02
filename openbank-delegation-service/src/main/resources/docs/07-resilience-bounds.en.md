@@ -66,6 +66,6 @@ is `report` or `enforce`:
 - `report` counts `decision=would_refuse` and admits;
 - `enforce` answers 403 and counts `decision=refused`.
 
-Gitops ships `report` first and flips to `enforce` per the runbook (`svc-delegation.md`). Unset means
+Gitops ships `report` first and flips to `enforce` per the runbook (`docs/runbooks/mcp-transport-mtls-cutover.md`). Unset means
 `enforce`. An unknown mode, or `enforce` with no pinned identity, refuses to start. A new MCP-only
 endpoint needs only the annotation.
