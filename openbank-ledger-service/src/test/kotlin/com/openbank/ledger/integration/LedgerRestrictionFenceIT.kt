@@ -151,6 +151,32 @@ class LedgerRestrictionFenceIT {
     }
 
     @Test
+    fun `two concurrent debits racing for one permit - exactly one posts`() {
+        val revision = put(legalHold(UUID.randomUUID(), 1)).accountRevision
+        val command = debit()
+        assertThat(issue(command, reservation(command, revision))).isTrue()
+        // Same posting (same transaction and intent), different idempotency keys: two separate
+        // journal transactions, released together, both eligible for the same unconsumed permit.
+        val contenders = listOf(command, command.copy(idempotencyKey = UUID.randomUUID().toString()))
+        val start = java.util.concurrent.CountDownLatch(1)
+        val results = Executors.newFixedThreadPool(contenders.size).use { pool ->
+            contenders.map { c ->
+                pool.submit<Result<UUID>> {
+                    start.await()
+                    runCatching { post(c) }
+                }
+            }.also { start.countDown() }.map { it.get(30, TimeUnit.SECONDS) }
+        }
+        assertThat(results.count { it.isSuccess }).isEqualTo(1)
+        assertThat(results.single { it.isFailure }.exceptionOrNull())
+            .isInstanceOf(LedgerConflictException::class.java)
+        assertThat(count("journal_entries WHERE transaction_id = ?", command.transactionId)).isEqualTo(1)
+        assertThat(
+            count("ledger_restriction_permit WHERE transaction_id = ? AND consumed_by IS NOT NULL", command.transactionId),
+        ).isEqualTo(1)
+    }
+
+    @Test
     fun `revocation holding the lock first wins against a permitted debit`() {
         val revision = put(legalHold(UUID.randomUUID(), 1)).accountRevision
         val command = debit()

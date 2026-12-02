@@ -1008,6 +1008,19 @@ transaction with a `RestrictionProjected` outbox row. `PanacheJournalRepository.
   endpoint answers 400 to a `reasonCode`, and the table has no column for one. Who may act is an
   opaque Party `representation_ref`, never a name. `RestrictionProjected` on the broadly read
   ledger topic carries ids, revisions and disposition only, never source, kind or amounts.
+- **Information disclosure (consumers of `RestrictionProjected`).** The event's `disposition`
+  (`PENDING`/`HOLD`/`RELEASE`) and ids still reveal THAT an account is restricted, which for an AML
+  or seizure restriction is itself tipping-off material. It rides the single ledger topic
+  `openbank.ledger.journal.posted`, so the control is who may read that topic: only internal
+  reconciliation and back-office consumers named in the topic's Kafka ACL consumer allowlist
+  (`KafkaUser` read grants). Measured 2026-12-02: the grants are aml, audit, balance and context
+  (the staff complaint lens, whose consumer drops every type but `JournalPosted`); none is
+  customer-facing and none consumes `RestrictionProjected`. No customer-facing service
+  (customer-edge, engagement, notification, mobile BFFs) may be granted read on this topic. A new
+  consumer of this event type needs a threat-model entry of its own. Residual: the
+  topic is shared with journal events, so a future consumer granted it for postings also receives
+  restriction acknowledgements; splitting the event onto its own topic is the follow-up if that
+  becomes necessary.
 - **Protected funds (the legal-orders ADR (#17943), §304b o.s.ř.).** `openbank.ledger.restriction.legal-enforcement-enabled`
   ships `false`: a LEGAL restriction is projected but blocks nothing until Balance-funded permit
   issuance exists, because without a production issuer it would also stop unseizable funds.
