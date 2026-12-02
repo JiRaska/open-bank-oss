@@ -1,0 +1,160 @@
+# SPDX-License-Identifier: Apache-2.0
+asyncapi: 3.0.0
+info:
+  title: OpenBank MCP audit and tool-call telemetry
+  version: 1.1.0
+  description: >-
+    Ordered producer-side audit evidence for MCP tool discovery and calls, and the bounded
+    customer-channel tool-call telemetry fact (ADR-0384 D2). The fact is telemetry, not audit.
+defaultContentType: application/json
+channels:
+  audit:
+    address: openbank.agent.audit.events
+    messages:
+      toolCall:
+        $ref: '#/components/messages/toolCall'
+      discovery:
+        $ref: '#/components/messages/discovery'
+  toolCalls:
+    address: openbank.mcp.customer.tool-calls
+    x-planned-consumer: https://github.com/JiRaska/open-bank-oss/issues/16605
+    description: >-
+      One fact per customer-channel tools/call after the token step. Keyed by party id. Party id is
+      raw on this authenticated in-cluster hop only; analytics-sink replaces it with a per-party
+      keyed reference before storage (ADR-0384 D3). Never argument values or response bodies.
+    messages:
+      toolCallFact:
+        $ref: '#/components/messages/toolCallFact'
+operations:
+  publishToolCallFacts:
+    action: send
+    channel:
+      $ref: '#/channels/toolCalls'
+  publishAudit:
+    action: send
+    channel:
+      $ref: '#/channels/audit'
+components:
+  messages:
+    toolCall:
+      name: mcp.tool.call
+      x-openbank-hand-built: true
+      payload:
+        $ref: '#/components/schemas/AuditEnvelope'
+    discovery:
+      name: mcp.tools.list
+      x-openbank-hand-built: true
+      payload:
+        $ref: '#/components/schemas/AuditEnvelope'
+    toolCallFact:
+      name: mcp.customer.tool-call.v1
+      x-openbank-payload-class: McpToolCallFact
+      x-openbank-extra-properties: [schemaVersion, channel]
+      payload:
+        $ref: '#/components/schemas/ToolCallFactV1'
+  schemas:
+    ToolCallFactV1:
+      type: object
+      additionalProperties: false
+      required: [schemaVersion, eventId, occurredAt, channel, clientId, partyId, tool, capability, outcome, reason, latencyMs, responseBytes, synthetic]
+      properties:
+        schemaVersion:
+          const: 1
+        eventId:
+          type: string
+          format: uuid
+        occurredAt:
+          type: string
+          format: date-time
+        channel:
+          const: customer
+        clientId:
+          type: string
+          description: Admitted allowlisted MCP client id (bank-registered, bounded set).
+        partyId:
+          type: [string, "null"]
+          format: uuid
+          description: Party of the verified token; null when the token carried none. Raw on the in-cluster hop only.
+        tool:
+          type: string
+          description: Registered customer tool name, or the fixed unmapped marker.
+        capability:
+          type: [string, "null"]
+          description: Delegation capability the call ran under, when the tool layer decided it.
+        outcome:
+          enum: [SUCCESS, DENIED, UNAVAILABLE, DOWNSTREAM_REJECTED]
+        reason:
+          enum: [NO_PARTY, GRANT_LOOKUP_UNAVAILABLE, REFUSED, REFUSED_UNAVAILABLE, DOWNSTREAM_REJECTED, null]
+        latencyMs:
+          type: integer
+          minimum: 0
+        responseBytes:
+          type: integer
+          minimum: 0
+          description: UTF-8 size of the tool response text. The only thing the fact knows about the response.
+        synthetic:
+          type: boolean
+    AuditEnvelope:
+      type: object
+      required: [eventId, eventType, sourceService, producer, seq, prevHash, hash, occurredAt, actorId, channel, result, payload]
+      properties:
+        eventId:
+          type: string
+          format: uuid
+        eventType:
+          enum: [mcp.tool.call, mcp.tools.list]
+        producer:
+          const: mcp-service
+        seq:
+          type: integer
+          minimum: 1
+        prevHash:
+          type: string
+          pattern: '^[a-f0-9]{64}$'
+        hash:
+          type: string
+          pattern: '^[a-f0-9]{64}$'
+        occurredAt:
+          type: string
+          format: date-time
+        channel:
+          const: mcp
+        actorId:
+          type: string
+          description: Keyed actor reference or the fixed anonymous marker.
+        actorType:
+          const: AI_AGENT
+        actChain:
+          type: array
+          items: {type: string}
+        sessionId:
+          type: [string, "null"]
+        sourceService:
+          const: mcp-service
+        aggregateType:
+          const: mcp.tool
+        aggregateId:
+          type: string
+        resourceType:
+          const: mcp.tool
+        operation:
+          enum: [mcp.tool.call, mcp.tools.list]
+        correlationId: {type: "null"}
+        traceId: {type: "null"}
+        userAgent: {type: "null"}
+        ipAddress: {type: "null"}
+        resourceId:
+          type: string
+          description: Registered tool name, discovery resource or unmapped marker.
+        result:
+          enum: [SUCCESS, DENIED, FAILURE]
+        payload:
+          type: object
+          additionalProperties: false
+          properties:
+            capability: {type: string}
+            policy_decision: {type: string}
+            consent_ref: {type: string}
+            tools_returned: {type: integer}
+            tools_total: {type: integer}
+            pdp_errors: {type: integer}

@@ -8,6 +8,8 @@ plugins {
 }
 
 dependencies {
+    implementation(libs.quarkus.smallrye.kafka)
+    implementation(libs.quarkus.scheduler)
     implementation(libs.quarkus.rest.client.reactive)
     implementation(libs.quarkus.rest.client.reactive.jackson)
     implementation(libs.quarkus.opentelemetry)

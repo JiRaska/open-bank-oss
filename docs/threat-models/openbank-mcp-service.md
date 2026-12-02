@@ -4,6 +4,18 @@ Copyright (c) OpenBank contributors. Licensed under the Apache License, Version 
 -->
 # Threat model — openbank-mcp-service
 
+### Durable producer evidence (ADR-0384 D0)
+
+The audit publisher records a bounded projection of each MCP call or discovery. It translates
+caller, delegation and session identifiers into scoped HMAC references and keeps bank-defined tool
+names, decisions and discovery counts. The persisted envelope excludes arguments and results.
+A PostgreSQL row lock serialises the chain, and the head advances in the same transaction as the
+outbox insert. Only the authenticated HTTP filter can mark a request as synthetic. The writer
+persists that decision separately from the event payload, and the relay propagates it to Kafka.
+The relay uses a producer-specific partition key and claim fencing across replicas.
+Broker outages retain pending evidence and raise its age gauge. The central audit consumer handles
+redelivery by event ID. Shared key rotation changes pseudonyms without changing historical hashes.
+
 STRIDE/DFD threat model for the first-party Model Context Protocol server, per ADR-0030 D2.
 **Not** currently listed in `rules.yaml: money_path_services` (see §7); money-path-adjacent by
 design intent, and — as of the phase-2 cutover recorded here — no longer inert: the read tools now
@@ -583,6 +595,19 @@ change-log fragment generator (run the repo's regen-derived entrypoint), so neve
 markers. Entries recorded before this section adopted fragments follow the block.
 
 <!-- changelog-fragments:begin (generated from openbank-mcp-service.d/ — do not edit between markers) -->
+
+- **2026-12-02 — customer tool-call telemetry facts (ADR-0384 D2).** mcp-service now writes one
+  `mcp.customer.tool-call.v1` fact per customer-channel `tools/call` to a plain outbox
+  (`mcp_tool_call_outbox`, Flyway V10) and relays it to `openbank.mcp.customer.tool-calls`.
+  *Information disclosure:* the fact has a closed field set (enums, counts, registered tool and
+  capability names, allowlisted client id); arguments, response text, IBANs, amounts and free-text
+  refusal reasons cannot be represented, and the response contributes only its byte count — a
+  sentinel test fails if any response or reason text reaches the payload. The party id is raw on
+  this authenticated in-cluster hop only; analytics-sink is the single key holder that replaces it
+  with a per-party keyed reference (ADR-0384 D3), so erasure crypto-shreds one party's key.
+  *Denial of service:* no audit-chain lock is taken; a write failure never fails the call and is
+  counted on `openbank_mcp_tool_call_fact_dropped_total{reason}`. *Repudiation:* unchanged — the
+  hash-linked audit event remains the evidentiary record; the fact is telemetry.
 
 <!-- changelog-fragments:end -->
 
