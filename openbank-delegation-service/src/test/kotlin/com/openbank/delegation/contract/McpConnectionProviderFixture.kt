@@ -27,12 +27,21 @@ object McpConnectionProviderFixture {
         ).use { c ->
             c.prepareStatement(
                 "delete from mcp_connection_activity where connection_id = ?",
-            ).use { it.setObject(1, CONNECTION); it.executeUpdate() }
+            ).use {
+                it.setObject(1, CONNECTION)
+                it.executeUpdate()
+            }
             c.prepareStatement(
                 "delete from mcp_connect_selected_accounts where request_ref = ?",
-            ).use { it.setString(1, REF); it.executeUpdate() }
+            ).use {
+                it.setString(1, REF)
+                it.executeUpdate()
+            }
             c.prepareStatement("delete from mcp_connect_requests where request_ref = ?")
-                .use { it.setString(1, REF); it.executeUpdate() }
+                .use {
+                    it.setString(1, REF)
+                    it.executeUpdate()
+                }
             c.prepareStatement(
                 """
                 insert into mcp_connect_requests
@@ -61,7 +70,11 @@ object McpConnectionProviderFixture {
                 insert into mcp_connect_selected_accounts (request_ref, account_id, capabilities, synthetic)
                 values (?, ?, array['ACCOUNT_READ_BALANCES'], false)
                 """.trimIndent(),
-            ).use { it.setString(1, REF); it.setObject(2, ACCOUNT); it.executeUpdate() }
+            ).use {
+                it.setString(1, REF)
+                it.setObject(2, ACCOUNT)
+                it.executeUpdate()
+            }
             c.prepareStatement(
                 """
                 insert into mcp_connection_activity (connection_id, tool, capability, outcome, occurred_at)

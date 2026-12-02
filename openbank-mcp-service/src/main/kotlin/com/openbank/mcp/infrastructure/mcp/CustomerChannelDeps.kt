@@ -98,7 +98,16 @@ class CustomerChannelDeps {
         }
         if (key.connectionId == null && grant == null) return
         activity.record(
-            ConnectionActivity(key.partyId, key.clientId, key.connectionId, grant, tool, capability, outcome, Instant.now()),
+            ConnectionActivity(
+                key.partyId,
+                key.clientId,
+                key.connectionId,
+                grant,
+                tool,
+                capability,
+                outcome,
+                Instant.now(),
+            ),
         )
     }
 

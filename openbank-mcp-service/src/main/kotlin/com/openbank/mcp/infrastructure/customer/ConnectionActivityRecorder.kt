@@ -4,6 +4,7 @@
 // See LICENSES/AGPL-3.0-only.txt or https://www.gnu.org/licenses/agpl-3.0.html for details.
 package com.openbank.mcp.infrastructure.customer
 
+import com.openbank.libs.domain.identifiers.Ids
 import com.openbank.libs.web.SyntheticTaintClientFilter
 import io.micrometer.core.instrument.Counter
 import io.micrometer.core.instrument.MeterRegistry
@@ -104,7 +105,7 @@ class ConnectionActivityRecorder @Inject constructor(
         queue.drainTo(batch, MAX_BATCH)
         if (batch.isEmpty()) return 0
         try {
-            client.record(UUID.randomUUID().toString(), ConnectionActivityBatch(batch))
+            client.record(Ids.randomId().toString(), ConnectionActivityBatch(batch))
             delivered.increment(batch.size.toDouble())
         } catch (e: CancellationException) {
             throw e

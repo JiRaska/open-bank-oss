@@ -109,7 +109,9 @@ class McpConnectionActivityIT {
 
     @Test
     @TestSecurity(user = EDGE, roles = ["ROLE_API"])
-    @OidcSecurity(claims = [Claim(key = "azp", value = "openbank-edge"), Claim(key = "preferred_username", value = EDGE)])
+    @OidcSecurity(
+        claims = [Claim(key = "azp", value = "openbank-edge"), Claim(key = "preferred_username", value = EDGE)],
+    )
     fun `the edge cannot record activity`() {
         val connection = seedConnection(party)
         ingest(record(party, connection = connection)).statusCode(403)
@@ -120,7 +122,9 @@ class McpConnectionActivityIT {
 
     @Test
     @TestSecurity(user = EDGE, roles = ["ROLE_OPERATOR"])
-    @OidcSecurity(claims = [Claim(key = "azp", value = "openbank-edge"), Claim(key = "preferred_username", value = EDGE)])
+    @OidcSecurity(
+        claims = [Claim(key = "azp", value = "openbank-edge"), Claim(key = "preferred_username", value = EDGE)],
+    )
     fun `activity is newest first, keyset paged, and minimal`() {
         val connection = seedConnection(party)
         val base = Instant.now().minus(10, ChronoUnit.MINUTES).truncatedTo(ChronoUnit.MICROS)
@@ -143,7 +147,9 @@ class McpConnectionActivityIT {
 
     @Test
     @TestSecurity(user = EDGE, roles = ["ROLE_OPERATOR"])
-    @OidcSecurity(claims = [Claim(key = "azp", value = "openbank-edge"), Claim(key = "preferred_username", value = EDGE)])
+    @OidcSecurity(
+        claims = [Claim(key = "azp", value = "openbank-edge"), Claim(key = "preferred_username", value = EDGE)],
+    )
     fun `another party's connection and an unknown one are the same 404, bad paging is 400`() {
         val connection = seedConnection(party)
         insertActivity(connection, "get_balance", Instant.now())
@@ -185,7 +191,9 @@ class McpConnectionActivityIT {
 
     @Test
     @TestSecurity(user = EDGE, roles = ["ROLE_OPERATOR"])
-    @OidcSecurity(claims = [Claim(key = "azp", value = "openbank-edge"), Claim(key = "preferred_username", value = EDGE)])
+    @OidcSecurity(
+        claims = [Claim(key = "azp", value = "openbank-edge"), Claim(key = "preferred_username", value = EDGE)],
+    )
     fun `the connection list carries the captured name and the last use`() {
         val ref = seedStaged(party)
         val receipt = runBlocking { store.activate(stage(ref, party), hex('e'), null) }
@@ -373,7 +381,10 @@ class McpConnectionActivityIT {
     private fun activityRows(connection: UUID): Int = jdbc().use { c ->
         c.prepareStatement("select count(*) from mcp_connection_activity where connection_id = ?").use { s ->
             s.setObject(1, connection)
-            s.executeQuery().use { r -> r.next(); r.getInt(1) }
+            s.executeQuery().use { r ->
+                r.next()
+                r.getInt(1)
+            }
         }
     }
 

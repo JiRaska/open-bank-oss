@@ -33,15 +33,14 @@ class ConnectionActivityRecorderTest {
         recorder?.stop()
     }
 
-    private fun recorder(capacity: Int, sink: (ConnectionActivityBatch) -> Unit) =
-        ConnectionActivityRecorder(
-            object : ConnectionActivityClient {
-                override fun record(idempotencyKey: String, request: ConnectionActivityBatch) = sink(request)
-            },
-            registry,
-            capacity,
-            flushIntervalMs = 3_600_000,
-        ).also { recorder = it }
+    private fun recorder(capacity: Int, sink: (ConnectionActivityBatch) -> Unit) = ConnectionActivityRecorder(
+        object : ConnectionActivityClient {
+            override fun record(idempotencyKey: String, request: ConnectionActivityBatch) = sink(request)
+        },
+        registry,
+        capacity,
+        flushIntervalMs = 3_600_000,
+    ).also { recorder = it }
 
     private fun activity() = ConnectionActivity(
         UUID.randomUUID(),
