@@ -39,7 +39,6 @@ triaging an incident that starts on `mcp`.
 
 - **Restart:** `kubectl rollout restart deploy/mcp-service -n platform` (rolling, zero-downtime at >1 replica).
 - **Scale:** `kubectl scale deploy/mcp-service -n platform --replicas=<n>` (or edit the GitOps manifest — GitOps is source of truth, a later ArgoCD sync reconciles manual changes).
-  The manifest runs 2 replicas with a PDB. Changing the count also means changing the four `MCP_RATE_LIMIT_*` env values with it: `McpRateLimiter` is per pod, and each pod is set to 1/N of the intended total.
 - **Config/secret change:** edit the GitOps manifest; ArgoCD syncs. Never `kubectl edit` in place.
 
 ## Common failure modes
