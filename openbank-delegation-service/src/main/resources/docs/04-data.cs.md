@@ -137,3 +137,22 @@ seskupuje pod `unlisted`. Metrika `openbank_delegation_mcp_connected_clients` po
 různé klientské aplikace v celé množině. Po úspěšném měření může Admin UI zobrazit
 nulu. Pokud měření `mcp-grant-projection` chybí nebo je zastaralé, obě hodnoty jsou
 nedostupné.
+
+## Hašovaně provázaný audit rozhodnutí o návrzích
+
+Každé rozhodnutí o návrhu platby zapíše ve stejné transakci jako změnu stavu a událost životního
+cyklu také hašovaně provázaný auditní záznam (ADR-0323, ADR-0401 D5). Týká se to schválení,
+zamítnutí a zaznamenaného provedení nebo selhání provedení. Rozhodnutí, které se vrátí zpět,
+nezanechá žádný záznam, a potvrzené rozhodnutí má záznam vždy.
+
+- **Řetězec.** Producent `delegation-service` vede jeden řetězec. Jeho hlava je v
+  `delegation_audit_chain_head` a přežije mazání odeslaných řádků. Záznamy čekají v
+  `delegation_audit_outbox`, seřazené podle `chain_seq`.
+- **Doručení.** Relay je posílá v pořadí řetězce do `openbank.agent.audit.events`, kde je
+  ukládá audit-service. Když Kafka není dostupná, čelní řádek čeká a zkouší se znovu s
+  prodlevou. Jeho stáří sleduje `openbank_outbox_oldest_age_seconds{service="delegation-audit"}`.
+- **Obsah.** Každý záznam obsahuje ID návrhu, haš instrukce (`payloadSha256`), ID MCP klienta,
+  ID oprávnění, revizi a stav. Nikdy neobsahuje příjemce, IBAN, částku ani zprávu, protože ty
+  už váže haš.
+- **Použití.** Pozici záznamu v řetězci (`producer`, `seq`, `hash`) podepisuje doklad o
+  schválení podle ADR-0401.

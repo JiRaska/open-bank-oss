@@ -66,6 +66,7 @@ class PaymentProposalApiIT {
             io.smallrye.reactive.messaging.memory.InMemoryConnector.switchOutgoingChannelsToInMemory(
                 "delegation-events-out",
                 "payment-proposal-events-out",
+                "delegation-audit-out",
             ) + mapOf("openbank.outbox.dispatch-enabled" to "false")
 
         override fun stop() = io.smallrye.reactive.messaging.memory.InMemoryConnector.clear()
@@ -373,6 +374,38 @@ class PaymentProposalApiIT {
         seedGrant()
         create().statusCode(403)
         hostedStatus(UUID.randomUUID(), UUID.randomUUID()).statusCode(403)
+    }
+
+    @Test
+    @TestSecurity(user = EDGE, roles = ["ROLE_OPERATOR"])
+    @OidcSecurity(
+        claims = [
+            Claim(
+                key = "sub",
+                value = SUB,
+            ), Claim(key = "azp", value = "openbank-edge"), Claim(key = "preferred_username", value = EDGE),
+        ],
+    )
+    fun `an approval commits exactly one hash-linked audit envelope that binds the instruction and nothing else`() {
+        val id = seedProposal()
+        val hash = hashOf(id)
+        val before = auditEnvelopes()
+        decide(id, "approve", hash, party).statusCode(200).body("status", equalTo("APPROVED"))
+        decide(id, "approve", hash, party).statusCode(200) // the idempotent retry writes no second record
+
+        val all = auditEnvelopes()
+        val mine = all.drop(before.size)
+        assertThat(mine).hasSize(1)
+        // The whole producer chain still verifies, so the new link extends it rather than forking it.
+        assertThat(com.openbank.libs.audit.AuditChain.verify(all).intact).isTrue()
+        val envelope = mine.single()
+        assertThat(envelope).containsEntry("producer", "delegation-service")
+            .containsEntry("operation", "payment-proposal.approved")
+            .containsEntry("resourceId", id.toString())
+        @Suppress("UNCHECKED_CAST")
+        assertThat(envelope["payload"] as Map<String, Any?>).containsEntry("payloadSha256", hash)
+        val raw = com.fasterxml.jackson.databind.ObjectMapper().writeValueAsString(envelope)
+        listOf(IBAN, "Elektrárna", "1250.50").forEach { assertThat(raw).doesNotContain(it) }
     }
 
     @Test
@@ -916,6 +949,19 @@ class PaymentProposalApiIT {
         c.createStatement().executeQuery("select status from delegation_payment_proposals where id = '$id'").use {
             it.next()
             it.getString(1)
+        }
+    }
+
+    /** The producer's chain in sequence order, decoded the way an offline verifier reads it. */
+    private fun auditEnvelopes(): List<Map<String, Any?>> = jdbc().use { c ->
+        c.createStatement().executeQuery("select payload from delegation_audit_outbox order by chain_seq").use { rs ->
+            val mapper = com.fasterxml.jackson.databind.ObjectMapper()
+            buildList {
+                while (rs.next()) {
+                    @Suppress("UNCHECKED_CAST")
+                    add(mapper.readValue(rs.getString(1), Map::class.java) as Map<String, Any?>)
+                }
+            }
         }
     }
 

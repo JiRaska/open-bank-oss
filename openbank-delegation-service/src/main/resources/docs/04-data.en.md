@@ -196,3 +196,22 @@ window and any linked connection must still be active.
 `openbank_delegation_mcp_connected_clients` counts distinct clients across the full set.
 Admin UI shows a measured zero after a successful count. An unavailable or stale
 `mcp-grant-projection` workflow leaves both figures unavailable.
+
+## Hash-linked audit of proposal decisions
+
+Every payment-proposal decision also writes a hash-linked audit record in the same transaction
+as the state change and its lifecycle event (ADR-0323, ADR-0401 D5). This covers approval,
+rejection and recorded execution or execution failure. A decision that rolls back leaves no
+record, and a committed decision always has one.
+
+- **Chain.** The producer `delegation-service` keeps one chain. Its head lives in
+  `delegation_audit_chain_head` and survives the purge of sent rows. Records wait in
+  `delegation_audit_outbox`, which is append-ordered by `chain_seq`.
+- **Delivery.** The relay sends records in chain order to `openbank.agent.audit.events`, where
+  audit-service stores them. While Kafka is unavailable the head row waits and retries with
+  backoff. `openbank_outbox_oldest_age_seconds{service="delegation-audit"}` tracks its age.
+- **Content.** Each record holds the proposal id, the instruction hash (`payloadSha256`), the
+  MCP client id, the grant id, the revision and the status. It never holds the payee, IBAN,
+  amount or reference, because the hash already binds them.
+- **Use.** A record's chain position (`producer`, `seq`, `hash`) is what an ADR-0401 approval
+  receipt signs.

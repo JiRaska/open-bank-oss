@@ -20,6 +20,8 @@ import com.openbank.delegation.domain.model.PaymentProposal
 import com.openbank.delegation.domain.model.PaymentProposalNotPermittedException
 import com.openbank.delegation.domain.model.PaymentProposalOperationType
 import com.openbank.delegation.domain.model.PaymentProposalStatus
+import com.openbank.delegation.infrastructure.audit.DelegationAuditChainWriter
+import com.openbank.delegation.infrastructure.audit.PaymentProposalAudit
 import com.openbank.delegation.infrastructure.persistence.entity.PaymentProposalEntity
 import com.openbank.libs.persistence.outbox.OutboxMessage
 import io.quarkus.hibernate.reactive.panache.Panache
@@ -41,6 +43,7 @@ class PaymentProposalRepositoryImpl(
     private val outboxRepository: DelegationOutboxRepository,
     private val objectMapper: ObjectMapper,
     private val funnel: PaymentProposalFunnel,
+    private val auditChain: DelegationAuditChainWriter,
 ) : PaymentProposalRepository {
 
     override suspend fun create(
@@ -273,7 +276,14 @@ class PaymentProposalRepositoryImpl(
                         IllegalStateException("payment proposal ${current.id} changed concurrently"),
                     )
                 } else {
+                    // The decision, its lifecycle event and its hash-linked audit record commit
+                    // together (ADR-0401 D5): no decision without a chain position, and no record
+                    // of a decision that rolled back.
                     outboxRepository.persistInTransaction(outbox(next, now))
+                        .flatMap {
+                            auditChain.append(session, PaymentProposalAudit.of(next, now), next.synthetic == true)
+                        }
+                        .replaceWithVoid()
                 }
             }
     }

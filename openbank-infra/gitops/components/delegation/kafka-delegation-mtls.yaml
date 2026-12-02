@@ -63,6 +63,12 @@ spec:
           name: openbank.delegation.payment-proposal-events
           patternType: literal
         operations: [Write, Describe]
+      # ADR-0323 / ADR-0401 D5: hash-linked audit envelopes to the shared audit topic (producer only).
+      - resource:
+          type: topic
+          name: openbank.agent.audit.events
+          patternType: literal
+        operations: [Write, Describe]
       # ADR-0249 D3 amendment (#16000): settle spend reservations from domestic payment outcomes.
       # Harmless while openbank.delegation.payment-outcome-consumer.enabled is false (no channel).
       - resource:
