@@ -27,7 +27,7 @@ info:
   # 1.49 -> 1.50 (#15732): additive domestic submission claim, receipt lookup and release claim.
   # 1.50 -> 1.51: independent read/proposal consent and explicit refresh inactivity policy.
   # The grant lifetime keeps its lifecycle enum; the approved profile is the additive consentProfile.
-  version: 1.51.0
+  version: 1.57.0
 servers:
   - url: http://localhost:8126
 tags:
