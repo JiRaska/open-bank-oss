@@ -7,7 +7,7 @@ package com.openbank.delegation.infrastructure.persistence.entity
 import com.openbank.delegation.domain.model.FraudVerdictMode
 import com.openbank.delegation.domain.model.ProposalFraudEvidence
 
-/** Flat column form of [ProposalFraudEvidence] (V52), shared by the entity, the UPDATE and the event. */
+/** Flat column form of [ProposalFraudEvidence] (V56), shared by the entity, the UPDATE and the event. */
 data class ProposalFraudEvidenceColumns(
     val status: String?,
     val mode: String?,

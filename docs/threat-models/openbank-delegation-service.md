@@ -291,13 +291,19 @@ markers. Entries recorded before this section adopted fragments follow the block
   never blocks on any verdict; `ENFORCE` is refused at boot until CHALLENGE friction, the REVIEW hold
   and a fail-closed unavailable decision exist. **Repudiation:** the evidence (status, mode, verdict,
   model version, bounded reason codes or unavailable cause) is written once, with the APPROVED
-  transition, on the proposal row (V52, CHECK-constrained shape) and on `PaymentProposalApproved`
+  transition, on the proposal row (V56, CHECK-constrained shape) and on `PaymentProposalApproved`
   (additive optional fields). **Elevation / tampering:** anomaly auto-pause
-  (`openbank.delegation.mcp-anomaly-pause.enabled`, default false) reuses the existing SUSPENDED state
-  through the ordinary suspend use case (reason `mcp-anomaly-auto-pause:<PATTERNS>`, outbox
-  `DelegationSuspended`); off, it only counts `would_pause`. It can only reduce access. Customer
-  self-resume with SCA is not built, so the flag must stay off until it is. Rollback: revert; V52
-  columns are nullable and unread by older code.
+  (`openbank.delegation.mcp-anomaly-pause.enabled`, default false) sets the connection's ACTIVE
+  MCP grants to SUSPENDED with reason `mcp-anomaly-auto-pause:<PATTERNS>` in native SQL (the PARTY
+  suspend path refuses MCP grants by design); off, it only counts `would_pause`. It can only reduce
+  access. **Spoofing / elevation on resume:** new edge-only action
+  `delegation.mcp-connect.customer.resume` (rego refuses every other machine). Resume needs an
+  `MCP_CLIENT_RESUME` SCA challenge of this party, dynamic-linked by sca-service to
+  `mcp-resume:<connection>` and a hash over each paused grant's id, lifecycle revision and reason,
+  then a compare-and-set on those revisions — so an approval cannot release another connection, a
+  later re-pause, or any operator/kill-switch suspension (other reasons never match). No MCP
+  lifecycle event yet (#17995 brings the topic). The flag stays off until resume and customer
+  notification are live. Rollback: revert; V56 columns are nullable and unread by older code.
 
 <!-- changelog-fragments:end -->
 

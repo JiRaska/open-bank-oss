@@ -360,7 +360,7 @@ class PaymentProposalRepositoryImpl(
              where id = :id and revision = :expectedRevision
         """
 
-        /** ADR-0384 D5: the approval transition also records its fraud evidence, once (V52). */
+        /** ADR-0384 D5: the approval transition also records its fraud evidence, once (V56). */
         const val UPDATE_WITH_FRAUD_SQL = """
             update delegation_payment_proposals
                set status = :status, revision = :revision, decided_at = :decidedAt, executed_payment_id = :paymentId,

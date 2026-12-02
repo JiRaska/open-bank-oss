@@ -432,7 +432,11 @@ test_mcp_connect_customer_actions_require_verified_edge if {
         "service_account": true,
         "roles": ["ROLE_API"],
     }
-    every action in {"delegation.mcp-connect.customer.read", "delegation.mcp-connect.customer.select"} {
+    every action in {
+        "delegation.mcp-connect.customer.read",
+        "delegation.mcp-connect.customer.select",
+        "delegation.mcp-connect.customer.resume",
+    } {
         "mcp-connect-customer-edge" in allowed_reasons with input as {"action": action, "principal": edge}
         prohibited with input as {"action": action, "principal": object.remove(edge, {"service_account"})}
     }
@@ -481,5 +485,16 @@ test_native_handoff_roles_are_issuer_and_edge_scoped if {
         prohibited with input as {"action": operation, "principal": issuer}
         prohibited with input as {"action": operation, "principal": object.remove(edge, {"service_account"})}
         prohibited with input as {"action": operation, "principal": object.union(edge, {"roles": ["ROLE_API"]})}
+    }
+}
+
+# The customer resume of an anomaly auto-pause is the edge's only: the shared backend client and
+# the MCP issuer are both refused, so no machine can lift a pause on a customer's behalf.
+test_mcp_connect_customer_resume_refuses_other_machines if {
+    every principal in [
+        {"id": "service-account-openbank-services", "type": "HUMAN", "service_account": true, "roles": ["ROLE_OPERATOR"]},
+        {"id": "service-account-openbank-keycloak-mcp", "type": "HUMAN", "service_account": true, "roles": ["ROLE_API"]},
+    ] {
+        prohibited with input as {"action": "delegation.mcp-connect.customer.resume", "principal": principal}
     }
 }

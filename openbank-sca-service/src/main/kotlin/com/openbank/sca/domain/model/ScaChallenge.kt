@@ -71,6 +71,14 @@ enum class ScaPurpose {
      * the authorization server's scoped consumer may spend it, and consent-service never accepts
      * it as PSD2 consent evidence. A device enrolled less than 72 h ago cannot approve it. */
     MCP_CLIENT_CONNECT,
+
+    /** The customer resuming an MCP client connection the bank auto-paused on an anomaly
+     * (ADR-0384 D5 follow-up). Dynamic-linked to the paused grant
+     * ([DynamicLinkingData.approvalRequestId], `mcp-resume:<grant id>`) and to the SHA-256 of the
+     * grant id plus the pause reason ([DynamicLinkingData.payloadSha256]), so an approval to resume
+     * one pause can never release another grant, or the same grant paused again for a new reason.
+     * Its own purpose so no other ceremony's challenge is spendable as a resume. */
+    MCP_CLIENT_RESUME,
 }
 
 enum class ScaStatus {

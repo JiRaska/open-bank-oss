@@ -426,3 +426,7 @@ Edge validates the returned duration and expiry and retains its 72-hour default 
 policy is available. The synthetic per-party policy has precedence. The new site switches
 default off independently of the original synthetic setting. Disable the Edge site switch to
 revert immediately after its pods restart, then disable Party and Admin UI.
+
+## 2026-12-02 — Customer resume of an auto-paused assistant connection (ADR-0384 D5 follow-up, #16605)
+
+**Elevation.** Two routes under the existing first-party app-session boundary (`customer.mcp-native-connect.connections.read` and new `.resume`, both refused by rego for any non-app token or acting-for session): read the resume context, and resume with an `MCP_CLIENT_RESUME` challenge id. The edge passes only the authenticated party and the challenge id; delegation-service and sca-service enforce ownership, the auto-pause-only rule and dynamic linking. Idempotency-Key is the connection id, as for revoke. Rollback: revert.

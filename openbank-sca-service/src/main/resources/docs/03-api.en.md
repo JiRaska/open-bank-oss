@@ -102,3 +102,11 @@ Delegation can retrieve the receipt for an already consumed customer MCP connect
 challenge over the private authenticated SCA endpoint. The receipt binds the customer,
 purpose, approval request and context digest to the consumed challenge. The lookup
 does not create or consume a challenge.
+
+### MCP_CLIENT_RESUME
+
+A customer resuming an MCP connection the bank auto-paused raises a challenge with purpose
+`MCP_CLIENT_RESUME`. Initiate requires `dynamicLinkingData.approvalRequestId` of the form
+`mcp-resume:<connection uuid>` and a 64-hex `payloadSha256`, and refuses payment, document or card
+fields. The `mcp-resume:` prefix is refused on every other purpose. delegation-service spends it
+stating the same two values; a mismatch is a dynamic-linking failure and does not burn it.

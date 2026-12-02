@@ -230,6 +230,7 @@ class PaymentProposalService(
                 .toSet().size
             anomalyPause.evaluate(
                 grant.id,
+                grant.mcpConnectionId,
                 grant.granteeType,
                 grant.status,
                 McpAnomalySignals(

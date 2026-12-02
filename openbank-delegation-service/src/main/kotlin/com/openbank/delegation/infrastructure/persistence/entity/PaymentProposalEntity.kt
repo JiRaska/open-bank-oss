@@ -88,7 +88,7 @@ class PaymentProposalEntity : PanacheEntityBase() {
     @Column(name = "executed_payment_id")
     var executedPaymentId: UUID? = null
 
-    // ADR-0384 D5 (V52): approval-time fraud evidence. Status ASSESSED or VERDICT_UNAVAILABLE.
+    // ADR-0384 D5 (V56): approval-time fraud evidence. Status ASSESSED or VERDICT_UNAVAILABLE.
     @Column(name = "fraud_evidence_status", length = 32)
     var fraudEvidenceStatus: String? = null
 

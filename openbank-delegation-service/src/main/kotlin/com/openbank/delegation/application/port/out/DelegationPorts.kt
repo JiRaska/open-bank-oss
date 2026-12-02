@@ -160,6 +160,9 @@ interface ScaChallengeClient {
         challengeId: UUID,
         expectedPartyId: UUID,
         reference: String? = null,
+        /** Dynamic linking for purposes that sign a request id + payload hash (MCP_CLIENT_RESUME). */
+        approvalRequestId: String? = null,
+        payloadSha256: String? = null,
     ): ScaChallengeSnapshot
 }
 

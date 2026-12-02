@@ -7,7 +7,7 @@ a shadow verdict before taking the row lock. `ProposalFraudGate` bounds the call
 (`openbank.delegation.payment-proposals.fraud.timeout`, default `PT0.8S`, at most 2 s) and turns
 every failure into `VERDICT_UNAVAILABLE` with a cause (`TIMEOUT`, `ERROR`, `MALFORMED_RESPONSE`).
 
-The evidence is stored with the APPROVED transition (columns `fraud_*`, V52) and carried on
+The evidence is stored with the APPROVED transition (columns `fraud_*`, V56) and carried on
 `PaymentProposalApproved`. Metric: `openbank_delegation_proposal_fraud_evidence_total{mode,outcome}`.
 
 Mode: `openbank.delegation.payment-proposals.fraud.mode`, default `SHADOW`. In shadow, approval
@@ -27,9 +27,23 @@ or approved, `McpAnomalyPauseService` checks high-confidence patterns:
 | `READ_SCRAPING` | reserved for mcp-service per-call events (no producer yet) |
 
 - Flag off: nothing changes; `openbank_delegation_mcp_anomaly_pause_total{decision="would_pause",pattern}` counts.
-- Flag on: the grant is SUSPENDED through the ordinary suspend path with reason
-  `mcp-anomaly-auto-pause:<PATTERNS>`, which refuses reads and proposals, rejects pending proposals
-  and emits `DelegationSuspended`.
+- Flag on: every ACTIVE grant of the connection is SUSPENDED (`McpGrantPauseStore`) with reason
+  `mcp-anomaly-auto-pause:<PATTERNS>`; pending proposals are rejected in the same transaction.
+  SUSPENDED refuses reads and proposals. The ordinary suspend path is not used: it refuses
+  MCP_CLIENT grants (ADR-0383 D3 dormancy), and the PARTY lifecycle topic must not carry them.
+  The MCP lifecycle events (`McpClient*` on `openbank.delegation.mcp-client-events`) arrive with
+  #17995; until then no event is emitted for a pause or resume.
 
-Customer self-resume with SCA is not built yet. Keep the flag off until it is, so a false positive
-costs one SCA tap and not a call to the bank.
+## Customer resume with SCA
+
+1. The app reads `GET /mcp/connections/{id}/resume-context` (edge) for `approvalRequestId`
+   (`mcp-resume:<connection id>`) and `payloadSha256` (over each paused grant's id, lifecycle
+   revision and reason).
+2. The app raises an SCA challenge with purpose `MCP_CLIENT_RESUME` carrying those values; the
+   device signs them.
+3. `POST /mcp/connections/{id}/resume` with the challenge id. delegation-service checks party and
+   purpose, sca-service spends the challenge only if the signed values match, and the grants are
+   reinstated by compare-and-set on the exact revisions signed (a re-pause in between is a 409).
+
+Only `mcp-anomaly-auto-pause:` suspensions are offered; an operator or kill-switch suspension
+reads as 404. The flag stays off until this resume and the customer notification are both live.

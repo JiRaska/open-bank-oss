@@ -3422,6 +3422,54 @@ class CustomerEdgeResource(
         }
     }
 
+    /**
+     * What the app must have the device sign (purpose MCP_CLIENT_RESUME) to resume a connection the
+     * bank auto-paused on an anomaly. 404 for anything that is not this customer's auto-paused
+     * connection; an operator or kill-switch suspension is never offered.
+     */
+    @GET
+    @Path("/mcp/connections/{connectionId}/resume-context")
+    @Authorize(action = "customer.mcp-native-connect.connections.read")
+    @Blocking
+    fun mcpConnectionResumeContext(@PathParam("connectionId") connectionId: UUID): Response =
+        withMcpConnectCustomer(allowNative = true) { party ->
+            val response = upstream.get("${mcpConnectionsUrl()}/$connectionId/resume-context", party.toString())
+            when (response.status) {
+                Response.Status.OK.statusCode -> Response.ok(response.readEntity(String::class.java)).build()
+                Response.Status.NOT_FOUND.statusCode -> notFound("No paused MCP connection to resume")
+                Response.Status.FORBIDDEN.statusCode -> forbidden("MCP connection resume is not permitted")
+                else -> mcpConnectUnavailable()
+            }
+        }
+
+    /** Resume an auto-paused connection with the customer's approved MCP_CLIENT_RESUME challenge. */
+    @POST
+    @Path("/mcp/connections/{connectionId}/resume")
+    @Consumes(MediaType.APPLICATION_JSON)
+    @Authorize(action = "customer.mcp-native-connect.connections.resume")
+    @Blocking
+    fun resumeMcpConnection(@PathParam("connectionId") connectionId: UUID, request: McpResumeRequest?): Response {
+        val challengeId = request?.scaChallengeId ?: return badRequest("scaChallengeId is required")
+        val resumeUrl = "${mcpConnectionsUrl()}/$connectionId/resume"
+        return withMcpConnectCustomer(allowNative = true) { party ->
+            val response = upstream.post(
+                resumeUrl,
+                party.toString(),
+                objectMapper.writeValueAsString(McpResumeRequest(challengeId)),
+                idempotencyKey = connectionId.toString(),
+            )
+            when (response.status) {
+                Response.Status.NO_CONTENT.statusCode -> Response.noContent().build()
+                Response.Status.BAD_REQUEST.statusCode -> badRequest("The approval does not match this resume")
+                Response.Status.FORBIDDEN.statusCode -> forbidden("MCP connection resume is not permitted")
+                Response.Status.NOT_FOUND.statusCode -> notFound("No paused MCP connection to resume")
+                else -> mcpConnectUnavailable()
+            }
+        }
+    }
+
+    data class McpResumeRequest(val scaChallengeId: UUID? = null)
+
     private fun mcpConnectionsUrl(): String =
         "$delegationServiceUrl/api/v1/delegations/mcp-connect/customer/connections"
 

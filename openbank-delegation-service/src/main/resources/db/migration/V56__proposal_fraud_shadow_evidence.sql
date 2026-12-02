@@ -1,7 +1,7 @@
 -- ADR-0384 D5: fraud evidence recorded when the customer approves an MCP payment proposal.
 -- SHADOW only: these columns are evidence on the approval record and never decide anything.
 -- All nullable: legacy rows and non-approved rows carry none. No payee data and no score here.
--- (V51 is claimed by an open PR for statutory delegation operations; V52 avoids the collision.)
+-- (V51-V55 are claimed by open PRs from parallel streams; V56 is this one.)
 -- Rollback: the columns are additive and unread by any older binary; drop them only after the
 -- code that writes them is reverted (ALTER TABLE ... DROP COLUMN fraud_evidence_status, ...).
 ALTER TABLE delegation_payment_proposals

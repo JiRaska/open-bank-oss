@@ -279,3 +279,10 @@ The native approval path checks both accounts against the signed-in customer and
 The edge forwards the active profile as the grantee and the authenticated
 human as the accepting actor. For an organization, delegation-service verifies
 the human's sole mandate before consuming their acceptance challenge.
+
+### Resuming a paused assistant connection
+
+`GET /mcp/connections/{connectionId}/resume-context` and `POST /mcp/connections/{connectionId}/resume`
+let the customer, in their own app session, resume a connection the bank paused automatically on
+an unusual-activity pattern. The app signs an `MCP_CLIENT_RESUME` SCA challenge bound to the values
+the context returns. A pause by bank staff is never offered (404).

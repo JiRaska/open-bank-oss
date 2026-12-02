@@ -4,8 +4,7 @@
 
 package com.openbank.delegation.application.usecase
 
-import com.openbank.delegation.application.port.`in`.RevokeDelegationUseCase
-import com.openbank.delegation.application.port.`in`.SuspendDelegationCommand
+import com.openbank.delegation.application.port.out.McpGrantPausePort
 import com.openbank.delegation.domain.model.DelegationGranteeType
 import com.openbank.delegation.domain.model.DelegationStatus
 import com.openbank.delegation.domain.model.McpAnomalyPattern
@@ -29,30 +28,31 @@ enum class McpPauseOutcome { NONE, WOULD_PAUSE, PAUSED, NOT_APPLICABLE }
  * DEFAULT OFF:
  *  - OFF: a firing pattern is recorded as `would_pause` (metric + log, no party id) and nothing
  *    changes — the shadow baseline for the flag.
- *  - ON: the grant is SUSPENDED through the ordinary [RevokeDelegationUseCase.suspend] with reason
- *    `mcp-anomaly-auto-pause:<PATTERNS>`. No new state: SUSPENDED already refuses reads and
- *    proposals (`isActiveOn`), rejects pending proposals, and emits `DelegationSuspended` (with
- *    `granteeType = MCP_CLIENT` and the reason) on the outbox — the lifecycle event stream G and
- *    notifications consume.
+ *  - ON: every ACTIVE grant of the connection is SUSPENDED ([McpGrantPausePort]) with reason
+ *    `mcp-anomaly-auto-pause:<PATTERNS>`, and their pending proposals are rejected. No new state:
+ *    SUSPENDED already refuses reads and proposals (`isActiveOn`). The customer resumes it with one
+ *    SCA approval ([McpGrantResumeService]). No PARTY lifecycle event is written for an MCP grant
+ *    (ADR-0383 D3 dormancy); the MCP lifecycle topic arrives with #17995.
  *
  * Never throws into its caller: a pause failure is logged and counted, the approval is untouched.
  */
 @ApplicationScoped
 class McpAnomalyPauseService(
-    private val lifecycle: RevokeDelegationUseCase,
+    private val pauses: McpGrantPausePort,
     private val registry: MeterRegistry?,
     private val enabled: Boolean,
 ) {
     @Inject
     constructor(
-        lifecycle: RevokeDelegationUseCase,
+        pauses: McpGrantPausePort,
         registry: Instance<MeterRegistry>,
         @ConfigProperty(name = "openbank.delegation.mcp-anomaly-pause.enabled", defaultValue = "false")
         enabled: Boolean,
-    ) : this(lifecycle, if (registry.isResolvable) registry.get() else null, enabled)
+    ) : this(pauses, if (registry.isResolvable) registry.get() else null, enabled)
 
     suspend fun evaluate(
         grantId: UUID,
+        connectionId: UUID?,
         granteeType: DelegationGranteeType,
         status: DelegationStatus,
         signals: McpAnomalySignals,
@@ -68,9 +68,9 @@ class McpAnomalyPauseService(
             return McpPauseOutcome.WOULD_PAUSE
         }
         return try {
-            lifecycle.suspend(SuspendDelegationCommand(grantId, McpAnomalyPausePolicy.reasonFor(patterns)))
-            record("paused", patterns)
-            McpPauseOutcome.PAUSED
+            val paused = pauses.pause(grantId, connectionId, McpAnomalyPausePolicy.reasonFor(patterns))
+            record(if (paused > 0) "paused" else "pause_noop", patterns)
+            if (paused > 0) McpPauseOutcome.PAUSED else McpPauseOutcome.NONE
         } catch (e: CancellationException) {
             throw e
         } catch (@Suppress("TooGenericExceptionCaught") e: Exception) {

@@ -25,6 +25,8 @@ import com.openbank.delegation.application.usecase.DelegationRecertificationConf
 import com.openbank.delegation.application.usecase.DelegationResourceOwnershipException
 import com.openbank.delegation.application.usecase.DelegationRolePresetNotFound
 import com.openbank.delegation.application.usecase.DelegationScaException
+import com.openbank.delegation.application.usecase.McpResumeConflictException
+import com.openbank.delegation.application.usecase.McpResumeNotAvailableException
 import com.openbank.delegation.application.usecase.DelegationUnsupportedConstraintException
 import com.openbank.delegation.application.usecase.SpendReservationIdempotencyConflictException
 import com.openbank.delegation.application.usecase.SpendReservationNotFoundException
@@ -152,6 +154,18 @@ class DelegationNotGranteeExceptionMapper : ExceptionMapper<DelegationNotGrantee
 class DelegationNotGrantorExceptionMapper : ExceptionMapper<DelegationNotGrantorException> {
     override fun toResponse(exception: DelegationNotGrantorException): Response =
         Response.status(Response.Status.FORBIDDEN).entity(errorBody(403, exception.message)).build()
+}
+
+@Provider
+class McpResumeNotAvailableExceptionMapper : ExceptionMapper<McpResumeNotAvailableException> {
+    override fun toResponse(exception: McpResumeNotAvailableException): Response =
+        Response.status(Response.Status.NOT_FOUND).entity(errorBody(404, "no paused MCP connection to resume")).build()
+}
+
+@Provider
+class McpResumeConflictExceptionMapper : ExceptionMapper<McpResumeConflictException> {
+    override fun toResponse(exception: McpResumeConflictException): Response =
+        Response.status(Response.Status.CONFLICT).entity(errorBody(409, "the connection changed; start the resume again")).build()
 }
 
 @Provider
