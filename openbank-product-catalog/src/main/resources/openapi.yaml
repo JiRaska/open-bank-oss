@@ -929,9 +929,10 @@ paths:
       summary: Dry-run passport admission without issuing or consuming a permit
       description: >-
         Pure read. Evaluates the same predicates as the authoritative admission functions over the
-        current grants, offering market, product revision and (when partyId is supplied) subject
-        evidence. Writes no permit, refusal, outbox or audit row. An exact-operation replay and a
-        retained commitment refusal are keyed by operation id and are not simulated.
+        current grants, offering market and product revision. It takes no party and never reads
+        per-party subject (KYC) evidence; that check is always NOT_EVALUATED. Writes no permit,
+        refusal, outbox or audit row. An exact-operation replay and a retained commitment refusal
+        are keyed by operation id and are not simulated.
       requestBody:
         required: true
         content:
@@ -1251,8 +1252,13 @@ components:
       enum: [FOS, BRANCH]
     PassportGrant:
       type: object
+      description: >-
+        Decision evidence (evidenceRef, proposedBy, approvedBy, approvalReason, revokedBy, revokeReason)
+        is included only for a strongly authenticated Admin UI staff member holding catalogue PUBLISH or
+        an approval authority; for every other reader those members are null and
+        decisionEvidenceIncluded is false.
       required: [grantId, state, stateEvaluatedAt, bankId, establishmentId, hostCountry, mode, offeringId,
-        channel, customerSegment, packSetDigest, evidenceRef, proposedBy, effectiveFrom, effectiveUntil]
+        channel, customerSegment, packSetDigest, effectiveFrom, effectiveUntil, decisionEvidenceIncluded]
       properties:
         grantId: { type: string, format: uuid }
         state: { $ref: '#/components/schemas/PassportGrantState' }
@@ -1265,8 +1271,9 @@ components:
         channel: { type: string }
         customerSegment: { type: string }
         packSetDigest: { type: string, pattern: '^[a-f0-9]{64}$' }
-        evidenceRef: { type: string }
-        proposedBy: { type: string, format: uuid }
+        decisionEvidenceIncluded: { type: boolean }
+        evidenceRef: { type: [string, 'null'] }
+        proposedBy: { type: [string, 'null'], format: uuid }
         approvedBy: { type: [string, 'null'], format: uuid }
         approvedAt: { type: [string, 'null'], format: date-time }
         approvalReason: { type: [string, 'null'] }
@@ -1295,10 +1302,6 @@ components:
         customerSegment: { type: string, minLength: 1, maxLength: 240 }
         packSetDigest: { type: string, pattern: '^[a-f0-9]{64}$' }
         operation: { type: string, enum: [OPEN, ACTIVATE, SIGN, DISBURSE], default: OPEN }
-        partyId:
-          type: string
-          format: uuid
-          description: Without it subject evidence is NOT_EVALUATED and the best decision is ADMIT_IF_SUBJECT_EVIDENCE.
         evaluationTime: { type: string, format: date-time, description: Defaults to the server clock }
     PassportAdmissionRefusalReason:
       type: string
@@ -1314,14 +1317,18 @@ components:
         - HOST_COUNTRY_NOT_IN_OFFERING_MARKET
         - REVISION_NOT_PUBLISHED
         - REVISION_NOT_EFFECTIVE
-        - SUBJECT_EVIDENCE_MISSING
         - BRANCH_ACCOUNT_NOT_LAUNCHED
     PassportAdmissionSimulation:
       type: object
       required: [wouldAdmit, decision, matchingGrantIds, evaluationTime, candidates]
       properties:
-        wouldAdmit: { type: boolean }
-        decision: { type: string, enum: [ADMIT, ADMIT_IF_SUBJECT_EVIDENCE, REFUSE] }
+        wouldAdmit: { type: boolean, description: True exactly when decision is ADMIT_IF_SUBJECT_EVIDENCE }
+        decision:
+          type: string
+          enum: [ADMIT_IF_SUBJECT_EVIDENCE, REFUSE]
+          description: >-
+            The dry run never reads per-party subject evidence, so its best answer is conditional: real
+            admission additionally requires live verified subject evidence for the party.
         matchingGrantIds: { type: array, items: { type: string, format: uuid } }
         reasonCode:
           oneOf:

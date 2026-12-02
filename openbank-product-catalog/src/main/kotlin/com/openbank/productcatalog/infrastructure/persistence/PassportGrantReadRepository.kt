@@ -30,7 +30,8 @@ data class PassportGrantFilter(
 
 /**
  * Read-only access to passport grants. Every statement here is a plain SELECT: no permit-issuing
- * function, no lock, no insert. The simulator and the grant list both go through this class only.
+ * function, no lock, no insert. It never reads `passport_grant_subject_evidence`: per-party KYC
+ * evidence is not catalogue-reader data. The simulator and the grant list both go through this class only.
  */
 @ApplicationScoped
 class PassportGrantReadRepository(private val pool: Pool) {
@@ -64,12 +65,11 @@ class PassportGrantReadRepository(private val pool: Pool) {
     }
 
     /** Every grant on the offering plus the facts admission reads for it. Scope filtering is the domain's. */
-    suspend fun candidates(offeringId: UUID, partyId: UUID?): List<CandidateFacts> =
-        pool.preparedQuery(CANDIDATES).execute(Tuple.of(offeringId, partyId)).awaitSuspending().map { row ->
+    suspend fun candidates(offeringId: UUID): List<CandidateFacts> =
+        pool.preparedQuery(CANDIDATES).execute(Tuple.of(offeringId)).awaitSuspending().map { row ->
             CandidateFacts(
                 grant = row.toGrant(),
                 offeringMarketCountries = row.getArrayOfStrings("market_countries")?.toSet().orEmpty(),
-                subjectEvidenceValidUntil = row.getOffsetDateTime("evidence_valid_until")?.toInstant(),
             )
         }
 
@@ -115,9 +115,7 @@ class PassportGrantReadRepository(private val pool: Pool) {
             SELECT g.*,
                 ARRAY(SELECT jsonb_array_elements_text(
                     CASE WHEN jsonb_typeof(o.market -> 'countries') = 'array' THEN o.market -> 'countries'
-                         ELSE '[]'::JSONB END)) AS market_countries,
-                (SELECT max(e.valid_until) FROM passport_grant_subject_evidence e
-                    WHERE e.grant_id = g.id AND e.party_id = $2::UUID) AS evidence_valid_until
+                         ELSE '[]'::JSONB END)) AS market_countries
             FROM passport_grants g JOIN catalog_offerings o ON o.id = g.offering_id
             WHERE g.offering_id = $1
         """.trimIndent()

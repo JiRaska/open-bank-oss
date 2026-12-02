@@ -9,13 +9,17 @@ import io.quarkus.test.common.QuarkusTestResource
 import io.quarkus.test.common.ResourceArg
 import io.quarkus.test.junit.QuarkusTest
 import io.quarkus.test.security.TestSecurity
+import io.quarkus.test.security.oidc.Claim
+import io.quarkus.test.security.oidc.OidcSecurity
 import io.restassured.RestAssured.given
 import io.restassured.path.json.JsonPath
 import jakarta.inject.Inject
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Test
 import java.sql.Connection
+import java.time.OffsetDateTime
 import java.util.UUID
 import javax.sql.DataSource
 
@@ -43,12 +47,11 @@ class PassportGrantReadSimulateContractTest {
     fun `simulation and real admission agree on every fixture`() {
         val fixtures = listOf(
             "admits" to Fixture(),
+            "admits without evidence row" to Fixture(evidenceHours = null),
             "unapproved" to Fixture(approved = false),
             "revoked" to Fixture(revoked = true),
             "not yet effective" to Fixture(grantFromHours = 2, grantUntilHours = 48),
             "expired" to Fixture(grantFromHours = -48, grantUntilHours = -1),
-            "no evidence" to Fixture(evidenceHours = null),
-            "evidence expired" to Fixture(evidenceHours = -1),
             "market lacks host" to Fixture(marketCountry = "AT"),
             "revision draft" to Fixture(revisionState = "DRAFT"),
             "revision not yet effective" to Fixture(revisionFromHours = 2),
@@ -61,11 +64,12 @@ class PassportGrantReadSimulateContractTest {
             "loan revoked" to Fixture(operation = "SIGN", revoked = true),
             "loan wrong country" to Fixture(operation = "SIGN", askCountry = "AT"),
             "loan wrong channel" to Fixture(operation = "SIGN", askChannel = "BRANCH_DESK"),
-            "loan no evidence" to Fixture(operation = "DISBURSE", evidenceHours = null),
         )
         val outcomes = (fixtures + loanFixtures).map { (name, fixture) ->
             val seeded = seed(fixture)
-            val real = realAdmission(seeded)
+            // The dry run never reads subject evidence, so it predicts admission FOR a party holding live
+            // evidence. Give the real path exactly that party; the fixture's own evidence row is irrelevant.
+            val real = realAdmission(seeded.withLiveEvidence())
             val simulated = simulate(seeded.simulationBody()).then().statusCode(200).extract().jsonPath()
             assertEquals(real, simulated.getBoolean("wouldAdmit"), "parity broken for fixture '$name'")
             name to real
@@ -81,7 +85,6 @@ class PassportGrantReadSimulateContractTest {
             Fixture(approved = false) to "GRANT_NOT_APPROVED",
             Fixture(revoked = true) to "GRANT_REVOKED",
             Fixture(grantFromHours = -48, grantUntilHours = -1) to "GRANT_EXPIRED",
-            Fixture(evidenceHours = null) to "SUBJECT_EVIDENCE_MISSING",
             Fixture(marketCountry = "AT") to "HOST_COUNTRY_NOT_IN_OFFERING_MARKET",
             Fixture(revisionState = "DRAFT") to "REVISION_NOT_PUBLISHED",
             Fixture(askCountry = "AT") to "NO_MATCHING_GRANT",
@@ -97,12 +100,27 @@ class PassportGrantReadSimulateContractTest {
 
     @Test
     @TestSecurity(user = "synthetic-viewer", roles = ["ROLE_VIEWER"])
-    fun `without a party the best answer is conditional, never an unconditional admit`() {
-        val seeded = seed(Fixture())
-        val json = simulate(seeded.simulationBody() - "partyId").then().statusCode(200).extract().jsonPath()
+    fun `the dry run is not a subject-evidence oracle`() {
+        val seeded = seed(Fixture(evidenceHours = 1))
+        val body = seeded.simulationBody() + ("evaluationTime" to OffsetDateTime.now().plusMinutes(5).toString())
+        val withEvidence = simulate(body).then().statusCode(200).extract().asString()
+        // A real admission for that party, with its evidence, would admit; without it, would refuse.
+        assertEquals(true, realAdmission(seeded))
+        dataSource.connection.use { db ->
+            db.prepareStatement("DELETE FROM passport_grant_subject_evidence WHERE grant_id = ?").use {
+                it.setObject(1, seeded.grant)
+                assertEquals(1, it.executeUpdate())
+            }
+        }
+        assertEquals(false, realAdmission(seeded))
+        val withoutEvidence = simulate(body).then().statusCode(200).extract().asString()
+        assertEquals(withEvidence, withoutEvidence, "the dry run must not reveal whether evidence exists")
+        val json = JsonPath(withoutEvidence)
         assertEquals("ADMIT_IF_SUBJECT_EVIDENCE", json.getString("decision"))
-        assertEquals(false, json.getBoolean("wouldAdmit"))
-        assertEquals(listOf(seeded.grant.toString()), json.getList<String>("matchingGrantIds"))
+        assertEquals(
+            "NOT_EVALUATED",
+            json.getString("candidates[0].checks.find { it.check == 'SUBJECT_EVIDENCE_VALID' }.outcome"),
+        )
     }
 
     @Test
@@ -130,12 +148,106 @@ class PassportGrantReadSimulateContractTest {
                     .extract().jsonPath()
                 assertEquals(state, json.getString("state"))
                 assertEquals(HASH, json.getString("packSetDigest"))
-                assertEquals("synthetic-proof", json.getString("evidenceRef"))
             }
-        val json = given().get("/api/v2/passport-grants/${revoked.grant}").then().extract().jsonPath()
-        assertEquals("synthetic approval", json.getString("approvalReason"))
-        assertEquals("synthetic revoke", json.getString("revokeReason"))
-        assertNull(given().get("/api/v2/passport-grants/${proposed.grant}").jsonPath().getString("approvedBy"))
+        assertRedacted(revoked.grant)
+    }
+
+    @Test
+    @TestSecurity(user = "synthetic-reader", roles = ["CATALOG_SCOPE_READ"])
+    @OidcSecurity(
+        claims = [
+            Claim(key = "azp", value = "openbank-admin-ui"),
+            Claim(key = "scope", value = "catalog:read"),
+        ],
+    )
+    fun `a catalogue reader receives no decision evidence`() = assertRedacted(seed(Fixture(revoked = true)).grant)
+
+    @Test
+    @TestSecurity(user = "synthetic-publisher", roles = ["CATALOG_SCOPE_PUBLISH"])
+    @OidcSecurity(
+        claims = [
+            Claim(key = "azp", value = "openbank-admin-ui"),
+            Claim(key = "preferred_username", value = "synthetic-publisher"),
+            Claim(key = "person_id", value = "synthetic-person-1"),
+            Claim(key = "scope", value = "catalog:read catalog:publish"),
+            Claim(key = "sub", value = "synthetic-publisher-subject"),
+        ],
+    )
+    fun `a publisher without strong authentication receives no decision evidence`() =
+        assertRedacted(seed(Fixture(revoked = true)).grant)
+
+    @Test
+    @TestSecurity(user = "synthetic-publisher", roles = ["CATALOG_SCOPE_PUBLISH", "ROLE_API"])
+    @OidcSecurity(
+        claims = [
+            Claim(key = "azp", value = "openbank-admin-ui"),
+            Claim(key = "preferred_username", value = "synthetic-publisher"),
+            Claim(key = "person_id", value = "synthetic-person-1"),
+            Claim(key = "scope", value = "catalog:read catalog:publish"),
+            Claim(key = "amr", value = "mfa"),
+            Claim(key = "sub", value = "synthetic-publisher-subject"),
+        ],
+    )
+    fun `a machine token with publish scope receives no decision evidence`() =
+        assertRedacted(seed(Fixture(revoked = true)).grant)
+
+    @Test
+    @TestSecurity(user = "synthetic-publisher", roles = ["CATALOG_SCOPE_PUBLISH"])
+    @OidcSecurity(
+        claims = [
+            Claim(key = "azp", value = "some-other-client"),
+            Claim(key = "preferred_username", value = "synthetic-publisher"),
+            Claim(key = "person_id", value = "synthetic-person-1"),
+            Claim(key = "scope", value = "catalog:read catalog:publish"),
+            Claim(key = "amr", value = "mfa"),
+            Claim(key = "sub", value = "synthetic-publisher-subject"),
+        ],
+    )
+    fun `a publisher outside the Admin UI client receives no decision evidence`() =
+        assertRedacted(seed(Fixture(revoked = true)).grant)
+
+    @Test
+    @TestSecurity(user = "synthetic-publisher", roles = ["CATALOG_SCOPE_PUBLISH"])
+    @OidcSecurity(
+        claims = [
+            Claim(key = "azp", value = "openbank-admin-ui"),
+            Claim(key = "preferred_username", value = "synthetic-publisher"),
+            Claim(key = "person_id", value = "synthetic-person-1"),
+            Claim(key = "scope", value = "catalog:read catalog:publish"),
+            Claim(key = "amr", value = "mfa"),
+            Claim(key = "sub", value = "synthetic-publisher-subject"),
+        ],
+    )
+    fun `a strongly authenticated staff publisher receives the full decision evidence`() {
+        val revoked = seed(Fixture(revoked = true))
+        val detail = given().get("/api/v2/passport-grants/${revoked.grant}").then().statusCode(200)
+            .extract().jsonPath()
+        assertEquals(true, detail.getBoolean("decisionEvidenceIncluded"))
+        assertEquals("synthetic-proof", detail.getString("evidenceRef"))
+        assertEquals("synthetic approval", detail.getString("approvalReason"))
+        assertEquals("synthetic revoke", detail.getString("revokeReason"))
+        EVIDENCE_FIELDS.filter { it.endsWith("By") }.forEach { assertNotNull(detail.getString(it), it) }
+        val listed = given().queryParam("offeringId", revoked.offering).get("/api/v2/passport-grants")
+            .then().statusCode(200).extract().jsonPath()
+        assertEquals(true, listed.getBoolean("items[0].decisionEvidenceIncluded"))
+        assertEquals("synthetic revoke", listed.getString("items[0].revokeReason"))
+    }
+
+    /** Both the detail and the list must omit every decision-evidence member. */
+    private fun assertRedacted(grant: UUID) {
+        val offering = dataSource.connection.use {
+            it.uuid("SELECT offering_id FROM passport_grants WHERE id = ?", grant)
+        }
+        val detail = given().get("/api/v2/passport-grants/$grant").then().statusCode(200).extract().jsonPath()
+        val listed = given().queryParam("offeringId", offering).get("/api/v2/passport-grants")
+            .then().statusCode(200).extract().jsonPath()
+        assertEquals(false, detail.getBoolean("decisionEvidenceIncluded"))
+        assertEquals(false, listed.getBoolean("items[0].decisionEvidenceIncluded"))
+        assertEquals("REVOKED", detail.getString("state"))
+        EVIDENCE_FIELDS.forEach { field ->
+            assertNull(detail.getString(field), "detail leaks $field")
+            assertNull(listed.getString("items[0].$field"), "list leaks $field")
+        }
     }
 
     @Test
@@ -241,7 +353,6 @@ class PassportGrantReadSimulateContractTest {
             "channel" to fixture.askChannel,
             "customerSegment" to "RETAIL",
             "operation" to fixture.operation,
-            "partyId" to party.toString(),
         )
     }
 
@@ -335,6 +446,22 @@ class PassportGrantReadSimulateContractTest {
         )
     }
 
+    private fun Seeded.withLiveEvidence(): Seeded = also {
+        dataSource.connection.use { db ->
+            db.prepareStatement(
+                """
+                INSERT INTO passport_grant_subject_evidence (grant_id, party_id, evidence_ref, valid_until)
+                VALUES (?, ?, 'synthetic-subject', CURRENT_TIMESTAMP + interval '1 hour')
+                ON CONFLICT (grant_id, party_id) DO UPDATE SET valid_until = EXCLUDED.valid_until
+                """.trimIndent(),
+            ).use { statement ->
+                statement.setObject(1, grant)
+                statement.setObject(2, party)
+                assertEquals(1, statement.executeUpdate())
+            }
+        }
+    }
+
     /** Runs the authoritative admission and rolls it back, so the fixture stays reusable. */
     private fun realAdmission(seeded: Seeded): Boolean = dataSource.connection.use { db ->
         db.autoCommit = false
@@ -385,6 +512,8 @@ class PassportGrantReadSimulateContractTest {
     }
 
     private companion object {
+        val EVIDENCE_FIELDS =
+            listOf("evidenceRef", "proposedBy", "approvedBy", "approvalReason", "revokedBy", "revokeReason")
         val HASH = "a".repeat(64)
         val CONTENT_HASH = "1".repeat(64)
         const val LOAN_SCHEMA = "org.openbank.banking.loan"

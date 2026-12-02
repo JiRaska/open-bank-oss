@@ -20,6 +20,7 @@ import com.openbank.productcatalog.domain.passport.PassportRefusalReason
 import com.openbank.productcatalog.infrastructure.persistence.PassportGrantFilter
 import com.openbank.productcatalog.infrastructure.persistence.PassportGrantReadRepository
 import com.openbank.productcatalog.infrastructure.security.CatalogRoles
+import com.openbank.productcatalog.infrastructure.security.PassportGrantEvidenceAccess
 import io.quarkus.runtime.LaunchMode
 import jakarta.annotation.security.RolesAllowed
 import jakarta.ws.rs.Consumes
@@ -41,9 +42,13 @@ import java.util.UUID
  */
 @Path("/api/v2/passport-grants")
 @Produces(MediaType.APPLICATION_JSON)
-class PassportGrantReadResource(private val grants: PassportGrantReadRepository, private val clock: Clock) {
+class PassportGrantReadResource(
+    private val grants: PassportGrantReadRepository,
+    private val clock: Clock,
+    private val evidenceAccess: PassportGrantEvidenceAccess,
+) {
     @GET
-    @RolesAllowed(Roles.VIEWER, Roles.OPERATOR, Roles.ADMIN, CatalogRoles.READ)
+    @RolesAllowed(Roles.VIEWER, Roles.OPERATOR, Roles.ADMIN, CatalogRoles.READ, CatalogRoles.PUBLISH)
     @Authorize(action = "catalog.list")
     suspend fun list(
         @QueryParam("hostCountry") hostCountry: String?,
@@ -57,6 +62,7 @@ class PassportGrantReadResource(private val grants: PassportGrantReadRepository,
         require(pageSize in 1..MAX_LIMIT) { "query parameter 'limit' must be between 1 and $MAX_LIMIT" }
         require(hostCountry == null || COUNTRY.matches(hostCountry)) { "query parameter 'hostCountry' is invalid" }
         val now = clock.instant()
+        val full = evidenceAccess.mayReadDecisionEvidence()
         val items = grants.list(
             PassportGrantFilter(
                 hostCountry = hostCountry,
@@ -67,29 +73,29 @@ class PassportGrantReadResource(private val grants: PassportGrantReadRepository,
                 limit = pageSize,
                 at = now,
             ),
-        ).map { it.toDto(now) }
+        ).map { it.toDto(now, full) }
         return PassportGrantPage(items, if (items.size == pageSize) items.last().grantId.toString() else null)
     }
 
     @GET
     @Path("/{grantId}")
-    @RolesAllowed(Roles.VIEWER, Roles.OPERATOR, Roles.ADMIN, CatalogRoles.READ)
+    @RolesAllowed(Roles.VIEWER, Roles.OPERATOR, Roles.ADMIN, CatalogRoles.READ, CatalogRoles.PUBLISH)
     @Authorize(action = "catalog.read", resource = "#grantId")
     suspend fun get(@PathParam("grantId") grantId: String): PassportGrantDto {
         val id = parseUuid("grantId", grantId)
         val grant = grants.find(id) ?: throw CatalogNotFoundException("passport grant not found")
-        return grant.toDto(clock.instant())
+        return grant.toDto(clock.instant(), evidenceAccess.mayReadDecisionEvidence())
     }
 
     @POST
     @Path("/simulate")
     @Consumes(MediaType.APPLICATION_JSON)
-    @RolesAllowed(Roles.VIEWER, Roles.OPERATOR, Roles.ADMIN, CatalogRoles.READ)
+    @RolesAllowed(Roles.VIEWER, Roles.OPERATOR, Roles.ADMIN, CatalogRoles.READ, CatalogRoles.PUBLISH)
     @Authorize(action = "catalog.read")
     suspend fun simulate(request: PassportAdmissionSimulationRequest?): PassportAdmissionSimulationDto {
         val query = requireNotNull(request) { "request body is required" }.toQuery(clock.instant())
         val revision = grants.revision(query.revisionId)
-        val candidates = revision?.let { grants.candidates(it.offeringId, query.partyId) }.orEmpty()
+        val candidates = revision?.let { grants.candidates(it.offeringId) }.orEmpty()
         val result = PassportAdmissionSimulator.simulate(
             query,
             revision,
@@ -134,7 +140,6 @@ data class PassportAdmissionSimulationRequest(
     val customerSegment: String? = null,
     val packSetDigest: String? = null,
     val operation: String? = null,
-    val partyId: String? = null,
     val evaluationTime: String? = null,
 ) {
     fun toQuery(now: Instant): PassportAdmissionQuery {
@@ -160,7 +165,6 @@ data class PassportAdmissionSimulationRequest(
             customerSegment = segment,
             packSetDigest = packSetDigest,
             operation = operation?.let { parseEnum<PassportOperation>("operation", it) } ?: PassportOperation.OPEN,
-            partyId = partyId?.let { parseUuid("partyId", it) },
             evaluationTime = evaluationTime?.let {
                 runCatching { OffsetDateTime.parse(it).toInstant() }.getOrNull()
                     ?: throw IllegalArgumentException("evaluationTime must be an RFC 3339 date-time")
@@ -189,19 +193,25 @@ data class PassportGrantDto(
     val channel: String,
     val customerSegment: String,
     val packSetDigest: String,
-    val evidenceRef: String,
-    val proposedBy: UUID,
-    val approvedBy: UUID?,
     val approvedAt: String?,
-    val approvalReason: String?,
     val effectiveFrom: String,
     val effectiveUntil: String,
     val revokedAt: String?,
-    val revokedBy: UUID?,
-    val revokeReason: String?,
+    /**
+     * False for a plain catalogue reader: then evidenceRef, proposedBy, approvedBy, approvalReason,
+     * revokedBy and revokeReason are omitted. Only a strongly authenticated Admin UI staff member with
+     * PUBLISH or an approval authority receives them ([PassportGrantEvidenceAccess]).
+     */
+    val decisionEvidenceIncluded: Boolean,
+    val evidenceRef: String? = null,
+    val proposedBy: UUID? = null,
+    val approvedBy: UUID? = null,
+    val approvalReason: String? = null,
+    val revokedBy: UUID? = null,
+    val revokeReason: String? = null,
 )
 
-private fun PassportGrantView.toDto(now: Instant) = PassportGrantDto(
+private fun PassportGrantView.toDto(now: Instant, includeDecisionEvidence: Boolean) = PassportGrantDto(
     grantId = id,
     state = stateAt(now),
     stateEvaluatedAt = now.toString(),
@@ -213,16 +223,17 @@ private fun PassportGrantView.toDto(now: Instant) = PassportGrantDto(
     channel = channel,
     customerSegment = customerSegment,
     packSetDigest = packSetDigest,
-    evidenceRef = evidenceRef,
-    proposedBy = proposedBy,
-    approvedBy = approvedBy,
     approvedAt = approvedAt?.toString(),
-    approvalReason = approvalReason,
     effectiveFrom = effectiveFrom.toString(),
     effectiveUntil = effectiveUntil.toString(),
     revokedAt = revokedAt?.toString(),
-    revokedBy = revokedBy,
-    revokeReason = revokeReason,
+    decisionEvidenceIncluded = includeDecisionEvidence,
+    evidenceRef = evidenceRef.takeIf { includeDecisionEvidence },
+    proposedBy = proposedBy.takeIf { includeDecisionEvidence },
+    approvedBy = approvedBy.takeIf { includeDecisionEvidence },
+    approvalReason = approvalReason.takeIf { includeDecisionEvidence },
+    revokedBy = revokedBy.takeIf { includeDecisionEvidence },
+    revokeReason = revokeReason.takeIf { includeDecisionEvidence },
 )
 
 data class SimulatedCheck(val check: PassportCheck, val outcome: CheckOutcome)

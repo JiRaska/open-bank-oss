@@ -70,7 +70,6 @@ data class PassportAdmissionQuery(
     val customerSegment: String,
     val packSetDigest: String?,
     val operation: PassportOperation,
-    val partyId: UUID?,
     val evaluationTime: Instant,
 )
 
@@ -87,11 +86,10 @@ enum class PassportRefusalReason(val message: String) {
     HOST_COUNTRY_NOT_IN_OFFERING_MARKET("The offering's market does not list the grant's host country."),
     REVISION_NOT_PUBLISHED("The product revision is not published."),
     REVISION_NOT_EFFECTIVE("The product revision is not effective at the evaluation time."),
-    SUBJECT_EVIDENCE_MISSING("No verified subject evidence for this party is valid at the evaluation time."),
     BRANCH_ACCOUNT_NOT_LAUNCHED("Branch account operations are not enabled in this runtime."),
 }
 
-enum class PassportCheck(val refusal: PassportRefusalReason) {
+enum class PassportCheck(val refusal: PassportRefusalReason?) {
     GRANT_APPROVED(PassportRefusalReason.GRANT_NOT_APPROVED),
     GRANT_NOT_REVOKED(PassportRefusalReason.GRANT_REVOKED),
     GRANT_EFFECTIVE_FROM(PassportRefusalReason.GRANT_NOT_YET_EFFECTIVE),
@@ -99,7 +97,13 @@ enum class PassportCheck(val refusal: PassportRefusalReason) {
     HOST_COUNTRY_IN_OFFERING_MARKET(PassportRefusalReason.HOST_COUNTRY_NOT_IN_OFFERING_MARKET),
     REVISION_PUBLISHED(PassportRefusalReason.REVISION_NOT_PUBLISHED),
     REVISION_EFFECTIVE(PassportRefusalReason.REVISION_NOT_EFFECTIVE),
-    SUBJECT_EVIDENCE_VALID(PassportRefusalReason.SUBJECT_EVIDENCE_MISSING),
+
+    /**
+     * Never evaluated by the dry run. Per-party subject evidence is KYC data; answering it per party
+     * would let any catalogue reader probe whether a person has verified evidence, and until when.
+     * Real admission still checks it under the grant lock.
+     */
+    SUBJECT_EVIDENCE_VALID(null),
     BRANCH_ACCOUNT_ROUTE_ENABLED(PassportRefusalReason.BRANCH_ACCOUNT_NOT_LAUNCHED),
 }
 
@@ -115,10 +119,10 @@ data class CandidateEvaluation(val grantId: UUID, val checks: List<CheckResult>)
 }
 
 enum class PassportAdmissionDecision {
-    /** Every check ran and passed. */
-    ADMIT,
-
-    /** Every evaluated check passed, but no party was supplied so subject evidence was not evaluated. */
+    /**
+     * Every check the catalogue can answer without per-party data passed. Real admission additionally
+     * requires live verified subject evidence for the party, which the dry run never reads.
+     */
     ADMIT_IF_SUBJECT_EVIDENCE,
     REFUSE,
 }
@@ -129,16 +133,12 @@ data class PassportAdmissionSimulation(
     val reason: PassportRefusalReason?,
     val candidates: List<CandidateEvaluation>,
 ) {
-    val wouldAdmit: Boolean get() = decision == PassportAdmissionDecision.ADMIT
+    /** True exactly when real admission would admit a party holding live subject evidence. */
+    val wouldAdmit: Boolean get() = decision == PassportAdmissionDecision.ADMIT_IF_SUBJECT_EVIDENCE
 }
 
 /** Everything admission reads for one candidate grant, captured once. */
-data class CandidateFacts(
-    val grant: PassportGrantView,
-    val offeringMarketCountries: Set<String>,
-    /** Latest `valid_until` of this party's subject evidence for the grant, or null when none. */
-    val subjectEvidenceValidUntil: Instant?,
-)
+data class CandidateFacts(val grant: PassportGrantView, val offeringMarketCountries: Set<String>)
 
 object PassportAdmissionSimulator {
     /**
@@ -160,13 +160,8 @@ object PassportAdmissionSimulator {
         val evaluations = scoped.map { evaluate(it, query, revision, branchAccountsEnabled) }
         val admitting = evaluations.filter { it.admits }
         if (admitting.isNotEmpty()) {
-            val evidenceSkipped = query.partyId == null
             return PassportAdmissionSimulation(
-                decision = if (evidenceSkipped) {
-                    PassportAdmissionDecision.ADMIT_IF_SUBJECT_EVIDENCE
-                } else {
-                    PassportAdmissionDecision.ADMIT
-                },
+                decision = PassportAdmissionDecision.ADMIT_IF_SUBJECT_EVIDENCE,
                 matchingGrantIds = admitting.map { it.grantId },
                 reason = null,
                 candidates = evaluations,
@@ -177,7 +172,7 @@ object PassportAdmissionSimulator {
         return PassportAdmissionSimulation(
             decision = PassportAdmissionDecision.REFUSE,
             matchingGrantIds = emptyList(),
-            reason = requireNotNull(closest.firstFailure).refusal,
+            reason = requireNotNull(closest.firstFailure?.refusal),
             candidates = evaluations,
         )
     }
@@ -232,11 +227,8 @@ object PassportAdmissionSimulator {
                 !revision.effectiveFrom.isAfter(at) &&
                     (revision.effectiveTo == null || revision.effectiveTo.isAfter(at)),
             ),
-            // passport_grant_subject_evidence: valid_until > clock_timestamp()
-            result(
-                PassportCheck.SUBJECT_EVIDENCE_VALID,
-                query.partyId?.let { facts.subjectEvidenceValidUntil?.isAfter(at) == true },
-            ),
+            // passport_grant_subject_evidence: deliberately never read here (KYC data, see the check's KDoc)
+            result(PassportCheck.SUBJECT_EVIDENCE_VALID, null),
             // PassportAccountAdmissionResource: BRANCH account operations outside the TEST launch mode
             result(
                 PassportCheck.BRANCH_ACCOUNT_ROUTE_ENABLED,
