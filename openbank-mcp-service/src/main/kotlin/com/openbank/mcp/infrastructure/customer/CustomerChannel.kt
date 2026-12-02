@@ -256,10 +256,10 @@ class CustomerStoreSettings @Inject constructor(
      * >= 1, in a production launch: the store is a primary/replica set behind Sentinel, and an
      * unacknowledged claim can be forgotten by a failover.
      */
-    @ConfigProperty(name = "mcp.customer.shared-store-replica-acks") val replicaAcks: Optional<Int> = Optional.empty(),
+    @ConfigProperty(name = "mcp.customer.shared-store-replica-acks") val replicaAcks: Optional<Int>,
     /**
      * Added to every new replay epoch: the bound on clock drift between pods and Valkey nodes the
      * epoch fence relies on. `MCPNodeClockDrift` alerts when a node exceeds it.
      */
-    @ConfigProperty(name = "mcp.customer.replay-epoch-margin-ms") val epochMarginMs: Optional<Long> = Optional.empty(),
+    @ConfigProperty(name = "mcp.customer.replay-epoch-margin-ms") val epochMarginMs: Optional<Long>,
 )

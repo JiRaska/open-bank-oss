@@ -51,6 +51,7 @@ class CustomerChannelTest {
         Optional.ofNullable(password),
         Optional.ofNullable(secret),
         Optional.ofNullable(replicaAcks),
+        Optional.empty(),
     )
 
     private fun withRedis(): Instance<ReactiveRedisDataSource> {
