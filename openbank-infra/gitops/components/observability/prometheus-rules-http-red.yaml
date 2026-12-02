@@ -26,6 +26,7 @@
 # CARDINALITY (measured from code, not from a live query). `uri`, `method` and `outcome` are
 # aggregated away; no recorded series carries a URI. Per window the layer adds
 #   openbank:http_server_requests_total        pods x observed status codes  (~75 x ~6 = ~450)
+#   openbank:http_server_requests_seconds_bucket pods, le="1" only             (~75)
 #   openbank:http_server_requests:rate<w>      1 per service                 (~73)
 #   openbank:http_server_requests_errors:rate<w> 1 per service with traffic  (<= ~73)
 #   openbank:http_server_requests_seconds:p99_<w> 1 per service              (~73)
@@ -53,6 +54,24 @@ spec:
               label_replace(
                 http_server_requests_seconds_count{job="observability/openbank-services",uri!~"/|/api/v1/info|/q/.*|/health.*|/metrics"},
                 "service", "openbank-$1", "service", "(?:openbank-)?(.+)"
+              )
+            )
+        # The 1s SLO bucket, per pod, for the money-path LATENCY SLOs (#17923 follow-up). Only the
+        # le="1" boundary is kept (libs-runtime HistogramMeterFilters registers it exactly; it is
+        # rules.yaml: slo.latency_threshold_seconds), and `status` is aggregated away too, so this
+        # adds ONE series per pod (~75), not a re-recorded histogram. Pyrra pairs it with
+        # openbank:http_server_requests_total as the latency total, so both sides of the ratio
+        # share the same customer-traffic filter. The Java client writes the boundary as "1.0" and
+        # Prometheus 3 normalises it to "1"; both are accepted and the output is always le="1".
+        - record: openbank:http_server_requests_seconds_bucket
+          expr: |
+            sum without (instance, uri, method, outcome, status) (
+              label_replace(
+                label_replace(
+                  http_server_requests_seconds_bucket{job="observability/openbank-services",le=~"1|1\\.0",uri!~"/|/api/v1/info|/q/.*|/health.*|/metrics"},
+                  "service", "openbank-$1", "service", "(?:openbank-)?(.+)"
+                ),
+                "le", "1", "le", ".*"
               )
             )
     - name: openbank.http.red.rates
