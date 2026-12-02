@@ -38,8 +38,8 @@ quarkus:
     connect-retries-interval: 2S
     locations: db/migration
   hibernate-orm:
-    database:
-      generation: none
+    schema-management:
+      strategy: none
 
   redis:
     hosts: redis://localhost:6379

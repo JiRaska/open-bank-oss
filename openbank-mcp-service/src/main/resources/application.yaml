@@ -177,8 +177,8 @@ quarkus:
     connect-retries: 10
     connect-retries-interval: 2S
   hibernate-orm:
-    database:
-      generation: none
+    schema-management:
+      strategy: none
 
 # OPA PDP (ADR-0034). Phase 1: no sidecar deployed yet, so the default localhost:8181 fails closed
 # (every tools/call denied) until the gitops component ships the sidecar (deploy follow-up).

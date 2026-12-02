@@ -67,8 +67,8 @@ quarkus:
     # and needs no file edits.
     out-of-order: true
   hibernate-orm:
-    database:
-      generation: none
+    schema-management:
+      strategy: none
   # quarkus-oidc was already a build dependency but never configured — every REST endpoint
   # was reachable with no authentication at all (issue found alongside the AmlCaseResource /
   # StandingOrderResource / TppRegistryResource unauthenticated-endpoint sweep).
