@@ -60,7 +60,14 @@ class McpConnectionActivityIT {
 
     @Test
     @TestSecurity(user = MCP, roles = ["ROLE_API"])
-    @OidcSecurity(claims = [Claim(key = "azp", value = "openbank-mcp"), Claim(key = "preferred_username", value = MCP)])
+    @OidcSecurity(
+        claims = [
+            Claim(
+                key = "sub",
+                value = "5f0c2a8e-7d1b-4c3e-9a6f-2b8d4e1c7a90",
+            ), Claim(key = "azp", value = "openbank-mcp"), Claim(key = "preferred_username", value = MCP),
+        ],
+    )
     fun `mcp-service records only onto a connection of the named party and client`() {
         val connection = seedConnection(party)
         val grant = seedGrant(party, connection)
@@ -80,7 +87,14 @@ class McpConnectionActivityIT {
 
     @Test
     @TestSecurity(user = MCP, roles = ["ROLE_API"])
-    @OidcSecurity(claims = [Claim(key = "azp", value = "openbank-mcp"), Claim(key = "preferred_username", value = MCP)])
+    @OidcSecurity(
+        claims = [
+            Claim(
+                key = "sub",
+                value = "5f0c2a8e-7d1b-4c3e-9a6f-2b8d4e1c7a90",
+            ), Claim(key = "azp", value = "openbank-mcp"), Claim(key = "preferred_username", value = MCP),
+        ],
+    )
     fun `ingest refuses the customer-party header and malformed records`() {
         val connection = seedConnection(party)
         given().contentType(ContentType.JSON).header(HDR, party.toString())
@@ -98,7 +112,14 @@ class McpConnectionActivityIT {
 
     @Test
     @TestSecurity(user = MCP, roles = ["ROLE_API"])
-    @OidcSecurity(claims = [Claim(key = "azp", value = "openbank-mcp"), Claim(key = "preferred_username", value = MCP)])
+    @OidcSecurity(
+        claims = [
+            Claim(
+                key = "sub",
+                value = "5f0c2a8e-7d1b-4c3e-9a6f-2b8d4e1c7a90",
+            ), Claim(key = "azp", value = "openbank-mcp"), Claim(key = "preferred_username", value = MCP),
+        ],
+    )
     fun `a replayed batch key stores nothing`() {
         val connection = seedConnection(party)
         val key = UUID.randomUUID().toString()
@@ -110,7 +131,12 @@ class McpConnectionActivityIT {
     @Test
     @TestSecurity(user = EDGE, roles = ["ROLE_API"])
     @OidcSecurity(
-        claims = [Claim(key = "azp", value = "openbank-edge"), Claim(key = "preferred_username", value = EDGE)],
+        claims = [
+            Claim(
+                key = "sub",
+                value = "5f0c2a8e-7d1b-4c3e-9a6f-2b8d4e1c7a90",
+            ), Claim(key = "azp", value = "openbank-edge"), Claim(key = "preferred_username", value = EDGE),
+        ],
     )
     fun `the edge cannot record activity`() {
         val connection = seedConnection(party)
@@ -123,7 +149,12 @@ class McpConnectionActivityIT {
     @Test
     @TestSecurity(user = EDGE, roles = ["ROLE_OPERATOR"])
     @OidcSecurity(
-        claims = [Claim(key = "azp", value = "openbank-edge"), Claim(key = "preferred_username", value = EDGE)],
+        claims = [
+            Claim(
+                key = "sub",
+                value = "5f0c2a8e-7d1b-4c3e-9a6f-2b8d4e1c7a90",
+            ), Claim(key = "azp", value = "openbank-edge"), Claim(key = "preferred_username", value = EDGE),
+        ],
     )
     fun `activity is newest first, keyset paged, and minimal`() {
         val connection = seedConnection(party)
@@ -148,7 +179,12 @@ class McpConnectionActivityIT {
     @Test
     @TestSecurity(user = EDGE, roles = ["ROLE_OPERATOR"])
     @OidcSecurity(
-        claims = [Claim(key = "azp", value = "openbank-edge"), Claim(key = "preferred_username", value = EDGE)],
+        claims = [
+            Claim(
+                key = "sub",
+                value = "5f0c2a8e-7d1b-4c3e-9a6f-2b8d4e1c7a90",
+            ), Claim(key = "azp", value = "openbank-edge"), Claim(key = "preferred_username", value = EDGE),
+        ],
     )
     fun `another party's connection and an unknown one are the same 404, bad paging is 400`() {
         val connection = seedConnection(party)
@@ -163,7 +199,14 @@ class McpConnectionActivityIT {
 
     @Test
     @TestSecurity(user = MCP, roles = ["ROLE_OPERATOR"])
-    @OidcSecurity(claims = [Claim(key = "azp", value = "openbank-mcp"), Claim(key = "preferred_username", value = MCP)])
+    @OidcSecurity(
+        claims = [
+            Claim(
+                key = "sub",
+                value = "5f0c2a8e-7d1b-4c3e-9a6f-2b8d4e1c7a90",
+            ), Claim(key = "azp", value = "openbank-mcp"), Claim(key = "preferred_username", value = MCP),
+        ],
+    )
     fun `mcp-service cannot read a customer's activity`() {
         val connection = seedConnection(party)
         read(party, connection).statusCode(403)
@@ -173,7 +216,14 @@ class McpConnectionActivityIT {
 
     @Test
     @TestSecurity(user = MCP, roles = ["ROLE_API"])
-    @OidcSecurity(claims = [Claim(key = "azp", value = "openbank-mcp"), Claim(key = "preferred_username", value = MCP)])
+    @OidcSecurity(
+        claims = [
+            Claim(
+                key = "sub",
+                value = "5f0c2a8e-7d1b-4c3e-9a6f-2b8d4e1c7a90",
+            ), Claim(key = "azp", value = "openbank-mcp"), Claim(key = "preferred_username", value = MCP),
+        ],
+    )
     fun `last use is coalesced to one write per five minutes`() {
         val connection = seedConnection(party)
         assertThat(lastUsed(connection)).isNull()
@@ -192,7 +242,12 @@ class McpConnectionActivityIT {
     @Test
     @TestSecurity(user = EDGE, roles = ["ROLE_OPERATOR"])
     @OidcSecurity(
-        claims = [Claim(key = "azp", value = "openbank-edge"), Claim(key = "preferred_username", value = EDGE)],
+        claims = [
+            Claim(
+                key = "sub",
+                value = "5f0c2a8e-7d1b-4c3e-9a6f-2b8d4e1c7a90",
+            ), Claim(key = "azp", value = "openbank-edge"), Claim(key = "preferred_username", value = EDGE),
+        ],
     )
     fun `the connection list carries the captured name and the last use`() {
         val ref = seedStaged(party)
