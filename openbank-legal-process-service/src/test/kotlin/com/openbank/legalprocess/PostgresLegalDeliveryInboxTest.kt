@@ -102,9 +102,13 @@ class PostgresLegalDeliveryInboxTest {
             listOf("DELIVERY_INFO:VERIFIED", "MESSAGE:VERIFIED"),
             checks(received.receiptId),
         )
-        assertEquals("PENDING", db.scalar<String>(
-            "SELECT delivery_basis FROM legal_isds_delivery_tracking WHERE receipt_id = ?", received.receiptId,
-        ))
+        assertEquals(
+            "PENDING",
+            db.scalar<String>(
+                "SELECT delivery_basis FROM legal_isds_delivery_tracking WHERE receipt_id = ?",
+                received.receiptId,
+            ),
+        )
     }
 
     @Test
@@ -112,8 +116,11 @@ class PostgresLegalDeliveryInboxTest {
         val tampered = pki.sign(TestPki.envelope("44"), trusted = false)
         val delivery = pki.sign(TestPki.deliveryXml("44", 4, "2026-03-02T10:00:00+01:00", null))
         val client = IsdsSoapDownloads.usingTransport { endpoint, _ ->
-            if (endpoint == "dz") TestPki.signedSoap("SignedMessageDownload", tampered)
-            else TestPki.signedSoap("GetSignedDeliveryInfo", delivery)
+            if (endpoint == "dz") {
+                TestPki.signedSoap("SignedMessageDownload", tampered)
+            } else {
+                TestPki.signedSoap("GetSignedDeliveryInfo", delivery)
+            }
         }
         val received = assertInstanceOf(
             LegalDeliveryOutcome.Received::class.java,
@@ -133,9 +140,13 @@ class PostgresLegalDeliveryInboxTest {
         val importer = IsdsImport("failed-download", bad, inbox, verifier)
         val failure = assertThrows(IsdsCallException::class.java) { importer.importMessage("43") }
         assertEquals(IsdsFailureKind.PROTOCOL, failure.kind)
-        assertEquals(0L, db.scalar<Long>(
-            "SELECT count(*) FROM legal_delivery_inbox WHERE source_namespace = ?", "isds:failed-download",
-        ))
+        assertEquals(
+            0L,
+            db.scalar<Long>(
+                "SELECT count(*) FROM legal_delivery_inbox WHERE source_namespace = ?",
+                "isds:failed-download",
+            ),
+        )
     }
 
     private fun checks(receipt: UUID): List<String> = dataSource.connection.use { connection ->

@@ -118,7 +118,8 @@ class LegalInboxHttpTest {
     @Test
     @TestSecurity(user = "operator-subject", roles = [LEGAL_OFFICER])
     fun `extracts the namespace returned by the public ISDS test`() {
-        val id = import("synthetic-inbox", "239", pki.sign(TestPki.envelope("239", "http://isds.czechpoint.cz/v20/message")))
+        val id =
+            import("synthetic-inbox", "239", pki.sign(TestPki.envelope("239", "http://isds.czechpoint.cz/v20/message")))
         assertEquals(200, request("/$id/extract", "").statusCode())
         val draft = request("/$id").body().decodeToString()
         assertTrue(draft.contains("REF-239"))
@@ -173,8 +174,11 @@ class LegalInboxHttpTest {
     private fun import(mailbox: String, id: String, source: ByteArray): UUID {
         val delivery = pki.sign(TestPki.deliveryXml(id, 4, "2026-03-02T10:00:00+01:00", null))
         val downloads = IsdsSoapDownloads.usingTransport { endpoint, _ ->
-            if (endpoint == "dz") TestPki.signedSoap("SignedMessageDownload", source)
-            else TestPki.signedSoap("GetSignedDeliveryInfo", delivery)
+            if (endpoint == "dz") {
+                TestPki.signedSoap("SignedMessageDownload", source)
+            } else {
+                TestPki.signedSoap("GetSignedDeliveryInfo", delivery)
+            }
         }
         val input = IsdsImport(mailbox, downloads, PostgresLegalDeliveryInbox(dataSource), verifier).importMessage(id)
         return (input as LegalDeliveryOutcome.Received).receiptId

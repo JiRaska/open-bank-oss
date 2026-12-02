@@ -79,11 +79,12 @@ class IsdsSignatureVerifierTest {
     fun `a valid timestamp is verified and recorded`() {
         val at = Instant.now().minusSeconds(60).truncatedTo(ChronoUnit.SECONDS)
         val result = verifier.verify(pki.sign(content, timestamp = true, at = at))
-        assertTrue(result.verified)
+        assertTrue(result.verified, result.toString())
         assertEquals(TimestampStatus.VERIFIED, result.timestampStatus)
         assertEquals(at, result.timestampTime)
     }
 
     private fun indexOf(haystack: ByteArray, needle: ByteArray): Int =
-        (0..haystack.size - needle.size).firstOrNull { i -> needle.indices.all { haystack[i + it] == needle[it] } } ?: -1
+        (0..haystack.size - needle.size).firstOrNull { i -> needle.indices.all { haystack[i + it] == needle[it] } }
+            ?: -1
 }

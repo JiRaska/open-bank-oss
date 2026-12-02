@@ -64,8 +64,13 @@ class DeliveryAssessorTest {
     fun `production requires the explicit switch and certificate login`() {
         val prod = IsdsSoapDownloads.Environment.PRODUCTION
         fun settings(enabled: Boolean, mode: IsdsAuthMode, mailbox: String = "bank-main") = IsdsPollSettings.validate(
-            prod, enabled, Optional.of(mailbox), Optional.of("2026-01-01T00:00:00Z"), mode,
-            Optional.of("c2VjcmV0"), Optional.of("/keystore.p12"),
+            prod,
+            enabled,
+            Optional.of(mailbox),
+            Optional.of("2026-01-01T00:00:00Z"),
+            mode,
+            Optional.of("c2VjcmV0"),
+            Optional.of("/keystore.p12"),
         )
         assertThrows(IllegalArgumentException::class.java) { settings(false, IsdsAuthMode.CERTIFICATE) }
         assertThrows(IllegalArgumentException::class.java) { settings(true, IsdsAuthMode.BASIC) }
@@ -77,8 +82,13 @@ class DeliveryAssessorTest {
     fun `public test keeps the test- prefix and needs a secret`() {
         val test = IsdsSoapDownloads.Environment.PUBLIC_TEST
         fun settings(mailbox: String, basic: Optional<String>) = IsdsPollSettings.validate(
-            test, false, Optional.of(mailbox), Optional.of("2026-01-01T00:00:00Z"), IsdsAuthMode.BASIC,
-            basic, Optional.empty(),
+            test,
+            false,
+            Optional.of(mailbox),
+            Optional.of("2026-01-01T00:00:00Z"),
+            IsdsAuthMode.BASIC,
+            basic,
+            Optional.empty(),
         )
         assertThrows(IllegalArgumentException::class.java) { settings("bank-main", Optional.of("x")) }
         assertThrows(IllegalArgumentException::class.java) { settings("test-box", Optional.empty()) }

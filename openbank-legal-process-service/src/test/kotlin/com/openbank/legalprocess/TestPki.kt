@@ -61,7 +61,12 @@ class TestPki(name: String = "ISDS Test") {
     fun writeAnchors(): Path = Files.createTempFile("isds-anchors", ".pem").also { Files.writeString(it, pem()) }
 
     /** CMS SignedData with attached [content], signed by [signer] (or a self-signed stranger). */
-    fun sign(content: ByteArray, timestamp: Boolean = false, trusted: Boolean = true, at: Instant = Instant.now()): ByteArray {
+    fun sign(
+        content: ByteArray,
+        timestamp: Boolean = false,
+        trusted: Boolean = true,
+        at: Instant = Instant.now(),
+    ): ByteArray {
         val keys = if (trusted) signerKeys else keys()
         val cert = if (trusted) signer else certificate(X500Name("CN=Stranger"), keys, X500Name("CN=Stranger"), keys)
         val contentSigner = JcaContentSignerBuilder("SHA256withRSA").build(keys.private)
@@ -78,7 +83,11 @@ class TestPki(name: String = "ISDS Test") {
     fun withTimestamp(signed: CMSSignedData, at: Instant, imprintOver: ByteArray? = null): CMSSignedData {
         val signerInfo = signed.signerInfos.signers.single()
         val imprint = MessageDigest.getInstance("SHA-256").digest(imprintOver ?: signerInfo.signature)
-        val request = TimeStampRequestGenerator().generate(TSPAlgorithms.SHA256, imprint, BigInteger.valueOf(serial.get()))
+        val request = TimeStampRequestGenerator().apply { setCertReq(true) }.generate(
+            TSPAlgorithms.SHA256,
+            imprint,
+            BigInteger.valueOf(serial.get()),
+        )
         val generator = TimeStampTokenGenerator(
             JcaSignerInfoGeneratorBuilder(JcaDigestCalculatorProviderBuilder().build())
                 .build(JcaContentSignerBuilder("SHA256withRSA").build(tsaKeys.private), tsa),
@@ -167,7 +176,9 @@ class TestPki(name: String = "ISDS Test") {
 
         fun listing(ids: List<String>): ByteArray = soap(
             "GetListOfReceivedMessages",
-            "<v:dmRecords>" + ids.joinToString("") { "<v:dmRecord><v:dmID>$it</v:dmID></v:dmRecord>" } + "</v:dmRecords>",
+            ids.joinToString("", "<v:dmRecords>", "</v:dmRecords>") {
+                "<v:dmRecord><v:dmID>$it</v:dmID></v:dmRecord>"
+            },
         )
     }
 }

@@ -46,6 +46,7 @@ object IsdsEvidenceSql {
         }
     }
 
+    @Suppress("MagicNumber") // JDBC parameter positions.
     fun startTracking(db: Connection, receiptId: UUID, mailbox: String, deliveryId: String) {
         db.prepareStatement(
             """
@@ -143,8 +144,10 @@ object IsdsEvidenceSql {
 
     private fun touch(db: Connection, receiptId: UUID) {
         db.prepareStatement(
-            "UPDATE legal_isds_delivery_tracking SET next_check_at = clock_timestamp() + interval '$RECHECK_INTERVAL'," +
-                " updated_at = clock_timestamp() WHERE receipt_id = ? AND tracking_state = 'TRACKING'",
+            "UPDATE legal_isds_delivery_tracking" +
+                " SET next_check_at = clock_timestamp() + interval '$RECHECK_INTERVAL'," +
+                " updated_at = clock_timestamp()" +
+                " WHERE receipt_id = ? AND tracking_state = 'TRACKING'",
         ).use { sql ->
             sql.setObject(1, receiptId)
             sql.executeUpdate()

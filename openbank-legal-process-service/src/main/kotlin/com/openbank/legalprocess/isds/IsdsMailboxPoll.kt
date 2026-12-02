@@ -119,7 +119,8 @@ internal class IsdsMailboxPoll(
                 if (end != through) store.narrow(run, end)
                 metrics.discovered(store.recordDiscovery(mailbox, run, ids))
                 return Discovery.Ok
-            } catch (e: Saturated) {
+            } catch (@Suppress("SwallowedException") e: Saturated) {
+                // Not lost: saturation is the signal to halve the window and retry.
                 val half = Duration.between(from, end).dividedBy(2)
                 if (half < MIN_WINDOW) {
                     recordFailure(IsdsFailureKind.SATURATED, run)
@@ -222,7 +223,13 @@ internal class IsdsMailboxPoll(
     private fun recordFailure(kind: IsdsFailureKind, run: UUID?, cause: Throwable? = null) {
         metrics.failure(kind)
         // Mailbox key and run id only: no message id, subject, sender or response body.
-        LOG.warnf("ISDS intake failure kind=%s mailbox=%s run=%s cause=%s", kind, mailbox, run, cause?.javaClass?.simpleName)
+        LOG.warnf(
+            "ISDS intake failure kind=%s mailbox=%s run=%s cause=%s",
+            kind,
+            mailbox,
+            run,
+            cause?.javaClass?.simpleName,
+        )
     }
 
     private fun close(kind: String, run: UUID, discovery: Discovery): UUID {

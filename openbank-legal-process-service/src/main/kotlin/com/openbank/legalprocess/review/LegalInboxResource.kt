@@ -81,7 +81,12 @@ internal class LegalInboxResource(
     @Path("/{id}")
     @Authorize(action = "legal.inbox.receipt.inspect", resource = "#id")
     fun detail(@PathParam("id") id: UUID): Response = handle {
-        val detail = review.detail(id, operator(), INBOX_EVIDENCE.any(identity::hasRole), INBOX_ASSIGN.any(identity::hasRole))
+        val detail = review.detail(
+            id,
+            operator(),
+            INBOX_EVIDENCE.any(identity::hasRole),
+            INBOX_ASSIGN.any(identity::hasRole),
+        )
         Response.ok(detail)
     }
 

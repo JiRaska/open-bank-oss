@@ -122,8 +122,14 @@ class IsdsSoapDownloads private constructor(private val transport: (String, Stri
                 when (response.statusCode()) {
                     HTTP_OK -> response.body()
                     HTTP_UNAUTHORIZED, HTTP_FORBIDDEN ->
-                        throw IsdsCallException(IsdsFailureKind.AUTH, "ISDS refused authentication (${response.statusCode()})")
-                    else -> throw IsdsCallException(IsdsFailureKind.TRANSPORT, "ISDS HTTP failure (${response.statusCode()})")
+                        throw IsdsCallException(
+                            IsdsFailureKind.AUTH,
+                            "ISDS refused authentication (${response.statusCode()})",
+                        )
+                    else -> throw IsdsCallException(
+                        IsdsFailureKind.TRANSPORT,
+                        "ISDS HTTP failure (${response.statusCode()})",
+                    )
                 }
             }
         }

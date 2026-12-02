@@ -49,10 +49,8 @@ internal class ReceiptMissing : RuntimeException()
 internal class RevisionConflict : RuntimeException()
 
 @ApplicationScoped
-internal class PostgresInboxReview(
-    private val dataSource: DataSource,
-    private val verifier: IsdsSignatureVerifier,
-) {
+@Suppress("TooManyFunctions")
+internal class PostgresInboxReview(private val dataSource: DataSource, private val verifier: IsdsSignatureVerifier) {
     /** Lists a page and records the read in the same transaction. */
     fun list(operator: InboxOperator, offset: Int): List<InboxReceipt> = transaction { db ->
         val rows = db.prepareStatement("$SELECT ORDER BY i.recorded_at DESC, i.receipt_id DESC LIMIT 51 OFFSET ?")

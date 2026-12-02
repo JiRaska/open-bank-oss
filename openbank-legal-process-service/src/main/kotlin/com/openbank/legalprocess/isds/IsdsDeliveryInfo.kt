@@ -17,11 +17,7 @@ import javax.xml.XMLConstants
 import javax.xml.parsers.DocumentBuilderFactory
 
 /** Fields of a VERIFIED signed delivery info (dmDelivery). Never built from unverified content. */
-data class IsdsDeliveryInfo(
-    val messageStatus: Int?,
-    val deliveryTime: Instant?,
-    val acceptanceTime: Instant?,
-)
+data class IsdsDeliveryInfo(val messageStatus: Int?, val deliveryTime: Instant?, val acceptanceTime: Instant?)
 
 enum class DeliveryBasis { PENDING, ACCEPTED, FICTION, UNDELIVERABLE, UNVERIFIED }
 
@@ -105,9 +101,13 @@ internal val PRAGUE: ZoneId = ZoneId.of("Europe/Prague")
 internal object DeliveryAssessor {
     private const val FICTION_DAYS = 10L
     private const val FICTION = 5
-    private val ACCEPTED = setOf(6, 7)
+    private const val ACCEPTED_BY_LOGIN = 6
+    private const val READ = 7
     private const val UNDELIVERABLE = 8
-    private val REMOVED = setOf(9, 10)
+    private const val DELETED = 9
+    private const val IN_VAULT = 10
+    private val ACCEPTED = setOf(ACCEPTED_BY_LOGIN, READ)
+    private val REMOVED = setOf(DELETED, IN_VAULT)
 
     fun assess(info: IsdsDeliveryInfo): DeliveryAssessment {
         val fictionDate = info.deliveryTime?.atZone(PRAGUE)?.toLocalDate()?.plusDays(FICTION_DAYS)

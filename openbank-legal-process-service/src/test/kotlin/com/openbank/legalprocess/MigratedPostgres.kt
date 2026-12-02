@@ -32,7 +32,7 @@ class MigratedPostgres : AutoCloseable {
             statement.executeQuery().use { row ->
                 check(row.next())
                 @Suppress("UNCHECKED_CAST")
-                row.getObject(1) as T?
+                row.getObject(1) as? T
             }
         }
     }

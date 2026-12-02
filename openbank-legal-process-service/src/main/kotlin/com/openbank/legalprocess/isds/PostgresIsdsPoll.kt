@@ -114,7 +114,11 @@ internal class PostgresIsdsPoll(private val source: DataSource) {
     /** Narrows a run's window when discovery had to shrink it to make progress. */
     fun narrow(run: UUID, through: Instant) {
         source.connection.use { db ->
-            db.update("UPDATE legal_isds_poll_run SET window_through = ? WHERE id = ?", through.atOffset(ZoneOffset.UTC), run)
+            db.update(
+                "UPDATE legal_isds_poll_run SET window_through = ? WHERE id = ?",
+                through.atOffset(ZoneOffset.UTC),
+                run,
+            )
         }
     }
 

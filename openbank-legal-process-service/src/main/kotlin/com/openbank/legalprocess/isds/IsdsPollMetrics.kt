@@ -21,6 +21,7 @@ import java.util.concurrent.atomic.AtomicReference
  * mailbox that has never completed a run has no series rather than a decades-old one. The pending
  * age gauge is registered after the first measurement and reads 0 for an empty backlog.
  */
+@Suppress("TooManyFunctions") // One small recorder per instrument.
 class IsdsPollMetrics(private val registry: MeterRegistry?, private val mailbox: String) {
     private val lastComplete = AtomicReference<Instant?>(null)
     private val pendingAge = AtomicReference<Double?>(null)

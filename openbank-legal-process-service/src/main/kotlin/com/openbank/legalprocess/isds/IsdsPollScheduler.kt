@@ -67,7 +67,11 @@ data class IsdsPollSettings(
                     "legal.isds.auth.keystore-path is required for CERTIFICATE authentication"
                 }
             }
-            val start = Instant.parse(firstFrom.orElseThrow { IllegalStateException("legal.isds.poll.first-from is required") })
+            val start = Instant.parse(
+                firstFrom.orElseThrow {
+                    IllegalStateException("legal.isds.poll.first-from is required")
+                },
+            )
             require(!start.isAfter(now)) { "legal.isds.poll.first-from is in the future" }
             return IsdsPollSettings(environment, key, start, authMode)
         }
@@ -96,16 +100,23 @@ internal class IsdsPollScheduler(
     @ConfigProperty(name = "legal.isds.auth.keystore-type", defaultValue = "PKCS12") keystoreType: String,
 ) {
     private val poll: IsdsMailboxPoll?
+
     // Registered only when the poll is enabled: a disabled intake must not age into a liveness alert.
     private val pollLiveness =
-        if (enabled) domainMetrics.registerWorkflowLiveness("legal-isds-poll", Duration.ofMinutes(5)) else null
+        if (enabled) domainMetrics.registerWorkflowLiveness("legal-isds-poll", POLL_INTERVAL) else null
     private val reconcileLiveness =
         if (enabled) domainMetrics.registerWorkflowLiveness("legal-isds-reconcile", Duration.ofDays(1)) else null
 
     init {
         poll = if (enabled) {
             val settings = IsdsPollSettings.validate(
-                environment, productionEnabled, mailbox, firstFrom, authMode, basic, keystorePath,
+                environment,
+                productionEnabled,
+                mailbox,
+                firstFrom,
+                authMode,
+                basic,
+                keystorePath,
             )
             val client = when (settings.authMode) {
                 IsdsAuthMode.BASIC -> {
@@ -120,12 +131,21 @@ internal class IsdsPollScheduler(
             }
             val metrics = IsdsPollMetrics(if (registry.isResolvable) registry.get() else null, settings.mailbox)
             IsdsMailboxPoll(
-                store, PostgresLegalDeliveryInbox(dataSource), client, verifier,
-                settings.mailbox, settings.firstFrom, metrics,
+                store,
+                PostgresLegalDeliveryInbox(dataSource),
+                client,
+                verifier,
+                settings.mailbox,
+                settings.firstFrom,
+                metrics,
             ).also { it.seedMetrics() }
         } else {
             null
         }
+    }
+
+    private companion object {
+        val POLL_INTERVAL: Duration = Duration.ofMinutes(5)
     }
 
     // Plain blocking methods on purpose: JDBC, no reactive Panache, so no Vert.x context is needed.

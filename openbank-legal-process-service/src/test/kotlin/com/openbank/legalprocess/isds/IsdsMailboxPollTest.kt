@@ -65,8 +65,13 @@ class IsdsMailboxPollTest {
         }
     }
 
-    private fun poll(fake: FakeIsds, mailbox: String, start: Instant, registry: SimpleMeterRegistry? = null, page: Int = 100) =
-        IsdsMailboxPoll(store, inbox, fake.client, verifier, mailbox, start, IsdsPollMetrics(registry, mailbox), page)
+    private fun poll(
+        fake: FakeIsds,
+        mailbox: String,
+        start: Instant,
+        registry: SimpleMeterRegistry? = null,
+        page: Int = 100,
+    ) = IsdsMailboxPoll(store, inbox, fake.client, verifier, mailbox, start, IsdsPollMetrics(registry, mailbox), page)
 
     @Test
     fun `a window holding more messages than one page still advances and imports everything`() {
@@ -83,7 +88,10 @@ class IsdsMailboxPollTest {
         assertEquals(26, fake.listings.get(), "exhaustive offset pagination, 25 full pages + 1 short")
         // Import is batched (25 per run): keep running until the backlog drains.
         repeat(12) { i -> worker.run(start.plusSeconds(600L + i * 300)) }
-        assertEquals(250L, db.scalar<Long>("SELECT count(*) FROM legal_delivery_inbox WHERE source_namespace = 'isds:test-busy'"))
+        val stored = db.scalar<Long>(
+            "SELECT count(*) FROM legal_delivery_inbox WHERE source_namespace = 'isds:test-busy'",
+        )
+        assertEquals(250L, stored)
     }
 
     @Test
@@ -152,9 +160,13 @@ class IsdsMailboxPollTest {
             "SELECT receipt_id FROM legal_delivery_inbox WHERE source_namespace = 'isds:test-delivery'",
         )!!
         assertEquals("PENDING", basis(receipt))
-        assertEquals(LocalDate.parse("2026-03-12"), db.scalar<java.sql.Date>(
-            "SELECT fiction_date FROM legal_isds_delivery_tracking WHERE receipt_id = ?", receipt,
-        )!!.toLocalDate())
+        assertEquals(
+            LocalDate.parse("2026-03-12"),
+            db.scalar<java.sql.Date>(
+                "SELECT fiction_date FROM legal_isds_delivery_tracking WHERE receipt_id = ?",
+                receipt,
+            )!!.toLocalDate(),
+        )
 
         fake.deliveryStatus = 6
         fake.acceptance = "2026-03-03T09:00:00+01:00"
@@ -162,8 +174,14 @@ class IsdsMailboxPollTest {
         worker.run(start.plusSeconds(600))
 
         assertEquals("ACCEPTED", basis(receipt))
-        assertEquals("FINAL", db.scalar<String>("SELECT tracking_state FROM legal_isds_delivery_tracking WHERE receipt_id = ?", receipt))
-        assertEquals(2L, db.scalar<Long>("SELECT count(*) FROM legal_isds_delivery_info_version WHERE receipt_id = ?", receipt))
+        assertEquals(
+            "FINAL",
+            db.scalar<String>("SELECT tracking_state FROM legal_isds_delivery_tracking WHERE receipt_id = ?", receipt),
+        )
+        assertEquals(
+            2L,
+            db.scalar<Long>("SELECT count(*) FROM legal_isds_delivery_info_version WHERE receipt_id = ?", receipt),
+        )
         val fetches = fake.deliveryFetches.get()
         makeDue(receipt)
         worker.run(start.plusSeconds(900))
@@ -215,7 +233,9 @@ class IsdsMailboxPollTest {
 
     private fun makeDue(receipt: UUID) {
         db.dataSource.connection.use { c ->
-            c.prepareStatement("UPDATE legal_isds_delivery_tracking SET next_check_at = clock_timestamp() WHERE receipt_id = ?")
+            c.prepareStatement(
+                "UPDATE legal_isds_delivery_tracking SET next_check_at = clock_timestamp() WHERE receipt_id = ?",
+            )
                 .use {
                     it.setObject(1, receipt)
                     it.executeUpdate()
