@@ -128,19 +128,24 @@ class CustomerMcpMandateResource(
     private fun withCustomer(call: (UUID) -> Response): Response {
         val response = when {
             !mcpConnectEnabled -> problem(Response.Status.NOT_FOUND, "MCP connect is unavailable")
-            isActingFor() || !isAppSession() -> problem(Response.Status.FORBIDDEN, APP_ONLY)
+            !isPersonalAppSession() -> problem(Response.Status.FORBIDDEN, APP_ONLY)
             else -> tokenParty()?.let(call) ?: problem(Response.Status.FORBIDDEN, APP_ONLY)
         }
         return Response.fromResponse(response).header("Cache-Control", "no-store").build()
     }
 
-    /** A mandate is the human's own control: never set while acting for a company (ADR-0284). */
-    private fun isActingFor(): Boolean = this::requestHeaders.isInitialized &&
-        !requestHeaders.getHeaderString(CustomerEdgeResource.ACTING_FOR_HEADER).isNullOrBlank()
-
-    private fun isAppSession(): Boolean = jwt.getClaim<Any?>("azp") == APP_CLIENT_ID &&
-        !jwt.containsClaim("act") &&
-        jwt.audience?.contains(EDGE_AUDIENCE) == true
+    /**
+     * The first-party app's own login (azp, edge audience, no `act`), and never while acting for a
+     * company: a mandate is the human's own control (ADR-0284).
+     */
+    private fun isPersonalAppSession(): Boolean {
+        val actingFor = this::requestHeaders.isInitialized &&
+            !requestHeaders.getHeaderString(CustomerEdgeResource.ACTING_FOR_HEADER).isNullOrBlank()
+        return !actingFor &&
+            jwt.getClaim<Any?>("azp") == APP_CLIENT_ID &&
+            !jwt.containsClaim("act") &&
+            jwt.audience?.contains(EDGE_AUDIENCE) == true
+    }
 
     private fun tokenParty(): UUID? {
         val claimed = CustomerEdgeResource.resolvePartyIdClaim(jwt.getClaim<String>("party_id"), jwt.subject)
