@@ -105,4 +105,4 @@ Single contract major `v1`. `X-API-Version` / `X-Service-Version` response heade
 
 ### `POST /api/v1/consents/{id}/validate` request body
 
-The body is `{ granteeId, requiredScope, accountIban? }`. `requiredScope` is one `ConsentScope` value. When `accountIban` is present the consent must list that account explicitly: a consent without an explicit account list covers no account and is answered `valid: false`. The published schema is pinned to the request DTO by `ValidateConsentSpecContractTest` (#16877); it previously described a `scopes` array the service never read.
+The body is `{ granteeId, requiredScope, accountIban? }`. `requiredScope` is one `ConsentScope` value. When `accountIban` is present the consent must list that account explicitly: a consent without an explicit account list covers no account and is answered `valid: false`. The published schema is pinned to the request DTO by `ValidateConsentSpecDriftTest` (#16877); it previously described a `scopes` array the service never read.

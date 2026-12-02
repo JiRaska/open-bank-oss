@@ -237,7 +237,7 @@ paths:
         content:
           application/json:
             schema:
-              # Mirrors ValidateConsentRequest (ConsentDtos.kt); ValidateConsentSpecContractTest
+              # Mirrors ValidateConsentRequest (ConsentDtos.kt); ValidateConsentSpecDriftTest
               # fails on drift in either direction (#16877). This used to publish a `scopes`
               # array the service never read, so the account check was undocumented.
               type: object
