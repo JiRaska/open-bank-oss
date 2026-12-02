@@ -48,3 +48,12 @@ removed.
 | `openbank.fetch-broker.kitesurf.api-token` | optional; from the `browser-run-api-token` secret |
 
 The deployment manifests are delivered separately.
+
+## Trace sampling
+
+Head sampling is `parentbased_traceidratio` with the ratio read from
+`OTEL_TRACES_SAMPLER_ARG` (set to 0.1 in the gitops env; 0.1 when unset), so about one
+new root trace in ten is exported; a request that arrives with a sampled `traceparent`
+stays sampled (#17923, ADR-0077). Alerts and SLOs read the Micrometer HTTP metrics,
+which count every request regardless of sampling. Tests always record every span:
+`openbank-libs-testing` pins `always_on` for the `test` profile.

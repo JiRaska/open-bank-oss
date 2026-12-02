@@ -146,3 +146,12 @@ This service's `build.gradle.kts` does not list the dependencies every Quarkus s
 ## API identity on the mTLS listener
 
 In production, `/api/*` accepts only bearer authentication, on both the plain HTTP listener and the client-authenticated mTLS listener, and requires an authenticated caller. A trusted client certificate is required for the TLS handshake on the mTLS listener but is transport authentication only: it cannot replace the caller's OIDC bearer token, so a certificate without a bearer receives HTTP 401. `GET /api/v1/info` and `GET /api/v1/config` remain public metadata. Route roles and OPA still decide what an authenticated caller may do. `StandingOrderListenerAuthParityIT` uses the production listener shape and verifies over real HTTP that a certificate-only request receives 401.
+
+## Trace sampling
+
+Head sampling is `parentbased_traceidratio` with the ratio read from
+`OTEL_TRACES_SAMPLER_ARG` (set to 0.1 in the gitops env; 0.1 when unset), so about one
+new root trace in ten is exported; a request that arrives with a sampled `traceparent`
+stays sampled (#17923, ADR-0077). Alerts and SLOs read the Micrometer HTTP metrics,
+which count every request regardless of sampling. Tests always record every span:
+`openbank-libs-testing` pins `always_on` for the `test` profile.

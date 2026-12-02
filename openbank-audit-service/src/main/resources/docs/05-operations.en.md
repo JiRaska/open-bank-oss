@@ -136,3 +136,12 @@ kafka-console-producer.sh --bootstrap-server "$BROKER" --producer.config client.
 ```
 
 This is safe for `openbank.agent.audit.events` because audit-service is its only consumer (agent-service and flaky-test-hunter only produce to it). Do NOT replay `openbank.dlq.audit.audit-events-in` the same way: the legacy channel subscribes to shared domain topics (ledger, payments, …), and republishing onto them re-triggers every other consumer of those topics. Legacy DLQ records need a targeted replay that reaches audit-service only, which does not exist yet (#17809). Records that land in the DLQ again after a replay are genuine poison.
+
+## Trace sampling
+
+Head sampling is `parentbased_traceidratio` with the ratio read from
+`OTEL_TRACES_SAMPLER_ARG` (set to 0.1 in the gitops env; 0.1 when unset), so about one
+new root trace in ten is exported; a request that arrives with a sampled `traceparent`
+stays sampled (#17923, ADR-0077). Alerts and SLOs read the Micrometer HTTP metrics,
+which count every request regardless of sampling. Tests always record every span:
+`openbank-libs-testing` pins `always_on` for the `test` profile.

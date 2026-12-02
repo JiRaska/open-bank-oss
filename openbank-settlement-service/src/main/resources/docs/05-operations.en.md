@@ -11,3 +11,12 @@ This service's `build.gradle.kts` does not list the dependencies every Quarkus s
 ## Datasource password default
 
 The deployed default for `quarkus.datasource.password` is a non-working sentinel, so a pod whose database Secret failed to mount fails authentication instead of booting on a credential baked into the image. The local-only password used by the dev compose stack and the test containers is set in the `%dev,test` profile block.
+
+## Trace sampling
+
+Head sampling is `parentbased_traceidratio` with the ratio read from
+`OTEL_TRACES_SAMPLER_ARG` (set to 0.1 in the gitops env; 0.1 when unset), so about one
+new root trace in ten is exported; a request that arrives with a sampled `traceparent`
+stays sampled (#17923, ADR-0077). Alerts and SLOs read the Micrometer HTTP metrics,
+which count every request regardless of sampling. Tests always record every span:
+`openbank-libs-testing` pins `always_on` for the `test` profile.

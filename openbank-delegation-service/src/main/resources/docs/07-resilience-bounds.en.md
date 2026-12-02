@@ -51,3 +51,12 @@ stores only a definitive answer. A 5xx is released from the idempotency store, n
 customer-edge sends a FIXED key per proposal for reject (`mcp-proposal-reject-<id>`), so a stored
 transient failure would be replayed to every retry for the record's whole TTL and the customer
 could never reject that proposal. A retry after a 5xx therefore executes again.
+
+## Trace sampling
+
+Head sampling is `parentbased_traceidratio` with the ratio read from
+`OTEL_TRACES_SAMPLER_ARG` (set to 0.1 in the gitops env; 0.1 when unset), so about one
+new root trace in ten is exported; a request that arrives with a sampled `traceparent`
+stays sampled (#17923, ADR-0077). Alerts and SLOs read the Micrometer HTTP metrics,
+which count every request regardless of sampling. Tests always record every span:
+`openbank-libs-testing` pins `always_on` for the `test` profile.

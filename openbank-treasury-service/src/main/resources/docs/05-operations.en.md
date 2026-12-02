@@ -247,3 +247,12 @@ If the monitor cannot read the ledger's account map, it retains the last reporte
 2. If the ledger confirms the shortfall, book the covering borrowing through the normal deal
    lifecycle or reverse the offending deal before the next settlement.
 3. A monitor that stopped running is a separate alert (workflow liveness, ADR-0237), not this one.
+
+## Trace sampling
+
+Head sampling is `parentbased_traceidratio` with the ratio read from
+`OTEL_TRACES_SAMPLER_ARG` (set to 0.1 in the gitops env; 0.1 when unset), so about one
+new root trace in ten is exported; a request that arrives with a sampled `traceparent`
+stays sampled (#17923, ADR-0077). Alerts and SLOs read the Micrometer HTTP metrics,
+which count every request regardless of sampling. Tests always record every span:
+`openbank-libs-testing` pins `always_on` for the `test` profile.
