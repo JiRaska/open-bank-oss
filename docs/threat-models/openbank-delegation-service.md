@@ -294,6 +294,21 @@ markers. Entries recorded before this section adopted fragments follow the block
   - *Denial of service:* the per-producer head lock serialises decision commits. Decisions are
     human-paced, and the lock is taken last in the transaction.
 
+- **2026-12-02: signed approval receipts (ADR-0401 D1 to D4).** An approval enqueues a `PENDING`
+  receipt in its own transaction (Flyway V52). A relay signs it after commit with ES256 over a
+  domain-separated JCS body that binds the instruction hash and the approval's audit-chain
+  position.
+  - *Repudiation:* the bank's statement of what it approved is verifiable offline with the
+    published key.
+  - *Spoofing and tampering:* the domain prefix stops a signature being reused as any other
+    statement, and changing any field breaks verification. Tests cover both.
+  - *Denial of service:* signing never blocks or rolls back an approval. Retries are per row with
+    backoff, so one bad row cannot stall the rest, and backlog and stuck alerts make the lag
+    visible.
+  - *Information disclosure:* the receipt carries no payee, IBAN or amount.
+  - *Elevation:* production signs only with a managed, non-exportable key. Without one,
+    production leaves receipts `PENDING` and never falls back to a software key.
+
 <!-- changelog-fragments:end -->
 
 - **2026-11-23** — **Customer MCP consent, bound balance-read permit and proposal revocation**

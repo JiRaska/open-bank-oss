@@ -223,3 +223,27 @@ record, and a committed decision always has one.
   amount or reference, because the hash already binds them.
 - **Use.** A record's chain position (`producer`, `seq`, `hash`) is what an ADR-0401 approval
   receipt signs.
+
+## Signed approval receipts
+
+An approval also writes a `PENDING` row in `delegation_approval_receipts`, in the same
+transaction (Flyway V52, ADR-0401 D3). The row holds the statement to sign:
+
+- receipt id, proposal id and instruction hash
+- MCP client id and grant id
+- approval time
+- the approval's own audit-chain position (`audit_producer`, `audit_seq`, `audit_hash`)
+
+A signing relay on the outbox kernel signs each receipt after the approval commits, retrying per
+row with backoff, and moves it to `SIGNED`.
+
+- **Format.** The signature is ES256 over `openbank.mcp.proposal.receipt.v1`, a `0x00` byte, and
+  the RFC 8785 JCS form of the body. It is stored as JOSE `r || s`. The row stores the exact
+  signed body, and the relay emits `PaymentProposalReceiptSigned`.
+- **Failure.** A signing failure never affects the approval. Lag shows on
+  `openbank_outbox_oldest_age_seconds{service="delegation-receipt"}` and
+  `openbank_delegation_receipt_stuck{reason}`.
+- **Signer.** `openbank.delegation.receipt.signer` selects it. `local` is a throwaway key for dev
+  and test only. `kms` is the managed key and needs `kms-key-id` and `kid`. `none`, the
+  production default until a key is configured, signs nothing, so receipts stay `PENDING` under
+  reason `signer_unconfigured`.

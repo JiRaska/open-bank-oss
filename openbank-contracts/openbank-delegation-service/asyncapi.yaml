@@ -16,7 +16,7 @@ asyncapi: 3.0.0
 
 info:
   title: OpenBank Delegation Service — events
-  version: 1.8.0
+  version: 1.9.0
   description: |
     Domain events emitted when a customer-to-party delegation grant changes state (ADR-0232).
 
@@ -161,6 +161,8 @@ channels:
         $ref: '#/components/messages/PaymentProposalExecuted'
       PaymentProposalExecutionFailed:
         $ref: '#/components/messages/PaymentProposalExecutionFailed'
+      PaymentProposalReceiptSigned:
+        $ref: '#/components/messages/PaymentProposalReceiptSigned'
 
   delegationAudit:
     address: openbank.agent.audit.events
@@ -281,6 +283,7 @@ operations:
       - $ref: '#/channels/paymentProposalEvents/messages/PaymentProposalExpired'
       - $ref: '#/channels/paymentProposalEvents/messages/PaymentProposalExecuted'
       - $ref: '#/channels/paymentProposalEvents/messages/PaymentProposalExecutionFailed'
+      - $ref: '#/channels/paymentProposalEvents/messages/PaymentProposalReceiptSigned'
 
 components:
   messageTraits:
@@ -305,6 +308,19 @@ components:
               assume each event arrives once.
 
   schemas:
+    receiptSignedEvent:
+      type: object
+      required: [eventId, aggregateId, aggregateType, eventType, version, occurredAt, receiptId, kid, auditSeq]
+      properties:
+        eventId: {type: string, format: uuid}
+        aggregateId: {type: string, format: uuid, description: The proposal id.}
+        aggregateType: {const: PaymentProposal}
+        eventType: {const: PaymentProposalReceiptSigned}
+        version: {const: 1}
+        occurredAt: {type: string, format: date-time}
+        receiptId: {type: string, format: uuid}
+        kid: {type: string, description: Key id the receipt was signed with.}
+        auditSeq: {type: integer, minimum: 1, description: Chain position of the approval's audit record.}
     DelegationAuditEnvelope:
       type: object
       required: [eventId, producer, seq, prevHash, hash, operation, resourceType, resourceId, actorId, payload]
@@ -835,6 +851,15 @@ components:
         - $ref: '#/components/messageTraits/outboxHeaders'
       payload:
         $ref: '#/components/schemas/paymentProposalEvent'
+
+    PaymentProposalReceiptSigned:
+      name: PaymentProposalReceiptSigned
+      title: Signed approval receipt available (ADR-0401 D3)
+      contentType: application/json
+      traits:
+        - $ref: '#/components/messageTraits/outboxHeaders'
+      payload:
+        $ref: '#/components/schemas/receiptSignedEvent'
 
     PaymentProposalApproved:
       name: PaymentProposalApproved

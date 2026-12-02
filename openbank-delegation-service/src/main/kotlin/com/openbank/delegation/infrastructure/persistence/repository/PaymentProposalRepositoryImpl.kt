@@ -14,6 +14,7 @@ import com.openbank.delegation.application.port.out.ProposalCreateOutcome
 import com.openbank.delegation.application.port.out.ProposalLimits
 import com.openbank.delegation.application.port.out.openDuplicateOf
 import com.openbank.delegation.domain.event.PaymentProposalEvents
+import com.openbank.delegation.domain.model.ApprovalReceiptStatement
 import com.openbank.delegation.domain.model.DelegationCapability
 import com.openbank.delegation.domain.model.DelegationStatus
 import com.openbank.delegation.domain.model.PaymentProposal
@@ -24,7 +25,10 @@ import com.openbank.delegation.domain.model.ProposalActor
 import com.openbank.delegation.infrastructure.audit.DelegationAuditChainWriter
 import com.openbank.delegation.infrastructure.audit.PaymentProposalAudit
 import com.openbank.delegation.infrastructure.persistence.entity.PaymentProposalEntity
+import com.openbank.delegation.infrastructure.receipt.ApprovalReceiptWriter
+import com.openbank.libs.audit.AuditChainLink
 import com.openbank.libs.audit.AuditEvent
+import com.openbank.libs.domain.identifiers.Ids
 import com.openbank.libs.persistence.outbox.OutboxMessage
 import io.quarkus.hibernate.reactive.panache.Panache
 import io.smallrye.mutiny.Uni
@@ -46,6 +50,7 @@ class PaymentProposalRepositoryImpl(
     private val objectMapper: ObjectMapper,
     private val funnel: PaymentProposalFunnel,
     private val auditChain: DelegationAuditChainWriter,
+    private val receipts: ApprovalReceiptWriter,
 ) : PaymentProposalRepository {
 
     override suspend fun create(
@@ -234,7 +239,7 @@ class PaymentProposalRepositoryImpl(
                                 rejectedOutbox(row, now),
                                 rejectedAudit(row, now),
                                 row[COL_SYNTHETIC] == true,
-                            )
+                            ).replaceWithVoid()
                         }
                     }
                     chain
@@ -290,9 +295,21 @@ class PaymentProposalRepositoryImpl(
         lifecycle: OutboxMessage,
         audit: AuditEvent,
         synthetic: Boolean,
-    ): Uni<Void> = outboxRepository.persistInTransaction(lifecycle)
+    ): Uni<AuditChainLink> = outboxRepository.persistInTransaction(lifecycle)
         .flatMap { auditChain.append(session, audit, synthetic) }
-        .replaceWithVoid()
+
+    private fun receiptStatement(proposal: PaymentProposal, link: AuditChainLink, now: OffsetDateTime) =
+        ApprovalReceiptStatement(
+            receiptId = Ids.newId(),
+            proposalId = proposal.id,
+            payloadSha256 = proposal.payloadSha256,
+            mcpClientId = proposal.mcpClientId,
+            grantId = proposal.grantId,
+            approvedAt = (proposal.decidedAt ?: now).toInstant(),
+            auditProducer = link.producer,
+            auditSeq = link.seq,
+            auditHash = link.hash,
+        )
 
     private fun toOffset(value: Any?): OffsetDateTime = when (value) {
         is OffsetDateTime -> value
@@ -332,7 +349,15 @@ class PaymentProposalRepositoryImpl(
                         outbox(next, now),
                         PaymentProposalAudit.of(next, actor, now),
                         next.synthetic == true,
-                    )
+                    ).flatMap { link ->
+                        // ADR-0401 D3: an approval enqueues its receipt in the SAME transaction,
+                        // signing the chain position just written; the signature comes after commit.
+                        if (next.status == PaymentProposalStatus.APPROVED) {
+                            receipts.enqueue(session, receiptStatement(next, link, now), next.synthetic == true)
+                        } else {
+                            Uni.createFrom().voidItem()
+                        }
+                    }
                 }
             }
     }

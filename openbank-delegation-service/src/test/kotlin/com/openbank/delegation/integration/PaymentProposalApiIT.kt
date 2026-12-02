@@ -388,6 +388,64 @@ class PaymentProposalApiIT {
             ), Claim(key = "azp", value = "openbank-edge"), Claim(key = "preferred_username", value = EDGE),
         ],
     )
+    fun `an approval enqueues a PENDING receipt that the relay signs over the approval's own chain position`() {
+        val id = seedProposal()
+        val hash = hashOf(id)
+        decide(id, "approve", hash, party).statusCode(200)
+        val approvalRecord = auditEnvelopes().single {
+            it["resourceId"] == id.toString() && it["operation"] == "payment-proposal.approved"
+        }
+        assertThat(receiptColumn(id, "status")).isEqualTo("PENDING")
+        assertThat(receiptColumn(id, "audit_seq")).isEqualTo(approvalRecord["seq"].toString())
+        assertThat(receiptColumn(id, "audit_hash")).isEqualTo(approvalRecord["hash"])
+
+        val entry = com.openbank.libs.persistence.outbox.OutboxEntry(
+            eventId = UUID.randomUUID(), aggregateId = id, eventType = "sign-approval-receipt", payload = id.toString(),
+            status = com.openbank.libs.persistence.outbox.OutboxStatus.PENDING, attemptCount = 0,
+            createdAt = Instant.now(), updatedAt = Instant.now(), sentAt = null, lastError = null,
+        )
+        onEventLoop { receiptPublisher.publish(entry) }
+        assertThat(receiptColumn(id, "status")).isEqualTo("SIGNED")
+        val body = receiptColumn(id, "signed_body")!!
+        val signature = receiptColumn(id, "signature")!!
+        val verifier = java.security.Signature.getInstance("SHA256withECDSA").apply {
+            initVerify(
+                java.security.KeyFactory.getInstance("EC")
+                    .generatePublic(java.security.spec.X509EncodedKeySpec(receiptSigner.publicKeyDer())),
+            )
+            update("openbank.mcp.proposal.receipt.v1".toByteArray() + byteArrayOf(0) + body.toByteArray())
+        }
+        assertThat(verifier.verify(com.openbank.delegation.domain.model.ApprovalReceipts.joseToDer(signature))).isTrue()
+        assertThat(body).contains("\"payloadSha256\":\"$hash\"").doesNotContain(IBAN)
+        assertThat(outboxCount(id, "PaymentProposalReceiptSigned")).isEqualTo(1)
+        // A redelivered claim never signs twice.
+        onEventLoop { receiptPublisher.publish(entry) }
+        assertThat(receiptColumn(id, "signature")).isEqualTo(signature)
+        assertThat(outboxCount(id, "PaymentProposalReceiptSigned")).isEqualTo(1)
+    }
+
+    @Inject
+    lateinit var receiptPublisher: com.openbank.delegation.infrastructure.receipt.ReceiptSigningPublisher
+
+    @Inject
+    lateinit var receiptSigner: com.openbank.delegation.application.port.out.ReceiptSigner
+
+    private fun receiptColumn(proposal: UUID, column: String): String? = jdbc().use { c ->
+        c.createStatement()
+            .executeQuery("select $column from delegation_approval_receipts where proposal_id = '$proposal'")
+            .use { if (it.next()) it.getString(1)?.trim() else null }
+    }
+
+    @Test
+    @TestSecurity(user = EDGE, roles = ["ROLE_OPERATOR"])
+    @OidcSecurity(
+        claims = [
+            Claim(
+                key = "sub",
+                value = SUB,
+            ), Claim(key = "azp", value = "openbank-edge"), Claim(key = "preferred_username", value = EDGE),
+        ],
+    )
     fun `an approval commits exactly one hash-linked audit envelope that binds the instruction and nothing else`() {
         val id = seedProposal()
         val hash = hashOf(id)

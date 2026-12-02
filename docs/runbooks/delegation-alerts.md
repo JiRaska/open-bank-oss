@@ -27,3 +27,28 @@ More than 5 % of settling outcomes found their reservation already in the opposi
   switch-on order (consumer, rail binding, edge switch) rather than silencing the alert.
 - After the edge switch, a sustained share means a second writer settles reservations against the
   outcome. Look for confirm/release REST calls on reservations bound to a payment.
+
+## DelegationReceiptSigningBacklog
+
+**Meaning.** The oldest unsigned approval receipt (ADR-0401) is older than 15 minutes. Approvals
+are unaffected; customers see their receipt as `PENDING`.
+
+**Check.**
+
+1. `openbank_delegation_receipt_stuck` by `reason`.
+2. The delegation-service log for `signer_unavailable`.
+3. Whether `openbank.outbox.dispatch-enabled` is true.
+
+**Resolve.** Restore the signer. The relay retries every row with backoff, and no receipt is
+dropped.
+
+## DelegationReceiptStuck
+
+**Meaning.** At least one receipt has failed to sign five or more times. The `reason` label says
+why.
+
+- `signer_unconfigured`: no managed receipt key is configured. Set `DELEGATION_RECEIPT_SIGNER=kms`
+  together with the key id and `kid`.
+- `signer_unavailable`: the managed key refused the request or could not be reached. Check the
+  workload identity and the key policy.
+- `canonicalisation_error` or `other`: a code defect. Escalate it. Do not edit the row.

@@ -164,3 +164,27 @@ nezanechá žádný záznam, a potvrzené rozhodnutí má záznam vždy.
   už váže haš.
 - **Použití.** Pozici záznamu v řetězci (`producer`, `seq`, `hash`) podepisuje doklad o
   schválení podle ADR-0401.
+
+## Podepsané doklady o schválení
+
+Schválení zapíše ve stejné transakci také řádek `PENDING` do `delegation_approval_receipts`
+(Flyway V52, ADR-0401 D3). Řádek nese výrok, který se podepíše:
+
+- ID dokladu, ID návrhu a haš instrukce
+- ID MCP klienta a ID oprávnění
+- čas schválení
+- pozici auditního záznamu schválení v řetězci (`audit_producer`, `audit_seq`, `audit_hash`)
+
+Podepisovací relay nad outbox jádrem podepíše každý doklad až po potvrzení schválení, opakuje
+pokusy pro každý řádek s prodlevou a převede jej do stavu `SIGNED`.
+
+- **Formát.** Podpis je ES256 nad `openbank.mcp.proposal.receipt.v1`, bajtem `0x00` a tvarem
+  těla podle RFC 8785 JCS. Ukládá se jako JOSE `r || s`. Řádek uchovává přesně podepsané tělo a
+  relay vydá událost `PaymentProposalReceiptSigned`.
+- **Selhání.** Selhání podpisu nikdy neovlivní schválení. Zpoždění ukazují
+  `openbank_outbox_oldest_age_seconds{service="delegation-receipt"}` a
+  `openbank_delegation_receipt_stuck{reason}`.
+- **Podepisovatel.** Volí ho `openbank.delegation.receipt.signer`. `local` je jednorázový klíč
+  jen pro vývoj a testy. `kms` je spravovaný klíč a vyžaduje `kms-key-id` a `kid`. `none`,
+  výchozí hodnota pro produkci, dokud klíč není nastaven, nepodepisuje nic, takže doklady zůstanou
+  `PENDING` s důvodem `signer_unconfigured`.
