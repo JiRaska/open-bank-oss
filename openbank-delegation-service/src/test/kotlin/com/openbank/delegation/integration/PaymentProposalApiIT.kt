@@ -914,6 +914,9 @@ class PaymentProposalApiIT {
             .body("violations[0].code", equalTo("PAYEE_NOT_ALLOWED"))
         seedTrustedPayee(IBAN)
         decide(id, "approve", hashOf(id), party).statusCode(200).body("status", equalTo("APPROVED"))
+            // ADR-0400 D7: the approve answer names the mandate it was checked against.
+            .body("mandateId", org.hamcrest.Matchers.notNullValue())
+            .body("mandateRevision", equalTo(0))
     }
 
     @Test
