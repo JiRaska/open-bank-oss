@@ -196,3 +196,26 @@ window and any linked connection must still be active.
 `openbank_delegation_mcp_connected_clients` counts distinct clients across the full set.
 Admin UI shows a measured zero after a successful count. An unavailable or stale
 `mcp-grant-projection` workflow leaves both figures unavailable.
+
+## MCP connection activity (V52, #16650)
+
+`mcp_connection_activity` holds, per connection, which registered tool ran under which capability,
+its outcome (`ALLOWED`, `DENIED`, `FAILED`, `PROPOSED`) and when — and the grant it ran under when
+known. Nothing else: no arguments, results, account ids, IPs or key thumbprints. mcp-service posts
+batches of at most 100 to `POST /api/v1/delegations/mcp-client/activity` on its own service-account;
+a record lands only on a connection of the party and client it names, records older than one hour
+are dropped, and `occurred_at` is clamped to the database clock.
+
+The customer edge reads it newest first with
+`GET /api/v1/delegations/mcp-connect/customer/connections/{connectionId}/activity?limit=1..100&cursor=`
+(default 50; `nextCursor` is opaque). A connection that is unknown or owned by another party is 404.
+
+`mcp_connect_requests` gained `client_name` (captured at activation from
+`openbank.delegation.mcp-client-display-names`, `<client_id>=<name>` entries, unset by default) and
+`last_used_at`, written only when null or older than five minutes. Both appear on the connection list
+as `clientName` and `lastUsedAtEpochSecond`.
+
+Retention: 90 days, purged every 15 minutes by `mcp-connection-activity-retention` in chunks of 5000.
+Erasure: `PARTY_ERASED` on `openbank.party.events` (channel `party-events-in`, DLQ
+`openbank.dlq.delegation.party-events-in`) deletes the party's activity and clears `last_used_at`.
+The channel exists only while `OPENBANK_DELEGATION_PARTY_ERASURE_CONSUMER_ENABLED=true`.

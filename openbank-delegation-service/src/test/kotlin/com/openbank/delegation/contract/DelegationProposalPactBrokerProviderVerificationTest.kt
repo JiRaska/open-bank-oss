@@ -12,11 +12,13 @@ import au.com.dius.pact.provider.junitsupport.IgnoreNoPactsToVerify
 import au.com.dius.pact.provider.junitsupport.Provider
 import au.com.dius.pact.provider.junitsupport.State
 import au.com.dius.pact.provider.junitsupport.loader.PactBroker
+import com.openbank.delegation.integration.McpConnectionActivityIT
 import com.openbank.delegation.integration.PaymentProposalApiIT
 import com.openbank.delegation.it.PostgresTestResource
 import io.quarkus.test.common.QuarkusTestResource
 import io.quarkus.test.common.http.TestHTTPResource
 import io.quarkus.test.junit.QuarkusTest
+import io.quarkus.test.junit.TestProfile
 import io.quarkus.test.security.TestSecurity
 import io.quarkus.test.security.oidc.Claim
 import io.quarkus.test.security.oidc.OidcSecurity
@@ -30,6 +32,8 @@ import java.util.UUID
 
 /** Verifies the Customer Edge payment-proposal Pact using the HTTP and PostgreSQL fixture. */
 @QuarkusTest
+// The MCP connection routes answer 404 unless connect is enabled; proposal routes ignore the switch.
+@TestProfile(McpConnectionActivityIT.ConnectProfile::class)
 @QuarkusTestResource(PaymentProposalApiIT.InMemoryKafka::class)
 @QuarkusTestResource(PostgresTestResource::class)
 @TestSecurity(user = DelegationProposalProviderFixture.EDGE, roles = ["ROLE_OPERATOR"])
@@ -73,4 +77,11 @@ class DelegationProposalPactBrokerProviderVerificationTest : DelegationProposalP
 
     @State("an APPROVED payment proposal exists for the customer")
     fun approvedProposal() = seed("APPROVED")
+
+    // #16650: customer-edge's MCP connection interactions reach this broker twin too (same consumer).
+    @State(McpConnectionProviderFixture.STATE_WITH_ACTIVITY)
+    fun mcpConnectionWithActivity() = McpConnectionProviderFixture.seed(McpConnectionProviderFixture.PARTY)
+
+    @State(McpConnectionProviderFixture.STATE_NOT_OWNED)
+    fun mcpConnectionOfAnotherParty() = McpConnectionProviderFixture.seed(McpConnectionProviderFixture.OTHER_PARTY)
 }
