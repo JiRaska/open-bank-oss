@@ -80,10 +80,9 @@ data class CustomerMcpConnectionActivityPage(
     val entries: List<CustomerMcpConnectionActivityEntry>,
     val nextCursor: String?,
 ) {
-    internal fun isWellFormed(maxEntries: Int): Boolean =
-        entries.size <= maxEntries &&
-            entries.all { it.isWellFormed() } &&
-            (nextCursor == null || ACTIVITY_CURSOR.matches(nextCursor))
+    internal fun isWellFormed(maxEntries: Int): Boolean = entries.size <= maxEntries &&
+        entries.all { it.isWellFormed() } &&
+        (nextCursor == null || ACTIVITY_CURSOR.matches(nextCursor))
 
     companion object {
         /** The owner's opaque keyset cursor is unpadded base64url, at most 64 characters. */
@@ -98,10 +97,9 @@ data class CustomerMcpConnectionActivityEntry(
     val capability: String,
     val outcome: CustomerMcpConnectionActivityOutcome,
 ) {
-    internal fun isWellFormed(): Boolean =
-        TOOL.matches(tool) &&
-            CAPABILITY.matches(capability) &&
-            runCatching { OffsetDateTime.parse(occurredAt) }.isSuccess
+    internal fun isWellFormed(): Boolean = TOOL.matches(tool) &&
+        CAPABILITY.matches(capability) &&
+        runCatching { OffsetDateTime.parse(occurredAt) }.isSuccess
 
     private companion object {
         val TOOL = Regex("^[a-z][a-z0-9_]{0,63}$")

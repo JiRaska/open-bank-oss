@@ -148,7 +148,7 @@ class CustomerEdgeMcpConnectionPactConsumerTest {
 
     @Test
     @PactTestFor(pactMethod = "listConnectionsPact")
-    fun `the edge lists connections with client name and last use through the contracted route`(mockServer: MockServer) {
+    fun `the edge lists connections with client name and last use`(mockServer: MockServer) {
         val resp = edgeResource(mockServer.getUrl()).listMcpConnections()
         assertThat(resp.status).isEqualTo(200)
         val connection = (resp.entity as CustomerMcpConnections).connections.single()

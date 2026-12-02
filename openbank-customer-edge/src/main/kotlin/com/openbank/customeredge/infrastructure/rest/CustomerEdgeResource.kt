@@ -3450,12 +3450,18 @@ class CustomerEdgeResource(
         val response = upstream.get("${mcpConnectionsUrl()}/$connectionId/activity$query", party.toString())
         when (response.status) {
             200 -> runCatching {
-                val page = objectMapper.readValue(response.entity as String, CustomerMcpConnectionActivityPage::class.java)
+                val page = objectMapper.readValue(
+                    response.entity as String,
+                    CustomerMcpConnectionActivityPage::class.java,
+                )
                 require(page.isWellFormed(limit ?: MCP_ACTIVITY_MAX_LIMIT))
                 Response.ok(page).build()
             }.getOrElse { mcpConnectUnavailable() }
+
             400 -> badRequest("Invalid MCP connection activity request")
+
             404 -> notFound("MCP connection was not found")
+
             else -> mcpConnectUnavailable()
         }
     }
