@@ -17,13 +17,24 @@ class ConsentGateTest {
         grantedAccounts = emptyList(),
     )
 
-    // consent-service defines a null accountIbans as "covers all of the party's accounts" and has
-    // already checked the named account before answering valid, so null is a vouching, not a gap.
+    // consent-service's contract: a consent without an explicit account list covers NO account
+    // (`Consent.coversAccount`), so a valid answer that omits the list must not let a named account
+    // through (#16877 — this test previously asserted the fail-open behaviour).
     @Test
-    fun `a valid consent with null grantedAccounts allows the named account`() {
+    fun `a valid consent with null grantedAccounts refuses the named account`() {
         val gate = ConsentGate(FakeConsentValidateClient(valid = true, grantedAccounts = null))
 
-        assertThat(gate.validate(ctx, ConsentScopes.ACCOUNTS_READ, "CZ01").valid).isTrue()
+        assertThatThrownBy { gate.validate(ctx, ConsentScopes.ACCOUNTS_READ, "CZ01") }
+            .isInstanceOf(IllegalStateException::class.java)
+            .hasMessageNotContaining("CZ01")
+    }
+
+    @Test
+    fun `a valid consent with an empty grantedAccounts list refuses the named account`() {
+        val gate = ConsentGate(FakeConsentValidateClient(valid = true, grantedAccounts = emptyList()))
+
+        assertThatThrownBy { gate.validate(ctx, ConsentScopes.ACCOUNTS_READ, "CZ01") }
+            .isInstanceOf(IllegalStateException::class.java)
     }
 
     @Test

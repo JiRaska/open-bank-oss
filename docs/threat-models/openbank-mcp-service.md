@@ -584,6 +584,8 @@ markers. Entries recorded before this section adopted fragments follow the block
 
 <!-- changelog-fragments:begin (generated from openbank-mcp-service.d/ — do not edit between markers) -->
 
+- **2026-12-02 — ConsentGate fails closed on an absent `grantedAccounts` (#16877).** A valid `/validate` answer that omits the account list no longer lets a named account through: consent-service defines a consent without an explicit list as covering no account, so the gate now refuses unless the requested IBAN is in the returned list. The refusal message no longer echoes the IBAN. Defence in depth: consent-service already rejects the same case itself.
+
 <!-- changelog-fragments:end -->
 
 - **2026-11-22 (#16590 follow-up, #17099)** — Staff-root `Authorization` parsing is an ALLOWLIST.
