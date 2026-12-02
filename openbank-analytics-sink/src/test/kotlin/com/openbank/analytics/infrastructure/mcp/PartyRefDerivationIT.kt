@@ -57,7 +57,11 @@ class PartyRefDerivationIT {
                 .withCreateContainerCmdModifier { it.withEntrypoint("bao") }
                 .withCommand("server", "-dev", "-dev-root-token-id=$ROOT", "-dev-listen-address=0.0.0.0:8200")
                 .withExposedPorts(8200)
-                .waitingFor(Wait.forHttp("/v1/sys/health").forPort(8200).forStatusCode(200).withStartupTimeout(Duration.ofMinutes(3)))
+                .waitingFor(
+                    Wait.forHttp(
+                        "/v1/sys/health",
+                    ).forPort(8200).forStatusCode(200).withStartupTimeout(Duration.ofMinutes(3)),
+                )
     }
 
     private val http = HttpClient.newHttpClient()
@@ -65,7 +69,12 @@ class PartyRefDerivationIT {
 
     private fun bao(method: String, path: String, body: String? = null): HttpResponse<String> = http.send(
         HttpRequest.newBuilder(URI.create("${base()}/v1/$path")).header("X-Vault-Token", ROOT)
-            .method(method, body?.let { HttpRequest.BodyPublishers.ofString(it) } ?: HttpRequest.BodyPublishers.noBody()).build(),
+            .method(
+                method,
+                body?.let {
+                    HttpRequest.BodyPublishers.ofString(it)
+                } ?: HttpRequest.BodyPublishers.noBody(),
+            ).build(),
         HttpResponse.BodyHandlers.ofString(),
     )
 
@@ -83,14 +92,26 @@ class PartyRefDerivationIT {
         }
         assertThat(bao("POST", "sys/mounts/transit", """{"type":"transit"}""").statusCode()).isIn(200, 204)
         shredder = VaultCryptoErasure().apply {
-            url = base(); token = Optional.of(ROOT); mount = "transit"; keyPrefix = "analytics"
+            url = base()
+            token = Optional.of(ROOT)
+            mount = "transit"
+            keyPrefix = "analytics"
         }
         deriver = VaultPartyRefDeriver().apply {
-            url = base(); token = Optional.of(ROOT); mount = "transit"; keyPrefix = "analytics"
-            erasedSubjects = tombstones; cryptoErasure = shredder; mapper = ObjectMapper(); clock = Clock.systemUTC()
+            url = base()
+            token = Optional.of(ROOT)
+            mount = "transit"
+            keyPrefix = "analytics"
+            erasedSubjects = tombstones
+            cryptoErasure = shredder
+            mapper = ObjectMapper()
+            clock = Clock.systemUTC()
         }
         erasure = ErasureService().apply {
-            cryptoErasure = shredder; clock = Clock.systemUTC(); erasedSubjects = tombstones; partyRefs = deriver
+            cryptoErasure = shredder
+            clock = Clock.systemUTC()
+            erasedSubjects = tombstones
+            partyRefs = deriver
         }
     }
 
@@ -108,9 +129,14 @@ class PartyRefDerivationIT {
         val ref = deriver.deriveOrCreate(p)
         assertThat(keyExists(p)).isTrue()
         assertThat(deriver.keyName(p)).isEqualTo("analytics-mcp_party-$p")
-        val direct = bao("POST", "transit/hmac/${deriver.keyName(p)}/sha2-256",
-            """{"input":"${Base64.getEncoder().encodeToString(p.toByteArray())}"}""").body()
-        val hex = Base64.getDecoder().decode(ObjectMapper().readTree(direct).path("data").path("hmac").asText().substringAfterLast(':'))
+        val direct = bao(
+            "POST",
+            "transit/hmac/${deriver.keyName(p)}/sha2-256",
+            """{"input":"${Base64.getEncoder().encodeToString(p.toByteArray())}"}""",
+        ).body()
+        val hex = Base64.getDecoder().decode(
+            ObjectMapper().readTree(direct).path("data").path("hmac").asText().substringAfterLast(':'),
+        )
             .joinToString("") { "%02x".format(it) }
         assertThat(ref).isEqualTo(hex).hasSize(64)
         assertThat(deriver.deriveExisting(p)).isEqualTo(ref)
@@ -121,7 +147,9 @@ class PartyRefDerivationIT {
         assertThat(keyExists(p)).isFalse()
 
         // 4. the HMAC can no longer be recomputed by anyone.
-        assertThat(bao("POST", "transit/hmac/${deriver.keyName(p)}/sha2-256", """{"input":"eA=="}""").statusCode()).isNotIn(200, 204)
+        assertThat(
+            bao("POST", "transit/hmac/${deriver.keyName(p)}/sha2-256", """{"input":"eA=="}""").statusCode(),
+        ).isNotIn(200, 204)
 
         // 5. a new event for P links to nobody and does not resurrect the key.
         assertThat(deriver.deriveOrCreate(p)).isNull()
@@ -141,8 +169,14 @@ class PartyRefDerivationIT {
             override suspend fun record(aggregateType: String, subjectId: String) = Unit
         }
         val d = VaultPartyRefDeriver().apply {
-            url = base(); token = Optional.of(ROOT); mount = "transit"; keyPrefix = "analytics"
-            erasedSubjects = racing; cryptoErasure = shredder; mapper = ObjectMapper(); clock = Clock.systemUTC()
+            url = base()
+            token = Optional.of(ROOT)
+            mount = "transit"
+            keyPrefix = "analytics"
+            erasedSubjects = racing
+            cryptoErasure = shredder
+            mapper = ObjectMapper()
+            clock = Clock.systemUTC()
         }
         assertThat(d.deriveOrCreate(p)).isNull()
         assertThat(keyExists(p)).isFalse()

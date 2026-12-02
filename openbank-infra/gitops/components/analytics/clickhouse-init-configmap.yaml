@@ -2043,19 +2043,26 @@ data:
 
     CREATE MATERIALIZED VIEW IF NOT EXISTS openbank_analytics.gold_mcp_abuse_indicators_tool_calls_mv
     TO openbank_analytics.gold_mcp_abuse_indicators AS
+    -- The NULL filter sits in a SUBQUERY on purpose: an outer `assumeNotNull(party_ref) AS party_ref`
+    -- alias SHADOWS the column inside the same SELECT's WHERE, so `party_ref IS NOT NULL` there tests the
+    -- alias, is always true, and an erased party's calls land as a blank-ref row (McpWarehouseIT caught it).
     SELECT
         toDate(occurred_at)          AS day,
         ind.1                        AS indicator,
         client_id,
         assumeNotNull(party_ref)     AS party_ref,
         ind.2                        AS value
-    FROM openbank_analytics.silver_mcp_tool_calls
+    FROM
+    (
+        SELECT occurred_at, client_id, party_ref, page_count, window_days, decision
+        FROM openbank_analytics.silver_mcp_tool_calls
+        WHERE synthetic = 0 AND party_ref IS NOT NULL
+    )
     ARRAY JOIN [
         ('calls_per_party', toUInt64(1)),
         ('read_sweep_score', toUInt64(page_count) * toUInt64(window_days)),
         ('denies_per_party', toUInt64(decision = 'deny'))
-    ] AS ind
-    WHERE synthetic = 0 AND party_ref IS NOT NULL;
+    ] AS ind;
 
     CREATE MATERIALIZED VIEW IF NOT EXISTS openbank_analytics.gold_mcp_abuse_indicators_proposals_mv
     TO openbank_analytics.gold_mcp_abuse_indicators AS

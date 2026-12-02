@@ -28,7 +28,10 @@ class McpPartyErasure {
         val id = partyId?.let { runCatching { UUID.fromString(it).toString() }.getOrNull() }
         if (id == null) {
             // Never the value: a malformed id on an erasure event is still the subject's identifier.
-            log.warnf("PARTY_ERASED without a valid partyId (%d chars); no MCP pseudonym to shred", partyId?.length ?: 0)
+            log.warnf(
+                "PARTY_ERASED without a valid partyId (%d chars); no MCP pseudonym to shred",
+                partyId?.length ?: 0,
+            )
             return null
         }
         return erasureService.erase(McpChannel.SUBJECT_TYPE, id, REQUESTED_BY)

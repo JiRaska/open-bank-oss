@@ -19,7 +19,15 @@ internal object VaultTransitKeys {
      * the same key.
      */
     fun keyName(prefix: String, key: AggregateKey): String {
-        fun sanitize(s: String) = s.lowercase().map { if (it.isLetterOrDigit() || it in ".-_") it else '-' }.joinToString("")
+        fun sanitize(s: String) = s.lowercase().map {
+            if (it.isLetterOrDigit() ||
+                it in ".-_"
+            ) {
+                it
+            } else {
+                '-'
+            }
+        }.joinToString("")
         return "${sanitize(prefix)}-${sanitize(key.aggregateType)}-${sanitize(key.aggregateId)}"
     }
 }

@@ -167,24 +167,8 @@ class AnalyticsConsumer {
             return
         }
 
-        // ADR-0384 D3: the fleet's GDPR Art. 17 signal (party-service PARTY_ERASED) crypto-shreds the
-        // party's customer MCP channel pseudonym key. After the bronze write, so the erasure fact is
-        // itself on record; a failure NACKs, because an acked erasure that destroyed nothing is the
-        // #9671 shape — the redelivery is idempotent (the key is already gone, or goes now).
-        // Only party-service's own topic may trigger a shred: the event type is a body field any
-        // producer on any subscribed topic could write, and acting on it is irreversible.
-        if (envelope.eventType == McpPartyErasure.PARTY_ERASED &&
-            address.topic == McpPartyErasure.PARTY_EVENTS_TOPIC &&
-            ::partyErasure.isInitialized
-        ) {
-            try {
-                partyErasure.onPartyErased(envelope.payload["partyId"]?.toString())
-            } catch (e: Exception) {
-                log.errorf(e, "MCP channel pseudonym erasure failed, nacking: aggregateId=%s", envelope.aggregateId)
-                settle(message, e)
-                return
-            }
-        }
+        // ADR-0384 D3: a party erasure crypto-shreds the MCP channel pseudonym key; see [shredOnPartyErased].
+        shredOnPartyErased(envelope, address)?.let { return settle(message, it) }
 
         // #2598 ask 2: a row that lands without attribution must be counted and logged, or
         // the broken state stays indistinguishable from the healthy one.
@@ -192,6 +176,32 @@ class AnalyticsConsumer {
         // F8: record ingest lag (now - occurredAt) so freshness/RPO can be alerted on.
         if (::freshness.isInitialized) freshness.recordIngest(envelope.occurredAt)
         settle(message)
+    }
+
+    /**
+     * The fleet's GDPR Art. 17 signal (party-service `PARTY_ERASED`) crypto-shreds the party's customer
+     * MCP channel pseudonym key (ADR-0384 D3). Runs after the bronze write, so the erasure fact is
+     * itself on record. Returns the failure for the caller to NACK — an acked erasure that destroyed
+     * nothing is the #9671 shape, and the redelivery is idempotent.
+     *
+     * Only party-service's own topic may trigger it: `eventType` is a body field any producer on any
+     * subscribed topic could write, and a shred cannot be undone.
+     */
+    @Suppress("TooGenericExceptionCaught") // any failure to shred must NACK, whatever its type
+    private suspend fun shredOnPartyErased(envelope: AnalyticsEnvelope, address: EventAddress): Throwable? {
+        if (envelope.eventType != McpPartyErasure.PARTY_ERASED ||
+            address.topic != McpPartyErasure.PARTY_EVENTS_TOPIC ||
+            !::partyErasure.isInitialized
+        ) {
+            return null
+        }
+        return try {
+            partyErasure.onPartyErased(envelope.payload["partyId"]?.toString())
+            null
+        } catch (e: Exception) {
+            log.errorf(e, "MCP channel pseudonym erasure failed, nacking: aggregateId=%s", envelope.aggregateId)
+            e
+        }
     }
 
     /**

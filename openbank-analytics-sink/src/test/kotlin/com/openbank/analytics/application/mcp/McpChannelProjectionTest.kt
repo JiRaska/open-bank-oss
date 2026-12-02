@@ -37,7 +37,10 @@ class McpChannelProjectionTest {
 
     @Test
     fun `absent reject fields are none and known ones pass`() {
-        val r = row("""{"decision":"deny","outcome":"rejected","rejectLayer":"throttle","rejectReason":"party_daily","tool":"accounts.list"}""")
+        val r =
+            row(
+                """{"decision":"deny","outcome":"rejected","rejectLayer":"throttle","rejectReason":"party_daily","tool":"accounts.list"}""",
+            )
         assertThat(listOf(r.decision, r.outcome, r.rejectLayer, r.rejectReason, r.tool))
             .containsExactly("deny", "rejected", "throttle", "party_daily", "accounts.list")
         assertThat(row("{}").rejectLayer).isEqualTo("none")
@@ -73,7 +76,9 @@ class McpChannelProjectionTest {
     @Test
     fun `client suspension events file under MCP_CLIENT, connections under MCP_CONNECTION`() {
         fun type(e: String) = McpChannelProjection.minimisedBody(
-            McpChannel.CONNECTION_EVENTS, mapper.readTree("""{"eventType":"$e"}"""), "r",
+            McpChannel.CONNECTION_EVENTS,
+            mapper.readTree("""{"eventType":"$e"}"""),
+            "r",
         )["aggregateType"].asText()
         assertThat(type("McpClientSuspended")).isEqualTo("MCP_CLIENT")
         assertThat(type("McpClientGrantRevoked")).isEqualTo("MCP_CONNECTION")
@@ -93,16 +98,25 @@ class McpChannelContractShapeTest {
                    "capability":"accounts:read","outcome":"DENIED","reason":"NO_PARTY","latencyMs":3,"responseBytes":0,
                    "synthetic":true}""",
             ),
-            "r", false, now,
+            "r",
+            false,
+            now,
         )
-        assertThat(listOf(r.outcome, r.decision, r.rejectReason, r.rejectLayer)).containsExactly("denied", "deny", "no_party", "grant")
+        assertThat(
+            listOf(r.outcome, r.decision, r.rejectReason, r.rejectLayer),
+        ).containsExactly("denied", "deny", "no_party", "grant")
         // Fail-to-real: the fact's own taint is honoured even without the transport header.
         assertThat(r.synthetic).isTrue()
     }
 
     @Test
     fun `a ToolCallFactV1 success with a null reason is allow, no layer`() {
-        val r = McpChannelProjection.toolCall(mapper.readTree("""{"outcome":"SUCCESS","reason":null}"""), "r", false, now)
+        val r = McpChannelProjection.toolCall(
+            mapper.readTree("""{"outcome":"SUCCESS","reason":null}"""),
+            "r",
+            false,
+            now,
+        )
         assertThat(listOf(r.decision, r.rejectLayer, r.rejectReason)).containsExactly("allow", "none", "none")
     }
 
@@ -121,7 +135,9 @@ class McpChannelContractShapeTest {
         assertThat(grant.has("grantorPartyId")).isFalse()
         val client = McpChannelProjection.minimisedBody(
             McpChannel.CONNECTION_EVENTS,
-            mapper.readTree("""{"eventType":"McpClientSuspended","aggregateType":"McpClient","aggregateId":"c","clientId":"acme"}"""),
+            mapper.readTree(
+                """{"eventType":"McpClientSuspended","aggregateType":"McpClient","aggregateId":"c","clientId":"acme"}""",
+            ),
             null,
         )
         assertThat(client["aggregateType"].asText()).isEqualTo("MCP_CLIENT")

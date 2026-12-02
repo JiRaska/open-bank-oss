@@ -59,16 +59,19 @@ class McpPartyErasureTest {
     }
 
     @Test
-    fun `PARTY_ERASED shreds the MCP_PARTY key after writing the tombstone and evicting the cache`() = runBlocking<Unit> {
-        val d = hook().onPartyErased(party)
-        assertThat(d!!.outcome).isEqualTo(ErasureOutcome.ERASED)
-        assertThat(d.aggregateType).isEqualTo(McpChannel.SUBJECT_TYPE)
-        assertThat(log).containsExactly("tombstone:MCP_PARTY", "evict", "destroy:MCP_PARTY")
-    }
+    fun `PARTY_ERASED shreds the MCP_PARTY key after writing the tombstone and evicting the cache`() =
+        runBlocking<Unit> {
+            val d = hook().onPartyErased(party)
+            assertThat(d!!.outcome).isEqualTo(ErasureOutcome.ERASED)
+            assertThat(d.aggregateType).isEqualTo(McpChannel.SUBJECT_TYPE)
+            assertThat(log).containsExactly("tombstone:MCP_PARTY", "evict", "destroy:MCP_PARTY")
+        }
 
     @Test
     fun `no tombstone, no shred - the failure surfaces so the event is redelivered`() = runBlocking<Unit> {
-        assertThatThrownBy { runBlocking { hook(Tombstones(fail = true)).onPartyErased(party) } }.hasMessageContaining("warehouse down")
+        assertThatThrownBy {
+            runBlocking { hook(Tombstones(fail = true)).onPartyErased(party) }
+        }.hasMessageContaining("warehouse down")
         assertThat(log).doesNotContain("destroy:MCP_PARTY")
     }
 

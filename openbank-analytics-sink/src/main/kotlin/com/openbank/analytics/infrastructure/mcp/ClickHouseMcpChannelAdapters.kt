@@ -19,6 +19,9 @@ import java.time.Instant
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 
+/** Same priority as the other `sink.type=clickhouse` alternatives. */
+const val CLICKHOUSE_ALTERNATIVE_PRIORITY = 100
+
 private val CH_DT: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss.SSS").withZone(ZoneOffset.UTC)
 
 /**
@@ -30,7 +33,8 @@ private fun requireSubjectId(id: String): String =
     id.also { require(Regex("^[A-Za-z0-9._:-]{1,128}$").matches(it)) { "bad subject id" } }
 
 /** `TYPE` values are code constants, but are still held to a closed charset before interpolation. */
-private fun requireType(t: String): String = t.uppercase().also { require(Regex("^[A-Z_]{1,32}$").matches(it)) { "bad subject type" } }
+private fun requireType(t: String): String =
+    t.uppercase().also { require(Regex("^[A-Z_]{1,32}$").matches(it)) { "bad subject type" } }
 
 /**
  * `erased_subjects` in ClickHouse (V18). Read-through, no cache: every key creation asks the table.
@@ -39,7 +43,7 @@ private fun requireType(t: String): String = t.uppercase().also { require(Regex(
  */
 @ApplicationScoped
 @Alternative
-@Priority(100)
+@Priority(CLICKHOUSE_ALTERNATIVE_PRIORITY)
 @IfBuildProperty(name = "openbank.analytics.sink.type", stringValue = "clickhouse")
 open class ClickHouseErasedSubjects : ErasedSubjects {
     @Inject lateinit var client: ClickHouseClient
@@ -69,7 +73,7 @@ open class ClickHouseErasedSubjects : ErasedSubjects {
 /** `silver_mcp_tool_calls` in ClickHouse (V18): 90-day TTL, access-log class, never bronze. */
 @ApplicationScoped
 @Alternative
-@Priority(100)
+@Priority(CLICKHOUSE_ALTERNATIVE_PRIORITY)
 @IfBuildProperty(name = "openbank.analytics.sink.type", stringValue = "clickhouse")
 open class ClickHouseMcpToolCallSink : McpToolCallSink {
     @Inject lateinit var client: ClickHouseClient
@@ -83,27 +87,28 @@ open class ClickHouseMcpToolCallSink : McpToolCallSink {
     }
 
     /** Pure: the JSONEachRow body. Column names are the V18 table's, one object per row. */
-    internal fun insertBody(rows: List<McpToolCallRow>): String = rows.distinctBy { it.eventId }.joinToString("\n") { r ->
-        mapper.writeValueAsString(
-            linkedMapOf(
-                "event_id" to r.eventId.toString(),
-                "occurred_at" to CH_DT.format(r.occurredAt),
-                "ingested_at" to CH_DT.format(r.ingestedAt),
-                "client_id" to r.clientId,
-                "party_ref" to r.partyRef,
-                "tool" to r.tool,
-                "capability" to r.capability,
-                "decision" to r.decision,
-                "outcome" to r.outcome,
-                "reject_layer" to r.rejectLayer,
-                "reject_reason" to r.rejectReason,
-                "latency_ms" to r.latencyMs,
-                "response_bytes" to r.responseBytes,
-                "page_count" to r.pageCount,
-                "window_days" to r.windowDays,
-                "synthetic" to if (r.synthetic) 1 else 0,
-                "schema_version" to r.schemaVersion,
-            ),
-        )
-    }
+    internal fun insertBody(rows: List<McpToolCallRow>): String =
+        rows.distinctBy { it.eventId }.joinToString("\n") { r ->
+            mapper.writeValueAsString(
+                linkedMapOf(
+                    "event_id" to r.eventId.toString(),
+                    "occurred_at" to CH_DT.format(r.occurredAt),
+                    "ingested_at" to CH_DT.format(r.ingestedAt),
+                    "client_id" to r.clientId,
+                    "party_ref" to r.partyRef,
+                    "tool" to r.tool,
+                    "capability" to r.capability,
+                    "decision" to r.decision,
+                    "outcome" to r.outcome,
+                    "reject_layer" to r.rejectLayer,
+                    "reject_reason" to r.rejectReason,
+                    "latency_ms" to r.latencyMs,
+                    "response_bytes" to r.responseBytes,
+                    "page_count" to r.pageCount,
+                    "window_days" to r.windowDays,
+                    "synthetic" to if (r.synthetic) 1 else 0,
+                    "schema_version" to r.schemaVersion,
+                ),
+            )
+        }
 }

@@ -69,10 +69,18 @@ class McpIngestPrerequisiteTest {
 
     @Test
     fun `each prerequisite alone is enough to refuse`() {
-        assertThatThrownBy { guard(true, Real, Shred, Durable, LoggingMcpToolCallSink()).verify() }.isInstanceOf(IllegalStateException::class.java)
-        assertThatThrownBy { guard(true, Real, Shred, InMemoryErasedSubjects(), Durable).verify() }.isInstanceOf(IllegalStateException::class.java)
-        assertThatThrownBy { guard(true, Real, NoOpCryptoErasure(), Durable, Durable).verify() }.isInstanceOf(IllegalStateException::class.java)
-        assertThatThrownBy { guard(true, UnavailablePartyRefDeriver(), Shred, Durable, Durable).verify() }.isInstanceOf(IllegalStateException::class.java)
+        assertThatThrownBy {
+            guard(true, Real, Shred, Durable, LoggingMcpToolCallSink()).verify()
+        }.isInstanceOf(IllegalStateException::class.java)
+        assertThatThrownBy {
+            guard(true, Real, Shred, InMemoryErasedSubjects(), Durable).verify()
+        }.isInstanceOf(IllegalStateException::class.java)
+        assertThatThrownBy {
+            guard(true, Real, NoOpCryptoErasure(), Durable, Durable).verify()
+        }.isInstanceOf(IllegalStateException::class.java)
+        assertThatThrownBy {
+            guard(true, UnavailablePartyRefDeriver(), Shred, Durable, Durable).verify()
+        }.isInstanceOf(IllegalStateException::class.java)
         assertThat(guard(true, Real, Shred, Durable, Durable).missingPrerequisites()).isEmpty()
         guard(true, Real, Shred, Durable, Durable).verify()
     }

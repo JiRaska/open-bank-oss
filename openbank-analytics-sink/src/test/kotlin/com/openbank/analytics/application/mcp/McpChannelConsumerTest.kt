@@ -87,7 +87,7 @@ class McpChannelConsumerTest {
                     nacked = t
                     CompletableFuture.completedFuture(null) as CompletionStage<Void>
                 },
-            ).addMetadata(IncomingKafkaRecordMetadata(rec, "mcp-channel-in", -1))
+            ).addMetadata(IncomingKafkaRecordMetadata(rec, "mcp-channel-in"))
         }
     }
 
@@ -121,18 +121,21 @@ class McpChannelConsumerTest {
         "aggregateType":"PaymentProposal","version":1}"""
 
     @Test
-    fun `a tool call lands in the tool-call table under a ref, never in bronze, never with its arguments`() = runBlocking<Unit> {
-        val o = Outcome(McpChannel.TOOL_CALLS, toolCall)
-        consumer().consume(o.message)
+    fun `a tool call lands in the tool-call table under a ref, never in bronze, never with its arguments`() =
+        runBlocking<Unit> {
+            val o = Outcome(McpChannel.TOOL_CALLS, toolCall)
+            consumer().consume(o.message)
 
-        assertThat(o.acked).isTrue()
-        assertThat(bronze.rows).isEmpty()
-        val row = calls.rows.single()
-        assertThat(row.partyRef).startsWith("ref-")
-        assertThat(mapper.writeValueAsString(row)).doesNotContain(party).doesNotContain("CZ65").doesNotContain("secret")
-        assertThat(row.tool).isEqualTo("accounts.list")
-        assertThat(row.synthetic).isFalse()
-    }
+            assertThat(o.acked).isTrue()
+            assertThat(bronze.rows).isEmpty()
+            val row = calls.rows.single()
+            assertThat(row.partyRef).startsWith("ref-")
+            assertThat(
+                mapper.writeValueAsString(row),
+            ).doesNotContain(party).doesNotContain("CZ65").doesNotContain("secret")
+            assertThat(row.tool).isEqualTo("accounts.list")
+            assertThat(row.synthetic).isFalse()
+        }
 
     @Test
     fun `the synthetic taint is carried from the transport header`() = runBlocking<Unit> {
@@ -141,16 +144,19 @@ class McpChannelConsumerTest {
     }
 
     @Test
-    fun `a proposal enters bronze allowlisted, with the party replaced and the amount and instruction hash dropped`() = runBlocking<Unit> {
-        val o = Outcome(McpChannel.PROPOSAL_EVENTS, proposal)
-        consumer().consume(o.message)
+    fun `a proposal enters bronze allowlisted, with the party replaced and the amount and instruction hash dropped`() =
+        runBlocking<Unit> {
+            val o = Outcome(McpChannel.PROPOSAL_EVENTS, proposal)
+            consumer().consume(o.message)
 
-        assertThat(o.acked).isTrue()
-        val env = bronze.rows.single()
-        assertThat(env.aggregateType).isEqualTo(McpChannel.PROPOSAL_AGGREGATE)
-        assertThat(env.payload).containsKey("partyRef").doesNotContainKeys("partyId", "amount", "payloadSha256", "executedPaymentId")
-        assertThat(mapper.writeValueAsString(env)).doesNotContain(party)
-    }
+            assertThat(o.acked).isTrue()
+            val env = bronze.rows.single()
+            assertThat(env.aggregateType).isEqualTo(McpChannel.PROPOSAL_AGGREGATE)
+            assertThat(
+                env.payload,
+            ).containsKey("partyRef").doesNotContainKeys("partyId", "amount", "payloadSha256", "executedPaymentId")
+            assertThat(mapper.writeValueAsString(env)).doesNotContain(party)
+        }
 
     @Test
     fun `an erased party is still ingested but linked to nobody`() = runBlocking<Unit> {
@@ -172,7 +178,10 @@ class McpChannelConsumerTest {
         // No aggregateId and no grantId: the envelope falls back to the record key. Point it at the party.
         val leaky = """{"partyId":"$party","clientId":"acme","eventType":"McpClientGrantActivated"}"""
         val keyed = Message.of(leaky).addMetadata(
-            IncomingKafkaRecordMetadata(ConsumerRecord<Any?, String>(McpChannel.CONNECTION_EVENTS, 0, 0L, party, leaky), "mcp-channel-in", -1),
+            IncomingKafkaRecordMetadata(
+                ConsumerRecord<Any?, String>(McpChannel.CONNECTION_EVENTS, 0, 0L, party, leaky),
+                "mcp-channel-in",
+            ),
         )
         consumer().consume(keyed)
         assertThat(bronze.rows).isEmpty()
@@ -187,12 +196,15 @@ class McpChannelConsumerTest {
     }
 
     @Test
-    fun `a party id that is not in canonical UUID form is quarantined, never keyed (finding 2)`() = runBlocking<Unit> {
-        listOf(party.uppercase(), "not-a-uuid", "{$party}").forEach { id ->
+    fun `a party id is keyed only in canonical form, a non-UUID is quarantined`(): Unit = runBlocking {
+        // Upper case is the same UUID: it is folded to the one canonical spelling, never a second key.
+        consumer().consume(Outcome(McpChannel.TOOL_CALLS, toolCall.replace(party, party.uppercase())).message)
+        assertThat(refs.created).containsExactly(party)
+        listOf("not-a-uuid", "{$party}").forEach { id ->
             consumer().consume(Outcome(McpChannel.TOOL_CALLS, toolCall.replace(party, id)).message)
         }
-        assertThat(refs.created).isEmpty()
-        assertThat(calls.rows).isEmpty()
-        assertThat(dlq.rows).hasSize(3)
+        assertThat(refs.created).containsExactly(party)
+        assertThat(calls.rows).hasSize(1)
+        assertThat(dlq.rows).hasSize(2)
     }
 }

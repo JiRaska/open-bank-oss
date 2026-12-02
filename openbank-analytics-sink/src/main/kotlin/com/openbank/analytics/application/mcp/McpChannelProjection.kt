@@ -228,10 +228,9 @@ object McpChannelProjection {
     }
 
     private fun closedOrNone(n: JsonNode?, set: Set<String>): String {
-        if (n == null || n.isNull || (n.isTextual && n.asText().isBlank())) return NONE
-        return closed(n, set)
+        val blank = n?.takeUnless { it.isNull }?.let { it.isTextual && it.asText().isBlank() } ?: true
+        return if (blank) NONE else closed(n, set)
     }
 
-    private fun bounded(n: JsonNode?, max: Long): Long =
-        n?.takeIf { it.isNumber }?.asLong()?.coerceIn(0L, max) ?: 0L
+    private fun bounded(n: JsonNode?, max: Long): Long = n?.takeIf { it.isNumber }?.asLong()?.coerceIn(0L, max) ?: 0L
 }

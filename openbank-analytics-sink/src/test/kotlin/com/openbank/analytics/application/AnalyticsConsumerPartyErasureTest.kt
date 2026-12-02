@@ -28,7 +28,8 @@ import java.time.Clock
 class AnalyticsConsumerPartyErasureTest {
 
     private val party = "7f9c2ba4-e88f-4c1a-9c55-3b0f1d2e4a61"
-    private val body = """{"eventType":"PARTY_ERASED","partyId":"$party","aggregateId":"$party","occurredAt":"2026-12-01T10:00:00Z"}"""
+    private val body = """{"eventType":"PARTY_ERASED","partyId":"$party",""" +
+        """"aggregateId":"$party","occurredAt":"2026-12-01T10:00:00Z"}"""
     private val shredded = mutableListOf<AggregateKey>()
 
     private fun consumer() = AnalyticsConsumer().apply {
@@ -56,7 +57,9 @@ class AnalyticsConsumerPartyErasureTest {
     }
 
     private fun on(topic: String): Message<String> = Message.of(body)
-        .addMetadata(IncomingKafkaRecordMetadata(ConsumerRecord<Any?, String>(topic, 0, 0L, party, body), "analytics-events-in", -1))
+        .addMetadata(
+            IncomingKafkaRecordMetadata(ConsumerRecord<Any?, String>(topic, 0, 0L, party, body), "analytics-events-in"),
+        )
 
     @Test
     fun `PARTY_ERASED on the party topic shreds the MCP pseudonym key`() = runBlocking<Unit> {

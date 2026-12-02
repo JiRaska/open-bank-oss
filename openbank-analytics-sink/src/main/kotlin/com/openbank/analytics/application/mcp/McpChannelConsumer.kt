@@ -4,6 +4,7 @@
 
 package com.openbank.analytics.application.mcp
 
+import com.fasterxml.jackson.databind.JsonNode
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.analytics.application.AnalyticsConsumer
 import com.openbank.analytics.application.EventAddress
@@ -83,17 +84,12 @@ class McpChannelConsumer {
             val canonical = raw?.let(McpChannelProjection::canonicalPartyId)
             if (raw != null && canonical == null) return quarantine(message, "party id is not a canonical UUID")
             val partyRef = canonical?.let { partyRefs.deriveOrCreate(it) }
-            if (topic == McpChannel.TOOL_CALLS) {
-                val row = McpChannelProjection.toolCall(node, partyRef, address.synthetic, Instant.now(clock))
-                if (leaks(objectMapper.writeValueAsString(row), raw)) return quarantine(message, "raw party id survived projection")
-                EventRetry.withRetry(log, "mcp tool-call write", row.eventId) { toolCalls.write(listOf(row)) }
+            val written = if (topic == McpChannel.TOOL_CALLS) {
+                writeToolCall(node, partyRef, raw, address)
             } else {
-                val body = McpChannelProjection.minimisedBody(topic!!, node, partyRef)
-                val envelope = envelopes.toEnvelope(body, address)
-                    .let { if (it.actorId == raw) it.copy(actorId = null) else it }
-                if (leaks(objectMapper.writeValueAsString(envelope), raw)) return quarantine(message, "raw party id survived projection")
-                EventRetry.withRetry(log, "mcp channel bronze write", envelope.eventId) { sink.write(envelope) }
+                writeBronze(topic!!, node, partyRef, raw, address)
             }
+            if (!written) return quarantine(message, "raw party id survived projection")
         } catch (e: Exception) {
             log.errorf(e, "MCP channel write failed after retries, nacking (topic=%s)", topic)
             return settle(message, e)
@@ -101,12 +97,39 @@ class McpChannelConsumer {
         settle(message)
     }
 
-    private fun leaks(serialised: String, raw: String?): Boolean = raw != null && serialised.contains(raw, ignoreCase = true)
+    /** `false` = the raw party id survived projection; nothing was written. */
+    private suspend fun writeToolCall(node: JsonNode, partyRef: String?, raw: String?, address: EventAddress): Boolean {
+        val row = McpChannelProjection.toolCall(node, partyRef, address.synthetic, Instant.now(clock))
+        if (leaks(objectMapper.writeValueAsString(row), raw)) return false
+        EventRetry.withRetry(log, "mcp tool-call write", row.eventId) { toolCalls.write(listOf(row)) }
+        return true
+    }
+
+    /** `false` = the raw party id survived projection; nothing was written. */
+    private suspend fun writeBronze(
+        topic: String,
+        node: JsonNode,
+        partyRef: String?,
+        raw: String?,
+        address: EventAddress,
+    ): Boolean {
+        val body = McpChannelProjection.minimisedBody(topic, node, partyRef)
+        val envelope = envelopes.toEnvelope(body, address)
+            .let { if (it.actorId == raw) it.copy(actorId = null) else it }
+        if (leaks(objectMapper.writeValueAsString(envelope), raw)) return false
+        EventRetry.withRetry(log, "mcp channel bronze write", envelope.eventId) { sink.write(envelope) }
+        return true
+    }
+
+    private fun leaks(serialised: String, raw: String?): Boolean =
+        raw != null && serialised.contains(raw, ignoreCase = true)
 
     private suspend fun quarantine(message: Message<String>, why: String) {
         log.errorf("Quarantining MCP channel record: %s", why)
         val hash = sha256(message.payload)
-        deadLetters.quarantine(DeadLetterRecord(hash, "<redacted: mcp channel record sha256=$hash>", why, Instant.now(clock)))
+        deadLetters.quarantine(
+            DeadLetterRecord(hash, "<redacted: mcp channel record sha256=$hash>", why, Instant.now(clock)),
+        )
         settle(message)
     }
 
@@ -117,5 +140,4 @@ class McpChannelConsumer {
 
     private fun sha256(s: String): String =
         MessageDigest.getInstance("SHA-256").digest(s.toByteArray()).joinToString("") { "%02x".format(it) }
-
 }

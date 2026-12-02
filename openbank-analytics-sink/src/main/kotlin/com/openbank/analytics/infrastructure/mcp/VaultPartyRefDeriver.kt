@@ -48,7 +48,7 @@ import java.util.concurrent.ConcurrentHashMap
  */
 @ApplicationScoped
 @Alternative
-@Priority(100)
+@Priority(VaultPartyRefDeriver.PRIORITY)
 @IfBuildProperty(name = "openbank.analytics.erasure.backend", stringValue = "vault")
 open class VaultPartyRefDeriver : PartyRefDeriver {
 
@@ -95,7 +95,7 @@ open class VaultPartyRefDeriver : PartyRefDeriver {
     private suspend fun create(partyId: String): String? {
         val name = keyName(partyId)
         val (status, body) = vaultRequest("POST", "$mount/keys/$name", "{}")
-        check(status in 200..299) { "Vault transit key creation failed: HTTP $status ${body.take(200)}" }
+        check(status in HTTP_OK) { "Vault transit key creation failed: HTTP $status ${body.take(ERROR_BODY_CHARS)}" }
         if (erasedSubjects.isErased(McpChannel.SUBJECT_TYPE, partyId)) {
             // Lost the race against an erasure: undo the key we just created, link nothing.
             cryptoErasure.erase(AggregateKey(McpChannel.SUBJECT_TYPE, partyId))
@@ -117,8 +117,12 @@ open class VaultPartyRefDeriver : PartyRefDeriver {
         cached(id)?.let { return it }
         val name = keyName(id)
         val (status, body) = vaultRequest("GET", "$mount/keys/$name", null)
-        if (status == 404 || (status == 400 && body.contains("no existing key", ignoreCase = true))) return null
-        check(status in 200..299) { "Vault transit key read failed: HTTP $status ${body.take(200)}" }
+        if (status == HTTP_NOT_FOUND ||
+            (status == HTTP_BAD_REQUEST && body.contains("no existing key", ignoreCase = true))
+        ) {
+            return null
+        }
+        check(status in HTTP_OK) { "Vault transit key read failed: HTTP $status ${body.take(ERROR_BODY_CHARS)}" }
         return hmac(name, id)
     }
 
@@ -135,11 +139,12 @@ open class VaultPartyRefDeriver : PartyRefDeriver {
     private suspend fun hmac(name: String, partyId: String): String {
         val input = Base64.getEncoder().encodeToString(partyId.toByteArray(StandardCharsets.UTF_8))
         val (status, body) = vaultRequest("POST", "$mount/hmac/$name/sha2-256", """{"input":"$input"}""")
-        check(status in 200..299) { "Vault transit hmac failed: HTTP $status ${body.take(200)}" }
+        check(status in HTTP_OK) { "Vault transit hmac failed: HTTP $status ${body.take(ERROR_BODY_CHARS)}" }
         val tagged = mapper.readTree(body).path("data").path("hmac").asText()
         // "vault:v1:<base64>" -> hex. The key version is dropped on purpose: keys are never rotated
         // (a rotation would split one party across two refs), and the column stays a fixed 64 chars.
-        val b64 = tagged.substringAfterLast(':').takeIf { it.isNotBlank() } ?: error("Vault hmac response carried no hmac")
+        val b64 =
+            tagged.substringAfterLast(':').takeIf { it.isNotBlank() } ?: error("Vault hmac response carried no hmac")
         return Base64.getDecoder().decode(b64).joinToString("") { "%02x".format(it) }
     }
 
@@ -165,11 +170,22 @@ open class VaultPartyRefDeriver : PartyRefDeriver {
                 .method(method, publisher)
                 .build()
             val response = http.send(request, HttpResponse.BodyHandlers.ofString())
-            log.debugf("vault %s %s -> %d", method, path.substringBefore("/keys/").substringBefore("/hmac/"), response.statusCode())
+            log.debugf(
+                "vault %s %s -> %d",
+                method,
+                path.substringBefore("/keys/").substringBefore("/hmac/"),
+                response.statusCode(),
+            )
             response.statusCode() to response.body()
         }
 
     companion object {
+        const val PRIORITY = 100
+        private val HTTP_OK = 200..299
+        private const val HTTP_NOT_FOUND = 404
+        private const val HTTP_BAD_REQUEST = 400
+        private const val ERROR_BODY_CHARS = 200
+
         /** ADR-0384 D3: no cache may outlive a key by more than this. */
         val CACHE_TTL: Duration = Duration.ofMinutes(15)
     }

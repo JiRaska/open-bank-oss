@@ -46,7 +46,12 @@ class McpIngestPrerequisite {
     fun verify() {
         val missing = missingPrerequisites()
         if (!channelEnabled) {
-            log.infof("customer MCP channel ingest disabled (prerequisites missing: %s)", missing.ifEmpty { listOf("none") })
+            log.infof(
+                "customer MCP channel ingest disabled (prerequisites missing: %s)",
+                missing.ifEmpty {
+                    listOf("none")
+                },
+            )
             return
         }
         check(missing.isEmpty()) {
@@ -54,7 +59,9 @@ class McpIngestPrerequisite {
                 "(ADR-0384 D3): missing $missing. Build with openbank.analytics.erasure.backend=vault and " +
                 "openbank.analytics.sink.type=clickhouse, or disable the channel."
         }
-        log.info("customer MCP channel ingest enabled: key holder, shred backend, tombstones and tool-call table present")
+        log.info(
+            "customer MCP channel ingest enabled: key holder, shred backend, tombstones and tool-call table present",
+        )
     }
 
     /** Visible for tests. */
