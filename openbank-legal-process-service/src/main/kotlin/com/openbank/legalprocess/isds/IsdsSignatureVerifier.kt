@@ -102,8 +102,7 @@ class IsdsSignatureVerifier(trustAnchors: Collection<X509Certificate>) {
         val signer = signed.signerInfos.signers.singleOrNull()
             ?: return SignatureVerification.unverified(SignatureReason.SIGNER_COUNT)
         val certificates = signed.certificates.getMatches(null).filterIsInstance<X509CertificateHolder>()
-        @Suppress("UNCHECKED_CAST")
-        val holder = (signed.certificates.getMatches(signer.sid) as Collection<X509CertificateHolder>).singleOrNull()
+        val holder = certificates.singleOrNull { signer.sid.match(it) }
             ?: return SignatureVerification.unverified(SignatureReason.SIGNER_CERT_MISSING)
 
         signatureFailure(signer, holder)?.let { return SignatureVerification.unverified(it) }
@@ -150,15 +149,15 @@ class IsdsSignatureVerifier(trustAnchors: Collection<X509Certificate>) {
             ?: return TimestampStatus.ABSENT to null
         return try {
             val token = TimeStampToken(ContentInfo.getInstance(attribute.attrValues.getObjectAt(0)))
-            @Suppress("UNCHECKED_CAST")
-            val tsa = (token.certificates.getMatches(token.sid) as Collection<X509CertificateHolder>).singleOrNull()
-                ?: return TimestampStatus.INVALID to null
+            // A TSA includes its certificate only on request (certReq); look in the outer CMS too.
+            val pool = (cmsCertificates + token.certificates.getMatches(null).filterIsInstance<X509CertificateHolder>())
+                .distinctBy { it.encoded.contentHashCode() }
+            val tsa = pool.singleOrNull { token.sid.match(it) } ?: return TimestampStatus.INVALID to null
             token.validate(JcaSimpleSignerInfoVerifierBuilder().build(tsa))
             val info = token.timeStampInfo
             val imprint = MessageDigest.getInstance(info.messageImprintAlgOID.id).digest(signer.signature)
             if (!MessageDigest.isEqual(imprint, info.messageImprintDigest)) return TimestampStatus.INVALID to null
             val genTime = info.genTime.toInstant()
-            val pool = cmsCertificates + token.certificates.getMatches(null).filterIsInstance<X509CertificateHolder>()
             if (!chains(converter.getCertificate(tsa), pool, genTime)) return TimestampStatus.INVALID to null
             TimestampStatus.VERIFIED to genTime
         } catch (_: TSPException) {
@@ -200,7 +199,8 @@ class IsdsSignatureVerifier(trustAnchors: Collection<X509Certificate>) {
         /** Bump when the verification rules change; persisted with every check. */
         const val VERSION = 1
 
-        fun sha256(bytes: ByteArray): String = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes))
+        fun sha256(bytes: ByteArray): String =
+            HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes))
 
         fun readPemCertificates(input: InputStream): List<X509Certificate> =
             CertificateFactory.getInstance("X.509").generateCertificates(input).filterIsInstance<X509Certificate>()
