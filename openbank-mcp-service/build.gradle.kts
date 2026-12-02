@@ -122,9 +122,11 @@ kover {
 // its path, so the @ConfigMapping HostedOAuthConfiguration was indexed twice and its synthetic bean
 // registered twice ("already registered"), and boot failed.
 // verifyQuarkusResourceRoots below re-derives the roots the same way and fails if one escapes.
+// The root reads stay literal: .github/scripts/runtime_resource_inputs.py derives this module's
+// external resource inputs from a registered Sync exactly as from processResources.
 val businessDomainResources = layout.buildDirectory.dir("generated/business-domain-resources")
 val stageBusinessDomains = tasks.register<Sync>("stageBusinessDomains") {
-    from(rootProject.layout.projectDirectory) {
+    from(rootProject.file(".")) {
         include("openbank-*/governance.yaml")
     }
     from(rootProject.file("openbank-libs/governance/domain-taxonomy.json")) {
@@ -139,13 +141,14 @@ sourceSets.main {
 val verifyQuarkusResourceRoots = tasks.register("verifyQuarkusResourceRoots") {
     description = "Fail if a processResources source root (as Quarkus derives it) lies outside this module"
     group = "verification"
-    val processResources = tasks.named<ProcessResources>("processResources")
+    // Not tasks.named(...): runtime_resource_inputs.py requires that form to carry a literal block.
+    val processResources = tasks.withType<ProcessResources>().matching { it.name == "processResources" }
     dependsOn(stageBusinessDomains)
     val moduleDir = layout.projectDirectory.asFile.canonicalFile
     val moduleName = project.name
     doLast {
         val roots = linkedSetOf<File>()
-        processResources.get().source.asFileTree.visit {
+        processResources.single().source.asFileTree.visit {
             if (relativePath.segments.size == 1) roots += file.parentFile.canonicalFile
         }
         val escaped = roots.filterNot { it.toPath().startsWith(moduleDir.toPath()) }
