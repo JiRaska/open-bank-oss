@@ -45,7 +45,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: balance-service
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-balance-service:sandbox-4bc0e4cc@sha256:7597f5e7cb1b50e83bd74b342bfe9feadb4b2c6478135d95e1c02d6baa79dcfe
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-balance-service:sandbox-ed9f6d69@sha256:fb1dce4bc9e2c699fd37622df53b8d2f35622a669cd6ec16705891bca61d6ac3
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
