@@ -171,9 +171,8 @@ class LedgerRestrictionFenceIT {
         assertThat(results.single { it.isFailure }.exceptionOrNull())
             .isInstanceOf(LedgerConflictException::class.java)
         assertThat(count("journal_entries WHERE transaction_id = ?", command.transactionId)).isEqualTo(1)
-        assertThat(
-            count("ledger_restriction_permit WHERE transaction_id = ? AND consumed_by IS NOT NULL", command.transactionId),
-        ).isEqualTo(1)
+        val consumed = "ledger_restriction_permit WHERE transaction_id = ? AND consumed_by IS NOT NULL"
+        assertThat(count(consumed, command.transactionId)).isEqualTo(1)
     }
 
     @Test
