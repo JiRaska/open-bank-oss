@@ -52,7 +52,10 @@ interface DelegationRepository {
         expiredAt: OffsetDateTime,
         event: DomainEvent?,
     ): Uni<Boolean>
+}
 
+/** Read-only health of the expiry sweep, kept off [DelegationRepository] (one concern per port). */
+interface DelegationExpiryWatch {
     /**
      * PARTY grants still ACTIVE although `validTo` passed before [before] — what the expiry sweep
      * should have closed. Nonzero means projections still enforce access that ended.

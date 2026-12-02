@@ -85,7 +85,6 @@ class DelegationExpirationBatchIsolationTest {
         every { repository.markExpired(poison.id, any(), any(), any()) } returns
             Uni.createFrom().failure(IllegalStateException("db fault"))
         every { repository.markExpired(healthy.id, any(), any(), any()) } returns Uni.createFrom().item(true)
-        every { repository.countOverdueActivePartyGrants(any()) } returns Uni.createFrom().item(1L)
         val metrics = mockk<DomainMetrics>()
         val liveness = mockk<WorkflowLivenessRecorder>(relaxed = true)
         every { metrics.registerWorkflowLiveness(any(), any()) } returns liveness

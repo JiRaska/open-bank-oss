@@ -6,6 +6,7 @@ package com.openbank.delegation.infrastructure.persistence.repository
 
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.delegation.application.port.out.DelegationConcurrentTransitionException
+import com.openbank.delegation.application.port.out.DelegationExpiryWatch
 import com.openbank.delegation.application.port.out.DelegationOutboxRepository
 import com.openbank.delegation.application.port.out.DelegationRepository
 import com.openbank.delegation.application.port.out.PaymentProposalRepository
@@ -31,6 +32,7 @@ class DelegationRepositoryImpl(
     private val outboxRepository: DelegationOutboxRepository,
     private val objectMapper: ObjectMapper,
 ) : DelegationRepository,
+    DelegationExpiryWatch,
     PanacheRepository<DelegationGrantEntity> {
 
     override suspend fun save(grant: DelegationGrant, event: DomainEvent): DelegationGrant = Panache.withTransaction {

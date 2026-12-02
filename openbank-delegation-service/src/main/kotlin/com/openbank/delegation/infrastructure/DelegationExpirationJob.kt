@@ -4,6 +4,7 @@
 
 package com.openbank.delegation.infrastructure
 
+import com.openbank.delegation.application.port.out.DelegationExpiryWatch
 import com.openbank.delegation.application.port.out.DelegationRepository
 import com.openbank.delegation.domain.event.DelegationExpired
 import com.openbank.delegation.domain.model.DelegationGrant
@@ -47,6 +48,10 @@ class DelegationExpirationJob {
 
     @Inject
     lateinit var domainMetrics: DomainMetrics
+
+    /** Nullable so a hand-built job (unit tests) runs without it; the gauge then stays NaN. */
+    @field:Inject
+    var expiryWatch: DelegationExpiryWatch? = null
 
     /** Nullable so a hand-built job (unit tests) runs without a registry. */
     @field:Inject
@@ -106,7 +111,7 @@ class DelegationExpirationJob {
     private suspend fun recordOverdue(threshold: OffsetDateTime) {
         overdueActive.set(
             try {
-                delegationRepo.countOverdueActivePartyGrants(threshold.minus(EXPECTED_INTERVAL)).awaitSuspending()
+                expiryWatch?.countOverdueActivePartyGrants(threshold.minus(EXPECTED_INTERVAL))?.awaitSuspending() ?: -1L
             } catch (e: Exception) {
                 Log.warnf("delegation.expiration.overdue count failed: %s", e.javaClass.simpleName)
                 -1L
@@ -143,6 +148,9 @@ class DelegationExpirationJob {
             delegationRepo.markExpired(grant.id, grant.lifecycleRevision, threshold, expiryEvent(grant, threshold))
         }
             .map { transitioned -> if (transitioned) 1 else 0 }
+            // observed-by: nothing is acked or lost here. The grant stays ACTIVE and the next hourly
+            // run retries it; meanwhile the failure is counted (item.failures), and the run records
+            // no liveness success, so WorkflowLivenessStale fires while the row keeps failing.
             .onFailure().recoverWithItem { e ->
                 failures.incrementAndGet()
                 itemFailures?.increment()
