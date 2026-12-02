@@ -120,7 +120,7 @@ class McpToolCallFacts(
         ): McpToolCallFact {
             val decided = when (outcome) {
                 is CustomerReadTools.Outcome.Allowed ->
-                    Quad(McpToolCallFact.Outcome.SUCCESS, null, outcome.capability, byteCount(outcome.result))
+                    Quad(McpToolCallFact.Outcome.SUCCESS, null, outcome.result.content.joinToString { it.text }, byteCount(outcome.result))
                 is CustomerReadTools.Outcome.Refused -> if (outcome.unavailable) {
                     Quad(
                         McpToolCallFact.Outcome.UNAVAILABLE,
