@@ -80,8 +80,18 @@ class ValkeyCustomerStoresIT {
     private val podA by lazy { pod() }
     private val podB by lazy { pod() }
 
+    /**
+     * FLUSHALL, then an epoch that began long ago (`<replid>|0`). An empty store would start a NEW
+     * replay epoch at the first claim, and every proof minted in the next `futureSkew` would be
+     * challenged with `use_dpop_nonce`. ValkeyReplayFailoverIT tests that fence; here it is out of scope.
+     */
     @BeforeEach
-    fun flush(): Unit = runBlocking { podA.execute("FLUSHALL").awaitSuspending() }
+    fun flush(): Unit = runBlocking {
+        podA.execute("FLUSHALL").awaitSuspending()
+        val info = podA.execute("INFO", "replication").awaitSuspending().toString()
+        val id = checkNotNull(Regex("master_replid:(\\w+)").find(info)).groupValues[1]
+        podA.execute("SET", ValkeyDpopReplayStore.EPOCH_KEY, "$id|0").awaitSuspending()
+    }
 
     private val allowlist = McpClientAllowlist.parse(
         javaClass.classLoader.getResource("test-mcp-client-allowlist.yaml")!!.readText(),

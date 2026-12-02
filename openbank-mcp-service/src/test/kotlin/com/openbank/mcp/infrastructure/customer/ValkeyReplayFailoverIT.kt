@@ -38,6 +38,10 @@ import java.util.concurrent.TimeUnit
  * runs a new epoch (bound to its `master_replid`), and a fenced claim refuses any proof with
  * `iat <= epoch + skew`. `WAIT 1` is a best effort on top of it.
  *
+ * A lost claim is produced by DETACHING the replica before the primary admits it. A paused replica
+ * still applies the buffered stream on unpause, so pausing does not lose it (measured: the first draft
+ * of the control test then saw REPLAYED, not a second admission).
+ *
  * Guard-removal proofs (PR evidence): dropping the epoch comparison from CLAIM makes the
  * fenced-replay tests red (the lost proof is admitted again); with [NO_WAIT]
  * and no fence the lagging-replica control admits the same proof twice; running `WAIT` on a different
@@ -139,11 +143,9 @@ class ValkeyReplayFailoverIT {
     fun `control - without WAIT a lagging replica forgets the claim and the proof is admitted twice`(): Unit =
         runBlocking {
             val jti = newJti()
-            docker().pauseContainerCmd(replica.containerId).exec()
+            ds(replica).execute("REPLICAOF", "NO", "ONE").awaitSuspending()
             val first = store(primary, NO_WAIT).firstUse(JKT, jti, TTL, Instant.now())
             primary.stop()
-            docker().unpauseContainerCmd(replica.containerId).exec()
-            ds(replica).execute("REPLICAOF", "NO", "ONE").awaitSuspending()
 
             assertThat(first).isEqualTo(ReplayClaim.FIRST_USE)
             assertThat(store(replica, NO_WAIT).firstUse(JKT, jti, TTL, Instant.now()))
@@ -186,12 +188,28 @@ class ValkeyReplayFailoverIT {
     private fun newJti() = UUID.randomUUID().toString()
 
     /** Lose the claim: replica paused, primary admits without WAIT, primary dies, replica promoted. */
+    /**
+     * A long-running store: its epoch began long ago (`<replid>|0`), so a fresh proof is not inside
+     * the fence before the failover. The epoch key replicates to the replica.
+     */
+    private suspend fun seedAncientEpoch(node: GenericContainer<*>) {
+        val conn = ds(node)
+        val info = conn.execute("INFO", "replication").awaitSuspending().toString()
+        val id = checkNotNull(Regex("master_replid:(\\w+)").find(info)).groupValues[1]
+        conn.execute("SET", ValkeyDpopReplayStore.EPOCH_KEY, "$id|0").awaitSuspending()
+        conn.execute("WAIT", "1", "2000").awaitSuspending()
+    }
+
+    /**
+     * Lose the claim for real: the replica is detached (promoted) BEFORE the primary admits the proof,
+     * so it can never receive it. Pausing the replica container instead is not a loss, because the
+     * replication stream already in its socket buffer is applied on unpause.
+     */
     private suspend fun admitThenFailOver(jti: String, iat: Instant, podNow: Instant = Instant.now()): ReplayClaim {
-        docker().pauseContainerCmd(replica.containerId).exec()
+        seedAncientEpoch(primary)
+        ds(replica).execute("REPLICAOF", "NO", "ONE").awaitSuspending()
         val first = store(primary, NO_WAIT).firstUse(JKT, jti, TTL, podNow, fence(iat))
         primary.stop()
-        docker().unpauseContainerCmd(replica.containerId).exec()
-        ds(replica).execute("REPLICAOF", "NO", "ONE").awaitSuspending()
         return first
     }
 
@@ -240,6 +258,7 @@ class ValkeyReplayFailoverIT {
     fun `clock - the high-water mark replicates the latest acceptance`(): Unit = runBlocking {
         // The primary accepted at a FUTURE pod time (+30 s): the replicated high-water mark carries it,
         // so a promoted replica's epoch starts after it even though TIME and the next pod clock are earlier.
+        seedAncientEpoch(primary)
         val ahead = Instant.now().plusSeconds(LAG_SECONDS)
         assertThat(store(primary).firstUse(JKT, newJti(), TTL, ahead, fence(ahead))).isEqualTo(ReplayClaim.FIRST_USE)
         failover()
@@ -257,12 +276,10 @@ class ValkeyReplayFailoverIT {
             delay(SKEW.toMillis() + MARGIN.toMillis() + FRESH_MARGIN_MS)
             val jti = newJti()
             val iat = Instant.now()
-            docker().pauseContainerCmd(replica.containerId).exec()
-            // No WAIT, so the old primary admits it without any replica having it: the worst case.
+            // The replica is cut off BEFORE the claim, so it truly never receives it (no WAIT either).
+            ds(replica).execute("REPLICAOF", "NO", "ONE").awaitSuspending()
             val first = store(primary, NO_WAIT).fenced(jti, fence(iat))
             primary.stop()
-            docker().unpauseContainerCmd(replica.containerId).exec()
-            ds(replica).execute("REPLICAOF", "NO", "ONE").awaitSuspending()
             val promoted = store(replica, NO_WAIT)
 
             assertThat(first).isEqualTo(ReplayClaim.FIRST_USE)
