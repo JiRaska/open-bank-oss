@@ -34,8 +34,6 @@ spec:
             severity: warning
             team: delegation
           annotations:
-            # Scheduled job: the sweep runs every minute.
-            subject_period: 1m
             summary: "delegation-service cannot expire some payment proposals"
             description: >-
               {{ $value | humanize }} payment proposal(s) are parked by the expiry sweep on at least
