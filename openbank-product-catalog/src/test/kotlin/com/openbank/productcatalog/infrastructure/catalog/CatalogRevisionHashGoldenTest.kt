@@ -30,7 +30,7 @@ import java.time.Instant
 import java.util.UUID
 
 /**
- * Golden pins for the `catalog-revision-content` pack-hash family (ADR-0394 D7): the revision
+ * Golden pins for the `catalog-revision-content` pack-hash family: the revision
  * `content_hash` (`CatalogJson.sha256(toContentNode(content))`) and the role-approval `approvalDigest`.
  *
  * A @QuarkusTest on purpose: both hashes run through the INJECTED ObjectMapper, and its Quarkus

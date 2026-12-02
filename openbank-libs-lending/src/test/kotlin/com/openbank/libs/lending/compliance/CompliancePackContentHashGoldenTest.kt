@@ -10,7 +10,7 @@ import java.nio.file.Files
 import java.nio.file.Path
 
 /**
- * Golden pin for the `credit-compliance-pack` pack-hash family (ADR-0394 D7).
+ * Golden pin for the `credit-compliance-pack` pack-hash family.
  *
  * [CompiledCompliancePack.contentHash] is carried into the credit-decision evidence chain, so the pipe-
  * delimited canonical rendering in [CompliancePackCompiler] is a contract. The input is the SHIPPED

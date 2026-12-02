@@ -14,7 +14,7 @@ import java.security.MessageDigest
 import java.util.UUID
 
 /**
- * Golden pins for the `product-ir-revision` pack-hash family (ADR-0352 §4, ADR-0394 D7).
+ * Golden pins for the `product-ir-revision` pack-hash family (ADR-0352 §4).
  *
  * Every other revisionHash test compares the hash with itself (determinism, reorder invariance), so a
  * refactor of [ProductIrCanonical] that changed the algorithm consistently would stay green while every
