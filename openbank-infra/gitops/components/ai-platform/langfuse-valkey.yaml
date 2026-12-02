@@ -164,12 +164,15 @@ spec:
             capabilities:
               drop:
                 - ALL
+          # cpu limit 100m -> 250m: usage is ~2m (7d max over 5m windows), so this was never a
+          # capacity problem; the scrape is a sub-100ms burst that a 10ms-per-100ms CFS quota
+          # throttles (CPUThrottlingHigh, 62% of periods over 7d). Request stays at 10m.
           resources:
             requests:
               cpu: 10m
               memory: 16Mi
             limits:
-              cpu: 100m
+              cpu: 250m
               memory: 64Mi
       volumes:
         - name: data

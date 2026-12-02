@@ -130,8 +130,12 @@ jobs:
     # checked against a HARD-CODED allowlist (`openbank-pr` only) so that editing a repo variable
     # can never route PR code onto a privileged label: `openbank-mini` carries the train App keys
     # and `openbank-build` is the in-cluster ARC pool. Widening the list is a reviewed code change.
+    # PR_RUNNER_SERVICES (a JSON array of service directories) selects WHICH services route there;
+    # all-or-nothing routing starved CI on 2026-11-19 (53 jobs queued on 3 pool slots while hosted
+    # ran 1; a self-hosted label never overflows to hosted). BOTH variables are required: an unset
+    # or empty PR_RUNNER_SERVICES routes nothing, so PR_RUNNER_POOL alone no longer routes anything.
     # Unset (or not allowlisted) = kill switch: every PR build is hosted again.
-    runs-on: ${{ inputs.service == 'openbank-context-service' && github.event_name == 'push' && github.ref == 'refs/heads/main' && inputs.ref == '' && 'ubuntu-24.04-arm' || (contains(fromJSON(vars.MINI_RUNNER_SERVICES || '[]'), inputs.service) && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && inputs.ref == '' && 'openbank-mini' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && contains(fromJSON('["openbank-pr"]'), vars.PR_RUNNER_POOL) && vars.PR_RUNNER_POOL) || 'ubuntu-latest') }}
+    runs-on: ${{ inputs.service == 'openbank-context-service' && github.event_name == 'push' && github.ref == 'refs/heads/main' && inputs.ref == '' && 'ubuntu-24.04-arm' || (contains(fromJSON(vars.MINI_RUNNER_SERVICES || '[]'), inputs.service) && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && inputs.ref == '' && 'openbank-mini' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && contains(fromJSON('["openbank-pr"]'), vars.PR_RUNNER_POOL) && contains(fromJSON(vars.PR_RUNNER_SERVICES || '[]'), inputs.service) && vars.PR_RUNNER_POOL) || 'ubuntu-latest') }}
     timeout-minutes: 45
     # ADR-0363: a push to main enters `gradle-cache-writer` (branch policy: main only), the sole
     # holder of the cache write secret; every other event runs without an environment. The secret
@@ -483,7 +487,7 @@ jobs:
           path: ${{ runner.temp }}/evidence
 
       - name: Assume the evidence-writer role (GitHub OIDC)
-        uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
+        uses: aws-actions/configure-aws-credentials@45666896f5d8e0f10ae255413f3a4cdd03bdc8f5 # v6.3.1
         with:
           role-to-assume: arn:aws:iam::265175468565:role/openbank-sandbox-test-evidence-writer
           aws-region: eu-north-1
@@ -650,7 +654,7 @@ jobs:
       - name: Authenticate to ECR via OIDC
         id: ecr_auth
         continue-on-error: true
-        uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
+        uses: aws-actions/configure-aws-credentials@45666896f5d8e0f10ae255413f3a4cdd03bdc8f5 # v6.3.1
         with:
           role-to-assume: arn:aws:iam::265175468565:role/openbank-arc-build-runner
           aws-region: eu-north-1

@@ -255,7 +255,9 @@ def findings(root: Path) -> tuple[list[str], int]:
             # two readable from application.yaml. Judging staleness on a subset is how
             # fraud-service — explicit topic, no KafkaTopic CR — reads as "now wired".
             chan: list[str] = []
-            if strategy != "dead-letter-queue":
+            # `delayed-retry-topic` ends in the same DLQ (it reads the `dead-letter-queue.*` keys for
+            # its final hop), so it satisfies every requirement below exactly like the plain DLQ.
+            if strategy not in ("dead-letter-queue", "delayed-retry-topic"):
                 chan.append(f"{svc} :: {ch}: no `failure-strategy: dead-letter-queue` — the connector "
                             f"default is `fail`, which STOPS the channel on a rethrow")
             elif quoted and not o.get("dead-letter-queue.topic") and not p.get("dead-letter-queue.topic"):
@@ -299,6 +301,14 @@ SELF_TEST = [
     ("the nested form with an explicit topic passes",
      "    incoming:\n      x-in:\n        failure-strategy: dead-letter-queue\n"
      "        dead-letter-queue:\n          topic: openbank.dlq.a.x-in\n", 0),
+    ("delayed-retry-topic with an explicit nested DLQ topic passes",
+     "    incoming:\n      x-in:\n        failure-strategy: delayed-retry-topic\n"
+     "        dead-letter-queue:\n          topic: openbank.dlq.a.x-in\n", 0),
+    ("delayed-retry-topic without a DLQ topic is flagged",
+     "    incoming:\n      x-in:\n        failure-strategy: delayed-retry-topic\n", 1),
+    ("an unknown strategy is flagged",
+     "    incoming:\n      x-in:\n        failure-strategy: ignore\n"
+     "        dead-letter-queue:\n          topic: openbank.dlq.a.x-in\n", 1),
     ("a %test profile override is not a channel",
      "    incoming:\n      x-in:\n        failure-strategy: dead-letter-queue\n"
      "        dead-letter-queue:\n          topic: openbank.dlq.a.x-in\n"
@@ -312,7 +322,7 @@ def self_test() -> int:
         chans = channels(config_text)
         got = 0
         for _channel, p in chans:
-            if p.get("failure-strategy") != "dead-letter-queue" or not p.get("dead-letter-queue.topic"):
+            if p.get("failure-strategy") not in ("dead-letter-queue", "delayed-retry-topic") or not p.get("dead-letter-queue.topic"):
                 got += 1
         if got != expect:
             print(f"SELF-TEST FAIL: {name} (expected {expect}, got {got})")

@@ -82,7 +82,15 @@ class InterestCapitalizationScheduler(
                         outcome.failed,
                     )
                 }
-                liveness?.recordSuccess()
+                // Liveness only for a complete run: recording it unconditionally reported a run whose
+                // every pair failed (ledger down, posting refused) as a healthy capitalization.
+                liveness?.recordRun(
+                    succeeded = outcome.capitalized,
+                    failedByReason = mapOf(
+                        "refused_closed_day" to outcome.refusedClosedDay,
+                        "capitalization_failed" to outcome.failed,
+                    ),
+                )
             }
             // ADR-0342 D4: one journal per capitalized pair; closed-day refusals become a REFUSED
             // day-close outcome on the ledger's day-end page instead of only this WARN.

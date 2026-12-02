@@ -52,6 +52,14 @@ STACK = GITOPS / "apps" / "kube-prometheus-stack.yaml"
 # than by parsing YAML because these files are Argo Application manifests carrying a chart's
 # valuesObject, and the key lives at a different depth in each.
 URL_RE = re.compile(r"^\s*alertmanager_url:\s*(?P<url>\S+)\s*$", re.MULTILINE)
+# Env-var form (2026-12-01): `- name: [QUARKUS_REST_CLIENT_]ALERTMANAGER_URL` + `value: <url>`.
+# agent-service's AlertmanagerClient (@Path("/api/v2")) and three agents were configured with the
+# bare :9093 URL, which the original alertmanager_url-only matcher could not see. Only URLs that
+# address Alertmanager's own port are subjects; a proxy in front (e.g. :8080) owns its own path.
+ENV_RE = re.compile(
+    r"^\s*-\s*name:\s*\w*ALERTMANAGER_URL\s*\n\s*value:\s*(?P<url>\S+)\s*$", re.MULTILINE
+)
+AM_PORT = ":9093"
 ROUTE_PREFIX_RE = re.compile(r"^\s*routePrefix:\s*(?P<prefix>\S+)\s*$", re.MULTILINE)
 
 # A blank value is a DIFFERENT defect (the ruler then notifies nothing at all) and is already
@@ -75,7 +83,11 @@ def scan(gitops: Path, prefix: str) -> tuple[list[str], int]:
             text = path.read_text(encoding="utf-8")
         except (OSError, UnicodeDecodeError):
             continue
-        for m in URL_RE.finditer(text):
+        matches = list(URL_RE.finditer(text)) + [
+            m for m in ENV_RE.finditer(text)
+            if AM_PORT in m.group("url")
+        ]
+        for m in matches:
             url = m.group("url").strip().strip("\"'")
             if url in IGNORED_VALUES:
                 continue
