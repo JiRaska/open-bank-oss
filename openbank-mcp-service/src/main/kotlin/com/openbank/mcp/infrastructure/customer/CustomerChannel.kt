@@ -55,7 +55,7 @@ class CustomerChannel @Inject constructor(
     limiter: McpRateLimiter,
     launchMode: LaunchMode,
     nonceSettings: McpResourceNonceSettings? = null,
-    @ConfigProperty(name = "mcp.customer.connection-binding.enabled", defaultValue = "false")
+    @ConfigProperty(name = "mcp.customer.connection-binding.sabotaged", defaultValue = "false")
     requireConnection: Boolean = false,
 ) {
     private var shared: SharedState? = null
