@@ -40,9 +40,10 @@ data class McpSpendingMandateSpec(
 class McpMandateGrantNotFoundException : RuntimeException("MCP grant not found")
 
 /**
- * ADR-0400 D4 — customer CRUD of a grant's spending mandate. Narrowing needs only the customer's
- * session; a widening (including removal) is accepted only with an SCA challenge this service
- * CONSUMES, whose reference links it to the canonical hash of exactly the new mandate.
+ * ADR-0400 D4 — customer CRUD of a grant's spending mandate. A provable narrowing of an EXISTING
+ * mandate needs only the customer's session; creating the first mandate, any other change and every
+ * removal need an SCA challenge this service CONSUMES, whose reference links it to the canonical
+ * hash of exactly the new mandate.
  */
 @ApplicationScoped
 class McpSpendingMandateService(
@@ -88,8 +89,11 @@ class McpSpendingMandateService(
             expiresAt = spec.expiresAt,
             revision = current?.revision ?: 0,
         )
-        // No mandate yet means "no customer restriction": any first mandate narrows it.
-        val widened = current != null && current.requiresScaToBecome(next, trustedFor(partyId, current, next))
+        // ADR-0400 D4: the FIRST mandate on a grant always needs SCA. "No mandate" means different
+        // things under the two states of the required flag (unrestricted vs refused), so no single
+        // narrowing argument holds for both. The app creates it inside the connect ceremony, bound
+        // to that ceremony's challenge, so the customer sees no extra prompt.
+        val widened = current == null || current.requiresScaToBecome(next, trustedFor(partyId, current, next))
         if (widened) consumeSca(partyId, scaChallengeId, MANDATE_SCA_REFERENCE_PREFIX + next.canonicalSha256())
         return requireNotNull(
             mandates.write(current?.revision, grantId, next) { stored -> event(grant, stored, widened) },

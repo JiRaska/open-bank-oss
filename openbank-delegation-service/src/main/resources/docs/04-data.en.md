@@ -205,8 +205,10 @@ currency, per-payment limit, a rolling-period total (`period_seconds`, 1–31 da
 and a revision. Listed payees live in `mcp_spending_mandate_payees` only; the
 `McpSpendingMandateChanged` event carries the policy kind, never IBANs or amounts.
 
-The proposal store evaluates the mandate twice: at create, inside the per-party and grant locks,
-counting open, approved and executed proposals of the grant created in the period; and at approval,
-under a `FOR UPDATE` lock on the grant, counting approved and executed proposals decided in the
-period. A refusal answers `422 PROPOSAL_MANDATE_REFUSED` with a closed `reason` code and no numbers.
-`openbank.delegation.mcp-mandate.required` (default `false`) refuses grants without a mandate.
+The proposal store evaluates the FULL mandate (payee policy included; KNOWN payees re-read) with one
+period definition: APPROVED and EXECUTED proposals of the grant decided in the rolling period ending
+now. The binding check runs at approval under a `FOR UPDATE` lock on the grant; create runs the same
+rule as an advisory precheck. The mandate expiry is capped by the grant's `valid_to` (a trigger clamps
+it when the grant shortens). A refusal answers `422 PROPOSAL_MANDATE_REFUSED` with a closed `reason`
+code and no numbers. Creating the first mandate needs SCA, as does every change that is not a provable
+narrowing. `openbank.delegation.mcp-mandate.required` (default `false`) refuses grants without a mandate.

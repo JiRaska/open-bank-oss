@@ -111,7 +111,7 @@ class PaymentProposalRepositoryImpl(
                 ),
             )
         }
-        return McpMandateEnforcer.enforce(session, candidate, McpMandateEnforcer.Phase.CREATE, limits.mandateRequired, now)
+        return McpMandateEnforcer.enforce(session, candidate, limits.mandateRequired, now)
             .flatMap { session.persist(PaymentProposalEntity.fromDomain(candidate)) }
             .flatMap { outboxRepository.persistInTransaction(outbox(candidate, now)) }
             .replaceWith(ProposalCreateOutcome.Created(candidate))
@@ -203,9 +203,7 @@ class PaymentProposalRepositoryImpl(
                             val current = rows.firstOrNull()?.toDomain()
                                 ?: return@flatMap Uni.createFrom().nullItem<PaymentProposal>()
                             val now = OffsetDateTime.now()
-                            McpMandateEnforcer.enforce(
-                                session, current, McpMandateEnforcer.Phase.APPROVE, mandateRequired, now,
-                            ).flatMap {
+                            McpMandateEnforcer.enforce(session, current, mandateRequired, now).flatMap {
                                 val next = transition(current)
                                 write(session, current, next, now).replaceWith(next)
                             }

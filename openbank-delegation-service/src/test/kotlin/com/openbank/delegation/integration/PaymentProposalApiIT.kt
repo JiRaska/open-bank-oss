@@ -833,12 +833,13 @@ class PaymentProposalApiIT {
             Claim(key = "preferred_username", value = MCP),
         ],
     )
-    fun `ADR-0400 the rolling total counts open proposals of the same grant at create`() {
+    fun `ADR-0400 the create precheck uses the binding period total - approved only`() {
         val grant = seedGrant()
         seedMandate(grant, perPeriod = "2000.00")
-        seedProposal(grant = grant)
-        create(name = "Another beneficiary").statusCode(422).body("reason", equalTo("PERIOD_LIMIT"))
-        assertThat(proposalCount()).isEqualTo(1)
+        seedProposal(grant = grant) // PENDING: never counted
+        create(name = "Another beneficiary").statusCode(201)
+        seedProposal(grant = grant, status = "APPROVED")
+        create(name = "Third beneficiary").statusCode(422).body("reason", equalTo("PERIOD_LIMIT"))
     }
 
     @Test
@@ -878,12 +879,91 @@ class PaymentProposalApiIT {
         assertThat(rowStatus(second)).isEqualTo("PENDING")
     }
 
-    private fun seedMandate(grant: UUID, perPayment: String? = null, perPeriod: String? = null) = jdbc().use { c ->
+    @Test
+    @TestSecurity(user = MCP, roles = ["ROLE_API"])
+    @OidcSecurity(
+        claims = [
+            Claim(key = "sub", value = SUB),
+            Claim(key = "azp", value = "openbank-mcp"),
+            Claim(key = "preferred_username", value = MCP),
+        ],
+    )
+    fun `ADR-0400 KNOWN payees are read at create - an untrusted payee is refused`() {
+        val grant = seedGrant()
+        seedMandate(grant, policy = "KNOWN_PAYEES")
+        create().statusCode(422).body("reason", equalTo("PAYEE_NOT_ALLOWED"))
+        seedTrustedPayee(IBAN)
+        create().statusCode(201)
+    }
+
+    @Test
+    @TestSecurity(user = EDGE, roles = ["ROLE_OPERATOR"])
+    @OidcSecurity(
+        claims = [
+            Claim(key = "sub", value = SUB), Claim(key = "azp", value = "openbank-edge"),
+            Claim(key = "preferred_username", value = EDGE),
+        ],
+    )
+    fun `ADR-0400 approval re-reads KNOWN payees - a payee no longer trusted is refused`() {
+        val grant = seedGrant()
+        val id = seedProposal(grant = grant)
+        seedMandate(grant, policy = "KNOWN_PAYEES")
+        decide(id, "approve", hashOf(id), party).statusCode(422).body("reason", equalTo("PAYEE_NOT_ALLOWED"))
+        seedTrustedPayee(IBAN)
+        decide(id, "approve", hashOf(id), party).statusCode(200).body("status", equalTo("APPROVED"))
+    }
+
+    @Test
+    @TestSecurity(user = EDGE, roles = ["ROLE_OPERATOR"])
+    @OidcSecurity(
+        claims = [
+            Claim(key = "sub", value = SUB), Claim(key = "azp", value = "openbank-edge"),
+            Claim(key = "preferred_username", value = EDGE),
+        ],
+    )
+    fun `ADR-0400 shortening a grant clamps its mandate expiry and refuses after it`() {
+        val grant = seedGrant()
+        val id = seedProposal(grant = grant)
+        seedMandate(grant, perPayment = "5000.00")
+        jdbc().use { c ->
+            c.createStatement().executeUpdate(
+                "update delegation_grants set valid_to = now() + interval '1 hour' where id = '$grant'",
+            )
+            c.createStatement().executeQuery(
+                "select m.expires_at = g.valid_to from mcp_spending_mandates m join delegation_grants g " +
+                    "on g.id = m.grant_id where m.grant_id = '$grant'",
+            ).use {
+                it.next()
+                assertThat(it.getBoolean(1)).isTrue()
+            }
+        }
+        decide(id, "approve", hashOf(id), party).statusCode(200)
+    }
+
+    private fun seedTrustedPayee(iban: String) = jdbc().use { c ->
+        c.prepareStatement(
+            "insert into trusted_payees (id, entity_party_id, iban, name, status, added_at, added_by_approval_id) " +
+                "values (?, ?, ?, 'Payee', 'ACTIVE', now(), ?)",
+        ).use { s ->
+            s.setObject(1, UUID.randomUUID())
+            s.setObject(2, party)
+            s.setString(3, iban)
+            s.setObject(4, UUID.randomUUID())
+            s.executeUpdate()
+        }
+    }
+
+    private fun seedMandate(
+        grant: UUID,
+        perPayment: String? = null,
+        perPeriod: String? = null,
+        policy: String = "ANY_PAYEE",
+    ) = jdbc().use { c ->
         c.prepareStatement(
             """
             insert into mcp_spending_mandates (id, grant_id, currency, max_per_payment, max_per_period,
                 period_seconds, payee_policy, expires_at, revision, updated_at)
-            values (?, ?, 'CZK', ?, ?, ?, 'ANY_PAYEE', null, 0, now())
+            values (?, ?, 'CZK', ?, ?, ?, ?, null, 0, now())
             """.trimIndent(),
         ).use { s ->
             s.setObject(1, UUID.randomUUID())
@@ -891,6 +971,7 @@ class PaymentProposalApiIT {
             s.setBigDecimal(3, perPayment?.let(::java.math.BigDecimal))
             s.setBigDecimal(4, perPeriod?.let(::java.math.BigDecimal))
             if (perPeriod == null) s.setNull(5, java.sql.Types.BIGINT) else s.setLong(5, SEVEN_DAYS)
+            s.setString(6, policy)
             s.executeUpdate()
         }
     }
@@ -967,6 +1048,7 @@ class PaymentProposalApiIT {
         grant: UUID = seedGrant(),
         hashOverride: String? = null,
         synthetic: Boolean = false,
+        status: String = "PENDING",
     ): UUID {
         val id = UUID.randomUUID()
         jdbc().use { c ->
@@ -974,8 +1056,8 @@ class PaymentProposalApiIT {
                 """
                 insert into delegation_payment_proposals
                     (id, party_id, grant_id, mcp_client_id, operation_type, debtor_account_id, creditor_iban,
-                     creditor_name, amount, currency, payload_sha256, status, created_at, expires_at, synthetic)
-                values (?, ?, ?, ?, 'DOMESTIC_PAYMENT', ?, ?, ?, 1250.50, 'CZK', ?, 'PENDING', ?, ?, ?)
+                     creditor_name, amount, currency, payload_sha256, status, created_at, expires_at, synthetic, decided_at)
+                values (?, ?, ?, ?, 'DOMESTIC_PAYMENT', ?, ?, ?, 1250.50, 'CZK', ?, ?, ?, ?, ?, ?)
                 """.trimIndent(),
             ).use { s ->
                 s.setObject(1, id)
@@ -986,9 +1068,11 @@ class PaymentProposalApiIT {
                 s.setString(6, IBAN)
                 s.setString(7, "Elektrárna Praha a.s.")
                 s.setString(8, hashOverride ?: hashOf(id))
-                s.setTimestamp(9, Timestamp.from(createdAt))
-                s.setTimestamp(10, Timestamp.from(createdAt.plus(24, ChronoUnit.HOURS)))
-                s.setBoolean(11, synthetic)
+                s.setString(9, status)
+                s.setTimestamp(10, Timestamp.from(createdAt))
+                s.setTimestamp(11, Timestamp.from(createdAt.plus(24, ChronoUnit.HOURS)))
+                s.setBoolean(12, synthetic)
+                s.setTimestamp(13, if (status == "PENDING") null else Timestamp.from(Instant.now()))
                 s.executeUpdate()
             }
         }

@@ -74,8 +74,9 @@ data class McpSpendingMandate(
     }
 
     /**
-     * ADR-0400 D2. [committedInPeriod] is the sum the caller counted for this grant inside
-     * [period]; [knownPayeeIbans] is read only when the policy needs it. Order is fixed so a
+     * ADR-0400 D2. [committedInPeriod] is the sum of this grant's APPROVED and EXECUTED proposals
+     * decided inside the rolling [period] ending now — ONE definition, used by the binding check at
+     * approval and by the advisory precheck at create; [knownPayeeIbans] is read only when the policy needs it. Order is fixed so a
      * refusal is deterministic: expiry, currency, payee, per-payment, period.
      */
     fun evaluate(
@@ -85,8 +86,10 @@ data class McpSpendingMandate(
         committedInPeriod: BigDecimal,
         knownPayeeIbans: () -> Set<String>,
         now: OffsetDateTime,
+        grantValidTo: OffsetDateTime? = null,
     ): MandateRefusal? = when {
-        expiresAt != null && !now.isBefore(expiresAt) -> MandateRefusal.MANDATE_EXPIRED
+        // ADR-0400 D5: the mandate never outlives its grant, whatever its own expiry says.
+        effectiveExpiry(grantValidTo)?.let { !now.isBefore(it) } == true -> MandateRefusal.MANDATE_EXPIRED
         amountCurrency != currency -> MandateRefusal.CURRENCY_NOT_ALLOWED
         !payeeAllowed(creditorIban, knownPayeeIbans) -> MandateRefusal.PAYEE_NOT_ALLOWED
         maxPerPayment != null && amount > maxPerPayment -> MandateRefusal.PER_PAYMENT_LIMIT
@@ -103,6 +106,12 @@ data class McpSpendingMandate(
             MandatePayeePolicy.LISTED_PAYEES -> listedPayeeIbans.any { normalizeMandateIban(it) == iban }
             MandatePayeePolicy.KNOWN_PAYEES -> known().any { normalizeMandateIban(it) == iban }
         }
+    }
+
+    fun effectiveExpiry(grantValidTo: OffsetDateTime?): OffsetDateTime? = when {
+        expiresAt == null -> grantValidTo
+        grantValidTo == null -> expiresAt
+        else -> minOf(expiresAt, grantValidTo)
     }
 
     fun periodStart(now: OffsetDateTime): OffsetDateTime? = period?.let { now.minus(it) }

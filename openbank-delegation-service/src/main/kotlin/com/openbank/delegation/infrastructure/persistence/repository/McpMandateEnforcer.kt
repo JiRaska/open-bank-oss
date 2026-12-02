@@ -25,20 +25,22 @@ import java.util.UUID
  */
 internal object McpMandateEnforcer {
 
-    enum class Phase { CREATE, APPROVE }
-
-    /** Completes normally when admitted; fails with [MandateRefusedException] when refused. */
+    /**
+     * Completes normally when admitted; fails with [MandateRefusedException] when refused. Called at
+     * create (advisory precheck) and at approval (binding, under the grant row lock) with the SAME rule:
+     * the full mandate, payee policy included, re-read from the store each time.
+     */
     fun enforce(
         session: Mutiny.Session,
         proposal: PaymentProposal,
-        phase: Phase,
         mandateRequired: Boolean,
         now: OffsetDateTime,
     ): Uni<Void> = load(session, proposal.grantId).flatMap { mandate ->
         if (mandate == null) {
             return@flatMap if (mandateRequired) refuse(MandateRefusal.MANDATE_REQUIRED) else Uni.createFrom().voidItem()
         }
-        committed(session, proposal, mandate, phase, now).flatMap { committed ->
+        committed(session, proposal, mandate, now).flatMap { committed ->
+            grantValidTo(session, proposal.grantId).flatMap { grantValidTo ->
             knownPayees(session, proposal, mandate).flatMap { known ->
                 val payload = proposal.payload
                 val refusal = mandate.evaluate(
@@ -48,8 +50,10 @@ internal object McpMandateEnforcer {
                     committedInPeriod = committed,
                     knownPayeeIbans = { known },
                     now = now,
+                    grantValidTo = grantValidTo,
                 )
                 if (refusal == null) Uni.createFrom().voidItem() else refuse(refusal)
+            }
             }
         }
     }
@@ -83,24 +87,31 @@ internal object McpMandateEnforcer {
         revision = (row[8] as Number).toLong(),
     )
 
+    /**
+     * ADR-0400 D2 — ONE period total: APPROVED and EXECUTED proposals of the grant decided within
+     * the rolling period ending [now]. Binding at approval (under the grant lock); the same number
+     * is an advisory precheck at create (this + candidate amount). PENDING proposals never count.
+     */
     private fun committed(
         session: Mutiny.Session,
         proposal: PaymentProposal,
         mandate: McpSpendingMandate,
-        phase: Phase,
         now: OffsetDateTime,
     ): Uni<BigDecimal> {
         val since = mandate.periodStart(now) ?: return Uni.createFrom().item(BigDecimal.ZERO)
-        val query = when (phase) {
-            Phase.CREATE -> session.createNativeQuery<BigDecimal>(CREATE_TOTAL_SQL).setParameter("now", now)
-            Phase.APPROVE -> session.createNativeQuery<BigDecimal>(APPROVE_TOTAL_SQL)
-        }
-        return query.setParameter("grant", proposal.grantId)
+        return session.createNativeQuery<BigDecimal>(PERIOD_TOTAL_SQL)
+            .setParameter("grant", proposal.grantId)
             .setParameter("id", proposal.id)
             .setParameter("since", since)
             .singleResult
             .map { it ?: BigDecimal.ZERO }
     }
+
+    private fun grantValidTo(session: Mutiny.Session, grantId: UUID): Uni<OffsetDateTime?> =
+        session.createNativeQuery<Any>(GRANT_VALID_TO_SQL)
+            .setParameter("grant", grantId)
+            .resultList
+            .map { rows -> rows.firstOrNull()?.let(::toOffset) }
 
     private fun knownPayees(
         session: Mutiny.Session,
@@ -133,15 +144,10 @@ internal object McpMandateEnforcer {
     private const val KNOWN_PAYEES_SQL =
         "select iban from trusted_payees where entity_party_id = :party and status = 'ACTIVE'"
 
-    /** At create: what is already asked for or spent in the window — open, approved, executed. */
-    private const val CREATE_TOTAL_SQL = """
-        select coalesce(sum(amount), 0) from delegation_payment_proposals
-         where grant_id = :grant and id <> :id and created_at > :since
-           and (status in ('APPROVED', 'EXECUTED') or (status = 'PENDING' and expires_at > :now))
-    """
+    private const val GRANT_VALID_TO_SQL = "select valid_to from delegation_grants where id = :grant"
 
-    /** At approve: only what the customer has already released in the window. */
-    private const val APPROVE_TOTAL_SQL = """
+    /** The single period-total definition (ADR-0400 D2). */
+    private const val PERIOD_TOTAL_SQL = """
         select coalesce(sum(amount), 0) from delegation_payment_proposals
          where grant_id = :grant and id <> :id and decided_at > :since
            and status in ('APPROVED', 'EXECUTED')

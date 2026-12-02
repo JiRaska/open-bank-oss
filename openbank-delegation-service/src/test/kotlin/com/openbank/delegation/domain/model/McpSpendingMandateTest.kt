@@ -69,6 +69,17 @@ class McpSpendingMandateTest {
     }
 
     @Test
+    fun `the grant's validTo caps the mandate expiry`() {
+        val m = mandate(expiresAt = now.plusDays(30))
+        val noLater = BigDecimal("10.00")
+        assertThat(m.evaluate(payee, noLater, "CZK", BigDecimal.ZERO, { emptySet() }, now, grantValidTo = now))
+            .isEqualTo(MandateRefusal.MANDATE_EXPIRED)
+        assertThat(m.evaluate(payee, noLater, "CZK", BigDecimal.ZERO, { emptySet() }, now, grantValidTo = now.plusDays(1)))
+            .isNull()
+        assertThat(mandate(expiresAt = null).effectiveExpiry(now)).isEqualTo(now)
+    }
+
+    @Test
     fun `known payees are the trusted-payee set read at decision time`() {
         val known = mandate(policy = MandatePayeePolicy.KNOWN_PAYEES)
         assertThat(known.check("10.00", known = setOf(payee))).isNull()

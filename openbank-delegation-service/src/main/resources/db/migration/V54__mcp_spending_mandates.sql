@@ -1,6 +1,7 @@
 -- ADR-0400 D1: one customer spending mandate per propose-capable MCP_CLIENT grant.
 -- Listed payee IBANs stay in this table only; events carry the policy kind, never the IBANs.
--- Rollback: stop writers (openbank.delegation.mcp-mandate.required=false), then drop both
+-- Rollback: stop writers (openbank.delegation.mcp-mandate.required=false), then drop the clamp
+-- trigger and its function, then both
 -- tables and the index in a forward migration. No other table references them.
 CREATE TABLE mcp_spending_mandates (
     id              UUID          PRIMARY KEY,
@@ -24,3 +25,20 @@ CREATE TABLE mcp_spending_mandate_payees (
 
 -- The period total is a sum over one grant's recent proposals.
 CREATE INDEX idx_payment_proposals_grant_created ON delegation_payment_proposals (grant_id, created_at);
+
+-- ADR-0400 D5: a mandate never outlives its grant. Whatever path shortens a grant's valid_to, the
+-- mandate expiry is clamped in the SAME transaction (the enforcer also uses min(valid_to, expires_at)).
+CREATE FUNCTION mcp_spending_mandate_clamp_to_grant() RETURNS trigger AS $$
+BEGIN
+    IF NEW.valid_to IS NOT NULL AND NEW.valid_to IS DISTINCT FROM OLD.valid_to THEN
+        UPDATE mcp_spending_mandates
+           SET expires_at = NEW.valid_to, revision = revision + 1, updated_at = statement_timestamp()
+         WHERE grant_id = NEW.id AND (expires_at IS NULL OR expires_at > NEW.valid_to);
+    END IF;
+    RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+
+CREATE TRIGGER trg_mcp_spending_mandate_clamp_to_grant
+    AFTER UPDATE OF valid_to ON delegation_grants
+    FOR EACH ROW EXECUTE FUNCTION mcp_spending_mandate_clamp_to_grant();

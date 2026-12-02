@@ -1602,10 +1602,11 @@ paths:
         '404': { description: No mandate, or no active propose-capable MCP grant of this customer }
     put:
       tags: [Delegations]
-      summary: Create or replace the mandate; a widening needs a completed SCA challenge (ADR-0400 D4)
+      summary: Create or replace the mandate; creation and any non-narrowing change need SCA (ADR-0400 D4)
       description: >-
-        Narrowing (equal or stricter in every component, or the first mandate on a grant) needs only
-        the customer's session. A widening is accepted only with scaChallengeId, which this service
+        Only a provable narrowing of an EXISTING mandate (same or stricter on every dimension, the
+        period unchanged, the allowed payee set provably a subset) needs only the customer's session.
+        Creating the first mandate and every other change require scaChallengeId, which this service
         consumes with reference `mcp-mandate:` + the new mandate's mandateSha256.
       requestBody:
         required: true
