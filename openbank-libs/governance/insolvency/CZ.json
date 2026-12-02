@@ -65,7 +65,7 @@
     {
       "id": "iz-140e",
       "ref": "https://www.zakonyprolidi.cz/cs/2006-182#p140e",
-      "locator": "Act 182/2006 s. 140e: no enforcement ordered or commenced while effects of decision on bankruptcy last (exception s. 203(5)) [consolidation version 48, in force 2026-01-01 to 2026-12-31; checked 2026-12-02]",
+      "locator": "Act 182/2006 s.140e(1): while effects of the decision on bankruptcy last, enforcement affecting the estate cannot be ORDERED or COMMENCED, except on an insolvency-court decision under s.203(5); s.140e(2) applies s.109(6) to enforcement started in breach [consolidation version 48, in force 2026-01-01 to 2026-12-31; checked 2026-12-02]",
       "kind": "legislation"
     },
     {
@@ -89,7 +89,7 @@
     {
       "id": "iz-249",
       "ref": "https://www.zakonyprolidi.cz/cs/2006-182#p249-2",
-      "locator": "Act 182/2006 s. 249(2): performance to debtor after bankruptcy does not discharge unless performer could not have known [consolidation version 48, in force 2026-01-01 to 2026-12-31; checked 2026-12-02]",
+      "locator": "Act 182/2006 s.249(2): performance to the debtor after declaration of bankruptcy that does not reach the estate does not discharge, unless the payer proves it could not have known of the bankruptcy or that the debtor would evidently hand the performance into the estate [consolidation version 48, in force 2026-01-01 to 2026-12-31; checked 2026-12-02]",
       "kind": "legislation"
     },
     {
@@ -119,7 +119,7 @@
     {
       "id": "exr-46",
       "ref": "https://www.zakonyprolidi.cz/cs/2001-120#p46-7",
-      "locator": "Act 120/2001 s.46(7): executor performs no enforcement acts where the law bars execution (fn. to Act 182/2006 s.109(1)(c)) and hands recovered proceeds to the insolvency administrator [consolidation version 56, in force from 2026-10-01; checked 2026-12-02]",
+      "locator": "Act 120/2001 s.46(7): where the law bars execution the executor performs no enforcement acts; recovered proceeds go to the insolvency administrator after deduction of enforcement costs, once the executor's resolution on handover (issued without undue delay after the decision on bankruptcy) is final [consolidation version 56, in force from 2026-10-01; checked 2026-12-02]",
       "kind": "legislation"
     },
     {
@@ -137,7 +137,7 @@
     {
       "id": "iz-252",
       "ref": "https://www.zakonyprolidi.cz/cs/2006-182#p252",
-      "locator": "Act 182/2006 s.252(1)-(2): declaration of bankruptcy terminates the debtor's unilateral acts on the estate, notably orders, mandates and powers of attorney; urgent continuation duty [consolidation version 48, in force 2026-01-01 to 2026-12-31; checked 2026-12-02]",
+      "locator": "Act 182/2006 s.252(1)-(2): declaration of bankruptcy terminates the debtor's unilateral legal acts CONCERNING THE ESTATE, notably orders, mandates and powers of attorney, unless the law provides otherwise; s.252(2) urgent continuation duty [consolidation version 48, in force 2026-01-01 to 2026-12-31; checked 2026-12-02]",
       "kind": "legislation"
     }
   ],
@@ -319,7 +319,7 @@
         "exr-46"
       ],
       "provision": "Act 182/2006 s.109(1)(c), s.109(4); Act 120/2001 s.46(7)",
-      "expected": "From commencement, attachments remain recorded but are not executed; no remittance to the executor while stayed.",
+      "expected": "From publication of commencement, existing attachments stay recorded but are not executed: no remittance to the executor; proceeds already held follow the executor's final handover resolution, not an immediate transfer.",
       "obligations": [
         "cz-insolvency-proceedings"
       ],
@@ -335,11 +335,10 @@
       "owner": "balance",
       "source_ids": [
         "iz-140e",
-        "exr-46",
         "osr-268"
       ],
-      "provision": "Act 182/2006 s.140e; Act 120/2001 s.46(7); Act 99/1963 s.268(1)(h)",
-      "expected": "While decision-on-bankruptcy effects last, a new attachment is not accepted for execution and is routed to review.",
+      "provision": "Act 182/2006 s.140e(1)-(2), s.109(6); Act 99/1963 s.268(1)(h)",
+      "expected": "While decision-on-bankruptcy effects last, an order ordering or commencing new enforcement is not executed and goes to review; only an insolvency-court decision under s.203(5) lets it proceed.",
       "obligations": [
         "cz-insolvency-proceedings"
       ],
@@ -375,7 +374,7 @@
         "iz-249"
       ],
       "provision": "Act 182/2006 s.249(2)",
-      "expected": "After bankruptcy is published, payments owed to the debtor are made only to the administrator; debtor-directed payout is refused.",
+      "expected": "Once the bank knows of the published bankruptcy, amounts it owes the debtor are paid only to the administrator; a debtor payout is valid only if the bank proves it could not have known or the money evidently reached the estate, and that evidence is retained.",
       "obligations": [
         "cz-insolvency-proceedings"
       ],
@@ -393,7 +392,7 @@
         "iz-252"
       ],
       "provision": "Act 182/2006 s.252(1)-(2)",
-      "expected": "On published declaration of bankruptcy, debtor standing orders, direct-debit mandates and account powers of attorney over estate accounts stop being executed unless the administrator confirms them.",
+      "expected": "On published declaration of bankruptcy, debtor orders, mandates and powers of attorney concerning estate accounts stop being executed unless the administrator confirms them; orders unrelated to the estate or saved by another statute are not lapsed.",
       "obligations": [
         "cz-insolvency-proceedings"
       ],

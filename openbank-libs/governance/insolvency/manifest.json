@@ -1,8 +1,8 @@
 {
   "packs": {
-    "CZ.json": "e5cc2ae2e30ba4be91af4b99961c6c9a3cd44d03862a0c619e8eec61d70f796d",
+    "CZ.json": "b385f1a61420bc0b1a680e18911ae3a0e8420739975079ac9f1a11bc5ebf26a5",
     "DE.json": "a2a2201ff5d0bec8e6519f05bfb2d1d4adadd4ff22b3346c293e0e35c0013947",
-    "SK.json": "0d63343a54d6f472c688989d3e16b191159d5e53f6d11a9bd7e0b1656e87364b"
+    "SK.json": "c45c66a473a54a1c6613bb39fd40e10fe08f4c8b80f73a449a0f83ac2e4dfb88"
   },
   "schema": {
     "id": "urn:openbank:schema:jurisdiction-pack:1",
