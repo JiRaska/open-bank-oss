@@ -47,12 +47,17 @@ import sys
 REPO = pathlib.Path(__file__).resolve().parents[2]
 BASELINE = pathlib.Path(__file__).with_name("configproperty-kotlin-defaults-baseline.txt")
 
-# @ConfigProperty(...) or @param:ConfigProperty(...) on the following line a `val`/`var` parameter
-# carrying `= <default>`. The parameter may be `private`. Multi-line annotation arguments are
-# tolerated by allowing anything but a closing paren inside.
+# @ConfigProperty(...) or @param:ConfigProperty(...), then a `val`/`var` parameter carrying
+# `= <default>`. The parameter may be on the SAME line as the annotation or the next, and may be
+# `private`. Multi-line annotation arguments are tolerated by allowing anything but a closing paren
+# inside. The TYPE may contain anything but `=` or a newline (generics with commas: `Map<String, Int>`,
+# wrappers: `Optional<Int>`, nullables: `String?`). The first version required a newline after the
+# annotation and no comma in the type, so `@ConfigProperty(name = "x") val v: Optional<Int> =
+# Optional.empty()` passed. That shape reached #17992 unflagged.
 PATTERN = re.compile(
-    r"@(?:param:)?ConfigProperty\s*\([^)]*\)\s*\n"
-    r"\s*(?:private\s+|internal\s+)?(?:val|var)\s+(\w+)\s*:\s*[^,=\n]+?=\s*([^,\n]+)",
+    r"@(?:param:)?ConfigProperty\s*\([^)]*\)[ \t]*\n?"
+    r"[ \t]*(?:private\s+|internal\s+)?(?:val|var)\s+(\w+)\s*:\s*[^=\n]+?=\s*([^\n]+?),?[ \t]*$",
+    re.MULTILINE,
 )
 
 
@@ -121,6 +126,54 @@ def self_test() -> int:
                 lateinit var v: String
                 val other: Boolean = false
             }
+            """,
+            0,
+        ),
+        (
+            "annotation on the SAME line as an Optional parameter with a default — MUST flag",
+            """
+            class S @Inject constructor(
+                @ConfigProperty(name = "a.acks") val acks: Optional<Int> = Optional.empty(),
+            )
+            """,
+            1,
+        ),
+        (
+            "Optional parameter with a default on the next line — MUST flag",
+            """
+            class S @Inject constructor(
+                @ConfigProperty(name = "a.margin")
+                val margin: Optional<Long> = Optional.empty(),
+            )
+            """,
+            1,
+        ),
+        (
+            "nullable parameter defaulted to null — MUST flag",
+            """
+            class S @Inject constructor(
+                @param:ConfigProperty(name = "a.host") val host: String? = null,
+            )
+            """,
+            1,
+        ),
+        (
+            "generic type with a comma and a default — MUST flag",
+            """
+            class S @Inject constructor(
+                @ConfigProperty(name = "a.map")
+                val map: Map<String, Int> = emptyMap(),
+            )
+            """,
+            1,
+        ),
+        (
+            "same-line annotation, Optional, NO default — must NOT flag",
+            """
+            class S @Inject constructor(
+                @ConfigProperty(name = "a.acks") val acks: Optional<Int>,
+                @ConfigProperty(name = "a.b", defaultValue = "x") val b: String,
+            )
             """,
             0,
         ),
