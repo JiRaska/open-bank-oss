@@ -40,16 +40,30 @@ spec:
         # reports connected replicas, so the fleet-wide sum is the primary's count.
         # The replay epoch fence (ValkeyDpopReplayStore) starts a new epoch at
         # max(primary TIME, pod clock, high-water) + mcp.customer.replay-epoch-margin-ms (5 s). Its
-        # guarantee assumes no node's clock is off by more than that margin. node-exporter's NTP view.
+        # guarantee assumes no node's clock is off by more than that margin.
+        # Measured 2026-12-02 (33 nodes): node_timex_offset_seconds is 0 on EVERY node. chrony disciplines
+        # the clock without the kernel PLL offset, so an alert on it could never fire. The kernel's
+        # max-error bound (node_timex_maxerror_seconds, 8 ms today) and the sync flag carry the signal.
         - alert: MCPNodeClockDrift
-          expr: max(abs(node_timex_offset_seconds)) > 2.5
+          expr: max(node_timex_maxerror_seconds) > 2.5 or min(node_timex_sync_status) < 1
           for: 10m
           labels:
             severity: critical
             team: platform
           annotations:
-            summary: "A node clock is more than 2.5 s off: the MCP replay epoch margin (5 s) is at risk"
-            description: "max |node_timex_offset_seconds| is {{ $value }} s. The customer-channel replay epoch fence adds a 5 s margin for clock drift between pods and Valkey nodes; past half of it, a failover could start an epoch early enough to admit an old DPoP proof. Fix NTP on the node (or cordon it) before raising the margin."
+            summary: "A node clock may be more than 2.5 s off: the MCP replay epoch margin (5 s) is at risk"
+            description: "A node reports a kernel clock max-error above 2.5 s or an unsynchronised clock. The customer-channel replay epoch fence adds a 5 s margin for clock drift between pods and Valkey nodes; past half of it, a failover could start an epoch early enough to admit an old DPoP proof. Fix NTP (chrony) on the node, or cordon it, before raising the margin."
+            runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/openbank-mcp-service/src/main/resources/docs/05-operations.en.md#customer-channel-valkey-mcp-valkey"
+        # An alert on a metric that is not scraped is silently dead: say so instead.
+        - alert: MCPNodeClockSignalMissing
+          expr: absent(node_timex_maxerror_seconds) or absent(node_timex_sync_status)
+          for: 15m
+          labels:
+            severity: warning
+            team: platform
+          annotations:
+            summary: "Node clock metrics are missing: MCPNodeClockDrift cannot fire"
+            description: "node-exporter's timex collector is not reporting, so the replay epoch fence's clock assumption is unwatched. Check the node-exporter DaemonSet (the timex collector must not be disabled)."
             runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/openbank-mcp-service/src/main/resources/docs/05-operations.en.md#customer-channel-valkey-mcp-valkey"
         - alert: MCPValkeyNoReplica
           expr: sum(redis_connected_slaves{namespace="platform", pod=~"mcp-valkey-.*"}) < 1

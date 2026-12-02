@@ -258,8 +258,10 @@ Valkey nodes (one primary, two replicas) with a Sentinel beside each (master nam
   every client then takes the nonce round trip. `WAIT 1` (`mcp.customer.shared-store-replica-acks=1`,
   required in prod) and `min-replicas-to-write 1` are a best effort on top.
 - **Clock drift is the fence's one assumption.** `MCPNodeClockDrift` (critical) fires when a node's
-  NTP offset exceeds 2.5 s for 10m (half the margin). Fix NTP or cordon the node; raise the margin
-  only with the threat model.
+  kernel clock max-error (`node_timex_maxerror_seconds`) exceeds 2.5 s, or its clock is
+  unsynchronised, for 10m. Do not alert on `node_timex_offset_seconds`: under chrony it reads 0
+  on every node. `MCPNodeClockSignalMissing` warns if the timex metrics disappear. Fix chrony or
+  cordon the node; raise the margin only with the threat model.
 - **What a failover looks like:** ~5-15 s of 503 on the customer channel (primary gone, Sentinel
   electing, client reconnecting). Then, for up to `futureSkew` (60 s) after the new epoch, each
   client's first request gets `use_dpop_nonce`, and its retry with the nonce succeeds. No proof

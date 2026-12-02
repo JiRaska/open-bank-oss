@@ -26,7 +26,13 @@
     is at or after every recorded acceptance and the primary's clock, plus the margin. So no such
     proof is admitted again, whichever node is primary and whatever it holds. **Assumption:** clock
     drift between pods and Valkey nodes stays within the margin. `MCPNodeClockDrift` (critical) fires
-    when `max |node_timex_offset_seconds|` exceeds 2.5 s for 10m. The contract
+    when a node's kernel max-error (`node_timex_maxerror_seconds`) exceeds 2.5 s or its clock is
+    unsynchronised, for 10m. `MCPNodeClockSignalMissing` warns if those metrics stop arriving.
+    Measured on the cluster 2026-12-02 (read-only Prometheus query): 33/33 nodes report the timex
+    metrics, max-error 8 ms, all synced. The timex collector is enabled (default, not disabled in the
+    DaemonSet args). However `node_timex_offset_seconds` is **0 on every node**, because chrony
+    disciplines the clock without the kernel PLL offset. An alert on the offset could never fire, and
+    that was the first draft of this rule. The contract
     (`DpopReplayStore.EpochFence` with nonce, `epochNonce`, `DpopResult.USE_NONCE`) lives in
     libs-domain, and its default is a no-op for durable stores. The hosted `private_key_jwt`
     assertion claim is fenced with skew 5 s; it carries no DPoP nonce, so it is refused for that
@@ -57,8 +63,18 @@
   - *Budgets do not wait or fence (by decision).* A D5.3 counter that a failover forgets lets a caller
     re-spend at most the last unreplicated instant of one window. That bounds a rate, not a security
     decision.
-  - **Residual:** the guarantee assumes inter-node clock drift within the margin, and that is alerted.
-    Clients that do not implement `use_dpop_nonce` are refused for up to `futureSkew` after an epoch
-    change. The hosted assertion path is refused for 5 s. Budgets reset when all nodes are lost at once. The Sentinel election, the client's
-    master discovery and the start script are verified on the deployment (runbook), not in the IT.
+  - **Residuals (accepted 2026-12-02):**
+    - *Clock assumption.* The fence holds only while inter-node drift stays within the 5 s margin.
+      This is watched as above.
+    - *Clients without `use_dpop_nonce`.* For up to `futureSkew` (60 s) after an epoch change they are
+      refused. That is an availability cost, never an admission. Epoch changes are rare (a failover or
+      an empty restart), and both supported clients (the e2e harness and `HostedBankMcpHttpUpstream`)
+      retry once on the challenge. Shrinking `futureSkew` instead would shorten the window for every
+      client on every request, to buy back a rare event.
+    - *Hosted `private_key_jwt` assertions.* These carry no DPoP nonce, so they are refused for their
+      5 s skew after an epoch change. The vendor retries its token request. Admitting them unfenced
+      would reopen assertion replay across a failover.
+    - *Budgets.* They reset when all three nodes are lost at once.
+    - *Unverified pieces.* The Sentinel election, the client's master discovery and the start script
+      are verified on the deployment (runbook), not in the IT.
   - Rollback: revert the commit. The single-pod Deployment returns and the store restarts empty.

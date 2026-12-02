@@ -79,12 +79,33 @@ tests:
               runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/openbank-mcp-service/src/main/resources/docs/05-operations.en.md#customer-channel-valkey-mcp-valkey"
 
   - interval: 1m
-    name: "clock drift: 1 s is silent, 3 s fires after 10m"
+    name: "clock: 8 ms max-error and synced is silent (today's measured value)"
     input_series:
+      - series: 'node_timex_maxerror_seconds{instance="a"}'
+        values: "0.008+0x20"
+      - series: 'node_timex_sync_status{instance="a"}'
+        values: "1+0x20"
       - series: 'node_timex_offset_seconds{instance="a"}'
-        values: "0.001+0x20"
-      - series: 'node_timex_offset_seconds{instance="b"}'
-        values: "-3+0x20"
+        values: "0+0x20"
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: MCPNodeClockDrift
+        exp_alerts: []
+      - eval_time: 20m
+        alertname: MCPNodeClockSignalMissing
+        exp_alerts: []
+
+  - interval: 1m
+    name: "clock: max-error 3 s on one node fires after 10m"
+    input_series:
+      - series: 'node_timex_maxerror_seconds{instance="a"}'
+        values: "0.008+0x20"
+      - series: 'node_timex_maxerror_seconds{instance="b"}'
+        values: "3+0x20"
+      - series: 'node_timex_sync_status{instance="a"}'
+        values: "1+0x20"
+      - series: 'node_timex_sync_status{instance="b"}'
+        values: "1+0x20"
     alert_rule_test:
       - eval_time: 5m
         alertname: MCPNodeClockDrift
@@ -93,17 +114,36 @@ tests:
         alertname: MCPNodeClockDrift
         exp_alerts:
           - exp_labels: {severity: critical, team: platform}
-            exp_annotations:
-              summary: "A node clock is more than 2.5 s off: the MCP replay epoch margin (5 s) is at risk"
-              description: "max |node_timex_offset_seconds| is 3 s. The customer-channel replay epoch fence adds a 5 s margin for clock drift between pods and Valkey nodes; past half of it, a failover could start an epoch early enough to admit an old DPoP proof. Fix NTP on the node (or cordon it) before raising the margin."
+            exp_annotations: &drift
+              summary: "A node clock may be more than 2.5 s off: the MCP replay epoch margin (5 s) is at risk"
+              description: "A node reports a kernel clock max-error above 2.5 s or an unsynchronised clock. The customer-channel replay epoch fence adds a 5 s margin for clock drift between pods and Valkey nodes; past half of it, a failover could start an epoch early enough to admit an old DPoP proof. Fix NTP (chrony) on the node, or cordon it, before raising the margin."
               runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/openbank-mcp-service/src/main/resources/docs/05-operations.en.md#customer-channel-valkey-mcp-valkey"
 
   - interval: 1m
-    name: "clock drift: healthy nodes are silent"
+    name: "clock: an unsynchronised node fires even with a small max-error"
     input_series:
-      - series: 'node_timex_offset_seconds{instance="a"}'
-        values: "0.2+0x20"
+      - series: 'node_timex_maxerror_seconds{instance="a"}'
+        values: "0.008+0x20"
+      - series: 'node_timex_sync_status{instance="a"}'
+        values: "0+0x20"
     alert_rule_test:
-      - eval_time: 15m
+      - eval_time: 12m
         alertname: MCPNodeClockDrift
-        exp_alerts: []
+        exp_alerts:
+          - exp_labels: {severity: critical, team: platform}
+            exp_annotations: *drift
+
+  - interval: 1m
+    name: "clock: no timex metrics at all fires the missing-signal warning, not silence"
+    input_series:
+      - series: 'up{job="node-exporter"}'
+        values: "1+0x30"
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: MCPNodeClockSignalMissing
+        exp_alerts:
+          - exp_labels: {severity: warning, team: platform}
+            exp_annotations:
+              summary: "Node clock metrics are missing: MCPNodeClockDrift cannot fire"
+              description: "node-exporter's timex collector is not reporting, so the replay epoch fence's clock assumption is unwatched. Check the node-exporter DaemonSet (the timex collector must not be disabled)."
+              runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/openbank-mcp-service/src/main/resources/docs/05-operations.en.md#customer-channel-valkey-mcp-valkey"
