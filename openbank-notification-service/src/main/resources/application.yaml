@@ -70,7 +70,9 @@ quarkus:
   log:
     level: INFO
     console:
-      json: true
+      # Quarkus 4: `quarkus.log.console.json` became a group; the switch is `json.enabled`.
+      json:
+        enabled: true
   otel:
     # Pinned to today's effective value (#17914): Quarkus 4 changes the default.
     traces:
@@ -281,16 +283,21 @@ authz:
     enforce: "${AUTHZ_FOUR_EYES_ENFORCE:false}"
 "%dev":
   quarkus:
+    # Quarkus 4 removed `oidc[-client].tls.verification`; trust is configured in the TLS registry.
+    tls:
+      dev-insecure:
+        trust-all: true
     oidc-client:
       tls:
-        verification: none
+        tls-configuration-name: dev-insecure
     log:
       level: DEBUG
       console:
-        json: false
+        json:
+          enabled: false
     oidc:
       tls:
-        verification: none
+        tls-configuration-name: dev-insecure
       enabled: false
     mailer:
       mock: true
