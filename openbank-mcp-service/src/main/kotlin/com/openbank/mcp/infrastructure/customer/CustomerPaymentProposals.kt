@@ -173,9 +173,14 @@ class RestPaymentProposalStore @Inject constructor(
     private fun codeOf(body: JsonNode?): String? =
         body?.path("code")?.takeIf { it.isTextual }?.asText()?.takeIf { CODE_SHAPE.matches(it) }
 
-    /** Only a value of the closed ADR-0400 vocabulary survives; anything else is dropped, never relayed. */
-    private fun mandateReasonOf(body: JsonNode?): String? =
-        body?.path("reason")?.takeIf { it.isTextual }?.asText()?.takeIf { it in MANDATE_REASONS }
+    /**
+     * The reason is the `code` of the problem violation on field `mandate` (the store renders through
+     * the fleet DomainExceptionMapper, ADR-0326). Only a value of the closed ADR-0400 vocabulary
+     * survives; anything else is dropped, never relayed.
+     */
+    private fun mandateReasonOf(body: JsonNode?): String? = body?.path("violations")
+        ?.firstOrNull { it.path("field").asText() == "mandate" }
+        ?.path("code")?.takeIf { it.isTextual }?.asText()?.takeIf { it in MANDATE_REASONS }
 
     private companion object {
         val CLIENT_ERRORS = 400..499

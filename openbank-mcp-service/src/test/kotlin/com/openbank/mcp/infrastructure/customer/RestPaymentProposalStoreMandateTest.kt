@@ -28,7 +28,9 @@ class RestPaymentProposalStoreMandateTest {
 
     @Test
     fun `a closed mandate reason is carried`() {
-        val refusal = refusalFor("""{"code":"PROPOSAL_MANDATE_REFUSED","reason":"PERIOD_LIMIT"}""")
+        val refusal = refusalFor(
+            """{"code":"PROPOSAL_MANDATE_REFUSED","violations":[{"field":"mandate","message":"x","code":"PERIOD_LIMIT"}]}""",
+        )
         assertThat(refusal.status).isEqualTo(422)
         assertThat(refusal.code).isEqualTo("PROPOSAL_MANDATE_REFUSED")
         assertThat(refusal.mandateReason).isEqualTo("PERIOD_LIMIT")
@@ -36,7 +38,9 @@ class RestPaymentProposalStoreMandateTest {
 
     @Test
     fun `any other reason text is dropped, never relayed`() {
-        val refusal = refusalFor("""{"code":"PROPOSAL_MANDATE_REFUSED","reason":"limit is 2000 CZK, 150 left"}""")
+        val refusal = refusalFor(
+            """{"code":"PROPOSAL_MANDATE_REFUSED","violations":[{"field":"mandate","message":"x","code":"limit 2000 CZK, 150 left"}]}""",
+        )
         assertThat(refusal.mandateReason).isNull()
     }
 
