@@ -264,6 +264,26 @@ without multiplying anyone's budget.
 - **Bounded keys:** customer budgets are keyed by allowlisted client ids only (admission refuses an
   unlisted `azp` before any budget), staff keys by the resolved agent id, all HMAC'd.
 - **`memory`** remains for tests, dev and a single replica. A production launch on it logs a WARN.
+  To roll back to it, first remove the HPA (or set `minReplicas: 1`) and set `replicas: 1`.
+  `apps/mcp.yaml` ignores `.spec.replicas`, so the HPA's floor of 2 would otherwise keep two pods
+  with doubled budgets.
+- **Store failures** are refused (fail closed) and metered as
+  `openbank_mcp_rate_limit_store_unavailable_total{operation}` (window, slot_acquire, slot_renew,
+  slot_release), not as `openbank_mcp_throttled`. Alerts: `McpRateLimitStoreUnavailable` (critical,
+  window/acquire failures for 5m) and `McpRateLimitLeaseRenewalFailing` (warning, 10m). The WARN log
+  is at most once a minute per operation.
+- **Brownout breaker:** after 3 consecutive failures the store is not called for 5 s, and every call
+  is refused at once, so a slow Valkey cannot hold JAX-RS workers for the 250 ms timeout each. One
+  call probes after the pause; a success closes the breaker.
+- **Windows use the store's clock** (server TIME inside the script), never a pod clock.
+- **Lease renewal is batched:** one Lua call per 500 held slots per tick (every 10 s), on one daemon
+  thread with a fixed delay.
+- **Keyspace sizing** (`mcp:staff:rl:*`). Each active staff/agent caller has up to 2 window counters
+  (minute, day) and one in-flight sorted set (at most `max-in-flight` members). The anonymous bucket
+  and each refusing subject's audit window add one short-lived counter (70 s). At roughly 150 B per
+  key, 10 000 active callers come to about 30 000 keys, around 5 MB against `maxmemory 128mb`.
+  The customer channel's own budgets were already in Valkey (`mcp:customer:rl:*`, #16791). This
+  limiter adds only the refusal audit-window counters on that path.
 
 ## Customer-channel Valkey (`mcp-valkey`)
 

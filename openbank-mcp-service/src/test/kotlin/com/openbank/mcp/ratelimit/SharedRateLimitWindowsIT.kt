@@ -21,6 +21,7 @@ import org.junit.jupiter.api.BeforeAll
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.TestInstance
+import org.testcontainers.DockerClientFactory
 import org.testcontainers.containers.GenericContainer
 import org.testcontainers.utility.DockerImageName
 import java.time.Duration
@@ -99,11 +100,11 @@ class SharedRateLimitWindowsIT {
     fun `in-flight slots are shared and returned`() {
         val a = pod()
         val b = pod()
-        val first = checkNotNull(a.acquire("agent:y"))
-        val second = checkNotNull(b.acquire("agent:y"))
-        assertThat(a.acquire("agent:y")).`as`("cap %d reached across pods", IN_FLIGHT).isNull()
+        val first = checkNotNull(a.acquire("agent:y").slot)
+        val second = checkNotNull(b.acquire("agent:y").slot)
+        assertThat(a.acquire("agent:y").slot).`as`("cap %d reached across pods", IN_FLIGHT).isNull()
         b.release(second)
-        val third = checkNotNull(a.acquire("agent:y"))
+        val third = checkNotNull(a.acquire("agent:y").slot)
         a.release(first)
         a.release(third)
     }
@@ -112,13 +113,13 @@ class SharedRateLimitWindowsIT {
     fun `a slot whose holder died frees after its lease, even while the key stays busy`() {
         val dead = pod()
         // Two slots taken, then the pod "crashes": no release, and its renewals stop.
-        repeat(IN_FLIGHT) { checkNotNull(dead.acquire("agent:leak")).renewal?.cancel(false) }
+        repeat(IN_FLIGHT) { dead.slots.abandon(checkNotNull(dead.acquire("agent:leak").slot)) }
         val live = pod()
         val started = System.nanoTime()
         var admitted: InFlightSlots.Slot? = null
         // Steady traffic on the same key the whole time: under a whole-counter TTL this never frees.
         while (admitted == null && elapsedMs(started) < LEASE_MS * 3) {
-            admitted = live.acquire("agent:leak")
+            admitted = live.acquire("agent:leak").slot
             if (admitted == null) Thread.sleep(POLL_MS)
         }
         assertThat(admitted).`as`("a leaked slot must free after its lease").isNotNull()
@@ -129,11 +130,11 @@ class SharedRateLimitWindowsIT {
     @Test
     fun `a held slot is renewed while its call runs and does not lapse`() {
         val holder = pod()
-        val slots = (1..IN_FLIGHT).map { checkNotNull(holder.acquire("agent:long")) }
+        val slots = (1..IN_FLIGHT).map { checkNotNull(holder.acquire("agent:long").slot) }
         Thread.sleep(LEASE_MS + LEASE_MS / 2)
-        assertThat(pod().acquire("agent:long")).`as`("renewed leases still hold the cap").isNull()
+        assertThat(pod().acquire("agent:long").slot).`as`("renewed leases still hold the cap").isNull()
         slots.forEach { holder.release(it) }
-        assertThat(pod().acquire("agent:long")).isNotNull()
+        assertThat(pod().acquire("agent:long").slot).isNotNull()
     }
 
     @Test
@@ -141,13 +142,80 @@ class SharedRateLimitWindowsIT {
         val real = windows()
         val flaky = pod(LostReply(real))
         repeat(IN_FLIGHT * 2) {
-            assertThat(flaky.acquire("agent:lost")).`as`("a lost reply is a refusal").isNull()
+            assertThat(flaky.acquire("agent:lost").slot).`as`("a lost reply is a refusal").isNull()
         }
         // Every server-side acquire was returned by token: the full cap is still free.
         val healthy = pod(real)
-        val slots = (1..IN_FLIGHT).map { healthy.acquire("agent:lost") }
+        val slots = (1..IN_FLIGHT).map { healthy.acquire("agent:lost").slot }
         assertThat(slots).doesNotContainNull()
         slots.forEach { healthy.release(checkNotNull(it)) }
+    }
+
+    @Test
+    fun `windows are indexed by the store's clock - pods 30 minutes apart still share one budget`() {
+        val ahead = java.time.Clock.offset(java.time.Clock.systemUTC(), java.time.Duration.ofMinutes(30))
+        val a = pod().also { it.clock = ahead }
+        val b = pod()
+        val outcomes = (1..PER_MINUTE * 2).map { i -> (if (i % 2 == 0) a else b).check("agent:skew") }
+        assertThat(outcomes.count { it == Outcome.ALLOWED })
+            .`as`("a pod-clock window index would give each pod its own minute")
+            .isEqualTo(PER_MINUTE)
+    }
+
+    @Test
+    fun `many held slots are renewed in one batched round trip per tick and none lapses`() {
+        val many = 150
+        val holder = pod().also { it.maxInFlight = many }
+        val slots = (1..many).map { checkNotNull(holder.acquire("agent:many").slot) }
+        Thread.sleep(LEASE_MS * 2)
+        val other = pod().also { it.maxInFlight = many }
+        assertThat(other.acquire("agent:many").slot).`as`("all %d leases still held", many).isNull()
+        slots.forEach { holder.release(it) }
+    }
+
+    @Test
+    fun `a brownout opens the breaker - refusals become fast instead of holding a worker for the timeout`() {
+        val slow = GenericContainer(DockerImageName.parse("valkey/valkey:9.1.3-alpine")).withExposedPorts(6379)
+        slow.start()
+        try {
+            val limiter = pod(windows("redis://${slow.host}:${slow.firstMappedPort}"))
+            assertThat(limiter.check("agent:warm")).isEqualTo(Outcome.ALLOWED)
+            DockerClientFactory.instance().client().pauseContainerCmd(slow.containerId).exec()
+            try {
+                val slowCalls = (1..ValkeyRateLimitWindows.BREAKER_THRESHOLD).map { timed { limiter.check("agent:b") } }
+                val fastCalls = (1..20).map { timed { limiter.check("agent:b") } }
+                assertThat(slowCalls.map { it.first }).containsOnly(Outcome.UNAVAILABLE)
+                assertThat(fastCalls.map { it.first }).containsOnly(Outcome.UNAVAILABLE)
+                assertThat(fastCalls.maxOf { it.second })
+                    .`as`("breaker open: no call waits for the %d ms timeout", TIMEOUT.toMillis())
+                    .isLessThan(TIMEOUT.toMillis() / 5)
+                println(
+                    "brownout: first ${slowCalls.size} calls ms=${slowCalls.map { it.second }}, " +
+                        "then max ${fastCalls.maxOf { it.second }} ms",
+                )
+            } finally {
+                DockerClientFactory.instance().client().unpauseContainerCmd(slow.containerId).exec()
+            }
+        } finally {
+            slow.stop()
+        }
+    }
+
+    @Test
+    fun `hot-path cost of the shared windows against a local store`() {
+        val limiter = pod().also { it.callsPerMinute = 100_000 }
+        repeat(50) { limiter.check("agent:warmup") }
+        val ms = (1..500).map { i -> timed { limiter.check("agent:lat-$i") }.second }.sorted()
+        val p50 = ms[ms.size / 2]
+        val p99 = ms[ms.size * 99 / 100]
+        println("shared window check (2 Lua calls): p50=$p50 ms p99=$p99 ms max=${ms.last()} ms")
+        assertThat(p99).isLessThan(TIMEOUT.toMillis())
+    }
+
+    private fun <T> timed(block: () -> T): Pair<T, Long> {
+        val start = System.nanoTime()
+        val out = block()
+        return out to elapsedMs(start)
     }
 
     private fun elapsedMs(since: Long) = (System.nanoTime() - since) / 1_000_000
@@ -156,7 +224,7 @@ class SharedRateLimitWindowsIT {
     fun `an unreachable store refuses, never admits`() {
         val dead = pod(windows("redis://127.0.0.1:1"))
         assertThat(dead.check("agent:z")).isEqualTo(Outcome.UNAVAILABLE)
-        assertThat(dead.acquire("agent:z")).isNull()
+        assertThat(dead.acquire("agent:z").slot).isNull()
     }
 
     private companion object {

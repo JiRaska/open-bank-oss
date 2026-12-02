@@ -5,6 +5,7 @@
 package com.openbank.mcp.infrastructure.ratelimit
 
 import jakarta.enterprise.context.ApplicationScoped
+import com.openbank.mcp.application.port.out.McpMetricsPort
 import jakarta.inject.Inject
 import org.eclipse.microprofile.config.inject.ConfigProperty
 import java.time.Clock
@@ -68,7 +69,11 @@ class McpRateLimiter @Inject constructor(
     var inFlightLeaseMs: Long,
     /** The store chosen at boot; null (tests, `withDefaults`) = this pod's own counters. */
     storeSelection: RateLimitStoreSelection? = null,
+    /** Meters store failures apart from throttling; null in tests that build the limiter by hand. */
+    metrics: McpMetricsPort? = null,
 ) {
+    private val storeFailures = RateLimitStoreFailures(metrics)
+
     init {
         require(inFlightLeaseMs >= MIN_LEASE_MS) { "in-flight lease must be at least $MIN_LEASE_MS ms" }
     }
@@ -112,19 +117,20 @@ class McpRateLimiter @Inject constructor(
     /** Per-minute budget of a [checkShared] bucket. Not injected: overridden by tests. */
     var sharedCallsPerMinute: Int = DEFAULT_SHARED_PER_MINUTE
 
-    private val slots = InFlightSlots(
+    internal val slots = InFlightSlots(
         enabled = { enabled },
         max = { maxInFlight },
         leaseMs = { inFlightLeaseMs },
         shared = { shared },
+        onStoreFailure = storeFailures::record,
     )
 
     /**
-     * Reserves one in-flight slot for [agentId], or null when the caller already holds [maxInFlight]
-     * or the shared store cannot answer (fail closed). Every non-null result MUST be passed to
+     * Reserves one in-flight slot for [agentId]. A refusal says whether the caller is at
+     * [maxInFlight] or the shared store could not answer (fail closed). A held slot MUST be passed to
      * exactly one [release] (try/finally). See [InFlightSlots] for the lease semantics.
      */
-    fun acquire(agentId: String): InFlightSlots.Slot? = slots.acquire(agentId)
+    fun acquire(agentId: String): InFlightSlots.Acquisition = slots.acquire(agentId)
 
     /** Returns [slot]; idempotent, never throws. */
     fun release(slot: InFlightSlots.Slot) = slots.release(slot)
@@ -146,8 +152,9 @@ class McpRateLimiter @Inject constructor(
         // own window (at most one row per pod per minute) rather than auditing every refusal.
         val first = shared?.let { store ->
             try {
-                store.hit(window, SECONDS_PER_MINUTE + GRACE_SECONDS)
-            } catch (_: RateLimitStoreUnavailableException) {
+                store.hit("$key|t", SECONDS_PER_MINUTE)
+            } catch (e: RateLimitStoreUnavailableException) {
+                storeFailures.record(McpMetricsPort.RateLimitStoreOperation.WINDOW, e)
                 null
             }
         } ?: hit(window)
@@ -160,16 +167,16 @@ class McpRateLimiter @Inject constructor(
         val minuteKey = "$key|m|${now / SECONDS_PER_MINUTE}"
         val dayKey = "$key|d|${now / SECONDS_PER_DAY}"
         shared?.let { store ->
+            // The window index comes from the store's clock (server TIME), not this pod's.
             return try {
-                val minute = store.hit(minuteKey, SECONDS_PER_MINUTE + GRACE_SECONDS)
+                val minute = store.hit("$key|m", SECONDS_PER_MINUTE)
                 when {
                     minute > perMinute -> Outcome.THROTTLED_BURST
-                    daily && store.hit(dayKey, SECONDS_PER_DAY + GRACE_SECONDS) > callsPerDay ->
-                        Outcome.THROTTLED_DAILY
+                    daily && store.hit("$key|d", SECONDS_PER_DAY) > callsPerDay -> Outcome.THROTTLED_DAILY
                     else -> Outcome.ALLOWED
                 }
             } catch (e: RateLimitStoreUnavailableException) {
-                LOG.warnf("call refused, shared rate-limit store unavailable: %s", e.message)
+                storeFailures.record(McpMetricsPort.RateLimitStoreOperation.WINDOW, e)
                 Outcome.UNAVAILABLE
             }
         }
@@ -260,16 +267,47 @@ class McpRateLimiter @Inject constructor(
 
         private const val SECONDS_PER_MINUTE = 60L
 
-        /** A shared window outlives its period slightly so a clock-edge hit never lands on an expired key. */
-        private const val GRACE_SECONDS = 10L
 
         const val DEFAULT_LEASE_MS = 30_000L
         const val DEFAULT_LEASE_MS_STR = "30000"
         private const val MIN_LEASE_MS = 3_000L
-        private val LOG = org.jboss.logging.Logger.getLogger(McpRateLimiter::class.java)
+
         private const val SECONDS_PER_DAY = 86_400L
 
         /** Above this many tracked windows, [pruneExpired] sweeps the closed ones. */
         private const val MAX_TRACKED_WINDOWS = 10_000
+    }
+}
+
+/**
+ * Store failures of the shared limiter: every one metered by operation (a closed enum), and logged at
+ * most once per minute per operation with the number suppressed since. A store outage then shows as a
+ * rate in `openbank_mcp_rate_limit_store_unavailable_total`, not as a log flood on every request.
+ */
+internal class RateLimitStoreFailures(private val metrics: McpMetricsPort?) {
+    private val lastLogged = ConcurrentHashMap<McpMetricsPort.RateLimitStoreOperation, AtomicLong>()
+    private val suppressed = ConcurrentHashMap<McpMetricsPort.RateLimitStoreOperation, AtomicLong>()
+
+    fun record(operation: McpMetricsPort.RateLimitStoreOperation, cause: Exception) {
+        metrics?.rateLimitStoreUnavailable(operation)
+        val now = System.currentTimeMillis()
+        val last = lastLogged.computeIfAbsent(operation) { AtomicLong(0) }
+        val previous = last.get()
+        if (now - previous >= LOG_INTERVAL_MS && last.compareAndSet(previous, now)) {
+            val skipped = suppressed.computeIfAbsent(operation) { AtomicLong() }.getAndSet(0)
+            LOG.warnf(
+                "rate-limit store %s failed (fail closed): %s; %d more suppressed",
+                operation,
+                cause.message,
+                skipped,
+            )
+        } else {
+            suppressed.computeIfAbsent(operation) { AtomicLong() }.incrementAndGet()
+        }
+    }
+
+    private companion object {
+        const val LOG_INTERVAL_MS = 60_000L
+        val LOG: org.jboss.logging.Logger = org.jboss.logging.Logger.getLogger(RateLimitStoreFailures::class.java)
     }
 }

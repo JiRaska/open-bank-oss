@@ -34,3 +34,34 @@ spec:
               accountRefs do not survive a restart or reach another replica and are refused there.
               Check the mcp-service-account-ref ExternalSecret and its Password generator.
             runbook_url: https://github.com/JiRaska/open-bank-oss/blob/main/openbank-mcp-service/src/main/resources/docs/05-operations.en.md#account-handles-for-tool-chaining-16678
+        # Shared rate-limit store (McpRateLimiter on mcp-valkey). Every failure fails CLOSED: staff and
+        # anonymous tool calls are refused while the store is down or the breaker is open. Metered by
+        # operation (closed enum) apart from ordinary throttling, so an outage does not read as callers
+        # over budget. Absent series = no failure (the counter registers on first failure).
+        - alert: McpRateLimitStoreUnavailable
+          expr: sum by (namespace) (rate(openbank_mcp_rate_limit_store_unavailable_total{operation=~"window|slot_acquire"}[5m])) > 0
+          for: 5m
+          labels:
+            severity: critical
+            team: platform
+          annotations:
+            summary: "mcp-service refuses staff tool calls: its shared rate-limit store is failing"
+            description: >-
+              Window or slot operations against mcp-valkey are failing, so McpRateLimiter refuses calls
+              (fail closed) instead of admitting them unthrottled. Check mcp-valkey health, Sentinel and
+              network reachability.
+            runbook_url: https://github.com/JiRaska/open-bank-oss/blob/main/openbank-mcp-service/src/main/resources/docs/05-operations.en.md#staffagent-rate-limiter-on-valkey-scaling
+        # A failed lease renewal is silent to callers. A held slot can lapse, which briefly loosens the
+        # concurrency cap; it never admits a call over the rate windows.
+        - alert: McpRateLimitLeaseRenewalFailing
+          expr: sum by (namespace) (rate(openbank_mcp_rate_limit_store_unavailable_total{operation="slot_renew"}[5m])) > 0
+          for: 10m
+          labels:
+            severity: warning
+            team: platform
+          annotations:
+            summary: "mcp-service cannot renew in-flight slot leases"
+            description: >-
+              Batched lease renewals against mcp-valkey are failing, so in-flight slots of long calls can
+              lapse and the per-caller concurrency cap is loose until renewals recover.
+            runbook_url: https://github.com/JiRaska/open-bank-oss/blob/main/openbank-mcp-service/src/main/resources/docs/05-operations.en.md#staffagent-rate-limiter-on-valkey-scaling

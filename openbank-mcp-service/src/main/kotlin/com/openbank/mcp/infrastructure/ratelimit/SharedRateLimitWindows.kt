@@ -15,6 +15,8 @@ import org.eclipse.microprofile.config.inject.ConfigProperty
 import org.jboss.logging.Logger
 import java.time.Duration
 import java.util.Optional
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
 
 /** The shared limiter store could not answer; [McpRateLimiter] refuses the call (fail closed). */
 class RateLimitStoreUnavailableException(message: String, cause: Throwable? = null) : RuntimeException(message, cause)
@@ -26,8 +28,12 @@ class RateLimitStoreUnavailableException(message: String, cause: Throwable? = nu
  * event-loop thread is refused, never blocked. Every failure throws [RateLimitStoreUnavailableException].
  */
 interface SharedRateLimitWindows {
-    /** Increments [key] and returns the new count; the first hit sets a [ttlSeconds] expiry. */
-    fun hit(key: String, ttlSeconds: Long): Long
+    /**
+     * Increments the counter of [key] for the CURRENT window of [windowSeconds] and returns it. The
+     * window index comes from the store's own clock (server TIME), never a pod clock, so every replica
+     * counts into the same window whatever its local time.
+     */
+    fun hit(key: String, windowSeconds: Long): Long
 
     /**
      * Takes one of [max] concurrent slots under [key] as the lease [token], valid [leaseMs]; false
@@ -36,8 +42,8 @@ interface SharedRateLimitWindows {
      */
     fun acquire(key: String, token: String, max: Int, leaseMs: Long): Boolean
 
-    /** Extends a held lease; a no-op for a token that is no longer held. */
-    fun renew(key: String, token: String, leaseMs: Long)
+    /** Extends every lease in [held] (key to token) that is still held, in one round trip. */
+    fun renewAll(held: List<Pair<String, String>>, leaseMs: Long)
 
     /** Returns the slot [token]; idempotent. */
     fun release(key: String, token: String)
@@ -48,52 +54,80 @@ interface SharedRateLimitWindows {
  * Keys are HMAC'd with the customer-store key secret ([ValkeyKeyHasher]): a staff agent id or a
  * memory-mode customer subject never appears in a key in clear. Each operation is ONE Lua call, so a
  * counter is never left without its TTL and a slot count never goes below zero.
+ *
+ * FAIL-FAST BREAKER. Every call blocks a JAX-RS worker for up to [timeout]. In a brownout (a store
+ * answering slowly, not refusing), every staff and anonymous request would hold a worker for the full
+ * timeout and starve the pool. After [BREAKER_THRESHOLD] consecutive failures the breaker opens for
+ * [BREAKER_OPEN_MS]: calls throw at once without touching the store, which is the same refusal, just
+ * fast. One call is let through after the pause (half-open). A success closes the breaker.
  */
 class ValkeyRateLimitWindows(
     private val redis: ReactiveRedisDataSource,
     private val timeout: Duration,
     private val hasher: ValkeyKeyHasher,
+    private val clock: () -> Long = System::currentTimeMillis,
 ) : SharedRateLimitWindows {
+    private val consecutiveFailures = AtomicInteger()
+    private val openUntil = AtomicLong(0)
 
-    override fun hit(key: String, ttlSeconds: Long): Long =
-        eval(INCR_WITH_TTL, "w:" + hasher.hash(key), (ttlSeconds * MILLIS).toString())
+    override fun hit(key: String, windowSeconds: Long): Long =
+        eval(INCR_WINDOW, listOf("w:" + hasher.hash(key)), windowSeconds.toString(), GRACE_SECONDS.toString())
 
     override fun acquire(key: String, token: String, max: Int, leaseMs: Long): Boolean =
-        eval(ACQUIRE, "f:" + hasher.hash(key), token, max.toString(), leaseMs.toString()) == 1L
+        eval(ACQUIRE, listOf("f:" + hasher.hash(key)), token, max.toString(), leaseMs.toString()) == 1L
 
-    override fun renew(key: String, token: String, leaseMs: Long) {
-        eval(RENEW, "f:" + hasher.hash(key), token, leaseMs.toString())
+    override fun renewAll(held: List<Pair<String, String>>, leaseMs: Long) {
+        if (held.isEmpty()) return
+        val keys = held.map { "f:" + hasher.hash(it.first) }
+        eval(RENEW_ALL, keys, leaseMs.toString(), *held.map { it.second }.toTypedArray())
     }
 
     override fun release(key: String, token: String) {
-        eval(RELEASE, "f:" + hasher.hash(key), token)
+        eval(RELEASE, listOf("f:" + hasher.hash(key)), token)
     }
 
+    /** True while the breaker refuses calls without touching the store. */
+    internal val breakerOpen: Boolean get() = clock() < openUntil.get()
+
     @Suppress("TooGenericExceptionCaught", "SpreadOperator") // any client or parse failure must fail closed
-    private fun eval(script: String, key: String, vararg args: String): Long = try {
-        // Both callers are blocking JAX-RS resources on worker threads (McpEndpoint, CustomerMcpEndpoint;
-        // no @NonBlocking anywhere in this service). If that ever changes, refuse rather than block an event loop.
-        if (io.vertx.core.Context.isOnEventLoopThread()) {
-            throw RateLimitStoreUnavailableException("rate-limit store called on an event-loop thread")
+    private fun eval(script: String, keys: List<String>, vararg args: String): Long {
+        val now = clock()
+        val until = openUntil.get()
+        // Open: refuse fast. Half-open: exactly one caller wins the CAS and probes the store.
+        if (now < until || (until != 0L && !openUntil.compareAndSet(until, now + BREAKER_OPEN_MS))) {
+            throw RateLimitStoreUnavailableException("rate-limit store breaker open")
         }
-        redis.execute("EVAL", script, "1", "$KEY_PREFIX$key", *args)
-            .await().atMost(timeout)
-            ?.toLong()
-            ?: throw RateLimitStoreUnavailableException("rate-limit store gave no reply")
-    } catch (e: RateLimitStoreUnavailableException) {
-        throw e
-    } catch (e: Exception) {
-        throw RateLimitStoreUnavailableException("rate-limit store unavailable", e)
+        return try {
+            // Both callers are blocking JAX-RS resources on worker threads (McpEndpoint, CustomerMcpEndpoint;
+            // no @NonBlocking anywhere in this service). If that ever changes, refuse rather than block an event loop.
+            if (io.vertx.core.Context.isOnEventLoopThread()) {
+                throw RateLimitStoreUnavailableException("rate-limit store called on an event-loop thread")
+            }
+            val full = keys.map { "$KEY_PREFIX$it" }
+            val reply = redis.execute("EVAL", script, full.size.toString(), *full.toTypedArray(), *args)
+                .await().atMost(timeout)
+                ?.toLong()
+                ?: throw RateLimitStoreUnavailableException("rate-limit store gave no reply")
+            consecutiveFailures.set(0)
+            openUntil.set(0)
+            reply
+        } catch (e: Exception) {
+            if (consecutiveFailures.incrementAndGet() >= BREAKER_THRESHOLD) {
+                openUntil.set(clock() + BREAKER_OPEN_MS)
+            }
+            e as? RateLimitStoreUnavailableException
+                ?: throw RateLimitStoreUnavailableException("rate-limit store unavailable", e)
+            throw e
+        }
     }
 
     companion object {
         const val KEY_PREFIX = "mcp:staff:rl:"
-        private const val MILLIS = 1000L
+        const val BREAKER_THRESHOLD = 3
+        const val BREAKER_OPEN_MS = 5_000L
 
-        const val INCR_WITH_TTL =
-            "local c = redis.call('INCR', KEYS[1]) " +
-                "if c == 1 then redis.call('PEXPIRE', KEYS[1], ARGV[1]) end " +
-                "return c"
+        /** A window key outlives its window by this much, so a hit at the boundary never lands on an expired key. */
+        private const val GRACE_SECONDS = 10L
 
         /** Server time in ms: lease expiries never depend on a pod clock. */
         private const val NOW =
@@ -101,6 +135,19 @@ class ValkeyRateLimitWindows(
 
         /** The whole set expires this long after its newest lease: garbage collection only. */
         private const val SET_GRACE_MS = 10_000L
+
+        /**
+         * KEYS[1] the base key; ARGV[1] window seconds, ARGV[2] grace seconds. The window index is
+         * TIME / window on the SERVER. The key is built from KEYS[1] in the script; the store is
+         * standalone/Sentinel, never cluster-sharded.
+         */
+        const val INCR_WINDOW =
+            "local t = redis.call('TIME') " +
+                "local w = tonumber(ARGV[1]) " +
+                "local k = KEYS[1] .. ':' .. math.floor(tonumber(t[1]) / w) " +
+                "local c = redis.call('INCR', k) " +
+                "if c == 1 then redis.call('PEXPIRE', k, (w + tonumber(ARGV[2])) * 1000) end " +
+                "return c"
 
         /**
          * KEYS[1] the slot set; ARGV[1] token, ARGV[2] cap, ARGV[3] lease ms. Drops expired leases,
@@ -114,12 +161,17 @@ class ValkeyRateLimitWindows(
             "redis.call('PEXPIRE', KEYS[1], tonumber(ARGV[3]) + $SET_GRACE_MS) return 1 end " +
             "return 0"
 
-        /** KEYS[1] the slot set; ARGV[1] token, ARGV[2] lease ms. Extends only a lease still held. */
-        const val RENEW = NOW +
-            "if redis.call('ZSCORE', KEYS[1], ARGV[1]) then " +
-            "redis.call('ZADD', KEYS[1], 'XX', now + tonumber(ARGV[2]), ARGV[1]) " +
-            "redis.call('PEXPIRE', KEYS[1], tonumber(ARGV[2]) + $SET_GRACE_MS) return 1 end " +
-            "return 0"
+        /**
+         * KEYS[i] slot sets; ARGV[1] lease ms, ARGV[i+1] the token held in KEYS[i]. Extends each lease
+         * still held (XX), in one round trip for every slot this pod holds. Returns how many it renewed.
+         */
+        const val RENEW_ALL = NOW +
+            "local n = 0 " +
+            "for i = 1, #KEYS do " +
+            "if redis.call('ZSCORE', KEYS[i], ARGV[i + 1]) then " +
+            "redis.call('ZADD', KEYS[i], 'XX', now + tonumber(ARGV[1]), ARGV[i + 1]) " +
+            "redis.call('PEXPIRE', KEYS[i], tonumber(ARGV[1]) + $SET_GRACE_MS) n = n + 1 end end " +
+            "return n"
 
         /** KEYS[1] the slot set; ARGV[1] token. */
         const val RELEASE = "return redis.call('ZREM', KEYS[1], ARGV[1])"

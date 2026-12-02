@@ -443,7 +443,7 @@ class McpEndpoint(
         val admission = throttle.admit(ctx.agentId)
         val throttleReason = admission.reason
         if (throttleReason != null) {
-            val persist = throttle.callRefused(ctx.agentId)
+            val persist = throttle.callRefused(ctx.agentId, admission.storeUnavailable)
             audit(capability, McpCallAuditor.Decision.DENY, AuditResult.DENIED, throttleReason, persist)
             return toolError(id, "Rate limit exceeded: $throttleReason")
         }

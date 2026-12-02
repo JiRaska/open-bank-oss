@@ -18,4 +18,31 @@
     dead holder's slot frees after one lease (30 s). If the store is down while a long call runs, its
     renewal can lapse and the concurrency cap is briefly loose. Limiter keys carry no replay epoch
     fence: a failover may forget a window, which is a rate loosening, not a security decision.
-  - Rollback: set `MCP_RATE_LIMIT_STORE=memory` and pin `replicas: 1` (or revert). Budgets become per pod again.
+  - *Review of 19558d0ef0.*
+    - **Store failures are metered apart from throttling.** The new counter is
+      `openbank_mcp_rate_limit_store_unavailable_total{operation}`, a closed enum: window,
+      slot_acquire, slot_renew, slot_release. `McpRateLimitStoreUnavailable` (critical) and
+      `McpRateLimitLeaseRenewalFailing` (warning) are promtool-tested. The WARN log is limited to once
+      a minute per operation.
+    - **Fail-fast breaker.** After 3 consecutive store failures, calls are refused at once for 5 s
+      instead of each holding a JAX-RS worker for the 250 ms timeout, so a brownout cannot starve the
+      worker pool. IT: in a paused-store brownout only the first 3 calls wait.
+    - **Server time.** Windows are indexed by the store's clock (server TIME) inside the INCR script,
+      so pods with skewed clocks still share one window. IT: two pods 30 minutes apart.
+    - **Batched lease renewal.** One batched call renews every held slot each tick (one Lua call per
+      500 slots), not one call per slot on one thread. IT: 150 held slots, none lapses.
+    - **Endpoint-level test:** with the store down, no PDP call and no tool execution, and the refusal
+      is not metered as a throttled caller.
+  - **Residuals:**
+    - The staff path depends on `mcp-valkey` for availability (refusal, not bypass).
+    - A dead holder's slot frees after one lease (30 s).
+    - An acquire that times out client-side but is applied by the server AFTER the failure-path
+      release has run is held until its lease expires (30 s), never longer.
+    - If renewal fails while a long call runs, its lease can lapse and the concurrency cap is briefly
+      loose; this is alerted.
+    - Limiter keys carry no replay epoch fence: a failover may forget a window, which loosens a rate
+      but makes no security decision.
+  - **Rollback (order matters):** first disable the HPA (`hpa.yaml` removed, or `minReplicas: 1`) and
+    set `replicas: 1`; only then set `MCP_RATE_LIMIT_STORE=memory`. `apps/mcp.yaml` ignores
+    `.spec.replicas`, so with the HPA still at `minReplicas: 2`, `replicas: 1` alone keeps two pods,
+    and switching to `memory` then doubles every budget. Or revert the commit.

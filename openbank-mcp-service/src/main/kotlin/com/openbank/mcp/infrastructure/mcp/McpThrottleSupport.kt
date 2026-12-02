@@ -26,20 +26,40 @@ internal class McpThrottleSupport(
     private val limiter: McpRateLimiter,
 ) {
 
-    /** Either a refusal [reason], or a held in-flight [slot] the caller MUST release. */
-    data class Admission(val reason: String?, val slot: InFlightSlots.Slot?)
+    /**
+     * Either a refusal [reason], or a held in-flight [slot] the caller MUST release. [storeUnavailable]
+     * marks a refusal caused by the shared store failing (metered by the limiter as a store failure),
+     * not by the caller's budget.
+     */
+    data class Admission(val reason: String?, val slot: InFlightSlots.Slot?, val storeUnavailable: Boolean = false)
 
     /** Applies the rate window, then the in-flight cap. */
     fun admit(agentId: String): Admission {
         val limit = limiter.check(agentId)
-        if (limit != McpRateLimiter.Outcome.ALLOWED) return Admission(limit.reason, null)
-        val slot = limiter.acquire(agentId) ?: return Admission(limiter.inFlightReason, null)
+        if (limit != McpRateLimiter.Outcome.ALLOWED) {
+            return Admission(limit.reason, null, storeUnavailable = limit == McpRateLimiter.Outcome.UNAVAILABLE)
+        }
+        val acquisition = limiter.acquire(agentId)
+        val slot = acquisition.slot ?: return Admission(
+            if (acquisition.storeUnavailable) McpRateLimiter.Outcome.UNAVAILABLE.reason else limiter.inFlightReason,
+            null,
+            storeUnavailable = acquisition.storeUnavailable,
+        )
         return Admission(null, slot)
     }
 
-    /** Meters a refused authenticated `tools/call`; true when this one should also be audited. */
-    fun callRefused(agentId: String): Boolean {
-        metrics.requestThrottled(McpMetricsPort.ThrottleSurface.TOOLS_CALL, McpMetricsPort.ThrottleCaller.AUTHENTICATED)
+    /**
+     * A refused authenticated `tools/call`; true when this one should also be audited. A throttled
+     * call is metered as throttled. A store failure is not: the limiter already metered it as
+     * `rate_limit_store_unavailable`, so a store outage does not read as callers over budget.
+     */
+    fun callRefused(agentId: String, storeUnavailable: Boolean = false): Boolean {
+        if (!storeUnavailable) {
+            metrics.requestThrottled(
+                McpMetricsPort.ThrottleSurface.TOOLS_CALL,
+                McpMetricsPort.ThrottleCaller.AUTHENTICATED,
+            )
+        }
         return limiter.shouldAuditThrottle(agentId)
     }
 
@@ -50,7 +70,9 @@ internal class McpThrottleSupport(
     fun anonymousCallRefusal(toolName: String, argumentKeys: List<String>): String? {
         val limit = limiter.checkAnonymous()
         if (limit == McpRateLimiter.Outcome.ALLOWED) return null
-        metrics.requestThrottled(McpMetricsPort.ThrottleSurface.TOOLS_CALL, McpMetricsPort.ThrottleCaller.ANONYMOUS)
+        if (limit != McpRateLimiter.Outcome.UNAVAILABLE) {
+            metrics.requestThrottled(McpMetricsPort.ThrottleSurface.TOOLS_CALL, McpMetricsPort.ThrottleCaller.ANONYMOUS)
+        }
         if (limiter.shouldAuditThrottle(null)) {
             auditAnonymousCall(toolName, argumentKeys, limit.reason ?: "rate limit exceeded")
         }
@@ -80,10 +102,16 @@ internal class McpThrottleSupport(
     fun toolsListRefusal(ctx: ConsentContext?, toolsTotal: Int): String? {
         val limit = if (ctx == null) limiter.checkAnonymous() else limiter.check(ctx.agentId)
         if (limit == McpRateLimiter.Outcome.ALLOWED) return null
-        metrics.requestThrottled(
-            McpMetricsPort.ThrottleSurface.TOOLS_LIST,
-            if (ctx == null) McpMetricsPort.ThrottleCaller.ANONYMOUS else McpMetricsPort.ThrottleCaller.AUTHENTICATED,
-        )
+        if (limit != McpRateLimiter.Outcome.UNAVAILABLE) {
+            metrics.requestThrottled(
+                McpMetricsPort.ThrottleSurface.TOOLS_LIST,
+                if (ctx == null) {
+                    McpMetricsPort.ThrottleCaller.ANONYMOUS
+                } else {
+                    McpMetricsPort.ThrottleCaller.AUTHENTICATED
+                },
+            )
+        }
         if (limiter.shouldAuditThrottle(ctx?.agentId)) {
             runBlocking {
                 auditor.toolsListCompleted(
