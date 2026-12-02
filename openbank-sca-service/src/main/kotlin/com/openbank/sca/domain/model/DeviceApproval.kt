@@ -128,6 +128,8 @@ fun ScaChallenge.dynamicLinkingPayload(decision: DeviceDecisionType): ByteArray 
  * An [ScaPurpose.MCP_CLIENT_CONNECT] challenge (ADR-0385 D3) signs the same form with its own
  * purpose segment and never carries payment segments:
  * `<challengeId>|<decision>|MCP_CLIENT_CONNECT|<approvalRequestId>|<payloadSha256>`.
+ * [ScaPurpose.MCP_CLIENT_RESUME] signs the same shape with its own purpose segment, so the device's
+ * signature covers the connection (`mcp-resume:<id>`) and the paused-grant hash it was shown.
  *
  * The payment segments are present iff the challenge carries an amount (a PAYMENT approval).
  * `reference` and `creditorName` are display-only and never signed here: the payload hash already
@@ -154,7 +156,8 @@ fun ScaChallenge.approvalLinkingPayload(decision: DeviceDecisionType): ByteArray
 }
 
 /** Purposes whose device signature is the request-linked canonical form of [approvalLinkingPayload]. */
-val REQUEST_LINKED_PURPOSES: Set<ScaPurpose> = setOf(ScaPurpose.APPROVAL, ScaPurpose.MCP_CLIENT_CONNECT)
+val REQUEST_LINKED_PURPOSES: Set<ScaPurpose> =
+    setOf(ScaPurpose.APPROVAL, ScaPurpose.MCP_CLIENT_CONNECT, ScaPurpose.MCP_CLIENT_RESUME)
 
 /** Plain decimal with exactly two fractional digits; throws for a malformed or over-precise amount. */
 fun canonicalAmount(amount: String): String =

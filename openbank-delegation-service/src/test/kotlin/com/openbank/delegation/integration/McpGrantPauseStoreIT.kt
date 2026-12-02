@@ -70,9 +70,37 @@ class McpGrantPauseStoreIT {
     @Test
     fun `an operator suspension is never lifted by the customer resume`() {
         val g = seed(connection)
-        jdbc { it.createStatement().executeUpdate("UPDATE delegation_grants SET status = 'SUSPENDED', closed_reason = 'operator kill switch' WHERE id = '$g'") }
+        jdbc { it.createStatement().executeUpdate("UPDATE delegation_grants SET status = 'SUSPENDED', closed_reason = 'mcp-anomaly-auto-pause:forged-by-operator-tool' WHERE id = '$g'") }
+        // Even a reason that LOOKS like an auto-pause is not resumable without AUTO_ANOMALY provenance.
         assertThat(onEventLoop { store.resumeAutoPaused(party, mapOf(g to 1L)) }).isFalse()
+        assertThat(onEventLoop { store.hasBankHold(party, connection) }).isTrue()
         assertThat(state(g).first).isEqualTo("SUSPENDED")
+    }
+
+    @Test
+    fun `auto-pause then bank takeover - the customer resume is refused and the revision moved`() {
+        val g = seed(connection)
+        onEventLoop { store.pause(g, connection, "mcp-anomaly-auto-pause:KEY_CHURN") }
+        assertThat(onEventLoop { store.hasBankHold(party, connection) }).isFalse()
+
+        assertThat(onEventLoop { store.holdForBank(connection) }).isEqualTo(1)
+
+        assertThat(state(g)).isEqualTo(Triple("SUSPENDED", "mcp-anomaly-auto-pause:KEY_CHURN", 2L))
+        assertThat(onEventLoop { store.hasBankHold(party, connection) }).isTrue()
+        assertThat(onEventLoop { store.resumeAutoPaused(party, mapOf(g to 1L)) }).isFalse()
+        assertThat(onEventLoop { store.resumeAutoPaused(party, mapOf(g to 2L)) }).isFalse()
+        assertThat(state(g).first).isEqualTo("SUSPENDED")
+    }
+
+    @Test
+    fun `a bank hold cannot be quietly turned back into an auto-pause`() {
+        val g = seed(connection)
+        onEventLoop { store.pause(g, connection, "mcp-anomaly-auto-pause:KEY_CHURN") }
+        onEventLoop { store.holdForBank(connection) }
+        val refused = runCatching {
+            jdbc { it.createStatement().executeUpdate("UPDATE delegation_grants SET pause_provenance = 'AUTO_ANOMALY' WHERE id = '$g'") }
+        }
+        assertThat(refused.isFailure).isTrue()
     }
 
     private fun seed(conn: UUID): UUID {

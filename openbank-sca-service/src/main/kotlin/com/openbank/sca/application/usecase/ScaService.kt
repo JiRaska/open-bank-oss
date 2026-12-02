@@ -425,7 +425,9 @@ class ScaService(
         if (device.partyId != challenge.partyId) throw DeviceOwnershipMismatchException(command.credentialId)
         // ADR-0385 D2.3: refused BEFORE the signature is checked or anything is recorded, so the
         // challenge stays PENDING for an older device. A denial from any device is still accepted.
-        if (challenge.purpose == ScaPurpose.MCP_CLIENT_CONNECT &&
+        // The same rule guards MCP_CLIENT_RESUME: a freshly enrolled device must not lift an
+        // anomaly pause any more than it may connect a client (account-takeover shape).
+        if (challenge.purpose in DEVICE_AGE_GATED_PURPOSES &&
             command.decision == DeviceDecisionType.APPROVED &&
             device.createdAt.isAfter(now.minus(MCP_CONNECT_MIN_DEVICE_AGE))
         ) {
@@ -733,6 +735,9 @@ private fun Throwable.causedByUniqueViolation(): Boolean {
 
 /** Purposes whose push text carries no dynamic-linking data. */
 internal const val MCP_RESUME_PREFIX = "mcp-resume:"
+
+/** Purposes an approving device must be at least [MCP_CONNECT_MIN_DEVICE_AGE] old to approve. */
+internal val DEVICE_AGE_GATED_PURPOSES: Set<ScaPurpose> = setOf(ScaPurpose.MCP_CLIENT_CONNECT, ScaPurpose.MCP_CLIENT_RESUME)
 private val MCP_RESUME_ID = Regex("^mcp-resume:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
 
 internal val STATIC_PUSH_MESSAGES: Map<ScaPurpose, String> = mapOf(

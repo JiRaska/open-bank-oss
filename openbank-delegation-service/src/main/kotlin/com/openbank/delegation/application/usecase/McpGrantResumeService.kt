@@ -48,6 +48,7 @@ class McpGrantResumeService(
 ) {
     suspend fun context(partyId: UUID, connectionId: UUID): McpResumeContext {
         val paused = pausedGrants(partyId, connectionId)
+        if (pauses.hasBankHold(partyId, connectionId)) throw McpResumeNotAvailableException(connectionId)
         return McpResumeContext(
             connectionId = connectionId,
             approvalRequestId = approvalRequestId(connectionId),
@@ -58,6 +59,8 @@ class McpGrantResumeService(
 
     suspend fun resume(partyId: UUID, connectionId: UUID, scaChallengeId: UUID) {
         val paused = pausedGrants(partyId, connectionId)
+        // A bank decision on this connection always wins over the customer's resume.
+        if (pauses.hasBankHold(partyId, connectionId)) throw McpResumeNotAvailableException(connectionId)
         val challenge = try {
             sca.getChallenge(scaChallengeId)
         } catch (e: CancellationException) {

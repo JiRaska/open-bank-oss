@@ -69,6 +69,22 @@ class McpGrantPauseStore(private val proposals: PaymentProposalRepository) : Mcp
         }.onFailure(McpResumeRaceException::class.java).recoverWithItem(false).awaitSuspending()
     }
 
+    override suspend fun holdForBank(connectionId: UUID): Int = Panache.withTransaction {
+        Panache.getSession().flatMap { session ->
+            session.createNativeQuery<Any>(HOLD_FOR_BANK).setParameter("connection", connectionId).executeUpdate()
+        }
+    }.awaitSuspending()
+
+    override suspend fun hasBankHold(partyId: UUID, connectionId: UUID): Boolean = Panache.withSession {
+        Panache.getSession().flatMap { session ->
+            session.createNativeQuery<Any>(BANK_HOLD)
+                .setParameter("party", partyId)
+                .setParameter("connection", connectionId)
+                .resultList
+                .map { it.isNotEmpty() }
+        }
+    }.awaitSuspending()
+
     private class McpResumeRaceException : RuntimeException("a paused grant changed during resume")
 
     private companion object {
@@ -76,7 +92,8 @@ class McpGrantPauseStore(private val proposals: PaymentProposalRepository) : Mcp
         // leaving its read grant live while its propose grant is paused would be a half-stop.
         const val PAUSE = """
             UPDATE delegation_grants
-               SET status = 'SUSPENDED', closed_reason = :reason, updated_at = statement_timestamp()
+               SET status = 'SUSPENDED', closed_reason = :reason, pause_provenance = 'AUTO_ANOMALY',
+                   updated_at = statement_timestamp()
              WHERE grantee_type = 'MCP_CLIENT' AND status = 'ACTIVE'
                AND (id = :grant OR (CAST(:connection AS uuid) IS NOT NULL AND mcp_connection_id = CAST(:connection AS uuid)))
             RETURNING id
@@ -86,6 +103,24 @@ class McpGrantPauseStore(private val proposals: PaymentProposalRepository) : Mcp
                SET status = 'ACTIVE', closed_reason = NULL, updated_at = statement_timestamp()
              WHERE id = :id AND grantor_party_id = :party AND grantee_type = 'MCP_CLIENT'
                AND status = 'SUSPENDED' AND lifecycle_revision = :revision AND closed_reason LIKE :prefix
+               AND pause_provenance = 'AUTO_ANOMALY'
+        """
+        const val HOLD_FOR_BANK = """
+            UPDATE delegation_grants SET pause_provenance = 'BANK', updated_at = statement_timestamp()
+             WHERE mcp_connection_id = :connection AND status = 'SUSPENDED' AND pause_provenance = 'AUTO_ANOMALY'
+        """
+
+        // Any hold the customer may not lift: a revoked connection, or a grant of the connection
+        // suspended by the bank (BANK provenance, or SUSPENDED without auto-pause provenance). The
+        // client-level kill switch (#17995, mcp_client_suspensions) joins here when it lands.
+        const val BANK_HOLD = """
+            SELECT 1 FROM mcp_connect_requests r
+             WHERE r.party_id = :party AND r.connection_id = :connection AND r.revoked_at IS NOT NULL
+            UNION ALL
+            SELECT 1 FROM delegation_grants g
+             WHERE g.grantor_party_id = :party AND g.mcp_connection_id = :connection AND g.status = 'SUSPENDED'
+               AND g.pause_provenance IS DISTINCT FROM 'AUTO_ANOMALY'
+            LIMIT 1
         """
     }
 }

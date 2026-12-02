@@ -159,6 +159,59 @@ class McpClientResumeScaTest {
             assertThat(challenges.getValue(ch.id).consumedAt).isNotNull()
         }
 
+    // Rule: REQUEST_LINKED_PURPOSES contains MCP_CLIENT_RESUME — the device signs what it was shown.
+    @Test
+    fun `the device signs the resume purpose, connection and payload hash`(): Unit = runBlocking {
+        val ch = service.initiate(command(linking()))
+        val signed = String(ch.dynamicLinkingPayload(DeviceDecisionType.APPROVED), Charsets.UTF_8)
+        assertThat(signed).isEqualTo("${ch.id}|APPROVED|MCP_CLIENT_RESUME|$connection|${"d".repeat(64)}")
+    }
+
+    // Rule: the verifier is fed the request-linked payload, so a signature over another hash fails.
+    @Test
+    fun `a signature over a different payload hash is refused and nothing is recorded`(): Unit = runBlocking {
+        val ch = service.initiate(command(linking()))
+        val old = device(enrolledAgo = Duration.ofDays(30), credentialId = "old")
+        coEvery { devices.findByCredentialId("old") } returns old
+        val shownElsewhere = "${ch.id}|APPROVED|MCP_CLIENT_RESUME|$connection|${"e".repeat(64)}"
+        every { verifier.verify(any(), any(), any(), any()) } answers {
+            String(thirdArg<ByteArray>(), Charsets.UTF_8) == shownElsewhere
+        }
+        assertThatThrownBy {
+            runBlocking {
+                service.recordDecision(RecordDeviceDecisionCommand(ch.id, "old", DeviceDecisionType.APPROVED, "sig"))
+            }
+        }.isInstanceOf(InvalidDeviceAssertionException::class.java)
+        coVerify(exactly = 0) { decisionStore.record(any(), any()) }
+    }
+
+    // Rule: DEVICE_AGE_GATED_PURPOSES contains MCP_CLIENT_RESUME (anti account-takeover).
+    @Test
+    fun `a device enrolled less than 72 h ago cannot lift a pause, an older one can`(): Unit = runBlocking {
+        val ch = service.initiate(command(linking()))
+        val young = device(enrolledAgo = Duration.ofHours(72).minusMinutes(1), credentialId = "young")
+        coEvery { devices.findByCredentialId("young") } returns young
+        assertThatThrownBy {
+            runBlocking {
+                service.recordDecision(RecordDeviceDecisionCommand(ch.id, "young", DeviceDecisionType.APPROVED, "sig"))
+            }
+        }.isInstanceOf(DeviceTooRecentlyEnrolledException::class.java)
+        coVerify(exactly = 0) { decisionStore.record(any(), any()) }
+
+        val old = device(enrolledAgo = Duration.ofHours(72), credentialId = "old")
+        coEvery { devices.findByCredentialId("old") } returns old
+        service.recordDecision(RecordDeviceDecisionCommand(ch.id, "old", DeviceDecisionType.APPROVED, "sig"))
+        coVerify(exactly = 1) { decisionStore.record(any(), any()) }
+    }
+
+    private fun device(enrolledAgo: Duration, credentialId: String) = EnrolledDevice(
+        partyId = partyId,
+        credentialId = credentialId,
+        publicKeySpkiB64 = "pk",
+        algorithm = SignatureAlgorithm.ES256,
+        createdAt = now.minus(enrolledAgo),
+    )
+
     private fun command(dl: DynamicLinkingData?) = InitiateScaCommand(
         partyId = partyId,
         purpose = ScaPurpose.MCP_CLIENT_RESUME,

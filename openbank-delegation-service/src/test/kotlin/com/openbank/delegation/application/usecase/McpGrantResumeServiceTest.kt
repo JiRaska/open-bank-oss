@@ -31,7 +31,9 @@ class McpGrantResumeServiceTest {
     private val challengeId = UUID.randomUUID()
     private val grants = mockk<DelegationRepository>()
     private val sca = mockk<ScaChallengeClient>()
-    private val lifecycle = mockk<McpGrantPausePort>()
+    private val lifecycle = mockk<McpGrantPausePort>().also {
+        coEvery { it.hasBankHold(any(), any()) } returns false
+    }
     private val service = McpGrantResumeService(grants, sca, lifecycle)
 
     private fun grant(
@@ -84,6 +86,18 @@ class McpGrantResumeServiceTest {
     @Test
     fun `an operator or kill-switch suspension is not customer-resumable`() {
         coEvery { grants.findByGrantorId(party) } returns listOf(grant(reason = "operator kill switch"))
+        assertThatThrownBy { runBlocking { service.resume(party, connection, challengeId) } }
+            .isInstanceOf(McpResumeNotAvailableException::class.java)
+        coVerify(exactly = 0) { sca.consumeChallenge(any(), any(), any(), any(), any()) }
+        coVerify(exactly = 0) { lifecycle.resumeAutoPaused(any(), any()) }
+    }
+
+    @Test
+    fun `an auto-pause the bank has since taken over, or a kill switch on the connection, is not resumable`() {
+        coEvery { grants.findByGrantorId(party) } returns listOf(grant())
+        coEvery { lifecycle.hasBankHold(party, connection) } returns true
+        assertThatThrownBy { runBlocking { service.context(party, connection) } }
+            .isInstanceOf(McpResumeNotAvailableException::class.java)
         assertThatThrownBy { runBlocking { service.resume(party, connection, challengeId) } }
             .isInstanceOf(McpResumeNotAvailableException::class.java)
         coVerify(exactly = 0) { sca.consumeChallenge(any(), any(), any(), any(), any()) }

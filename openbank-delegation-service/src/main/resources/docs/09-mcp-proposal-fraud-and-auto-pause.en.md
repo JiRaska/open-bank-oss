@@ -47,3 +47,11 @@ or approved, `McpAnomalyPauseService` checks high-confidence patterns:
 
 Only `mcp-anomaly-auto-pause:` suspensions are offered; an operator or kill-switch suspension
 reads as 404. The flag stays off until this resume and the customer notification are both live.
+
+## Bank holds win
+
+Who paused a grant is stored apart from the reason (`pause_provenance`). Only `AUTO_ANOMALY` is
+customer-resumable. A bank decision on an auto-paused connection (`holdForBank`) moves it to
+`BANK` and bumps the revision; resume is then refused, and so is any connection with a revoked
+connection row or a grant suspended without auto-pause provenance. On the SCA side the device signs
+the connection and pause hash, and must be at least 72 h enrolled.

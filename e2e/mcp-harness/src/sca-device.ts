@@ -42,7 +42,7 @@ const canonicalAmount = (a: string): string => {
  * ADR-0385 D3 introduces — `challengeId|decision|MCP_CLIENT_CONNECT|approvalRequestId|payloadSha256`.
  */
 export function linkingPayload(c: PendingChallenge, d: Decision): string {
-  if (c.purpose === 'APPROVAL' || c.purpose === 'MCP_CLIENT_CONNECT') {
+  if (c.purpose === 'APPROVAL' || c.purpose === 'MCP_CLIENT_CONNECT' || c.purpose === 'MCP_CLIENT_RESUME') {
     const s = [c.id, d, c.purpose, c.approvalRequestId ?? '', (c.payloadSha256 ?? '').toLowerCase()]
     if (c.purpose === 'APPROVAL' && c.amount) {
       s.push(canonicalAmount(c.amount), (c.currency ?? '').toUpperCase(), (c.creditorIban ?? '').replace(/ /g, '').toUpperCase())
