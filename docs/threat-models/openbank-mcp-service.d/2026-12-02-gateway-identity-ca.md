@@ -1,18 +1,17 @@
-- **2026-12-02 (ADR-0383 D5, #16847; closes the C-S4 go-live blocker)** — Dedicated CA for the edge gateway's client identity. Gitops only.
-  - *Spoofing.* The `MCP_EDGE_GATEWAY_IDENTITY` SAN used to come from the `openbank-ca` ClusterIssuer,
-    so any namespace able to create a `Certificate` could mint it. It is now issued by a namespaced
-    CA `Issuer` in `envoy-gateway-system` (selfSigned bootstrap, key generated in-cluster, nothing in
-    git or OpenBao). `QUARKUS_HTTP_SSL_CERTIFICATE_TRUST_STORE_FILES` on `:8443` names ONLY that CA's
-    certificate, so an `openbank-ca` certificate carrying the same SAN fails the handshake. The SAN
-    pin stays as a second check.
-  - *Trust distribution.* Only the public `ca.crt` crosses namespaces: an ESO kubernetes-provider
-    ClusterSecretStore, usable only from `platform`, whose reader Role may `get` exactly the
-    gateway's leaf Secret (never the CA Secret). The trust volume is required, so a pod without the
-    anchor does not start.
-  - *Rotation.* The leaf renews automatically under the same CA. The CA renews on the same key
-    (`rotationPolicy: Never`). Key rotation is a two-step bundle overlap, documented in the go-live runbook.
+- **2026-12-02 (ADR-0383 D5, #16847; C-S4 go-live blocker, phase 1)** — Dedicated CA for the edge gateway's client identity. Gitops only.
+  - *Spoofing.* The `MCP_EDGE_GATEWAY_IDENTITY` SAN comes from the `openbank-ca` ClusterIssuer, so any
+    namespace able to create a `Certificate` can mint it. A namespaced selfSigned → CA `Issuer` now
+    exists in `envoy-gateway-system`. Its key is generated in-cluster and is in neither git nor OpenBao.
+    Phase 2 (owner-run, go-live runbook) publishes the PUBLIC CA certificate to git and switches the
+    leaf and the `:8443` trust store to it. Until then nothing changes on the wire.
+  - *Trust distribution without key exposure.* RBAC cannot narrow a grant to `ca.crt`, so no identity
+    is given read on the leaf or the CA Secret (both hold a private key). A first draft did grant one
+    and was caught in review. Gate `rbac-certificate-keys` (enforced) now fails any gitops Role that
+    may read a cert-manager Certificate's Secret, or every Secret in such a namespace. It is proven
+    red on that draft.
+  - *Rotation.* Leaf automatic under the same CA. A CA renewal reuses the key (`rotationPolicy: Never`)
+    but moves notAfter, so the anchor is re-published within the 30-day window. Key rotation overlaps
+    both certificates in the published bundle.
   - **Residual:** anyone who may create Certificates or read Secrets in `envoy-gateway-system`
-    (cluster admins, ArgoCD, cert-manager, the ESO controller) can still obtain the identity.
-    Cut-over is one sync window in which the edge hop fails closed.
-  - Rollback: revert the commit. The leaf re-issues from `openbank-ca` and the trust store returns to
-    `mcp-service-internal-tls/ca.crt`.
+    (cluster admins, ArgoCD, cert-manager) can still obtain the identity.
+  - Rollback: revert the commit. Nothing consumes the CA yet.

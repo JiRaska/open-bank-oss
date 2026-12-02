@@ -46,7 +46,7 @@ the sandbox. Check each against the code, not against this list.
       Certificate `mcp-service-internal-tls`), `MCP_EDGE_GATEWAY_IDENTITY` pinned to the SAN of
       `envoy-gateway/edge-backend-client-tls.yaml`, and `EnvoyProxy/edge spec.backendTLS.clientCertificateRef`
       in `envoy-gateway/gateway.yaml`. Both Certificates `Ready=True` in the cluster.
-- [x] Issuance of the pinned SAN constrained: a dedicated namespaced CA, trusted alone on `:8443` (see "Gateway identity CA" below).
+- [ ] Issuance of the pinned SAN constrained: dedicated CA merged; anchor published and trust switched ("Gateway identity CA" step 2).
 
 ### Observability (#16605, ADR-0384) — no route opens until abuse can be seen
 
@@ -76,36 +76,38 @@ The edge hop is trusted by IDENTITY, not by IP (owner decision 2026-11-21, #1684
 header is honoured only from a client certificate whose DNS SAN equals `MCP_EDGE_GATEWAY_IDENTITY`.
 
 Owner decision 2026-12-02: a **dedicated namespaced CA** issues that one certificate, and
-mcp-service trusts **only** that CA for client certificates on `:8443`.
+mcp-service trusts **only** that CA for client certificates on `:8443`. The public CA certificate
+is distributed as **reviewed git content**, never by granting an identity read on a Secret: RBAC
+cannot narrow a grant to `ca.crt`, and both the leaf and the CA Secret hold a private key (gate
+`rbac-certificate-keys`). trust-manager would automate this, but it is a new cluster-wide
+component for one certificate with a yearly lifetime; a pinned anchor in git is reviewable, and
+it is the stronger control.
 
-- `envoy-gateway/edge-gateway-client-ca.yaml`: namespaced selfSigned `Issuer` → CA `Certificate`
-  `edge-gateway-client-ca` (key generated in-cluster, `rotationPolicy: Never`) → namespaced CA
-  `Issuer` `edge-gateway-client-ca`. Only Certificates in `envoy-gateway-system` can use it.
-  `edge-backend-client-tls` is issued from it, no longer from the `openbank-ca` ClusterIssuer.
-- Trust reaches mcp-service as the public `ca.crt` only: ClusterSecretStore
-  `edge-gateway-client-trust` (kubernetes provider, usable only from `platform`, reader Role `get`
-  on the one leaf Secret) → ExternalSecret `mcp-edge-gateway-client-trust` →
-  `QUARKUS_HTTP_SSL_CERTIFICATE_TRUST_STORE_FILES=/mnt/edge-gateway-client-trust/ca.crt`.
-  The volume is required, so a pod with no anchor does not start.
-- An `openbank-ca` certificate carrying the pinned SAN, minted in any other namespace, now fails the
-  TLS handshake on `:8443`. The SAN pin stays as a second check.
-
-**Cut-over (one sync window).** The leaf is re-issued from the new CA when the issuerRef changes,
-and mcp-service rolls onto the new trust anchor. Between the two, the edge hop to `:8443` fails
-closed (TLS error, 503 at the edge). Check afterwards:
-`kubectl -n envoy-gateway-system get certificate edge-gateway-client-ca edge-backend-client-tls`
-(both `Ready=True`), `kubectl -n platform get externalsecret mcp-edge-gateway-client-trust`
-(`SecretSynced`), then one customer `/customer/mcp` request through the edge.
+1. **CA (merged).** `envoy-gateway/edge-gateway-client-ca.yaml`: namespaced selfSigned `Issuer` →
+   CA `Certificate` `edge-gateway-client-ca` (key generated in-cluster, `rotationPolicy: Never`) →
+   namespaced CA `Issuer` `edge-gateway-client-ca`. Only Certificates in `envoy-gateway-system` can
+   use it. Nothing changes on the wire yet.
+2. **Publish the anchor (owner, read-only on the cluster).** Once the CA is `Ready=True`:
+   `kubectl -n envoy-gateway-system get secret edge-gateway-client-ca -o jsonpath='{.data.tls\.crt}' | base64 -d`
+   prints the PUBLIC certificate (`tls.crt`, never `tls.key`). Check it is a CA with
+   `openssl x509 -noout -subject -ext basicConstraints`. Then one PR does all three:
+   - adds ConfigMap `mcp-edge-gateway-client-ca` (namespace `platform`, key `ca.crt`) holding it;
+   - switches `edge-backend-client-tls` to `issuerRef: {kind: Issuer, name: edge-gateway-client-ca}`;
+   - points `QUARKUS_HTTP_SSL_CERTIFICATE_TRUST_STORE_FILES` at that ConfigMap, mounted as a
+     required volume (a pod with no anchor must not start), with a pod-roll annotation for the
+     ConfigMap.
+3. **Cut-over check.** Between the leaf re-issue and the mcp-service roll, the edge hop fails closed
+   (TLS error, 503 at the edge). Afterwards check `kubectl -n envoy-gateway-system get certificate`
+   shows the leaf `Ready=True` with issuer `edge-gateway-client-ca`, and make one `/customer/mcp`
+   request through the edge. Mark C-S4 CLOSED in the threat model in that PR.
 
 **Rotation.**
-- Leaf: automatic (90 d, renewed 15 d before expiry). The CA is unchanged, so nothing else moves.
-- CA renewal (yearly, 30 d before expiry): re-signs the SAME key, so the anchor stays valid. The
-  ExternalSecret refreshes hourly and Quarkus re-reads the file every hour.
-- CA key rotation (compromise or policy): a deliberate two-step. (1) Add a second CA and switch the
-  ExternalSecret to a template that concatenates both certificates into `ca.crt`, so both are
-  trusted. (2) Re-issue the leaf from the new CA, verify the hop, then remove the old CA from the
-  bundle and delete it. Never delete `edge-gateway-client-ca` in place
-  (`Prune=confirm,Delete=confirm`): a new key with an old anchor in mcp-service breaks the hop.
+- Leaf: automatic (90 d, renewed 15 d early). It stays under the same CA, so the anchor does not change.
+- CA renewal (yearly, 30 d early): re-signs the SAME key. The anchor's notAfter moves, so re-publish
+  `ca.crt` (step 2, ConfigMap only) inside the 30-day window. Quarkus enforces the anchor's validity.
+- CA key rotation (compromise or policy): put both certificates in `ca.crt` (overlap), re-issue the
+  leaf from the new CA, verify, then drop the old one. Never delete `edge-gateway-client-ca` in
+  place (`Prune=confirm,Delete=confirm`).
 
 ### CA bundle for the BackendTLSPolicy
 

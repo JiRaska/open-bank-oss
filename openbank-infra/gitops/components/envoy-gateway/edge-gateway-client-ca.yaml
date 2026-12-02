@@ -12,8 +12,14 @@
 #
 # Bootstrap (the fleet's pattern, cf. mcp-synthetic-sandbox/private-issuer.yaml): a namespaced
 # selfSigned Issuer signs the CA certificate, whose key cert-manager generates IN-CLUSTER. No key
-# material is in git or OpenBao. The CA key never leaves this namespace: mcp-service receives only the
-# public `ca.crt` (edge-gateway-client-trust below + mcp/edge-gateway-client-trust-externalsecret.yaml).
+# material is in git or OpenBao, and NO identity outside cert-manager is granted read on any Secret
+# here: the CA's PUBLIC certificate reaches mcp-service as reviewed git content (a ConfigMap in
+# platform), published once by the owner after this CA exists (runbook "Gateway identity CA",
+# step 2). RBAC cannot restrict a grant to `ca.crt`, so a projection identity reading the leaf or CA
+# Secret would also read a private key (gate rbac-certificate-keys).
+#
+# PHASE 1 (this file): the CA and its Issuer exist; edge-backend-client-tls still comes from
+# openbank-ca and mcp-service still trusts openbank-ca, so nothing changes on the wire yet.
 #
 # Rotation: the leaf renews every 75 days (90 d, renewBefore 15 d) under the same CA. The CA re-signs
 # its SAME key on renewal (rotationPolicy: Never), so the trust anchor mcp-service holds stays valid
@@ -66,47 +72,3 @@ metadata:
 spec:
   ca:
     secretName: edge-gateway-client-ca
----
-# Trust projection to mcp-service (kafka-messaging-certs pattern, ADR-0137): the
-# edge-gateway-client-trust ClusterSecretStore (external-secrets/) authenticates as this
-# ServiceAccount, whose Role may `get` exactly ONE Secret: the gateway's LEAF (not the CA), from
-# which the ExternalSecret copies only the public `ca.crt`. Reading the CA secret would expose the
-# CA key to the projection path; the leaf's `ca.crt` is the same CA certificate.
-apiVersion: v1
-kind: ServiceAccount
-metadata:
-  name: eso-edge-gateway-trust-reader
-  namespace: envoy-gateway-system
-  annotations:
-    argocd.argoproj.io/sync-wave: "-2"
-automountServiceAccountToken: false
----
-apiVersion: rbac.authorization.k8s.io/v1
-kind: Role
-metadata:
-  name: eso-edge-gateway-trust-reader
-  namespace: envoy-gateway-system
-  annotations:
-    argocd.argoproj.io/sync-wave: "-2"
-rules:
-  - apiGroups: [""]
-    resources: [secrets]
-    verbs: [get]
-    resourceNames:
-      - edge-backend-client-tls
----
-apiVersion: rbac.authorization.k8s.io/v1
-kind: RoleBinding
-metadata:
-  name: eso-edge-gateway-trust-reader
-  namespace: envoy-gateway-system
-  annotations:
-    argocd.argoproj.io/sync-wave: "-2"
-roleRef:
-  apiGroup: rbac.authorization.k8s.io
-  kind: Role
-  name: eso-edge-gateway-trust-reader
-subjects:
-  - kind: ServiceAccount
-    name: eso-edge-gateway-trust-reader
-    namespace: envoy-gateway-system

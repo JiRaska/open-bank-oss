@@ -99,11 +99,8 @@ spec:
             # Re-read the pair cert-manager rewrites before expiry (check-tls-certificate-reload.py).
             - name: QUARKUS_HTTP_SSL_CERTIFICATE_RELOAD_PERIOD
               value: 1h
-            # Client-certificate trust on :8443 is ONLY the edge gateway's dedicated CA, never the
-            # shared openbank-ca every fleet workload can issue from: a pinned SAN minted anywhere
-            # but envoy-gateway-system now fails the handshake (edge-gateway-client-trust-externalsecret.yaml).
             - name: QUARKUS_HTTP_SSL_CERTIFICATE_TRUST_STORE_FILES
-              value: /mnt/edge-gateway-client-trust/ca.crt
+              value: /mnt/internal-tls/ca.crt
             - name: QUARKUS_HTTP_SSL_CLIENT_AUTH
               value: REQUIRED
             - name: QUARKUS_HTTP_SSL_PROTOCOLS
@@ -309,9 +306,6 @@ spec:
             - name: internal-tls
               mountPath: /mnt/internal-tls
               readOnly: true
-            - name: edge-gateway-client-trust
-              mountPath: /mnt/edge-gateway-client-trust
-              readOnly: true
           resources:
             requests:
               cpu: 100m
@@ -437,15 +431,6 @@ spec:
           secret:
             secretName: mcp-service-internal-tls
             optional: false
-        # REQUIRED: without the gateway CA the :8443 listener has no trust anchor, so the pod must not
-        # start (loud ContainerCreating) rather than start trusting nothing or the wrong CA.
-        - name: edge-gateway-client-trust
-          secret:
-            secretName: mcp-edge-gateway-client-trust
-            optional: false
-            items:
-              - key: ca.crt
-                path: ca.crt
         - name: opa-tmp
           emptyDir: {}
         - name: opa-bundle
