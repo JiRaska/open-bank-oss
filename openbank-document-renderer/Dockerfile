@@ -14,7 +14,7 @@
 # Digest-pinned per Scorecard Pinned-Dependencies (multi-arch manifest-list digest — the
 # platform-specific image is resolved from this at pull time). Refresh alongside a Python
 # patch bump: `crane digest python:3.14-slim` or the registry API.
-FROM python:3.15-slim@sha256:65a65fc7b30b06cb6df4930fd4650697cb23f4c2698ab81fc87e4b031bc36928 AS builder
+FROM python:3.15-slim@sha256:08a4c22c92b79ec821a7ad49768480039ee5b7accac3955228e75366e30abc8e AS builder
 
 # Build-time-only packages. libpango/libharfbuzz runtime .so's are also
 # installed here so `pip install` can link/validate against them if a
@@ -39,7 +39,7 @@ ENV PATH="/opt/venv/bin:${PATH}"
 # upgrades pip to a verified version and installs every (transitive) runtime dependency.
 RUN pip install --no-cache-dir --require-hashes -r requirements.txt
 
-FROM python:3.15-slim@sha256:65a65fc7b30b06cb6df4930fd4650697cb23f4c2698ab81fc87e4b031bc36928 AS runtime-base
+FROM python:3.15-slim@sha256:08a4c22c92b79ec821a7ad49768480039ee5b7accac3955228e75366e30abc8e AS runtime-base
 
 # Runtime-only shared libraries WeasyPrint needs (text shaping via Pango +
 # HarfBuzz, image decoding via libjpeg/openjp2). This mirrors the official
