@@ -59,6 +59,8 @@ data class SepaPayment(
     val transactionId: UUID? = null,
     /** Request fingerprint the payment was created under (#10916); `null` for legacy rows. */
     val requestHash: String? = null,
+    /** ADR-0400 D7: set when a connected assistant's approved proposal originated this payment. */
+    val initiationOrigin: InitiationOrigin? = null,
     val returnIntent: SepaReturnIntent? = null,
 ) {
     /** ISO 4217 code of [amount], the spelling every outbound contract carries. */
@@ -94,6 +96,7 @@ data class SepaPayment(
                 SepaPaymentStatus.RETURNED,
                 SepaPaymentStatus.CANCELLED,
                 -> submittedAt ?: now
+
                 SepaPaymentStatus.RECEIVED -> submittedAt
             },
             completedAt = when (targetStatus) {
@@ -101,6 +104,7 @@ data class SepaPayment(
                 SepaPaymentStatus.RETURNED,
                 SepaPaymentStatus.CANCELLED,
                 -> now
+
                 else -> completedAt
             },
             updatedAt = now,

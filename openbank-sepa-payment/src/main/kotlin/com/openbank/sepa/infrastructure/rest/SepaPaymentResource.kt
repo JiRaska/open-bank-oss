@@ -6,6 +6,7 @@ package com.openbank.sepa.infrastructure.rest
 
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.libs.authz.Authorize
+import com.openbank.libs.authz.ServiceAccountIdentity
 import com.openbank.libs.idempotency.IdempotencyKeyReusedException
 import com.openbank.libs.idempotency.IdempotencyRequestInProgressException
 import com.openbank.libs.idempotency.IdempotencyScope
@@ -28,6 +29,7 @@ import jakarta.annotation.security.RolesAllowed
 import jakarta.inject.Inject
 import jakarta.ws.rs.Consumes
 import jakarta.ws.rs.DefaultValue
+import jakarta.ws.rs.ForbiddenException
 import jakarta.ws.rs.GET
 import jakarta.ws.rs.HeaderParam
 import jakarta.ws.rs.PATCH
@@ -51,6 +53,9 @@ import java.util.UUID
 
 private const val CREATE_PATH = "/api/v1/sepa-payments"
 private const val IDEMPOTENCY_SERVICE = "sepa-payment"
+
+/** The verified customer-edge workload, the only principal that may assert an initiation origin. */
+private const val CUSTOMER_EDGE = "service-account-openbank-edge"
 private val log = Logger.getLogger(SepaPaymentResource::class.java)
 
 @Path("/api/v1/sepa-payments")
@@ -92,7 +97,15 @@ class SepaPaymentResource(
         // hold is a 400 (kernel InvalidMoneyException: AMOUNT_SCALE_EXCEEDED / CURRENCY_UNSUPPORTED) that leaves no idempotency
         // record, row, outbox event or downstream call behind. #11931: the same step refuses a
         // non-EUR currency (SCT is euro-only) as 400 CURRENCY_NOT_ALLOWED, equally before the key.
-        val command = request.toCommand(idempotencyKey, requestHash)
+        // ADR-0400 D7: only the verified customer-edge workload may say a payment came from an MCP
+        // proposal; anyone else naming an origin is refused (403) before the key is reserved.
+        val origin = request.initiationOrigin?.let {
+            if (!ServiceAccountIdentity.isPrincipal(identity, CUSTOMER_EDGE)) {
+                throw ForbiddenException("An initiation origin is accepted only from customer-edge")
+            }
+            it.toDomain()
+        }
+        val command = request.toCommand(idempotencyKey, requestHash).copy(initiationOrigin = origin)
         when (
             val reservation = idempotencyStore.reserve(
                 scope,
@@ -106,8 +119,11 @@ class SepaPaymentResource(
                 .type(MediaType.APPLICATION_JSON)
                 .header("X-Idempotency-Replayed", "true")
                 .build()
+
             ReserveResult.Mismatch -> throw IdempotencyKeyReusedException()
+
             ReserveResult.InFlight -> throw IdempotencyRequestInProgressException()
+
             ReserveResult.Reserved -> Unit
         }
 

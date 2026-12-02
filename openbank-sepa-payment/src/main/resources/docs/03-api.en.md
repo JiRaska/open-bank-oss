@@ -151,3 +151,11 @@ Events are append-only; corrections are made via a compensating status transitio
 
 - **API version in URL** (`/api/v1/...`); a breaking change ⇒ `/api/v2/...` (ADR-0048, classified from the `oasdiff`).
 - **Event evolution** is additive (optional fields only); a breaking change ⇒ a new topic.
+
+## Agent-origin reference (ADR-0400 D7)
+
+`POST /api/v1/sepa-payments` accepts an optional `initiationOrigin` object (`channel` =
+`MCP_PROPOSAL`, `proposalId`, `mcpClientId`, optional `mandateId` + `mandateRevision`) only from the
+verified customer-edge workload; anyone else gets 403. It is stored with the payment (immutable,
+V15 trigger), covered by the request fingerprint, and published on the created and status-changed
+events. Identifiers only.
