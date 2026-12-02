@@ -964,12 +964,26 @@ listener. Residual risk: for the length of one Argo sync, a policy and the pod i
 carry different keys. NetworkPolicy fails closed (unselected traffic is denied), so a mismatch drops
 traffic rather than widening it.
 
+## 2026-11-22 - Bounded lock wait in partition DDL (follow-up to #17101)
+
+STRIDE-D (availability): partition roll-forward DDL needs ACCESS EXCLUSIVE on `journal_entries`; with no
+`lock_timeout` a long transaction holding any lock on the parent made the DDL queue and every
+one of the postings queue behind it. The DDL now runs under a transaction-local `lock_timeout`
+(`openbank.ledger.partition.lock-timeout`, default 5s, must be > 0) and fails instead of waiting. No new
+caller, endpoint, data or privilege. Residual risk: a lock held longer than the next tick means
+repeated failed passes; no success is recorded, so the existing liveness alert fires. Rollback:
+revert the change.
+
+## 2026-12-01 — Resource server pins the Keycloak token signature algorithm (#17700)
+
+**Spoofing.** Quarkus OIDC selects the verification key by `kid` and, unless told otherwise, accepts any algorithm that key supports. While a realm still publishes its RSA key, an RS256 token therefore keeps verifying after the realm default moves to ES256 — so a party able to forge RSA signatures could still mint a token this service accepts. The deployment now sets `QUARKUS_OIDC_TOKEN_SIGNATURE_ALGORITHM=ES256`, and the verifier refuses every token not signed with ES256. No new endpoint, caller, privilege, credential or event. **Availability:** a pinned verifier rejects RS256 tokens outright, so this is deployed only after both realms issue ES256 (verified by the cutover procedure in #17700). Rollback: unset the variable on the deployment.
+
 ## Reporting attribution rollout — #16356
 
 A forged or incorrect company, approved context version, operating mode or branch on a
 journal can produce a balanced report for the wrong accounting perimeter. The new
 attribution shape is all-or-none, requires a branch identifier exactly for BRANCH,
-and is retained on reversal and through journal persistence. V46 expands existing
+and is retained on reversal and through journal persistence. V49 expands existing
 rows with unknown attribution and preserves the posted-row immutability guard.
 
 The initial rollout keeps attributed posting disabled. Source authorization and the

@@ -42,7 +42,7 @@ spec:
       annotations:
         # Rolls the pods when the OPA bundle changes — subPath mounts do NOT hot-reload.
         # Kept in sync by gen-anacredit-opa-bundle.sh (do not hand-edit).
-        openbank.tech/policy-checksum: "dab71a58f701153d"
+        openbank.tech/policy-checksum: "bc561bfce017ba2a"
     spec:
       securityContext:
         runAsNonRoot: true
@@ -63,6 +63,8 @@ spec:
           env:
             - name: QUARKUS_OIDC_AUTH_SERVER_URL
               value: http://keycloak.iam.svc:8080/realms/openbank
+            - name: QUARKUS_OIDC_TOKEN_SIGNATURE_ALGORITHM
+              value: ES256
             - name: OIDC_CLIENT_SECRET
               valueFrom:
                 secretKeyRef:

@@ -28,7 +28,7 @@ spec:
       annotations:
         # Rolls the pods when the OPA bundle changes — subPath mounts do NOT hot-reload.
         # Kept in sync by gen-consent-opa-bundle.sh (do not hand-edit).
-        openbank.tech/policy-checksum: "c5c75e3c501fedfe"
+        openbank.tech/policy-checksum: "1e90c1a289513a34"
     spec:
       securityContext:
         runAsNonRoot: true
@@ -37,9 +37,10 @@ spec:
         fsGroup: 101
         seccompProfile:
           type: RuntimeDefault
+      terminationGracePeriodSeconds: 45
       containers:
         - name: consent-service
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-consent-service:sandbox-c1495916@sha256:a066cfc5ef9b71db10c044c803f1e2212a79eefed9aa0a6eec78953d1241b606
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-consent-service:sandbox-4bc0e4cc@sha256:3f1f810964c19c8cc6a9a356d8bc47e6cc38a190dc005f2a573aaa85b1057745
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
@@ -107,6 +108,8 @@ spec:
                   key: ca.password
             - name: QUARKUS_OIDC_AUTH_SERVER_URL
               value: http://keycloak.iam.svc:8080/realms/openbank
+            - name: QUARKUS_OIDC_TOKEN_SIGNATURE_ALGORITHM
+              value: ES256
             - name: SCA_SERVICE_URL
               value: http://sca-service.sca.svc:8110
             - name: OIDC_CLIENT_SECRET

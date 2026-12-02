@@ -15,7 +15,17 @@ info:
   # 1.27 -> 1.28 (#15716): approval replay binds to the frozen payload; 409 on a reused SCA challenge.
   # 1.33 -> 1.34 (ADR-0383 D6, #16590): additive — customer MCP payment-proposal store routes,
   # on top of main's 1.33.0 (#16793, mcp-client resolve).
-  version: 1.34.0
+  # 1.39 -> 1.40: additive internal native MCP handoff protocol, disabled by default.
+  # 1.40 -> 1.41: additive machine-only draft create for hosted MCP connections.
+  # 1.42 -> 1.43: additive issuer contract for absolute hosted balance consent.
+  # 1.43 -> 1.44: optional consented account type in grant discovery.
+  # 1.44 -> 1.45: optional identifiers for explicitly consented account details.
+  # The grant read model identifies assistant recipients on list and detail responses.
+  # 1.46 -> 1.47: additive hosted payment proposal status lookup.
+  # 1.48 -> 1.49 (#10247, #15681): accept a verified human actor from customer-edge and report
+  # unavailable signer evidence.
+  # 1.49 -> 1.50 (#15732): additive domestic submission claim, receipt lookup and release claim.
+  version: 1.50.0
 servers:
   - url: http://localhost:8126
 tags:
@@ -62,6 +72,60 @@ paths:
             application/pdf:
               schema: { type: string, format: binary }
         '404': { description: External disclosure unavailable }
+  /api/v1/payment-proposals/hosted:
+    post:
+      tags: [Payment proposals]
+      summary: Record a hosted MCP payment proposal (mcp-service only)
+      description: >-
+        Creates a PENDING draft under the exact customer, bank-owned OAuth client, and active
+        hosted connection that requested mcp:payment:propose. Callable only by the MCP service
+        account and requires the debtor
+        account's explicit proposal capability. Approval and execution use the existing app flow.
+      parameters:
+        - { name: Idempotency-Key, in: header, required: true, schema: { type: string, minLength: 1, maxLength: 255 } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateHostedPaymentProposalRequest' }
+      responses:
+        '201':
+          description: Proposal created
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/McpProposalReceipt' }
+        '200':
+          description: Identical open proposal already exists
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/McpProposalReceipt' }
+        '400': { description: Invalid instruction }
+        '403': { description: Caller is not mcp-service, or no active grant permits it }
+        '409': { description: Idempotency-Key reused for a different request, or in progress }
+        '429': { description: Per-customer proposal limit reached }
+  /api/v1/payment-proposals/hosted/{id}/status:
+    get:
+      operationId: getHostedPaymentProposalStatus
+      tags: [Payment proposals]
+      summary: Read the lifecycle status of a hosted MCP payment proposal
+      description: >-
+        Available only to the authenticated MCP service for the exact active hosted
+        connection and the original source-account proposal grant. This read does
+        not update the proposal. EXECUTED acknowledges execution, not settlement.
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: partyId, in: query, required: true, schema: { type: string, format: uuid } }
+        - { name: mcpClientId, in: query, required: true, schema: { type: string, minLength: 1, maxLength: 255 } }
+        - { name: connectionId, in: query, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: Lifecycle status and proposal expiry
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/HostedProposalStatus' }
+        '400': { description: Missing required query parameters or invalid MCP client identifier }
+        '403': { description: Caller is not mcp-service }
+        '404': { description: Proposal is unavailable for this connection or a UUID parameter is malformed }
   /api/v1/payment-proposals:
     post:
       tags: [Payment proposals]
@@ -186,6 +250,104 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/PaymentProposalView' }
+        '403': { description: Not the customer edge, or party mismatch }
+        '404': { description: No such proposal for this customer }
+        '409': { description: Hash mismatch or not APPROVED }
+  /api/v1/payment-proposals/native:
+    get:
+      tags: [Payment proposals]
+      summary: List the customer's open proposals (customer-edge only)
+      parameters:
+        - $ref: '#/components/parameters/CustomerPartyId'
+        - $ref: '#/components/parameters/ProposalPartyId'
+      responses:
+        '200':
+          description: Open proposals
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/NativePaymentProposalView' }
+        '403': { description: Not the customer edge, or party mismatch }
+  /api/v1/payment-proposals/native/{id}:
+    get:
+      tags: [Payment proposals]
+      summary: Read one of the customer's proposals with its exact canonical instruction
+      parameters:
+        - $ref: '#/components/parameters/PaymentProposalId'
+        - $ref: '#/components/parameters/CustomerPartyId'
+        - $ref: '#/components/parameters/ProposalPartyId'
+      responses:
+        '200':
+          description: The proposal
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/NativePaymentProposalView' }
+        '403': { description: Not the customer edge, or party mismatch }
+        '404': { description: No such proposal for this customer }
+  /api/v1/payment-proposals/native/{id}/approve:
+    post:
+      tags: [Payment proposals]
+      summary: Record the customer's SCA-consumed approval (customer-edge only)
+      parameters:
+        - $ref: '#/components/parameters/PaymentProposalId'
+        - $ref: '#/components/parameters/CustomerPartyId'
+        - { name: Idempotency-Key, in: header, required: true, schema: { type: string, minLength: 1, maxLength: 255 } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ProposalApproveRequest' }
+      responses:
+        '200':
+          description: Approved
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/NativePaymentProposalView' }
+        '403': { description: Not the customer edge, or party mismatch }
+        '404': { description: No such proposal for this customer }
+        '409': { description: Hash mismatch, or not PENDING (expired, replayed, rejected, grant inactive) }
+  /api/v1/payment-proposals/native/{id}/reject:
+    post:
+      tags: [Payment proposals]
+      summary: Record the customer's rejection (customer-edge only)
+      parameters:
+        - $ref: '#/components/parameters/PaymentProposalId'
+        - $ref: '#/components/parameters/CustomerPartyId'
+        - { name: Idempotency-Key, in: header, required: true, schema: { type: string, minLength: 1, maxLength: 255 } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ProposalDecisionRequest' }
+      responses:
+        '200':
+          description: Rejected
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/NativePaymentProposalView' }
+        '403': { description: Not the customer edge, or party mismatch }
+        '404': { description: No such proposal for this customer }
+        '409': { description: Not PENDING }
+  /api/v1/payment-proposals/native/{id}/execution:
+    post:
+      tags: [Payment proposals]
+      summary: Record the outcome of the customer's own payment for an APPROVED proposal (customer-edge only)
+      parameters:
+        - $ref: '#/components/parameters/PaymentProposalId'
+        - $ref: '#/components/parameters/CustomerPartyId'
+        - { name: Idempotency-Key, in: header, required: true, schema: { type: string, minLength: 1, maxLength: 255 } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ProposalExecutionRequest' }
+      responses:
+        '200':
+          description: Recorded
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/NativePaymentProposalView' }
         '403': { description: Not the customer edge, or party mismatch }
         '404': { description: No such proposal for this customer }
         '409': { description: Hash mismatch or not APPROVED }
@@ -584,7 +746,8 @@ paths:
   /api/v1/delegations/{id}/accept:
     post:
       tags: [Delegations]
-      summary: Accept an OFFERED grant after the grantee's SCA completes
+      summary: Accept an OFFERED grant after the signing human's SCA completes
+      description: An organization grantee requires a verified sole signatory authenticated by customer-edge.
       parameters:
         - $ref: '#/components/parameters/DelegationId'
         - name: granteePartyId
@@ -596,6 +759,7 @@ paths:
           required: true
           schema: { type: string, format: uuid }
         - $ref: '#/components/parameters/CustomerPartyId'
+        - $ref: '#/components/parameters/CustomerActorPartyId'
       responses:
         '200':
           description: Grant activated
@@ -603,7 +767,8 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/DelegationResponse' }
         '400': { description: SCA invalid or expired, or EXPOSURE_UNSUPPORTED for a historical exposure grant }
-        '403': { description: The authenticated party is not the grantee }
+        '403': { description: The caller is not the grantee, or verified signing authority is missing }
+        '503': { description: Signing authority could not be verified; the SCA challenge was not consumed }
         '409': { description: A concurrent lifecycle transition won; reload the grant before retrying }
   /api/v1/delegations/{id}/decline:
     post:
@@ -769,6 +934,813 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/DelegationCheckResponse' }
+  /api/v1/delegations/mcp-connect/requests:
+    post:
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: Must equal the canonical requestRef of this operation.
+          schema: { type: string, pattern: '^[0-9a-f]{64}$' }
+      tags: [Delegations]
+      summary: Register the authenticated Keycloak PAR binding
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/McpConnectIssuerRegistration' }
+      responses:
+        '200':
+          description: Verified connect authority state
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/McpConnectIssuerState' }
+        '400': { description: Invalid binding }
+        '403': { description: Caller or authenticated evidence refused }
+        '404': { description: Resource unavailable or Connect disabled }
+        '409': { description: Conflicting or expired transition }
+  /api/v1/delegations/mcp-connect/requests/{requestRef}/selection:
+    parameters:
+      - { name: requestRef, in: path, required: true, schema: { type: string, pattern: '^[0-9a-f]{64}$' } }
+    post:
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: Must equal the canonical requestRef of this operation.
+          schema: { type: string, pattern: '^[0-9a-f]{64}$' }
+      tags: [Delegations]
+      summary: Read the committed selection for the Keycloak authorization session
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/McpConnectIssuerBinding' }
+      responses:
+        '200':
+          description: Verified connect authority state
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/McpConnectIssuerState' }
+        '400': { description: Invalid binding }
+        '403': { description: Caller or authenticated evidence refused }
+        '404': { description: Resource unavailable or Connect disabled }
+        '409': { description: Conflicting or expired transition }
+  /api/v1/delegations/mcp-connect/requests/{requestRef}/challenge:
+    parameters:
+      - { name: requestRef, in: path, required: true, schema: { type: string, pattern: '^[0-9a-f]{64}$' } }
+    post:
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: Must equal the canonical requestRef of this operation.
+          schema: { type: string, pattern: '^[0-9a-f]{64}$' }
+      tags: [Delegations]
+      summary: Bind the selected accounts to the verified SCA context
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/McpConnectIssuerChallenge' }
+      responses:
+        '200':
+          description: Verified connect authority state
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/McpConnectIssuerState' }
+        '400': { description: Invalid binding }
+        '403': { description: Caller or authenticated evidence refused }
+        '404': { description: Resource unavailable or Connect disabled }
+        '409': { description: Conflicting or expired transition }
+  /api/v1/delegations/mcp-connect/requests/{requestRef}/stage:
+    parameters:
+      - { name: requestRef, in: path, required: true, schema: { type: string, pattern: '^[0-9a-f]{64}$' } }
+    post:
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: Must equal the canonical requestRef of this operation.
+          schema: { type: string, pattern: '^[0-9a-f]{64}$' }
+      tags: [Delegations]
+      summary: Reserve an authorization code after consumed SCA
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/McpConnectIssuerStage' }
+      responses:
+        '200':
+          description: Verified connect authority state
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/McpConnectIssuerState' }
+        '400': { description: Invalid binding }
+        '403': { description: Caller or authenticated evidence refused }
+        '404': { description: Resource unavailable or Connect disabled }
+        '409': { description: Conflicting or expired transition }
+  /api/v1/delegations/mcp-connect/requests/staged:
+    post:
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: Must equal the canonical codeBindingRef of this operation.
+          schema: { type: string, pattern: '^[0-9a-f]{64}$' }
+      tags: [Delegations]
+      summary: Locate a staged authorization by verified code binding
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/McpConnectIssuerCodeLookup' }
+      responses:
+        '200':
+          description: Verified connect authority state
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/McpConnectIssuerState' }
+        '400': { description: Invalid binding }
+        '403': { description: Caller or authenticated evidence refused }
+        '404': { description: Resource unavailable or Connect disabled }
+  /api/v1/delegations/mcp-connect/requests/{requestRef}/activate:
+    parameters:
+      - { name: requestRef, in: path, required: true, schema: { type: string, pattern: '^[0-9a-f]{64}$' } }
+    post:
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: Must equal the canonical requestRef of this operation.
+          schema: { type: string, pattern: '^[0-9a-f]{64}$' }
+      tags: [Delegations]
+      summary: Atomically activate grants for a verified refresh family
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/McpConnectIssuerActivation' }
+      responses:
+        '200':
+          description: Verified connect authority state
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/McpConnectIssuerState' }
+        '400': { description: Invalid binding }
+        '403': { description: Caller or authenticated evidence refused }
+        '404': { description: Resource unavailable or Connect disabled }
+        '409': { description: Conflicting or expired transition }
+  /api/v1/delegations/mcp-connect/requests/family-status:
+    post:
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: Must equal the canonical refreshFamilyRef of this operation.
+          schema: { type: string, pattern: '^[0-9a-f]{64}$' }
+      tags: [Delegations]
+      summary: Check that the exact refresh family remains active
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/McpConnectIssuerFamilyLookup' }
+      responses:
+        '200':
+          description: Verified connect authority state
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/McpConnectIssuerState' }
+        '400': { description: Invalid binding }
+        '403': { description: Caller or authenticated evidence refused }
+        '404': { description: Resource unavailable or Connect disabled }
+  /api/v1/delegations/mcp-connect/native-handoffs/issuer/issue:
+    post:
+      tags:
+        - Delegations
+      summary: Issue a one-time native MCP handoff
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: Must equal the handoff token digest.
+          schema:
+            type: string
+            pattern: ^[0-9a-f]{64}$
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/McpNativeHandoffIssuerRequest'
+      responses:
+        '204':
+          description: Handoff recorded
+        '400':
+          description: Invalid binding or idempotency key
+        '401':
+          description: Staff service authentication required
+        '403':
+          description: Caller not authorized for this operation
+        '404':
+          description: Handoff unavailable or feature disabled
+        '409':
+          description: Immutable handoff state, expiry or selected context refused
+  /api/v1/delegations/mcp-connect/native-handoffs/issuer/claimed-party:
+    post:
+      tags:
+        - Delegations
+      summary: Read only the provisionally claimed party
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: Must equal the handoff token digest.
+          schema:
+            type: string
+            pattern: ^[0-9a-f]{64}$
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/McpNativeHandoffIssuerRequest'
+      responses:
+        '200':
+          description: Verified authority state
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/McpNativeHandoffClaimedParty'
+        '204':
+          description: Matching proof or claim is unavailable
+        '400':
+          description: Invalid binding or idempotency key
+        '401':
+          description: Staff service authentication required
+        '403':
+          description: Caller not authorized for this operation
+        '404':
+          description: Handoff unavailable or feature disabled
+  /api/v1/delegations/mcp-connect/native-handoffs/issuer/attest-selection:
+    post:
+      tags:
+        - Delegations
+      summary: Verify the native handoff selection context
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: Must equal the handoff token digest.
+          schema:
+            type: string
+            pattern: ^[0-9a-f]{64}$
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/McpNativeHandoffAttestation'
+      responses:
+        '204':
+          description: Exact selected context attested
+        '400':
+          description: Invalid binding or idempotency key
+        '401':
+          description: Staff service authentication required
+        '403':
+          description: Caller not authorized for this operation
+        '404':
+          description: Handoff unavailable or feature disabled
+        '409':
+          description: Immutable handoff state, expiry or selected context refused
+  /api/v1/delegations/mcp-connect/native-handoffs/issuer/consume:
+    post:
+      tags:
+        - Delegations
+      summary: Consume the proven identity once
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: Must equal the handoff token digest.
+          schema:
+            type: string
+            pattern: ^[0-9a-f]{64}$
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/McpNativeHandoffIssuerRequest'
+      responses:
+        '200':
+          description: Verified authority state
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/McpNativeHandoffProofReceipt'
+        '204':
+          description: Matching proof or claim is unavailable
+        '400':
+          description: Invalid binding or idempotency key
+        '401':
+          description: Staff service authentication required
+        '403':
+          description: Caller not authorized for this operation
+        '404':
+          description: Handoff unavailable or feature disabled
+  /api/v1/delegations/mcp-connect/customer/native-handoffs/claim:
+    post:
+      tags:
+        - Delegations
+      summary: Register a bank app claim for a native MCP handoff
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: Must equal the handoff token digest.
+          schema:
+            type: string
+            pattern: ^[0-9a-f]{64}$
+        - name: X-Customer-Party-Id
+          in: header
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/McpNativeHandoffClaim'
+      responses:
+        '200':
+          description: Verified authority state
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/McpNativeHandoffClaimReceipt'
+        '400':
+          description: Invalid binding or idempotency key
+        '401':
+          description: Staff service authentication required
+        '403':
+          description: Caller not authorized for this operation
+        '404':
+          description: Handoff unavailable or feature disabled
+  /api/v1/delegations/mcp-connect/customer/native-handoffs/{requestRef}/selected-binding:
+    post:
+      tags:
+        - Delegations
+      summary: Read the attested binding for the verified app owner
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: Must equal the request reference.
+          schema:
+            type: string
+            pattern: ^[0-9a-f]{64}$
+        - name: X-Customer-Party-Id
+          in: header
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: requestRef
+          in: path
+          required: true
+          schema:
+            type: string
+            pattern: ^[0-9a-f]{64}$
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/McpNativeHandoffSubject'
+      responses:
+        '200':
+          description: Verified authority state
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/McpNativeHandoffSelection'
+        '400':
+          description: Invalid binding or idempotency key
+        '401':
+          description: Staff service authentication required
+        '403':
+          description: Caller not authorized for this operation
+        '404':
+          description: Handoff unavailable or feature disabled
+  /api/v1/delegations/mcp-connect/customer/native-handoffs/{requestRef}/mark-verified:
+    post:
+      tags:
+        - Delegations
+      summary: Record verified native app evidence for the attested selection
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: Must equal the request reference.
+          schema:
+            type: string
+            pattern: ^[0-9a-f]{64}$
+        - name: X-Customer-Party-Id
+          in: header
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: requestRef
+          in: path
+          required: true
+          schema:
+            type: string
+            pattern: ^[0-9a-f]{64}$
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/McpNativeHandoffVerifiedProof'
+      responses:
+        '204':
+          description: Exact app proof recorded
+        '400':
+          description: Invalid binding or idempotency key
+        '401':
+          description: Staff service authentication required
+        '403':
+          description: Caller not authorized for this operation
+        '404':
+          description: Handoff unavailable or feature disabled
+  /api/v1/delegations/mcp-connect/requests-v2:
+    post:
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: Must equal the canonical requestRef of this operation.
+          schema: { type: string, pattern: '^[0-9a-f]{64}$' }
+      tags: [Delegations]
+      summary: Register the authenticated Keycloak PAR binding
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/McpConnectIssuerRegistrationV2' }
+      responses:
+        '200':
+          description: Verified connect authority state
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/McpConnectIssuerStateV2' }
+        '400': { description: Invalid binding }
+        '403': { description: Caller or authenticated evidence refused }
+        '404': { description: Resource unavailable or Connect disabled }
+        '409': { description: Conflicting or expired transition }
+  /api/v1/delegations/mcp-connect/requests-v2/{requestRef}/selection:
+    parameters:
+      - { name: requestRef, in: path, required: true, schema: { type: string, pattern: '^[0-9a-f]{64}$' } }
+    post:
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: Must equal the canonical requestRef of this operation.
+          schema: { type: string, pattern: '^[0-9a-f]{64}$' }
+      tags: [Delegations]
+      summary: Read the committed selection for the Keycloak authorization session
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/McpConnectIssuerBindingV2' }
+      responses:
+        '200':
+          description: Verified connect authority state
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/McpConnectIssuerStateV2' }
+        '400': { description: Invalid binding }
+        '403': { description: Caller or authenticated evidence refused }
+        '404': { description: Resource unavailable or Connect disabled }
+        '409': { description: Conflicting or expired transition }
+  /api/v1/delegations/mcp-connect/requests-v2/{requestRef}/challenge:
+    parameters:
+      - { name: requestRef, in: path, required: true, schema: { type: string, pattern: '^[0-9a-f]{64}$' } }
+    post:
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: Must equal the canonical requestRef of this operation.
+          schema: { type: string, pattern: '^[0-9a-f]{64}$' }
+      tags: [Delegations]
+      summary: Bind the selected accounts to the verified SCA context
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/McpConnectIssuerChallengeV2' }
+      responses:
+        '200':
+          description: Verified connect authority state
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/McpConnectIssuerStateV2' }
+        '400': { description: Invalid binding }
+        '403': { description: Caller or authenticated evidence refused }
+        '404': { description: Resource unavailable or Connect disabled }
+        '409': { description: Conflicting or expired transition }
+  /api/v1/delegations/mcp-connect/requests-v2/{requestRef}/stage:
+    parameters:
+      - { name: requestRef, in: path, required: true, schema: { type: string, pattern: '^[0-9a-f]{64}$' } }
+    post:
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: Must equal the canonical requestRef of this operation.
+          schema: { type: string, pattern: '^[0-9a-f]{64}$' }
+      tags: [Delegations]
+      summary: Reserve an authorization code after consumed SCA
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/McpConnectIssuerStageV2' }
+      responses:
+        '200':
+          description: Verified connect authority state
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/McpConnectIssuerStateV2' }
+        '400': { description: Invalid binding }
+        '403': { description: Caller or authenticated evidence refused }
+        '404': { description: Resource unavailable or Connect disabled }
+        '409': { description: Conflicting or expired transition }
+  /api/v1/delegations/mcp-connect/requests-v2/staged:
+    post:
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: Must equal the canonical codeBindingRef of this operation.
+          schema: { type: string, pattern: '^[0-9a-f]{64}$' }
+      tags: [Delegations]
+      summary: Locate a staged authorization by verified code binding
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/McpConnectIssuerCodeLookupV2' }
+      responses:
+        '200':
+          description: Verified connect authority state
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/McpConnectIssuerStateV2' }
+        '400': { description: Invalid binding }
+        '403': { description: Caller or authenticated evidence refused }
+        '404': { description: Resource unavailable or Connect disabled }
+  /api/v1/delegations/mcp-connect/requests-v2/{requestRef}/activate:
+    parameters:
+      - { name: requestRef, in: path, required: true, schema: { type: string, pattern: '^[0-9a-f]{64}$' } }
+    post:
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: Must equal the canonical requestRef of this operation.
+          schema: { type: string, pattern: '^[0-9a-f]{64}$' }
+      tags: [Delegations]
+      summary: Atomically activate grants for a verified refresh family
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/McpConnectIssuerActivationV2' }
+      responses:
+        '200':
+          description: Verified connect authority state
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/McpConnectIssuerStateV2' }
+        '400': { description: Invalid binding }
+        '403': { description: Caller or authenticated evidence refused }
+        '404': { description: Resource unavailable or Connect disabled }
+        '409': { description: Conflicting or expired transition }
+  /api/v1/delegations/mcp-connect/requests-v2/family-status:
+    post:
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: Must equal the canonical refreshFamilyRef of this operation.
+          schema: { type: string, pattern: '^[0-9a-f]{64}$' }
+      tags: [Delegations]
+      summary: Check that the exact refresh family remains active
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/McpConnectIssuerFamilyLookupV2' }
+      responses:
+        '200':
+          description: Verified connect authority state
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/McpConnectIssuerStateV2' }
+        '400': { description: Invalid binding }
+        '403': { description: Caller or authenticated evidence refused }
+        '404': { description: Resource unavailable or Connect disabled }
+  /api/v1/delegations/mcp-connect/requests-v2/rotate-hosted-refresh:
+    post:
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: Must equal the refreshFamilyRef; reusing an already rotated credential is refused.
+          schema: { type: string, pattern: '^[0-9a-f]{64}$' }
+      tags: [Delegations]
+      summary: Atomically rotate the current independent hosted refresh credential digest
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/McpConnectHostedRefreshRotationV2' }
+      responses:
+        '200':
+          description: Verified absolute hosted consent receipt
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/McpConnectIssuerStateV2' }
+        '400': { description: Invalid binding }
+        '403': { description: Caller or authenticated evidence refused }
+        '404': { description: Inactive, spent or unavailable hosted credential }
+  /api/v1/delegations/mcp-connect/customer/connections:
+    get:
+      tags: [Delegations]
+      summary: List MCP connections owned by the authenticated app customer
+      responses:
+        '200':
+          description: Active and previous connections
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [connections]
+                properties:
+                  connections:
+                    type: array
+                    items: { $ref: '#/components/schemas/McpConnection' }
+        '403': { description: Caller is not the customer edge }
+        '404': { description: Connect is disabled }
+  /api/v1/delegations/mcp-connect/customer/connections/{connectionId}/revoke:
+    parameters:
+      - { name: connectionId, in: path, required: true, schema: { type: string, format: uuid } }
+    post:
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: Must equal the canonical connectionId of this operation.
+          schema: { type: string, format: uuid }
+      tags: [Delegations]
+      summary: Revoke a customer connection and its active grants
+      responses:
+        '204': { description: Connection revoked }
+        '400': { description: Missing or mismatched Idempotency-Key }
+        '403': { description: Caller is not the customer edge }
+        '404': { description: Connection unavailable to this customer }
+  /api/v1/delegations/mcp-connect/customer/requests:
+    get:
+      tags: [Delegations]
+      summary: List live MCP connect requests for the authenticated app customer
+      responses:
+        '200':
+          description: Live requests for the customer
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [requests]
+                properties:
+                  requests:
+                    type: array
+                    items: { $ref: '#/components/schemas/McpConnectReview' }
+        '403': { description: Caller is not the customer edge }
+        '404': { description: Connect is disabled }
+  /api/v1/delegations/mcp-connect/customer/requests/{requestRef}:
+    parameters:
+      - { name: requestRef, in: path, required: true, schema: { type: string, pattern: '^[0-9a-f]{64}$' } }
+    get:
+      tags: [Delegations]
+      summary: Review one live MCP connect request
+      responses:
+        '200':
+          description: Customer review context
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/McpConnectReview' }
+        '403': { description: Caller is not the customer edge }
+        '404': { description: Request is unavailable to this customer }
+  /api/v1/delegations/mcp-connect/customer/requests/{requestRef}/selection:
+    parameters:
+      - { name: requestRef, in: path, required: true, schema: { type: string, pattern: '^[0-9a-f]{64}$' } }
+    put:
+      tags: [Delegations]
+      summary: Select owned accounts and capabilities for an MCP connect request
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [accounts]
+              properties:
+                accounts:
+                  type: array
+                  minItems: 1
+                  maxItems: 20
+                  items: { $ref: '#/components/schemas/McpConnectAccountSelection' }
+      responses:
+        '200':
+          description: Customer review context with the committed selection
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/McpConnectReview' }
+        '400': { description: Invalid account selection }
+        '403': { description: Caller or selected account ownership could not be established }
+        '404': { description: Request is unavailable to this customer }
+        '409': { description: An incompatible selection is already committed }
+  /api/v1/delegations/mcp-connect/customer/requests-v2:
+    get:
+      tags: [Delegations]
+      summary: List live MCP connect requests for the authenticated app customer
+      responses:
+        '200':
+          description: Live requests for the customer
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [requests]
+                properties:
+                  requests:
+                    type: array
+                    items: { $ref: '#/components/schemas/McpConnectReviewV2' }
+        '403': { description: Caller is not the customer edge }
+        '404': { description: Connect is disabled }
+  /api/v1/delegations/mcp-connect/customer/requests-v2/{requestRef}:
+    parameters:
+      - { name: requestRef, in: path, required: true, schema: { type: string, pattern: '^[0-9a-f]{64}$' } }
+    get:
+      tags: [Delegations]
+      summary: Review one live MCP connect request
+      responses:
+        '200':
+          description: Customer review context
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/McpConnectReviewV2' }
+        '403': { description: Caller is not the customer edge }
+        '404': { description: Request is unavailable to this customer }
+  /api/v1/delegations/mcp-connect/customer/requests-v2/{requestRef}/selection:
+    parameters:
+      - { name: requestRef, in: path, required: true, schema: { type: string, pattern: '^[0-9a-f]{64}$' } }
+    put:
+      tags: [Delegations]
+      summary: Select owned accounts and capabilities for an MCP connect request
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [accounts]
+              properties:
+                accounts:
+                  type: array
+                  minItems: 1
+                  maxItems: 20
+                  items: { $ref: '#/components/schemas/McpConnectAccountSelection' }
+      responses:
+        '200':
+          description: Customer review context with the committed selection
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/McpConnectReviewV2' }
+        '400': { description: Invalid account selection }
+        '403': { description: Caller or selected account ownership could not be established }
+        '404': { description: Request is unavailable to this customer }
+        '409': { description: An incompatible selection is already committed }
   /api/v1/delegations/mcp-client/resolve:
     post:
       tags: [Delegations]
@@ -792,6 +1764,80 @@ paths:
               schema: { $ref: '#/components/schemas/ResolveMcpClientGrantResponse' }
         '400': { description: Missing grantorPartyId, clientId, or a malformed key thumbprint }
         '403': { description: Caller is not mcp-service, or the request carries a customer-party header }
+  /api/v1/delegations/mcp-client/authorize-balance-read:
+    post:
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: Must equal the canonical proofKey.
+          schema: { type: string, pattern: '^[0-9a-f]{64}$' }
+      tags: [Delegations]
+      summary: Authorize one balance read for the internal token issuer
+      description: |
+        Reserved to the dedicated bank read issuer service account after independent customer credential verification.
+        A permit requires an active account grant, current ownership and a committed first proof claim.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [partyId, clientId, keyThumbprint, accountId, proofKey]
+              properties:
+                partyId: { type: string, format: uuid }
+                clientId: { type: string, minLength: 1, maxLength: 255 }
+                keyThumbprint:
+                  type: [string, 'null']
+                  pattern: '^[A-Za-z0-9_-]{43}$'
+                  description: Verified DPoP thumbprint or null for a hosted grant with a connectionId.
+                accountId: { type: string, format: uuid }
+                proofKey: { type: string, pattern: '^[0-9a-f]{64}$' }
+                connectionId: { type: string, format: uuid }
+      responses:
+        '200':
+          description: Committed balance-read permit
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [grantId, accountId, validUntil]
+                properties:
+                  grantId: { type: string, format: uuid }
+                  accountId: { type: string, format: uuid }
+                  validUntil: { type: string, format: date-time }
+                  connectionId: { type: [string, 'null'], format: uuid }
+        '400': { description: Missing or invalid request fields }
+        '401': { description: Issuer credential required }
+        '403': { description: Caller, grant, ownership or proof claim refused }
+  /api/v1/delegations/mcp-client/check-balance-grant:
+    post:
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: Must equal the canonical grantId.
+          schema: { type: string, format: uuid }
+      tags: [Delegations]
+      summary: Check one current balance-read grant for the dedicated balance-service identity
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [grantId, partyId, clientId, accountId]
+              properties:
+                grantId: { type: string, format: uuid }
+                partyId: { type: string, format: uuid }
+                clientId: { type: string, minLength: 1, maxLength: 255 }
+                accountId: { type: string, format: uuid }
+                connectionId: { type: string, format: uuid }
+      responses:
+        '204': { description: An active balance-read grant matches the entire binding }
+        '400': { description: Invalid request }
+        '401': { description: Service credential required }
+        '403': { description: Caller or grant binding refused }
   /api/v1/delegations/{id}/reservations:
     post:
       tags: [Delegations]
@@ -1030,7 +2076,10 @@ paths:
         JSON SHA-256 is `payloadSha256`, which every co-signer's SCA is dynamically linked to. The
         initiator's SCA challenge must already be consumed by customer-edge (payment initiation,
         linked to amount/currency/creditor) and counts as the first signature. Replaying that
-        challenge requires the same entity, initiator, kind and canonical payload. `kind`
+        challenge requires the same entity, initiator, kind and canonical payload. Verified customer
+        edge may also attach a domestic submission correlation. Replaying that correlation in the
+        original scope returns the original approval when the canonical payload matches. Mode-bound
+        creation requires a preceding HELD claim for the same scope and frozen payload. `kind`
         STANDING_ORDER and SDD_MANDATE (#10281) are recurring outflows, held and released exactly
         like a payment: a standing order is banded by its per-execution amount, an SDD mandate by
         its maximum amount or, without one, by the strictest rule; neither takes the trusted-payee
@@ -1050,7 +2099,11 @@ paths:
               schema: { $ref: '#/components/schemas/ApprovalRequest' }
         '400': { description: Missing or malformed field }
         '403': { $ref: '#/components/responses/SigningForbidden' }
-        '409': { description: SCA challenge already belongs to a different instruction }
+        '409':
+          description: >-
+            SCA_CHALLENGE_USED for an already bound SCA challenge or SUBMISSION_CORRELATION_REUSED
+            when a correlation already binds a different instruction. DOMESTIC_HELD_POLICY_CHANGED when the
+            current policy no longer allows creation of a mode-bound held request.
         '422': { $ref: '#/components/responses/SigningUnsatisfiable' }
         '503': { $ref: '#/components/responses/SigningUnavailable' }
     get:
@@ -1084,6 +2137,73 @@ paths:
                     type: array
                     items: { $ref: '#/components/schemas/ApprovalRequest' }
         '400': { description: Unknown status }
+  /api/v1/entities/{entityId}/approval-requests/submissions/claim:
+    post:
+      tags: [Business signing]
+      summary: Bind the routing mode of a domestic submission
+      description: >-
+        Internal verified customer-edge workload only. After validating debit authority and before SCA
+        or dispatch, the edge binds an original-key digest to the frozen domestic payload and authority.
+        The result is a routing decision and does not establish whether a payment was accepted.
+      parameters: [ { $ref: '#/components/parameters/EntityId' } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/DomesticSubmissionClaim' }
+      responses:
+        '200':
+          description: The immutable routing mode for the submission
+          headers:
+            Cache-Control:
+              schema: { type: string, enum: [no-store] }
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [mode]
+                properties:
+                  mode: { type: string, enum: [DIRECT, HELD] }
+        '400': { description: Missing or malformed scope or domestic payload }
+        '401': { description: Missing or invalid workload token }
+        '403': { description: Caller is outside the verified customer-edge workload or initiator is ineligible }
+        '409':
+          description: >-
+            SUBMISSION_CORRELATION_REUSED for a changed scope or payload, DOMESTIC_DIRECT_NO_LONGER_AUTHORIZED
+            when a direct retry now requires co-signature, or DOMESTIC_HELD_POLICY_CHANGED when a held attempt
+            can no longer create a co-signature request under current policy.
+        '503': { $ref: '#/components/responses/SigningUnavailable' }
+  /api/v1/entities/{entityId}/approval-requests/submissions/lookup:
+    post:
+      tags: [Business signing]
+      summary: Resolve a domestic approval submission receipt
+      description: >-
+        Internal verified customer-edge workload only. Reads the receipt in the requested entity and
+        initiator scope. For a mode-bound submission supply the original-key digest and debit account as well.
+        A missing receipt or a routing claim alone does not establish whether a payment executed.
+      parameters: [ { $ref: '#/components/parameters/EntityId' } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ApprovalSubmissionLookup' }
+      responses:
+        '200':
+          description: Approval identity, current persisted lifecycle and any recorded rail reference
+          headers:
+            Cache-Control:
+              schema: { type: string, enum: [no-store] }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ApprovalSubmissionState' }
+        '400': { description: Missing or malformed scope }
+        '401': { description: Missing or invalid workload token }
+        '403': { description: Caller is outside the verified customer-edge workload }
+        '404':
+          description: No receipt in this scope
+          headers:
+            Cache-Control:
+              schema: { type: string, enum: [no-store] }
   /api/v1/entities/{entityId}/approval-requests/{approvalId}:
     get:
       tags: [Business signing]
@@ -1157,15 +2277,41 @@ paths:
         the frozen payload; every other and every later claim answers 409. Signers' mandates are
         re-checked live first — a round that no longer holds is refused (MANDATE_LAPSED). Post the
         payload to the rail with `Idempotency-Key = approvalId`, then report `release-result`.
+        Use the dedicated domestic release claim for approvals bound to an original domestic key.
       parameters:
         - $ref: '#/components/parameters/EntityId'
         - $ref: '#/components/parameters/ApprovalId'
       responses:
         '200':
           description: This caller won the claim
+          headers:
+            Cache-Control: { schema: { type: string, enum: [no-store] } }
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ReleaseClaim' }
+        '403': { $ref: '#/components/responses/SigningForbidden' }
+        '404': { description: Not found for this entity }
+        '409': { $ref: '#/components/responses/SigningConflict' }
+        '503': { $ref: '#/components/responses/SigningUnavailable' }
+  /api/v1/entities/{entityId}/approval-requests/{approvalId}/domestic-release-claim:
+    post:
+      tags: [Business signing]
+      summary: Single-use release claim for a domestic payment
+      description: >-
+        Verified Customer Edge claims an APPROVED domestic payment. A mode-bound approval
+        carries its original submission key digest beside the frozen rail payload.
+      parameters:
+        - $ref: '#/components/parameters/EntityId'
+        - $ref: '#/components/parameters/ApprovalId'
+      responses:
+        '200':
+          description: This caller won the claim
+          headers:
+            Cache-Control: { schema: { type: string, enum: [no-store] } }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ReleaseClaim' }
+        '403': { $ref: '#/components/responses/SigningForbidden' }
         '404': { description: Not found for this entity }
         '409': { $ref: '#/components/responses/SigningConflict' }
         '503': { $ref: '#/components/responses/SigningUnavailable' }
@@ -1248,7 +2394,8 @@ components:
       required: false
       description: |
         The natural person authenticated by customer-edge. Required together with
-        X-Customer-Party-Id on customer preview/offer and approval-group mutation calls. It equals the principal for an
+        X-Customer-Party-Id on customer preview/offer and approval-group mutation calls, and when accepting for an
+        organization. It equals the principal for an
         individual profile; for an organization profile it differs and the service verifies the
         actor's active PartyMandate before accepting the request. Never supplied by the app.
       schema: { type: string, format: uuid }
@@ -1323,20 +2470,520 @@ components:
               message: { type: string }
               timestamp: { type: string, format: date-time }
   schemas:
+    McpNativeHandoffBinding:
+      type: object
+      required:
+        - requestRef
+        - issuer
+        - clientId
+        - resource
+        - redirectUri
+        - sessionRef
+        - kind
+        - scopes
+        - expiresAtEpochSecond
+      properties:
+        requestRef:
+          type: string
+          pattern: ^[0-9a-f]{64}$
+        issuer:
+          type: string
+          format: uri
+          maxLength: 2048
+        clientId:
+          type: string
+          minLength: 1
+          maxLength: 255
+        resource:
+          type: string
+          format: uri
+          maxLength: 2048
+        redirectUri:
+          type: string
+          format: uri
+          maxLength: 2048
+        sessionRef:
+          type: string
+          pattern: ^[0-9a-f]{64}$
+        kind:
+          type: string
+          enum:
+            - HOSTED
+            - DPOP
+        scopes:
+          type: array
+          minItems: 1
+          uniqueItems: true
+          items:
+            type: string
+            minLength: 1
+        expiresAtEpochSecond:
+          type: integer
+          format: int64
+          minimum: 1
+          maximum: 253402300799
+        parJkt:
+          oneOf:
+            - type: string
+              pattern: ^[A-Za-z0-9_-]{43}$
+            - type: 'null'
+      allOf:
+        - if:
+            properties:
+              kind:
+                const: DPOP
+          then:
+            required:
+              - parJkt
+            properties:
+              parJkt:
+                type: string
+                pattern: ^[A-Za-z0-9_-]{43}$
+          else:
+            properties:
+              parJkt:
+                type: 'null'
+    McpNativeHandoffIssuerRequest:
+      type: object
+      required:
+        - tokenSha256
+        - binding
+      properties:
+        tokenSha256:
+          type: string
+          pattern: ^[0-9a-f]{64}$
+        binding:
+          $ref: '#/components/schemas/McpNativeHandoffBinding'
+    McpNativeHandoffAttestation:
+      type: object
+      required:
+        - tokenSha256
+        - binding
+        - contextSha256
+      properties:
+        tokenSha256:
+          type: string
+          pattern: ^[0-9a-f]{64}$
+        binding:
+          $ref: '#/components/schemas/McpNativeHandoffBinding'
+        contextSha256:
+          type: string
+          pattern: ^[0-9a-f]{64}$
+    McpNativeHandoffClaimedParty:
+      type: object
+      required:
+        - partyId
+      properties:
+        partyId:
+          type: string
+          format: uuid
+    McpNativeHandoffProofReceipt:
+      type: object
+      required:
+        - partyId
+        - keycloakSubject
+        - contextSha256
+      properties:
+        partyId:
+          type: string
+          format: uuid
+        keycloakSubject:
+          type: string
+          minLength: 1
+          maxLength: 255
+        contextSha256:
+          type: string
+          pattern: ^[0-9a-f]{64}$
+    McpNativeHandoffClaim:
+      type: object
+      required:
+        - tokenSha256
+        - keycloakSubject
+      properties:
+        tokenSha256:
+          type: string
+          pattern: ^[0-9a-f]{64}$
+        keycloakSubject:
+          type: string
+          minLength: 1
+          maxLength: 255
+    McpNativeHandoffClaimReceipt:
+      type: object
+      required:
+        - requestRef
+      properties:
+        requestRef:
+          type: string
+          pattern: ^[0-9a-f]{64}$
+    McpNativeHandoffSubject:
+      type: object
+      required:
+        - keycloakSubject
+      properties:
+        keycloakSubject:
+          type: string
+          minLength: 1
+          maxLength: 255
+    McpNativeHandoffVerifiedProof:
+      type: object
+      required:
+        - keycloakSubject
+        - contextSha256
+      properties:
+        keycloakSubject:
+          type: string
+          minLength: 1
+          maxLength: 255
+        contextSha256:
+          type: string
+          pattern: ^[0-9a-f]{64}$
+    McpNativeHandoffSelection:
+      type: object
+      required:
+        - requestRef
+        - contextSha256
+        - clientId
+        - parBinding
+        - parJkt
+        - expiresAtEpochSecond
+      properties:
+        requestRef:
+          type: string
+          pattern: ^[0-9a-f]{64}$
+        contextSha256:
+          type: string
+          pattern: ^[0-9a-f]{64}$
+        clientId:
+          type: string
+          minLength: 1
+          maxLength: 255
+        parBinding:
+          type: string
+          enum:
+            - confidential_client
+            - dpop
+        parJkt:
+          oneOf:
+            - type: string
+              pattern: ^[A-Za-z0-9_-]{43}$
+            - type: 'null'
+        expiresAtEpochSecond:
+          type: integer
+          format: int64
+          minimum: 1
+    McpConnectIssuerBinding:
+      type: object
+      required: [partyId, clientId, parJkt]
+      properties:
+        partyId: { type: string, format: uuid }
+        clientId: { type: string, minLength: 1, maxLength: 255 }
+        parJkt: { type: string, pattern: '^[A-Za-z0-9_-]{43}$' }
+    McpConnectIssuerRegistration:
+      allOf:
+        - $ref: '#/components/schemas/McpConnectIssuerBinding'
+        - type: object
+          required: [requestRef, redirectHost, resource, scopes, expiresAtEpochSecond]
+          properties:
+            requestRef: { type: string, pattern: '^[0-9a-f]{64}$' }
+            redirectHost: { type: string }
+            resource: { type: string, format: uri }
+            scopes: { type: array, items: { type: string } }
+            expiresAtEpochSecond: { type: integer, format: int64 }
+    McpConnectIssuerChallenge:
+      allOf:
+        - $ref: '#/components/schemas/McpConnectIssuerBinding'
+        - type: object
+          required: [challengeId, approvalRequestId, contextSha256]
+          properties:
+            challengeId: { type: string, format: uuid }
+            approvalRequestId: { type: string }
+            contextSha256: { type: string, pattern: '^[0-9a-f]{64}$' }
+    McpConnectIssuerStage:
+      allOf:
+        - $ref: '#/components/schemas/McpConnectIssuerChallenge'
+        - type: object
+          required: [codeBindingRef]
+          properties:
+            codeBindingRef: { type: string, pattern: '^[0-9a-f]{64}$' }
+    McpConnectIssuerActivation:
+      allOf:
+        - $ref: '#/components/schemas/McpConnectIssuerStage'
+        - type: object
+          required: [refreshFamilyRef]
+          properties:
+            refreshFamilyRef: { type: string, pattern: '^[0-9a-f]{64}$' }
+    McpConnectIssuerCodeLookup:
+      allOf:
+        - $ref: '#/components/schemas/McpConnectIssuerBinding'
+        - type: object
+          required: [codeBindingRef]
+          properties:
+            codeBindingRef: { type: string, pattern: '^[0-9a-f]{64}$' }
+    McpConnectIssuerFamilyLookup:
+      allOf:
+        - $ref: '#/components/schemas/McpConnectIssuerBinding'
+        - type: object
+          required: [refreshFamilyRef]
+          properties:
+            refreshFamilyRef: { type: string, pattern: '^[0-9a-f]{64}$' }
+    McpConnectIssuerState:
+      type: object
+      required: [status, partyId, clientId, parJkt]
+      properties:
+        requestRef: { type: string, pattern: '^[0-9a-f]{64}$' }
+        partyId: { type: string, format: uuid }
+        clientId: { type: string, minLength: 1, maxLength: 255 }
+        parJkt: { type: string, pattern: '^[A-Za-z0-9_-]{43}$' }
+        redirectHost: { type: string }
+        resource: { type: string, format: uri }
+        scopes: { type: array, items: { type: string } }
+        expiresAtEpochSecond: { type: integer, format: int64 }
+        challengeId: { type: string, format: uuid }
+        approvalRequestId: { type: string }
+        contextSha256: { type: string, pattern: '^[0-9a-f]{64}$' }
+        codeBindingRef: { type: string, pattern: '^[0-9a-f]{64}$' }
+        refreshFamilyRef: { type: string, pattern: '^[0-9a-f]{64}$' }
+        connectionId: { type: string, format: uuid }
+        status: { type: string, enum: [PENDING_SELECTION, SELECTED, CHALLENGE_BOUND, APPROVED_AWAITING_FAMILY, ACTIVE] }
+        accounts: { type: array, items: { $ref: '#/components/schemas/McpConnectAccountSelection' } }
+    McpConnectIssuerBindingV2:
+      type: object
+      required: [partyId, clientId, parJkt]
+      properties:
+        partyId: { type: string, format: uuid }
+        clientId: { type: string, minLength: 1, maxLength: 255 }
+        parJkt:
+          type: [string, 'null']
+          pattern: '^[A-Za-z0-9_-]{43}$'
+          description: Verified PAR DPoP thumbprint, or null for a confidential hosted client.
+    McpConnectIssuerRegistrationV2:
+      allOf:
+        - $ref: '#/components/schemas/McpConnectIssuerBindingV2'
+        - type: object
+          required: [requestRef, redirectHost, resource, scopes, expiresAtEpochSecond]
+          properties:
+            requestRef: { type: string, pattern: '^[0-9a-f]{64}$' }
+            redirectHost: { type: string }
+            resource: { type: string, format: uri }
+            scopes: { type: array, items: { type: string } }
+            expiresAtEpochSecond: { type: integer, format: int64 }
+    McpConnectIssuerChallengeV2:
+      allOf:
+        - $ref: '#/components/schemas/McpConnectIssuerBindingV2'
+        - type: object
+          required: [challengeId, approvalRequestId, contextSha256]
+          properties:
+            challengeId: { type: string, format: uuid }
+            approvalRequestId: { type: string }
+            contextSha256: { type: string, pattern: '^[0-9a-f]{64}$' }
+    McpConnectIssuerStageV2:
+      allOf:
+        - $ref: '#/components/schemas/McpConnectIssuerChallengeV2'
+        - type: object
+          required: [codeBindingRef]
+          properties:
+            codeBindingRef: { type: string, pattern: '^[0-9a-f]{64}$' }
+    McpConnectIssuerActivationV2:
+      allOf:
+        - $ref: '#/components/schemas/McpConnectIssuerStageV2'
+        - type: object
+          required: [refreshFamilyRef]
+          properties:
+            refreshFamilyRef: { type: string, pattern: '^[0-9a-f]{64}$' }
+            lifecycle: { type: string, enum: [hosted_read_90d] }
+            hostedRefresh:
+              type: object
+              description: Required with the hosted lifecycle. The issuer retains the raw credential.
+              required: [subject, digest]
+              properties:
+                subject: { type: string, pattern: '^[A-Za-z0-9_:-]{1,255}$' }
+                digest: { type: string, pattern: '^[0-9a-f]{64}$' }
+    McpConnectIssuerCodeLookupV2:
+      allOf:
+        - $ref: '#/components/schemas/McpConnectIssuerBindingV2'
+        - type: object
+          required: [codeBindingRef]
+          properties:
+            codeBindingRef: { type: string, pattern: '^[0-9a-f]{64}$' }
+    McpConnectIssuerFamilyLookupV2:
+      allOf:
+        - $ref: '#/components/schemas/McpConnectIssuerBindingV2'
+        - type: object
+          required: [refreshFamilyRef]
+          properties:
+            refreshFamilyRef: { type: string, pattern: '^[0-9a-f]{64}$' }
+    McpConnectHostedRefreshRotationV2:
+      type: object
+      required: [partyId, clientId, parJkt, refreshFamilyRef, subject, currentDigest, nextDigest]
+      properties:
+        partyId: { type: string, format: uuid }
+        clientId: { type: string, enum: [mcp-bank-hosted-chatgpt, mcp-bank-hosted-claude] }
+        parJkt: { type: string, pattern: '^[A-Za-z0-9_-]{43}$' }
+        refreshFamilyRef: { type: string, pattern: '^[0-9a-f]{64}$' }
+        subject: { type: string, pattern: '^[A-Za-z0-9_:-]{1,255}$' }
+        currentDigest: { type: string, pattern: '^[0-9a-f]{64}$' }
+        nextDigest: { type: string, pattern: '^[0-9a-f]{64}$' }
+    McpConnectIssuerStateV2:
+      type: object
+      required: [status, partyId, clientId, parJkt]
+      properties:
+        requestRef: { type: string, pattern: '^[0-9a-f]{64}$' }
+        partyId: { type: string, format: uuid }
+        clientId: { type: string, minLength: 1, maxLength: 255 }
+        parJkt:
+          type: [string, 'null']
+          pattern: '^[A-Za-z0-9_-]{43}$'
+          description: Verified PAR DPoP thumbprint, or null for a confidential hosted client.
+        redirectHost: { type: string }
+        resource: { type: string, format: uri }
+        scopes: { type: array, items: { type: string } }
+        expiresAtEpochSecond: { type: integer, format: int64 }
+        challengeId: { type: string, format: uuid }
+        approvalRequestId: { type: string }
+        contextSha256: { type: string, pattern: '^[0-9a-f]{64}$' }
+        codeBindingRef: { type: string, pattern: '^[0-9a-f]{64}$' }
+        refreshFamilyRef: { type: string, pattern: '^[0-9a-f]{64}$' }
+        connectionId: { type: string, format: uuid }
+        status: { type: string, enum: [PENDING_SELECTION, SELECTED, CHALLENGE_BOUND, APPROVED_AWAITING_FAMILY, ACTIVE] }
+        accounts: { type: array, items: { $ref: '#/components/schemas/McpConnectAccountSelection' } }
+        grantLifetime:
+          type: object
+          description: Absolute lifetime of an active bank-hosted balance consent, in epoch seconds.
+          required: [lifecycle, activatedAtEpochSecond, expiresAtEpochSecond]
+          properties:
+            lifecycle: { type: string, enum: [hosted_read_90d] }
+            activatedAtEpochSecond: { type: integer, format: int64 }
+            expiresAtEpochSecond: { type: integer, format: int64 }
+    McpConnection:
+      type: object
+      required: [connectionId, partyId, clientId, resource, expiresAtEpochSecond, status, accounts]
+      properties:
+        connectionId: { type: string, format: uuid }
+        partyId: { type: string, format: uuid }
+        clientId: { type: string }
+        resource: { type: string, format: uri }
+        expiresAtEpochSecond: { type: integer, format: int64 }
+        status: { $ref: '#/components/schemas/McpConnectionStatus' }
+        accounts:
+          type: array
+          items: { $ref: '#/components/schemas/McpConnectAccountSelection' }
+    McpConnectionStatus:
+      type: string
+      enum: [ACTIVE, REVOKED, EXPIRED]
+    McpConnectAccountSelection:
+      type: object
+      required: [accountId, capabilities]
+      properties:
+        accountId: { type: string, format: uuid }
+        capabilities:
+          type: array
+          minItems: 1
+          uniqueItems: true
+          items: { type: string }
+    McpConnectReview:
+      type: object
+      required: [requestRef, partyId, clientId, redirectHost, resource, scopes, parJkt, expiresAtEpochSecond, status, accounts]
+      properties:
+        requestRef: { type: string, pattern: '^[0-9a-f]{64}$' }
+        partyId: { type: string, format: uuid }
+        clientId: { type: string }
+        redirectHost: { type: string }
+        resource: { type: string, format: uri }
+        scopes:
+          type: array
+          items: { type: string }
+        parJkt: { type: string }
+        expiresAtEpochSecond: { type: integer, format: int64 }
+        status: { type: string, enum: [PENDING_SELECTION, SELECTED, CHALLENGE_BOUND, ACTIVE] }
+        accounts:
+          type: array
+          items: { $ref: '#/components/schemas/McpConnectAccountSelection' }
+        challengeId: { type: [string, 'null'], format: uuid }
+        approvalRequestId: { type: [string, 'null'] }
+        contextSha256: { type: [string, 'null'] }
+    McpConnectReviewV2:
+      type: object
+      required: [requestRef, partyId, clientId, redirectHost, resource, scopes, expiresAtEpochSecond, status, accounts]
+      properties:
+        requestRef: { type: string, pattern: '^[0-9a-f]{64}$' }
+        partyId: { type: string, format: uuid }
+        clientId: { type: string }
+        redirectHost: { type: string }
+        resource: { type: string, format: uri }
+        scopes:
+          type: array
+          items: { type: string }
+        parJkt: { type: [string, 'null'], pattern: '^[A-Za-z0-9_-]{43}$' }
+        parBinding: { type: string, enum: [confidential_client] }
+        expiresAtEpochSecond: { type: integer, format: int64 }
+        status: { type: string, enum: [PENDING_SELECTION, SELECTED, CHALLENGE_BOUND, ACTIVE] }
+        accounts:
+          type: array
+          items: { $ref: '#/components/schemas/McpConnectAccountSelection' }
+        challengeId: { type: [string, 'null'], format: uuid }
+        approvalRequestId: { type: [string, 'null'] }
+        contextSha256: { type: [string, 'null'] }
     CreatePaymentProposalRequest:
       type: object
-      required: [partyId, mcpClientId, keyThumbprint, operationType, debtorAccountId, creditorIban, creditorName, amount, currency]
+      required: [partyId, mcpClientId, keyThumbprint, operationType, debtorAccountId, amount, currency]
+      oneOf:
+        - required: [destinationAccountId]
+          properties:
+            operationType: { const: OWN_ACCOUNT_TRANSFER }
+        - required: [creditorIban, creditorName]
+          properties:
+            operationType: { not: { const: OWN_ACCOUNT_TRANSFER } }
       properties:
         partyId: { type: string, format: uuid }
         mcpClientId: { type: string, maxLength: 255 }
         keyThumbprint: { type: string, maxLength: 43 }
-        operationType: { type: string, enum: [DOMESTIC_PAYMENT, SEPA_PAYMENT] }
+        connectionId:
+          type: string
+          format: uuid
+          description: Verified V2 MCP connection ID. Omit for a legacy unbound grant.
+        operationType: { type: string, enum: [DOMESTIC_PAYMENT, SEPA_PAYMENT, OWN_ACCOUNT_TRANSFER] }
         debtorAccountId: { type: string, format: uuid }
+        destinationAccountId: { type: string, format: uuid }
         creditorIban: { type: string, maxLength: 42 }
         creditorName: { type: string, maxLength: 70 }
         amount: { type: string, description: 'Positive decimal, at most two fractional digits' }
         currency: { type: string, enum: [CZK, EUR] }
         reference: { type: string, maxLength: 140 }
+    CreateHostedPaymentProposalRequest:
+      type: object
+      required: [partyId, mcpClientId, connectionId, operationType, debtorAccountId, amount, currency]
+      oneOf:
+        - required: [destinationAccountId]
+          properties:
+            operationType: { const: OWN_ACCOUNT_TRANSFER }
+        - required: [creditorIban, creditorName]
+          properties:
+            operationType: { not: { const: OWN_ACCOUNT_TRANSFER } }
+      properties:
+        partyId: { type: string, format: uuid }
+        mcpClientId: { type: string, maxLength: 255 }
+        connectionId:
+          type: string
+          format: uuid
+          description: Verified hosted V2 MCP connection ID.
+        operationType: { type: string, enum: [DOMESTIC_PAYMENT, SEPA_PAYMENT, OWN_ACCOUNT_TRANSFER] }
+        debtorAccountId: { type: string, format: uuid }
+        destinationAccountId: { type: string, format: uuid }
+        creditorIban: { type: string, maxLength: 42 }
+        creditorName: { type: string, maxLength: 70 }
+        amount: { type: string, description: 'Positive decimal, at most two fractional digits' }
+        currency: { type: string, enum: [CZK, EUR] }
+        reference: { type: string, maxLength: 140 }
+    HostedProposalStatus:
+      type: object
+      additionalProperties: false
+      required: [proposalId, status, expiresAt]
+      properties:
+        proposalId: { type: string, format: uuid }
+        status:
+          type: string
+          enum: [PENDING, APPROVED, REJECTED, EXPIRED, EXECUTED, EXECUTION_FAILED]
+        expiresAt: { type: string, format: date-time }
     McpProposalReceipt:
       type: object
       required: [proposalId, status, deduplicated, expiresAt, summary]
@@ -1374,6 +3021,34 @@ components:
         mcpClientId: { type: string }
         operationType: { type: string, enum: [DOMESTIC_PAYMENT, SEPA_PAYMENT] }
         debtorAccountId: { type: string, format: uuid }
+        creditorIban: { type: string }
+        creditorName: { type: string }
+        amount: { type: string }
+        currency: { type: string }
+        reference: { type: [string, 'null'] }
+        payloadSha256: { type: string }
+        approvalRequestId: { type: string, description: 'mcp-proposal:<id>; the SCA APPROVAL challenge must link it' }
+        createdAt: { type: string, format: date-time }
+        expiresAt: { type: string, format: date-time }
+        decidedAt: { type: [string, 'null'], format: date-time }
+        executedPaymentId: { type: [string, 'null'], format: uuid }
+    NativePaymentProposalView:
+      type: object
+      required: [id, status, mcpClientId, operationType, debtorAccountId, creditorIban, creditorName, amount, currency, payloadSha256, approvalRequestId, createdAt, expiresAt]
+      oneOf:
+        - required: [destinationAccountId]
+          properties:
+            operationType: { const: OWN_ACCOUNT_TRANSFER }
+        - required: [creditorIban, creditorName]
+          properties:
+            operationType: { not: { const: OWN_ACCOUNT_TRANSFER } }
+      properties:
+        id: { type: string, format: uuid }
+        status: { type: string, enum: [PENDING, APPROVED, REJECTED, EXPIRED, EXECUTED, EXECUTION_FAILED] }
+        mcpClientId: { type: string }
+        operationType: { type: string, enum: [DOMESTIC_PAYMENT, SEPA_PAYMENT, OWN_ACCOUNT_TRANSFER] }
+        debtorAccountId: { type: string, format: uuid }
+        destinationAccountId: { type: string, format: uuid }
         creditorIban: { type: string }
         creditorName: { type: string }
         amount: { type: string }
@@ -1715,7 +3390,17 @@ components:
       properties:
         id: { type: string, format: uuid }
         grantorPartyId: { type: string, format: uuid }
-        granteePartyId: { type: string, format: uuid }
+        granteePartyId:
+          type: string
+          format: uuid
+          description: For MCP_CLIENT this is a compatibility identifier derived from the registered client id.
+        granteeType:
+          type: string
+          enum: [PARTY, MCP_CLIENT]
+          description: Kind of recipient. Older responses omitted this field.
+        granteeClientId:
+          type: [string, "null"]
+          description: Registered OAuth client identifier for an MCP_CLIENT recipient.
         grantorName:
           type: string
           description: |
@@ -1784,6 +3469,15 @@ components:
           type: string
           pattern: '^[A-Za-z0-9_-]{43}$'
           description: RFC 7638 SHA-256 thumbprint of the DPoP key (the token's cnf.jkt)
+        connectionId: { type: string, format: uuid }
+        includeAccountTypes:
+          type: boolean
+          default: false
+          description: Request personal account types for accounts with ACCOUNT_VIEW_DETAILS.
+        includeAccountIdentifiers:
+          type: boolean
+          default: false
+          description: Request IBAN and BBAN only for verified personal accounts with ACCOUNT_VIEW_DETAILS.
     ResolveMcpClientGrantResponse:
       type: object
       required: [grants]
@@ -1803,6 +3497,15 @@ components:
           items: { type: string }
           description: Delegation capability names; an MCP_CLIENT grant holds only read capabilities and ACCOUNT_PROPOSE_PAYMENT
         validTo: { type: string, format: date-time, nullable: true }
+        accountType:
+          type: string
+          description: Optional personal account type, present only for verified accounts with ACCOUNT_VIEW_DETAILS.
+        iban:
+          type: string
+          description: Canonical IBAN, present only when identifiers are requested and verified.
+        bban:
+          type: string
+          description: Domestic account component of that same verified IBAN.
     DelegationCheckResponse:
       type: object
       properties:
@@ -2005,6 +3708,78 @@ components:
           minimum: 1
           maximum: 259200
           description: Defaults to 72 hours, which is also the maximum.
+        submissionCorrelation:
+          type: string
+          pattern: '^[0-9a-f]{64}$'
+          description: >-
+            Optional lowercase SHA-256 correlation computed by verified customer edge from the
+            original domestic submission and its authority scope. Carried outside the frozen payload.
+        submissionKeyDigest:
+          type: string
+          pattern: '^[0-9a-f]{64}$'
+          description: Original-key digest of a previously claimed HELD domestic mode. Requires submissionCorrelation.
+    DomesticSubmissionClaim:
+      type: object
+      required: [submissionKeyDigest, submissionCorrelation, initiatorPartyId, payload]
+      properties:
+        submissionKeyDigest:
+          type: string
+          pattern: '^[0-9a-f]{64}$'
+          description: Domain-separated SHA-256 digest of the original idempotency key alone.
+        submissionCorrelation:
+          type: string
+          pattern: '^[0-9a-f]{64}$'
+          description: Independently computed correlation bound to the original key and current debit authority.
+        initiatorPartyId: { type: string, format: uuid }
+        payload:
+          type: object
+          required: [rail, debtorAccountId, amount, currency, creditorIban, railRequest]
+          additionalProperties: true
+          properties:
+            rail: { type: string, enum: [DOMESTIC] }
+            debtorAccountId: { type: string, format: uuid }
+            amount: { type: string }
+            currency: { type: string }
+            creditorIban: { type: string }
+            railRequest:
+              type: object
+              required: [debtorAccountId, amount, currency]
+              additionalProperties: true
+              properties:
+                debtorAccountId: { type: string, format: uuid }
+                amount: { type: number }
+                currency: { type: string }
+        enforceApprovalPolicy:
+          type: boolean
+          default: true
+          description: >-
+            Uses the verified edge's business approval setting. False selects DIRECT for a new key and never
+            changes a held binding.
+    ApprovalSubmissionLookup:
+      type: object
+      required: [submissionCorrelation, initiatorPartyId]
+      properties:
+        submissionCorrelation: { type: string, pattern: '^[0-9a-f]{64}$' }
+        initiatorPartyId: { type: string, format: uuid }
+        submissionKeyDigest:
+          type: string
+          pattern: '^[0-9a-f]{64}$'
+          description: Required with debtorAccountId for mode-bound submissions.
+        debtorAccountId:
+          type: string
+          format: uuid
+          description: Required with submissionKeyDigest for mode-bound submissions.
+    ApprovalSubmissionState:
+      type: object
+      required: [approvalId, status]
+      properties:
+        approvalId: { type: string, format: uuid }
+        status: { $ref: '#/components/schemas/ApprovalStatus' }
+        releaseRef:
+          type: string
+          maxLength: 200
+          nullable: true
+          description: Persisted successful rail reference, when recorded after release claim.
     ApprovalRejectionRequest:
       type: object
       required: [partyId]
@@ -2017,6 +3792,10 @@ components:
       properties:
         claimToken: { type: string, format: uuid }
         payload: { type: object, additionalProperties: true }
+        originalSubmissionKeyDigest:
+          type: string
+          pattern: '^[0-9a-f]{64}$'
+          description: Original domestic submission digest, present only on a mode-bound claim.
     ReleaseResult:
       type: object
       required: [ok]

@@ -25,7 +25,7 @@ spec:
       annotations:
         # Rolls the pods when the OPA bundle changes — subPath mounts do NOT hot-reload.
         # Kept in sync by gen-interest-opa-bundle.sh (do not hand-edit).
-        openbank.tech/policy-checksum: "1c6d5f4bc9940460"
+        openbank.tech/policy-checksum: "abd57b5a09a213b1"
     spec:
       # ADR-0352: a dedicated ServiceAccount so OpenBao's kubernetes-auth role binds to THIS
       # workload, not to every pod running as `default` in the namespace.
@@ -36,6 +36,7 @@ spec:
         runAsGroup: 1001
         fsGroup: 1001
         seccompProfile: {type: RuntimeDefault}
+      terminationGracePeriodSeconds: 45
       containers:
         - name: interest-service
           image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-interest-service:sandbox-3b1311c5
@@ -82,6 +83,8 @@ spec:
                   key: ca.password
             - name: QUARKUS_OIDC_AUTH_SERVER_URL
               value: http://keycloak.iam.svc:8080/realms/openbank
+            - name: QUARKUS_OIDC_TOKEN_SIGNATURE_ALGORITHM
+              value: ES256
             # ADR-0352 phase 3: the product-IR shadow verifies revision signatures with OpenBao Transit
             # `verify`. Declared here so gen-network-policies.py derives the interest -> vault:8203 edge.
             # MODE=openbao verifies through interest's verify-only role (runbook 0027); the application

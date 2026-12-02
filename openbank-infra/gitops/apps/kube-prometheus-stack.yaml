@@ -117,6 +117,24 @@ spec:
               - source_matchers: ['alertname = SLOBelowVolumeFloor']
                 target_matchers: ['alertname = ErrorBudgetBurn']
                 equal: ['slo']
+              # Namespace fan-out (2026-12-01): one broken app produced 5-7 alerts in its
+              # namespace (fetch-broker: ArgoCD Degraded + OutOfSync, ExpectedWorkloadAbsent,
+              # ExternalSecretNotReady, KyvernoAdmissionDenied, then AlertFiringTooLong on each).
+              # The ArgoCD alerts carry the app's DESTINATION namespace as `namespace`, so they
+              # mute the symptoms there and the root cause is the one notification. Trade-off:
+              # a second, unrelated fault in a namespace whose app is already Degraded is muted
+              # too, which is why the source is only the ArgoCD health/sync alerts (for: 1h, so
+              # the symptoms still notify during the first hour).
+              # Targets are an EXACT symptom list (anchored alternation, no wildcard) of two
+              # warning-level symptoms; nothing else in the namespace is ever muted. No critical
+              # is a target: KyvernoAdmissionDenied deliberately stays out, because a standing
+              # Degraded app (fetch-broker sat ~9 days) would otherwise mute every real policy
+              # violation in its namespace. Proven with amtool against a running Alertmanager
+              # (PR #17784): targets inhibited in the same namespace, not in another one, and
+              # KyvernoAdmissionDenied / an unrelated critical in the same namespace not inhibited.
+              - source_matchers: ['alertname =~ "ArgoCDAppDegraded|ArgoCDAppOutOfSyncNotHealing"']
+                target_matchers: ['alertname =~ "ExpectedWorkloadAbsent|ExternalSecretNotReady"']
+                equal: ['namespace']
             route:
               receiver: 'null'
               group_by: ['alertname', 'service']
@@ -712,6 +730,7 @@ spec:
           # kube_node_labels only carries labels named here, and by default carries none.
           metricLabelsAllowlist:
             - nodes=[node.kubernetes.io/instance-type,karpenter.sh/capacity-type]
+            - jobs=[openbank.tech/mcp-journey]
           resources:
             requests:
               cpu: 20m

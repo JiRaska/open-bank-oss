@@ -1077,6 +1077,21 @@ spec:
     retention.ms: 2592000000
     cleanup.policy: delete
 ---
+# openbank-notification-service :: channel `mcp-payment-proposal-events-in`
+apiVersion: kafka.strimzi.io/v1
+kind: KafkaTopic
+metadata:
+  name: openbank.dlq.notification.mcp-payment-proposal-events-in
+  namespace: messaging
+  labels:
+    strimzi.io/cluster: openbank-cluster
+spec:
+  partitions: 1
+  replicas: 1
+  config:
+    retention.ms: 2592000000
+    cleanup.policy: delete
+---
 # openbank-transaction-service :: channel `account-booking-in`
 apiVersion: kafka.strimzi.io/v1
 kind: KafkaTopic

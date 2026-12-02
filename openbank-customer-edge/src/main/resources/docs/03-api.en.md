@@ -73,6 +73,8 @@ All paths are under `/customer/v1`. Scopes are the OAuth scopes declared in `ope
 | `GET /holdings/{holdingId}/valuations` | `wealth:read` | valuation history, newest first |
 | `DELETE /holdings/{holdingId}` | `wealth:write` | withdraw; 409 `HOLDING_LOCKED` while pledged |
 
+MCP payment draft notifications can include a `proposalId` in both lists and in detail requested with the origin `partyId`. This opens the draft in the app for review and signing.
+
 ### Unified notification inbox
 
 Omitting `partyId` merges the authenticated person and every company in the current mandate inventory. Each item carries its origin `partyId`; pass that value to the detail and mark-read routes when opening a company item. An explicit `partyId` filter must belong to the person or a current mandate. The response contains up to 100 items with `page: 0` and an opaque `nextCursor`; send it back as `cursor` to read older items. The cursor is bound to the authorized profile set, so a changed mandate inventory or filter requires starting again, and new arrivals do not shift an older page. An invalid or foreign cursor returns 400. A cursor page also returns 502 when the notification provider does not confirm keyset mode, so a rolling deployment cannot silently repeat the first page. `total` and `unreadCount` sum the party responses seen during this request, so concurrent writes do not form one atomic snapshot. A failed mandate inventory returns 503; an unauthorized filter returns 403; a failed or mismatched party feed returns 502 without partial items.
@@ -228,3 +230,52 @@ new payment from this result. This lookup consumes no SCA and sends no payment.
 ## Payment symbols (#16748)
 
 `variableSymbol` and `specificSymbol` must be 1-10 ASCII digits and `constantSymbol` 1-4 (libs-domain `CzechPaymentSymbol`; KS matches the domestic-payment column); a blank value counts as absent. Anything else is refused with 400 before the request goes further.
+
+## In-app approval of MCP payment proposals (ADR-0383 D6)
+
+A connected MCP client can only propose a payment; the customer decides in the app. The routes are `GET /mcp-proposals`, `GET /mcp-proposals/{id}`, `POST /mcp-proposals/{id}/reject` and `POST /mcp-proposals/{id}/approve`. They answer only to the customer's own app session (`azp` `openbank-app`, no `act`); anything else gets 403. Proposals are read from delegation-service by the token party, and a store outage is a 503, never "not found".
+
+`approve` takes `{ "payloadSha256" }` (64 hex characters) and the `X-SCA-Challenge-Id` header. Before any challenge is spent the edge recomputes the canonical SHA-256 from the stored instruction and refuses with 409 when the proposal is not `PENDING` (or `APPROVED` with no payment yet), is expired, is malformed, has an invalid stored hash, or the supplied hash differs. The debtor account must belong to the customer.
+
+The SCA challenge must be an approval challenge whose dynamic linking covers amount, currency and payee plus `approvalRequestId` (`mcp-proposal:<id>`) and `payloadSha256`; no SCA exemption applies. Order: challenge consumed, then the store's approve, then the payment is created as the customer's own domestic or SEPA payment built only from the stored instruction. The payment `Idempotency-Key` is `mcp-proposal-<id>`, so a retry after a failed payment (fresh SCA required) replays and never pays twice. A created payment is then recorded on the proposal as executed.
+
+Audit events: `CUSTOMER_MCP_PROPOSAL_APPROVED` once the store approved, `CUSTOMER_MCP_PROPOSAL_EXECUTION_UNRECORDED` when the payment exists but the store did not record the execution (the proposal still reads `APPROVED` until reconciled), and `CUSTOMER_MCP_PROPOSAL_REFUSED` for a refused approval.
+
+## MCP connection approval
+
+With the customer connect feature enabled, a personal first-party app session can read a
+pending connection review, select eligible owned accounts, list active connections, and
+revoke an owned connection. The review supplies the approved capability options and the
+selection is forwarded to Delegation over its internal authenticated route. Revocation
+uses the connection ID as the idempotency key across the Edge and Delegation boundary.
+
+The MCP connection request endpoints with the `-v2` suffix also return hosted approval requests. A hosted request without a DPoP key carries `parBinding: confidential_client`. The original request endpoints retain the DPoP response and selection behavior for existing app versions. Both variants enforce the authenticated customer's party ID.
+
+## Native passkey for MCP Connect V2
+
+The first-party app claims an opaque handoff at
+`POST /mcp/connect-requests-v2/native-handoff/claim`. After the account selection is fixed,
+`POST /mcp/connect-requests-v2/{requestRef}/native-passkey/begin` returns a short-lived
+WebAuthn challenge. Completing it at the matching `/native-passkey/complete` endpoint records
+the verified step in the bank authority and returns 204. The app still completes its separate
+SCA confirmation. Native Connect is disabled by default.
+
+When Native Connect is enabled, a customer's own native app session can list their
+connections at `GET /mcp/connections` and revoke one at `POST /mcp/connections/{connectionId}/revoke`.
+Edge derives the party from the authenticated app session. Delegation checks that the connection
+belongs to that party. A successful revocation returns 204, and a connection outside that party's
+scope returns 404. The same connection ID remains the idempotency key on retries.
+
+### Native review of assistant payment drafts
+
+The native OpenBank app can open an assistant payment proposal for the signed-in account owner. Customer Edge checks the native client audience and account ownership before admitting review. Czech domestic and SEPA instruction preparation is shared with the ordinary app payment flow. Approval and transaction-linked SCA use the existing app flow.
+
+### Assistant draft for an own-account transfer
+
+The native approval path checks both accounts against the signed-in customer and verifies the stored proposal hash. Its SCA challenge binds the destination IBAN, amount, currency and proposal hash. The hash binds both account IDs. Once the challenge is consumed, Customer Edge submits the usual transfer instruction using the proposal ID as its idempotency key.
+
+## Delegation acceptance for an organization
+
+The edge forwards the active profile as the grantee and the authenticated
+human as the accepting actor. For an organization, delegation-service verifies
+the human's sole mandate before consuming their acceptance challenge.

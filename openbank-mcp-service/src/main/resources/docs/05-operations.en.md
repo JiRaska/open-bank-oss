@@ -36,8 +36,11 @@ change or payment execution is part of this ownership correction.
 
 ## Tool-result sanitisation (ADR-0383 D7)
 
-Every tool result passes three steps in `McpToolRegistry.call`, in this order: `McpPiiMasker`
-(field-name and whole-value masking), `McpToolResultSanitiser` (D7), then `McpUntrustedData.wrap`.
+Staff tool results and customer balance and transaction reads pass through `McpPiiMasker`
+(field-name and whole-value masking), `McpToolResultSanitiser` (D7), and finally `McpUntrustedData.wrap`.
+For example, transaction categories use a single space between words, while numeric amounts retain
+their JSON type. Customer account discovery projects identifiers according to the account grant.
+Draft payment receipts keep the full instructions for reviewing and signing in OpenBank.
 The sanitiser walks every string value and every object key in the result. A key the sanitiser had
 to change is dropped when its cleaned form names another entry, so it can never shadow one. It does not use a list
 of free-text field names, so a field a new tool adds is covered without an edit here. For each
@@ -79,6 +82,50 @@ The red-team pack (`src/test/resources/redteam/`) measures these properties, and
 lists what is still open. Today that is one item: a natural-person name inside free text, which has
 no shape to match on.
 
+## Account handles for tool chaining (#16678)
+
+Staff tool results mask every IBAN to its last four characters (ADR-0383 D7), so a model cannot pass an
+IBAN from `list_accounts` back as `accountId`. Every result object with an `iban` therefore also
+carries `accountRef`: `acr_` followed by an unpadded base64url HMAC-SHA256 over the caller scope
+(`agentId`, `consentId`, session `sid`) and the IBAN. The ref is attached after the masker and
+sanitiser have run, so it needs no sanitiser exemption, and an upstream field named `accountRef`
+is sanitised like any other (a ref-shaped string can carry an IBAN after a `-`).
+
+A caller whose token has no `sid` gets no `accountRef` at all, and every ref it presents is refused.
+Without a session the scope would be one agent under one consent, shared by all its sessions, so
+the service fails closed rather than issue a weaker handle. Such a caller can still pass the full
+IBAN as `accountId`. Each withheld or refused handle increments
+`openbank_mcp_account_ref_unavailable_total{reason="no_session",op="issue"|"resolve"}`, so callers
+that lose chaining this way are visible. `issue` counts only results that carried an account.
+
+Which callers have a session id today: the staff OBO path sets it to the exchanged token's `jti`,
+which is bound to a live `agent_session` row (ADR-0224), so OBO callers always get refs. Neither realm
+template in this repo issues the `agent:` subject or the `consent_id` claim that the agent path
+requires, so no agent token from them reaches this path yet. Whoever issues those tokens must also
+emit `sid`, or those callers fall back to full IBANs and the counter above shows it. `get_balance`, `list_transactions` and
+`get_statement` take `accountRef` (preferred) or a full `accountId` IBAN, but not both.
+
+A ref is never decoded. The server reads the caller's own consent-scoped `list_accounts`, computes
+the ref of each IBAN for the caller's own scope and compares them in constant time. A ref from
+another agent, consent or session, or a tampered one, matches nothing and is refused with JSON-RPC
+`-32602` (`accountRef is not valid for this caller`) before the read port is called. Resolving a ref
+costs one extra `list_accounts` read.
+
+The key is `openbank.mcp.account-ref.secret` (env `OPENBANK_MCP_ACCOUNT_REF_SECRET`, from the
+`mcp-service-account-ref` ExternalSecret, `secretKeyRef` optional). Every replica must share it, and
+the value is never logged. A value that is set but shorter than 32 bytes refuses boot. When it is
+absent the service generates a per-process random key, logs one WARN and reports
+`openbank_mcp_account_ref_ephemeral_key` = 1. Refs then stop working across a restart or between
+pods, and a ref that does not resolve is refused, so the only cost is an extra `list_accounts`.
+
+Nobody seeds the key. An ESO `Password` generator (`mcp-service-account-ref-key`, 48 characters,
+`refreshPolicy: CreatedOnce`) draws it in-cluster, and it is declared under `generated:` in
+`.github/config-inventory.yaml`. After the first sync, restart the pods and confirm the gauge reads
+0; alert `McpAccountRefEphemeralKey` (warning) fires when a pod reports 1 for 15m. Rotation: delete Secret `platform/mcp-service-account-ref` (ESO regenerates it) and restart the
+pods; outstanding refs are then refused and a model re-reads `list_accounts`. Only the `%dev` and
+`%test` profiles carry a fixed non-secret value. Rotating the key invalidates every outstanding ref,
+and a model recovers by calling `list_accounts` again.
+
 ## Conformance and fuzz test layers
 
 The module carries two test layers for the MCP surface (issue #16617). Protocol
@@ -108,6 +155,28 @@ The only caller in the tree today is admin-ui's OBO route, which exchanges for `
 
 If the OIDC issuer cannot be reached, Quarkus OIDC fails a presented token with HTTP 500 rather than 401. That is fail-closed (nothing reaches the endpoint) and is left as is here.
 
+## Token signature algorithm (#17700)
+
+`QUARKUS_OIDC_TOKEN_SIGNATURE_ALGORITHM` pins the algorithm Quarkus accepts on the default tenant and on the `customers` tenant. Unset, a token verifies under any algorithm its `kid` key supports, so a realm that still publishes its RSA key keeps accepting RS256 after its default moves to ES256. GitOps sets `ES256` only after both realms sign with it.
+
+`customers-hosted` is pinned too, because it shares the customers issuer and has no path restriction, so leaving it unpinned would keep an RS256 route open. Bank-hosted clients still receive RS256 access tokens, so before hosted OAuth is enabled, move them to EC custody pins and drop their per-client RS256 pin.
+
+## Staff-root Authorization allowlist (#16590, #17099)
+
+On the staff root `/mcp`, an `Authorization` header is optional, but if it is present it must be exactly
+**one** header whose whole value is `Bearer <b64token>` (RFC 6750 §2.1). The scheme is case-insensitive,
+followed by a single space and `[A-Za-z0-9-._~+/]+=*`, with nothing else. Staff Keycloak JWTs fit this.
+
+| Request | Answer |
+|---|---|
+| No `Authorization` header, or one valid `Bearer <b64token>` | Normal handling (audience check, then dispatch) |
+| A value starting with the `DPoP` scheme (any case, any whitespace), or a valid Bearer issued by the customers realm | 401 `invalid_token`, pointing the client at `/customer/mcp` |
+| Anything else: comma lists, tabs, extra or non-ASCII spaces, other schemes such as `Basic`, an empty token | 400 `invalid_request` |
+| More than one `Authorization` header, an unreadable header, or no injected request | 400 `invalid_request` (fail closed) |
+
+The check runs before the audience check and the rate limiter. A 400 here means the client sent a malformed
+credential, not that the token was rejected.
+
 ## Throttling and request bounds (ADR-0383)
 
 `McpRateLimiter` runs BEFORE the policy decision, so a flood of calls that would be denied anyway costs no PDP round trip.
@@ -128,9 +197,9 @@ If the OIDC issuer cannot be reached, Quarkus OIDC fails a presented token with 
 - **Tier H (hosted):** a confidential client with a fixed HTTPS redirect and client authentication at the token and refresh endpoints. The default is `private_key_jwt`, whose key set is committed under `mcp-clients/` and pinned by its sha256 in the declaration. Keycloak receives it inline, so it never fetches keys. A client secret is allowed only under a recorded `secret_exception` of at most six months, and it fails CI after its `expires` date.
 - **Tier L (local):** a public client with loopback redirects (`http://127.0.0.1/…`, `http://[::1]/…`, any port; `localhost` is not accepted). Its tokens must be DPoP-bound.
 
-The declaration currently drives the customers-realm client config. `.github/scripts/gen-mcp-realm-clients.py` writes each client into `customers-realm-template.json`. Every client gets PAR, PKCE S256, exact redirects, no direct, implicit, device or token-exchange grant, `offline_access` as its only role, the `openbank-mcp-service` audience, and the cookie-free fresh-passkey browser flow. The `mcp-client-realm-parity` gate fails CI on any mismatch between the declaration and the realm.
+The declaration currently drives the customers-realm client config. `.github/scripts/gen-mcp-realm-clients.py` writes each client into `customers-realm-template.json`. Every client gets PAR, PKCE S256, exact redirects, no direct, implicit, device or token-exchange grant, `offline_access` as its only role, the `openbank-mcp-service` audience, and the cookie-free fresh-passkey browser flow by default. A reviewed Tier H registration can declare `browser_flow: native-passkey` to use the dedicated mobile handoff and withheld-code flow. The app verifies a passkey bound to the authorization request, and Keycloak withholds the code until separate SCA completes. The `mcp-client-realm-parity` gate verifies the client-specific binding and the required flow steps.
 
-While the customer channel is on, this service also reads the file at boot and admits by `azp` against it (see *Customer channel admission* below). Every declared client stays `enabled: false` in line with ADR-0383's exposure order.
+While the customer channel is on, this service also reads the file at boot and admits by `azp` against it (see *Customer channel admission* below). Every declared client stays `enabled: false` in line with ADR-0383's exposure order. The ChatGPT and Claude registrations select the native flow in the generated template. Activation in an existing sandbox realm requires a separate, targeted runtime reconciliation and a readback of the client bindings before enabling either registration.
 
 ## Customer channel admission (ADR-0385)
 
@@ -141,6 +210,87 @@ RFC 9728: `GET /.well-known/oauth-protected-resource` and its path-suffixed form
 `authorization_servers`, DPoP signing algorithms) built from the allowlist and the configured
 issuer only, never from request headers. While the channel is off both endpoints answer 404 —
 nothing advertises a channel that does not admit anyone.
+
+`McpEndpoint` receives the customer-branch collaborators through the CDI bean
+`CustomerChannelDeps`. The dependency bundle supplies grant lookup, read tools, auditing,
+metrics, throttling and client-address resolution. The endpoint creates the customer branch only
+when the channel supplies an admission policy. Direct endpoint tests leave the customer branch off without
+injected customer dependencies or an HTTP request. Client-address lookup remains deferred until a
+subject-less refusal needs an audit key.
+
+## Customer reads: grant lookup and token exchange (ADR-0383 D3/D4)
+
+- **Connection binding.** `mcp.customer.connection-binding.enabled`
+  (`MCP_CUSTOMER_CONNECTION_BINDING_ENABLED`, default false) requires a canonical UUID in the
+  verified customer token's `openbank_mcp_connection_id` claim. Admission refuses tokens without
+  that claim before spending a budget. With the switch off, a token carrying the connection claim
+  is refused to prevent fallback to the legacy grant scope. Grant resolution includes the
+  connection along with the party, client and key. The certificate-bound balance call passes it to the issuer and requires
+  the same claim in the returned token. Enable only with a realm issuing the claim and a
+  delegation-service enforcing connection scope. This switch is independent of the bound-balance
+  switch. With connection binding on, `list_accounts` uses only the resolved grants and
+  `get_balance` is available when certificate-bound balance is enabled. Transaction reads and
+  payment proposals stay unavailable for these connections until their downstream grant checks
+  enforce the same connection scope.
+
+With the customer channel on, an admitted customer sees only the read tools its active `MCP_CLIENT` grants allow: `list_accounts` (accounts shared with this client), `get_balance` (`ACCOUNT_READ_BALANCES`) and `list_transactions` (`ACCOUNT_READ_TRANSACTIONS`). There are no write tools on this channel.
+
+- **Grant lookup.** On every `tools/list` and `tools/call`, mcp-service asks delegation-service `POST /api/v1/delegations/mcp-client/resolve` for the grants of the triple (the token's `party_id`, its `azp`, its `cnf.jkt`), on its own `m2m` identity. Keep `mcp.customer.grant-cache-ttl` (`MCP_CUSTOMER_GRANT_CACHE_TTL`) at its default `PT0S` so the next call sees a committed revocation. A nonzero TTL (up to `PT30S`) is for isolated diagnostics and can delay revocation by that duration. A lookup failure refuses the call with `Authorization unavailable`.
+- **Token exchange.** Each read exchanges the customer's own token at the customers realm (RFC 8693) for a token with one audience (`openbank-balance-service` or `openbank-transaction-service`) and one read scope, living at most 60 s. The requester client is `mcp.customer.exchange.client-id` (default `openbank-mcp-service`); its secret is read only from `MCP_CUSTOMER_EXCHANGE_CLIENT_SECRET` (OpenBao `keycloak/mcp-service-customer-exchange`). With no secret set, every customer read is refused. The realm side (requester, audience clients, scopes) is derived from the allowlist's `exchange:` block by `gen-mcp-realm-clients.py` and held to it by the `mcp-client-realm-parity` gate.
+- **Audit.** Every customer call is audited under the customer's subject. An allowed read records `consent_id = delegation:<grantId>`. A downstream 401/403 invalidates any diagnostic cache entry.
+- **Not yet working end to end:** the downstream services accept only the staff realm today, so exchanged customer tokens are refused there until ADR-0383 P5 lands. Every failure on this path is a refusal.
+
+## Customer-channel Valkey (`mcp-valkey`)
+
+The customer MCP channel's shared DPoP replay store and D5.3 budgets live in `mcp-valkey`
+(namespace `platform`, `openbank-infra/gitops/components/mcp/valkey.yaml`). It is deliberately
+ephemeral, so:
+
+- **A restart, reschedule or OOM-kill empties it.** For up to 365 s afterwards a proof that was
+  already used can be accepted once more, and every customer budget restarts from zero. Do not roll
+  it during customer traffic; if it restarts unexpectedly, treat the next 365 s as a reduced-assurance
+  window and check `mcp-valkey` for OOM (`kubectl -n platform describe pod -l app.kubernetes.io/name=mcp-valkey`).
+- **Full store:** `--maxmemory 128mb` with `noeviction` makes writes fail rather than evict; the channel
+  then answers 503 `replay_store_unavailable`. Never change the policy to an evicting one — eviction
+  silently reopens replay.
+- **Secrets:** generated in-cluster, nothing to provision. Three ESO `Password` generators
+  (`refreshPolicy: CreatedOnce`, 48 letters/digits each) feed three Secrets: `mcp-customer-store-valkey`
+  (`valkey_password`), `mcp-customer-store-hmac` (`key_hmac_secret`) and `mcp-customer-store-metrics`
+  (`metrics_password`, the exporter's ACL user). No copy exists outside the
+  cluster. Until ESO creates them the Valkey pod waits in `CreateContainerConfigError` (by design: it
+  never starts unauthenticated) and mcp-service runs with the customer channel off; enabling the
+  channel without them refuses to boot.
+- **Auth:** the Valkey container reads its passwords from files mounted from the Secrets (tmpfs,
+  mode 0440), validates them (`[A-Za-z0-9]+`, non-empty), renders them into a tmpfs config file and
+  `exec`s `valkey-server`: they are in neither the process arguments, the container environment, nor
+  the node's disk. The exporter's least-privilege `metrics` password is an env var in its own
+  container (redis_exporter has no single-target password file).
+- **Rollout:** merging this restarts the live mcp-service pod once (its env gains the Valkey host,
+  password and HMAC refs; terminate-first, ~160 s unavailable). mcp-valkey is created fresh.
+- **Exporter:** the `redis_exporter` sidecar uses the `metrics` ACL user (own generated password in
+  `mcp-customer-store-metrics`, introspection commands only, no `CONFIG GET`), its `/scrape`
+  multi-target endpoint is disabled, and port 9121 admits only the Prometheus pods.
+- **Alerts:** `MCPValkeyMemoryNearMax` (> 80% of maxmemory for 5m, warning) and
+  `MCPValkeyMemoryFull` (> 95% for 2m, critical) from the redis_exporter sidecar.
+- **Rotation** (customer channel drained):
+  - Valkey password: delete Secret `platform/mcp-customer-store-valkey` (ESO regenerates it), then
+    restart `mcp-valkey` and every mcp-service pod. The Valkey restart empties the store: live replay
+    entries and budgets reset.
+  - Metrics password: delete Secret `platform/mcp-customer-store-metrics`, then restart `mcp-valkey`
+    (same store-emptying effect).
+  - Key HMAC secret: delete Secret `platform/mcp-customer-store-hmac`, then restart every mcp-service
+    pod. Keys hashed with the old secret are orphaned until they expire (at most a day).
+
+### McpCustomerReplayStoreDown
+
+Each MCP replica using shared Valkey checks that its admission client can write an expiring
+probe key every 30 seconds. The `openbank_mcp_customer_replay_store_up` gauge is 1 on
+acknowledgement and 0 on timeout or refusal. The first sample is unknown until a probe
+completes. Replicas using in-memory storage or with the customer channel disabled omit the gauge.
+
+A replica reporting 0 for two minutes triggers a critical alert even during idle periods.
+Check Valkey memory, connectivity and authentication from the affected replica. After repairs,
+confirm that the replica reports 1. The probe operates independently of pod readiness.
 
 ## The edge hop: mTLS identity, not IP (#16847)
 
@@ -196,10 +346,184 @@ from a peer header.
   pass the external Host through (or routed to `:8150`); every tokenless caller sharing one audit
   key means the SAN pin does not match the gateway certificate.
 
+## Customer payment proposals (ADR-0383 D6)
+
+The customer MCP channel offers `propose_payment` when an active account grant includes
+`ACCOUNT_PROPOSE_PAYMENT`. The request names the debtor account and supplies the creditor,
+amount, currency, and a stable `clientRequestId`. A verified customer token session is required.
+Retry the same instruction with the same request ID in the same session to reuse its deduplication key.
+
+A successful call returns a `PENDING` proposal ID. The customer reviews and authorizes the payment
+with transaction-bound SCA in the banking app. The MCP service can create a proposal and has no
+route to approve or execute it.
+
+On an active hosted connection with proposal permission, `get_payment_proposal_status` takes
+that same `proposalId` and returns the bank's proposal state and expiry. For a pending draft,
+the customer can open Payment proposals from assistants in OpenBank independently of push
+delivery. `EXECUTED` records execution on the proposal and does not attest settlement.
+
+A grant denial or inaccessible account yields a tool error without creating a proposal.
+For a store outage, investigate the delegation-service create route and its policy decision.
+Match the bounded `propose_payment` tool-call counter and customer channel tag with the MCP audit
+decision. Keep customer arguments and credentials out of diagnostic logs.
+
 ## Customer channel metrics and alerts (ADR-0384 slice 1)
 
-`McpMetricsAdapter` records the customer MCP channel's admission and tool-call outcomes
-(per allowlisted client, per tool, with the DPoP/replay-refusal reason where one applies)
-through the `McpMetricsPort`; the staff channel's counters are unchanged. The admin UI
-reads the same series through the delegations MCP-channel view. Alert thresholds for the
-channel live with the fleet alerting rules, not in this service.
+Requests, caller identity, discovery, tool calls and latency share the `channel`, `client` and
+`synthetic` labels. Admitted customer calls use the configured short client ID and the trusted
+request filter's synthetic classification. Before admission, the customer route records
+`client="unlisted"`. Staff requests carry `client="none"` and `synthetic="false"`; a resolved
+operator has `channel="operator"`. Staff protocol requests that need no caller resolution use
+`channel="agent"`. The aggregation uses the resolution already needed for the request.
+
+For customer `tools/list`, `openbank_mcp_tools_list_total` distinguishes a nonempty result
+(`ok`), a completed lookup with no permitted tools (`grant_denied`), and an unavailable
+grant lookup (`grant_unavailable`). Admission refusals appear as `anonymous_denied`,
+`throttled` or `admission_unavailable`. The client continues to receive its existing
+fail-closed response. The Admin UI reads MCP metrics through the delegations MCP-channel view.
+The fleet alerting rules define the thresholds.
+
+### Why a tool call failed: `openbank_mcp_tool_call_failures_total`
+
+The tool-call counter records `result="FAILURE"` without a reason, so a client's bad arguments
+and a downstream fault look the same there. Every failed `tools/call` (and a PDP outage,
+`decision=UNAVAILABLE`) also increments `openbank_mcp_tool_call_failures_total{tool,kind}`,
+where `kind` is a closed set: `invalid_params` (client error), `unavailable` (an advertised tool
+with nothing behind it yet) and `error` (a server-side fault, also the default for any unmapped
+reason, and what a PDP outage maps to). Customer read SLOs use the customer dispatcher's own decisions.
+Each read tool has separate series for real and synthetic traffic as classified by the trusted
+request filter. Availability measures completed `ALLOW` and `UNAVAILABLE` decisions, including
+an unavailable grant lookup. A policy denial does not consume that budget. The 30-day objectives
+are 99.9% availability and 95% of observed reads within the 1.073741824-second histogram bucket.
+Discover them under `openbank-mcp-customer-availability` and `openbank-mcp-customer-latency` in
+Pyrra. With no observations for a tool and traffic class, there is no measured result yet.
+The front-channel customer login alone does not authenticate a synthetic marker. Verify the
+fixture’s trusted provenance and the `synthetic="true"` observations before reporting canary results.
+
+### Certificate-bound customer balance delegation
+
+When `MCP_BOUND_BALANCE_ENABLED` is true, the customer balance tool submits the original verified
+DPoP proof and subject token to `MCP_BOUND_ISSUER_URL`. It checks that the returned token is for
+the requested account and grant, then calls the dedicated balance route at `MCP_BOUND_BALANCE_URL`.
+Both endpoints must use HTTPS and share the named client TLS configuration selected by
+`MCP_BOUND_TLS_CONFIGURATION`. The balance reader refuses a failed bound delegation.
+
+The resource issues a `DPoP-Nonce` challenge after validating a signed proof when its nonce is
+missing or expired. The client retries with a fresh proof signed with the same DPoP key. The
+resource and Keycloak must share the base64url-encoded `MCP_READ_NONCE_KEY`. The challenge binds
+the exact resource and proof key and expires after 60 seconds. Proof replay claims remain
+independent of the nonce.
+
+## Private customer MCP sandbox
+
+The synthetic sandbox uses a private HTTPS route with its own trust, a canonical customer
+issuer and a certificate-bound Balance hop. Smoke-test connection approval, a scoped
+balance read and revocation using the browser runner. Run the pending-proposal check
+separately with valid synthetic accounts and the settlement boundary in place.
+
+### Hosted customer credentials
+
+The customer MCP endpoint accepts bearer tokens for enabled Tier H clients with a signed connection claim. Local clients still need DPoP. Hosted balance reads require the bank read issuer and its dedicated mTLS identity. The issuer checks the original access token and obtains an account-scoped permit from Delegation before issuing a certificate-bound read token.
+
+`bankSigningKeys` in the `mcp-hosted-oauth-site` secret pins the customers realm keys by `kid`, as DER SubjectPublicKeyInfo. RSA (at least 2048 bits) and EC P-256 pins are both accepted, and each pin fixes its algorithm: RSA verifies RS256 only, EC verifies ES256 only. During a realm key rollover, carry both kids, then remove the old one (#17700).
+
+### ChatGPT hosted client registration
+
+The allowlist declares ChatGPT's exact published OAuth client ID and callback. The generated realm client pins the reviewed RS256 key set and uses private-key JWT authentication. The declaration stays disabled until sandbox deployment verifies the hosted authorization and refresh flow. Review key rotation against the vendor's published JWKS before updating the pin.
+
+The Claude sandbox registration is disabled by default and uses a confidential client exception authorized for 30 days. Start the sandbox with a dedicated secret from the bank secret store and supply it only to the authorized connector operator. Keep the callback fixed to the published Claude URL. Remove the sandbox registration and revoke its token families when the exception ends.
+
+### Hosted OAuth adapter
+
+The adapter serves `/customer/hosted-mcp` and publishes its own authorization-server metadata. It starts a bank
+PAR transaction for the registered client and returns through the existing native approval flow.
+The issued session exposes account listing and balance reads. The bank token remains in encrypted
+OpenBao-backed custody and the balance call uses the existing customer authorization boundary.
+The adapter independently verifies the RS256 access token against the approved public keys.
+Keycloak owns the online refresh credential and validates it at refresh. The adapter stores it
+opaque in encrypted custody and takes its expiration from the authenticated token response.
+
+Hosted OAuth starts disabled. To activate it in the shared sandbox, configure the customer channel,
+its shared replay store and the approved projected site file. The site file selects explicit public
+key pins and references the OpenBao CA, service account token, dedicated bank client TLS pair,
+bank TLS CA and any confidential client secret. Mount those references read-only through the
+site configuration. Register the bank-owned identities before enabling their corresponding hosted
+vendor. Verify the issuer and token endpoint in discovery before testing the connector.
+
+The site-managed Secret supplies the `vendors` selector and `site.json`. Deployments project
+the service account token to `/mnt/mcp-hosted-oauth-identity/token` and the adapter client key
+pair under `/mnt/mcp-hosted-oauth-client`. The JSON describes those absolute paths and the
+approved CA and public key files. The `vendors` selector accepts `disabled`, `chatgpt`, `claude`,
+or `chatgpt,claude`. Change the selector through GitOps and roll the pod to pick up the new
+configuration.
+
+Verify gateway access logs with a synthetic query marker before enabling real authorization.
+Application events report the vendor and a derived correlation value for the PAR and callback stages.
+Hosted MCP advertises tools only. Requests for unimplemented methods return JSON-RPC
+`Method not found` after grant admission. Out-of-scope tool calls return HTTP 403. The
+application records a fixed refusal category and omits request IDs, methods and arguments.
+Confirm both ChatGPT and Claude can display the bank approval, return to the original session,
+list the test account, read its known balance after token renewal, and lose access after revocation.
+To roll back, disable hosted OAuth and revoke the hosted test grants through the supported
+connection-management flow.
+
+For a private ChatGPT MCP registration, add an optional `chatgpt-scoped.json` file next to
+`site.json` in the projected Secret. It contains `clientId`, `callback`, `jwksBase64` and `jwksSha256`. Use the
+exact HTTPS client identifier and single callback from the approved client metadata document.
+Encode the exact reviewed JWKS bytes from the document as base64 and pin their SHA-256.
+Startup reads the projected file and verifies the digest. The generic ChatGPT registration retains its
+original client and key configuration.
+
+Before rolling back to an older release, remove the scoped site registration. The additive
+`scoped_client_id` database field remains in place. Tokens issued for the scoped client use a
+separate format that the older runtime refuses. Re-enable the same registration to preserve its
+unexpired sessions, or revoke the associated connections before changing the registration.
+
+
+### Balance-only account selection
+
+For a bound connection with balance permission, `list_accounts` returns the approved account IDs that
+`get_balance` accepts. A balance-only grant exposes only that ID and the available balance tool.
+The list neither reads account details nor requests a downstream token. The PDP authorizes the balance
+selector separately from account-detail listing. Each balance read still requires its own active grant.
+
+### Hosted proposal scope
+
+The hosted facade defaults to balance-only. The proposal feature can advertise
+`mcp:payment:propose` only when explicitly enabled and the bank-owned clients support the
+matching optional scope. Protected-resource discovery and the initial HTTP OAuth challenge advertise both
+scopes when proposals are enabled. The challenge advertises only the balance scope when proposals are
+disabled. A read-only
+token that attempts a proposal receives an insufficient-scope challenge. Enabling it requires the
+mobile consent journey and the internal proposal store controls. The outer authorization must explicitly request the new scope and
+the activated bank grant must already permit proposals on a selected account. Existing
+families retain balance permission only. Refresh never adds a scope. The facade never
+exposes approval or execution.
+
+Keycloak also requires the bank-owned ChatGPT client to opt in to the optional proposal scope.
+Existing realms receive that per-client change through Keycloak administration. Follow the
+Keycloak operations guide to retain the client's existing authentication and mobile consent controls.
+
+Draft creation uses a separate machine-only store route keyed by the exact active bank connection.
+Approval of the resulting proposal requires the customer signature in the bank app.
+
+When ChatGPT includes its connector selection field (`link_id`) in the hosted proposal call, the
+facade discards it before forwarding. The access token determines the bank connection and scope.
+The bank proposal contract continues to validate all business arguments.
+
+To draft a transfer between the customer's own accounts, pass the source and destination account IDs returned by account discovery. The proposal tool returns a pending draft. The customer reviews and signs it in OpenBank.
+
+Account discovery returns the bank's account type only for accounts the customer shared with account details permission. A balance-only share still returns the selector and its allowed balance tool. A verified IBAN and its BBAN are included only in account discovery under that same explicit consent.
+
+### Independent hosted balance consent
+
+The optional balance-only lifecycle records one 90-day deadline on activation after
+mobile SCA. It uses a separate bank-only refresh grant and does not depend on the
+ordinary customer session. Connect and refresh verify the same signed bank identity,
+connection, proof key and deadline. Revocation in OpenBank ends access immediately.
+
+Keep the MCP, Delegation and Keycloak switches off until compatible services and the
+mobile consent disclosure have been verified. Existing connections retain the lifetime
+they were issued with. A new mobile approval is needed to obtain the independent
+lifetime. For rollback, revoke independent grant families through the existing
+connection revocation path before restoring older service code.

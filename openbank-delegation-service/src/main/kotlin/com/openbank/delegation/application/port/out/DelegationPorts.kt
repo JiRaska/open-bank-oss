@@ -37,6 +37,12 @@ interface DelegationRepository {
         keyThumbprint: String,
     ): List<DelegationGrant>
 
+    suspend fun findActiveHostedMcpClientGrants(
+        grantorPartyId: UUID,
+        clientId: String,
+        connectionId: UUID,
+    ): List<DelegationGrant>
+
     fun findExpiredActive(threshold: OffsetDateTime): Uni<List<DelegationGrant>>
     fun markExpired(
         id: UUID,
@@ -130,6 +136,7 @@ data class GrantorAuthority(
     val verdict: GrantorAuthorityVerdict,
     val displayName: String? = null,
     val partyType: String? = null,
+    val soleMandateId: UUID? = null,
 )
 
 /** ADR-0232 D5 / ADR-0284: may this authenticated human create authority for this principal? */

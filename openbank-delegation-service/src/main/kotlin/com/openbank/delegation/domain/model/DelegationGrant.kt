@@ -9,6 +9,9 @@ import com.openbank.libs.domain.money.Money
 import java.time.OffsetDateTime
 import java.util.UUID
 
+/** The human and, for an organization, the verified sole mandate used at issuance. */
+data class GrantorSigningEvidence(val actorPartyId: UUID, val soleMandateId: UUID?)
+
 /**
  * ADR-0232 D1. LOAN is a deliberate omission in this first slice: no loan-scoped
  * capability ships yet, so a LOAN value would be an offerable resource type with
@@ -118,6 +121,7 @@ data class DelegationGrant(
      * client supplies. Null for PARTY grants, required for MCP_CLIENT grants.
      */
     val granteeKeyThumbprint: String? = null,
+    val mcpConnectionId: UUID? = null,
     /**
      * Counterparty labels SNAPSHOTTED at offer time from the eligibility lookup this service
      * already performs (issue #3604). Deliberately part of the authorisation record rather than a
@@ -156,6 +160,7 @@ data class DelegationGrant(
      */
     val lifecycleRevision: Long = 0,
     val grantScaSessionId: UUID? = null,
+    val grantorSigningEvidence: GrantorSigningEvidence? = null,
     val acceptScaSessionId: UUID? = null,
     val note: String? = null,
     val createdAt: OffsetDateTime,
@@ -166,6 +171,11 @@ data class DelegationGrant(
 ) {
     init {
         require(grantorPartyId != granteePartyId) { "grantor and grantee must differ" }
+        grantorSigningEvidence?.let {
+            require((it.actorPartyId == grantorPartyId) == (it.soleMandateId == null)) {
+                "an organization grantor must have a human actor and a verified sole mandate"
+            }
+        }
         require(capabilities.isNotEmpty()) { "DelegationGrant must have at least one capability" }
         val allowed = CAPABILITY_MATRIX.getValue(resourceType)
         require(capabilities.all { it in allowed }) {
@@ -190,6 +200,7 @@ data class DelegationGrant(
         }
         require(validTo == null || validTo.isAfter(validFrom)) { "validTo must be after validFrom" }
         require(lifecycleRevision >= 0) { "lifecycleRevision must not be negative" }
+        require(mcpConnectionId == null || granteeType == DelegationGranteeType.MCP_CLIENT)
         requireGranteeShape()
     }
 
@@ -214,13 +225,14 @@ data class DelegationGrant(
             }
             DelegationGranteeType.MCP_CLIENT -> {
                 val clientId = requireNotNull(granteeClientId) { "an MCP_CLIENT grant must record the client id (azp)" }
-                val jkt = requireNotNull(granteeKeyThumbprint) {
-                    "an MCP_CLIENT grant must record the DPoP key thumbprint (cnf.jkt)"
+                val jkt = granteeKeyThumbprint
+                require(jkt != null || mcpConnectionId != null) {
+                    "an MCP_CLIENT grant without a DPoP thumbprint must record its approved MCP connection"
                 }
                 require(clientId.isNotBlank() && clientId.length <= CLIENT_ID_MAX_LENGTH) {
                     "MCP client id must be non-blank and at most $CLIENT_ID_MAX_LENGTH characters"
                 }
-                require(JKT_PATTERN.matches(jkt)) {
+                require(jkt == null || JKT_PATTERN.matches(jkt)) {
                     "DPoP key thumbprint must be a base64url SHA-256 JWK thumbprint (43 characters)"
                 }
                 require(granteePartyId == mcpClientGranteeId(clientId)) {

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright (c) OpenBank contributors. Licensed under the Apache License, Version 2.0.
 
-import { render, screen } from '@testing-library/react'
+import { act, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   DayCloseParticipantsPanel,
@@ -21,8 +21,16 @@ const held = {
   ],
 }
 
-function renderPanel() {
-  return render(<LanguageProvider><DayCloseParticipantsPanel /></LanguageProvider>)
+async function renderPanel() {
+  // The panel schedules its initial fetch with setTimeout(0). Drive that timer
+  // inside act so the assertions do not race the test runner's wall clock.
+  vi.useFakeTimers()
+  try {
+    render(<LanguageProvider initialLanguage="en"><DayCloseParticipantsPanel /></LanguageProvider>)
+    await act(async () => { await vi.advanceTimersByTimeAsync(0) })
+  } finally {
+    vi.useRealTimers()
+  }
 }
 
 afterEach(() => vi.unstubAllGlobals())
@@ -30,9 +38,9 @@ afterEach(() => vi.unstubAllGlobals())
 describe('Day-close participants panel (ADR-0342)', () => {
   it('names the missing participant and the held day, and shows a refusal with its reason', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify(held), { status: 200 })))
-    renderPanel()
+    await renderPanel()
 
-    expect(await screen.findByText(/Missing: interest; Refused \(work was not posted\): billing/)).toBeInTheDocument()
+    expect(screen.getByText(/Missing: interest; Refused \(work was not posted\): billing/)).toBeInTheDocument()
     expect(screen.getByRole('status')).toHaveTextContent(/until the participant reports it ran or an operator explicitly waives it/)
     expect(screen.getByText('capitalization: 4 posting(s) refused')).toBeInTheDocument()
     expect(screen.getByText('Refused')).toBeInTheDocument()
@@ -44,8 +52,8 @@ describe('Day-close participants panel (ADR-0342)', () => {
       ...held.participants,
       { participant: 'treasury', status: 'WAIVED', reason: 'accepted outage INC-1', reportedBy: 'finance-operator', journalsPosted: 0, itemsProcessed: 0, late: false },
     ] }), { status: 200 })))
-    renderPanel()
-    expect(await screen.findByText(/blocking an incomplete close is not confirmed/)).toBeInTheDocument()
+    await renderPanel()
+    expect(screen.getByText(/blocking an incomplete close is not confirmed/)).toBeInTheDocument()
     expect(screen.queryByText(/the day stays in CUTOFF/)).not.toBeInTheDocument()
     expect(screen.getByText('finance-operator')).toBeInTheDocument()
     expect(screen.getByText('accepted outage INC-1')).toBeInTheDocument()
@@ -53,9 +61,9 @@ describe('Day-close participants panel (ADR-0342)', () => {
 
   it('degrades through the shared unavailable panel when ledger-service is not deployed', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ error: 'Unknown service' }), { status: 404 })))
-    renderPanel()
+    await renderPanel()
 
-    expect(await screen.findByText(/Ledger-service is not deployed/i)).toBeInTheDocument()
+    expect(screen.getByText(/Ledger-service is not deployed/i)).toBeInTheDocument()
     expect(screen.queryByText(/HTTP 404/)).not.toBeInTheDocument()
   })
 

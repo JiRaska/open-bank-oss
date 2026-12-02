@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.23.2](https://github.com/JiRaska/open-bank-oss/compare/sca-service-v0.23.1...sca-service-v0.23.2) (2026-11-28)
+
+
+### Bug Fixes
+
+* **sca:** send AI assistant connection approvals ([#17506](https://github.com/JiRaska/open-bank-oss/issues/17506)) ([40459a2](https://github.com/JiRaska/open-bank-oss/commit/40459a28d95b1784f8c28d4412a82bf0b614784b))
+
+## [0.23.1](https://github.com/JiRaska/open-bank-oss/compare/sca-service-v0.23.0...sca-service-v0.23.1) (2026-11-23)
+
+
+### Security
+
+* **sca:** Keycloak MCP extension - withheld code, 72 h passkey floor, no token exchange (ADR-0385 C, [#16667](https://github.com/JiRaska/open-bank-oss/issues/16667)) ([#16672](https://github.com/JiRaska/open-bank-oss/issues/16672)) ([699eaf9](https://github.com/JiRaska/open-bank-oss/commit/699eaf9e7e0b3d2b0604d964d35497ab774367aa))
+
 ## [0.23.0](https://github.com/JiRaska/open-bank-oss/compare/sca-service-v0.22.1...sca-service-v0.23.0) (2026-11-18)
 
 

@@ -104,7 +104,10 @@ class McpMetricsAdapterTest {
         )
         val scrape = prom.scrape().lines().filter { it.startsWith("openbank_mcp_tool_calls_total{") }
 
-        assertThat(scrape).hasSize(2)
+        // A first successful customer call also registers its zero-valued failure series.
+        assertThat(scrape).hasSize(3)
+        assertThat(scrape.count { it.endsWith(" 1.0") }).isEqualTo(2)
+        assertThat(scrape).anyMatch { it.contains("decision=\"UNAVAILABLE\"") && it.endsWith(" 0.0") }
         assertThat(scrape).anyMatch {
             it.contains("channel=\"agent\"") &&
                 it.contains("client=\"none\"") &&
@@ -114,6 +117,37 @@ class McpMetricsAdapterTest {
             it.contains("channel=\"customer\"") &&
                 it.contains("client=\"acme\"") &&
                 it.contains("synthetic=\"true\"")
+        }
+    }
+
+    @Test
+    fun `the published read latency bucket, call decisions and failure kinds exist in a real scrape`() {
+        val prom = PrometheusMeterRegistry(PrometheusConfig.DEFAULT)
+        val a = McpMetricsAdapter(prom, McpCustomerClientAllowlist(listOf("acme")))
+        val customer = McpMetricsPort.ChannelTags(McpMetricsPort.McpChannel.CUSTOMER, client = "acme")
+        a.toolCallCompleted(
+            "list_accounts",
+            McpCallAuditor.Decision.ALLOW,
+            AuditResult.FAILURE,
+            Duration.ofMillis(5),
+            customer,
+        )
+        a.toolCallFailed("list_accounts", McpMetricsPort.ToolFailureKind.ERROR, customer)
+        val scrape = prom.scrape().lines()
+
+        // Customer read objectives use the decision and the histogram. Failure-kind counters remain queryable.
+        val customerFalse = listOf("channel=\"customer\"", "synthetic=\"false\"")
+        assertThat(scrape).anyMatch { line ->
+            line.startsWith("openbank_mcp_tool_call_duration_seconds_bucket{") &&
+                (customerFalse + "le=\"1.073741824\"").all { line.contains(it) }
+        }
+        assertThat(scrape).anyMatch { line ->
+            line.startsWith("openbank_mcp_tool_call_failures_total{") &&
+                (customerFalse + "kind=\"error\"").all { line.contains(it) }
+        }
+        assertThat(scrape).anyMatch { line ->
+            line.startsWith("openbank_mcp_tool_calls_total{") &&
+                listOf("decision=\"ALLOW\"", "result=\"FAILURE\"").all { line.contains(it) }
         }
     }
 

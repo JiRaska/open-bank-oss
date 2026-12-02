@@ -28,7 +28,6 @@ import com.openbank.mcp.application.protocol.ServerInfo
 import com.openbank.mcp.application.protocol.ToolCallResult
 import com.openbank.mcp.application.protocol.ToolContent
 import com.openbank.mcp.application.protocol.ToolsListResult
-import com.openbank.mcp.infrastructure.customer.CustomerChannel
 import com.openbank.mcp.infrastructure.ratelimit.McpRateLimiter
 import io.vertx.core.http.HttpServerRequest
 import jakarta.inject.Inject
@@ -116,17 +115,9 @@ class McpEndpoint(
     @Inject
     lateinit var toolsCatalog: PolicyFilteredToolCatalog
 
-    /**
-     * Field-injected for the same reason as [metrics]. The customer MCP channel (ADR-0383/0385);
-     * off unless `mcp.customer.enabled`. Plain unit tests that construct this class leave it unset,
-     * which reads as "off".
-     */
+    /** Customer-channel wiring. Plain endpoint unit tests leave this unset. */
     @Inject
-    lateinit var customerChannel: CustomerChannel
-
-    /** Field-injected for the same reason as [metrics]: the subject-less audit key (#16847). */
-    @Inject
-    lateinit var clientAddress: ClientAddressResolver
+    lateinit var customerDeps: CustomerChannelDeps
 
     /** The current request (a request-scoped proxy) — `Authorization` scheme and `DPoP` proof. */
     @Inject
@@ -139,10 +130,11 @@ class McpEndpoint(
     private val audienceRefusal by lazy { McpAudienceRefusal(throttle, metrics) }
 
     private val customerBranch by lazy {
-        if (!::customerChannel.isInitialized || !::httpRequest.isInitialized) return@lazy null
-        customerChannel.admission?.let { admission ->
-            McpCustomerBranch(admission, auditor, metrics, rateLimiter) {
-                if (::clientAddress.isInitialized) clientAddress.key(httpRequest) else ClientAddressKey.UNKNOWN
+        if (!::customerDeps.isInitialized || !::httpRequest.isInitialized) return@lazy null
+        val channel = customerDeps.channel
+        channel.admission?.let { admission ->
+            McpCustomerBranch(admission, customerDeps, shared = channel.sharedThrottles) {
+                customerDeps.clientAddress.key(httpRequest)
             }
         }
     }
@@ -159,42 +151,75 @@ class McpEndpoint(
      * is not a customers-realm token is refused rather than handed to the staff path. On `/mcp` the
      * branch never runs; [CallerContextResolver] refuses a customers-realm token on the staff path.
      */
-    private fun preDispatch(customer: Boolean, method: String, id: JsonNode, params: JsonNode): Response? =
-        if (customer) {
-            customerBranch?.let { branch ->
-                branch.handle(
-                    callerResolver.token,
-                    httpRequest.getHeader(AUTHORIZATION_HEADER),
-                    httpRequest.headers().getAll(DPOP_HEADER).orEmpty(),
-                    method,
-                    id,
-                    params,
-                ) ?: branch.refuseNonCustomerToken()
-            } ?: Response.status(Response.Status.NOT_FOUND).build()
+    private fun preDispatch(
+        customer: Boolean,
+        id: JsonNode,
+        params: JsonNode,
+        observation: McpRequestObservation,
+    ): Response? = if (customer) {
+        val branch = customerBranch
+        if (branch == null) {
+            Response.status(Response.Status.NOT_FOUND).build()
         } else {
-            // #16590 defence in depth: a customer credential (customers-realm `iss`, or the DPoP scheme
-            // no staff caller uses) is refused on the staff root WHATEVER the channel state, before the
-            // audience check. The resolver would only ever treat it as anonymous; refusing it here means
-            // no staff dispatch path ever runs for it, and the client is told where it belongs.
-            audienceRefusal.takeIf { authorizationHeaders().size > 1 }?.respondAmbiguousCredential(method)
-                ?: audienceRefusal.takeIf { presentsCustomerCredential() }?.respondCustomerOnStaffRoot(
-                    method,
-                    params,
-                    if (customerBranch == null) {
-                        McpMetricsPort.CustomerRejectReason.CUSTOMER_CHANNEL_OFF
-                    } else {
-                        McpMetricsPort.CustomerRejectReason.CUSTOMER_ROOT_REQUIRED
-                    },
-                    callerResolver.token.getClaim<String?>("azp"),
-                ) ?: audienceRefusal.takeIf { callerResolver.presentsForeignAudience() }?.respond(method, params)
+            branch.handle(
+                callerResolver.token,
+                httpRequest.getHeader(AUTHORIZATION_HEADER),
+                httpRequest.headers().getAll(DPOP_HEADER).orEmpty(),
+                id,
+                params,
+                observation,
+            )
         }
+    } else {
+        staffPreDispatch(observation.method, params)
+    }
 
-    private fun authorizationHeaders(): List<String> =
-        if (::httpRequest.isInitialized) httpRequest.headers().getAll(AUTHORIZATION_HEADER).orEmpty() else emptyList()
+    /**
+     * #16590 defence in depth, as an ALLOWLIST (review of #17099). On the staff root an
+     * `Authorization` header, when present, must be exactly ONE header whose whole value is
+     * `Bearer <b64token>` (RFC 6750 §2.1: scheme case-insensitive, one SP, b64token, nothing else).
+     * Anything else is refused before the audience check: a DPoP-looking credential (or a
+     * customers-realm `iss` on a valid Bearer) gets the 401 that points at the customer root; every
+     * other shape (comma lists, tabs, double spaces, non-ASCII whitespace, other schemes, several
+     * headers, an unreadable header) is malformed, 400 `invalid_request`. FAIL CLOSED throughout.
+     */
+    private fun staffPreDispatch(method: String, params: JsonNode): Response? {
+        val authorization = authorizationHeaders() ?: return audienceRefusal.respondUnreadableCredential(method)
+        if (authorization.size > 1) return audienceRefusal.respondAmbiguousCredential(method)
+        val value = authorization.firstOrNull()
+        val customerCredential = callerResolver.presentsCustomerRealmToken() ||
+            (value != null && DPOP_LOOKING.containsMatchIn(value))
+        return when {
+            customerCredential -> audienceRefusal.respondCustomerOnStaffRoot(
+                method,
+                params,
+                if (customerBranch == null) {
+                    McpMetricsPort.CustomerRejectReason.CUSTOMER_CHANNEL_OFF
+                } else {
+                    McpMetricsPort.CustomerRejectReason.CUSTOMER_ROOT_REQUIRED
+                },
+            )
+            value != null && !STAFF_BEARER.matches(value) -> audienceRefusal.respondMalformedCredential(method)
+            callerResolver.presentsForeignAudience() -> audienceRefusal.respond(method, params)
+            else -> null
+        }
+    }
 
-    /** Customers-realm `iss`, or ANY `Authorization` header in the DPoP scheme (review of #17086). */
-    private fun presentsCustomerCredential(): Boolean = callerResolver.presentsCustomerRealmToken() ||
-        authorizationHeaders().any { it.trimStart().startsWith("$DPOP_HEADER ", ignoreCase = true) }
+    /**
+     * Every `Authorization` header value, or null — refused by the caller (fail closed) — when the
+     * request is absent or reading it THROWS. `httpRequest` is CDI-injected on every served request
+     * (`@Inject` below the class header); only a hand-built instance lacks it.
+     */
+    @Suppress("TooGenericExceptionCaught") // any failure to read the header must refuse, never admit
+    private fun authorizationHeaders(): List<String>? {
+        if (!::httpRequest.isInitialized) return null
+        return try {
+            httpRequest.headers().getAll(AUTHORIZATION_HEADER).orEmpty()
+        } catch (e: Exception) {
+            log.warnf("refusing: Authorization header unreadable (%s)", e.javaClass.simpleName)
+            null
+        }
+    }
 
     /** The staff root. Never runs the customer branch, whatever the request path says. */
     @POST
@@ -203,15 +228,24 @@ class McpEndpoint(
     /** The customer root's entry, called only by [CustomerMcpEndpoint]; never runs the staff audience path. */
     fun handleCustomer(body: JsonNode): Response = dispatch(body, customer = true)
 
-    @Suppress("ReturnCount")
     private fun dispatch(body: JsonNode, customer: Boolean): Response {
-        val id = body.path("id").let { if (it.isMissingNode) NullNode.instance else it }
+        val channel = if (customer) {
+            McpMetricsPort.ChannelTags(
+                McpMetricsPort.McpChannel.CUSTOMER,
+                synthetic = ::customerDeps.isInitialized && customerDeps.taint.tainted,
+            )
+        } else {
+            McpMetricsPort.ChannelTags.AGENT
+        }
         val method = body.path("method").asText("")
-        val params = body.path("params")
+        return McpRequestObservation(metrics, method, channel).use { dispatch(body, customer, it) }
+    }
 
-        // Bounded before it becomes a tag: `method` is a caller-supplied string on a public agent
-        // surface, so an unrecognised value must not mint a new metric series (cardinality contract).
-        metrics.requestHandled(if (method in KNOWN_METHODS) method else McpMetricsPort.UNKNOWN_METHOD)
+    @Suppress("ReturnCount")
+    private fun dispatch(body: JsonNode, customer: Boolean, observation: McpRequestObservation): Response {
+        val method = observation.method
+        val id = body.path("id").let { if (it.isMissingNode) NullNode.instance else it }
+        val params = body.path("params")
 
         // Fleet NUL rule (#5913, #16628): refused before the audience check and the customer branch, so
         // no tool, consent call or audit write ever sees the raw value. The id is echoed only if it
@@ -239,7 +273,10 @@ class McpEndpoint(
         // audience is not this server.
         // The fleet NUL guard above runs FIRST, for both paths: no branch, refusal or audit sees a
         // raw U+0000, and no response echoes one (review of #16721).
-        preDispatch(customer, method, id, params)?.let { return it }
+        preDispatch(customer, id, params, observation)?.let { response ->
+            observation.afterPreDispatch(response)
+            return response
+        }
 
         val result: Any = when (method) {
             "initialize" -> InitializeResult(
@@ -253,8 +290,8 @@ class McpEndpoint(
             )
             "notifications/initialized" -> return Response.noContent().build()
             "ping" -> mapOf("pong" to true)
-            "tools/list" -> return handleToolsList(id)
-            "tools/call" -> return handleToolCall(id, params)
+            "tools/list" -> return handleToolsList(id, observation)
+            "tools/call" -> return handleToolCall(id, params, observation)
             else -> return error(id, McpErrorCode.METHOD_NOT_FOUND, "Method not found: ${McpInputBounds.echo(method)}")
         }
         return Response.ok(McpResponse(id = id, result = result)).build()
@@ -268,15 +305,17 @@ class McpEndpoint(
      * caller (D2) — only set membership is filtered.
      */
     @Suppress("TooGenericExceptionCaught")
-    private fun handleToolsList(id: JsonNode): Response {
+    private fun handleToolsList(id: JsonNode, observation: McpRequestObservation): Response {
         val ctx = try {
             runBlocking { callerResolver.resolveOrNull() }
         } catch (ex: Exception) {
             log.warnf("caller context resolution failed for tools/list: %s — denying", ex.message)
             null
         }
+        observation.staffIdentity(ctx)
         // Throttle BEFORE any PDP call (ADR-0383 D5).
         throttle.toolsListRefusal(ctx, registry.tools.size)?.let {
+            observation.listed(McpMetricsPort.ToolsListOutcome.THROTTLED)
             return error(id, RATE_LIMITED, "Rate limit exceeded: $it")
         }
         if (ctx == null) {
@@ -291,22 +330,12 @@ class McpEndpoint(
                         reason = "caller authentication failed",
                     ),
                 )
-                metrics.toolsListCompleted(McpMetricsPort.ToolsListOutcome.ANONYMOUS_DENIED)
+                observation.listed(McpMetricsPort.ToolsListOutcome.ANONYMOUS_DENIED)
             }
             return Response.ok(McpResponse(id = id, result = ToolsListResult(emptyList()))).build()
         }
 
-        val filtered = runBlocking {
-            toolsCatalog.visibleTools(
-                principal = Principal(
-                    id = ctx.agentId,
-                    type = ctx.principalType,
-                    roles = ctx.roles,
-                    serviceAccount = ctx.serviceAccount,
-                ),
-                cacheKey = "${ctx.agentId}|${ctx.consentId}",
-            )
-        }
+        val filtered = visibleStaffTools(ctx)
         runBlocking {
             auditor.toolsListCompleted(
                 McpCallAuditor.ToolsList(
@@ -319,7 +348,7 @@ class McpEndpoint(
                     sessionId = ctx.sessionId,
                 ),
             )
-            metrics.toolsListCompleted(
+            observation.listed(
                 if (filtered.tools.isEmpty() && filtered.pdpErrors > 0) {
                     McpMetricsPort.ToolsListOutcome.PDP_UNAVAILABLE
                 } else {
@@ -330,8 +359,20 @@ class McpEndpoint(
         return Response.ok(McpResponse(id = id, result = ToolsListResult(filtered.tools))).build()
     }
 
+    private fun visibleStaffTools(ctx: ConsentContext) = runBlocking {
+        toolsCatalog.visibleTools(
+            principal = Principal(
+                id = ctx.agentId,
+                type = ctx.principalType,
+                roles = ctx.roles,
+                serviceAccount = ctx.serviceAccount,
+            ),
+            cacheKey = "${ctx.agentId}|${ctx.consentId}",
+        )
+    }
+
     @Suppress("ReturnCount")
-    private fun handleToolCall(id: JsonNode, params: JsonNode): Response {
+    private fun handleToolCall(id: JsonNode, params: JsonNode, observation: McpRequestObservation): Response {
         val startedAt = System.nanoTime()
         // Bounded for every reflection below — response text, audit record and log line (#16628).
         val toolName = McpInputBounds.echo(params.path("name").asText(""))
@@ -348,6 +389,7 @@ class McpEndpoint(
         // validated OAuth token. A malformed agent token (e.g. no consent_id) fails CLOSED — a
         // money-adjacent surface never degrades to an unscoped identity.
         val ctx = resolveCaller().getOrElse { return unauthenticated(id, toolName, argumentKeys, it) }
+        observation.staffIdentity(ctx)
 
         // Audit and meter together, at every terminal branch, so the aggregate can never disagree
         // with the per-call trail about what happened.
@@ -382,6 +424,15 @@ class McpEndpoint(
                 // ADR-0384 D1: the channel the resolver's admitting branch recorded, never a claim.
                 McpMetricsPort.ChannelTags(ctx.channel),
             )
+            // A PDP outage is DENIED + UNAVAILABLE: the platform failed to answer, so it is a server fault
+            // for an availability indicator even though no tool ran.
+            if (result == AuditResult.FAILURE || decision == McpCallAuditor.Decision.UNAVAILABLE) {
+                metrics.toolCallFailed(
+                    toolTag,
+                    McpMetricsPort.ToolFailureKind.of(reason, decision),
+                    McpMetricsPort.ChannelTags(ctx.channel),
+                )
+            }
         }
 
         // Throttle BEFORE any policy call or tool execution (ADR-0383 D5): a denied flood must not
@@ -533,11 +584,8 @@ class McpEndpoint(
     // CallerIdentitySource.RESOLUTION_FAILED. ANONYMOUS_FALLBACK can no longer fire; it stays in the
     // enum as the historical record of the #2206 blocker this cutover closes — the metric that used
     // to track it now reads zero by construction, not because fallback traffic happened to taper off.
-    private fun resolveContext(): ConsentContext {
-        val ctx = runBlocking { callerResolver.resolveOrNull() } ?: error("no agent token presented")
-        metrics.callerIdentityResolved(CallerIdentitySource.TOKEN)
-        return ctx
-    }
+    private fun resolveContext(): ConsentContext =
+        runBlocking { callerResolver.resolveOrNull() } ?: error("no agent token presented")
 
     private fun toolError(id: JsonNode, message: String): Response = Response.ok(
         McpResponse(id = id, result = ToolCallResult(listOf(ToolContent(text = message)), isError = true)),
@@ -556,12 +604,15 @@ class McpEndpoint(
         private const val DPOP_HEADER = "DPoP"
         private const val AUTHORIZATION_HEADER = "Authorization"
 
-        private const val NUL_REFUSED = "Invalid params: U+0000 is not permitted in any string"
+        /** RFC 6750 §2.1 `Bearer` credentials, whole value: one SP, b64token, nothing else. */
+        private val STAFF_BEARER = Regex("^[Bb][Ee][Aa][Rr][Ee][Rr] [A-Za-z0-9\\-._~+/]+=*$")
 
         /**
-         * The JSON-RPC methods this server implements. Used ONLY to bound the `method` metric tag —
-         * the dispatch itself is the `when` in [handle], which stays the single source of behaviour.
+         * A value that STARTS with the DPoP scheme under any whitespace (Unicode included): the
+         * customer refusal (401). Other non-allowlisted values — comma lists among them — are 400.
          */
-        private val KNOWN_METHODS = setOf("initialize", "notifications/initialized", "ping", "tools/list", "tools/call")
+        private val DPOP_LOOKING = Regex("^[\\s\\p{Z}]*DPoP([\\s\\p{Z},]|$)", RegexOption.IGNORE_CASE)
+
+        private const val NUL_REFUSED = "Invalid params: U+0000 is not permitted in any string"
     }
 }

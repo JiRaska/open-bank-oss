@@ -38,6 +38,7 @@ tests:
               team: platform
               name: litellm
               dest_namespace: ai-platform
+              namespace: ai-platform
               project: default
             exp_annotations:
               summary: "ArgoCD app litellm OutOfSync for over 30m despite auto-sync"

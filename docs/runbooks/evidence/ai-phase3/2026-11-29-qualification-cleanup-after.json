@@ -1,0 +1,45 @@
+{
+  "schema": "openbank.flaky-test-hunter.qualification-cleanup-after-action/v1",
+  "recorded_at": "2026-11-29T08:41:01Z",
+  "execution_status": "completed",
+  "live_cleanup_performed": true,
+  "executing_actor": "JiRaska",
+  "runbook": "docs/runbooks/0025-flaky-test-hunter-qualification-cleanup.md",
+  "pre_cleanup_snapshot": "docs/runbooks/evidence/ai-phase3/2026-11-29-qualification-cleanup-snapshot.json",
+  "plan_pull_request": {
+    "number": 17550,
+    "state": "MERGED",
+    "merge_commit": "8030cc7e0f0d9c8a92a0a2b4eef6480d20cf45f7",
+    "merged_at": "2026-11-29T08:38:16Z"
+  },
+  "archive": {
+    "annotated_tag": "qualification/flaky-test-hunter-final-2026-11-29",
+    "tag_object": "33e906a1bf7b01c2dfc18d4dd11fb4768ae50c3f",
+    "peeled_commit": "91e987ddd2453d7a918900c7a6a5cb0d44919af6",
+    "tagger_date": "2026-11-29T08:39:24Z"
+  },
+  "branch_absence_readback": {
+    "ref": "refs/heads/qualification/flaky-test-hunter",
+    "exact_match_count": 0
+  },
+  "ruleset_absence_readback": {
+    "id": 27308825,
+    "all_pages_match_count": 0
+  },
+  "qualification_pull_request_readback": {
+    "number": 17543,
+    "state": "MERGED",
+    "merge_commit": "91e987ddd2453d7a918900c7a6a5cb0d44919af6"
+  },
+  "production_readback": {
+    "kubectl_context": "openbank-sandbox",
+    "snapshot_ref": "main",
+    "writer_base_ref": "main"
+  },
+  "reconciliation": {
+    "ambiguous_delete_response": false,
+    "ruleset_recovery_performed": false,
+    "recovered_ruleset_id": null
+  },
+  "sanitization": "Operational identifiers and readback results only; tagger email, signatures, tokens, credential values, and personal profile data are excluded."
+}

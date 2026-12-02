@@ -6,12 +6,18 @@ package com.openbank.delegation.infrastructure.persistence.repository
 
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.delegation.application.port.out.DelegationOutboxRepository
+import com.openbank.delegation.application.port.out.PaymentProposalFunnel
+import com.openbank.delegation.application.port.out.PaymentProposalFunnel.Stage
 import com.openbank.delegation.application.port.out.PaymentProposalRepository
+import com.openbank.delegation.application.port.out.PaymentProposalStatusProjection
 import com.openbank.delegation.application.port.out.ProposalCreateOutcome
 import com.openbank.delegation.application.port.out.ProposalLimits
 import com.openbank.delegation.application.port.out.openDuplicateOf
 import com.openbank.delegation.domain.event.PaymentProposalEvents
+import com.openbank.delegation.domain.model.DelegationCapability
+import com.openbank.delegation.domain.model.DelegationStatus
 import com.openbank.delegation.domain.model.PaymentProposal
+import com.openbank.delegation.domain.model.PaymentProposalNotPermittedException
 import com.openbank.delegation.domain.model.PaymentProposalOperationType
 import com.openbank.delegation.domain.model.PaymentProposalStatus
 import com.openbank.delegation.infrastructure.persistence.entity.PaymentProposalEntity
@@ -34,24 +40,51 @@ import java.util.UUID
 class PaymentProposalRepositoryImpl(
     private val outboxRepository: DelegationOutboxRepository,
     private val objectMapper: ObjectMapper,
+    private val funnel: PaymentProposalFunnel,
 ) : PaymentProposalRepository {
 
     override suspend fun create(
         candidate: PaymentProposal,
         limits: ProposalLimits,
         now: OffsetDateTime,
-    ): ProposalCreateOutcome = Panache.withTransaction {
-        Panache.getSession().flatMap { session ->
-            // Serialise every create for ONE party, so the limits and the dedupe below are a
-            // decision about a stable set rather than a race between two concurrent tool calls.
-            session.createNativeQuery<Any>(PARTY_LOCK_SQL)
-                .setParameter("party", candidate.partyId.toString())
-                .singleResult
-                .flatMap { loadParty(session, candidate.partyId, PARTY_SCAN_LIMIT) }
-                .flatMap { existing -> expireStale(session, existing, now) }
-                .flatMap { current -> decideCreate(session, current, candidate, limits, now) }
+    ): ProposalCreateOutcome {
+        val expired = mutableListOf<PaymentProposal>()
+        val (outcome, classified) = Panache.withTransaction {
+            Panache.getSession().flatMap { session ->
+                // Serialise every create for ONE party, so the limits and the dedupe below are a
+                // decision about a stable set rather than a race between two concurrent tool calls.
+                session.createNativeQuery<Any>(PARTY_LOCK_SQL)
+                    .setParameter("party", candidate.partyId.toString())
+                    .singleResult
+                    .flatMap { lockGrantOrigin(session, candidate) }
+                    .flatMap { proposal ->
+                        loadParty(session, proposal.partyId, PARTY_SCAN_LIMIT)
+                            .flatMap { existing -> expireStale(session, existing, now, expired) }
+                            .flatMap { current -> decideCreate(session, current, proposal, limits, now) }
+                            .map { result -> result to proposal }
+                    }
+            }
+        }.awaitSuspending()
+        // Panache.withTransaction completes after commit. A failed insert or CAS leaves no success signal.
+        expired.forEach { funnel.record(Stage.EXPIRED, it) }
+        val stage = when (outcome) {
+            is ProposalCreateOutcome.Created -> Stage.CREATED
+            is ProposalCreateOutcome.Deduplicated -> Stage.DEDUPLICATED
+            is ProposalCreateOutcome.LimitReached -> Stage.REFUSED_LIMIT
         }
-    }.awaitSuspending()
+        funnel.record(stage, classified)
+        return outcome
+    }
+
+    /** The grant lock serializes proposal insertion with connection revocation. */
+    private fun lockGrantOrigin(session: Mutiny.Session, candidate: PaymentProposal): Uni<PaymentProposal> =
+        session.createNativeQuery<String>(LOCK_ACTIVE_GRANT_SQL)
+            .setParameter("id", candidate.grantId)
+            .resultList.map { rows ->
+                val origin = rows.singleOrNull()
+                    ?: throw PaymentProposalNotPermittedException("proposal grant is no longer active")
+                candidate.copy(synthetic = origin.toBooleanStrictOrNull())
+            }
 
     private fun decideCreate(
         session: Mutiny.Session,
@@ -88,6 +121,7 @@ class PaymentProposalRepositoryImpl(
         session: Mutiny.Session,
         existing: List<PaymentProposal>,
         now: OffsetDateTime,
+        expired: MutableList<PaymentProposal>,
     ): Uni<List<PaymentProposal>> {
         val stale = existing.filter {
             it.status == PaymentProposalStatus.PENDING && it.effectiveStatus(now) == PaymentProposalStatus.EXPIRED
@@ -97,6 +131,7 @@ class PaymentProposalRepositoryImpl(
             chain = chain.flatMap { write(session, proposal, proposal.expire(now), now).replaceWith(Unit) }
         }
         return chain.map {
+            expired.addAll(stale)
             existing.map { p -> if (p in stale) p.expire(now) else p }
         }
     }
@@ -107,6 +142,37 @@ class PaymentProposalRepositoryImpl(
                 .setParameter("id", id)
                 .resultList
                 .map { rows -> rows.firstOrNull()?.toDomain() }
+        }
+    }.awaitSuspending()
+
+    override suspend fun findHostedStatus(
+        id: UUID,
+        partyId: UUID,
+        clientId: String,
+        grantIds: Set<UUID>,
+    ): PaymentProposalStatusProjection? = Panache.withSession {
+        Panache.getSession().flatMap { session ->
+            session.createSelectionQuery(
+                """
+                select p.grantId, p.debtorAccountId, p.status, p.expiresAt
+                from PaymentProposalEntity p
+                where p.id = :id and p.partyId = :party and p.mcpClientId = :client and p.grantId in :grants
+                  and exists (
+                    select 1 from DelegationGrantEntity g
+                    where g.id = p.grantId and g.resourceId = p.debtorAccountId and g.status = :active
+                      and g.validFrom <= :now and (g.validTo is null or g.validTo > :now)
+                      and :capability member of g.capabilities
+                  )
+                """.trimIndent(),
+                PaymentProposalStatusProjection::class.java,
+            ).setParameter("id", id)
+                .setParameter("party", partyId)
+                .setParameter("client", clientId)
+                .setParameter("grants", grantIds)
+                .setParameter("active", DelegationStatus.ACTIVE)
+                .setParameter("now", OffsetDateTime.now())
+                .setParameter("capability", DelegationCapability.ACCOUNT_PROPOSE_PAYMENT)
+                .singleResultOrNull
         }
     }.awaitSuspending()
 
@@ -171,6 +237,7 @@ class PaymentProposalRepositoryImpl(
             eventType = event.eventType,
             payload = objectMapper.writeValueAsString(event),
             createdAt = event.occurredAt,
+            synthetic = row[COL_SYNTHETIC] == true,
         )
     }
 
@@ -225,6 +292,7 @@ class PaymentProposalRepositoryImpl(
             eventType = event.eventType,
             payload = objectMapper.writeValueAsString(event),
             createdAt = event.occurredAt,
+            synthetic = proposal.synthetic == true,
         )
     }
 
@@ -240,11 +308,25 @@ class PaymentProposalRepositoryImpl(
         const val COL_CURRENCY = 7
         const val COL_HASH = 8
         const val COL_EXPIRES = 9
+        const val COL_SYNTHETIC = 10
 
         /** Enough to cover the daily limit and every open proposal; a party can never exceed it. */
         const val PARTY_SCAN_LIMIT = 200
         const val PARTY_LOCK_SQL =
             "select 1 from (select pg_advisory_xact_lock(hashtextextended('payment-proposal:' || :party, 0))) l"
+        const val LOCK_ACTIVE_GRANT_SQL = """
+            select coalesce((
+                select cast(s.synthetic as text)
+                from mcp_connect_requests c
+                join mcp_connect_selected_accounts s on s.request_ref = c.request_ref and s.account_id = g.resource_id
+                where c.connection_id = g.mcp_connection_id and c.party_id = g.grantor_party_id
+                  and c.client_id = g.grantee_client_id and s.grant_id = g.id
+            ), 'unknown')
+            from delegation_grants g
+            where g.id = :id and g.status = 'ACTIVE' and g.valid_from <= statement_timestamp()
+              and (g.valid_to is null or g.valid_to > statement_timestamp())
+            for share of g
+        """
         const val FIND_BY_ID_SQL = "select * from delegation_payment_proposals where id = :id"
         const val LOCK_BY_ID_SQL = "$FIND_BY_ID_SQL for update"
         const val REJECT_BY_GRANT_SQL = """
@@ -252,7 +334,7 @@ class PaymentProposalRepositoryImpl(
                set status = 'REJECTED', revision = revision + 1, decided_at = :now
              where grant_id = :grant and status = 'PENDING'
          returning id, party_id, grant_id, mcp_client_id, revision, operation_type, amount, currency,
-                   payload_sha256, expires_at
+                   payload_sha256, expires_at, synthetic
         """
         const val FIND_BY_PARTY_SQL =
             "select * from delegation_payment_proposals where party_id = :party order by created_at desc, id"

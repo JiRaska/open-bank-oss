@@ -27,7 +27,7 @@ spec:
         app.kubernetes.io/part-of: flaky-test-hunter
       annotations:
         # Generated with the bundle: subPath mounts require a pod rollout on policy changes.
-        openbank.tech/policy-checksum: "0b85858b84311448"
+        openbank.tech/policy-checksum: "8a8a6257dbe7a39b"
     spec:
       automountServiceAccountToken: false
       securityContext:
@@ -41,13 +41,11 @@ spec:
         # Reuse the attested fleet CI image for a credential-free, sparse public checkout.
         # Test sources are data: this container never builds or executes repository code.
         - name: bounded-test-sources
-          # The snapshot ref MUST equal the container's FLAKY_TEST_HUNTER_WRITER_BASE_REF below:
-          # `main` in production; `qualification/flaky-test-hunter` only for an ADR-0031 D9
-          # qualification run (then reverted). Only those two refs exist in WriterBaseRef.
+          # ADR-0390: production snapshot and writer permanently target main. Any other
+          # target requires a new ADR and an atomic writer/charter/OPA/gate change.
           env:
-            # ADR-0031 D9 phase-3 qualification run (#16130). Revert both refs to main after it.
             - name: SNAPSHOT_REF
-              value: qualification/flaky-test-hunter
+              value: main
           image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-ci-runner@sha256:9f227805610d42bb0f3ace66248c7aba271c78fe6f0e8c5e26fc5d9ca53a32f9
           command: [/bin/bash, -ec]
           args:
@@ -73,11 +71,12 @@ spec:
           volumeMounts:
             - name: test-sources
               mountPath: /source
+      terminationGracePeriodSeconds: 45
       containers:
         - name: flaky-test-hunter
           # Pending first CI build (ADR-0168 initial PR) — build-push-service.sh publishes the
           # real sandbox-<sha> tag on merge; ArgoCD will not sync a healthy pod until then.
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-flaky-test-hunter:sandbox-57488924@sha256:ff7ca697b116a1b96ac4d02bf97c6ffe921163f9c4adf7525f71cd53f769ba21
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-flaky-test-hunter:sandbox-724cb1a8@sha256:a92dec1a96c260ea49b7176d5376d0f510ef8da1ada7943faeb25340ac02bbf3
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
@@ -87,6 +86,8 @@ spec:
           env:
             - name: QUARKUS_OIDC_AUTH_SERVER_URL
               value: http://keycloak.iam.svc:8080/realms/openbank
+            - name: QUARKUS_OIDC_TOKEN_SIGNATURE_ALGORITHM
+              value: ES256
             # Postgres (CNPG flakytest-db) — findings + their HITL lifecycle survive pod restarts.
             # Reactive URL for the app (Panache); JDBC URL for Flyway migrations.
             - name: QUARKUS_DATASOURCE_REACTIVE_URL
@@ -101,6 +102,32 @@ spec:
               value: temporal-frontend.temporal.svc:7233
             - name: TEMPORAL_ENABLED
               value: "true"
+            # Durable AI audit outbox -> the existing strict agent-audit consumer. The local
+            # outbox remains durable when this transport is disabled for rollback.
+            - name: FLAKY_TEST_HUNTER_AUDIT_KAFKA_ENABLED
+              value: "true"
+            - name: KAFKA_BOOTSTRAP_SERVERS
+              value: openbank-cluster-kafka-bootstrap.messaging.svc:9093
+            - name: KAFKA_SECURITY_PROTOCOL
+              value: SSL
+            - name: KAFKA_SSL_KEYSTORE_LOCATION
+              value: /mnt/kafka-keystore/user.p12
+            - name: KAFKA_SSL_KEYSTORE_TYPE
+              value: PKCS12
+            - name: KAFKA_SSL_KEYSTORE_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: flaky-test-hunter-kafka-keystore
+                  key: user.password
+            - name: KAFKA_SSL_TRUSTSTORE_LOCATION
+              value: /mnt/kafka-truststore/ca.p12
+            - name: KAFKA_SSL_TRUSTSTORE_TYPE
+              value: PKCS12
+            - name: KAFKA_SSL_TRUSTSTORE_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: kafka-cluster-ca-truststore
+                  key: ca.password
             # Fleet evidence still comes from Admin UI snapshots. The operator-triggered source
             # pilot scans only this module's read-only test snapshot; no fleet sweep cron is armed.
             - name: FLAKY_TEST_HUNTER_REPO_ROOT
@@ -113,9 +140,9 @@ spec:
             # and the OPA sidecar to ALLOW. A false value stops the writer for rollback.
             - name: FLAKY_TEST_HUNTER_POLICY_GATE_ENABLED
               value: "true"
-            # Qualification run (#16130): must equal SNAPSHOT_REF. Revert to main after it.
+            # The singleton WriterBaseRef maps this and SNAPSHOT_REF to main.
             - name: FLAKY_TEST_HUNTER_WRITER_BASE_REF
-              value: qualification
+              value: main
             # Optional fine-grained token: until OpenBao is seeded, the phase-3 writer fails closed
             # and no pull request is opened. It is deliberately separate from every other agent's
             # credential, so revoking this one stops only this bounded development capability.
@@ -151,6 +178,12 @@ spec:
           volumeMounts:
             - name: test-sources
               mountPath: /source
+              readOnly: true
+            - name: kafka-keystore
+              mountPath: /mnt/kafka-keystore
+              readOnly: true
+            - name: kafka-truststore
+              mountPath: /mnt/kafka-truststore
               readOnly: true
           readinessProbe:
             httpGet:
@@ -233,6 +266,12 @@ spec:
         - name: opa-bundle
           configMap:
             name: flaky-test-hunter-opa-bundle
+        - name: kafka-keystore
+          secret:
+            secretName: flaky-test-hunter-kafka-keystore
+        - name: kafka-truststore
+          secret:
+            secretName: kafka-cluster-ca-truststore
 ---
 apiVersion: v1
 kind: Service

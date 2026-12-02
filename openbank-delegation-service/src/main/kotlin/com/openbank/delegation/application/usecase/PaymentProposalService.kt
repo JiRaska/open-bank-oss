@@ -4,19 +4,25 @@
 
 package com.openbank.delegation.application.usecase
 
+import com.openbank.delegation.application.port.`in`.ResolveMcpClientGrantUseCase
 import com.openbank.delegation.application.port.out.DelegationRepository
+import com.openbank.delegation.application.port.out.OwnershipVerdict
+import com.openbank.delegation.application.port.out.PaymentProposalFunnel
+import com.openbank.delegation.application.port.out.PaymentProposalFunnel.Stage
 import com.openbank.delegation.application.port.out.PaymentProposalRepository
 import com.openbank.delegation.application.port.out.ProposalCreateOutcome
 import com.openbank.delegation.application.port.out.ProposalLimits
+import com.openbank.delegation.application.port.out.ResourceOwnershipClient
 import com.openbank.delegation.domain.model.DelegationCapability
 import com.openbank.delegation.domain.model.DelegationGrant
 import com.openbank.delegation.domain.model.DelegationGranteeType
 import com.openbank.delegation.domain.model.DelegationResourceType
+import com.openbank.delegation.domain.model.OwnAccountTransferProposalPayload
 import com.openbank.delegation.domain.model.PaymentProposal
+import com.openbank.delegation.domain.model.PaymentProposalInstruction
 import com.openbank.delegation.domain.model.PaymentProposalLimitException
 import com.openbank.delegation.domain.model.PaymentProposalNotFoundException
 import com.openbank.delegation.domain.model.PaymentProposalNotPermittedException
-import com.openbank.delegation.domain.model.PaymentProposalPayload
 import com.openbank.delegation.domain.model.PaymentProposalStateException
 import com.openbank.delegation.domain.model.PaymentProposalStatus
 import com.openbank.libs.domain.identifiers.Ids
@@ -36,9 +42,10 @@ data class CreatePaymentProposalCommand(
      * passes this in the body (threat model, "Spoofing a grant"). Never from the model.
      */
     val mcpClientId: String,
-    /** The DPoP key thumbprint (`cnf.jkt`) of that token; trusted from mcp-service likewise. */
-    val keyThumbprint: String,
-    val payload: PaymentProposalPayload,
+    /** The verified DPoP thumbprint, or null for the separately authenticated hosted create route. */
+    val keyThumbprint: String?,
+    val payload: PaymentProposalInstruction,
+    val connectionId: UUID? = null,
 )
 
 data class CreatedPaymentProposal(val proposal: PaymentProposal, val deduplicated: Boolean)
@@ -60,6 +67,9 @@ data class CreatedPaymentProposal(val proposal: PaymentProposal, val deduplicate
 class PaymentProposalService(
     private val proposals: PaymentProposalRepository,
     private val grants: DelegationRepository,
+    private val mcpGrants: ResolveMcpClientGrantUseCase,
+    private val ownership: ResourceOwnershipClient,
+    private val funnel: PaymentProposalFunnel,
     private val clock: Clock,
     private val ttl: Duration,
     private val limits: ProposalLimits,
@@ -68,6 +78,9 @@ class PaymentProposalService(
     constructor(
         proposals: PaymentProposalRepository,
         grants: DelegationRepository,
+        mcpGrants: ResolveMcpClientGrantUseCase,
+        ownership: ResourceOwnershipClient,
+        funnel: PaymentProposalFunnel,
         @ConfigProperty(name = "openbank.delegation.payment-proposals.ttl", defaultValue = "PT24H") ttl: Duration,
         @ConfigProperty(name = "openbank.delegation.payment-proposals.max-open-per-party", defaultValue = "10")
         maxOpen: Int,
@@ -76,7 +89,16 @@ class PaymentProposalService(
             defaultValue = "20",
         )
         maxPerDay: Int,
-    ) : this(proposals, grants, Clock.systemUTC(), ttl, ProposalLimits(maxOpen, maxPerDay))
+    ) : this(
+        proposals,
+        grants,
+        mcpGrants,
+        ownership,
+        funnel,
+        Clock.systemUTC(),
+        ttl,
+        ProposalLimits(maxOpen, maxPerDay),
+    )
 
     init {
         require(!ttl.isNegative && !ttl.isZero && ttl <= MAX_TTL) { "proposal ttl must be within (0, $MAX_TTL]" }
@@ -145,13 +167,13 @@ class PaymentProposalService(
             }
             return current.confirmRetry(payloadSha256, now)
         }
-        return mutate(id) { it.approve(payloadSha256, now) }
+        return mutate(id) { it.approve(payloadSha256, now) }.also { funnel.record(Stage.APPROVED, it) }
     }
 
     suspend fun reject(id: UUID, partyId: UUID): PaymentProposal {
         get(id, partyId)
         val now = OffsetDateTime.now(clock)
-        return mutate(id) { it.reject(now) }
+        return mutate(id) { it.reject(now) }.also { funnel.record(Stage.REJECTED, it) }
     }
 
     suspend fun recordExecution(id: UUID, partyId: UUID, payloadSha256: String, paymentId: UUID?): PaymentProposal {
@@ -169,29 +191,64 @@ class PaymentProposalService(
     private suspend fun mutate(id: UUID, transition: (PaymentProposal) -> PaymentProposal): PaymentProposal =
         proposals.transition(id, transition) ?: throw PaymentProposalNotFoundException()
 
-    /**
-     * ADR-0383 D3/D6: the grant is FOUND, never named — no grant id is accepted from anyone. The
-     * triple (party, azp, cnf.jkt) is supplied by mcp-service, which read it from the customer
-     * token it verified; this service TRUSTS mcp-service for it and does not re-verify it (it sees
-     * only mcp-service's own service-account token). A compromised mcp-service could therefore
-     * name any party that holds an active MCP_CLIENT grant — and still only create a proposal that
-     * party must approve with SCA. Binding create to the exchanged customer token is a follow-up.
-     */
-    private suspend fun proposeGrantFor(command: CreatePaymentProposalCommand, now: OffsetDateTime): DelegationGrant =
-        grants.findByGrantorId(command.partyId).firstOrNull { grant ->
-            grant.granteeType == DelegationGranteeType.MCP_CLIENT &&
-                grant.granteeClientId == command.mcpClientId &&
-                grant.granteeKeyThumbprint == command.keyThumbprint &&
-                grant.isActiveOn(now) &&
-                grant.hasCapability(DelegationCapability.ACCOUNT_PROPOSE_PAYMENT) &&
-                grant.resourceType == DelegationResourceType.ACCOUNT &&
-                grant.resourceId == command.payload.debtorAccountId
-        } ?: throw PaymentProposalNotPermittedException(
-            "no active MCP_CLIENT grant permits proposing a payment from this account",
-        )
+    /** A cached V2 receipt still requires live consent for this exact connection and account. */
+    suspend fun requireLiveCreateGrant(command: CreatePaymentProposalCommand) {
+        proposeGrantFor(command, OffsetDateTime.now(clock))
+    }
+
+    private suspend fun proposeGrantFor(command: CreatePaymentProposalCommand, now: OffsetDateTime): DelegationGrant {
+        val connection = command.connectionId
+        val thumbprint = command.keyThumbprint
+        val candidates = when {
+            connection == null && thumbprint != null -> grants.findByGrantorId(command.partyId)
+            connection != null && thumbprint == null ->
+                mcpGrants.resolveHostedConnection(command.partyId, command.mcpClientId, connection)
+            connection != null && thumbprint != null ->
+                mcpGrants.resolveForConnection(command.partyId, command.mcpClientId, thumbprint, connection)
+            else -> emptyList()
+        }
+        val eligible = candidates.filter { it.coversProposal(command, now) }
+        val grant = (if (connection == null) eligible.firstOrNull() else eligible.singleOrNull())
+            ?: throw PaymentProposalNotPermittedException(NO_PROPOSE_GRANT)
+        if (connection != null &&
+            ownership.verifyOwnership(command.partyId, grant.resourceType, grant.resourceId) != OwnershipVerdict.OWNED
+        ) {
+            throw PaymentProposalNotPermittedException(NO_PROPOSE_GRANT)
+        }
+        requireOwnedProposalDestination(command, ownership)
+        return grant
+    }
 
     private companion object {
         const val LIST_LIMIT = 50
+        const val NO_PROPOSE_GRANT = "no active MCP_CLIENT grant permits proposing a payment from this account"
         val MAX_TTL: Duration = Duration.ofHours(24)
     }
 }
+
+private suspend fun requireOwnedProposalDestination(
+    command: CreatePaymentProposalCommand,
+    ownership: ResourceOwnershipClient,
+) {
+    val transfer = command.payload as? OwnAccountTransferProposalPayload ?: return
+    if (command.connectionId == null ||
+        ownership.verifyOwnership(
+            command.partyId,
+            DelegationResourceType.ACCOUNT,
+            transfer.destinationAccountId,
+        ) != OwnershipVerdict.OWNED
+    ) {
+        throw PaymentProposalNotPermittedException("destination is not owned or connection is missing")
+    }
+}
+
+private fun DelegationGrant.coversProposal(command: CreatePaymentProposalCommand, now: OffsetDateTime): Boolean =
+    granteeType == DelegationGranteeType.MCP_CLIENT &&
+        grantorPartyId == command.partyId &&
+        granteeClientId == command.mcpClientId &&
+        granteeKeyThumbprint == command.keyThumbprint &&
+        mcpConnectionId == command.connectionId &&
+        isActiveOn(now) &&
+        hasCapability(DelegationCapability.ACCOUNT_PROPOSE_PAYMENT) &&
+        resourceType == DelegationResourceType.ACCOUNT &&
+        resourceId == command.payload.debtorAccountId

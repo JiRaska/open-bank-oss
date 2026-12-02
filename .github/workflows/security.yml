@@ -284,7 +284,7 @@ jobs:
         with:
           node-version: "20"
 
-      - uses: github/codeql-action/init@33d7b85da1a04171e211befe2c739303b9a4c066 # v4
+      - uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4
         with:
           languages: ${{ matrix.language }}
           build-mode: ${{ matrix.build-mode }}
@@ -323,7 +323,7 @@ jobs:
           python3 .github/scripts/check-codeql-compile-coverage.py \
             --root . --log "${RUNNER_TEMP:-/tmp}/codeql-build.log"
 
-      - uses: github/codeql-action/analyze@33d7b85da1a04171e211befe2c739303b9a4c066 # v4
+      - uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4
         with:
           category: "/language:${{ matrix.language }}"
       # GITHUB_TOKEN quota meter (GET /rate_limit is free); never fails the job.
@@ -365,12 +365,17 @@ jobs:
 
       # Hosted runners don't pre-install trivy; the pinned setup action fetches it.
       #
-      # `version` is pinned to match the fleet's other four setup-trivy call sites
-      # (admin-ui-deploy, auto-deploy, image-rescan, backfill-release-evidence). This job was the
-      # only one resolving "latest", which meant an extra releases-API lookup on every run and a
-      # scanner version that could move under us — in a repo that pins every action by SHA for
-      # exactly that reason. `cache: true` mirrors image-rescan.yml and removes the download
-      # entirely on a cache hit.
+      # Pinned to v0.76.2. This job is the ONLY fleet site that runs `trivy config` (the IaC
+      # misconfig scan over openbank-infra); the other setup-trivy sites (admin-ui-deploy,
+      # auto-deploy, backfill-release-evidence, release-please) run `trivy image` for SBOM /
+      # attestation and do not exercise the misconfig rego engine. v0.72.0's older rego evaluator
+      # cannot evaluate the current auto-updated trivy-checks bundle: the config scan died fleet-wide
+      # with `configMap_with_secrets.rego:84 eval_conflict_error: functions must not produce multiple
+      # outputs for same inputs`, reddening `Trivy` (a merge_train.extra_gate) on main and every open
+      # PR and so stalling the whole merge-train. v0.76.2 scans openbank-infra clean (verified
+      # locally against a freshly-downloaded checks bundle). The image-scan sites stay on v0.72.0 —
+      # they are unaffected, and bumping trivy on the cosign/attest path is out of scope here.
+      # `cache: true` mirrors image-rescan.yml and removes the download entirely on a cache hit.
       #
       # `continue-on-error` + the retry below because this fetch is the job's single point of
       # network failure: on 2026-07-25 it exited 35 (curl SSL connect error) on PR #2297, and the
@@ -383,7 +388,7 @@ jobs:
         continue-on-error: true
         uses: aquasecurity/setup-trivy@81e514348e19b6112ce2a7e3ecbafe19c1e1f567 # v0.3.1
         with:
-          version: v0.72.0
+          version: v0.76.2
           cache: true
 
       # Retry the fetch directly (the repo's `for attempt in 1 2 3` convention, as in
@@ -393,7 +398,7 @@ jobs:
       - name: Retry Trivy install (transient network failure)
         if: steps.install-trivy.outcome == 'failure'
         env:
-          TRIVY_VERSION: 0.72.0
+          TRIVY_VERSION: 0.76.2
         run: |
           set -euo pipefail
           echo "::warning::setup-trivy failed (network); retrying the release download directly."
@@ -477,7 +482,7 @@ jobs:
         # reporting only: GitHub's installation API rate limit can reject it after a
         # clean scan, and must not turn that clean security decision into a false red.
         continue-on-error: true
-        uses: github/codeql-action/upload-sarif@33d7b85da1a04171e211befe2c739303b9a4c066 # v4
+        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4
         with:
           sarif_file: trivy-fs.sarif
           category: trivy-fs
@@ -486,7 +491,7 @@ jobs:
         if: always() && steps.verify-trivy.outcome == 'success' && github.event.repository.private == false
         # Keep reporting availability independent from the blocking IaC scan above.
         continue-on-error: true
-        uses: github/codeql-action/upload-sarif@33d7b85da1a04171e211befe2c739303b9a4c066 # v4
+        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4
         with:
           sarif_file: trivy-config.sarif
           category: trivy-config
@@ -507,7 +512,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Generate SBOM with Syft
-        uses: anchore/sbom-action@66cbf4bc1f1c0d2edc94016e65bc221b6bb0ad6c # v0.24.3
+        uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
         with:
           path: .
           format: cyclonedx-json
