@@ -245,11 +245,12 @@ mp:
           serializer: org.apache.kafka.common.serialization.StringSerializer
 
 "%dev":
-  # Plain-HTTP local runs and the existing suites; McpTransportGuardIT turns it back on.
+  # Plain-HTTP local runs and the existing suites call MCP-only routes over 8126: report mode
+  # counts them and admits. McpTransportGuardIT runs enforce; McpTransportReportModeIT runs report.
   openbank:
     delegation:
       mcp-transport:
-        enforce: false
+        mode: report
   quarkus:
     log:
       level: DEBUG
@@ -324,11 +325,12 @@ mp:
         tls-configuration-name: disclosure
 
 "%test":
-  # Plain-HTTP local runs and the existing suites; McpTransportGuardIT turns it back on.
+  # Plain-HTTP local runs and the existing suites call MCP-only routes over 8126: report mode
+  # counts them and admits. McpTransportGuardIT runs enforce; McpTransportReportModeIT runs report.
   openbank:
     delegation:
       mcp-transport:
-        enforce: false
+        mode: report
   quarkus:
     datasource:
       reactive:
@@ -375,10 +377,11 @@ openbank:
     payment-outcome-consumer:
       enabled: ${OPENBANK_DELEGATION_PAYMENT_OUTCOME_CONSUMER_ENABLED:false}
     # ADR-0383 D3: MCP-only operations (@McpTransportOnly) are served only over 8443 to a verified
-    # client certificate carrying this DNS SAN (McpTransportGuard). Enforced by default; a pod with
-    # enforcement on and no identity refuses to start. Set per environment (gitops), not here.
+    # client certificate carrying this DNS SAN (McpTransportGuard). mode: report (count
+    # would_refuse, admit) | enforce (403). Unset = enforce (fail closed); enforce with no identity
+    # refuses to start. Gitops ships report first, then flips to enforce (see the runbook).
     mcp-transport:
-      enforce: true
+      mode: ${OPENBANK_DELEGATION_MCP_TRANSPORT_MODE:enforce}
       caller-identity: ${OPENBANK_DELEGATION_MCP_CALLER_IDENTITY:}
     lifecycle-approvals:
       # Evidence reads are safe. Proposal/decision routes remain unreachable until the governed

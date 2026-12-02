@@ -60,6 +60,12 @@ status) unless the request arrived on the 8443 listener with a verified client c
 DNS SAN equals `openbank.delegation.mcp-transport.caller-identity`. This is in addition to the
 bearer token and the in-code service-account checks. The listener requests (not requires) a
 certificate, because balance-service and customer-edge call other routes there with server-only
-TLS. Refusals are counted in `openbank.delegation.mcp.transport.refused{reason}`, where reason is
-`plaintext`, `no_certificate` or `identity_mismatch`. With enforcement on and no identity set,
-the service refuses to start. A new MCP-only endpoint needs only the annotation.
+TLS. Decisions are counted in `openbank.delegation.mcp.transport.refused{reason,decision}`, where
+reason is `plaintext`, `no_certificate` or `identity_mismatch`. `mode` (`openbank.delegation.mcp-transport.mode`)
+is `report` or `enforce`:
+- `report` counts `decision=would_refuse` and admits;
+- `enforce` answers 403 and counts `decision=refused`.
+
+Gitops ships `report` first and flips to `enforce` per the runbook (`svc-delegation.md`). Unset means
+`enforce`. An unknown mode, or `enforce` with no pinned identity, refuses to start. A new MCP-only
+endpoint needs only the annotation.

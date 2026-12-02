@@ -6,6 +6,10 @@
   baselined in the ASVS L3 V9.1 list, and it adds transport identity to the existing bearer and
   service-account checks, so a stolen mcp-service token is no longer enough on its own. The guard
   fails closed: plaintext, no certificate and another SAN are refused and counted by closed reason,
-  and enforcement with no pinned identity refuses to boot. A certificate is never an authenticated
+  and enforcement with no pinned identity refuses to boot. It rolls out in two phases: `report`
+  (count `would_refuse`, admit) ships first, so a rollout in either order never refuses a live
+  customer call. A one-line flip to `enforce` follows once `would_refuse` has been 0 for 24 h
+  (runbook `svc-delegation.md`). Until that flip, the residual risk (plaintext still accepted) is
+  unchanged from before this entry; only visibility is added. A certificate is never an authenticated
   principal (`/api/*` stays bearer-only). Other 8443 callers are unchanged: balance-service and
   customer-edge present no certificate, and keycloak's identity chains to the same CA.

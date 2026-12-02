@@ -55,7 +55,7 @@ class McpTransportGuardIT {
             listOf(QuarkusTestProfile.TestResourceEntry(Material::class.java))
 
         override fun getConfigOverrides(): Map<String, String> = mapOf(
-            "openbank.delegation.mcp-transport.enforce" to "true",
+            "openbank.delegation.mcp-transport.mode" to "enforce",
             "openbank.delegation.mcp-transport.caller-identity" to PINNED_SAN,
             "quarkus.http.ssl.client-auth" to "request",
             "quarkus.http.insecure-requests" to "enabled",
@@ -101,7 +101,8 @@ class McpTransportGuardIT {
     lateinit var plainPort: String
 
     private fun refused(reason: String): Double =
-        meters.get("openbank.delegation.mcp.transport.refused").tag("reason", reason).counter().count()
+        meters.get("openbank.delegation.mcp.transport.refused")
+            .tags("reason", reason, "decision", "refused").counter().count()
 
     private fun tls(cert: String?): RequestSpecification {
         val dir = Path.of(System.getProperty(DIR))
@@ -198,7 +199,7 @@ class McpTransportGuardIT {
             .then().statusCode(401)
     }
 
-    private companion object {
+    internal companion object {
         const val PINNED_SAN = "mcp-delegation-client.platform.test"
         const val DIR = "openbank.test.mcp-transport.dir"
         const val PASSWORD = "changeit-ephemeral"

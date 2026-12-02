@@ -45,38 +45,58 @@ annotation class McpTransportOnly
  * Post-matching on purpose: the decision keys on the resource METHOD, not on a path string, so no
  * path spelling (trailing slash, encoding, case) can reach an annotated method around it.
  *
- * Fail closed: with enforcement on, a missing caller identity refuses to BOOT (this bean is
- * [Startup]), so a misconfigured pod never serves the routes at all. `%dev`/`%test` turn
- * enforcement off so the existing plain-HTTP suites keep running; McpTransportGuardIT turns it on.
+ * Two-phase rollout (`openbank.delegation.mcp-transport.mode`), because this hop carries a live
+ * customer channel and the two services roll independently:
+ * - `report`  — evaluate every MCP-only request, count what WOULD be refused
+ *   (`decision=would_refuse`, by reason), log, and admit. Shipped first, so a delegation pod that
+ *   rolls before mcp-service never refuses a customer call.
+ * - `enforce` — refuse with 403 (`decision=refused`). Flipped by a one-line gitops change once
+ *   both services have rolled and `would_refuse` has stayed at zero for 24 h.
+ * The default when nothing configures it is `enforce` (fail closed). An unknown mode, or
+ * `enforce` with no pinned identity, refuses to BOOT (this bean is [Startup]). `%dev`/`%test` run
+ * `report` so plain-HTTP suites keep working; McpTransportGuardIT proves `enforce`, and
+ * McpTransportReportModeIT proves `report` admits and counts.
  */
 @Startup
 @ApplicationScoped
 class McpTransportGuard(
-    @ConfigProperty(name = "openbank.delegation.mcp-transport.enforce", defaultValue = "true")
-    private val enforce: Boolean,
+    @ConfigProperty(name = "openbank.delegation.mcp-transport.mode", defaultValue = ENFORCE)
+    configuredMode: String,
     @ConfigProperty(name = "openbank.delegation.mcp-transport.caller-identity")
     callerIdentity: Optional<String>,
     private val registry: MeterRegistry,
 ) {
     private val identity: String? = callerIdentity.orElse("").trim().lowercase().takeIf { it.isNotEmpty() }
 
+    private val mode: String = configuredMode.trim().lowercase()
+
+    private val enforce: Boolean get() = mode == ENFORCE
+
     init {
+        check(mode == ENFORCE || mode == REPORT) {
+            "openbank.delegation.mcp-transport.mode must be '$REPORT' or '$ENFORCE'"
+        }
         check(!enforce || identity != null) {
-            "openbank.delegation.mcp-transport.enforce is on but caller-identity is unset: " +
+            "openbank.delegation.mcp-transport.mode is enforce but caller-identity is unset: " +
                 "refusing to start rather than serve MCP-only routes without a pinned caller"
         }
-        REASONS.forEach { counter(it) }
+        // Seed every series: Prometheus needs the zero for the 24 h would_refuse == 0 check.
+        REASONS.forEach { reason -> DECISIONS.forEach { counter(reason, it) } }
     }
 
     @ServerRequestFilter
     fun guard(resource: SimpleResourceInfo, request: HttpServerRequest): Response? {
-        if (!enforce) return null
         val method = resource.resourceClass.methods.firstOrNull {
             it.name == resource.methodName && it.parameterTypes.contentEquals(resource.parameterTypes)
         } ?: resource.resourceClass.methods.firstOrNull { it.name == resource.methodName }
         if (method?.isAnnotationPresent(McpTransportOnly::class.java) != true) return null
         val reason = refusal(request) ?: return null
-        counter(reason).increment()
+        if (!enforce) {
+            counter(reason, WOULD_REFUSE).increment()
+            log.warnf("MCP-only operation WOULD be refused on transport (report mode, admitted): reason=%s", reason)
+            return null
+        }
+        counter(reason, REFUSED).increment()
         log.warnf("MCP-only operation refused on transport: reason=%s", reason)
         return Response.status(Response.Status.FORBIDDEN)
             .type(MediaType.APPLICATION_JSON)
@@ -97,7 +117,8 @@ class McpTransportGuard(
         return sans.any { it.size >= 2 && it[0] == DNS_SAN && (it[1] as? String)?.lowercase() == identity }
     }
 
-    private fun counter(reason: String) = registry.counter(METRIC, "reason", reason)
+    private fun counter(reason: String, decision: String) =
+        registry.counter(METRIC, "reason", reason, "decision", decision)
 
     companion object {
         const val METRIC = "openbank.delegation.mcp.transport.refused"
@@ -105,7 +126,12 @@ class McpTransportGuard(
         const val PLAINTEXT = "plaintext"
         const val NO_CERTIFICATE = "no_certificate"
         const val IDENTITY_MISMATCH = "identity_mismatch"
+        const val REPORT = "report"
+        const val ENFORCE = "enforce"
+        const val REFUSED = "refused"
+        const val WOULD_REFUSE = "would_refuse"
         private val REASONS = listOf(PLAINTEXT, NO_CERTIFICATE, IDENTITY_MISMATCH)
+        private val DECISIONS = listOf(REFUSED, WOULD_REFUSE)
         private const val DNS_SAN = 2
         private val log: Logger = Logger.getLogger(McpTransportGuard::class.java)
     }
