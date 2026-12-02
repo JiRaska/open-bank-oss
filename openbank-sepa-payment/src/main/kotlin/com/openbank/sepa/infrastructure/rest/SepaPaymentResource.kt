@@ -119,11 +119,8 @@ class SepaPaymentResource(
                 .type(MediaType.APPLICATION_JSON)
                 .header("X-Idempotency-Replayed", "true")
                 .build()
-
             ReserveResult.Mismatch -> throw IdempotencyKeyReusedException()
-
             ReserveResult.InFlight -> throw IdempotencyRequestInProgressException()
-
             ReserveResult.Reserved -> Unit
         }
 
