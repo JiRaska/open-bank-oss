@@ -314,6 +314,32 @@ class McpConnectProxyTest {
         verify(exactly = 3) { upstream.post(url, mergedParty.toString(), "", idempotencyKey = connectionId.toString()) }
     }
 
+    @Test
+    fun `resume forwards only the verified party and the challenge id, keyed by the connection`() {
+        val upstream = mockk<UpstreamClient>()
+        val url = "$connectionsUrl/$connectionId/resume"
+        val challenge = UUID.randomUUID()
+        val body = """{"scaChallengeId":"$challenge"}"""
+        every { upstream.post(url, mergedParty.toString(), body, idempotencyKey = connectionId.toString()) } returnsMany
+            listOf(
+                Response.noContent().build(),
+                Response.status(400).build(),
+                Response.status(404).build(),
+                Response.status(500).build(),
+            )
+        val edge = edge(upstream)
+        val request = CustomerEdgeResource.McpResumeRequest(challenge)
+        val resumed = edge.resumeMcpConnection(connectionId, request)
+        assertThat(resumed.status).isEqualTo(204)
+        assertThat(resumed.getHeaderString(HttpHeaders.CACHE_CONTROL)).isEqualTo("no-store")
+        assertThat(edge.resumeMcpConnection(connectionId, request).status).isEqualTo(400)
+        assertThat(edge.resumeMcpConnection(connectionId, request).status).isEqualTo(404)
+        assertThat(edge.resumeMcpConnection(connectionId, request).status).isEqualTo(503)
+        assertThat(edge.resumeMcpConnection(connectionId, null).status).isEqualTo(400)
+        assertThat(edge(upstream, act = true).resumeMcpConnection(connectionId, request).status).isEqualTo(403)
+        verify(exactly = 4) { upstream.post(url, mergedParty.toString(), body, idempotencyKey = connectionId.toString()) }
+    }
+
     private fun connectionListJson(party: UUID) = """
         {
           "connections": [{
