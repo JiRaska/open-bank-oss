@@ -52,6 +52,9 @@ class CustomerEdgeMcpMandatePactConsumerTest {
         const val SHA = "[0-9a-f]{64}"
         const val ISO_INSTANT = "\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?(Z|[+-]\\d{2}:\\d{2})"
         const val NEW_END = "2099-01-01T00:00:00Z"
+
+        // Another customer: the grant is not theirs, so the store must answer as if it did not exist.
+        const val STRANGER_ID = "c0ffee00-8888-4999-8aaa-bbbbccccdddd"
     }
 
     private lateinit var tokenServer: HttpServer
@@ -74,7 +77,7 @@ class CustomerEdgeMcpMandatePactConsumerTest {
         tokenServer.stop(0)
     }
 
-    private fun resource(delegationBaseUrl: String): CustomerMcpMandateResource {
+    private fun resource(delegationBaseUrl: String, party: String = PARTY_ID): CustomerMcpMandateResource {
         val upstream = UpstreamClient().apply {
             tlsConfigurationName = java.util.Optional.empty()
             tokenEndpointBase = "http://127.0.0.1:${tokenServer.address.port}"
@@ -86,8 +89,8 @@ class CustomerEdgeMcpMandatePactConsumerTest {
         return CustomerMcpMandateResource(upstream, mockk { every { resolve(any()) } answers { firstArg() } }, mapper)
             .apply {
                 jwt = mockk(relaxed = true) {
-                    every { getClaim<String>("party_id") } returns PARTY_ID
-                    every { subject } returns PARTY_ID
+                    every { getClaim<String>("party_id") } returns party
+                    every { subject } returns party
                     every { getClaim<Any?>("azp") } returns "openbank-app"
                     every { containsClaim("act") } returns false
                     every { audience } returns setOf("openbank-edge")
@@ -172,5 +175,24 @@ class CustomerEdgeMcpMandatePactConsumerTest {
         assertThat(edge.putMandate(grant, narrower).status).isEqualTo(200)
         val end = CustomerMcpMandateResource.ValidityRequest(OffsetDateTime.parse(NEW_END))
         assertThat(edge.shortenValidity(grant, end).status).isEqualTo(200)
+    }
+
+    /** ADR-0279 #3 negative case: another customer's party never reads this grant's mandate. */
+    @Pact(consumer = "openbank-customer-edge", provider = "openbank-delegation-service")
+    fun strangerPact(builder: PactDslWithProvider): RequestResponsePact = builder
+        .given(WITH_MANDATE)
+        .uponReceiving("GET the spending mandate of an MCP grant as a different customer")
+        .path("/api/v1/delegations/mcp/grants/$GRANT_ID/spending-mandate")
+        .method("GET")
+        .headers(mapOf("X-Customer-Party-Id" to STRANGER_ID))
+        .willRespondWith()
+        .status(404)
+        .toPact()
+
+    @Test
+    @PactTestFor(pactMethod = "strangerPact")
+    fun `another customer's party gets 404 and no mandate`(mockServer: MockServer) {
+        val response = resource(mockServer.getUrl(), party = STRANGER_ID).getMandate(UUID.fromString(GRANT_ID))
+        assertThat(response.status).isEqualTo(404)
     }
 }
