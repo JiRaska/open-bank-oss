@@ -1083,8 +1083,8 @@ class PaymentProposalApiIT {
         ).use { s ->
             s.setObject(1, UUID.randomUUID())
             s.setObject(2, grant)
-            s.setBigDecimal(3, perPayment?.let(::java.math.BigDecimal))
-            s.setBigDecimal(4, perPeriod?.let(::java.math.BigDecimal))
+            s.setBigDecimal(3, perPayment?.let { BigDecimal(it) })
+            s.setBigDecimal(4, perPeriod?.let { BigDecimal(it) })
             if (perPeriod == null) s.setNull(5, java.sql.Types.BIGINT) else s.setLong(5, SEVEN_DAYS)
             s.setString(6, policy)
             s.executeUpdate()
