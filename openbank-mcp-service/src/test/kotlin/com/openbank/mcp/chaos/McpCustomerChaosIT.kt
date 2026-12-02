@@ -331,7 +331,8 @@ class McpCustomerChaosIT {
     private companion object {
         const val PUBLISHED_HOST = "mcp.test.example"
         const val LIST = """{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}"""
-        const val CALL = """{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"get_balance","arguments":{}}}"""
+        const val CALL =
+            """{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"get_balance","arguments":{}}}"""
         const val INITIALIZE = """{"jsonrpc":"2.0","id":3,"method":"initialize","params":{}}"""
 
         /** 500 ms store timeout + request overhead; a fail-open or unbounded wait lands far above it. */
