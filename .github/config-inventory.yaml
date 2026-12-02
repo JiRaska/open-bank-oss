@@ -208,20 +208,12 @@ github:
     - kind: variable
       names:
         - MCP_SANDBOX_ALLOWED_SUFFIXES
-        - MCP_SANDBOX_AUTH_SERVER
         - MCP_SANDBOX_CA_PEM
         - MCP_SANDBOX_CLIENT_ID
-        - MCP_SANDBOX_CUSTOMER_EDGE_URL
         - MCP_SANDBOX_HARNESS_IMAGE
-        - MCP_SANDBOX_JOURNEY_STATE_DIR
         - MCP_SANDBOX_RESOURCE_URL
         - MCP_SANDBOX_RUNNER_LABEL
       reason: "customer MCP nightly sandbox target (#16617 layer 8) awaits the owner checklist in docs/runbooks/mcp-synthetic-sandbox.md; unset makes the run report NOT CONFIGURED, never a pass"
-      issue: 16617
-      review_by: 2027-02-22
-    - kind: secret
-      names: [MCP_SANDBOX_FOREIGN_TOKEN, MCP_SANDBOX_JOURNEY_FIXTURE]
-      reason: "customer MCP nightly sandbox fixtures (#16617 layer 8) await the owner; absent means the attack case SKIPs (NOT COVERED) and the journey reports NOT CONFIGURED"
       issue: 16617
       review_by: 2027-02-22
 openbao:

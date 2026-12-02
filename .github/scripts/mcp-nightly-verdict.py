@@ -9,6 +9,7 @@ WHY THIS EXISTS
     passed          every configured lane ran, evaluated something, and nothing failed
     not-configured  the sandbox inputs are absent; the run did NOT test the channel
     not-covered     the attack suite exited 3: an ACTIVE case could not run (missing precondition)
+    partial         the attack suite ran clean but the journey lane did not run at all
     failed          a check failed, a lane crashed, or a summary is missing/unreadable
 
   A nightly that skips because nobody configured it must not read as green coverage, and a
@@ -17,9 +18,9 @@ WHY THIS EXISTS
   decision is made here, from the harness's own JSON summaries, and self-tested with the
   negative cases first.
 
-  `not-configured` exits 0 on purpose (the run itself did nothing wrong) but is distinct
-  everywhere it is read: the `outcome` step output, a NOT CONFIGURED job-summary banner, a
-  `::warning::` annotation, and `not-run` Test Intelligence evidence from the envelope.
+  Only `passed` exits 0. Every other outcome has its OWN non-zero exit code (EXIT below), so a
+  scheduled run where nothing (or only part) ran can never conclude green, and the outcome is
+  still told apart from a real failure by the code, the `outcome` step output and the banner.
 """
 from __future__ import annotations
 
@@ -31,6 +32,7 @@ import tempfile
 from pathlib import Path
 
 LANES = ("journey", "attacks")
+EXIT = {"passed": 0, "failed": 1, "not-covered": 3, "partial": 4, "not-configured": 78}
 
 
 def read(path: str) -> dict | None:
@@ -44,7 +46,7 @@ def read(path: str) -> dict | None:
     return data if ok else None
 
 
-def verdict(summaries: list[str], not_configured: str | None) -> tuple[str, list[str]]:
+def verdict(summaries: list[str], not_configured: str | None, journey_missing: str | None = None) -> tuple[str, list[str]]:
     """Return (outcome, markdown lines)."""
     if not_configured is not None:
         return "not-configured", [
@@ -72,8 +74,12 @@ def verdict(summaries: list[str], not_configured: str | None) -> tuple[str, list
             outcome = "not-covered"
         elif s["passed"] == 0 and outcome == "passed":
             outcome = "failed"  # nothing was evaluated: an empty run is not evidence
+    if journey_missing is not None:
+        lines.append(f"| journey | not run | – | – | – | `{journey_missing}` |")
+        if outcome == "passed":
+            outcome = "partial"  # the attack suite alone is not the channel's journey coverage
     title = {"passed": "PASSED", "not-covered": "NOT COVERED (ACTIVE cases skipped; exit 3)",
-             "failed": "FAILED"}[outcome]
+             "partial": "PARTIAL (journey lane did not run)", "failed": "FAILED"}[outcome]
     return outcome, [f"## MCP journeys nightly: {title}", "", *lines, "",
                      "`not covered` counts PENDING journey steps, skipped ACTIVE cases and PENDING attack cases; "
                      "none of them is ever counted as passed."]
@@ -89,15 +95,14 @@ def emit(outcome: str, lines: list[str], summary_out: str | None, output: str | 
         with open(output, "a", encoding="utf-8") as fh:
             fh.write(f"outcome={outcome}\n")
     if outcome == "not-configured":
-        print("::warning title=MCP journeys NOT CONFIGURED::the customer MCP channel was not tested; see the job summary")
-        return 0
-    if outcome == "not-covered":
+        print("::error title=MCP journeys NOT CONFIGURED::the customer MCP channel was not tested; this is not a pass")
+    elif outcome == "partial":
+        print("::error title=MCP journeys PARTIAL::the journey lane did not run; the attack suite alone is not a pass")
+    elif outcome == "not-covered":
         print("::error title=MCP journeys NOT COVERED::an ACTIVE attack case was skipped (harness exit 3); this is not a pass")
-        return 1
-    if outcome == "failed":
+    elif outcome == "failed":
         print("::error title=MCP journeys FAILED::see the job summary")
-        return 1
-    return 0
+    return EXIT[outcome]
 
 
 def self_test() -> None:
@@ -123,11 +128,18 @@ def self_test() -> None:
         nc, lines = verdict([], "MCP_SANDBOX_RESOURCE_URL")
         assert nc == "not-configured" and "NOT CONFIGURED" in lines[0] and "not a pass" in lines[-1]
         out = Path(d, "out")
-        assert emit("not-covered", ["x"], None, str(out)) == 1 and out.read_text().endswith("outcome=not-covered\n")
-        assert emit("not-configured", ["x"], None, None) == 0
+        assert emit("not-covered", ["x"], None, str(out)) == 3 and out.read_text().endswith("outcome=not-covered\n")
+        # Only `passed` may exit 0, and every non-pass has its own code (told apart from FAILED).
+        assert emit("not-configured", ["x"], None, None) == 78, "NOT CONFIGURED concluded green"
+        assert emit("partial", ["x"], None, None) == 4, "PARTIAL concluded green"
+        assert len(set(EXIT.values())) == len(EXIT) and [k for k, v in EXIT.items() if v == 0] == ["passed"]
+        partial = verdict([summary("p.json")], None, "MCP_SANDBOX_JOURNEY (no secret-bearing pool)")
+        assert partial[0] == "partial", "attacks-only run read as PASSED"
+        assert verdict([summary("q.json", exitCode=3)], None, "x")[0] == "not-covered"
+        assert verdict([summary("r.json", failed=1, exitCode=1)], None, "x")[0] == "failed"
         # The one positive: evaluated, nothing failed, both lanes clean.
         assert verdict([summary("j.json"), summary("k.json", lane="journey", mode="read-revoke")], None)[0] == "passed"
-    print("SUBJECTS=12  # verdict cases proven")
+    print("SUBJECTS=16  # verdict cases proven")
     print("mcp-nightly-verdict self-test: not-configured, exit 3, crash, empty and missing summaries never pass")
 
 
@@ -135,12 +147,13 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--summary", action="append", default=[], help="harness --summary JSON (repeatable)")
     parser.add_argument("--not-configured", help="names of the missing sandbox inputs")
+    parser.add_argument("--journey-missing", help="why the journey lane did not run (attacks configured)")
     parser.add_argument("--self-test", action="store_true")
     args = parser.parse_args()
     if args.self_test:
         self_test()
         return 0
-    outcome, lines = verdict(args.summary, args.not_configured)
+    outcome, lines = verdict(args.summary, args.not_configured, args.journey_missing)
     return emit(outcome, lines, os.environ.get("GITHUB_STEP_SUMMARY"), os.environ.get("GITHUB_OUTPUT"))
 
 

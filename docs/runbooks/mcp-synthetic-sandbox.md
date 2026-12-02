@@ -236,24 +236,24 @@ repository.
    revision and the Job outcome without account data, then set `suspend: false` in a
    reviewed GitOps change. Flip a journey to `active` only with that evidence.
 7. **Nightly workflow** (`.github/workflows/mcp-journeys-nightly.yml`). Repository
-   variables: `MCP_SANDBOX_RUNNER_LABEL` (a runner that can reach the sandbox origin),
-   `MCP_SANDBOX_HARNESS_IMAGE` (the pinned digest), `MCP_SANDBOX_RESOURCE_URL`,
-   `MCP_SANDBOX_ALLOWED_SUFFIXES`, `MCP_SANDBOX_CLIENT_ID` and, for a private CA,
-   `MCP_SANDBOX_CA_PEM` (the public root only). Optional secret
-   `MCP_SANDBOX_FOREIGN_TOKEN`: an unexpired `openbank-app` access token; an expired
-   one makes that case SKIP, so the run reports NOT COVERED. The CI journey also needs
-   `MCP_SANDBOX_AUTH_SERVER`, `MCP_SANDBOX_CUSTOMER_EDGE_URL`,
-   `MCP_SANDBOX_JOURNEY_STATE_DIR` and the secret `MCP_SANDBOX_JOURNEY_FIXTURE` (a
-   JSON object with the read-and-revoke property names from step 1). It must use a
-   third credential, never a CronJob's, and a runner whose state directory persists
-   between runs and already holds that credential's initialised counter. An ephemeral
-   runner cannot meet this, so the in-cluster CronJobs remain the journey executors
-   until such a runner exists. Pause the schedule with
-   `MCP_JOURNEYS_NIGHTLY_SCHEDULE_PAUSED=true`.
+   variables: `MCP_SANDBOX_RUNNER_LABEL`, `MCP_SANDBOX_HARNESS_IMAGE` (the pinned
+   digest), `MCP_SANDBOX_RESOURCE_URL`, `MCP_SANDBOX_ALLOWED_SUFFIXES`,
+   `MCP_SANDBOX_CLIENT_ID` and, for a private CA, `MCP_SANDBOX_CA_PEM` (the public root
+   only). The workflow accepts only `openbank-batch` as the runner label, because that
+   ARC pool is ephemeral per job and carries no cloud credentials or secrets
+   (`rules.yaml: ci_runners`). Any other label is refused. GitHub-hosted runners cannot
+   reach the private ClusterIP. To let the batch pool reach the router, add an ingress
+   rule admitting that runner namespace on port 8443 in a reviewed GitOps change. Pause
+   the schedule with `MCP_JOURNEYS_NIGHTLY_SCHEDULE_PAUSED=true`.
 
-Without the variables the nightly run reports **NOT CONFIGURED**, a warning and
-`not-run` Test Intelligence evidence, never a pass. Harness exit 3 (an ACTIVE attack
-case skipped) is reported as **NOT COVERED** and fails the run.
+The workflow passes no secret to that pool, so it runs only the attack suite.
+`openbank-app-token-401` needs a live app token and therefore stays SKIP, which makes
+the run NOT COVERED. The passkey journey needs a durable counter and a fixture, so the
+in-cluster CronJobs remain its only executor, and the nightly reports PARTIAL.
+
+Only PASSED concludes green. NOT CONFIGURED (exit 78), PARTIAL (4), NOT COVERED (3)
+and FAILED (1) are each red, with their own exit code, banner and `outcome` output,
+and `not-run`, `blocked` or `failed` Test Intelligence evidence.
 
 ## Render the Keycloak TLS boundary
 
