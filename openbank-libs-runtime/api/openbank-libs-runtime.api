@@ -1130,6 +1130,29 @@ public final class com/openbank/libs/idempotency/impl/RedisIdempotencyStore : co
 	public fun save (Ljava/lang/String;Ljava/lang/String;ILjava/lang/String;JLkotlin/coroutines/Continuation;)Ljava/lang/Object;
 }
 
+public final class com/openbank/libs/lifecycle/InFlightWork {
+	public fun <init> ()V
+	public final fun awaitIdle (Ljava/time/Duration;)Z
+	public final fun current ()I
+	public final fun finished ()V
+	public final fun started ()I
+}
+
+public abstract interface class com/openbank/libs/lifecycle/QuiesceTarget {
+	public abstract fun pause ()Ljava/lang/String;
+}
+
+public final class com/openbank/libs/lifecycle/ShutdownQuiescer {
+	public static final field Companion Lcom/openbank/libs/lifecycle/ShutdownQuiescer$Companion;
+	public static final field PRIORITY I
+	public fun <init> (ZLjava/time/Duration;)V
+	public final fun onEvent (Ljava/lang/Object;)V
+	public final fun onShutdown (Lio/quarkus/runtime/ShutdownEvent;)V
+}
+
+public final class com/openbank/libs/lifecycle/ShutdownQuiescer$Companion {
+}
+
 public final class com/openbank/libs/llm/LlamaGuardContentSafetyAdapter : com/openbank/libs/llm/ContentSafetyPort {
 	public fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Lcom/fasterxml/jackson/databind/ObjectMapper;Ljava/net/http/HttpClient;Lcom/openbank/libs/llm/ContentSafetyMetricsPort;Lcom/openbank/libs/llm/LlmCallMetricsPort;I)V
 	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Lcom/fasterxml/jackson/databind/ObjectMapper;Ljava/net/http/HttpClient;Lcom/openbank/libs/llm/ContentSafetyMetricsPort;Lcom/openbank/libs/llm/LlmCallMetricsPort;IILkotlin/jvm/internal/DefaultConstructorMarker;)V
