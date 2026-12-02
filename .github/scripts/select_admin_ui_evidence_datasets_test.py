@@ -81,6 +81,61 @@ class DatasetSelectionTests(unittest.TestCase):
         self.assertIn("fetch-depth: ${{ matrix.dataset == 'test-intelligence' && '0' || '1' }}", source)
 
 
+class FailedProducerSkipTest(unittest.TestCase):
+    """A failed non-performance producer skips authorize-source instead of failing it."""
+
+    @staticmethod
+    def _authorize_if() -> str:
+        import yaml
+
+        workflow = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
+        return " ".join(workflow["jobs"]["authorize-source"]["if"].split())
+
+    @staticmethod
+    def _evaluate(condition: str, event: str, name: str, conclusion: str) -> bool:
+        """Evaluate the job condition with a tiny GitHub-expression subset."""
+        import re
+
+        values = {
+            "github.ref": "refs/heads/main",
+            "github.event_name": event,
+            "github.event.workflow_run.conclusion": conclusion,
+            "github.event.workflow_run.name": name,
+        }
+        expr = condition
+        for key, value in values.items():
+            expr = expr.replace(key, repr(value))
+        expr = expr.replace("&&", " and ").replace("||", " or ")
+        if re.search(r"[A-Za-z_]+\.[A-Za-z_]", expr.replace("'", "").replace("refs/heads/main", "")):
+            raise AssertionError(f"unevaluated context left in {expr!r}")
+        return bool(eval(expr, {"__builtins__": {}}))
+
+    def test_failed_nonperformance_producer_skips_and_others_run(self):
+        condition = self._authorize_if()
+        for name in ("CI", "Services CI", "Security KPI snapshot"):
+            with self.subTest(name=name):
+                self.assertTrue(self._evaluate(condition, "workflow_run", name, "success"))
+                for conclusion in ("failure", "cancelled", "timed_out"):
+                    self.assertFalse(self._evaluate(condition, "workflow_run", name, conclusion))
+        for name in ("Performance gate", "Perf baseline"):
+            for conclusion in ("success", "failure", "cancelled"):
+                with self.subTest(name=name, conclusion=conclusion):
+                    self.assertTrue(self._evaluate(condition, "workflow_run", name, conclusion))
+        for event in ("schedule", "workflow_dispatch"):
+            self.assertTrue(self._evaluate(condition, event, "", ""))
+
+    def test_must_fail_a_condition_that_admits_failed_ci_is_caught(self):
+        # Negative control: the pre-fix condition let a failed CI run reach the selector.
+        self.assertTrue(self._evaluate("github.ref == 'refs/heads/main'", "workflow_run", "CI", "failure"))
+
+    def test_skip_list_matches_the_selector_performance_workflows(self):
+        from select_admin_ui_evidence_datasets import PERFORMANCE_WORKFLOWS
+
+        condition = self._authorize_if()
+        for name in PERFORMANCE_WORKFLOWS:
+            self.assertIn(f"github.event.workflow_run.name == '{name}'", condition)
+
+
 class SupersededSourceSkipTest(unittest.TestCase):
     """A workflow_run for a commit main has moved past must not start a collector."""
 
