@@ -277,7 +277,9 @@ private fun DelegationGrant.coversProposal(command: CreatePaymentProposalCommand
         hasCapability(DelegationCapability.ACCOUNT_PROPOSE_PAYMENT) &&
         resourceType == DelegationResourceType.ACCOUNT &&
         resourceId == command.payload.debtorAccountId
+
 private const val MCP_PROPOSAL_LIST_LIMIT = 50
+
 /**
  * Runs AFTER the proposal write committed and never fails it: a pause is a separate, reversible
  * act on the grant, not a condition of this request.
@@ -330,8 +332,10 @@ private suspend fun fraudRequestFor(
     // Novel key: no OTHER MCP grant of this party, created earlier, used the same thumbprint.
     val keyNovel = grant?.granteeKeyThumbprint?.let { thumbprint ->
         grants.findByGrantorId(proposal.partyId).none {
-            it.id != grant.id && it.granteeType == DelegationGranteeType.MCP_CLIENT &&
-                it.granteeKeyThumbprint == thumbprint && it.createdAt.isBefore(grant.createdAt)
+            it.id != grant.id &&
+                it.granteeType == DelegationGranteeType.MCP_CLIENT &&
+                it.granteeKeyThumbprint == thumbprint &&
+                it.createdAt.isBefore(grant.createdAt)
         }
     } ?: false
     return ProposalFraudAssessmentRequest(
