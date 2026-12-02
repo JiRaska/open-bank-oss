@@ -31,3 +31,28 @@ spec:
     name: openbank-ca
     kind: ClusterIssuer
     group: cert-manager.io
+---
+# The named TLS bucket the delegation-service REST client selects
+# (MCP_DELEGATION_TLS_CONFIGURATION=delegation-mtls). Projected into /app/config as
+# application.yaml by mcp-service.yaml, so it is defined only where its files are mounted.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: mcp-delegation-tls
+  namespace: platform
+data:
+  application.yaml: |
+    quarkus:
+      tls:
+        delegation-mtls:
+          # Re-read the pair cert-manager rewrites before expiry.
+          reload-period: 1h
+          key-store:
+            pem:
+              client:
+                cert: /mnt/delegation-client-tls/tls.crt
+                key: /mnt/delegation-client-tls/tls.key
+          trust-store:
+            pem:
+              certs: /mnt/internal-tls/ca.crt
+          protocols: TLSv1.3

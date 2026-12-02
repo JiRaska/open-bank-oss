@@ -427,11 +427,21 @@ spec:
         # WORKDIR /app and runs `java -jar /app/quarkus-run.jar`, so the directory is /app/config. The optional private-discovery overlays
         # retain their original mount for the same TLS settings.
         - name: mcp-default-config
-          configMap:
-            name: mcp-bound-read-tls
-            items:
-              - key: runtime.properties
-                path: application.properties
+          projected:
+            sources:
+              - configMap:
+                  name: mcp-bound-read-tls
+                  items:
+                    - key: runtime.properties
+                      path: application.properties
+              # ADR-0383 D3: the delegation-mtls TLS bucket, delivered beside the files it names
+              # (mcp-delegation-client-tls.yaml). A separate ConfigMap because the sandbox overlays
+              # replace mcp-bound-read-tls's data, and they never touch this volume.
+              - configMap:
+                  name: mcp-delegation-tls
+                  items:
+                    - key: application.yaml
+                      path: application.yaml
         - name: tmp
           emptyDir: {}
         - name: delegation-client-tls
