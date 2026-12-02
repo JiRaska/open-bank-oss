@@ -5,8 +5,8 @@
 package com.openbank.delegation.application.port.out
 
 import com.openbank.delegation.domain.model.PaymentProposal
-import com.openbank.delegation.domain.model.ProposalActor
 import com.openbank.delegation.domain.model.PaymentProposalStatus
+import com.openbank.delegation.domain.model.ProposalActor
 import java.time.OffsetDateTime
 import java.util.UUID
 

@@ -203,20 +203,19 @@ class PaymentProposalRepositoryImpl(
         id: UUID,
         actor: ProposalActor,
         transition: (PaymentProposal) -> PaymentProposal,
-    ): PaymentProposal? =
-        Panache.withTransaction {
-            Panache.getSession().flatMap { session ->
-                session.createNativeQuery(LOCK_BY_ID_SQL, PaymentProposalEntity::class.java)
-                    .setParameter("id", id)
-                    .resultList
-                    .flatMap { rows ->
-                        val current = rows.firstOrNull()?.toDomain() ?: return@flatMap Uni.createFrom().nullItem()
-                        val now = OffsetDateTime.now()
-                        val next = transition(current)
-                        write(session, current, next, now, actor).replaceWith(next)
-                    }
-            }
-        }.awaitSuspending()
+    ): PaymentProposal? = Panache.withTransaction {
+        Panache.getSession().flatMap { session ->
+            session.createNativeQuery(LOCK_BY_ID_SQL, PaymentProposalEntity::class.java)
+                .setParameter("id", id)
+                .resultList
+                .flatMap { rows ->
+                    val current = rows.firstOrNull()?.toDomain() ?: return@flatMap Uni.createFrom().nullItem()
+                    val now = OffsetDateTime.now()
+                    val next = transition(current)
+                    write(session, current, next, now, actor).replaceWith(next)
+                }
+        }
+    }.awaitSuspending()
 
     /**
      * Set-based on purpose: a grant revocation must NEVER be blocked by a proposal row. No row is
