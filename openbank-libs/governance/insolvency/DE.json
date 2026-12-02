@@ -7,12 +7,11 @@
   "timezone": "Europe/Berlin",
   "reviewed_on": "2026-12-02",
   "effective_from": null,
-  "legal_approval": null,
-  "skeleton": true,
+  "effective_to": null,
   "sources": [
     {
       "id": "architecture",
-      "ref": "docs/adr/0394-generic-insolvency-cases-register-monitoring-and-per-country-insolvency-packs.md",
+      "ref": "docs/adr/0396-insolvency-as-a-legal-case-type-register-monitoring-and-per-country-insolvency-packs.md",
       "locator": "Decision sections 1-8",
       "kind": "architecture",
       "verified": true
@@ -90,7 +89,17 @@
       ],
       "expected": "Monitor the central publication; good-faith window ends with the deemed-service rule.",
       "delivery": "unimplemented",
-      "applies_when": "always"
+      "applies_when": "always",
+      "obligation_ids": [],
+      "proposed_obligation_ids": [
+        "insolvency-register-monitoring"
+      ],
+      "control_ids": [
+        "observability"
+      ],
+      "proposed_control_ids": [
+        "insolvency-register-liveness"
+      ]
     },
     {
       "id": "administrator-disposition",
@@ -101,7 +110,15 @@
       ],
       "expected": "From opening or a disposal ban, only the administrator disposes; debtor payments after publication do not discharge.",
       "delivery": "unimplemented",
-      "applies_when": "always"
+      "applies_when": "always",
+      "obligation_ids": [],
+      "proposed_obligation_ids": [
+        "insolvency-effect-application"
+      ],
+      "control_ids": [],
+      "proposed_control_ids": [
+        "legal-restriction-projection"
+      ]
     },
     {
       "id": "account-contract-termination",
@@ -111,7 +128,15 @@
       ],
       "expected": "Account agency contract ends on opening; in-flight payment orders continue for the estate.",
       "delivery": "unimplemented",
-      "applies_when": "always"
+      "applies_when": "always",
+      "obligation_ids": [],
+      "proposed_obligation_ids": [
+        "insolvency-effect-application"
+      ],
+      "control_ids": [],
+      "proposed_control_ids": [
+        "legal-restriction-projection"
+      ]
     },
     {
       "id": "enforcement-ban-lookback",
@@ -121,7 +146,15 @@
       ],
       "expected": "Enforcement is barred and liens inside the lookback window are released by revision.",
       "delivery": "unimplemented",
-      "applies_when": "always"
+      "applies_when": "always",
+      "obligation_ids": [],
+      "proposed_obligation_ids": [
+        "insolvency-effect-application"
+      ],
+      "control_ids": [],
+      "proposed_control_ids": [
+        "legal-restriction-projection"
+      ]
     },
     {
       "id": "set-off-restriction",
@@ -131,7 +164,15 @@
       ],
       "expected": "Set-off follows preserved, deferred and excluded cases.",
       "delivery": "unimplemented",
-      "applies_when": "always"
+      "applies_when": "always",
+      "obligation_ids": [],
+      "proposed_obligation_ids": [
+        "insolvency-claim-filing"
+      ],
+      "control_ids": [],
+      "proposed_control_ids": [
+        "insolvency-creditor-workflow"
+      ]
     },
     {
       "id": "claim-filing-deadline",
@@ -141,7 +182,26 @@
       ],
       "expected": "Track filing deadline from the opening order and file with the administrator.",
       "delivery": "unimplemented",
-      "applies_when": "always"
+      "applies_when": "always",
+      "obligation_ids": [],
+      "proposed_obligation_ids": [
+        "insolvency-claim-filing"
+      ],
+      "control_ids": [],
+      "proposed_control_ids": [
+        "insolvency-creditor-workflow"
+      ],
+      "deadline": {
+        "rule": "court-set-period",
+        "min_weeks": 2,
+        "max_months": 3,
+        "from": "opening-order",
+        "calendar": "DE-STATUTORY",
+        "calendar_status": "proposed",
+        "source_ids": [
+          "inso-28-174"
+        ]
+      }
     },
     {
       "id": "interest-stop",
@@ -151,7 +211,15 @@
       ],
       "expected": "Post-opening interest is subordinated and tracked separately.",
       "delivery": "unimplemented",
-      "applies_when": "always"
+      "applies_when": "always",
+      "obligation_ids": [],
+      "proposed_obligation_ids": [
+        "insolvency-claim-filing"
+      ],
+      "control_ids": [],
+      "proposed_control_ids": [
+        "insolvency-creditor-workflow"
+      ]
     },
     {
       "id": "consumer-discharge",
@@ -161,7 +229,15 @@
       ],
       "expected": "Consumer insolvency and discharge are distinct procedure types.",
       "delivery": "unimplemented",
-      "applies_when": "always"
+      "applies_when": "always",
+      "obligation_ids": [],
+      "proposed_obligation_ids": [
+        "insolvency-effect-application"
+      ],
+      "control_ids": [],
+      "proposed_control_ids": [
+        "legal-restriction-projection"
+      ]
     }
   ]
 }

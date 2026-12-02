@@ -7,11 +7,11 @@
   "timezone": "Europe/Prague",
   "reviewed_on": "2026-12-02",
   "effective_from": null,
-  "legal_approval": null,
+  "effective_to": null,
   "sources": [
     {
       "id": "architecture",
-      "ref": "docs/adr/0394-generic-insolvency-cases-register-monitoring-and-per-country-insolvency-packs.md",
+      "ref": "docs/adr/0396-insolvency-as-a-legal-case-type-register-monitoring-and-per-country-insolvency-packs.md",
       "locator": "Decision sections 1-8",
       "kind": "architecture",
       "verified": true
@@ -161,7 +161,17 @@
       ],
       "expected": "Monitor the public insolvency register; a feed older than its freshness bound answers UNAVAILABLE, never no case.",
       "delivery": "unimplemented",
-      "applies_when": "always"
+      "applies_when": "always",
+      "obligation_ids": [],
+      "proposed_obligation_ids": [
+        "insolvency-register-monitoring"
+      ],
+      "control_ids": [
+        "observability"
+      ],
+      "proposed_control_ids": [
+        "insolvency-register-liveness"
+      ]
     },
     {
       "id": "identity-matching",
@@ -171,7 +181,15 @@
       ],
       "expected": "Match register entries to parties by declared identifiers; any ambiguity goes to manual review before an effect is applied.",
       "delivery": "unimplemented",
-      "applies_when": "always"
+      "applies_when": "always",
+      "obligation_ids": [],
+      "proposed_obligation_ids": [
+        "insolvency-register-monitoring"
+      ],
+      "control_ids": [],
+      "proposed_control_ids": [
+        "legal-case-identity-review"
+      ]
     },
     {
       "id": "publication-time",
@@ -183,7 +201,15 @@
       ],
       "expected": "publishedAt from the register is the legal effect time; knownAt and appliedAt are kept distinct and the gap is reported.",
       "delivery": "unimplemented",
-      "applies_when": "always"
+      "applies_when": "always",
+      "obligation_ids": [],
+      "proposed_obligation_ids": [
+        "insolvency-effect-application"
+      ],
+      "control_ids": [],
+      "proposed_control_ids": [
+        "legal-restriction-projection"
+      ]
     },
     {
       "id": "commencement-restriction",
@@ -193,7 +219,15 @@
       ],
       "expected": "After commencement, transactions that substantially change the estate are held for review; ordinary operations follow the pack rule.",
       "delivery": "unimplemented",
-      "applies_when": "always"
+      "applies_when": "always",
+      "obligation_ids": [],
+      "proposed_obligation_ids": [
+        "insolvency-effect-application"
+      ],
+      "control_ids": [],
+      "proposed_control_ids": [
+        "legal-restriction-projection"
+      ]
     },
     {
       "id": "preliminary-measures",
@@ -203,7 +237,15 @@
       ],
       "expected": "A published s. 113 restriction is applied as its own effect, incl. redirecting payments to the preliminary administrator.",
       "delivery": "unimplemented",
-      "applies_when": "always"
+      "applies_when": "always",
+      "obligation_ids": [],
+      "proposed_obligation_ids": [
+        "insolvency-effect-application"
+      ],
+      "control_ids": [],
+      "proposed_control_ids": [
+        "legal-restriction-projection"
+      ]
     },
     {
       "id": "moratorium",
@@ -213,7 +255,15 @@
       ],
       "expected": "Moratorium is modelled as a distinct procedure phase applicable only to entrepreneur debtors.",
       "delivery": "unimplemented",
-      "applies_when": "always"
+      "applies_when": "always",
+      "obligation_ids": [],
+      "proposed_obligation_ids": [
+        "insolvency-effect-application"
+      ],
+      "control_ids": [],
+      "proposed_control_ids": [
+        "legal-restriction-projection"
+      ]
     },
     {
       "id": "enforcement-stay-commencement",
@@ -224,7 +274,15 @@
       ],
       "expected": "From commencement, attachments remain recorded but are not executed; no remittance to the executor while stayed.",
       "delivery": "unimplemented",
-      "applies_when": "always"
+      "applies_when": "always",
+      "obligation_ids": [],
+      "proposed_obligation_ids": [
+        "insolvency-effect-application"
+      ],
+      "control_ids": [],
+      "proposed_control_ids": [
+        "legal-restriction-projection"
+      ]
     },
     {
       "id": "enforcement-bar-bankruptcy",
@@ -236,7 +294,15 @@
       ],
       "expected": "While decision-on-bankruptcy effects last, a new attachment is not accepted for execution and is routed to review.",
       "delivery": "unimplemented",
-      "applies_when": "always"
+      "applies_when": "always",
+      "obligation_ids": [],
+      "proposed_obligation_ids": [
+        "insolvency-effect-application"
+      ],
+      "control_ids": [],
+      "proposed_control_ids": [
+        "legal-restriction-projection"
+      ]
     },
     {
       "id": "administrator-disposition",
@@ -246,7 +312,15 @@
       ],
       "expected": "On published declaration of bankruptcy, disposition over estate accounts passes to the administrator; debtor instructions are refused.",
       "delivery": "unimplemented",
-      "applies_when": "always"
+      "applies_when": "always",
+      "obligation_ids": [],
+      "proposed_obligation_ids": [
+        "insolvency-effect-application"
+      ],
+      "control_ids": [],
+      "proposed_control_ids": [
+        "legal-restriction-projection"
+      ]
     },
     {
       "id": "performance-redirect",
@@ -256,7 +330,15 @@
       ],
       "expected": "After bankruptcy is published, payments owed to the debtor are made only to the administrator; debtor-directed payout is refused.",
       "delivery": "unimplemented",
-      "applies_when": "always"
+      "applies_when": "always",
+      "obligation_ids": [],
+      "proposed_obligation_ids": [
+        "insolvency-effect-application"
+      ],
+      "control_ids": [],
+      "proposed_control_ids": [
+        "legal-restriction-projection"
+      ]
     },
     {
       "id": "debt-relief-disposition",
@@ -266,7 +348,15 @@
       ],
       "expected": "Under an approved repayment-schedule debt relief, the debtor keeps disposition except over collateral; no blanket freeze.",
       "delivery": "unimplemented",
-      "applies_when": "always"
+      "applies_when": "always",
+      "obligation_ids": [],
+      "proposed_obligation_ids": [
+        "insolvency-effect-application"
+      ],
+      "control_ids": [],
+      "proposed_control_ids": [
+        "legal-restriction-projection"
+      ]
     },
     {
       "id": "reorganisation",
@@ -276,7 +366,15 @@
       ],
       "expected": "Reorganisation keeps debtor in possession; major transactions require evidence of committee consent.",
       "delivery": "unimplemented",
-      "applies_when": "always"
+      "applies_when": "always",
+      "obligation_ids": [],
+      "proposed_obligation_ids": [
+        "insolvency-effect-application"
+      ],
+      "control_ids": [],
+      "proposed_control_ids": [
+        "legal-restriction-projection"
+      ]
     },
     {
       "id": "claim-filing-deadline",
@@ -286,7 +384,25 @@
       ],
       "expected": "Bank exposures are snapshotted and the filing deadline from the decision on bankruptcy is tracked; evidence of filing is kept.",
       "delivery": "unimplemented",
-      "applies_when": "always"
+      "applies_when": "always",
+      "obligation_ids": [],
+      "proposed_obligation_ids": [
+        "insolvency-claim-filing"
+      ],
+      "control_ids": [],
+      "proposed_control_ids": [
+        "insolvency-creditor-workflow"
+      ],
+      "deadline": {
+        "rule": "calendar-months-after",
+        "months": 2,
+        "from": "decision-on-bankruptcy-published",
+        "calendar": "CZ-STATUTORY",
+        "calendar_status": "proposed",
+        "source_ids": [
+          "iz-136-173"
+        ]
+      }
     },
     {
       "id": "set-off-restriction",
@@ -296,7 +412,15 @@
       ],
       "expected": "Set-off after the decision on bankruptcy is permitted only where conditions predate it and no s. 140(3) exclusion applies.",
       "delivery": "unimplemented",
-      "applies_when": "always"
+      "applies_when": "always",
+      "obligation_ids": [],
+      "proposed_obligation_ids": [
+        "insolvency-claim-filing"
+      ],
+      "control_ids": [],
+      "proposed_control_ids": [
+        "insolvency-creditor-workflow"
+      ]
     },
     {
       "id": "interest-stop",
@@ -306,7 +430,15 @@
       ],
       "expected": "Interest and default interest accruing after the decision on bankruptcy are not claimed in the proceedings.",
       "delivery": "unimplemented",
-      "applies_when": "always"
+      "applies_when": "always",
+      "obligation_ids": [],
+      "proposed_obligation_ids": [
+        "insolvency-claim-filing"
+      ],
+      "control_ids": [],
+      "proposed_control_ids": [
+        "insolvency-creditor-workflow"
+      ]
     },
     {
       "id": "administrator-disclosure",
@@ -316,7 +448,17 @@
       ],
       "expected": "Disclosure to the administrator requires a recorded legal basis; unverified basis blocks automated disclosure.",
       "delivery": "unimplemented",
-      "applies_when": "always"
+      "applies_when": "always",
+      "obligation_ids": [
+        "court-executor-requests"
+      ],
+      "proposed_obligation_ids": [],
+      "control_ids": [
+        "audit-trail"
+      ],
+      "proposed_control_ids": [
+        "legal-disclosure-basis"
+      ]
     },
     {
       "id": "retention",
@@ -326,7 +468,14 @@
       ],
       "expected": "Case evidence and register snapshots are retained per the cited statutory period and audited on read.",
       "delivery": "unimplemented",
-      "applies_when": "always"
+      "applies_when": "always",
+      "obligation_ids": [],
+      "proposed_obligation_ids": [],
+      "control_ids": [
+        "audit-trail",
+        "data-classification"
+      ],
+      "proposed_control_ids": []
     },
     {
       "id": "effect-revisions",
@@ -337,7 +486,17 @@
       ],
       "expected": "Each effect is revisioned independently; termination releases by revision and a stale revision cannot resurrect an effect.",
       "delivery": "unimplemented",
-      "applies_when": "always"
+      "applies_when": "always",
+      "obligation_ids": [],
+      "proposed_obligation_ids": [
+        "insolvency-effect-application"
+      ],
+      "control_ids": [
+        "audit-trail"
+      ],
+      "proposed_control_ids": [
+        "legal-restriction-projection"
+      ]
     }
   ]
 }
