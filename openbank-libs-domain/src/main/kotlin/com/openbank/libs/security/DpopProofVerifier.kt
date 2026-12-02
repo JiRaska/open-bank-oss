@@ -244,16 +244,9 @@ class DpopProofVerifier(
         replayStore.isUsed(bound.jkt, bound.jti, now)
 
     /** The replay claim for a proof [check] bound; VALID exactly once per (`jkt`, `jti`). */
-    suspend fun claim(bound: DpopCheck.Bound, now: Instant): DpopResult =
-        when (
-            replayStore.firstUse(
-                bound.jkt,
-                bound.jti,
-                policy.replayTtl,
-                now,
-                DpopReplayStore.EpochFence(bound.iat, policy.futureSkew, bound.nonce),
-            )
-        ) {
+    suspend fun claim(bound: DpopCheck.Bound, now: Instant): DpopResult {
+        val fence = DpopReplayStore.EpochFence(bound.iat, policy.futureSkew, bound.nonce)
+        return when (replayStore.firstUse(bound.jkt, bound.jti, policy.replayTtl, now, fence)) {
             ReplayClaim.FIRST_USE -> DpopResult.VALID
             ReplayClaim.REPLAYED -> DpopResult.REPLAYED
             ReplayClaim.QUOTA_EXCEEDED -> DpopResult.RATE_LIMITED
@@ -261,9 +254,11 @@ class DpopProofVerifier(
             // Within the store's epoch fence and without a current-epoch nonce: challenge for one.
             ReplayClaim.STALE_EPOCH -> DpopResult.USE_NONCE
         }
+    }
 
     /** The nonce to send with a [DpopResult.USE_NONCE] challenge; null when the store issues none. */
-    suspend fun freshnessNonce(bound: DpopCheck.Bound, now: Instant): String? = replayStore.epochNonce(bound.jkt, now)
+    suspend fun freshnessNonce(bound: DpopCheck.Bound, now: Instant): String? =
+        replayStore.epochNonce(bound.jkt, now)
 
     /** A parser that throws despite its contract still fails closed; cancellation propagates. */
     @Suppress("TooGenericExceptionCaught") // deliberate: any parser defect must read as MALFORMED, never escape
