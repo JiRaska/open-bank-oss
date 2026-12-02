@@ -48,8 +48,11 @@ BEGIN
          RETURNING id, revision, payee_policy
         LOOP
             new_event := gen_random_uuid();
-            INSERT INTO delegation_outbox (event_id, aggregate_id, event_type, payload, created_at)
+            -- The id comes from Hibernate's pooled delegation_outbox_seq (V2), never from the
+            -- BIGSERIAL default: one nextval reserves a whole block no JVM will ever hand out.
+            INSERT INTO delegation_outbox (id, event_id, aggregate_id, event_type, payload, created_at)
             VALUES (
+                nextval('delegation_outbox_seq'),
                 new_event,
                 NEW.id,
                 'McpSpendingMandateChanged',
