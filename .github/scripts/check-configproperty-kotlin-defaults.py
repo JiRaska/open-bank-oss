@@ -33,6 +33,11 @@ None of this is visible to a unit test that constructs the bean by hand — whic
 normally tested, and which passed throughout — nor to any startup check, because there is no error.
 The only signals are a live probe or this comparison.
 
+SCOPE, refined 2026-12-02: javap on origin/main shows that with an `@Inject` constructor, Kotlin's
+default-arguments constructor is ACC_SYNTHETIC, carries no annotations, and Arc never uses it. The
+hazard is narrower: with NO `@Inject` constructor and EVERY parameter defaulted, Kotlin emits a
+PUBLIC no-arg constructor that Arc can pick. Only that shape is flagged.
+
 SCOPE: constructor parameters. A `@ConfigProperty` on a FIELD (`@Inject lateinit var`) is a
 different mechanism and is not affected.
 """
@@ -128,8 +133,8 @@ def _balanced_end(code: str, i: int) -> int:
     return i
 
 
-def _enclosing_is_paren(code: str, pos: int) -> bool:
-    """True when the innermost unmatched bracket before [pos] is `(`."""
+def _enclosing_open(code: str, pos: int) -> int:
+    """Index of the innermost unmatched `(` before [pos], or -1 when that bracket is not `(`."""
     closing = {")": "(", "]": "[", "}": "{"}
     pending: list[str] = []
     i = pos - 1
@@ -141,9 +146,56 @@ def _enclosing_is_paren(code: str, pos: int) -> bool:
             if pending and pending[-1] == ch:
                 pending.pop()
             elif not pending:
-                return ch == "("
+                return i if ch == "(" else -1
         i -= 1
-    return False
+    return -1
+
+
+def _enclosing_is_paren(code: str, pos: int) -> bool:
+    return _enclosing_open(code, pos) >= 0
+
+
+CLASS_HEADER = re.compile(r"\bclass\s+\w+\s*(?:<[^>{(]*>)?\s*$")
+CTOR_KEYWORD = re.compile(r"\bconstructor\s*$")
+
+
+def _constructor_kind(code: str, open_paren: int) -> str | None:
+    """'inject' | 'plain' for a constructor parameter list at [open_paren]; None when not a constructor.
+
+    `class X @Inject constructor(`, or a secondary `@Inject constructor(`, is 'inject'. A primary
+    `class X(` or an un-annotated `constructor(` is 'plain'.
+    """
+    before = code[:open_paren]
+    if CLASS_HEADER.search(before):
+        return "plain"
+    if CTOR_KEYWORD.search(before):
+        # The modifiers and annotations of this constructor: back to the previous statement boundary.
+        head = before[: CTOR_KEYWORD.search(before).start()]
+        cut = max(head.rfind(";"), head.rfind("{"), head.rfind("}"))
+        segment = head[cut + 1 :]
+        # A primary constructor's annotations sit after the class name on the same declaration.
+        return "inject" if re.search(r"@(?:\w+\.)*Inject\b", segment) else "plain"
+    return None
+
+
+def _all_parameters_defaulted(code: str, open_paren: int) -> bool:
+    """Every parameter of the list opened at [open_paren] carries a top-level default."""
+    end = _balanced_end(code, open_paren) - 1
+    body = code[open_paren + 1 : end]
+    params, depth, start = [], 0, 0
+    for i, ch in enumerate(body):
+        if body.startswith("->", i):
+            continue
+        if ch in "([{<":
+            depth += 1
+        elif ch in ")]}>" and depth > 0 and not (ch == ">" and i and body[i - 1] == "-"):
+            depth -= 1
+        elif ch == "," and depth == 0:
+            params.append(body[start:i])
+            start = i + 1
+    params.append(body[start:])
+    params = [p for p in params if p.strip()]
+    return bool(params) and all(_top_level_default(p) >= 0 for p in params)
 
 
 def _skip_annotations_and_space(code: str, i: int) -> int:
@@ -211,7 +263,15 @@ def scan_text(text: str) -> list[tuple[int, str, str]]:
     code = mask(text)
     found: list[tuple[int, str, str]] = []
     for m in ANNOTATION.finditer(code):
-        if not _enclosing_is_paren(code, m.start()):
+        open_paren = _enclosing_open(code, m.start())
+        if open_paren < 0:
+            continue
+        # The hazard is Kotlin's PUBLIC no-arg constructor, emitted only when every parameter has a
+        # default, and chosen by Arc only when no constructor is @Inject. Verified with javap on
+        # origin/main (2026-12-02): with `@Inject constructor(`, the default-args constructor is
+        # ACC_SYNTHETIC, carries no annotations, and Arc never uses it, so the @ConfigProperty applies.
+        kind = _constructor_kind(code, open_paren)
+        if kind != "plain" or not _all_parameters_defaulted(code, open_paren):
             continue
         i = m.end()
         while i < len(code) and code[i] in " \t":
@@ -280,7 +340,7 @@ def self_test() -> int:
         (
             "private defaulted parameter — MUST flag",
             """
-            class C @Inject constructor(
+            class C(
                 @ConfigProperty(name = "a.b", defaultValue = "false")
                 private val flag: Boolean = false,
             )
@@ -301,7 +361,7 @@ def self_test() -> int:
         (
             "annotation on the SAME line as an Optional parameter with a default — MUST flag",
             """
-            class S @Inject constructor(
+            class S(
                 @ConfigProperty(name = "a.acks") val acks: Optional<Int> = Optional.empty(),
             )
             """,
@@ -310,7 +370,7 @@ def self_test() -> int:
         (
             "Optional parameter with a default on the next line — MUST flag",
             """
-            class S @Inject constructor(
+            class S(
                 @ConfigProperty(name = "a.margin")
                 val margin: Optional<Long> = Optional.empty(),
             )
@@ -320,7 +380,7 @@ def self_test() -> int:
         (
             "nullable parameter defaulted to null — MUST flag",
             """
-            class S @Inject constructor(
+            class S(
                 @param:ConfigProperty(name = "a.host") val host: String? = null,
             )
             """,
@@ -329,7 +389,7 @@ def self_test() -> int:
         (
             "generic type with a comma and a default — MUST flag",
             """
-            class S @Inject constructor(
+            class S(
                 @ConfigProperty(name = "a.map")
                 val map: Map<String, Int> = emptyMap(),
             )
@@ -339,7 +399,7 @@ def self_test() -> int:
         (
             "same-line annotation, Optional, NO default — must NOT flag",
             """
-            class S @Inject constructor(
+            class S(
                 @ConfigProperty(name = "a.acks") val acks: Optional<Int>,
                 @ConfigProperty(name = "a.b", defaultValue = "x") val b: String,
             )
@@ -349,21 +409,21 @@ def self_test() -> int:
         (
             "review 1: a following un-annotated param on the same line has the default — must NOT flag",
             """
-            class S @Inject constructor(@ConfigProperty(name = "a") val a: Int, val b: Int = 2)
+            class S(@ConfigProperty(name = "a") val a: Int, val b: Int = 2)
             """,
             0,
         ),
         (
-            "review 1b: the annotated param itself defaulted, same line as a sibling — MUST flag",
+            "review 1b: the annotated param defaulted, same line as a defaulted sibling — MUST flag",
             """
-            class S @Inject constructor(val b: Int, @ConfigProperty(name = "a") val a: Int = 2)
+            class S(val b: Int = 1, @ConfigProperty(name = "a") val a: Int = 2)
             """,
             1,
         ),
         (
             "review 2: a `)` inside the annotation's string argument — MUST flag",
             """
-            class S @Inject constructor(
+            class S(
                 @ConfigProperty(name = "a", defaultValue = ")") val a: String = ")",
             )
             """,
@@ -372,7 +432,7 @@ def self_test() -> int:
         (
             "review 2b: a `)` and `=` inside the annotation's string, no Kotlin default — must NOT flag",
             """
-            class S @Inject constructor(
+            class S(
                 @ConfigProperty(name = "a", defaultValue = "x=)") val a: String,
             )
             """,
@@ -381,7 +441,7 @@ def self_test() -> int:
         (
             "review 3: @field: use-site target on a ctor property with a default — MUST flag",
             """
-            class S @Inject constructor(
+            class S(
                 @field:ConfigProperty(name = "a") val a: Boolean = false,
             )
             """,
@@ -390,7 +450,7 @@ def self_test() -> int:
         (
             "review 4: plain constructor parameter (no val/var) with a default — MUST flag",
             """
-            class S @Inject constructor(
+            class S(
                 @ConfigProperty(name = "a") enabled: Boolean = false,
             ) { val on = enabled }
             """,
@@ -399,7 +459,7 @@ def self_test() -> int:
         (
             "review 5: a commented-out annotated default — must NOT flag",
             """
-            class S @Inject constructor(
+            class S(
                 // @ConfigProperty(name = "a") val a: Boolean = false,
                 /* @ConfigProperty(name = "b") val b: Int = 1, */
                 @ConfigProperty(name = "c") val c: Boolean,
@@ -410,7 +470,7 @@ def self_test() -> int:
         (
             "review 6: blank lines, a comment and a second annotation before a defaulted param — MUST flag",
             """
-            class S @Inject constructor(
+            class S(
                 @ConfigProperty(name = "a")
 
                 // why this exists
@@ -423,7 +483,7 @@ def self_test() -> int:
         (
             "review 6b: a comparison and a lambda type in a param are not assignments — must NOT flag",
             """
-            class S @Inject constructor(
+            class S(
                 @ConfigProperty(name = "a") val a: (Int) -> Boolean,
                 @ConfigProperty(name = "b") val b: Map<String, Int>,
             )
@@ -439,6 +499,55 @@ def self_test() -> int:
             }
             """,
             0,
+        ),
+        (
+            "@Inject primary constructor, every param defaulted — must NOT flag (Arc uses it; javap)",
+            """
+            class S @Inject constructor(
+                @ConfigProperty(name = "a") val a: Boolean = false,
+            )
+            """,
+            0,
+        ),
+        (
+            "@Inject on a SECONDARY constructor with defaults — must NOT flag",
+            """
+            class S(private val x: Int) {
+                @Inject
+                constructor(@ConfigProperty(name = "a") a: Boolean = false) : this(1)
+            }
+            """,
+            0,
+        ),
+        (
+            "no @Inject, but one parameter WITHOUT a default — must NOT flag (no public no-arg ctor)",
+            """
+            class S(
+                @ConfigProperty(name = "a") val a: Boolean = false,
+                val repo: Repo,
+            )
+            """,
+            0,
+        ),
+        (
+            "no @Inject and EVERY parameter defaulted — MUST flag (public no-arg ctor)",
+            """
+            @ApplicationScoped
+            class S(
+                @ConfigProperty(name = "a") val a: Boolean = false,
+                val clock: Clock = Clock.systemUTC(),
+            )
+            """,
+            1,
+        ),
+        (
+            "un-annotated secondary constructor, every param defaulted — MUST flag",
+            """
+            class S(private val x: Int) {
+                constructor(@ConfigProperty(name = "a") a: Boolean = false) : this(1)
+            }
+            """,
+            1,
         ),
         (
             "ordinary property with a default, no annotation — must NOT flag",
