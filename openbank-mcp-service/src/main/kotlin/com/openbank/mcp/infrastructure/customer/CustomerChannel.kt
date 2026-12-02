@@ -168,7 +168,8 @@ class CustomerChannel @Inject constructor(
                     timeout,
                     hasher,
                     durability,
-                    settings.epochMarginMs.map { Duration.ofMillis(it) }.orElse(ValkeyDpopReplayStore.DEFAULT_EPOCH_MARGIN),
+                    settings.epochMarginMs.map { Duration.ofMillis(it) }
+                        .orElse(ValkeyDpopReplayStore.DEFAULT_EPOCH_MARGIN),
                 ),
                 ValkeyCustomerThrottles(ds, timeout, limits, Clock.systemUTC(), hasher),
             )

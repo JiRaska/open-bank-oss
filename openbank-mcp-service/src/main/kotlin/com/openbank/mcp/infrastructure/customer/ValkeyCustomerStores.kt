@@ -216,9 +216,17 @@ class ValkeyDpopReplayStore internal constructor(
     /** A nonce bound to the CURRENT epoch and to [jkt]; starts the epoch if there is none yet. */
     override suspend fun epochNonce(jkt: String, now: Instant): String? = try {
         val eid = commands.execute(
-            "EVAL", EPOCH_ID, "2", EPOCH_KEY, HIGH_WATER_KEY,
-            now.toEpochMilli().toString(), epochMargin.toMillis().toString(),
-        ) { it?.toString()?.takeIf(EPOCH_ID_FORMAT::matches) ?: throw SharedStoreUnavailableException("odd epoch id") }
+            "EVAL",
+            EPOCH_ID,
+            "2",
+            EPOCH_KEY,
+            HIGH_WATER_KEY,
+            now.toEpochMilli().toString(),
+            epochMargin.toMillis().toString(),
+        ) { reply ->
+            reply?.toString()?.takeIf(EPOCH_ID_FORMAT::matches)
+                ?: throw SharedStoreUnavailableException("customer-channel shared store gave an odd epoch id")
+        }
         mintNonce(jkt, eid, now)
     } catch (_: SharedStoreUnavailableException) {
         null
@@ -232,7 +240,11 @@ class ValkeyDpopReplayStore internal constructor(
         fence: DpopReplayStore.EpochFence?,
     ): ReplayClaim = try {
         val args = listOf(
-            CLAIM, "3", key(jkt, jti), EPOCH_KEY, HIGH_WATER_KEY,
+            CLAIM,
+            "3",
+            key(jkt, jti),
+            EPOCH_KEY,
+            HIGH_WATER_KEY,
             ttl.toMillis().coerceAtLeast(1).toString(),
             now.toEpochMilli().toString(),
             fence?.iat?.toEpochMilli()?.toString() ?: NO_FENCE,

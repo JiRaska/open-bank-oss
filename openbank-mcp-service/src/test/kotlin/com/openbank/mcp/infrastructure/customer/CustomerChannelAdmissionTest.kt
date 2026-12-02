@@ -202,7 +202,11 @@ class CustomerChannelAdmissionTest {
         ): com.openbank.libs.security.ReplayClaim {
             presented += fence.nonce
             val epochPart = fence.nonce?.split("~")?.firstOrNull { it.startsWith("e1.") }
-            return if (epochPart == CURRENT) inner.firstUse(jkt, jti, ttl, now) else com.openbank.libs.security.ReplayClaim.STALE_EPOCH
+            return if (epochPart == CURRENT) {
+                inner.firstUse(jkt, jti, ttl, now)
+            } else {
+                com.openbank.libs.security.ReplayClaim.STALE_EPOCH
+            }
         }
 
         override suspend fun epochNonce(jkt: String, now: java.time.Instant) = CURRENT
@@ -222,7 +226,9 @@ class CustomerChannelAdmissionTest {
             Clock.systemUTC(),
         )
         val authorization = "DPoP ${DpopTestProofs.ACCESS_TOKEN}"
-        val first = runBlocking { admission.admit(token(), authorization, listOf(DpopTestProofs.proof(key)), Unlimited) }
+        val first = runBlocking {
+            admission.admit(token(), authorization, listOf(DpopTestProofs.proof(key)), Unlimited)
+        }
         val challenge = refused(first)
         assertThat(challenge.challenge).contains("error=\"use_dpop_nonce\"")
         assertThat(challenge.resourceNonce).isEqualTo(FreshEpochStore.CURRENT)
@@ -252,7 +258,8 @@ class CustomerChannelAdmissionTest {
             }
             (outcome as? Outcome.Refused)?.resourceNonce?.let { nonce = it }
         }
-        assertThat(outcome).`as`("resource challenge, then epoch challenge, then admitted").isInstanceOf(Outcome.Admitted::class.java)
+        assertThat(outcome).`as`("resource challenge, then epoch challenge, then admitted")
+            .isInstanceOf(Outcome.Admitted::class.java)
         assertThat(nonce).contains("~").contains(FreshEpochStore.CURRENT)
     }
 

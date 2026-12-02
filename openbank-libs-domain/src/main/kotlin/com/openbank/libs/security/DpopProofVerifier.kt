@@ -226,7 +226,12 @@ class DpopProofVerifier(
         val proof = parseSafely(values.single().trim()) ?: return DpopCheck.Rejected(DpopResult.MALFORMED)
         val rejection = structural(proof) ?: binding(proof, request, now)
         return rejection?.let(DpopCheck::Rejected)
-            ?: DpopCheck.Bound(checkNotNull(proof.jwkThumbprint), checkNotNull(proof.jti), checkNotNull(proof.iat), proof.nonce)
+            ?: DpopCheck.Bound(
+                checkNotNull(proof.jwkThumbprint),
+                checkNotNull(proof.jti),
+                checkNotNull(proof.iat),
+                proof.nonce,
+            )
     }
 
     /**
