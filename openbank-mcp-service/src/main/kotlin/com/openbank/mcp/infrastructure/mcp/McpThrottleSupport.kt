@@ -26,7 +26,7 @@ internal class McpThrottleSupport(
 ) {
 
     /** Either a refusal [reason], or a held in-flight [slot] the caller MUST release. */
-    data class Admission(val reason: String?, val slot: McpRateLimiter.Slot?)
+    data class Admission(val reason: String?, val slot: InFlightSlots.Slot?)
 
     /** Applies the rate window, then the in-flight cap. */
     fun admit(agentId: String): Admission {

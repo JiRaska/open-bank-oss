@@ -114,7 +114,7 @@ class SharedRateLimitWindowsIT {
         repeat(IN_FLIGHT) { checkNotNull(dead.acquire("agent:leak")).renewal?.cancel(false) }
         val live = pod()
         val started = System.nanoTime()
-        var admitted: McpRateLimiter.Slot? = null
+        var admitted: InFlightSlots.Slot? = null
         // Steady traffic on the same key the whole time: under a whole-counter TTL this never frees.
         while (admitted == null && elapsedMs(started) < LEASE_MS * 3) {
             admitted = live.acquire("agent:leak")

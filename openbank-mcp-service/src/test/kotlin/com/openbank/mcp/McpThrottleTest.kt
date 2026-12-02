@@ -221,13 +221,13 @@ class McpThrottleTest {
         val pdp = RecordingPdp()
         val ep = endpoint(pdp)
         limiter.maxInFlight = 1
-        assertThat(limiter.tryAcquire(AGENT_ID)).isTrue()
+        val held = checkNotNull(limiter.acquire(AGENT_ID))
 
         assertThat(text(ep.handle(listAccountsCall))).contains("too many concurrent calls")
         assertThat(pdp.queries).isEmpty()
         assertThat(audit.events.last().result).isEqualTo(AuditResult.DENIED)
 
-        limiter.release(AGENT_ID)
+        limiter.release(held)
         repeat(3) { assertThat(text(ep.handle(listAccountsCall))).doesNotContain("Rate limit") }
         assertThat(pdp.queries).hasSize(3)
     }

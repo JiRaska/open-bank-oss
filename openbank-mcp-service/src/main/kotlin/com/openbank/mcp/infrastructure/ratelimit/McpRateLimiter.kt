@@ -9,12 +9,7 @@ import jakarta.inject.Inject
 import org.eclipse.microprofile.config.inject.ConfigProperty
 import java.time.Clock
 import java.time.Instant
-import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.Executors
-import java.util.concurrent.ScheduledExecutorService
-import java.util.concurrent.ScheduledFuture
-import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicLong
 
 /**
@@ -35,7 +30,7 @@ import java.util.concurrent.atomic.AtomicLong
  * unbounded. Keyed by the resolved caller identity, so one noisy caller cannot spend another's
  * window. A request with NO resolvable caller shares a single small anonymous bucket
  * ([checkAnonymous]), so unauthenticated floods are bounded too without a per-source key the
- * caller could rotate. [tryAcquire] / [release] additionally cap concurrent in-flight calls per
+ * caller could rotate. [acquire] / [release] additionally cap concurrent in-flight calls per
  * caller, which the time windows cannot: a slow tool call holds a connection for seconds.
  *
  * Two windows, because they answer different questions: the per-minute window bounds the burst
@@ -89,7 +84,6 @@ class McpRateLimiter @Inject constructor(
     var clock: Clock = Clock.systemUTC()
 
     private val counters = ConcurrentHashMap<String, AtomicLong>()
-    private val inFlight = ConcurrentHashMap<String, Int>()
     private val lastPrunedMinute = AtomicLong(Long.MIN_VALUE)
     private val pruneRuns = AtomicLong()
 
@@ -118,103 +112,22 @@ class McpRateLimiter @Inject constructor(
     /** Per-minute budget of a [checkShared] bucket. Not injected: overridden by tests. */
     var sharedCallsPerMinute: Int = DEFAULT_SHARED_PER_MINUTE
 
-    /**
-     * One held in-flight slot. [token] names it in the shared semaphore, so each slot is released,
-     * renewed and expired on its own, never as part of one counter.
-     */
-    class Slot internal constructor(val agentId: String, internal val token: String) {
-        @Volatile
-        internal var renewal: ScheduledFuture<*>? = null
-    }
+    private val slots = InFlightSlots(
+        enabled = { enabled },
+        max = { maxInFlight },
+        leaseMs = { inFlightLeaseMs },
+        shared = { shared },
+    )
 
     /**
      * Reserves one in-flight slot for [agentId], or null when the caller already holds [maxInFlight]
-     * (or the shared store cannot answer: refused, fail closed). Every non-null result MUST be passed
-     * to exactly one [release] (try/finally).
-     *
-     * Shared mode is a per-slot lease semaphore ([SharedRateLimitWindows.acquire]):
-     * - The token is generated HERE, before the store call. So a reply lost to a client-side timeout,
-     *   after the server already took the slot, is still released by token, and the release runs on
-     *   the failure path too (the operation is idempotent).
-     * - While the call runs, the lease is renewed every [inFlightLeaseMs]/3.
-     * - A slot whose holder died (pod crash, killed thread) stops being renewed, and expires on its
-     *   own at most [inFlightLeaseMs] after the last renewal, whatever the traffic on the same key.
+     * or the shared store cannot answer (fail closed). Every non-null result MUST be passed to
+     * exactly one [release] (try/finally). See [InFlightSlots] for the lease semantics.
      */
-    fun acquire(agentId: String): Slot? {
-        if (!enabled) return Slot(agentId, "")
-        val store = shared ?: return if (tryAcquireLocal(agentId)) Slot(agentId, "") else null
-        val key = "i:$agentId"
-        val token = UUID.randomUUID().toString()
-        val acquired = try {
-            store.acquire(key, token, maxInFlight, inFlightLeaseMs)
-        } catch (e: RateLimitStoreUnavailableException) {
-            LOG.warnf("in-flight slot refused, shared store unavailable: %s", e.message)
-            false
-        }
-        if (!acquired) {
-            releaseQuietly(store, key, token)
-            return null
-        }
-        val period = inFlightLeaseMs / RENEWALS_PER_LEASE
-        return Slot(agentId, token).also { slot ->
-            slot.renewal = RENEWER.scheduleAtFixedRate(
-                { renewQuietly(store, key, token) },
-                period,
-                period,
-                TimeUnit.MILLISECONDS,
-            )
-        }
-    }
+    fun acquire(agentId: String): InFlightSlots.Slot? = slots.acquire(agentId)
 
-    /** Returns [slot]; idempotent, and never throws (a failed release expires with its lease). */
-    fun release(slot: Slot) {
-        if (!enabled) return
-        slot.renewal?.cancel(false)
-        val store = shared
-        if (store == null) releaseLocal(slot.agentId) else releaseQuietly(store, "i:${slot.agentId}", slot.token)
-    }
-
-    /** In-process mode only (tests, one replica): [acquire] without a handle. */
-    fun tryAcquire(agentId: String): Boolean = !enabled || tryAcquireLocal(agentId)
-
-    /** In-process mode only: returns a slot taken by [tryAcquire]. */
-    fun release(agentId: String) {
-        if (enabled) releaseLocal(agentId)
-    }
-
-    private fun tryAcquireLocal(agentId: String): Boolean {
-        var acquired = false
-        inFlight.compute(agentId) { _, current ->
-            val held = current ?: 0
-            if (held < maxInFlight) {
-                acquired = true
-                held + 1
-            } else {
-                held
-            }
-        }
-        return acquired
-    }
-
-    private fun releaseLocal(agentId: String) {
-        inFlight.computeIfPresent(agentId) { _, held -> if (held <= 1) null else held - 1 }
-    }
-
-    private fun releaseQuietly(store: SharedRateLimitWindows, key: String, token: String) {
-        try {
-            store.release(key, token)
-        } catch (e: RateLimitStoreUnavailableException) {
-            LOG.warnf("in-flight slot not returned (it expires with its lease): %s", e.message)
-        }
-    }
-
-    private fun renewQuietly(store: SharedRateLimitWindows, key: String, token: String) {
-        try {
-            store.renew(key, token, inFlightLeaseMs)
-        } catch (e: RateLimitStoreUnavailableException) {
-            LOG.warnf("in-flight lease not renewed: %s", e.message)
-        }
-    }
+    /** Returns [slot]; idempotent, never throws. */
+    fun release(slot: InFlightSlots.Slot) = slots.release(slot)
 
     /**
      * True for the FIRST throttled request of [agentId] (null = the anonymous bucket) in the current
@@ -352,12 +265,6 @@ class McpRateLimiter @Inject constructor(
         const val DEFAULT_LEASE_MS = 30_000L
         const val DEFAULT_LEASE_MS_STR = "30000"
         private const val MIN_LEASE_MS = 3_000L
-        private const val RENEWALS_PER_LEASE = 3L
-
-        /** One daemon thread renews every held shared slot; a renewal is one short store call. */
-        private val RENEWER: ScheduledExecutorService = Executors.newSingleThreadScheduledExecutor { r ->
-            Thread(r, "mcp-in-flight-lease").apply { isDaemon = true }
-        }
         private val LOG = org.jboss.logging.Logger.getLogger(McpRateLimiter::class.java)
         private const val SECONDS_PER_DAY = 86_400L
 
