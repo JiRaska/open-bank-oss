@@ -293,7 +293,6 @@ jobs:
     permissions:
       contents: write
       pull-requests: write
-      issues: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -335,6 +334,7 @@ jobs:
                 core.warning(`${plan.rules} on ${base}@${baseSha} differs from the checkout; skipping ${p.rule} this run`); continue
               }
               await github.rest.git.createRef({ ...context.repo, ref: `refs/heads/${p.branch}`, sha: baseSha })
+              try {
               const content = fs.readFileSync(path.join(dir, p.file)).toString('base64')
               await github.rest.repos.createOrUpdateFileContents({
                 ...context.repo, path: plan.rules, branch: p.branch, sha: cur.data.sha, content,
@@ -359,5 +359,11 @@ jobs:
               const pr = await github.rest.pulls.create({ ...context.repo, title: p.title, head: p.branch, base, body, draft: false })
               await github.rest.issues.addAssignees({ ...context.repo, issue_number: pr.data.number, assignees: [owner] })
               core.notice(`Opened #${pr.data.number}: ${p.title}`)
+              } catch (e) {
+                // Never leave a branch without a PR: the dedupe would skip it forever.
+                const open = await github.rest.pulls.list({ ...context.repo, state: 'all', head: `${owner}:${p.branch}` })
+                if (!open.data.length) await github.rest.git.deleteRef({ ...context.repo, ref: `heads/${p.branch}` })
+                throw e
+              }
             }
             for (const h of plan.needs_human) core.warning(`NEEDS HUMAN ${h.rule} ${h.date}: ${h.reason}`)

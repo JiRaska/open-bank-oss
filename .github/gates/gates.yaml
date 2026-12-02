@@ -2850,6 +2850,7 @@ gates:
     selftest_expect: pass
     selftest_inputs: [".github/scripts/propose-governance-date-move.py", ".github/scripts/check-gate-graduation.sh"]
     min_subjects: 20   # 35 advisory/planned rules on 2026-12-02
+    budget_seconds: 30   # ~3 s locally with self-test
     run: |
       out="$(mktemp -d)"
       python3 .github/scripts/propose-governance-date-move.py --out-dir "$out"

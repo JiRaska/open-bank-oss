@@ -50,7 +50,7 @@ def parse_day(s: str, what: str) -> dt.date:
     try:
         return dt.date.fromisoformat(s)
     except ValueError:
-        raise SystemExit(f"::error::{what} is not a real date: {s!r}")
+        raise SystemExit(f"::error::{what} is not a real date: {s!r}") from None
 
 
 def findings(rules: str, today: dt.date) -> list[dict]:
@@ -87,7 +87,7 @@ def rewrite(lines: list[str], f: dict, new: str, today: dt.date) -> list[str]:
     out = list(lines)
     out[idx] = new_line
     # Self-check: exactly one line differs, it is this date line, and no `enforced:` changed.
-    diff = [i for i, (a, b) in enumerate(zip(lines, out)) if a != b]
+    diff = [i for i, (a, b) in enumerate(zip(lines, out, strict=True)) if a != b]
     assert len(lines) == len(out) and diff == [idx], diff
     assert "enforced:" not in old_line and "enforced:" not in new_line
     return out
@@ -168,7 +168,7 @@ def self_test() -> int:
         case("the marker names rule and date", p.get("marker") == "<!-- governance-date-move rule=due_in_3 date=2026-12-05 -->", str(p))
         orig = body.splitlines(keepends=True)
         new = open(os.path.join(out, p.get("file", "x")), encoding="utf-8").readlines() if p else []
-        changed = [i for i, (a, b) in enumerate(zip(orig, new)) if a != b]
+        changed = [i for i, (a, b) in enumerate(zip(orig, new, strict=False)) if a != b]
         case("exactly one line changes", len(orig) == len(new) and changed == [3], str(changed))
         case("no enforced: line changes", all(orig[i] == new[i] for i, l in enumerate(orig) if "enforced:" in l))
         case("the new line says NEEDS DECISION and keeps the old reason",
