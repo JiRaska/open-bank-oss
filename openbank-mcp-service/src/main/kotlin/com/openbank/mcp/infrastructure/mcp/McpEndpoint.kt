@@ -290,6 +290,8 @@ class McpEndpoint(
             )
             "notifications/initialized" -> return Response.noContent().build()
             "ping" -> mapOf("pong" to true)
+            // D7 (#16629): the advertised `resources` capability is backed; this server exposes none.
+            "resources/list" -> mapOf("resources" to emptyList<Any>())
             "tools/list" -> return handleToolsList(id, observation)
             "tools/call" -> return handleToolCall(id, params, observation)
             else -> return error(id, McpErrorCode.METHOD_NOT_FOUND, "Method not found: ${McpInputBounds.echo(method)}")
