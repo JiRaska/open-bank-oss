@@ -44,3 +44,7 @@ Configured values:
 ## Coverage floor
 
 `build.gradle.kts` pins the Kover coverage floor to the value measured on 2026-10-14 (the previous floor was far below the real coverage, so a real regression could land without tripping it). The floor is ratchet-only: it may be raised, never lowered without justification in the PR.
+
+## Schema management
+
+Hibernate never manages the schema: `quarkus.hibernate-orm.schema-management.strategy` is `none` and Flyway owns every DDL change. The key replaces `database.generation`, which Quarkus 4 removes (#17914).
