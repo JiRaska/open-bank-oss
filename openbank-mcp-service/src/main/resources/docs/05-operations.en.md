@@ -248,13 +248,17 @@ Valkey nodes (one primary, two replicas) with a Sentinel beside each (master nam
 `down-after` 5 s). mcp-service connects through `mcp-valkey-sentinel:26379`
 (`quarkus.redis.client-type=sentinel`, `role=master`) and follows a failover by itself.
 
-- **Replay claims survive failover.** Every claim is `SET NX` then `WAIT 1` on the same connection;
-  unless one replica acknowledged it, the call answers 503 `replay_store_unavailable`
-  (`mcp.customer.shared-store-replica-acks=1`; a production launch refuses to boot without it). The
-  primary also refuses writes once no replica has acked for 10 s (`min-replicas-to-write 1`). Budgets
-  do not wait: a failover can forget at most the last unreplicated instant of a counter.
+- **Replay stays closed across failover: the epoch fence.** Every claim is one Lua call that reads
+  the store's epoch (`mcp:customer:dpop-epoch`, bound to the primary's `master_replid`), starts a
+  new one when the primary changed or was emptied, and refuses any proof with
+  `iat <= epoch + futureSkew` as `invalid_dpop_proof` (the client mints a fresh one). Never delete
+  that key by hand: deleting it only starts a new epoch, so it is safe, but it costs a refusal window.
+  `WAIT 1` after the claim (`mcp.customer.shared-store-replica-acks=1`, required in prod) and
+  `min-replicas-to-write 1` are a best effort on top of that.
 - **What a failover looks like:** ~5-15 s of 503 on the customer channel (primary gone, Sentinel
-  electing, client reconnecting), then normal. No proof admitted before it can be admitted again.
+  electing, client reconnecting). Then, for up to `futureSkew` (60 s), proofs minted before the new
+  epoch + skew answer 401 `invalid_dpop_proof`; a client retrying with a fresh proof gets through
+  after that. No proof admitted before can be admitted again.
 - **Still ephemeral (no persistence).** A node restarts empty and resyncs. A former primary that
   Sentinel still names waits up to 60 s for a failover to a replica holding the data instead of
   wiping it; only when no other node answers does it start as an empty primary — then for up to 365 s

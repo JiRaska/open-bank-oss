@@ -47,21 +47,22 @@ internal class ValkeyCommands(private val redis: ReactiveRedisDataSource, privat
     }
 
     /**
-     * `SET key 1 NX PX ttl` followed by `WAIT replicas waitMs` ON THE SAME CONNECTION, inside one
-     * bounded guard. WAIT counts the replicas that acknowledged every write THIS connection made, so
-     * on a different pooled connection (no writes of its own) it would return immediately with the
-     * connected-replica count and prove nothing — hence [ReactiveRedisDataSource.withConnection].
-     * Returns the raw SET reply as text (`OK`, or null when the key already existed) and the ack count;
-     * WAIT runs only when the SET wrote.
+     * The claim script ([ValkeyDpopReplayStore.CLAIM]) followed by `WAIT replicas waitMs` ON THE SAME
+     * CONNECTION, inside one bounded guard. WAIT counts the replicas that acknowledged every write
+     * THIS connection made, so on another pooled connection (no writes of its own) it would return at
+     * once with the connected-replica count and prove nothing; hence
+     * [ReactiveRedisDataSource.withConnection]. Returns the script's integer reply and the ack count;
+     * WAIT runs only when the claim wrote (reply 1).
      */
-    @Suppress("TooGenericExceptionCaught") // any client or parse failure must fail closed
-    suspend fun setNxThenWait(key: String, ttlMs: Long, replicas: Int, waitMs: Long): Pair<String?, Long?> = try {
-        var set: String? = null
+    @Suppress("TooGenericExceptionCaught", "SpreadOperator") // any client or parse failure must fail closed
+    suspend fun claimThenWait(args: List<String>, replicas: Int, waitMs: Long): Pair<Long, Long?> = try {
+        var claim: Long? = null
         var acks: Long? = null
         redis.withConnection { conn ->
-            conn.execute("SET", key, "1", "NX", "PX", ttlMs.toString()).chain { reply ->
-                set = reply?.toString()
-                if (set == "OK" && replicas > 0) {
+            conn.execute("EVAL", *args.toTypedArray()).chain { reply ->
+                claim = reply?.toLong()
+                    ?: throw SharedStoreUnavailableException("customer-channel shared store gave no claim reply")
+                if (claim == 1L && replicas > 0) {
                     conn.execute("WAIT", replicas.toString(), waitMs.toString()).map { w ->
                         acks = w?.toLong()
                             ?: throw SharedStoreUnavailableException("customer-channel shared store gave no WAIT reply")
@@ -72,13 +73,13 @@ internal class ValkeyCommands(private val redis: ReactiveRedisDataSource, privat
                 }
             }.replaceWithVoid()
         }.ifNoItem().after(timeout).fail().awaitSuspending()
-        set to acks
+        checkNotNull(claim) to acks
     } catch (e: CancellationException) {
         throw e
     } catch (e: SharedStoreUnavailableException) {
         throw e
     } catch (e: Exception) {
-        throw SharedStoreUnavailableException("customer-channel shared store unavailable (SET NX + WAIT)", e)
+        throw SharedStoreUnavailableException("customer-channel shared store unavailable (claim + WAIT)", e)
     }
 
     /** One expiring housekeeping key across replicas. PING alone would also succeed on a read-only store. */
@@ -178,19 +179,50 @@ class ValkeyDpopReplayStore internal constructor(
         }
     }
 
-    override suspend fun firstUse(jkt: String, jti: String, ttl: Duration, now: Instant): ReplayClaim = try {
-        val (set, acks) = commands.setNxThenWait(
-            key(jkt, jti),
-            ttl.toMillis().coerceAtLeast(1),
-            durability.replicas,
-            durability.waitMs,
+    /** Unfenced claim (no `iat` known): still SET NX + WAIT, but a failover can forget it. */
+    override suspend fun firstUse(jkt: String, jti: String, ttl: Duration, now: Instant): ReplayClaim =
+        claim(jkt, jti, ttl, now, null)
+
+    /**
+     * The fenced claim, atomic in one Lua call on the primary ([CLAIM]): read or start the store's
+     * replay EPOCH, refuse a proof with `iat <= epoch + futureSkew` ([ReplayClaim.STALE_EPOCH]), else
+     * `SET NX PX`. The epoch is bound to the primary's `master_replid`, which changes on every
+     * promotion and every empty restart. So a primary that lost writes (a failover to a replica that
+     * missed them, or an empty node) always runs a NEW epoch, and no proof the old memory could
+     * have accepted is accepted again. That is the guarantee; `WAIT` stays as a cheap best effort.
+     */
+    override suspend fun firstUse(
+        jkt: String,
+        jti: String,
+        ttl: Duration,
+        now: Instant,
+        fence: DpopReplayStore.EpochFence,
+    ): ReplayClaim = claim(jkt, jti, ttl, now, fence)
+
+    private suspend fun claim(
+        jkt: String,
+        jti: String,
+        ttl: Duration,
+        now: Instant,
+        fence: DpopReplayStore.EpochFence?,
+    ): ReplayClaim = try {
+        val args = listOf(
+            CLAIM, "2", key(jkt, jti), EPOCH_KEY,
+            ttl.toMillis().coerceAtLeast(1).toString(),
+            now.toEpochMilli().toString(),
+            (fence?.iat?.toEpochMilli() ?: NO_FENCE).toString(),
+            (fence?.futureSkew?.toMillis() ?: 0L).toString(),
         )
-        // SET NX answers OK when it wrote, a null reply when the key already existed; else odd.
-        when {
-            set == null -> ReplayClaim.REPLAYED
-            set != "OK" -> ReplayClaim.UNAVAILABLE
-            durability.replicas > 0 && (acks ?: 0) < durability.replicas -> ReplayClaim.UNAVAILABLE
-            else -> ReplayClaim.FIRST_USE
+        val (reply, acks) = commands.claimThenWait(args, durability.replicas, durability.waitMs)
+        when (reply) {
+            STALE -> ReplayClaim.STALE_EPOCH
+            0L -> ReplayClaim.REPLAYED
+            1L -> if (durability.replicas > 0 && (acks ?: 0) < durability.replicas) {
+                ReplayClaim.UNAVAILABLE
+            } else {
+                ReplayClaim.FIRST_USE
+            }
+            else -> ReplayClaim.UNAVAILABLE
         }
     } catch (_: SharedStoreUnavailableException) {
         ReplayClaim.UNAVAILABLE
@@ -206,6 +238,31 @@ class ValkeyDpopReplayStore internal constructor(
 
     companion object {
         const val KEY_PREFIX = "mcp:customer:dpop:"
+
+        /** `<master_replid>|<epoch millis>`; no TTL (noeviction keeps it). */
+        const val EPOCH_KEY = "mcp:customer:dpop-epoch"
+        private const val STALE = -1L
+
+        /** Marks an unfenced claim (ARGV[3]); the script then skips the epoch comparison. */
+        private const val NO_FENCE = Long.MAX_VALUE
+
+        /**
+         * KEYS[1] claim key, KEYS[2] epoch key; ARGV[1] ttl ms, ARGV[2] now ms, ARGV[3] iat ms
+         * (Long.MAX_VALUE = no fence), ARGV[4] future skew ms. Returns -1 stale, 0 replayed, 1 claimed.
+         * INFO is readable from a script; on a replica the writes fail (READONLY), which is a 503.
+         */
+        const val CLAIM =
+            "local info = redis.call('INFO', 'replication') " +
+                "local id = string.match(info, 'master_replid:(%w+)') " +
+                "local cur = redis.call('GET', KEYS[2]) " +
+                "local epoch = nil " +
+                "if cur then local cid, ce = string.match(cur, '^(%w+)|(%d+)$') " +
+                "if cid == id then epoch = tonumber(ce) end end " +
+                "if not epoch then epoch = tonumber(ARGV[2]) redis.call('SET', KEYS[2], id .. '|' .. ARGV[2]) end " +
+                "if ARGV[3] ~= '9223372036854775807' and tonumber(ARGV[3]) <= epoch + tonumber(ARGV[4]) then " +
+                "return -1 end " +
+                "if redis.call('SET', KEYS[1], '1', 'NX', 'PX', ARGV[1]) then return 1 end " +
+                "return 0"
     }
 }
 

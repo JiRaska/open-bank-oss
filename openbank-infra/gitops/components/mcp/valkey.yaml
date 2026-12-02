@@ -3,21 +3,22 @@
 # Owner decision 2026-12-02: replication + Sentinel, no operator (the fleet has no Valkey HA pattern,
 # and an operator would be a new cluster-wide component for one store).
 #
-# Replay semantics across failover. Replication is asynchronous, so a primary that answered `OK` to a
-# `SET NX` and died before its replica had the key would let the promoted replica admit the same proof
-# again. mcp-service therefore follows every replay claim with `WAIT 1` on the same connection and
-# refuses (503) unless a replica acknowledged it (mcp.customer.shared-store-replica-acks=1; a
-# production launch refuses to boot without it). `min-replicas-to-write 1` makes the primary refuse
-# writes outright once no replica has acked for 10 s. Budgets (D5.3 counters) do NOT wait: a counter a
+# Replay semantics across failover. The GUARANTEE is the replay epoch fence in mcp-service
+# (ValkeyDpopReplayStore.CLAIM): the store keeps an epoch bound to the primary's master_replid, which
+# changes on every promotion and every empty restart, and a claim refuses any proof with
+# iat <= epoch + skew. A primary that lost writes therefore cannot admit a proof the old memory could
+# have admitted, whichever replica Sentinel promotes. `WAIT 1` after each claim (refuse unless a
+# replica acked) and `min-replicas-to-write 1` are best effort on top, not the guarantee. Budgets (D5.3 counters) do NOT wait: a counter a
 # failover forgets lets a caller spend at most the requests of the last unreplicated instant again in
 # one window, which is a rate bound, not a security decision, and a WAIT per counter would double the
 # store round trips on every call.
 #
-# Still ephemeral (no RDB/AOF): a node restarts empty and resyncs from the primary. The one dangerous
-# restart is the PRIMARY coming back empty while Sentinel still names it primary: its replicas would
-# resync to an empty keyspace. The start script prevents that: a node that Sentinel names as primary
-# waits for a failover to a replica that holds the data before it starts, and joins as a replica.
-# Only when no other node is reachable does it start as an empty primary (= the old single-pod loss).
+# Still ephemeral (no RDB/AOF): a node restarts empty and resyncs from the primary. The start script
+# keeps an empty node from becoming primary while data exists elsewhere: an empty Sentinel answer is
+# "unknown" and retried; a node Sentinel still names primary waits for a failover and exits if none
+# comes; it starts as an empty primary only when every peer's data and Sentinel ports stay unreachable
+# for three rounds. A replica starts with replica-priority 0 until its first sync completes. Even if
+# all of that failed, the epoch fence keeps replay closed; only the D5.3 budgets would reset.
 #
 # Memory: --maxmemory sits well below the container limit (128mb vs 192Mi); noeviction is explicit,
 # an evicting policy would silently delete live replay entries. A full store answers errors, which
@@ -93,29 +94,53 @@ spec:
               self="$(hostname).mcp-valkey-headless.platform.svc.cluster.local"
               ord="${HOSTNAME##*-}"
               export REDISCLI_AUTH="$pw"
+              peer() { echo "mcp-valkey-$1.mcp-valkey-headless.platform.svc.cluster.local"; }
               # Ask the OTHER pods' Sentinels who the primary is (our own Sentinel may be fresh).
               ask() {
                 for i in 0 1 2; do
                   [ "$i" = "$ord" ] && continue
-                  m="$(valkey-cli --no-auth-warning -t 2 -h "mcp-valkey-$i.mcp-valkey-headless.platform.svc.cluster.local" \
-                        -p 26379 SENTINEL get-master-addr-by-name mcp 2>/dev/null | head -1 || true)"
+                  m="$(valkey-cli --no-auth-warning -t 2 -h "$(peer "$i")" -p 26379 \
+                        SENTINEL get-master-addr-by-name mcp 2>/dev/null | head -1 || true)"
                   [ -n "$m" ] && { echo "$m"; return 0; }
                 done
                 return 0
               }
-              master="$(ask)"
+              # 0 when ANY peer answers PING on its data or Sentinel port.
+              peers_up() {
+                for i in 0 1 2; do
+                  [ "$i" = "$ord" ] && continue
+                  for p in 6379 26379; do
+                    valkey-cli --no-auth-warning -t 2 -h "$(peer "$i")" -p "$p" PING 2>/dev/null | grep -q PONG && return 0
+                  done
+                done
+                return 1
+              }
+              # An empty answer is UNKNOWN, never "no primary": retry. Only when every peer's data AND
+              # Sentinel ports stay unreachable for 3 consecutive rounds is this node alone.
+              master=""; alone=0; down=0
+              for _ in $(seq 1 24); do
+                master="$(ask)"
+                [ -n "$master" ] && break
+                if peers_up; then down=0; else down=$((down + 1)); fi
+                [ "$down" -ge 3 ] && { alone=1; break; }
+                sleep 5
+              done
               if [ "$master" = "$self" ]; then
-                # We were primary and come back EMPTY: let Sentinel fail over to a replica that holds
-                # the data (down-after 5 s + failover), then join it instead of wiping it.
+                # We were primary and come back EMPTY: Sentinel must fail over to a replica holding the
+                # data. Wait for it; if it still names us, exit so the probes fail and Sentinel acts.
                 echo "Sentinel still names this node primary; waiting for failover" >&2
                 for _ in $(seq 1 12); do sleep 5; master="$(ask)"; [ "$master" != "$self" ] && break; done
+                [ "$master" = "$self" ] && { echo "still named primary after 60 s: exiting" >&2; exit 1; }
               fi
-              if [ -n "$master" ] && [ "$master" != "$self" ]; then
+              if [ -n "$master" ]; then
                 role="replicaof $master 6379"
-              elif [ -z "$master" ] && [ "$ord" != "0" ]; then
-                role="replicaof mcp-valkey-0.mcp-valkey-headless.platform.svc.cluster.local 6379"
-              else
+              elif [ "$alone" = 1 ]; then
+                # No peer at all (first boot of the set, or every node lost): an EMPTY primary. Safe for
+                # replay: the store's epoch fence (master_replid-bound) refuses every older proof.
                 role=""
+              else
+                echo "peers reachable but no Sentinel names a primary: retrying via restart" >&2
+                exit 1
               fi
               umask 077
               {
@@ -133,12 +158,28 @@ spec:
                 printf 'requirepass "%s"\n' "$pw"
                 printf 'masterauth "%s"\n' "$pw"
                 [ -n "$role" ] && echo "$role"
+                # A replica starts unpromotable (priority 0) until its first full sync completes, so
+                # Sentinel never promotes a just-joined empty node over one that holds the data.
+                [ -n "$role" ] && echo 'replica-priority 0'
                 # The exporter's OWN user: read-only server introspection, no key or channel access, no
                 # CONFIG GET (it returns requirepass in clear). See the threat model for the measurement.
                 printf 'user metrics on >%s resetkeys resetchannels -@all +ping +info +client|setname +slowlog|get +slowlog|len +latency|latest +latency|histogram +command|info +commandlog|len\n' "$mpw"
               } > /conf/valkey.conf
-              unset pw mpw v REDISCLI_AUTH
-              exec valkey-server /conf/valkey.conf
+              unset mpw v
+              if [ -z "$role" ]; then unset pw REDISCLI_AUTH; exec valkey-server /conf/valkey.conf; fi
+              valkey-server /conf/valkey.conf &
+              srv=$!
+              trap 'kill -TERM "$srv" 2>/dev/null' TERM INT
+              # Raise the priority once the initial sync is done (link up, no sync in progress).
+              until info="$(valkey-cli --no-auth-warning -t 2 INFO replication 2>/dev/null)" \
+                    && echo "$info" | grep -q 'master_link_status:up' \
+                    && echo "$info" | grep -q 'master_sync_in_progress:0'; do
+                kill -0 "$srv" 2>/dev/null || exit 1
+                sleep 2
+              done
+              valkey-cli --no-auth-warning CONFIG SET replica-priority 100 >/dev/null
+              unset pw REDISCLI_AUTH
+              wait "$srv"
           ports:
             - name: redis
               containerPort: 6379
@@ -164,7 +205,7 @@ spec:
             tcpSocket:
               port: redis
             periodSeconds: 5
-            failureThreshold: 24
+            failureThreshold: 60
           readinessProbe:
             tcpSocket:
               port: redis

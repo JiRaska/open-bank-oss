@@ -2,6 +2,7 @@
 // Copyright (c) OpenBank contributors. Licensed under the GNU Affero General Public License v3.0 only.
 package com.openbank.mcp.infrastructure.customer
 
+import com.openbank.libs.security.DpopReplayStore.EpochFence
 import com.openbank.libs.security.ReplayClaim
 import com.openbank.mcp.DockerRequirement
 import io.quarkus.redis.runtime.datasource.ReactiveRedisDataSourceImpl
@@ -33,10 +34,14 @@ import java.util.concurrent.TimeUnit
  * discovery are not re-tested here (Valkey's and Vert.x's); what is tested is the property this
  * service owns — what the promoted node knows about claims the old primary admitted.
  *
- * Guard-removal proofs (PR evidence): with [ValkeyDpopReplayStore.Durability.NONE] the
- * lagging-replica test admits the same proof twice across the failover (that is the window `WAIT`
- * closes); running `WAIT` on a different pooled connection than the `SET` makes the paused-replica
- * test red (WAIT then returns at once with the connected-replica count).
+ * The GUARANTEE is the replay epoch fence ([ValkeyDpopReplayStore.CLAIM]): a primary that lost writes
+ * runs a new epoch (bound to its `master_replid`), and a fenced claim refuses any proof with
+ * `iat <= epoch + skew`. `WAIT 1` is a best effort on top of it.
+ *
+ * Guard-removal proofs (PR evidence): dropping the epoch comparison from CLAIM makes the
+ * fenced-replay tests red (the lost proof is admitted again); with [ValkeyDpopReplayStore.Durability.NONE]
+ * and no fence the lagging-replica control admits the same proof twice; running `WAIT` on a different
+ * pooled connection than the claim makes the paused-replica test red.
  */
 @Timeout(value = 3, unit = TimeUnit.MINUTES)
 class ValkeyReplayFailoverIT {
@@ -168,6 +173,67 @@ class ValkeyReplayFailoverIT {
                 .isEqualTo(ReplayClaim.FIRST_USE)
         }
 
+    private fun fence(iat: Instant) = EpochFence(iat, SKEW)
+
+    @Test
+    fun `fence - a proof the old primary admitted but never replicated is refused on the promoted replica`(): Unit =
+        runBlocking {
+            // The replica first receives the primary's epoch key, so it is NOT empty when promoted:
+            // only the master_replid binding can tell it that its memory is incomplete.
+            assertThat(store(primary).firstUse(JKT, UUID.randomUUID().toString(), TTL, Instant.now(), fence(Instant.now().plusSeconds(5))))
+                .isEqualTo(ReplayClaim.FIRST_USE)
+            delay(SKEW.toMillis() + FRESH_MARGIN_MS)
+            val jti = UUID.randomUUID().toString()
+            val iat = Instant.now()
+            docker().pauseContainerCmd(replica.containerId).exec()
+            // No WAIT, so the old primary admits it without any replica having it: the worst case.
+            val first = store(primary, ValkeyDpopReplayStore.Durability.NONE).firstUse(JKT, jti, TTL, Instant.now(), fence(iat))
+            primary.stop()
+            docker().unpauseContainerCmd(replica.containerId).exec()
+            ds(replica).execute("REPLICAOF", "NO", "ONE").awaitSuspending()
+            val promoted = store(replica, ValkeyDpopReplayStore.Durability.NONE)
+
+            assertThat(first).isEqualTo(ReplayClaim.FIRST_USE)
+            assertThat(promoted.firstUse(JKT, jti, TTL, Instant.now(), fence(iat)))
+                .`as`("the promoted node never saw the claim; the fence must still refuse it")
+                .isEqualTo(ReplayClaim.STALE_EPOCH)
+
+            // A FRESH proof (iat past the new epoch + skew) is admitted: honest clients recover.
+            delay(SKEW.toMillis() + FRESH_MARGIN_MS)
+            assertThat(promoted.firstUse(JKT, UUID.randomUUID().toString(), TTL, Instant.now(), fence(Instant.now())))
+                .isEqualTo(ReplayClaim.FIRST_USE)
+        }
+
+    @Test
+    fun `fence - an emptied primary starts a new epoch and refuses every proof it could have admitted`(): Unit =
+        runBlocking {
+            val before = store(primary, ValkeyDpopReplayStore.Durability.NONE)
+            // Start the epoch, then admit proofs with iat up to the accepted future skew.
+            assertThat(before.firstUse(JKT, UUID.randomUUID().toString(), TTL, Instant.now(), fence(Instant.now().plusSeconds(5))))
+                .isEqualTo(ReplayClaim.FIRST_USE)
+            val start = Instant.now()
+            val admitted = (1..PROPERTY_PROOFS).map { i ->
+                val iat = start.plus(SKEW).plusMillis(FRESH_MARGIN_MS + i * STEP_MS)
+                val jti = UUID.randomUUID().toString()
+                assertThat(before.firstUse(JKT, jti, TTL, Instant.now(), fence(iat))).isEqualTo(ReplayClaim.FIRST_USE)
+                jti to iat
+            }
+            delay(SKEW.toMillis() + PROPERTY_PROOFS * STEP_MS)
+
+            // The store loses everything (what an ephemeral primary's crash-restart does).
+            ds(primary).execute("FLUSHALL").awaitSuspending()
+            val after = store(primary, ValkeyDpopReplayStore.Durability.NONE)
+
+            // Property: every proof the old memory admitted (iat <= its accept time + skew) is refused.
+            admitted.forEach { (jti, iat) ->
+                assertThat(after.firstUse(JKT, jti, TTL, Instant.now(), fence(iat))).isEqualTo(ReplayClaim.STALE_EPOCH)
+            }
+            delay(SKEW.toMillis() + FRESH_MARGIN_MS)
+            assertThat(after.firstUse(JKT, UUID.randomUUID().toString(), TTL, Instant.now(), fence(Instant.now())))
+                .`as`("a fresh proof after epoch + skew is admitted")
+                .isEqualTo(ReplayClaim.FIRST_USE)
+        }
+
     private companion object {
         const val PORT = 6379
         const val PASSWORD = "failover-it-test-only"
@@ -176,6 +242,10 @@ class ValkeyReplayFailoverIT {
         const val POLL_MS = 100L
         val TIMEOUT: Duration = Duration.ofMillis(1000)
         val ACK_ONE = ValkeyDpopReplayStore.Durability(replicas = 1, waitMs = 300)
+        val SKEW: Duration = Duration.ofSeconds(1)
+        const val FRESH_MARGIN_MS = 300L
+        const val PROPERTY_PROOFS = 20
+        const val STEP_MS = 50L
         val TTL: Duration = Duration.ofSeconds(365)
         val HASHER = ValkeyKeyHasher("0123456789abcdef0123456789abcdef-test-only")
     }

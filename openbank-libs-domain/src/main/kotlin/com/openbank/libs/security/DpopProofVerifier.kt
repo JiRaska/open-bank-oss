@@ -39,8 +39,12 @@ enum class DpopResult {
     RATE_LIMITED,
 }
 
-/** Answer of a [DpopReplayStore] claim. */
-enum class ReplayClaim { FIRST_USE, REPLAYED, QUOTA_EXCEEDED, UNAVAILABLE }
+/**
+ * Answer of a [DpopReplayStore] claim. [STALE_EPOCH]: the store's replay memory began (an empty
+ * restart, a failover) after this proof could have been accepted, so it is refused as too old
+ * rather than trusted as first use (see [DpopReplayStore.EpochFence]).
+ */
+enum class ReplayClaim { FIRST_USE, REPLAYED, QUOTA_EXCEEDED, UNAVAILABLE, STALE_EPOCH }
 
 /**
  * A DPoP proof JWT after JOSE parsing, before any decision. Produced by a [DpopProofParser]; every
@@ -91,6 +95,23 @@ fun interface DpopReplayStore {
      * replayed proof BEFORE spending any budget on it.
      */
     suspend fun isUsed(jkt: String, jti: String, now: Instant): Boolean = false
+
+    /**
+     * [firstUse] with a REPLAY EPOCH FENCE. A store whose memory can be lost (an ephemeral or
+     * replicated one: an empty restart, or a failover to a replica that missed the last writes)
+     * records when its current memory began, its epoch E, and answers [ReplayClaim.STALE_EPOCH] for
+     * any proof with `iat <= E + futureSkew`. Every proof the store could have accepted BEFORE it
+     * lost memory was accepted at some t < E with `iat <= t + futureSkew`, so none of them can be
+     * accepted again. Honest clients mint a fresh proof per request, so they are refused for at most
+     * `futureSkew` after an epoch change. The default ignores the fence: correct for a store that
+     * never forgets (a database with durable commits, or a single process's memory whose loss also
+     * loses the verifier).
+     */
+    suspend fun firstUse(jkt: String, jti: String, ttl: Duration, now: Instant, fence: EpochFence): ReplayClaim =
+        firstUse(jkt, jti, ttl, now)
+
+    /** The proof's `iat` and the verifier's accepted future skew; see the fenced [firstUse]. */
+    data class EpochFence(val iat: Instant, val futureSkew: Duration)
 }
 
 /**
@@ -132,7 +153,13 @@ sealed interface DpopCheck {
      * [DpopProofVerifier.claim] can never be handed a value that skipped the checks.
      */
     @ConsistentCopyVisibility
-    data class Bound internal constructor(val jkt: String, val jti: String, val nonce: String? = null) : DpopCheck {
+    data class Bound internal constructor(
+        val jkt: String,
+        val jti: String,
+        /** The proof's verified `iat`; feeds the replay-epoch fence of [DpopProofVerifier.claim]. */
+        val iat: Instant,
+        val nonce: String? = null,
+    ) : DpopCheck {
         override fun toString(): String = "BoundDpopProof[redacted]"
     }
 }
@@ -180,7 +207,7 @@ class DpopProofVerifier(
         val proof = parseSafely(values.single().trim()) ?: return DpopCheck.Rejected(DpopResult.MALFORMED)
         val rejection = structural(proof) ?: binding(proof, request, now)
         return rejection?.let(DpopCheck::Rejected)
-            ?: DpopCheck.Bound(checkNotNull(proof.jwkThumbprint), checkNotNull(proof.jti), proof.nonce)
+            ?: DpopCheck.Bound(checkNotNull(proof.jwkThumbprint), checkNotNull(proof.jti), checkNotNull(proof.iat), proof.nonce)
     }
 
     /**
@@ -194,11 +221,21 @@ class DpopProofVerifier(
 
     /** The replay claim for a proof [check] bound; VALID exactly once per (`jkt`, `jti`). */
     suspend fun claim(bound: DpopCheck.Bound, now: Instant): DpopResult =
-        when (replayStore.firstUse(bound.jkt, bound.jti, policy.replayTtl, now)) {
+        when (
+            replayStore.firstUse(
+                bound.jkt,
+                bound.jti,
+                policy.replayTtl,
+                now,
+                DpopReplayStore.EpochFence(bound.iat, policy.futureSkew),
+            )
+        ) {
             ReplayClaim.FIRST_USE -> DpopResult.VALID
             ReplayClaim.REPLAYED -> DpopResult.REPLAYED
             ReplayClaim.QUOTA_EXCEEDED -> DpopResult.RATE_LIMITED
             ReplayClaim.UNAVAILABLE -> DpopResult.REPLAY_STORE_UNAVAILABLE
+            // Older than the store's memory: refused like any out-of-window proof; the client re-mints.
+            ReplayClaim.STALE_EPOCH -> DpopResult.IAT_OUT_OF_WINDOW
         }
 
     /** A parser that throws despite its contract still fails closed; cancellation propagates. */
