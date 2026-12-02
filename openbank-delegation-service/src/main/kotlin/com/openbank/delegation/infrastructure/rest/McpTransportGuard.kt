@@ -87,7 +87,7 @@ class McpTransportGuard(
     @ServerRequestFilter
     fun guard(resource: SimpleResourceInfo, request: HttpServerRequest): Response? {
         val method = resource.resourceClass.methods.firstOrNull {
-            it.name == resource.methodName && it.parameterTypes.contentEquals(resource.parameterTypes)
+            it.name == resource.methodName && it.parameterTypes.contentEquals(resource.parameterTypes())
         } ?: resource.resourceClass.methods.firstOrNull { it.name == resource.methodName }
         if (method?.isAnnotationPresent(McpTransportOnly::class.java) != true) return null
         val reason = refusal(request) ?: return null
