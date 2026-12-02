@@ -455,4 +455,38 @@ class McpConnectProxyTest {
             .isEqualTo(404)
         verify(exactly = 1) { upstream.get(any(), any()) }
     }
+
+    @Test
+    fun `a malformed cursor is a 400 and never reaches the owner`() {
+        val upstream = mockk<UpstreamClient>()
+        listOf("", "has space", "a&limit=100", "../x", "x".repeat(65), "djE6MTIz%3A45", "äö")
+            .forEach { cursor ->
+                assertThat(edge(upstream).listMcpConnectionActivity(connectionId, null, cursor).status)
+                    .describedAs("cursor=$cursor").isEqualTo(400)
+            }
+        verify(exactly = 0) { upstream.get(any(), any()) }
+    }
+
+    @Test
+    fun `a well-formed but forged cursor is the owner's 400, relayed as 400`() {
+        val upstream = mockk<UpstreamClient>()
+        every { upstream.get("$activityUrl?cursor=Zm9yZ2Vk", mergedParty.toString()) } returns
+            Response.status(400).build()
+        assertThat(edge(upstream).listMcpConnectionActivity(connectionId, null, "Zm9yZ2Vk").status).isEqualTo(400)
+    }
+
+    @Test
+    fun `a cursor replayed on another connection is asked only of that connection, for this party`() {
+        val upstream = mockk<UpstreamClient>()
+        val other = UUID.randomUUID()
+        val cursorFromA = "djE6MTIzOjQ1"
+        val otherUrl = "$connectionsUrl/$other/activity?cursor=$cursorFromA"
+        every { upstream.get(otherUrl, mergedParty.toString()) } returns
+            Response.ok("""{"entries":[],"nextCursor":null}""").build()
+        val page = edge(upstream).listMcpConnectionActivity(other, null, cursorFromA)
+            .entity as CustomerMcpConnectionActivityPage
+        assertThat(page.entries).isEmpty()
+        verify(exactly = 1) { upstream.get(otherUrl, mergedParty.toString()) }
+        verify(exactly = 0) { upstream.get(match { it.contains(connectionId.toString()) }, any()) }
+    }
 }
