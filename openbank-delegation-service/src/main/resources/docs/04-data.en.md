@@ -196,3 +196,17 @@ window and any linked connection must still be active.
 `openbank_delegation_mcp_connected_clients` counts distinct clients across the full set.
 Admin UI shows a measured zero after a successful count. An unavailable or stale
 `mcp-grant-projection` workflow leaves both figures unavailable.
+
+## Customer spending mandates (ADR-0400)
+
+`mcp_spending_mandates` holds at most one customer-set mandate per propose-capable `MCP_CLIENT` grant:
+currency, per-payment limit, a rolling-period total (`period_seconds`, 1–31 days), payee policy
+(`LISTED_PAYEES`, `KNOWN_PAYEES` = the party's active `trusted_payees`, `ANY_PAYEE`), optional expiry
+and a revision. Listed payees live in `mcp_spending_mandate_payees` only; the
+`McpSpendingMandateChanged` event carries the policy kind, never IBANs or amounts.
+
+The proposal store evaluates the mandate twice: at create, inside the per-party and grant locks,
+counting open, approved and executed proposals of the grant created in the period; and at approval,
+under a `FOR UPDATE` lock on the grant, counting approved and executed proposals decided in the
+period. A refusal answers `422 PROPOSAL_MANDATE_REFUSED` with a closed `reason` code and no numbers.
+`openbank.delegation.mcp-mandate.required` (default `false`) refuses grants without a mandate.

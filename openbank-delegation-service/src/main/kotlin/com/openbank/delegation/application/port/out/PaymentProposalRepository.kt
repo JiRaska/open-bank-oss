@@ -19,7 +19,12 @@ sealed interface ProposalCreateOutcome {
     data class LimitReached(val reason: String) : ProposalCreateOutcome
 }
 
-data class ProposalLimits(val maxOpenPerParty: Int, val maxCreatedPerPartyPerDay: Int)
+data class ProposalLimits(
+    val maxOpenPerParty: Int,
+    val maxCreatedPerPartyPerDay: Int,
+    /** ADR-0400 D6: refuse a proposal whose grant carries no spending mandate. */
+    val mandateRequired: Boolean = false,
+)
 
 data class PaymentProposalStatusProjection(
     val grantId: UUID,
@@ -50,6 +55,17 @@ interface PaymentProposalRepository {
     ): PaymentProposalStatusProjection?
 
     suspend fun findByParty(partyId: UUID, limit: Int): List<PaymentProposal>
+
+    /**
+     * ADR-0400 D2: lock the proposal's GRANT for update (serialising every approval of that grant),
+     * re-evaluate its spending mandate against what is already approved in the period, then apply
+     * [transition] like [transition]. Refuses with MandateRefusedException; null when absent.
+     */
+    suspend fun approveWithinMandate(
+        id: UUID,
+        mandateRequired: Boolean,
+        transition: (PaymentProposal) -> PaymentProposal,
+    ): PaymentProposal?
 
     /** Lock the row, apply [transition], persist + outbox. Null when the row does not exist. */
     suspend fun transition(id: UUID, transition: (PaymentProposal) -> PaymentProposal): PaymentProposal?

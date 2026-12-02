@@ -804,6 +804,97 @@ class PaymentProposalApiIT {
         "openbank_secret",
     )
 
+    @Test
+    @TestSecurity(user = MCP, roles = ["ROLE_API"])
+    @OidcSecurity(
+        claims = [
+            Claim(key = "sub", value = SUB),
+            Claim(key = "azp", value = "openbank-mcp"),
+            Claim(key = "preferred_username", value = MCP),
+        ],
+    )
+    fun `ADR-0400 the spending mandate refuses at create with the rule and no numbers`() {
+        val grant = seedGrant()
+        seedMandate(grant, perPayment = "1000.00")
+        val body = create().statusCode(422)
+            .body("code", equalTo("PROPOSAL_MANDATE_REFUSED"))
+            .body("reason", equalTo("PER_PAYMENT_LIMIT"))
+            .extract().asString()
+        assertThat(body).doesNotContain("1000").doesNotContain(IBAN)
+        assertThat(proposalCount()).isZero()
+    }
+
+    @Test
+    @TestSecurity(user = MCP, roles = ["ROLE_API"])
+    @OidcSecurity(
+        claims = [
+            Claim(key = "sub", value = SUB),
+            Claim(key = "azp", value = "openbank-mcp"),
+            Claim(key = "preferred_username", value = MCP),
+        ],
+    )
+    fun `ADR-0400 the rolling total counts open proposals of the same grant at create`() {
+        val grant = seedGrant()
+        seedMandate(grant, perPeriod = "2000.00")
+        seedProposal(grant = grant)
+        create(name = "Another beneficiary").statusCode(422).body("reason", equalTo("PERIOD_LIMIT"))
+        assertThat(proposalCount()).isEqualTo(1)
+    }
+
+    @Test
+    @TestSecurity(user = EDGE, roles = ["ROLE_OPERATOR"])
+    @OidcSecurity(
+        claims = [
+            Claim(key = "sub", value = SUB),
+            Claim(key = "azp", value = "openbank-edge"),
+            Claim(key = "preferred_username", value = EDGE),
+        ],
+    )
+    fun `ADR-0400 a mandate lowered after creation refuses the approval and leaves it PENDING`() {
+        val grant = seedGrant()
+        val id = seedProposal(grant = grant)
+        seedMandate(grant, perPayment = "1000.00")
+        decide(id, "approve", hashOf(id), party).statusCode(422).body("reason", equalTo("PER_PAYMENT_LIMIT"))
+        assertThat(rowStatus(id)).isEqualTo("PENDING")
+        assertThat(outboxCount(id, "PaymentProposalApproved")).isZero()
+    }
+
+    @Test
+    @TestSecurity(user = EDGE, roles = ["ROLE_OPERATOR"])
+    @OidcSecurity(
+        claims = [
+            Claim(key = "sub", value = SUB),
+            Claim(key = "azp", value = "openbank-edge"),
+            Claim(key = "preferred_username", value = EDGE),
+        ],
+    )
+    fun `ADR-0400 approvals of one grant cannot together pass the rolling total`() {
+        val grant = seedGrant()
+        val first = seedProposal(grant = grant)
+        val second = seedProposal(grant = grant)
+        seedMandate(grant, perPeriod = "2000.00")
+        decide(first, "approve", hashOf(first), party).statusCode(200).body("status", equalTo("APPROVED"))
+        decide(second, "approve", hashOf(second), party).statusCode(422).body("reason", equalTo("PERIOD_LIMIT"))
+        assertThat(rowStatus(second)).isEqualTo("PENDING")
+    }
+
+    private fun seedMandate(grant: UUID, perPayment: String? = null, perPeriod: String? = null) = jdbc().use { c ->
+        c.prepareStatement(
+            """
+            insert into mcp_spending_mandates (id, grant_id, currency, max_per_payment, max_per_period,
+                period_seconds, payee_policy, expires_at, revision, updated_at)
+            values (?, ?, 'CZK', ?, ?, ?, 'ANY_PAYEE', null, 0, now())
+            """.trimIndent(),
+        ).use { s ->
+            s.setObject(1, UUID.randomUUID())
+            s.setObject(2, grant)
+            s.setBigDecimal(3, perPayment?.let(::java.math.BigDecimal))
+            s.setBigDecimal(4, perPeriod?.let(::java.math.BigDecimal))
+            if (perPeriod == null) s.setNull(5, java.sql.Types.BIGINT) else s.setLong(5, SEVEN_DAYS)
+            s.executeUpdate()
+        }
+    }
+
     private fun seedGrant(
         connectionId: UUID? = null,
         thumbprint: String? = JKT,
@@ -937,5 +1028,6 @@ class PaymentProposalApiIT {
         const val CLIENT = "mcp-hosted-reference"
         const val JKT = "NzbLsXh8uDCcd-6MNwXF4W_7noWXFZAfHkxZsRGC9Xs"
         const val IBAN = "CZ6508000000192000145399"
+        const val SEVEN_DAYS = 604_800L
     }
 }

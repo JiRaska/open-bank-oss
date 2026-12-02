@@ -89,6 +89,8 @@ class PaymentProposalService(
             defaultValue = "20",
         )
         maxPerDay: Int,
+        @ConfigProperty(name = "openbank.delegation.mcp-mandate.required", defaultValue = "false")
+        mandateRequired: Boolean,
     ) : this(
         proposals,
         grants,
@@ -97,7 +99,7 @@ class PaymentProposalService(
         funnel,
         Clock.systemUTC(),
         ttl,
-        ProposalLimits(maxOpen, maxPerDay),
+        ProposalLimits(maxOpen, maxPerDay, mandateRequired),
     )
 
     init {
@@ -167,7 +169,11 @@ class PaymentProposalService(
             }
             return current.confirmRetry(payloadSha256, now)
         }
-        return mutate(id) { it.approve(payloadSha256, now) }.also { funnel.record(Stage.APPROVED, it) }
+        // ADR-0400 D2: the mandate is re-checked under the grant lock; a lowered mandate binds here.
+        return (
+            proposals.approveWithinMandate(id, limits.mandateRequired) { it.approve(payloadSha256, now) }
+                ?: throw PaymentProposalNotFoundException()
+            ).also { funnel.record(Stage.APPROVED, it) }
     }
 
     suspend fun reject(id: UUID, partyId: UUID): PaymentProposal {

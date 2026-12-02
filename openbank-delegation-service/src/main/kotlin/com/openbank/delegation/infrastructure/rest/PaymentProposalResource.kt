@@ -12,6 +12,7 @@ import com.openbank.delegation.domain.model.OwnAccountTransferProposalPayload
 import com.openbank.delegation.domain.model.PaymentProposal
 import com.openbank.delegation.domain.model.PaymentProposalHashMismatchException
 import com.openbank.delegation.domain.model.PaymentProposalInstruction
+import com.openbank.delegation.domain.model.MandateRefusedException
 import com.openbank.delegation.domain.model.PaymentProposalLimitException
 import com.openbank.delegation.domain.model.PaymentProposalNotFoundException
 import com.openbank.delegation.domain.model.PaymentProposalNotPermittedException
@@ -612,4 +613,27 @@ class PaymentProposalLimitMapper : ExceptionMapper<PaymentProposalLimitException
 class PaymentProposalNotPermittedMapper : ExceptionMapper<PaymentProposalNotPermittedException> {
     override fun toResponse(exception: PaymentProposalNotPermittedException): Response =
         proposalError(Response.Status.FORBIDDEN, "PROPOSAL_NOT_PERMITTED", exception.message)
+}
+
+/**
+ * ADR-0400 D3 — the customer's spending mandate refused the proposal. The body names the rule
+ * (closed `reason` code) and nothing else: no limit, no headroom, no period total, no payee.
+ */
+@Provider
+class MandateRefusedMapper : ExceptionMapper<MandateRefusedException> {
+    override fun toResponse(exception: MandateRefusedException): Response = Response.status(UNPROCESSABLE)
+        .type(MediaType.APPLICATION_JSON)
+        .entity(
+            mapOf(
+                "status" to UNPROCESSABLE,
+                "code" to "PROPOSAL_MANDATE_REFUSED",
+                "reason" to exception.refusal.name,
+                "error" to "the customer's spending mandate does not allow this payment",
+            ),
+        )
+        .build()
+
+    private companion object {
+        const val UNPROCESSABLE = 422
+    }
 }

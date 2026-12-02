@@ -232,6 +232,9 @@ mcp_connect_customer_action if {
         "delegation.mcp-connect.customer.read",
         "delegation.mcp-connect.customer.select",
         "delegation.mcp-connect.customer.revoke",
+        # ADR-0400 D4: the spending mandate is the customer's, reached only through the verified edge.
+        "delegation.mcp-mandate.customer.read",
+        "delegation.mcp-mandate.customer.write",
     }
 }
 
