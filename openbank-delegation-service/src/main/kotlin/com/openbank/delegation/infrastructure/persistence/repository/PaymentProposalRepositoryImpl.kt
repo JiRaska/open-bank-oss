@@ -212,11 +212,7 @@ class PaymentProposalRepositoryImpl(
      * Each row moves through the aggregate's [PaymentProposal.expire] and the same [write] (revision
      * compare-and-set + outbox row) every other transition uses.
      */
-    override suspend fun expireDueForParty(
-        partyId: UUID,
-        now: OffsetDateTime,
-        limit: Int,
-    ): List<PaymentProposal>? {
+    override suspend fun expireDueForParty(partyId: UUID, now: OffsetDateTime, limit: Int): List<PaymentProposal>? {
         val expired = Panache.withTransaction {
             Panache.getSession().flatMap { session ->
                 session.createNativeQuery<Boolean>(PARTY_TRY_LOCK_SQL, Boolean::class.javaObjectType)

@@ -80,7 +80,7 @@ class PaymentProposalExpirySweepIT {
         val approved = seedProposal(party, grant, "APPROVED", expiresAgo = true)
 
         assertThat(await { status(due) == "EXPIRED" && status(dueToo) == "EXPIRED" })
-            .describedAs("a scheduler-dispatched sweep must expire both; never doing so means it lost the Vert.x context")
+            .describedAs("a scheduler-dispatched sweep must expire both; never means it lost the Vert.x context")
             .isTrue()
         assertThat(events(due, "PaymentProposalExpired")).isEqualTo(1)
         assertThat(events(dueToo, "PaymentProposalExpired")).isEqualTo(1)
@@ -88,7 +88,9 @@ class PaymentProposalExpirySweepIT {
 
         Thread.sleep(SETTLE_MILLIS)
         assertThat(status(live)).isEqualTo("PENDING")
-        assertThat(status(approved)).describedAs("only PENDING expires; APPROVED is the customer's").isEqualTo("APPROVED")
+        assertThat(status(approved))
+            .describedAs("only PENDING expires; APPROVED is the customer's")
+            .isEqualTo("APPROVED")
         assertThat(events(live, "PaymentProposalExpired") + events(approved, "PaymentProposalExpired")).isZero()
         assertThat(events(due, "PaymentProposalExpired")).describedAs("idempotent across ticks").isEqualTo(1)
         assertThat(expiredCounter() - expiredBefore).describedAs("the funnel hears each expiry once").isEqualTo(2.0)
