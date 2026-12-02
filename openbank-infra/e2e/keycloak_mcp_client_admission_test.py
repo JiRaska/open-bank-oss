@@ -907,15 +907,19 @@ class McpClientAdmission(unittest.TestCase):
         self.assertEqual(successor.status, 400, "reuse must revoke the family (confidential client too)")
         # #16608: the replay produced exactly one minimised family-revocation line — the successor's
         # later refusal is not a second one — with a keyed subject reference and no raw identifier.
+        # The fixture configures a subject key, so the factory's degraded-state warning must be absent.
+        self.assertNotIn("no subject-key configured", self.container_logs())
         lines = self.family_revocation_lines()
         self.assertEqual(len(lines) - self.revocations_before, 1, lines)
         self.assertRegex(lines[-1], r"event=mcp_refresh_family_revoked client_id=mcp-hosted-reference subject_ref=[0-9a-f]{32}$")
         self.assertNotIn(USER_ID, lines[-1])
 
-    def family_revocation_lines(self):
+    def container_logs(self):
         logs = subprocess.run(["docker", "logs", self.container], capture_output=True, timeout=60)
-        text = (logs.stdout + logs.stderr).decode(errors="replace")
-        return [line for line in text.splitlines() if "event=mcp_refresh_family_revoked" in line]
+        return (logs.stdout + logs.stderr).decode(errors="replace")
+
+    def family_revocation_lines(self):
+        return [line for line in self.container_logs().splitlines() if "event=mcp_refresh_family_revoked" in line]
 
 
     # ---- D1 amendment (#16666): two-key JWKS rotation keeps existing grants ---------------------

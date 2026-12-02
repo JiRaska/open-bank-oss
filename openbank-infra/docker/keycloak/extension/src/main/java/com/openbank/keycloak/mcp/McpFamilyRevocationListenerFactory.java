@@ -4,6 +4,7 @@
 
 package com.openbank.keycloak.mcp;
 
+import org.jboss.logging.Logger;
 import org.keycloak.Config;
 import org.keycloak.events.EventListenerProvider;
 import org.keycloak.events.EventListenerProviderFactory;
@@ -21,6 +22,10 @@ import java.nio.charset.StandardCharsets;
 public class McpFamilyRevocationListenerFactory implements EventListenerProviderFactory {
     public static final String PROVIDER_ID = "openbank-mcp-family-revocation";
 
+    static final String UNKEYED_WARNING = PROVIDER_ID + ": no subject-key configured; subject_ref will be 'unkeyed' "
+            + "(set KC_SPI_EVENTS_LISTENER__OPENBANK_MCP_FAMILY_REVOCATION__SUBJECT_KEY)";
+    private static final Logger LOG = Logger.getLogger(McpFamilyRevocationListenerFactory.class);
+
     private byte[] subjectKey = new byte[0];
 
     @Override
@@ -32,6 +37,10 @@ public class McpFamilyRevocationListenerFactory implements EventListenerProvider
     public void init(Config.Scope config) {
         String key = config.get("subject-key");
         subjectKey = key == null ? new byte[0] : key.getBytes(StandardCharsets.UTF_8);
+        if (subjectKey.length == 0) {
+            // The degraded state must be visible at boot, not discovered from an alert's lines.
+            LOG.warn(UNKEYED_WARNING);
+        }
     }
 
     @Override

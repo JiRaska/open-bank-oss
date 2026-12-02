@@ -37,11 +37,12 @@ new key, the removed key is refused with `invalid_client`, and the grant survive
      `PUT /admin/realms/openbank-customers/clients/{id}`, from a break-glass admin session.
      Confirm it took effect by reading the client back.
 4. **The platform switches** to signing assertions with the new key. Watch the client's refresh
-   errors in Loki: `{namespace="iam"} |= "REFRESH_TOKEN_ERROR" |= "clientId=\"<client>\""`. The
+   errors in the realm's stored events (admin console → Events, or
+   `GET /admin/realms/openbank-customers/events?client=<client>&type=REFRESH_TOKEN_ERROR`). The
    error rate should stay flat.
 5. **Remove the old key (PR 2)** once the platform confirms the switch and no assertion has used
-   the old `kid` for 24 h. Keycloak logs `client_jwt_kid` on refresh events. Repeat steps 2 and 3
-   with the new key alone.
+   the old `kid` for 24 h: refresh events carry `client_jwt_kid` (measured on 26.8.2-3). Repeat steps 2
+   and 3 with the new key alone.
 6. **Who accepts the re-pin:** the MCP channel owner and one security reviewer, as two approvals
    on each PR. The re-pin is a change of a credential's trust anchor, not a configuration tweak.
 
