@@ -30,6 +30,9 @@ data:
     kafka.ssl.truststore.password=${KAFKA_SSL_TRUSTSTORE_PASSWORD}
     mp.messaging.incoming.analytics-events-in.group.id=analytics-sink
     mp.messaging.incoming.analytics-events-in.auto.offset.reset=earliest
+    # ADR-0384 D3: own group for the customer MCP channel (disabled until the vault shred backend ships).
+    mp.messaging.incoming.mcp-channel-in.group.id=analytics-sink-mcp
+    mp.messaging.incoming.mcp-channel-in.auto.offset.reset=earliest
 ---
 apiVersion: apps/v1
 kind: Deployment

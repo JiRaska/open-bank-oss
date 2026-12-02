@@ -172,6 +172,26 @@ mp:
         # fraud-service, PR #685 -> #698). Do not re-add them as dotted YAML keys either —
         # that reintroduces this exact bug.
 
+      mcp-channel-in:
+        # Customer MCP channel history (ADR-0384 D3): tool calls -> silver_mcp_tool_calls (90-day
+        # TTL), connection lifecycle + payment proposals -> bronze, every party id replaced by a
+        # keyed per-party pseudonym. OFF by default and it must stay off until the build can
+        # crypto-shred: McpIngestPrerequisite refuses to BOOT with this enabled unless the image
+        # was built with erasure.backend=vault AND sink.type=clickhouse. A separate channel, not
+        # extra topics on analytics-events-in, so that switch exists at all.
+        enabled: ${ANALYTICS_MCP_INGEST_ENABLED:false}
+        connector: smallrye-kafka
+        client.id: analytics-sink-mcp-${quarkus.uuid}
+        # Two of the three are created by their producers' streams (mcp-client-events: delegation,
+        # tool-calls: mcp-service); payment-proposal-events exists today.
+        topics: openbank.mcp.customer.tool-calls,openbank.delegation.mcp-client-events,openbank.delegation.payment-proposal-events
+        value.deserializer: org.apache.kafka.common.serialization.StringDeserializer
+        # #5745: explicit, nested DLQ topic (see analytics-events-in above for why both matter).
+        failure-strategy: dead-letter-queue
+        dead-letter-queue:
+          topic: openbank.dlq.analytics-sink.mcp-channel-in
+        # group.id comes from the analytics-sink-msg-override ConfigMap (analytics-sink-mcp), never
+        # a YAML key here (#686, as above).
 "%dev":
   quarkus:
     log:

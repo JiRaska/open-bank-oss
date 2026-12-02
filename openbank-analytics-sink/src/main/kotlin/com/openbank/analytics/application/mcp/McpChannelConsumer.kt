@@ -1,0 +1,119 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright (c) OpenBank contributors. Licensed under the Apache License, Version 2.0.
+// See LICENSE in the repository root or https://www.apache.org/licenses/LICENSE-2.0 for details.
+
+package com.openbank.analytics.application.mcp
+
+import com.fasterxml.jackson.databind.ObjectMapper
+import com.openbank.analytics.application.AnalyticsConsumer
+import com.openbank.analytics.application.EventAddress
+import com.openbank.analytics.application.port.out.AnalyticsSink
+import com.openbank.analytics.application.port.out.DeadLetterRecord
+import com.openbank.analytics.application.port.out.DeadLetterSink
+import com.openbank.analytics.application.port.out.McpToolCallSink
+import com.openbank.analytics.application.port.out.PartyRefDeriver
+import com.openbank.libs.messaging.EventRetry
+import io.smallrye.mutiny.Uni
+import io.smallrye.mutiny.coroutines.awaitSuspending
+import jakarta.enterprise.context.ApplicationScoped
+import jakarta.inject.Inject
+import org.eclipse.microprofile.reactive.messaging.Incoming
+import org.eclipse.microprofile.reactive.messaging.Message
+import org.jboss.logging.Logger
+import java.security.MessageDigest
+import java.time.Clock
+import java.time.Instant
+
+/**
+ * Ingests the customer MCP channel (ADR-0384 D3) on its own channel, `mcp-channel-in`, separate from
+ * `analytics-events-in` for two reasons: it is disabled until the crypto-shred prerequisite is
+ * deployed ([McpIngestPrerequisite]), and nothing on it may reach the warehouse with a raw party id.
+ *
+ * Per record:
+ *  1. Resolve the party's `party_ref` through [PartyRefDeriver] (the only key holder). An erased party
+ *     yields `null`: the event is still counted, linked to nobody.
+ *  2. Tool calls -> [McpToolCallSink] (`silver_mcp_tool_calls`, 90-day TTL). Lifecycle and proposal
+ *     events -> bronze via the shared envelope mapping, with an allowlisted body.
+ *  3. Before any write, the serialised output is scanned for the raw party id. A hit means some field
+ *     carried it under a name the allowlist kept, and the record is quarantined — fail closed.
+ *
+ * Failure semantics follow [AnalyticsConsumer]: an un-projectable record is quarantined and ACKED
+ * (a replay fails the same), a failed write or key-holder call is NACKED (the dependency is down, the
+ * event is fine). Quarantined bodies are REDACTED to a content hash: the dead-letter binding is a log
+ * line, and the raw record names the party.
+ */
+@ApplicationScoped
+class McpChannelConsumer {
+
+    @Inject lateinit var partyRefs: PartyRefDeriver
+
+    @Inject lateinit var toolCalls: McpToolCallSink
+
+    @Inject lateinit var sink: AnalyticsSink
+
+    @Inject lateinit var deadLetters: DeadLetterSink
+
+    @Inject lateinit var envelopes: AnalyticsConsumer
+
+    @Inject lateinit var objectMapper: ObjectMapper
+
+    @Inject lateinit var clock: Clock
+
+    private val log = Logger.getLogger(McpChannelConsumer::class.java)
+
+    @Incoming("mcp-channel-in")
+    @Suppress("TooGenericExceptionCaught", "ReturnCount") // two catches with opposite meanings, as in AnalyticsConsumer
+    suspend fun consume(message: Message<String>) {
+        val address = EventAddress.of(message)
+        val topic = address.topic
+        val node = try {
+            objectMapper.readTree(message.payload).takeIf { it.isObject } ?: error("not a JSON object")
+        } catch (e: Exception) {
+            return quarantine(message, "un-projectable MCP channel record: ${e.javaClass.simpleName}")
+        }
+        if (topic !in McpChannel.TOPICS) return quarantine(message, "record from unexpected topic")
+        if (!partyRefs.available) {
+            // Unreachable while the prerequisite guard holds (the channel cannot start without a key
+            // holder). Kept as the second fence: NACK, never write party-keyed history unshreddable.
+            return settle(message, IllegalStateException("no party-ref key holder: refusing MCP channel ingest"))
+        }
+
+        try {
+            val raw = McpChannelProjection.rawPartyId(node)
+            val partyRef = raw?.let { partyRefs.deriveOrCreate(it) }
+            if (topic == McpChannel.TOOL_CALLS) {
+                val row = McpChannelProjection.toolCall(node, partyRef, address.synthetic, Instant.now(clock))
+                if (leaks(objectMapper.writeValueAsString(row), raw)) return quarantine(message, "raw party id survived projection")
+                EventRetry.withRetry(log, "mcp tool-call write", row.eventId) { toolCalls.write(listOf(row)) }
+            } else {
+                val body = McpChannelProjection.minimisedBody(topic!!, node, partyRef)
+                val envelope = envelopes.toEnvelope(body, address)
+                    .let { if (it.actorId == raw) it.copy(actorId = null) else it }
+                if (leaks(objectMapper.writeValueAsString(envelope), raw)) return quarantine(message, "raw party id survived projection")
+                EventRetry.withRetry(log, "mcp channel bronze write", envelope.eventId) { sink.write(envelope) }
+            }
+        } catch (e: Exception) {
+            log.errorf(e, "MCP channel write failed after retries, nacking (topic=%s)", topic)
+            return settle(message, e)
+        }
+        settle(message)
+    }
+
+    private fun leaks(serialised: String, raw: String?): Boolean = raw != null && serialised.contains(raw, ignoreCase = true)
+
+    private suspend fun quarantine(message: Message<String>, why: String) {
+        log.errorf("Quarantining MCP channel record: %s", why)
+        val hash = sha256(message.payload)
+        deadLetters.quarantine(DeadLetterRecord(hash, "<redacted: mcp channel record sha256=$hash>", why, Instant.now(clock)))
+        settle(message)
+    }
+
+    private suspend fun settle(message: Message<String>, cause: Throwable? = null) {
+        val stage = if (cause == null) message.ack() else message.nack(cause)
+        Uni.createFrom().completionStage(stage).awaitSuspending()
+    }
+
+    private fun sha256(s: String): String =
+        MessageDigest.getInstance("SHA-256").digest(s.toByteArray()).joinToString("") { "%02x".format(it) }
+
+}

@@ -5,6 +5,8 @@
 package com.openbank.analytics.application
 
 import com.openbank.analytics.application.port.out.CryptoErasure
+import com.openbank.analytics.application.port.out.ErasedSubjects
+import com.openbank.analytics.application.port.out.PartyRefDeriver
 import com.openbank.libs.analytics.AggregateKey
 import com.openbank.libs.analytics.LegalBasis
 import com.openbank.libs.analytics.RetentionPolicies
@@ -75,6 +77,10 @@ class ErasureService {
 
     @Inject lateinit var clock: Clock
 
+    @Inject lateinit var erasedSubjects: ErasedSubjects
+
+    @Inject lateinit var partyRefs: PartyRefDeriver
+
     private val log = Logger.getLogger(ErasureService::class.java)
 
     // Moved to the shared com.openbank.libs.security.sanitizeForLog (#10907), imported above.
@@ -115,6 +121,12 @@ class ErasureService {
         // returns 0 for a subject with no warehouse data.
         if (!cryptoErasure.performsErasure) return noBackendDecision(aggregateType, aggregateId, requestedBy, now)
 
+        // ADR-0384 D3: the tombstone is written BEFORE the key is destroyed, and the cached pseudonym
+        // dropped, so there is no window in which the key is gone and an ingest could key the
+        // subject again. If the tombstone write fails, nothing is destroyed and the request fails
+        // loudly — a shred with no tombstone would be silently undone by the next channel event.
+        erasedSubjects.record(aggregateType.uppercase(), aggregateId)
+        partyRefs.evict(aggregateId)
         val rows = cryptoErasure.erase(AggregateKey(aggregateType, aggregateId))
         log.infof(
             "erasure PERFORMED %s/%s category=%s rows=%d by=%s",

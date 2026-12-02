@@ -58,3 +58,37 @@ Masking is **conservative allow-by-default**: a recognised key is masked irrever
 
 - **Bronze floor: 10 years** (`AnalyticsRetention.BRONZE_MINIMUM`; ClickHouse TTL set to match). This is a floor (raise, never lower) — deleting bronze is irreversible and forfeits recompute/reconcile.
 - **Erasure** (GDPR Art. 17) is handled by `ErasureService` applying per-category `RetentionPolicies`: erasable categories are **crypto-shredded** (`VaultCryptoErasure` when `erasure.backend=vault`); categories under an AML/accounting statutory hold are **refused** with a documented legal basis (Art. 17(3)(b)). Because only the pseudonymous id remains after sink-time masking, the residual data is already minimised.
+
+## Customer MCP channel history (ADR-0384 D3, V18)
+
+A separate channel, `mcp-channel-in`, ingests three topics. It is **off by default** and
+`McpIngestPrerequisite` refuses to boot with it on unless the image was built with
+`erasure.backend=vault` **and** `sink.type=clickhouse`: a build that cannot crypto-shred must not
+collect party-keyed history.
+
+| Topic | Lands in | Retention |
+|---|---|---|
+| `openbank.mcp.customer.tool-calls` | `silver_mcp_tool_calls` (never bronze) | 90 days (access log, ADR-0118) |
+| `openbank.delegation.mcp-client-events` | `bronze_events` as `MCP_CONNECTION` / `MCP_CLIENT` | bronze floor |
+| `openbank.delegation.payment-proposal-events` | `bronze_events` as `PAYMENTPROPOSAL` | bronze floor |
+
+- **Party only as `party_ref`.** Every party id on these topics is replaced by
+  `HMAC-SHA-256(Transit key analytics-mcp_party-<partyId>, partyId)`, computed by Vault/OpenBao;
+  analytics-sink is the only key holder. The key is created on the first ingested event and nowhere
+  else. Bodies are cut to an allowlist (no amount, no instruction hash, no executed-payment id, no
+  tool arguments or responses), and a record whose serialised output still contains the raw id is
+  quarantined with its body redacted.
+- **Erasure.** party-service's `PARTY_ERASED` (already consumed on `openbank.party.events`) becomes an
+  `ErasureService` request for `(MCP_PARTY, partyId)`. `MCP_PARTY` maps to the erasable
+  `BEHAVIOURAL` category — `PARTY` is a KYC hold and would be refused. The order is fixed: tombstone
+  in `erased_subjects`, evict the 15-minute ref cache, destroy the key. Ingest checks the tombstone
+  before and after creating a key, so a racing event cannot resurrect one. Afterwards stored refs
+  are unlinkable and the party's new events carry `party_ref = NULL`.
+- **Synthetic (ADR-0252).** Silver keeps synthetic rows with `synthetic = 1`; every gold view filters
+  `synthetic = 0`.
+- **Gold** (registry ids in admin-ui `REPORT_REGISTRY`): `gold_mcp_channel_daily`
+  (`mcp-channel-daily`), `gold_mcp_reject_mix_daily` (`mcp-reject-mix`), `gold_mcp_client_scorecard`
+  (`mcp-client-scorecard`), `gold_mcp_connection_cohorts` (`mcp-connection-cohorts`),
+  `gold_mcp_proposal_funnel` (`mcp-proposal-funnel`), `gold_mcp_abuse_indicators` (90-day TTL, the
+  only object exposing `party_ref`, and only above a threshold, `mcp-abuse-indicators`),
+  `gold_mcp_key_reuse` (`mcp-key-reuse`), `gold_mcp_grant_bursts` (`mcp-grant-bursts`).

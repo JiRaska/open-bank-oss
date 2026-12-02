@@ -96,18 +96,7 @@ open class VaultCryptoErasure : CryptoErasure {
      * Vault-safe charset `[a-z0-9._-]`; the two id parts are joined so distinct aggregates never map to
      * the same key. Pure / unit-testable.
      */
-    internal fun keyName(key: AggregateKey): String {
-        fun sanitize(s: String) = s.lowercase().map {
-            if (it.isLetterOrDigit() ||
-                it in ".-_"
-            ) {
-                it
-            } else {
-                '-'
-            }
-        }.joinToString("")
-        return "${sanitize(keyPrefix)}-${sanitize(key.aggregateType)}-${sanitize(key.aggregateId)}"
-    }
+    internal fun keyName(key: AggregateKey): String = VaultTransitKeys.keyName(keyPrefix, key)
 
     /** Performs one Vault HTTP call, returning (status, body). `open` so tests stub it without a server. */
     protected open suspend fun vaultRequest(method: String, path: String, body: String?): Pair<Int, String> =
