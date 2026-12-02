@@ -1,0 +1,99 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright (c) OpenBank contributors. Licensed under the Apache License, Version 2.0.
+// See LICENSE in the repository root or https://www.apache.org/licenses/LICENSE-2.0 for details.
+
+package com.openbank.delegation.application.usecase
+
+import com.openbank.delegation.application.port.`in`.RevokeDelegationUseCase
+import com.openbank.delegation.application.port.`in`.SuspendDelegationCommand
+import com.openbank.delegation.domain.model.DelegationGrant
+import com.openbank.delegation.domain.model.DelegationGranteeType
+import com.openbank.delegation.domain.model.DelegationStatus
+import com.openbank.delegation.domain.model.McpAnomalyPattern
+import com.openbank.delegation.domain.model.McpAnomalyPausePolicy
+import com.openbank.delegation.domain.model.McpAnomalySignals
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry
+import io.mockk.coEvery
+import io.mockk.coVerify
+import io.mockk.mockk
+import kotlinx.coroutines.runBlocking
+import org.assertj.core.api.Assertions.assertThat
+import org.junit.jupiter.api.Test
+import java.util.UUID
+
+class McpAnomalyPauseServiceTest {
+
+    private val grantId = UUID.randomUUID()
+    private val lifecycle = mockk<RevokeDelegationUseCase>()
+    private val registry = SimpleMeterRegistry()
+    private val burst = McpAnomalySignals(fraudReasons = listOf("NEW_PAYEE_BURST", "NEW_PAYEE"))
+
+    private fun count(decision: String) =
+        registry.find("openbank.delegation.mcp.anomaly.pause").tag("decision", decision).counters().sumOf { it.count() }
+
+    @Test
+    fun `flag OFF - nothing is paused and would-pause is recorded`() = runBlocking<Unit> {
+        val outcome = McpAnomalyPauseService(lifecycle, registry, enabled = false)
+            .evaluate(grantId, DelegationGranteeType.MCP_CLIENT, DelegationStatus.ACTIVE, burst)
+        assertThat(outcome).isEqualTo(McpPauseOutcome.WOULD_PAUSE)
+        coVerify(exactly = 0) { lifecycle.suspend(any()) }
+        assertThat(count("would_pause")).isEqualTo(1.0)
+        assertThat(count("paused")).isZero()
+    }
+
+    @Test
+    fun `flag ON - the grant is suspended with a precise auto-pause reason`() = runBlocking<Unit> {
+        coEvery { lifecycle.suspend(any()) } returns mockk<DelegationGrant>()
+        val outcome = McpAnomalyPauseService(lifecycle, registry, enabled = true)
+            .evaluate(grantId, DelegationGranteeType.MCP_CLIENT, DelegationStatus.ACTIVE, burst)
+        assertThat(outcome).isEqualTo(McpPauseOutcome.PAUSED)
+        coVerify(exactly = 1) {
+            lifecycle.suspend(SuspendDelegationCommand(grantId, "mcp-anomaly-auto-pause:NEW_PAYEE_PROPOSAL_BURST"))
+        }
+        assertThat(count("paused")).isEqualTo(1.0)
+    }
+
+    @Test
+    fun `flag ON with no pattern pauses nothing`() = runBlocking<Unit> {
+        val outcome = McpAnomalyPauseService(lifecycle, registry, enabled = true).evaluate(
+            grantId,
+            DelegationGranteeType.MCP_CLIENT,
+            DelegationStatus.ACTIVE,
+            McpAnomalySignals(fraudReasons = listOf("NEW_PAYEE", "YOUNG_CONNECTION"), fraudVerdict = "REVIEW"),
+        )
+        assertThat(outcome).isEqualTo(McpPauseOutcome.NONE)
+        coVerify(exactly = 0) { lifecycle.suspend(any()) }
+    }
+
+    @Test
+    fun `a pause failure never escapes`() = runBlocking<Unit> {
+        coEvery { lifecycle.suspend(any()) } throws IllegalStateException("db down")
+        val outcome = McpAnomalyPauseService(lifecycle, registry, enabled = true)
+            .evaluate(grantId, DelegationGranteeType.MCP_CLIENT, DelegationStatus.ACTIVE, burst)
+        assertThat(outcome).isEqualTo(McpPauseOutcome.WOULD_PAUSE)
+        assertThat(count("pause_failed")).isEqualTo(1.0)
+    }
+
+    @Test
+    fun `only ACTIVE MCP_CLIENT grants are eligible`() = runBlocking<Unit> {
+        val svc = McpAnomalyPauseService(lifecycle, registry, enabled = true)
+        assertThat(svc.evaluate(grantId, DelegationGranteeType.PARTY, DelegationStatus.ACTIVE, burst))
+            .isEqualTo(McpPauseOutcome.NOT_APPLICABLE)
+        assertThat(svc.evaluate(grantId, DelegationGranteeType.MCP_CLIENT, DelegationStatus.SUSPENDED, burst))
+            .isEqualTo(McpPauseOutcome.NOT_APPLICABLE)
+        coVerify(exactly = 0) { lifecycle.suspend(any()) }
+    }
+
+    @Test
+    fun `policy thresholds - each high-confidence pattern fires alone, weak signals never do`() {
+        val p = McpAnomalyPausePolicy
+        assertThat(p.patterns(McpAnomalySignals(fraudVerdict = "DECLINE"))).containsExactly(McpAnomalyPattern.FRAUD_SHADOW_DECLINE)
+        assertThat(p.patterns(McpAnomalySignals(proposalsByGrantLastHour = 10))).containsExactly(McpAnomalyPattern.PROPOSAL_BURST)
+        assertThat(p.patterns(McpAnomalySignals(proposalsByGrantLastHour = 9))).isEmpty()
+        assertThat(p.patterns(McpAnomalySignals(distinctKeysForClientLast24h = 3))).containsExactly(McpAnomalyPattern.KEY_CHURN)
+        assertThat(p.patterns(McpAnomalySignals(distinctKeysForClientLast24h = 2))).isEmpty()
+        assertThat(p.patterns(McpAnomalySignals(readScrapingSuspected = true))).containsExactly(McpAnomalyPattern.READ_SCRAPING)
+        assertThat(p.isAutoPause(p.reasonFor(setOf(McpAnomalyPattern.KEY_CHURN)))).isTrue()
+        assertThat(p.isAutoPause("fraud/AML signal")).isFalse()
+    }
+}

@@ -11,20 +11,24 @@ import com.openbank.delegation.application.port.out.PaymentProposalFunnel
 import com.openbank.delegation.application.port.out.PaymentProposalFunnel.Stage
 import com.openbank.delegation.application.port.out.PaymentProposalRepository
 import com.openbank.delegation.application.port.out.ProposalCreateOutcome
+import com.openbank.delegation.application.port.out.ProposalFraudAssessmentRequest
 import com.openbank.delegation.application.port.out.ProposalLimits
 import com.openbank.delegation.application.port.out.ResourceOwnershipClient
 import com.openbank.delegation.domain.model.DelegationCapability
 import com.openbank.delegation.domain.model.DelegationGrant
 import com.openbank.delegation.domain.model.DelegationGranteeType
 import com.openbank.delegation.domain.model.DelegationResourceType
+import com.openbank.delegation.domain.model.McpAnomalySignals
 import com.openbank.delegation.domain.model.OwnAccountTransferProposalPayload
 import com.openbank.delegation.domain.model.PaymentProposal
 import com.openbank.delegation.domain.model.PaymentProposalInstruction
 import com.openbank.delegation.domain.model.PaymentProposalLimitException
 import com.openbank.delegation.domain.model.PaymentProposalNotFoundException
 import com.openbank.delegation.domain.model.PaymentProposalNotPermittedException
+import com.openbank.delegation.domain.model.PaymentProposalPayload
 import com.openbank.delegation.domain.model.PaymentProposalStateException
 import com.openbank.delegation.domain.model.PaymentProposalStatus
+import com.openbank.delegation.domain.model.ProposalFraudEvidence
 import com.openbank.libs.domain.identifiers.Ids
 import jakarta.enterprise.context.ApplicationScoped
 import jakarta.inject.Inject
@@ -33,6 +37,7 @@ import java.time.Clock
 import java.time.Duration
 import java.time.OffsetDateTime
 import java.util.UUID
+import kotlin.coroutines.cancellation.CancellationException
 
 data class CreatePaymentProposalCommand(
     val partyId: UUID,
@@ -100,6 +105,14 @@ class PaymentProposalService(
         ProposalLimits(maxOpen, maxPerDay),
     )
 
+    /** ADR-0384 D5 shadow fraud evidence at approval. Field-injected: the constructor is at detekt's limit. */
+    @Inject
+    lateinit var fraudGate: ProposalFraudGate
+
+    /** Anomaly auto-pause (flag default off: would-pause only). Field-injected for the same reason. */
+    @Inject
+    lateinit var anomalyPause: McpAnomalyPauseService
+
     init {
         require(!ttl.isNegative && !ttl.isZero && ttl <= MAX_TTL) { "proposal ttl must be within (0, $MAX_TTL]" }
     }
@@ -121,6 +134,7 @@ class PaymentProposalService(
         )
         return when (val outcome = proposals.create(candidate, limits, now)) {
             is ProposalCreateOutcome.Created -> CreatedPaymentProposal(outcome.proposal, deduplicated = false)
+                .also { checkAnomalies(it.proposal, null) }
             is ProposalCreateOutcome.Deduplicated -> CreatedPaymentProposal(outcome.proposal, deduplicated = true)
             is ProposalCreateOutcome.LimitReached -> throw PaymentProposalLimitException(outcome.reason)
         }
@@ -167,7 +181,15 @@ class PaymentProposalService(
             }
             return current.confirmRetry(payloadSha256, now)
         }
-        return mutate(id) { it.approve(payloadSha256, now) }.also { funnel.record(Stage.APPROVED, it) }
+        // Obtained BEFORE the row lock, outside the transaction: a slow fraud-service holds no
+        // lock and no connection. Never throws for a fraud-side failure (verdict_unavailable).
+        val evidence = fraudGate.evidenceFor(current.id) { fraudRequestFor(current) }
+        if (!fraudGate.decide(evidence)) {
+            throw PaymentProposalStateException("proposal $id is held by fraud review")
+        }
+        return mutate(id) { it.approve(payloadSha256, now, evidence) }
+            .also { funnel.record(Stage.APPROVED, it) }
+            .also { checkAnomalies(it, evidence as? ProposalFraudEvidence.Assessed) }
     }
 
     suspend fun reject(id: UUID, partyId: UUID): PaymentProposal {
@@ -186,6 +208,68 @@ class PaymentProposalService(
                 it.recordExecutionFailed(payloadSha256, now)
             }
         }
+    }
+
+    /**
+     * Runs AFTER the proposal write committed and never fails it: a pause is a separate,
+     * reversible act on the grant, not a condition of this request.
+     */
+    private suspend fun checkAnomalies(proposal: PaymentProposal, fraud: ProposalFraudEvidence.Assessed?) {
+        try {
+            val now = OffsetDateTime.now(clock)
+            val grant = grants.findById(proposal.grantId) ?: return
+            val byGrantLastHour = proposals.findByParty(proposal.partyId, LIST_LIMIT)
+                .count { it.grantId == grant.id && it.createdAt.isAfter(now.minusHours(1)) }
+            val keysLastDay = grants.findByGrantorId(proposal.partyId)
+                .filter {
+                    it.granteeType == DelegationGranteeType.MCP_CLIENT &&
+                        it.granteeClientId == proposal.mcpClientId &&
+                        it.createdAt.isAfter(now.minusDays(1))
+                }
+                .mapNotNull { it.granteeKeyThumbprint }
+                .toSet().size
+            anomalyPause.evaluate(
+                grant.id,
+                grant.granteeType,
+                grant.status,
+                McpAnomalySignals(
+                    fraudReasons = fraud?.reasons.orEmpty(),
+                    fraudVerdict = fraud?.verdict,
+                    proposalsByGrantLastHour = byGrantLastHour,
+                    distinctKeysForClientLast24h = keysLastDay,
+                ),
+            )
+        } catch (e: CancellationException) {
+            throw e
+        } catch (@Suppress("TooGenericExceptionCaught", "SwallowedException") e: Exception) {
+            // Evaluation is best-effort; the request it follows has already succeeded.
+        }
+    }
+
+    private suspend fun fraudRequestFor(proposal: PaymentProposal): ProposalFraudAssessmentRequest {
+        val grant = grants.findById(proposal.grantId)
+        // Novel key: no OTHER MCP grant of this party, created earlier, used the same thumbprint.
+        val keyNovel = grant?.granteeKeyThumbprint?.let { thumbprint ->
+            grants.findByGrantorId(proposal.partyId).none {
+                it.id != grant.id &&
+                    it.granteeType == DelegationGranteeType.MCP_CLIENT &&
+                    it.granteeKeyThumbprint == thumbprint &&
+                    it.createdAt.isBefore(grant.createdAt)
+            }
+        } ?: false
+        return ProposalFraudAssessmentRequest(
+            proposalId = proposal.id,
+            partyId = proposal.partyId,
+            debtorAccountId = proposal.payload.debtorAccountId,
+            mcpClientId = proposal.mcpClientId,
+            amount = proposal.payload.amount,
+            currency = proposal.payload.currency,
+            creditorIban = (proposal.payload as? PaymentProposalPayload)?.creditorIban,
+            connectedAt = (grant?.createdAt ?: proposal.createdAt).toInstant(),
+            proposedAt = proposal.createdAt.toInstant(),
+            keyNovel = keyNovel,
+            synthetic = proposal.synthetic == true,
+        )
     }
 
     private suspend fun mutate(id: UUID, transition: (PaymentProposal) -> PaymentProposal): PaymentProposal =

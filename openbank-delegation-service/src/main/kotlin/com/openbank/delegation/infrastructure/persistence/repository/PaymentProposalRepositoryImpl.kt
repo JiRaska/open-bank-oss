@@ -21,6 +21,7 @@ import com.openbank.delegation.domain.model.PaymentProposalNotPermittedException
 import com.openbank.delegation.domain.model.PaymentProposalOperationType
 import com.openbank.delegation.domain.model.PaymentProposalStatus
 import com.openbank.delegation.infrastructure.persistence.entity.PaymentProposalEntity
+import com.openbank.delegation.infrastructure.persistence.entity.ProposalFraudEvidenceColumns
 import com.openbank.libs.persistence.outbox.OutboxMessage
 import io.quarkus.hibernate.reactive.panache.Panache
 import io.smallrye.mutiny.Uni
@@ -259,11 +260,26 @@ class PaymentProposalRepositoryImpl(
             "a proposal transition cannot change its identity or instruction"
         }
         require(next.revision == current.revision + 1) { "a proposal transition advances the revision by one" }
-        return session.createNativeQuery<Any>(UPDATE_SQL)
+        // Evidence is written once, by the transition that first carries it; later ones keep it.
+        val fraud = next.fraudEvidence?.takeIf { current.fraudEvidence == null }
+            ?.let(ProposalFraudEvidenceColumns::of)
+        return session.createNativeQuery<Any>(if (fraud == null) UPDATE_SQL else UPDATE_WITH_FRAUD_SQL)
             .setParameter("status", next.status.name)
             .setParameter("revision", next.revision)
             .setParameter("decidedAt", next.decidedAt)
             .setParameter("paymentId", next.executedPaymentId)
+            .let { q ->
+                if (fraud == null) {
+                    q
+                } else {
+                    q.setParameter("fraudStatus", fraud.status)
+                        .setParameter("fraudMode", fraud.mode)
+                        .setParameter("fraudVerdict", fraud.verdict)
+                        .setParameter("fraudModel", fraud.modelVersion)
+                        .setParameter("fraudReasons", fraud.reasons)
+                        .setParameter("fraudCause", fraud.unavailableCause)
+                }
+            }
             .setParameter("id", current.id)
             .setParameter("expectedRevision", current.revision)
             .executeUpdate()
@@ -342,6 +358,16 @@ class PaymentProposalRepositoryImpl(
             update delegation_payment_proposals
                set status = :status, revision = :revision, decided_at = :decidedAt, executed_payment_id = :paymentId
              where id = :id and revision = :expectedRevision
+        """
+
+        /** ADR-0384 D5: the approval transition also records its fraud evidence, once (V52). */
+        const val UPDATE_WITH_FRAUD_SQL = """
+            update delegation_payment_proposals
+               set status = :status, revision = :revision, decided_at = :decidedAt, executed_payment_id = :paymentId,
+                   fraud_evidence_status = :fraudStatus, fraud_mode = :fraudMode, fraud_verdict = :fraudVerdict,
+                   fraud_model_version = :fraudModel, fraud_reasons = :fraudReasons,
+                   fraud_unavailable_cause = :fraudCause
+             where id = :id and revision = :expectedRevision and fraud_evidence_status is null
         """
     }
 }

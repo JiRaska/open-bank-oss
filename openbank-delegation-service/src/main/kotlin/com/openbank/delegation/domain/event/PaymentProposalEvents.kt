@@ -7,6 +7,7 @@ package com.openbank.delegation.domain.event
 import com.openbank.delegation.domain.model.PaymentProposal
 import com.openbank.delegation.domain.model.PaymentProposalOperationType
 import com.openbank.delegation.domain.model.PaymentProposalStatus
+import com.openbank.delegation.domain.model.ProposalFraudEvidence
 import com.openbank.libs.domain.event.DomainEvent
 import java.time.Instant
 import java.time.OffsetDateTime
@@ -53,9 +54,10 @@ object PaymentProposalEvents {
         expiresAt = proposal.expiresAt,
         executedPaymentId = proposal.executedPaymentId,
         occurredAt = at,
+        fraudEvidence = proposal.fraudEvidence,
     )
 
-    @Suppress("LongParameterList", "LongMethod") // one flat field list, one branch per state
+    @Suppress("LongParameterList", "LongMethod", "CyclomaticComplexMethod") // one flat field list, one branch per state
     fun forStatus(
         status: PaymentProposalStatus,
         aggregateId: UUID,
@@ -70,6 +72,7 @@ object PaymentProposalEvents {
         expiresAt: OffsetDateTime,
         executedPaymentId: UUID?,
         occurredAt: Instant,
+        fraudEvidence: ProposalFraudEvidence? = null,
     ): DomainEvent = when (status) {
         PaymentProposalStatus.PENDING -> PaymentProposalCreated(
             aggregateId,
@@ -100,6 +103,18 @@ object PaymentProposalEvents {
             expiresAt,
             executedPaymentId,
             occurredAt,
+            fraudEvidenceStatus = fraudEvidence?.let {
+                if (it is ProposalFraudEvidence.Assessed) {
+                    ProposalFraudEvidence.STATUS_ASSESSED
+                } else {
+                    ProposalFraudEvidence.STATUS_UNAVAILABLE
+                }
+            },
+            fraudMode = fraudEvidence?.mode?.name,
+            fraudVerdict = (fraudEvidence as? ProposalFraudEvidence.Assessed)?.verdict,
+            fraudModelVersion = (fraudEvidence as? ProposalFraudEvidence.Assessed)?.modelVersion,
+            fraudReasons = (fraudEvidence as? ProposalFraudEvidence.Assessed)?.reasons,
+            fraudUnavailableCause = (fraudEvidence as? ProposalFraudEvidence.Unavailable)?.cause?.name,
         )
         PaymentProposalStatus.REJECTED -> PaymentProposalRejected(
             aggregateId,
@@ -202,6 +217,17 @@ data class PaymentProposalApproved(
     val expiresAt: OffsetDateTime,
     val executedPaymentId: UUID? = null,
     override val occurredAt: Instant,
+    /*
+     * ADR-0384 D5, additive and optional (ADR-0260): the fraud evidence recorded at approval.
+     * ASSESSED carries verdict + model version + bounded reason codes; VERDICT_UNAVAILABLE carries
+     * the cause instead. Mode is SHADOW today: evidence, never a decision.
+     */
+    val fraudEvidenceStatus: String? = null,
+    val fraudMode: String? = null,
+    val fraudVerdict: String? = null,
+    val fraudModelVersion: String? = null,
+    val fraudReasons: List<String>? = null,
+    val fraudUnavailableCause: String? = null,
 ) : DomainEvent(occurredAt) {
     override val aggregateType = PaymentProposalEvents.AGGREGATE_TYPE
     override val eventType = EVENT_TYPE

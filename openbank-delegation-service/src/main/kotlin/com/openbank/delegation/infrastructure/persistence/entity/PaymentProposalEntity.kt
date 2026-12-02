@@ -88,6 +88,25 @@ class PaymentProposalEntity : PanacheEntityBase() {
     @Column(name = "executed_payment_id")
     var executedPaymentId: UUID? = null
 
+    // ADR-0384 D5 (V52): approval-time fraud evidence. Status ASSESSED or VERDICT_UNAVAILABLE.
+    @Column(name = "fraud_evidence_status", length = 32)
+    var fraudEvidenceStatus: String? = null
+
+    @Column(name = "fraud_mode", length = 16)
+    var fraudMode: String? = null
+
+    @Column(name = "fraud_verdict", length = 16)
+    var fraudVerdict: String? = null
+
+    @Column(name = "fraud_model_version", length = 64)
+    var fraudModelVersion: String? = null
+
+    @Column(name = "fraud_reasons", length = 1024)
+    var fraudReasons: String? = null
+
+    @Column(name = "fraud_unavailable_cause", length = 32)
+    var fraudUnavailableCause: String? = null
+
     fun toDomain(): PaymentProposal = PaymentProposal(
         id = id,
         partyId = partyId,
@@ -104,6 +123,14 @@ class PaymentProposalEntity : PanacheEntityBase() {
         decidedAt = decidedAt,
         executedPaymentId = executedPaymentId,
         synthetic = synthetic,
+        fraudEvidence = ProposalFraudEvidenceColumns.read(
+            fraudEvidenceStatus,
+            fraudMode,
+            fraudVerdict,
+            fraudModelVersion,
+            fraudReasons,
+            fraudUnavailableCause,
+        ),
     )
 
     private fun instruction(): PaymentProposalInstruction = when (operationType) {
@@ -148,6 +175,13 @@ class PaymentProposalEntity : PanacheEntityBase() {
             expiresAt = p.expiresAt
             decidedAt = p.decidedAt
             executedPaymentId = p.executedPaymentId
+            val fraud = ProposalFraudEvidenceColumns.of(p.fraudEvidence)
+            fraudEvidenceStatus = fraud.status
+            fraudMode = fraud.mode
+            fraudVerdict = fraud.verdict
+            fraudModelVersion = fraud.modelVersion
+            fraudReasons = fraud.reasons
+            fraudUnavailableCause = fraud.unavailableCause
         }
     }
 }
