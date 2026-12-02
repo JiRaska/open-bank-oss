@@ -42,7 +42,12 @@ internal class ValkeyCommands(private val redis: ReactiveRedisDataSource, privat
         throw e
     } catch (e: SharedStoreUnavailableException) {
         throw e
-    } catch (e: Exception) {
+    } catch (e: Error) {
+        throw e
+    } catch (e: Throwable) {
+        // Not `Exception`: the Vert.x Redis client fails a command on a dropped connection with
+        // `io.vertx.redis.client.impl.types.ErrorType` (CONNECTION_CLOSED), a bare Throwable, which an
+        // `Exception` catch let escape as a 500 instead of this 503 (#16617 chaos layer).
         throw SharedStoreUnavailableException("customer-channel shared store unavailable ($command)", e)
     }
 
