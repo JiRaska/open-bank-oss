@@ -185,4 +185,14 @@ class McpChannelConsumerTest {
         assertThat(calls.rows).isEmpty()
         assertThat(dlq.rows).hasSize(1)
     }
+
+    @Test
+    fun `a party id that is not in canonical UUID form is quarantined, never keyed (finding 2)`() = runBlocking<Unit> {
+        listOf(party.uppercase(), "not-a-uuid", "{$party}").forEach { id ->
+            consumer().consume(Outcome(McpChannel.TOOL_CALLS, toolCall.replace(party, id)).message)
+        }
+        assertThat(refs.created).isEmpty()
+        assertThat(calls.rows).isEmpty()
+        assertThat(dlq.rows).hasSize(3)
+    }
 }

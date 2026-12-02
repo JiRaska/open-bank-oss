@@ -125,9 +125,12 @@ class ErasureService {
         // dropped, so there is no window in which the key is gone and an ingest could key the
         // subject again. If the tombstone write fails, nothing is destroyed and the request fails
         // loudly — a shred with no tombstone would be silently undone by the next channel event.
-        erasedSubjects.record(aggregateType.uppercase(), aggregateId)
-        partyRefs.evict(aggregateId)
-        val rows = cryptoErasure.erase(AggregateKey(aggregateType, aggregateId))
+        // One canonical spelling for the subject (UUID.toString() where it is one), so the tombstone,
+        // the cache eviction and the key name match what ingest used for the same party.
+        val subject = runCatching { java.util.UUID.fromString(aggregateId).toString() }.getOrDefault(aggregateId)
+        erasedSubjects.record(aggregateType.uppercase(), subject)
+        partyRefs.evict(subject)
+        val rows = cryptoErasure.erase(AggregateKey(aggregateType, subject))
         log.infof(
             "erasure PERFORMED %s/%s category=%s rows=%d by=%s",
             aggregateType.sanitizeForLog(),

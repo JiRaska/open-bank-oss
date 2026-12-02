@@ -171,7 +171,12 @@ class AnalyticsConsumer {
         // party's customer MCP channel pseudonym key. After the bronze write, so the erasure fact is
         // itself on record; a failure NACKs, because an acked erasure that destroyed nothing is the
         // #9671 shape — the redelivery is idempotent (the key is already gone, or goes now).
-        if (envelope.eventType == McpPartyErasure.PARTY_ERASED && ::partyErasure.isInitialized) {
+        // Only party-service's own topic may trigger a shred: the event type is a body field any
+        // producer on any subscribed topic could write, and acting on it is irreversible.
+        if (envelope.eventType == McpPartyErasure.PARTY_ERASED &&
+            address.topic == McpPartyErasure.PARTY_EVENTS_TOPIC &&
+            ::partyErasure.isInitialized
+        ) {
             try {
                 partyErasure.onPartyErased(envelope.payload["partyId"]?.toString())
             } catch (e: Exception) {

@@ -80,7 +80,9 @@ class McpChannelConsumer {
 
         try {
             val raw = McpChannelProjection.rawPartyId(node)
-            val partyRef = raw?.let { partyRefs.deriveOrCreate(it) }
+            val canonical = raw?.let(McpChannelProjection::canonicalPartyId)
+            if (raw != null && canonical == null) return quarantine(message, "party id is not a canonical UUID")
+            val partyRef = canonical?.let { partyRefs.deriveOrCreate(it) }
             if (topic == McpChannel.TOOL_CALLS) {
                 val row = McpChannelProjection.toolCall(node, partyRef, address.synthetic, Instant.now(clock))
                 if (leaks(objectMapper.writeValueAsString(row), raw)) return quarantine(message, "raw party id survived projection")

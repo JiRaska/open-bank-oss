@@ -133,6 +133,15 @@ object McpChannelProjection {
         // NOT resourceId/resourceType: the granted resource is the party's account, a join key back to them.
     )
 
+    /**
+     * The ONE canonical form of a party id for this channel: `UUID.fromString(id).toString()`
+     * (lower-case, hyphenated). The tombstone, the ref cache and the Vault key name all key on it, so
+     * an erasure in one spelling and an ingest in another cannot address two different keys. `null`
+     * for anything that is not a UUID — the caller quarantines.
+     */
+    fun canonicalPartyId(raw: String): String? = runCatching { UUID.fromString(raw).toString() }.getOrNull()
+        ?.takeIf { it.equals(raw, ignoreCase = true) }
+
     /** The raw party id a channel event names, if any. */
     fun rawPartyId(node: JsonNode): String? =
         PARTY_KEYS.firstNotNullOfOrNull { k -> node[k]?.takeIf { it.isTextual }?.asText()?.takeIf { it.isNotBlank() } }

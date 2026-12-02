@@ -25,7 +25,7 @@ class McpPartyErasure {
 
     /** Throws on a backend failure, so the caller NACKs and the erasure is retried rather than lost. */
     suspend fun onPartyErased(partyId: String?): ErasureDecision? {
-        val id = partyId?.takeIf { runCatching { UUID.fromString(it) }.isSuccess }
+        val id = partyId?.let { runCatching { UUID.fromString(it).toString() }.getOrNull() }
         if (id == null) {
             // Never the value: a malformed id on an erasure event is still the subject's identifier.
             log.warnf("PARTY_ERASED without a valid partyId (%d chars); no MCP pseudonym to shred", partyId?.length ?: 0)
@@ -36,6 +36,9 @@ class McpPartyErasure {
 
     companion object {
         const val PARTY_ERASED = "PARTY_ERASED"
+
+        /** The ONLY topic a PARTY_ERASED is honoured from (party-service's outbox topic). */
+        const val PARTY_EVENTS_TOPIC = "openbank.party.events"
         const val REQUESTED_BY = "party-service:PARTY_ERASED"
     }
 }

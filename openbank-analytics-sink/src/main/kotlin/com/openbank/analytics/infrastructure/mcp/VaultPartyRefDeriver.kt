@@ -29,6 +29,7 @@ import java.time.Clock
 import java.time.Duration
 import java.util.Base64
 import java.util.Optional
+import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 
 /**
@@ -81,8 +82,17 @@ open class VaultPartyRefDeriver : PartyRefDeriver {
     override val available: Boolean = true
 
     override suspend fun deriveOrCreate(partyId: String): String? {
-        cached(partyId)?.let { return it }
-        if (erasedSubjects.isErased(McpChannel.SUBJECT_TYPE, partyId)) return null
+        val id = canonical(partyId)
+        // Tombstone FIRST, cache second: a warm cache must never outlive an erasure.
+        if (erasedSubjects.isErased(McpChannel.SUBJECT_TYPE, id)) {
+            evict(id)
+            return null
+        }
+        cached(id)?.let { return it }
+        return create(id)
+    }
+
+    private suspend fun create(partyId: String): String? {
         val name = keyName(partyId)
         val (status, body) = vaultRequest("POST", "$mount/keys/$name", "{}")
         check(status in 200..299) { "Vault transit key creation failed: HTTP $status ${body.take(200)}" }
@@ -91,25 +101,36 @@ open class VaultPartyRefDeriver : PartyRefDeriver {
             cryptoErasure.erase(AggregateKey(McpChannel.SUBJECT_TYPE, partyId))
             return null
         }
-        return hmac(name, partyId).also { remember(partyId, it) }
+        val ref = hmac(name, partyId)
+        remember(partyId, ref)
+        // Re-check after caching: an erasure that landed during the HMAC must not leave a live entry.
+        if (erasedSubjects.isErased(McpChannel.SUBJECT_TYPE, partyId)) {
+            evict(partyId)
+            return null
+        }
+        return ref
     }
 
     override suspend fun deriveExisting(partyId: String): String? {
-        if (erasedSubjects.isErased(McpChannel.SUBJECT_TYPE, partyId)) return null
-        cached(partyId)?.let { return it }
-        val name = keyName(partyId)
+        val id = canonical(partyId)
+        if (erasedSubjects.isErased(McpChannel.SUBJECT_TYPE, id)) return null
+        cached(id)?.let { return it }
+        val name = keyName(id)
         val (status, body) = vaultRequest("GET", "$mount/keys/$name", null)
         if (status == 404 || (status == 400 && body.contains("no existing key", ignoreCase = true))) return null
         check(status in 200..299) { "Vault transit key read failed: HTTP $status ${body.take(200)}" }
-        return hmac(name, partyId)
+        return hmac(name, id)
     }
 
     override fun evict(partyId: String) {
-        cache.remove(partyId)
+        cache.remove(canonical(partyId))
     }
 
     internal fun keyName(partyId: String): String =
-        VaultTransitKeys.keyName(keyPrefix, AggregateKey(McpChannel.SUBJECT_TYPE, partyId))
+        VaultTransitKeys.keyName(keyPrefix, AggregateKey(McpChannel.SUBJECT_TYPE, canonical(partyId)))
+
+    /** Non-UUIDs are refused outright: there is no second spelling a key could hide under. */
+    private fun canonical(partyId: String): String = UUID.fromString(partyId).toString()
 
     private suspend fun hmac(name: String, partyId: String): String {
         val input = Base64.getEncoder().encodeToString(partyId.toByteArray(StandardCharsets.UTF_8))

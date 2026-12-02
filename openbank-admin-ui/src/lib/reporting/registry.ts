@@ -152,6 +152,26 @@ const monthRange = (p: Record<string, string>, column = 'period') =>
 const monthStartRange = (p: Record<string, string>, column: string) =>
   `${column} BETWEEN toDate('${p.fromMonth}-01') AND toDate('${p.toMonth}-01')`
 
+/**
+ * Server-side floor for the per-pseudonym abuse query (ADR-0384 D3): `party_ref` may leave the
+ * warehouse only for rows at or above a threshold, so a caller-supplied threshold of 0 would turn the
+ * query into an enumeration of every active pseudonym. The floor applies in the SQL builder, after
+ * validation, so no parameter value can lower it.
+ */
+export const MCP_ABUSE_MIN_THRESHOLD: Readonly<Record<string, number>> = {
+  calls_per_party: 200,
+  denies_per_party: 20,
+  read_sweep_score: 1000,
+  proposals_created_per_party: 10,
+}
+
+export function mcpAbuseThreshold(indicator: string, requested: string | undefined): number {
+  // An indicator without a declared floor gets the STRICTEST one, never none.
+  const floor = MCP_ABUSE_MIN_THRESHOLD[indicator] ?? Math.max(...Object.values(MCP_ABUSE_MIN_THRESHOLD))
+  const n = Number(requested)
+  return Number.isFinite(n) ? Math.max(n, floor) : floor
+}
+
 export const REPORT_REGISTRY: readonly ReportEntry[] = [
   {
     id: 'risk-settlement-daily',
@@ -558,7 +578,8 @@ export const REPORT_REGISTRY: readonly ReportEntry[] = [
         options: ['calls_per_party', 'denies_per_party', 'read_sweep_score', 'proposals_created_per_party'] as const,
       },
       {
-        name: 'threshold', labelCs: 'Hranice', labelEn: 'Threshold', type: 'number', required: false, defaultValue: '100',
+        // Below the per-indicator floor (MCP_ABUSE_MIN_THRESHOLD) the builder raises it to the floor.
+        name: 'threshold', labelCs: 'Hranice', labelEn: 'Threshold', type: 'number', required: false, defaultValue: '200',
       },
     ],
     columns: [
@@ -573,7 +594,7 @@ export const REPORT_REGISTRY: readonly ReportEntry[] = [
       FROM ${DB}.gold_mcp_abuse_indicators
       WHERE ${dayRange(p)} AND indicator = '${p.indicator}'
       GROUP BY day, client_id, party_ref
-      HAVING value >= ${p.threshold}
+      HAVING value >= ${mcpAbuseThreshold(p.indicator, p.threshold)}
       ORDER BY value DESC
       LIMIT 500`,
   },
