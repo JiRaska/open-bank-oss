@@ -4,8 +4,8 @@
 // See LICENSES/AGPL-3.0-only.txt or https://www.gnu.org/licenses/agpl-3.0.html for details.
 package com.openbank.mcp.infrastructure.ratelimit
 
+import com.openbank.libs.domain.identifiers.Ids
 import org.jboss.logging.Logger
-import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 import java.util.concurrent.ScheduledExecutorService
@@ -51,7 +51,7 @@ class InFlightSlots internal constructor(
         if (!enabled()) return Slot(agentId, "")
         val store = shared() ?: return if (tryAcquireLocal(agentId)) Slot(agentId, "") else null
         val key = "i:$agentId"
-        val token = UUID.randomUUID().toString()
+        val token = Ids.randomId().toString()
         val acquired = try {
             store.acquire(key, token, max(), leaseMs())
         } catch (e: RateLimitStoreUnavailableException) {

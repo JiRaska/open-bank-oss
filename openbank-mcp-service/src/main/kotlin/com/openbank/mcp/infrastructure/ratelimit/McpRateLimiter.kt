@@ -65,7 +65,7 @@ class McpRateLimiter @Inject constructor(
      * how long a slot whose holder died stays held.
      */
     @ConfigProperty(name = "openbank.mcp.rate-limit.in-flight-lease-ms", defaultValue = DEFAULT_LEASE_MS_STR)
-    var inFlightLeaseMs: Long = DEFAULT_LEASE_MS,
+    var inFlightLeaseMs: Long,
     /** The store chosen at boot; null (tests, `withDefaults`) = this pod's own counters. */
     storeSelection: RateLimitStoreSelection? = null,
 ) {
@@ -234,6 +234,7 @@ class McpRateLimiter @Inject constructor(
             callsPerDay = DEFAULT_PER_DAY,
             anonymousCallsPerMinute = DEFAULT_ANON,
             maxInFlight = DEFAULT_IN_FLIGHT,
+            inFlightLeaseMs = DEFAULT_LEASE_MS,
         )
 
         /**
