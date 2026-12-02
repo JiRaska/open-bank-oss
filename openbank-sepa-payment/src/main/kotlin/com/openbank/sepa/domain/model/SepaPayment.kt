@@ -96,7 +96,6 @@ data class SepaPayment(
                 SepaPaymentStatus.RETURNED,
                 SepaPaymentStatus.CANCELLED,
                 -> submittedAt ?: now
-
                 SepaPaymentStatus.RECEIVED -> submittedAt
             },
             completedAt = when (targetStatus) {
@@ -104,7 +103,6 @@ data class SepaPayment(
                 SepaPaymentStatus.RETURNED,
                 SepaPaymentStatus.CANCELLED,
                 -> now
-
                 else -> completedAt
             },
             updatedAt = now,
