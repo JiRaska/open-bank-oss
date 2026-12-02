@@ -3260,6 +3260,8 @@ components:
         expiresAt: { type: string, format: date-time }
         decidedAt: { type: [string, 'null'], format: date-time }
         executedPaymentId: { type: [string, 'null'], format: uuid }
+        mandateId: { type: string, format: uuid, description: "Approve answer only (ADR-0400 D7): the grant's spending mandate the approval was checked against" }
+        mandateRevision: { type: integer, format: int64, description: Approve answer only (ADR-0400 D7) }
     NativePaymentProposalView:
       type: object
       required: [id, status, mcpClientId, operationType, debtorAccountId, creditorIban, creditorName, amount, currency, payloadSha256, approvalRequestId, createdAt, expiresAt]
@@ -3288,6 +3290,8 @@ components:
         expiresAt: { type: string, format: date-time }
         decidedAt: { type: [string, 'null'], format: date-time }
         executedPaymentId: { type: [string, 'null'], format: uuid }
+        mandateId: { type: string, format: uuid, description: "Approve answer only (ADR-0400 D7): the grant's spending mandate the approval was checked against" }
+        mandateRevision: { type: integer, format: int64, description: Approve answer only (ADR-0400 D7) }
     ExternalDisclosureOtpRequest:
       type: object
       additionalProperties: false

@@ -6,6 +6,7 @@ package com.openbank.delegation.infrastructure.rest
 
 import com.fasterxml.jackson.annotation.JsonInclude
 import com.fasterxml.jackson.databind.ObjectMapper
+import com.openbank.delegation.application.port.out.McpSpendingMandateRepository
 import com.openbank.delegation.application.usecase.CreatePaymentProposalCommand
 import com.openbank.delegation.application.usecase.PaymentProposalService
 import com.openbank.delegation.domain.model.OwnAccountTransferProposalPayload
@@ -72,6 +73,9 @@ class PaymentProposalResource(
 
     @Inject
     lateinit var connectRequests: McpConnectRequestStore
+
+    @Inject
+    lateinit var mandates: McpSpendingMandateRepository
 
     /**
      * Every POST here requires an `Idempotency-Key` (money-path rule, #8351). The state machine is
@@ -267,7 +271,12 @@ class PaymentProposalResource(
 
     private suspend fun approveNow(id: UUID, party: UUID, body: ProposalDecisionRequest): PaymentProposalView {
         val hash = requireText(body.payloadSha256, "payloadSha256", SHA256_LEN)
-        return PaymentProposalView.of(proposals.approve(id, party, hash), OffsetDateTime.now())
+        val approved = proposals.approve(id, party, hash)
+        // ADR-0400 D7: the mandate the approval was just checked against, so the edge can stamp the
+        // payment's agent-origin reference with it. Identifiers only; absent when there is none.
+        val mandate = mandates.find(approved.grantId)
+        return PaymentProposalView.of(approved, OffsetDateTime.now())
+            .copy(mandateId = mandate?.id, mandateRevision = mandate?.revision)
     }
 
     @POST
@@ -550,6 +559,11 @@ data class PaymentProposalView(
     val expiresAt: OffsetDateTime,
     val decidedAt: OffsetDateTime?,
     val executedPaymentId: UUID?,
+    /** ADR-0400 D7, on the approve answer only: the grant's mandate the approval was checked against. */
+    @get:JsonInclude(JsonInclude.Include.NON_NULL)
+    val mandateId: UUID? = null,
+    @get:JsonInclude(JsonInclude.Include.NON_NULL)
+    val mandateRevision: Long? = null,
 ) {
     companion object {
         fun of(p: PaymentProposal, now: OffsetDateTime): PaymentProposalView {
