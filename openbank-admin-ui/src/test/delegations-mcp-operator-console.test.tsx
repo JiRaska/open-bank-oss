@@ -1,0 +1,112 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright (c) OpenBank contributors. Licensed under the Apache License, Version 2.0.
+// See LICENSE in the repository root or https://www.apache.org/licenses/LICENSE-2.0 for details.
+
+// ADR-0384 D4: the MCP operator console — what an operator can see, and which steps are proposals.
+
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { LanguageProvider } from '@/lib/i18n/LanguageContext'
+
+let permissions = new Set<string>(['delegations:view', 'delegations:mcp-operate'])
+vi.mock('@/lib/auth/useAuth', () => ({
+  useAuth: () => ({ hasPermission: (p: string) => permissions.has(p) }),
+}))
+
+import { McpOperatorConsole } from '@/components/delegations/McpOperatorConsole'
+
+const CLIENT = {
+  clientId: 'mcp-client-a',
+  activeConnections: 3,
+  activeGrants: 5,
+  connectedParties: 3,
+  revokedLast30Days: 1,
+  lastConnectedAt: null,
+  suspensionState: 'ACTIVE',
+  suspensionRevision: null,
+  suspensionReasonCode: null,
+  suspendedAt: null,
+}
+
+function mount() {
+  return render(<LanguageProvider><McpOperatorConsole /></LanguageProvider>)
+}
+
+afterEach(() => {
+  vi.restoreAllMocks()
+  permissions = new Set(['delegations:view', 'delegations:mcp-operate'])
+})
+
+describe('McpOperatorConsole', () => {
+  it('the kill switch posts only a reason code to the suspend route', async () => {
+    const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, init) => {
+      if (init?.method === 'POST') return Response.json({ state: 'SUSPENDED' })
+      return Response.json({ clients: [CLIENT] })
+    })
+    mount()
+    fireEvent.click(await screen.findByRole('button', { name: /Kill switch|Nouzově pozastavit/ }))
+    fireEvent.change(screen.getByRole('combobox'), { target: { value: 'SUSPECTED_ABUSE' } })
+    fireEvent.click(screen.getByRole('button', { name: /Confirm|Potvrdit/ }))
+
+    await waitFor(() => expect(fetch.mock.calls.some(([, i]) => i?.method === 'POST')).toBe(true))
+    const [url, init] = fetch.mock.calls.find(([, i]) => i?.method === 'POST')!
+    expect(String(url)).toBe('/api/delegations/mcp-channel/operator/clients/mcp-client-a/suspend')
+    expect(init?.body).toBe(JSON.stringify({ reasonCode: 'SUSPECTED_ABUSE' }))
+  })
+
+  it('a bulk revoke is sent as a proposal with an idempotency key', async () => {
+    const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async (_url, init) =>
+      init?.method === 'POST' ? Response.json({ state: 'PROPOSED' }, { status: 202 }) : Response.json({ clients: [CLIENT] }))
+    mount()
+    fireEvent.click(await screen.findByRole('button', { name: /Propose bulk revoke|Navrhnout hromadné odvolání/ }))
+    fireEvent.change(screen.getByRole('combobox'), { target: { value: 'CLIENT_COMPROMISED' } })
+    fireEvent.click(screen.getByRole('button', { name: /Confirm|Potvrdit/ }))
+
+    await waitFor(() => expect(fetch.mock.calls.some(([, i]) => i?.method === 'POST')).toBe(true))
+    const [url, init] = fetch.mock.calls.find(([, i]) => i?.method === 'POST')!
+    expect(String(url)).toMatch(/clients\/mcp-client-a\/bulk-revoke-requests$/)
+    expect((init?.headers as Record<string, string>)['x-request-id']).toMatch(/^[0-9a-f-]{36}$/)
+    expect(await screen.findByRole('status')).toHaveTextContent(/another operator|jiného operátora/)
+  })
+
+  it('without the operate permission there are no action buttons', async () => {
+    permissions = new Set(['delegations:view'])
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({ clients: [CLIENT] }))
+    mount()
+    expect(await screen.findByText('mcp-client-a')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Kill switch|Nouzově pozastavit/ })).toBeNull()
+  })
+
+  it('a name goes only to entity resolution; the operator route only ever sees the party id', async () => {
+    const PARTY = '018f4a3c-1b2d-7e00-9a11-000000000001'
+    const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async url => {
+      const u = String(url)
+      if (u.startsWith('/api/entities/resolve')) {
+        return Response.json({ results: [{ type: 'party', id: PARTY, label: 'Jan Novak' }, { type: 'account', id: 'x', label: 'acct' }] })
+      }
+      if (u.includes('/connections')) return Response.json({ connections: [] })
+      return Response.json({ clients: [] })
+    })
+    mount()
+    fireEvent.click(screen.getByRole('tab', { name: /Connections|Připojení/ }))
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: 'Jan Novak' } })
+    fireEvent.click(screen.getByRole('button', { name: /Search|Hledat/ }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Jan Novak' }))
+
+    await waitFor(() => expect(fetch.mock.calls.some(([u]) => String(u).includes('/operator/connections'))).toBe(true))
+    const operatorCalls = fetch.mock.calls.map(([u]) => String(u)).filter(u => u.includes('/operator/'))
+    expect(operatorCalls.filter(u => u.includes('connections'))).toEqual([
+      `/api/delegations/mcp-channel/operator/connections?partyId=${PARTY}`,
+    ])
+    expect(operatorCalls.join(' ')).not.toContain('Novak')
+  })
+
+  it('history says plainly that warehouse data is not there yet', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({ clients: [] }))
+    mount()
+    fireEvent.click(screen.getByRole('tab', { name: /History|Historie/ }))
+    expect(screen.getByTestId('mcp-history-unavailable')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('tab', { name: /Fraud and abuse|Podvody a zneužití/ }))
+    expect(screen.getByTestId('mcp-fraud-placeholder')).toBeInTheDocument()
+  })
+})
