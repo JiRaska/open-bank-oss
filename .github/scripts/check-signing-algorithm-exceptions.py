@@ -8,9 +8,12 @@ derive(), never the committed JSON — the drift gate proves that file separatel
 with openbank-libs/governance/rules.yaml: signing_algorithm_exceptions.allowed.
 
 FAILS on:
-  * an RSA (RS*/PS*) row with no declaration  — a new RS256 client, verifier pin or realm key;
+  * any row outside EC/HMAC with no declaration — an RS256 client, verifier pin or realm key
+    (passive verify-only keys included), an UNPINNED verifier or empty pin, an UNRESOLVED
+    valueFrom pin, an unknown `*.alg` client attribute, or an unparseable file naming QUARKUS_OIDC_;
+  * duplicate derived row ids (one declaration must never cover two rows);
   * a declaration whose row no longer exists  — a stale exception (removed client, renamed key);
-  * a declaration naming a row that is NOT RSA — an exception that excuses nothing;
+  * a declaration naming an EC/HMAC row — an exception that excuses nothing;
   * a declaration missing reason / owner / issue.
 
 Run:       python3 .github/scripts/check-signing-algorithm-exceptions.py
@@ -30,8 +33,15 @@ gen = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(gen)  # type: ignore[union-attr]
 
 
+def needs_declaration(row: dict) -> bool:
+    return row["family"] not in gen.COMPLIANT_FAMILIES
+
+
 def findings(root: pathlib.Path) -> tuple[list[str], int]:
-    rows = gen.derive(root)
+    try:
+        rows = gen.derive(root)
+    except ValueError as exc:  # duplicate derived ids — fail closed, never pick one
+        return [str(exc)], 0
     declared = gen.load_exceptions(root)
     by_id = {r["id"]: r for r in rows}
     out: list[str] = []
@@ -47,18 +57,23 @@ def findings(root: pathlib.Path) -> tuple[list[str], int]:
         row = by_id.get(rid)
         if row is None:
             out.append(f"STALE declaration: {rid} — no such row in the derived inventory; delete it")
-        elif row["family"] != "RSA":
+        elif not needs_declaration(row):
             out.append(f"declaration {rid} excuses nothing — that row is {row['algorithm']} ({row['family']})")
     for r in rows:
-        if r["family"] == "RSA" and r["id"] not in seen:
-            out.append(f"UNDECLARED RSA use: {r['id']} = {r['algorithm']} ({r['exposure']}, {r['file']}) — "
-                       "move it to ES256, or declare it in rules.yaml: signing_algorithm_exceptions.allowed")
+        if needs_declaration(r) and r["id"] not in seen:
+            what = {"RSA": "RSA use", "unpinned": "UNPINNED verifier / empty pin",
+                    "other": "UNRESOLVED or unknown algorithm"}.get(r["family"], r["family"])
+            out.append(f"UNDECLARED {what}: {r['id']} = {r['algorithm']} ({r['kind']}, {r['exposure']}, {r['file']}) — "
+                       "move it to ES256 / pin it, or declare it in rules.yaml: signing_algorithm_exceptions.allowed")
     return out, len(rows)
 
 
 def self_test() -> int:
     cases = 0
     failures: list[str] = []
+    rid = gen.rid
+    # Every row the fixture produces that must be declared, so the baseline is clean.
+    BASE = [k for k, (_, fam, _) in gen.FIXTURE_EXPECT.items() if fam not in gen.COMPLIANT_FAMILIES]
 
     def run(name: str, mutate, expect_substr: str | None) -> None:
         nonlocal cases
@@ -66,9 +81,7 @@ def self_test() -> int:
         with tempfile.TemporaryDirectory() as d:
             tmp = pathlib.Path(d)
             gen._fixture(tmp)
-            rules = tmp / gen.RULES_REL
-            # The fixture declares only `tool`; declare every other RSA row so the baseline is clean.
-            rules.write_text(
+            (tmp / gen.RULES_REL).write_text(
                 "signing_algorithm_exceptions:\n  allowed:\n"
                 + "".join(f"    - {{id: '{i}', reason: r, owner: o, issue: '#1'}}\n" for i in BASE))
             mutate(tmp)
@@ -78,46 +91,56 @@ def self_test() -> int:
             if expect_substr is not None and not any(expect_substr in g for g in got):
                 failures.append(f"{name}: expected a finding containing {expect_substr!r}, got {got}")
 
-    GR = gen.GITOPS_REL
-    BASE = [
-        "realm-default:staff", "realm-key:staff:implicit-rsa-generated",
-        "client:staff:tool:id.token.signed.response.alg",
-        "client:openbank-customers:ext:token.endpoint.auth.signing.alg",
-        f"verifier:{GR}/components/svc/svc.yaml:Rollout/pinned:app:partner",
-    ]
+    def undeclare(row_id: str):
+        def m(tmp: pathlib.Path) -> None:
+            p = tmp / gen.RULES_REL
+            p.write_text("".join(l for l in p.read_text().splitlines(True) if row_id not in l))
+        return m
 
     def add_rs256_client(tmp: pathlib.Path) -> None:
         import json
-        p = tmp / GR / "components/keycloak/customers-realm-template.json"
+        p = tmp / gen.KC_CUST
         d = json.loads(p.read_text())
         d["clients"].append({"clientId": "new-partner", "attributes": {"access.token.signed.response.alg": "RS256"}})
         p.write_text(json.dumps(d))
 
     def remove_tool_client(tmp: pathlib.Path) -> None:
         import json
-        p = tmp / GR / "components/keycloak/realm-template.json"
+        p = tmp / gen.KC_STAFF
         d = json.loads(p.read_text())
         d["clients"] = [c for c in d["clients"] if c["clientId"] != "tool"]
         p.write_text(json.dumps(d))
 
     def declare_ec_row(tmp: pathlib.Path) -> None:
         p = tmp / gen.RULES_REL
-        p.write_text(p.read_text() + "    - {id: 'realm-default:openbank-customers', reason: r, owner: o, issue: '#1'}\n")
+        p.write_text(p.read_text() + f"    - {{id: '{rid('realm-default', gen.KC_CUST, 'openbank-customers')}', reason: r, owner: o, issue: '#1'}}\n")
 
     def drop_owner(tmp: pathlib.Path) -> None:
         p = tmp / gen.RULES_REL
         p.write_text(p.read_text().replace("owner: o, issue: '#1'}\n", "owner: '', issue: '#1'}\n", 1))
 
-    def rs256_verifier_pin(tmp: pathlib.Path) -> None:
-        p = tmp / GR / "components/svc/svc.yaml"
-        p.write_text(p.read_text().replace("TOKEN_SIGNATURE_ALGORITHM, value: ES256", "TOKEN_SIGNATURE_ALGORITHM, value: RS256"))
+    def duplicate_ids(tmp: pathlib.Path) -> None:
+        # Two containers with the same name in one workload yield the same id: must fail, not merge.
+        p = tmp / gen.SVC
+        p.write_text(p.read_text().replace(
+            "kind: Deployment\nmetadata: {name: unpinned}\nspec:\n  template:\n    spec:\n      containers:\n",
+            "kind: Deployment\nmetadata: {name: unpinned}\nspec:\n  template:\n    spec:\n      containers:\n"
+            "        - name: app\n          env:\n            - {name: QUARKUS_OIDC_X, value: y}\n"))
 
+    S = gen.SVC_REL
     run("clean baseline", lambda t: None, None)
-    run("undeclared RS256 client", add_rs256_client, "UNDECLARED RSA use: client:openbank-customers:new-partner")
-    run("undeclared RS256 verifier pin", rs256_verifier_pin, "UNDECLARED RSA use: verifier:")
-    run("stale declaration", remove_tool_client, "STALE declaration: client:staff:tool")
+    run("undeclared RS256 client", add_rs256_client, "UNDECLARED RSA use: client:")
+    run("undeclared RS256 verifier pin", undeclare(rid("verifier", gen.SVC, "Rollout/pinned", "app", "partner")), "UNDECLARED RSA use: verifier")
+    run("empty pin in a patch", undeclare(rid("verifier", f"{S}/unset.patch.yaml", "Rollout/other", "app", "default")), "UNDECLARED UNPINNED")
+    run("missing pin on a base workload", undeclare(rid("verifier", gen.SVC, "Deployment/unpinned", "app", "default")), "UNDECLARED UNPINNED")
+    run("valueFrom pin that cannot be resolved", undeclare(rid("verifier", gen.SVC, "Rollout/pinned", "app", "secret")), "UNDECLARED UNRESOLVED")
+    run("unknown *.alg client attribute", undeclare(rid("client", gen.KC_CUST, "openbank-customers", "a:b", "id.token.encrypted.response.alg")), "UNDECLARED UNRESOLVED")
+    run("passive (verify-only) RSA realm key", undeclare(rid("realm-key", gen.KC_CUST, "openbank-customers", "rsa-passive")), "UNDECLARED RSA use: realm-key")
+    run("unparseable file mentioning QUARKUS_OIDC_", undeclare(rid("unparseable", f"{S}/broken-oidc.yaml")), "UNDECLARED UNRESOLVED")
+    run("stale declaration", remove_tool_client, "STALE declaration: client:")
     run("declaration excusing an EC row", declare_ec_row, "excuses nothing")
     run("declaration missing owner", drop_owner, "missing owner")
+    run("duplicate derived ids", duplicate_ids, "duplicate derived row ids")
     for f in failures:
         print(f"SELF-TEST FAIL: {f}")
     print(f"self-test: {cases} cases, {len(failures)} failure(s)")

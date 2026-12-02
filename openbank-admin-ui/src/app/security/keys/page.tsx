@@ -18,6 +18,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { KeyRound, RefreshCw, ShieldCheck, ShieldAlert, Atom, Network, Microscope, BookOpen } from 'lucide-react'
 import { AuthGuard, Can } from '@/components/auth/AuthGuard'
 import { KeyCustodianExplain } from '@/components/security/KeyCustodianExplain'
+import { SigningAlgorithms } from '@/components/security/SigningAlgorithms'
 import { PageHeader } from '@/components/ui/PageHeader'
 import { DataUnavailable } from '@/components/feedback/DataUnavailable'
 import { useLanguage } from '@/lib/i18n/LanguageContext'
@@ -276,6 +277,9 @@ export default function KeysAndCertificatesPage() {
             )}
           </>
         )}
+
+        {/* ── Podpisové algoritmy: vlastní zdroj, ukáže se i když certifikáty neodpoví ── */}
+        <SigningAlgorithms />
       </div>
     </AuthGuard>
   )

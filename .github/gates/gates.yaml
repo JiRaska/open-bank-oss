@@ -4412,6 +4412,7 @@ gates:
   - id: signing-algorithm-inventory-drift
     name: "signing-algorithm inventory is derived from realm templates + gitops OIDC pins (ADR-0391, enforced)"
     group: registry
+    budget_seconds: 15
     mode: enforced
     min_subjects: 80   # 91 inventory rows on 2026-12-02 (2 realms, 73 verifier pins, client overrides)
     rationale: "The admin UI's RSA-vs-EC view must be what the tree configures, not a hand-kept list; a stale derived file would show an RS256 client that was removed, or hide one that was added."
@@ -4425,6 +4426,7 @@ gates:
   - id: signing-algorithm-exceptions
     name: "every RSA token-signing use is a declared exception, and no declaration is stale (ADR-0391, enforced)"
     group: registry
+    budget_seconds: 15
     mode: enforced
     min_subjects: 80   # same 91 rows; 6 declared RSA exceptions on 2026-12-02
     rationale: "After the ES256 cutover an RS256 client or verifier pin is either a deliberate, owned exception or a regression; nothing else distinguishes the two. Stale declarations fail too, so the exception list can only shrink by being noticed."
