@@ -8658,6 +8658,27 @@ gates:
       python3 .github/scripts/check-product-revision-pinned.py --root .
 
 
+  # ADR-0394 D7 - governed pack hashes (fincrime packs, fraud thresholds, filed returns, ledger year
+  # close, and the baselined product IR / catalog / compliance / AML / schedule families) are signed or
+  # pinned on live contracts; a refactor that changes one breaks them silently. Families + goldens are
+  # declared in openbank-libs/governance/pack-hash-families.yaml; each module's own test asserts
+  # input -> hash, this gate keeps the goldens declared and append-only.
+  - id: pack-hash-stability
+    name: "governed pack-hash goldens are declared, present and append-only (ADR-0394 D7, advisory)"
+    group: kotlin
+    mode: advisory
+    rationale: "A pinned or signed content hash breaks every contract carrying it when its canonical form changes; the module test catches the change only until someone rewrites the golden to match, which is the edit this gate reports."
+    review_after: "2027-03-31"
+    verified: "2026-12-02 - 10 families, 5 with goldens and 5 baselined missing_golden, 0 findings on the real tree. --self-test 12 cases (modified/deleted file golden, changed inline literal, undeclared golden, stale and re-entering baseline, unreadable base); disabling the file-golden comparison turns the self-test red; modifying fraud-count-pack.sha256 in a scratch commit on the real tree is red (--enforce exit 1)"
+    budget_seconds: 10
+    min_subjects: 5   # 10 declared families at introduction (2026-12-02)
+    needs_base: optional
+    selftest: python3 .github/scripts/check-pack-hash-stability.py --self-test
+    selftest_expect: pass
+    selftest_inputs: [".github/scripts/check-pack-hash-stability.py"]
+    run: |
+      python3 .github/scripts/check-pack-hash-stability.py --root . --base "${PR_DIFF_BASE:-}"
+
   - id: dr-restore-orchestration
     name: "DR restore transport, result validation and owned cleanup"
     group: gitops
