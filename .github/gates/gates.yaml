@@ -4414,7 +4414,7 @@ gates:
     group: registry
     budget_seconds: 15
     mode: enforced
-    min_subjects: 80   # 91 inventory rows on 2026-12-02 (2 realms, 73 verifier pins, client overrides)
+    min_subjects: 80   # inventory rows: realm defaults/keys, client overrides, every verifier pin
     rationale: "The admin UI's RSA-vs-EC view must be what the tree configures, not a hand-kept list; a stale derived file would show an RS256 client that was removed, or hide one that was added."
     review_after: "2027-06-01"
     selftest: python3 .github/scripts/gen-signing-algorithm-inventory.py --self-test
@@ -4428,7 +4428,7 @@ gates:
     group: registry
     budget_seconds: 15
     mode: enforced
-    min_subjects: 80   # same 91 rows; 6 declared RSA exceptions on 2026-12-02
+    min_subjects: 80   # same inventory rows (the declared exception count lives in rules.yaml only)
     rationale: "After the ES256 cutover an RS256 client or verifier pin is either a deliberate, owned exception or a regression; nothing else distinguishes the two. Stale declarations fail too, so the exception list can only shrink by being noticed."
     review_after: "2027-06-01"
     selftest: python3 .github/scripts/check-signing-algorithm-exceptions.py --self-test

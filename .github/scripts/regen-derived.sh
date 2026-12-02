@@ -63,7 +63,7 @@ GENERATORS=(
   "case-collaboration-opa-data|python3 .github/scripts/gen-case-collaboration-opa-data.py|openbank-libs/governance/agents.yaml openbank-libs/governance/rules.yaml .rego"
   "eu-ai-act|python3 .github/scripts/gen-eu-ai-act.py|openbank-libs/governance/agents.yaml"
   "ai-governance-snapshot|python3 .github/scripts/gen-ai-governance-snapshot.py|openbank-libs/governance/agents.yaml prompts/registry.yaml"
-  "signing-algorithm-inventory|python3 .github/scripts/gen-signing-algorithm-inventory.py|openbank-infra/gitops/ openbank-libs/governance/rules.yaml"
+  "signing-algorithm-inventory|python3 .github/scripts/gen-signing-algorithm-inventory.py|openbank-infra/gitops/ openbank-libs/governance/rules.yaml src/main/resources/application"
   "adr-index|bash docs/adr/gen-index.sh|docs/adr/"
   "adr-delivery-checks|python3 .github/scripts/gen-adr-delivery-checks.py|docs/adr/"
   "card-capability-matrix|python3 .github/scripts/gen-card-capability-matrix.py|openbank-libs/governance/card-capabilities.yaml"

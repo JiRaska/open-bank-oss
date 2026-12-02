@@ -14,16 +14,30 @@ row here is read from the artefact that actually configures it:
         that declares NONE gets Keycloak's generated RSA key — reported as an implicit RS256 key),
       - per-client `*.signed.response.alg` (what the BANK signs for that client) and
         `token.endpoint.auth.signing.alg` (what the CLIENT signs its assertion with).
-  * gitops workloads (openbank-infra/gitops/**/*.yaml): every container that configures a Quarkus
-    OIDC verifier (`QUARKUS_OIDC_*` env, excluding the `QUARKUS_OIDC_CLIENT_*` token client) and
-    the `QUARKUS_OIDC[_<TENANT>]_TOKEN_SIGNATURE_ALGORITHM` it pins — or that it pins nothing.
+  * gitops (openbank-infra/gitops/**/*.yaml|yml|json) — every OIDC verifier pin in EVERY form the
+    scanner knows: container env (any case; dotted/dashed names normalised), `-Dquarkus.oidc...`
+    in args/command, ConfigMap/Secret `data` keys (env form, consumed via envFrom) and
+    `.properties` values, JSON6902 patch ops, kustomize `literals`. Per-tenant
+    (`QUARKUS_OIDC_<T>_...` / `quarkus.oidc.<t>.token.signature-algorithm`) included. A container
+    that configures a verifier (`QUARKUS_OIDC_*`, excluding `QUARKUS_OIDC_CLIENT_*`) and pins
+    nothing is an `unpinned` row. FAIL CLOSED: every line naming an OIDC signature-algorithm
+    setting the scanner could not place, and every unparseable file mentioning `quarkus.oidc`,
+    becomes a row that needs a declaration.
+  * service config (openbank-*/src/main/resources/application*.yaml|yml|properties) — every NAMED
+    OIDC tenant (and any explicit default-tenant pin), its pin resolved through the service's
+    gitops workload env (`${VAR:default}`), its exposure from its auth-server-url realm.
+
+OUT OF SCOPE, deliberately: the docker-compose realm (openbank-infra/docker/keycloak/realm/) and
+the CI realm (.github/workflows/keycloak/). Neither is deployed; the inventory describes what the
+deployed cluster is configured to do.
 
 Everything here is DECLARED state (what the repo says). It is never presented as measured: the
 admin UI measures the live JWKS separately and labels the two apart.
 
-Exposure rule (stated in the output, not implied): the customer realm `openbank-customers` faces
-customers and third-party clients => `external`; the staff realm and every in-cluster verifier
-=> `internal`.
+Exposure rule (stated in the output, not implied): anything belonging to the customer realm
+`openbank-customers` => `external` — realm rows by realm, verifiers by the realm in their tenant's
+auth-server-url. A verifier whose URL is set but cannot be resolved is treated as `external`
+(conservative); one with no URL in scope uses the service default, the staff realm => `internal`.
 
 Allowed RSA uses are declared in openbank-libs/governance/rules.yaml: signing_algorithm_exceptions
 and joined onto the rows here so the UI can show reason + owner; the enforcement lives in
@@ -51,18 +65,46 @@ RULES_REL = "openbank-libs/governance/rules.yaml"
 EXTERNAL_REALMS = {"openbank-customers"}
 KEYCLOAK_DEFAULT_ALG = "RS256"  # Keycloak's default when a realm declares none
 
-PIN_RE = re.compile(r"^QUARKUS_OIDC_(?:([A-Z0-9_]+)_)?TOKEN_SIGNATURE_ALGORITHM$")
+# Env form, applied to a NORMALISED name (upper case, `.`/`-` -> `_`).
+ENV_PIN_RE = re.compile(r"^QUARKUS_OIDC_(?:(.+)_)?TOKEN_SIGNATURE_ALGORITHM$")
+ENV_URL_RE = re.compile(r"^QUARKUS_OIDC_(?:(.+)_)?AUTH_SERVER_URL$")
+# Property form (properties line, YAML data key, or -D system property). Optional profile prefix.
+PROP_PIN_RE = re.compile(
+    r"(?:^|\s|-D)(?:%[\w,-]+\.)?quarkus\.oidc\.(?:([\w-]+)\.)?token\.signature-algorithm\s*[=:]\s*([^\s]*)",
+    re.IGNORECASE)
+PROP_URL_RE = re.compile(
+    r"(?:^|\s|-D)(?:%[\w,-]+\.)?quarkus\.oidc\.(?:([\w-]+)\.)?auth-server-url\s*[=:]\s*([^\s]*)", re.IGNORECASE)
+# Anything that NAMES an OIDC signature-algorithm setting, in any spelling. Used to fail closed.
+RAW_PIN_RE = re.compile(r"quarkus[._-]oidc[._-](?:[\w-]+?[._-])?token[._-]signature[._-]algorithm", re.IGNORECASE)
+RAW_OIDC_RE = re.compile(r"quarkus[._-]oidc", re.IGNORECASE)
+
+
+def norm_env(name: str) -> str:
+    return re.sub(r"[.\-]", "_", str(name)).upper()
+
+
+# Attributes where the CLIENT signs with its own key (the bank only verifies). Explicit, closed list:
+# every other `*.alg` attribute that names a signature is bank-signed.
+CLIENT_SIGNED_ATTRS = {"token.endpoint.auth.signing.alg", "request.object.signature.alg"}
+# Encryption algorithm attributes (not signing). They are not signing rows, but an unknown `*.alg`
+# that is neither signing nor in this list still fails closed.
+ENCRYPTION_ATTR_HINT = ("encrypted.response.alg", "encrypted.response.enc", "encryption.alg", "encryption.enc")
+
+
 def classify_client_attr(attr: str) -> tuple[str, str] | None:
     """(kind, signer) for any algorithm-bearing client attribute; None if it carries no algorithm.
-    Open-ended on purpose: an attribute ending in `.alg` that is not recognised becomes
-    `client-unknown-alg`, which the gate treats as needing a declaration (fail closed)."""
+    Client-signed only for the explicit CLIENT_SIGNED_ATTRS; any other signature attribute
+    (`*signed.response.alg`, `*signature.alg`, `*signing.alg`) is BANK-signed. Anything else ending
+    in `.alg` is `client-unknown-alg`, which the gate treats as needing a declaration."""
     if not attr.endswith(".alg"):
         return None
-    if attr.endswith("signed.response.alg"):
-        return ("client-token-signing", "bank")
-    if attr.endswith(("signing.alg", "signature.alg")):
+    if attr in CLIENT_SIGNED_ATTRS:
         return ("client-assertion", "client")
+    if attr.endswith(("signed.response.alg", "signature.alg", "signing.alg")):
+        return ("client-token-signing", "bank")
     return ("client-unknown-alg", "unknown")
+
+
 # Key providers that SIGN tokens. rsa-enc / aes are encryption keys, not signing ones.
 SIGNING_PROVIDERS = {"rsa-generated", "rsa", "java-keystore", "ecdsa-generated", "eddsa-generated",
                      "hmac-generated", "hmac-generated-hs512"}
@@ -161,13 +203,17 @@ def _containers(node):
             yield from _containers(v)
 
 
+def _load_docs(text: str) -> list:
+    return list(yaml.safe_load_all(text))
+
+
 def _configmaps(directory: pathlib.Path, cache: dict) -> dict:
     """name -> data for every ConfigMap declared in the same directory (= kustomization)."""
     if directory not in cache:
         found: dict = {}
-        for f in sorted(list(directory.glob("*.yaml")) + list(directory.glob("*.yml"))):
+        for f in sorted(list(directory.glob("*.yaml")) + list(directory.glob("*.yml")) + list(directory.glob("*.json"))):
             try:
-                for d in yaml.safe_load_all(f.read_text(encoding="utf-8")):
+                for d in _load_docs(f.read_text(encoding="utf-8")):
                     if isinstance(d, dict) and d.get("kind") == "ConfigMap":
                         found[(d.get("metadata") or {}).get("name")] = d.get("data") or {}
             except yaml.YAMLError:
@@ -176,58 +222,286 @@ def _configmaps(directory: pathlib.Path, cache: dict) -> dict:
     return cache[directory]
 
 
-def _resolve_pin(e: dict, directory: pathlib.Path, cache: dict) -> str | None:
-    """The pinned value, or None when it cannot be resolved (=> `unresolved`, fails closed)."""
+def _resolve_env_value(e: dict, directory: pathlib.Path, cache: dict) -> str | None:
+    """The env entry's value, or None when it cannot be resolved (secretKeyRef, fieldRef, or a
+    ConfigMap this directory does not declare)."""
     if "valueFrom" not in e or e.get("valueFrom") is None:
         return "" if e.get("value") is None else str(e.get("value"))
     ref = (e.get("valueFrom") or {}).get("configMapKeyRef") or {}
     data = _configmaps(directory, cache).get(ref.get("name"))
     if data is not None and ref.get("key") in data:
         return str(data[ref["key"]])
-    return None  # secretKeyRef, fieldRef, or a ConfigMap this tree does not declare here
+    return None
 
 
-def _workload_rows(path: pathlib.Path, rel: str, cache: dict) -> list[dict]:
+def _strip_default(v: str | None) -> str | None:
+    """`${VAR:default}` -> default (recursively); a bare `${VAR}` -> None (unresolvable)."""
+    if v is None:
+        return None
+    m = re.fullmatch(r"\$\{[^:}]+(?::(.*))?\}", v.strip())
+    if not m:
+        return v
+    return _strip_default(m.group(1)) if m.group(1) else None
+
+
+UNRESOLVABLE = object()
+
+
+def exposure_for(url) -> str:
+    if url is None:
+        return "internal"  # no URL in scope: the service default, the staff realm
+    if url is UNRESOLVABLE:
+        return "external"  # set, but we cannot tell which realm: conservative
+    m = re.search(r"/realms/([\w-]+)", _strip_default(url) or "")
+    if not m:
+        return "external"
+    return "external" if m.group(1) in EXTERNAL_REALMS else "internal"
+
+
+def _tenant(t: str | None) -> str:
+    return (t or "default").lower().replace("_", "-")
+
+
+def _pin_row(rel: str, scope: str, tenant: str, alg: str | None, url, how: str) -> dict:
+    return {"id": rid("verifier", rel, scope, tenant), "kind": "verifier-pin", "realm": None, "signer": "bank",
+            "exposure": exposure_for(url), "file": rel,
+            "subject": f"{scope}" + ("" if tenant == "default" else f" [tenant {tenant}]") + f" ({how})",
+            "algorithm": "unresolved" if alg is None else (alg or None), "implicit": False}
+
+
+def _props_pins(text: str) -> tuple[list[tuple[str, str]], dict]:
+    """(tenant, value) for every property-form pin in a text blob, and tenant -> auth-server-url."""
+    pins, urls = [], {}
+    for line in str(text).splitlines():
+        if line.lstrip().startswith(("#", "!")):
+            continue
+        for m in PROP_PIN_RE.finditer(line):
+            pins.append((_tenant(m.group(1)), m.group(2)))
+        for m in PROP_URL_RE.finditer(line):
+            urls[_tenant(m.group(1))] = m.group(2)
+    return pins, urls
+
+
+def _map_pins(data: dict) -> tuple[list[tuple[str, str, str]], dict]:
+    """Pins in a ConfigMap-like map: keys in env or property form, values that are properties blocks.
+    Returns (tenant, value, how) and tenant -> url."""
+    pins, urls = [], {}
+    for k, v in (data or {}).items():
+        if not isinstance(k, str):
+            continue
+        n = norm_env(k)
+        if m := ENV_PIN_RE.match(n):
+            pins.append((_tenant(m.group(1)), "" if v is None else str(v), "data key"))
+            continue
+        if m := ENV_URL_RE.match(n):
+            urls[_tenant(m.group(1))] = str(v)
+            continue
+        if isinstance(v, str):
+            p, u = _props_pins(v)
+            pins += [(t, val, f"properties {k}") for t, val in p]
+            urls.update(u)
+    return pins, urls
+
+
+def _scan_value(value, rel: str, scope: str, rows: list, ctx: dict) -> int:
+    """Scan an arbitrary patch value (JSON6902 `value`, kustomize literals). Returns pins placed."""
+    placed = 0
+    if isinstance(value, str):
+        p, u = _props_pins(value)
+        for t, val in p:
+            rows.append(_pin_row(rel, scope, t, val, u.get(t, ctx.get(t)), "properties"))
+            placed += 1
+    elif isinstance(value, dict):
+        if "name" in value and ("value" in value or "valueFrom" in value):
+            n = norm_env(value["name"])
+            if m := ENV_PIN_RE.match(n):
+                v = None if "valueFrom" in value and value.get("valueFrom") else str(value.get("value") or "")
+                rows.append(_pin_row(rel, scope, _tenant(m.group(1)), v, None, "env"))
+                return 1
+        p, u = _map_pins(value)
+        for t, val, how in p:
+            rows.append(_pin_row(rel, scope, t, val, u.get(t), how))
+            placed += 1
+        for k, v in value.items():
+            if isinstance(v, (dict, list)):
+                placed += _scan_value(v, rel, f"{scope}/{k}", rows, ctx)
+            elif isinstance(v, str) and not (isinstance(k, str) and (ENV_PIN_RE.match(norm_env(k)) or ENV_URL_RE.match(norm_env(k)))):
+                pass  # string values of plain keys were already scanned as properties by _map_pins
+    elif isinstance(value, list):
+        for i, v in enumerate(value):
+            placed += _scan_value(v, rel, f"{scope}[{i}]", rows, ctx)
+    return placed
+
+
+def _raw_pin_count(text: str) -> int:
+    return sum(len(RAW_PIN_RE.findall(line)) for line in text.splitlines()
+               if not line.lstrip().startswith(("#", "//", "!")))
+
+
+def _gitops_rows(path: pathlib.Path, rel: str, cache: dict, wl_env: dict) -> list[dict]:
     text = path.read_text(encoding="utf-8", errors="replace")
     try:
-        docs = list(yaml.safe_load_all(text))
+        docs = _load_docs(text)
     except yaml.YAMLError:
-        if "QUARKUS_OIDC_" in text and rel not in UNPARSEABLE_ALLOWLIST:
-            # Fail closed: a verifier we cannot read is not a verifier we may call compliant.
+        if RAW_OIDC_RE.search(text) and rel not in UNPARSEABLE_ALLOWLIST:
             return [{"id": rid("unparseable", rel), "kind": "unparseable", "realm": None, "signer": "bank",
-                     "exposure": "internal", "file": rel, "subject": rel, "algorithm": None,
-                     "implicit": False}]
+                     "exposure": "internal", "file": rel, "subject": rel, "algorithm": None, "implicit": False}]
         return []
     rows: list[dict] = []
+    placed = 0
     is_patch = "patch" in path.name
     for doc in docs:
+        if isinstance(doc, list):  # JSON6902 patch
+            for i, op in enumerate(doc):
+                if not (isinstance(op, dict) and "value" in op):
+                    continue
+                opath = str(op.get("path", ""))
+                scope = f"json6902[{i}] {opath}"
+                last = opath.rsplit("/", 1)[-1].replace("~1", "/").replace("~0", "~")
+                val = op["value"]
+                if isinstance(val, (str, int, float)) or val is None:
+                    n = norm_env(last)
+                    if m := (ENV_PIN_RE.match(n) or PROP_PIN_RE.match(f"{last}=")):
+                        rows.append(_pin_row(rel, scope, _tenant(m.group(1)), "" if val is None else str(val), None, "json6902"))
+                        placed += 1
+                        continue
+                    if re.search(r"/(env/\d+(/value)?|args(/\d+|/-)?|command(/\d+|/-)?)$", opath) and not _props_pins(str(val))[0]:
+                        # A positional env/args edit: WHICH variable it changes is only knowable from the
+                        # base, so it cannot be placed. Fail closed: a row that needs a declaration.
+                        rows.append(_pin_row(rel, scope, "positional", None, UNRESOLVABLE, "json6902 positional"))
+                        continue
+                placed += _scan_value(val, rel, scope, rows, {})
+            continue
         if not isinstance(doc, dict) or not doc.get("kind"):
             continue
         meta = doc.get("metadata") or {}
         workload = f"{doc['kind']}/{meta.get('name', '?')}"
+        for key in ("data", "stringData"):
+            if isinstance(doc.get(key), dict):
+                p, u = _map_pins(doc[key])
+                for t, val, how in p:
+                    rows.append(_pin_row(rel, workload, t, val, u.get(t), how))
+                    placed += 1
+        for gen in (doc.get("configMapGenerator") or []) + (doc.get("secretGenerator") or []):
+            for lit in (gen or {}).get("literals") or []:
+                k, _, v = str(lit).partition("=")
+                p, u = _map_pins({k: v})
+                for t, val, how in p:
+                    rows.append(_pin_row(rel, f"{workload}/{gen.get('name')}", t, val, u.get(t), "literal"))
+                    placed += 1
         for c in _containers(doc.get("spec") or {}):
+            cname = c.get("name")
+            scope = f"{workload} / {cname}"
             env = [e for e in (c.get("env") or []) if isinstance(e, dict) and e.get("name")]
-            oidc = [e for e in env if str(e["name"]).startswith("QUARKUS_OIDC_")
-                    and not str(e["name"]).startswith("QUARKUS_OIDC_CLIENT_")]
-            if not oidc:
+            urls: dict = {}
+            pins: list[tuple[str, str | None, str]] = []
+            configures = False
+            for e in env:
+                n = norm_env(e["name"])
+                if n.startswith("QUARKUS_OIDC_") and not n.startswith("QUARKUS_OIDC_CLIENT_"):
+                    configures = True
+                if m := ENV_URL_RE.match(n):
+                    v = _resolve_env_value(e, path.parent, cache)
+                    urls[_tenant(m.group(1))] = UNRESOLVABLE if v is None else v
+                if m := ENV_PIN_RE.match(n):
+                    pins.append((_tenant(m.group(1)), _resolve_env_value(e, path.parent, cache), "env"))
+            for s_ in [str(x) for x in (c.get("args") or []) + (c.get("command") or [])]:
+                p, u = _props_pins(s_)
+                pins += [(t, v, "-D arg") for t, v in p]
+                urls.update(u)
+                if RAW_OIDC_RE.search(s_):
+                    configures = True
+            # envFrom: a ConfigMap in this directory that carries a pin pins this container too.
+            for ef in c.get("envFrom") or []:
+                ref = (ef or {}).get("configMapRef") or {}
+                data = _configmaps(path.parent, cache).get(ref.get("name")) or {}
+                p, u = _map_pins(data)
+                if p or u or any(norm_env(k).startswith("QUARKUS_OIDC_") for k in data):
+                    configures = True
+                for t, v, _how in p:
+                    pins.append((t, v, f"envFrom {ref.get('name')}"))
+                urls.update(u)
+            for t, v, how in pins:
+                row = _pin_row(rel, scope, t, v, urls.get(t), how)
+                if how.startswith("envFrom"):
+                    row["id"] = rid("verifier", rel, scope, t, "envFrom")  # the ConfigMap row is separate
+                else:
+                    placed += 1
+                rows.append(row)
+            if configures and not any(t == "default" for t, _v, _h in pins) and not is_patch:
+                rows.append({**_pin_row(rel, scope, "default", "", urls.get("default"), "no pin"), "implicit": True})
+            if not is_patch and meta.get("name"):
+                merged = wl_env.setdefault(meta["name"], {})
+                for e in env:
+                    merged[e["name"]] = _resolve_env_value(e, path.parent, cache)
+    unplaced = _raw_pin_count(text) - placed
+    if unplaced > 0:
+        rows.append({"id": rid("unplaced", rel), "kind": "unparseable", "realm": None, "signer": "bank",
+                     "exposure": "internal", "file": rel, "algorithm": None, "implicit": False,
+                     "subject": f"{unplaced} OIDC signature-algorithm mention(s) the scanner could not place"})
+    return rows
+
+
+def _flatten(d, prefix=""):
+    if isinstance(d, dict):
+        for k, v in d.items():
+            yield from _flatten(v, f"{prefix}.{k}" if prefix else str(k))
+    else:
+        yield prefix, d
+
+
+def _service_config_rows(path: pathlib.Path, rel: str, wl_env: dict) -> list[dict]:
+    text = path.read_text(encoding="utf-8", errors="replace")
+    flat: dict[str, str] = {}
+    if path.suffix == ".properties":
+        for line in text.splitlines():
+            if line.lstrip().startswith(("#", "!")) or "=" not in line:
                 continue
-            pins = [(PIN_RE.match(e["name"]), e) for e in oidc]
-            pins = [(m, e) for m, e in pins if m]
-            base = {"kind": "verifier-pin", "realm": None, "signer": "bank", "exposure": "internal", "file": rel}
-            # A kustomize patch only ADDS to its base: no pin in the patch means "inherits the
-            # base's pin", not "unpinned" — so a patch contributes explicit pins only. An explicit
-            # EMPTY pin in a patch (value: "") does unset the base pin, and is a row (unpinned).
-            if not pins and not is_patch:
-                rows.append({**base, "id": rid("verifier", rel, workload, c.get("name"), "default"),
-                             "subject": f"{workload} / {c.get('name')}", "algorithm": None, "implicit": True})
-            for m, e in pins:
-                tenant = (m.group(1) or "default").lower()
-                value = _resolve_pin(e, path.parent, cache)
-                rows.append({**base, "id": rid("verifier", rel, workload, c.get("name"), tenant),
-                             "subject": f"{workload} / {c.get('name')}"
-                                        + ("" if tenant == "default" else f" [tenant {tenant}]"),
-                             "algorithm": "unresolved" if value is None else (value or None),
-                             "implicit": False})
+            k, _, v = line.partition("=")
+            flat[k.strip()] = v.strip()
+    else:
+        try:
+            for d in _load_docs(text):
+                for k, v in _flatten(d or {}):
+                    flat[k] = "" if v is None else str(v)
+        except yaml.YAMLError:
+            return [{"id": rid("unparseable", rel), "kind": "unparseable", "realm": None, "signer": "bank",
+                     "exposure": "internal", "file": rel, "subject": rel, "algorithm": None, "implicit": False}]
+    props: dict[tuple[str, str], str] = {}
+    for k, v in flat.items():
+        prof = ""
+        if k.startswith("%"):
+            prof, _, k = k.partition(".")
+        if k.lower().startswith("quarkus.oidc.") and not k.lower().startswith("quarkus.oidc-client"):
+            props[(prof, k[len("quarkus.oidc."):])] = v
+    tenants = {(prof, key.split(".")[0]) for (prof, key) in props
+               if key.count(".") >= 1 and key.split(".", 1)[1] in ("auth-server-url", "tenant-enabled")}
+    module = path.parts[len(path.parts) - 5] if len(path.parts) >= 5 else ""
+    env = wl_env.get(module.removeprefix("openbank-"), None)
+    rows = []
+
+    def resolve(v: str | None):
+        if v is None:
+            return None, "unset"
+        m = re.fullmatch(r"\$\{([^:}]+)(?::(.*))?\}", v.strip())
+        if not m:
+            return v, "literal"
+        var, default = m.group(1), m.group(2) or ""
+        if env is not None and var in env:
+            # None = the workload sets it from a Secret/fieldRef we cannot read: unresolvable.
+            return (UNRESOLVABLE if env[var] is None else env[var]), f"env {var} from gitops workload"
+        if env is None and not default:
+            return UNRESOLVABLE, f"{var}: no gitops workload found for this service"
+        return default, f"default of ${{{var}}}"
+
+    pinned_default = {(prof, "default") for (prof, key) in props if key == "token.signature-algorithm"}
+    for prof, t in sorted(tenants | pinned_default):
+        pre = "" if t == "default" else f"{t}."
+        alg, how = resolve(props.get((prof, f"{pre}token.signature-algorithm")))
+        url, _ = resolve(props.get((prof, f"{pre}auth-server-url")))
+        scope = f"{'%' + prof + ' ' if prof else ''}quarkus.oidc"
+        rows.append({**_pin_row(rel, scope, _tenant(t), None if alg is UNRESOLVABLE else (alg or ""), url, how),
+                     "implicit": how != "literal"})
     return rows
 
 
@@ -238,7 +512,7 @@ def load_exceptions(root: pathlib.Path) -> list[dict]:
 
 
 # Families that may stand WITHOUT a declaration. Everything else — RSA, unpinned, unresolved,
-# unknown attribute, unparseable file — needs one (fail closed).
+# unknown attribute, unparseable or unplaced — needs one (fail closed).
 COMPLIANT_FAMILIES = {"EC", "HMAC"}
 
 
@@ -248,8 +522,14 @@ def derive(root: pathlib.Path) -> list[dict]:
     for p in sorted(gitops.rglob("*realm-template.json")):
         rows += _realm_rows(p, p.relative_to(root).as_posix())
     cache: dict = {}
-    for p in sorted(list(gitops.rglob("*.yaml")) + list(gitops.rglob("*.yml"))):
-        rows += _workload_rows(p, p.relative_to(root).as_posix(), cache)
+    wl_env: dict = {}
+    for p in sorted(list(gitops.rglob("*.yaml")) + list(gitops.rglob("*.yml")) + list(gitops.rglob("*.json"))):
+        if p.name.endswith("realm-template.json"):
+            continue
+        rows += _gitops_rows(p, p.relative_to(root).as_posix(), cache, wl_env)
+    for p in sorted(root.glob("openbank-*/src/main/resources/application*")):
+        if p.suffix in (".yaml", ".yml", ".properties"):
+            rows += _service_config_rows(p, p.relative_to(root).as_posix(), wl_env)
     for r in rows:
         alg = r["algorithm"]
         if r["kind"] in ("unparseable", "client-unknown-alg") or alg == "unresolved":
@@ -289,15 +569,23 @@ KC_REL = f"{GITOPS_REL}/components/keycloak"
 SVC_REL = f"{GITOPS_REL}/components/svc"
 
 
+def _w(path: pathlib.Path, text: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text)
+
+
+def _deploy(name: str, env: str, extra: str = "") -> str:
+    return (f"---\napiVersion: apps/v1\nkind: Deployment\nmetadata: {{name: {name}}}\nspec:\n  template:\n"
+            f"    spec:\n      containers:\n        - name: app\n{extra}          env:\n{env}")
+
+
 def _fixture(tmp: pathlib.Path) -> None:
-    kc = tmp / KC_REL
-    kc.mkdir(parents=True)
-    (kc / "realm-template.json").write_text(json.dumps({
+    _w(tmp / KC_REL / "realm-template.json", json.dumps({
         "realm": "staff",  # no defaultSignatureAlgorithm, no key providers => implicit RS256 twice
         "clients": [{"clientId": "tool", "attributes": {"id.token.signed.response.alg": "RS256"}},
                     {"clientId": "plain", "attributes": {"pkce.code.challenge.method": "S256"}}],
     }))
-    (kc / "customers-realm-template.json").write_text(json.dumps({
+    _w(tmp / KC_REL / "customers-realm-template.json", json.dumps({
         "realm": "openbank-customers", "defaultSignatureAlgorithm": "ES256",
         "components": {"org.keycloak.keys.KeyProvider": [
             {"name": "ec", "providerId": "ecdsa-generated", "config": {"ecdsaEllipticCurveKey": ["P-256"]}},
@@ -305,12 +593,15 @@ def _fixture(tmp: pathlib.Path) -> None:
             {"name": "rsa-off", "providerId": "rsa-generated", "config": {"enabled": ["false"]}},
             {"name": "enc", "providerId": "rsa-enc-generated", "config": {"algorithm": ["RSA-OAEP"]}},
         ]},
-        "clients": [{"clientId": "ext", "attributes": {"token.endpoint.auth.signing.alg": "RS256"}},
-                    {"clientId": "a:b", "attributes": {"id.token.encrypted.response.alg": "RSA-OAEP"}}],
+        "clients": [
+            {"clientId": "ext", "attributes": {"token.endpoint.auth.signing.alg": "RS256",
+                                               "request.object.signature.alg": "ES256",
+                                               "user.info.response.signature.alg": "RS256"}},
+            {"clientId": "a:b", "attributes": {"id.token.encrypted.response.alg": "RSA-OAEP"}}],
     }))
     svc = tmp / SVC_REL
-    svc.mkdir(parents=True)
-    (svc / "svc.yaml").write_text("""
+    E = "            - {name: QUARKUS_OIDC_AUTH_SERVER_URL, value: http://kc/realms/openbank}\n"
+    _w(svc / "svc.yaml", """
 apiVersion: argoproj.io/v1alpha1
 kind: Rollout
 metadata: {name: pinned}
@@ -320,7 +611,7 @@ spec:
       containers:
         - name: app
           env:
-            - {name: QUARKUS_OIDC_AUTH_SERVER_URL, value: http://kc}
+            - {name: QUARKUS_OIDC_AUTH_SERVER_URL, value: http://kc/realms/openbank}
             - {name: QUARKUS_OIDC_TOKEN_SIGNATURE_ALGORITHM, value: ES256}
             - {name: QUARKUS_OIDC_PARTNER_TOKEN_SIGNATURE_ALGORITHM, value: RS256}
             - name: QUARKUS_OIDC_CM_TOKEN_SIGNATURE_ALGORITHM
@@ -333,16 +624,19 @@ kind: ConfigMap
 metadata: {name: oidc-pins}
 data: {alg: ES256}
 ---
-apiVersion: apps/v1
-kind: Deployment
-metadata: {name: unpinned}
-spec:
-  template:
-    spec:
-      containers:
-        - name: app
-          env:
-            - {name: QUARKUS_OIDC_AUTH_SERVER_URL, value: http://kc}
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: oidc-env}
+data: {QUARKUS_OIDC_TOKEN_SIGNATURE_ALGORITHM: RS256}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: oidc-props}
+data:
+  app.properties: |
+    # quarkus.oidc.token.signature-algorithm=ignored-comment
+    quarkus.oidc.partner.auth-server-url=http://kc/realms/openbank-customers
+    quarkus.oidc.partner.token.signature-algorithm=RS256
 ---
 apiVersion: batch/v1
 kind: CronJob
@@ -356,24 +650,65 @@ spec:
             - name: job
               env:
                 - {name: QUARKUS_OIDC_CLIENT_AUTH_SERVER_URL, value: http://kc}
+""" + _deploy("unpinned", E)
+       + _deploy("envfrom", E, "          envFrom:\n            - configMapRef: {name: oidc-env}\n")
+       + _deploy("dotted", E + "            - {name: quarkus.oidc.token.signature-algorithm, value: RS256}\n")
+       + _deploy("lower", E + "            - {name: quarkus_oidc_x_token_signature_algorithm, value: RS256}\n"
+                 "            - {name: QUARKUS_OIDC_TOKEN_SIGNATURE_ALGORITHM, value: ES256}\n")
+       + _deploy("args", E, "          args: ['-Dquarkus.oidc.token.signature-algorithm=RS256', '-jar', 'app.jar']\n")
+       + _deploy("customer", "            - {name: QUARKUS_OIDC_AUTH_SERVER_URL, value: http://kc/realms/openbank-customers}\n"
+                 "            - {name: QUARKUS_OIDC_TOKEN_SIGNATURE_ALGORITHM, value: ES256}\n")
+       + _deploy("svcx", E + "            - {name: QUARKUS_OIDC_TOKEN_SIGNATURE_ALGORITHM, value: ES256}\n"))
+    _w(svc / "manifest.json", json.dumps({"apiVersion": "apps/v1", "kind": "Deployment", "metadata": {"name": "fromjson"},
+        "spec": {"template": {"spec": {"containers": [{"name": "app", "env": [
+            {"name": "QUARKUS_OIDC_AUTH_SERVER_URL", "value": "http://kc/realms/openbank"},
+            {"name": "QUARKUS_OIDC_TOKEN_SIGNATURE_ALGORITHM", "value": "RS256"}]}]}}}}))
+    _w(svc / "rs.patch.json", json.dumps([
+        {"op": "replace", "path": "/data/QUARKUS_OIDC_TOKEN_SIGNATURE_ALGORITHM", "value": "RS256"}]))
+    _w(svc / "positional.patch.yaml", "- op: replace\n  path: /spec/template/spec/containers/0/env/1/value\n  value: RS256\n")
+    _w(svc / "kustomization.yaml", "kind: Kustomization\npatches:\n  - patch: |-\n"
+       "      - op: add\n        path: /x\n        value: QUARKUS_OIDC_TOKEN_SIGNATURE_ALGORITHM=RS256\n")
+    _w(svc / "broken.yaml", "key: {{ not yaml\n")
+    _w(svc / "broken-oidc.yaml", "env: {{ QUARKUS_OIDC_TOKEN_SIGNATURE_ALGORITHM }}: [\n")
+    _w(svc / "svc-env.patch.yaml",
+       "kind: Rollout\nmetadata: {name: pinned}\nspec:\n  template:\n    spec:\n      containers:\n"
+       "        - name: app\n          env:\n            - {name: QUARKUS_OIDC_AUTH_SERVER_URL, value: http://other}\n")
+    _w(svc / "unset.patch.yaml",
+       "kind: Rollout\nmetadata: {name: other}\nspec:\n  template:\n    spec:\n      containers:\n"
+       "        - name: app\n          env:\n            - {name: QUARKUS_OIDC_TOKEN_SIGNATURE_ALGORITHM, value: \"\"}\n")
+    _w(tmp / "openbank-svcx/src/main/resources/application.yaml", """
+quarkus:
+  oidc:
+    auth-server-url: http://kc/realms/openbank
+    cust:
+      auth-server-url: ${CUST_URL:http://kc/realms/openbank-customers}
+      token:
+        signature-algorithm: ${QUARKUS_OIDC_TOKEN_SIGNATURE_ALGORITHM:}
+    nopin:
+      tenant-enabled: true
+      auth-server-url: http://kc/realms/openbank
+  oidc-client:
+    other:
+      auth-server-url: http://kc/realms/openbank
 """)
-    (svc / "broken.yaml").write_text("key: {{ not yaml\n")
-    (svc / "broken-oidc.yaml").write_text("env: {{ QUARKUS_OIDC_TOKEN_SIGNATURE_ALGORITHM }}: [\n")
-    (svc / "svc-env.patch.yaml").write_text(
-        "kind: Rollout\nmetadata: {name: pinned}\nspec:\n  template:\n    spec:\n      containers:\n"
-        "        - name: app\n          env:\n            - {name: QUARKUS_OIDC_AUTH_SERVER_URL, value: http://other}\n")
-    (svc / "unset.patch.yaml").write_text(
-        "kind: Rollout\nmetadata: {name: other}\nspec:\n  template:\n    spec:\n      containers:\n"
-        "        - name: app\n          env:\n            - {name: QUARKUS_OIDC_TOKEN_SIGNATURE_ALGORITHM, value: \"\"}\n")
+    _w(tmp / "openbank-svcy/src/main/resources/application.yaml",
+       "quarkus:\n  oidc:\n    t:\n      auth-server-url: http://kc/realms/openbank\n"
+       "      token: {signature-algorithm: '${QUARKUS_OIDC_TOKEN_SIGNATURE_ALGORITHM:}'}\n")
     gov = tmp / "openbank-libs/governance"
-    gov.mkdir(parents=True)
-    (gov / "rules.yaml").write_text("signing_algorithm_exceptions:\n  allowed:\n"
-                                    f"    - {{id: '{rid('client', KC_REL + '/realm-template.json', 'staff', 'tool', 'id.token.signed.response.alg')}', reason: r, owner: o, issue: '#1'}}\n")
+    _w(gov / "rules.yaml", "signing_algorithm_exceptions:\n  allowed:\n"
+       f"    - {{id: '{rid('client', KC_REL + '/realm-template.json', 'staff', 'tool', 'id.token.signed.response.alg')}', reason: r, owner: o, issue: '#1'}}\n")
 
 
 KC_STAFF = f"{KC_REL}/realm-template.json"
 KC_CUST = f"{KC_REL}/customers-realm-template.json"
 SVC = f"{SVC_REL}/svc.yaml"
+
+
+def _v(file: str, scope: str, tenant: str = "default") -> str:
+    return rid("verifier", file, scope, tenant)
+
+
+A = "Deployment/{} / app"
 FIXTURE_EXPECT = {
     rid("realm-default", KC_STAFF, "staff"): ("RS256", "RSA", "internal"),
     rid("realm-key", KC_STAFF, "staff", "implicit-rsa-generated"): ("RS256", "RSA", "internal"),
@@ -382,14 +717,32 @@ FIXTURE_EXPECT = {
     rid("realm-key", KC_CUST, "openbank-customers", "ec"): ("ES256", "EC", "external"),
     rid("realm-key", KC_CUST, "openbank-customers", "rsa-passive"): ("RS256", "RSA", "external"),
     rid("client", KC_CUST, "openbank-customers", "ext", "token.endpoint.auth.signing.alg"): ("RS256", "RSA", "external"),
+    rid("client", KC_CUST, "openbank-customers", "ext", "request.object.signature.alg"): ("ES256", "EC", "external"),
+    rid("client", KC_CUST, "openbank-customers", "ext", "user.info.response.signature.alg"): ("RS256", "RSA", "external"),
     rid("client", KC_CUST, "openbank-customers", "a:b", "id.token.encrypted.response.alg"): ("RSA-OAEP", "other", "external"),
-    rid("verifier", SVC, "Rollout/pinned", "app", "default"): ("ES256", "EC", "internal"),
-    rid("verifier", SVC, "Rollout/pinned", "app", "partner"): ("RS256", "RSA", "internal"),
-    rid("verifier", SVC, "Rollout/pinned", "app", "cm"): ("ES256", "EC", "internal"),
-    rid("verifier", SVC, "Rollout/pinned", "app", "secret"): ("unresolved", "other", "internal"),
-    rid("verifier", SVC, "Deployment/unpinned", "app", "default"): (None, "unpinned", "internal"),
-    rid("verifier", f"{SVC_REL}/unset.patch.yaml", "Rollout/other", "app", "default"): (None, "unpinned", "internal"),
+    _v(SVC, "Rollout/pinned / app"): ("ES256", "EC", "internal"),
+    _v(SVC, "Rollout/pinned / app", "partner"): ("RS256", "RSA", "internal"),
+    _v(SVC, "Rollout/pinned / app", "cm"): ("ES256", "EC", "internal"),
+    _v(SVC, "Rollout/pinned / app", "secret"): ("unresolved", "other", "internal"),
+    _v(SVC, "ConfigMap/oidc-env"): ("RS256", "RSA", "internal"),
+    _v(SVC, "ConfigMap/oidc-props", "partner"): ("RS256", "RSA", "external"),
+    _v(SVC, A.format("unpinned")): (None, "unpinned", "internal"),
+    rid("verifier", SVC, A.format("envfrom"), "default", "envFrom"): ("RS256", "RSA", "internal"),
+    _v(SVC, A.format("dotted")): ("RS256", "RSA", "internal"),
+    _v(SVC, A.format("lower"), "x"): ("RS256", "RSA", "internal"),
+    _v(SVC, A.format("lower")): ("ES256", "EC", "internal"),
+    _v(SVC, A.format("args")): ("RS256", "RSA", "internal"),
+    _v(SVC, A.format("customer")): ("ES256", "EC", "external"),
+    _v(SVC, A.format("svcx")): ("ES256", "EC", "internal"),
+    _v(f"{SVC_REL}/manifest.json", A.format("fromjson")): ("RS256", "RSA", "internal"),
+    _v(f"{SVC_REL}/rs.patch.json", "json6902[0] /data/QUARKUS_OIDC_TOKEN_SIGNATURE_ALGORITHM"): ("RS256", "RSA", "internal"),
+    _v(f"{SVC_REL}/positional.patch.yaml", "json6902[0] /spec/template/spec/containers/0/env/1/value", "positional"): ("unresolved", "other", "external"),
+    rid("unplaced", f"{SVC_REL}/kustomization.yaml"): (None, "other", "internal"),
+    _v(f"{SVC_REL}/unset.patch.yaml", "Rollout/other / app"): (None, "unpinned", "internal"),
     rid("unparseable", f"{SVC_REL}/broken-oidc.yaml"): (None, "other", "internal"),
+    _v("openbank-svcx/src/main/resources/application.yaml", "quarkus.oidc", "cust"): ("ES256", "EC", "external"),
+    _v("openbank-svcx/src/main/resources/application.yaml", "quarkus.oidc", "nopin"): (None, "unpinned", "internal"),
+    _v("openbank-svcy/src/main/resources/application.yaml", "quarkus.oidc", "t"): ("unresolved", "other", "internal"),
 }
 
 
@@ -407,22 +760,25 @@ def self_test() -> int:
                 failures.append(f"missing row {rid_}")
             elif (r["algorithm"], r["family"], r["exposure"]) != (alg, fam, exp):
                 failures.append(f"{rid_}: got {(r['algorithm'], r['family'], r['exposure'])}, want {(alg, fam, exp)}")
-        cases += 4
+        cases += 5
         if any("rsa-off" in x or ":enc" in x for x in rows):
             failures.append("a DISABLED key and an encryption key must not be rows")
-        if any("client-only" in x or "plain" in x or "broken.yaml" in x for x in rows):
-            failures.append("OIDC-client-only workload / alg-less client / OIDC-free broken file must not be rows")
+        if any("client-only" in x or ":plain:" in x or "broken.yaml" in x
+               or x.endswith(":quarkus.oidc:other") for x in rows):
+            failures.append("OIDC-client-only workload / alg-less client / OIDC-free broken file / oidc-client must not be rows")
+        if any("svc-env.patch" in x for x in rows):
+            failures.append("a patch that sets no pin must not create an unpinned row")
         if ((rows.get(rid("client", KC_STAFF, "staff", "tool", "id.token.signed.response.alg")) or {})
                 .get("exception") or {}).get("owner") != "o":
             failures.append("declared exception not joined onto its row")
+        if rows.get(rid("client", KC_CUST, "openbank-customers", "ext", "user.info.response.signature.alg"), {}).get("signer") != "bank":
+            failures.append("user.info.response.signature.alg must be BANK-signed")
         if len(rows) != len(FIXTURE_EXPECT):
             failures.append(f"row count {len(rows)} != {len(FIXTURE_EXPECT)}: {sorted(set(rows) - set(FIXTURE_EXPECT))}")
         if render(tmp) != render(tmp):
             failures.append("output is not deterministic")
-        # Two realm files with the same realm name: ids differ by source path, never collide.
         cases += 1
-        cp = tmp / KC_REL / "copy-realm-template.json"
-        cp.write_text((tmp / KC_STAFF).read_text())
+        (tmp / KC_REL / "copy-realm-template.json").write_text((tmp / KC_STAFF).read_text())
         try:
             ids = [r["id"] for r in derive(tmp) if r["realm"] == "staff"]
             if len(ids) != len(set(ids)) or len(ids) != 6:

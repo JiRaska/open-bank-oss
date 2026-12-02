@@ -5656,15 +5656,11 @@ signing_algorithm_exceptions:
       reason: "The staff realm must keep an RS256 signing key for the three RS256-pinned ID-token clients above. Removable only when all three accept ES256."
       owner: platform-security
       issue: "#17863"
-    - id: "realm-key:openbank-infra%2Fgitops%2Fcomponents%2Fkeycloak%2Fcustomers-realm-template.json:openbank-customers:rsa-generated"
-      reason: "Kept published for rollback during the ES256 cutover; no customer-realm client is pinned to RS256, so it signs nothing by default. Candidate for removal."
-      owner: platform-security
-      issue: "#17863"
     - id: "client:openbank-infra%2Fgitops%2Fcomponents%2Fkeycloak%2Fcustomers-realm-template.json:openbank-customers:https%3A%2F%2Fchatgpt.com%2Foauth%2Fclient.json:token.endpoint.auth.signing.alg"
       reason: "The third-party client signs its own client_assertion with RS256; the bank only VERIFIES it with the client's public key and signs nothing with RSA for it."
       owner: platform-security
       issue: "#17863"
-    - id: "verifier:openbank-infra%2Fgitops%2Fsandbox-overlays%2Fmcp-customer-edge-private-oidc%2Fcustomer-edge-oidc-env.patch.yaml:Rollout%2Fcustomer-edge:customer-edge:default"
+    - id: "verifier:openbank-infra%2Fgitops%2Fsandbox-overlays%2Fmcp-customer-edge-private-oidc%2Fcustomer-edge-oidc-env.patch.yaml:Rollout%2Fcustomer-edge%20%2F%20customer-edge:default"
       reason: "Sandbox overlay only: points customer-edge at the private sandbox issuer, which the ES256 realm cutover does not touch, so the base ES256 pin is deliberately unset (empty value)."
       owner: platform-security
       issue: "#17700"

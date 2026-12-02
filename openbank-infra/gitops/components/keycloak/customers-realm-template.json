@@ -1575,22 +1575,6 @@
         }
       },
       {
-        "name": "rsa-generated",
-        "providerId": "rsa-generated",
-        "subComponents": {},
-        "config": {
-          "priority": [
-            "100"
-          ],
-          "keySize": [
-            "2048"
-          ],
-          "algorithm": [
-            "RS256"
-          ]
-        }
-      },
-      {
         "name": "rsa-enc-generated",
         "providerId": "rsa-enc-generated",
         "subComponents": {},
