@@ -195,6 +195,15 @@ export const complianceNav: NavItem[] = [
   { nameCs: 'Reporting (DWH)',    nameEn: 'Reporting (DWH)',  href: '/reporting',         icon: BarChart3,             permission: 'compliance:view' },
 ]
 
+// Legal cases (#16324) form their own area, not a cross-domain view: the destinations have one
+// owner, the legal function. legal-process-service is not yet a registered catalog service, so
+// these entries carry no `owner` (which must name a ServiceEntry.id) and navigationAreas() places
+// them in the dedicated 'legal' area below instead of letting them fall into 'unclassified'.
+export const legalNav: NavItem[] = [
+  { nameCs: 'Doručené právní zprávy', nameEn: 'Legal inbox',    href: '/legal-process/inbox',      icon: Inbox, permission: 'legal:view' },
+  { nameCs: 'Datové schránky',        nameEn: 'Data mailboxes', href: '/legal-process/connectors', icon: Inbox, permission: 'legal:view' },
+]
+
 export const opsNav: NavItem[] = [
   { nameCs: 'PID',                   nameEn: 'PID',              href: '/pid',               icon: Map,          permission: 'pid:view', owner: 'pid' },
   { nameCs: 'Oznámení',              nameEn: 'Notifications',    href: '/notifications',     icon: Bell,         permission: 'notifications:view', owner: 'notification' },
@@ -272,7 +281,7 @@ export const sysNav: NavItem[] = [
 
 export const ALL_NAV: NavItem[] = [
   ...coreNav, ...revenueNav, ...balanceSheetNav, ...treasuryNav, ...pensionNav, ...customerNav, ...paymentsNav,
-  ...complianceNav, ...opsNav, ...docsNav, ...platformNav, ...toolsNav, ...sysNav,
+  ...complianceNav, ...legalNav, ...opsNav, ...docsNav, ...platformNav, ...toolsNav, ...sysNav,
 ]
 
 
@@ -291,6 +300,7 @@ export function navigationAreas(roles: string[], ownership: DomainOwnership): Na
     items: visible.filter(item => item.owner && (ownership[item.owner] ?? 'unclassified') === domain),
   }))
   const extra = [
+    { id: 'legal', nameCs: 'Právní případy', nameEn: 'Legal cases', items: legalNav },
     { id: 'cross-domain', nameCs: 'Průřezové přehledy', nameEn: 'Cross-domain views', items: [...complianceNav, ...opsNav].filter(item => !item.owner) },
     { id: 'platform-operations', nameCs: 'Řízení platformy', nameEn: 'Platform operations', items: platformNav },
     { id: 'documentation', nameCs: 'Dokumentace', nameEn: 'Documentation', items: docsNav },
