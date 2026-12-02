@@ -155,15 +155,9 @@ spec:
           patternType: literal
         operations: [Write, Describe]
         host: "*"
-      # ADR-0383/0384: customer-MCP grant lifecycle (McpAssistantNotificationConsumer). Read the
-      # topic, Write its dead-letter topic (without Write the DLQ send itself fails and the channel
+      # ADR-0383/0384: customer-MCP grant lifecycle (McpAssistantNotificationConsumer). The topic's Read
+      # ACL ships with its producer (delegation-service). Here: Write its dead-letter topic (without Write the DLQ send itself fails and the channel
       # wedges on the very failure it was meant to park), Read its own consumer group.
-      - resource:
-          type: topic
-          name: openbank.delegation.mcp-client-events
-          patternType: literal
-        operations: [Read, Describe]
-        host: "*"
       - resource:
           type: topic
           name: openbank.dlq.notification.mcp-assistant-events-in

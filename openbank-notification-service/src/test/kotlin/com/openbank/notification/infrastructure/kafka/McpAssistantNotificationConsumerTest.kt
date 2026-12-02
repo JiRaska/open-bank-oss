@@ -36,13 +36,13 @@ class McpAssistantNotificationConsumerTest {
             "aggregateId" to grantId.toString(),
             "grantorPartyId" to partyId.toString(),
             "granteeType" to "MCP_CLIENT",
-            "granteeClientId" to "claude-desktop",
+            "clientId" to "claude-desktop",
         ) + extra,
     )
 
     @Test
     fun `activated grant raises a never-muted connected notice with the app route`() {
-        val r = run(event("McpGrantActivated", "revision" to 1)).single()
+        val r = run(event("McpClientGrantActivated")).single()
         assertThat(r.template).isEqualTo(NotificationTemplate.MCP_ASSISTANT_CONNECTED)
         assertThat(r.partyId).isEqualTo(partyId)
         assertThat(r.variables).containsExactlyEntriesOf(mapOf("client" to "claude-desktop"))
@@ -53,7 +53,7 @@ class McpAssistantNotificationConsumerTest {
     @Test
     fun `reason codes map to closed causes and the kill switch reads as the bank`() {
         fun cause(reason: String?) = run(
-            event("DelegationRevoked", *listOfNotNull(reason?.let { "reasonCode" to it }).toTypedArray()),
+            event("McpClientGrantRevoked", *listOfNotNull(reason?.let { "reasonCode" to it }).toTypedArray()),
         ).single().variables["cause"]
         assertThat(cause("customer")).isEqualTo("CUSTOMER")
         assertThat(cause("client_kill_switch")).isEqualTo("BANK")
@@ -61,29 +61,33 @@ class McpAssistantNotificationConsumerTest {
         assertThat(cause("family_revoked_reported")).isEqualTo("SECURITY")
         assertThat(cause("something-invented")).isNull()
         assertThat(cause(null)).isNull()
-        assertThat(run(event("Expired")).single().variables["cause"]).isEqualTo("EXPIRED")
-        assertThat(run(event("McpGrantSuspended")).single().variables["cause"]).isEqualTo("PAUSED")
+        assertThat(run(event("McpClientGrantExpired")).single().variables["cause"]).isEqualTo("EXPIRED")
+        assertThat(run(event("McpClientGrantSuspended")).single().variables["cause"]).isEqualTo("PAUSED")
     }
 
     @Test
-    fun `redelivery yields the identical dedup key, a later revision a different one`() {
-        val a = run(event("Revoked", "revision" to 3)).single().deduplicationKey
-        val redelivered = event("Revoked", "revision" to 3, "eventId" to UUID.randomUUID().toString())
-        val b = run(redelivered).single().deduplicationKey
-        val c = run(event("Revoked", "revision" to 4)).single().deduplicationKey
-        assertThat(a).isNotNull.isEqualTo(b).isNotEqualTo(c)
+    fun `redelivery of one event yields the identical dedup key, a second suspension a different one`() {
+        val eventId = UUID.randomUUID().toString()
+        val a = run(event("McpClientGrantRevoked", "eventId" to eventId)).single().deduplicationKey
+        val b = run(event("McpClientGrantRevoked", "eventId" to eventId)).single().deduplicationKey
+        val second = run(event("McpClientGrantSuspended", "eventId" to UUID.randomUUID().toString()))
+        val first = run(event("McpClientGrantSuspended", "eventId" to UUID.randomUUID().toString()))
+        assertThat(a).isNotNull.isEqualTo(b)
+        assertThat(second.single().deduplicationKey).isNotEqualTo(first.single().deduplicationKey)
     }
 
     @Test
     fun `party grants, per-client facts, reinstatement, synthetic and malformed records notify nobody`() {
         val none = listOf(
-            event("Activated", "granteeType" to "PARTY"),
+            event("McpClientGrantActivated", "granteeType" to "PARTY"),
             event("McpClientSuspended"),
             event("McpClientUnsuspended"),
-            event("Reinstated"),
-            event("Activated", "synthetic" to true),
-            event("Activated", "aggregateId" to "not-a-uuid"),
-            event("Activated", "grantorPartyId" to "NOT-CANONICAL"),
+            event("McpClientGrantReinstated"),
+            event("Activated"), // a suffix-alike that is not the contract's name
+            event("DelegationRevoked"),
+            event("McpClientGrantActivated", "synthetic" to true),
+            event("McpClientGrantActivated", "aggregateId" to "not-a-uuid"),
+            event("McpClientGrantActivated", "grantorPartyId" to "NOT-CANONICAL"),
             "{not json",
             "{}",
         )
@@ -92,7 +96,7 @@ class McpAssistantNotificationConsumerTest {
 
     @Test
     fun `a hostile client id is omitted but the security notice still goes out`() {
-        val r = run(event("Activated", "granteeClientId" to "<script>alert(1)</script>")).single()
+        val r = run(event("McpClientGrantActivated", "clientId" to "<script>alert(1)</script>")).single()
         assertThat(r.variables).doesNotContainKey("client")
     }
 
@@ -100,7 +104,7 @@ class McpAssistantNotificationConsumerTest {
     fun `disabled consumer does nothing`() {
         val off = McpAssistantNotificationConsumer(notifications, mapper, enabled = false)
         every { notifications.consume(any()) } returns Uni.createFrom().voidItem()
-        off.consume(event("Activated")).await().indefinitely()
+        off.consume(event("McpClientGrantActivated")).await().indefinitely()
         verify(exactly = 0) { notifications.consume(any()) }
     }
 
@@ -108,7 +112,7 @@ class McpAssistantNotificationConsumerTest {
     fun `a processing failure is rethrown so the channel failure strategy decides`() {
         every { notifications.consume(any()) } returns Uni.createFrom().failure(IllegalStateException("db"))
         org.junit.jupiter.api.assertThrows<IllegalStateException> {
-            consumer.consume(event("Activated")).await().indefinitely()
+            consumer.consume(event("McpClientGrantActivated")).await().indefinitely()
         }
     }
 }

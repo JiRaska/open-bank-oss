@@ -31,19 +31,20 @@ import java.util.UUID
  * interpret a grant whose grantee is not a party. This is the one consumer written for that class.
  * (The party consumer also drops any record whose `granteeType` is not `PARTY`, as defence in depth.)
  *
- * **Tolerant by design.** The producer's schema lands in a separate change, so this reads what
- * ADR-0384 D2 specifies and nothing else, by normalised event-type suffix: `…Activated` raises
- * CONNECTED; `…Revoked`, `…Expired` and `…Suspended` raise DISCONNECTED with a closed cause. Every
- * other type, including the per-client `McpClientSuspended`/`Unsuspended` facts (they carry no
- * party to address) and `…Reinstated`, is ignored without error. Unknown fields are ignored.
- * A record that is not for an `MCP_CLIENT` grantee, has no canonical grantor, or is flagged
- * synthetic is dropped.
+ * **Pinned to the contract.** Event names are exactly those of the delegation AsyncAPI channel
+ * `mcpClientEvents` (1.8.0): `McpClientGrantActivated` raises CONNECTED; `McpClientGrantRevoked`,
+ * `McpClientGrantExpired` and `McpClientGrantSuspended` raise DISCONNECTED with a closed cause.
+ * Every other type is ignored without error, notably `McpClientGrantReinstated` and the per-client
+ * `McpClientSuspended`/`McpClientUnsuspended` facts (the kill switch suspends a CLIENT, touches no
+ * grant and names no party, so it has no customer to tell; a per-grant revoke arrives only on bulk
+ * revoke). Unknown fields are ignored. A record that is not `granteeType` MCP_CLIENT, has no
+ * canonical grantor, or is flagged synthetic is dropped.
  *
  * **Data minimisation.** Only the allow-listed client id (shape-checked, see
  * [McpNotificationSupport]) and a cause bucket derived from the closed `reasonCode` set reach the
  * text. No capabilities, no key thumbprints, no raw reason strings.
  *
- * **Idempotency.** The dedup key is a pure function of (kind, grant, party, revision), not of the
+ * **Idempotency.** The dedup key is a pure function of (kind, grant, party, event id), not of the
  * event id, so a redelivered or re-published record produces no second notification.
  *
  * **Failure handling.** A malformed record is a poison pill: logged without its content and
@@ -74,12 +75,14 @@ class McpAssistantNotificationConsumer(
     }
 
     private fun requestFor(node: JsonNode): NotificationRequest? {
-        val kind = kindOf(node.text("eventType")) ?: return null
+        val kind = KIND_BY_EVENT_TYPE[node.text("eventType")] ?: return null
         if (!isForMcpClientGrant(node)) return null
-        val grantId = firstId(node, "aggregateId", "grantId") ?: return null
-        val partyId = firstId(node, "grantorPartyId", "partyId") ?: return null
-        val client = McpNotificationSupport.clientLabel(firstText(node, "granteeClientId", "clientId", "mcpClientId"))
-        val revision = node.path("revision").takeIf { it.isIntegralNumber }?.asLong()
+        val grantId = node.canonicalId("aggregateId") ?: return null
+        val partyId = node.canonicalId("grantorPartyId") ?: return null
+        val client = McpNotificationSupport.clientLabel(node.text("clientId"))
+        // eventId is stable across outbox redeliveries (AsyncAPI `idempotency-key`), and, unlike the
+        // grant id alone, tells a second suspension of the same grant from a redelivery of the first.
+        val occurrence = node.canonicalId("eventId") ?: grantId
         val connected = kind == Kind.ACTIVATED
         return NotificationRequest(
             partyId = partyId,
@@ -93,24 +96,18 @@ class McpAssistantNotificationConsumer(
             variables = variablesFor(kind, client, node.text("reasonCode")),
             correlationId = grantId,
             deduplicationKey = UUID.nameUUIDFromBytes(
-                "mcp-assistant:v1:${kind.name}:$grantId:$partyId:${revision ?: ""}".toByteArray(UTF_8),
+                "mcp-assistant:v1:${kind.name}:$grantId:$partyId:$occurrence".toByteArray(UTF_8),
             ),
             deepLink = CONNECTIONS_LINK,
             language = McpNotificationSupport.language(node.text("locale")),
         )
     }
 
-    /** Absent `granteeType` is accepted on this MCP-only topic; any other class, or synthetic traffic, is not. */
+    /** The contract requires `granteeType` = MCP_CLIENT; absent or anything else fails closed. Synthetic is dropped. */
     private fun isForMcpClientGrant(node: JsonNode): Boolean {
         val granteeType = node.text("granteeType")
-        return (granteeType == null || granteeType == MCP_CLIENT) && !node.path("synthetic").asBoolean(false)
+        return granteeType == MCP_CLIENT && !node.path("synthetic").asBoolean(false)
     }
-
-    private fun firstId(node: JsonNode, vararg fields: String): UUID? =
-        fields.firstNotNullOfOrNull { node.canonicalId(it) }
-
-    private fun firstText(node: JsonNode, vararg fields: String): String? =
-        fields.firstNotNullOfOrNull { node.text(it) }
 
     private fun variablesFor(kind: Kind, client: String?, reasonCode: String?): Map<String, String> = buildMap {
         client?.let { put("client", it) }
@@ -123,21 +120,18 @@ class McpAssistantNotificationConsumer(
         const val MCP_CLIENT = "MCP_CLIENT"
         const val CONNECTIONS_LINK = "openbank://mcp/connections"
 
-        /** `McpGrantActivated`, `DelegationRevoked`, `Expired` ... all reduce to their lifecycle suffix. */
-        fun kindOf(eventType: String?): Kind? {
-            val type = eventType?.lowercase() ?: return null
-            // The per-client facts carry no party, and an unsuspend/reinstate restores access
-            // silently: neither is a notice this consumer can or should address.
-            val restores = type.contains("unsuspend") || type.contains("reinstate")
-            if (type.endsWith("clientsuspended") || restores) return null
-            return when {
-                type.endsWith("activated") -> Kind.ACTIVATED
-                type.endsWith("revoked") -> Kind.REVOKED
-                type.endsWith("expired") -> Kind.EXPIRED
-                type.endsWith("suspended") -> Kind.SUSPENDED
-                else -> null
-            }
-        }
+        /**
+         * The exact event names of the producer's contract (delegation AsyncAPI 1.8.0, channel
+         * mcpClientEvents). Anything else, including `McpClientGrantReinstated` (access returns
+         * silently) and the per-client `McpClientSuspended`/`McpClientUnsuspended` (no party to
+         * address; the grants themselves are untouched), is deliberately not a notice.
+         */
+        val KIND_BY_EVENT_TYPE = mapOf(
+            "McpClientGrantActivated" to Kind.ACTIVATED,
+            "McpClientGrantRevoked" to Kind.REVOKED,
+            "McpClientGrantExpired" to Kind.EXPIRED,
+            "McpClientGrantSuspended" to Kind.SUSPENDED,
+        )
 
         /** ADR-0384 D2 closed `reasonCode` set -> the copy bucket; anything else is generic. */
         fun causeOf(kind: Kind, reasonCode: String?): String? = when {
