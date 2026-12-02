@@ -1129,21 +1129,28 @@ gates:
         --canary-baseline .github/canary-rollout-realisable-baseline.txt
 
   - id: rbac-certificate-keys
-    name: "no gitops Role may read a Secret holding a cert-manager private key (enforced)"
+    name: "no gitops RBAC grant may read a Secret holding a cert-manager private key (enforced)"
     group: gitops
     mode: enforced
     budget_seconds: 20
     rationale: >-
-      RBAC cannot narrow a grant to one field, so a Role that may get a Certificate's Secret to copy
+      RBAC cannot narrow a grant to one field, so anything that may get a Certificate's Secret to copy
       its public ca.crt also reads tls.key. The first draft of the edge gateway's dedicated
       client-identity CA (#16847) granted exactly that to a trust-projection identity, which would
-      have let it impersonate the gateway. Scope is derived from every cert-manager Certificate.
+      have let it impersonate the gateway. Scope is derived from every cert-manager Certificate;
+      Roles, ClusterRoles reached through a RoleBinding, a ClusterRoleBinding or an aggregate-to label,
+      and aggregated ClusterRoles (reported as uncheckable) are all judged, and an unparseable
+      non-template YAML file is a finding rather than a skip.
     review_after: "2027-06-01"
     verified: >-
-      2026-12-02 -- 84 Certificate secrets in gitops, 0 findings on the fixed branch. The draft
-      commit's eso-edge-gateway-trust-reader Role (resourceNames [edge-backend-client-tls]) fails
-      the gate with exactly that one finding. The self-test covers a named key Secret, an unnamed
-      read of all secrets, a public-only name, write-only verbs, configmaps and another namespace.
+      2026-12-02 -- 84 Certificate secrets in gitops, 0 findings and no baseline. The draft commit's
+      eso-edge-gateway-trust-reader Role (resourceNames [edge-backend-client-tls]) fails the gate with
+      exactly that one finding. The self-test (19 cases) covers Role and ClusterRole with
+      ClusterRoleBinding, RoleBinding to a ClusterRole in and outside the key's namespace, verbs
+      get/list/watch/*, resources *, apiGroups * and a foreign group, aggregate-to labels, an
+      aggregated ClusterRole bound and unbound, and an unparseable file vs a Helm template. Each of
+      nine sabotages (drop ClusterRoles, ClusterRoleBinding, RoleBinding, resources *, list/watch/*,
+      the apiGroups check, aggregate-to, aggregationRule, unparseable reporting) turns it red.
     min_subjects: 50   # 84 Certificate secrets today (2026-12-02)
     selftest: python3 .github/scripts/check-no-rbac-read-of-certificate-keys.py --self-test
     selftest_expect: pass
