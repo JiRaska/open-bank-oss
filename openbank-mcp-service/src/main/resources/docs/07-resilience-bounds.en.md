@@ -62,3 +62,20 @@ DPoP replay store and D5.3 budgets. A timeout, a refused connection or an unexpe
 **503** on that request and never admits it; the store is never bypassed for the per-pod fallback. The
 Valkey client has no readiness check (`quarkus.redis.health.enabled: false`), so a store outage takes
 the customer channel down without making the staff path unready.
+
+## Chaos verification (#16617 layer 7)
+
+`McpCustomerChaosIT` holds these bounds against real faults injected by Toxiproxy between the service and
+each dependency it calls. The Keycloak stand-in serves the customers realm's key set.
+
+| Fault | Expected answer |
+|---|---|
+| Valkey down or slower than its timeout | 503 on every customer method, no challenge, within the store timeout; recovers when Valkey returns |
+| Valkey down, hosted-OAuth client assertion | not authenticated |
+| Keycloak down or hanging, token signed by a key the tenant has never seen | 401 at the OIDC tenant |
+| Keycloak down, token signed by a key the tenant already cached | still verified (the cached key is used, the signature is still checked) |
+| Keycloak back with a rotated key | the rotated key verifies |
+| balance-service slower than its read timeout | transport error within 5 s, never treated as a refused customer token |
+
+None of the customer read clients has a circuit breaker. During a downstream outage every call waits for
+the full read timeout.
