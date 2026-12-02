@@ -68,7 +68,8 @@ class McpAssistantNotificationConsumerTest {
     @Test
     fun `redelivery yields the identical dedup key, a later revision a different one`() {
         val a = run(event("Revoked", "revision" to 3)).single().deduplicationKey
-        val b = run(event("Revoked", "revision" to 3, "eventId" to UUID.randomUUID().toString())).single().deduplicationKey
+        val redelivered = event("Revoked", "revision" to 3, "eventId" to UUID.randomUUID().toString())
+        val b = run(redelivered).single().deduplicationKey
         val c = run(event("Revoked", "revision" to 4)).single().deduplicationKey
         assertThat(a).isNotNull.isEqualTo(b).isNotEqualTo(c)
     }

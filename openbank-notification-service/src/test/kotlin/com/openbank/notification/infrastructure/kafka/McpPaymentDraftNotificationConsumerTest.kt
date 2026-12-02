@@ -92,8 +92,12 @@ class McpPaymentDraftNotificationConsumerTest {
         every { notifications.consume(capture(captured)) } returns Uni.createFrom().voidItem()
 
         repeat(2) {
-            consumer.consume(event(eventType = "PaymentProposalExpired", status = "EXPIRED", expiresAt = now.minusSeconds(1)))
-                .await().indefinitely()
+            val expiredEvent = event(
+                eventType = "PaymentProposalExpired",
+                status = "EXPIRED",
+                expiresAt = now.minusSeconds(1),
+            )
+            consumer.consume(expiredEvent).await().indefinitely()
         }
         consumer.consume(event()).await().indefinitely()
 
