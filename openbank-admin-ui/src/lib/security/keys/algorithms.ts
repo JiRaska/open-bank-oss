@@ -16,7 +16,9 @@ import path from 'node:path'
 //     `use` are kept: no key id, no modulus, no curve point ever leaves this module. A realm that
 //     did not answer is `reachable: false` with no algorithms, never an assumed list.
 
-export type Family = 'EC' | 'RSA' | 'HMAC' | 'unpinned' | 'other'
+import type { Family } from './families'
+
+export { COMPLIANT_FAMILIES, type Family } from './families'
 export type Exposure = 'external' | 'internal'
 
 export interface InventoryException { reason: string | null; owner: string | null; issue: string | null }
@@ -95,9 +97,6 @@ export function loadInventory(file = inventoryFile()): Inventory | null {
     return null
   }
 }
-
-/** Families that stand without a declared exception; anything else needs one (the CI gate's rule). */
-export const COMPLIANT_FAMILIES: ReadonlySet<Family> = new Set<Family>(['EC', 'HMAC'])
 
 const isBankSigning = (e: InventoryEntry) =>
   e.signer === 'bank' && e.kind !== 'verifier-pin' && e.kind !== 'unparseable'

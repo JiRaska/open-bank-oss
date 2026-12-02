@@ -16,7 +16,8 @@ import { useCallback, useEffect, useState } from 'react'
 import { FileSignature } from 'lucide-react'
 import { DataUnavailable } from '@/components/feedback/DataUnavailable'
 import { useLanguage } from '@/lib/i18n/LanguageContext'
-import { COMPLIANT_FAMILIES, type AlgorithmsReport, type Family, type InventoryEntry } from '@/lib/security/keys/algorithms'
+import { COMPLIANT_FAMILIES, type Family } from '@/lib/security/keys/families'
+import type { AlgorithmsReport, InventoryEntry } from '@/lib/security/keys/algorithms'
 
 const FAMILY_TONE: Record<Family, { color: string; bg: string; border: string }> = {
   EC:       { color: 'var(--success-text)', bg: 'var(--success-bg)', border: 'var(--success-border)' },

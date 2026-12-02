@@ -395,7 +395,7 @@ is whether the decision stands, **Delivery** is whether it was built.
 | [0388](0388-trace-contract-evidence-conventions-and-the-test-jvm-heap-budget.md) | Trace contract evidence conventions and the test-JVM heap budget | Proposed | Planned | observability,testing,ci | — |
 | [0389](0389-operational-knobs-are-configuration-not-pull-requests.md) | Operational knobs are configuration, not pull requests | Proposed | Planned | ci,governance,resilience | — |
 | [0390](0390-retire-flaky-test-hunter-qualification-write-target.md) | Retire flaky-test-hunter qualification write target | Accepted | Shipped | ai-agents,authz,testing | — |
-| [0391](0391-token-signing-crypto-agility-es256-realm-keys-and-verifier-algorithm-pinning.md) | Token signing crypto-agility: ES256 realm keys and verifier algorithm pinning | Proposed | Planned | authn,crypto-keys,security | — |
+| [0391](0391-token-signing-crypto-agility-es256-realm-keys-and-verifier-algorithm-pinning.md) | Token signing crypto-agility: ES256 realm keys and verifier algorithm pinning | Proposed | Partial | authn,crypto-keys,security | — |
 
 ## By tag
 
