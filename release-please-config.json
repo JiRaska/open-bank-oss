@@ -303,7 +303,7 @@
       ]
     },
     "openbank-legal-process-service": {
-      "component": "legal-process",
+      "component": "legal-process-service",
       "exclude-paths": [
         "openbank-legal-process-service/src/test"
       ]
