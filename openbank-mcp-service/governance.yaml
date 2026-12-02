@@ -3,9 +3,14 @@
 dataDomain: channels
 primaryDatastore: PostgreSQL
 databaseName: openbank_mcp
-dataLineageRole: consumer
+dataLineageRole: both
 dataClassification: confidential
 # Phase 2 (ADR-0224 D2): the agent-session store made this service stateful — 13-month retention
 # for the staff session audit trail, matching the banking evidence norm.
 retentionPolicy: 13-months
 evidenceExported: false
+lineage:
+  downstream:
+    - serviceName: audit-service
+      relationType: topic
+      description: Hash-linked tool-call and discovery evidence
