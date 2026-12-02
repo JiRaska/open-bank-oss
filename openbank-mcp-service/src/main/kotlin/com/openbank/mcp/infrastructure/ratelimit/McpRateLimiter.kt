@@ -36,18 +36,14 @@ import java.util.concurrent.atomic.AtomicLong
  * Two windows, because they answer different questions: the per-minute window bounds the burst
  * (the amplification/DoS shape), the per-day window is the charter's `runs_per_day` budget.
  *
- * **In-process, not Valkey — deliberately, and with an expiry date.** `VopRateLimiter` is
- * Valkey-backed because vop-service runs multiple replicas, where a local counter gives an
- * attacker `limit × replicas`. `openbank-mcp-service` runs `replicas: 1`
- * (`openbank-infra/gitops/components/mcp/mcp-service.yaml`), so today the two are exactly
- * equivalent and the local counter buys the control without adding a store, a secret, an egress
- * NetworkPolicy and a shared-state single point to a surface that has none. That equivalence is a
- * property of the replica count, NOT of the design: the day mcp-service scales past one replica
- * this must move to the shared window, which is why the counter lives behind this class rather
- * than inline in the endpoint. The limit is also reset by a pod roll — acceptable for a burst
- * bound, not for a hard daily budget, which is the second reason the Valkey swap is on the table.
- * The in-flight counters are in-process for the same reason, with the same replica-count caveat:
- * with N replicas the effective caps are N times the configured values.
+ * **Shared across replicas (`openbank.mcp.rate-limit.store=valkey`), in-process otherwise.** With N
+ * replicas a per-pod counter gives a caller N x every limit (the `VopRateLimiter` lesson), and a pod
+ * roll resets it. So in a deployment the windows and the in-flight slots live in `mcp-valkey`
+ * ([ValkeyRateLimitWindows], selected at boot by [RateLimitStoreSelection]), and the configured values
+ * are the TOTAL whatever the replica count. That is what lets mcp-service scale with an HPA. A store
+ * failure refuses the call ([Outcome.UNAVAILABLE]) and never admits it. `memory` (this pod's own maps,
+ * below) remains for tests, dev and a single replica, and a production launch on it logs a WARN.
+ * A slot a crashed pod never returned expires after [IN_FLIGHT_TTL_SECONDS].
  */
 @ApplicationScoped
 class McpRateLimiter @Inject constructor(
@@ -64,7 +60,15 @@ class McpRateLimiter @Inject constructor(
     /** Max concurrent in-flight tool calls per caller; the excess is throttled like a burst. */
     @ConfigProperty(name = "openbank.mcp.rate-limit.max-in-flight", defaultValue = DEFAULT_IN_FLIGHT_STR)
     var maxInFlight: Int,
+    /** The store chosen at boot; null (tests, `withDefaults`) = this pod's own counters. */
+    storeSelection: RateLimitStoreSelection? = null,
 ) {
+    /**
+     * Shared windows when `openbank.mcp.rate-limit.store=valkey`: every replica counts in one place,
+     * so the configured limits are the TOTAL whatever the replica count. A store failure refuses the
+     * call ([Outcome.UNAVAILABLE], no slot), never admits it. Overridden by tests.
+     */
+    internal var shared: SharedRateLimitWindows? = storeSelection?.shared
 
     /** Not injected: no `Clock` producer bean exists in this service. Overridden by tests. */
     var clock: Clock = Clock.systemUTC()
@@ -105,6 +109,14 @@ class McpRateLimiter @Inject constructor(
      */
     fun tryAcquire(agentId: String): Boolean {
         if (!enabled) return true
+        shared?.let { store ->
+            return try {
+                store.acquire("i:$agentId", maxInFlight, IN_FLIGHT_TTL_SECONDS)
+            } catch (e: RateLimitStoreUnavailableException) {
+                LOG.warnf("in-flight slot refused, shared store unavailable: %s", e.message)
+                false
+            }
+        }
         var acquired = false
         inFlight.compute(agentId) { _, current ->
             val held = current ?: 0
@@ -121,6 +133,15 @@ class McpRateLimiter @Inject constructor(
     /** Returns a slot taken by a successful [tryAcquire]; drops the entry at zero. */
     fun release(agentId: String) {
         if (!enabled) return
+        shared?.let { store ->
+            try {
+                store.release("i:$agentId")
+            } catch (e: RateLimitStoreUnavailableException) {
+                // The slot expires on its own after IN_FLIGHT_TTL_SECONDS.
+                LOG.warnf("in-flight slot not returned, shared store unavailable: %s", e.message)
+            }
+            return
+        }
         inFlight.computeIfPresent(agentId) { _, held -> if (held <= 1) null else held - 1 }
     }
 
@@ -136,7 +157,17 @@ class McpRateLimiter @Inject constructor(
         // Refusal-only traffic reaches this without ever calling consume(): prune here too, or a
         // flood of distinct refused subjects grows the map without bound (review of #16721).
         pruneExpired(now)
-        return hit("$key|t|${now / SECONDS_PER_MINUTE}") == 1L
+        val window = "$key|t|${now / SECONDS_PER_MINUTE}"
+        // Audit de-duplication is not a security bound: on a store failure fall back to this pod's
+        // own window (at most one row per pod per minute) rather than auditing every refusal.
+        val first = shared?.let { store ->
+            try {
+                store.hit(window, SECONDS_PER_MINUTE + GRACE_SECONDS)
+            } catch (_: RateLimitStoreUnavailableException) {
+                null
+            }
+        } ?: hit(window)
+        return first == 1L
     }
 
     private fun consume(key: String, perMinute: Int, daily: Boolean = true): Outcome {
@@ -144,6 +175,20 @@ class McpRateLimiter @Inject constructor(
         val now = Instant.now(clock).epochSecond
         val minuteKey = "$key|m|${now / SECONDS_PER_MINUTE}"
         val dayKey = "$key|d|${now / SECONDS_PER_DAY}"
+        shared?.let { store ->
+            return try {
+                val minute = store.hit(minuteKey, SECONDS_PER_MINUTE + GRACE_SECONDS)
+                when {
+                    minute > perMinute -> Outcome.THROTTLED_BURST
+                    daily && store.hit(dayKey, SECONDS_PER_DAY + GRACE_SECONDS) > callsPerDay ->
+                        Outcome.THROTTLED_DAILY
+                    else -> Outcome.ALLOWED
+                }
+            } catch (e: RateLimitStoreUnavailableException) {
+                LOG.warnf("call refused, shared rate-limit store unavailable: %s", e.message)
+                Outcome.UNAVAILABLE
+            }
+        }
         pruneExpired(now)
         val minute = hit(minuteKey)
         val day = if (daily) hit(dayKey) else 0L
@@ -186,6 +231,9 @@ class McpRateLimiter @Inject constructor(
         ALLOWED(null),
         THROTTLED_BURST("rate limit exceeded"),
         THROTTLED_DAILY("daily call budget exhausted"),
+
+        /** The shared store could not answer: refused, fail closed. */
+        UNAVAILABLE("rate limit store unavailable"),
     }
 
     /** Reason text for a call refused by the in-flight cap (same throttled error family). */
@@ -226,6 +274,13 @@ class McpRateLimiter @Inject constructor(
         private const val ANONYMOUS_KEY = "anonymous"
 
         private const val SECONDS_PER_MINUTE = 60L
+
+        /** A shared window outlives its period slightly so a clock-edge hit never lands on an expired key. */
+        private const val GRACE_SECONDS = 10L
+
+        /** Upper bound on a slot a crashed pod never returned; longer than any tool call may run. */
+        const val IN_FLIGHT_TTL_SECONDS = 120L
+        private val LOG = org.jboss.logging.Logger.getLogger(McpRateLimiter::class.java)
         private const val SECONDS_PER_DAY = 86_400L
 
         /** Above this many tracked windows, [pruneExpired] sweeps the closed ones. */

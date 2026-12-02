@@ -240,6 +240,21 @@ With the customer channel on, an admitted customer sees only the read tools its 
 - **Audit.** Every customer call is audited under the customer's subject. An allowed read records `consent_id = delegation:<grantId>`. A downstream 401/403 invalidates any diagnostic cache entry.
 - **Not yet working end to end:** the downstream services accept only the staff realm today, so exchanged customer tokens are refused there until ADR-0383 P5 lands. Every failure on this path is a refusal.
 
+## Staff/agent rate limiter on Valkey (scaling)
+
+`McpRateLimiter` (per-caller minute/day windows, the anonymous bucket and the in-flight cap on the
+staff `/mcp` path) counts in `mcp-valkey` when `MCP_RATE_LIMIT_STORE=valkey` (gitops). Keys are
+HMAC'd with the customer-store key secret (`mcp:staff:rl:*`). The configured limits are therefore
+totals at any replica count, which is what lets the `mcp-service` HPA (2-4 replicas, CPU 70%) scale
+without multiplying anyone's budget.
+
+- **Store outage:** staff tool calls are refused ("rate limit store unavailable") rather than
+  admitted unthrottled. Same fail-closed rule as the customer channel. `McpCustomerReplayStoreDown`
+  fires for the same Valkey.
+- **Leaked slot:** a pod that dies mid-call never returns its in-flight slot; the slot expires after
+  120 s.
+- **`memory`** remains for tests, dev and a single replica. A production launch on it logs a WARN.
+
 ## Customer-channel Valkey (`mcp-valkey`)
 
 The customer MCP channel's shared DPoP replay store and D5.3 budgets live in `mcp-valkey`

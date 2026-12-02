@@ -1,0 +1,41 @@
+# mcp-service scales on CPU between 2 and 4 replicas (fleet shape: observability/hpa-rum-gateway.yaml).
+# Safe only because no budget is per pod any more: McpRateLimiter, the DPoP replay claims and the
+# customer D5.3 budgets all count in mcp-valkey, so the configured limits are totals at any replica
+# count. The floor of 2 is the public-workload-ha minimum (the customer channel is publicly routed).
+# The ceiling is deliberately low: every replica holds a Valkey and a Postgres pool, and requests
+# (100m / 256Mi each) are small against the default node pool.
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: mcp-service
+  namespace: platform
+  labels:
+    app.kubernetes.io/name: mcp-service
+    app.kubernetes.io/part-of: platform
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: mcp-service
+  minReplicas: 2
+  maxReplicas: 4
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: 70
+  behavior:
+    scaleDown:
+      stabilizationWindowSeconds: 300
+      policies:
+        - type: Pods
+          value: 1
+          periodSeconds: 60
+    scaleUp:
+      stabilizationWindowSeconds: 0
+      policies:
+        - type: Pods
+          value: 1
+          periodSeconds: 30

@@ -17,12 +17,11 @@ metadata:
     app.kubernetes.io/name: mcp-service
     app.kubernetes.io/part-of: platform
 spec:
-  replicas: 1
-  # Terminate-first, deliberately (#3545): with one replica the default maxSurge 1 /
-  # maxUnavailable 0 needs room for two pods, and the old pod holds exactly those
-  # resources - on a full cluster the rollout never completes and reports 1/1 READY.
-  # This workload is single-replica BY CONSTRAINT: it holds per-pod in-memory state, so
-  # scaling it past 1 needs the #3467-class fix first, not a replica bump.
+  # No `replicas:` - the HorizontalPodAutoscaler mcp-service (hpa.yaml here) owns the count (2-4).
+  # Every per-pod budget is gone: DPoP claims and customer budgets in Valkey (shared-store=valkey),
+  # and McpRateLimiter's windows and in-flight slots too (MCP_RATE_LIMIT_STORE=valkey), so the
+  # configured limits are totals at any replica count.
+  # Terminate-first (#3545): needs no headroom on a full cluster; with >= 2 replicas one keeps serving.
   strategy:
     type: RollingUpdate
     rollingUpdate:
@@ -78,6 +77,10 @@ spec:
               value: "false"
             - name: MCP_BOUND_TLS_CONFIGURATION
               value: mcp-bound-read
+            # McpRateLimiter (staff/agent path) counts in mcp-valkey, not per pod (RateLimitStoreSelection
+            # refuses to boot without the host, password and key secret). A store outage refuses the call.
+            - name: MCP_RATE_LIMIT_STORE
+              value: valkey
             - name: MCP_READ_NONCE_KEY
               valueFrom:
                 secretKeyRef:
