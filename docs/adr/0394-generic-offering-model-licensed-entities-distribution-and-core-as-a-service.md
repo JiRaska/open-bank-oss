@@ -125,6 +125,47 @@ provable because no other arrangement existed; other history follows ADR-0380 D7
 service, partner API edge and SaaS provisioning are built with their first real partner or client,
 not speculatively.
 
+### D7. Market as Code: packs are signed, git-native artefacts on the ADR-0352 machinery
+
+Country, operating-model, distribution and programme layers are authored as code, reusing the
+ADR-0352 Product-as-Code mechanism instead of a second one:
+
+- **Format.** Each layer is JSON under the ADR-0258 trusted profile (closed enums, local `$ref`,
+  no scripts), with an immutable schema per `schemaVersion` and its `approvalPolicy` declared as
+  data (ADR-0345).
+- **Content module.** A new released component `openbank-markets` holds the public rules per
+  layer, golden admission scenarios and property tests, so every rule change has a release and a
+  changelog entry. Institution identifiers, notifications and partner contracts are never in it;
+  they stay runtime evidence (ADR-0380) referenced opaquely.
+- **Hash and signature.** A layer's identity is the SHA-256 of its canonical form
+  (`CanonicalJson`, RFC 8785, fixed-scale decimals), signed on publication with the publish-path
+  key in OpenBao exactly as ADR-0352 section 4. A grant's `pack_set_digest` is the hash of a
+  signed manifest, and admission refuses an unsigned or unknown one.
+- **Market manifest as a bill of materials.** A market manifest contains no domain rules. It
+  lists the signed hashes of the domain artefacts it relies on: product IR (ADR-0352), credit
+  compliance pack (ADR-0212), financial-crime pack (ADR-0354), return specs (ADR-0367), KYB
+  country pack (ADR-0284), tax rules. Activation verifies each reference is signed, active and in
+  a compatible range. Retiring or replacing a referenced artefact marks every dependent market
+  cell for review automatically.
+- **Evaluation stays declarative.** Market layers are typed data, not behaviour. The admission
+  evaluator in `openbank-libs-market` is a pure, total function of explicit time, facts and
+  layers (D2). It does not need an IR interpreter; anything that computes money stays in the
+  product IR.
+- **Two approvals, neither alone activates.** An engineering PR to `openbank-markets` and the
+  business roles from the layer's `approvalPolicy`, bound to the same hash, maker different from
+  checker. Activation of a grant remains the separate, strong-auth step of ADR-0380 D6.
+- **One CLI, three authoring surfaces, one artefact.** `obp` gains market sub-commands (`lint`,
+  `compile`, `test`, `simulate`, `diff --behavioural` over a synthetic population showing which
+  admissions flip, `explain`, `propose`). The CLI, the MCP tools and the admin-UI editor must
+  produce byte-identical canonical JSON; the admin-UI editor opens the PR on the author's behalf.
+  MCP exposes read and propose tools only; no sign, approve or activate tool exists.
+- **Common envelope, incrementally.** The envelope shared by these artefacts (id, schema version,
+  effective interval, canonical hash, signature, approval policy, legal sources, owner) is
+  extracted into `openbank-libs-domain` for market packs first. Existing pack families that hash
+  and version on their own (`CountPack`, `CompiledCompliancePack`, `CatalogJson`,
+  `FraudThresholdSet`, `StatutoryReturns`) migrate only after their canonicalisation differences
+  are measured, each under its own ADR.
+
 ## Alternatives considered
 
 - **Shared multi-tenant deployment (`tenant_id`, Postgres RLS, keys per tenant).** Cheaper per
@@ -137,16 +178,23 @@ not speculatively.
 - **A separate codebase or fork per subsidiary or SaaS client.** Full independence. Rejected:
   policy and security fixes would have to be repeated per fork, and no group view of partners and
   packs would exist.
+- **Market packs authored and stored only in the catalogue database** (ADR-0380 as written: immutable
+  manifests behind an admin API). Fewer moving parts. Rejected: no code review, no release history,
+  no offline simulation, and a second hashing and approval mechanism next to ADR-0352.
+- **Market packs as full ADR-0352 IR with an interpreter.** One format for everything. Rejected for
+  now: market layers declare obligations and restrictions and compute no money; a total typed data
+  model with a pure intersection evaluator is enough and smaller to assure.
 
 ## Consequences
 
 **Positive:** any host country with any operating model and distribution arrangement, new
 entities without schema change, legally distinct BaaS and SaaS roles, exit by handing over a
-deployment.
+deployment, one reviewable and signed evidence model for products, financial crime, credit and markets.
 
 **Negative:** each licensed entity costs a full deployment (databases, backups, close calendar);
 a group control plane must be built and kept free of customer data; cross-entity views are
-asynchronous.
+asynchronous; a rule change needs a PR and a release, so urgent legal changes rely on effective
+dating prepared ahead and on grant suspension, which is a runtime operation.
 
 **Neutral:** ADR-0152 is reaffirmed, not superseded. ADR-0380 stays in force; this ADR widens
 its `MarketKey` and removes its subsidiary exclusion. Third-country (non-EU) entities and hosts
@@ -157,7 +205,9 @@ per-entity ledger deployments. Needed, as new checkers under `.github/scripts/`:
 `tenant_id`/`legal_entity_id` column in any service migration (makes ADR-0152 checkable);
 (2) no literal home country or `FOS`/`BRANCH` enum in a migration `CHECK` constraint;
 (3) an admission conformance suite in `openbank-libs-market` test fixtures proving monotonic
-layering and refusal on each missing input. Each lands advisory, then enforced.
+layering and refusal on each missing input; (4) `market-pack-authoring-parity` and
+`market-manifest-signed-references`, modelled on `product-ir-authoring-parity` and
+`product-ir-determinism`. Each lands advisory, then enforced.
 
 ### Delivery check
 
@@ -165,7 +215,9 @@ layering and refusal on each missing input. Each lands advisory, then enforced.
   prints only the historical `V17` line, superseded by a later migration.
 - `git grep -n "programmeId" openbank-libs-market/src/main` lists the field on `BookingContext`.
 - `.github/gates/gates.yaml` contains the two migration checkers above with `mode: enforced`.
-- Today the first prints the live constraint and the other two print nothing, hence `planned`.
+- `openbank-markets/version.txt` exists and the module is in `release-please-config.json`.
+- `gates.yaml` contains `market-pack-authoring-parity` and `market-manifest-signed-references`.
+- Today the first prints the live constraint and the others print nothing, hence `planned`.
 
 ## Compliance impact
 
@@ -182,7 +234,7 @@ layering and refusal on each missing input. Each lands advisory, then enforced.
 
 ## References
 
-- ADR-0152, ADR-0174, ADR-0284, ADR-0337, ADR-0367, ADR-0380
+- ADR-0152, ADR-0174, ADR-0212, ADR-0258, ADR-0284, ADR-0337, ADR-0345, ADR-0352, ADR-0354, ADR-0367, ADR-0380
 - `docs/strategy/eu-passporting-implementation-plan.md`
 - `openbank-product-catalog/src/main/resources/db/migration/V17__passport_grant_permit_fence.sql`
 - #16327
