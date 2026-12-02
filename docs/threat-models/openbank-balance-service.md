@@ -574,3 +574,13 @@ The Delegation HTTPS listener also admits the Customer Edge workload for native 
 ## 2026-12-01 — Resource server pins the Keycloak token signature algorithm (#17700)
 
 **Spoofing.** Quarkus OIDC selects the verification key by `kid` and, unless told otherwise, accepts any algorithm that key supports. While a realm still publishes its RSA key, an RS256 token therefore keeps verifying after the realm default moves to ES256 — so a party able to forge RSA signatures could still mint a token this service accepts. The deployment now sets `QUARKUS_OIDC_TOKEN_SIGNATURE_ALGORITHM=ES256`, and the verifier refuses every token not signed with ES256. No new endpoint, caller, privilege, credential or event. **Availability:** a pinned verifier rejects RS256 tokens outright, so this is deployed only after both realms issue ES256 (verified by the cutover procedure in #17700). Rollback: unset the variable on the deployment.
+
+## 2026-12-02 — Shared Delegation listener requests client certificates (ADR-0383 D3)
+
+The Delegation HTTPS listener balance-service calls for grant checks now *requests* a client
+certificate, and its ingress policy (`delegation-mcp-read-https-ingress`) also admits the
+mcp-service workload. Nothing changes for balance: requesting a certificate is not requiring
+one, balance's server-only TLS calls are admitted exactly as before, and the operations balance
+calls are not among the MCP-only operations that now demand mcp-service's pinned certificate.
+No new caller of balance, no new privilege, credential or event. Rollback: revert the Delegation
+change; this service needs no change in either direction.

@@ -133,6 +133,7 @@ class PaymentProposalResource(
         .digest(value.toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it) }
 
     @POST
+    @McpTransportOnly
     @RolesAllowed("ROLE_API")
     @Authorize(action = "delegation.proposal.create", resource = "#request.partyId")
     suspend fun create(
@@ -146,6 +147,7 @@ class PaymentProposalResource(
 
     @POST
     @Path("/hosted")
+    @McpTransportOnly
     @RolesAllowed("ROLE_API")
     @Authorize(action = "delegation.proposal.create", resource = "#request.partyId")
     suspend fun createHosted(
