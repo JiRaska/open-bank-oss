@@ -201,7 +201,7 @@ export const complianceNav: NavItem[] = [
 // them in the dedicated 'legal' area below instead of letting them fall into 'unclassified'.
 export const legalNav: NavItem[] = [
   { nameCs: 'Doručené právní zprávy', nameEn: 'Legal inbox',    href: '/legal-process/inbox',      icon: Inbox, permission: 'legal:view' },
-  { nameCs: 'Datové schránky',        nameEn: 'Data mailboxes', href: '/legal-process/connectors', icon: Inbox, permission: 'legal:view' },
+  { nameCs: 'Datové schránky',        nameEn: 'Data mailboxes', href: '/legal-process/connectors', icon: Activity, permission: 'legal:view' },
 ]
 
 export const opsNav: NavItem[] = [

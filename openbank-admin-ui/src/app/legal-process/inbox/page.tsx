@@ -131,9 +131,12 @@ export default function LegalInboxPage() {
         await readDetail(id).catch(() => setOpened(null))
         await readQueue()
         setMessage('conflict')
-      } else if (error instanceof RequestFailure && [401, 403, 404].includes(error.status)) {
+      } else if (error instanceof RequestFailure && error.status === 404) {
         setOpened(null)
-        setMessage('detail')
+        setMessage('gone')
+      } else if (error instanceof RequestFailure && [401, 403].includes(error.status)) {
+        setOpened(null)
+        setMessage('denied')
       } else {
         setMessage('error')
       }
@@ -173,7 +176,11 @@ export default function LegalInboxPage() {
     assigned: t('Přidělení uloženo.', 'Assignment saved.'),
     extracted: t('Vytěžení dokončeno.', 'Extraction finished.'),
     download: t('Originál se nepodařilo stáhnout.', 'The original could not be downloaded.'),
+    gone: t('Zpráva už pro vás není dostupná.', 'This message is no longer available to you.'),
+    denied: t('Tuto operaci nemáte oprávnění provést.', 'You are not permitted to perform this action.'),
   }
+  const visible = records ? applyQueueFilters(records.items, filters, (row, key) =>
+    (key === 'team' ? row.team : row.extractionStatus) ?? 'NONE') : []
   const teamName = (value: Team | null) => value === null
     ? t('Nepřiděleno', 'Unassigned')
     : value === 'ENFORCEMENT_CZ' ? t('Exekuce CZ', 'Enforcement CZ') : t('Právní kontrola CZ', 'Legal review CZ')
@@ -201,8 +208,8 @@ export default function LegalInboxPage() {
       {!!records?.items.length && <div className="overflow-x-auto">
         <table className="data-table">
           <thead><tr><th scope="col">{t('Zpráva ISDS', 'ISDS message')}</th><th scope="col">{t('Importováno', 'Imported')}</th><th scope="col">{t('Tým', 'Team')}</th><th scope="col">{t('Vytěžení', 'Extraction')}</th></tr></thead>
-          <tbody>{applyQueueFilters(records.items, filters, (row, key) =>
-            (key === 'team' ? row.team : row.extractionStatus) ?? 'NONE').map(row => <tr key={row.receiptId}>
+          <tbody>{visible.length === 0 && <tr><td colSpan={4}>{t('Filtru neodpovídá žádná zpráva na této stránce.', 'No message on this page matches the filter.')}</td></tr>}
+            {visible.map(row => <tr key={row.receiptId}>
             <td><button className="btn btn-secondary" disabled={busy} aria-pressed={id === row.receiptId} onClick={() => { if (id !== row.receiptId) select(row) }}>{row.deliveryId}</button></td>
             <td>{new Date(row.recordedAt).toLocaleString(language === 'cs' ? 'cs-CZ' : 'en-GB')}</td>
             <td>{teamName(row.team)}</td><td>{status(row.extractionStatus)}</td>

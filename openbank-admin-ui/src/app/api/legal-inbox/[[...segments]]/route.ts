@@ -39,7 +39,10 @@ async function forward(req: NextRequest, { params }: Context) {
     return NextResponse.json({ error: 'forbidden' }, { status: 403 })
   }
 
-  if (post && (req.headers.get('sec-fetch-site') === 'cross-site' ||
+  // CSRF: same-origin only. Sec-Fetch-Site when the browser sends it, otherwise the Origin header.
+  const fetchSite = req.headers.get('sec-fetch-site')
+  const sameOrigin = fetchSite ? fetchSite === 'same-origin' : req.headers.get('origin') === req.nextUrl.origin
+  if (post && (!sameOrigin ||
       req.headers.get('content-type')?.split(';')[0] !== 'application/json')) {
     return NextResponse.json({ error: 'invalid_request' }, { status: 400 })
   }

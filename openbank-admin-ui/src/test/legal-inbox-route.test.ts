@@ -8,10 +8,10 @@ vi.mock('@/auth', () => ({ auth: vi.fn(async () => session.value) }))
 const ID = '3f6f8d9a-2b7c-4e1a-9c5d-8a1f2b3c4d5e'
 const ctx = (segments?: string[]) => ({ params: Promise.resolve({ segments }) })
 function as(roles: string[], token = 'operator-token') { session.value = { user: { accessToken: token, roles } } }
-function post(path: string, body: unknown) {
+function post(path: string, body: unknown, extra: Record<string, string> = { origin: 'http://localhost' }) {
   const text = JSON.stringify(body)
   return new NextRequest('http://localhost/api/legal-inbox' + path, {
-    method: 'POST', body: text, headers: { 'content-type': 'application/json', 'content-length': String(text.length) },
+    method: 'POST', body: text, headers: { 'content-type': 'application/json', 'content-length': String(text.length), ...extra },
   })
 }
 
@@ -52,6 +52,16 @@ describe('legal inbox BFF', () => {
     expect(url).toBe(`http://legal.test/api/v1/legal-inbox/${ID}/assignment`)
     expect((init.headers as Record<string, string>).Authorization).toBe('Bearer operator-token')
     expect(JSON.parse(String(init.body))).toEqual({ team: 'LEGAL_REVIEW_CZ', expectedRevision: 3 })
+  })
+  it('refuses a cross-origin or origin-less write from intake', async () => {
+    const fetchMock = vi.fn(); vi.stubGlobal('fetch', fetchMock)
+    as(['ROLE_LEGAL_INTAKE'])
+    const { POST } = await import('@/app/api/legal-inbox/[[...segments]]/route')
+    const body = { team: 'LEGAL_REVIEW_CZ', expectedRevision: 0 }
+    for (const extra of [{}, { origin: 'https://evil.test' }, { 'sec-fetch-site': 'same-site' }, { 'sec-fetch-site': 'cross-site', origin: 'http://localhost' }]) {
+      expect((await POST(post(`/${ID}/assignment`, body, extra), ctx([ID, 'assignment']))).status, JSON.stringify(extra)).toBe(400)
+    }
+    expect(fetchMock).not.toHaveBeenCalled()
   })
   it('lets ADMIN read but 404s any path outside the allow-list', async () => {
     vi.stubEnv('LEGAL_PROCESS_SERVICE_URL', 'http://legal.test')
