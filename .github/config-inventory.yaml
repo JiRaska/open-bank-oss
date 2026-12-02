@@ -95,6 +95,11 @@ github:
       issue: 17006
       review_by: 2027-02-21
     - kind: variable
+      names: [MERGE_TRAIN_BUILD_RUNNER]
+      reason: "opt-in credential-less self-hosted runner for merge-train build; only a hard-coded allowlisted label routes, unset or anything else is ubuntu-latest (the kill switch)"
+      issue: 17960
+      review_by: 2027-03-02
+    - kind: variable
       names: [PR_RUNNER_POOL, PR_RUNNER_SERVICES]
       reason: "opt-in PR build pool trial; both must be set (an allowlisted label AND a JSON array of services); either unset is the kill switch (every PR build hosted)"
       issue: 16006
