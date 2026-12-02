@@ -60,16 +60,21 @@ object ApprovalReceipts {
     private const val SEQUENCE = 0x30
     private const val INTEGER = 0x02
 
+    /** DER length octet: high bit set = long form, low seven bits = number of length octets. */
+    private const val LONG_FORM = 0x80
+    private const val LENGTH_BITS = 0x7f
+    private const val BYTE_MASK = 0xff
+
     /**
      * DER `SEQUENCE { INTEGER r, INTEGER s }` (what a managed key and the JCA return) to JOSE
      * ES256: base64url, no padding, of the fixed-width 64-byte `r || s` (RFC 7518 §3.4).
      */
     fun derToJose(der: ByteArray): String {
         require(der.size > 2 && der[0].toInt() == SEQUENCE) { "not a DER ECDSA signature" }
-        var i = if (der[1].toInt() and 0x80 != 0) 2 + (der[1].toInt() and 0x7f) else 2
+        var i = if (der[1].toInt() and LONG_FORM != 0) 2 + (der[1].toInt() and LENGTH_BITS) else 2
         fun integer(): ByteArray {
             require(der[i].toInt() == INTEGER) { "not a DER ECDSA signature" }
-            val len = der[i + 1].toInt() and 0xff
+            val len = der[i + 1].toInt() and BYTE_MASK
             val value = der.copyOfRange(i + 2, i + 2 + len)
             i += 2 + len
             val magnitude = BigInteger(1, value)
