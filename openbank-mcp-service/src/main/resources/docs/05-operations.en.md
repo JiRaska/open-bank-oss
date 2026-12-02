@@ -556,6 +556,25 @@ shared account reference key for stable pseudonyms across replicas and restarts.
 synthetic request carries its classification from the outbox row to the Kafka header. The same
 audit controls and delivery path apply to synthetic and ordinary requests.
 
+### Customer tool-call telemetry facts
+
+Every customer-channel `tools/call` also writes one bounded `mcp.customer.tool-call.v1` fact
+(ADR-0384 D2) to `mcp_tool_call_outbox` (Flyway V10). A separate relay publishes it to
+`openbank.mcp.customer.tool-calls`, keyed by party id. The fact is telemetry and the audit event
+above remains the record of the action. Fact writes never take the audit chain lock. They are not
+sampled, because the warehouse needs exact per-party counts and the per-party limits already bound
+the rate. The fact holds the client id, party id, tool, capability, outcome and reason enums,
+latency, response size in bytes and the synthetic flag. It never holds arguments or response text.
+
+- `openbank_outbox_oldest_age_seconds{service="mcp-tool-call"}` tracks the relay backlog. A row
+  that keeps failing becomes DEAD after the kernel's bounded attempts, so it does not stall the
+  stream.
+- `openbank_mcp_tool_call_fact_dropped_total{reason}` counts facts that were not written
+  (`write_failed`, or `disabled` when `openbank.mcp.tool-call-facts.enabled=false`). A tool call
+  never fails because its fact could not be written.
+- The topic, its Write ACL for mcp-service and its seven-day retention are in GitOps. The consumer
+  (analytics-sink) brings its own Read ACL and dead-letter topic.
+
 ### Independent hosted balance consent
 
 The optional balance-only lifecycle records one 90-day deadline on activation after
