@@ -426,3 +426,10 @@ Edge validates the returned duration and expiry and retains its 72-hour default 
 policy is available. The synthetic per-party policy has precedence. The new site switches
 default off independently of the original synthetic setting. Disable the Edge site switch to
 revert immediately after its pods restart, then disable Party and Admin UI.
+
+### Statutory delegation customer routes
+
+The edge gets the signer from the customer JWT and resolves the selected company through its
+acting-for guard. Delegation independently verifies the current statutory roster. The edge
+creates a device approval from the operation it fetched for that exact human and company.
+The response is marked no-store. Personal profiles cannot create company signing requests.

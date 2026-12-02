@@ -278,6 +278,22 @@ test_operator_is_prohibited_from_business_signing if {
 	prohibited with input as {"principal": operator, "action": "delegation.signing.approval.sign"}
 }
 
+test_statutory_delegation_admits_the_named_edge_for_each_action if {
+    every action in ["issue", "accept", "read", "sign", "close"] {
+        allow with input as {"principal": edge, "action": concat("", ["delegation.statutory.", action])}
+    }
+}
+
+test_statutory_delegation_denies_human_operator_and_shared_machine if {
+    every caller in [
+        {"type": "HUMAN", "id": "synthetic-staff", "roles": ["ROLE_OPERATOR", "ROLE_API"]},
+        {"type": "HUMAN", "id": "service-account-openbank-services", "roles": ["ROLE_OPERATOR", "ROLE_API"], "service_account": true},
+    ] {
+        not allow with input as {"principal": caller, "action": "delegation.statutory.read"}
+        not allow with input as {"principal": caller, "action": "delegation.statutory.sign"}
+    }
+}
+
 # --- ADR-0383 D6 customer MCP payment proposals ---
 
 mcp := {"service_account": true, "client_id": "openbank-mcp", "type": "HUMAN", "id": "service-account-openbank-mcp", "roles": ["ROLE_API"]}
