@@ -4,6 +4,7 @@
 // See LICENSES/AGPL-3.0-only.txt or https://www.gnu.org/licenses/agpl-3.0.html for details.
 package com.openbank.mcp.infrastructure.customer
 
+import com.openbank.libs.web.SyntheticTaintClientFilter
 import io.micrometer.core.instrument.Counter
 import io.micrometer.core.instrument.MeterRegistry
 import io.quarkus.oidc.client.filter.OidcClientFilter
@@ -11,11 +12,13 @@ import jakarta.annotation.PreDestroy
 import jakarta.enterprise.context.ApplicationScoped
 import jakarta.inject.Inject
 import jakarta.ws.rs.Consumes
+import jakarta.ws.rs.HeaderParam
 import jakarta.ws.rs.POST
 import jakarta.ws.rs.Path
 import jakarta.ws.rs.Produces
 import jakarta.ws.rs.core.MediaType
 import org.eclipse.microprofile.config.inject.ConfigProperty
+import org.eclipse.microprofile.rest.client.annotation.RegisterProvider
 import org.eclipse.microprofile.rest.client.inject.RegisterRestClient
 import org.eclipse.microprofile.rest.client.inject.RestClient
 import org.jboss.logging.Logger
@@ -32,13 +35,15 @@ import kotlin.coroutines.cancellation.CancellationException
  * service-account (`m2m`, the identity delegation's OPA rule and handler both pin).
  */
 @RegisterRestClient(configKey = "delegation-service")
+@RegisterProvider(SyntheticTaintClientFilter::class)
 @OidcClientFilter("m2m")
 @Path("/api/v1/delegations/mcp-client/activity")
 @Produces(MediaType.APPLICATION_JSON)
 @Consumes(MediaType.APPLICATION_JSON)
 interface ConnectionActivityClient {
+    /** [idempotencyKey] is fresh per batch; delegation stores a replayed key's batch only once. */
     @POST
-    fun record(request: ConnectionActivityBatch)
+    fun record(@HeaderParam("Idempotency-Key") idempotencyKey: String, request: ConnectionActivityBatch)
 }
 
 data class ConnectionActivityBatch(val entries: List<ConnectionActivity>)
@@ -99,7 +104,7 @@ class ConnectionActivityRecorder @Inject constructor(
         queue.drainTo(batch, MAX_BATCH)
         if (batch.isEmpty()) return 0
         try {
-            client.record(ConnectionActivityBatch(batch))
+            client.record(UUID.randomUUID().toString(), ConnectionActivityBatch(batch))
             delivered.increment(batch.size.toDouble())
         } catch (e: CancellationException) {
             throw e

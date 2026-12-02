@@ -84,12 +84,27 @@ class McpConnectionActivityIT {
     fun `ingest refuses the customer-party header and malformed records`() {
         val connection = seedConnection(party)
         given().contentType(ContentType.JSON).header(HDR, party.toString())
+            .header("Idempotency-Key", UUID.randomUUID().toString())
             .body(batch(record(party, connection = connection)))
             .post(INGEST).then().statusCode(403)
         ingest(record(party, connection = connection, tool = "Get Balance; drop")).statusCode(400)
         ingest(record(party, connection = connection, outcome = "MAYBE")).statusCode(400)
-        given().contentType(ContentType.JSON).body("""{"entries":[]}""").post(INGEST).then().statusCode(400)
+        given().contentType(ContentType.JSON).header("Idempotency-Key", UUID.randomUUID().toString())
+            .body("""{"entries":[]}""").post(INGEST).then().statusCode(400)
+        ingest(record(party, connection = connection), key = null).statusCode(400)
+        ingest(record(party, connection = connection), key = "not-a-uuid").statusCode(400)
         assertThat(activityRows(connection)).isZero()
+    }
+
+    @Test
+    @TestSecurity(user = MCP, roles = ["ROLE_API"])
+    @OidcSecurity(claims = [Claim(key = "azp", value = "openbank-mcp"), Claim(key = "preferred_username", value = MCP)])
+    fun `a replayed batch key stores nothing`() {
+        val connection = seedConnection(party)
+        val key = UUID.randomUUID().toString()
+        ingest(record(party, connection = connection), key = key).statusCode(200).body("stored", equalTo(1))
+        ingest(record(party, connection = connection), key = key).statusCode(200).body("stored", equalTo(0))
+        assertThat(activityRows(connection)).isEqualTo(1)
     }
 
     @Test
@@ -206,8 +221,10 @@ class McpConnectionActivityIT {
 
     // ---- helpers ----
 
-    private fun ingest(vararg records: String) =
-        given().contentType(ContentType.JSON).body(batch(*records)).post(INGEST).then()
+    private fun ingest(vararg records: String, key: String? = UUID.randomUUID().toString()) =
+        given().contentType(ContentType.JSON)
+            .apply { key?.let { header("Idempotency-Key", it) } }
+            .body(batch(*records)).post(INGEST).then()
 
     private fun read(owner: UUID, connection: UUID, limit: Int? = null, cursor: String? = null) =
         given().header(HDR, owner.toString())

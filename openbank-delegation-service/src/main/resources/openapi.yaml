@@ -1781,7 +1781,14 @@ paths:
         Internal, fire-and-forget. Reserved to mcp-service's own service-account (OPA action
         `delegation.mcp-client.activity.record`, keyed on the principal id and re-checked in code);
         refused when the customer-edge party header is present. A record that matches no connection
-        of its (party, client) — or is older than one hour — is dropped, not an error.
+        of its (party, client) — or is older than one hour — is dropped, not an error. A replayed
+        Idempotency-Key stores nothing.
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: A fresh UUID per batch.
+          schema: { type: string, format: uuid }
       requestBody:
         required: true
         content:

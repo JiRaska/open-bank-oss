@@ -49,15 +49,19 @@ class McpConnectionActivityIngestResource(private val store: McpConnectionActivi
     suspend fun record(
         request: RecordActivityRequest?,
         @HeaderParam(DelegationResource.CUSTOMER_PARTY_HEADER) customerPartyId: UUID?,
+        @HeaderParam("Idempotency-Key") idempotencyKey: String?,
     ): RecordActivityResponse {
         if (customerPartyId != null || !ServiceAccountIdentity.isClient(identity, setOf(MCP_SERVICE_CLIENT))) {
             throw ForbiddenException("MCP connection activity is reported by mcp-service only")
+        }
+        val batchKey = requireNotNull(idempotencyKey?.let { runCatching { UUID.fromString(it) }.getOrNull() }) {
+            "Idempotency-Key header (a UUID) is required"
         }
         val entries = requireNotNull(request?.entries) { "entries is required" }
         require(entries.size in 1..MAX_BATCH) { "entries must hold 1..$MAX_BATCH records" }
         val now = Instant.now()
         val records = entries.map { it.validated() }.filter { Duration.between(it.occurredAt, now) <= MAX_AGE }
-        return RecordActivityResponse(received = entries.size, stored = store.record(records))
+        return RecordActivityResponse(received = entries.size, stored = store.record(batchKey, records))
     }
 
     data class RecordActivityRequest(val entries: List<ActivityRecord>? = null)

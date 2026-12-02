@@ -10,7 +10,10 @@
 -- key thumbprints. Retention is 90 days (McpConnectionActivityRetentionJob) and the rows of an erased
 -- party are deleted by the PARTY_ERASED consumer.
 --
--- Rollback: drop the table and the two columns. Nothing else reads them; the connection list
+-- mcp_connection_activity_batches holds each ingest batch's Idempotency-Key for one day, so a
+-- replayed batch is stored once.
+--
+-- Rollback: drop both tables and the two columns. Nothing else reads them; the connection list
 -- simply returns null for both optional fields again.
 ALTER TABLE mcp_connect_requests
     ADD COLUMN client_name VARCHAR(80),
@@ -29,3 +32,9 @@ CREATE TABLE mcp_connection_activity (
 CREATE INDEX idx_mcp_connection_activity_page
     ON mcp_connection_activity (connection_id, occurred_at DESC, id DESC);
 CREATE INDEX idx_mcp_connection_activity_retention ON mcp_connection_activity (occurred_at);
+
+CREATE TABLE mcp_connection_activity_batches (
+    batch_key UUID PRIMARY KEY,
+    received_at TIMESTAMPTZ NOT NULL DEFAULT statement_timestamp()
+);
+CREATE INDEX idx_mcp_connection_activity_batches_received ON mcp_connection_activity_batches (received_at);

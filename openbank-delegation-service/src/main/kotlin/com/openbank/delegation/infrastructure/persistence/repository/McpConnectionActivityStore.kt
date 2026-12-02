@@ -72,9 +72,12 @@ class McpConnectionActivityStore(private val pool: Pool) {
         }
     }
 
-    /** Returns how many records matched a connection of their (party, client); the rest are dropped. */
-    suspend fun record(records: List<Record>): Int {
-        if (records.isEmpty()) return 0
+    /**
+     * Returns how many records matched a connection of their (party, client); the rest are dropped.
+     * [batchKey] is the caller's Idempotency-Key: a replayed batch stores nothing (0) — the claim and
+     * the rows commit together, so a failed attempt leaves the key free for a retry.
+     */
+    suspend fun record(batchKey: UUID, records: List<Record>): Int {
         val batch = records.map {
             Tuple.tuple()
                 .addUUID(it.partyId)
@@ -88,11 +91,17 @@ class McpConnectionActivityStore(private val pool: Pool) {
         }
         var stored = 0
         pool.withTransaction { connection ->
-            connection.preparedQuery(RECORD).executeBatch(batch).map { rows ->
-                var current: io.vertx.mutiny.sqlclient.RowSet<io.vertx.mutiny.sqlclient.Row>? = rows
-                while (current != null) {
-                    stored += current.firstOrNull()?.getInteger("stored") ?: 0
-                    current = current.next()
+            connection.preparedQuery(CLAIM_BATCH).execute(Tuple.of(batchKey)).flatMap { claim ->
+                if (claim.rowCount() == 0 || batch.isEmpty()) {
+                    io.smallrye.mutiny.Uni.createFrom().voidItem()
+                } else {
+                    connection.preparedQuery(RECORD).executeBatch(batch).map { rows ->
+                        var current: io.vertx.mutiny.sqlclient.RowSet<io.vertx.mutiny.sqlclient.Row>? = rows
+                        while (current != null) {
+                            stored += current.firstOrNull()?.getInteger("stored") ?: 0
+                            current = current.next()
+                        }
+                    }.replaceWithVoid()
                 }
             }
         }.awaitSuspending()
@@ -129,9 +138,11 @@ class McpConnectionActivityStore(private val pool: Pool) {
         )
     }
 
-    /** Deletes up to [limit] rows past retention; returns how many. */
-    suspend fun purgeExpired(limit: Int): Int =
-        pool.preparedQuery(PURGE).execute(Tuple.of(limit)).awaitSuspending().rowCount()
+    /** Deletes up to [limit] rows past retention (and spent batch keys); returns how many activity rows. */
+    suspend fun purgeExpired(limit: Int): Int {
+        pool.preparedQuery(PURGE_BATCH_KEYS).execute(Tuple.of(limit)).awaitSuspending()
+        return pool.preparedQuery(PURGE).execute(Tuple.of(limit)).awaitSuspending().rowCount()
+    }
 
     /** GDPR Art. 17: every activity row of the party's connections, and the last-use stamp. Idempotent. */
     suspend fun eraseParty(partyId: UUID): Int = pool.withTransaction { connection ->
@@ -170,6 +181,15 @@ class McpConnectionActivityStore(private val pool: Pool) {
                 RETURNING r.connection_id
             )
             SELECT count(*)::int AS stored FROM inserted
+        """
+        const val CLAIM_BATCH = """
+            INSERT INTO mcp_connection_activity_batches (batch_key) VALUES ($1) ON CONFLICT DO NOTHING
+        """
+        const val PURGE_BATCH_KEYS = """
+            DELETE FROM mcp_connection_activity_batches WHERE batch_key IN (
+                SELECT batch_key FROM mcp_connection_activity_batches
+                WHERE received_at < statement_timestamp() - interval '1 day' LIMIT $1
+            )
         """
         const val OWNED = """
             SELECT 1 FROM mcp_connect_requests WHERE party_id = $1 AND connection_id = $2

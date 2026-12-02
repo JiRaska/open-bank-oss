@@ -36,7 +36,7 @@ class ConnectionActivityRecorderTest {
     private fun recorder(capacity: Int, sink: (ConnectionActivityBatch) -> Unit) =
         ConnectionActivityRecorder(
             object : ConnectionActivityClient {
-                override fun record(request: ConnectionActivityBatch) = sink(request)
+                override fun record(idempotencyKey: String, request: ConnectionActivityBatch) = sink(request)
             },
             registry,
             capacity,
