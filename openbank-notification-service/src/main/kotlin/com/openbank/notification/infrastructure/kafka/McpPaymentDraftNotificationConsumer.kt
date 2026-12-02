@@ -40,19 +40,19 @@ class McpPaymentDraftNotificationConsumer(
     }
 
     private fun notificationFor(event: JsonNode): NotificationRequest? {
-        if (event.path("eventType").textValue() != "PaymentProposalCreated" ||
-            event.path("aggregateType").textValue() != "PaymentProposal" ||
-            event.path("status").textValue() != "PENDING"
+        if (event.path("eventType").stringValueOpt().orElse(null) != "PaymentProposalCreated" ||
+            event.path("aggregateType").stringValueOpt().orElse(null) != "PaymentProposal" ||
+            event.path("status").stringValueOpt().orElse(null) != "PENDING"
         ) {
             return null
         }
 
         val proposalId = event.canonicalId("aggregateId") ?: return null
         val partyId = event.canonicalId("partyId") ?: return null
-        val expiry = runCatching { OffsetDateTime.parse(event.path("expiresAt").textValue()).toInstant() }.getOrNull()
+        val expiry = runCatching { OffsetDateTime.parse(event.path("expiresAt").stringValueOpt().orElse(null)).toInstant() }.getOrNull()
         if (expiry == null || !expiry.isAfter(clock.instant())) return null
 
-        val language = when (event.path("locale").textValue()) {
+        val language = when (event.path("locale").stringValueOpt().orElse(null)) {
             "en" -> NotificationLanguage.EN
             else -> NotificationLanguage.CS
         }
@@ -70,7 +70,7 @@ class McpPaymentDraftNotificationConsumer(
     }
 
     private fun JsonNode.canonicalId(field: String): UUID? {
-        val value = path(field).textValue() ?: return null
+        val value = path(field).stringValueOpt().orElse(null) ?: return null
         return runCatching { UUID.fromString(value) }.getOrNull()?.takeIf { it.toString() == value }
     }
 

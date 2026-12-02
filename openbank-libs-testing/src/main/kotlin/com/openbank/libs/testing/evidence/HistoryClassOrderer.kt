@@ -78,11 +78,11 @@ class HistoryClassOrderer internal constructor(private val priorityLoader: () ->
                 return emptyMap()
             }
             val versionMatches = document["schemaVersion"].isIntegralNumber && document["schemaVersion"].asText() == "1"
-            val componentMatches = document["component"].isTextual && document["component"].textValue() == component
+            val componentMatches = document["component"].isTextual && document["component"].stringValueOpt().orElse(null) == component
             if (!versionMatches || !componentMatches || !document["generatedAt"].isTextual) {
                 return emptyMap()
             }
-            val generatedAt = Instant.parse(document["generatedAt"].textValue())
+            val generatedAt = Instant.parse(document["generatedAt"].stringValueOpt().orElse(null))
             if (
                 generatedAt.isBefore(now.minus(Duration.ofDays(MAX_AGE_DAYS))) ||
                 generatedAt.isAfter(now.plus(Duration.ofMinutes(MAX_FUTURE_MINUTES)))
@@ -95,8 +95,8 @@ class HistoryClassOrderer internal constructor(private val priorityLoader: () ->
         private fun classPriorities(classes: JsonNode): Map<String, Int> {
             if (!classes.isArray || classes.size() > MAX_CLASSES) return emptyMap()
             val names = classes.values().map {
-                if (!it.isTextual || !CLASS_NAME.matches(it.textValue())) return emptyMap()
-                it.textValue()
+                if (!it.isTextual || !CLASS_NAME.matches(it.stringValueOpt().orElse(null))) return emptyMap()
+                it.stringValueOpt().orElse(null)
             }
             if (names.toSet().size != names.size) return emptyMap()
             return names.withIndex().associate { (index, name) -> name to index }
