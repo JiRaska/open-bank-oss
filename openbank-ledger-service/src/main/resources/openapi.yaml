@@ -21,7 +21,7 @@ info:
   # contra) that migration V35 maps for the posting-rule matrix classes.
   # 1.29.0 -> 1.30.0: additive raw journal snapshot reads and optional unverified caller-origin evidence.
   # 1.30.0 -> 1.31.0: additive immutable close evidence, monthly readiness and explicit participant mode.
-  version: 1.36.0
+  version: 1.38.0
   description: Double-entry journal ledger — query journal entries and transaction postings.
   license:
     name: Apache-2.0
@@ -1759,7 +1759,7 @@ components:
   schemas:
     RestrictionSnapshotRequest:
       type: object
-      required: [schemaVersion, revision, source, scope, dispositionHolder, disposition, reasonCode, tippingOff, contentSha256]
+      required: [schemaVersion, revision, source, scope, disposition, tippingOff, contentSha256]
       properties:
         schemaVersion:
           type: integer
@@ -1785,8 +1785,14 @@ components:
               type: string
               pattern: '^[A-Z]{3}$'
               description: Required for POCKET.
-        dispositionHolder:
+        legalKind:
           type: string
+          enum: [ENFORCEMENT, INSOLVENCY, ESTATE, CRIMINAL_SEIZURE]
+          description: Required exactly when source is LEGAL.
+        representationRef:
+          type: string
+          format: uuid
+          description: Opaque Party representation reference; Party owns who may act.
         disposition:
           type: string
           enum: [PENDING, HOLD, RELEASE]
@@ -1794,13 +1800,10 @@ components:
           $ref: '#/components/schemas/RestrictionAmount'
         protectedAmount:
           $ref: '#/components/schemas/RestrictionAmount'
-        reasonCode:
-          type: string
-          pattern: '^[A-Z][A-Z0-9_]{0,63}$'
         tippingOff:
           type: string
           enum: [NONE, RESTRICTED]
-          description: AML restrictions must be RESTRICTED.
+          description: AML and CRIMINAL_SEIZURE restrictions must be RESTRICTED. A reasonCode is refused (400).
         contentSha256:
           type: string
           pattern: '^[0-9a-f]{64}$'

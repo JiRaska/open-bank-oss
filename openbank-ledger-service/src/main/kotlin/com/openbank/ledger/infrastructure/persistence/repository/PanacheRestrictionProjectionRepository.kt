@@ -77,13 +77,13 @@ class PanacheRestrictionProjectionRepository(
                 .setParameter("a", accountId)
                 .setParameter("ccy", currency)
                 .setParameter("source", r.identity.source.name)
-                .setParameter("holder", r.identity.dispositionHolder)
+                .setParameter("kind", r.identity.legalKind?.name)
+                .setParameter("rep", r.representationRef?.toString())
                 .setParameter("rev", r.revision)
                 .setParameter("disp", r.disposition.name)
                 .setParameter("full", r.amount == RestrictionAmount.Full)
                 .setParameter("limited", (r.amount as? RestrictionAmount.Limited)?.value)
                 .setParameter("protected", r.protectedAmount?.value)
-                .setParameter("reason", r.reasonCode.value)
                 .setParameter("tip", r.tippingOff.name)
                 .setParameter("sha", r.contentSha256)
                 .setParameter("now", now)
@@ -95,22 +95,23 @@ class PanacheRestrictionProjectionRepository(
 
     private companion object {
         val INSERT = """
-            INSERT INTO ledger_restriction (restriction_id, account_id, currency, source, disposition_holder,
-                revision, disposition, full_hold, limited_amount, protected_amount, reason_code, tipping_off,
-                content_sha256, applied_at)
-            VALUES (:id, :a, CAST(:ccy AS char(3)), :source, :holder, :rev, :disp, :full,
-                CAST(:limited AS numeric), CAST(:protected AS numeric), :reason, :tip, :sha, :now)
+            INSERT INTO ledger_restriction (restriction_id, account_id, currency, source, legal_kind,
+                representation_ref, revision, disposition, full_hold, limited_amount, protected_amount,
+                tipping_off, content_sha256, applied_at)
+            VALUES (:id, :a, CAST(:ccy AS char(3)), :source, CAST(:kind AS varchar), CAST(CAST(:rep AS text) AS uuid),
+                :rev, :disp, :full, CAST(:limited AS numeric), CAST(:protected AS numeric), :tip, :sha, :now)
         """.trimIndent()
 
-        // Identity columns (account, currency, source, holder) are deliberately NOT updated: the
+        // Identity columns (account, currency, source, legal kind) are deliberately NOT updated: the
         // revision guard has already proven them equal.
         val UPDATE = """
             UPDATE ledger_restriction SET revision = :rev, disposition = :disp, full_hold = :full,
                 limited_amount = CAST(:limited AS numeric), protected_amount = CAST(:protected AS numeric),
-                reason_code = :reason, tipping_off = :tip, content_sha256 = :sha, applied_at = :now
+                representation_ref = CAST(CAST(:rep AS text) AS uuid), tipping_off = :tip, content_sha256 = :sha,
+                applied_at = :now
             WHERE restriction_id = :id AND account_id = :a
               AND currency IS NOT DISTINCT FROM CAST(:ccy AS char(3)) AND source = :source
-              AND disposition_holder = :holder
+              AND legal_kind IS NOT DISTINCT FROM CAST(:kind AS varchar)
         """.trimIndent()
     }
 }

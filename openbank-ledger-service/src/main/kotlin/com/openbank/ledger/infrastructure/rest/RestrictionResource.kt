@@ -7,11 +7,11 @@ package com.openbank.ledger.infrastructure.rest
 import com.openbank.ledger.application.port.`in`.RestrictionProjectionUseCase
 import com.openbank.libs.authz.Authorize
 import com.openbank.libs.domain.money.CurrencyCode
+import com.openbank.libs.restriction.LegalKind
 import com.openbank.libs.restriction.Restriction
 import com.openbank.libs.restriction.RestrictionAmount
 import com.openbank.libs.restriction.RestrictionDisposition
 import com.openbank.libs.restriction.RestrictionIdentity
-import com.openbank.libs.restriction.RestrictionReasonCode
 import com.openbank.libs.restriction.RestrictionScope
 import com.openbank.libs.restriction.RestrictionSource
 import com.openbank.libs.restriction.TippingOffClass
@@ -35,10 +35,12 @@ data class RestrictionSnapshotRequest(
     val revision: Long? = null,
     val source: String? = null,
     val scope: RestrictionScopeDto? = null,
-    val dispositionHolder: String? = null,
+    val legalKind: String? = null,
+    val representationRef: UUID? = null,
     val disposition: String? = null,
     val amount: RestrictionAmountDto? = null,
     val protectedAmount: RestrictionAmountDto? = null,
+    /** Refused if present: the reason stays with the owner's audited lookup (ADR-0397 need-to-know). */
     val reasonCode: String? = null,
     val tippingOff: String? = null,
     val contentSha256: String? = null,
@@ -82,6 +84,7 @@ class RestrictionResource(private val useCase: RestrictionProjectionUseCase) {
 
     private fun toDomain(id: UUID, b: RestrictionSnapshotRequest): Restriction {
         require(b.schemaVersion == SCHEMA_VERSION) { "schemaVersion must be $SCHEMA_VERSION" }
+        require(b.reasonCode == null) { "reasonCode is not accepted by the ledger; it stays with the restriction owner" }
         val scope = requireNotNull(b.scope) { "scope is required" }
         val scopeId = requireNotNull(scope.id) { "scope.id is required" }
         return Restriction(
@@ -94,7 +97,7 @@ class RestrictionResource(private val useCase: RestrictionProjectionUseCase) {
                     "POCKET" -> RestrictionScope.Pocket(scopeId, currency(scope.currency, "scope.currency"))
                     else -> throw IllegalArgumentException("scope.type must be PARTY, ACCOUNT or POCKET")
                 },
-                dispositionHolder = requireNotNull(b.dispositionHolder) { "dispositionHolder is required" },
+                legalKind = b.legalKind?.let { enumOf<LegalKind>(it, "legalKind") },
             ),
             revision = requireNotNull(b.revision) { "revision is required" },
             disposition = enumOf<RestrictionDisposition>(b.disposition, "disposition"),
@@ -103,9 +106,9 @@ class RestrictionResource(private val useCase: RestrictionProjectionUseCase) {
                 amount(it) as? RestrictionAmount.Limited
                     ?: throw IllegalArgumentException("protectedAmount must be LIMITED")
             },
-            reasonCode = RestrictionReasonCode(requireNotNull(b.reasonCode) { "reasonCode is required" }),
             tippingOff = enumOf<TippingOffClass>(b.tippingOff, "tippingOff"),
             contentSha256 = requireNotNull(b.contentSha256) { "contentSha256 is required" },
+            representationRef = b.representationRef,
         )
     }
 

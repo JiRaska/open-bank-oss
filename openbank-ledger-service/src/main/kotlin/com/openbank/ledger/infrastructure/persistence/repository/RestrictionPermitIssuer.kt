@@ -45,7 +45,8 @@ data class VerifiedDebitReservation(
 class RestrictionPermitIssuer {
     suspend fun issue(command: PostJournalCommand, reservation: VerifiedDebitReservation): Boolean {
         if (command.transactionId != reservation.transactionId) return false
-        val net = netDebits(command.lines.map { Triple(it.subAccountId to it.baseCurrencyCode, it.side, it.baseAmount) })
+        val net =
+            netDebits(command.lines.map { Triple(it.subAccountId to it.baseCurrencyCode, it.side, it.baseAmount) })
         return publish(net, reservation, RestrictionPostingFence.intent(command))
     }
 
@@ -64,11 +65,20 @@ class RestrictionPermitIssuer {
         return publish(netDebits(mirrored), reservation, RestrictionPostingFence.reversalIntent(original.id))
     }
 
-    private fun netDebits(lines: List<Triple<Pair<UUID?, String>, JournalSide, BigDecimal>>): Map<Pair<UUID, String>, BigDecimal> =
-        lines.filter { it.first.first != null }
-            .groupBy({ it.first.first!! to it.first.second }) { if (it.second == JournalSide.DEBIT) it.third else it.third.negate() }
-            .mapValues { (_, v) -> v.fold(BigDecimal.ZERO, BigDecimal::add) }
-            .filterValues { it.signum() > 0 }
+    private fun netDebits(
+        lines: List<Triple<Pair<UUID?, String>, JournalSide, BigDecimal>>,
+    ): Map<Pair<UUID, String>, BigDecimal> = lines.filter { it.first.first != null }
+        .groupBy({ it.first.first!! to it.first.second }) {
+            if (it.second ==
+                JournalSide.DEBIT
+            ) {
+                it.third
+            } else {
+                it.third.negate()
+            }
+        }
+        .mapValues { (_, v) -> v.fold(BigDecimal.ZERO, BigDecimal::add) }
+        .filterValues { it.signum() > 0 }
 
     private suspend fun publish(
         debits: Map<Pair<UUID, String>, BigDecimal>,

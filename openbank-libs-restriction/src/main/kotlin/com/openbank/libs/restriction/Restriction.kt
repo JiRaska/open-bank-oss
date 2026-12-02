@@ -58,13 +58,28 @@ value class RestrictionReasonCode(val value: String) {
     }
 }
 
-/** What a higher revision may never move: the restriction, its source, scope and who may release it. */
+/**
+ * Kind of legal order behind a LEGAL restriction (ADR-0397 D1). INFO_REQUEST is absent on purpose:
+ * it produces a disclosure, never a restriction.
+ */
+enum class LegalKind { ENFORCEMENT, INSOLVENCY, ESTATE, CRIMINAL_SEIZURE }
+
+/**
+ * What a higher revision may never move: the restriction, its source, legal kind and scope.
+ * [legalKind] is present exactly when [source] is LEGAL.
+ */
 data class RestrictionIdentity(
     val restrictionId: UUID,
     val source: RestrictionSource,
     val scope: RestrictionScope,
-    val dispositionHolder: String,
-)
+    val legalKind: LegalKind? = null,
+) {
+    init {
+        require((source == RestrictionSource.LEGAL) == (legalKind != null)) {
+            "legalKind is required for a LEGAL restriction and forbidden for any other source"
+        }
+    }
+}
 
 /**
  * Complete snapshot of one restriction (hold/release pair by [disposition]), versioned by [revision].
@@ -77,16 +92,25 @@ data class Restriction(
     val disposition: RestrictionDisposition,
     val amount: RestrictionAmount?,
     val protectedAmount: RestrictionAmount.Limited?,
-    val reasonCode: RestrictionReasonCode,
     val tippingOff: TippingOffClass,
     val contentSha256: String,
+    /**
+     * Opaque reference to a Party representation (ADR-0396 D3). Party owns who may act on the
+     * account; this type never names a person or holder.
+     */
+    val representationRef: UUID? = null,
+    /**
+     * Held by the source service only. Projections and readers (ledger included) carry null:
+     * the reason is resolvable only through the owner's audited lookup (ADR-0397 need-to-know).
+     */
+    val reasonCode: RestrictionReasonCode? = null,
 ) : Revisioned<RestrictionIdentity> {
     init {
         require(revision > 0) { "Restriction revision must be positive" }
         require(SHA256.matches(contentSha256)) { "Restriction content digest must be lowercase SHA-256" }
-        require(identity.dispositionHolder.isNotBlank()) { "Disposition holder is required" }
-        require(identity.source != RestrictionSource.AML || tippingOff == TippingOffClass.RESTRICTED) {
-            "An AML restriction is always tipping-off RESTRICTED"
+        val mustWithhold = identity.source == RestrictionSource.AML || identity.legalKind == LegalKind.CRIMINAL_SEIZURE
+        require(!mustWithhold || tippingOff == TippingOffClass.RESTRICTED) {
+            "AML and criminal-seizure restrictions are always tipping-off RESTRICTED"
         }
         when (disposition) {
             RestrictionDisposition.HOLD -> require(amount != null) { "A HOLD must state its amount" }

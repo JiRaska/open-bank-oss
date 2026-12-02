@@ -23,17 +23,16 @@ class RestrictionTest {
         disposition: RestrictionDisposition = RestrictionDisposition.HOLD,
         id: UUID = UUID.fromString("00000000-0000-0000-0000-0000000000aa"),
         scope: RestrictionScope = pocket,
-        holder: String = "legal-process",
+        kind: LegalKind = LegalKind.ENFORCEMENT,
         digest: String = "a".repeat(64),
         source: RestrictionSource = RestrictionSource.LEGAL,
     ) = Restriction(
-        RestrictionIdentity(id, source, scope, holder),
+        RestrictionIdentity(id, source, scope, kind.takeIf { source == RestrictionSource.LEGAL }),
         revision,
         disposition,
         amount,
         protectedAmount,
-        RestrictionReasonCode("GARNISHMENT"),
-        if (source == RestrictionSource.AML) TippingOffClass.RESTRICTED else TippingOffClass.NONE,
+        if (source == RestrictionSource.AML || kind == LegalKind.CRIMINAL_SEIZURE) TippingOffClass.RESTRICTED else TippingOffClass.NONE,
         digest,
     )
 
@@ -60,12 +59,12 @@ class RestrictionTest {
     }
 
     @Test
-    fun `a higher revision cannot change scope, source or disposition holder`() {
+    fun `a higher revision cannot change scope, source or legal kind`() {
         val current = hold()
         val moved = listOf(
             hold(revision = 2, scope = RestrictionScope.Pocket(UUID.randomUUID(), czk)),
-            hold(revision = 2, holder = "operator"),
-            current.copy(identity = current.identity.copy(source = RestrictionSource.FRAUD), revision = 2),
+            hold(revision = 2, kind = LegalKind.INSOLVENCY),
+            current.copy(identity = current.identity.copy(source = RestrictionSource.FRAUD, legalKind = null), revision = 2),
         )
         moved.forEach { assertThat(RevisionGuard.evaluate(current, it)).isEqualTo(RevisionOutcome.CONFLICT) }
     }
@@ -84,10 +83,33 @@ class RestrictionTest {
     }
 
     @Test
-    fun `release by a different holder is a conflict, not a lift`() {
-        val foreign =
-            hold(amount = null, revision = 2, disposition = RestrictionDisposition.RELEASE, holder = "operator")
+    fun `a release under another legal kind is a conflict, not a lift`() {
+        val foreign = hold(amount = null, revision = 2, disposition = RestrictionDisposition.RELEASE, kind = LegalKind.ESTATE)
         assertThat(RevisionGuard.evaluate(hold(), foreign)).isEqualTo(RevisionOutcome.CONFLICT)
+    }
+
+    @Test
+    fun `legal kind is required exactly for legal restrictions`() {
+        assertThatIllegalArgumentException().isThrownBy { RestrictionIdentity(account, RestrictionSource.LEGAL, pocket) }
+        assertThatIllegalArgumentException().isThrownBy {
+            RestrictionIdentity(account, RestrictionSource.FRAUD, pocket, LegalKind.ENFORCEMENT)
+        }
+    }
+
+    @Test
+    fun `criminal seizure cannot lower its tipping-off class`() {
+        assertThat(hold(kind = LegalKind.CRIMINAL_SEIZURE).tippingOff).isEqualTo(TippingOffClass.RESTRICTED)
+        assertThatIllegalArgumentException().isThrownBy {
+            hold(kind = LegalKind.CRIMINAL_SEIZURE).copy(tippingOff = TippingOffClass.NONE)
+        }
+    }
+
+    @Test
+    fun `reason and representation are optional and outside the identity`() {
+        val withReason = hold().copy(reasonCode = RestrictionReasonCode("GARNISHMENT"), representationRef = UUID.randomUUID())
+        assertThat(withReason.identity).isEqualTo(hold().identity)
+        assertThat(hold().reasonCode).isNull()
+        assertThatIllegalArgumentException().isThrownBy { RestrictionReasonCode("lower") }
     }
 
     // --- validation ------------------------------------------------------------------------------
@@ -97,7 +119,6 @@ class RestrictionTest {
         assertThatIllegalArgumentException().isThrownBy { hold(revision = 0) }
         assertThatIllegalArgumentException().isThrownBy { hold(digest = "A".repeat(64)) }
         assertThatIllegalArgumentException().isThrownBy { hold(amount = null) }
-        assertThatIllegalArgumentException().isThrownBy { hold(holder = " ") }
         assertThatIllegalArgumentException().isThrownBy {
             hold(disposition = RestrictionDisposition.PENDING)
         }
@@ -148,7 +169,7 @@ class RestrictionTest {
 
     @Test
     fun `non-legal amount holds belong to Balance and are free here`() {
-        assertThat(rule(hold(source = RestrictionSource.FRAUD, holder = "fraud"))).isEqualTo(LedgerDebitRule.FREE)
+        assertThat(rule(hold(source = RestrictionSource.FRAUD))).isEqualTo(LedgerDebitRule.FREE)
     }
 
     @Test

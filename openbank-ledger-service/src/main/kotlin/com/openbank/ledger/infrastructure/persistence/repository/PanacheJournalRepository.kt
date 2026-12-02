@@ -140,7 +140,9 @@ class PanacheJournalRepository(
         Panache.withTransaction {
             // Restriction fence in the journal's own transaction (locks held to commit).
             Panache.getSession().flatMap { session ->
-                JournalReadWatermark.lockWriter(session).flatMap { RestrictionPostingFence.check(session, entry, legalEnforcement) }
+                JournalReadWatermark.lockWriter(session).flatMap {
+                    RestrictionPostingFence.check(session, entry, legalEnforcement)
+                }
             }.flatMap { persist(entry.toEntity()) }
                 .flatMap { persistLines(entry) }
                 .flatMap {
@@ -175,7 +177,9 @@ class PanacheJournalRepository(
         // fails BEFORE persisting a second compensation entry and its AccountBookedChanged
         // deltas (double-credit downstream). Backstop: uq_journal_entries_reversal_of (V12).
         Panache.getSession().flatMap { session ->
-            JournalReadWatermark.lockWriter(session).flatMap { RestrictionPostingFence.check(session, reversal, legalEnforcement) }
+            JournalReadWatermark.lockWriter(session).flatMap {
+                RestrictionPostingFence.check(session, reversal, legalEnforcement)
+            }
         }.flatMap {
             update(
                 "status = ?1, version = version + 1 where id = ?2 and entryDate = ?3 and status = ?4",

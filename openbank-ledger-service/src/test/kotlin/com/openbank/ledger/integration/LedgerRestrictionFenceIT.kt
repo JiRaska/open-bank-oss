@@ -48,7 +48,7 @@ import java.util.concurrent.TimeUnit
  * the restriction tables directly except to simulate a concurrent revocation holding the lock.
  */
 @QuarkusTest
-@TestProfile(LegalEnforcementOn::class)
+@TestProfile(LedgerRestrictionFenceIT.LegalEnforcementOn::class)
 @QuarkusTestResource(value = PostgresRedpandaTestResource::class, restrictToAnnotatedClass = true)
 @TestSecurity(user = "service-account-openbank-legal-process", roles = ["ROLE_API"])
 class LedgerRestrictionFenceIT {
@@ -89,15 +89,22 @@ class LedgerRestrictionFenceIT {
         assertThat(issue(command, reservation)).isTrue()
         assertThat(issue(command, reservation)).isTrue() // idempotent replay
         assertThat(issue(command, reservation.copy(actorPartyId = UUID.randomUUID()))).isFalse()
-        val redirected = command.copy(lines = listOf(command.lines.first(), command.lines.last().copy(subAccountId = UUID.randomUUID())))
+        val redirected = command.copy(
+            lines = listOf(command.lines.first(), command.lines.last().copy(subAccountId = UUID.randomUUID())),
+        )
         assertDenied(redirected)
         val posted = post(command)
         assertThat(post(command)).isEqualTo(posted) // idempotency key replay, no second debit
         assertThat(count("journal_entries WHERE transaction_id = ?", command.transactionId)).isEqualTo(1)
         // A second debit of the same transaction cannot reuse the consumed permit.
         assertDenied(command.copy(idempotencyKey = UUID.randomUUID().toString()))
-        assertThat(count("ledger_outbox WHERE event_type = 'RestrictionProjected' AND aggregate_id IN " +
-            "(SELECT restriction_id FROM ledger_restriction WHERE account_id = ?)", pocket)).isEqualTo(1)
+        assertThat(
+            count(
+                "ledger_outbox WHERE event_type = 'RestrictionProjected' AND aggregate_id IN " +
+                    "(SELECT restriction_id FROM ledger_restriction WHERE account_id = ?)",
+                pocket,
+            ),
+        ).isEqualTo(1)
     }
 
     @Test
@@ -116,7 +123,21 @@ class LedgerRestrictionFenceIT {
 
     @Test
     fun `reversal of a credit to a legally restricted pocket needs and accepts a reversal permit`() {
-        val credit = debit().let { c -> c.copy(lines = c.lines.map { it.copy(side = if (it.side == JournalSide.DEBIT) JournalSide.CREDIT else JournalSide.DEBIT) }) }
+        val credit = debit().let { c ->
+            c.copy(
+                lines = c.lines.map {
+                    it.copy(
+                        side = if (it.side ==
+                            JournalSide.DEBIT
+                        ) {
+                            JournalSide.CREDIT
+                        } else {
+                            JournalSide.DEBIT
+                        },
+                    )
+                },
+            )
+        }
         val original = post(credit)
         val revision = put(legalHold(UUID.randomUUID(), 1)).accountRevision
         assertThatThrownBy { reverse(original) }.isInstanceOf(LedgerConflictException::class.java)
@@ -173,7 +194,13 @@ class LedgerRestrictionFenceIT {
     fun `non-legal full block beats a legal permit`() {
         val revision1 = put(legalHold(UUID.randomUUID(), 1)).accountRevision
         val revision2 = put(
-            snapshot(UUID.randomUUID(), 1, source = "OPERATOR", amount = mapOf("type" to "FULL"), scope = accountScope()),
+            snapshot(
+                UUID.randomUUID(),
+                1,
+                source = "OPERATOR",
+                amount = mapOf("type" to "FULL"),
+                scope = accountScope(),
+            ),
         ).accountRevision
         assertThat(revision2).isGreaterThan(revision1)
         val command = debit()
@@ -191,10 +218,23 @@ class LedgerRestrictionFenceIT {
         assertThat(post(debit())).isNotNull()
         given().contentType(ContentType.JSON).body(snapshot(id, 2, disposition = "RELEASE", sha = "d") - "_id")
             .put("/api/v1/ledger/restrictions/$id").then().statusCode(409)
-        val party = snapshot(UUID.randomUUID(), 1, amount = mapOf("type" to "FULL"), scope = mapOf("type" to "PARTY", "id" to UUID.randomUUID()))
+        val party = snapshot(
+            UUID.randomUUID(),
+            1,
+            amount = mapOf("type" to "FULL"),
+            scope = mapOf(
+                "type" to "PARTY",
+                "id" to UUID.randomUUID(),
+            ),
+        )
         given().contentType(ContentType.JSON).body(party - "_id")
             .put("/api/v1/ledger/restrictions/${UUID.randomUUID()}").then().statusCode(400)
-        given().contentType(ContentType.JSON).body(snapshot(UUID.randomUUID(), 1, source = "AML", tipping = "NONE") - "_id")
+        // Need-to-know: the reason stays with the owner; the ledger refuses to receive it.
+        given().contentType(ContentType.JSON).body(snapshot(UUID.randomUUID(), 1) - "_id" + ("reasonCode" to "GARNISHMENT"))
+            .put("/api/v1/ledger/restrictions/${UUID.randomUUID()}").then().statusCode(400)
+        given().contentType(ContentType.JSON).body(
+            snapshot(UUID.randomUUID(), 1, source = "AML", tipping = "NONE") - "_id",
+        )
             .put("/api/v1/ledger/restrictions/${UUID.randomUUID()}").then().statusCode(400)
     }
 
@@ -236,10 +276,9 @@ class LedgerRestrictionFenceIT {
         "revision" to revision,
         "source" to source,
         "scope" to scope,
-        "dispositionHolder" to "legal-process",
+        "legalKind" to if (source == "LEGAL") "ENFORCEMENT" else null,
         "disposition" to disposition,
         "amount" to if (disposition == "HOLD") amount else null,
-        "reasonCode" to "GARNISHMENT",
         "tippingOff" to tipping,
         "contentSha256" to sha.repeat(64),
     )

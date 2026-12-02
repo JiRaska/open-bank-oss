@@ -10,9 +10,9 @@ import com.openbank.ledger.domain.model.AccountBookedDelta
 import com.openbank.ledger.domain.model.JournalEntry
 import com.openbank.ledger.domain.model.LedgerConflictException
 import com.openbank.libs.domain.money.CurrencyCode
-import com.openbank.libs.restriction.Restriction
 import com.openbank.libs.restriction.LedgerDebitRule
 import com.openbank.libs.restriction.LedgerRestrictionPolicy
+import com.openbank.libs.restriction.Restriction
 import io.smallrye.mutiny.Uni
 import io.vertx.core.json.JsonArray
 import io.vertx.core.json.JsonObject
@@ -58,7 +58,9 @@ internal object RestrictionPostingFence {
             // Sorted: every multi-account writer takes the locks in the same order.
             val enrolled = rows.map { UUID.fromString(it as String) }.sorted()
             enrolled.fold(Uni.createFrom().voidItem()) { chain, account ->
-                chain.flatMap { enforce(session, entry, account, debits.filter { it.accountId == account }, legalEnforcement) }
+                chain.flatMap {
+                    enforce(session, entry, account, debits.filter { it.accountId == account }, legalEnforcement)
+                }
             }
         }
     }

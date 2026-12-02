@@ -5,24 +5,24 @@
 package com.openbank.ledger.infrastructure.persistence.repository
 
 import com.openbank.libs.domain.money.CurrencyCode
+import com.openbank.libs.restriction.LegalKind
 import com.openbank.libs.restriction.Restriction
 import com.openbank.libs.restriction.RestrictionAmount
 import com.openbank.libs.restriction.RestrictionDisposition
 import com.openbank.libs.restriction.RestrictionIdentity
-import com.openbank.libs.restriction.RestrictionReasonCode
 import com.openbank.libs.restriction.RestrictionScope
 import com.openbank.libs.restriction.RestrictionSource
 import com.openbank.libs.restriction.TippingOffClass
 import io.smallrye.mutiny.Uni
-import org.hibernate.reactive.mutiny.Mutiny
 import java.math.BigDecimal
 import java.util.UUID
+import org.hibernate.reactive.mutiny.Mutiny
 
 /** SQL shared by the projection writer, the posting fence and the permit issuer. */
 internal object RestrictionRows {
     private const val COLUMNS = "CAST(restriction_id AS text), CAST(account_id AS text), CAST(currency AS text), " +
-        "source, disposition_holder, revision, disposition, full_hold, limited_amount, protected_amount, " +
-        "reason_code, tipping_off, CAST(content_sha256 AS text)"
+        "source, legal_kind, revision, disposition, full_hold, limited_amount, protected_amount, " +
+        "tipping_off, CAST(content_sha256 AS text), CAST(representation_ref AS text)"
 
     /** Same key for the projection writer, the fence and the issuer; held until commit. */
     fun lock(session: Mutiny.Session, accountId: UUID): Uni<Void> =
@@ -40,10 +40,9 @@ internal object RestrictionRows {
             .map { rows -> rows.firstOrNull()?.let { toRestriction(it) } }
 
     /** PENDING and HOLD rows of one account. Released tombstones never block. */
-    fun active(session: Mutiny.Session, accountId: UUID): Uni<List<Restriction>> =
-        session.createNativeQuery<Any>(
-            "SELECT $COLUMNS FROM ledger_restriction WHERE account_id = :a AND disposition <> 'RELEASE'",
-        ).setParameter("a", accountId).resultList.map { rows -> rows.map(::toRestriction) }
+    fun active(session: Mutiny.Session, accountId: UUID): Uni<List<Restriction>> = session.createNativeQuery<Any>(
+        "SELECT $COLUMNS FROM ledger_restriction WHERE account_id = :a AND disposition <> 'RELEASE'",
+    ).setParameter("a", accountId).resultList.map { rows -> rows.map(::toRestriction) }
 
     /** Reads the row in [COLUMNS] order, one column per call, so no position is a literal. */
     private fun toRestriction(row: Any?): Restriction {
@@ -53,22 +52,28 @@ internal object RestrictionRows {
         val accountId = UUID.fromString(c.next() as String)
         val currency = (c.next() as? String)?.let(CurrencyCode::of)
         val source = RestrictionSource.valueOf(c.next() as String)
-        val holder = c.next() as String
+        val legalKind = (c.next() as? String)?.let(LegalKind::valueOf)
         val revision = (c.next() as Number).toLong()
         val disposition = RestrictionDisposition.valueOf(c.next() as String)
         val full = c.next() as Boolean
         val limited = (c.next() as? BigDecimal)?.let { RestrictionAmount.Limited(it, checkNotNull(currency)) }
         val protected = (c.next() as? BigDecimal)?.let { RestrictionAmount.Limited(it, checkNotNull(currency)) }
-        val scope = if (currency == null) RestrictionScope.Account(accountId) else RestrictionScope.Pocket(accountId, currency)
+        val scope = if (currency ==
+            null
+        ) {
+            RestrictionScope.Account(accountId)
+        } else {
+            RestrictionScope.Pocket(accountId, currency)
+        }
         return Restriction(
-            identity = RestrictionIdentity(restrictionId, source, scope, holder),
+            identity = RestrictionIdentity(restrictionId, source, scope, legalKind),
             revision = revision,
             disposition = disposition,
             amount = if (full) RestrictionAmount.Full else limited,
             protectedAmount = protected,
-            reasonCode = RestrictionReasonCode(c.next() as String),
             tippingOff = TippingOffClass.valueOf(c.next() as String),
             contentSha256 = c.next() as String,
+            representationRef = (c.next() as? String)?.let(UUID::fromString),
         )
     }
 }

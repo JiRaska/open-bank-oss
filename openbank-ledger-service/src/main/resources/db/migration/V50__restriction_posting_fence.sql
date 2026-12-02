@@ -24,16 +24,20 @@ CREATE TABLE ledger_restriction (
     account_id UUID NOT NULL REFERENCES ledger_restriction_account (account_id),
     currency CHAR(3) CHECK (currency ~ '^[A-Z]{3}$'),
     source VARCHAR(32) NOT NULL CHECK (source IN ('LEGAL', 'FRAUD', 'AML', 'OPERATOR', 'PARTY_STANDING')),
-    disposition_holder VARCHAR(128) NOT NULL,
+    -- Required exactly for LEGAL; the reason behind a restriction is NOT stored here (need-to-know,
+    -- ADR-0397): it stays with the owning service behind its audited lookup.
+    legal_kind VARCHAR(32) CHECK (legal_kind IN ('ENFORCEMENT', 'INSOLVENCY', 'ESTATE', 'CRIMINAL_SEIZURE')),
+    -- Opaque Party representation reference (ADR-0396 D3); Party owns who may act.
+    representation_ref UUID,
     revision BIGINT NOT NULL CHECK (revision > 0),
     disposition VARCHAR(16) NOT NULL CHECK (disposition IN ('PENDING', 'HOLD', 'RELEASE')),
     full_hold BOOLEAN NOT NULL,
     limited_amount NUMERIC(19, 4) CHECK (limited_amount > 0),
     protected_amount NUMERIC(19, 4) CHECK (protected_amount > 0),
-    reason_code VARCHAR(64) NOT NULL,
     tipping_off VARCHAR(16) NOT NULL CHECK (tipping_off IN ('NONE', 'RESTRICTED')),
     content_sha256 CHAR(64) NOT NULL CHECK (content_sha256 ~ '^[0-9a-f]{64}$'),
     applied_at TIMESTAMPTZ NOT NULL,
+    CHECK ((source = 'LEGAL') = (legal_kind IS NOT NULL)),
     CHECK (disposition = 'HOLD' OR (NOT full_hold AND limited_amount IS NULL AND protected_amount IS NULL)),
     CHECK (disposition <> 'HOLD' OR full_hold <> (limited_amount IS NOT NULL)),
     CHECK (currency IS NOT NULL OR (limited_amount IS NULL AND protected_amount IS NULL))

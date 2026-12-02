@@ -4,6 +4,7 @@
 
 package com.openbank.ledger.domain.event
 
+import com.openbank.libs.domain.event.DomainEvent
 import java.time.Instant
 import java.util.UUID
 

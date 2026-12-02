@@ -44,7 +44,15 @@ class LedgerRestrictionLegalEnforcementOffIT {
 
     @Test
     fun `with legal enforcement off a legal restriction is projected and blocks nothing`() {
-        val outcome = apply("LEGAL", mapOf("type" to "FULL"), mapOf("type" to "POCKET", "id" to pocket, "currency" to "CZK"))
+        val outcome = apply(
+            "LEGAL",
+            mapOf("type" to "FULL"),
+            mapOf(
+                "type" to "POCKET",
+                "id" to pocket,
+                "currency" to "CZK",
+            ),
+        )
         assertThat(outcome).isEqualTo("APPLY")
         assertThat(post()).isNotNull()
     }
@@ -64,10 +72,9 @@ class LedgerRestrictionLegalEnforcementOffIT {
                 "revision" to 1,
                 "source" to source,
                 "scope" to scope,
-                "dispositionHolder" to "legal-process",
+                "legalKind" to if (source == "LEGAL") "ENFORCEMENT" else null,
                 "disposition" to "HOLD",
                 "amount" to amount,
-                "reasonCode" to "GARNISHMENT",
                 "tippingOff" to "NONE",
                 "contentSha256" to "a".repeat(64),
             ),

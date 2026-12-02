@@ -981,7 +981,9 @@ revert the change.
 ## 2026-12-02 — Restriction posting fence wired to a production enrolment path (ADR-0397 D2, #16324)
 
 New inbound edge `PUT /api/v1/ledger/restrictions/{restrictionId}` (action
-`ledger.restriction.apply`, `ROLE_API`, OPA admits only `service-account-openbank-legal-process`).
+`ledger.restriction.apply`, `ROLE_API`, OPA admits only `service-account-openbank-legal-process`:
+the single machine exception, the restriction owner projecting a decision already four-eyes
+approved upstream; every other principal is denied and a rego test pins it).
 It projects revisioned `Restriction` snapshots (openbank-libs-restriction) into
 `ledger_restriction` / `ledger_restriction_account` under a per-account advisory lock, in one
 transaction with a `RestrictionProjected` outbox row. `PanacheJournalRepository.save` and
@@ -1001,10 +1003,16 @@ transaction with a `RestrictionProjected` outbox row. `PanacheJournalRepository.
   is no remote read, so an outage cannot freeze unrestricted customers.
 - **Repudiation.** Restriction and account rows reject DELETE and non-advancing UPDATE by trigger;
   RELEASE rows are tombstones; permits keep verification, reservation and actor references.
-- **Information disclosure (tipping-off).** `RestrictionProjected` on the broadly read ledger topic
-  carries ids, revisions and disposition only, never source, reason or amounts.
-- **Residual.** The permit issuer has no production caller yet (legal payout is a follow-up), so a
-  LEGAL-enrolled pocket can only be debited through in-process issuance. Enrolment is therefore an
-  operational action that halts ordinary debits on that pocket until Balance-funded issuance is wired.
-  The endpoint pushes into the ledger rather than reading ADR-0397's account-service compacted
+- **Information disclosure (tipping-off, need-to-know).** The ledger stores `source` (it decides
+  precedence: LEGAL permit vs a non-legal FULL block) and `legal_kind`, but never a reason: the
+  endpoint answers 400 to a `reasonCode`, and the table has no column for one. Who may act is an
+  opaque Party `representation_ref`, never a name. `RestrictionProjected` on the broadly read
+  ledger topic carries ids, revisions and disposition only, never source, kind or amounts.
+- **Protected funds (ADR-0397, §304b o.s.ř.).** `openbank.ledger.restriction.legal-enforcement-enabled`
+  ships `false`: a LEGAL restriction is projected but blocks nothing until Balance-funded permit
+  issuance exists, because without a production issuer it would also stop unseizable funds.
+  Non-legal FULL/PENDING blocks are enforced regardless. Proved both ways by
+  `LedgerRestrictionLegalEnforcementOffIT` (default) and `LedgerRestrictionFenceIT` (flag on).
+- **Residual.** The permit issuer has no production caller yet (Balance-funded issuance, PR 5);
+  the flag above must stay off until it does. The endpoint pushes into the ledger rather than reading ADR-0397's account-service compacted
   projection; non-legal backstop sources must move to that topic with a freshness watermark.
