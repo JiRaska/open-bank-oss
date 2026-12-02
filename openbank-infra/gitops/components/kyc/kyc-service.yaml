@@ -59,7 +59,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: kyc-service
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-kyc-service:sandbox-4bc0e4cc@sha256:18a7496a7c46d5b7fbcdaf53cccd406b4bbd07222b1c84c08bd464c15fb9c324
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-kyc-service:sandbox-6a3f34b2@sha256:fe5b6e99924a921faa1dd328e2d049643f1e2b1726c02173738e2dae38443686
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
