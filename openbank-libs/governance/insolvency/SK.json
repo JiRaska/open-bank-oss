@@ -1,0 +1,80 @@
+{
+  "schema_version": 1,
+  "jurisdiction": "SK",
+  "revision": 1,
+  "state": "design",
+  "currency": "EUR",
+  "timezone": "Europe/Bratislava",
+  "reviewed_on": "2026-12-02",
+  "effective_from": null,
+  "legal_approval": null,
+  "skeleton": true,
+  "sources": [
+    {
+      "id": "architecture",
+      "ref": "docs/adr/0394-generic-insolvency-cases-register-monitoring-and-per-country-insolvency-packs.md",
+      "locator": "Decision sections 1-8",
+      "kind": "architecture",
+      "verified": true
+    },
+    {
+      "id": "zkr",
+      "ref": "https://www.slov-lex.sk/ezbierky/pravne-predpisy/SK/ZZ/2005/7/",
+      "locator": "Act 7/2005 Z.z.: publication in Obchodny vestnik, konkurz effects, administrator disposition, enforcement stay, claim filing, oddlzenie; provisions not yet located",
+      "kind": "legislation",
+      "verified": false
+    }
+  ],
+  "requirements": [
+    {
+      "id": "register-monitoring",
+      "owner": "legal-process",
+      "source_ids": [
+        "zkr"
+      ],
+      "expected": "Monitor the official SK insolvency publication; stale feed answers UNAVAILABLE.",
+      "delivery": "unimplemented",
+      "applies_when": "always"
+    },
+    {
+      "id": "administrator-disposition",
+      "owner": "party",
+      "source_ids": [
+        "zkr"
+      ],
+      "expected": "Disposition passes to the administrator at the statutory moment; provision to be located.",
+      "delivery": "unimplemented",
+      "applies_when": "always"
+    },
+    {
+      "id": "enforcement-stay",
+      "owner": "balance",
+      "source_ids": [
+        "zkr"
+      ],
+      "expected": "Pending enforcement is stayed per Act 7/2005; provision to be located and verified.",
+      "delivery": "unimplemented",
+      "applies_when": "always"
+    },
+    {
+      "id": "claim-filing-deadline",
+      "owner": "lending",
+      "source_ids": [
+        "zkr"
+      ],
+      "expected": "Track the statutory claim filing deadline; length and provision to be verified.",
+      "delivery": "unimplemented",
+      "applies_when": "always"
+    },
+    {
+      "id": "debt-relief",
+      "owner": "party",
+      "source_ids": [
+        "zkr"
+      ],
+      "expected": "Natural-person debt relief effects on accounts are modelled separately; provision to be verified.",
+      "delivery": "unimplemented",
+      "applies_when": "always"
+    }
+  ]
+}
