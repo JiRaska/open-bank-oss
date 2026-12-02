@@ -54,16 +54,15 @@ class ValkeyReplayFailoverIT {
     private val vertx = Vertx.vertx()
     private val clients = mutableListOf<Redis>()
 
-    private fun node(alias: String, vararg replicaOf: String): GenericContainer<*> =
-        GenericContainer(image)
-            .withNetwork(network)
-            .withNetworkAliases(alias)
-            .withExposedPorts(PORT)
-            .withCommand(
-                *arrayOf("valkey-server", "--requirepass", PASSWORD, "--masterauth", PASSWORD),
-                *arrayOf("--save", "", "--appendonly", "no"),
-                *replicaOf,
-            )
+    private fun node(alias: String, vararg replicaOf: String): GenericContainer<*> = GenericContainer(image)
+        .withNetwork(network)
+        .withNetworkAliases(alias)
+        .withExposedPorts(PORT)
+        .withCommand(
+            *arrayOf("valkey-server", "--requirepass", PASSWORD, "--masterauth", PASSWORD),
+            *arrayOf("--save", "", "--appendonly", "no"),
+            *replicaOf,
+        )
 
     @BeforeEach
     fun start() {
@@ -153,29 +152,31 @@ class ValkeyReplayFailoverIT {
         }
 
     @Test
-    fun `primary down - claims fail closed until promotion, then recover once a replica is back`(): Unit =
-        runBlocking {
-            val before = newJti()
-            val old = store(primary)
-            assertThat(old.firstUse(JKT, before, TTL, Instant.now())).isEqualTo(ReplayClaim.FIRST_USE)
+    fun `primary down - claims fail closed until promotion, then recover once a replica is back`(): Unit = runBlocking {
+        val before = newJti()
+        val old = store(primary)
+        assertThat(old.firstUse(JKT, before, TTL, Instant.now())).isEqualTo(ReplayClaim.FIRST_USE)
 
-            primary.stop()
-            assertThat(old.firstUse(JKT, newJti(), TTL, Instant.now()))
-                .`as`("primary gone, nothing promoted yet")
-                .isEqualTo(ReplayClaim.UNAVAILABLE)
+        primary.stop()
+        assertThat(old.firstUse(JKT, newJti(), TTL, Instant.now()))
+            .`as`("primary gone, nothing promoted yet")
+            .isEqualTo(ReplayClaim.UNAVAILABLE)
 
-            ds(replica).execute("REPLICAOF", "NO", "ONE").awaitSuspending()
-            val promoted = store(replica)
-            assertThat(promoted.firstUse(JKT, before, TTL, Instant.now())).isEqualTo(ReplayClaim.REPLAYED)
-            assertThat(promoted.firstUse(JKT, newJti(), TTL, Instant.now()))
-                .`as`("promoted, but no replica to acknowledge yet")
-                .isEqualTo(ReplayClaim.UNAVAILABLE)
+        ds(replica).execute("REPLICAOF", "NO", "ONE").awaitSuspending()
+        val promoted = store(replica)
+        assertThat(promoted.firstUse(JKT, before, TTL, Instant.now())).isEqualTo(ReplayClaim.REPLAYED)
+        assertThat(promoted.firstUse(JKT, newJti(), TTL, Instant.now()))
+            .`as`("promoted, but no replica to acknowledge yet")
+            .isEqualTo(ReplayClaim.UNAVAILABLE)
 
-            val rejoined = node("rejoined", "--replicaof", "replica", "$PORT").also { it.start(); extra += it }
-            awaitLinkUp(rejoined)
-            assertThat(promoted.firstUse(JKT, newJti(), TTL, Instant.now()))
-                .isEqualTo(ReplayClaim.FIRST_USE)
+        val rejoined = node("rejoined", "--replicaof", "replica", "$PORT").also {
+            it.start()
+            extra += it
         }
+        awaitLinkUp(rejoined)
+        assertThat(promoted.firstUse(JKT, newJti(), TTL, Instant.now()))
+            .isEqualTo(ReplayClaim.FIRST_USE)
+    }
 
     private fun fence(iat: Instant, nonce: String? = null) = EpochFence(iat, SKEW, nonce)
 
