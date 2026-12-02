@@ -419,7 +419,7 @@ step 1 starts. "Open PR" means not on `main`; the PR number is the only claim ma
 | C-I3 | Information disclosure | Hostile free text in tool results steers the client's model | Sanitisation of free text in results | Open PR #16637 |
 | C-D1 | Denial of service | Volume before any token is parsed | Edge per-IP local rate limit 10/s, request buffer 64Ki, 30 s timeout (`BackendTrafficPolicy` `mcp-customer`), listener connection limit 500; service `quarkus.http.limits.max-body-size` 64K | Edge: in this route (off). Service cap: LIVE |
 | C-D2 | Denial of service | One subject or client exhausts the service | `McpRateLimiter` (per caller, anonymous shared bucket, in-flight cap) and the per-proof-key / per-client / per-(subject, client) buckets in `CustomerChannelAdmission` | LIVE, per pod; shared budgets are open PR #16791 |
-| C-D3 | Denial of service | One pod rotation is a customer-visible outage | >= 2 replicas, PDB, hostname spread (`public-workload-ha`) | **OPEN — blocks go-live**: single replica by constraint; the three findings are baselined only because the route is off |
+| C-D3 | Denial of service | One pod rotation is a customer-visible outage | `replicas: 2`, PDB `maxUnavailable: 1`, hard hostname spread + best-effort zone spread; gate `public-workload-ha` enforced with the mcp-service baseline lines removed. Shared state that made it single-replica is in Valkey/Postgres; the in-process `McpRateLimiter` (staff/agent path only) runs at 1/N per pod | LIVE in gitops. Residual: `mcp-valkey` itself is still one pod — its loss is a fail-closed 503 for the customer channel and empties the replay keyspace (C-S2) |
 | C-E1 | Elevation of privilege | A customers-realm token reaches a staff charter's tools | `CallerContextResolver` returns null for a customer token before the agent or OBO path; a staff-realm token is never admitted as a customer | LIVE |
 | C-E2 | Elevation of privilege | The edge reaches management or other ports | NetworkPolicy `mcp-service-ingress-allow-list` (generated): `envoy-gateway-system` admitted on `:8443` (mTLS, client auth required) only; route matches only `/customer/mcp` and its two RFC 9728 metadata paths | Policy: in this PR; route off |
 | C-E3 | Elevation of privilege | Abuse is invisible, so none of the above is noticed in time | ADR-0384: three alerts on main (`prometheus-rules-mcp-customer.yaml`), `McpMetricsAdapter` series, admin health page; the rest of #16605 (lifecycle events, proposal funnel, SLOs, kill switch, warehouse, fraud signals) is missing | **OPEN — blocks go-live** |
@@ -583,6 +583,26 @@ change-log fragment generator (run the repo's regen-derived entrypoint), so neve
 markers. Entries recorded before this section adopted fragments follow the block.
 
 <!-- changelog-fragments:begin (generated from openbank-mcp-service.d/ — do not edit between markers) -->
+
+- **2026-12-02 (ADR-0383 go-live, C-D3)** — mcp-service runs two replicas. Gitops only; no code change.
+  - *Availability.* `replicas: 2`, a `PodDisruptionBudget` (`maxUnavailable: 1`), a hard
+    `kubernetes.io/hostname` spread and a best-effort zone spread (the customer-edge shape). The three
+    `public-workload-ha` baseline lines for mcp-service are deleted, so the enforced gate now holds the
+    channel to this shape. Rollout stays terminate-first (`maxSurge: 0`), which with two replicas keeps
+    one pod serving through a roll and needs no spare headroom on a full node pool.
+  - *Why it was single-replica, and why that no longer holds on the public path.* DPoP `jti` claims and
+    the D5.3 budgets are in `mcp-valkey` (`shared-store=valkey`, boot-refused otherwise in prod);
+    hosted-OAuth transactions and grants are Postgres; account handles use the shared generated key
+    (`McpAccountRefEphemeralKey` fires if a pod falls back to a per-process key).
+  - *Budget multiplication on the staff/agent path.* `McpRateLimiter` is still in-process, so N pods
+    would give a caller N windows. Each pod is configured to 1/N of the intended total
+    (30/min, 500/day, 5/min anonymous, 2 in flight); uneven balancing can only refuse early, never
+    admit above the total. This is why the count is fixed and not an HPA. Moving `McpRateLimiter`
+    onto the shared store removes the coupling and is the follow-up.
+  - **Residual:** `mcp-valkey` is still a single pod. Its loss is fail-closed (503 on the customer
+    channel), and a restart empties the keyspace, reopening replay for proofs inside their window.
+    Store HA is a separate change (no fleet Valkey HA pattern exists yet).
+  - Rollback: revert the commit; ArgoCD scales back to one pod and the baseline lines return.
 
 <!-- changelog-fragments:end -->
 
