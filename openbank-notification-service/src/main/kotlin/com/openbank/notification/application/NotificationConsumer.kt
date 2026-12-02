@@ -32,8 +32,8 @@ import com.openbank.notification.domain.model.NotificationLanguage
 import com.openbank.notification.domain.model.NotificationOutcome
 import com.openbank.notification.domain.model.NotificationOutcomeEvent
 import com.openbank.notification.domain.model.NotificationRequest
-import com.openbank.notification.domain.model.NotificationTemplate
 import com.openbank.notification.domain.model.NotificationStatus
+import com.openbank.notification.domain.model.NotificationTemplate
 import com.openbank.notification.domain.model.PushPlatform
 import com.openbank.notification.domain.model.PushResult
 import com.openbank.notification.domain.model.PushSendOutcome
