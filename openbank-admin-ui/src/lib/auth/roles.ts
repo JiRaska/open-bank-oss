@@ -256,18 +256,20 @@ export const PERMISSIONS = {
   // the console never promises a mutation that the backend will reject.
   // Legal cases (#16324). The console gate only decides what renders; legal-process-service
   // authorizes every read and write itself (mailbox grants, evidence access, maker≠checker) and
-  // audits every read. ADMIN can SEE the area but holds no legal action.
+  // audits every read. ADMIN is deliberately absent (legal operating model D5, #17943; LegalInboxResource denies it).
   // legal:act/approve/restricted/admin-packs-view gate nothing yet: the case, response, payout and
-  // country-pack APIs they belong to do not exist. They are declared here so the role matrix
-  // matches the operating model; the first screen that uses one must also add its route gate.
-  "legal:view":             [ROLES.ADMIN, ROLES.LEGAL_INTAKE, ROLES.LEGAL_OFFICER, ROLES.LEGAL_APPROVER, ROLES.LEGAL_COUNSEL, ROLES.LEGAL_SUPERVISOR],
+  // country-pack APIs they belong to do not exist. They are listed in PENDING_LEGAL_PERMISSIONS
+  // (src/test/legal-cases-rbac.guard.test.ts); the first screen using one must add its gate.
+  "legal:view":             [ROLES.LEGAL_INTAKE, ROLES.LEGAL_OFFICER, ROLES.LEGAL_APPROVER, ROLES.LEGAL_COUNSEL, ROLES.LEGAL_SUPERVISOR],
   "legal:intake":           [ROLES.LEGAL_INTAKE, ROLES.LEGAL_SUPERVISOR],
+  // Originals (ZFO) and envelope extraction — LegalInboxResource INBOX_EVIDENCE.
+  "legal:evidence":         [ROLES.LEGAL_INTAKE, ROLES.LEGAL_OFFICER, ROLES.LEGAL_COUNSEL, ROLES.LEGAL_SUPERVISOR],
   "legal:act":              [ROLES.LEGAL_OFFICER, ROLES.LEGAL_COUNSEL],
   "legal:approve":          [ROLES.LEGAL_APPROVER],
-  // ADR-0397: a restriction's source/reason (AML defaults to tipping-off class) may render only
+  // legal operating model ADR (#17943): a restriction's source/reason (AML defaults to tipping-off class) may render only
   // to holders of this permission; everyone else sees the effect alone.
   "legal:restricted":       [ROLES.LEGAL_COUNSEL, ROLES.LEGAL_SUPERVISOR],
-  "legal:admin-packs-view": [ROLES.ADMIN, ROLES.LEGAL_SUPERVISOR, ROLES.LEGAL_COUNSEL],
+  "legal:admin-packs-view": [ROLES.LEGAL_SUPERVISOR, ROLES.LEGAL_COUNSEL],
   "sanctions:view":       [ROLES.ADMIN, ROLES.OPERATOR, ROLES.VIEWER],
   "sanctions:screen":     [ROLES.ADMIN, ROLES.OPERATOR],
   "sanctions:manage":     [ROLES.ADMIN, ROLES.OPERATOR],
@@ -438,7 +440,7 @@ const ROUTE_PREFIXES: ReadonlyArray<readonly [Permission | readonly Permission[]
       '/fx', '/fees', '/lending',
   ]],
   ['interest:view', ['/interest']],
-  // The BFF additionally requires legal:intake for its two POST operations.
+  // The BFF additionally requires legal:evidence (originals, extract) or legal:intake (assignment).
   ['legal:view', ['/legal-process', '/api/legal-inbox']],
   ['sanctions:view', ['/sanctions']],
   ['compliance:view', [

@@ -55,7 +55,9 @@ export default function LegalInboxPage() {
   const [selected, setSelected] = useState<Receipt | null>(null)
   const [opened, setOpened] = useState<z.infer<typeof detail> | null>(null)
   const [filters, setFilters] = useState<FilterValues<'team' | 'extraction'>>({})
-  const canIntake = useAuth().hasPermission('legal:intake')
+  const auth = useAuth()
+  const canIntake = auth.hasPermission('legal:intake')
+  const canEvidence = auth.hasPermission('legal:evidence')
   const [message, setMessage] = useState('')
   const [busy, setBusy] = useState(false)
   const actionInFlight = useRef(false)
@@ -230,10 +232,10 @@ export default function LegalInboxPage() {
       {!opened && !message && <LoadingState label={t('Načítání…', 'Loading…')} />}
       {opened && <>
         <p className="mb-3"><StatusBadge status={opened.receipt.extractionStatus ?? 'PENDING'} label={status(opened.receipt.extractionStatus)} tone={opened.receipt.extractionStatus ? 'warning' : 'neutral'} /></p>
-        {opened.canReadEvidence && <div className="flex flex-wrap gap-2 mb-3">
+        {opened.canReadEvidence && canEvidence && <div className="flex flex-wrap gap-2 mb-3">
           <button className="btn btn-secondary" disabled={busy} onClick={() => void download('message')}>{t('Stáhnout originál ZFO', 'Download original ZFO')}</button>
           <button className="btn btn-secondary" disabled={busy} onClick={() => void download('delivery')}>{t('Stáhnout doručenku ZFO', 'Download receipt ZFO')}</button>
-          {canIntake && <button className="btn btn-secondary" disabled={busy || opened.receipt.extractionStatus !== null} onClick={() => void action('extract')}>{t('Vytěžit obálku', 'Extract envelope')}</button>}
+          <button className="btn btn-secondary" disabled={busy || opened.receipt.extractionStatus !== null} onClick={() => void action('extract')}>{t('Vytěžit obálku', 'Extract envelope')}</button>
         </div>}
         {opened.draft?.status === 'DRAFT' && <dl className="grid gap-2 mb-3">
           <div><dt>{t('Věc · dmAnnotation', 'Subject · dmAnnotation')}</dt><dd className="break-words">{opened.draft.subject || '–'}</dd></div>

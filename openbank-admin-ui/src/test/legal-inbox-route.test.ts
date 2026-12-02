@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { NextRequest } from 'next/server'
 
 const session = vi.hoisted(() => ({ value: null as null | { user: { accessToken?: string; roles: string[] } } }))
@@ -15,6 +15,7 @@ function post(path: string, body: unknown, extra: Record<string, string> = { ori
   })
 }
 
+beforeEach(() => { vi.stubEnv('NEXTAUTH_URL', 'http://localhost') })
 afterEach(() => { vi.unstubAllGlobals(); vi.unstubAllEnvs(); session.value = null })
 
 describe('legal inbox BFF', () => {
@@ -26,7 +27,7 @@ describe('legal inbox BFF', () => {
   })
   it('denies a non-legal role before any upstream call', async () => {
     const fetchMock = vi.fn(); vi.stubGlobal('fetch', fetchMock)
-    as(['ROLE_OPERATOR', 'ROLE_COMPLIANCE', 'ROLE_LEGAL_INBOX_VIEW'])
+    as(['ROLE_ADMIN', 'ROLE_OPERATOR', 'ROLE_COMPLIANCE', 'ROLE_LEGAL_INBOX_VIEW'])
     const { GET } = await import('@/app/api/legal-inbox/[[...segments]]/route')
     expect((await GET(new NextRequest('http://localhost/api/legal-inbox'), ctx())).status).toBe(403)
     expect(fetchMock).not.toHaveBeenCalled()
@@ -34,7 +35,7 @@ describe('legal inbox BFF', () => {
   it('denies an assignment to a legal role without intake, before any upstream call', async () => {
     const fetchMock = vi.fn(); vi.stubGlobal('fetch', fetchMock)
     const { POST } = await import('@/app/api/legal-inbox/[[...segments]]/route')
-    for (const role of ['ROLE_ADMIN', 'ROLE_LEGAL_OFFICER', 'ROLE_LEGAL_APPROVER', 'ROLE_LEGAL_COUNSEL']) {
+    for (const role of ['ROLE_LEGAL_OFFICER', 'ROLE_LEGAL_APPROVER', 'ROLE_LEGAL_COUNSEL']) {
       as([role])
       const res = await POST(post(`/${ID}/assignment`, { team: 'LEGAL_REVIEW_CZ', expectedRevision: 0 }), ctx([ID, 'assignment']))
       expect(res.status, role).toBe(403)
@@ -58,15 +59,23 @@ describe('legal inbox BFF', () => {
     as(['ROLE_LEGAL_INTAKE'])
     const { POST } = await import('@/app/api/legal-inbox/[[...segments]]/route')
     const body = { team: 'LEGAL_REVIEW_CZ', expectedRevision: 0 }
-    for (const extra of [{}, { origin: 'https://evil.test' }, { 'sec-fetch-site': 'same-site' }, { 'sec-fetch-site': 'cross-site', origin: 'http://localhost' }]) {
+    for (const extra of [{}, { origin: 'https://evil.test' }, { origin: 'http://internal-pod:3000' }, { 'sec-fetch-site': 'same-site' }, { 'sec-fetch-site': 'cross-site', origin: 'http://localhost' }]) {
       expect((await POST(post(`/${ID}/assignment`, body, extra), ctx([ID, 'assignment']))).status, JSON.stringify(extra)).toBe(400)
     }
     expect(fetchMock).not.toHaveBeenCalled()
   })
-  it('lets ADMIN read but 404s any path outside the allow-list', async () => {
+  it('denies an original download to the approver, who holds no evidence access', async () => {
+    const fetchMock = vi.fn(); vi.stubGlobal('fetch', fetchMock)
+    as(['ROLE_LEGAL_APPROVER'])
+    const { GET, POST } = await import('@/app/api/legal-inbox/[[...segments]]/route')
+    expect((await GET(new NextRequest(`http://localhost/api/legal-inbox/${ID}/originals/message`), ctx([ID, 'originals', 'message']))).status).toBe(403)
+    expect((await POST(post(`/${ID}/extract`, {}), ctx([ID, 'extract']))).status).toBe(403)
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+  it('lets a legal officer read but 404s any path outside the allow-list', async () => {
     vi.stubEnv('LEGAL_PROCESS_SERVICE_URL', 'http://legal.test')
     const fetchMock = vi.fn(async () => new Response('{"items":[],"hasMore":false}', { status: 200 })); vi.stubGlobal('fetch', fetchMock)
-    as(['ROLE_ADMIN'])
+    as(['ROLE_LEGAL_OFFICER'])
     const { GET } = await import('@/app/api/legal-inbox/[[...segments]]/route')
     expect((await GET(new NextRequest('http://localhost/api/legal-inbox?offset=50'), ctx())).status).toBe(200)
     expect(String(fetchMock.mock.calls[0][0])).toBe('http://legal.test/api/v1/legal-inbox?offset=50')

@@ -13,6 +13,15 @@ export const dynamic = 'force-dynamic'
 const idPattern = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i
 type Context = { params: Promise<{ segments?: string[] }> }
 
+function publicOriginMatches(origin: string | null): boolean {
+  if (!origin) return false
+  try {
+    return new URL(process.env.NEXTAUTH_URL ?? '').origin === origin
+  } catch {
+    return false
+  }
+}
+
 async function forward(req: NextRequest, { params }: Context) {
   const session = await auth()
   const token = session?.user?.error === 'RefreshAccessTokenError' ? undefined : session?.user?.accessToken
@@ -33,15 +42,19 @@ async function forward(req: NextRequest, { params }: Context) {
   const detail = !post && validId && segments.length === 1
   const action = post && validId && segments.length === 2 && (operation === 'extract' || operation === 'assignment')
   if (!(list || history || detail || original || action)) return NextResponse.json({ error: 'not_found' }, { status: 404 })
-  // Fail closed before any upstream call: a viewer never reaches a write, even though the
-  // service would refuse it too (its own mailbox and assignment grants stay authoritative).
-  if (action && !hasPermission(roles, 'legal:intake')) {
+  // Fail closed before any upstream call, mirroring LegalInboxResource (legal operating model D5, #17943): originals and
+  // extraction need evidence access, assignment needs intake. The service still decides; this only
+  // stops a request the service would refuse from ever leaving the console.
+  const needed = operation === 'assignment' ? 'legal:intake' : (original || operation === 'extract') ? 'legal:evidence' : null
+  if (needed && !hasPermission(roles, needed)) {
     return NextResponse.json({ error: 'forbidden' }, { status: 403 })
   }
 
-  // CSRF: same-origin only. Sec-Fetch-Site when the browser sends it, otherwise the Origin header.
+  // CSRF: same-origin only. Sec-Fetch-Site when the browser sends it, otherwise the Origin header
+  // against the configured PUBLIC origin (NEXTAUTH_URL): behind the ingress, req.nextUrl carries the
+  // internal host. With neither available the write is refused.
   const fetchSite = req.headers.get('sec-fetch-site')
-  const sameOrigin = fetchSite ? fetchSite === 'same-origin' : req.headers.get('origin') === req.nextUrl.origin
+  const sameOrigin = fetchSite ? fetchSite === 'same-origin' : publicOriginMatches(req.headers.get('origin'))
   if (post && (!sameOrigin ||
       req.headers.get('content-type')?.split(';')[0] !== 'application/json')) {
     return NextResponse.json({ error: 'invalid_request' }, { status: 400 })
