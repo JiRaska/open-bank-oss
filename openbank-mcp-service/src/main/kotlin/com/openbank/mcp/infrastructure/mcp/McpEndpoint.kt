@@ -94,8 +94,6 @@ class McpEndpoint(
     private val mapper: ObjectMapper,
     @ConfigProperty(name = "mcp.server.name", defaultValue = "openbank-mcp") private val serverName: String,
     @ConfigProperty(name = "mcp.server.version", defaultValue = "0.1.0") private val serverVersion: String,
-    @ConfigProperty(name = "mcp.server.protocol-version", defaultValue = "2025-06-18")
-    private val protocolVersion: String,
 ) {
 
     /**
@@ -238,11 +236,29 @@ class McpEndpoint(
             McpMetricsPort.ChannelTags.AGENT
         }
         val method = body.path("method").asText("")
-        return McpRequestObservation(metrics, method, channel).use { dispatch(body, customer, it) }
+        return McpRequestObservation(metrics, method, channel).use { observation ->
+            // #16629: the negotiated protocol revision decides every version-dependent behaviour.
+            when (val resolved = McpProtocolProfile.resolve(protocolHeader(), body)) {
+                McpProtocolProfile.Resolution.Unsupported -> McpProtocolResponses.unsupportedVersion(metrics)
+                is McpProtocolProfile.Resolution.Supported -> {
+                    metrics.protocolVersionUsed(resolved.profile.version)
+                    dispatch(body, customer, observation, resolved.profile)
+                }
+            }
+        }
     }
 
-    @Suppress("ReturnCount")
-    private fun dispatch(body: JsonNode, customer: Boolean, observation: McpRequestObservation): Response {
+    /** The `MCP-Protocol-Version` header, or null when absent or the request is unreadable. */
+    private fun protocolHeader(): String? =
+        if (::httpRequest.isInitialized) httpRequest.getHeader(McpProtocolProfile.HEADER) else null
+
+    @Suppress("ReturnCount", "CyclomaticComplexMethod")
+    private fun dispatch(
+        body: JsonNode,
+        customer: Boolean,
+        observation: McpRequestObservation,
+        profile: McpProtocolProfile,
+    ): Response {
         val method = observation.method
         val id = body.path("id").let { if (it.isMissingNode) NullNode.instance else it }
         val params = body.path("params")
@@ -278,9 +294,15 @@ class McpEndpoint(
             return response
         }
 
+        // #16629: envelope validity and notification handling are per-revision.
+        profile.envelopeRejection(body)?.let { return error(id, it, "Invalid Request") }
+        if (profile.isIgnoredNotification(body)) {
+            return Response.status(profile.notificationStatus).build()
+        }
+
         val result: Any = when (method) {
             "initialize" -> InitializeResult(
-                protocolVersion,
+                profile.version,
                 ServerCapabilities(),
                 ServerInfo(serverName, serverVersion),
                 // Ships the untrusted-data marker contract to the client's model before it ever
@@ -288,11 +310,19 @@ class McpEndpoint(
                 // a client that never reads the docs still gets it.
                 instructions = McpUntrustedData.PREAMBLE,
             )
-            "notifications/initialized" -> return Response.noContent().build()
-            "ping" -> mapOf("pong" to true)
+            "notifications/initialized" -> return Response.status(profile.notificationStatus).build()
+            "ping" -> profile.pingResult()
+            // D7 (#16629): the advertised `resources` capability is backed; this server exposes none.
+            "resources/list" -> mapOf("resources" to emptyList<Any>())
             "tools/list" -> return handleToolsList(id, observation)
-            "tools/call" -> return handleToolCall(id, params, observation)
-            else -> return error(id, McpErrorCode.METHOD_NOT_FOUND, "Method not found: ${McpInputBounds.echo(method)}")
+            "tools/call" -> return McpProtocolResponses.malformedToolCall(profile, id, params)
+                ?: handleToolCall(id, params, observation, profile)
+            else -> return Response.status(profile.methodNotFoundStatus).entity(
+                McpResponse(
+                    id = id,
+                    error = McpError(McpErrorCode.METHOD_NOT_FOUND, "Method not found: ${McpInputBounds.echo(method)}"),
+                ),
+            ).build()
         }
         return Response.ok(McpResponse(id = id, result = result)).build()
     }
@@ -372,7 +402,12 @@ class McpEndpoint(
     }
 
     @Suppress("ReturnCount")
-    private fun handleToolCall(id: JsonNode, params: JsonNode, observation: McpRequestObservation): Response {
+    private fun handleToolCall(
+        id: JsonNode,
+        params: JsonNode,
+        observation: McpRequestObservation,
+        profile: McpProtocolProfile = McpProtocolProfile.LEGACY,
+    ): Response {
         val startedAt = System.nanoTime()
         // Bounded for every reflection below — response text, audit record and log line (#16628).
         val toolName = McpInputBounds.echo(params.path("name").asText(""))
@@ -448,7 +483,7 @@ class McpEndpoint(
         }
         try {
             return authorizeAndExecute(
-                CallScope(id, toolName, arguments, ctx, capability) { c, d, r, why ->
+                CallScope(id, toolName, arguments, ctx, capability, profile) { c, d, r, why ->
                     audit(c, d, r, why)
                 },
             )
@@ -477,6 +512,7 @@ class McpEndpoint(
         val arguments: JsonNode,
         val ctx: ConsentContext,
         val capability: String?,
+        val profile: McpProtocolProfile,
         val audit: (String?, McpCallAuditor.Decision, AuditResult, String?) -> Unit,
     )
 
@@ -494,6 +530,11 @@ class McpEndpoint(
         // Deny-by-default: no capability mapping ⇒ no OPA action ⇒ refuse.
         if (capability == null) {
             audit(null, McpCallAuditor.Decision.DENY, AuditResult.DENIED, "no capability mapping")
+            // D8 (#16629): decided AFTER caller resolution and audit, so an unauthenticated caller
+            // still cannot tell an unknown tool from a denied one (ADR-0225 discovery shape).
+            if (scope.profile.strictToolCalls) {
+                return error(id, McpErrorCode.INVALID_PARAMS, "Unknown tool: ${McpInputBounds.echo(toolName)}")
+            }
             return toolError(id, "Tool not permitted: ${McpInputBounds.echo(toolName)}")
         }
 
@@ -528,7 +569,7 @@ class McpEndpoint(
             return toolError(id, "Denied by policy: $reason")
         }
 
-        return execute(id, toolName, arguments, ctx) { result, reason ->
+        return execute(id, toolName, arguments, ctx, scope.profile) { result, reason ->
             audit(capability, McpCallAuditor.Decision.ALLOW, result, reason)
         }
     }
@@ -545,6 +586,7 @@ class McpEndpoint(
         toolName: String,
         arguments: JsonNode,
         ctx: ConsentContext,
+        profile: McpProtocolProfile,
         record: (AuditResult, String?) -> Unit,
     ): Response = try {
         val result = registry.call(toolName, arguments, ctx)
@@ -552,7 +594,13 @@ class McpEndpoint(
         Response.ok(McpResponse(id = id, result = result)).build()
     } catch (ex: IllegalArgumentException) {
         record(AuditResult.FAILURE, "invalid params")
-        error(id, McpErrorCode.INVALID_PARAMS, ex.message ?: "invalid params")
+        // D10 (#16629): under the stateless revision invalid arguments are a tool-execution error the
+        // model can correct; the legacy revision keeps the -32602 protocol error.
+        if (profile.strictToolCalls) {
+            toolError(id, ex.message ?: "invalid params")
+        } else {
+            error(id, McpErrorCode.INVALID_PARAMS, ex.message ?: "invalid params")
+        }
     } catch (ex: UnsupportedOperationException) {
         // A tool that is advertised but has nothing behind it (today: propose_payment, see
         // UnwiredProposalPort, #2414). Its reason is relayed VERBATIM — unlike the opaque "tool

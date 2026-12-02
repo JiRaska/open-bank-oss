@@ -34,6 +34,8 @@ import java.time.Duration
  *  - `openbank_mcp_customer_rejected_total{layer,reason,client,synthetic}` — ADR-0384 D1: a
  *    customer-channel request refused before a tool ran. `client` is the allowlist short id or
  *    `unlisted`; the tool-call and duration series carry `channel`, `client` and `synthetic` too.
+ *  - `openbank_mcp_protocol_requests_total{protocol_version}` — requests per negotiated MCP revision
+ *    (#16629): a supported version string or `unsupported`. Says who still needs the legacy revision.
  *  - `openbank_mcp_caller_identity_total{source}` — `anonymous_fallback` is the count of calls still
  *    running under the phase-1 placeholder identity rather than a validated OAuth token (blocker
  *    #2206). It must be zero before a real read port replaces the stub.
@@ -160,6 +162,17 @@ class McpMetricsAdapter(
                 .tag("surface", surface.name.lowercase())
                 .tag("caller", caller.name.lowercase())
                 .description("MCP requests refused by the rate window or in-flight cap (ADR-0383)")
+                .register(r)
+                .increment()
+        }
+    }
+
+    override fun protocolVersionUsed(version: String) {
+        registry?.let { r ->
+            Counter.builder("openbank.mcp.protocol_requests")
+                .tag("service", SERVICE)
+                .tag("protocol_version", version)
+                .description("MCP requests by negotiated protocol revision (#16629); legacy usage before deprecation")
                 .register(r)
                 .increment()
         }

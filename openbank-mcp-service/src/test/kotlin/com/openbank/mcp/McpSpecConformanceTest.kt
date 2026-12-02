@@ -21,13 +21,13 @@ import com.openbank.mcp.application.port.out.ProposalPort
 import com.openbank.mcp.application.port.out.StatementReadPort
 import com.openbank.mcp.infrastructure.mcp.CallerContextResolver
 import com.openbank.mcp.infrastructure.mcp.McpEndpoint
+import com.openbank.mcp.infrastructure.mcp.McpProtocolProfile
 import com.openbank.mcp.infrastructure.observability.McpMetricsAdapter
 import com.openbank.mcp.infrastructure.ratelimit.McpRateLimiter
 import com.openbank.mcp.infrastructure.read.StubMarketingReachPort
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry
 import jakarta.ws.rs.core.Response
 import org.assertj.core.api.Assertions.assertThat
-import org.junit.jupiter.api.Disabled
 import org.junit.jupiter.api.Test
 
 /**
@@ -48,9 +48,8 @@ import org.junit.jupiter.api.Test
  * client like the server is broken (and, worse, makes a broken server look like a denial). This
  * server gets it right, and now something says so.
  *
- * Deliberately NOT asserted: `initialize` negotiating a client-proposed protocolVersion. This
- * server pins one version by config and does not negotiate; pretending otherwise in a test would
- * be asserting a behaviour that does not exist.
+ * `initialize` negotiates the protocol revision (#16629): both 2025-06-18 and 2026-07-28 are served,
+ * chosen per request by McpProtocolProfile.
  */
 class McpSpecConformanceTest {
 
@@ -69,6 +68,7 @@ class McpSpecConformanceTest {
     private fun endpoint(
         token: TestJsonWebToken = agentToken,
         stub: ConformanceReads = ConformanceReads(mapper),
+        protocolVersion: String? = null,
     ): McpEndpoint {
         val toolRegistry =
             McpToolRegistry(stub, stub, stub, stub, StubMarketingReachPort(mapper), McpPiiMasker(mapper), mapper)
@@ -80,16 +80,21 @@ class McpSpecConformanceTest {
             mapper = mapper,
             serverName = "openbank-mcp",
             serverVersion = "0.1.0",
-            protocolVersion = "2025-06-18",
         ).apply {
-            httpRequest = TestHttpRequests.withHeaders()
+            httpRequest = protocolVersion
+                ?.let { TestHttpRequests.withHeaders(McpProtocolProfile.HEADER to it) }
+                ?: TestHttpRequests.withHeaders()
             metrics = McpMetricsAdapter(meters)
             rateLimiter = limiter
             toolsCatalog = PolicyFilteredToolCatalog(toolRegistry, AllowAll, 0)
         }
     }
 
-    private fun send(request: Map<String, Any?>): Response = endpoint().handle(mapper.valueToTree(request))
+    private fun send(request: Map<String, Any?>, protocolVersion: String? = null): Response =
+        endpoint(protocolVersion = protocolVersion).handle(mapper.valueToTree(request))
+
+    /** A request under the stateless revision (#16629): the client names it in the header. */
+    private fun sendStateless(request: Map<String, Any?>): Response = send(request, STATELESS)
 
     private fun bodyOf(response: Response): JsonNode = mapper.valueToTree(response.entity)
 
@@ -256,18 +261,15 @@ class McpSpecConformanceTest {
 
     // -----------------------------------------------------------------------------------
     // Issue #16617 layer 1 — extended conformance, written against what the server implements
-    // today. Every @Disabled test below is a KNOWN DEVIATION from the MCP specification (revision
-    // 2026-07-28, https://modelcontextprotocol.io/specification/2026-07-28), kept as an executable
-    // expectation instead of a comment: it is a follow-up, not a pass. Production code is
-    // deliberately untouched by this change. Remove @Disabled when the deviation is fixed.
-    //
-    // Context for the whole group: this server implements the initialize-handshake protocol shape
-    // (pinned 2025-06-18). Revision 2026-07-28 is stateless: no initialize/session, the protocol
-    // version and client capabilities travel in every request's `_meta`, and the HTTP binding
-    // mandates MCP-Protocol-Version / Mcp-Method headers. That migration is itself a follow-up.
+    // today. The deviations it recorded (#16629) are now fixed under revision 2026-07-28, which the
+    // server negotiates alongside the legacy 2025-06-18 revision (McpProtocolProfile); see the
+    // section at the end of this class.
     // -----------------------------------------------------------------------------------
 
-    private fun raw(json: String): JsonNode = bodyOf(endpoint().handle(mapper.readTree(json)))
+    private fun raw(json: String, protocolVersion: String? = null): JsonNode =
+        bodyOf(endpoint(protocolVersion = protocolVersion).handle(mapper.readTree(json)))
+
+    private fun rawStateless(json: String): JsonNode = raw(json, STATELESS)
 
     private fun assertJsonRpcRejection(body: JsonNode, what: String) {
         assertThat(body.has("result")).`as`("%s must not produce a result: %s", what, body).isFalse()
@@ -312,16 +314,52 @@ class McpSpecConformanceTest {
 
     @Test
     fun `initialize answers an unsupported client version with a version the server does support`() {
-        // Negotiation rule: when the requested version is unsupported the server responds with
-        // another version it supports (never echoes the unsupported one, never errors the handshake).
-        listOf("1999-01-01", "2026-07-28", "", "not-a-version").forEach { proposed ->
+        // Negotiation rule (#16629): an unsupported proposal is answered with another supported
+        // version — the newest one not newer than the proposal, else the newest — never echoed,
+        // never an error.
+        mapOf(
+            "1999-01-01" to STATELESS,
+            "2025-11-25" to "2025-06-18",
+            "2099-01-01" to STATELESS,
+            "" to STATELESS,
+            "not-a-version" to STATELESS,
+        ).forEach { (proposed, expected) ->
             val result = bodyOf(
                 send(request("initialize", params = mapOf("protocolVersion" to proposed))),
             ).path("result")
             assertThat(result.path("protocolVersion").asText())
-                .`as`("client proposed '%s'", proposed).isEqualTo("2025-06-18")
+                .`as`("client proposed '%s'", proposed).isEqualTo(expected)
         }
     }
+
+    @Test
+    fun `initialize echoes the stateless revision when the client proposes it`() {
+        val result = bodyOf(send(request("initialize", params = mapOf("protocolVersion" to STATELESS))))
+        assertThat(result.path("result").path("protocolVersion").asText()).isEqualTo(STATELESS)
+    }
+
+    @Test
+    fun `a request naming an unsupported revision is refused with 400, never downgraded`() {
+        listOf("1999-01-01", "2026-07-29", "garbage").forEach { version ->
+            val response = send(request("ping"), protocolVersion = version)
+            assertThat(response.status).`as`(version).isEqualTo(Response.Status.BAD_REQUEST.statusCode)
+            assertThat(bodyOf(response).path("error").path("code").asInt()).isEqualTo(-32600)
+            assertThat(bodyOf(response).toString()).`as`("caller value echoed").doesNotContain(version)
+        }
+        assertThat(protocolCount("unsupported")).isEqualTo(3.0)
+    }
+
+    @Test
+    fun `the legacy revision keeps its behaviour while it is supported`() {
+        // The transition promise: a client that never names a version sees nothing change.
+        assertThat(bodyOf(send(request("ping"))).path("result").path("pong").asBoolean()).isTrue()
+        assertThat(send(mapOf("jsonrpc" to "2.0", "method" to "notifications/initialized")).status).isEqualTo(204)
+        assertThat(send(request("no/such/method")).status).isEqualTo(200)
+        assertThat(protocolCount("2025-06-18")).isEqualTo(3.0)
+    }
+
+    private fun protocolCount(version: String): Double? =
+        meters.find("openbank.mcp.protocol_requests").tag("protocol_version", version).counter()?.count()
 
     @Test
     fun `initialize tolerates absent and malformed params`() {
@@ -390,115 +428,88 @@ class McpSpecConformanceTest {
         assertThat(reads.calls).`as`("an unauthenticated call reached a downstream port").isZero()
     }
 
-    // ------------------------- KNOWN DEVIATIONS (disabled, see PR body) -------------------------
+    // ------------- Revision 2026-07-28 (#16629): the former KNOWN DEVIATIONS, now enforced -------------
+    // Each runs under the stateless revision (the client names it in MCP-Protocol-Version); the legacy
+    // revision's behaviour is pinned by `the legacy revision keeps its behaviour while it is supported`.
 
-    @Disabled(
-        "Deviation D1 (#16629): request without `id` that is not a notification is answered; the spec says ids are mandatory on requests and notifications get no response",
-    )
     @Test
     fun `a request lacking an id is treated as a notification and is not answered`() {
-        val response = send(mapOf("jsonrpc" to "2.0", "method" to "tools/list"))
+        val response = sendStateless(mapOf("jsonrpc" to "2.0", "method" to "tools/list"))
         assertThat(response.entity).`as`("a notification-shaped tools/list was answered").isNull()
     }
 
-    @Disabled(
-        "Deviation D2 (#16629): an unknown notification (e.g. notifications/cancelled) is answered with -32601; notifications must never be answered",
-    )
     @Test
     fun `an unknown notification is ignored, not answered with an error`() {
-        val response = send(mapOf("jsonrpc" to "2.0", "method" to "notifications/cancelled"))
+        val response = sendStateless(mapOf("jsonrpc" to "2.0", "method" to "notifications/cancelled"))
         assertThat(response.entity).isNull()
     }
 
-    @Disabled("Deviation D3 (#16629): `id: null` is accepted and echoed; MCP forbids a null request id")
     @Test
     fun `a null request id is an Invalid Request`() {
-        val body = bodyOf(send(request("ping", id = null)))
+        val body = bodyOf(sendStateless(request("ping", id = null)))
         assertThat(body.path("error").path("code").asInt()).isEqualTo(-32600)
     }
 
-    @Disabled(
-        "Deviation D4 (#16629): `jsonrpc` is not validated; a missing or non-2.0 marker must be -32600 Invalid Request",
-    )
     @Test
     fun `a request without the jsonrpc 2 0 marker is an Invalid Request`() {
         listOf(
             """{"id":1,"method":"ping"}""",
             """{"jsonrpc":"1.0","id":1,"method":"ping"}""",
             """{"jsonrpc":2,"id":1,"method":"ping"}""",
-        ).forEach { assertThat(raw(it).path("error").path("code").asInt()).`as`(it).isEqualTo(-32600) }
+        ).forEach { assertThat(rawStateless(it).path("error").path("code").asInt()).`as`(it).isEqualTo(-32600) }
     }
 
-    @Disabled(
-        "Deviation D5 (#16629): non-object bodies and non-string methods answer -32601/-32602 shaped text, not -32600 Invalid Request",
-    )
     @Test
     fun `structurally invalid requests use code -32600`() {
         listOf("[]", "[1]", "\"x\"", "42", "{}", """{"jsonrpc":"2.0","id":1,"method":7}""")
-            .forEach { assertThat(raw(it).path("error").path("code").asInt()).`as`(it).isEqualTo(-32600) }
+            .forEach { assertThat(rawStateless(it).path("error").path("code").asInt()).`as`(it).isEqualTo(-32600) }
     }
 
-    @Disabled("Deviation D6 (#16629): ping answers {\"pong\":true}; the spec result is an empty object")
     @Test
     fun `ping returns an empty result object`() {
-        val result = bodyOf(send(request("ping"))).path("result")
+        val result = bodyOf(sendStateless(request("ping"))).path("result")
         assertThat(result.isObject).isTrue()
         assertThat(result.size()).isZero()
     }
 
-    @Disabled(
-        "Deviation D7 (#16629): `resources` capability is advertised but resources/list is not implemented (-32601)",
-    )
     @Test
     fun `every advertised capability is backed by an implemented method`() {
-        val caps = bodyOf(send(request("initialize"))).path("result").path("capabilities")
+        val caps = bodyOf(sendStateless(request("initialize"))).path("result").path("capabilities")
         if (caps.has("resources")) {
-            val listed = bodyOf(send(request("resources/list")))
+            val listed = bodyOf(sendStateless(request("resources/list")))
             assertThat(listed.path("error").path("code").asInt(0))
                 .`as`("resources capability advertised but resources/list says: %s", listed).isNotEqualTo(-32601)
         }
     }
 
-    @Disabled(
-        "Deviation D8 (#16629): an unknown tool is a result with isError (deny-by-default); the spec classifies it as a -32602 protocol error",
-    )
     @Test
     fun `an unknown tool is a protocol error -32602`() {
-        val body = raw(
+        val body = rawStateless(
             """{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"no_such_tool","arguments":{}}}""",
         )
         assertThat(body.path("error").path("code").asInt()).isEqualTo(-32602)
     }
 
-    @Disabled(
-        "Deviation D9 (#16629): tools/call without a string `name` falls through to the deny path; a request failing CallToolRequest is -32602",
-    )
     @Test
     fun `a tools call without a string name is -32602`() {
         listOf("""{"arguments":{}}""", """{"name":7}""", """{"name":null}""", "null", """"x"""").forEach { params ->
-            val body = raw("""{"jsonrpc":"2.0","id":1,"method":"tools/call","params":$params}""")
+            val body = rawStateless("""{"jsonrpc":"2.0","id":1,"method":"tools/call","params":$params}""")
             assertThat(body.path("error").path("code").asInt()).`as`(params).isEqualTo(-32602)
         }
     }
 
-    @Disabled(
-        "Deviation D10 (#16629): argument validation failures are JSON-RPC -32602 errors; revision 2026-07-28 classes input validation as tool execution errors (isError) so the model can self-correct",
-    )
     @Test
     fun `input validation failure is a tool execution error with isError`() {
-        val body = raw(
+        val body = rawStateless(
             """{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"get_balance","arguments":{}}}""",
         )
         assertThat(body.has("error")).isFalse()
         assertThat(body.path("result").path("isError").asBoolean()).isTrue()
     }
 
-    @Disabled(
-        "Deviation D11 (#16629): no tool carries annotations; a read tool should declare readOnlyHint and propose_payment must not",
-    )
     @Test
     fun `tools declare behavioural annotations`() {
-        val tools = bodyOf(send(request("tools/list"))).path("result").path("tools").associateBy {
+        val tools = bodyOf(sendStateless(request("tools/list"))).path("result").path("tools").associateBy {
             it.path("name").asText()
         }
         listOf("list_accounts", "get_balance", "list_transactions", "list_consents", "get_statement")
@@ -508,12 +519,9 @@ class McpSpecConformanceTest {
         assertThat(tools.getValue("propose_payment").path("annotations").path("readOnlyHint").asBoolean(true)).isFalse()
     }
 
-    @Disabled(
-        "Deviation D12 (#16629): parameterless tools omit additionalProperties:false, which the spec recommends so a model cannot smuggle arguments",
-    )
     @Test
     fun `parameterless tools reject extra arguments in their schema`() {
-        val tools = bodyOf(send(request("tools/list"))).path("result").path("tools")
+        val tools = bodyOf(sendStateless(request("tools/list"))).path("result").path("tools")
         tools.filter { it.path("inputSchema").path("properties").isEmpty }.forEach {
             assertThat(it.path("inputSchema").path("additionalProperties").asText()).`as`(it.path("name").asText())
                 .isEqualTo("false")
@@ -521,6 +529,8 @@ class McpSpecConformanceTest {
     }
 
     private companion object {
+        const val STATELESS = "2026-07-28"
+
         val TOOL_NAMES = listOf(
             "list_accounts",
             "get_balance",
