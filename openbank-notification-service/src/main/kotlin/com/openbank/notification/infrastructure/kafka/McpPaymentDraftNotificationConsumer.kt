@@ -49,7 +49,9 @@ class McpPaymentDraftNotificationConsumer(
 
         val proposalId = event.canonicalId("aggregateId") ?: return null
         val partyId = event.canonicalId("partyId") ?: return null
-        val expiry = runCatching { OffsetDateTime.parse(event.path("expiresAt").stringValueOpt().orElse(null)).toInstant() }.getOrNull()
+        val expiry = runCatching {
+            OffsetDateTime.parse(event.path("expiresAt").stringValueOpt().orElse(null)).toInstant()
+        }.getOrNull()
         if (expiry == null || !expiry.isAfter(clock.instant())) return null
 
         val language = when (event.path("locale").stringValueOpt().orElse(null)) {

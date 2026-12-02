@@ -78,7 +78,8 @@ class HistoryClassOrderer internal constructor(private val priorityLoader: () ->
                 return emptyMap()
             }
             val versionMatches = document["schemaVersion"].isIntegralNumber && document["schemaVersion"].asText() == "1"
-            val componentMatches = document["component"].isTextual && document["component"].stringValueOpt().orElse(null) == component
+            val componentMatches =
+                document["component"].isTextual && document["component"].stringValueOpt().orElse(null) == component
             if (!versionMatches || !componentMatches || !document["generatedAt"].isTextual) {
                 return emptyMap()
             }
