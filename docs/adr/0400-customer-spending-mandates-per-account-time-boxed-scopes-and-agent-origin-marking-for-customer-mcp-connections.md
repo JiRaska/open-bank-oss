@@ -68,13 +68,18 @@ and the period total plus this amount. KNOWN payees are dynamic, so a payee that
 active trusted payee is refused at approval. Create runs the **same rule as an advisory precheck**,
 inside the existing per-party and grant locks, so the assistant hears early what approval would
 refuse. PENDING proposals never count. `REJECTED`, `EXPIRED` and `EXECUTION_FAILED` never count.
-Every failure to read refuses, including a failed trusted-payee lookup at create or at approval.
-No error path admits a proposal.
+A fact the decision needs but cannot read fails closed with a **stable, non-decision error**: a
+failed trusted-payee lookup at create or at approval answers `503 MANDATE_CHECK_UNAVAILABLE` and
+writes nothing. At create, no proposal row and no event are written. At approve, the proposal stays
+PENDING and no Approved event is written. No error path admits or approves a proposal.
 
 **D3 — Refusals are precise about the rule and silent about the numbers.** The store answers a
 closed reason code: `PER_PAYMENT_LIMIT`, `PERIOD_LIMIT`, `CURRENCY_NOT_ALLOWED`,
-`PAYEE_NOT_ALLOWED`, `MANDATE_EXPIRED`, `MANDATE_REQUIRED`. mcp-service maps each code to one fixed
-sentence for the model. Neither returns the limit, the remaining headroom, the period total or any
+`PAYEE_NOT_ALLOWED`, `MANDATE_EXPIRED`, `MANDATE_REQUIRED` (all `422 PROPOSAL_MANDATE_REFUSED`), and
+`MANDATE_CHECK_UNAVAILABLE` (`503`, D2). mcp-service maps each code to one fixed sentence for the
+model. A code outside this set is dropped and the generic sentence is used. The sentence for
+`MANDATE_CHECK_UNAVAILABLE` is "The bank could not check this payment against your limits right
+now; try again later." Neither returns the limit, the remaining headroom, the period total or any
 listed payee: the model learns which rule it hit, never the customer's other spending.
 
 **D4 — Only a provable narrowing is free; everything else needs SCA.** The customer may change a
@@ -168,12 +173,20 @@ only (no party, client or grant labels).
   ADR-0400 cases in `PaymentProposalApiIT` pass. Removing the mandate evaluation from the create
   path or the approve path, accepting a shorter period without SCA, or restoring an order on payee
   policies, each turns them red.
-- Negative case: with `openbank.delegation.mcp-mandate.required=true`, a grant without a mandate is
-  refused at proposal create with `MANDATE_REQUIRED`, and `PUT .../spending-mandate` without an SCA
-  challenge answers `403 MANDATE_WIDENING_REQUIRES_SCA` and writes nothing
-  (`McpSpendingMandateRequiredIT`).
-- A KNOWN-payee mandate refuses a payee that is not an active trusted payee at create and at
-  approval, and admits it once the payee is trusted (`PaymentProposalApiIT`).
+- Negative case, first mandate, in BOTH flag states: `PUT .../spending-mandate` on a grant without
+  a mandate and without an SCA challenge answers `403 MANDATE_WIDENING_REQUIRES_SCA` and writes
+  nothing. With `required=false` this is in `PaymentProposalApiIT`; with `required=true` it is in
+  `McpSpendingMandateRequiredIT`, which also shows proposal create refused with `MANDATE_REQUIRED`.
+- Negative case, binding check: removing the mandate evaluation from the APPROVE path alone turns
+  red the IT where create admits and a later-lowered mandate makes approval refuse
+  (`PER_PAYMENT_LIMIT`, proposal stays PENDING, no Approved event).
+- Negative case, lookup failure: with the trusted-payee table unreadable, create answers
+  `503 MANDATE_CHECK_UNAVAILABLE` and writes no proposal; approval answers the same and leaves the
+  proposal PENDING with no Approved event (`PaymentProposalApiIT`, fault-injected). Treating the
+  failure as an empty set turns both red.
+- A payee that is an active trusted payee when the proposal is created, and is removed before
+  approval, is refused at approval with `PAYEE_NOT_ALLOWED`; the proposal stays PENDING with no
+  Approved event (`PaymentProposalApiIT`).
 - Shortening a grant's `valid_to` sets its mandate's `expires_at` to the same instant
   (`PaymentProposalApiIT`, trigger `trg_mcp_spending_mandate_clamp_to_grant`).
 - `openbank-delegation-service/src/main/resources/openapi.yaml` declares
