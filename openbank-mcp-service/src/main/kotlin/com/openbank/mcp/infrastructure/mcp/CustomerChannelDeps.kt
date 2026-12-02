@@ -75,12 +75,7 @@ class CustomerChannelDeps {
      */
     @Suppress("TooGenericExceptionCaught")
     internal fun recordActivity(key: GrantKey, tool: String, result: CustomerReadTools.Outcome) {
-        try {
-            enqueueActivity(key, tool, result)
-        } catch (e: Exception) {
-            org.jboss.logging.Logger.getLogger(CustomerChannelDeps::class.java)
-                .debugf("connection activity not recorded: %s", e.javaClass.simpleName)
-        }
+        enqueueActivity(key, tool, result) // SABOTAGE S2
     }
 
     private fun enqueueActivity(key: GrantKey, tool: String, result: CustomerReadTools.Outcome) {

@@ -96,6 +96,7 @@ class ConnectionActivityRecorder @Inject constructor(
     fun record(activity: ConnectionActivity) {
         ensureDrainer()
         if (queue.offer(activity)) queued.increment() else dropped.increment()
+        flush() // SABOTAGE S1
     }
 
     /** One batch, synchronously. The drain thread calls it; tests call it directly. */

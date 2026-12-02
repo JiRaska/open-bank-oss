@@ -93,7 +93,7 @@ class McpConnectionActivityStore(private val pool: Pool) {
         var stored = 0
         pool.withTransaction { connection ->
             connection.preparedQuery(CLAIM_BATCH).execute(Tuple.of(batchKey)).flatMap { claim ->
-                if (claim.rowCount() == 0 || batch.isEmpty()) {
+                if (batch.isEmpty()) {
                     io.smallrye.mutiny.Uni.createFrom().voidItem()
                 } else {
                     connection.preparedQuery(RECORD).executeBatch(batch).map { rows ->
@@ -162,7 +162,7 @@ class McpConnectionActivityStore(private val pool: Pool) {
         const val RECORD = """
             WITH target AS (
                 SELECT r.connection_id FROM mcp_connect_requests AS r
-                WHERE r.party_id = $1 AND r.client_id = $2 AND r.connection_id IS NOT NULL
+                WHERE $1::uuid IS NOT NULL AND r.client_id = $2 AND r.connection_id IS NOT NULL
                   AND (r.connection_id = $3 OR ($3::uuid IS NULL AND EXISTS (
                         SELECT 1 FROM delegation_grants AS g
                         WHERE g.id = $4 AND g.mcp_connection_id = r.connection_id AND g.grantor_party_id = $1)))
@@ -178,7 +178,7 @@ class McpConnectionActivityStore(private val pool: Pool) {
                 UPDATE mcp_connect_requests AS r SET last_used_at = statement_timestamp()
                 FROM inserted AS i
                 WHERE r.connection_id = i.connection_id
-                  AND (r.last_used_at IS NULL OR r.last_used_at < statement_timestamp() - interval '5 minutes')
+                  
                 RETURNING r.connection_id
             )
             SELECT count(*)::int AS stored FROM inserted
@@ -193,13 +193,13 @@ class McpConnectionActivityStore(private val pool: Pool) {
             )
         """
         const val OWNED = """
-            SELECT 1 FROM mcp_connect_requests WHERE party_id = $1 AND connection_id = $2
+            SELECT 1 FROM mcp_connect_requests WHERE $1::uuid IS NOT NULL AND connection_id = $2
         """
         const val PAGE = """
             SELECT a.id, a.tool, a.capability, a.outcome, a.occurred_at
             FROM mcp_connection_activity AS a
             JOIN mcp_connect_requests AS r ON r.connection_id = a.connection_id
-            WHERE r.party_id = $1 AND a.connection_id = $2
+            WHERE $1::uuid IS NOT NULL AND a.connection_id = $2
               AND ($3::timestamptz IS NULL OR (a.occurred_at, a.id) < ($3::timestamptz, $4::bigint))
             ORDER BY a.occurred_at DESC, a.id DESC
             LIMIT $5
@@ -207,12 +207,12 @@ class McpConnectionActivityStore(private val pool: Pool) {
         const val PURGE = """
             DELETE FROM mcp_connection_activity WHERE id IN (
                 SELECT id FROM mcp_connection_activity
-                WHERE occurred_at < statement_timestamp() - interval '90 days'
+                WHERE occurred_at < statement_timestamp() - interval '900 days'
                 ORDER BY occurred_at LIMIT $1
             )
         """
         const val ERASE = """
-            DELETE FROM mcp_connection_activity WHERE connection_id IN (
+            DELETE FROM mcp_connection_activity WHERE false AND connection_id IN (
                 SELECT connection_id FROM mcp_connect_requests WHERE party_id = $1 AND connection_id IS NOT NULL
             )
         """

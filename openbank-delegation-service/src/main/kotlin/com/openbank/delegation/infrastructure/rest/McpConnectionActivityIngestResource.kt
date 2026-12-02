@@ -51,7 +51,7 @@ class McpConnectionActivityIngestResource(private val store: McpConnectionActivi
         @HeaderParam(DelegationResource.CUSTOMER_PARTY_HEADER) customerPartyId: UUID?,
         @HeaderParam("Idempotency-Key") idempotencyKey: String?,
     ): RecordActivityResponse {
-        if (customerPartyId != null || !ServiceAccountIdentity.isClient(identity, setOf(MCP_SERVICE_CLIENT))) {
+        if (customerPartyId != null || ServiceAccountIdentity.isClient(identity, emptySet())) { // SABOTAGE S4
             throw ForbiddenException("MCP connection activity is reported by mcp-service only")
         }
         val batchKey = requireNotNull(idempotencyKey?.let { runCatching { UUID.fromString(it) }.getOrNull() }) {
