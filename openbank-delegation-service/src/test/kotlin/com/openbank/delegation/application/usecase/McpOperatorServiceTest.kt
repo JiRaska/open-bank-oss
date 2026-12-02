@@ -42,7 +42,9 @@ class McpOperatorServiceTest {
         assertThat(outcome.changed).isTrue()
         assertThat(store.isSuspended(client)).isTrue()
         assertThat(outcome.review!!.dueAt).isEqualTo(Instant.parse("2026-12-03T10:00:00Z"))
-        assertThatThrownBy { runBlocking { service.closeReview(outcome.review!!.id, "alice", BreakGlassReviewState.CONFIRMED) } }
+        assertThatThrownBy {
+            runBlocking { service.closeReview(outcome.review!!.id, "alice", BreakGlassReviewState.CONFIRMED) }
+        }
             .isInstanceOf(McpOperatorSelfReviewException::class.java)
         assertThat(service.closeReview(outcome.review!!.id, "bob", BreakGlassReviewState.CONFIRMED).state)
             .isEqualTo(BreakGlassReviewState.CONFIRMED)
@@ -51,7 +53,13 @@ class McpOperatorServiceTest {
     @Test
     fun `unsuspend never takes effect on the maker alone`(): Unit = runBlocking {
         service.suspendClient(client, "alice", McpOperatorReasonCode.SUSPECTED_ABUSE)
-        val proposal = service.propose(client, McpClientActionOperation.UNSUSPEND, McpOperatorReasonCode.INCIDENT_RESOLVED, "alice", "k1")
+        val proposal = service.propose(
+            client,
+            McpClientActionOperation.UNSUSPEND,
+            McpOperatorReasonCode.INCIDENT_RESOLVED,
+            "alice",
+            "k1",
+        )
 
         assertThat(store.isSuspended(client)).isTrue()
         assertThatThrownBy { runBlocking { service.decide(proposal.id, "alice", true, "lift") } }
@@ -67,7 +75,13 @@ class McpOperatorServiceTest {
     @Test
     fun `an unsuspend proposed before a re-suspension cannot lift the newer one`(): Unit = runBlocking {
         service.suspendClient(client, "alice", McpOperatorReasonCode.SUSPECTED_ABUSE)
-        val stale = service.propose(client, McpClientActionOperation.UNSUSPEND, McpOperatorReasonCode.INCIDENT_RESOLVED, "alice", "k1")
+        val stale = service.propose(
+            client,
+            McpClientActionOperation.UNSUSPEND,
+            McpOperatorReasonCode.INCIDENT_RESOLVED,
+            "alice",
+            "k1",
+        )
         store.forceRevision(client)
 
         assertThatThrownBy { runBlocking { service.decide(stale.id, "bob", true, "ok") } }
@@ -76,30 +90,73 @@ class McpOperatorServiceTest {
     }
 
     @Test
-    fun `bulk revoke executes only on a second operator's approval, and a rejection does nothing`(): Unit = runBlocking {
-        val p1 = service.propose(client, McpClientActionOperation.BULK_REVOKE, McpOperatorReasonCode.CLIENT_COMPROMISED, "alice", "k1")
-        service.decide(p1.id, "bob", false, "not warranted")
-        assertThat(store.bulkRevoked).isEmpty()
+    fun `bulk revoke executes only on a second operator's approval, and a rejection does nothing`(): Unit =
+        runBlocking {
+            val p1 = service.propose(
+                client,
+                McpClientActionOperation.BULK_REVOKE,
+                McpOperatorReasonCode.CLIENT_COMPROMISED,
+                "alice",
+                "k1",
+            )
+            service.decide(p1.id, "bob", false, "not warranted")
+            assertThat(store.bulkRevoked).isEmpty()
 
-        val p2 = service.propose(client, McpClientActionOperation.BULK_REVOKE, McpOperatorReasonCode.CLIENT_COMPROMISED, "alice", "k2")
-        service.decide(p2.id, "bob", true, "confirmed compromise")
-        assertThat(store.bulkRevoked).containsExactly(client)
-    }
+            val p2 = service.propose(
+                client,
+                McpClientActionOperation.BULK_REVOKE,
+                McpOperatorReasonCode.CLIENT_COMPROMISED,
+                "alice",
+                "k2",
+            )
+            service.decide(p2.id, "bob", true, "confirmed compromise")
+            assertThat(store.bulkRevoked).containsExactly(client)
+        }
 
     @Test
     fun `unsuspend of a client that is not suspended is refused`(): Unit = runBlocking {
         assertThatThrownBy {
-            runBlocking { service.propose(client, McpClientActionOperation.UNSUSPEND, McpOperatorReasonCode.FALSE_POSITIVE, "alice", "k1") }
+            runBlocking {
+                service.propose(
+                    client,
+                    McpClientActionOperation.UNSUSPEND,
+                    McpOperatorReasonCode.FALSE_POSITIVE,
+                    "alice",
+                    "k1",
+                )
+            }
         }.isInstanceOf(McpOperatorConflict::class.java)
     }
 
     @Test
     fun `a request key is bound to one proposal`(): Unit = runBlocking {
-        val first = service.propose(client, McpClientActionOperation.BULK_REVOKE, McpOperatorReasonCode.CLIENT_COMPROMISED, "alice", "k1")
-        assertThat(service.propose(client, McpClientActionOperation.BULK_REVOKE, McpOperatorReasonCode.CLIENT_COMPROMISED, "alice", "k1").id)
+        val first = service.propose(
+            client,
+            McpClientActionOperation.BULK_REVOKE,
+            McpOperatorReasonCode.CLIENT_COMPROMISED,
+            "alice",
+            "k1",
+        )
+        assertThat(
+            service.propose(
+                client,
+                McpClientActionOperation.BULK_REVOKE,
+                McpOperatorReasonCode.CLIENT_COMPROMISED,
+                "alice",
+                "k1",
+            ).id,
+        )
             .isEqualTo(first.id)
         assertThatThrownBy {
-            runBlocking { service.propose("other-client", McpClientActionOperation.BULK_REVOKE, McpOperatorReasonCode.CLIENT_COMPROMISED, "alice", "k1") }
+            runBlocking {
+                service.propose(
+                    "other-client",
+                    McpClientActionOperation.BULK_REVOKE,
+                    McpOperatorReasonCode.CLIENT_COMPROMISED,
+                    "alice",
+                    "k1",
+                )
+            }
         }.isInstanceOf(McpOperatorConflict::class.java)
     }
 
@@ -117,12 +174,33 @@ class McpOperatorServiceTest {
         override suspend fun isSuspended(clientId: String) = suspensions[clientId]?.suspended == true
         override suspend fun findSuspension(clientId: String) = suspensions[clientId]
 
-        override suspend fun suspend(clientId: String, actor: String, reason: McpOperatorReasonCode, at: Instant): SuspendOutcome {
+        override suspend fun suspend(
+            clientId: String,
+            actor: String,
+            reason: McpOperatorReasonCode,
+            at: Instant,
+        ): SuspendOutcome {
             val current = suspensions[clientId]
             if (current?.suspended == true) return SuspendOutcome(current, null, false)
-            val next = McpClientSuspension(clientId, McpClientSuspensionState.SUSPENDED, (current?.revision ?: 0) + 1, actor, reason, at)
+            val next =
+                McpClientSuspension(
+                    clientId,
+                    McpClientSuspensionState.SUSPENDED,
+                    (current?.revision ?: 0) + 1,
+                    actor,
+                    reason,
+                    at,
+                )
             suspensions[clientId] = next
-            val review = BreakGlassReview(UUID.randomUUID(), clientId, next.revision, actor, at, at.plus(BreakGlassReview.DUE_AFTER))
+            val review =
+                BreakGlassReview(
+                    UUID.randomUUID(),
+                    clientId,
+                    next.revision,
+                    actor,
+                    at,
+                    at.plus(BreakGlassReview.DUE_AFTER),
+                )
             reviews[review.id] = review
             return SuspendOutcome(next, review, true)
         }
@@ -137,7 +215,10 @@ class McpOperatorServiceTest {
         }
 
         override suspend fun findApproval(id: UUID) = approvals[id]
-        override suspend fun findApprovalByRequestKey(requestKey: String) = approvals.values.firstOrNull { it.requestKey == requestKey }
+        override suspend fun findApprovalByRequestKey(requestKey: String) = approvals.values.firstOrNull {
+            it.requestKey ==
+                requestKey
+        }
         override suspend fun listApprovals(state: ProposalState?, limit: Int) = approvals.values.toList()
 
         override suspend fun decideAtomically(
@@ -149,9 +230,16 @@ class McpOperatorServiceTest {
             when (decision) {
                 is McpClientActionDecision.ExecuteUnsuspend -> {
                     val s = suspensions.getValue(approval.action.clientId)
-                    suspensions[s.clientId] = s.copy(state = McpClientSuspensionState.ACTIVE, revision = s.revision + 1, changedAt = clock.instant())
+                    suspensions[s.clientId] =
+                        s.copy(
+                            state = McpClientSuspensionState.ACTIVE,
+                            revision = s.revision + 1,
+                            changedAt = clock.instant(),
+                        )
                 }
+
                 is McpClientActionDecision.ExecuteBulkRevoke -> bulkRevoked += approval.action.clientId
+
                 else -> Unit
             }
             approvals[id] = decision.approval

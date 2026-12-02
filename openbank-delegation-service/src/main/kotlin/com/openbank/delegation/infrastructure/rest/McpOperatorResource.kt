@@ -77,7 +77,13 @@ class McpOperatorResource(private val operator: McpOperatorService, private val 
         val actor = requireHumanOperator()
         val party = requireNotNull(partyId) { "query parameter 'partyId' is required" }
         val connections = operator.connections(party)
-        record(actor, "delegation.mcpOperator.connections.read", "party", party.toString(), mapOf("count" to connections.size))
+        record(
+            actor,
+            "delegation.mcpOperator.connections.read",
+            "party",
+            party.toString(),
+            mapOf("count" to connections.size),
+        )
         return McpConnectionsResponse(connections)
     }
 
@@ -85,11 +91,20 @@ class McpOperatorResource(private val operator: McpOperatorService, private val 
     @Path("/connections/{connectionId}/revoke")
     @Authorize(action = "delegation.operatorRevoke", resource = "#connectionId")
     @Operation(summary = "Revoke one MCP connection immediately (single actor; only reduces access)")
-    suspend fun revoke(@PathParam("connectionId") connectionId: UUID, request: McpOperatorReasonRequest?): McpRevokeResponse {
+    suspend fun revoke(
+        @PathParam("connectionId") connectionId: UUID,
+        request: McpOperatorReasonRequest?,
+    ): McpRevokeResponse {
         val actor = requireHumanOperator()
         val reason = requireReason(request)
         val revoked = operator.revokeConnection(connectionId, actor, reason)
-        record(actor, "delegation.operatorRevoke", "mcpConnection", connectionId.toString(), mapOf("reasonCode" to reason.name, "grants" to revoked))
+        record(
+            actor,
+            "delegation.operatorRevoke",
+            "mcpConnection",
+            connectionId.toString(),
+            mapOf("reasonCode" to reason.name, "grants" to revoked),
+        )
         return McpRevokeResponse(connectionId, revoked)
     }
 
@@ -97,7 +112,10 @@ class McpOperatorResource(private val operator: McpOperatorService, private val 
     @Path("/clients/{clientId}/suspend")
     @Authorize(action = "delegation.mcpClientSuspend", resource = "#clientId")
     @Operation(summary = "Kill switch: suspend a client now (single-actor break-glass, 24h independent review)")
-    suspend fun suspend(@PathParam("clientId") clientId: String, request: McpOperatorReasonRequest?): McpSuspendResponse {
+    suspend fun suspend(
+        @PathParam("clientId") clientId: String,
+        request: McpOperatorReasonRequest?,
+    ): McpSuspendResponse {
         val actor = requireHumanOperator()
         val reason = requireReason(request)
         val outcome = operator.suspendClient(clientId, actor, reason)
@@ -127,7 +145,8 @@ class McpOperatorResource(private val operator: McpOperatorService, private val 
         @PathParam("clientId") clientId: String,
         request: McpOperatorReasonRequest?,
         @HeaderParam("X-Request-ID") requestId: String?,
-    ): Response = propose(clientId, McpClientActionOperation.UNSUSPEND, request, requestId, "delegation.mcpClientUnsuspend")
+    ): Response =
+        propose(clientId, McpClientActionOperation.UNSUSPEND, request, requestId, "delegation.mcpClientUnsuspend")
 
     @POST
     @Path("/clients/{clientId}/bulk-revoke-requests")
@@ -137,7 +156,8 @@ class McpOperatorResource(private val operator: McpOperatorService, private val 
         @PathParam("clientId") clientId: String,
         request: McpOperatorReasonRequest?,
         @HeaderParam("X-Request-ID") requestId: String?,
-    ): Response = propose(clientId, McpClientActionOperation.BULK_REVOKE, request, requestId, "delegation.mcpClientBulkRevoke")
+    ): Response =
+        propose(clientId, McpClientActionOperation.BULK_REVOKE, request, requestId, "delegation.mcpClientBulkRevoke")
 
     @GET
     @Path("/action-approvals")
@@ -168,7 +188,11 @@ class McpOperatorResource(private val operator: McpOperatorService, private val 
             "delegation.mcpClientAction.decide",
             "mcpClient",
             decided.action.clientId,
-            mapOf("approvalId" to approvalId.toString(), "operation" to decided.action.operation.name, "state" to decided.state.name),
+            mapOf(
+                "approvalId" to approvalId.toString(),
+                "operation" to decided.action.operation.name,
+                "state" to decided.state.name,
+            ),
         )
         return McpClientActionApprovalResponse.from(decided)
     }
@@ -193,7 +217,13 @@ class McpOperatorResource(private val operator: McpOperatorService, private val 
         val actor = requireHumanOperator()
         val outcome = requireNotNull(request?.outcome) { "outcome is required" }
         val closed = operator.closeReview(reviewId, actor, outcome.state)
-        record(actor, "delegation.mcpBreakglassReview.close", "mcpClient", closed.clientId, mapOf("reviewId" to reviewId.toString(), "outcome" to outcome.name))
+        record(
+            actor,
+            "delegation.mcpBreakglassReview.close",
+            "mcpClient",
+            closed.clientId,
+            mapOf("reviewId" to reviewId.toString(), "outcome" to outcome.name),
+        )
         return closed
     }
 
@@ -206,9 +236,19 @@ class McpOperatorResource(private val operator: McpOperatorService, private val 
     ): Response {
         val actor = requireHumanOperator()
         val reason = requireReason(request)
-        val key = requestId?.takeIf { it.isNotBlank() } ?: throw IllegalArgumentException("X-Request-ID header is required")
+        val key =
+            requestId?.takeIf { it.isNotBlank() } ?: throw IllegalArgumentException("X-Request-ID header is required")
         val approval = operator.propose(clientId, operation, reason, actor, key)
-        record(actor, "$auditOperation.propose", "mcpClient", clientId, mapOf("approvalId" to approval.id.toString(), "reasonCode" to reason.name))
+        record(
+            actor,
+            "$auditOperation.propose",
+            "mcpClient",
+            clientId,
+            mapOf(
+                "approvalId" to approval.id.toString(),
+                "reasonCode" to reason.name,
+            ),
+        )
         return Response.status(Response.Status.ACCEPTED).entity(McpClientActionApprovalResponse.from(approval)).build()
     }
 
@@ -223,7 +263,13 @@ class McpOperatorResource(private val operator: McpOperatorService, private val 
         return actor
     }
 
-    private suspend fun record(actor: String, operation: String, resourceType: String, resourceId: String, payload: Map<String, Any?>) {
+    private suspend fun record(
+        actor: String,
+        operation: String,
+        resourceType: String,
+        resourceId: String,
+        payload: Map<String, Any?>,
+    ) {
         audit.publish(
             AuditEvent(
                 actorId = actor,

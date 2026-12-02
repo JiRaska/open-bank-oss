@@ -101,7 +101,9 @@ class McpOperatorControlsIT {
                 s.setObject(7, connection)
                 s.executeUpdate()
             }
-            c.prepareStatement("INSERT INTO delegation_capabilities (grant_id, capability) VALUES (?, 'ACCOUNT_READ_BALANCES')")
+            c.prepareStatement(
+                "INSERT INTO delegation_capabilities (grant_id, capability) VALUES (?, 'ACCOUNT_READ_BALANCES')",
+            )
                 .use { s ->
                     s.setObject(1, grant)
                     s.executeUpdate()
@@ -210,7 +212,9 @@ class McpOperatorControlsIT {
             .then().statusCode(200).body("state", equalTo("EXECUTED"))
 
         assertThat(grantStatus(seeded[1].second)).isEqualTo("REVOKED")
-        assertThat(outbox("McpClientGrantRevoked")).hasSize(2).last().asString().contains("\"reasonCode\":\"client_bulk_revoke\"")
+        assertThat(
+            outbox("McpClientGrantRevoked"),
+        ).hasSize(2).last().asString().contains("\"reasonCode\":\"client_bulk_revoke\"")
     }
 
     @Test

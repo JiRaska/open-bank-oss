@@ -27,9 +27,7 @@ import javax.crypto.spec.SecretKeySpec
  */
 @Startup
 @ApplicationScoped
-class McpJktRefHasher(
-    @ConfigProperty(name = "openbank.delegation.mcp-jkt-ref-key") key: Optional<String>,
-) {
+class McpJktRefHasher(@ConfigProperty(name = "openbank.delegation.mcp-jkt-ref-key") key: Optional<String>) {
     private val keySpec: SecretKeySpec? = key.filter { it.length >= MIN_KEY_LENGTH }
         .map { SecretKeySpec(it.toByteArray(StandardCharsets.UTF_8), ALGORITHM) }
         .orElse(null)

@@ -97,24 +97,35 @@ class McpOperatorService(private val store: McpOperatorStore, private val clock:
             if (checker == approval.proposedBy) throw SelfApprovalNotAllowedException(approval.proposedBy)
             if (approval.state != ProposalState.PROPOSED) {
                 val expected = if (approve) ProposalState.EXECUTED else ProposalState.REJECTED
-                if (approval.state == expected && approval.decidedBy == checker && approval.decisionReason == decisionReason) {
+                if (approval.state == expected && approval.decidedBy == checker &&
+                    approval.decisionReason == decisionReason
+                ) {
                     McpClientActionDecision.Replayed(approval)
                 } else {
-                    throw McpOperatorConflict("approval ${approval.id} is ${approval.state} and cannot be decided again")
+                    throw McpOperatorConflict(
+                        "approval ${approval.id} is ${approval.state} and cannot be decided again",
+                    )
                 }
             } else if (!approve) {
-                McpClientActionDecision.Rejected(approval.withProposal(approval.toProposal().reject(checker, at, decisionReason)))
+                McpClientActionDecision.Rejected(
+                    approval.withProposal(approval.toProposal().reject(checker, at, decisionReason)),
+                )
             } else {
                 val executed = approval.withProposal(
                     approval.toProposal().approve(checker, at, decisionReason).markExecuted(at),
                 )
                 when (approval.action.operation) {
                     McpClientActionOperation.UNSUSPEND -> {
-                        if (suspension?.suspended != true || suspension.revision != approval.expectedSuspensionRevision) {
-                            throw McpOperatorConflict("suspension of ${approval.action.clientId} changed since the proposal")
+                        if (suspension?.suspended != true ||
+                            suspension.revision != approval.expectedSuspensionRevision
+                        ) {
+                            throw McpOperatorConflict(
+                                "suspension of ${approval.action.clientId} changed since the proposal",
+                            )
                         }
                         McpClientActionDecision.ExecuteUnsuspend(executed)
                     }
+
                     McpClientActionOperation.BULK_REVOKE -> McpClientActionDecision.ExecuteBulkRevoke(executed)
                 }
             }
@@ -148,11 +159,16 @@ class McpOperatorService(private val store: McpOperatorStore, private val clock:
     }
 
     private fun requireActor(actor: String) {
-        require(actor.isNotBlank() && actor.length <= McpClientActionApproval.MAX_TEXT) { "operator identity is required" }
+        require(actor.isNotBlank() && actor.length <= McpClientActionApproval.MAX_TEXT) {
+            "operator identity is required"
+        }
     }
 
     private fun requireClientId(clientId: String) {
-        require(clientId.isNotBlank() && clientId.length <= DelegationGrant.CLIENT_ID_MAX_LENGTH && CLIENT_ID.matches(clientId)) {
+        require(
+            clientId.isNotBlank() && clientId.length <= DelegationGrant.CLIENT_ID_MAX_LENGTH &&
+                CLIENT_ID.matches(clientId),
+        ) {
             "invalid client id"
         }
     }

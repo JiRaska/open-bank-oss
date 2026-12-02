@@ -133,7 +133,7 @@ class McpConnectRequestStore(
             .flatMap { receipt ->
                 // ADR-0384 D2: one McpClientGrantActivated per committed grant, in this transaction.
                 if (receipt == null) {
-                    Uni.createFrom().nullItem()
+                    Uni.createFrom().nullItem<ActivationReceipt>()
                 } else {
                     emitActivated(connection, stage.requestRef).replaceWith(receipt)
                 }
@@ -470,6 +470,7 @@ class McpConnectRequestStore(
               AND revoked_at IS NULL AND grant_valid_until > statement_timestamp()
             RETURNING connection_id, activated_at, grant_valid_until
         """
+
         // Newly revoked grants only (RETURNING), so a repeated revoke is a no-op that emits nothing.
         const val REVOKE = """
             WITH revoked AS (

@@ -4,10 +4,6 @@
 
 package com.openbank.delegation.application.usecase
 
-import com.openbank.delegation.domain.event.McpClientGrantReinstated
-import com.openbank.delegation.domain.event.McpClientGrantRevoked
-import com.openbank.delegation.domain.event.McpClientGrantSuspended
-import com.openbank.delegation.domain.event.McpRevocationReason
 import com.openbank.delegation.application.port.`in`.DecideDelegationLifecycleCommand
 import com.openbank.delegation.application.port.`in`.DelegationLifecycleApprovalQuery
 import com.openbank.delegation.application.port.`in`.DelegationLifecycleApprovalUseCase
@@ -20,6 +16,10 @@ import com.openbank.delegation.domain.event.DelegationReinstated
 import com.openbank.delegation.domain.event.DelegationRevoked
 import com.openbank.delegation.domain.event.DelegationSuspended
 import com.openbank.delegation.domain.event.EventMoney
+import com.openbank.delegation.domain.event.McpClientGrantReinstated
+import com.openbank.delegation.domain.event.McpClientGrantRevoked
+import com.openbank.delegation.domain.event.McpClientGrantSuspended
+import com.openbank.delegation.domain.event.McpRevocationReason
 import com.openbank.delegation.domain.model.DelegationGrant
 import com.openbank.delegation.domain.model.DelegationGranteeType
 import com.openbank.delegation.domain.model.DelegationLifecycleAction
@@ -88,6 +88,7 @@ class DelegationLifecycleApprovalService(
         )
         return when (val outcome = approvals.create(candidate)) {
             is LifecycleApprovalCreateOutcome.Created -> outcome.approval
+
             is LifecycleApprovalCreateOutcome.Replayed -> {
                 val existing = outcome.approval
                 requireSameProposal(existing, candidate.action, candidate.proposedBy, candidate.requestKey)
@@ -191,7 +192,9 @@ class DelegationLifecycleApprovalService(
     private fun requireActionCanStart(action: DelegationLifecycleAction, grant: DelegationGrant) {
         val allowed = when (action.operation) {
             DelegationLifecycleOperation.SUSPEND -> grant.status == DelegationStatus.ACTIVE
+
             DelegationLifecycleOperation.REINSTATE -> grant.status == DelegationStatus.SUSPENDED
+
             DelegationLifecycleOperation.REVOKE -> grant.status in setOf(
                 DelegationStatus.OFFERED,
                 DelegationStatus.ACTIVE,
@@ -211,7 +214,9 @@ class DelegationLifecycleApprovalService(
         at: java.time.Instant,
     ): DelegationGrant = when (action.operation) {
         DelegationLifecycleOperation.SUSPEND -> grant.suspend(action.reason, at.atOffset(java.time.ZoneOffset.UTC))
+
         DelegationLifecycleOperation.REINSTATE -> grant.reinstate(at.atOffset(java.time.ZoneOffset.UTC))
+
         DelegationLifecycleOperation.REVOKE -> grant.revoke(
             grant.grantorPartyId,
             action.reason,
@@ -254,6 +259,7 @@ class DelegationLifecycleApprovalService(
             resourceType = grant.resourceType, resourceId = grant.resourceId,
             capabilities = grant.capabilities, reason = action.reason, occurredAt = at,
         )
+
         DelegationLifecycleOperation.REINSTATE -> DelegationReinstated(
             aggregateId = grant.id, lifecycleRevision = grant.lifecycleRevision,
             grantorPartyId = grant.grantorPartyId, granteePartyId = grant.granteePartyId,
@@ -262,6 +268,7 @@ class DelegationLifecycleApprovalService(
             capabilities = grant.capabilities, validFrom = grant.validFrom,
             validTo = grant.validTo, perTransactionLimit = EventMoney.from(grant.perTransactionLimit), occurredAt = at,
         )
+
         DelegationLifecycleOperation.REVOKE -> DelegationRevoked(
             aggregateId = grant.id, lifecycleRevision = grant.lifecycleRevision,
             grantorPartyId = grant.grantorPartyId, granteePartyId = grant.granteePartyId,

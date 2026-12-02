@@ -5,6 +5,7 @@
 package com.openbank.delegation.application.usecase
 
 import com.openbank.delegation.application.port.out.DelegationRepository
+import com.openbank.delegation.application.port.out.McpClientSuspensionQuery
 import com.openbank.delegation.application.port.out.McpIssuerProofReplayStore
 import com.openbank.delegation.application.port.out.OwnershipVerdict
 import com.openbank.delegation.application.port.out.ResourceOwnershipClient
@@ -14,7 +15,6 @@ import com.openbank.delegation.domain.model.DelegationGranteeType
 import com.openbank.delegation.domain.model.DelegationResourceType
 import com.openbank.delegation.domain.model.DelegationStatus
 import com.openbank.libs.security.ReplayClaim
-import com.openbank.delegation.application.port.out.McpClientSuspensionQuery
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.mockk

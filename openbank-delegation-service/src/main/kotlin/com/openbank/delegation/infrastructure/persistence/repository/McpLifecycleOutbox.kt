@@ -34,12 +34,14 @@ class McpLifecycleOutbox(private val objectMapper: ObjectMapper, private val jkt
             Uni.createFrom().item(emptyList())
         } else {
             connection.preparedQuery(FACTS_BY_ID_PG)
-                .execute(Tuple.of(grantIds.toTypedArray()))
+                .execute(Tuple.tuple().addArrayOfUUID(grantIds.toTypedArray()))
                 .map { rows -> rows.map { it.facts() } }
         }
 
     fun factsForRequest(connection: SqlConnection, requestRef: String): Uni<List<McpClientGrantFacts>> =
-        connection.preparedQuery(FACTS_BY_REQUEST_PG).execute(Tuple.of(requestRef)).map { rows -> rows.map { it.facts() } }
+        connection.preparedQuery(FACTS_BY_REQUEST_PG).execute(Tuple.of(requestRef)).map { rows ->
+            rows.map { it.facts() }
+        }
 
     fun persist(connection: SqlConnection, events: List<DomainEvent>, synthetic: Boolean): Uni<Void> {
         if (events.isEmpty()) return Uni.createFrom().voidItem()
@@ -57,15 +59,14 @@ class McpLifecycleOutbox(private val objectMapper: ObjectMapper, private val jkt
     }
 
     @Suppress("UNCHECKED_CAST")
-    fun facts(session: Mutiny.Session, grantIds: List<UUID>): Uni<List<McpClientGrantFacts>> =
-        if (grantIds.isEmpty()) {
-            Uni.createFrom().item(emptyList())
-        } else {
-            session.createNativeQuery<Array<Any?>>(FACTS_BY_ID_HIBERNATE)
-                .setParameter("ids", grantIds.toTypedArray())
-                .resultList
-                .map { rows -> rows.map { factsOf(it) } }
-        }
+    fun facts(session: Mutiny.Session, grantIds: List<UUID>): Uni<List<McpClientGrantFacts>> = if (grantIds.isEmpty()) {
+        Uni.createFrom().item(emptyList())
+    } else {
+        session.createNativeQuery<Array<Any?>>(FACTS_BY_ID_HIBERNATE)
+            .setParameter("ids", grantIds)
+            .resultList
+            .map { rows -> rows.map { factsOf(it) } }
+    }
 
     fun persist(session: Mutiny.Session, events: List<DomainEvent>): Uni<Void> {
         var chain: Uni<Void> = Uni.createFrom().voidItem()
@@ -134,7 +135,7 @@ class McpLifecycleOutbox(private val objectMapper: ObjectMapper, private val jkt
                    (SELECT string_agg(c.capability, ',' ORDER BY c.capability)
                       FROM delegation_capabilities AS c WHERE c.grant_id = g.id)
             FROM delegation_grants AS g
-            WHERE g.id = ANY(:ids) AND g.grantee_type = 'MCP_CLIENT'
+            WHERE g.id IN (:ids) AND g.grantee_type = 'MCP_CLIENT'
             ORDER BY g.id
         """
 

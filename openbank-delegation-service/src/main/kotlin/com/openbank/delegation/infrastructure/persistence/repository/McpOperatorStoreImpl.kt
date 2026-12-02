@@ -24,8 +24,8 @@ import com.openbank.delegation.domain.model.McpClientSuspension
 import com.openbank.delegation.domain.model.McpClientSuspensionState
 import com.openbank.delegation.domain.model.McpOperatorConflict
 import com.openbank.delegation.domain.model.McpOperatorReasonCode
-import com.openbank.libs.governance.ProposalState
 import com.openbank.libs.domain.identifiers.Ids
+import com.openbank.libs.governance.ProposalState
 import io.quarkus.hibernate.reactive.panache.Panache
 import io.smallrye.mutiny.Uni
 import io.smallrye.mutiny.coroutines.awaitSuspending
@@ -86,11 +86,19 @@ class McpOperatorStoreImpl(
                             dueAt = at.plus(BreakGlassReview.DUE_AFTER),
                         )
                         val suspension = McpClientSuspension(
-                            clientId, McpClientSuspensionState.SUSPENDED, revision, actor, reason, at,
+                            clientId,
+                            McpClientSuspensionState.SUSPENDED,
+                            revision,
+                            actor,
+                            reason,
+                            at,
                         )
                         insertReview(session, review)
                             .flatMap {
-                                lifecycle.persist(session, listOf(McpClientSuspended(clientId, revision, reason.name, at)))
+                                lifecycle.persist(
+                                    session,
+                                    listOf(McpClientSuspended(clientId, revision, reason.name, at)),
+                                )
                             }
                             .replaceWith(SuspendOutcome(suspension, review, true))
                     }
@@ -104,7 +112,7 @@ class McpOperatorStoreImpl(
                 session.createNativeQuery<Any>(CONNECTION_EXISTS).setParameter("connection", connectionId).resultList
                     .flatMap { exists ->
                         if (exists.isEmpty()) {
-                            Uni.createFrom().nullItem()
+                            Uni.createFrom().nullItem<Int>()
                         } else {
                             session.createNativeQuery<Array<Any?>>(OPERATOR_REVOKE)
                                 .setParameter("connection", connectionId)
@@ -159,7 +167,9 @@ class McpOperatorStoreImpl(
         Panache.withSession {
             Panache.getSession().flatMap { session ->
                 val filter = if (state == null) "" else " WHERE state = :state"
-                val query = session.createNativeQuery<Array<Any?>>("$SELECT_APPROVAL$filter ORDER BY proposed_at ASC LIMIT :limit")
+                val query = session.createNativeQuery<Array<Any?>>(
+                    "$SELECT_APPROVAL$filter ORDER BY proposed_at ASC LIMIT :limit",
+                )
                     .setParameter("limit", limit)
                 (if (state == null) query else query.setParameter("state", state.name)).resultList
             }
@@ -172,7 +182,7 @@ class McpOperatorStoreImpl(
         Panache.getSession().flatMap { session ->
             approvalBy(session, "id = :id", "id", id, lock = true).flatMap { approval ->
                 if (approval == null) {
-                    Uni.createFrom().nullItem()
+                    Uni.createFrom().nullItem<McpClientActionApproval>()
                 } else {
                     readSuspension(session, approval.action.clientId, lock = true).flatMap { suspension ->
                         persistDecision(session, decide(approval, suspension))
@@ -182,22 +192,27 @@ class McpOperatorStoreImpl(
         }
     }.awaitSuspending()
 
-    private fun persistDecision(session: Mutiny.Session, decision: McpClientActionDecision): Uni<McpClientActionApproval> =
-        when (decision) {
-            is McpClientActionDecision.Replayed -> Uni.createFrom().item(decision.approval)
-            is McpClientActionDecision.Rejected -> writeDecision(session, decision.approval)
-            is McpClientActionDecision.ExecuteUnsuspend -> unsuspend(session, decision.approval)
+    private fun persistDecision(
+        session: Mutiny.Session,
+        decision: McpClientActionDecision,
+    ): Uni<McpClientActionApproval> = when (decision) {
+        is McpClientActionDecision.Replayed -> Uni.createFrom().item(decision.approval)
+
+        is McpClientActionDecision.Rejected -> writeDecision(session, decision.approval)
+
+        is McpClientActionDecision.ExecuteUnsuspend -> unsuspend(session, decision.approval)
+            .flatMap { writeDecision(session, decision.approval) }
+
+        is McpClientActionDecision.ExecuteBulkRevoke -> {
+            val client = decision.approval.action.clientId
+            session.createNativeQuery<Array<Any?>>(BULK_REVOKE)
+                .setParameter("client", client)
+                .setParameter("reason", McpRevocationReason.CLIENT_BULK_REVOKE.wire)
+                .resultList
+                .flatMap { rows -> closeRevoked(session, rows, McpRevocationReason.CLIENT_BULK_REVOKE) }
                 .flatMap { writeDecision(session, decision.approval) }
-            is McpClientActionDecision.ExecuteBulkRevoke -> {
-                val client = decision.approval.action.clientId
-                session.createNativeQuery<Array<Any?>>(BULK_REVOKE)
-                    .setParameter("client", client)
-                    .setParameter("reason", McpRevocationReason.CLIENT_BULK_REVOKE.wire)
-                    .resultList
-                    .flatMap { rows -> closeRevoked(session, rows, McpRevocationReason.CLIENT_BULK_REVOKE) }
-                    .flatMap { writeDecision(session, decision.approval) }
-            }
         }
+    }
 
     private fun unsuspend(session: Mutiny.Session, approval: McpClientActionApproval): Uni<Void> {
         val at = requireNotNull(approval.executedAt) { "an executed approval carries its execution time" }
@@ -210,32 +225,38 @@ class McpOperatorStoreImpl(
             .resultList
             .flatMap { rows ->
                 val revision = rows.firstOrNull()?.let { (it as Number).toLong() }
-                    ?: return@flatMap Uni.createFrom().failure(
+                    ?: return@flatMap Uni.createFrom().failure<Void>(
                         McpOperatorConflict("suspension of ${approval.action.clientId} changed since the proposal"),
                     )
                 lifecycle.persist(
                     session,
-                    listOf(McpClientUnsuspended(approval.action.clientId, revision, approval.action.reasonCode.name, at)),
+                    listOf(
+                        McpClientUnsuspended(approval.action.clientId, revision, approval.action.reasonCode.name, at),
+                    ),
                 )
             }
     }
 
-    private fun writeDecision(session: Mutiny.Session, approval: McpClientActionApproval): Uni<McpClientActionApproval> =
-        session.createNativeQuery<Any>(UPDATE_DECISION)
-            .setParameter("id", approval.id)
-            .setParameter("state", approval.state.name)
-            .setParameter("decidedBy", approval.decidedBy)
-            .setParameter("decidedAt", approval.decidedAt)
-            .setParameter("decisionReason", approval.decisionReason)
-            .setParameter("executedAt", approval.executedAt)
-            .executeUpdate()
-            .replaceWith(approval)
+    private fun writeDecision(
+        session: Mutiny.Session,
+        approval: McpClientActionApproval,
+    ): Uni<McpClientActionApproval> = session.createNativeQuery<Any>(UPDATE_DECISION)
+        .setParameter("id", approval.id)
+        .setParameter("state", approval.state.name)
+        .setParameter("decidedBy", approval.decidedBy)
+        .setParameter("decidedAt", approval.decidedAt)
+        .setParameter("decisionReason", approval.decisionReason)
+        .setParameter("executedAt", approval.executedAt)
+        .executeUpdate()
+        .replaceWith(approval)
 
     override suspend fun listReviews(state: BreakGlassReviewState?, limit: Int): List<BreakGlassReview> =
         Panache.withSession {
             Panache.getSession().flatMap { session ->
                 val filter = if (state == null) "" else " WHERE state = :state"
-                val query = session.createNativeQuery<Array<Any?>>("$SELECT_REVIEW$filter ORDER BY due_at ASC LIMIT :limit")
+                val query = session.createNativeQuery<Array<Any?>>(
+                    "$SELECT_REVIEW$filter ORDER BY due_at ASC LIMIT :limit",
+                )
                     .setParameter("limit", limit)
                 (if (state == null) query else query.setParameter("state", state.name)).resultList
             }
@@ -249,7 +270,7 @@ class McpOperatorStoreImpl(
                     .resultList
                     .flatMap { rows ->
                         val current = rows.firstOrNull()?.let { reviewOf(it) }
-                            ?: return@flatMap Uni.createFrom().nullItem()
+                            ?: return@flatMap Uni.createFrom().nullItem<BreakGlassReview>()
                         val closed = close(current)
                         session.createNativeQuery<Any>(CLOSE_REVIEW)
                             .setParameter("id", id)
@@ -305,22 +326,25 @@ class McpOperatorStoreImpl(
         }
     }
 
-    private fun readSuspension(session: Mutiny.Session, clientId: String, lock: Boolean = false): Uni<McpClientSuspension?> =
-        session.createNativeQuery<Array<Any?>>(
-            "SELECT client_id, state, revision, changed_by, reason_code, ${ts("changed_at")} " +
-                "FROM mcp_client_suspensions WHERE client_id = :client" + if (lock) " FOR UPDATE" else "",
-        ).setParameter("client", clientId).resultList.map { rows ->
-            rows.firstOrNull()?.let {
-                McpClientSuspension(
-                    clientId = it[0] as String,
-                    state = McpClientSuspensionState.valueOf(it[1] as String),
-                    revision = (it[2] as Number).toLong(),
-                    changedBy = it[3] as String,
-                    reasonCode = McpOperatorReasonCode.valueOf(it[4] as String),
-                    changedAt = Instant.parse(it[5] as String),
-                )
-            }
+    private fun readSuspension(
+        session: Mutiny.Session,
+        clientId: String,
+        lock: Boolean = false,
+    ): Uni<McpClientSuspension?> = session.createNativeQuery<Array<Any?>>(
+        "SELECT client_id, state, revision, changed_by, reason_code, ${ts("changed_at")} " +
+            "FROM mcp_client_suspensions WHERE client_id = :client" + if (lock) " FOR UPDATE" else "",
+    ).setParameter("client", clientId).resultList.map { rows ->
+        rows.firstOrNull()?.let {
+            McpClientSuspension(
+                clientId = it[0] as String,
+                state = McpClientSuspensionState.valueOf(it[1] as String),
+                revision = (it[2] as Number).toLong(),
+                changedBy = it[3] as String,
+                reasonCode = McpOperatorReasonCode.valueOf(it[4] as String),
+                changedAt = Instant.parse(it[5] as String),
+            )
         }
+    }
 
     private fun insertReview(session: Mutiny.Session, review: BreakGlassReview): Uni<Int> =
         session.createNativeQuery<Any>(INSERT_REVIEW)
@@ -465,7 +489,8 @@ class McpOperatorStoreImpl(
             INSERT INTO mcp_client_action_approvals
                 (id, client_id, operation, reason_code, request_key, proposed_by, proposed_at,
                  expected_suspension_revision, state)
-            VALUES (:id, :client, :operation, :reason, :requestKey, :proposedBy, :proposedAt, :expectedRevision, 'PROPOSED')
+            VALUES (:id, :client, :operation, :reason, :requestKey, :proposedBy, :proposedAt,
+                    :expectedRevision, 'PROPOSED')
             ON CONFLICT (request_key) DO NOTHING
         """
         val SELECT_APPROVAL = "SELECT id, client_id, operation, reason_code, request_key, proposed_by, " +
