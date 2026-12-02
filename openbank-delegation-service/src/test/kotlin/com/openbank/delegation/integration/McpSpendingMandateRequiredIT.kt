@@ -80,7 +80,7 @@ class McpSpendingMandateRequiredIT {
                 "amount" to "10.00", "currency" to "CZK",
             ),
         ).post("/api/v1/payment-proposals").then()
-            .statusCode(422).body("reason", equalTo("MANDATE_REQUIRED"))
+            .statusCode(422).body("violations[0].code", equalTo("MANDATE_REQUIRED"))
     }
 
     private fun seedGrant(): UUID {

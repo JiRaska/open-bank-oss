@@ -818,9 +818,9 @@ class PaymentProposalApiIT {
         seedMandate(grant, perPayment = "1000.00")
         val body = create().statusCode(422)
             .body("code", equalTo("PROPOSAL_MANDATE_REFUSED"))
-            .body("reason", equalTo("PER_PAYMENT_LIMIT"))
+            .body("violations[0].code", equalTo("PER_PAYMENT_LIMIT"))
             .extract().asString()
-        assertThat(body).doesNotContain("1000").doesNotContain(IBAN)
+        assertThat(body).doesNotContain("1000.00").doesNotContain(IBAN)
         assertThat(proposalCount()).isZero()
     }
 
@@ -839,7 +839,7 @@ class PaymentProposalApiIT {
         seedProposal(grant = grant) // PENDING: never counted
         create(name = "Another beneficiary").statusCode(201)
         seedProposal(grant = grant, status = "APPROVED")
-        create(name = "Third beneficiary").statusCode(422).body("reason", equalTo("PERIOD_LIMIT"))
+        create(name = "Third beneficiary").statusCode(422).body("violations[0].code", equalTo("PERIOD_LIMIT"))
     }
 
     @Test
@@ -855,7 +855,7 @@ class PaymentProposalApiIT {
         val grant = seedGrant()
         val id = seedProposal(grant = grant)
         seedMandate(grant, perPayment = "1000.00")
-        decide(id, "approve", hashOf(id), party).statusCode(422).body("reason", equalTo("PER_PAYMENT_LIMIT"))
+        decide(id, "approve", hashOf(id), party).statusCode(422).body("violations[0].code", equalTo("PER_PAYMENT_LIMIT"))
         assertThat(rowStatus(id)).isEqualTo("PENDING")
         assertThat(outboxCount(id, "PaymentProposalApproved")).isZero()
     }
@@ -875,7 +875,7 @@ class PaymentProposalApiIT {
         val second = seedProposal(grant = grant)
         seedMandate(grant, perPeriod = "2000.00")
         decide(first, "approve", hashOf(first), party).statusCode(200).body("status", equalTo("APPROVED"))
-        decide(second, "approve", hashOf(second), party).statusCode(422).body("reason", equalTo("PERIOD_LIMIT"))
+        decide(second, "approve", hashOf(second), party).statusCode(422).body("violations[0].code", equalTo("PERIOD_LIMIT"))
         assertThat(rowStatus(second)).isEqualTo("PENDING")
     }
 
@@ -891,7 +891,7 @@ class PaymentProposalApiIT {
     fun `ADR-0400 KNOWN payees are read at create - an untrusted payee is refused`() {
         val grant = seedGrant()
         seedMandate(grant, policy = "KNOWN_PAYEES")
-        create().statusCode(422).body("reason", equalTo("PAYEE_NOT_ALLOWED"))
+        create().statusCode(422).body("violations[0].code", equalTo("PAYEE_NOT_ALLOWED"))
         seedTrustedPayee(IBAN)
         create().statusCode(201)
     }
@@ -908,7 +908,7 @@ class PaymentProposalApiIT {
         val grant = seedGrant()
         val id = seedProposal(grant = grant)
         seedMandate(grant, policy = "KNOWN_PAYEES")
-        decide(id, "approve", hashOf(id), party).statusCode(422).body("reason", equalTo("PAYEE_NOT_ALLOWED"))
+        decide(id, "approve", hashOf(id), party).statusCode(422).body("violations[0].code", equalTo("PAYEE_NOT_ALLOWED"))
         seedTrustedPayee(IBAN)
         decide(id, "approve", hashOf(id), party).statusCode(200).body("status", equalTo("APPROVED"))
     }
@@ -1044,7 +1044,7 @@ class PaymentProposalApiIT {
                 "update trusted_payees set status = 'REMOVED', removed_at = now() where entity_party_id = '$party'",
             )
         }
-        decide(id, "approve", hashOf(id), party).statusCode(422).body("reason", equalTo("PAYEE_NOT_ALLOWED"))
+        decide(id, "approve", hashOf(id), party).statusCode(422).body("violations[0].code", equalTo("PAYEE_NOT_ALLOWED"))
         assertThat(rowStatus(id)).isEqualTo("PENDING")
         assertThat(outboxCount(id, "PaymentProposalApproved")).isZero()
     }

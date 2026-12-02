@@ -23,9 +23,6 @@ kotlin.sourceSets.named("consumerPactTest") {
 }
 
 dependencies {
-    // ADR-0400 D4: property test over random mandate pairs (the SCA-free edit rule). jqwik runs on
-    // the JUnit Platform; the Quarkus platform BOM already manages the JUnit version here.
-    testImplementation("net.jqwik:jqwik:1.9.2")
     implementation(libs.quarkus.rest.client.reactive)
     implementation(libs.quarkus.rest.client.reactive.jackson)
     implementation(libs.quarkus.hibernate.reactive.panache)

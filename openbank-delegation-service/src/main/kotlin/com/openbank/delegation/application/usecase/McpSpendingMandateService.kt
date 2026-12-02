@@ -15,7 +15,9 @@ import com.openbank.delegation.domain.model.DelegationGranteeType
 import com.openbank.delegation.domain.model.MANDATE_SCA_REFERENCE_PREFIX
 import com.openbank.delegation.domain.model.MandatePayeePolicy
 import com.openbank.delegation.domain.model.MandateWideningRequiresScaException
+import com.openbank.delegation.domain.model.McpMandateErrorCode
 import com.openbank.delegation.domain.model.McpSpendingMandate
+import com.openbank.libs.domain.error.NotFound
 import com.openbank.delegation.domain.model.canonicalSha256
 import com.openbank.libs.domain.identifiers.Ids
 import jakarta.enterprise.context.ApplicationScoped
@@ -37,7 +39,10 @@ data class McpSpendingMandateSpec(
 )
 
 /** No ACTIVE propose-capable MCP grant of this party has this id (indistinguishable from absent). */
-class McpMandateGrantNotFoundException : RuntimeException("MCP grant not found")
+class McpMandateGrantNotFoundException : NotFound(
+    clientMessage = "MCP grant not found",
+    errorCode = McpMandateErrorCode.MCP_MANDATE_GRANT_NOT_FOUND,
+)
 
 /**
  * ADR-0400 D4 — customer CRUD of a grant's spending mandate. A provable narrowing of an EXISTING

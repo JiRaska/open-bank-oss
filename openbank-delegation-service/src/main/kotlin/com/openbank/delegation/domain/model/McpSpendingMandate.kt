@@ -5,6 +5,12 @@
 package com.openbank.delegation.domain.model
 
 import com.openbank.libs.domain.account.Iban
+import com.openbank.libs.domain.error.AccessDenied
+import com.openbank.libs.domain.error.ErrorCategory
+import com.openbank.libs.domain.error.ErrorCode
+import com.openbank.libs.domain.error.RuleViolation
+import com.openbank.libs.domain.error.Unavailable
+import com.openbank.libs.domain.error.Violation
 import java.math.BigDecimal
 import java.time.Duration
 import java.time.OffsetDateTime
@@ -34,19 +40,48 @@ enum class MandateRefusal {
     MANDATE_REQUIRED,
 }
 
-class MandateRefusedException(val refusal: MandateRefusal) :
-    RuntimeException("proposal refused by the customer's spending mandate: $refusal")
+/**
+ * ADR-0400 error codes, rendered by libs-runtime's single DomainExceptionMapper (ADR-0326): no
+ * service-local mapper. The mandate refusal reason travels as the code of a single violation on
+ * field `mandate`, from the closed [MandateRefusal] vocabulary.
+ */
+enum class McpMandateErrorCode(override val category: ErrorCategory, override val title: String) : ErrorCode {
+    PROPOSAL_MANDATE_REFUSED(ErrorCategory.RULE_VIOLATION, "Refused by the customer's spending mandate"),
+    MANDATE_CHECK_UNAVAILABLE(ErrorCategory.UNAVAILABLE, "Spending mandate check unavailable"),
+    MANDATE_WIDENING_REQUIRES_SCA(ErrorCategory.FORBIDDEN, "This mandate change requires strong customer authentication"),
+    MANDATE_CHANGED(ErrorCategory.CONFLICT, "The spending mandate changed concurrently"),
+    MCP_MANDATE_GRANT_NOT_FOUND(ErrorCategory.NOT_FOUND, "MCP grant not found"),
+    ;
+
+    override val code: String get() = name
+}
+
+/** ADR-0400 D3 — 422 with a closed reason code and no limit, headroom, total or payee. */
+class MandateRefusedException(val refusal: MandateRefusal) : RuleViolation(
+    clientMessage = "The customer's spending mandate does not allow this payment",
+    errorCode = McpMandateErrorCode.PROPOSAL_MANDATE_REFUSED,
+    violations = listOf(Violation(MANDATE_FIELD, "refused by the spending mandate", refusal.name)),
+)
+
+const val MANDATE_FIELD = "mandate"
 
 /**
  * ADR-0400 D2: a fact the mandate decision needs (today: the party's trusted payees) could not be
  * read. Nothing is admitted or written; the caller gets a stable, retryable error — never a refusal
  * reason that would read as a decision, and never an admission.
  */
-class MandateCheckUnavailableException(cause: Throwable) :
-    RuntimeException("spending mandate could not be evaluated", cause)
+class MandateCheckUnavailableException(cause: Throwable) : Unavailable(
+    clientMessage = "The spending mandate could not be checked; nothing was created or approved",
+    errorCode = McpMandateErrorCode.MANDATE_CHECK_UNAVAILABLE,
+    internalDetail = "spending mandate could not be evaluated",
+    cause = cause,
+)
 
 /** A widening was submitted without a consumed SCA challenge bound to it (ADR-0400 D4). */
-class MandateWideningRequiresScaException : RuntimeException("widening a spending mandate requires SCA")
+class MandateWideningRequiresScaException : AccessDenied(
+    clientMessage = "This change to the spending mandate requires strong customer authentication",
+    errorCode = McpMandateErrorCode.MANDATE_WIDENING_REQUIRES_SCA,
+)
 
 /**
  * ADR-0400 D1 — the customer's spending room for ONE propose-capable MCP_CLIENT grant (one account,

@@ -209,6 +209,7 @@ The proposal store evaluates the FULL mandate (payee policy included; KNOWN paye
 period definition: APPROVED and EXECUTED proposals of the grant decided in the rolling period ending
 now. The binding check runs at approval under a `FOR UPDATE` lock on the grant; create runs the same
 rule as an advisory precheck. The mandate expiry is capped by the grant's `valid_to` (a trigger clamps
-it when the grant shortens). A refusal answers `422 PROPOSAL_MANDATE_REFUSED` with a closed `reason`
-code and no numbers. Creating the first mandate needs SCA, as does every change that is not a provable
+it when the grant shortens). A refusal answers `422 PROPOSAL_MANDATE_REFUSED` (fleet problem body, ADR-0326) whose single
+violation on field `mandate` carries the closed reason as its `code`, and no numbers. An unreadable
+trusted-payee set answers `503 MANDATE_CHECK_UNAVAILABLE` and writes nothing. Creating the first mandate needs SCA, as does every change that is not a provable
 narrowing. `openbank.delegation.mcp-mandate.required` (default `false`) refuses grants without a mandate.

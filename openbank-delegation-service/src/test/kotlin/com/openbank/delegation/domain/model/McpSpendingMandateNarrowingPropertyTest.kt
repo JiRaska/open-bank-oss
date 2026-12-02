@@ -4,22 +4,22 @@
 
 package com.openbank.delegation.domain.model
 
-import net.jqwik.api.Arbitraries
-import net.jqwik.api.Arbitrary
-import net.jqwik.api.Combinators
-import net.jqwik.api.ForAll
-import net.jqwik.api.Property
-import net.jqwik.api.Provide
 import org.assertj.core.api.Assertions.assertThat
+import org.junit.jupiter.api.Test
 import java.math.BigDecimal
 import java.time.Duration
 import java.time.OffsetDateTime
 import java.time.ZoneOffset
 import java.util.UUID
+import kotlin.random.Random
 
 /**
  * ADR-0400 D4, property form: whenever the rule lets an edit through without SCA, the new mandate
  * is pointwise no looser than the old one, judged by an oracle written independently of the rule.
+ *
+ * Generated with a seeded [Random] over a small closed domain, not a property-testing library:
+ * the domain is tiny, a fixed seed makes every failure reproducible, and no new dependency enters
+ * a money-path service (supply-chain review, Gradle verification metadata).
  */
 class McpSpendingMandateNarrowingPropertyTest {
 
@@ -34,38 +34,44 @@ class McpSpendingMandateNarrowingPropertyTest {
         MandatePayeePolicy.LISTED_PAYEES -> m.listedPayeeIbans
     }
 
-    @Property(tries = 3000)
-    fun `an SCA-free edit never enlarges the payee set nor loosens any limit`(
-        @ForAll("mandates") old: McpSpendingMandate,
-        @ForAll("mandates") candidate: McpSpendingMandate,
-        @ForAll("trustedSets") trusted: Set<String>,
-    ) {
-        val next = candidate.copy(grantId = old.grantId)
-        if (!old.requiresScaToBecome(next, trusted)) {
-            assertThat(allowed(old, trusted)).`as`("old=%s next=%s trusted=%s", old, next, trusted)
-                .containsAll(allowed(next, trusted))
-            assertThat(limitsNoLooser(old, next)).`as`("old=%s next=%s", old, next).isTrue()
+    private fun forAllPairs(tries: Int, check: (McpSpendingMandate, McpSpendingMandate, Set<String>) -> Unit) {
+        val random = Random(SEED)
+        repeat(tries) {
+            val old = mandate(random)
+            val next = mandate(random).copy(grantId = old.grantId)
+            check(old, next, UNIVERSE.filter { random.nextBoolean() }.toSet())
         }
     }
 
-    @Property(tries = 1000)
-    fun `a failed trusted-payee lookup never saves an SCA`(
-        @ForAll("mandates") old: McpSpendingMandate,
-        @ForAll("mandates") candidate: McpSpendingMandate,
-        @ForAll("trustedSets") trusted: Set<String>,
-    ) {
-        val next = candidate.copy(grantId = old.grantId)
-        if (old.requiresScaToBecome(next, trusted)) {
-            assertThat(old.requiresScaToBecome(next, null)).isTrue()
+    @Test
+    fun `an SCA-free edit never enlarges the payee set nor loosens any limit`() {
+        var scaFree = 0
+        forAllPairs(TRIES) { old, next, trusted ->
+            if (!old.requiresScaToBecome(next, trusted)) {
+                scaFree++
+                assertThat(allowed(old, trusted)).`as`("old=%s next=%s trusted=%s", old, next, trusted)
+                    .containsAll(allowed(next, trusted))
+                assertThat(limitsNoLooser(old, next)).`as`("old=%s next=%s", old, next).isTrue()
+            }
+        }
+        // The property is vacuous if the generator never produces an SCA-free edit.
+        assertThat(scaFree).isGreaterThan(MIN_SCA_FREE)
+    }
+
+    @Test
+    fun `a failed trusted-payee lookup never saves an SCA`() {
+        forAllPairs(TRIES) { old, next, trusted ->
+            if (old.requiresScaToBecome(next, trusted)) {
+                assertThat(old.requiresScaToBecome(next, null)).`as`("old=%s next=%s", old, next).isTrue()
+            }
         }
     }
 
-    @Property(tries = 500)
-    fun `an identical mandate never needs SCA`(
-        @ForAll("mandates") m: McpSpendingMandate,
-        @ForAll("trustedSets") trusted: Set<String>,
-    ) {
-        assertThat(m.requiresScaToBecome(m.copy(revision = m.revision + 1), trusted)).isFalse()
+    @Test
+    fun `an identical mandate never needs SCA`() {
+        forAllPairs(TRIES) { old, _, trusted ->
+            assertThat(old.requiresScaToBecome(old.copy(revision = old.revision + 1), trusted)).isFalse()
+        }
     }
 
     /** +inf for null, the same window, the same currency. */
@@ -79,36 +85,34 @@ class McpSpendingMandateNarrowingPropertyTest {
             leTime(next.expiresAt, old.expiresAt)
     }
 
-    @Provide
-    fun trustedSets(): Arbitrary<Set<String>> = Arbitraries.subsetOf(UNIVERSE)
+    private fun <T> Random.pick(values: List<T>): T = values[nextInt(values.size)]
 
-    @Provide
-    fun mandates(): Arbitrary<McpSpendingMandate> {
-        val amount: Arbitrary<BigDecimal?> = Arbitraries.of("1.00", "100.00", "1000.00", "5000.00")
-            .map { BigDecimal(it) }.injectNull(0.3)
-        val period: Arbitrary<Duration?> = Arbitraries.of(1L, 7L, 14L, 31L).map { Duration.ofDays(it) }
-        val expiry: Arbitrary<OffsetDateTime?> = Arbitraries.of(1L, 7L, 30L).map { BASE.plusDays(it) }.injectNull(0.3)
-        val payees = Arbitraries.subsetOf(UNIVERSE)
-        val policy = Arbitraries.of(MandatePayeePolicy::class.java)
-        val currency = Arbitraries.of("CZK", "EUR")
-        return Combinators.combine(amount, amount, period, expiry, payees, policy, currency)
-            .`as` { perPayment, perPeriod, p, exp, listed, pol, cur ->
-                val listedSet = if (pol == MandatePayeePolicy.LISTED_PAYEES) listed.ifEmpty { setOf(UNIVERSE.first()) } else emptySet()
-                McpSpendingMandate(
-                    id = UUID.randomUUID(),
-                    grantId = GRANT,
-                    currency = cur,
-                    maxPerPayment = perPayment,
-                    maxPerPeriod = perPeriod,
-                    period = if (perPeriod == null) null else p,
-                    payeePolicy = pol,
-                    listedPayeeIbans = listedSet,
-                    expiresAt = exp,
-                )
-            }
+    private fun mandate(r: Random): McpSpendingMandate {
+        val policy = r.pick(MandatePayeePolicy.entries)
+        val perPeriod = r.pick(AMOUNTS)
+        val listed = if (policy == MandatePayeePolicy.LISTED_PAYEES) {
+            UNIVERSE.filter { r.nextBoolean() }.toSet().ifEmpty { setOf(UNIVERSE.first()) }
+        } else {
+            emptySet()
+        }
+        return McpSpendingMandate(
+            id = UUID.randomUUID(),
+            grantId = GRANT,
+            currency = r.pick(listOf("CZK", "EUR")),
+            maxPerPayment = r.pick(AMOUNTS),
+            maxPerPeriod = perPeriod,
+            period = if (perPeriod == null) null else Duration.ofDays(r.pick(listOf(1L, 7L, 14L, 31L))),
+            payeePolicy = policy,
+            listedPayeeIbans = listed,
+            expiresAt = r.pick(listOf(null, 1L, 7L, 30L))?.let { BASE.plusDays(it) },
+        )
     }
 
     private companion object {
+        const val SEED = 400L
+        const val TRIES = 20_000
+        const val MIN_SCA_FREE = 50
+        val AMOUNTS: List<BigDecimal?> = listOf(null, "1.00", "100.00", "1000.00", "5000.00").map { it?.let(::BigDecimal) }
         val BASE: OffsetDateTime = OffsetDateTime.of(2026, 12, 2, 0, 0, 0, 0, ZoneOffset.UTC)
         val GRANT: UUID = UUID.fromString("00000000-0000-4000-8000-000000000001")
         val UNIVERSE: Set<String> = setOf(

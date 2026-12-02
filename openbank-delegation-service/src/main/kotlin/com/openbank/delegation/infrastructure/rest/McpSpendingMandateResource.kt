@@ -4,12 +4,9 @@
 
 package com.openbank.delegation.infrastructure.rest
 
-import com.openbank.delegation.application.port.out.McpSpendingMandateConflictException
-import com.openbank.delegation.application.usecase.McpMandateGrantNotFoundException
 import com.openbank.delegation.application.usecase.McpSpendingMandateService
 import com.openbank.delegation.application.usecase.McpSpendingMandateSpec
 import com.openbank.delegation.domain.model.MandatePayeePolicy
-import com.openbank.delegation.domain.model.MandateWideningRequiresScaException
 import com.openbank.delegation.domain.model.McpSpendingMandate
 import com.openbank.delegation.domain.model.canonicalSha256
 import com.openbank.libs.authz.Authorize
@@ -25,8 +22,6 @@ import jakarta.ws.rs.PathParam
 import jakarta.ws.rs.Produces
 import jakarta.ws.rs.core.MediaType
 import jakarta.ws.rs.core.Response
-import jakarta.ws.rs.ext.ExceptionMapper
-import jakarta.ws.rs.ext.Provider
 import java.math.BigDecimal
 import java.time.Duration
 import java.time.OffsetDateTime
@@ -122,25 +117,3 @@ class McpSpendingMandateResource(
         const val SCA_CHALLENGE_HEADER = "X-SCA-Challenge-Id"
     }
 }
-
-@Provider
-class McpMandateGrantNotFoundMapper : ExceptionMapper<McpMandateGrantNotFoundException> {
-    override fun toResponse(exception: McpMandateGrantNotFoundException): Response = mandateError(404, "GRANT_NOT_FOUND")
-}
-
-@Provider
-class MandateWideningRequiresScaMapper : ExceptionMapper<MandateWideningRequiresScaException> {
-    override fun toResponse(exception: MandateWideningRequiresScaException): Response =
-        mandateError(403, "MANDATE_WIDENING_REQUIRES_SCA")
-}
-
-@Provider
-class McpSpendingMandateConflictMapper : ExceptionMapper<McpSpendingMandateConflictException> {
-    override fun toResponse(exception: McpSpendingMandateConflictException): Response =
-        mandateError(409, "MANDATE_CHANGED")
-}
-
-private fun mandateError(status: Int, code: String): Response = Response.status(status)
-    .type(MediaType.APPLICATION_JSON)
-    .entity(mapOf("status" to status, "code" to code))
-    .build()
