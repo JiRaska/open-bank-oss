@@ -45,6 +45,9 @@ class HistogramMeterFilters {
             "openbank.payment.processing.duration",
         )
 
+        // SpreadOperator: configure() runs once per meter id (then cached by the registry), and the
+        // copied array holds at most a handful of boundaries, so the copy costs nothing.
+        @Suppress("SpreadOperator")
         override fun configure(id: Meter.Id, config: DistributionStatisticConfig): DistributionStatisticConfig =
             if (id.name in histogramMeters) {
                 DistributionStatisticConfig.builder()
