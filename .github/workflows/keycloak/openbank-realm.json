@@ -56,7 +56,12 @@
       { "name": "ROLE_OPERATOR" },
       { "name": "ROLE_COMPLIANCE" },
       { "name": "ROLE_ADMIN" },
-      { "name": "ROLE_MERGE_RECORDER" }
+      { "name": "ROLE_MERGE_RECORDER" },
+      { "name": "ROLE_LEGAL_INTAKE", "description": "Legal cases staff role (#16324); distinct from the pension PENSION_LEGAL_APPROVER." },
+      { "name": "ROLE_LEGAL_OFFICER", "description": "Legal cases staff role (#16324); distinct from the pension PENSION_LEGAL_APPROVER." },
+      { "name": "ROLE_LEGAL_APPROVER", "description": "Legal cases staff role (#16324); distinct from the pension PENSION_LEGAL_APPROVER." },
+      { "name": "ROLE_LEGAL_COUNSEL", "description": "Legal cases staff role (#16324); distinct from the pension PENSION_LEGAL_APPROVER." },
+      { "name": "ROLE_LEGAL_SUPERVISOR", "description": "Legal cases staff role (#16324); distinct from the pension PENSION_LEGAL_APPROVER." }
     ]
   }
 }

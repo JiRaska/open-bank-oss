@@ -58,6 +58,7 @@ export const ROLES = {
   // an approver is the checker for an officer's proposal (maker≠checker is enforced by the
   // backend, never by this matrix), counsel handles contested and restricted matters, the
   // supervisor oversees the queue. None of these roles unlocks anything outside the legal area.
+  // Not to be confused with PENSION_LEGAL_APPROVER (pension catalog sign-off, unrelated).
   LEGAL_INTAKE:     "ROLE_LEGAL_INTAKE",
   LEGAL_OFFICER:    "ROLE_LEGAL_OFFICER",
   LEGAL_APPROVER:   "ROLE_LEGAL_APPROVER",
@@ -263,6 +264,8 @@ export const PERMISSIONS = {
   "legal:intake":           [ROLES.LEGAL_INTAKE, ROLES.LEGAL_SUPERVISOR],
   "legal:act":              [ROLES.LEGAL_OFFICER, ROLES.LEGAL_COUNSEL],
   "legal:approve":          [ROLES.LEGAL_APPROVER],
+  // ADR-0397: a restriction's source/reason (AML defaults to tipping-off class) may render only
+  // to holders of this permission; everyone else sees the effect alone.
   "legal:restricted":       [ROLES.LEGAL_COUNSEL, ROLES.LEGAL_SUPERVISOR],
   "legal:admin-packs-view": [ROLES.ADMIN, ROLES.LEGAL_SUPERVISOR, ROLES.LEGAL_COUNSEL],
   "sanctions:view":       [ROLES.ADMIN, ROLES.OPERATOR, ROLES.VIEWER],
