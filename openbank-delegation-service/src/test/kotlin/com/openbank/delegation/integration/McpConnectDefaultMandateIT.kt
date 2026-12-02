@@ -98,6 +98,14 @@ class McpConnectDefaultMandateIT {
         assertThat(events.single().getString("mandate")).isEqualTo(mandate.getUUID("id").toString())
         assertThat(events.single().getBoolean("sca")).isTrue()
 
+        assertReplayCreatesNothing(stage, family, connection)
+    }
+
+    private suspend fun assertReplayCreatesNothing(
+        stage: McpConnectRequestStore.StageBinding,
+        family: String,
+        connection: UUID,
+    ) {
         // A replayed activation activates nothing, so it creates no second mandate or event.
         requests.activate(stage, family, null)
         assertThat(
