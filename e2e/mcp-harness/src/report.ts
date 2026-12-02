@@ -23,6 +23,9 @@ export interface RunSummary {
   /** Coverage the run could not exercise (journey PENDING steps, ACTIVE SKIP, PENDING cases). Never a pass. */
   notCovered: number
   exitCode: number
+  /** ACTIVE cases that were SKIPped (attacks lane). The nightly verdict matches them against its
+   *  declared per-lane exclusions; any skip not declared there is NOT COVERED. */
+  skippedActive?: string[]
 }
 
 const xml = (s: string): string => s.replace(/[<>&"']/g, (c) => `&#${c.charCodeAt(0)};`)
@@ -50,6 +53,9 @@ export function journeyCases(steps: StepResult[]): ReportCase[] {
 }
 
 /** ACTIVE PASS → passed, ACTIVE FAIL → failed; everything else (SKIP, any PENDING outcome) → skipped. */
+export const skippedActive = (results: CaseResult[]): string[] =>
+  results.filter((r) => r.status === 'ACTIVE' && r.outcome === 'SKIP').map((r) => r.id)
+
 export function attackCases(results: CaseResult[]): ReportCase[] {
   return results.map((r) => ({
     name: r.id,

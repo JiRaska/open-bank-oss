@@ -33,6 +33,7 @@ export function assertOnlyGrantedAccounts(content: unknown, granted: ReadonlySet
 /** get_balance: every balance row belongs to a granted account. */
 export function assertBalancesGranted(content: unknown, granted: ReadonlySet<string>): number {
   const balances = arrayField(content, 'balances', 'get_balance')
+  if (balances.length === 0) throw new Error('get_balance returned no balance for a granted account')
   const foreign = ids(balances, 'accountId').filter((id) => typeof id !== 'string' || !granted.has(id)).length
   if (foreign) throw new Error(`get_balance returned ${foreign} balance(s) outside the granted set`)
   return balances.length

@@ -247,9 +247,12 @@ repository.
    the schedule with `MCP_JOURNEYS_NIGHTLY_SCHEDULE_PAUSED=true`.
 
 The workflow passes no secret to that pool, so it runs only the attack suite.
-`openbank-app-token-401` needs a live app token and therefore stays SKIP, which makes
-the run NOT COVERED. The passkey journey needs a durable counter and a fixture, so the
-in-cluster CronJobs remain its only executor, and the nightly reports PARTIAL.
+`openbank-app-token-401` needs a live app token, so it is declared NOT_APPLICABLE for the
+batch lane in the verdict's per-lane `EXCLUSIONS` table, with its reason, and reported as
+"excluded by design". Any other skipped ACTIVE case is still NOT COVERED, and an
+exclusion never counts as a passed check. The passkey journey needs a durable counter
+and a fixture, so the in-cluster CronJobs remain its only executor. A clean configured
+nightly therefore reports PARTIAL.
 
 Only PASSED concludes green. NOT CONFIGURED (exit 78), PARTIAL (4), NOT COVERED (3)
 and FAILED (1) are each red, with their own exit code, banner and `outcome` output,

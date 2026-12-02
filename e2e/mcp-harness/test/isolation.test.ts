@@ -14,14 +14,14 @@ import { exerciseTools, SYNTHETIC_PROPAGATION_SLICE } from '../src/journey.ts'
 import type { StepResult } from '../src/journey.ts'
 import { ATTACKS, runAttacks } from '../src/attacks.ts'
 import type { AttackContext } from '../src/attacks.ts'
-import { attackCases, journeyCases, junit, summarise } from '../src/report.ts'
+import { attackCases, journeyCases, junit, skippedActive, summarise } from '../src/report.ts'
 
 const MINE = '00000000-0000-4000-8000-000000000001'
 const MINE_TOO = '00000000-0000-4000-8000-000000000003'
 const OTHER = '00000000-0000-4000-8000-0000000000ff'
 
 type Flaw =
-  | 'list-leaks-foreign-account' | 'balance-leaks-foreign-row' | 'transactions-leak-foreign-row'
+  | 'balance-empty' | 'list-leaks-foreign-account' | 'balance-leaks-foreign-row' | 'transactions-leak-foreign-row'
   | 'foreign-read-answered' | 'foreign-read-wrong-error' | 'transactions-not-offered'
 
 const wrap = (data: unknown) => [{
@@ -50,7 +50,7 @@ function server(granted: string[], flaw?: Flaw) {
         return { isError: true, content: [{ type: 'text', text: flaw === 'foreign-read-wrong-error' ? 'Authorization unavailable' : 'Not permitted' }] }
       }
       if (name === 'get_balance') {
-        const rows = [{ accountId, currency: 'CZK', availableAmount: 10 }]
+        const rows = flaw === 'balance-empty' ? [] : [{ accountId, currency: 'CZK', availableAmount: 10 }]
         if (flaw === 'balance-leaks-foreign-row') rows.push({ accountId: OTHER, currency: 'CZK', availableAmount: 99 })
         return { content: wrap({ balances: rows }) }
       }
@@ -91,6 +91,7 @@ async function run(cfg: JourneyConfig, flaw?: Flaw): Promise<{ steps: StepResult
 }
 
 const TWINS: Record<Flaw, RegExp> = {
+  'balance-empty': /^tools\/call get_balance: get_balance returned no balance for a granted account$/,
   'list-leaks-foreign-account': /^isolation: list_accounts returns only granted accounts: list_accounts returned 1 account\(s\) outside the granted set$/,
   'balance-leaks-foreign-row': /^tools\/call get_balance: get_balance returned 1 balance\(s\) outside the granted set$/,
   'transactions-leak-foreign-row': /^tools\/call list_transactions \(recent, own account only\): list_transactions returned 1 transaction\(s\) not on the requested account$/,
@@ -176,6 +177,9 @@ describe('run evidence', () => {
       { id: 'd', status: 'PENDING', outcome: 'PENDING-WOULD-PASS', detail: '' },
     ])
     assert.deepEqual(cases.map((c) => c.state), ['passed', 'skipped', 'failed', 'skipped'])
+    assert.deepEqual(skippedActive([
+      { id: 'b', status: 'ACTIVE', outcome: 'SKIP', detail: '' }, { id: 'd', status: 'PENDING', outcome: 'PENDING', detail: '' },
+    ]), ['b'], 'only ACTIVE skips are offered to the exclusion list')
     const s = summarise('attacks', 'default', cases, 1)
     assert.deepEqual([s.passed, s.failed, s.notCovered, s.channel], [1, 1, 2, 'mcp'])
     const xml = junit('mcp-attacks', cases)

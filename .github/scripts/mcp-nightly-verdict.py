@@ -32,6 +32,25 @@ import tempfile
 from pathlib import Path
 
 LANES = ("journey", "attacks")
+# Per-lane exclusions: ACTIVE attack cases that CANNOT run on that lane by design, each with the
+# reason. A skip listed here is reported "excluded by design", never "skipped"; any skip NOT listed
+# stays NOT COVERED. An exclusion never counts as a passed check, so a run where exclusions cover
+# everything (or nothing ran) still fails as an empty run.
+EXCLUSIONS: dict[str, dict[str, str]] = {
+    "batch-attacks": {
+        "openbank-app-token-401": "needs a live openbank-app access token; the openbank-batch pool carries no secrets "
+                                  "(rules.yaml ci_runners), so this case cannot run there (NOT_APPLICABLE)",
+    },
+}
+
+
+def excluded_skips(summary: dict, lane: str | None) -> tuple[list[str], list[str]]:
+    """Split a summary's skipped ACTIVE cases into (excluded by design, uncovered)."""
+    skipped = summary.get("skippedActive") or []
+    table = EXCLUSIONS.get(lane or "", {})
+    return [c for c in skipped if c in table], [c for c in skipped if c not in table]
+
+
 EXIT = {"passed": 0, "failed": 1, "not-covered": 3, "partial": 4, "not-configured": 78}
 
 
@@ -46,7 +65,8 @@ def read(path: str) -> dict | None:
     return data if ok else None
 
 
-def verdict(summaries: list[str], not_configured: str | None, journey_missing: str | None = None) -> tuple[str, list[str]]:
+def verdict(summaries: list[str], not_configured: str | None, journey_missing: str | None = None,
+            lane: str | None = None) -> tuple[str, list[str]]:
     """Return (outcome, markdown lines)."""
     if not_configured is not None:
         return "not-configured", [
@@ -67,10 +87,15 @@ def verdict(summaries: list[str], not_configured: str | None, journey_missing: s
             lines.append(f"| `{Path(path).name}` | unreadable | – | – | – | – |")
             outcome = "failed"
             continue
+        excluded, uncovered = excluded_skips(s, lane) if s["lane"] == "attacks" else ([], [])
         lines.append(f"| {s['lane']} | {s.get('mode', '')} | {s['passed']} | {s['failed']} | {s['notCovered']} | {s['exitCode']} |")
+        for case in excluded:
+            lines.append(f"| excluded by design | `{case}` | – | – | – | {EXCLUSIONS[lane][case]} |")
+        # Exit 3 is excused only when every skipped ACTIVE case is a declared exclusion.
+        not_covered = s["exitCode"] == 3 and (uncovered or not excluded)
         if s["failed"] or s["exitCode"] not in (0, 3):
             outcome = "failed"
-        elif s["exitCode"] == 3 and outcome == "passed":
+        elif not_covered and outcome == "passed":
             outcome = "not-covered"
         elif s["passed"] == 0 and outcome == "passed":
             outcome = "failed"  # nothing was evaluated: an empty run is not evidence
@@ -136,10 +161,24 @@ def self_test() -> None:
         partial = verdict([summary("p.json")], None, "MCP_SANDBOX_JOURNEY (no secret-bearing pool)")
         assert partial[0] == "partial", "attacks-only run read as PASSED"
         assert verdict([summary("q.json", exitCode=3)], None, "x")[0] == "not-covered"
+        # Per-lane exclusions: the declared one is excused (then PARTIAL, journey in-cluster only)...
+        app = "openbank-app-token-401"
+        ex, ex_lines = verdict([summary("x1.json", exitCode=3, skippedActive=[app])], None, "x", "batch-attacks")
+        assert ex == "partial", f"declared exclusion not honoured: {ex}"
+        assert any("excluded by design" in line for line in ex_lines) and not any("skipped" in line.split("|")[1] for line in ex_lines if line.startswith("|"))
+        # ...any other skip, or the same skip on a lane that does not declare it, is NOT COVERED...
+        assert verdict([summary("x2.json", exitCode=3, skippedActive=[app, "forged-token-401"])], None, "x", "batch-attacks")[0] == "not-covered"
+        assert verdict([summary("x3.json", exitCode=3, skippedActive=[app])], None, "x", None)[0] == "not-covered"
+        assert verdict([summary("x4.json", exitCode=3, skippedActive=[])], None, "x", "batch-attacks")[0] == "not-covered", \
+            "exit 3 with no named skip was excused"
+        # ...and exclusions covering everything, or nothing having run, never pass.
+        assert verdict([summary("x5.json", exitCode=3, passed=0, skippedActive=[app])], None, None, "batch-attacks")[0] == "failed", \
+            "an all-excluded run read as a pass"
+        assert verdict([summary("x6.json", passed=0)], None, None, "batch-attacks")[0] == "failed"
         assert verdict([summary("r.json", failed=1, exitCode=1)], None, "x")[0] == "failed"
         # The one positive: evaluated, nothing failed, both lanes clean.
         assert verdict([summary("j.json"), summary("k.json", lane="journey", mode="read-revoke")], None)[0] == "passed"
-    print("SUBJECTS=16  # verdict cases proven")
+    print("SUBJECTS=22  # verdict cases proven")
     print("mcp-nightly-verdict self-test: not-configured, exit 3, crash, empty and missing summaries never pass")
 
 
@@ -148,12 +187,17 @@ def main() -> int:
     parser.add_argument("--summary", action="append", default=[], help="harness --summary JSON (repeatable)")
     parser.add_argument("--not-configured", help="names of the missing sandbox inputs")
     parser.add_argument("--journey-missing", help="why the journey lane did not run (attacks configured)")
+    parser.add_argument("--lane", choices=sorted(EXCLUSIONS), help="apply this lane's declared exclusions")
+    parser.add_argument("--print-exclusions", action="store_true", help="print the lane's exclusions as JSON")
     parser.add_argument("--self-test", action="store_true")
     args = parser.parse_args()
     if args.self_test:
         self_test()
         return 0
-    outcome, lines = verdict(args.summary, args.not_configured, args.journey_missing)
+    if args.print_exclusions:
+        print(json.dumps(EXCLUSIONS.get(args.lane or "", {})))
+        return 0
+    outcome, lines = verdict(args.summary, args.not_configured, args.journey_missing, args.lane)
     return emit(outcome, lines, os.environ.get("GITHUB_STEP_SUMMARY"), os.environ.get("GITHUB_OUTPUT"))
 
 

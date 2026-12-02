@@ -12,7 +12,7 @@ import { loadConfig, loadJourneyConfig } from './config.ts'
 import { traceReport } from './delivery-checks.ts'
 import { runJourney } from './journey.ts'
 import type { StepResult } from './journey.ts'
-import { attackCases, journeyCases, summarise, writeReports } from './report.ts'
+import { attackCases, journeyCases, skippedActive, summarise, writeReports } from './report.ts'
 
 const args = process.argv.slice(2)
 const has = (f: string): boolean => args.includes(f)
@@ -84,7 +84,7 @@ async function main(): Promise<number> {
     process.stdout.write(`\nPASS ${n('PASS')}  FAIL ${n('FAIL')}  SKIP ${n('SKIP')}  PENDING ${n('PENDING') + n('PENDING-WOULD-PASS') + n('PENDING-FAILS')}\n`)
     const code = exitCodeFor(results)
     const reportCases = attackCases(results)
-    writeReports({ junitFile: valueOf('--junit'), summaryFile: valueOf('--summary'), suite: 'mcp-attacks', cases: reportCases, summary: summarise('attacks', has('--include-pending') ? 'include-pending' : 'default', reportCases, code) })
+    writeReports({ junitFile: valueOf('--junit'), summaryFile: valueOf('--summary'), suite: 'mcp-attacks', cases: reportCases, summary: { ...summarise('attacks', has('--include-pending') ? 'include-pending' : 'default', reportCases, code), skippedActive: skippedActive(results) } })
     return code
   }
   process.stderr.write('usage: cli.ts --list | --run [--include-pending] [--only ids] [--json] | --journey [--read-only [--verify-revocation] | --verify-proposal]\n')

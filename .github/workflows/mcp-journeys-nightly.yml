@@ -191,8 +191,10 @@ jobs:
             verdict=(--not-configured "${MISSING:-sandbox inputs}")
           else
             # No journey ran here: its absent summary becomes `not-run` journey evidence, never a pass.
-            evidence=(--mcp-summary mcp-evidence/attacks.json --mcp-summary mcp-evidence/journey.json)
-            verdict=(--summary mcp-evidence/attacks.json --journey-missing "${JOURNEY_MISSING:-journey lane not run}")
+            # One source of truth for by-design exclusions: the verdict's EXCLUSIONS table.
+            exclusions="$(python3 .github/scripts/mcp-nightly-verdict.py --lane batch-attacks --print-exclusions)"
+            evidence=(--mcp-summary mcp-evidence/attacks.json --mcp-summary mcp-evidence/journey.json --mcp-exclusions "$exclusions")
+            verdict=(--lane batch-attacks --summary mcp-evidence/attacks.json --journey-missing "${JOURNEY_MISSING:-journey lane not run}")
           fi
           python3 .github/scripts/collect-test-run-evidence.py \
             --service mcp-evidence --component openbank-platform "${evidence[@]}" --out mcp-evidence/run.json
