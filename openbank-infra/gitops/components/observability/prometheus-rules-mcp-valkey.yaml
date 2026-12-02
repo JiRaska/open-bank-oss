@@ -38,6 +38,19 @@ spec:
         # Sentinel HA (mcp/valkey.yaml): every DPoP claim needs ONE replica to acknowledge it (WAIT 1)
         # and the primary refuses writes with none attached (min-replicas-to-write 1). Only the primary
         # reports connected replicas, so the fleet-wide sum is the primary's count.
+        # The replay epoch fence (ValkeyDpopReplayStore) starts a new epoch at
+        # max(primary TIME, pod clock, high-water) + mcp.customer.replay-epoch-margin-ms (5 s). Its
+        # guarantee assumes no node's clock is off by more than that margin. node-exporter's NTP view.
+        - alert: MCPNodeClockDrift
+          expr: max(abs(node_timex_offset_seconds)) > 2.5
+          for: 10m
+          labels:
+            severity: critical
+            team: platform
+          annotations:
+            summary: "A node clock is more than 2.5 s off: the MCP replay epoch margin (5 s) is at risk"
+            description: "max |node_timex_offset_seconds| is {{ $value }} s. The customer-channel replay epoch fence adds a 5 s margin for clock drift between pods and Valkey nodes; past half of it, a failover could start an epoch early enough to admit an old DPoP proof. Fix NTP on the node (or cordon it) before raising the margin."
+            runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/openbank-mcp-service/src/main/resources/docs/05-operations.en.md#customer-channel-valkey-mcp-valkey"
         - alert: MCPValkeyNoReplica
           expr: sum(redis_connected_slaves{namespace="platform", pod=~"mcp-valkey-.*"}) < 1
           for: 2m

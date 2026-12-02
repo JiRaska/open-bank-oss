@@ -77,3 +77,33 @@ tests:
               summary: "mcp-valkey has no attached replica: every customer MCP claim is refused"
               description: "No replica is attached to the mcp-valkey primary, so WAIT 1 cannot be satisfied and min-replicas-to-write refuses writes. The customer channel answers 503 replay_store_unavailable (fail closed) until a replica resyncs."
               runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/openbank-mcp-service/src/main/resources/docs/05-operations.en.md#customer-channel-valkey-mcp-valkey"
+
+  - interval: 1m
+    name: "clock drift: 1 s is silent, 3 s fires after 10m"
+    input_series:
+      - series: 'node_timex_offset_seconds{instance="a"}'
+        values: "0.001+0x20"
+      - series: 'node_timex_offset_seconds{instance="b"}'
+        values: "-3+0x20"
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: MCPNodeClockDrift
+        exp_alerts: []
+      - eval_time: 12m
+        alertname: MCPNodeClockDrift
+        exp_alerts:
+          - exp_labels: {severity: critical, team: platform}
+            exp_annotations:
+              summary: "A node clock is more than 2.5 s off: the MCP replay epoch margin (5 s) is at risk"
+              description: "max |node_timex_offset_seconds| is 3 s. The customer-channel replay epoch fence adds a 5 s margin for clock drift between pods and Valkey nodes; past half of it, a failover could start an epoch early enough to admit an old DPoP proof. Fix NTP on the node (or cordon it) before raising the margin."
+              runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/openbank-mcp-service/src/main/resources/docs/05-operations.en.md#customer-channel-valkey-mcp-valkey"
+
+  - interval: 1m
+    name: "clock drift: healthy nodes are silent"
+    input_series:
+      - series: 'node_timex_offset_seconds{instance="a"}'
+        values: "0.2+0x20"
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: MCPNodeClockDrift
+        exp_alerts: []

@@ -308,7 +308,30 @@ class DpopProofVerifierTest {
             fence: DpopReplayStore.EpochFence,
         ): ReplayClaim {
             fences++
-            return if (!fence.iat.isAfter(epoch.plus(fence.futureSkew))) ReplayClaim.STALE_EPOCH else ReplayClaim.FIRST_USE
+            lastNonce = fence.nonce
+            val fresh = fence.iat.isAfter(epoch.plus(fence.futureSkew)) || fence.nonce == CURRENT_NONCE
+            return if (fresh) ReplayClaim.FIRST_USE else ReplayClaim.STALE_EPOCH
+        }
+
+        var lastNonce: String? = null
+
+        override suspend fun epochNonce(jkt: String, now: Instant) = CURRENT_NONCE
+
+        companion object {
+            const val CURRENT_NONCE = "e1.current"
+        }
+    }
+
+    @Test
+    fun `inside the fence a proof with the store's current nonce is admitted, and the challenge carries it`() {
+        val forgetful = FencedStore(now.minusSeconds(30))
+        val verifier = DpopProofVerifier({ valid.copy(nonce = FencedStore.CURRENT_NONCE) }, forgetful)
+        runBlocking {
+            assertThat(verifier.verify(request, now)).isEqualTo(DpopResult.VALID)
+            assertThat(forgetful.lastNonce).isEqualTo(FencedStore.CURRENT_NONCE)
+            val bound = DpopProofVerifier({ valid }, forgetful).check(request, now) as DpopCheck.Bound
+            assertThat(DpopProofVerifier({ valid }, forgetful).freshnessNonce(bound, now))
+                .isEqualTo(FencedStore.CURRENT_NONCE)
         }
     }
 
@@ -316,7 +339,7 @@ class DpopProofVerifierTest {
     fun `the claim passes the proof iat and the policy skew to the store's epoch fence`() {
         // valid.iat == now; the store forgot everything at now - 30 s, inside the 60 s default skew.
         val forgetful = FencedStore(now.minusSeconds(30))
-        assertThat(run(store = forgetful)).isEqualTo(DpopResult.IAT_OUT_OF_WINDOW)
+        assertThat(run(store = forgetful)).isEqualTo(DpopResult.USE_NONCE)
         assertThat(forgetful.fences).isEqualTo(1)
         // An epoch older than iat - skew does not refuse it.
         assertThat(run(store = FencedStore(now.minusSeconds(61)))).isEqualTo(DpopResult.VALID)

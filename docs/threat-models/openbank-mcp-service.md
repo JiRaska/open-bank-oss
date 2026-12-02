@@ -406,7 +406,7 @@ step 1 starts. "Open PR" means not on `main`; the PR number is the only claim ma
 | ID | STRIDE | Threat | Control (what enforces it) | State |
 |----|--------|--------|----------------------------|-------|
 | C-S1 | Spoofing | A stolen access token is replayed from another device | DPoP: `CustomerChannelAdmission` requires `cnf.jkt` and the `DPoP` scheme, and `DpopProofVerifier` checks signature, `htm`, `htu` against the allowlist's published resource, `iat`, `ath`, proof key = `cnf.jkt` | LIVE (channel off by default) |
-| C-S2 | Spoofing | A captured proof is replayed within its `iat` window | `jti` replay claim in shared `mcp-valkey` (`SET NX PX`), now a Sentinel set (3 nodes, quorum 2); each claim is one Lua call that refuses `iat <= epoch + futureSkew`, where the epoch is bound to the primary's `master_replid` (new on every promotion or empty restart): the REPLAY EPOCH FENCE. `WAIT 1` and `min-replicas-to-write 1` are best effort on top | LIVE in code + gitops (2026-12-02); `ValkeyReplayFailoverIT` shows a lost claim refused on the promoted replica and after FLUSHALL. Residual: honest proofs are refused for up to `futureSkew` after an epoch change (availability, not admission) |
+| C-S2 | Spoofing | A captured proof is replayed within its `iat` window | `jti` replay claim in shared `mcp-valkey` (`SET NX PX`), now a Sentinel set (3 nodes, quorum 2); each claim is one Lua call (the REPLAY EPOCH FENCE). The epoch is bound to the primary's `master_replid` and starts at max(primary TIME, pod clock, replicated high-water) + 5 s margin. Inside `iat <= epoch + futureSkew` a proof needs a server nonce of the current epoch (else 401 `use_dpop_nonce` + `DPoP-Nonce`, one retry). `WAIT 1` and `min-replicas-to-write 1` are best effort | LIVE in code + gitops (2026-12-02); `ValkeyReplayFailoverIT` (lost claim, FLUSHALL property, nonce, lagging and leading clocks). Residual: assumes node clock drift within the margin (`MCPNodeClockDrift`) |
 | C-S3 | Spoofing | An unlisted or disabled MCP client obtains a customer token | `azp` must be declared AND enabled in `McpClientAllowlist`; tier is read from the allowlist, never the token; `CustomerChannel` refuses to boot on a missing or malformed list | LIVE; realm-side admission tiers are open PRs #16664, #16672 |
 | C-S4 | Spoofing | A client forges `X-Forwarded-Host`/`-Proto` to satisfy `htu`, or a client address to choose its audit key | Service: no `quarkus.http.proxy.*` forwarding at all (`ProxyForwardingGuard` refuses it); `htu` is checked by quarkus-oidc against the request's absolute URI on the `:8443` listener with the external Host passed through. The edge client-address header is honoured only from a verified client certificate whose DNS SAN equals `MCP_EDGE_GATEWAY_IDENTITY`. Edge: the route removes `X-Forwarded-For`, `Forwarded`, `X-Forwarded-Proto/-Host/-Port/-Prefix/-Server`, `X-Real-IP`; `ClientTrafficPolicy` `mcp-edge` trusts zero XFF hops; `BackendTLSPolicy` `mcp-customer-backend` validates the server certificate | Edge: in this route (off). Service mTLS identity pin: open PR #17004. Who may mint the pinned SAN (`openbank-ca` has no approver policy): **OPEN, blocks go-live** |
 | C-T1 | Tampering | An MCP client turns a proposal into an executed payment | Propose-only: `ProposedOnly` whitelists `PROPOSED` on every `status`; `UnwiredProposalPort` refuses while no store exists; gate `mcp-customer-channel-propose-only` (enforced) forbids any non-GET REST client in `openbank-mcp-service/src/main` unless allow-listed | LIVE |
@@ -592,17 +592,31 @@ markers. Entries recorded before this section adopted fragments follow the block
     asynchronous, and Sentinel may promote a replica that missed the last claims, or an empty node can
     become primary. Counting acknowledgements cannot close that (WAIT 2 would make one replica loss
     stop the channel). Instead, each claim is one Lua call on the primary (`ValkeyDpopReplayStore.CLAIM`):
-    - It reads the store's epoch `mcp:customer:dpop-epoch` = `<master_replid>|<millis>`. When the key is
-      absent or bound to another replid, it starts a new epoch at now. The replid changes on every
-      promotion and every restart.
-    - It refuses a proof with `iat <= epoch + futureSkew` (`STALE_EPOCH` → 401 `invalid_dpop_proof`;
-      the client mints a fresh proof).
-    - Otherwise it runs `SET NX PX`.
+    - **Epoch.** `mcp:customer:dpop-epoch` = `<master_replid>|<millis>`. The replid changes on every
+      promotion and every restart, and a changed or absent epoch starts a new one at
+      `max(primary TIME, calling pod's clock, high-water mark) + margin`. The high-water mark
+      (`mcp:customer:dpop-hw`) is raised to each accept time in the same script and replicates with
+      the claims. The margin is `mcp.customer.replay-epoch-margin-ms`, 5 s by default. A lagging pod
+      or primary clock therefore cannot place the epoch before an earlier acceptance.
+    - **Fence.** A proof with `iat <= epoch + futureSkew` is admitted only if its `nonce` claim
+      carries a server nonce of THIS epoch: `e1.<sha1(epoch)>.<expiry>.<HMAC(jkt, epoch id, expiry)>`,
+      60 s life, keyed with the customer-store HMAC secret. Otherwise mcp-service answers 401
+      `error="use_dpop_nonce"` with a `DPoP-Nonce` (RFC 9449 §8). A compliant client retries once,
+      so an epoch change costs one round trip, not a refusal window. Outside the window the nonce
+      stays optional, and `futureSkew` is unchanged. The bound-read resource nonce shares the claim
+      as `resource~epoch`.
+    - **Then** `SET NX PX`.
 
-    Argument: the old memory admitted a proof at some t < epoch, with `iat <= t + futureSkew`, so after
-    the epoch change no such proof is admitted, whichever node is primary and whatever it holds. The
-    fence lives in the shared verifier contract (`DpopReplayStore.EpochFence`, default no-op for durable
-    stores). The hosted-OAuth `private_key_jwt` assertion claim uses the same fence (skew 5 s).
+    Argument: every proof the old memory accepted was signed before the new epoch existed, so it
+    cannot carry an epoch-E nonce. Its `iat <= accept time + skew <= epoch + skew`, because the epoch
+    is at or after every recorded acceptance and the primary's clock, plus the margin. So no such
+    proof is admitted again, whichever node is primary and whatever it holds. **Assumption:** clock
+    drift between pods and Valkey nodes stays within the margin. `MCPNodeClockDrift` (critical) fires
+    when `max |node_timex_offset_seconds|` exceeds 2.5 s for 10m. The contract
+    (`DpopReplayStore.EpochFence` with nonce, `epochNonce`, `DpopResult.USE_NONCE`) lives in
+    libs-domain, and its default is a no-op for durable stores. The hosted `private_key_jwt`
+    assertion claim is fenced with skew 5 s; it carries no DPoP nonce, so it is refused for that
+    window, and the vendor's token request is retried.
   - *Best effort on top.* `WAIT 1` on the same connection (refuse unless a replica acked) and
     `min-replicas-to-write 1`. A production launch refuses to boot without
     `mcp.customer.shared-store-replica-acks >= 1`. Start script: an empty Sentinel answer is
@@ -616,6 +630,11 @@ markers. Entries recorded before this section adopted fragments follow the block
       accepted skew).
     - A fresh proof after epoch + skew is admitted.
     - Control: the unfenced claim admits the lost proof twice.
+    - Nonce: a fresh proof right after failover is challenged and admitted on retry with the epoch
+      nonce. The lost proof is refused bare, with an old-epoch nonce, with a forged nonce, and with a
+      nonce for another key.
+    - Clock: a pod 30 s behind starting the epoch still refuses the lost proof. A replicated
+      high-water mark from an acceptance 30 s ahead still fences.
     - A paused replica makes a claim UNAVAILABLE. A down primary is UNAVAILABLE until promotion, then
       recovers.
 
@@ -624,9 +643,9 @@ markers. Entries recorded before this section adopted fragments follow the block
   - *Budgets do not wait or fence (by decision).* A D5.3 counter that a failover forgets lets a caller
     re-spend at most the last unreplicated instant of one window. That bounds a rate, not a security
     decision.
-  - **Residual:** after any epoch change (failover, empty restart) honest proofs are refused for up to
-    `futureSkew` (60 s by default; the hosted assertion path 5 s). That is an availability cost, never
-    an admission. Budgets reset when all nodes are lost at once. The Sentinel election, the client's
+  - **Residual:** the guarantee assumes inter-node clock drift within the margin, and that is alerted.
+    Clients that do not implement `use_dpop_nonce` are refused for up to `futureSkew` after an epoch
+    change. The hosted assertion path is refused for 5 s. Budgets reset when all nodes are lost at once. The Sentinel election, the client's
     master discovery and the start script are verified on the deployment (runbook), not in the IT.
   - Rollback: revert the commit. The single-pod Deployment returns and the store restarts empty.
 

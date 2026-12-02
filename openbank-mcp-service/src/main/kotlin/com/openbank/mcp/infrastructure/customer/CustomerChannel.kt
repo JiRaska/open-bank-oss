@@ -163,7 +163,13 @@ class CustomerChannel @Inject constructor(
             )
             return SharedState(
                 mode,
-                ValkeyDpopReplayStore(ds, timeout, hasher, durability),
+                ValkeyDpopReplayStore(
+                    ds,
+                    timeout,
+                    hasher,
+                    durability,
+                    settings.epochMarginMs.map { Duration.ofMillis(it) }.orElse(ValkeyDpopReplayStore.DEFAULT_EPOCH_MARGIN),
+                ),
                 ValkeyCustomerThrottles(ds, timeout, limits, Clock.systemUTC(), hasher),
             )
         }
@@ -250,4 +256,9 @@ class CustomerStoreSettings @Inject constructor(
      * unacknowledged claim can be forgotten by a failover.
      */
     @ConfigProperty(name = "mcp.customer.shared-store-replica-acks") val replicaAcks: Optional<Int> = Optional.empty(),
+    /**
+     * Added to every new replay epoch: the bound on clock drift between pods and Valkey nodes the
+     * epoch fence relies on. `MCPNodeClockDrift` alerts when a node exceeds it.
+     */
+    @ConfigProperty(name = "mcp.customer.replay-epoch-margin-ms") val epochMarginMs: Optional<Long> = Optional.empty(),
 )

@@ -37,6 +37,14 @@ enum class DpopResult {
 
     /** This key holds too many live proofs (the store's per-key quota): map to 429, not 503. */
     RATE_LIMITED,
+
+    /**
+     * The replay store's memory is younger than this proof could be (its epoch fence, see
+     * [DpopReplayStore.EpochFence]) and the proof carries no server nonce of the CURRENT epoch. Answer
+     * 401 `error="use_dpop_nonce"` with a `DPoP-Nonce` from [DpopProofVerifier.freshnessNonce] (RFC 9449
+     * §8): a compliant client retries once with it, so an epoch change costs one round trip, not an outage.
+     */
+    USE_NONCE,
 }
 
 /**
@@ -100,18 +108,29 @@ fun interface DpopReplayStore {
      * [firstUse] with a REPLAY EPOCH FENCE. A store whose memory can be lost (an ephemeral or
      * replicated one: an empty restart, or a failover to a replica that missed the last writes)
      * records when its current memory began, its epoch E, and answers [ReplayClaim.STALE_EPOCH] for
-     * any proof with `iat <= E + futureSkew`. Every proof the store could have accepted BEFORE it
-     * lost memory was accepted at some t < E with `iat <= t + futureSkew`, so none of them can be
-     * accepted again. Honest clients mint a fresh proof per request, so they are refused for at most
-     * `futureSkew` after an epoch change. The default ignores the fence: correct for a store that
+     * any proof with `iat <= E + futureSkew` UNLESS it carries a server nonce issued in epoch E.
+     * Every proof the store could have accepted BEFORE it lost memory was accepted at some t < E with
+     * `iat <= t + futureSkew`, and was signed before E existed, so it carries no epoch-E nonce and
+     * none of them can be accepted again. An honest client answers the `use_dpop_nonce` challenge
+     * with one retry (RFC 9449 §8). The default ignores the fence: correct for a store that
      * never forgets (a database with durable commits, or a single process's memory whose loss also
      * loses the verifier).
      */
     suspend fun firstUse(jkt: String, jti: String, ttl: Duration, now: Instant, fence: EpochFence): ReplayClaim =
         firstUse(jkt, jti, ttl, now)
 
-    /** The proof's `iat` and the verifier's accepted future skew; see the fenced [firstUse]. */
-    data class EpochFence(val iat: Instant, val futureSkew: Duration)
+    /**
+     * The proof's `iat`, the verifier's accepted future skew, and the proof's `nonce` claim. Within the
+     * fence window a store accepts the proof only if [nonce] carries a server nonce it issued in its
+     * CURRENT epoch ([epochNonce]): a proof signed before the epoch began cannot carry one.
+     */
+    data class EpochFence(val iat: Instant, val futureSkew: Duration, val nonce: String? = null)
+
+    /**
+     * A server nonce bound to this store's current epoch and to [jkt], for a `use_dpop_nonce`
+     * challenge; null when the store has no epoch fence.
+     */
+    suspend fun epochNonce(jkt: String, now: Instant): String? = null
 }
 
 /**
@@ -227,16 +246,19 @@ class DpopProofVerifier(
                 bound.jti,
                 policy.replayTtl,
                 now,
-                DpopReplayStore.EpochFence(bound.iat, policy.futureSkew),
+                DpopReplayStore.EpochFence(bound.iat, policy.futureSkew, bound.nonce),
             )
         ) {
             ReplayClaim.FIRST_USE -> DpopResult.VALID
             ReplayClaim.REPLAYED -> DpopResult.REPLAYED
             ReplayClaim.QUOTA_EXCEEDED -> DpopResult.RATE_LIMITED
             ReplayClaim.UNAVAILABLE -> DpopResult.REPLAY_STORE_UNAVAILABLE
-            // Older than the store's memory: refused like any out-of-window proof; the client re-mints.
-            ReplayClaim.STALE_EPOCH -> DpopResult.IAT_OUT_OF_WINDOW
+            // Within the store's epoch fence and without a current-epoch nonce: challenge for one.
+            ReplayClaim.STALE_EPOCH -> DpopResult.USE_NONCE
         }
+
+    /** The nonce to send with a [DpopResult.USE_NONCE] challenge; null when the store issues none. */
+    suspend fun freshnessNonce(bound: DpopCheck.Bound, now: Instant): String? = replayStore.epochNonce(bound.jkt, now)
 
     /** A parser that throws despite its contract still fails closed; cancellation propagates. */
     @Suppress("TooGenericExceptionCaught") // deliberate: any parser defect must read as MALFORMED, never escape

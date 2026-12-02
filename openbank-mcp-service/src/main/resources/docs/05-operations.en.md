@@ -248,17 +248,22 @@ Valkey nodes (one primary, two replicas) with a Sentinel beside each (master nam
 `down-after` 5 s). mcp-service connects through `mcp-valkey-sentinel:26379`
 (`quarkus.redis.client-type=sentinel`, `role=master`) and follows a failover by itself.
 
-- **Replay stays closed across failover: the epoch fence.** Every claim is one Lua call that reads
-  the store's epoch (`mcp:customer:dpop-epoch`, bound to the primary's `master_replid`), starts a
-  new one when the primary changed or was emptied, and refuses any proof with
-  `iat <= epoch + futureSkew` as `invalid_dpop_proof` (the client mints a fresh one). Never delete
-  that key by hand: deleting it only starts a new epoch, so it is safe, but it costs a refusal window.
-  `WAIT 1` after the claim (`mcp.customer.shared-store-replica-acks=1`, required in prod) and
-  `min-replicas-to-write 1` are a best effort on top of that.
+- **Replay stays closed across failover: the epoch fence.** Every claim is one Lua call. It reads
+  the store's epoch (`mcp:customer:dpop-epoch`, bound to the primary's `master_replid`). When the
+  primary changed or was emptied, it starts a new epoch at
+  `max(primary TIME, pod clock, high-water mark) + mcp.customer.replay-epoch-margin-ms` (5 s).
+  Inside `iat <= epoch + futureSkew` a proof needs a server nonce of the current epoch; otherwise the
+  answer is 401 `error="use_dpop_nonce"` with a `DPoP-Nonce`, and the client retries once. Never
+  delete the epoch or high-water key by hand: deleting either only starts a new epoch (safe), but
+  every client then takes the nonce round trip. `WAIT 1` (`mcp.customer.shared-store-replica-acks=1`,
+  required in prod) and `min-replicas-to-write 1` are a best effort on top.
+- **Clock drift is the fence's one assumption.** `MCPNodeClockDrift` (critical) fires when a node's
+  NTP offset exceeds 2.5 s for 10m (half the margin). Fix NTP or cordon the node; raise the margin
+  only with the threat model.
 - **What a failover looks like:** ~5-15 s of 503 on the customer channel (primary gone, Sentinel
-  electing, client reconnecting). Then, for up to `futureSkew` (60 s), proofs minted before the new
-  epoch + skew answer 401 `invalid_dpop_proof`; a client retrying with a fresh proof gets through
-  after that. No proof admitted before can be admitted again.
+  electing, client reconnecting). Then, for up to `futureSkew` (60 s) after the new epoch, each
+  client's first request gets `use_dpop_nonce`, and its retry with the nonce succeeds. No proof
+  admitted before can be admitted again.
 - **Still ephemeral (no persistence).** A node restarts empty and resyncs. A former primary that
   Sentinel still names waits up to 60 s for a failover to a replica holding the data instead of
   wiping it; only when no other node answers does it start as an empty primary — then for up to 365 s

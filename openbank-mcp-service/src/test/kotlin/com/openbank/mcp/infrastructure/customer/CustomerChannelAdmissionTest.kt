@@ -185,6 +185,77 @@ class CustomerChannelAdmissionTest {
         assertThat(refused(replay).resourceNonce).isNull()
     }
 
+    /** A store whose epoch just changed: inside the fence it admits only with its current nonce. */
+    private class FreshEpochStore : com.openbank.libs.security.DpopReplayStore {
+        private val inner = InMemoryDpopReplayStore()
+        val presented = mutableListOf<String?>()
+
+        override suspend fun firstUse(jkt: String, jti: String, ttl: java.time.Duration, now: java.time.Instant) =
+            inner.firstUse(jkt, jti, ttl, now)
+
+        override suspend fun firstUse(
+            jkt: String,
+            jti: String,
+            ttl: java.time.Duration,
+            now: java.time.Instant,
+            fence: com.openbank.libs.security.DpopReplayStore.EpochFence,
+        ): com.openbank.libs.security.ReplayClaim {
+            presented += fence.nonce
+            val epochPart = fence.nonce?.split("~")?.firstOrNull { it.startsWith("e1.") }
+            return if (epochPart == CURRENT) inner.firstUse(jkt, jti, ttl, now) else com.openbank.libs.security.ReplayClaim.STALE_EPOCH
+        }
+
+        override suspend fun epochNonce(jkt: String, now: java.time.Instant) = CURRENT
+
+        companion object {
+            const val CURRENT = "e1.current-epoch"
+        }
+    }
+
+    @Test
+    fun `after an epoch change a fresh proof gets use_dpop_nonce with a DPoP-Nonce, and the retry is admitted`() {
+        val store = FreshEpochStore()
+        val admission = CustomerChannelAdmission(
+            DpopTestProofs.ISSUER,
+            allowlist,
+            DpopProofVerifier(Jose4jDpopProofParser(), store),
+            Clock.systemUTC(),
+        )
+        val authorization = "DPoP ${DpopTestProofs.ACCESS_TOKEN}"
+        val first = runBlocking { admission.admit(token(), authorization, listOf(DpopTestProofs.proof(key)), Unlimited) }
+        val challenge = refused(first)
+        assertThat(challenge.challenge).contains("error=\"use_dpop_nonce\"")
+        assertThat(challenge.resourceNonce).isEqualTo(FreshEpochStore.CURRENT)
+
+        val retried = DpopTestProofs.proof(key, nonce = challenge.resourceNonce)
+        assertThat(runBlocking { admission.admit(token(), authorization, listOf(retried), Unlimited) })
+            .isInstanceOf(Outcome.Admitted::class.java)
+        assertThat(store.presented.last()).isEqualTo(FreshEpochStore.CURRENT)
+    }
+
+    @Test
+    fun `with the bound-read resource nonce on, the two nonces travel together and neither challenge loops`() {
+        val store = FreshEpochStore()
+        val admission = CustomerChannelAdmission(
+            DpopTestProofs.ISSUER,
+            allowlist,
+            DpopProofVerifier(Jose4jDpopProofParser(), store),
+            Clock.systemUTC(),
+            McpResourceNonce(ByteArray(32)),
+        )
+        val authorization = "DPoP ${DpopTestProofs.ACCESS_TOKEN}"
+        var nonce: String? = null
+        var outcome: Outcome? = null
+        repeat(3) {
+            outcome = runBlocking {
+                admission.admit(token(), authorization, listOf(DpopTestProofs.proof(key, nonce = nonce)), Unlimited)
+            }
+            (outcome as? Outcome.Refused)?.resourceNonce?.let { nonce = it }
+        }
+        assertThat(outcome).`as`("resource challenge, then epoch challenge, then admitted").isInstanceOf(Outcome.Admitted::class.java)
+        assertThat(nonce).contains("~").contains(FreshEpochStore.CURRENT)
+    }
+
     @Test
     fun `a staff-realm token is never admitted on the customer channel`() {
         assertThat(admission.isCustomerToken(token(iss = DpopTestProofs.STAFF_ISSUER))).isFalse()

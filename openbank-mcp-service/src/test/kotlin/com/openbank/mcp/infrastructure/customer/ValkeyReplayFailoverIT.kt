@@ -90,8 +90,11 @@ class ValkeyReplayFailoverIT {
         return ReactiveRedisDataSourceImpl(vertx, client, RedisAPI.api(client))
     }
 
-    private fun store(node: GenericContainer<*>, durability: ValkeyDpopReplayStore.Durability = ACK_ONE) =
-        ValkeyDpopReplayStore(ds(node), TIMEOUT, HASHER, durability)
+    private fun store(
+        node: GenericContainer<*>,
+        durability: ValkeyDpopReplayStore.Durability = ACK_ONE,
+        margin: Duration = MARGIN,
+    ) = ValkeyDpopReplayStore(ds(node), TIMEOUT, HASHER, durability, margin)
 
     private fun awaitLinkUp(node: GenericContainer<*>) = runBlocking {
         val conn = ds(node)
@@ -173,7 +176,69 @@ class ValkeyReplayFailoverIT {
                 .isEqualTo(ReplayClaim.FIRST_USE)
         }
 
-    private fun fence(iat: Instant) = EpochFence(iat, SKEW)
+    private fun fence(iat: Instant, nonce: String? = null) = EpochFence(iat, SKEW, nonce)
+
+    /** Lose the claim: replica paused, primary admits without WAIT, primary dies, replica promoted. */
+    private suspend fun admitThenFailOver(jti: String, iat: Instant, podNow: Instant = Instant.now()): ReplayClaim {
+        docker().pauseContainerCmd(replica.containerId).exec()
+        val first = store(primary, ValkeyDpopReplayStore.Durability.NONE).firstUse(JKT, jti, TTL, podNow, fence(iat))
+        primary.stop()
+        docker().unpauseContainerCmd(replica.containerId).exec()
+        ds(replica).execute("REPLICAOF", "NO", "ONE").awaitSuspending()
+        return first
+    }
+
+    @Test
+    fun `nonce - inside the fence a fresh proof is challenged, then admitted with the current-epoch nonce`(): Unit =
+        runBlocking {
+            val old = UUID.randomUUID().toString()
+            val iat = Instant.now()
+            val staleNonce = store(primary).epochNonce(JKT, Instant.now())
+            assertThat(admitThenFailOver(old, iat)).isEqualTo(ReplayClaim.FIRST_USE)
+            val promoted = store(replica, ValkeyDpopReplayStore.Durability.NONE)
+
+            // A fresh proof, minted right after the failover, without a nonce: challenged, not refused outright.
+            val fresh = UUID.randomUUID().toString()
+            assertThat(promoted.firstUse(JKT, fresh, TTL, Instant.now(), fence(Instant.now()))).isEqualTo(ReplayClaim.STALE_EPOCH)
+            val nonce = checkNotNull(promoted.epochNonce(JKT, Instant.now()))
+            // The client retries with the nonce: admitted at once, no outage.
+            assertThat(promoted.firstUse(JKT, UUID.randomUUID().toString(), TTL, Instant.now(), fence(Instant.now(), nonce)))
+                .isEqualTo(ReplayClaim.FIRST_USE)
+
+            // The lost proof cannot carry a current-epoch nonce: refused bare, with a nonce of the OLD
+            // epoch, with a forged nonce, and with a nonce minted for another key.
+            assertThat(promoted.firstUse(JKT, old, TTL, Instant.now(), fence(iat))).isEqualTo(ReplayClaim.STALE_EPOCH)
+            assertThat(promoted.firstUse(JKT, old, TTL, Instant.now(), fence(iat, staleNonce)))
+                .isEqualTo(ReplayClaim.STALE_EPOCH)
+            val forged = nonce.substringBeforeLast('.') + "." + "0".repeat(64)
+            assertThat(promoted.firstUse(JKT, old, TTL, Instant.now(), fence(iat, forged))).isEqualTo(ReplayClaim.STALE_EPOCH)
+            val otherKey = checkNotNull(promoted.epochNonce("another-jkt", Instant.now()))
+            assertThat(promoted.firstUse(JKT, old, TTL, Instant.now(), fence(iat, otherKey))).isEqualTo(ReplayClaim.STALE_EPOCH)
+        }
+
+    @Test
+    fun `clock - a pod 30 s behind cannot place the new epoch before the old acceptance`(): Unit = runBlocking {
+        val jti = UUID.randomUUID().toString()
+        val iat = Instant.now()
+        assertThat(admitThenFailOver(jti, iat)).isEqualTo(ReplayClaim.FIRST_USE)
+        val lagging = Instant.now().minusSeconds(LAG_SECONDS)
+
+        // The first claim after the failover comes from the lagging pod and starts the epoch.
+        assertThat(store(replica, ValkeyDpopReplayStore.Durability.NONE).firstUse(JKT, jti, TTL, lagging, fence(iat)))
+            .`as`("epoch = max(primary TIME, pod clock, high-water) + margin, never the lagging clock alone")
+            .isEqualTo(ReplayClaim.STALE_EPOCH)
+    }
+
+    @Test
+    fun `clock - the high-water mark replicates the latest acceptance`(): Unit = runBlocking {
+        // The primary accepted at a FUTURE pod time (+30 s): the replicated high-water mark carries it,
+        // so a promoted replica's epoch starts after it even though TIME and the next pod clock are earlier.
+        val ahead = Instant.now().plusSeconds(LAG_SECONDS)
+        assertThat(store(primary).firstUse(JKT, UUID.randomUUID().toString(), TTL, ahead, fence(ahead))).isEqualTo(ReplayClaim.FIRST_USE)
+        failover()
+        assertThat(store(replica, ValkeyDpopReplayStore.Durability.NONE).firstUse(JKT, UUID.randomUUID().toString(), TTL, Instant.now(), fence(ahead)))
+            .isEqualTo(ReplayClaim.STALE_EPOCH)
+    }
 
     @Test
     fun `fence - a proof the old primary admitted but never replicated is refused on the promoted replica`(): Unit =
@@ -182,7 +247,7 @@ class ValkeyReplayFailoverIT {
             // only the master_replid binding can tell it that its memory is incomplete.
             assertThat(store(primary).firstUse(JKT, UUID.randomUUID().toString(), TTL, Instant.now(), fence(Instant.now().plusSeconds(5))))
                 .isEqualTo(ReplayClaim.FIRST_USE)
-            delay(SKEW.toMillis() + FRESH_MARGIN_MS)
+            delay(SKEW.toMillis() + MARGIN.toMillis() + FRESH_MARGIN_MS)
             val jti = UUID.randomUUID().toString()
             val iat = Instant.now()
             docker().pauseContainerCmd(replica.containerId).exec()
@@ -199,7 +264,7 @@ class ValkeyReplayFailoverIT {
                 .isEqualTo(ReplayClaim.STALE_EPOCH)
 
             // A FRESH proof (iat past the new epoch + skew) is admitted: honest clients recover.
-            delay(SKEW.toMillis() + FRESH_MARGIN_MS)
+            delay(SKEW.toMillis() + MARGIN.toMillis() + FRESH_MARGIN_MS)
             assertThat(promoted.firstUse(JKT, UUID.randomUUID().toString(), TTL, Instant.now(), fence(Instant.now())))
                 .isEqualTo(ReplayClaim.FIRST_USE)
         }
@@ -218,7 +283,7 @@ class ValkeyReplayFailoverIT {
                 assertThat(before.firstUse(JKT, jti, TTL, Instant.now(), fence(iat))).isEqualTo(ReplayClaim.FIRST_USE)
                 jti to iat
             }
-            delay(SKEW.toMillis() + PROPERTY_PROOFS * STEP_MS)
+            delay(SKEW.toMillis() + MARGIN.toMillis() + PROPERTY_PROOFS * STEP_MS)
 
             // The store loses everything (what an ephemeral primary's crash-restart does).
             ds(primary).execute("FLUSHALL").awaitSuspending()
@@ -228,7 +293,7 @@ class ValkeyReplayFailoverIT {
             admitted.forEach { (jti, iat) ->
                 assertThat(after.firstUse(JKT, jti, TTL, Instant.now(), fence(iat))).isEqualTo(ReplayClaim.STALE_EPOCH)
             }
-            delay(SKEW.toMillis() + FRESH_MARGIN_MS)
+            delay(SKEW.toMillis() + MARGIN.toMillis() + FRESH_MARGIN_MS)
             assertThat(after.firstUse(JKT, UUID.randomUUID().toString(), TTL, Instant.now(), fence(Instant.now())))
                 .`as`("a fresh proof after epoch + skew is admitted")
                 .isEqualTo(ReplayClaim.FIRST_USE)
@@ -243,6 +308,8 @@ class ValkeyReplayFailoverIT {
         val TIMEOUT: Duration = Duration.ofMillis(1000)
         val ACK_ONE = ValkeyDpopReplayStore.Durability(replicas = 1, waitMs = 300)
         val SKEW: Duration = Duration.ofSeconds(1)
+        val MARGIN: Duration = Duration.ofMillis(200)
+        const val LAG_SECONDS = 30L
         const val FRESH_MARGIN_MS = 300L
         const val PROPERTY_PROOFS = 20
         const val STEP_MS = 50L
