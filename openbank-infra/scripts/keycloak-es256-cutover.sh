@@ -34,12 +34,14 @@
 #   openbank-infra/scripts/keycloak-es256-cutover.sh rollback   # defaultSignatureAlgorithm=RS256
 #   openbank-infra/scripts/keycloak-es256-cutover.sh hosted-es256  # bank-hosted clients -> ES256
 #   openbank-infra/scripts/keycloak-es256-cutover.sh remove-customer-rsa  # disable customers RSA signing key
+#   openbank-infra/scripts/keycloak-es256-cutover.sh remove-customer-rsa --dry-run  # read-only: what it would do
 #
 # Afterwards, mirror the change into the OpenBao realm-import blobs (runbook 0009) so a
 # disaster-recovery cold start keeps it.
 set -euo pipefail
 
 MODE="${1:-plan}"
+ARG2="${2:-}"
 NS_KC="${NS_KC:-iam}"
 ISSUER_BASE="${ISSUER_BASE:-https://kc.open-bank.tech}"
 CFG=/tmp/kcadm-es256-cutover.config
@@ -156,10 +158,26 @@ read_bank_pins() {
   [[ -n "$raw" ]] || return 1
   printf '%s' "$raw" | python3 -c '
 import sys,json
+import base64,binascii,re
 keys=json.load(sys.stdin)["bankSigningKeys"]
 if not isinstance(keys,dict): sys.exit(1)
+# Live pins are kid -> base64 DER SubjectPublicKeyInfo. The key TYPE is read from the algorithm OID
+# inside the SPKI; a JWK-shaped value is read from its kty. A value that does not decode exits
+# non-zero (could-not-read); an unrecognised algorithm prints "?" (unknown, refused by the caller).
+OIDS={bytes.fromhex("06092a864886f70d010101"):"RSA",   # rsaEncryption
+      bytes.fromhex("06092a864886f70d01010a"):"RSA",   # RSASSA-PSS
+      bytes.fromhex("06072a8648ce3d0201"):"EC",        # id-ecPublicKey
+      bytes.fromhex("06032b6570"):"OKP"}               # Ed25519
 for k,v in keys.items():
-    print(k, (v.get("kty") if isinstance(v,dict) else None) or "?")'
+    if isinstance(v,dict):
+        print(k, v.get("kty") or "?"); continue
+    if not isinstance(v,str): sys.exit(1)
+    body=re.sub(r"-----[A-Z ]+-----|\s","",v)
+    try: der=base64.b64decode(body+"="*(-len(body)%4), validate=True)
+    except (binascii.Error,ValueError): sys.exit(1)
+    if not der or der[0]!=0x30: sys.exit(1)
+    found=[t for oid,t in OIDS.items() if oid in der]
+    print(k, found[0] if len(set(found))==1 else "?")'
 }
 
 # yes | no | unreadable — is the live ES256 kid of openbank-customers in HostedBankCustody's pin set?
@@ -173,16 +191,20 @@ ec_pin_state() {
   echo no
 }
 
-# yes | no | unreadable — does HostedBankCustody pin an RSA key (by kty, or by a published RSA kid)?
+# yes | no | unreadable | unknown — does HostedBankCustody pin an RSA key (by the key type decoded
+# from the pin, or by a currently published RSA kid)? A pin whose key type cannot be determined is
+# `unknown`, and the caller refuses on it exactly like on `yes`.
 rsa_pin_state() {
   local rsa pins kid kty
   if ! rsa="$(jwks_kids openbank-customers 'k.get("kty")=="RSA" and k.get("use")=="sig"')"; then echo unreadable; return; fi
   if ! pins="$(read_bank_pins)"; then echo unreadable; return; fi
+  local unknown=0
   while read -r kid kty; do
     [[ -n "$kid" ]] || continue
     if [[ "$kty" == RSA || " $rsa " == *" $kid "* ]]; then echo yes; return; fi
+    [[ "$kty" == "?" ]] && unknown=1
   done <<<"$pins"
-  echo no
+  if (( unknown )); then echo unknown; else echo no; fi
 }
 
 # Customer clients whose BANK-signed algorithm attribute is set to anything but ES256 (one line).
@@ -221,10 +243,14 @@ for c in comps:
     pid=c.get("providerId") or ""
     cfg=c.get("config") or {}
     first=lambda k,d: (cfg.get(k) or [d])[0]
-    alg=first("algorithm","RS256" if pid=="rsa-generated" else "")
-    rsa = pid=="rsa-generated" or (pid in ("rsa","java-keystore") and alg[:2] in ("RS","PS")) \
-          or (c.get("name","").startswith("fallback-") and (alg[:2] in ("RS","PS") or c.get("name","")[9:11] in ("RS","PS")))
-    if rsa and pid!="rsa-enc-generated":
+    RSA_SIG={"RS256","RS384","RS512","PS256","PS384","PS512"}
+    if pid=="rsa-enc-generated" or first("keyUse","sig").lower()=="enc": continue
+    # an RSA provider with no algorithm configured signs with the Keycloak default, RS256
+    alg=first("algorithm","RS256" if pid in ("rsa-generated","rsa","java-keystore") else "")
+    name=str(c.get("name",""))
+    if name.startswith("fallback-") and not alg: alg=name[len("fallback-"):]
+    rsa = alg in RSA_SIG and (pid in ("rsa-generated","rsa","java-keystore") or name.startswith("fallback-"))
+    if rsa:
         print(c["id"], c.get("name","?"), pid, first("enabled","true"), first("active","true"))'
 }
 
@@ -312,8 +338,13 @@ verify() {
   done
   # EVERY bank-hosted client (the generator's own marker, not a hand-kept list) must carry an
   # explicit ES256 access-token pin, matching the EC key HostedBankCustody pins.
-  local unpinned
-  if ! unpinned="$(hosted_not_es256)"; then
+  local unpinned hosted
+  if ! hosted="$(hosted_clients)"; then
+    echo "FAIL openbank-customers: could not read the bank-hosted clients"; fail=1
+  elif [[ -z "$hosted" ]]; then
+    # zero clients carry the marker: "every hosted client is ES256" would be vacuously true
+    echo "FAIL openbank-customers: no client carries openbank.mcp.profile=bank-hosted-v2 — nothing to verify"; fail=1
+  elif ! unpinned="$(hosted_not_es256)"; then
     echo "FAIL openbank-customers: could not read the bank-hosted clients"; fail=1
   elif [[ -n "$unpinned" ]]; then
     echo "FAIL openbank-customers: bank-hosted client(s) not pinned to ES256 (run hosted-es256): $unpinned"; fail=1
@@ -379,8 +410,24 @@ case "$MODE" in
     case "$(rsa_pin_state)" in
       no) ;;
       yes) echo "REFUSED: HostedBankCustody (mcp-hosted-oauth-site bankSigningKeys) still pins an RSA key" >&2; refuse=1 ;;
+      unknown) echo "REFUSED: a HostedBankCustody pin has an unrecognised key type — cannot prove it is not RSA" >&2; refuse=1 ;;
       *) echo "REFUSED: could not read the JWKS or HostedBankCustody's pin set — cannot prove no RSA key is pinned" >&2; refuse=1 ;;
     esac
+    if [[ "$ARG2" == --dry-run ]]; then
+      # Read-only: the preconditions above, and exactly which components a real run would disable.
+      if ! providers="$(rsa_signing_providers "$realm")"; then
+        echo "remove-customer-rsa --dry-run: could not read the $realm key providers" >&2; exit 1
+      fi
+      echo "== remove-customer-rsa --dry-run ($realm) — nothing is changed"
+      [[ -n "$providers" ]] || echo "   no RSA signing key provider"
+      while read -r comp name pid enabled active; do
+        [[ -n "$comp" ]] || continue
+        if [[ "$enabled" == false && "$active" == false ]]; then echo "   already disabled: $comp $name ($pid)"
+        else echo "   WOULD DISABLE:    $comp $name ($pid) enabled=$enabled active=$active"; fi
+      done <<<"$providers"
+      if (( refuse )); then echo "   preconditions: REFUSED (see above)"; exit 1; fi
+      echo "   preconditions: OK"; exit 0
+    fi
     (( refuse == 0 )) || exit 1
     if ! providers="$(rsa_signing_providers "$realm")"; then
       echo "remove-customer-rsa: FAILED, could not read the $realm key providers" >&2; exit 1

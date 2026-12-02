@@ -557,7 +557,12 @@ component to roll back — and is a no-op on a rerun. `verify` is per realm: `op
 publish RS256, `openbank-customers` must publish none. Every precondition is three-state — a secret,
 JWKS or client list it cannot READ refuses, it never reads as "nothing pinned". It disables every RSA
 signing provider it finds (`rsa-generated`, imported `rsa`/`java-keystore` RS*/PS* keys, and
-`fallback-RS*`), names each, and only then checks the JWKS publishes ES256 and no RS*/PS* key.
+`fallback-RS*`; matched on an exact RS256/384/512 or PS256/384/512 algorithm, never `keyUse=enc`),
+names each, and only then checks the JWKS publishes ES256 and no RS*/PS* key. Pins in `bankSigningKeys`
+are base64 DER SPKI: the key type is read from the algorithm OID, and a pin that does not decode or
+has an unrecognised type refuses. Run `remove-customer-rsa --dry-run` first: it evaluates the same
+preconditions and lists the component ids it would disable, changing nothing. `verify` also fails
+when no client carries `openbank.mcp.profile=bank-hosted-v2`, rather than passing vacuously.
 
 **`fallback-*` key providers:** when something asks Keycloak to sign with an algorithm the realm has
 no active key for (for example a client pinned to RS256 after the RSA key is disabled), Keycloak
