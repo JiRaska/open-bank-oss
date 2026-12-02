@@ -8,6 +8,7 @@ import com.openbank.delegation.application.port.out.McpClientAggregate
 import com.openbank.delegation.application.port.out.McpOperatorConnectionView
 import com.openbank.delegation.application.usecase.McpOperatorService
 import com.openbank.delegation.domain.model.BreakGlassReview
+import com.openbank.delegation.domain.model.BreakGlassReviewOutcome
 import com.openbank.delegation.domain.model.BreakGlassReviewState
 import com.openbank.delegation.domain.model.McpClientActionApproval
 import com.openbank.delegation.domain.model.McpClientActionOperation
@@ -191,8 +192,7 @@ class McpOperatorResource(private val operator: McpOperatorService, private val 
     suspend fun closeReview(@PathParam("reviewId") reviewId: UUID, request: McpReviewCloseRequest?): BreakGlassReview {
         val actor = requireHumanOperator()
         val outcome = requireNotNull(request?.outcome) { "outcome is required" }
-        require(outcome != BreakGlassReviewState.OPEN) { "outcome must be CONFIRMED or DISPUTED" }
-        val closed = operator.closeReview(reviewId, actor, outcome)
+        val closed = operator.closeReview(reviewId, actor, outcome.state)
         record(actor, "delegation.mcpBreakglassReview.close", "mcpClient", closed.clientId, mapOf("reviewId" to reviewId.toString(), "outcome" to outcome.name))
         return closed
     }
@@ -243,7 +243,7 @@ data class McpOperatorReasonRequest(val reasonCode: McpOperatorReasonCode? = nul
 
 data class McpDecisionRequest(val approve: Boolean? = null, val reason: String? = null)
 
-data class McpReviewCloseRequest(val outcome: BreakGlassReviewState? = null)
+data class McpReviewCloseRequest(val outcome: BreakGlassReviewOutcome? = null)
 
 data class McpClientRow(
     val clientId: String,

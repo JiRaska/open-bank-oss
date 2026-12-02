@@ -164,6 +164,7 @@ channels:
 
   mcpClientEvents:
     address: openbank.delegation.mcp-client-events
+    x-planned-consumer: https://github.com/JiRaska/open-bank-oss/issues/16605
     title: Customer MCP connection lifecycle and client kill switch (ADR-0384 D2/D4)
     description: |
       MCP_CLIENT grant lifecycle (one event per grant, keyed by grant id) and per-client suspension

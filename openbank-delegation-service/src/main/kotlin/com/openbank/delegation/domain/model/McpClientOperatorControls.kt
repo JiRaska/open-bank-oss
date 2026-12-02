@@ -4,6 +4,9 @@
 
 package com.openbank.delegation.domain.model
 
+import com.openbank.libs.domain.error.AccessDenied
+import com.openbank.libs.domain.error.Conflict
+import com.openbank.libs.domain.error.NotFound
 import com.openbank.libs.governance.Proposal
 import com.openbank.libs.governance.ProposalState
 import java.time.Duration
@@ -41,6 +44,12 @@ data class McpClientSuspension(
 }
 
 enum class BreakGlassReviewState { OPEN, CONFIRMED, DISPUTED }
+
+/** What a reviewer may record: the two closing states, never OPEN. */
+enum class BreakGlassReviewOutcome(val state: BreakGlassReviewState) {
+    CONFIRMED(BreakGlassReviewState.CONFIRMED),
+    DISPUTED(BreakGlassReviewState.DISPUTED),
+}
 
 /** Not an approval: nothing waits on it. It is the independent check that a stop was justified. */
 data class BreakGlassReview(
@@ -131,10 +140,14 @@ data class McpClientActionApproval(
     }
 }
 
-class McpOperatorConflict(message: String) : RuntimeException(message)
+/** Mapped to 409 by libs-runtime's DomainExceptionMapper (ADR-0326); no service-local mapper. */
+class McpOperatorConflict(message: String) : Conflict(message)
 
-class McpOperatorNotFound(message: String) : RuntimeException(message)
+class McpOperatorNotFound(message: String) : NotFound(message)
 
-/** The suspending operator tried to review their own break-glass stop. */
+/** The suspending operator tried to review their own break-glass stop: 403. */
 class McpOperatorSelfReviewException(actor: String) :
-    RuntimeException("operator '$actor' cannot review their own break-glass suspension")
+    AccessDenied(
+        clientMessage = "the suspending operator cannot review their own break-glass suspension",
+        internalDetail = "operator '$actor' attempted to review their own suspension",
+    )
