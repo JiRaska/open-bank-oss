@@ -14,8 +14,9 @@
 # Latency (#17923 follow-up) reads the same layer: success is
 # openbank:http_server_requests_seconds_bucket{le="1"}, the exact 1s service-level-objective
 # bucket libs-runtime's HistogramMeterFilters registers on the HTTP server timer
-# (rules.yaml: slo.latency_threshold_seconds), and total is openbank:http_server_requests_total,
-# so both sides carry the same customer-traffic filter and neither depends on trace sampling.
+# (rules.yaml: slo.latency_threshold_seconds), over openbank:http_server_requests_seconds_count.
+# Until a service is rebuilt with that libs-runtime, both inputs fall back PER SERVICE to Tempo
+# span-metrics (see the openbank.http.red.latency-slo group), so no SLO loses its data meanwhile.
 #
 # SLI = CUSTOMER TRAFFIC ONLY (2026-10-02). Every indicator drops `/` (blackbox/synthetic
 # probe) and `/api/v1/info` (admin-ui metadata) — now in the recording layer; the history below
@@ -91,7 +92,7 @@ spec:
       success:
         metric: openbank:http_server_requests_seconds_bucket{service="openbank-ledger-service",le="1"}
       total:
-        metric: openbank:http_server_requests_total{service="openbank-ledger-service"}
+        metric: openbank:http_server_requests_seconds_count{service="openbank-ledger-service"}
 ---
 apiVersion: pyrra.dev/v1alpha1
 kind: ServiceLevelObjective
@@ -139,7 +140,7 @@ spec:
       success:
         metric: openbank:http_server_requests_seconds_bucket{service="openbank-transaction-service",le="1"}
       total:
-        metric: openbank:http_server_requests_total{service="openbank-transaction-service"}
+        metric: openbank:http_server_requests_seconds_count{service="openbank-transaction-service"}
 ---
 apiVersion: pyrra.dev/v1alpha1
 kind: ServiceLevelObjective
@@ -187,7 +188,7 @@ spec:
       success:
         metric: openbank:http_server_requests_seconds_bucket{service="openbank-account-service",le="1"}
       total:
-        metric: openbank:http_server_requests_total{service="openbank-account-service"}
+        metric: openbank:http_server_requests_seconds_count{service="openbank-account-service"}
 ---
 apiVersion: pyrra.dev/v1alpha1
 kind: ServiceLevelObjective
@@ -235,7 +236,7 @@ spec:
       success:
         metric: openbank:http_server_requests_seconds_bucket{service="openbank-balance-service",le="1"}
       total:
-        metric: openbank:http_server_requests_total{service="openbank-balance-service"}
+        metric: openbank:http_server_requests_seconds_count{service="openbank-balance-service"}
 ---
 apiVersion: pyrra.dev/v1alpha1
 kind: ServiceLevelObjective
@@ -283,7 +284,7 @@ spec:
       success:
         metric: openbank:http_server_requests_seconds_bucket{service="openbank-sepa-payment",le="1"}
       total:
-        metric: openbank:http_server_requests_total{service="openbank-sepa-payment"}
+        metric: openbank:http_server_requests_seconds_count{service="openbank-sepa-payment"}
 ---
 apiVersion: pyrra.dev/v1alpha1
 kind: ServiceLevelObjective
@@ -331,7 +332,7 @@ spec:
       success:
         metric: openbank:http_server_requests_seconds_bucket{service="openbank-sepa-instant",le="1"}
       total:
-        metric: openbank:http_server_requests_total{service="openbank-sepa-instant"}
+        metric: openbank:http_server_requests_seconds_count{service="openbank-sepa-instant"}
 ---
 apiVersion: pyrra.dev/v1alpha1
 kind: ServiceLevelObjective
@@ -379,7 +380,7 @@ spec:
       success:
         metric: openbank:http_server_requests_seconds_bucket{service="openbank-domestic-payment",le="1"}
       total:
-        metric: openbank:http_server_requests_total{service="openbank-domestic-payment"}
+        metric: openbank:http_server_requests_seconds_count{service="openbank-domestic-payment"}
 ---
 apiVersion: pyrra.dev/v1alpha1
 kind: ServiceLevelObjective
@@ -427,7 +428,7 @@ spec:
       success:
         metric: openbank:http_server_requests_seconds_bucket{service="openbank-clearing-service",le="1"}
       total:
-        metric: openbank:http_server_requests_total{service="openbank-clearing-service"}
+        metric: openbank:http_server_requests_seconds_count{service="openbank-clearing-service"}
 ---
 apiVersion: pyrra.dev/v1alpha1
 kind: ServiceLevelObjective
@@ -475,7 +476,7 @@ spec:
       success:
         metric: openbank:http_server_requests_seconds_bucket{service="openbank-swift-service",le="1"}
       total:
-        metric: openbank:http_server_requests_total{service="openbank-swift-service"}
+        metric: openbank:http_server_requests_seconds_count{service="openbank-swift-service"}
 ---
 apiVersion: pyrra.dev/v1alpha1
 kind: ServiceLevelObjective
@@ -523,7 +524,7 @@ spec:
       success:
         metric: openbank:http_server_requests_seconds_bucket{service="openbank-fx-service",le="1"}
       total:
-        metric: openbank:http_server_requests_total{service="openbank-fx-service"}
+        metric: openbank:http_server_requests_seconds_count{service="openbank-fx-service"}
 ---
 apiVersion: pyrra.dev/v1alpha1
 kind: ServiceLevelObjective
@@ -571,7 +572,7 @@ spec:
       success:
         metric: openbank:http_server_requests_seconds_bucket{service="openbank-lending-service",le="1"}
       total:
-        metric: openbank:http_server_requests_total{service="openbank-lending-service"}
+        metric: openbank:http_server_requests_seconds_count{service="openbank-lending-service"}
 ---
 apiVersion: pyrra.dev/v1alpha1
 kind: ServiceLevelObjective
@@ -619,7 +620,7 @@ spec:
       success:
         metric: openbank:http_server_requests_seconds_bucket{service="openbank-sca-service",le="1"}
       total:
-        metric: openbank:http_server_requests_total{service="openbank-sca-service"}
+        metric: openbank:http_server_requests_seconds_count{service="openbank-sca-service"}
 ---
 apiVersion: pyrra.dev/v1alpha1
 kind: ServiceLevelObjective
@@ -667,7 +668,7 @@ spec:
       success:
         metric: openbank:http_server_requests_seconds_bucket{service="openbank-consent-service",le="1"}
       total:
-        metric: openbank:http_server_requests_total{service="openbank-consent-service"}
+        metric: openbank:http_server_requests_seconds_count{service="openbank-consent-service"}
 ---
 apiVersion: pyrra.dev/v1alpha1
 kind: ServiceLevelObjective
@@ -715,7 +716,7 @@ spec:
       success:
         metric: openbank:http_server_requests_seconds_bucket{service="openbank-fraud-service",le="1"}
       total:
-        metric: openbank:http_server_requests_total{service="openbank-fraud-service"}
+        metric: openbank:http_server_requests_seconds_count{service="openbank-fraud-service"}
 ---
 apiVersion: pyrra.dev/v1alpha1
 kind: ServiceLevelObjective
@@ -763,7 +764,7 @@ spec:
       success:
         metric: openbank:http_server_requests_seconds_bucket{service="openbank-billing-service",le="1"}
       total:
-        metric: openbank:http_server_requests_total{service="openbank-billing-service"}
+        metric: openbank:http_server_requests_seconds_count{service="openbank-billing-service"}
 ---
 apiVersion: pyrra.dev/v1alpha1
 kind: ServiceLevelObjective
@@ -811,7 +812,7 @@ spec:
       success:
         metric: openbank:http_server_requests_seconds_bucket{service="openbank-settlement-service",le="1"}
       total:
-        metric: openbank:http_server_requests_total{service="openbank-settlement-service"}
+        metric: openbank:http_server_requests_seconds_count{service="openbank-settlement-service"}
 ---
 apiVersion: pyrra.dev/v1alpha1
 kind: ServiceLevelObjective
@@ -859,7 +860,7 @@ spec:
       success:
         metric: openbank:http_server_requests_seconds_bucket{service="openbank-sanctions-service",le="1"}
       total:
-        metric: openbank:http_server_requests_total{service="openbank-sanctions-service"}
+        metric: openbank:http_server_requests_seconds_count{service="openbank-sanctions-service"}
 ---
 apiVersion: pyrra.dev/v1alpha1
 kind: ServiceLevelObjective
@@ -915,7 +916,7 @@ spec:
       success:
         metric: openbank:http_server_requests_seconds_bucket{service="openbank-vop-service",le="1"}
       total:
-        metric: openbank:http_server_requests_total{service="openbank-vop-service"}
+        metric: openbank:http_server_requests_seconds_count{service="openbank-vop-service"}
 ---
 apiVersion: pyrra.dev/v1alpha1
 kind: ServiceLevelObjective
@@ -963,7 +964,7 @@ spec:
       success:
         metric: openbank:http_server_requests_seconds_bucket{service="openbank-sdd-service",le="1"}
       total:
-        metric: openbank:http_server_requests_total{service="openbank-sdd-service"}
+        metric: openbank:http_server_requests_seconds_count{service="openbank-sdd-service"}
 ---
 apiVersion: pyrra.dev/v1alpha1
 kind: ServiceLevelObjective
@@ -1011,7 +1012,7 @@ spec:
       success:
         metric: openbank:http_server_requests_seconds_bucket{service="openbank-interest-service",le="1"}
       total:
-        metric: openbank:http_server_requests_total{service="openbank-interest-service"}
+        metric: openbank:http_server_requests_seconds_count{service="openbank-interest-service"}
 ---
 apiVersion: pyrra.dev/v1alpha1
 kind: ServiceLevelObjective
@@ -1059,7 +1060,7 @@ spec:
       success:
         metric: openbank:http_server_requests_seconds_bucket{service="openbank-delegation-service",le="1"}
       total:
-        metric: openbank:http_server_requests_total{service="openbank-delegation-service"}
+        metric: openbank:http_server_requests_seconds_count{service="openbank-delegation-service"}
 ---
 apiVersion: pyrra.dev/v1alpha1
 kind: ServiceLevelObjective
@@ -1107,7 +1108,7 @@ spec:
       success:
         metric: openbank:http_server_requests_seconds_bucket{service="openbank-standing-order-service",le="1"}
       total:
-        metric: openbank:http_server_requests_total{service="openbank-standing-order-service"}
+        metric: openbank:http_server_requests_seconds_count{service="openbank-standing-order-service"}
 ---
 apiVersion: pyrra.dev/v1alpha1
 kind: ServiceLevelObjective
@@ -1155,7 +1156,7 @@ spec:
       success:
         metric: openbank:http_server_requests_seconds_bucket{service="openbank-psd2-service",le="1"}
       total:
-        metric: openbank:http_server_requests_total{service="openbank-psd2-service"}
+        metric: openbank:http_server_requests_seconds_count{service="openbank-psd2-service"}
 ---
 ---
 apiVersion: pyrra.dev/v1alpha1
@@ -1210,7 +1211,7 @@ spec:
       success:
         metric: openbank:http_server_requests_seconds_bucket{service="openbank-card-issuance-service",le="1"}
       total:
-        metric: openbank:http_server_requests_total{service="openbank-card-issuance-service"}
+        metric: openbank:http_server_requests_seconds_count{service="openbank-card-issuance-service"}
 ---
 apiVersion: pyrra.dev/v1alpha1
 kind: ServiceLevelObjective
@@ -1261,7 +1262,7 @@ spec:
       success:
         metric: openbank:http_server_requests_seconds_bucket{service="openbank-card-processing-service",le="1"}
       total:
-        metric: openbank:http_server_requests_total{service="openbank-card-processing-service"}
+        metric: openbank:http_server_requests_seconds_count{service="openbank-card-processing-service"}
 ---
 apiVersion: pyrra.dev/v1alpha1
 kind: ServiceLevelObjective
@@ -1309,7 +1310,7 @@ spec:
       success:
         metric: openbank:http_server_requests_seconds_bucket{service="openbank-treasury-service",le="1"}
       total:
-        metric: openbank:http_server_requests_total{service="openbank-treasury-service"}
+        metric: openbank:http_server_requests_seconds_count{service="openbank-treasury-service"}
 ---
 apiVersion: pyrra.dev/v1alpha1
 kind: ServiceLevelObjective
@@ -1383,7 +1384,7 @@ spec:
       success:
         metric: openbank:http_server_requests_seconds_bucket{service="openbank-pension-service",le="1"}
       total:
-        metric: openbank:http_server_requests_total{service="openbank-pension-service"}
+        metric: openbank:http_server_requests_seconds_count{service="openbank-pension-service"}
 
 ---
 apiVersion: pyrra.dev/v1alpha1
@@ -1408,4 +1409,4 @@ spec:
       success:
         metric: openbank:http_server_requests_seconds_bucket{service="openbank-pension-fund-service",le="1"}
       total:
-        metric: openbank:http_server_requests_total{service="openbank-pension-fund-service"}
+        metric: openbank:http_server_requests_seconds_count{service="openbank-pension-fund-service"}
