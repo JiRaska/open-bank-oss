@@ -67,7 +67,8 @@ class SharedRateLimitWindowsIT {
 
     @BeforeEach
     fun flush() {
-        val c = Redis.createClient(vertx, RedisOptions().setConnectionString("redis://${valkey.host}:${valkey.firstMappedPort}"))
+        val url = "redis://${valkey.host}:${valkey.firstMappedPort}"
+        val c = Redis.createClient(vertx, RedisOptions().setConnectionString(url))
         clients += c
         RedisAPI.api(c).flushallAndAwait(emptyList())
     }

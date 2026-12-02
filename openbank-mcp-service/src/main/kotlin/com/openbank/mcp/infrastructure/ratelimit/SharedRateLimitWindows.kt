@@ -128,7 +128,9 @@ class RateLimitStoreSelection @Inject constructor(
                 "openbank.mcp.rate-limit.store=valkey but no Valkey password is configured (quarkus.redis.password)"
             }
             val secret = keyHmacSecret.filter { it.isNotBlank() }.orElseThrow {
-                IllegalStateException("openbank.mcp.rate-limit.store=valkey but mcp.customer.key-hmac-secret is not set")
+                IllegalStateException(
+                    "openbank.mcp.rate-limit.store=valkey but mcp.customer.key-hmac-secret is not set",
+                )
             }
             ValkeyRateLimitWindows(redis.get(), Duration.ofMillis(timeoutMs), ValkeyKeyHasher(secret))
         }
