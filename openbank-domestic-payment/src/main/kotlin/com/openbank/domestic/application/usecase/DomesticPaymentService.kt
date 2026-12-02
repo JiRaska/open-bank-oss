@@ -320,9 +320,12 @@ class DomesticPaymentService(
         )
         return when {
             outcome is StepOutcome.Unavailable -> DelegatedDomesticPaymentResult.AccountAuthorityUnavailable
+
             outcome is StepOutcome.Decided && outcome.decision == AdmissionDecision.ALLOW -> null
+
             outcome is StepOutcome.Decided ->
                 DelegatedDomesticPaymentResult.DelegationAuthorityWithdrawn(outcome.reason.value)
+
             // The step is bound and always applies on this path, so no other outcome can occur.
             // Refused rather than defaulted: treating an unexpected outcome as a pass is the shape
             // that admits a payment no control decided on.
@@ -425,7 +428,8 @@ class DomesticPaymentService(
     ) {
         if (existing.requestFingerprint != requestFingerprint ||
             existing.customerSubmissionScope != command.customerSubmissionScope ||
-            existing.originalSubmissionKeyDigest != command.originalSubmissionKeyDigest
+            existing.originalSubmissionKeyDigest != command.originalSubmissionKeyDigest ||
+            existing.initiationOrigin != command.initiationOrigin
         ) {
             throw DomesticPaymentIdempotencyConflictException()
         }
@@ -464,6 +468,7 @@ class DomesticPaymentService(
             requestFingerprint = requestFingerprint,
             customerSubmissionScope = command.customerSubmissionScope,
             originalSubmissionKeyDigest = command.originalSubmissionKeyDigest,
+            initiationOrigin = command.initiationOrigin,
             delegationId = command.delegationId,
             reservationId = command.reservationId,
             rejectReason = null,
@@ -570,12 +575,17 @@ class DomesticPaymentService(
         val owned = "A ${payment.status} domestic payment leaves that status only through payment admission"
         return when {
             payment.status == DomesticPaymentStatus.HELD -> owned
+
             payment.status != DomesticPaymentStatus.RECEIVED || !admission.enabled -> null
+
             paymentRepository.redriveAttempts(payment.id) < redrive.maxAttempts ->
                 "$owned; its re-drive has attempts left"
+
             hasOpenRun(payment.id) -> "$owned; a workflow run is open for it"
+
             target != DomesticPaymentStatus.REJECTED && target != DomesticPaymentStatus.CANCELLED ->
                 "A RECEIVED domestic payment that admission no longer acts on may only be REJECTED or CANCELLED"
+
             else -> null
         }
     }

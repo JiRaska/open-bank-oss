@@ -19,7 +19,7 @@ info:
   # owns. No request shape changes.
   # 1.17.0 -> 1.18.0 (#16000 part 3): additive route POST /api/v1/domestic-payments/delegated, a
   # delegated payment bound to its spend reservation, for the verified customer-edge identity only.
-  version: 1.19.0
+  version: 1.20.0
   description: >-
     Czech domestic payment lifecycle (CZ-specific rails, SIPO). On create, debtor and creditor names
     are synchronously screened against the sanctions lists (ADR-0032): a clean payment is returned
@@ -738,6 +738,19 @@ components:
           type: string
           pattern: '^[0-9a-f]{64}$'
           description: Optional correlation binding accepted only from the verified customer-edge workload.
+        initiationOrigin:
+          type: object
+          description: >-
+            ADR-0400 D7 agent-origin reference, accepted only from the verified customer-edge workload
+            (403 from anyone else). Identifiers only; immutable once stored; part of the idempotency
+            fingerprint.
+          required: [channel, proposalId, mcpClientId]
+          properties:
+            channel: {type: string, enum: [MCP_PROPOSAL]}
+            proposalId: {type: string, format: uuid}
+            mcpClientId: {type: string, maxLength: 255, pattern: '^[A-Za-z0-9._:-]{1,255}$'}
+            mandateId: {type: string, format: uuid}
+            mandateRevision: {type: integer, format: int64, minimum: 0}
         debtorAccountId:
           type: string
           format: uuid

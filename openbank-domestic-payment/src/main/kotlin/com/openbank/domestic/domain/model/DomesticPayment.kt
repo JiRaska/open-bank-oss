@@ -123,11 +123,17 @@ enum class DomesticRejectReason {
     val customerFacing: CustomerFacingRejectReason
         get() = when (this) {
             INVALID_ACCOUNT_NUMBER -> CustomerFacingRejectReason.INVALID_ACCOUNT_NUMBER
+
             INVALID_BANK_CODE -> CustomerFacingRejectReason.INVALID_BANK_CODE
+
             BENEFICIARY_ACCOUNT_CLOSED -> CustomerFacingRejectReason.BENEFICIARY_ACCOUNT_CLOSED
+
             INSUFFICIENT_FUNDS -> CustomerFacingRejectReason.INSUFFICIENT_FUNDS
+
             AMOUNT_LIMIT_EXCEEDED -> CustomerFacingRejectReason.AMOUNT_LIMIT_EXCEEDED
+
             TECHNICAL_ERROR -> CustomerFacingRejectReason.TECHNICAL_ERROR
+
             AML_HOLD, SANCTIONS_HIT, FRAUD_SUSPECTED, DEBTOR_ACCOUNT_BLOCKED, DECLINED ->
                 CustomerFacingRejectReason.DECLINED
         }
@@ -202,6 +208,8 @@ data class DomesticPayment(
     val aggregateRevision: Long = 1,
     /** Absent when no authenticated customer scope was captured at submission. */
     val customerSubmissionScope: String? = null,
+    /** ADR-0400 D7: set when a connected assistant's approved proposal originated this payment. */
+    val initiationOrigin: InitiationOrigin? = null,
     /**
      * When the admission chain first HELD this payment (ADR-0374 D3), kept after the hold ends. The
      * hold's expiry and its age are measured from here. Null for a payment that was never held.
@@ -277,6 +285,7 @@ data class DomesticPayment(
                 DomesticPaymentStatus.RETURNED,
                 DomesticPaymentStatus.CANCELLED,
                 -> submittedAt ?: now
+
                 DomesticPaymentStatus.RECEIVED, DomesticPaymentStatus.HELD -> submittedAt
             },
             settledAt = when (targetStatus) {
@@ -284,6 +293,7 @@ data class DomesticPayment(
                 DomesticPaymentStatus.RETURNED,
                 DomesticPaymentStatus.CANCELLED,
                 -> now
+
                 else -> settledAt
             },
             updatedAt = now,
