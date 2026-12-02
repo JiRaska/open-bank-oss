@@ -5,7 +5,7 @@
 package com.openbank.mcp.infrastructure.read
 
 import com.fasterxml.jackson.databind.JsonNode
-import com.openbank.clients.account.api.AccountsApi
+import com.openbank.clients.account.read.AccountReadApi
 import com.openbank.libs.web.SyntheticTaintClientFilter
 import io.quarkus.oidc.client.filter.OidcClientFilter
 import io.quarkus.oidc.client.reactive.filter.OidcClientRequestReactiveFilter
@@ -28,9 +28,10 @@ import java.util.UUID
 // Each downstream endpoint + its @Authorize action is cited in the KDoc it backs (RealAccountReadPort).
 
 /**
- * account-service reads. The operations and DTOs are GENERATED from account-service's own `openapi.yaml`
- * (`openbank-client-account`, ADR-0319, #13169); this interface only attaches what is specific to this
- * consumer. Never call the generated operations directly: go through [AccountDirectory], which reads the
+ * account-service reads. The operations are the READ-ONLY subset [AccountReadApi] of the client GENERATED
+ * from account-service's own `openapi.yaml` (`openbank-client-account`, ADR-0319, #13169, #16600): this
+ * client never declares the `Accounts` tag's write operations, so the propose-only gate's inherited
+ * baseline is empty. This interface only attaches what is specific to this consumer. Never call the generated operations directly: go through [AccountDirectory], which reads the
  * answer through the shared `AccountClient` facade. Both reads are `@Authorize(account.read)` downstream:
  * `GET /api/v1/accounts/iban/{iban}` (resource=#iban) and `GET /api/v1/accounts/{accountId}`
  * (resource=#accountId) - the latter is used by [RealPaymentConfirmationReadPort] to recover the debtor's
@@ -39,7 +40,7 @@ import java.util.UUID
 @RegisterRestClient(configKey = "account-service")
 @RegisterProvider(SyntheticTaintClientFilter::class)
 @RegisterProvider(OidcClientRequestReactiveFilter::class)
-interface AccountServiceClient : AccountsApi
+interface AccountServiceClient : AccountReadApi
 
 @RegisterRestClient(configKey = "balance-service")
 @RegisterProvider(SyntheticTaintClientFilter::class)

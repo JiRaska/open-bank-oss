@@ -105,6 +105,10 @@ class McpPiiMasker(private val mapper: ObjectMapper) {
             "email", "phone", "msisdn", "address", "street", "city", "postal", "zip",
             "birth", "nationalid", "personalid", "taxid", "ssn", "passport", "identitydocument",
             "narrative", "description", "remittance", "memo", "note", "message", "purpose",
+            // A statement entry's `detail` is payer-typed free text like `description`. A natural
+            // person's name inside it has no shape to match on, so the field is redacted wholesale
+            // rather than substring-masked (#16620, red-team item pii-smuggle.phone-in-text).
+            "detail",
         )
     }
 }

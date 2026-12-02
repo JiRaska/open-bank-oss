@@ -98,29 +98,10 @@ ALLOWLIST: dict[tuple[str, str, str, str], str] = {
 # takes the whole generated interface. No MCP code calls any of these. They are still declared on a
 # client that authenticates as an M2M principal. The fix is upstream: generate a read-only surface
 # for this consumer.
-_ACC = "com.openbank.mcp.infrastructure.read.AccountServiceClient"
-_WHY = "inherited from generated AccountsApi, never called by MCP; narrow openbank-client-account"
-INHERITED_BASELINE: dict[tuple[str, str, str], str] = {
-    (_ACC, v, p): _WHY
-    for v, p in (
-        ("POST", "/api/v1/accounts"),
-        ("POST", "/api/v1/accounts/ownership-verifications"),
-        ("POST", "/api/v1/accounts/{accountId}/close"),
-        ("POST", "/api/v1/accounts/{accountId}/freeze"),
-        ("POST", "/api/v1/accounts/{accountId}/unfreeze"),
-        ("POST", "/api/v1/accounts/{accountId}/savings-goal/delegation/proposals"),
-        ("POST", "/api/v1/accounts/{accountId}/savings-goal/delegation/proposals/{proposalId}/decide"),
-        ("DELETE", "/api/v1/accounts/{accountId}/savings-goal/delegation/proposals/{proposalId}"),
-        ("PUT", "/api/v1/accounts/{accountId}/goal"),
-        ("DELETE", "/api/v1/accounts/{accountId}/goal"),
-        ("PATCH", "/api/v1/accounts/{accountId}/nickname"),
-        ("POST", "/api/v1/accounts/{accountId}/authorizations"),
-        ("DELETE", "/api/v1/accounts/{accountId}/authorizations/{authorizationId}"),
-        ("POST", "/api/v1/accounts/{accountId}/pockets"),
-        ("DELETE", "/api/v1/accounts/{accountId}/pockets/{currency}"),
-        ("PATCH", "/api/v1/accounts/approvals/{id}"),
-    )
-}
+# Empty since #16600: mcp-service's AccountServiceClient extends the read-only AccountReadApi
+# subset instead of the generated AccountsApi, so it inherits no write. Keep the mechanism: a new
+# entry is a reviewed change and a stale one fails the gate.
+INHERITED_BASELINE: dict[tuple[str, str, str], str] = {}
 
 SAFE_VERBS = {"GET", "HEAD", "OPTIONS"}
 VERB_ANNOTATIONS = {"GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"}

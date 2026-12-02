@@ -584,6 +584,8 @@ markers. Entries recorded before this section adopted fragments follow the block
 
 <!-- changelog-fragments:begin (generated from openbank-mcp-service.d/ — do not edit between markers) -->
 
+- **2026-12-02 — Read-only account client and wholesale `detail` redaction (#16600, #16620).** `AccountServiceClient` now extends the hand-written `AccountReadApi` (two GETs, bound to the generated operations by `AccountReadApiContractTest`) instead of the generated `AccountsApi`, so the M2M-authenticated client no longer declares the 16 inherited write operations; the `mcp-customer-channel-propose-only` baseline is empty and re-extending `AccountsApi` fails that gate (sabotage run: exit 1, 16 findings). A statement entry's `detail` is redacted wholesale by the PII masker, closing the last red-team known gap (`pii-smuggle.phone-in-text`, a name inside free text).
+
 <!-- changelog-fragments:end -->
 
 - **2026-11-22 (#16590 follow-up, #17099)** — Staff-root `Authorization` parsing is an ALLOWLIST.
