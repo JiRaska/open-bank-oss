@@ -114,6 +114,7 @@ internal object McpMandateEnforcer {
             .setParameter("grant", proposal.grantId)
             .setParameter("id", proposal.id)
             .setParameter("since", since)
+            .setParameter("currency", mandate.currency)
             .singleResult
             .map { it ?: BigDecimal.ZERO }
     }
@@ -165,6 +166,6 @@ internal object McpMandateEnforcer {
     private const val PERIOD_TOTAL_SQL = """
         select coalesce(sum(amount), 0) from delegation_payment_proposals
          where grant_id = :grant and id <> :id and decided_at > :since
-           and status in ('APPROVED', 'EXECUTED')
+           and status in ('APPROVED', 'EXECUTED') and currency = :currency
     """
 }

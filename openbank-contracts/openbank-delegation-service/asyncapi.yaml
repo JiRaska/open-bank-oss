@@ -315,6 +315,7 @@ components:
         removed: { type: boolean }
         widened: { type: boolean }
         scaConsumed: { type: boolean }
+        reason: { type: string, enum: [CUSTOMER_EDIT, GRANT_EXPIRY_CLAMP], description: GRANT_EXPIRY_CLAMP is written by the V54 trigger when a grant's valid_to shortens }
         occurredAt: { type: string, format: date-time }
     # ADR-0312. Every approval event type carries this ONE shape (schema version 1), mirroring
     # the data classes in ApprovalEvents.kt; check-event-contract-code-agreement.py compares both

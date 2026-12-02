@@ -290,7 +290,9 @@ markers. Entries recorded before this section adopted fragments follow the block
   `503 MANDATE_CHECK_UNAVAILABLE` at create and approval (no proposal written, none approved), and at
   mandate edit it forces SCA. The mandate never outlives its grant, and **part of that control lives
   outside Kotlin**: the V54 trigger `trg_mcp_spending_mandate_clamp_to_grant` on `delegation_grants`
-  clamps the mandate expiry when `valid_to` shortens, in the same transaction, for every writer.
+  clamps the mandate expiry when `valid_to` shortens, in the same transaction, for every writer,
+  and writes the `McpSpendingMandateChanged` outbox row itself (reason `GRANT_EXPIRY_CLAMP`), so the
+  audit trail sees that change too.
   Reviewers of grant-lifecycle changes must read it; `PaymentProposalApiIT` asserts it exists and
   is enabled. The Kotlin check additionally uses the earlier of the two dates.
   *Tampering (assistant or edge widens the mandate):* creating the first mandate, every removal and

@@ -924,7 +924,7 @@ class PaymentProposalApiIT {
             Claim(key = "preferred_username", value = EDGE),
         ],
     )
-    fun `ADR-0400 shortening a grant clamps its mandate expiry and refuses after it`() {
+    fun `ADR-0400 shortening a grant clamps its mandate expiry and publishes one clamp event`() {
         val grant = seedGrant()
         val id = seedProposal(grant = grant)
         seedMandate(grant, perPayment = "5000.00")
@@ -938,6 +938,16 @@ class PaymentProposalApiIT {
             ).use {
                 it.next()
                 assertThat(it.getBoolean(1)).isTrue()
+            }
+            // D8: the clamp is a mandate change, so it publishes exactly one event saying why.
+            c.createStatement().executeQuery(
+                "select count(*), min(payload::jsonb ->> 'reason'), min(payload::jsonb ->> 'mandateId') " +
+                    "from delegation_outbox where aggregate_id = '$grant' and event_type = 'McpSpendingMandateChanged'",
+            ).use {
+                it.next()
+                assertThat(it.getInt(1)).isEqualTo(1)
+                assertThat(it.getString(2)).isEqualTo("GRANT_EXPIRY_CLAMP")
+                assertThat(it.getString(3)).isNotBlank()
             }
         }
         decide(id, "approve", hashOf(id), party).statusCode(200)

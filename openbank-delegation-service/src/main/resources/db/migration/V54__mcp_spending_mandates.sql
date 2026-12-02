@@ -23,17 +23,56 @@ CREATE TABLE mcp_spending_mandate_payees (
     PRIMARY KEY (mandate_id, iban)
 );
 
--- The period total is a sum over one grant's recent proposals.
-CREATE INDEX idx_payment_proposals_grant_created ON delegation_payment_proposals (grant_id, created_at);
+-- The binding period total (ADR-0400 D2) filters one grant's APPROVED/EXECUTED proposals by
+-- decided_at, under the grant FOR UPDATE lock; create runs the same query as its precheck.
+CREATE INDEX idx_payment_proposals_grant_status_decided
+    ON delegation_payment_proposals (grant_id, status, decided_at);
 
--- ADR-0400 D5: a mandate never outlives its grant. Whatever path shortens a grant's valid_to, the
--- mandate expiry is clamped in the SAME transaction (the enforcer also uses min(valid_to, expires_at)).
+-- ADR-0400 D5 + D8: a mandate never outlives its grant, and every mandate change is an outbox
+-- event. Whatever path shortens a grant's valid_to, the mandate expiry is clamped in the SAME
+-- transaction and the clamp publishes McpSpendingMandateChanged (reason GRANT_EXPIRY_CLAMP) through
+-- the same transactional outbox, so the audit trail never misses a change made here. The enforcer
+-- also uses min(valid_to, expires_at). The payload mirrors McpSpendingMandateChanged.kt v1; the
+-- event-contract test pins the two together.
 CREATE FUNCTION mcp_spending_mandate_clamp_to_grant() RETURNS trigger AS $$
+DECLARE
+    m RECORD;
+    occurred TIMESTAMPTZ := statement_timestamp();
+    new_event UUID;
 BEGIN
     IF NEW.valid_to IS NOT NULL AND NEW.valid_to IS DISTINCT FROM OLD.valid_to THEN
-        UPDATE mcp_spending_mandates
-           SET expires_at = NEW.valid_to, revision = revision + 1, updated_at = statement_timestamp()
-         WHERE grant_id = NEW.id AND (expires_at IS NULL OR expires_at > NEW.valid_to);
+        FOR m IN
+            UPDATE mcp_spending_mandates
+               SET expires_at = NEW.valid_to, revision = revision + 1, updated_at = occurred
+             WHERE grant_id = NEW.id AND (expires_at IS NULL OR expires_at > NEW.valid_to)
+         RETURNING id, revision, payee_policy
+        LOOP
+            new_event := gen_random_uuid();
+            INSERT INTO delegation_outbox (event_id, aggregate_id, event_type, payload, created_at)
+            VALUES (
+                new_event,
+                NEW.id,
+                'McpSpendingMandateChanged',
+                jsonb_build_object(
+                    'eventId', new_event,
+                    'eventType', 'McpSpendingMandateChanged',
+                    'aggregateType', 'McpSpendingMandate',
+                    'version', 1,
+                    'aggregateId', NEW.id,
+                    'mandateId', m.id,
+                    'partyId', NEW.grantor_party_id,
+                    'mcpClientId', NEW.grantee_client_id,
+                    'revision', m.revision,
+                    'payeePolicy', m.payee_policy,
+                    'removed', FALSE,
+                    'widened', FALSE,
+                    'scaConsumed', FALSE,
+                    'reason', 'GRANT_EXPIRY_CLAMP',
+                    'occurredAt', to_char(occurred AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')
+                )::text,
+                occurred
+            );
+        END LOOP;
     END IF;
     RETURN NEW;
 END;

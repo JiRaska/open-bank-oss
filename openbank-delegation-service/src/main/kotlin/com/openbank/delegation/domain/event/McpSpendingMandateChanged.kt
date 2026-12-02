@@ -15,6 +15,9 @@ import java.util.UUID
  * sees it. Data-minimised: no amounts, no listed IBANs — the policy KIND and whether the change
  * widened (and therefore consumed SCA) are what audit and abuse signals need.
  */
+/** ADR-0400 D8 — closed vocabulary of mandate-change causes. */
+enum class McpMandateChangeReason { CUSTOMER_EDIT, GRANT_EXPIRY_CLAMP }
+
 data class McpSpendingMandateChanged(
     /** The grant id: one mandate stream per grant, so a removal and a re-creation stay ordered. */
     override val aggregateId: UUID,
@@ -28,6 +31,11 @@ data class McpSpendingMandateChanged(
     val removed: Boolean,
     val widened: Boolean,
     val scaConsumed: Boolean,
+    /**
+     * Why the mandate changed: the customer's own edit, or the V54 database trigger clamping its
+     * expiry to a shortened grant (that path writes this same payload from SQL).
+     */
+    val reason: McpMandateChangeReason = McpMandateChangeReason.CUSTOMER_EDIT,
     override val occurredAt: Instant,
 ) : DomainEvent(occurredAt) {
     override val aggregateType = "McpSpendingMandate"
