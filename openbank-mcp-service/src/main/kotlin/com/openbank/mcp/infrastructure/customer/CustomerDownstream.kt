@@ -44,15 +44,6 @@ import java.util.UUID
 @Produces(MediaType.APPLICATION_JSON)
 @Consumes(MediaType.APPLICATION_JSON)
 interface CustomerBalanceClient {
-    @ResilienceProfile(ResilienceProfiles.CUSTOM, reason = "read breaker+bulkhead, no retry: McpDownstreamResilience")
-    @CircuitBreaker(
-        requestVolumeThreshold = ResilienceProfiles.Read.CB_REQUEST_VOLUME_THRESHOLD,
-        failureRatio = ResilienceProfiles.Read.CB_FAILURE_RATIO,
-        delay = ResilienceProfiles.Read.CB_DELAY_MS,
-        successThreshold = ResilienceProfiles.Read.CB_SUCCESS_THRESHOLD,
-        failOn = [McpDownstreamFault::class, ProcessingException::class],
-    )
-    @Bulkhead(ResilienceProfiles.Read.BULKHEAD)
     @GET
     @Path("/{accountId}")
     fun getBalances(
