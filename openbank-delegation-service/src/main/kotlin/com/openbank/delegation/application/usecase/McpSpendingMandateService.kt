@@ -22,6 +22,7 @@ import com.openbank.delegation.domain.model.canonicalSha256
 import com.openbank.libs.domain.identifiers.Ids
 import jakarta.enterprise.context.ApplicationScoped
 import jakarta.inject.Inject
+import org.jboss.logging.Logger
 import java.time.Clock
 import java.time.Duration
 import java.time.OffsetDateTime
@@ -129,6 +130,7 @@ class McpSpendingMandateService(
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Exception) {
+            LOG.warnf("trusted-payee lookup failed; the mandate change will require SCA (%s)", e.javaClass.simpleName)
             null
         }
     }
@@ -160,5 +162,9 @@ class McpSpendingMandateService(
                 it.hasCapability(DelegationCapability.ACCOUNT_PROPOSE_PAYMENT) &&
                 it.isActiveOn(now)
         } ?: throw McpMandateGrantNotFoundException()
+    }
+
+    private companion object {
+        val LOG: Logger = Logger.getLogger(McpSpendingMandateService::class.java)
     }
 }

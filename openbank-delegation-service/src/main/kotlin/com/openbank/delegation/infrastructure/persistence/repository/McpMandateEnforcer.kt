@@ -68,7 +68,7 @@ internal object McpMandateEnforcer {
             .resultList
             .flatMap { rows ->
                 val row = rows.singleOrNull() ?: return@flatMap Uni.createFrom().nullItem<McpSpendingMandate>()
-                val id = row[0] as UUID
+                val id = row[COL_ID] as UUID
                 session.createNativeQuery<String>(PAYEES_SQL)
                     .setParameter("mandate", id)
                     .resultList
@@ -76,17 +76,28 @@ internal object McpMandateEnforcer {
             }
 
     private fun toMandate(row: Array<Any?>, payees: Set<String>) = McpSpendingMandate(
-        id = row[0] as UUID,
-        grantId = row[1] as UUID,
-        currency = row[2].toString().trim(),
-        maxPerPayment = row[3] as BigDecimal?,
-        maxPerPeriod = row[4] as BigDecimal?,
-        period = (row[5] as Number?)?.let { Duration.ofSeconds(it.toLong()) },
-        payeePolicy = MandatePayeePolicy.valueOf(row[6] as String),
+        id = row[COL_ID] as UUID,
+        grantId = row[COL_GRANT] as UUID,
+        currency = row[COL_CURRENCY].toString().trim(),
+        maxPerPayment = row[COL_PER_PAYMENT] as? BigDecimal,
+        maxPerPeriod = row[COL_PER_PERIOD] as? BigDecimal,
+        period = (row[COL_PERIOD] as? Number)?.let { Duration.ofSeconds(it.toLong()) },
+        payeePolicy = MandatePayeePolicy.valueOf(row[COL_POLICY] as String),
         listedPayeeIbans = payees,
-        expiresAt = toOffset(row[7]),
-        revision = (row[8] as Number).toLong(),
+        expiresAt = toOffset(row[COL_EXPIRES]),
+        revision = (row[COL_REVISION] as Number).toLong(),
     )
+
+    // Column positions of FIND_SQL's select list.
+    private const val COL_ID = 0
+    private const val COL_GRANT = 1
+    private const val COL_CURRENCY = 2
+    private const val COL_PER_PAYMENT = 3
+    private const val COL_PER_PERIOD = 4
+    private const val COL_PERIOD = 5
+    private const val COL_POLICY = 6
+    private const val COL_EXPIRES = 7
+    private const val COL_REVISION = 8
 
     /**
      * ADR-0400 D2 — ONE period total: APPROVED and EXECUTED proposals of the grant decided within
@@ -138,7 +149,8 @@ internal object McpMandateEnforcer {
         else -> error("unexpected timestamp type ${value.javaClass}")
     }
 
-    const val LOCK_GRANT_FOR_APPROVAL_SQL = "select cast(id as text) from delegation_grants where id = :grant for update"
+    const val LOCK_GRANT_FOR_APPROVAL_SQL =
+        "select cast(id as text) from delegation_grants where id = :grant for update"
     private const val FIND_SQL = """
         select id, grant_id, currency, max_per_payment, max_per_period, period_seconds, payee_policy,
                expires_at, revision

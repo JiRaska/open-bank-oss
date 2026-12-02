@@ -89,8 +89,6 @@ class PaymentProposalService(
             defaultValue = "20",
         )
         maxPerDay: Int,
-        @ConfigProperty(name = "openbank.delegation.mcp-mandate.required", defaultValue = "false")
-        mandateRequired: Boolean,
     ) : this(
         proposals,
         grants,
@@ -99,8 +97,17 @@ class PaymentProposalService(
         funnel,
         Clock.systemUTC(),
         ttl,
-        ProposalLimits(maxOpen, maxPerDay, mandateRequired),
+        ProposalLimits(maxOpen, maxPerDay),
     )
+
+    /**
+     * ADR-0400 D6 rollout switch. Field-injected so the constructor stays under detekt's
+     * LongParameterList threshold (the fleet's documented pattern for one extra dependency).
+     */
+    @field:ConfigProperty(name = "openbank.delegation.mcp-mandate.required", defaultValue = "false")
+    var mandateRequired: Boolean = false
+
+    private val effectiveLimits: ProposalLimits get() = limits.copy(mandateRequired = mandateRequired)
 
     init {
         require(!ttl.isNegative && !ttl.isZero && ttl <= MAX_TTL) { "proposal ttl must be within (0, $MAX_TTL]" }
@@ -121,7 +128,7 @@ class PaymentProposalService(
             createdAt = now,
             expiresAt = now.plus(ttl),
         )
-        return when (val outcome = proposals.create(candidate, limits, now)) {
+        return when (val outcome = proposals.create(candidate, effectiveLimits, now)) {
             is ProposalCreateOutcome.Created -> CreatedPaymentProposal(outcome.proposal, deduplicated = false)
             is ProposalCreateOutcome.Deduplicated -> CreatedPaymentProposal(outcome.proposal, deduplicated = true)
             is ProposalCreateOutcome.LimitReached -> throw PaymentProposalLimitException(outcome.reason)
@@ -171,7 +178,7 @@ class PaymentProposalService(
         }
         // ADR-0400 D2: the mandate is re-checked under the grant lock; a lowered mandate binds here.
         return (
-            proposals.approveWithinMandate(id, limits.mandateRequired) { it.approve(payloadSha256, now) }
+            proposals.approveWithinMandate(id, mandateRequired) { it.approve(payloadSha256, now) }
                 ?: throw PaymentProposalNotFoundException()
             ).also { funnel.record(Stage.APPROVED, it) }
     }

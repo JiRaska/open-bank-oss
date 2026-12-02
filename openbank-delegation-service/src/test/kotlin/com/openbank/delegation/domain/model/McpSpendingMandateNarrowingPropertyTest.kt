@@ -112,7 +112,8 @@ class McpSpendingMandateNarrowingPropertyTest {
         const val SEED = 400L
         const val TRIES = 20_000
         const val MIN_SCA_FREE = 50
-        val AMOUNTS: List<BigDecimal?> = listOf(null, "1.00", "100.00", "1000.00", "5000.00").map { it?.let(::BigDecimal) }
+        val AMOUNTS: List<BigDecimal?> =
+            listOf(null, "1.00", "100.00", "1000.00", "5000.00").map { it?.let(::BigDecimal) }
         val BASE: OffsetDateTime = OffsetDateTime.of(2026, 12, 2, 0, 0, 0, 0, ZoneOffset.UTC)
         val GRANT: UUID = UUID.fromString("00000000-0000-4000-8000-000000000001")
         val UNIVERSE: Set<String> = setOf(

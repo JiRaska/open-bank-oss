@@ -855,7 +855,8 @@ class PaymentProposalApiIT {
         val grant = seedGrant()
         val id = seedProposal(grant = grant)
         seedMandate(grant, perPayment = "1000.00")
-        decide(id, "approve", hashOf(id), party).statusCode(422).body("violations[0].code", equalTo("PER_PAYMENT_LIMIT"))
+        decide(id, "approve", hashOf(id), party).statusCode(422)
+            .body("violations[0].code", equalTo("PER_PAYMENT_LIMIT"))
         assertThat(rowStatus(id)).isEqualTo("PENDING")
         assertThat(outboxCount(id, "PaymentProposalApproved")).isZero()
     }
@@ -875,7 +876,8 @@ class PaymentProposalApiIT {
         val second = seedProposal(grant = grant)
         seedMandate(grant, perPeriod = "2000.00")
         decide(first, "approve", hashOf(first), party).statusCode(200).body("status", equalTo("APPROVED"))
-        decide(second, "approve", hashOf(second), party).statusCode(422).body("violations[0].code", equalTo("PERIOD_LIMIT"))
+        decide(second, "approve", hashOf(second), party).statusCode(422)
+            .body("violations[0].code", equalTo("PERIOD_LIMIT"))
         assertThat(rowStatus(second)).isEqualTo("PENDING")
     }
 
@@ -908,7 +910,8 @@ class PaymentProposalApiIT {
         val grant = seedGrant()
         val id = seedProposal(grant = grant)
         seedMandate(grant, policy = "KNOWN_PAYEES")
-        decide(id, "approve", hashOf(id), party).statusCode(422).body("violations[0].code", equalTo("PAYEE_NOT_ALLOWED"))
+        decide(id, "approve", hashOf(id), party).statusCode(422)
+            .body("violations[0].code", equalTo("PAYEE_NOT_ALLOWED"))
         seedTrustedPayee(IBAN)
         decide(id, "approve", hashOf(id), party).statusCode(200).body("status", equalTo("APPROVED"))
     }
@@ -999,7 +1002,9 @@ class PaymentProposalApiIT {
         try {
             block()
         } finally {
-            jdbc().use { it.createStatement().executeUpdate("alter table trusted_payees_fault rename to trusted_payees") }
+            jdbc().use {
+                it.createStatement().executeUpdate("alter table trusted_payees_fault rename to trusted_payees")
+            }
         }
     }
 
@@ -1044,7 +1049,8 @@ class PaymentProposalApiIT {
                 "update trusted_payees set status = 'REMOVED', removed_at = now() where entity_party_id = '$party'",
             )
         }
-        decide(id, "approve", hashOf(id), party).statusCode(422).body("violations[0].code", equalTo("PAYEE_NOT_ALLOWED"))
+        decide(id, "approve", hashOf(id), party).statusCode(422)
+            .body("violations[0].code", equalTo("PAYEE_NOT_ALLOWED"))
         assertThat(rowStatus(id)).isEqualTo("PENDING")
         assertThat(outboxCount(id, "PaymentProposalApproved")).isZero()
     }
@@ -1165,7 +1171,8 @@ class PaymentProposalApiIT {
                 """
                 insert into delegation_payment_proposals
                     (id, party_id, grant_id, mcp_client_id, operation_type, debtor_account_id, creditor_iban,
-                     creditor_name, amount, currency, payload_sha256, status, created_at, expires_at, synthetic, decided_at)
+                     creditor_name, amount, currency, payload_sha256, status, created_at, expires_at, synthetic,
+                     decided_at)
                 values (?, ?, ?, ?, 'DOMESTIC_PAYMENT', ?, ?, ?, 1250.50, 'CZK', ?, ?, ?, ?, ?, ?)
                 """.trimIndent(),
             ).use { s ->

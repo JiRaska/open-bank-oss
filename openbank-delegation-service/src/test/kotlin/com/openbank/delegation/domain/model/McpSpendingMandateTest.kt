@@ -74,7 +74,8 @@ class McpSpendingMandateTest {
         val noLater = BigDecimal("10.00")
         assertThat(m.evaluate(payee, noLater, "CZK", BigDecimal.ZERO, { emptySet() }, now, grantValidTo = now))
             .isEqualTo(MandateRefusal.MANDATE_EXPIRED)
-        assertThat(m.evaluate(payee, noLater, "CZK", BigDecimal.ZERO, { emptySet() }, now, grantValidTo = now.plusDays(1)))
+        val later = now.plusDays(1)
+        assertThat(m.evaluate(payee, noLater, "CZK", BigDecimal.ZERO, { emptySet() }, now, grantValidTo = later))
             .isNull()
         assertThat(mandate(expiresAt = null).effectiveExpiry(now)).isEqualTo(now)
     }

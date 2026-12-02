@@ -48,7 +48,10 @@ enum class MandateRefusal {
 enum class McpMandateErrorCode(override val category: ErrorCategory, override val title: String) : ErrorCode {
     PROPOSAL_MANDATE_REFUSED(ErrorCategory.RULE_VIOLATION, "Refused by the customer's spending mandate"),
     MANDATE_CHECK_UNAVAILABLE(ErrorCategory.UNAVAILABLE, "Spending mandate check unavailable"),
-    MANDATE_WIDENING_REQUIRES_SCA(ErrorCategory.FORBIDDEN, "This mandate change requires strong customer authentication"),
+    MANDATE_WIDENING_REQUIRES_SCA(
+        ErrorCategory.FORBIDDEN,
+        "This mandate change requires strong customer authentication",
+    ),
     MANDATE_CHANGED(ErrorCategory.CONFLICT, "The spending mandate changed concurrently"),
     MCP_MANDATE_GRANT_NOT_FOUND(ErrorCategory.NOT_FOUND, "MCP grant not found"),
     ;
@@ -119,7 +122,8 @@ data class McpSpendingMandate(
     /**
      * ADR-0400 D2. [committedInPeriod] is the sum of this grant's APPROVED and EXECUTED proposals
      * decided inside the rolling [period] ending now — ONE definition, used by the binding check at
-     * approval and by the advisory precheck at create; [knownPayeeIbans] is read only when the policy needs it. Order is fixed so a
+     * approval and by the advisory precheck at create; [knownPayeeIbans] is read only when the
+     * policy needs it. Order is fixed so a
      * refusal is deterministic: expiry, currency, payee, per-payment, period.
      */
     fun evaluate(
