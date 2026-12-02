@@ -26,7 +26,7 @@ class ProposalFraudGateTest {
 
     private val outcomes = mutableListOf<Pair<String, String>>()
 
-    private fun gate(port: ProposalFraudAssessmentPort, timeout: Duration = Duration.ofMillis(200)) =
+    private fun gate(timeout: Duration = Duration.ofMillis(200), port: ProposalFraudAssessmentPort) =
         ProposalFraudGate(port, { mode, outcome -> outcomes += mode to outcome }, FraudVerdictMode.SHADOW, timeout)
 
     private val request = ProposalFraudAssessmentRequest(
@@ -74,10 +74,10 @@ class ProposalFraudGateTest {
     @Test
     fun `a slow fraud-service is cut at the timeout`() = runBlocking<Unit> {
         val started = System.nanoTime()
-        val e = gate({
+        val e = gate {
             delay(5_000)
             ProposalFraudAssessment("ALLOW", "v", emptyList())
-        }).evidenceFor(request)
+        }.evidenceFor(request)
         assertThat(e).isEqualTo(ProposalFraudEvidence.Unavailable(FraudVerdictMode.SHADOW, UnavailableCause.TIMEOUT))
         assertThat(Duration.ofNanos(System.nanoTime() - started)).isLessThan(Duration.ofSeconds(2))
     }
@@ -103,10 +103,10 @@ class ProposalFraudGateTest {
     @Test
     fun `caller cancellation propagates instead of being recorded as unavailable`() = runBlocking<Unit> {
         val job = async {
-            gate({
+            gate(Duration.ofSeconds(2)) {
                 delay(5_000)
                 ProposalFraudAssessment("ALLOW", "v", emptyList())
-            }, Duration.ofSeconds(2)).evidenceFor(request)
+            }.evidenceFor(request)
         }
         delay(50)
         job.cancel()
@@ -133,7 +133,7 @@ class ProposalFraudGateTest {
     @Test
     fun `an unbounded timeout is refused because the approval waits for it`() {
         assertThatThrownBy {
-            gate({ error("unused") }, Duration.ofSeconds(3))
+            gate(Duration.ofSeconds(3)) { error("unused") }
         }.isInstanceOf(IllegalArgumentException::class.java)
     }
 }
