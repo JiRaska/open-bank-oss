@@ -66,10 +66,6 @@ public final class com/openbank/libs/restriction/RestrictionAmount$Full : com/op
 
 public final class com/openbank/libs/restriction/RestrictionAmount$Limited : com/openbank/libs/restriction/RestrictionAmount {
 	public fun <init> (Ljava/math/BigDecimal;Lcom/openbank/libs/domain/money/CurrencyCode;)V
-	public final fun component1 ()Ljava/math/BigDecimal;
-	public final fun component2 ()Lcom/openbank/libs/domain/money/CurrencyCode;
-	public final fun copy (Ljava/math/BigDecimal;Lcom/openbank/libs/domain/money/CurrencyCode;)Lcom/openbank/libs/restriction/RestrictionAmount$Limited;
-	public static synthetic fun copy$default (Lcom/openbank/libs/restriction/RestrictionAmount$Limited;Ljava/math/BigDecimal;Lcom/openbank/libs/domain/money/CurrencyCode;ILjava/lang/Object;)Lcom/openbank/libs/restriction/RestrictionAmount$Limited;
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getCurrency ()Lcom/openbank/libs/domain/money/CurrencyCode;
 	public final fun getValue ()Ljava/math/BigDecimal;

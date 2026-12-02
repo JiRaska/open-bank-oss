@@ -59,7 +59,9 @@ class RestrictionTest {
         assertThat(RevisionGuard.evaluate(stored, hold())).isEqualTo(RevisionOutcome.DUPLICATE)
         assertThat(stored.amount.hashCode()).isEqualTo(hold().amount.hashCode())
         assertThat(stored.amount.toString()).contains("1000")
-        assertThat(RestrictionAmount.Limited(BigDecimal("1"), czk)).isNotEqualTo(RestrictionAmount.Limited(BigDecimal("1"), CurrencyCode.EUR))
+        assertThat(
+            RestrictionAmount.Limited(BigDecimal("1"), czk),
+        ).isNotEqualTo(RestrictionAmount.Limited(BigDecimal("1"), CurrencyCode.EUR))
     }
 
     @Test

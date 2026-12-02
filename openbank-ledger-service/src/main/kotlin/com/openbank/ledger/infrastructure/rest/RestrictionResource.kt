@@ -119,7 +119,9 @@ class RestrictionResource(private val useCase: RestrictionProjectionUseCase) {
         "LIMITED" -> {
             val value = requireNotNull(dto.value) { "amount.value is required" }
             // Stored as NUMERIC(19,4): a finer amount would be rounded silently, so refuse it.
-            require(value.stripTrailingZeros().scale() <= MAX_SCALE) { "amounts carry at most $MAX_SCALE decimal places" }
+            require(value.stripTrailingZeros().scale() <= MAX_SCALE) {
+                "amounts carry at most $MAX_SCALE decimal places"
+            }
             RestrictionAmount.Limited(value, currency(dto.currency, "amount.currency"))
         }
         else -> throw IllegalArgumentException("amount.type must be FULL or LIMITED")

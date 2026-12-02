@@ -13,8 +13,8 @@ import com.openbank.ledger.domain.model.JournalSide
 import com.openbank.ledger.domain.model.LedgerConflictException
 import com.openbank.ledger.infrastructure.persistence.repository.RestrictionPermitIssuer
 import com.openbank.ledger.infrastructure.persistence.repository.VerifiedDebitReservation
-import com.openbank.ledger.it.PostgresRedpandaTestResource
 import com.openbank.libs.domain.money.Money
+import com.openbank.libs.testing.containers.PostgresTestResource
 import io.quarkus.test.common.QuarkusTestResource
 import io.quarkus.test.junit.QuarkusTest
 import io.quarkus.test.junit.QuarkusTestProfile
@@ -49,7 +49,7 @@ import java.util.concurrent.TimeUnit
  */
 @QuarkusTest
 @TestProfile(LedgerRestrictionFenceIT.LegalEnforcementOn::class)
-@QuarkusTestResource(value = PostgresRedpandaTestResource::class, restrictToAnnotatedClass = true)
+@QuarkusTestResource(PostgresTestResource::class)
 @TestSecurity(user = "service-account-openbank-legal-process", roles = ["ROLE_API"])
 class LedgerRestrictionFenceIT {
     @Inject
@@ -217,7 +217,15 @@ class LedgerRestrictionFenceIT {
         assertThat(put(legalHold(id, 1)).outcome).isEqualTo("APPLY")
         // Stored as NUMERIC(19,4) and read back as 1000.0000: must still compare equal.
         assertThat(put(legalHold(id, 1)).outcome).isEqualTo("DUPLICATE")
-        val tooFine = snapshot(UUID.randomUUID(), 1, amount = mapOf("type" to "LIMITED", "value" to "1.00001", "currency" to "CZK"))
+        val tooFine = snapshot(
+            UUID.randomUUID(),
+            1,
+            amount = mapOf(
+                "type" to "LIMITED",
+                "value" to "1.00001",
+                "currency" to "CZK",
+            ),
+        )
         given().contentType(ContentType.JSON).body(tooFine - "_id")
             .put("/api/v1/ledger/restrictions/${UUID.randomUUID()}").then().statusCode(400)
     }

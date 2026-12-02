@@ -30,10 +30,9 @@ internal object RestrictionRows {
             .setParameter("a", accountId).singleResult.replaceWithVoid()
 
     /** Serialises writers of one restriction id. Always taken BEFORE the account lock. */
-    fun lockRestriction(session: Mutiny.Session, restrictionId: UUID): Uni<Void> =
-        session.createNativeQuery<Any>(
-            "SELECT CAST(pg_advisory_xact_lock(hashtextextended('ledger-restriction-id:' || CAST(:id AS text), 381)) AS text)",
-        ).setParameter("id", restrictionId).singleResult.replaceWithVoid()
+    fun lockRestriction(session: Mutiny.Session, restrictionId: UUID): Uni<Void> = session.createNativeQuery<Any>(
+        "SELECT CAST(pg_advisory_xact_lock(hashtextextended('ledger-restriction-id:' || CAST(:id AS text), 381)) AS text)",
+    ).setParameter("id", restrictionId.toString()).singleResult.replaceWithVoid()
 
     fun accountRevision(session: Mutiny.Session, accountId: UUID): Uni<Long?> =
         session.createNativeQuery<Any>("SELECT revision FROM ledger_restriction_account WHERE account_id = :a")

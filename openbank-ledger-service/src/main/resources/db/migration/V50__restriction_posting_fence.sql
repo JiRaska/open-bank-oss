@@ -101,7 +101,9 @@ BEGIN
         RAISE EXCEPTION 'ledger_restriction_permit rows are evidence and cannot be deleted' USING ERRCODE = '23514';
     END IF;
     IF OLD.consumed_by IS NOT NULL OR NEW.consumed_by IS NULL
-        OR (to_jsonb(NEW) - 'consumed_by') IS DISTINCT FROM (to_jsonb(OLD) - 'consumed_by') THEN
+        -- is_reversal is a STORED generated column: NEW carries it only after BEFORE triggers run,
+        -- so compare everything else (it derives from intent, which IS compared).
+        OR (to_jsonb(NEW) - 'consumed_by' - 'is_reversal') IS DISTINCT FROM (to_jsonb(OLD) - 'consumed_by' - 'is_reversal') THEN
         RAISE EXCEPTION 'a permit may only be claimed once and is otherwise immutable' USING ERRCODE = '23514';
     END IF;
     RETURN NEW;

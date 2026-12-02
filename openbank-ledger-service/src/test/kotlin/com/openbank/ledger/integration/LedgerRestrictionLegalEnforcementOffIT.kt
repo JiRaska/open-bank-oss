@@ -9,7 +9,7 @@ import com.openbank.ledger.application.port.`in`.LedgerUseCase
 import com.openbank.ledger.application.port.`in`.PostJournalCommand
 import com.openbank.ledger.domain.model.JournalSide
 import com.openbank.ledger.domain.model.LedgerConflictException
-import com.openbank.ledger.it.PostgresRedpandaTestResource
+import com.openbank.libs.testing.containers.PostgresTestResource
 import io.quarkus.test.common.QuarkusTestResource
 import io.quarkus.test.junit.QuarkusTest
 import io.quarkus.test.security.TestSecurity
@@ -34,7 +34,7 @@ import java.util.UUID
  * protected funds stay payable; a non-legal FULL block is still enforced.
  */
 @QuarkusTest
-@QuarkusTestResource(value = PostgresRedpandaTestResource::class, restrictToAnnotatedClass = true)
+@QuarkusTestResource(PostgresTestResource::class)
 @TestSecurity(user = "service-account-openbank-legal-process", roles = ["ROLE_API"])
 class LedgerRestrictionLegalEnforcementOffIT {
     @Inject
