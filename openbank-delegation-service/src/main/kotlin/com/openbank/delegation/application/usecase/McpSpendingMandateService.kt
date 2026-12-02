@@ -82,7 +82,7 @@ class McpSpendingMandateService(
             revision = current?.revision ?: 0,
         )
         // No mandate yet means "no customer restriction": any first mandate narrows it.
-        val widened = current != null && current.isWidenedBy(next)
+        val widened = current != null && current.requiresScaToBecome(next)
         if (widened) consumeSca(partyId, scaChallengeId, MANDATE_SCA_REFERENCE_PREFIX + next.canonicalSha256())
         return requireNotNull(
             mandates.write(current?.revision, grantId, next) { stored -> event(grant, stored, widened) },

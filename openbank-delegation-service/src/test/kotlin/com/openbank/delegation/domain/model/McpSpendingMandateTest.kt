@@ -82,19 +82,51 @@ class McpSpendingMandateTest {
     }
 
     @Test
-    fun `lowering is a narrowing, raising or loosening is a widening`() {
-        val base = mandate(policy = MandatePayeePolicy.LISTED_PAYEES, listed = setOf(payee))
-        assertThat(base.isWidenedBy(base.copy(maxPerPayment = BigDecimal("1000.00")))).isFalse()
-        assertThat(base.isWidenedBy(base.copy(expiresAt = now.plusDays(1)))).isFalse()
-        assertThat(base.isWidenedBy(base.copy(maxPerPayment = BigDecimal("2000.01")))).isTrue()
-        assertThat(base.isWidenedBy(base.copy(maxPerPayment = null))).isTrue()
-        assertThat(base.isWidenedBy(base.copy(maxPerPeriod = null, period = null))).isTrue()
-        assertThat(base.isWidenedBy(base.copy(period = Duration.ofDays(14)))).isFalse()
-        assertThat(base.isWidenedBy(base.copy(expiresAt = now.plusDays(31)))).isTrue()
-        assertThat(base.isWidenedBy(base.copy(listedPayeeIbans = setOf(payee, other)))).isTrue()
+    fun `only a change that is the same or stricter on every dimension is SCA-free`() {
+        val base = mandate(policy = MandatePayeePolicy.LISTED_PAYEES, listed = setOf(payee, other))
+        assertThat(base.requiresScaToBecome(base)).isFalse()
+        assertThat(base.requiresScaToBecome(base.copy(maxPerPayment = BigDecimal("1000.00")))).isFalse()
+        assertThat(base.requiresScaToBecome(base.copy(maxPerPeriod = BigDecimal("4000.00")))).isFalse()
+        assertThat(base.requiresScaToBecome(base.copy(expiresAt = now.plusDays(1)))).isFalse()
+        assertThat(base.requiresScaToBecome(base.copy(listedPayeeIbans = setOf(payee)))).isFalse()
+        assertThat(base.requiresScaToBecome(base.copy(maxPerPayment = BigDecimal("2000.01")))).isTrue()
+        assertThat(base.requiresScaToBecome(base.copy(expiresAt = now.plusDays(31)))).isTrue()
         assertThat(
-            base.isWidenedBy(base.copy(payeePolicy = MandatePayeePolicy.ANY_PAYEE, listedPayeeIbans = emptySet())),
+            base.requiresScaToBecome(base.copy(payeePolicy = MandatePayeePolicy.KNOWN_PAYEES, listedPayeeIbans = emptySet())),
         ).isTrue()
+        val listed = mandate(policy = MandatePayeePolicy.LISTED_PAYEES, listed = setOf(payee))
+        assertThat(listed.requiresScaToBecome(listed.copy(listedPayeeIbans = setOf(other)))).isTrue()
+        val known = mandate(policy = MandatePayeePolicy.KNOWN_PAYEES)
+        assertThat(known.requiresScaToBecome(known.copy(payeePolicy = MandatePayeePolicy.LISTED_PAYEES, listedPayeeIbans = setOf(other)))).isFalse()
+    }
+
+    @Test
+    fun `any period change needs SCA - the same total over a shorter window is more spend per day`() {
+        val week = mandate()
+        assertThat(week.requiresScaToBecome(week.copy(period = Duration.ofDays(1)))).isTrue()
+        assertThat(week.requiresScaToBecome(week.copy(period = Duration.ofDays(14)))).isTrue()
+    }
+
+    @Test
+    fun `null limits are unlimited - value to null widens, null to value narrows`() {
+        val limited = mandate()
+        val unlimited = mandate(perPayment = null, perPeriod = null, expiresAt = null)
+        assertThat(limited.requiresScaToBecome(limited.copy(maxPerPayment = null))).isTrue()
+        assertThat(limited.requiresScaToBecome(limited.copy(maxPerPeriod = null, period = null))).isTrue()
+        assertThat(limited.requiresScaToBecome(limited.copy(expiresAt = null))).isTrue()
+        assertThat(unlimited.requiresScaToBecome(unlimited.copy(maxPerPayment = BigDecimal("10.00")))).isFalse()
+        assertThat(unlimited.requiresScaToBecome(unlimited.copy(expiresAt = now))).isFalse()
+        // Adding a period total also introduces a period: a window change, so SCA. Fail-safe, not minimal.
+        assertThat(
+            unlimited.requiresScaToBecome(unlimited.copy(maxPerPeriod = BigDecimal("10.00"), period = Duration.ofDays(7))),
+        ).isTrue()
+    }
+
+    @Test
+    fun `every constructor property is named by the narrowing rule`() {
+        val params = McpSpendingMandate::class.java.declaredFields
+            .filterNot { java.lang.reflect.Modifier.isStatic(it.modifiers) }.map { it.name }.toSet()
+        assertThat(params).isEqualTo(McpSpendingMandate.NARROWING_DIMENSIONS)
     }
 
     @Test

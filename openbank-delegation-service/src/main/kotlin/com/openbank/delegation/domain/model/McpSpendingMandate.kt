@@ -104,21 +104,35 @@ data class McpSpendingMandate(
     fun periodStart(now: OffsetDateTime): OffsetDateTime? = period?.let { now.minus(it) }
 
     /**
-     * ADR-0400 D4 — true when [next] is looser than this in ANY component. A widening needs SCA;
-     * everything else (equal or stricter everywhere) is a narrowing.
+     * ADR-0400 D4 — does changing this mandate into [next] need SCA?
+     *
+     * FAIL-SAFE by construction: the answer is "no SCA" ONLY when [next] is at least as strict as
+     * this on EVERY dimension, each checked by an explicit allow-rule below; anything not proven a
+     * narrowing needs SCA. Comparing a limit across windows is deliberately not attempted: the same
+     * total over a SHORTER period is more spend per day, and over a longer one is not comparable
+     * either, so any period change needs SCA. Null limits and a null expiry mean "unlimited" (+inf):
+     * value -> null widens, null -> value narrows. The test pins [NARROWING_DIMENSIONS] to the
+     * constructor, so a field added later is refused here until someone writes its rule.
      */
-    fun isWidenedBy(next: McpSpendingMandate): Boolean =
-        next.currency != currency ||
-            looser(maxPerPayment, next.maxPerPayment) ||
-            looser(maxPerPeriod, next.maxPerPeriod) ||
-            (maxPerPeriod != null && next.period != null && period != null && next.period > period) ||
-            looserExpiry(expiresAt, next.expiresAt) ||
-            next.payeePolicy.breadth > payeePolicy.breadth ||
-            (
-                payeePolicy == MandatePayeePolicy.LISTED_PAYEES &&
-                    next.payeePolicy == MandatePayeePolicy.LISTED_PAYEES &&
-                    !listedPayeeIbans.containsAll(next.listedPayeeIbans)
-                )
+    fun requiresScaToBecome(next: McpSpendingMandate): Boolean = !isPointwiseNarrowedBy(next)
+
+    /** True only when [next] is the same or stricter on every dimension listed in [NARROWING_DIMENSIONS]. */
+    fun isPointwiseNarrowedBy(next: McpSpendingMandate): Boolean =
+        next.grantId == grantId &&
+            next.currency == currency &&
+            notAbove(next.maxPerPayment, maxPerPayment) &&
+            notAbove(next.maxPerPeriod, maxPerPeriod) &&
+            next.period == period &&
+            notLater(next.expiresAt, expiresAt) &&
+            payeeNotWider(next)
+
+    /** Total order ANY_PAYEE > KNOWN_PAYEES > LISTED_PAYEES; LISTED narrows only to a subset. */
+    private fun payeeNotWider(next: McpSpendingMandate): Boolean = when {
+        next.payeePolicy.breadth > payeePolicy.breadth -> false
+        next.payeePolicy == MandatePayeePolicy.LISTED_PAYEES && payeePolicy == MandatePayeePolicy.LISTED_PAYEES ->
+            listedPayeeIbans.containsAll(next.listedPayeeIbans)
+        else -> true
+    }
 
     companion object {
         const val MAX_LISTED = 20
@@ -130,17 +144,27 @@ data class McpSpendingMandate(
             require(value <= PaymentProposalPayload.MAX_AMOUNT) { "$field exceeds the proposal ceiling" }
         }
 
-        /** Null means "no limit", which is the loosest value. */
-        private fun looser(current: BigDecimal?, next: BigDecimal?): Boolean = when {
-            current == null -> false
-            next == null -> true
-            else -> next > current
+        /**
+         * Every constructor property the narrowing rule decides on, or deliberately ignores (id and
+         * revision are server bookkeeping). The test fails when the constructor gains a property not
+         * named here, so a new dimension cannot silently fall outside the SCA rule.
+         */
+        val NARROWING_DIMENSIONS: Set<String> = setOf(
+            "id", "grantId", "currency", "maxPerPayment", "maxPerPeriod", "period", "payeePolicy",
+            "listedPayeeIbans", "expiresAt", "revision",
+        )
+
+        /** null is +inf: next <= current. */
+        private fun notAbove(next: BigDecimal?, current: BigDecimal?): Boolean = when {
+            current == null -> true
+            next == null -> false
+            else -> next <= current
         }
 
-        private fun looserExpiry(current: OffsetDateTime?, next: OffsetDateTime?): Boolean = when {
-            current == null -> false
-            next == null -> true
-            else -> next.isAfter(current)
+        private fun notLater(next: OffsetDateTime?, current: OffsetDateTime?): Boolean = when {
+            current == null -> true
+            next == null -> false
+            else -> !next.isAfter(current)
         }
     }
 }
