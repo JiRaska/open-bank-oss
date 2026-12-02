@@ -24,8 +24,10 @@ import java.util.UUID
  * Enforcement point for account restrictions at the ledger write boundary, inside the journal's
  * own transaction (ADR-0397 D2, "Readers: Ledger"):
  * - a LEGAL restriction on the pocket ⇒ the ADR-0395 posting permit IS the fence: every debit
- *   needs a permit bound to the current account revision and to this exact posting. Balance
- *   issues the funded reservation behind it, so protected amounts stay payable through permits;
+ *   needs a permit bound to the current account revision and to this exact posting. Protected
+ *   (unseizable) funds stay payable ONLY through Balance-funded permits (PR 5); until that issuer
+ *   exists, enforcing this would stop protected funds too, which is why
+ *   `openbank.ledger.restriction.legal-enforcement-enabled` defaults OFF;
  * - a non-legal FULL or PENDING restriction ⇒ refused, and a permit cannot override it;
  * - a non-legal LIMITED hold ⇒ not the ledger's: Balance encumbers it.
  * The ledger does no amount arithmetic.

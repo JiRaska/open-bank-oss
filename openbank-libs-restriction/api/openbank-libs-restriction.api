@@ -12,18 +12,30 @@ public final class com/openbank/libs/restriction/LedgerRestrictionPolicy {
 	public final fun rule (Ljava/util/UUID;Lcom/openbank/libs/domain/money/CurrencyCode;Ljava/util/Collection;)Lcom/openbank/libs/restriction/LedgerDebitRule;
 }
 
+public final class com/openbank/libs/restriction/LegalKind : java/lang/Enum {
+	public static final field CRIMINAL_SEIZURE Lcom/openbank/libs/restriction/LegalKind;
+	public static final field ENFORCEMENT Lcom/openbank/libs/restriction/LegalKind;
+	public static final field ESTATE Lcom/openbank/libs/restriction/LegalKind;
+	public static final field INSOLVENCY Lcom/openbank/libs/restriction/LegalKind;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lcom/openbank/libs/restriction/LegalKind;
+	public static fun values ()[Lcom/openbank/libs/restriction/LegalKind;
+}
+
 public final class com/openbank/libs/restriction/Restriction : com/openbank/libs/restriction/Revisioned {
-	public synthetic fun <init> (Lcom/openbank/libs/restriction/RestrictionIdentity;JLcom/openbank/libs/restriction/RestrictionDisposition;Lcom/openbank/libs/restriction/RestrictionAmount;Lcom/openbank/libs/restriction/RestrictionAmount$Limited;Ljava/lang/String;Lcom/openbank/libs/restriction/TippingOffClass;Ljava/lang/String;Lkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public synthetic fun <init> (Lcom/openbank/libs/restriction/RestrictionIdentity;JLcom/openbank/libs/restriction/RestrictionDisposition;Lcom/openbank/libs/restriction/RestrictionAmount;Lcom/openbank/libs/restriction/RestrictionAmount$Limited;Lcom/openbank/libs/restriction/TippingOffClass;Ljava/lang/String;Ljava/util/UUID;Ljava/lang/String;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public synthetic fun <init> (Lcom/openbank/libs/restriction/RestrictionIdentity;JLcom/openbank/libs/restriction/RestrictionDisposition;Lcom/openbank/libs/restriction/RestrictionAmount;Lcom/openbank/libs/restriction/RestrictionAmount$Limited;Lcom/openbank/libs/restriction/TippingOffClass;Ljava/lang/String;Ljava/util/UUID;Ljava/lang/String;Lkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun component1 ()Lcom/openbank/libs/restriction/RestrictionIdentity;
 	public final fun component2 ()J
 	public final fun component3 ()Lcom/openbank/libs/restriction/RestrictionDisposition;
 	public final fun component4 ()Lcom/openbank/libs/restriction/RestrictionAmount;
 	public final fun component5 ()Lcom/openbank/libs/restriction/RestrictionAmount$Limited;
-	public final fun component6-C731r4M ()Ljava/lang/String;
-	public final fun component7 ()Lcom/openbank/libs/restriction/TippingOffClass;
-	public final fun component8 ()Ljava/lang/String;
-	public final fun copy-VfLDU_4 (Lcom/openbank/libs/restriction/RestrictionIdentity;JLcom/openbank/libs/restriction/RestrictionDisposition;Lcom/openbank/libs/restriction/RestrictionAmount;Lcom/openbank/libs/restriction/RestrictionAmount$Limited;Ljava/lang/String;Lcom/openbank/libs/restriction/TippingOffClass;Ljava/lang/String;)Lcom/openbank/libs/restriction/Restriction;
-	public static synthetic fun copy-VfLDU_4$default (Lcom/openbank/libs/restriction/Restriction;Lcom/openbank/libs/restriction/RestrictionIdentity;JLcom/openbank/libs/restriction/RestrictionDisposition;Lcom/openbank/libs/restriction/RestrictionAmount;Lcom/openbank/libs/restriction/RestrictionAmount$Limited;Ljava/lang/String;Lcom/openbank/libs/restriction/TippingOffClass;Ljava/lang/String;ILjava/lang/Object;)Lcom/openbank/libs/restriction/Restriction;
+	public final fun component6 ()Lcom/openbank/libs/restriction/TippingOffClass;
+	public final fun component7 ()Ljava/lang/String;
+	public final fun component8 ()Ljava/util/UUID;
+	public final fun component9-jdffLuY ()Ljava/lang/String;
+	public final fun copy-djBU7Bg (Lcom/openbank/libs/restriction/RestrictionIdentity;JLcom/openbank/libs/restriction/RestrictionDisposition;Lcom/openbank/libs/restriction/RestrictionAmount;Lcom/openbank/libs/restriction/RestrictionAmount$Limited;Lcom/openbank/libs/restriction/TippingOffClass;Ljava/lang/String;Ljava/util/UUID;Ljava/lang/String;)Lcom/openbank/libs/restriction/Restriction;
+	public static synthetic fun copy-djBU7Bg$default (Lcom/openbank/libs/restriction/Restriction;Lcom/openbank/libs/restriction/RestrictionIdentity;JLcom/openbank/libs/restriction/RestrictionDisposition;Lcom/openbank/libs/restriction/RestrictionAmount;Lcom/openbank/libs/restriction/RestrictionAmount$Limited;Lcom/openbank/libs/restriction/TippingOffClass;Ljava/lang/String;Ljava/util/UUID;Ljava/lang/String;ILjava/lang/Object;)Lcom/openbank/libs/restriction/Restriction;
 	public final fun covers (Ljava/util/UUID;Lcom/openbank/libs/domain/money/CurrencyCode;)Z
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getActive ()Z
@@ -33,7 +45,8 @@ public final class com/openbank/libs/restriction/Restriction : com/openbank/libs
 	public fun getIdentity ()Lcom/openbank/libs/restriction/RestrictionIdentity;
 	public synthetic fun getIdentity ()Ljava/lang/Object;
 	public final fun getProtectedAmount ()Lcom/openbank/libs/restriction/RestrictionAmount$Limited;
-	public final fun getReasonCode-C731r4M ()Ljava/lang/String;
+	public final fun getReasonCode-jdffLuY ()Ljava/lang/String;
+	public final fun getRepresentationRef ()Ljava/util/UUID;
 	public final fun getRestrictionId ()Ljava/util/UUID;
 	public fun getRevision ()J
 	public final fun getTippingOff ()Lcom/openbank/libs/restriction/TippingOffClass;
@@ -74,15 +87,16 @@ public final class com/openbank/libs/restriction/RestrictionDisposition : java/l
 }
 
 public final class com/openbank/libs/restriction/RestrictionIdentity {
-	public fun <init> (Ljava/util/UUID;Lcom/openbank/libs/restriction/RestrictionSource;Lcom/openbank/libs/restriction/RestrictionScope;Ljava/lang/String;)V
+	public fun <init> (Ljava/util/UUID;Lcom/openbank/libs/restriction/RestrictionSource;Lcom/openbank/libs/restriction/RestrictionScope;Lcom/openbank/libs/restriction/LegalKind;)V
+	public synthetic fun <init> (Ljava/util/UUID;Lcom/openbank/libs/restriction/RestrictionSource;Lcom/openbank/libs/restriction/RestrictionScope;Lcom/openbank/libs/restriction/LegalKind;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun component1 ()Ljava/util/UUID;
 	public final fun component2 ()Lcom/openbank/libs/restriction/RestrictionSource;
 	public final fun component3 ()Lcom/openbank/libs/restriction/RestrictionScope;
-	public final fun component4 ()Ljava/lang/String;
-	public final fun copy (Ljava/util/UUID;Lcom/openbank/libs/restriction/RestrictionSource;Lcom/openbank/libs/restriction/RestrictionScope;Ljava/lang/String;)Lcom/openbank/libs/restriction/RestrictionIdentity;
-	public static synthetic fun copy$default (Lcom/openbank/libs/restriction/RestrictionIdentity;Ljava/util/UUID;Lcom/openbank/libs/restriction/RestrictionSource;Lcom/openbank/libs/restriction/RestrictionScope;Ljava/lang/String;ILjava/lang/Object;)Lcom/openbank/libs/restriction/RestrictionIdentity;
+	public final fun component4 ()Lcom/openbank/libs/restriction/LegalKind;
+	public final fun copy (Ljava/util/UUID;Lcom/openbank/libs/restriction/RestrictionSource;Lcom/openbank/libs/restriction/RestrictionScope;Lcom/openbank/libs/restriction/LegalKind;)Lcom/openbank/libs/restriction/RestrictionIdentity;
+	public static synthetic fun copy$default (Lcom/openbank/libs/restriction/RestrictionIdentity;Ljava/util/UUID;Lcom/openbank/libs/restriction/RestrictionSource;Lcom/openbank/libs/restriction/RestrictionScope;Lcom/openbank/libs/restriction/LegalKind;ILjava/lang/Object;)Lcom/openbank/libs/restriction/RestrictionIdentity;
 	public fun equals (Ljava/lang/Object;)Z
-	public final fun getDispositionHolder ()Ljava/lang/String;
+	public final fun getLegalKind ()Lcom/openbank/libs/restriction/LegalKind;
 	public final fun getRestrictionId ()Ljava/util/UUID;
 	public final fun getScope ()Lcom/openbank/libs/restriction/RestrictionScope;
 	public final fun getSource ()Lcom/openbank/libs/restriction/RestrictionSource;

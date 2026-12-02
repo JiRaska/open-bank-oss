@@ -14,9 +14,9 @@ import com.openbank.libs.restriction.RestrictionScope
 import com.openbank.libs.restriction.RestrictionSource
 import com.openbank.libs.restriction.TippingOffClass
 import io.smallrye.mutiny.Uni
+import org.hibernate.reactive.mutiny.Mutiny
 import java.math.BigDecimal
 import java.util.UUID
-import org.hibernate.reactive.mutiny.Mutiny
 
 /** SQL shared by the projection writer, the posting fence and the permit issuer. */
 internal object RestrictionRows {

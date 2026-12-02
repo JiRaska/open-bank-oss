@@ -144,8 +144,10 @@ class LedgerRestrictionFenceIT {
         val entry = journal(original)
         val reservation = reservation(credit, revision)
         assertThat(issueReversal(entry, reservation)).isTrue()
-        val reversal = reverse(original)
-        assertThat(journal(reversal).reversalOf).isEqualTo(original)
+        // reverseJournal answers the ORIGINAL (now REVERSED); assert the compensating entry by row.
+        assertThat(reverse(original)).isEqualTo(original)
+        assertThat(journal(original).status.name).isEqualTo("REVERSED")
+        assertThat(count("journal_entries WHERE reversal_of = ?", original)).isEqualTo(1)
     }
 
     @Test
@@ -230,7 +232,9 @@ class LedgerRestrictionFenceIT {
         given().contentType(ContentType.JSON).body(party - "_id")
             .put("/api/v1/ledger/restrictions/${UUID.randomUUID()}").then().statusCode(400)
         // Need-to-know: the reason stays with the owner; the ledger refuses to receive it.
-        given().contentType(ContentType.JSON).body(snapshot(UUID.randomUUID(), 1) - "_id" + ("reasonCode" to "GARNISHMENT"))
+        given().contentType(ContentType.JSON).body(
+            snapshot(UUID.randomUUID(), 1) - "_id" + ("reasonCode" to "GARNISHMENT"),
+        )
             .put("/api/v1/ledger/restrictions/${UUID.randomUUID()}").then().statusCode(400)
         given().contentType(ContentType.JSON).body(
             snapshot(UUID.randomUUID(), 1, source = "AML", tipping = "NONE") - "_id",

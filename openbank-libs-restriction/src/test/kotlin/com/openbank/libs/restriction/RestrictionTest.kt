@@ -32,7 +32,13 @@ class RestrictionTest {
         disposition,
         amount,
         protectedAmount,
-        if (source == RestrictionSource.AML || kind == LegalKind.CRIMINAL_SEIZURE) TippingOffClass.RESTRICTED else TippingOffClass.NONE,
+        if (source == RestrictionSource.AML ||
+            kind == LegalKind.CRIMINAL_SEIZURE
+        ) {
+            TippingOffClass.RESTRICTED
+        } else {
+            TippingOffClass.NONE
+        },
         digest,
     )
 
@@ -64,7 +70,10 @@ class RestrictionTest {
         val moved = listOf(
             hold(revision = 2, scope = RestrictionScope.Pocket(UUID.randomUUID(), czk)),
             hold(revision = 2, kind = LegalKind.INSOLVENCY),
-            current.copy(identity = current.identity.copy(source = RestrictionSource.FRAUD, legalKind = null), revision = 2),
+            current.copy(
+                identity = current.identity.copy(source = RestrictionSource.FRAUD, legalKind = null),
+                revision = 2,
+            ),
         )
         moved.forEach { assertThat(RevisionGuard.evaluate(current, it)).isEqualTo(RevisionOutcome.CONFLICT) }
     }
@@ -84,13 +93,16 @@ class RestrictionTest {
 
     @Test
     fun `a release under another legal kind is a conflict, not a lift`() {
-        val foreign = hold(amount = null, revision = 2, disposition = RestrictionDisposition.RELEASE, kind = LegalKind.ESTATE)
+        val foreign =
+            hold(amount = null, revision = 2, disposition = RestrictionDisposition.RELEASE, kind = LegalKind.ESTATE)
         assertThat(RevisionGuard.evaluate(hold(), foreign)).isEqualTo(RevisionOutcome.CONFLICT)
     }
 
     @Test
     fun `legal kind is required exactly for legal restrictions`() {
-        assertThatIllegalArgumentException().isThrownBy { RestrictionIdentity(account, RestrictionSource.LEGAL, pocket) }
+        assertThatIllegalArgumentException().isThrownBy {
+            RestrictionIdentity(account, RestrictionSource.LEGAL, pocket)
+        }
         assertThatIllegalArgumentException().isThrownBy {
             RestrictionIdentity(account, RestrictionSource.FRAUD, pocket, LegalKind.ENFORCEMENT)
         }
@@ -106,7 +118,10 @@ class RestrictionTest {
 
     @Test
     fun `reason and representation are optional and outside the identity`() {
-        val withReason = hold().copy(reasonCode = RestrictionReasonCode("GARNISHMENT"), representationRef = UUID.randomUUID())
+        val withReason = hold().copy(
+            reasonCode = RestrictionReasonCode("GARNISHMENT"),
+            representationRef = UUID.randomUUID(),
+        )
         assertThat(withReason.identity).isEqualTo(hold().identity)
         assertThat(hold().reasonCode).isNull()
         assertThatIllegalArgumentException().isThrownBy { RestrictionReasonCode("lower") }

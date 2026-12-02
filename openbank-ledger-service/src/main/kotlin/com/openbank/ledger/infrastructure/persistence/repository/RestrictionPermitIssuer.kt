@@ -125,7 +125,7 @@ class RestrictionPermitIssuer {
         WHERE NOT EXISTS (
             SELECT 1 FROM ledger_restriction_permit used
             WHERE used.account_id = :a AND used.currency = :c AND used.transaction_id = :payment
-              AND used.is_reversal = (CAST(CAST(:intent AS text) AS jsonb) ->> 'reversal_of') IS NOT NULL
+              AND used.is_reversal = :reversal
               AND used.consumed_by IS NOT NULL)
         ON CONFLICT DO NOTHING
         """.trimIndent(),
@@ -134,6 +134,8 @@ class RestrictionPermitIssuer {
         .setParameter("payment", r.transactionId)
         .setParameter("rev", r.accountRevision)
         .setParameter("intent", intent.encode())
+        // Same predicate as the generated column, decided here: binding it avoids SQL precedence traps.
+        .setParameter("reversal", intent.getString("reversal_of") != null)
         .setParameter("expiry", OffsetDateTime.ofInstant(expiry, ZoneOffset.UTC))
         .setParameter("verification", r.verificationRef)
         .setParameter("reservation", r.reservationRef)

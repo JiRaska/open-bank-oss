@@ -84,7 +84,9 @@ class RestrictionResource(private val useCase: RestrictionProjectionUseCase) {
 
     private fun toDomain(id: UUID, b: RestrictionSnapshotRequest): Restriction {
         require(b.schemaVersion == SCHEMA_VERSION) { "schemaVersion must be $SCHEMA_VERSION" }
-        require(b.reasonCode == null) { "reasonCode is not accepted by the ledger; it stays with the restriction owner" }
+        require(b.reasonCode == null) {
+            "reasonCode is not accepted by the ledger; it stays with the restriction owner"
+        }
         val scope = requireNotNull(b.scope) { "scope is required" }
         val scopeId = requireNotNull(scope.id) { "scope.id is required" }
         return Restriction(
