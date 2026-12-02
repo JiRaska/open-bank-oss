@@ -22,12 +22,21 @@ import jakarta.ws.rs.Produces
 import jakarta.ws.rs.QueryParam
 import jakarta.ws.rs.core.MediaType
 import jakarta.ws.rs.core.Response
+import org.eclipse.microprofile.config.inject.ConfigProperty
+import java.util.Optional
 import java.util.UUID
 
-internal const val INBOX_VIEW = "ROLE_LEGAL_INBOX_VIEW"
-internal const val INBOX_EVIDENCE = "ROLE_LEGAL_INBOX_EVIDENCE"
-internal const val INBOX_ASSIGN = "ROLE_LEGAL_INBOX_ASSIGN"
-internal const val MAILBOX_ROLE_PREFIX = "ROLE_LEGAL_MAILBOX_"
+// ADR-0397 D5 staff roles. No ADMIN/AUDITOR access here: D5 grants the legal inbox to legal
+// roles only, and the auditor's read-only view is the separate Customer 360 panel (D6).
+internal const val LEGAL_INTAKE = "ROLE_LEGAL_INTAKE"
+internal const val LEGAL_OFFICER = "ROLE_LEGAL_OFFICER"
+internal const val LEGAL_APPROVER = "ROLE_LEGAL_APPROVER"
+internal const val LEGAL_COUNSEL = "ROLE_LEGAL_COUNSEL"
+internal const val LEGAL_SUPERVISOR = "ROLE_LEGAL_SUPERVISOR"
+
+internal val INBOX_READ = setOf(LEGAL_INTAKE, LEGAL_OFFICER, LEGAL_APPROVER, LEGAL_COUNSEL, LEGAL_SUPERVISOR)
+internal val INBOX_EVIDENCE = setOf(LEGAL_INTAKE, LEGAL_OFFICER, LEGAL_COUNSEL, LEGAL_SUPERVISOR)
+internal val INBOX_ASSIGN = setOf(LEGAL_INTAKE, LEGAL_SUPERVISOR)
 
 internal data class AssignmentRequest
 @JsonCreator
@@ -39,15 +48,20 @@ internal data class InboxPage(val items: List<InboxReceipt>, val hasMore: Boolea
 
 @Path("/api/v1/legal-inbox")
 @Produces(MediaType.APPLICATION_JSON)
-@RolesAllowed(INBOX_VIEW)
+@RolesAllowed(LEGAL_INTAKE, LEGAL_OFFICER, LEGAL_APPROVER, LEGAL_COUNSEL, LEGAL_SUPERVISOR)
 internal class LegalInboxResource(
     private val review: PostgresInboxReview,
     private val poll: PostgresIsdsPoll,
     private val identity: SecurityIdentity,
+    /**
+     * Mailbox scoping. ADR-0397 has no per-mailbox role, so the ISDS mailboxes the legal team may
+     * see are a deployment setting (comma-separated keys). Empty ⇒ every request is 403.
+     */
+    @ConfigProperty(name = "legal.inbox.mailboxes") private val mailboxKeys: Optional<List<String>>,
 ) {
     @GET
     @Path("/isds-runs")
-    @Authorize(action = "legalinbox.runs.inspect")
+    @Authorize(action = "legal.inbox.runs.inspect")
     fun isdsRuns(): Response {
         val operator = operator()
         val runs = poll.recent(operator.mailboxes.map { it.removePrefix("isds:") })
@@ -56,7 +70,7 @@ internal class LegalInboxResource(
     }
 
     @GET
-    @Authorize(action = "legalinbox.browse")
+    @Authorize(action = "legal.inbox.browse")
     fun list(@QueryParam("offset") @DefaultValue("0") offset: Int): Response {
         if (offset < 0) throw BadRequestException()
         val rows = review.list(operator(), offset)
@@ -65,16 +79,16 @@ internal class LegalInboxResource(
 
     @GET
     @Path("/{id}")
-    @Authorize(action = "legalinbox.receipt.inspect", resource = "#id")
+    @Authorize(action = "legal.inbox.receipt.inspect", resource = "#id")
     fun detail(@PathParam("id") id: UUID): Response = handle {
-        val detail = review.detail(id, operator(), identity.hasRole(INBOX_EVIDENCE), identity.hasRole(INBOX_ASSIGN))
+        val detail = review.detail(id, operator(), INBOX_EVIDENCE.any(identity::hasRole), INBOX_ASSIGN.any(identity::hasRole))
         Response.ok(detail)
     }
 
     @GET
     @Path("/{id}/originals/{file}")
     @Produces(MediaType.APPLICATION_OCTET_STREAM)
-    @Authorize(action = "legalinbox.evidence.download", resource = "#id")
+    @Authorize(action = "legal.inbox.evidence.download", resource = "#id")
     fun download(@PathParam("id") id: UUID, @PathParam("file") file: String?): Response = handle {
         val operator = operator(INBOX_EVIDENCE)
         val original = when (file) {
@@ -88,7 +102,7 @@ internal class LegalInboxResource(
 
     @POST
     @Path("/{id}/extract")
-    @Authorize(action = "legalinbox.extract", resource = "#id")
+    @Authorize(action = "legal.inbox.extract", resource = "#id")
     fun extract(@PathParam("id") id: UUID): Response = handle {
         review.extract(id, operator(INBOX_EVIDENCE))
         Response.ok(mapOf("status" to "ok"))
@@ -97,7 +111,7 @@ internal class LegalInboxResource(
     @POST
     @Path("/{id}/assignment")
     @Consumes(MediaType.APPLICATION_JSON)
-    @Authorize(action = "legalinbox.assign", resource = "#id")
+    @Authorize(action = "legal.inbox.assign", resource = "#id")
     fun assign(@PathParam("id") id: UUID, request: AssignmentRequest?): Response = handle {
         val operator = operator(INBOX_ASSIGN)
         val team = request?.team ?: throw BadRequestException()
@@ -106,11 +120,10 @@ internal class LegalInboxResource(
         Response.ok(mapOf("status" to "ok"))
     }
 
-    private fun operator(required: String = INBOX_VIEW): InboxOperator {
-        if (!identity.hasRole(required)) throw ForbiddenException()
-        val mailboxes = identity.roles.asSequence()
-            .filter { it.startsWith(MAILBOX_ROLE_PREFIX) }
-            .map { it.removePrefix(MAILBOX_ROLE_PREFIX) }
+    private fun operator(required: Set<String> = INBOX_READ): InboxOperator {
+        if (required.none(identity::hasRole)) throw ForbiddenException()
+        val mailboxes = mailboxKeys.orElse(emptyList()).asSequence()
+            .map { it.trim() }
             .filter { MAILBOX.matches(it) }
             .map { "isds:$it" }
             .toList()

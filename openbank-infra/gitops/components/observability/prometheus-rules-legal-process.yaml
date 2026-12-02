@@ -1,0 +1,67 @@
+# ISDS (Czech data-box) intake alerts for openbank-legal-process-service (#16324).
+#
+# t=0 on a cold pod, re-derived:
+#   * openbank_legal_isds_poll_failures_total exists at 0 for every kind from registration, so
+#     the increase() below is 0 on boot, never a spurious burst.
+#   * openbank_legal_isds_poll_last_complete_run_timestamp_seconds is registered only once a value
+#     is KNOWN (seeded from the database at startup). A mailbox that has never completed a run has
+#     no series at all, never an Instant.EPOCH "decades" age. "The poll never ran" is the fleet
+#     WorkflowLivenessStale on workflow="legal-isds-poll", which is seeded at registration.
+#   * openbank_legal_isds_pending_oldest_age_seconds reads 0 for an empty backlog (a measurement).
+#
+# Runbook: docs/runbooks/legal-process-alerts.md
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: openbank-legal-process-alerts
+  namespace: observability
+  labels:
+    app.kubernetes.io/part-of: observability
+spec:
+  groups:
+    - name: openbank.legal_process.isds
+      interval: 1m
+      rules:
+        # ISDS refused our credentials or client certificate. Nothing is imported until fixed, and
+        # legal deliveries (incl. the 10-day fiction) keep running against the bank meanwhile.
+        - alert: LegalIsdsAuthFailing
+          expr: max by (mailbox) (increase(openbank_legal_isds_poll_failures_total{kind="auth"}[15m])) > 0
+          for: 10m
+          labels:
+            severity: critical
+            team: legal
+          annotations:
+            summary: "ISDS authentication is failing for mailbox {{ $labels.mailbox }}"
+            description: >-
+              ISDS answered 401/403 to the intake of mailbox {{ $labels.mailbox }} in the last 15
+              minutes. No legal deliveries are being imported; check the credential or client
+              certificate expiry.
+            runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/legal-process-alerts.md#legalisdsauthfailing"
+
+        # No COMPLETE poll run for an hour: intake is discovering but not draining, or not running.
+        - alert: LegalIsdsIntakeStale
+          expr: (time() - max by (mailbox) (openbank_legal_isds_poll_last_complete_run_timestamp_seconds)) > 3600
+          for: 15m
+          labels:
+            severity: critical
+            team: legal
+          annotations:
+            summary: "ISDS intake for {{ $labels.mailbox }} has not completed a run in over an hour"
+            description: >-
+              The last COMPLETE ISDS poll run of mailbox {{ $labels.mailbox }} finished
+              {{ $value | humanizeDuration }} ago. Received legal documents may be waiting unseen.
+            runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/legal-process-alerts.md#legalisdsintakestale"
+
+        # A discovered message has failed to import for over an hour.
+        - alert: LegalIsdsPendingBacklogAged
+          expr: max by (mailbox) (openbank_legal_isds_pending_oldest_age_seconds) > 3600
+          for: 15m
+          labels:
+            severity: warning
+            team: legal
+          annotations:
+            summary: "ISDS message pending import for over an hour in {{ $labels.mailbox }}"
+            description: >-
+              The oldest discovered-but-not-imported ISDS message of mailbox {{ $labels.mailbox }}
+              has waited {{ $value | humanizeDuration }}.
+            runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/legal-process-alerts.md#legalisdspendingbacklogaged"

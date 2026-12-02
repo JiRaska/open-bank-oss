@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Legal Inbox
-  version: 1.1.0
+  version: 1.2.0
 security:
   - operatorToken: []
 paths:
@@ -42,9 +42,11 @@ paths:
                 type: array
                 items:
                   type: object
-                  required: [mailbox, windowFrom, windowThrough, startedAt, discoveredAt, status, discoveredCount, importedCount, pendingCount]
+                  required: [mailbox, runKind, windowFrom, windowThrough, startedAt, discoveredAt, status, failureKind, discoveredCount, importedCount, pendingCount]
                   properties:
                     mailbox: {type: string}
+                    runKind: {type: string, enum: [POLL, RECONCILE]}
+                    failureKind: {type: [string, "null"], enum: [AUTH, TRANSPORT, PROTOCOL, STORAGE, SATURATED, LEASE_LOST, null]}
                     windowFrom: {type: string, format: date-time}
                     windowThrough: {type: string, format: date-time}
                     startedAt: {type: string, format: date-time}
@@ -104,7 +106,7 @@ paths:
       - $ref: '#/components/parameters/ReceiptId'
     post:
       operationId: extractLegalInboxEnvelope
-      summary: Extract unverified envelope metadata from the stored original
+      summary: Extract envelope metadata from a signature-verified original (unverified ⇒ MANUAL_REVIEW)
       responses:
         "200": {$ref: '#/components/responses/Complete'}
         "401": {description: Authentication required}
@@ -164,7 +166,8 @@ components:
       enum: [DRAFT, MANUAL_REVIEW]
     Receipt:
       type: object
-      required: [receiptId, deliveryId, recordedAt, revision, team, extractionStatus]
+      required: [receiptId, deliveryId, recordedAt, revision, team, extractionStatus, signatureStatus,
+        signatureReason, deliveryBasis, fictionDate, legalDeliveryDate]
       properties:
         receiptId: {type: string, format: uuid}
         deliveryId: {type: string}
@@ -178,6 +181,17 @@ components:
           oneOf:
             - $ref: '#/components/schemas/ExtractionStatus'
             - type: "null"
+        signatureStatus:
+          description: Latest verification of the signed message; only VERIFIED content is ever extracted.
+          type: [string, "null"]
+          enum: [VERIFIED, UNVERIFIED, null]
+        signatureReason: {type: [string, "null"]}
+        deliveryBasis:
+          description: Legal delivery basis derived from VERIFIED delivery info only.
+          type: [string, "null"]
+          enum: [PENDING, ACCEPTED, FICTION, UNDELIVERABLE, UNVERIFIED, null]
+        fictionDate: {type: [string, "null"], format: date}
+        legalDeliveryDate: {type: [string, "null"], format: date}
     Draft:
       type: object
       required: [status, subject, senderReference, attachmentCount]

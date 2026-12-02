@@ -9,9 +9,9 @@ import com.openbank.legalprocess.isds.IsdsMailboxPoll
 import com.openbank.legalprocess.isds.IsdsSignatureVerifier
 import com.openbank.legalprocess.isds.IsdsSoapDownloads
 import com.openbank.legalprocess.isds.PostgresIsdsPoll
-import com.openbank.legalprocess.review.INBOX_ASSIGN
-import com.openbank.legalprocess.review.INBOX_EVIDENCE
-import com.openbank.legalprocess.review.INBOX_VIEW
+import com.openbank.legalprocess.review.LEGAL_APPROVER
+import com.openbank.legalprocess.review.LEGAL_INTAKE
+import com.openbank.legalprocess.review.LEGAL_OFFICER
 import io.quarkus.test.common.QuarkusTestResource
 import io.quarkus.test.common.QuarkusTestResourceLifecycleManager
 import io.quarkus.test.common.http.TestHTTPResource
@@ -51,8 +51,6 @@ class LegalInboxDatabase : QuarkusTestResourceLifecycleManager {
     }
 }
 
-private const val ACCESSIBLE = "ROLE_LEGAL_MAILBOX_synthetic-inbox"
-
 @QuarkusTest
 @QuarkusTestResource(value = LegalInboxDatabase::class, restrictToAnnotatedClass = true)
 class LegalInboxHttpTest {
@@ -67,7 +65,7 @@ class LegalInboxHttpTest {
     private val verifier = IsdsSignatureVerifier(listOf(pki.ca))
 
     @Test
-    @TestSecurity(user = "operator-subject", roles = [INBOX_VIEW, INBOX_EVIDENCE, INBOX_ASSIGN, ACCESSIBLE])
+    @TestSecurity(user = "operator-subject", roles = [LEGAL_INTAKE])
     fun `import to HTTP queue original extraction and concurrent assignment persists audit`() {
         val source = pki.sign(TestPki.envelope("231"))
         val id = import("synthetic-inbox", "231", source)
@@ -105,7 +103,7 @@ class LegalInboxHttpTest {
     }
 
     @Test
-    @TestSecurity(user = "operator-subject", roles = [INBOX_VIEW, INBOX_EVIDENCE, ACCESSIBLE])
+    @TestSecurity(user = "operator-subject", roles = [LEGAL_OFFICER])
     fun `an unverified original is never extracted into a draft`() {
         // Negative case: a well-formed envelope signed outside the ISDS trust anchors.
         val forged = pki.sign(TestPki.envelope("240"), trusted = false)
@@ -118,7 +116,7 @@ class LegalInboxHttpTest {
     }
 
     @Test
-    @TestSecurity(user = "operator-subject", roles = [INBOX_VIEW, INBOX_EVIDENCE, ACCESSIBLE])
+    @TestSecurity(user = "operator-subject", roles = [LEGAL_OFFICER])
     fun `extracts the namespace returned by the public ISDS test`() {
         val id = import("synthetic-inbox", "239", pki.sign(TestPki.envelope("239", "http://isds.czechpoint.cz/v20/message")))
         assertEquals(200, request("/$id/extract", "").statusCode())
@@ -127,8 +125,8 @@ class LegalInboxHttpTest {
     }
 
     @Test
-    @TestSecurity(user = "view-only-subject", roles = [INBOX_VIEW, ACCESSIBLE])
-    fun `metadata grants neither evidence nor assignment, and the read itself is audited`() {
+    @TestSecurity(user = "view-only-subject", roles = [LEGAL_APPROVER])
+    fun `an approver reads metadata but gets neither evidence nor assignment, and the read is audited`() {
         val id = import("synthetic-inbox", "232", pki.sign(TestPki.envelope("232")))
         assertEquals(200, request("/$id").statusCode())
         assertEquals(403, request("/$id/originals/message").statusCode())
@@ -139,13 +137,23 @@ class LegalInboxHttpTest {
     }
 
     @Test
-    @TestSecurity(user = "unscoped-subject", roles = [INBOX_VIEW, INBOX_EVIDENCE])
-    fun `mailbox grant is required even with evidence capability`() {
+    @TestSecurity(user = "admin-subject", roles = ["ROLE_ADMIN", "ROLE_OPERATOR", "ROLE_AUDITOR"])
+    fun `no non-legal role reaches the legal inbox`() {
         assertEquals(403, request().statusCode())
+        assertEquals(403, request("/isds-runs").statusCode())
     }
 
     @Test
-    @TestSecurity(user = "runs-subject", roles = [INBOX_VIEW, ACCESSIBLE])
+    @TestSecurity(user = "officer-subject", roles = [LEGAL_OFFICER])
+    fun `an officer reads evidence but cannot assign`() {
+        val id = import("synthetic-inbox", "233", pki.sign(TestPki.envelope("233")))
+        assertEquals(200, request("/$id/originals/message").statusCode())
+        val response = client.send(assignment(id, "LEGAL_REVIEW_CZ", 0), HttpResponse.BodyHandlers.discarding())
+        assertEquals(403, response.statusCode())
+    }
+
+    @Test
+    @TestSecurity(user = "runs-subject", roles = [LEGAL_APPROVER])
     fun `run history is scoped to granted mailboxes and its read is audited`() {
         val start = Instant.parse("2026-06-01T12:00:00Z")
         val empty = IsdsSoapDownloads.usingTransport { _, _ -> TestPki.listing(emptyList()) }
