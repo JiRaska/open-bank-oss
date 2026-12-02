@@ -337,7 +337,9 @@ class McpConnectProxyTest {
         assertThat(edge.resumeMcpConnection(connectionId, request).status).isEqualTo(503)
         assertThat(edge.resumeMcpConnection(connectionId, null).status).isEqualTo(400)
         assertThat(edge(upstream, act = true).resumeMcpConnection(connectionId, request).status).isEqualTo(403)
-        verify(exactly = 4) { upstream.post(url, mergedParty.toString(), body, idempotencyKey = connectionId.toString()) }
+        verify(exactly = 4) {
+            upstream.post(url, mergedParty.toString(), body, idempotencyKey = connectionId.toString())
+        }
     }
 
     private fun connectionListJson(party: UUID) = """
