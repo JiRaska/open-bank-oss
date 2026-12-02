@@ -1856,6 +1856,29 @@ four_eyes_enforcement:
       reason: "treasury.deal.settle/reverse: no shared ApprovalStore wired (deal approval is its own in-service four-eyes); enforcing answers 503 on settle and reverse."
 
 # ---------------------------------------------------------------------------------------
+# Staff step-up authentication (ADR-0399, proposed; #16327). A listed action is allowed only when
+# the caller's access token carries `acr == step_up.acr` and an `auth_time` no older than
+# `max_age_seconds`; a machine principal never satisfies it. rest.rego reads this block
+# (data.rules.step_up) and AuthorizeInterceptor supplies `token_acr` / `token_auth_time`.
+#
+# SHADOW MODE: while `enforce` is false the decision is computed and surfaced on the allow
+# object (`attributes.step_up_shadow_violation`, so the OPA decision log and AuthzDecision carry
+# it) but nothing is denied. `enforce: true` turns the same computation into a deny with reason
+# `step_up_required`. Flip it only after the admin-ui re-authentication path exists and the
+# shadow signal shows staff are reaching the acr. Every entry must be covered by the rego rule
+# and must not appear in shared_m2m_matrix_write_grants (check-step-up-actions.py).
+step_up:
+  gate: step-up-actions
+  enforced: advisory
+  target_enforce_date: "2027-03-31"   # ADR-0399; enforce the checker with the policy flip, after the admin-ui re-auth slice
+  ci_producer: ".github/scripts/check-step-up-actions.py"
+  enforce: false
+  max_age_seconds: 300
+  acr: passkey-stepup
+  actions:
+    - catalog.publish-ir               # ADR-0352 §7 / ADR-0399 D1. Market activation joins when it exists.
+
+# ---------------------------------------------------------------------------------------
 # Feature-flag flip governance (ADR-0067 follow-up, issue #419). The OPA PEP (rest.rego)
 # reads these when authorizing a `featureflag.flip` action:
 #   - prohibited_flag_combinations: a flip that would DISABLE a regulatory safety control

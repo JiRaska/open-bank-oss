@@ -4309,6 +4309,25 @@ gates:
     selftest_expect: pass
     selftest_inputs: [".github/scripts/check-matrix-excluded-actions.py"]
 
+  # ADR-0399 staff step-up (#16327). rules.yaml: step_up.actions is only meaningful while
+  # rest.rego reads it, every entry names a served @Authorize action, and none is declared
+  # M2M-reachable (a step-up action has no machine caller by construction). Proven by effect
+  # with `opa eval` when opa is on PATH; the output says when only the static reading ran.
+  # Advisory until the policy itself flips to enforce (rules.yaml: step_up.target_enforce_date).
+  - id: step-up-actions
+    name: "step-up actions are covered by rest.rego and never M2M-declared (ADR-0399, advisory)"
+    group: registry
+    mode: advisory
+    rationale: "A step-up list the policy no longer reads, or that names an action no endpoint serves, protects nothing while reading as protection; a step-up action declared M2M-reachable contradicts ADR-0399 D2."
+    review_after: "2027-03-31"
+    budget_seconds: 40                   # self-test runs opa eval per case; measured 15.5s
+    min_subjects: 1                      # step_up.actions entries, 1 at introduction (catalog.publish-ir)
+    run: |
+      python3 .github/scripts/check-step-up-actions.py
+    selftest: python3 .github/scripts/check-step-up-actions.py --self-test
+    selftest_expect: pass
+    selftest_inputs: [".github/scripts/check-step-up-actions.py"]
+
   # Admin-ui IAOps governance snapshot drift (ADR-0029 D3 / ADR-0031).
   # openbank-admin-ui/ai-governance-snapshot.json is DERIVED from curated rollout prose
   # plus machine-checkable repo facts (agents.yaml, prompt-registry coverage, evals

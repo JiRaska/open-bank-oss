@@ -26,7 +26,7 @@ spec:
       annotations:
         # Rolls the Deployment when the OPA policy bundle changes (subPath mounts don't
         # hot-reload). Kept in sync by gen-communication-opa-bundle.sh.
-        openbank.tech/policy-checksum: "77ab7e7c1565340a"
+        openbank.tech/policy-checksum: "2100363d965e97b3"
       labels:
         app.kubernetes.io/name: communication-service
         app.kubernetes.io/part-of: communication
