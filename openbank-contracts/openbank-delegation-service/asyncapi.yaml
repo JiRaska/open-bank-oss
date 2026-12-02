@@ -166,11 +166,17 @@ channels:
     address: openbank.agent.audit.events
     title: delegation-service hash-linked audit envelopes (ADR-0323, ADR-0401 D5)
     description: |
-      One producer-side hash-linked audit envelope per payment-proposal decision, written in the
-      decision's own transaction and relayed in chain order. Shared audit topic, stored by
+      One producer-side hash-linked audit envelope per payment-proposal state change (creation,
+      customer decision, expiry, grant-driven rejection, execution outcome), written in the
+      change's own transaction and relayed in chain order. A system-driven rejection is
+      `payment-proposal.system_rejected`, never the customer's `payment-proposal.rejected`. Shared audit topic, stored by
       audit-service. Data-minimised: proposal id, instruction hash, client id, grant id, revision
       and status only.
     messages:
+      proposalAudit_created:
+        $ref: '#/components/messages/proposalAudit_created'
+      proposalAudit_system_rejected:
+        $ref: '#/components/messages/proposalAudit_system_rejected'
       proposalAudit_approved:
         $ref: '#/components/messages/proposalAudit_approved'
       proposalAudit_rejected:
@@ -311,9 +317,11 @@ components:
         operation: {type: string}
         resourceType: {const: PaymentProposal}
         resourceId: {type: string, format: uuid}
-        actorId: {type: string, description: Deciding party id.}
-        actorType: {const: HUMAN}
-        channel: {const: api}
+        actorId:
+          type: string
+          description: The party id (HUMAN, customer approve/reject), the MCP client id (AI_AGENT, create) or delegation-service (SYSTEM, expiry, grant-driven rejection, execution outcomes).
+        actorType: {enum: [HUMAN, AI_AGENT, SYSTEM]}
+        channel: {enum: [api, mcp]}
         payload:
           type: object
           additionalProperties: false
@@ -784,6 +792,16 @@ components:
         scaSessionId: { type: string, format: uuid, nullable: true }
 
   messages:
+    proposalAudit_created:
+      name: payment-proposal.created
+      x-openbank-hand-built: true
+      payload:
+        $ref: '#/components/schemas/DelegationAuditEnvelope'
+    proposalAudit_system_rejected:
+      name: payment-proposal.system_rejected
+      x-openbank-hand-built: true
+      payload:
+        $ref: '#/components/schemas/DelegationAuditEnvelope'
     proposalAudit_approved:
       name: payment-proposal.approved
       x-openbank-hand-built: true

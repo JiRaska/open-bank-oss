@@ -279,10 +279,13 @@ markers. Entries recorded before this section adopted fragments follow the block
 
 <!-- changelog-fragments:begin (generated from openbank-delegation-service.d/ — do not edit between markers) -->
 
-- **2026-12-02: hash-linked audit of payment-proposal decisions (ADR-0323, ADR-0401 D5).**
+- **2026-12-02: hash-linked audit of payment-proposal state changes (ADR-0323, ADR-0401 D5).**
   delegation-service now writes a producer-side hash-linked audit record for every proposal
-  decision, in the same transaction as the decision (Flyway V51), and relays it in chain order to
-  `openbank.agent.audit.events` under a new Write ACL.
+  state change, including the bulk rejection when a grant is revoked, in the same transaction
+  as the change (Flyway V51). It goes through one repository choke point, guarded by a
+  structural test. The record carries the real actor, and a system rejection has its own
+  operation name. Records are relayed in chain order to `openbank.agent.audit.events` under a
+  new Write ACL. If the audit row is not written, the whole transaction fails.
   - *Repudiation:* a committed decision always has a chain position. Deleting, reordering or
     editing a record breaks `AuditChain.verify`, and that position is what an ADR-0401 receipt
     will sign.

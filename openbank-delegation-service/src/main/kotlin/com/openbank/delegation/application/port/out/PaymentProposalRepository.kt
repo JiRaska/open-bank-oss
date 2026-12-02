@@ -5,6 +5,7 @@
 package com.openbank.delegation.application.port.out
 
 import com.openbank.delegation.domain.model.PaymentProposal
+import com.openbank.delegation.domain.model.ProposalActor
 import com.openbank.delegation.domain.model.PaymentProposalStatus
 import java.time.OffsetDateTime
 import java.util.UUID
@@ -51,8 +52,15 @@ interface PaymentProposalRepository {
 
     suspend fun findByParty(partyId: UUID, limit: Int): List<PaymentProposal>
 
-    /** Lock the row, apply [transition], persist + outbox. Null when the row does not exist. */
-    suspend fun transition(id: UUID, transition: (PaymentProposal) -> PaymentProposal): PaymentProposal?
+    /**
+     * Lock the row, apply [transition], persist + outbox + hash-linked audit record attributed to
+     * [actor]. Null when the row does not exist.
+     */
+    suspend fun transition(
+        id: UUID,
+        actor: ProposalActor,
+        transition: (PaymentProposal) -> PaymentProposal,
+    ): PaymentProposal?
 
     /**
      * REJECT every PENDING proposal made under [grantId], with events, inside the CALLER's open

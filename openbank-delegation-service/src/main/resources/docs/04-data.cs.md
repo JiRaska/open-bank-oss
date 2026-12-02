@@ -140,9 +140,17 @@ nedostupné.
 
 ## Hašovaně provázaný audit rozhodnutí o návrzích
 
-Každé rozhodnutí o návrhu platby zapíše ve stejné transakci jako změnu stavu a událost životního
-cyklu také hašovaně provázaný auditní záznam (ADR-0323, ADR-0401 D5). Týká se to schválení,
-zamítnutí a zaznamenaného provedení nebo selhání provedení. Rozhodnutí, které se vrátí zpět,
+Každá změna stavu návrhu platby zapíše ve stejné transakci jako změnu a událost životního cyklu
+také hašovaně provázaný auditní záznam (ADR-0323, ADR-0401 D5). Všechny cesty vedou přes jednu
+funkci repozitáře, takže ji žádná nemůže vynechat.
+
+- **Vytvoření** se připisuje MCP klientovi (`AI_AGENT`).
+- **Schválení a zamítnutí** se připisují zákazníkovi (`HUMAN`).
+- **Vypršení, zamítnutí kvůli oprávnění a zaznamenaný výsledek provedení** se připisují
+  `delegation-service` (`SYSTEM`). Zamítnutí kvůli oprávnění je
+  `payment-proposal.system_rejected`, nikdy zákazníkovo `payment-proposal.rejected`.
+
+Pokud se auditní řádek nezapíše, celá transakce selže. Rozhodnutí, které se vrátí zpět,
 nezanechá žádný záznam, a potvrzené rozhodnutí má záznam vždy.
 
 - **Řetězec.** Producent `delegation-service` vede jeden řetězec. Jeho hlava je v

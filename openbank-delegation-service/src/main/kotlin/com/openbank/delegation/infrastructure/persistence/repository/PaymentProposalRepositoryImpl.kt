@@ -20,9 +20,11 @@ import com.openbank.delegation.domain.model.PaymentProposal
 import com.openbank.delegation.domain.model.PaymentProposalNotPermittedException
 import com.openbank.delegation.domain.model.PaymentProposalOperationType
 import com.openbank.delegation.domain.model.PaymentProposalStatus
+import com.openbank.delegation.domain.model.ProposalActor
 import com.openbank.delegation.infrastructure.audit.DelegationAuditChainWriter
 import com.openbank.delegation.infrastructure.audit.PaymentProposalAudit
 import com.openbank.delegation.infrastructure.persistence.entity.PaymentProposalEntity
+import com.openbank.libs.audit.AuditEvent
 import com.openbank.libs.persistence.outbox.OutboxMessage
 import io.quarkus.hibernate.reactive.panache.Panache
 import io.smallrye.mutiny.Uni
@@ -115,7 +117,14 @@ class PaymentProposalRepositoryImpl(
             )
         }
         return session.persist(PaymentProposalEntity.fromDomain(candidate))
-            .flatMap { outboxRepository.persistInTransaction(outbox(candidate, now)) }
+            .flatMap {
+                recordChange(
+                    session,
+                    outbox(candidate, now),
+                    PaymentProposalAudit.of(candidate, ProposalActor.McpClient(candidate.mcpClientId), now),
+                    candidate.synthetic == true,
+                )
+            }
             .replaceWith(ProposalCreateOutcome.Created(candidate))
     }
 
@@ -131,7 +140,9 @@ class PaymentProposalRepositoryImpl(
         }
         var chain: Uni<Unit> = Uni.createFrom().item(Unit)
         stale.forEach { proposal ->
-            chain = chain.flatMap { write(session, proposal, proposal.expire(now), now).replaceWith(Unit) }
+            chain = chain.flatMap {
+                write(session, proposal, proposal.expire(now), now, ProposalActor.System).replaceWith(Unit)
+            }
         }
         return chain.map {
             expired.addAll(stale)
@@ -183,7 +194,11 @@ class PaymentProposalRepositoryImpl(
         Panache.getSession().flatMap { session -> loadParty(session, partyId, limit) }
     }.awaitSuspending()
 
-    override suspend fun transition(id: UUID, transition: (PaymentProposal) -> PaymentProposal): PaymentProposal? =
+    override suspend fun transition(
+        id: UUID,
+        actor: ProposalActor,
+        transition: (PaymentProposal) -> PaymentProposal,
+    ): PaymentProposal? =
         Panache.withTransaction {
             Panache.getSession().flatMap { session ->
                 session.createNativeQuery(LOCK_BY_ID_SQL, PaymentProposalEntity::class.java)
@@ -193,7 +208,7 @@ class PaymentProposalRepositoryImpl(
                         val current = rows.firstOrNull()?.toDomain() ?: return@flatMap Uni.createFrom().nullItem()
                         val now = OffsetDateTime.now()
                         val next = transition(current)
-                        write(session, current, next, now).replaceWith(next)
+                        write(session, current, next, now, actor).replaceWith(next)
                     }
             }
         }.awaitSuspending()
@@ -213,7 +228,14 @@ class PaymentProposalRepositoryImpl(
                 .flatMap { rows ->
                     var chain: Uni<Void> = Uni.createFrom().voidItem()
                     rows.forEach { row ->
-                        chain = chain.flatMap { outboxRepository.persistInTransaction(rejectedOutbox(row, now)) }
+                        chain = chain.flatMap {
+                            recordChange(
+                                session,
+                                rejectedOutbox(row, now),
+                                rejectedAudit(row, now),
+                                row[COL_SYNTHETIC] == true,
+                            )
+                        }
                     }
                     chain
                 }
@@ -244,6 +266,34 @@ class PaymentProposalRepositoryImpl(
         )
     }
 
+    private fun rejectedAudit(row: Array<Any?>, now: OffsetDateTime) = PaymentProposalAudit.event(
+        PaymentProposalAudit.Change(
+            proposalId = row[COL_ID] as UUID,
+            grantId = row[COL_GRANT] as UUID,
+            mcpClientId = row[COL_CLIENT] as String,
+            payloadSha256 = row[COL_HASH].toString(),
+            revision = (row[COL_REVISION] as Number).toLong(),
+            status = PaymentProposalStatus.REJECTED,
+            at = now,
+        ),
+        ProposalActor.System,
+    )
+
+    /**
+     * THE ONLY place a proposal state change is recorded: its lifecycle outbox row and its
+     * hash-linked audit record, in the caller's transaction (ADR-0401 D5). Every status-changing
+     * path above goes through here, so none can record a change without its audit record;
+     * `PaymentProposalAuditCoverageTest` fails if anything else in this file writes the outbox.
+     */
+    private fun recordChange(
+        session: Mutiny.Session,
+        lifecycle: OutboxMessage,
+        audit: AuditEvent,
+        synthetic: Boolean,
+    ): Uni<Void> = outboxRepository.persistInTransaction(lifecycle)
+        .flatMap { auditChain.append(session, audit, synthetic) }
+        .replaceWithVoid()
+
     private fun toOffset(value: Any?): OffsetDateTime = when (value) {
         is OffsetDateTime -> value
         is java.time.Instant -> value.atOffset(java.time.ZoneOffset.UTC)
@@ -257,6 +307,7 @@ class PaymentProposalRepositoryImpl(
         current: PaymentProposal,
         next: PaymentProposal,
         now: OffsetDateTime,
+        actor: ProposalActor,
     ): Uni<Void> {
         require(next.id == current.id && next.payloadSha256 == current.payloadSha256) {
             "a proposal transition cannot change its identity or instruction"
@@ -276,14 +327,12 @@ class PaymentProposalRepositoryImpl(
                         IllegalStateException("payment proposal ${current.id} changed concurrently"),
                     )
                 } else {
-                    // The decision, its lifecycle event and its hash-linked audit record commit
-                    // together (ADR-0401 D5): no decision without a chain position, and no record
-                    // of a decision that rolled back.
-                    outboxRepository.persistInTransaction(outbox(next, now))
-                        .flatMap {
-                            auditChain.append(session, PaymentProposalAudit.of(next, now), next.synthetic == true)
-                        }
-                        .replaceWithVoid()
+                    recordChange(
+                        session,
+                        outbox(next, now),
+                        PaymentProposalAudit.of(next, actor, now),
+                        next.synthetic == true,
+                    )
                 }
             }
     }

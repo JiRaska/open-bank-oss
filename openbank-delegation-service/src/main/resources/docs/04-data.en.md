@@ -199,9 +199,17 @@ Admin UI shows a measured zero after a successful count. An unavailable or stale
 
 ## Hash-linked audit of proposal decisions
 
-Every payment-proposal decision also writes a hash-linked audit record in the same transaction
-as the state change and its lifecycle event (ADR-0323, ADR-0401 D5). This covers approval,
-rejection and recorded execution or execution failure. A decision that rolls back leaves no
+Every payment-proposal state change also writes a hash-linked audit record in the same
+transaction as the change and its lifecycle event (ADR-0323, ADR-0401 D5). All paths go through
+one repository function, so none can skip it.
+
+- **Creation** is attributed to the MCP client (`AI_AGENT`).
+- **Approval and rejection** are attributed to the customer (`HUMAN`).
+- **Expiry, grant-driven rejection and recorded execution outcomes** are attributed to
+  `delegation-service` (`SYSTEM`). A grant-driven rejection is `payment-proposal.system_rejected`,
+  never the customer's `payment-proposal.rejected`.
+
+If the audit row is not written, the whole transaction fails. A decision that rolls back leaves no
 record, and a committed decision always has one.
 
 - **Chain.** The producer `delegation-service` keeps one chain. Its head lives in

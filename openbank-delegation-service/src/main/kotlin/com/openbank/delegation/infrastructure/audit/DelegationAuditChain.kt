@@ -5,6 +5,7 @@ package com.openbank.delegation.infrastructure.audit
 
 import com.openbank.delegation.domain.model.PaymentProposal
 import com.openbank.delegation.domain.model.PaymentProposalStatus
+import com.openbank.delegation.domain.model.ProposalActor
 import com.openbank.libs.audit.AuditChain
 import com.openbank.libs.audit.AuditChainLink
 import com.openbank.libs.audit.AuditChainOutbox
@@ -22,6 +23,7 @@ import jakarta.enterprise.context.ApplicationScoped
 import jakarta.enterprise.inject.Alternative
 import org.hibernate.reactive.mutiny.Mutiny
 import java.time.OffsetDateTime
+import java.util.UUID
 
 /**
  * delegation-service's producer-side hash-linked audit chain (ADR-0323, ADR-0401 D5).
@@ -70,7 +72,10 @@ class DelegationAuditChainWriter {
                 .setParameter("payload", record.payload)
                 .setParameter("synthetic", synthetic)
                 .executeUpdate()
-                .flatMap {
+                .flatMap { inserted ->
+                    // A dropped audit row must fail the whole transaction: otherwise the head would
+                    // advance and a receipt could later point at a record that does not exist.
+                    check(inserted == 1) { "delegation audit record not persisted" }
                     session.createNativeQuery<Any>(ADVANCE_HEAD_SQL)
                         .setParameter("seq", record.link.seq)
                         .setParameter("prev", record.link.prevHash)
@@ -100,7 +105,8 @@ class DelegationAuditChainWriter {
             VALUES (:eventId, :aggregateId, :seq, :type, :payload, :synthetic)
         """
         private const val ADVANCE_HEAD_SQL =
-            "UPDATE delegation_audit_chain_head SET seq = :seq, prev_hash = :prev, hash = :hash WHERE producer = :producer"
+            "UPDATE delegation_audit_chain_head SET seq = :seq, prev_hash = :prev, hash = :hash " +
+                "WHERE producer = :producer"
     }
 }
 
@@ -145,37 +151,75 @@ class DelegationDurableAuditPublisher(private val writer: DelegationAuditChainWr
 }
 
 /**
- * The audit event of one payment-proposal decision. Bank-defined values only: the proposal's
+ * The audit event of one payment-proposal state change. Bank-defined values only: the proposal's
  * identity, its instruction HASH and its lifecycle — never payee, IBAN, amount or reference text,
- * which the hash already binds (ADR-0401 D1).
+ * which the hash already binds (ADR-0401 D1). The actor is the one that caused the change
+ * ([ProposalActor]); a system-driven rejection has its own operation name, so it can never read as
+ * the customer's decision.
  */
 object PaymentProposalAudit {
     const val RESOURCE_TYPE = "PaymentProposal"
+    const val ACTOR_TYPE_HUMAN = "HUMAN"
+    const val ACTOR_TYPE_AI_AGENT = "AI_AGENT"
+    const val ACTOR_TYPE_SYSTEM = "SYSTEM"
 
-    /** Literal per state, so the AsyncAPI contract gate can bind every envelope name to source. */
-    fun operationOf(status: PaymentProposalStatus): String = when (status) {
-        PaymentProposalStatus.PENDING -> "payment-proposal.pending"
+    /** Literal per (state, cause), so the AsyncAPI contract gate binds every envelope name to source. */
+    fun operationOf(status: PaymentProposalStatus, actor: ProposalActor): String = when (status) {
+        PaymentProposalStatus.PENDING -> "payment-proposal.created"
         PaymentProposalStatus.APPROVED -> "payment-proposal.approved"
-        PaymentProposalStatus.REJECTED -> "payment-proposal.rejected"
+        PaymentProposalStatus.REJECTED ->
+            if (actor is ProposalActor.Customer) "payment-proposal.rejected" else "payment-proposal.system_rejected"
         PaymentProposalStatus.EXPIRED -> "payment-proposal.expired"
         PaymentProposalStatus.EXECUTED -> "payment-proposal.executed"
         PaymentProposalStatus.EXECUTION_FAILED -> "payment-proposal.execution_failed"
     }
 
-    fun of(proposal: PaymentProposal, now: OffsetDateTime): AuditEvent = AuditEvent(
-        actorId = proposal.partyId.toString(),
-        actorType = "HUMAN",
-        operation = operationOf(proposal.status),
-        resourceType = RESOURCE_TYPE,
-        resourceId = proposal.id.toString(),
-        timestamp = (proposal.decidedAt ?: now).toInstant(),
-        channel = AuditChannel.API,
-        payload = mapOf(
-            "payloadSha256" to proposal.payloadSha256,
-            "mcpClientId" to proposal.mcpClientId,
-            "grantId" to proposal.grantId.toString(),
-            "revision" to proposal.revision,
-            "status" to proposal.status.name,
+    /** The audit event for a fully loaded proposal. */
+    fun of(proposal: PaymentProposal, actor: ProposalActor, now: OffsetDateTime): AuditEvent = event(
+        Change(
+            proposalId = proposal.id,
+            grantId = proposal.grantId,
+            mcpClientId = proposal.mcpClientId,
+            payloadSha256 = proposal.payloadSha256,
+            revision = proposal.revision,
+            status = proposal.status,
+            at = proposal.decidedAt ?: now,
         ),
+        actor,
     )
+
+    /** The fields an audit record needs — also all a set-based write's RETURNING row supplies. */
+    data class Change(
+        val proposalId: UUID,
+        val grantId: UUID,
+        val mcpClientId: String,
+        val payloadSha256: String,
+        val revision: Long,
+        val status: PaymentProposalStatus,
+        val at: OffsetDateTime,
+    )
+
+    fun event(change: Change, actor: ProposalActor): AuditEvent {
+        val (actorId, actorType) = when (actor) {
+            is ProposalActor.Customer -> actor.partyId.toString() to ACTOR_TYPE_HUMAN
+            is ProposalActor.McpClient -> actor.clientId to ACTOR_TYPE_AI_AGENT
+            ProposalActor.System -> DelegationAuditChainWriter.PRODUCER to ACTOR_TYPE_SYSTEM
+        }
+        return AuditEvent(
+            actorId = actorId,
+            actorType = actorType,
+            operation = operationOf(change.status, actor),
+            resourceType = RESOURCE_TYPE,
+            resourceId = change.proposalId.toString(),
+            timestamp = change.at.toInstant(),
+            channel = if (actor is ProposalActor.McpClient) AuditChannel.MCP else AuditChannel.API,
+            payload = mapOf(
+                "payloadSha256" to change.payloadSha256,
+                "mcpClientId" to change.mcpClientId,
+                "grantId" to change.grantId.toString(),
+                "revision" to change.revision,
+                "status" to change.status.name,
+            ),
+        )
+    }
 }

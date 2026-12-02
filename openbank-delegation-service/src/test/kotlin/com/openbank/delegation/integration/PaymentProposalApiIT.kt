@@ -138,6 +138,8 @@ class PaymentProposalApiIT {
         assertThat(outboxCount(UUID.fromString(first), "PaymentProposalCreated", synthetic = false)).isEqualTo(1)
         assertThat(rowStatus(UUID.fromString(first))).isEqualTo("PENDING")
         assertThat(outboxCount(UUID.fromString(first), "PaymentProposalCreated")).isEqualTo(1)
+        // Created by the MCP client, never attributed to the customer or the bank.
+        assertActor(UUID.fromString(first), "payment-proposal.created", "AI_AGENT", CLIENT)
     }
 
     @Test
@@ -406,6 +408,28 @@ class PaymentProposalApiIT {
         assertThat(envelope["payload"] as Map<String, Any?>).containsEntry("payloadSha256", hash)
         val raw = com.fasterxml.jackson.databind.ObjectMapper().writeValueAsString(envelope)
         listOf(IBAN, "Elektrárna", "1250.50").forEach { assertThat(raw).doesNotContain(it) }
+        assertActor(id, "payment-proposal.approved", "HUMAN", party.toString())
+
+        decide(id, "execution", hash, party, UUID.randomUUID()).statusCode(200)
+        // The recorded execution outcome is the bank's, not the customer's.
+        assertActor(id, "payment-proposal.executed", "SYSTEM", "delegation-service")
+        // Every link of the chain has exactly one persisted record: the head never runs ahead.
+        assertThat(chainHeadSeq()).isEqualTo(auditEnvelopes().size.toLong())
+    }
+
+    private fun assertActor(proposal: UUID, operation: String, actorType: String, actorId: String) {
+        val records = auditEnvelopes().filter {
+            it["resourceId"] == proposal.toString() && it["operation"] == operation
+        }
+        assertThat(records).describedAs("$operation for $proposal").hasSize(1)
+        assertThat(records.single()).containsEntry("actorType", actorType).containsEntry("actorId", actorId)
+    }
+
+    private fun chainHeadSeq(): Long = jdbc().use { c ->
+        c.createStatement().executeQuery("select seq from delegation_audit_chain_head").use {
+            it.next()
+            it.getLong(1)
+        }
     }
 
     @Test
@@ -675,6 +699,10 @@ class PaymentProposalApiIT {
         assertThat(rowStatus(malformed)).isEqualTo("REJECTED")
         assertThat(outboxCount(malformed, "PaymentProposalRejected")).isEqualTo(1)
         assertThat(grantStatus(grant)).isEqualTo("REVOKED")
+        // The bulk path is audited too: one SYSTEM rejection per changed row, never the customer's.
+        listOf(good, malformed).forEach {
+            assertActor(it, "payment-proposal.system_rejected", "SYSTEM", "delegation-service")
+        }
     }
 
     private fun grantOf(proposal: UUID): UUID = jdbc().use { c ->
