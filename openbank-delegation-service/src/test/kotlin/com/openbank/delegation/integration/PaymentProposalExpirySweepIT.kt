@@ -143,8 +143,8 @@ class PaymentProposalExpirySweepIT {
                 """
                 insert into delegation_grants
                     (id, grantor_party_id, grantee_party_id, resource_type, resource_id, valid_from, status,
-                     grantee_type, grantee_client_id)
-                values (?, ?, ?, 'ACCOUNT', ?, now() - interval '1 day', 'ACTIVE', 'MCP_CLIENT', ?)
+                     grantee_type, grantee_client_id, grantee_key_thumbprint)
+                values (?, ?, ?, 'ACCOUNT', ?, now() - interval '1 day', 'ACTIVE', 'MCP_CLIENT', ?, ?)
                 """.trimIndent(),
             ).use {
                 it.setObject(1, id)
@@ -152,6 +152,8 @@ class PaymentProposalExpirySweepIT {
                 it.setObject(3, DelegationGrant.mcpClientGranteeId(CLIENT))
                 it.setObject(4, account)
                 it.setString(5, CLIENT)
+                // chk_delegation_grantee_binding (V41): an MCP_CLIENT grant is bound to a key or a connection.
+                it.setString(6, JKT)
                 assertThat(it.executeUpdate()).isEqualTo(1)
             }
         }
@@ -222,6 +224,7 @@ class PaymentProposalExpirySweepIT {
     private companion object {
         const val CLIENT = "mcp-hosted-reference"
         const val IBAN = "CZ6508000000192000145399"
+        const val JKT = "NzbLsXh8uDCcd-6MNwXF4W_7noWXFZAfHkxZsRGC9Xs"
         const val POLL_MILLIS = 250L
         const val SETTLE_MILLIS = 5_000L
         const val BUDGET_NANOS = 45_000_000_000L
