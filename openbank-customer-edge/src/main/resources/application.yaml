@@ -1,4 +1,13 @@
 quarkus:
+  otel:
+    # Pinned to today's effective value (#17914): Quarkus 4 changes the default.
+    exporter:
+      otlp:
+        protocol: grpc
+    traces:
+      sampler:
+        ~: parentbased_traceidratio
+        arg: ${OTEL_TRACES_SAMPLER_ARG:0.1}
   # Experimental adaptive overload control; activate only in the measured pilot profile.
   load-shedding:
     enabled: false
