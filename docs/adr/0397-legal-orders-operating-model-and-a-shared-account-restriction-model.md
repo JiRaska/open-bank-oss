@@ -193,9 +193,9 @@ legal blocking is a Balance hold; the all-or-nothing freeze stops being the defa
 response to an order.
 
 **Fail-closed, scoped.** With a stale projection a reader blocks debits on scopes that
-carried a restriction at the last good watermark, and admits-and-escalates (escalation
-delivered in a later slice; until then an alert on projection staleness only) (alert,
-legal-ops queue) everything else rather than stopping every customer — ADR-0395 D2
+carried a restriction at the last good watermark, and admits everything else
+(escalation to the legal-ops queue is a later slice; until then only an alert on
+projection staleness) rather than stopping every customer — ADR-0395 D2
 forbids an automatic fleet-wide freeze on a connector outage. Debits within a protected
 amount stay payable. An empty list read from a stale projection is "unknown", never
 "unrestricted". LEGAL amount restrictions are unaffected by staleness because they live
