@@ -1,5 +1,5 @@
 {
-  "schema_version": 1,
+  "schema": "urn:openbank:schema:jurisdiction-pack:1",
   "jurisdiction": "SK",
   "revision": 1,
   "state": "design",
@@ -8,76 +8,112 @@
   "reviewed_on": "2026-12-02",
   "effective_from": null,
   "effective_to": null,
+  "activation": null,
+  "product_scope": {
+    "natural_person_single_owner": "planned",
+    "joint_accounts": "not_offered"
+  },
   "sources": [
     {
       "id": "architecture",
       "ref": "docs/adr/0396-insolvency-as-a-legal-case-type-register-monitoring-and-per-country-insolvency-packs.md",
       "locator": "Decision sections 1-8",
-      "kind": "architecture",
-      "verified": true
+      "kind": "architecture"
     },
     {
       "id": "zkr-23",
       "ref": "https://www.slov-lex.sk/ezbierky/pravne-predpisy/SK/ZZ/2005/7/",
       "locator": "Act 7/2005 s. 23(1): konkurz begins and is declared by publication of the resolution in the insolvency register; s. 167a(3) same for natural-person debt relief (version effective from 2025-10-01)",
-      "kind": "legislation",
-      "verified": true
+      "kind": "legislation"
     },
     {
       "id": "zkr-199",
       "ref": "https://www.slov-lex.sk/ezbierky/pravne-predpisy/SK/ZZ/2005/7/",
       "locator": "Act 7/2005 s. 199(1): decisions served by publication in the insolvency register; which act establishes and operates the register not located (version effective from 2025-10-01)",
-      "kind": "legislation",
-      "verified": false
+      "kind": "legislation"
     },
     {
       "id": "zkr-14-21",
       "ref": "https://www.slov-lex.sk/ezbierky/pravne-predpisy/SK/ZZ/2005/7/",
       "locator": "Act 7/2005 s. 14 commencement of bankruptcy proceedings; s. 21 preliminary administrator (asset investigation) (version effective from 2025-10-01)",
-      "kind": "legislation",
-      "verified": true
+      "kind": "legislation"
     },
     {
       "id": "zkr-44",
       "ref": "https://www.slov-lex.sk/ezbierky/pravne-predpisy/SK/ZZ/2005/7/",
       "locator": "Act 7/2005 s. 44(1) disposition passes to administrator on declaration; s. 44(3) debtors of the bankrupt must perform to the administrator, other performance does not discharge (version effective from 2025-10-01)",
-      "kind": "legislation",
-      "verified": true
+      "kind": "legislation"
     },
     {
       "id": "zkr-48",
       "ref": "https://www.slov-lex.sk/ezbierky/pravne-predpisy/SK/ZZ/2005/7/",
       "locator": "Act 7/2005 s. 48: no enforcement may start during konkurz; pending enforcement is stopped by declaration (version effective from 2025-10-01)",
-      "kind": "legislation",
-      "verified": true
+      "kind": "legislation"
     },
     {
       "id": "zkr-54",
       "ref": "https://www.slov-lex.sk/ezbierky/pravne-predpisy/SK/ZZ/2005/7/",
       "locator": "Act 7/2005 s. 54(1)-(5): set-off of pre-declaration claims against post-declaration claims excluded; unfiled or assigned claims excluded (version effective from 2025-10-01)",
-      "kind": "legislation",
-      "verified": true
+      "kind": "legislation"
     },
     {
       "id": "zkr-28",
       "ref": "https://www.slov-lex.sk/ezbierky/pravne-predpisy/SK/ZZ/2005/7/",
       "locator": "Act 7/2005 s. 28(2)-(3): claims filed electronically within 45 days of declaration; late filing loses voting rights (version effective from 2025-10-01)",
-      "kind": "legislation",
-      "verified": true
+      "kind": "legislation"
     },
     {
       "id": "zkr-114",
       "ref": "https://www.slov-lex.sk/ezbierky/pravne-predpisy/SK/ZZ/2005/7/",
       "locator": "Act 7/2005 s. 114(1)(a)-(d): restructuring commencement limits debtor to ordinary acts, interrupts enforcement (version effective from 2025-10-01)",
-      "kind": "legislation",
-      "verified": true
+      "kind": "legislation"
     },
     {
       "id": "zkr-166-167",
       "ref": "https://www.slov-lex.sk/ezbierky/pravne-predpisy/SK/ZZ/2005/7/",
       "locator": "Act 7/2005 s. 166a, 167a, 167b(1), 167f(1),(2),(4): natural-person debt relief by konkurz; disposition to administrator; enforcement barred and stopped, executor lien lapses (version effective from 2025-10-01)",
-      "kind": "legislation",
-      "verified": true
+      "kind": "legislation"
+    }
+  ],
+  "parameters": [
+    {
+      "id": "claim-filing-period",
+      "unit": "days",
+      "provision": "Act 7/2005 s.28(2)",
+      "periods": [
+        {
+          "valid_from": "2026-12-02",
+          "valid_to": null,
+          "value": 45,
+          "source_id": "zkr-28",
+          "verification": "verified"
+        }
+      ]
+    }
+  ],
+  "lists": [
+    {
+      "id": "procedure-types",
+      "source_id": "zkr-23",
+      "provision": "Act 7/2005 s.23, s.114, s.166a",
+      "verification": "derived",
+      "entries": [
+        "bankruptcy",
+        "restructuring",
+        "debt-relief-bankruptcy",
+        "debt-relief-repayment-schedule"
+      ]
+    }
+  ],
+  "pending_calendars": [],
+  "out_of_scope": [
+    {
+      "id": "cross-border-insolvency",
+      "reason": "Main and secondary proceedings opened in another Member State under the EU insolvency regulation need their own recognition design; not covered by this pack."
+    },
+    {
+      "id": "joint-account-insolvency",
+      "reason": "Joint accounts are not offered in the initial product scope; one holder's insolvency on a shared account is not modelled."
     }
   ],
   "requirements": [
@@ -88,19 +124,18 @@
         "zkr-23",
         "zkr-199"
       ],
+      "provision": "Act 7/2005 s.23(1), s.167a(3); Act 7/2005 s.199(1)",
       "expected": "Monitor the SK insolvency register; declaration takes effect on publication; stale feed answers UNAVAILABLE.",
-      "delivery": "unimplemented",
+      "obligations": [
+        "sk-insolvency-proceedings"
+      ],
+      "controls": [
+        "observability",
+        "audit-trail"
+      ],
+      "deadline": null,
       "applies_when": "always",
-      "obligation_ids": [],
-      "proposed_obligation_ids": [
-        "insolvency-register-monitoring"
-      ],
-      "control_ids": [
-        "observability"
-      ],
-      "proposed_control_ids": [
-        "insolvency-register-liveness"
-      ]
+      "verification": "unverified"
     },
     {
       "id": "administrator-disposition",
@@ -109,17 +144,17 @@
         "zkr-44",
         "zkr-166-167"
       ],
+      "provision": "Act 7/2005 s.44(1), s.44(3); Act 7/2005 s.166a, s.167a, s.167b(1), s.167f(1),(2),(4)",
       "expected": "On published declaration, disposition over estate accounts passes to the administrator; debtor instructions are refused.",
-      "delivery": "unimplemented",
-      "applies_when": "always",
-      "obligation_ids": [],
-      "proposed_obligation_ids": [
-        "insolvency-effect-application"
+      "obligations": [
+        "sk-insolvency-proceedings"
       ],
-      "control_ids": [],
-      "proposed_control_ids": [
-        "legal-restriction-projection"
-      ]
+      "controls": [
+        "legal-capacity-authority"
+      ],
+      "deadline": null,
+      "applies_when": "always",
+      "verification": "verified"
     },
     {
       "id": "performance-redirect",
@@ -127,17 +162,17 @@
       "source_ids": [
         "zkr-44"
       ],
+      "provision": "Act 7/2005 s.44(1), s.44(3)",
       "expected": "After declaration, amounts owed to the debtor are paid only to the administrator; payment to the debtor does not discharge.",
-      "delivery": "unimplemented",
-      "applies_when": "always",
-      "obligation_ids": [],
-      "proposed_obligation_ids": [
-        "insolvency-effect-application"
+      "obligations": [
+        "sk-insolvency-proceedings"
       ],
-      "control_ids": [],
-      "proposed_control_ids": [
-        "legal-restriction-projection"
-      ]
+      "controls": [
+        "legal-order-enforcement"
+      ],
+      "deadline": null,
+      "applies_when": "always",
+      "verification": "verified"
     },
     {
       "id": "enforcement-stop",
@@ -146,17 +181,17 @@
         "zkr-48",
         "zkr-166-167"
       ],
+      "provision": "Act 7/2005 s.48; Act 7/2005 s.166a, s.167a, s.167b(1), s.167f(1),(2),(4)",
       "expected": "Pending attachments are stopped and no new enforcement is executed during konkurz; executor lien lapse is applied by revision.",
-      "delivery": "unimplemented",
-      "applies_when": "always",
-      "obligation_ids": [],
-      "proposed_obligation_ids": [
-        "insolvency-effect-application"
+      "obligations": [
+        "sk-insolvency-proceedings"
       ],
-      "control_ids": [],
-      "proposed_control_ids": [
-        "legal-restriction-projection"
-      ]
+      "controls": [
+        "legal-order-enforcement"
+      ],
+      "deadline": null,
+      "applies_when": "always",
+      "verification": "verified"
     },
     {
       "id": "preliminary-administrator",
@@ -164,17 +199,17 @@
       "source_ids": [
         "zkr-14-21"
       ],
+      "provision": "Act 7/2005 s.14, s.21",
       "expected": "A preliminary administrator gets information access for asset investigation, not disposition.",
-      "delivery": "unimplemented",
-      "applies_when": "always",
-      "obligation_ids": [],
-      "proposed_obligation_ids": [
-        "insolvency-effect-application"
+      "obligations": [
+        "sk-insolvency-proceedings"
       ],
-      "control_ids": [],
-      "proposed_control_ids": [
-        "legal-restriction-projection"
-      ]
+      "controls": [
+        "legal-capacity-authority"
+      ],
+      "deadline": null,
+      "applies_when": "always",
+      "verification": "verified"
     },
     {
       "id": "restructuring",
@@ -182,17 +217,17 @@
       "source_ids": [
         "zkr-114"
       ],
+      "provision": "Act 7/2005 s.114(1)(a)-(d)",
       "expected": "During restructuring the debtor is limited to ordinary acts; other acts need administrator consent evidence; enforcement interrupted.",
-      "delivery": "unimplemented",
-      "applies_when": "always",
-      "obligation_ids": [],
-      "proposed_obligation_ids": [
-        "insolvency-effect-application"
+      "obligations": [
+        "sk-insolvency-proceedings"
       ],
-      "control_ids": [],
-      "proposed_control_ids": [
-        "legal-restriction-projection"
-      ]
+      "controls": [
+        "legal-order-enforcement"
+      ],
+      "deadline": null,
+      "applies_when": "always",
+      "verification": "verified"
     },
     {
       "id": "set-off-restriction",
@@ -200,17 +235,17 @@
       "source_ids": [
         "zkr-54"
       ],
+      "provision": "Act 7/2005 s.54(1)-(5)",
       "expected": "Set-off of pre-declaration bank claims against post-declaration debtor claims is refused.",
-      "delivery": "unimplemented",
-      "applies_when": "always",
-      "obligation_ids": [],
-      "proposed_obligation_ids": [
-        "insolvency-claim-filing"
+      "obligations": [
+        "sk-insolvency-claim-filing"
       ],
-      "control_ids": [],
-      "proposed_control_ids": [
-        "insolvency-creditor-workflow"
-      ]
+      "controls": [
+        "insolvency-creditor-claims"
+      ],
+      "deadline": null,
+      "applies_when": "always",
+      "verification": "verified"
     },
     {
       "id": "claim-filing-deadline",
@@ -218,27 +253,24 @@
       "source_ids": [
         "zkr-28"
       ],
+      "provision": "Act 7/2005 s.28(2)-(3)",
       "expected": "Track the 45-day filing period from declaration; file electronically to the administrator and keep evidence.",
-      "delivery": "unimplemented",
-      "applies_when": "always",
-      "obligation_ids": [],
-      "proposed_obligation_ids": [
-        "insolvency-claim-filing"
+      "obligations": [
+        "sk-insolvency-claim-filing"
       ],
-      "control_ids": [],
-      "proposed_control_ids": [
-        "insolvency-creditor-workflow"
+      "controls": [
+        "insolvency-creditor-claims"
       ],
       "deadline": {
-        "rule": "days-after",
-        "days": 45,
-        "from": "bankruptcy-declaration-published",
-        "calendar": "SK-STATUTORY",
-        "calendar_status": "proposed",
-        "source_ids": [
-          "zkr-28"
-        ]
-      }
+        "rule": "calendar-days-after",
+        "amount": 45,
+        "anchor": "bankruptcy-declaration-published",
+        "calendar": null,
+        "zone": "Europe/Bratislava",
+        "verification": "verified"
+      },
+      "applies_when": "always",
+      "verification": "verified"
     },
     {
       "id": "debt-relief",
@@ -246,17 +278,17 @@
       "source_ids": [
         "zkr-166-167"
       ],
+      "provision": "Act 7/2005 s.166a, s.167a, s.167b(1), s.167f(1),(2),(4)",
       "expected": "Natural-person debt relief by konkurz and by repayment schedule are distinct procedure types with separate effects.",
-      "delivery": "unimplemented",
-      "applies_when": "always",
-      "obligation_ids": [],
-      "proposed_obligation_ids": [
-        "insolvency-effect-application"
+      "obligations": [
+        "sk-insolvency-proceedings"
       ],
-      "control_ids": [],
-      "proposed_control_ids": [
-        "legal-restriction-projection"
-      ]
+      "controls": [
+        "legal-capacity-authority"
+      ],
+      "deadline": null,
+      "applies_when": "always",
+      "verification": "verified"
     }
   ]
 }

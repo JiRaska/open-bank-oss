@@ -83,11 +83,22 @@ every requirement cites a concrete statutory provision.
    JSON Schema and validator** as the legal-process packs (ADR-0258 trusted-schema profile,
    ADR-0354 signed four-eyes activation; `revision`, `state` ∈ design/approved/active,
    `effective_from`/`effective_to`, `sources[]`, `requirements[]`). Insolvency adds no
-   envelope fields. Each requirement cites at least one `kind: legislation` source with a
-   provision-level locator and `verified` flag, and maps to obligation ids
-   (`regulatory-obligations.yaml`) and control ids (`compliance-controls.yaml`, ADR-0379).
-   Deadlines are typed `deadline: {rule, calendar, ...}` as in `returns/ceu-daily.yaml`,
-   on a statutory calendar provided by `libs-domain` calendar code, never a local one.
+   envelope fields (schema `urn:openbank:schema:jurisdiction-pack:1`, hash manifest per
+   directory). Each requirement cites at least one `kind: legislation` source and a
+   `s.`-form provision, carries a `verified`/`derived`/`unverified` label, and maps to
+   obligation ids (`regulatory-obligations.yaml`) and control ids
+   (`compliance-controls.yaml`, ADR-0379). Deadlines are typed `{rule, amount, anchor,
+   calendar, zone}`; working-day rules name a `libs-domain` calendar, never a local one.
+   Two generalisations of the shared schema and validator are required and proposed, not
+   forked: the requirement `owner` enum gains `lending`, and the validator takes the pack
+   directory and its requirement coverage per domain instead of hard-coding legal process.
+   A DE court-set filing period (two weeks to three months) has no deadline rule yet and
+   stays `deadline: null` until a `court-set` rule is agreed.
+9. **Identifiers**: the shared case shell is ADR-0397's; insolvency keeps its own effects
+   inside it. Like `openbank-libs-legal`, insolvency code uses
+   `com.openbank.libs.domain.identifiers.CaseId`. The case aggregates that still import
+   `com.openbank.libs.domain.case.CaseId` are an inconsistency to resolve once, for every
+   case type, not per domain.
 8. **Activation** of a country is an attestation in `governance/attestations.yaml` backed
    by execution evidence (ADR-0253), not `state: active` alone. CZ is a design pack; SK
    and DE are design packs with fewer requirements.
@@ -149,6 +160,6 @@ git grep -n 'insolvency' .github/gates/gates.yaml                 # empty until 
 ## References
 
 - Issue #17926; enforcement #16324; lending signal #6646
-- ADR-0380, ADR-0395, ADR-0215, ADR-0117, ADR-0227, ADR-0232, ADR-0247, ADR-0253,
+- ADR-0380, ADR-0395, ADR-0397, ADR-0215, ADR-0117, ADR-0227, ADR-0232, ADR-0247, ADR-0253,
   ADR-0258, ADR-0284, ADR-0317, ADR-0322, ADR-0354, ADR-0374, ADR-0379
 - `openbank-libs/governance/insolvency/{CZ,SK,DE}.json`

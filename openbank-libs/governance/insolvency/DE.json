@@ -1,5 +1,5 @@
 {
-  "schema_version": 1,
+  "schema": "urn:openbank:schema:jurisdiction-pack:1",
   "jurisdiction": "DE",
   "revision": 1,
   "state": "design",
@@ -8,76 +8,140 @@
   "reviewed_on": "2026-12-02",
   "effective_from": null,
   "effective_to": null,
+  "activation": null,
+  "product_scope": {
+    "natural_person_single_owner": "planned",
+    "joint_accounts": "not_offered"
+  },
   "sources": [
     {
       "id": "architecture",
       "ref": "docs/adr/0396-insolvency-as-a-legal-case-type-register-monitoring-and-per-country-insolvency-packs.md",
       "locator": "Decision sections 1-8",
-      "kind": "architecture",
-      "verified": true
+      "kind": "architecture"
     },
     {
       "id": "inso-9",
       "ref": "https://www.gesetze-im-internet.de/inso/",
       "locator": "InsO s. 9(1): central online publication, deemed served two days after",
-      "kind": "legislation",
-      "verified": true
+      "kind": "legislation"
     },
     {
       "id": "inso-21-24",
       "ref": "https://www.gesetze-im-internet.de/inso/",
       "locator": "InsO s. 21 interim measures; s. 24 applies s. 81-82 to disposal bans",
-      "kind": "legislation",
-      "verified": true
+      "kind": "legislation"
     },
     {
       "id": "inso-80-82",
       "ref": "https://www.gesetze-im-internet.de/inso/",
       "locator": "InsO s. 80(1) disposition to administrator; s. 81 debtor dispositions void; s. 82 good-faith discharge, presumed before publication",
-      "kind": "legislation",
-      "verified": true
+      "kind": "legislation"
     },
     {
       "id": "inso-88-89",
       "ref": "https://www.gesetze-im-internet.de/inso/",
       "locator": "InsO s. 88 lookback on enforcement liens (1 month, 3 months consumer); s. 89 enforcement ban",
-      "kind": "legislation",
-      "verified": true
+      "kind": "legislation"
     },
     {
       "id": "inso-94-96",
       "ref": "https://www.gesetze-im-internet.de/inso/",
       "locator": "InsO s. 94-96 set-off preserved, deferred and excluded",
-      "kind": "legislation",
-      "verified": true
+      "kind": "legislation"
     },
     {
       "id": "inso-115-116",
       "ref": "https://www.gesetze-im-internet.de/inso/",
       "locator": "InsO s. 115-116 mandates and agency contracts end on opening; payment orders continue for the estate",
-      "kind": "legislation",
-      "verified": true
+      "kind": "legislation"
     },
     {
       "id": "inso-28-174",
       "ref": "https://www.gesetze-im-internet.de/inso/",
       "locator": "InsO s. 28(1) filing period 2 weeks to 3 months; s. 174 filing with administrator",
-      "kind": "legislation",
-      "verified": true
+      "kind": "legislation"
     },
     {
       "id": "inso-39",
       "ref": "https://www.gesetze-im-internet.de/inso/",
       "locator": "InsO s. 39(1) no. 1 post-opening interest subordinated",
-      "kind": "legislation",
-      "verified": true
+      "kind": "legislation"
     },
     {
       "id": "inso-286-304",
       "ref": "https://www.gesetze-im-internet.de/inso/",
       "locator": "InsO s. 286 ff discharge; s. 304 consumer insolvency",
-      "kind": "legislation",
-      "verified": true
+      "kind": "legislation"
+    }
+  ],
+  "parameters": [
+    {
+      "id": "enforcement-lookback",
+      "unit": "months",
+      "provision": "InsO s.88(1)",
+      "periods": [
+        {
+          "valid_from": "2026-12-02",
+          "valid_to": null,
+          "value": 1,
+          "source_id": "inso-88-89",
+          "verification": "verified"
+        }
+      ]
+    },
+    {
+      "id": "consumer-enforcement-lookback",
+      "unit": "months",
+      "provision": "InsO s.88(2)",
+      "periods": [
+        {
+          "valid_from": "2026-12-02",
+          "valid_to": null,
+          "value": 3,
+          "source_id": "inso-88-89",
+          "verification": "verified"
+        }
+      ]
+    },
+    {
+      "id": "publication-deemed-service",
+      "unit": "days",
+      "provision": "InsO s.9(1)",
+      "periods": [
+        {
+          "valid_from": "2026-12-02",
+          "valid_to": null,
+          "value": 2,
+          "source_id": "inso-9",
+          "verification": "verified"
+        }
+      ]
+    }
+  ],
+  "lists": [
+    {
+      "id": "procedure-types",
+      "source_id": "inso-286-304",
+      "provision": "InsO s.21, s.27, s.286, s.304",
+      "verification": "derived",
+      "entries": [
+        "interim-measures",
+        "regular-insolvency",
+        "consumer-insolvency",
+        "discharge"
+      ]
+    }
+  ],
+  "pending_calendars": [],
+  "out_of_scope": [
+    {
+      "id": "cross-border-insolvency",
+      "reason": "Main and secondary proceedings opened in another Member State under the EU insolvency regulation need their own recognition design; not covered by this pack."
+    },
+    {
+      "id": "joint-account-insolvency",
+      "reason": "Joint accounts are not offered in the initial product scope; one holder's insolvency on a shared account is not modelled."
     }
   ],
   "requirements": [
@@ -87,19 +151,18 @@
       "source_ids": [
         "inso-9"
       ],
+      "provision": "InsO s.9(1)",
       "expected": "Monitor the central publication; good-faith window ends with the deemed-service rule.",
-      "delivery": "unimplemented",
+      "obligations": [
+        "de-insolvency-proceedings"
+      ],
+      "controls": [
+        "observability",
+        "audit-trail"
+      ],
+      "deadline": null,
       "applies_when": "always",
-      "obligation_ids": [],
-      "proposed_obligation_ids": [
-        "insolvency-register-monitoring"
-      ],
-      "control_ids": [
-        "observability"
-      ],
-      "proposed_control_ids": [
-        "insolvency-register-liveness"
-      ]
+      "verification": "verified"
     },
     {
       "id": "administrator-disposition",
@@ -108,17 +171,17 @@
         "inso-80-82",
         "inso-21-24"
       ],
+      "provision": "InsO s.80(1), s.81, s.82; InsO s.21, s.24",
       "expected": "From opening or a disposal ban, only the administrator disposes; debtor payments after publication do not discharge.",
-      "delivery": "unimplemented",
-      "applies_when": "always",
-      "obligation_ids": [],
-      "proposed_obligation_ids": [
-        "insolvency-effect-application"
+      "obligations": [
+        "de-insolvency-proceedings"
       ],
-      "control_ids": [],
-      "proposed_control_ids": [
-        "legal-restriction-projection"
-      ]
+      "controls": [
+        "legal-capacity-authority"
+      ],
+      "deadline": null,
+      "applies_when": "always",
+      "verification": "verified"
     },
     {
       "id": "account-contract-termination",
@@ -126,17 +189,17 @@
       "source_ids": [
         "inso-115-116"
       ],
+      "provision": "InsO s.115-116",
       "expected": "Account agency contract ends on opening; in-flight payment orders continue for the estate.",
-      "delivery": "unimplemented",
-      "applies_when": "always",
-      "obligation_ids": [],
-      "proposed_obligation_ids": [
-        "insolvency-effect-application"
+      "obligations": [
+        "de-insolvency-proceedings"
       ],
-      "control_ids": [],
-      "proposed_control_ids": [
-        "legal-restriction-projection"
-      ]
+      "controls": [
+        "legal-order-enforcement"
+      ],
+      "deadline": null,
+      "applies_when": "always",
+      "verification": "verified"
     },
     {
       "id": "enforcement-ban-lookback",
@@ -144,17 +207,17 @@
       "source_ids": [
         "inso-88-89"
       ],
+      "provision": "InsO s.88, s.89",
       "expected": "Enforcement is barred and liens inside the lookback window are released by revision.",
-      "delivery": "unimplemented",
-      "applies_when": "always",
-      "obligation_ids": [],
-      "proposed_obligation_ids": [
-        "insolvency-effect-application"
+      "obligations": [
+        "de-insolvency-proceedings"
       ],
-      "control_ids": [],
-      "proposed_control_ids": [
-        "legal-restriction-projection"
-      ]
+      "controls": [
+        "legal-order-enforcement"
+      ],
+      "deadline": null,
+      "applies_when": "always",
+      "verification": "verified"
     },
     {
       "id": "set-off-restriction",
@@ -162,17 +225,17 @@
       "source_ids": [
         "inso-94-96"
       ],
+      "provision": "InsO s.94-96",
       "expected": "Set-off follows preserved, deferred and excluded cases.",
-      "delivery": "unimplemented",
-      "applies_when": "always",
-      "obligation_ids": [],
-      "proposed_obligation_ids": [
-        "insolvency-claim-filing"
+      "obligations": [
+        "de-insolvency-claim-filing"
       ],
-      "control_ids": [],
-      "proposed_control_ids": [
-        "insolvency-creditor-workflow"
-      ]
+      "controls": [
+        "insolvency-creditor-claims"
+      ],
+      "deadline": null,
+      "applies_when": "always",
+      "verification": "verified"
     },
     {
       "id": "claim-filing-deadline",
@@ -180,28 +243,17 @@
       "source_ids": [
         "inso-28-174"
       ],
+      "provision": "InsO s.28(1), s.174",
       "expected": "Track filing deadline from the opening order and file with the administrator.",
-      "delivery": "unimplemented",
+      "obligations": [
+        "de-insolvency-claim-filing"
+      ],
+      "controls": [
+        "insolvency-creditor-claims"
+      ],
+      "deadline": null,
       "applies_when": "always",
-      "obligation_ids": [],
-      "proposed_obligation_ids": [
-        "insolvency-claim-filing"
-      ],
-      "control_ids": [],
-      "proposed_control_ids": [
-        "insolvency-creditor-workflow"
-      ],
-      "deadline": {
-        "rule": "court-set-period",
-        "min_weeks": 2,
-        "max_months": 3,
-        "from": "opening-order",
-        "calendar": "DE-STATUTORY",
-        "calendar_status": "proposed",
-        "source_ids": [
-          "inso-28-174"
-        ]
-      }
+      "verification": "verified"
     },
     {
       "id": "interest-stop",
@@ -209,17 +261,17 @@
       "source_ids": [
         "inso-39"
       ],
+      "provision": "InsO s.39(1) no.1",
       "expected": "Post-opening interest is subordinated and tracked separately.",
-      "delivery": "unimplemented",
-      "applies_when": "always",
-      "obligation_ids": [],
-      "proposed_obligation_ids": [
-        "insolvency-claim-filing"
+      "obligations": [
+        "de-insolvency-claim-filing"
       ],
-      "control_ids": [],
-      "proposed_control_ids": [
-        "insolvency-creditor-workflow"
-      ]
+      "controls": [
+        "insolvency-creditor-claims"
+      ],
+      "deadline": null,
+      "applies_when": "always",
+      "verification": "verified"
     },
     {
       "id": "consumer-discharge",
@@ -227,17 +279,17 @@
       "source_ids": [
         "inso-286-304"
       ],
+      "provision": "InsO s.286, s.304",
       "expected": "Consumer insolvency and discharge are distinct procedure types.",
-      "delivery": "unimplemented",
-      "applies_when": "always",
-      "obligation_ids": [],
-      "proposed_obligation_ids": [
-        "insolvency-effect-application"
+      "obligations": [
+        "de-insolvency-proceedings"
       ],
-      "control_ids": [],
-      "proposed_control_ids": [
-        "legal-restriction-projection"
-      ]
+      "controls": [
+        "legal-capacity-authority"
+      ],
+      "deadline": null,
+      "applies_when": "always",
+      "verification": "verified"
     }
   ]
 }
