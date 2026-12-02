@@ -439,6 +439,13 @@ def require_live_strict(root, base, repo):
     if not (current or previous):
         print("deploy holds: none; live strict check not needed")
         return
+    if base and current == previous:
+        # Main protection is repository state, not something this PR can change. A PR that
+        # leaves the hold set as it is would only re-read it, and a quota or 5xx outage on
+        # that read failed unrelated PRs. Push runs on main (base=None) still read it on
+        # every merge, and any PR that proposes, edits or releases a hold still reads it.
+        print("deploy holds: unchanged by this PR; live strict check runs on main pushes")
+        return
     result = read_live_protection(repo)
     try:
         live_rules = json.loads(result.stdout)
@@ -685,7 +692,27 @@ def self_test():
             else:
                 raise AssertionError("exhausted retries passed")
         assert len(calls) == 4, f"expected 4 attempts, got {len(calls)}"
+        # PR scope: an unchanged hold set skips the live read; a changed one must still read it.
+        subprocess.run(["git", "-C", str(root), "checkout", "--", RULES], check=True)
+        with patch(__name__ + ".read_live_protection",
+                   side_effect=AssertionError("unchanged hold queried GitHub")):
+            require_live_strict(root, base, "example/repo")
+        rule.write_text(rule.read_text().replace("reason: review", "reason: changed review"))
+        with patch(__name__ + ".read_live_protection", side_effect=ProtectionQuota("quota")):
+            try:
+                require_live_strict(root, base, "example/repo")
+            except ProtectionQuota:
+                pass
+            else:
+                raise AssertionError("a PR changing a hold skipped the live strict read")
         rule.write_text("deploy_holds:\n  services: {}\n")
+        with patch(__name__ + ".read_live_protection", side_effect=ProtectionQuota("quota")):
+            try:
+                require_live_strict(root, base, "example/repo")
+            except ProtectionQuota:
+                pass
+            else:
+                raise AssertionError("a PR releasing a hold skipped the live strict read")
         with patch("subprocess.run", side_effect=AssertionError("empty hold queried GitHub")):
             require_live_strict(root, None, "example/repo")
         approved_selftest(root, rule, manifest, original, base)

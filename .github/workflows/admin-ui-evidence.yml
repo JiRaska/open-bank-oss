@@ -30,7 +30,15 @@ jobs:
   authorize-source:
     # The tested selector rejects forks, wrong workflow paths and non-terminal runs
     # before the publisher job can obtain credentials. Failed perf attempts are evidence.
-    if: github.ref == 'refs/heads/main'
+    # A non-performance producer that did not succeed has nothing to publish: skip the job
+    # instead of letting the selector refuse it, which turned every red main CI run into a
+    # second red run here. The selector still refuses such a source if it is ever reached.
+    if: >-
+      github.ref == 'refs/heads/main' && (
+        github.event_name != 'workflow_run'
+        || github.event.workflow_run.conclusion == 'success'
+        || github.event.workflow_run.name == 'Performance gate'
+        || github.event.workflow_run.name == 'Perf baseline')
     runs-on: ubuntu-latest
     timeout-minutes: 2
     permissions:
