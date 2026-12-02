@@ -79,7 +79,6 @@ interface PaymentProposalRepository {
 }
 
 /** A deduplication probe shared by the repository and its tests. */
-
 /** Scoped to the same client and grant: another client's identical proposal is its own record. */
 fun List<PaymentProposal>.openDuplicateOf(candidate: PaymentProposal, now: OffsetDateTime): PaymentProposal? =
     firstOrNull {
