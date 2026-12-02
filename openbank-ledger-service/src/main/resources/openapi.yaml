@@ -1211,11 +1211,11 @@ paths:
   /api/v1/ledger/restrictions/{restrictionId}:
     put:
       tags: [Restriction]
-      summary: Apply one revisioned account-restriction snapshot to the posting fence (ADR-0397 D2)
+      summary: Apply one revisioned account-restriction snapshot to the posting fence (the legal-orders ADR (#17943) D2)
       description: >
         The only path that enrolls an account into the ledger restriction fence. A complete
         snapshot per restriction, versioned by a producer-assigned monotonic revision. A LEGAL
-        restriction makes the ADR-0395 posting permit required for every debit of the covered
+        restriction makes the the legal-process ADR (#17949) posting permit required for every debit of the covered
         pocket(s); a non-legal FULL or PENDING restriction refuses debits; a non-legal LIMITED hold
         is Balance's and is not enforced here. Idempotent: a STALE or DUPLICATE delivery answers
         200 with that outcome and changes nothing; the same revision with different content is 409.
@@ -1829,7 +1829,8 @@ components:
           format: uuid
         outcome:
           type: string
-          enum: [APPLY, DUPLICATE, STALE]
+          enum: [APPLY, DUPLICATE, STALE, CONFLICT]
+          description: CONFLICT is never returned with 200; a conflicting delivery answers 409.
         accountRevision:
           type: integer
           format: int64

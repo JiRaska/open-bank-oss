@@ -40,7 +40,7 @@ data class RestrictionSnapshotRequest(
     val disposition: String? = null,
     val amount: RestrictionAmountDto? = null,
     val protectedAmount: RestrictionAmountDto? = null,
-    /** Refused if present: the reason stays with the owner's audited lookup (ADR-0397 need-to-know). */
+    /** Refused if present: the reason stays with the owner's audited lookup (the legal-orders ADR (#17943) need-to-know). */
     val reasonCode: String? = null,
     val tippingOff: String? = null,
     val contentSha256: String? = null,

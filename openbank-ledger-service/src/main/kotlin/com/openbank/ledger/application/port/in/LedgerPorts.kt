@@ -112,7 +112,7 @@ interface LedgerUseCase {
     suspend fun getControlAccountTieOut(query: GetControlAccountTieOutQuery): List<ControlAccountTieOut>
 }
 
-/** Result of projecting one restriction snapshot into the posting fence (ADR-0397 D2). */
+/** Result of projecting one restriction snapshot into the posting fence (the legal-orders ADR (#17943) D2). */
 data class RestrictionProjection(val outcome: com.openbank.libs.restriction.RevisionOutcome, val accountRevision: Long)
 
 /** The only production path that enrolls an account into the ledger posting fence. */

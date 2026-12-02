@@ -25,9 +25,9 @@ CREATE TABLE ledger_restriction (
     currency CHAR(3) CHECK (currency ~ '^[A-Z]{3}$'),
     source VARCHAR(32) NOT NULL CHECK (source IN ('LEGAL', 'FRAUD', 'AML', 'OPERATOR', 'PARTY_STANDING')),
     -- Required exactly for LEGAL; the reason behind a restriction is NOT stored here (need-to-know,
-    -- ADR-0397): it stays with the owning service behind its audited lookup.
+    -- the legal-orders ADR (#17943)): it stays with the owning service behind its audited lookup.
     legal_kind VARCHAR(32) CHECK (legal_kind IN ('ENFORCEMENT', 'INSOLVENCY', 'ESTATE', 'CRIMINAL_SEIZURE')),
-    -- Opaque Party representation reference (ADR-0396 D3); Party owns who may act.
+    -- Opaque Party representation reference (the insolvency ADR (#17938) D3); Party owns who may act.
     representation_ref UUID,
     revision BIGINT NOT NULL CHECK (revision > 0),
     disposition VARCHAR(16) NOT NULL CHECK (disposition IN ('PENDING', 'HOLD', 'RELEASE')),

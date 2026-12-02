@@ -978,7 +978,7 @@ revert the change.
 
 **Spoofing.** Quarkus OIDC selects the verification key by `kid` and, unless told otherwise, accepts any algorithm that key supports. While a realm still publishes its RSA key, an RS256 token therefore keeps verifying after the realm default moves to ES256 — so a party able to forge RSA signatures could still mint a token this service accepts. The deployment now sets `QUARKUS_OIDC_TOKEN_SIGNATURE_ALGORITHM=ES256`, and the verifier refuses every token not signed with ES256. No new endpoint, caller, privilege, credential or event. **Availability:** a pinned verifier rejects RS256 tokens outright, so this is deployed only after both realms issue ES256 (verified by the cutover procedure in #17700). Rollback: unset the variable on the deployment.
 
-## 2026-12-02 — Restriction posting fence wired to a production enrolment path (ADR-0397 D2, #16324)
+## 2026-12-02 — Restriction posting fence wired to a production enrolment path (the legal-orders ADR (#17943) D2, #16324)
 
 New inbound edge `PUT /api/v1/ledger/restrictions/{restrictionId}` (action
 `ledger.restriction.apply`, `ROLE_API`, OPA admits only `service-account-openbank-legal-process`:
@@ -989,7 +989,7 @@ It projects revisioned `Restriction` snapshots (openbank-libs-restriction) into
 transaction with a `RestrictionProjected` outbox row. `PanacheJournalRepository.save` and
 `saveReversal` run `RestrictionPostingFence` inside the journal transaction.
 
-- **Elevation / tampering (debit past a legal order).** A LEGAL restriction makes the ADR-0395
+- **Elevation / tampering (debit past a legal order).** A LEGAL restriction makes the the legal-process ADR (#17949)
   posting permit required for every debit of the covered pocket. A permit binds the account
   revision, the transaction, the exact posting intent (both legs, dates, amounts; for a reversal,
   the original journal id) and is consumed once per transaction and direction. Any restriction
@@ -1008,11 +1008,11 @@ transaction with a `RestrictionProjected` outbox row. `PanacheJournalRepository.
   endpoint answers 400 to a `reasonCode`, and the table has no column for one. Who may act is an
   opaque Party `representation_ref`, never a name. `RestrictionProjected` on the broadly read
   ledger topic carries ids, revisions and disposition only, never source, kind or amounts.
-- **Protected funds (ADR-0397, §304b o.s.ř.).** `openbank.ledger.restriction.legal-enforcement-enabled`
+- **Protected funds (the legal-orders ADR (#17943), §304b o.s.ř.).** `openbank.ledger.restriction.legal-enforcement-enabled`
   ships `false`: a LEGAL restriction is projected but blocks nothing until Balance-funded permit
   issuance exists, because without a production issuer it would also stop unseizable funds.
   Non-legal FULL/PENDING blocks are enforced regardless. Proved both ways by
   `LedgerRestrictionLegalEnforcementOffIT` (default) and `LedgerRestrictionFenceIT` (flag on).
 - **Residual.** The permit issuer has no production caller yet (Balance-funded issuance, PR 5);
-  the flag above must stay off until it does. The endpoint pushes into the ledger rather than reading ADR-0397's account-service compacted
+  the flag above must stay off until it does. The endpoint pushes into the ledger rather than reading the legal-orders ADR (#17943)'s account-service compacted
   projection; non-legal backstop sources must move to that topic with a freshness watermark.

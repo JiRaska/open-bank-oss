@@ -23,7 +23,7 @@ enum class RestrictionSource { LEGAL, FRAUD, AML, OPERATOR, PARTY_STANDING }
 enum class RestrictionDisposition { PENDING, HOLD, RELEASE }
 
 /**
- * Whether the customer may learn of the restriction (ADR-0397 D2). RESTRICTED must never reach a
+ * Whether the customer may learn of the restriction (the legal-orders ADR (#17943) D2). RESTRICTED must never reach a
  * customer surface or a broadly read topic. AML restrictions are always RESTRICTED.
  */
 enum class TippingOffClass { NONE, RESTRICTED }
@@ -75,7 +75,7 @@ value class RestrictionReasonCode(val value: String) {
 }
 
 /**
- * Kind of legal order behind a LEGAL restriction (ADR-0397 D1). INFO_REQUEST is absent on purpose:
+ * Kind of legal order behind a LEGAL restriction (the legal-orders ADR (#17943) D1). INFO_REQUEST is absent on purpose:
  * it produces a disclosure, never a restriction.
  */
 enum class LegalKind { ENFORCEMENT, INSOLVENCY, ESTATE, CRIMINAL_SEIZURE }
@@ -100,7 +100,7 @@ data class RestrictionIdentity(
 /**
  * Complete snapshot of one restriction (hold/release pair by [disposition]), versioned by [revision].
  * [amount] and [protectedAmount] are mirrored for display and gating only: Balance owns the
- * arithmetic (ADR-0397 D2). Only source, scope, extent FULL vs LIMITED and disposition decide here.
+ * arithmetic (the legal-orders ADR (#17943) D2). Only source, scope, extent FULL vs LIMITED and disposition decide here.
  */
 data class Restriction(
     override val identity: RestrictionIdentity,
@@ -111,13 +111,13 @@ data class Restriction(
     val tippingOff: TippingOffClass,
     val contentSha256: String,
     /**
-     * Opaque reference to a Party representation (ADR-0396 D3). Party owns who may act on the
+     * Opaque reference to a Party representation (the insolvency ADR (#17938) D3). Party owns who may act on the
      * account; this type never names a person or holder.
      */
     val representationRef: UUID? = null,
     /**
      * Held by the source service only. Projections and readers (ledger included) carry null:
-     * the reason is resolvable only through the owner's audited lookup (ADR-0397 need-to-know).
+     * the reason is resolvable only through the owner's audited lookup (the legal-orders ADR (#17943) need-to-know).
      */
     val reasonCode: RestrictionReasonCode? = null,
 ) : Revisioned<RestrictionIdentity> {
@@ -161,7 +161,7 @@ enum class LedgerDebitRule {
     /** No restriction the ledger enforces covers the pocket. */
     FREE,
 
-    /** A LEGAL restriction covers it: the ADR-0395 posting permit is the fence for every debit. */
+    /** A LEGAL restriction covers it: the the legal-process ADR (#17949) posting permit is the fence for every debit. */
     PERMIT_REQUIRED,
 
     /** A non-legal FULL hold, or a non-legal restriction whose terms are not projected yet (PENDING). */
@@ -169,8 +169,8 @@ enum class LedgerDebitRule {
 }
 
 /**
- * Which restrictions the ledger enforces (ADR-0397 D2, "Readers"). Deliberately NO amount
- * arithmetic: available / blocked / protected amounts are Balance's (ADR-0039, ADR-0395 D2), so a
+ * Which restrictions the ledger enforces (the legal-orders ADR (#17943) D2, "Readers"). Deliberately NO amount
+ * arithmetic: available / blocked / protected amounts are Balance's (ADR-0039, the legal-process ADR (#17949) D2), so a
  * non-legal LIMITED hold is enforced as a Balance encumbrance and is FREE here.
  *
  * Stricter wins: REFUSED beats PERMIT_REQUIRED, so a permit can never lift an operator, fraud, AML
