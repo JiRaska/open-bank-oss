@@ -138,7 +138,7 @@ různé klientské aplikace v celé množině. Po úspěšném měření může 
 nulu. Pokud měření `mcp-grant-projection` chybí nebo je zastaralé, obě hodnoty jsou
 nedostupné.
 
-## Aktivita MCP připojení (V52, #16650)
+## Aktivita MCP připojení (V53, #16650)
 
 `mcp_connection_activity` ukládá pro každé připojení pouze název registrovaného nástroje, oprávnění,
 výsledek (`ALLOWED`, `DENIED`, `FAILED`, `PROPOSED`), čas a případně grant — žádné argumenty,

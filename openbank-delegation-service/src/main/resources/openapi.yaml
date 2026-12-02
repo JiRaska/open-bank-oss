@@ -25,7 +25,7 @@ info:
   # 1.48 -> 1.49 (#10247, #15681): accept a verified human actor from customer-edge and report
   # unavailable signer evidence.
   # 1.49 -> 1.50 (#15732): additive domestic submission claim, receipt lookup and release claim.
-  version: 1.52.0
+  version: 1.53.0
 servers:
   - url: http://localhost:8126
 tags:

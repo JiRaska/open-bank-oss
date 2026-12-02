@@ -197,7 +197,7 @@ window and any linked connection must still be active.
 Admin UI shows a measured zero after a successful count. An unavailable or stale
 `mcp-grant-projection` workflow leaves both figures unavailable.
 
-## MCP connection activity (V52, #16650)
+## MCP connection activity (V53, #16650)
 
 `mcp_connection_activity` holds, per connection, which registered tool ran under which capability,
 its outcome (`ALLOWED`, `DENIED`, `FAILED`, `PROPOSED`) and when — and the grant it ran under when
