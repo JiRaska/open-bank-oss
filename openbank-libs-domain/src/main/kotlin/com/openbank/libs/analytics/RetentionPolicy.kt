@@ -109,6 +109,11 @@ object RetentionPolicies {
         // unclassified aggregate reads exactly like a classified one in every report.
         "PARTY", "KYC", "KYB" -> DataCategory.KYC
         "CONSENT" -> DataCategory.CONSENT
+        // ADR-0384 D3: the customer MCP channel's per-party pseudonym key. Channel facts are
+        // behavioural telemetry under legitimate interest, so the key is erasable. It must NOT ride
+        // on "PARTY", which is a KYC legal-obligation hold: an erasure for ("PARTY", id) is refused
+        // by design, and the crypto-shred the channel's unlinkability rests on would never happen.
+        "MCP_PARTY" -> DataCategory.BEHAVIOURAL
         else -> DataCategory.ACCOUNTING
     }
 }
