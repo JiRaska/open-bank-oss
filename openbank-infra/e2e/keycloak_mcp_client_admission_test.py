@@ -593,7 +593,8 @@ class McpClientAdmission(unittest.TestCase):
             "start-dev", "--import-realm", f"--features={features}",
             *test_mode,
             f"{spi}sca-url={sca}", f"{spi}token-url={sca}/token", f"{spi}client-id=openbank-keycloak-mcp",
-            f"{spi}client-secret={secrets.token_urlsafe(16)}", f"{spi}session-lifespan-seconds={SESSION_LIFESPAN_S}")
+            f"{spi}client-secret={secrets.token_urlsafe(16)}", f"{spi}session-lifespan-seconds={SESSION_LIFESPAN_S}",
+            f"--spi-events-listener--openbank-mcp-family-revocation--subject-key={secrets.token_urlsafe(32)}")
         port = run("docker", "port", cls.container, f"{container_port}/tcp").decode().strip().splitlines()[0].rsplit(":", 1)[1]
         cls.origin = f"{'https' if cls.NATIVE else 'http'}://127.0.0.1:{port}"
         cls.iss = f"{cls.origin}/realms/openbank-customers"
@@ -614,9 +615,9 @@ class McpClientAdmission(unittest.TestCase):
     def post(self, url, data, headers=None):
         return Browser(self.origin, self.browser_tls).request("POST", url, data, headers)
 
-    def client_auth(self, client=H):
+    def client_auth(self, client=H, key=None, kid="it-1"):
         now = int(time.time())
-        assertion = self.hkey.jws({"alg": "ES256", "typ": "JWT", "kid": "it-1"},
+        assertion = (key or self.hkey).jws({"alg": "ES256", "typ": "JWT", "kid": kid},
                                   {"iss": client, "sub": client, "aud": self.iss, "jti": str(uuid.uuid4()), "iat": now, "exp": now + 60})
         return {"client_assertion_type": "urn:ietf:params:oauth:client-assertion-type:jwt-bearer", "client_assertion": assertion}
 
@@ -882,6 +883,7 @@ class McpClientAdmission(unittest.TestCase):
 
     # ---- D1 / D7.2 Tier H: private_key_jwt at token AND refresh --------------------------------
     def test_tier_h_client_authentication_at_refresh(self):
+        self.revocations_before = len(self.family_revocation_lines())
         query, verifier = self.code_for(H, H_CB)
         resp = self.post(self.token_url, {"grant_type": "authorization_code", "client_id": H, "code": query["code"][0],
                                           "redirect_uri": H_CB, "code_verifier": verifier, **self.client_auth()})
@@ -903,7 +905,63 @@ class McpClientAdmission(unittest.TestCase):
         successor = self.post(self.token_url, {"grant_type": "refresh_token", "client_id": H,
                                                "refresh_token": rotated.json()["refresh_token"], **self.client_auth()})
         self.assertEqual(successor.status, 400, "reuse must revoke the family (confidential client too)")
+        # #16608: the replay produced exactly one minimised family-revocation line — the successor's
+        # later refusal is not a second one — with a keyed subject reference and no raw identifier.
+        # The fixture configures a subject key, so the factory's degraded-state warning must be absent.
+        self.assertNotIn("no subject-key configured", self.container_logs())
+        lines = self.family_revocation_lines()
+        self.assertEqual(len(lines) - self.revocations_before, 1, lines)
+        self.assertRegex(lines[-1], r"event=mcp_refresh_family_revoked client_id=mcp-hosted-reference subject_ref=[0-9a-f]{32}$")
+        self.assertNotIn(USER_ID, lines[-1])
 
+    def container_logs(self):
+        logs = subprocess.run(["docker", "logs", self.container], capture_output=True, timeout=60)
+        return (logs.stdout + logs.stderr).decode(errors="replace")
+
+    def family_revocation_lines(self):
+        return [line for line in self.container_logs().splitlines() if "event=mcp_refresh_family_revoked" in line]
+
+
+    # ---- D1 amendment (#16666): two-key JWKS rotation keeps existing grants ---------------------
+    def set_tier_h_keys(self, *keys):
+        """Replace the Tier H client's INLINE key set, as a reviewed re-pin deploys it to the realm."""
+        admin = {"Authorization": f"Bearer {self.admin_token()}", "Content-Type": "application/json"}
+        base = f"{self.origin}/admin/realms/openbank-customers/clients"
+        found = Browser(self.origin, self.browser_tls).request("GET", f"{base}?clientId={H}", headers=admin)
+        client = found.json()[0]
+        client["attributes"]["jwks.string"] = json.dumps(
+            {"keys": [{**key.jwk(), "alg": "ES256", "use": "sig", "kid": kid} for key, kid in keys]})
+        put = urllib.request.Request(f"{base}/{client['id']}", data=json.dumps(client).encode(), method="PUT",
+                                     headers=admin)
+        with urllib.request.urlopen(put, timeout=30, context=self.browser_tls) as resp:
+            self.assertEqual(resp.status, 204)
+
+    def refresh_h(self, refresh, key, kid):
+        return self.post(self.token_url, {"grant_type": "refresh_token", "client_id": H, "refresh_token": refresh,
+                                          **self.client_auth(key=key, kid=kid)})
+
+    def test_tier_h_key_rotation_keeps_grants(self):
+        """ADR-0385 D1 amendment: add the new key, platform switches, remove the old key — the
+        grant issued under the old key keeps refreshing throughout, and the removed key is refused."""
+        new_key = EcKey(pathlib.Path(self.tmp.name) / "h-rotated.pem")
+        self.addCleanup(self.set_tier_h_keys, (self.hkey, "it-1"))
+        query, verifier = self.code_for(H, H_CB)
+        issued = self.post(self.token_url, {"grant_type": "authorization_code", "client_id": H, "code": query["code"][0],
+                                            "redirect_uri": H_CB, "code_verifier": verifier, **self.client_auth()})
+        self.assertEqual(issued.status, 200, issued.text[:200])
+        refresh = issued.json()["refresh_token"]
+
+        self.set_tier_h_keys((self.hkey, "it-1"), (new_key, "it-2"))  # 1. both keys pinned
+        switched = self.refresh_h(refresh, new_key, "it-2")  # 2. the platform signs with the new key
+        self.assertEqual(switched.status, 200, f"the old grant must refresh under the new key: {switched.text[:200]}")
+
+        self.set_tier_h_keys((new_key, "it-2"))  # 3. the old key is removed
+        refresh = switched.json()["refresh_token"]
+        stale = self.refresh_h(refresh, self.hkey, "it-1")
+        self.assertIn(stale.status, (400, 401), "a removed key must no longer authenticate the client")
+        self.assertEqual(stale.json().get("error"), "invalid_client")
+        after = self.refresh_h(refresh, new_key, "it-2")
+        self.assertEqual(after.status, 200, f"the grant must survive the old key's removal: {after.text[:200]}")
 
     # ---- D1: no token exchange for an MCP client ----------------------------------------------
     def test_token_exchange_refused_for_mcp_client(self):

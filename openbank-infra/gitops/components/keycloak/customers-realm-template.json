@@ -2,7 +2,8 @@
   "realm": "openbank-customers",
   "eventsEnabled": true,
   "eventsListeners": [
-    "jboss-logging"
+    "jboss-logging",
+    "openbank-mcp-family-revocation"
   ],
   "eventsExpiration": 2592000,
   "adminEventsEnabled": true,

@@ -38,6 +38,24 @@ Warning. Over 20% of one client's real requests fail DPoP for 10m (nonce handsha
    one client. Escalate to the platform on-call and the MCP channel owner, and record the client
    and the reason mix.
 
+## McpRefreshFamilyRevocationSpike
+
+Warning. In one hour, three or more refresh-token families of one MCP client were revoked because
+a rotated refresh token was replayed (#16608). Keycloak's `openbank-mcp-family-revocation` listener
+writes one line per replay: `client_id` plus a keyed `subject_ref`. The line never carries a raw
+subject or any token material.
+
+1. In Loki, `{namespace="iam"} |= "event=mcp_refresh_family_revoked"`, group by `subject_ref`.
+   - The same reference repeating means one customer's client is replaying, either from a retry bug
+     or because one stolen token is in use.
+   - Many distinct references mean the platform side: a client release that replays, or a breach
+     of the platform's token store.
+2. `subject_ref=unkeyed` means the listener has no subject key, so customers cannot be told apart.
+   Provision `KC_SPI_EVENTS_LISTENER__OPENBANK_MCP_FAMILY_REVOCATION__SUBJECT_KEY` from the secret
+   store.
+3. A platform-side pattern is a candidate for the single-actor client suspension (ADR-0384 D4).
+   Escalate to the platform on-call and the MCP channel owner, as for `McpCustomerDpopRejectSpike`.
+
 ## McpCustomerClientErrorRate
 
 Warning. One client's policy and downstream refusals are over three times the channel's ratio.

@@ -1,0 +1,62 @@
+# Customer MCP channel: refresh-token family revocations (#16608, ADR-0384, ADR-0383 D2).
+#
+# THE SIGNAL. The customers realm rotates refresh tokens with refreshTokenMaxReuse 0, so replaying a
+# rotated token revokes the whole family — the strongest sign that a refresh token was stolen. Only
+# Keycloak sees it. The bank's extension (McpFamilyRevocationListener, event listener
+# `openbank-mcp-family-revocation`) writes exactly ONE line per replay on an MCP client, measured on
+# the pinned Keycloak 26.8.2-3 and asserted by openbank-infra/e2e/keycloak_mcp_client_admission_test.py:
+#   event=mcp_refresh_family_revoked client_id=<allowlisted MCP client> subject_ref=<keyed HMAC|unkeyed>
+# No token material, raw subject, session id or IP. `client_id` is bounded: only clients carrying the
+# openbank.mcp.tier attribute are reported, i.e. the allowlist.
+#
+# SEVERITY. warning, per the estate convention for a new rule. A single revocation can be a client
+# bug (a retry that replays its old token), so the rule fires on a SPIKE per client, not on one event;
+# one event stays visible in the recorded series and in Loki.
+#
+# MECHANISM. ConfigMap labelled loki_rule=1, the estate's only log-alerting path (see
+# loki-rules-falco-runtime.yaml). The selector is the Keycloak namespace, so it cannot match Loki's own
+# query log (check-loki-rule-self-match.py).
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: loki-rules-mcp-refresh-family
+  namespace: observability
+  labels:
+    loki_rule: "1"
+    app.kubernetes.io/part-of: observability
+data:
+  mcp-refresh-family.yaml: |
+    groups:
+      - name: openbank.logs.mcp-refresh-family
+        interval: 1m
+        rules:
+          - record: openbank:mcp_refresh_family_revoked:count1h
+            expr: |
+              sum by (client_id) (
+                count_over_time(
+                  {namespace="iam"} |= "event=mcp_refresh_family_revoked"
+                    | regexp "client_id=(?P<client_id>[A-Za-z0-9._-]+)"
+                  [1h]
+                )
+              )
+          - alert: McpRefreshFamilyRevocationSpike
+            expr: |
+              sum by (client_id) (
+                count_over_time(
+                  {namespace="iam"} |= "event=mcp_refresh_family_revoked"
+                    | regexp "client_id=(?P<client_id>[A-Za-z0-9._-]+)"
+                  [1h]
+                )
+              ) >= 3
+            labels:
+              severity: warning
+              team: security
+            annotations:
+              summary: "{{ $labels.client_id }}: {{ $value | printf \"%.0f\" }} refresh-token family revocations in 1h"
+              description: >-
+                Replayed rotated refresh tokens revoked {{ $value | printf "%.0f" }} token families for the
+                MCP client {{ $labels.client_id }} within an hour. Each one is a refresh token used twice —
+                a stolen token, or a client that replays after a retry. Read the lines in Loki:
+                {namespace="iam"} |= "event=mcp_refresh_family_revoked" |= "client_id={{ $labels.client_id }}"
+                — the same subject_ref repeating is one customer; many distinct ones point at the
+                platform. Runbook: docs/runbooks/mcp-customer-channel.md#mcprefreshfamilyrevocationspike.
