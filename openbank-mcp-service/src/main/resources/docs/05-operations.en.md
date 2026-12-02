@@ -12,6 +12,10 @@ The read ports call account-service through the client generated from its `opena
 
 `application.yaml` has a `%test` section that turns off the OIDC resource server (`quarkus.oidc.tenant-enabled`) and the outbound `oidc-client`, because `@QuarkusTest` classes run without Keycloak. It applies only under the test profile and does not change deployed behaviour.
 
+## Test task forks
+
+The `test` task runs on two forks (`maxParallelForks = 2` in `build.gradle.kts`). Each `@QuarkusTest` profile boots its own application and dev services, and on a four-vCPU CI runner those boots were serial. Every Quarkus test port is ephemeral and each fork owns its containers, so the forks do not share state. This changes how long the build takes, not what any test asserts or what the service does when deployed.
+
 ## Business ownership advertised by tools/list
 
 The tool `service` identity is unchanged. Its `domain` is the canonical English display
