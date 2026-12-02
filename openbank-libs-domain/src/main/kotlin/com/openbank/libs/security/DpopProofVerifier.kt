@@ -257,8 +257,7 @@ class DpopProofVerifier(
     }
 
     /** The nonce to send with a [DpopResult.USE_NONCE] challenge; null when the store issues none. */
-    suspend fun freshnessNonce(bound: DpopCheck.Bound, now: Instant): String? =
-        replayStore.epochNonce(bound.jkt, now)
+    suspend fun freshnessNonce(bound: DpopCheck.Bound, now: Instant): String? = replayStore.epochNonce(bound.jkt, now)
 
     /** A parser that throws despite its contract still fails closed; cancellation propagates. */
     @Suppress("TooGenericExceptionCaught") // deliberate: any parser defect must read as MALFORMED, never escape
