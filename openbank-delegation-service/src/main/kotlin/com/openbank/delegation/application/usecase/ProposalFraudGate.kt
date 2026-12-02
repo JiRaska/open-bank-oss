@@ -74,7 +74,8 @@ class ProposalFraudGate @Inject constructor(
             } else {
                 ProposalFraudEvidence.Unavailable(mode, UnavailableCause.MALFORMED_RESPONSE)
             }
-        } catch (e: TimeoutCancellationException) {
+        } catch (@Suppress("SwallowedException") e: TimeoutCancellationException) {
+            // The timeout IS the outcome: it is recorded as TIMEOUT evidence, nothing is lost.
             ProposalFraudEvidence.Unavailable(mode, UnavailableCause.TIMEOUT)
         } catch (e: CancellationException) {
             throw e

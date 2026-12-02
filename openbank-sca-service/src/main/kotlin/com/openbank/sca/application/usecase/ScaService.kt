@@ -600,12 +600,6 @@ class ScaService(
     }
 
     /**
-     * ADR-0385 D3: an MCP_CLIENT_CONNECT challenge must be bound to ONE authorization request — its
-     * PAR request id in the reserved `mcp-connect:` namespace — and to the SHA-256 of that request's
-     * canonical context, or an approval for one connect could release another. It signs no payment,
-     * document or card, so those fields are refused rather than silently carried.
-     */
-    /**
      * An MCP_CLIENT_RESUME challenge must name the one paused grant (`mcp-resume:<grant id>`) and
      * the SHA-256 of what is being resumed; no other purpose may sign itself into that namespace,
      * so a challenge raised for anything else can never be spent as a resume.
@@ -629,6 +623,12 @@ class ScaService(
         }
     }
 
+    /**
+     * ADR-0385 D3: an MCP_CLIENT_CONNECT challenge must be bound to ONE authorization request — its
+     * PAR request id in the reserved `mcp-connect:` namespace — and to the SHA-256 of that request's
+     * canonical context, or an approval for one connect could release another. It signs no payment,
+     * document or card, so those fields are refused rather than silently carried.
+     */
     private fun requireMcpConnectLinking(command: InitiateScaCommand) {
         val dl = command.dynamicLinkingData
         if (command.purpose != ScaPurpose.MCP_CLIENT_CONNECT) {
@@ -737,7 +737,8 @@ private fun Throwable.causedByUniqueViolation(): Boolean {
 internal const val MCP_RESUME_PREFIX = "mcp-resume:"
 
 /** Purposes an approving device must be at least [MCP_CONNECT_MIN_DEVICE_AGE] old to approve. */
-internal val DEVICE_AGE_GATED_PURPOSES: Set<ScaPurpose> = setOf(ScaPurpose.MCP_CLIENT_CONNECT, ScaPurpose.MCP_CLIENT_RESUME)
+internal val DEVICE_AGE_GATED_PURPOSES: Set<ScaPurpose> =
+    setOf(ScaPurpose.MCP_CLIENT_CONNECT, ScaPurpose.MCP_CLIENT_RESUME)
 private val MCP_RESUME_ID = Regex("^mcp-resume:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
 
 internal val STATIC_PUSH_MESSAGES: Map<ScaPurpose, String> = mapOf(

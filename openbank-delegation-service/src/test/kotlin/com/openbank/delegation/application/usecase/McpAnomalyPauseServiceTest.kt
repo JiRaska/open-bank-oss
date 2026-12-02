@@ -79,7 +79,9 @@ class McpAnomalyPauseServiceTest {
         val svc = McpAnomalyPauseService(lifecycle, registry, enabled = true)
         assertThat(svc.evaluate(grantId, connection, DelegationGranteeType.PARTY, DelegationStatus.ACTIVE, burst))
             .isEqualTo(McpPauseOutcome.NOT_APPLICABLE)
-        assertThat(svc.evaluate(grantId, connection, DelegationGranteeType.MCP_CLIENT, DelegationStatus.SUSPENDED, burst))
+        assertThat(
+            svc.evaluate(grantId, connection, DelegationGranteeType.MCP_CLIENT, DelegationStatus.SUSPENDED, burst),
+        )
             .isEqualTo(McpPauseOutcome.NOT_APPLICABLE)
         coVerify(exactly = 0) { lifecycle.pause(any(), any(), any()) }
     }
@@ -87,12 +89,20 @@ class McpAnomalyPauseServiceTest {
     @Test
     fun `policy thresholds - each high-confidence pattern fires alone, weak signals never do`() {
         val p = McpAnomalyPausePolicy
-        assertThat(p.patterns(McpAnomalySignals(fraudVerdict = "DECLINE"))).containsExactly(McpAnomalyPattern.FRAUD_SHADOW_DECLINE)
-        assertThat(p.patterns(McpAnomalySignals(proposalsByGrantLastHour = 10))).containsExactly(McpAnomalyPattern.PROPOSAL_BURST)
+        assertThat(
+            p.patterns(McpAnomalySignals(fraudVerdict = "DECLINE")),
+        ).containsExactly(McpAnomalyPattern.FRAUD_SHADOW_DECLINE)
+        assertThat(
+            p.patterns(McpAnomalySignals(proposalsByGrantLastHour = 10)),
+        ).containsExactly(McpAnomalyPattern.PROPOSAL_BURST)
         assertThat(p.patterns(McpAnomalySignals(proposalsByGrantLastHour = 9))).isEmpty()
-        assertThat(p.patterns(McpAnomalySignals(distinctKeysForClientLast24h = 3))).containsExactly(McpAnomalyPattern.KEY_CHURN)
+        assertThat(
+            p.patterns(McpAnomalySignals(distinctKeysForClientLast24h = 3)),
+        ).containsExactly(McpAnomalyPattern.KEY_CHURN)
         assertThat(p.patterns(McpAnomalySignals(distinctKeysForClientLast24h = 2))).isEmpty()
-        assertThat(p.patterns(McpAnomalySignals(readScrapingSuspected = true))).containsExactly(McpAnomalyPattern.READ_SCRAPING)
+        assertThat(
+            p.patterns(McpAnomalySignals(readScrapingSuspected = true)),
+        ).containsExactly(McpAnomalyPattern.READ_SCRAPING)
         assertThat(p.isAutoPause(p.reasonFor(setOf(McpAnomalyPattern.KEY_CHURN)))).isTrue()
         assertThat(p.isAutoPause("fraud/AML signal")).isFalse()
     }

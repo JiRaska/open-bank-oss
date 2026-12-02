@@ -45,9 +45,16 @@ class ProposalFraudGateTest {
 
     @Test
     fun `a verdict is recorded as ASSESSED evidence with its model version`() = runBlocking<Unit> {
-        val e = gate { ProposalFraudAssessment("REVIEW", "mcp-channel-rules-v1", listOf("NEW_PAYEE")) }.evidenceFor(request)
+        val e = gate {
+            ProposalFraudAssessment("REVIEW", "mcp-channel-rules-v1", listOf("NEW_PAYEE"))
+        }.evidenceFor(request)
         assertThat(e).isEqualTo(
-            ProposalFraudEvidence.Assessed(FraudVerdictMode.SHADOW, "REVIEW", "mcp-channel-rules-v1", listOf("NEW_PAYEE")),
+            ProposalFraudEvidence.Assessed(
+                FraudVerdictMode.SHADOW,
+                "REVIEW",
+                "mcp-channel-rules-v1",
+                listOf("NEW_PAYEE"),
+            ),
         )
         assertThat(outcomes).containsExactly("shadow" to "review")
     }
@@ -79,7 +86,9 @@ class ProposalFraudGateTest {
     fun `UNKNOWN, blank or out-of-vocabulary answers are malformed, never a clean ALLOW`() = runBlocking<Unit> {
         listOf("UNKNOWN", "", "allow ", "HOLD").forEach { v ->
             val e = gate { ProposalFraudAssessment(v, "v", emptyList()) }.evidenceFor(request)
-            assertThat(e).isEqualTo(ProposalFraudEvidence.Unavailable(FraudVerdictMode.SHADOW, UnavailableCause.MALFORMED_RESPONSE))
+            assertThat(
+                e,
+            ).isEqualTo(ProposalFraudEvidence.Unavailable(FraudVerdictMode.SHADOW, UnavailableCause.MALFORMED_RESPONSE))
         }
         val badReasons = gate { ProposalFraudAssessment("ALLOW", "v", listOf("iban CZ65...")) }.evidenceFor(request)
         assertThat(badReasons).isInstanceOf(ProposalFraudEvidence.Unavailable::class.java)
@@ -123,6 +132,8 @@ class ProposalFraudGateTest {
 
     @Test
     fun `an unbounded timeout is refused because the approval waits for it`() {
-        assertThatThrownBy { gate({ error("unused") }, Duration.ofSeconds(3)) }.isInstanceOf(IllegalArgumentException::class.java)
+        assertThatThrownBy {
+            gate({ error("unused") }, Duration.ofSeconds(3))
+        }.isInstanceOf(IllegalArgumentException::class.java)
     }
 }

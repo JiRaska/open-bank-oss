@@ -41,34 +41,44 @@ data class McpProposalSignals(
     }
 }
 
+// Rule weights of mcp-channel-rules-v1 (a change bumps MODEL_VERSION).
+private const val W_NEW_PAYEE = 25
+private const val W_AMOUNT_BAND_HIGH = 20
+private const val W_YOUNG_CONNECTION = 20
+private const val W_NOVEL_KEY = 10
+private const val W_HASTY_APPROVAL = 10
+private const val W_PROPOSAL_BURST = 15
+private const val W_NEW_PAYEE_BURST = 30
+private const val W_PAYEE_UNKNOWN = 0
+
 /**
  * Bounded, explainable reason codes. A closed set: the metric label is this enum's name, so
  * cardinality is fixed at compile time, and each value maps to exactly one rule below.
  */
 enum class McpRiskReason(val weight: Int) {
     /** Payee never paid from this account. */
-    NEW_PAYEE(25),
+    NEW_PAYEE(W_NEW_PAYEE),
 
     /** Amount at or above [McpProposalShadowRules.HIGH_AMOUNT]. */
-    AMOUNT_BAND_HIGH(20),
+    AMOUNT_BAND_HIGH(W_AMOUNT_BAND_HIGH),
 
     /** Proposal created within [McpProposalShadowRules.YOUNG_CONNECTION_SECONDS] of the connection. */
-    YOUNG_CONNECTION(20),
+    YOUNG_CONNECTION(W_YOUNG_CONNECTION),
 
     /** A key thumbprint this party's MCP grants had never used. */
-    NOVEL_KEY(10),
+    NOVEL_KEY(W_NOVEL_KEY),
 
     /** Approved within [McpProposalShadowRules.HASTY_APPROVAL_SECONDS] of the proposal. */
-    HASTY_APPROVAL(10),
+    HASTY_APPROVAL(W_HASTY_APPROVAL),
 
     /** [McpProposalShadowRules.BURST_THRESHOLD] or more proposals by this party in 24h. */
-    PROPOSAL_BURST(15),
+    PROPOSAL_BURST(W_PROPOSAL_BURST),
 
     /** [McpProposalShadowRules.NEW_PAYEE_BURST_THRESHOLD] or more new-payee proposals in 24h. */
-    NEW_PAYEE_BURST(30),
+    NEW_PAYEE_BURST(W_NEW_PAYEE_BURST),
 
     /** The payee could not be keyed, so the new-payee rule did not see it. Weight 0: evidence only. */
-    PAYEE_UNKNOWN(0),
+    PAYEE_UNKNOWN(W_PAYEE_UNKNOWN),
 }
 
 /** Amount bands: bounded, never the amount itself, for metrics and the panel. */

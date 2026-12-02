@@ -70,7 +70,11 @@ class McpGrantPauseStoreIT {
     @Test
     fun `an operator suspension is never lifted by the customer resume`() {
         val g = seed(connection)
-        jdbc { it.createStatement().executeUpdate("UPDATE delegation_grants SET status = 'SUSPENDED', closed_reason = 'mcp-anomaly-auto-pause:forged-by-operator-tool' WHERE id = '$g'") }
+        jdbc {
+            it.createStatement().executeUpdate(
+                "UPDATE delegation_grants SET status = 'SUSPENDED', closed_reason = 'mcp-anomaly-auto-pause:forged-by-operator-tool' WHERE id = '$g'",
+            )
+        }
         // Even a reason that LOOKS like an auto-pause is not resumable without AUTO_ANOMALY provenance.
         assertThat(onEventLoop { store.resumeAutoPaused(party, mapOf(g to 1L)) }).isFalse()
         assertThat(onEventLoop { store.hasBankHold(party, connection) }).isTrue()
@@ -98,7 +102,11 @@ class McpGrantPauseStoreIT {
         onEventLoop { store.pause(g, connection, "mcp-anomaly-auto-pause:KEY_CHURN") }
         onEventLoop { store.holdForBank(connection) }
         val refused = runCatching {
-            jdbc { it.createStatement().executeUpdate("UPDATE delegation_grants SET pause_provenance = 'AUTO_ANOMALY' WHERE id = '$g'") }
+            jdbc {
+                it.createStatement().executeUpdate(
+                    "UPDATE delegation_grants SET pause_provenance = 'AUTO_ANOMALY' WHERE id = '$g'",
+                )
+            }
         }
         assertThat(refused.isFailure).isTrue()
     }

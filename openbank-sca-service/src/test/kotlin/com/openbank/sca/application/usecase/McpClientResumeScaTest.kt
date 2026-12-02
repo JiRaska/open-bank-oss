@@ -18,7 +18,6 @@ import com.openbank.sca.domain.model.ConsumerScope
 import com.openbank.sca.domain.model.DeviceDecisionType
 import com.openbank.sca.domain.model.DynamicLinkingData
 import com.openbank.sca.domain.model.EnrolledDevice
-import com.openbank.sca.domain.model.ReservedNamespace
 import com.openbank.sca.domain.model.ScaChallenge
 import com.openbank.sca.domain.model.ScaPurpose
 import com.openbank.sca.domain.model.ScaStatus

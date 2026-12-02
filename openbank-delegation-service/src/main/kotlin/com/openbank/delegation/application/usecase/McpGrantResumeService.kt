@@ -48,7 +48,7 @@ class McpGrantResumeService(
 ) {
     suspend fun context(partyId: UUID, connectionId: UUID): McpResumeContext {
         val paused = pausedGrants(partyId, connectionId)
-        if (pauses.hasBankHold(partyId, connectionId)) throw McpResumeNotAvailableException(connectionId)
+        requireNoBankHold(partyId, connectionId)
         return McpResumeContext(
             connectionId = connectionId,
             approvalRequestId = approvalRequestId(connectionId),
@@ -59,35 +59,44 @@ class McpGrantResumeService(
 
     suspend fun resume(partyId: UUID, connectionId: UUID, scaChallengeId: UUID) {
         val paused = pausedGrants(partyId, connectionId)
-        // A bank decision on this connection always wins over the customer's resume.
-        if (pauses.hasBankHold(partyId, connectionId)) throw McpResumeNotAvailableException(connectionId)
-        val challenge = try {
+        requireNoBankHold(partyId, connectionId)
+        val challenge = scaStep("resume challenge $scaChallengeId could not be verified") {
             sca.getChallenge(scaChallengeId)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (@Suppress("TooGenericExceptionCaught") e: Exception) {
-            throw DelegationScaException("resume challenge $scaChallengeId could not be verified", e)
         }
         if (challenge.partyId != partyId || challenge.purpose != SCA_PURPOSE) {
             throw DelegationScaException("resume challenge ${challenge.id} does not match party or purpose")
         }
-        try {
-            // sca-service spends it only if the device signed exactly this connection and payload.
+        // sca-service spends it only if the device signed exactly this connection and payload.
+        scaStep("resume challenge $scaChallengeId could not be spent") {
             sca.consumeChallenge(
                 scaChallengeId,
                 partyId,
                 approvalRequestId = approvalRequestId(connectionId),
                 payloadSha256 = payloadSha256(connectionId, paused),
             )
-        } catch (e: CancellationException) {
-            throw e
-        } catch (@Suppress("TooGenericExceptionCaught") e: Exception) {
-            throw DelegationScaException("resume challenge $scaChallengeId could not be spent", e)
         }
         if (!pauses.resumeAutoPaused(partyId, paused.associate { it.id to it.lifecycleRevision })) {
             throw McpResumeConflictException(connectionId)
         }
-        LOG.infof("mcp connection %s resumed by its customer after an auto-pause (%d grants)", connectionId, paused.size)
+        LOG.infof(
+            "mcp connection %s resumed by its customer after an auto-pause (%d grants)",
+            connectionId,
+            paused.size,
+        )
+    }
+
+    /** A bank decision on this connection always wins over the customer's resume. */
+    private suspend fun requireNoBankHold(partyId: UUID, connectionId: UUID) {
+        if (pauses.hasBankHold(partyId, connectionId)) throw McpResumeNotAvailableException(connectionId)
+    }
+
+    /** Any sca-service failure refuses the resume; caller cancellation is not a failure. */
+    private suspend fun <T> scaStep(message: String, call: suspend () -> T): T = try {
+        call()
+    } catch (e: CancellationException) {
+        throw e
+    } catch (@Suppress("TooGenericExceptionCaught") e: Exception) {
+        throw DelegationScaException(message, e)
     }
 
     /**
@@ -106,7 +115,9 @@ class McpGrantResumeService(
             .ifEmpty { throw McpResumeNotAvailableException(connectionId) }
 
     private fun patternsOf(grant: DelegationGrant): List<String> =
-        grant.closedReason.orEmpty().removePrefix(McpAnomalyPausePolicy.REASON_PREFIX).split('+').filter { it.isNotBlank() }
+        grant.closedReason.orEmpty().removePrefix(McpAnomalyPausePolicy.REASON_PREFIX).split('+').filter {
+            it.isNotBlank()
+        }
 
     companion object {
         const val SCA_PURPOSE = "MCP_CLIENT_RESUME"
@@ -120,7 +131,9 @@ class McpGrantResumeService(
             val canonical = buildString {
                 append(DOMAIN).append('\n').append(connectionId).append('\n')
                 paused.sortedBy { it.id }.forEach {
-                    append(it.id).append('|').append(it.lifecycleRevision).append('|').append(it.closedReason).append('\n')
+                    append(
+                        it.id,
+                    ).append('|').append(it.lifecycleRevision).append('|').append(it.closedReason).append('\n')
                 }
             }
             return MessageDigest.getInstance("SHA-256").digest(canonical.toByteArray(StandardCharsets.UTF_8))

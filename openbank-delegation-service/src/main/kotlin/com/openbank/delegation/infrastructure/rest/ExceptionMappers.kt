@@ -25,9 +25,9 @@ import com.openbank.delegation.application.usecase.DelegationRecertificationConf
 import com.openbank.delegation.application.usecase.DelegationResourceOwnershipException
 import com.openbank.delegation.application.usecase.DelegationRolePresetNotFound
 import com.openbank.delegation.application.usecase.DelegationScaException
+import com.openbank.delegation.application.usecase.DelegationUnsupportedConstraintException
 import com.openbank.delegation.application.usecase.McpResumeConflictException
 import com.openbank.delegation.application.usecase.McpResumeNotAvailableException
-import com.openbank.delegation.application.usecase.DelegationUnsupportedConstraintException
 import com.openbank.delegation.application.usecase.SpendReservationIdempotencyConflictException
 import com.openbank.delegation.application.usecase.SpendReservationNotFoundException
 import com.openbank.delegation.application.usecase.SpendReservationRefusedException
@@ -164,8 +164,11 @@ class McpResumeNotAvailableExceptionMapper : ExceptionMapper<McpResumeNotAvailab
 
 @Provider
 class McpResumeConflictExceptionMapper : ExceptionMapper<McpResumeConflictException> {
-    override fun toResponse(exception: McpResumeConflictException): Response =
-        Response.status(Response.Status.CONFLICT).entity(errorBody(409, "the connection changed; start the resume again")).build()
+    override fun toResponse(exception: McpResumeConflictException): Response = Response.status(
+        Response.Status.CONFLICT,
+    ).entity(
+        errorBody(Response.Status.CONFLICT.statusCode, "the connection changed; start the resume again"),
+    ).build()
 }
 
 @Provider
