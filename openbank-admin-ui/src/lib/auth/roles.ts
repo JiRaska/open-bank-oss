@@ -465,7 +465,8 @@ const ROUTE_PREFIXES: ReadonlyArray<readonly [Permission | readonly Permission[]
   [['communication:style:propose', 'communication:style:decide'], ['/communication/edit']],
   ['communication:templates:view', ['/communication/notification-templates']],
   ['communication:view', ['/communication']],
-  ['docs:view', ['/docs', '/services']],
+  // /api/markets: the markets guide's grounded assistant (#16327) carries the guide's audience.
+  ['docs:view', ['/docs', '/services', '/api/markets']],
   ['settings:view', ['/settings']],
 ]
 
