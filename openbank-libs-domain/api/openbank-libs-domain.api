@@ -3133,7 +3133,10 @@ public final class com/openbank/libs/observability/WorkflowLivenessMetrics {
 	public static final field EXPECTED_INTERVAL_SECONDS Ljava/lang/String;
 	public static final field INSTANCE Lcom/openbank/libs/observability/WorkflowLivenessMetrics;
 	public static final field LAST_SUCCESS_AGE_SECONDS Ljava/lang/String;
+	public static final field OUTCOME_TAG Ljava/lang/String;
+	public static final field REASON_TAG Ljava/lang/String;
 	public static final field SUCCESS_RECORDED Ljava/lang/String;
+	public static final field UNITS Ljava/lang/String;
 	public static final field WORKFLOW_TAG Ljava/lang/String;
 	public final fun getEXPECTED_INTERVAL_SERIES ()Ljava/lang/String;
 	public final fun getLAST_SUCCESS_AGE_SERIES ()Ljava/lang/String;
