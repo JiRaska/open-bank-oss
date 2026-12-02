@@ -4880,6 +4880,7 @@ security_sensitive_paths:
       - "src/main/kotlin/**/*Signature*.kt"
       - "src/main/kotlin/**/*Jwt*.kt"
       - "src/main/kotlin/**/*Mtls*.kt"
+      - "src/main/kotlin/**/*TransportGuard*.kt"  # ADR-0383 D3: mTLS identity pin for MCP-only routes
       - "src/main/kotlin/**/*Idempoten*.kt"
       - "src/main/kotlin/**/*Reservation*.kt"
       - "src/main/kotlin/**/*Grant*.kt"
