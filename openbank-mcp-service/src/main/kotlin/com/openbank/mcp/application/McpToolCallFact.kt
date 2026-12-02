@@ -50,7 +50,7 @@ data class McpToolCallFact(
     companion object {
         const val SCHEMA_VERSION = 1
         const val CHANNEL = "customer"
-        const val EVENT_TYPE = "mcp.customer.tool-call.v1"
+        const val CE_TYPE = "mcp.customer.tool-call.v1"
         const val TOPIC = "openbank.mcp.customer.tool-calls"
 
         /** The JSON keys the fact may carry — asserted by the leak test and the AsyncAPI schema. */

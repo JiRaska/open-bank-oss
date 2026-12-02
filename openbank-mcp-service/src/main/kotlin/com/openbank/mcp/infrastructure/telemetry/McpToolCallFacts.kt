@@ -199,7 +199,7 @@ class McpToolCallFactWriter(private val dataSource: DataSource) {
             ).use { insert ->
                 insert.setObject(1, eventId)
                 insert.setObject(2, aggregateId)
-                insert.setString(3, McpToolCallFact.EVENT_TYPE)
+                insert.setString(3, McpToolCallFact.CE_TYPE)
                 insert.setString(4, payload)
                 insert.setBoolean(5, synthetic)
                 insert.executeUpdate()

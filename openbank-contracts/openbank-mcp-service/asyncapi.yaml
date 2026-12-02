@@ -47,7 +47,8 @@ components:
         $ref: '#/components/schemas/AuditEnvelope'
     toolCallFact:
       name: mcp.customer.tool-call.v1
-      x-openbank-hand-built: true
+      x-openbank-payload-class: McpToolCallFact
+      x-openbank-extra-properties: [schemaVersion, channel]
       payload:
         $ref: '#/components/schemas/ToolCallFactV1'
   schemas:
