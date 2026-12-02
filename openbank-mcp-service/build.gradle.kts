@@ -134,6 +134,12 @@ val stageBusinessDomains = tasks.register<Sync>("stageBusinessDomains") {
     }
     into(businessDomainResources.map { it.dir("business-domains") })
 }
+tasks.named<Copy>("processResources") {
+    from(rootProject.file(".")) {
+        include("openbank-*/governance.yaml")
+        into("sabotage-root-copy")
+    }
+}
 sourceSets.main {
     resources.srcDir(files(businessDomainResources).builtBy(stageBusinessDomains))
 }
