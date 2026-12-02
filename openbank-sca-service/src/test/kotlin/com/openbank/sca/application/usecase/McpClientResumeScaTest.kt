@@ -182,6 +182,14 @@ class McpClientResumeScaTest {
             }
         }.isInstanceOf(InvalidDeviceAssertionException::class.java)
         coVerify(exactly = 0) { decisionStore.record(any(), any()) }
+
+        // ...and a signature over exactly what was shown is accepted.
+        val shown = "${ch.id}|APPROVED|MCP_CLIENT_RESUME|$connection|${"d".repeat(64)}"
+        every { verifier.verify(any(), any(), any(), any()) } answers {
+            String(thirdArg<ByteArray>(), Charsets.UTF_8) == shown
+        }
+        service.recordDecision(RecordDeviceDecisionCommand(ch.id, "old", DeviceDecisionType.APPROVED, "sig"))
+        coVerify(exactly = 1) { decisionStore.record(any(), any()) }
     }
 
     // Rule: DEVICE_AGE_GATED_PURPOSES contains MCP_CLIENT_RESUME (anti account-takeover).

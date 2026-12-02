@@ -159,7 +159,9 @@ class DelegationNotGrantorExceptionMapper : ExceptionMapper<DelegationNotGrantor
 @Provider
 class McpResumeNotAvailableExceptionMapper : ExceptionMapper<McpResumeNotAvailableException> {
     override fun toResponse(exception: McpResumeNotAvailableException): Response =
-        Response.status(Response.Status.NOT_FOUND).entity(errorBody(404, "no paused MCP connection to resume")).build()
+        Response.status(Response.Status.NOT_FOUND)
+            .entity(errorBody(Response.Status.NOT_FOUND.statusCode, "no paused MCP connection to resume"))
+            .build()
 }
 
 @Provider
