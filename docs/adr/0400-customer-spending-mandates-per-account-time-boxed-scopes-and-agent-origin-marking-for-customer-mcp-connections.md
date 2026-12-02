@@ -13,7 +13,7 @@ summary: "Each propose-capable MCP grant carries a customer spending mandate (pe
 # ADR-0400 — Customer spending mandates, per-account time-boxed scopes and agent-origin marking for customer MCP connections
 
 Amends: ADR-0383 (D3 grant shape, D6 proposal store). Relates: ADR-0249 (D3 spend reservations),
-ADR-0312 (trusted payees), ADR-0086 (single-use SCA challenge), ADR-0374 (admission chain),
+ADR-0312 (trusted payees), ADR-0402 (trusted payment contacts), ADR-0086 (single-use SCA challenge), ADR-0374 (admission chain),
 ADR-0384 (channel observability), ADR-0233 (agent grantees).
 
 ## Context
@@ -38,8 +38,8 @@ Adjacent decisions and why they do not cover it:
   already exists: the proposal store.
 - **ADR-0233** (`proposed/planned`) gives bank-chartered agents execution within ceilings. A
   third-party client is not a chartered agent; the constraint shape is shared, the authority is not.
-- **ADR-0312** owns trusted payees per party. This ADR reads that list; it does not create a second
-  one.
+- **ADR-0402** owns the payment-contact directory per party (persons and entities; it generalises
+  the ADR-0312 trusted-payee store). This ADR reads that directory; it does not create a second one.
 
 What already exists and is reused, measured on `main` 2026-12-02:
 `McpConnectCustomerResource.select` creates one `MCP_CLIENT` grant **per selected account**, each
@@ -56,8 +56,9 @@ customer's ability to *shorten* one account's scope without disconnecting the as
 `currency` (the rail currency, CZK or EUR), `maxPerPayment`, `maxPerPeriod` with a rolling
 `period` (1–31 days), a payee policy `ANY_PAYEE | LISTED_PAYEES | KNOWN_PAYEES`, up to 20 listed
 payee IBANs for `LISTED_PAYEES`, an `expiresAt` no later than the grant's `validTo`, and a
-`revision`. `KNOWN_PAYEES` means the party's ACTIVE trusted payees in the ADR-0312 store, read at
-decision time. The grant's own `perTransactionLimit`/`dailyLimit`/`monthlyLimit` are not reused:
+`revision`. `KNOWN_PAYEES` means the party's payment contacts that are `TRUSTED` and `ACTIVE` (cooling-off
+ended) in the ADR-0402 directory, read at decision time. Until ADR-0402 is delivered that set is the
+ADR-0312 store, which holds entities only, so for a retail party it is empty. The grant's own `perTransactionLimit`/`dailyLimit`/`monthlyLimit` are not reused:
 they are execution ceilings with ADR-0249 semantics, and an MCP grant has no execution.
 
 **D2 — One period total; the binding check is at approval.** The period total is defined once:
@@ -89,9 +90,9 @@ and period total not above the old value (a missing limit is unlimited, so value
 none → value narrows); **period unchanged**, because the same total over a shorter window is more
 spend per day and windows are not comparable; expiry not later; and the allowed **payee set**
 provably inside the old one. Payee policies are sets, not an order. ANY is every payee, KNOWN is
-the party's active trusted payees, which change over time, and LISTED is the list. So ANY → any
+the party's TRUSTED and ACTIVE payment contacts (ADR-0402), which change over time, and LISTED is the list. So ANY → any
 policy qualifies, KNOWN → KNOWN qualifies, and LISTED → LISTED qualifies only as a subset.
-KNOWN → LISTED qualifies only if every listed IBAN is an active trusted payee at edit time; a
+KNOWN → LISTED qualifies only if every listed IBAN is a TRUSTED and ACTIVE payment contact at edit time; a
 failed lookup requires SCA. LISTED → KNOWN and anything → ANY always need SCA. IBANs are compared
 normalised on both sides. Any other change, including a dimension added later, needs a consumed
 single-use SCA challenge (ADR-0086) whose dynamic linking covers the canonical hash of the new
@@ -155,8 +156,8 @@ only (no party, client or grant labels).
 **Negative**
 - Two more reads under the proposal-create lock (mandate row, period total), and a grant-row lock at
   approval that serialises approvals of one grant.
-- `KNOWN_PAYEES` depends on the trusted-payee store being populated for retail parties; an empty
-  list refuses every proposal, which is correct but may surprise a customer.
+- `KNOWN_PAYEES` is useful to a retail party only once ADR-0402 ships; until then the list is empty
+  and refuses every proposal, which is correct but may surprise a customer.
 - Payment origin propagation touches money-path rails (domestic, SEPA) and their event schemas.
 
 **Neutral**
