@@ -61,11 +61,12 @@ class McpMetricsAdapter(
         allowlist,
     )
 
-    override fun requestHandled(method: String) {
+    override fun requestHandled(method: String, channel: McpMetricsPort.ChannelTags) {
         registry?.let { r ->
             Counter.builder("openbank.mcp.requests")
                 .tag("service", SERVICE)
                 .tag("method", method)
+                .tags(channelTags(channel))
                 .description("MCP JSON-RPC requests by method")
                 .register(r)
                 .increment()
@@ -81,15 +82,12 @@ class McpMetricsAdapter(
     ) {
         val r = registry ?: return
         val tags = channelTags(channel)
-        Counter.builder("openbank.mcp.tool_calls")
-            .tag("service", SERVICE)
-            .tag("tool", tool)
-            .tag("decision", decision.name)
-            .tag("result", result.name)
-            .tags(tags)
-            .description("MCP tool calls by tool, policy decision and outcome")
-            .register(r)
-            .increment()
+        if (channel.channel == McpMetricsPort.McpChannel.CUSTOMER && decision == McpCallAuditor.Decision.ALLOW) {
+            // Pyrra divides the unavailable series by eligible calls. Create its measured zero on first
+            // use so a healthy, active tool has a zero burn rate even before its first server failure.
+            callCounter(r, tool, McpCallAuditor.Decision.UNAVAILABLE, AuditResult.FAILURE, tags)
+        }
+        callCounter(r, tool, decision, result, tags).increment()
         Timer.builder("openbank.mcp.tool_call.duration")
             .tag("service", SERVICE)
             .tag("tool", tool)
@@ -99,6 +97,21 @@ class McpMetricsAdapter(
             .register(r)
             .record(duration)
     }
+
+    private fun callCounter(
+        registry: MeterRegistry,
+        tool: String,
+        decision: McpCallAuditor.Decision,
+        result: AuditResult,
+        tags: Tags,
+    ) = Counter.builder("openbank.mcp.tool_calls")
+        .tag("service", SERVICE)
+        .tag("tool", tool)
+        .tag("decision", decision.name)
+        .tag("result", result.name)
+        .tags(tags)
+        .description("MCP tool calls by tool, policy decision and outcome")
+        .register(registry)
 
     override fun toolCallFailed(
         tool: String,
@@ -116,22 +129,24 @@ class McpMetricsAdapter(
             .increment()
     }
 
-    override fun callerIdentityResolved(source: CallerIdentitySource) {
+    override fun callerIdentityResolved(source: CallerIdentitySource, channel: McpMetricsPort.ChannelTags) {
         registry?.let { r ->
             Counter.builder("openbank.mcp.caller_identity")
                 .tag("service", SERVICE)
                 .tag("source", source.name.lowercase())
+                .tags(channelTags(channel))
                 .description("How the acting agent's identity was established for a tool call")
                 .register(r)
                 .increment()
         }
     }
 
-    override fun toolsListCompleted(outcome: McpMetricsPort.ToolsListOutcome) {
+    override fun toolsListCompleted(outcome: McpMetricsPort.ToolsListOutcome, channel: McpMetricsPort.ChannelTags) {
         registry?.let { r ->
             Counter.builder("openbank.mcp.tools_list")
                 .tag("service", SERVICE)
                 .tag("outcome", outcome.name.lowercase())
+                .tags(channelTags(channel))
                 .description("MCP tools/list discovery by outcome (ADR-0225)")
                 .register(r)
                 .increment()

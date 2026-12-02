@@ -388,11 +388,19 @@ decision. Keep customer arguments and credentials out of diagnostic logs.
 
 ## Customer channel metrics and alerts (ADR-0384 slice 1)
 
-`McpMetricsAdapter` records the customer MCP channel's admission and tool-call outcomes
-(per allowlisted client, per tool, with the DPoP/replay-refusal reason where one applies)
-through the `McpMetricsPort`; the staff channel's counters are unchanged. The admin UI
-reads the same series through the delegations MCP-channel view. Alert thresholds for the
-channel live with the fleet alerting rules, not in this service.
+Requests, caller identity, discovery, tool calls and latency share the `channel`, `client` and
+`synthetic` labels. Admitted customer calls use the configured short client ID and the trusted
+request filter's synthetic classification. Before admission, the customer route records
+`client="unlisted"`. Staff requests carry `client="none"` and `synthetic="false"`; a resolved
+operator has `channel="operator"`. Staff protocol requests that need no caller resolution use
+`channel="agent"`. The aggregation uses the resolution already needed for the request.
+
+For customer `tools/list`, `openbank_mcp_tools_list_total` distinguishes a nonempty result
+(`ok`), a completed lookup with no permitted tools (`grant_denied`), and an unavailable
+grant lookup (`grant_unavailable`). Admission refusals appear as `anonymous_denied`,
+`throttled` or `admission_unavailable`. The client continues to receive its existing
+fail-closed response. The Admin UI reads MCP metrics through the delegations MCP-channel view.
+The fleet alerting rules define the thresholds.
 
 ### Why a tool call failed: `openbank_mcp_tool_call_failures_total`
 
@@ -401,8 +409,15 @@ and a downstream fault look the same there. Every failed `tools/call` (and a PDP
 `decision=UNAVAILABLE`) also increments `openbank_mcp_tool_call_failures_total{tool,kind}`,
 where `kind` is a closed set: `invalid_params` (client error), `unavailable` (an advertised tool
 with nothing behind it yet) and `error` (a server-side fault, also the default for any unmapped
-reason, and what a PDP outage maps to). The customer-channel availability SLO
-(`pyrra-slo-mcp-customer.yaml`) counts `kind="error"` only.
+reason, and what a PDP outage maps to). Customer read SLOs use the customer dispatcher's own decisions.
+Each read tool has separate series for real and synthetic traffic as classified by the trusted
+request filter. Availability measures completed `ALLOW` and `UNAVAILABLE` decisions, including
+an unavailable grant lookup. A policy denial does not consume that budget. The 30-day objectives
+are 99.9% availability and 95% of observed reads within the 1.073741824-second histogram bucket.
+Discover them under `openbank-mcp-customer-availability` and `openbank-mcp-customer-latency` in
+Pyrra. With no observations for a tool and traffic class, there is no measured result yet.
+The front-channel customer login alone does not authenticate a synthetic marker. Verify the
+fixture’s trusted provenance and the `synthetic="true"` observations before reporting canary results.
 
 ### Certificate-bound customer balance delegation
 

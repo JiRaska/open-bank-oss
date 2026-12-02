@@ -15,7 +15,7 @@ import org.eclipse.microprofile.reactive.messaging.Message
 /**
  * Dedicated D5 provenance stream. This handler ACKs only after the append-only audit store
  * has committed the producer event id, and NACKs on failure so the connector's configured
- * failure strategy (dead-letter-queue) parks the record; [AuditRepository] de-duplicates a
+ * failure strategy (delayed-retry-topic, see [nackRouted]) retries or parks the record; [AuditRepository] de-duplicates a
  * post-commit redelivery by that same id.
  *
  * The failure is NACKED, not rethrown, deliberately. A method that takes `Message` and
@@ -39,9 +39,9 @@ class AgentAuditConsumer {
             // Shutdown/rebalance cancellation is not a poison record: never dead-letter it.
             throw cancelled
         } catch (failure: Exception) {
-            // NACK hands the record to the connector's dead-letter-queue strategy.
+            // Transient store failures go to the retry topics, poison straight to the DLQ.
             // Do not log the event body: audit payloads may contain personal or financial data.
-            Uni.createFrom().completionStage(message.nack(failure)).awaitSuspending()
+            nackRouted(message, failure, AGENT_AUDIT_DLQ_TOPIC)
             return
         }
         // Keep ACK outside the persistence catch. A lost ACK must not turn a committed row into
