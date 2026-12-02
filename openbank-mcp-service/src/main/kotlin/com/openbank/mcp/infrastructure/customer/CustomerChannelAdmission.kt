@@ -215,8 +215,6 @@ class CustomerChannelAdmission internal constructor(
 
     private fun throttled(reason: String) = Outcome.Refused(STATUS_TOO_MANY, null, reason, throttled = true)
 
-
-
     private fun outcomeOf(result: DpopResult, request: ProofRequest): Outcome = when (result) {
         DpopResult.VALID -> admitted(
             AdmittedCaller(request.subject, request.client, request.connectionId),
