@@ -105,8 +105,10 @@ instrument; `extent` = FULL or an amount with currency; `protectedAmount` where 
 defines one; effect flags such as `DEBTOR_DISPOSITION_SUSPENDED`; an optional
 `representationRef`; `revision`; reason codes (held only by the source service, never published); `tippingOffClass ∈ { NONE, RESTRICTED }`;
 `sourceRef` and validity. It is emitted as a **hold/release pair** with a monotonic
-revision per `(sourceRef, scope)` — the ADR-0247 wire shape, generalised. An old release
-can never lift a newer hold.
+revision per `(sourceRef, scope)` — the ADR-0247 wire shape, generalised — plus a
+**PENDING** state: a restriction decided but whose terms (amount, scope detail) are not yet
+projected. PENDING fails closed on that restriction's scope only. An old release can never
+lift a newer hold.
 
 **Who may act is not on the Restriction.** Who may act for the debtor (insolvency
 administrator, court representative, heir) is a Party representation (ADR-0232, ADR-0284;
@@ -155,22 +157,24 @@ has consumed the topic up to watermark W and W is within its declared freshness 
 Consumers embed the library reader; no value movement makes a synchronous call to the
 projection on its hot path.
 
-**Restriction versus permit.** Two different questions, two mechanisms:
+**Restriction versus permit.** Two mechanisms, one per question:
 
-- *Is a customer debit blocked?* — the **restriction**. For a LEGAL amount restriction
-  this is the Balance encumbrance, placed by an idempotent outbox command from
-  legal-process-service and read synchronously by Balance's own cover check; it does not
-  depend on the projection, so projection staleness does not open it. A LEGAL FULL
-  restriction is enforced by the projection (standing) and the Ledger fence below.
-- *May a legal payout leave?* — the **posting permit** of ADR-0395: a single-use,
-  revision-bound permission for the forced remittance, consumed in the journal's
-  transaction. It authorises the payout; it is not what blocks the customer.
+- *What does the customer see as available?* — the **Balance encumbrance**. For a LEGAL
+  amount restriction it is placed by an idempotent outbox command from
+  legal-process-service and netted from available by Balance's own cover check; it does
+  not depend on the projection.
+- *May any debit post on a legally covered pocket?* — the **Ledger permit** (ADR-0395's
+  original design). With the Ledger flag on, Ledger requires and consumes a single-use,
+  revision-bound posting permit for **every** debit on a pocket covered by an active LEGAL
+  restriction, amount or full, in the journal's transaction. Protected (unseizable) funds
+  stay payable because Balance issues permits for them (S2b); a forced remittance is
+  permitted the same way. No permit, no debit.
 
 **Readers and what each does with it** (each keeps its own truth):
 
 | Reader | Effect |
 | --- | --- |
-| Ledger | Restriction fence on the posting path: a debit against an effective FULL restriction is refused. For LEGAL it additionally requires and consumes an ADR-0395 posting permit for a forced remittance. **Staged activation:** the fence and permit check ship behind `openbank.ledger.restriction.legal-enforcement-enabled`, default `false`, and are switched on only once Balance-funded permit issuance exists — before then LEGAL is not enforced at Ledger, and Balance encumbrances are the only legal block. Where fence and projection disagree the stricter outcome wins. |
+| Ledger | Restriction fence on the posting path. Non-legal FULL and PENDING restrictions refuse a debit on their scope. With `openbank.ledger.restriction.legal-enforcement-enabled` on, every debit on a pocket covered by an active LEGAL restriction (amount or full) needs a Balance-issued permit, consumed in the journal's transaction. **Staged activation:** the flag defaults to `false` and is switched on only once Balance-funded permit issuance (S2b) exists — until then LEGAL restrictions block nothing at Ledger and Balance encumbrances are the only legal block. Pockets with no enrolled restriction post freely and take no extra lock. Where fence and projection disagree the stricter outcome wins. |
 | Balance | Splits available / blocked / protected; owns the amount arithmetic and allocation per ADR-0395 D2. Available already nets legal and other holds. |
 | Cards | Read Balance only (the ADR-0039 cover hold); no second, asynchronous restriction view in the authorisation. |
 | Payments | Admission's standing stage reads the projection (proposed amendment to ADR-0374, below). |
@@ -189,7 +193,8 @@ legal blocking is a Balance hold; the all-or-nothing freeze stops being the defa
 response to an order.
 
 **Fail-closed, scoped.** With a stale projection a reader blocks debits on scopes that
-carried a restriction at the last good watermark, and admits-and-escalates (alert,
+carried a restriction at the last good watermark, and admits-and-escalates (escalation
+delivered in a later slice; until then an alert on projection staleness only) (alert,
 legal-ops queue) everything else rather than stopping every customer — ADR-0395 D2
 forbids an automatic fleet-wide freeze on a connector outage. Debits within a protected
 amount stay payable. An empty list read from a stale projection is "unknown", never
@@ -261,6 +266,9 @@ open CRIMINAL_SEIZURE cases and any restriction with `tippingOffClass = RESTRICT
 - **One exception, for projection only.** Exactly one machine identity,
   `service-account-openbank-legal-process`, may call `ledger.restriction.apply` to push a
   restriction revision into the Ledger fence; the rego rule denies every other principal.
+  Admitting any further machine identity to the Ledger fence requires amending this ADR;
+  non-legal FULL blocks (fraud, AML, operator) reach the fence only once their owner is
+  admitted that way.
   This does not breach the rule above: the call **projects** a restriction already decided
   and four-eyes-approved in legal-process-service; it creates, widens or releases nothing
   that was not decided upstream, and the revision check refuses anything older.
@@ -394,9 +402,12 @@ than forbids.
 - `grep -n 'INSOLVENCY\|ENFORCEMENT' openbank-engagement-service/src/main/kotlin/com/openbank/engagement/domain/model/Eligibility.kt` finds both `AdverseState` values.
 - `grep -c 'ROLE_LEGAL_'` ≥ 5 in each of the three staff realm files, and 0 in `customers-realm-template.json`.
 - `grep -n "owner: 'legal'" openbank-admin-ui/src/lib/navigation/catalog.ts` finds the area.
-- Three named S2 tests with a stale projection: a debit on a previously restricted scope
-  is refused; a debit on a scope never restricted is admitted and an escalation is
-  recorded; a debit within the protected amount of a restricted account succeeds.
+- Three named S2 Ledger fence tests: (a) with the flag on, a debit on an enrolled
+  LEGAL-covered pocket without a permit is refused; (b) a debit on an unenrolled pocket
+  posts and takes no advisory lock; (c) with the flag off, LEGAL restrictions block
+  nothing while non-legal FULL and PENDING restrictions still refuse.
+- S2b acceptance: a debit within the protected amount of a LEGAL-covered pocket succeeds
+  on a Balance-issued permit.
 
 ## What this ADR does not decide
 
