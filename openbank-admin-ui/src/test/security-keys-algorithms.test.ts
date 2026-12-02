@@ -2,7 +2,8 @@
 // Copyright (c) OpenBank contributors. Licensed under the Apache License, Version 2.0.
 // See LICENSE in the repository root or https://www.apache.org/licenses/LICENSE-2.0 for details.
 
-import { readFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import {
@@ -106,6 +107,13 @@ describe('the committed derived inventory', () => {
   it('returns null — not an empty inventory — for a missing file', () => {
     expect(loadInventory('/nonexistent/signing-algorithm-inventory.json')).toBeNull()
   })
+
+  it('treats a baked file with zero entries as unavailable, not as "all EC"', () => {
+    const dir = mkdtempSync(path.join(tmpdir(), 'sig-inv-'))
+    const f = path.join(dir, 'inv.json')
+    writeFileSync(f, JSON.stringify({ generatedBy: 'g', adr: 'a', source: 'declared', exposureRule: 'r', entries: [] }))
+    expect(loadInventory(f)).toBeNull()
+  })
 })
 
 describe('compareJwks', () => {
@@ -144,6 +152,11 @@ describe('buildAlgorithmsReport', () => {
     const r = await buildAlgorithmsReport(null, vi.fn())
     expect(r.inventoryAvailable).toBe(false)
     expect(r.summary.externalEcPercent).toBeNull()
+  })
+
+  it('an inventory object with empty entries is also unavailable', async () => {
+    const r = await buildAlgorithmsReport({ generatedBy: 'g', adr: 'a', source: 'declared', exposureRule: 'r', entries: [] }, vi.fn())
+    expect(r.inventoryAvailable).toBe(false)
   })
 })
 

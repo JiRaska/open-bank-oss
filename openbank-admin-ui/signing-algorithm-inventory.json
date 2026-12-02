@@ -126,6 +126,32 @@
       "exception": null
     },
     {
+      "realm": "openbank-customers",
+      "signer": "client",
+      "exposure": "external",
+      "file": "openbank-infra/gitops/components/keycloak/customers-realm-template.json",
+      "id": "realm-attr:openbank-infra%2Fgitops%2Fcomponents%2Fkeycloak%2Fcustomers-realm-template.json:openbank-customers:webAuthnPolicyPasswordlessSignatureAlgorithms:ES256",
+      "kind": "realm-webauthn",
+      "subject": "webAuthnPolicyPasswordlessSignatureAlgorithms",
+      "algorithm": "ES256",
+      "implicit": false,
+      "family": "EC",
+      "exception": null
+    },
+    {
+      "realm": "openbank-customers",
+      "signer": "client",
+      "exposure": "external",
+      "file": "openbank-infra/gitops/components/keycloak/customers-realm-template.json",
+      "id": "realm-attr:openbank-infra%2Fgitops%2Fcomponents%2Fkeycloak%2Fcustomers-realm-template.json:openbank-customers:webAuthnPolicySignatureAlgorithms:ES256",
+      "kind": "realm-webauthn",
+      "subject": "webAuthnPolicySignatureAlgorithms",
+      "algorithm": "ES256",
+      "implicit": false,
+      "family": "EC",
+      "exception": null
+    },
+    {
       "id": "verifier:openbank-balance-service%2Fsrc%2Fmain%2Fresources%2Fapplication.yaml:quarkus.oidc:mcp-customer",
       "kind": "verifier-pin",
       "realm": null,
@@ -260,6 +286,23 @@
     },
     {
       "realm": "openbank",
+      "signer": "external",
+      "exposure": "internal",
+      "file": "openbank-infra/gitops/components/keycloak/realm-template.json",
+      "id": "idp:openbank-infra%2Fgitops%2Fcomponents%2Fkeycloak%2Frealm-template.json:openbank:kubernetes:jwtAuthorizationGrantAssertionSignatureAlg",
+      "kind": "idp-assertion-verification",
+      "subject": "identity provider kubernetes (jwtAuthorizationGrantAssertionSignatureAlg)",
+      "algorithm": "RS256",
+      "implicit": false,
+      "family": "RSA",
+      "exception": {
+        "reason": "Workload identity (ADR-0177): Kubernetes signs ServiceAccount tokens with RS256 and the realm only VERIFIES them as JWT authorization-grant assertions; the bank signs nothing with RSA here. Moves when the cluster issuer offers ES256.",
+        "owner": "platform-security",
+        "issue": "#17863"
+      }
+    },
+    {
+      "realm": "openbank",
       "signer": "bank",
       "exposure": "internal",
       "file": "openbank-infra/gitops/components/keycloak/realm-template.json",
@@ -310,6 +353,36 @@
       "family": "RSA",
       "exception": {
         "reason": "The staff realm must keep an RS256 signing key for the three RS256-pinned ID-token clients above. Removable only when all three accept ES256.",
+        "owner": "platform-security",
+        "issue": "#17863"
+      }
+    },
+    {
+      "realm": "openbank",
+      "signer": "client",
+      "exposure": "internal",
+      "file": "openbank-infra/gitops/components/keycloak/realm-template.json",
+      "id": "realm-attr:openbank-infra%2Fgitops%2Fcomponents%2Fkeycloak%2Frealm-template.json:openbank:webAuthnPolicyPasswordlessSignatureAlgorithms:ES256",
+      "kind": "realm-webauthn",
+      "subject": "webAuthnPolicyPasswordlessSignatureAlgorithms",
+      "algorithm": "ES256",
+      "implicit": false,
+      "family": "EC",
+      "exception": null
+    },
+    {
+      "realm": "openbank",
+      "signer": "client",
+      "exposure": "internal",
+      "file": "openbank-infra/gitops/components/keycloak/realm-template.json",
+      "id": "realm-attr:openbank-infra%2Fgitops%2Fcomponents%2Fkeycloak%2Frealm-template.json:openbank:webAuthnPolicyPasswordlessSignatureAlgorithms:RS256",
+      "kind": "realm-webauthn",
+      "subject": "webAuthnPolicyPasswordlessSignatureAlgorithms",
+      "algorithm": "RS256",
+      "implicit": false,
+      "family": "RSA",
+      "exception": {
+        "reason": "Staff passkeys: some platform authenticators (e.g. Windows Hello) only sign with RS256. The authenticator signs, the realm verifies; ES256 stays first in the list.",
         "owner": "platform-security",
         "issue": "#17863"
       }

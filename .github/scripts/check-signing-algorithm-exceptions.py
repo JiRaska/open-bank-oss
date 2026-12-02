@@ -159,6 +159,13 @@ def self_test() -> int:
         run(f"${{VAR}} unresolvable through {m_}", undeclare(V(f"openbank-{m_}/src/main/resources/application.yaml", "quarkus.oidc", "t")), "UNDECLARED UNRESOLVED")
     run("tenant defined by any key", undeclare(V("openbank-svcz/src/main/resources/application.properties", "quarkus.oidc", "impl")), "UNDECLARED UNPINNED")
     run("unplaceable signature key in service config", undeclare(rid("unplaced", "openbank-svcz/src/main/resources/application.properties#quarkus.oidc.legacy.token.signature-algorithm-override")), "UNDECLARED UNRESOLVED")
+    # Review round 4 (#17922).
+    run("identity-provider RS256 assertion alg", undeclare(rid("idp", gen.KC_STAFF, "staff", "k8s", "jwtAuthorizationGrantAssertionSignatureAlg")), "UNDECLARED RSA use: idp")
+    run("unknown identity-provider *Alg key", undeclare(rid("idp", gen.KC_STAFF, "staff", "k8s", "weirdAlg")), "UNDECLARED UNRESOLVED")
+    run("WebAuthn RS256", undeclare(rid("realm-attr", gen.KC_STAFF, "staff", "webAuthnPolicyPasswordlessSignatureAlgorithms", "RS256")), "UNDECLARED RSA use: realm-attr")
+    run("tenant named like a default key", undeclare(V("openbank-svcz/src/main/resources/application.properties", "quarkus.oidc", "provider")), "UNDECLARED UNPINNED")
+    for m_ in ("svcl", "svcr", "svcm"):
+        run(f"${{VAR}} unresolvable through {m_}", undeclare(V(f"openbank-{m_}/src/main/resources/application.yaml", "quarkus.oidc", "t")), "UNDECLARED UNRESOLVED")
     run("stale declaration", remove_tool_client, "STALE declaration: client:")
     run("declaration excusing an EC row", declare_ec_row, "excuses nothing")
     run("declaration missing owner", drop_owner, "missing owner")

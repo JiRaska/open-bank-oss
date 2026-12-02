@@ -91,6 +91,13 @@ CLIENT_SIGNED_ATTRS = {"token.endpoint.auth.signing.alg", "request.object.signat
 ENCRYPTION_ATTR_HINT = ("encrypted.response.alg", "encrypted.response.enc", "encryption.alg", "encryption.enc")
 
 
+# Identity-provider config keys carrying an algorithm: (kind, who signs).
+IDP_ALG_KEYS = {
+    "clientAssertionSigningAlg": ("idp-assertion-signing", "bank"),
+    "jwtAuthorizationGrantAssertionSignatureAlg": ("idp-assertion-verification", "external"),
+}
+
+
 def classify_client_attr(attr: str) -> tuple[str, str] | None:
     """(kind, signer) for any algorithm-bearing client attribute; None if it carries no algorithm.
     Client-signed only for the explicit CLIENT_SIGNED_ATTRS; any other signature attribute
@@ -185,6 +192,23 @@ def _realm_rows(path: pathlib.Path, rel: str) -> list[dict]:
             rows.append({**base, "id": rid("client", rel, realm, c.get("clientId"), attr), "kind": kind,
                          "subject": f"{c.get('clientId')} ({attr})", "algorithm": str(alg),
                          "implicit": False, "signer": signer})
+    # Identity providers: every `*Alg` config key. Who signs is explicit per key; an unknown key is
+    # `idp-unknown-alg` and needs a declaration (fail closed).
+    for idp in doc.get("identityProviders") or []:
+        for k, v in sorted((idp.get("config") or {}).items()):
+            if not re.search(r"alg$", k, re.IGNORECASE) or v in (None, ""):
+                continue
+            kind, signer = IDP_ALG_KEYS.get(k, ("idp-unknown-alg", "unknown"))
+            rows.append({**base, "id": rid("idp", rel, realm, idp.get("alias"), k), "kind": kind,
+                         "subject": f"identity provider {idp.get('alias')} ({k})", "algorithm": str(v),
+                         "implicit": False, "signer": signer})
+    # Realm-level signature algorithm lists (WebAuthn policies): what authenticators may sign with.
+    for k in sorted(doc):
+        if re.search(r"SignatureAlgorithms$", k):
+            vals = doc[k] if isinstance(doc[k], list) else [doc[k]]
+            for v in vals:
+                rows.append({**base, "id": rid("realm-attr", rel, realm, k, v), "kind": "realm-webauthn",
+                             "subject": f"{k}", "algorithm": str(v), "implicit": False, "signer": "client"})
     return rows
 
 
@@ -395,6 +419,18 @@ def _patch_can_change_env(pt: dict, directory: pathlib.Path) -> bool:
     return False
 
 
+def _patch_is_self_named(pt: dict, directory: pathlib.Path) -> bool:
+    """A target-less strategic-merge patch whose every document names its workload."""
+    f = directory / str(pt.get("path") or "")
+    if pt.get("patch") is not None or not pt.get("path") or not f.is_file():
+        return False
+    try:
+        docs = [d for d in _load_docs(f.read_text(encoding="utf-8")) if d is not None]
+    except yaml.YAMLError:
+        return False
+    return bool(docs) and all(isinstance(d, dict) and (d.get("metadata") or {}).get("name") for d in docs)
+
+
 def _gitops_rows(path: pathlib.Path, rel: str, cache: dict, wl_env: dict) -> list[dict]:
     text = path.read_text(encoding="utf-8", errors="replace")
     if RAW_OIDC_RE.search(text) and _has_yaml_alias(text):
@@ -506,16 +542,28 @@ def _gitops_rows(path: pathlib.Path, rel: str, cache: dict, wl_env: dict) -> lis
                     if c.get("envFrom"):
                         wl_env.setdefault(("opaque", meta["name"]), True)
                 else:
-                    entry = wl_env.setdefault(("base", rel, meta["name"]), {"env": {}, "envFrom": False})
+                    entry = wl_env.setdefault(("base", rel, meta["name"]), {"env": {}, "envFrom": False, "kind": doc["kind"]})
                     for e in env:
-                        entry["env"][e["name"]] = _resolve_env_value(e, path.parent, cache)
+                        # a SET: the same variable assigned twice (two containers, or a repeated entry)
+                        # with different values is ambiguous, never "the last one wins"
+                        entry["env"].setdefault(e["name"], set()).add(_resolve_env_value(e, path.parent, cache))
                     entry["envFrom"] = entry["envFrom"] or bool(c.get("envFrom"))
         # kustomize patch targets: resolve THROUGH them. A target patch that can change env, envFrom,
         # args or command (or that cannot be read) makes the target workload OPAQUE to resolution.
         for key in ("patches", "patchesJson6902"):
             for pt in doc.get(key) or []:
-                tname = ((pt or {}).get("target") or {}).get("name")
-                if tname and _patch_can_change_env(pt, path.parent):
+                target = (pt or {}).get("target") or {}
+                tname = target.get("name")
+                if not _patch_can_change_env(pt, path.parent):
+                    continue
+                if not target and _patch_is_self_named(pt, path.parent):
+                    continue  # a strategic patch naming its own workload: its env is collected by name
+                broad = (not tname or target.get("labelSelector") or target.get("annotationSelector")
+                         or re.search(r"[\^$*+?()\[\]{}|\\]", str(tname)))
+                if broad:
+                    # selector / regex / unnamed target: every workload of that kind (or all) is opaque
+                    wl_env.setdefault(("opaque-kind", target.get("kind") or "*"), True)
+                else:
                     wl_env.setdefault(("opaque", tname), True)
     unplaced = _raw_pin_count(text) - placed
     if unplaced > 0:
@@ -577,13 +625,15 @@ def _service_config_rows(path: pathlib.Path, rel: str, wl_env: dict) -> list[dic
     # ANY quarkus.oidc.<seg>.* key whose first segment is not a default-tenant config key defines
     # tenant <seg> (not just auth-server-url / tenant-enabled).
     tenants = {(prof, key.split(".")[0]) for (prof, key) in props
-               if key.count(".") >= 1 and key.split(".")[0].lower() not in DEFAULT_TENANT_KEYS}
+               if key.count(".") >= 1 and (key.split(".")[0].lower() not in DEFAULT_TENANT_KEYS
+                                           or key.split(".", 1)[1] in ("auth-server-url", "tenant-enabled", "tenant-id"))}
     module = path.parts[len(path.parts) - 5] if len(path.parts) >= 5 else ""
     short = module.removeprefix("openbank-")
     bases = [v for k, v in wl_env.items() if k[0] == "base" and k[2] == short]
     ambiguous = len({k[1] for k in wl_env if k[0] == "base" and k[2] == short}) > 1
     base = bases[0] if len(bases) == 1 and not ambiguous else None
-    opaque = bool(wl_env.get(("opaque", short)))
+    opaque = bool(wl_env.get(("opaque", short)) or wl_env.get(("opaque-kind", "*"))
+                  or (base is not None and wl_env.get(("opaque-kind", base.get("kind")))))
     patched = wl_env.get(("patch", short)) or {}
     rows = []
 
@@ -603,7 +653,7 @@ def _service_config_rows(path: pathlib.Path, rel: str, wl_env: dict) -> list[dic
             return UNRESOLVABLE, f"{var}: a JSON6902/envFrom patch targets {short}"
         values = set()
         if var in base["env"]:
-            values.add(base["env"][var])
+            values |= base["env"][var]
         elif base["envFrom"]:
             return UNRESOLVABLE, f"{var}: not set literally and {short} has envFrom"
         values |= patched.get(var, set())
@@ -660,7 +710,7 @@ def derive(root: pathlib.Path) -> list[dict]:
             rows += _service_config_rows(p, p.relative_to(root).as_posix(), wl_env)
     for r in rows:
         alg = r["algorithm"]
-        if r["kind"] in ("unparseable", "client-unknown-alg") or alg == "unresolved":
+        if r["kind"] in ("unparseable", "client-unknown-alg", "idp-unknown-alg") or alg == "unresolved":
             r["family"] = "other"
         else:
             r["family"] = family(alg)
@@ -702,14 +752,18 @@ def _w(path: pathlib.Path, text: str) -> None:
     path.write_text(text)
 
 
-def _deploy(name: str, env: str, extra: str = "") -> str:
-    return (f"---\napiVersion: apps/v1\nkind: Deployment\nmetadata: {{name: {name}}}\nspec:\n  template:\n"
+def _deploy(name: str, env: str, extra: str = "", kind: str = "Deployment") -> str:
+    return (f"---\napiVersion: apps/v1\nkind: {kind}\nmetadata: {{name: {name}}}\nspec:\n  template:\n"
             f"    spec:\n      containers:\n        - name: app\n{extra}          env:\n{env}")
 
 
 def _fixture(tmp: pathlib.Path) -> None:
     _w(tmp / KC_REL / "realm-template.json", json.dumps({
         "realm": "staff",  # no defaultSignatureAlgorithm, no key providers => implicit RS256 twice
+        "identityProviders": [{"alias": "k8s", "config": {
+            "jwtAuthorizationGrantAssertionSignatureAlg": "RS256", "clientAssertionSigningAlg": "ES256",
+            "weirdAlg": "X", "syncMode": "LEGACY"}}],
+        "webAuthnPolicyPasswordlessSignatureAlgorithms": ["ES256", "RS256"],
         "clients": [{"clientId": "tool", "attributes": {"id.token.signed.response.alg": "RS256"}},
                     {"clientId": "plain", "attributes": {"pkce.code.challenge.method": "S256"}}],
     }))
@@ -847,7 +901,24 @@ quarkus:
        "- op: add\n  path: /spec/template/spec/containers/0/env/-\n  value: {name: FOO, value: bar}\n")
     # 2. tenant defined by a key other than auth-server-url/tenant-enabled; an unplaceable pin key
     _w(tmp / "openbank-svcz/src/main/resources/application.properties",
-       "quarkus.oidc.impl.client-id=x\nquarkus.oidc.legacy.token.signature-algorithm-override=RS256\n")
+       "quarkus.oidc.impl.client-id=x\nquarkus.oidc.legacy.token.signature-algorithm-override=RS256\n"
+       # round 4: a tenant whose NAME collides with a default-tenant key, defined by auth-server-url
+       "quarkus.oidc.provider.auth-server-url=http://kc/realms/openbank\n")
+    # round 4: selector / regex-name patch targets make every workload of that kind opaque; the same
+    # variable assigned twice with different values in one workload is ambiguous
+    for m in ("svcl", "svcr", "svcm"):
+        _w(tmp / f"openbank-{m}/src/main/resources/application.yaml", pinned_tenant)
+    _w(tmp / GITOPS_REL / "components/r4/r4.yaml",
+       _deploy("svcl", E + pin_env, kind="StatefulSet") + _deploy("svcr", E + pin_env, kind="DaemonSet")
+       + _deploy("svcm", E + pin_env)
+       + "        - name: side\n          env:\n            - {name: QUARKUS_OIDC_AUTH_SERVER_URL, value: http://kc/realms/openbank}\n"
+       "            - {name: QUARKUS_OIDC_TOKEN_SIGNATURE_ALGORITHM, value: RS256}\n")
+    _w(tmp / GITOPS_REL / "overlays/o2/kustomization.yaml",
+       "kind: Kustomization\npatches:\n"
+       "  - path: env.json6902.yaml\n    target: {kind: StatefulSet, labelSelector: app=svcl}\n"
+       "  - path: env.json6902.yaml\n    target: {kind: DaemonSet, name: 'svcr-.*'}\n")
+    _w(tmp / GITOPS_REL / "overlays/o2/env.json6902.yaml",
+       "- op: add\n  path: /spec/template/spec/containers/0/env/-\n  value: {name: FOO, value: bar}\n")
     gov = tmp / "openbank-libs/governance"
     _w(gov / "rules.yaml", "signing_algorithm_exceptions:\n  allowed:\n"
        f"    - {{id: '{rid('client', KC_REL + '/realm-template.json', 'staff', 'tool', 'id.token.signed.response.alg')}', reason: r, owner: o, issue: '#1'}}\n")
@@ -913,6 +984,20 @@ FIXTURE_EXPECT = {
     _v("openbank-svcz/src/main/resources/application.properties", "quarkus.oidc", "impl"): (None, "unpinned", "internal"),
     _v("openbank-svcz/src/main/resources/application.properties", "quarkus.oidc", "legacy"): (None, "unpinned", "internal"),
     rid("unplaced", "openbank-svcz/src/main/resources/application.properties#quarkus.oidc.legacy.token.signature-algorithm-override"): (None, "other", "internal"),
+    # review round 4
+    rid("idp", KC_STAFF, "staff", "k8s", "jwtAuthorizationGrantAssertionSignatureAlg"): ("RS256", "RSA", "internal"),
+    rid("idp", KC_STAFF, "staff", "k8s", "clientAssertionSigningAlg"): ("ES256", "EC", "internal"),
+    rid("idp", KC_STAFF, "staff", "k8s", "weirdAlg"): ("X", "other", "internal"),
+    rid("realm-attr", KC_STAFF, "staff", "webAuthnPolicyPasswordlessSignatureAlgorithms", "ES256"): ("ES256", "EC", "internal"),
+    rid("realm-attr", KC_STAFF, "staff", "webAuthnPolicyPasswordlessSignatureAlgorithms", "RS256"): ("RS256", "RSA", "internal"),
+    _v("openbank-svcz/src/main/resources/application.properties", "quarkus.oidc", "provider"): (None, "unpinned", "internal"),
+    _v(f"{GITOPS_REL}/components/r4/r4.yaml", "StatefulSet/svcl / app"): ("ES256", "EC", "internal"),
+    _v(f"{GITOPS_REL}/components/r4/r4.yaml", "DaemonSet/svcr / app"): ("ES256", "EC", "internal"),
+    _v(f"{GITOPS_REL}/components/r4/r4.yaml", A.format("svcm")): ("ES256", "EC", "internal"),
+    _v(f"{GITOPS_REL}/components/r4/r4.yaml", "Deployment/svcm / side"): ("RS256", "RSA", "internal"),
+    _v("openbank-svcl/src/main/resources/application.yaml", "quarkus.oidc", "t"): ("unresolved", "other", "internal"),
+    _v("openbank-svcr/src/main/resources/application.yaml", "quarkus.oidc", "t"): ("unresolved", "other", "internal"),
+    _v("openbank-svcm/src/main/resources/application.yaml", "quarkus.oidc", "t"): ("unresolved", "other", "internal"),
 }
 
 
@@ -951,8 +1036,9 @@ def self_test() -> int:
         (tmp / KC_REL / "copy-realm-template.json").write_text((tmp / KC_STAFF).read_text())
         try:
             ids = [r["id"] for r in derive(tmp) if r["realm"] == "staff"]
-            if len(ids) != len(set(ids)) or len(ids) != 6:
-                failures.append(f"same-name realms in two files must yield 6 distinct ids, got {ids}")
+            want = 2 * sum(1 for r in rows.values() if r["realm"] == "staff")
+            if len(ids) != len(set(ids)) or len(ids) != want:
+                failures.append(f"same-name realms in two files must yield {want} distinct ids, got {ids}")
         except ValueError as exc:
             failures.append(f"same-name realms in two files collided: {exc}")
     for f in failures:

@@ -25,11 +25,12 @@ export interface InventoryEntry {
   id: string
   kind: 'realm-default' | 'realm-signing-key' | 'realm-verification-key' | 'client-token-signing'
     | 'client-assertion' | 'client-unknown-alg' | 'verifier-pin' | 'unparseable'
+    | 'idp-assertion-signing' | 'idp-assertion-verification' | 'idp-unknown-alg' | 'realm-webauthn'
   realm: string | null
   subject: string
   algorithm: string | null
   implicit: boolean
-  signer: 'bank' | 'client' | 'unknown'
+  signer: 'bank' | 'client' | 'external' | 'unknown'
   exposure: Exposure
   file: string
   family: Family
@@ -88,7 +89,8 @@ function inventoryFile(): string {
 export function loadInventory(file = inventoryFile()): Inventory | null {
   try {
     const parsed = JSON.parse(readFileSync(file, 'utf-8')) as Inventory
-    return Array.isArray(parsed?.entries) ? parsed : null
+    // An EMPTY inventory is not "nothing uses RSA" — it is a broken bake. Treat it as unavailable.
+    return Array.isArray(parsed?.entries) && parsed.entries.length > 0 ? parsed : null
   } catch {
     return null
   }
@@ -164,5 +166,5 @@ export async function buildAlgorithmsReport(
   const realms = [...new Set(entries.map((e) => e.realm).filter((r): r is string => !!r))].sort()
   const measured = await Promise.all(realms.map((r) => measure(r)))
   const jwks = measured.map((m) => compareJwks(m, entries))
-  return { measuredAt: now.toISOString(), summary: summarize(entries), entries, jwks, inventoryAvailable: inventory !== null }
+  return { measuredAt: now.toISOString(), summary: summarize(entries), entries, jwks, inventoryAvailable: entries.length > 0 }
 }

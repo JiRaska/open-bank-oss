@@ -5664,3 +5664,11 @@ signing_algorithm_exceptions:
       reason: "Sandbox overlay only: points customer-edge at the private sandbox issuer, which the ES256 realm cutover does not touch, so the base ES256 pin is deliberately unset (empty value)."
       owner: platform-security
       issue: "#17700"
+    - id: "idp:openbank-infra%2Fgitops%2Fcomponents%2Fkeycloak%2Frealm-template.json:openbank:kubernetes:jwtAuthorizationGrantAssertionSignatureAlg"
+      reason: "Workload identity (ADR-0177): Kubernetes signs ServiceAccount tokens with RS256 and the realm only VERIFIES them as JWT authorization-grant assertions; the bank signs nothing with RSA here. Moves when the cluster issuer offers ES256."
+      owner: platform-security
+      issue: "#17863"
+    - id: "realm-attr:openbank-infra%2Fgitops%2Fcomponents%2Fkeycloak%2Frealm-template.json:openbank:webAuthnPolicyPasswordlessSignatureAlgorithms:RS256"
+      reason: "Staff passkeys: some platform authenticators (e.g. Windows Hello) only sign with RS256. The authenticator signs, the realm verifies; ES256 stays first in the list."
+      owner: platform-security
+      issue: "#17863"

@@ -554,7 +554,16 @@ client's own `token.endpoint.auth.signing.alg` is its key, not ours, and does no
 `bankSigningKeys` in `platform/mcp-hosted-oauth-site` holds no RSA key. It then DISABLES the
 `rsa-generated` provider (`enabled=false`, `active=false`) instead of deleting it — re-enable the
 component to roll back — and is a no-op on a rerun. `verify` is per realm: `openbank` must still
-publish RS256, `openbank-customers` must publish none. The OpenBao realm-import blob still carries
+publish RS256, `openbank-customers` must publish none. Every precondition is three-state — a secret,
+JWKS or client list it cannot READ refuses, it never reads as "nothing pinned". It disables every RSA
+signing provider it finds (`rsa-generated`, imported `rsa`/`java-keystore` RS*/PS* keys, and
+`fallback-RS*`), names each, and only then checks the JWKS publishes ES256 and no RS*/PS* key.
+
+**`fallback-*` key providers:** when something asks Keycloak to sign with an algorithm the realm has
+no active key for (for example a client pinned to RS256 after the RSA key is disabled), Keycloak
+silently creates a `fallback-<ALG>` key provider and signs anyway. `verify` names every fallback
+provider; an enabled one in `openbank-customers` fails it. Find what requested the algorithm before
+disabling it again. The OpenBao realm-import blob still carries
 `rsa-generated` until it is reconciled (runbook 0009); until then a disaster-recovery cold start
 recreates the key, and `verify` reports it.
 
