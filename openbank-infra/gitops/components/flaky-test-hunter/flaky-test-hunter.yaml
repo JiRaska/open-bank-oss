@@ -71,6 +71,7 @@ spec:
           volumeMounts:
             - name: test-sources
               mountPath: /source
+      terminationGracePeriodSeconds: 45
       containers:
         - name: flaky-test-hunter
           # Pending first CI build (ADR-0168 initial PR) — build-push-service.sh publishes the

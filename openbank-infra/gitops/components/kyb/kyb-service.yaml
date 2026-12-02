@@ -56,6 +56,7 @@ spec:
         fsGroup: 101
         seccompProfile:
           type: RuntimeDefault
+      terminationGracePeriodSeconds: 45
       containers:
         - name: kyb-service
           # First build lands via auto-deploy on the merge that adds openbank-kyb-service to

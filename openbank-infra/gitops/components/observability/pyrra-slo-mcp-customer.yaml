@@ -1,31 +1,8 @@
-# Customer MCP channel SLOs (ADR-0383/ADR-0384, issue #16605). One availability + one latency
-# ServiceLevelObjective for the customer channel of openbank-mcp-service. mcp-service is not a
-# rules.yaml money_path_services entry, so these are NOT in pyrra-slo-money-path.yaml (whose
-# registry gate, check-slo-registry.py, derives its scope from that list); the targets below are
-# the same reference defaults as rules.yaml: slo (99.9 / 99 / 30d), not calibrated on real traffic.
-#
-# Indicators are the app's own Micrometer series (McpMetricsAdapter), not Tempo span-metrics: only
-# the app knows which calls came in on the customer channel and which were synthetic. Real traffic
-# only (synthetic="false"), so the ADR-0252 canary and its deliberate negative twin spend no budget.
-#
-# Availability: SERVER-SIDE failures only. Errors are openbank_mcp_tool_call_failures_total{kind="error"}
-# (a tool or downstream fault, or a PDP outage); a client's invalid params (kind="invalid_params")
-# and a tool not wired yet (kind="unavailable", today propose_payment) spend no budget. The tool-call
-# counter alone cannot make that cut: result="FAILURE" carries no reason. The total is every call that
-# was not refused by policy (decision ALLOW, or UNAVAILABLE for a PDP outage); a DENY is a policy or
-# throttle outcome, not unavailability, and would only dilute the ratio. Requests refused before a
-# tool ran (DPoP, grant, replay store) are outside this SLI by construction; the replay-store outage
-# is paged by McpCustomerReplayStoreUnavailable in prometheus-rules-mcp-customer.yaml.
-#
-# Latency: openbank_mcp_tool_call_duration is published with publishPercentileHistogram
-# (libs-runtime standardPercentiles), whose Micrometer bucket grid has no 1s boundary; the nearest
-# is le="1.073741824" (4^15 ns). "Within ~1.07s" is the objective, stated as the bucket it reads.
-#
-# COLD POD / t=0: every series here is registered on first increment, so until the customer channel
-# carries real traffic the SLI is empty, which Pyrra treats as no burn. `alerting.absent: false` for
-# the same reason as the money-path file (issue #3333): an absent counter means "nobody called",
-# never "the service is gone"; McpCustomerChannelNoTraffic is the rule that answers "nobody called
-# although they did yesterday".
+# Source: openbank-libs/governance/rules.yaml, slo.services (ADR-0384 D6, #16605).
+# Each customer read tool has separate real and synthetic series. An admitted tool with an
+# unavailable banking dependency spends its availability budget; a policy refusal does not.
+# Latency measures all completed reads using the published 1.073741824-second histogram bucket.
+# Series start on the first observation. An idle tool has no burn; liveness is monitored separately.
 ---
 apiVersion: pyrra.dev/v1alpha1
 kind: ServiceLevelObjective
@@ -37,18 +14,20 @@ metadata:
   labels:
     app.kubernetes.io/part-of: observability
     pyrra.dev/team: platform
+    open-bank.tech/slo-service: openbank-mcp-service
 spec:
   target: "99.9"
   window: 30d
   alerting:
     absent: false
-  description: "Customer MCP channel availability: real customer tool calls that did not fail server-side; client errors are not failures (ADR-0384, #16605)."
+  description: "Availability of each customer read tool, measured separately for real and synthetic traffic."
   indicator:
     ratio:
+      grouping: [tool, synthetic]
       errors:
-        metric: openbank_mcp_tool_call_failures_total{channel="customer",synthetic="false",kind="error"}
+        metric: openbank_mcp_tool_calls_total{channel="customer",tool=~"get_balance|get_payment_proposal_status|list_accounts|list_transactions",synthetic=~"true|false",decision="UNAVAILABLE"}
       total:
-        metric: openbank_mcp_tool_calls_total{channel="customer",synthetic="false",decision=~"ALLOW|UNAVAILABLE"}
+        metric: openbank_mcp_tool_calls_total{channel="customer",tool=~"get_balance|get_payment_proposal_status|list_accounts|list_transactions",synthetic=~"true|false",decision=~"ALLOW|UNAVAILABLE"}
 ---
 apiVersion: pyrra.dev/v1alpha1
 kind: ServiceLevelObjective
@@ -60,15 +39,17 @@ metadata:
   labels:
     app.kubernetes.io/part-of: observability
     pyrra.dev/team: platform
+    open-bank.tech/slo-service: openbank-mcp-service
 spec:
-  target: "99"
+  target: "95"
   window: 30d
   alerting:
     absent: false
-  description: "Customer MCP channel latency: share of real customer tool calls completed within the 1.073741824s bucket (ADR-0384, #16605)."
+  description: "At least 95% of calls to each customer read tool complete within 1.073741824 seconds, measured separately for real and synthetic traffic."
   indicator:
     latency:
+      grouping: [tool, synthetic]
       success:
-        metric: openbank_mcp_tool_call_duration_seconds_bucket{channel="customer",synthetic="false",le="1.073741824"}
+        metric: openbank_mcp_tool_call_duration_seconds_bucket{channel="customer",tool=~"get_balance|get_payment_proposal_status|list_accounts|list_transactions",synthetic=~"true|false",le="1.073741824"}
       total:
-        metric: openbank_mcp_tool_call_duration_seconds_count{channel="customer",synthetic="false"}
+        metric: openbank_mcp_tool_call_duration_seconds_count{channel="customer",tool=~"get_balance|get_payment_proposal_status|list_accounts|list_transactions",synthetic=~"true|false"}

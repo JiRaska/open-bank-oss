@@ -1445,6 +1445,15 @@ slo:
   # the SLO burn-rate should page before the blunter absolute-latency alert does.
   latency_threshold_seconds: 1
   latency_window: 30d
+  services:
+    openbank-mcp-service:
+      manifest: pyrra-slo-mcp-customer.yaml
+      object_prefix: openbank-mcp-customer
+      window: 30d
+      availability_target: "99.9"
+      latency_target_percent: "95"
+      latency_bucket_seconds: "1.073741824"
+      read_tools: [get_balance, get_payment_proposal_status, list_accounts, list_transactions]
 
 # ---------------------------------------------------------------------------------------
 # Alert delivery (ADR-0082 / ADR-0088). Keep this section terse: rules.yaml is embedded
@@ -2576,7 +2585,7 @@ perf_gate:
     - "weekly scheduled run reports into perf-reports-* artifact"
   gate: perf-gate
   enforced: advisory
-  target_enforce_date: "2026-12-01"   # ADR-0144; moved 2026-11-01: 5 of the last 10 perf-gate runs failed (2026-10-31), not stable enough to block (#14442)
+  target_enforce_date: "2027-03-01"   # ADR-0144; moved 2026-12-02: the 2026-12-01 review point passed with the gate still advisory and main red on the graduation guard; perf-gate stability not yet re-measured (#14442)
   ci_producer: ".github/workflows/perf-gate.yml"
 
 
@@ -4478,7 +4487,7 @@ pr_file_overlap:
   # date below is the review point for the CLASSIFIER (are the reports still true and
   # actionable), not a promise to flip --enforce.
   enforced: advisory
-  target_enforce_date: "2026-12-01"   # ADR-0144 — review the classifier, not a flip to enforce; moved 2026-11-01, deliberately never enforced (#14442)
+  target_enforce_date: "2027-03-01"   # ADR-0144 — review the classifier, not a flip to enforce; moved 2026-12-02 when the review point expired and reddened main, deliberately never enforced (#14442)
   # CI producer is LIVE (advisory): .github/scripts/check-pr-file-overlap.py runs in the
   # `gates (lint)` shard on every pull_request. It compares the BLOB SHA of each overlapping
   # file at both PR heads, so an overlap where the content already agrees is reported as

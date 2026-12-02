@@ -62,6 +62,7 @@ spec:
         fsGroup: 100
         seccompProfile:
           type: RuntimeDefault
+      terminationGracePeriodSeconds: 45
       containers:
         - name: document-service
           image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-document-service:sandbox-4bc0e4cc@sha256:d55e86c9b78e62f7e58f6c0fb078f1b6bd1b826d47a03d9ec08b3e541b4c6542
