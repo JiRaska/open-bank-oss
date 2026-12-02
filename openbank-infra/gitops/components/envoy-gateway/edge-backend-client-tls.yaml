@@ -9,6 +9,10 @@
 # TLS backend discloses no key, whereas a per-backend `Backend` would mean enabling Envoy Gateway's
 # Backend API, which widens the edge to non-Service targets. The SAN is a name no Service resolves to,
 # so it can never be confused with a server identity.
+#
+# Issued by the DEDICATED namespaced CA in edge-gateway-client-ca.yaml, never the shared openbank-ca
+# ClusterIssuer: mcp-service trusts only that CA on :8443, so nothing outside this namespace can mint
+# a certificate the listener accepts.
 apiVersion: cert-manager.io/v1
 kind: Certificate
 metadata:
@@ -29,6 +33,6 @@ spec:
   dnsNames:
     - edge-gateway.envoy-gateway-system.client.open-bank.tech
   issuerRef:
-    name: openbank-ca
-    kind: ClusterIssuer
+    name: edge-gateway-client-ca
+    kind: Issuer
     group: cert-manager.io

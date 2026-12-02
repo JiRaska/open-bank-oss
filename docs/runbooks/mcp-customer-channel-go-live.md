@@ -46,7 +46,7 @@ the sandbox. Check each against the code, not against this list.
       Certificate `mcp-service-internal-tls`), `MCP_EDGE_GATEWAY_IDENTITY` pinned to the SAN of
       `envoy-gateway/edge-backend-client-tls.yaml`, and `EnvoyProxy/edge spec.backendTLS.clientCertificateRef`
       in `envoy-gateway/gateway.yaml`. Both Certificates `Ready=True` in the cluster.
-- [ ] Issuance of the pinned SAN constrained (see "Open decision" below).
+- [x] Issuance of the pinned SAN constrained: a dedicated namespaced CA, trusted alone on `:8443` (see "Gateway identity CA" below).
 
 ### Observability (#16605, ADR-0384) — no route opens until abuse can be seen
 
@@ -69,16 +69,43 @@ the sandbox. Check each against the code, not against this list.
       spread. Check the deployed workload against the `public-workload-ha` findings in
       `.github/public-workload-ha-baseline.txt` and remove each exception when it is resolved.
 
-## Open decision — who can mint the pinned client SAN
+## Gateway identity CA — who can mint the pinned client SAN (decided 2026-12-02)
 
 The edge hop is trusted by IDENTITY, not by IP (owner decision 2026-11-21, #16847, #17004): no
 `quarkus.http.proxy.*` forwarding and no trusted-proxy list exist, and the edge client-address
 header is honoured only from a client certificate whose DNS SAN equals `MCP_EDGE_GATEWAY_IDENTITY`.
-`openbank-ca` is a ClusterIssuer and the repo carries no cert-manager approver policy, so any
-namespace that can create a `Certificate` can obtain that SAN. The header only feeds the
-subject-less audit / throttle window key, never authentication, but constrain issuance (an
-approver policy, or a dedicated issuer for the edge client certificate) and record it in the
-threat model (row C-S4) before step 3.
+
+Owner decision 2026-12-02: a **dedicated namespaced CA** issues that one certificate, and
+mcp-service trusts **only** that CA for client certificates on `:8443`.
+
+- `envoy-gateway/edge-gateway-client-ca.yaml`: namespaced selfSigned `Issuer` → CA `Certificate`
+  `edge-gateway-client-ca` (key generated in-cluster, `rotationPolicy: Never`) → namespaced CA
+  `Issuer` `edge-gateway-client-ca`. Only Certificates in `envoy-gateway-system` can use it.
+  `edge-backend-client-tls` is issued from it, no longer from the `openbank-ca` ClusterIssuer.
+- Trust reaches mcp-service as the public `ca.crt` only: ClusterSecretStore
+  `edge-gateway-client-trust` (kubernetes provider, usable only from `platform`, reader Role `get`
+  on the one leaf Secret) → ExternalSecret `mcp-edge-gateway-client-trust` →
+  `QUARKUS_HTTP_SSL_CERTIFICATE_TRUST_STORE_FILES=/mnt/edge-gateway-client-trust/ca.crt`.
+  The volume is required, so a pod with no anchor does not start.
+- An `openbank-ca` certificate carrying the pinned SAN, minted in any other namespace, now fails the
+  TLS handshake on `:8443`. The SAN pin stays as a second check.
+
+**Cut-over (one sync window).** The leaf is re-issued from the new CA when the issuerRef changes,
+and mcp-service rolls onto the new trust anchor. Between the two, the edge hop to `:8443` fails
+closed (TLS error, 503 at the edge). Check afterwards:
+`kubectl -n envoy-gateway-system get certificate edge-gateway-client-ca edge-backend-client-tls`
+(both `Ready=True`), `kubectl -n platform get externalsecret mcp-edge-gateway-client-trust`
+(`SecretSynced`), then one customer `/customer/mcp` request through the edge.
+
+**Rotation.**
+- Leaf: automatic (90 d, renewed 15 d before expiry). The CA is unchanged, so nothing else moves.
+- CA renewal (yearly, 30 d before expiry): re-signs the SAME key, so the anchor stays valid. The
+  ExternalSecret refreshes hourly and Quarkus re-reads the file every hour.
+- CA key rotation (compromise or policy): a deliberate two-step. (1) Add a second CA and switch the
+  ExternalSecret to a template that concatenates both certificates into `ca.crt`, so both are
+  trusted. (2) Re-issue the leaf from the new CA, verify the hop, then remove the old CA from the
+  bundle and delete it. Never delete `edge-gateway-client-ca` in place
+  (`Prune=confirm,Delete=confirm`): a new key with an old anchor in mcp-service breaks the hop.
 
 ### CA bundle for the BackendTLSPolicy
 

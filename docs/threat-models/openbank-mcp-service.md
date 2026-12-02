@@ -408,7 +408,7 @@ step 1 starts. "Open PR" means not on `main`; the PR number is the only claim ma
 | C-S1 | Spoofing | A stolen access token is replayed from another device | DPoP: `CustomerChannelAdmission` requires `cnf.jkt` and the `DPoP` scheme, and `DpopProofVerifier` checks signature, `htm`, `htu` against the allowlist's published resource, `iat`, `ath`, proof key = `cnf.jkt` | LIVE (channel off by default) |
 | C-S2 | Spoofing | A captured proof is replayed within its `iat` window | `jti` replay claim; today `InMemoryDpopReplayStore`, bounded and per pod, accepted only while `mcp-service` is single-replica (ADR-0383 P4) | PARTIAL — shared fail-closed store is open PR #16791; **blocks go-live** together with the HA row C-D3 |
 | C-S3 | Spoofing | An unlisted or disabled MCP client obtains a customer token | `azp` must be declared AND enabled in `McpClientAllowlist`; tier is read from the allowlist, never the token; `CustomerChannel` refuses to boot on a missing or malformed list | LIVE; realm-side admission tiers are open PRs #16664, #16672 |
-| C-S4 | Spoofing | A client forges `X-Forwarded-Host`/`-Proto` to satisfy `htu`, or a client address to choose its audit key | Service: no `quarkus.http.proxy.*` forwarding at all (`ProxyForwardingGuard` refuses it); `htu` is checked by quarkus-oidc against the request's absolute URI on the `:8443` listener with the external Host passed through. The edge client-address header is honoured only from a verified client certificate whose DNS SAN equals `MCP_EDGE_GATEWAY_IDENTITY`. Edge: the route removes `X-Forwarded-For`, `Forwarded`, `X-Forwarded-Proto/-Host/-Port/-Prefix/-Server`, `X-Real-IP`; `ClientTrafficPolicy` `mcp-edge` trusts zero XFF hops; `BackendTLSPolicy` `mcp-customer-backend` validates the server certificate | Edge: in this route (off). Service mTLS identity pin: open PR #17004. Who may mint the pinned SAN (`openbank-ca` has no approver policy): **OPEN, blocks go-live** |
+| C-S4 | Spoofing | A client forges `X-Forwarded-Host`/`-Proto` to satisfy `htu`, or a client address to choose its audit key | Service: no `quarkus.http.proxy.*` forwarding at all (`ProxyForwardingGuard` refuses it); `htu` is checked by quarkus-oidc against the request's absolute URI on the `:8443` listener with the external Host passed through. The edge client-address header is honoured only from a verified client certificate whose DNS SAN equals `MCP_EDGE_GATEWAY_IDENTITY`. Edge: the route removes `X-Forwarded-For`, `Forwarded`, `X-Forwarded-Proto/-Host/-Port/-Prefix/-Server`, `X-Real-IP`; `ClientTrafficPolicy` `mcp-edge` trusts zero XFF hops; `BackendTLSPolicy` `mcp-customer-backend` validates the server certificate | Edge: in this route (off). Who may mint the pinned SAN: a dedicated namespaced CA in `envoy-gateway-system` issues only the gateway client certificate, and `:8443` trusts only that CA, so a SAN from `openbank-ca` or any other namespace fails the handshake. **CLOSED** 2026-12-02 |
 | C-T1 | Tampering | An MCP client turns a proposal into an executed payment | Propose-only: `ProposedOnly` whitelists `PROPOSED` on every `status`; `UnwiredProposalPort` refuses while no store exists; gate `mcp-customer-channel-propose-only` (enforced) forbids any non-GET REST client in `openbank-mcp-service/src/main` unless allow-listed | LIVE |
 | C-T2 | Tampering | The proposal is approved with a token the MCP client holds | PDP veto: `rest.rego` `customer_app_session` — every `customer.mcp-proposals.*` action is prohibited unless `token_azp` is the bank app and the token is not exchanged (#16915) | LIVE |
 | C-T3 | Tampering | The customer approves something other than what was proposed | Full SCA with dynamic linking over the proposal hash in the app, no exemptions, expiry, no bulk approval | Open PRs #16853 (store), #16845 (app approval), #16864 (MCP write path); **blocks go-live** |
@@ -535,12 +535,12 @@ container hardening.
    answering `PROPOSED` to a caller that will relay it to a person as a submitted proposal.
 5. **The MCP protocol version is pinned** (`2025-06-18`) and the server advertises no capabilities
    beyond tools — no resources, prompts, or sampling, which keeps the surface small. Worth keeping.
-6. **The pinned gateway SAN can be minted by any namespace — accepted until go-live (#16847).**
-   `openbank-ca` is a ClusterIssuer and the repo carries no cert-manager approver policy, so whoever
-   can create a `Certificate` can obtain the `mcp.edge.gateway-identity` SAN and set the edge
-   client-address header. Bounded impact: that header only feeds the subject-less audit / throttle
-   window key, never authentication, authorization or DPoP. **Go-live blocker:** constrain issuance
-   of that SAN (approver policy or a dedicated issuer) before the customer route is enabled.
+6. **Who can mint the pinned gateway SAN — closed 2026-12-02.** It used to be anyone who could
+   create a `Certificate` against the `openbank-ca` ClusterIssuer. Now a dedicated, namespaced CA
+   issues only the gateway client certificate, and mcp-service trusts only that CA on `:8443`.
+   Remaining trust: whoever may create a cert-manager `Certificate` in `envoy-gateway-system`, or
+   read the CA Secret there (cluster admins, ArgoCD, cert-manager). Impact is still bounded to the
+   subject-less audit / throttle window key.
 7. **The AGPL carve-out (ADR-0136)** applies to this service's own code; the shared Apache-2.0 libs
    it consumes are unaffected. No security consequence, noted for completeness.
 
@@ -583,6 +583,25 @@ change-log fragment generator (run the repo's regen-derived entrypoint), so neve
 markers. Entries recorded before this section adopted fragments follow the block.
 
 <!-- changelog-fragments:begin (generated from openbank-mcp-service.d/ — do not edit between markers) -->
+
+- **2026-12-02 (ADR-0383 D5, #16847; closes the C-S4 go-live blocker)** — Dedicated CA for the edge gateway's client identity. Gitops only.
+  - *Spoofing.* The `MCP_EDGE_GATEWAY_IDENTITY` SAN used to come from the `openbank-ca` ClusterIssuer,
+    so any namespace able to create a `Certificate` could mint it. It is now issued by a namespaced
+    CA `Issuer` in `envoy-gateway-system` (selfSigned bootstrap, key generated in-cluster, nothing in
+    git or OpenBao). `QUARKUS_HTTP_SSL_CERTIFICATE_TRUST_STORE_FILES` on `:8443` names ONLY that CA's
+    certificate, so an `openbank-ca` certificate carrying the same SAN fails the handshake. The SAN
+    pin stays as a second check.
+  - *Trust distribution.* Only the public `ca.crt` crosses namespaces: an ESO kubernetes-provider
+    ClusterSecretStore, usable only from `platform`, whose reader Role may `get` exactly the
+    gateway's leaf Secret (never the CA Secret). The trust volume is required, so a pod without the
+    anchor does not start.
+  - *Rotation.* The leaf renews automatically under the same CA. The CA renews on the same key
+    (`rotationPolicy: Never`). Key rotation is a two-step bundle overlap, documented in the go-live runbook.
+  - **Residual:** anyone who may create Certificates or read Secrets in `envoy-gateway-system`
+    (cluster admins, ArgoCD, cert-manager, the ESO controller) can still obtain the identity.
+    Cut-over is one sync window in which the edge hop fails closed.
+  - Rollback: revert the commit. The leaf re-issues from `openbank-ca` and the trust store returns to
+    `mcp-service-internal-tls/ca.crt`.
 
 <!-- changelog-fragments:end -->
 
