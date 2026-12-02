@@ -5,6 +5,7 @@
 package com.openbank.mcp.infrastructure.telemetry
 
 import com.fasterxml.jackson.databind.ObjectMapper
+import com.openbank.libs.domain.identifiers.Ids
 import com.openbank.mcp.application.McpToolCallFact
 import com.openbank.mcp.application.protocol.ToolCallResult
 import com.openbank.mcp.infrastructure.customer.CustomerReadTools
@@ -56,7 +57,7 @@ class McpToolCallFacts(
         synthetic: Boolean,
     ) = record(
         McpToolCallFact(
-            eventId = UUID.randomUUID(),
+            eventId = Ids.newId(),
             occurredAt = Instant.now(clock),
             clientId = clientId,
             partyId = partyId,
@@ -117,7 +118,7 @@ class McpToolCallFacts(
             synthetic: Boolean,
             clock: Clock,
         ): McpToolCallFact {
-            val (kind, reason, capability, bytes) = when (outcome) {
+            val decided = when (outcome) {
                 is CustomerReadTools.Outcome.Allowed ->
                     Quad(McpToolCallFact.Outcome.SUCCESS, null, outcome.capability, byteCount(outcome.result))
                 is CustomerReadTools.Outcome.Refused -> if (outcome.unavailable) {
@@ -138,16 +139,16 @@ class McpToolCallFacts(
                 )
             }
             return McpToolCallFact(
-                eventId = UUID.randomUUID(),
+                eventId = Ids.newId(),
                 occurredAt = Instant.now(clock),
                 clientId = clientId,
                 partyId = partyId,
                 tool = tool,
-                capability = capability,
-                outcome = kind,
-                reason = reason,
+                capability = decided.capability,
+                outcome = decided.outcome,
+                reason = decided.reason,
                 latencyMs = latencyMs,
-                responseBytes = bytes,
+                responseBytes = decided.bytes,
                 synthetic = synthetic,
             )
         }

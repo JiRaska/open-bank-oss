@@ -17,6 +17,7 @@ channels:
         $ref: '#/components/messages/discovery'
   toolCalls:
     address: openbank.mcp.customer.tool-calls
+    x-planned-consumer: https://github.com/JiRaska/open-bank-oss/issues/16605
     description: >-
       One fact per customer-channel tools/call after the token step. Keyed by party id. Party id is
       raw on this authenticated in-cluster hop only; analytics-sink replaces it with a per-party
