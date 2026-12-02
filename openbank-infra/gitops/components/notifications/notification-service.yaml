@@ -193,6 +193,8 @@ spec:
               value: "true"
             - name: OPENBANK_NOTIFICATION_MCP_PAYMENT_DRAFT_ENABLED
               value: "true"
+            - name: OPENBANK_NOTIFICATION_MCP_ASSISTANT_ENABLED
+              value: "true"
             - name: APNS_SANDBOX
               value: "false"
             # Must equal the app's bundle identifier (openbank-app project.yml:

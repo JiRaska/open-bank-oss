@@ -60,7 +60,25 @@ enum class NotificationTemplate(val variables: Set<String>) {
 
     /** Review an AI-assistant connection in the bank app. Carries no variable content. */
     MCP_CONNECT_APPROVAL(emptySet()),
-    MCP_PAYMENT_DRAFT(emptySet()),
+
+    /**
+     * A connected AI assistant proposed a payment. The lock-screen push never carries a variable
+     * (ADR-0135 §3); `client`, `amount` and `currency` appear only in the inbox body the app
+     * fetches on tap through the authenticated, party-scoped endpoint (see McpAssistantCopy).
+     */
+    MCP_PAYMENT_DRAFT(setOf("client", "amount", "currency")),
+
+    /** A proposal the assistant made ran out of time unapproved; nothing was paid. */
+    MCP_PROPOSAL_EXPIRED(setOf("client", "amount", "currency")),
+
+    /** A new AI assistant was connected to the customer's account (grant activated). SECURITY. */
+    MCP_ASSISTANT_CONNECTED(setOf("client")),
+
+    /**
+     * An assistant's access ended. `cause` is a closed vocabulary (CUSTOMER, EXPIRED, BANK,
+     * SECURITY, PAUSED) that selects fixed copy; an unknown value renders the generic text. SECURITY.
+     */
+    MCP_ASSISTANT_DISCONNECTED(setOf("client", "cause")),
 
     /**
      * ADR-0200/0201 first-slice marketing template: a product/offer communication composed by
@@ -176,6 +194,8 @@ enum class NotificationTemplate(val variables: Set<String>) {
             // someone just exercised delegated authority over the grantor's money, and a missing
             // device must not silence that (the fallback carries no body, only the prompt).
             DELEGATION_FIRST_USE,
+            // A new assistant gained read + propose access: a missing device must not silence it.
+            MCP_ASSISTANT_CONNECTED,
             // Same class as TRANSACTION_FAILED: an approved payment did NOT leave, and the people
             // who approved it believe it did. The fallback carries no body, only the prompt.
             PAYMENT_RELEASE_FAILED,
@@ -195,6 +215,8 @@ enum class NotificationTemplate(val variables: Set<String>) {
             SCA_APPROVAL,
             MCP_CONNECT_APPROVAL,
             MCP_PAYMENT_DRAFT,
+            MCP_PROPOSAL_EXPIRED,
+            MCP_ASSISTANT_DISCONNECTED,
             MARKETING_PRODUCT_OFFER,
             DELEGATION_OFFERED,
             DELEGATION_ACCEPTED,
@@ -225,6 +247,7 @@ enum class NotificationTemplate(val variables: Set<String>) {
     val category: NotificationCategory
         get() = when (this) {
             OTP_CODE, ACCOUNT_FROZEN, SCA_APPROVAL, MCP_CONNECT_APPROVAL,
+            MCP_ASSISTANT_CONNECTED, MCP_ASSISTANT_DISCONNECTED,
             KYC_APPROVED, KYC_REJECTED,
             CONSENT_GRANTED, CONSENT_REVOKED,
             DELEGATION_OFFERED, DELEGATION_ACCEPTED, DELEGATION_DECLINED,
@@ -237,7 +260,7 @@ enum class NotificationTemplate(val variables: Set<String>) {
             // Redirecting where pension money is paid is the takeover path; muting it would hide it.
             PENSION_PAYOUT_ACCOUNT_CHANGED,
             -> NotificationCategory.SECURITY
-            MCP_PAYMENT_DRAFT, TRANSACTION_COMPLETED, TRANSACTION_FAILED, LOW_BALANCE_ALERT,
+            MCP_PAYMENT_DRAFT, MCP_PROPOSAL_EXPIRED, TRANSACTION_COMPLETED, TRANSACTION_FAILED, LOW_BALANCE_ALERT,
             APPROVAL_COMPLETED, APPROVAL_REJECTED, APPROVAL_EXPIRED, PAYMENT_RELEASE_FAILED,
             PENSION_PAYOUT_EXECUTED, PENSION_INCENTIVE_RECEIVED, PENSION_INCENTIVE_RETURNED,
             -> NotificationCategory.PAYMENTS
@@ -306,6 +329,20 @@ data class NotificationRequest(
     val language: NotificationLanguage? = null,
 )
 
+/**
+ * ADR-0383 D6: proposal pushes are coalesced to at most one per party per 15 minutes, so a
+ * misbehaving or compromised assistant cannot turn the customer's lock screen into a spam channel
+ * (or desensitise them to the one proposal that matters). Only the PUSH is coalesced; every
+ * proposal still gets its own inbox row, so nothing is hidden from the customer, and a push that
+ * is held back is recorded as SUPPRESSED with its own reason rather than counted as sent.
+ * Security notices (connected/disconnected) are never coalesced.
+ */
+object McpProposalPushCoalescing {
+    val WINDOW: java.time.Duration = java.time.Duration.ofMinutes(15)
+    val TEMPLATES: Set<NotificationTemplate> =
+        setOf(NotificationTemplate.MCP_PAYMENT_DRAFT, NotificationTemplate.MCP_PROPOSAL_EXPIRED)
+}
+
 /** Closed allow-list for navigation metadata sent through FCM/APNs. */
 object MobileDeepLink {
     private const val DELEGATION_DETAIL_PREFIX = "openbank://delegations/"
@@ -320,6 +357,7 @@ object MobileDeepLink {
         "openbank://cards",
         "openbank://payments",
         "openbank://products",
+        "openbank://mcp/connections",
     )
 
     fun isAllowed(value: String?): Boolean = value == null ||

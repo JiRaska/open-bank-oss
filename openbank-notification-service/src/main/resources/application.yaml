@@ -169,6 +169,21 @@ mp:
         failure-strategy: dead-letter-queue
         dead-letter-queue:
           topic: openbank.dlq.notification.mcp-payment-proposal-events-in
+      # ADR-0383 D2 / ADR-0384 D2: customer-MCP grant lifecycle (McpAssistantNotificationConsumer).
+      # A SEPARATE topic from delegation-events-in on purpose — an MCP_CLIENT grant has no grantee
+      # party, so it never rides the party-grant topic. group.id / client.id / auto.offset.reset
+      # are in application.properties (dotted keys, issue #686). KafkaTopic CRs and ACLs:
+      # components/delegation/kafka-topic.yaml, components/kafka/kafka-dlq-topics.yaml,
+      # components/notifications/kafka-notification-mtls.yaml.
+      mcp-assistant-events-in:
+        connector: smallrye-kafka
+        topic: openbank.delegation.mcp-client-events
+        value.deserializer: org.apache.kafka.common.serialization.StringDeserializer
+        # The consumer rethrows a processing failure; the connector default `fail` would STOP the
+        # channel (#5745). NESTED explicit topic (the dotted leaf key is never read, #686).
+        failure-strategy: dead-letter-queue
+        dead-letter-queue:
+          topic: openbank.dlq.notification.mcp-assistant-events-in
       delegation-events-in:
         connector: smallrye-kafka
         # client.id / group.id / auto.offset.reset: same dotted-key YAML bug as above —

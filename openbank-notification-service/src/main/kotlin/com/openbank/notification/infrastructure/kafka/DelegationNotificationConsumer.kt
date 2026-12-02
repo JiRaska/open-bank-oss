@@ -129,6 +129,14 @@ class DelegationNotificationConsumer @Inject constructor(
             log.warnf("Dropping SpendConfirmed event with an unexpected source service")
             return emptyList()
         }
+        // ADR-0384 D2 defence in depth: an MCP_CLIENT grant has no grantee party (its
+        // `granteePartyId` is a name-based UUID of the client id), so a record that reaches this
+        // topic with another grantee type must never address a phantom party. Absent = PARTY.
+        val granteeType = node.path("granteeType").asText("PARTY")
+        if (granteeType != "PARTY") {
+            log.debug("delegation event with a non-party grantee type is not in party notification scope")
+            return emptyList()
+        }
         val grantId = node.path("aggregateId").asText(null)?.let { runCatching { UUID.fromString(it) }.getOrNull() }
         val grantor = node.path("grantorPartyId").asText(null)?.let { runCatching { UUID.fromString(it) }.getOrNull() }
         val grantee = node.path("granteePartyId").asText(null)?.let { runCatching { UUID.fromString(it) }.getOrNull() }

@@ -24,6 +24,7 @@ import com.openbank.notification.domain.NotificationCopyCatalog
 import com.openbank.notification.domain.RecipientAddress
 import com.openbank.notification.domain.model.EmailSendOutcome
 import com.openbank.notification.domain.model.ManagedNotificationTemplate
+import com.openbank.notification.domain.model.McpProposalPushCoalescing
 import com.openbank.notification.domain.model.MobileDeepLink
 import com.openbank.notification.domain.model.NotificationCategory
 import com.openbank.notification.domain.model.NotificationChannel
@@ -842,7 +843,7 @@ class NotificationConsumer @Inject constructor(
                 NotificationCategory.SECURITY -> true
             }
             if (enabled) {
-                sendPush(req, subject, entity)
+                sendUnlessCoalesced(req, subject, entity)
             } else {
                 log.infof("PUSH suppressed by preference: party=%s category=%s", req.partyId, category)
                 markStatus(
@@ -851,6 +852,31 @@ class NotificationConsumer @Inject constructor(
                     NotificationOutcome.SUPPRESSED,
                     NotificationOutcomeEvent.REASON_PREFERENCE_MUTED,
                 )
+            }
+        }
+    }
+
+    /**
+     * ADR-0383 D6: at most one proposal push per party per [McpProposalPushCoalescing.WINDOW]. The
+     * check reads the durable `SENT` rows, so it survives a restart and needs no cache. A held-back
+     * push is SUPPRESSED with [NotificationOutcomeEvent.REASON_PUSH_COALESCED] — its own outcome,
+     * never SENT — and its inbox row remains. Not a strict bound under concurrent dispatch for the
+     * same party; the consumer is single-partition per topic, which is the ordering that matters.
+     */
+    private fun sendUnlessCoalesced(req: NotificationRequest, subject: String, entity: NotificationEntity): Uni<Void> {
+        if (req.template !in McpProposalPushCoalescing.TEMPLATES) return sendPush(req, subject, entity)
+        val since = Instant.now(clock).minus(McpProposalPushCoalescing.WINDOW)
+        return notificationRepo.countSentPushSince(
+            req.partyId,
+            McpProposalPushCoalescing.TEMPLATES.map { it.name },
+            since,
+            entity.notificationId,
+        ).chain { recent ->
+            if (recent > 0) {
+                log.infof("PUSH coalesced: party=%s template=%s", req.partyId, req.template)
+                markStatus(req, entity, NotificationOutcome.SUPPRESSED, NotificationOutcomeEvent.REASON_PUSH_COALESCED)
+            } else {
+                sendPush(req, subject, entity)
             }
         }
     }
@@ -996,11 +1022,13 @@ class NotificationConsumer @Inject constructor(
     }.replaceWithVoid()
 
     private fun validMobileDeepLink(req: NotificationRequest): Boolean {
-        val link = req.deepLink ?: return req.template != NotificationTemplate.MCP_PAYMENT_DRAFT
+        val link = req.deepLink ?: return req.template != NotificationTemplate.MCP_PAYMENT_DRAFT &&
+            req.template != NotificationTemplate.MCP_PROPOSAL_EXPIRED
         if (req.channel != NotificationChannel.PUSH || !MobileDeepLink.isAllowed(link)) return false
         return when (req.template) {
             NotificationTemplate.MCP_CONNECT_APPROVAL -> MobileDeepLink.isMcpConnect(link)
-            NotificationTemplate.MCP_PAYMENT_DRAFT -> MobileDeepLink.isMcpPaymentDraft(link)
+            NotificationTemplate.MCP_PAYMENT_DRAFT, NotificationTemplate.MCP_PROPOSAL_EXPIRED ->
+                MobileDeepLink.isMcpPaymentDraft(link)
             else -> !MobileDeepLink.isMcpConnect(link) && !MobileDeepLink.isMcpPaymentDraft(link)
         }
     }

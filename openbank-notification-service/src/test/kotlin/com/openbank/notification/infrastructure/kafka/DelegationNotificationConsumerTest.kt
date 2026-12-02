@@ -230,4 +230,11 @@ class DelegationNotificationConsumerTest {
 
         verify(exactly = 0) { notificationConsumer.consume(any()) }
     }
+
+    @Test
+    fun `a record whose granteeType is not PARTY notifies nobody (ADR-0384 D2 guard)`() {
+        val payload = eventPayload("DelegationActivated").replace("{", "{\"granteeType\":\"MCP_CLIENT\",")
+        consumer.consume(payload).await().indefinitely()
+        verify(exactly = 0) { notificationConsumer.consume(any()) }
+    }
 }

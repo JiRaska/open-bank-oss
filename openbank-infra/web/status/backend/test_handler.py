@@ -119,6 +119,23 @@ class PublicApiContractTests(unittest.TestCase):
         self.assertNotIn("container", result["body"])
         self.assertNotIn("namespace", result["body"])
 
+    def test_ai_assistant_channel_is_optional_until_reported_then_counts(self):
+        # An exporter that predates the channel must not turn the whole page unknown...
+        legacy = {"core_services": "operational", "payment_services": "operational"}
+        body = json.loads(self.call("/api/v1/health", internal_verdicts=legacy)["body"])
+        self.assertEqual(body["status"], "operational")
+        self.assertNotIn("ai_assistant_channel", [c["id"] for c in body["components"]])
+        # ...but once reported, an outage is visible and is not green.
+        down = {**legacy, "ai_assistant_channel": "outage"}
+        result = self.call("/api/v1/health", internal_verdicts=down)
+        body = json.loads(result["body"])
+        self.assertEqual(result["statusCode"], 503)
+        self.assertEqual(body["status"], "partial_outage")
+        self.assertIn("ai_assistant_channel", [c["id"] for c in body["components"]])
+        # a missing REQUIRED component still invalidates the report (fail closed)
+        partial = {"core_services": "operational", "ai_assistant_channel": "operational"}
+        self.assertEqual(json.loads(self.call("/api/v1/health", internal_verdicts=partial)["body"])["status"], "unknown")
+
     def test_stale_internal_report_is_unverified(self):
         result = self.call("/api/v1/health", internal_checked_at=handler.timestamp(self.now - handler.STALE_SECONDS - 1))
         self.assertEqual(result["statusCode"], 503)

@@ -196,3 +196,29 @@ and no caller-supplied variables. Its optional deep link must be
 only routes the user to a review. The app fetches the request with the personal
 session and verifies the bound challenge before the user can approve it. Deploy
 this Notification consumer before the SCA producer starts sending the template.
+
+### AI assistant channel notices
+
+Four templates tell the customer what their connected AI assistants do. All are PUSH plus an
+in-app inbox row (every notification is a persisted row the app lists):
+
+| Template | Source event | Category |
+| --- | --- | --- |
+| `MCP_ASSISTANT_CONNECTED` | grant activated on `openbank.delegation.mcp-client-events` | SECURITY, never muted |
+| `MCP_ASSISTANT_DISCONNECTED` | grant revoked, expired or suspended on the same topic (`cause`: customer, expiry, bank, security, paused; the kill switch and bulk revoke map to `bank`) | SECURITY, never muted |
+| `MCP_PAYMENT_DRAFT` | `PaymentProposalCreated` on `openbank.delegation.payment-proposal-events` | PAYMENTS |
+| `MCP_PROPOSAL_EXPIRED` | `PaymentProposalExpired` on the same topic | PAYMENTS |
+
+Data minimisation: the push title is constant and the push body generic (ADR-0135 section 3). The
+inbox body, fetched after the customer authenticates, shows the allow-listed client id and, for a
+proposal, the amount and currency, because an unexpected amount is the customer's best signal that a
+proposal is not theirs. The payee is not on the event and is shown only at the SCA approval screen.
+Every value is shape-checked and omitted, never rendered, when it does not fit.
+
+Idempotency: each consumer derives the deduplication key from (kind, grant or proposal, party), not
+from the event id, so a redelivered event creates no second notification. Proposal pushes are
+coalesced to one per party per 15 minutes (ADR-0383 D6): a held-back push is `SUPPRESSED` with reason
+`push_coalesced_rate_limited` and its inbox row remains. A disabled push adapter is likewise
+`SUPPRESSED` (`push_adapter_disabled`), never `SENT`. The grant-lifecycle channel has its own
+dead-letter topic `openbank.dlq.notification.mcp-assistant-events-in`. The party-grant consumer drops
+any record whose `granteeType` is not `PARTY`.
