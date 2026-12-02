@@ -4,9 +4,6 @@
 
 package com.openbank.delegation.contract
 
-import com.openbank.delegation.contract.McpClientGrantProviderFixture.Companion.CLIENT
-import com.openbank.delegation.contract.McpClientGrantProviderFixture.Companion.JKT
-import com.openbank.delegation.contract.McpClientGrantProviderFixture.Companion.PARTY
 import com.openbank.delegation.integration.SpendReservationOutboxWriteIT
 import com.openbank.delegation.it.PostgresTestResource
 import io.micrometer.core.instrument.MeterRegistry
@@ -17,16 +14,12 @@ import io.quarkus.test.junit.TestProfile
 import io.quarkus.test.security.TestSecurity
 import io.quarkus.test.security.oidc.Claim
 import io.quarkus.test.security.oidc.OidcSecurity
-import io.restassured.RestAssured
 import io.restassured.RestAssured.given
-import io.restassured.config.SSLConfig
 import io.restassured.http.ContentType
-import io.restassured.specification.RequestSpecification
 import jakarta.inject.Inject
 import org.assertj.core.api.Assertions.assertThat
 import org.eclipse.microprofile.config.inject.ConfigProperty
 import org.junit.jupiter.api.Test
-import java.nio.file.Path
 
 /**
  * Phase one of the ADR-0383 D3 rollout: in `report` mode the guard evaluates exactly what
@@ -73,18 +66,8 @@ class McpTransportReportModeIT {
         meters.get("openbank.delegation.mcp.transport.refused")
             .tags("reason", reason, "decision", decision).counter().count()
 
-    private fun tls(cert: String?): RequestSpecification {
-        val dir = Path.of(System.getProperty(McpTransportGuardIT.DIR))
-        var ssl = SSLConfig.sslConfig().relaxedHTTPSValidation("TLSv1.3")
-        if (cert != null) ssl = ssl.keyStore(dir.resolve("$cert.p12").toFile(), McpTransportGuardIT.PASSWORD)
-        return given().baseUri("https://localhost").port(sslPort.toInt())
-            .config(RestAssured.config().sslConfig(ssl))
-    }
-
-    private fun resolve(spec: RequestSpecification) = spec.contentType(ContentType.JSON)
-        .body(mapOf("grantorPartyId" to PARTY.toString(), "clientId" to CLIENT, "keyThumbprint" to JKT))
-        .post("/api/v1/delegations/mcp-client/resolve")
-        .then()
+    private fun resolveOverTls(cert: String?) =
+        McpTransportClient.post(sslPort.toInt(), McpTransportGuardIT.RESOLVE, McpTransportGuardIT.RESOLVE_BODY, cert)
 
     @Test
     @TestSecurity(user = "service-account-openbank-mcp", roles = ["ROLE_API"])
@@ -99,10 +82,12 @@ class McpTransportReportModeIT {
         val before = REASONS.associateWith { count(it, "would_refuse") }
         val refusedBefore = REASONS.sumOf { count(it, "refused") }
 
-        resolve(given().port(plainPort.toInt())).statusCode(200)
-        resolve(tls(null)).statusCode(200)
-        resolve(tls("other")).statusCode(200)
-        resolve(tls("pinned")).statusCode(200)
+        given().port(plainPort.toInt()).contentType(ContentType.JSON).body(McpTransportGuardIT.RESOLVE_BODY)
+            .post(McpTransportGuardIT.RESOLVE).then().statusCode(OK)
+        listOf(null, "other", "pinned").forEach { cert ->
+            val answer = resolveOverTls(cert)
+            assertThat(answer.status).describedAs("report mode admits (cert=$cert): ${answer.body}").isEqualTo(OK)
+        }
 
         REASONS.forEach { reason ->
             assertThat(count(reason, "would_refuse"))
@@ -116,5 +101,6 @@ class McpTransportReportModeIT {
 
     private companion object {
         val REASONS = listOf("plaintext", "no_certificate", "identity_mismatch")
+        const val OK = 200
     }
 }

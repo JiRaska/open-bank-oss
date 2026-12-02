@@ -20,9 +20,7 @@ import io.quarkus.test.security.TestSecurity
 import io.quarkus.test.security.oidc.Claim
 import io.quarkus.test.security.oidc.OidcSecurity
 import io.restassured.RestAssured.given
-import io.restassured.config.SSLConfig
 import io.restassured.http.ContentType
-import io.restassured.specification.RequestSpecification
 import jakarta.inject.Inject
 import org.assertj.core.api.Assertions.assertThat
 import org.eclipse.microprofile.config.inject.ConfigProperty
@@ -104,18 +102,12 @@ class McpTransportGuardIT {
     private fun refused(reason: String): Double = meters.get("openbank.delegation.mcp.transport.refused")
         .tags("reason", reason, "decision", "refused").counter().count()
 
-    private fun tls(cert: String?): RequestSpecification {
-        val dir = Path.of(System.getProperty(DIR))
-        var ssl = SSLConfig.sslConfig().relaxedHTTPSValidation("TLSv1.3")
-        if (cert != null) ssl = ssl.keyStore(dir.resolve("$cert.p12").toFile(), PASSWORD)
-        return given().baseUri("https://localhost").port(sslPort.toInt())
-            .config(io.restassured.RestAssured.config().sslConfig(ssl))
-    }
+    private fun resolveOverTls(cert: String?) = McpTransportClient.post(sslPort.toInt(), RESOLVE, RESOLVE_BODY, cert)
 
-    private fun resolve(spec: RequestSpecification) = spec.contentType(ContentType.JSON)
-        .body(mapOf("grantorPartyId" to PARTY.toString(), "clientId" to CLIENT, "keyThumbprint" to JKT))
-        .post("/api/v1/delegations/mcp-client/resolve")
-        .then()
+    private fun assertRefused(answer: McpTransportClient.Answer) {
+        assertThat(answer.status).describedAs(answer.body).isEqualTo(FORBIDDEN)
+        assertThat(answer.body).contains("MCP_TRANSPORT_REFUSED")
+    }
 
     @Test
     @TestSecurity(user = "service-account-openbank-mcp", roles = ["ROLE_API"])
@@ -128,7 +120,8 @@ class McpTransportGuardIT {
     )
     fun `the pinned mcp-service certificate is admitted`() {
         val before = REASONS.sumOf { refused(it) }
-        resolve(tls("pinned")).statusCode(200)
+        val answer = resolveOverTls("pinned")
+        assertThat(answer.status).describedAs(answer.body).isEqualTo(OK)
         assertThat(REASONS.sumOf { refused(it) }).isEqualTo(before)
     }
 
@@ -143,7 +136,7 @@ class McpTransportGuardIT {
     )
     fun `a trusted certificate with another SAN is refused 403`() {
         val before = refused("identity_mismatch")
-        resolve(tls("other")).statusCode(403).body("code", equalTo("MCP_TRANSPORT_REFUSED"))
+        assertRefused(resolveOverTls("other"))
         assertThat(refused("identity_mismatch")).isEqualTo(before + 1)
     }
 
@@ -158,7 +151,7 @@ class McpTransportGuardIT {
     )
     fun `TLS without a client certificate is refused 403`() {
         val before = refused("no_certificate")
-        resolve(tls(null)).statusCode(403).body("code", equalTo("MCP_TRANSPORT_REFUSED"))
+        assertRefused(resolveOverTls(null))
         assertThat(refused("no_certificate")).isEqualTo(before + 1)
     }
 
@@ -173,7 +166,8 @@ class McpTransportGuardIT {
     )
     fun `plain HTTP is refused 403 even for the authenticated mcp-service principal`() {
         val before = refused("plaintext")
-        resolve(given().port(plainPort.toInt())).statusCode(403).body("code", equalTo("MCP_TRANSPORT_REFUSED"))
+        given().port(plainPort.toInt()).contentType(ContentType.JSON).body(RESOLVE_BODY).post(RESOLVE)
+            .then().statusCode(FORBIDDEN).body("code", equalTo("MCP_TRANSPORT_REFUSED"))
         assertThat(refused("plaintext")).isEqualTo(before + 1)
     }
 
@@ -187,20 +181,28 @@ class McpTransportGuardIT {
         ],
     )
     fun `the hosted proposal status route is MCP-only too`() {
-        tls(null).get("/api/v1/payment-proposals/hosted/{id}/status", GRANT)
-            .then().statusCode(403).body("code", equalTo("MCP_TRANSPORT_REFUSED"))
+        assertRefused(McpTransportClient.get(sslPort.toInt(), "/api/v1/payment-proposals/hosted/$GRANT/status", null))
     }
 
     @Test
     fun `a route not marked MCP-only stays reachable over TLS without a client certificate`() {
-        // Unauthenticated, so the route answers 401 — the point is that the guard did not answer 403.
-        tls(null).contentType(ContentType.JSON).body("{}")
-            .post("/api/v1/delegations/mcp-client/check-balance-grant")
-            .then().statusCode(401)
+        // Unauthenticated, so the route answers 401: the point is that the guard did not answer 403.
+        val answer = McpTransportClient.post(
+            sslPort.toInt(),
+            "/api/v1/delegations/mcp-client/check-balance-grant",
+            "{}",
+            null,
+        )
+        assertThat(answer.status).describedAs(answer.body).isEqualTo(UNAUTHORIZED)
     }
 
     internal companion object {
         const val PINNED_SAN = "mcp-delegation-client.platform.test"
+        const val RESOLVE = "/api/v1/delegations/mcp-client/resolve"
+        val RESOLVE_BODY = """{"grantorPartyId":"$PARTY","clientId":"$CLIENT","keyThumbprint":"$JKT"}"""
+        const val OK = 200
+        const val UNAUTHORIZED = 401
+        const val FORBIDDEN = 403
         const val DIR = "openbank.test.mcp-transport.dir"
         const val PASSWORD = "changeit-ephemeral"
         const val LINE = 64
