@@ -1003,6 +1003,52 @@ class PaymentProposalApiIT {
         }
     }
 
+    @Test
+    @TestSecurity(user = EDGE, roles = ["ROLE_OPERATOR"])
+    @OidcSecurity(
+        claims = [
+            Claim(key = "sub", value = SUB), Claim(key = "azp", value = "openbank-edge"),
+            Claim(key = "preferred_username", value = EDGE),
+        ],
+    )
+    fun `ADR-0400 the first mandate needs SCA even while mandates are not required`() {
+        val grant = seedGrant()
+        given().contentType(ContentType.JSON).header(HDR, party)
+            .body(mapOf("currency" to "CZK", "maxPerPayment" to 100, "payeePolicy" to "KNOWN_PAYEES"))
+            .put("/api/v1/delegations/mcp/grants/$grant/spending-mandate")
+            .then().statusCode(403).body("code", equalTo("MANDATE_WIDENING_REQUIRES_SCA"))
+        jdbc().use { c ->
+            c.createStatement().executeQuery("select count(*) from mcp_spending_mandates where grant_id = '$grant'")
+                .use {
+                    it.next()
+                    assertThat(it.getInt(1)).isZero()
+                }
+        }
+    }
+
+    @Test
+    @TestSecurity(user = EDGE, roles = ["ROLE_OPERATOR"])
+    @OidcSecurity(
+        claims = [
+            Claim(key = "sub", value = SUB), Claim(key = "azp", value = "openbank-edge"),
+            Claim(key = "preferred_username", value = EDGE),
+        ],
+    )
+    fun `ADR-0400 a payee trusted at create and removed before approval is refused at approval`() {
+        val grant = seedGrant()
+        seedMandate(grant, policy = "KNOWN_PAYEES")
+        seedTrustedPayee(IBAN)
+        val id = seedProposal(grant = grant) // admitted while the payee was trusted
+        jdbc().use {
+            it.createStatement().executeUpdate(
+                "update trusted_payees set status = 'REMOVED', removed_at = now() where entity_party_id = '$party'",
+            )
+        }
+        decide(id, "approve", hashOf(id), party).statusCode(422).body("reason", equalTo("PAYEE_NOT_ALLOWED"))
+        assertThat(rowStatus(id)).isEqualTo("PENDING")
+        assertThat(outboxCount(id, "PaymentProposalApproved")).isZero()
+    }
+
     private fun seedTrustedPayee(iban: String) = jdbc().use { c ->
         c.prepareStatement(
             "insert into trusted_payees (id, entity_party_id, iban, name, status, added_at, added_by_approval_id) " +
