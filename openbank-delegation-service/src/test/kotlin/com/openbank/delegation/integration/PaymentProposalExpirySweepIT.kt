@@ -69,6 +69,8 @@ class PaymentProposalExpirySweepIT {
     private val party = UUID.fromString("0198f2aa-0000-7000-8000-00000000b001")
     private val lockedParty = UUID.fromString("0198f2aa-0000-7000-8000-00000000b002")
     private val account = UUID.fromString("0198f2aa-0000-7000-8000-00000000b003")
+    private val poisonParty = UUID.fromString("0198f2aa-0000-7000-8000-00000000b004")
+    private val bystanderParty = UUID.fromString("0198f2aa-0000-7000-8000-00000000b005")
 
     @Test
     fun `the real scheduler expires due pending proposals once each, emits the event, and touches nothing else`() {
@@ -118,6 +120,35 @@ class PaymentProposalExpirySweepIT {
         assertThat(events(due, "PaymentProposalExpired")).isEqualTo(1)
     }
 
+    @Test
+    fun `a row that cannot be expired is isolated and parked, and starves neither its party nor others`() {
+        val grant = seedGrant(poisonParty)
+        // Oldest due row, so it is the first the sweep reaches. A well-formed hash that does not
+        // describe the payload: the aggregate refuses to load it, exactly as for a malformed legacy row.
+        val poison =
+            seedProposal(poisonParty, grant, "PENDING", expiresAgo = true, hashOverride = BAD_HASH, hoursOld = 30)
+        val healthy = seedProposal(poisonParty, grant, "PENDING", expiresAgo = true)
+        val healthyToo = seedProposal(poisonParty, grant, "PENDING", expiresAgo = true)
+        val bystander = seedProposal(bystanderParty, seedGrant(bystanderParty), "PENDING", expiresAgo = true)
+
+        assertThat(
+            await { listOf(healthy, healthyToo, bystander).all { status(it) == "EXPIRED" } },
+        ).describedAs("the poison row must not roll back its party's other rows, nor block other parties")
+            .isTrue()
+        listOf(healthy, healthyToo, bystander).forEach {
+            assertThat(events(it, "PaymentProposalExpired")).isEqualTo(1)
+        }
+        assertThat(await { parkedGauge() >= 1.0 }).describedAs("the failing row is parked and visible").isTrue()
+
+        Thread.sleep(SETTLE_MILLIS)
+        assertThat(status(poison)).isEqualTo("PENDING")
+        assertThat(events(poison, "PaymentProposalExpired")).isZero()
+        assertThat(revision(poison)).describedAs("nothing was written for the poison row").isZero()
+    }
+
+    private fun parkedGauge(): Double =
+        meters.find("openbank.delegation.payment_proposal.expiry.parked").gauge()?.value() ?: 0.0
+
     private fun expiredCounter(): Double = meters.get("openbank.mcp.customer.proposals.unclassified")
         .tag("stage", "expired").counter().count()
 
@@ -160,9 +191,16 @@ class PaymentProposalExpirySweepIT {
         return id
     }
 
-    private fun seedProposal(owner: UUID, grant: UUID, status: String, expiresAgo: Boolean): UUID {
+    private fun seedProposal(
+        owner: UUID,
+        grant: UUID,
+        status: String,
+        expiresAgo: Boolean,
+        hashOverride: String? = null,
+        hoursOld: Long = DUE_AGE_HOURS,
+    ): UUID {
         val id = UUID.randomUUID()
-        val created = if (expiresAgo) Instant.now().minus(25, ChronoUnit.HOURS) else Instant.now()
+        val created = if (expiresAgo) Instant.now().minus(hoursOld, ChronoUnit.HOURS) else Instant.now()
         val p = payload()
         jdbc().use { c ->
             c.prepareStatement(
@@ -180,7 +218,7 @@ class PaymentProposalExpirySweepIT {
                 it.setObject(5, account)
                 it.setString(6, p.creditorIban)
                 it.setString(7, p.creditorName)
-                it.setString(8, PaymentProposal.canonicalSha256(id, owner, p))
+                it.setString(8, hashOverride ?: PaymentProposal.canonicalSha256(id, owner, p))
                 it.setString(9, status)
                 it.setTimestamp(10, Timestamp.from(created))
                 it.setTimestamp(11, Timestamp.from(created.plus(24, ChronoUnit.HOURS)))
@@ -227,6 +265,8 @@ class PaymentProposalExpirySweepIT {
         const val JKT = "NzbLsXh8uDCcd-6MNwXF4W_7noWXFZAfHkxZsRGC9Xs"
         const val POLL_MILLIS = 250L
         const val SETTLE_MILLIS = 5_000L
+        const val DUE_AGE_HOURS = 25L
+        val BAD_HASH = "0".repeat(64)
         const val BUDGET_NANOS = 45_000_000_000L
     }
 }
