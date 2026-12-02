@@ -218,6 +218,7 @@ internal class McpCustomerBranch(
         )
         val result = deps.tools.call(tool, args, caller, known.grants)
         deps.recordToolCall(tool, result.auditDecision(), outcome.client.clientId, startedAt)
+        deps.recordActivity(known.key, tool, result)
         return respond(result, known.key, ctx, tool, params, id)
     }
 
