@@ -195,6 +195,65 @@ class PaymentProposalRepositoryImpl(
             }
         }.awaitSuspending()
 
+    override suspend fun findPartiesWithDueExpiry(now: OffsetDateTime, limit: Int): List<UUID> = Panache.withSession {
+        Panache.getSession().flatMap { session ->
+            session.createNativeQuery<UUID>(DUE_PARTIES_SQL, UUID::class.java)
+                .setParameter("now", now)
+                .setParameter("limit", limit)
+                .resultList
+        }
+    }.awaitSuspending()
+
+    /**
+     * The sweep's write. Lock order matches [create] (party lock, then rows), so the two can never
+     * deadlock; the party lock is TRIED, so a sweep never makes a customer's create wait on it and
+     * two replicas never expire the same party at once. `SKIP LOCKED` leaves a row an approval or a
+     * grant revocation is deciding right now to that transaction; the next tick sees what it left.
+     * Each row moves through the aggregate's [PaymentProposal.expire] and the same [write] (revision
+     * compare-and-set + outbox row) every other transition uses.
+     */
+    override suspend fun expireDueForParty(
+        partyId: UUID,
+        now: OffsetDateTime,
+        limit: Int,
+    ): List<PaymentProposal>? {
+        val expired = Panache.withTransaction {
+            Panache.getSession().flatMap { session ->
+                session.createNativeQuery<Boolean>(PARTY_TRY_LOCK_SQL, Boolean::class.javaObjectType)
+                    .setParameter("party", partyId.toString())
+                    .singleResult
+                    .flatMap { acquired ->
+                        if (acquired != true) {
+                            Uni.createFrom().nullItem()
+                        } else {
+                            session.createNativeQuery(DUE_FOR_PARTY_SQL, PaymentProposalEntity::class.java)
+                                .setParameter("party", partyId)
+                                .setParameter("now", now)
+                                .setParameter("limit", limit)
+                                .resultList
+                                .flatMap { rows -> expireAll(session, rows.map { it.toDomain() }, now) }
+                        }
+                    }
+            }
+        }.awaitSuspending()
+        // Panache.withTransaction completes after commit: a rolled-back sweep records nothing.
+        expired?.forEach { funnel.record(Stage.EXPIRED, it) }
+        return expired
+    }
+
+    private fun expireAll(
+        session: Mutiny.Session,
+        due: List<PaymentProposal>,
+        now: OffsetDateTime,
+    ): Uni<List<PaymentProposal>> {
+        var chain: Uni<Unit> = Uni.createFrom().item(Unit)
+        val next = due.map { it to it.expire(now) }
+        next.forEach { (current, expired) ->
+            chain = chain.flatMap { write(session, current, expired, now).replaceWith(Unit) }
+        }
+        return chain.map { next.map { it.second } }
+    }
+
     /**
      * Set-based on purpose: a grant revocation must NEVER be blocked by a proposal row. No row is
      * loaded through the domain (a legacy or malformed row would fail validation there and abort
@@ -314,6 +373,22 @@ class PaymentProposalRepositoryImpl(
         const val PARTY_SCAN_LIMIT = 200
         const val PARTY_LOCK_SQL =
             "select 1 from (select pg_advisory_xact_lock(hashtextextended('payment-proposal:' || :party, 0))) l"
+        const val PARTY_TRY_LOCK_SQL =
+            "select pg_try_advisory_xact_lock(hashtextextended('payment-proposal:' || :party, 0))"
+        const val DUE_PARTIES_SQL = """
+            select party_id from delegation_payment_proposals
+             where status = 'PENDING' and expires_at <= :now
+             group by party_id
+             order by min(expires_at), party_id
+             limit :limit
+        """
+        const val DUE_FOR_PARTY_SQL = """
+            select * from delegation_payment_proposals
+             where party_id = :party and status = 'PENDING' and expires_at <= :now
+             order by expires_at, id
+             limit :limit
+             for update skip locked
+        """
         const val LOCK_ACTIVE_GRANT_SQL = """
             select coalesce((
                 select cast(s.synthetic as text)

@@ -55,6 +55,21 @@ interface PaymentProposalRepository {
     suspend fun transition(id: UUID, transition: (PaymentProposal) -> PaymentProposal): PaymentProposal?
 
     /**
+     * Parties holding at least one PENDING proposal whose expiry has passed at [now], the party
+     * with the longest-overdue proposal first, at most [limit]. A read: nothing is locked.
+     */
+    suspend fun findPartiesWithDueExpiry(now: OffsetDateTime, limit: Int): List<UUID>
+
+    /**
+     * Persist EXPIRED, each with its `PaymentProposalExpired` outbox row in the same transaction,
+     * for up to [limit] of [partyId]'s PENDING proposals past expiry at [now]. Taken under the same
+     * per-party lock [create] holds, but TRIED, never waited for: returns null without writing when
+     * another transaction (a create, or a second replica's sweep) holds it. Rows another
+     * transaction has locked are skipped, never waited for. Idempotent: only PENDING rows move.
+     */
+    suspend fun expireDueForParty(partyId: UUID, now: OffsetDateTime, limit: Int): List<PaymentProposal>?
+
+    /**
      * REJECT every PENDING proposal made under [grantId], with events, inside the CALLER's open
      * transaction (the grant's revoke/suspend write), so a grant can never leave ACTIVE while a
      * proposal made under it stays approvable.

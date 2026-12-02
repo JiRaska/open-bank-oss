@@ -51,3 +51,16 @@ stores only a definitive answer. A 5xx is released from the idempotency store, n
 customer-edge sends a FIXED key per proposal for reject (`mcp-proposal-reject-<id>`), so a stored
 transient failure would be replayed to every retry for the record's whole TTL and the customer
 could never reject that proposal. A retry after a 5xx therefore executes again.
+
+## Payment-proposal expiry sweep: bounded, multi-replica, never waits
+
+`PaymentProposalExpirySweepJob` (cron `openbank.delegation.payment-proposals.expiry-cron`, every
+minute) persists `EXPIRED` and its `PaymentProposalExpired` outbox row for PENDING proposals past
+`expires_at`. Before it, EXPIRED was only derived on read or on the same party's next create, so a
+proposal nobody touched again never announced its expiry and the `expired` funnel stage
+under-counted. Each tick handles at most `expiry-batch-parties` parties and
+`expiry-batch-rows-per-party` rows per party, one short transaction per party. The party lock is
+the advisory lock a create takes, but TRIED (`pg_try_advisory_xact_lock`), and rows are read
+`FOR UPDATE SKIP LOCKED`, so a sweep never delays a customer's create or approval, and two replicas
+never expire the same party at once. Liveness: `payment-proposal-expiry-sweep` (ADR-0237), one unit
+per expired proposal; a party whose rows fail to load counts as `party_expiry_failed`.
