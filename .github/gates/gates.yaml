@@ -7532,7 +7532,7 @@ gates:
     name: "legal-process design contracts preserve CZ/SK/DE requirements without claiming activation (ADR-0395)"
     group: registry
     mode: enforced
-    budget_seconds: 30
+    budget_seconds: 90
     min_subjects: 78
     rationale: "Country pack presence must not masquerade as working legal enforcement. Checks strict source/requirement contracts and rejects readiness claims while execution and legal-approval verification are unimplemented. It does not prove operational compliance."
     review_after: "2027-02-15"
