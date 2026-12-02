@@ -245,6 +245,11 @@ mp:
           serializer: org.apache.kafka.common.serialization.StringSerializer
 
 "%dev":
+  # Plain-HTTP local runs and the existing suites; McpTransportGuardIT turns it back on.
+  openbank:
+    delegation:
+      mcp-transport:
+        enforce: false
   quarkus:
     log:
       level: DEBUG
@@ -258,6 +263,22 @@ mp:
 
 "%prod":
   quarkus:
+    http:
+      # ADR-0383 D3: ask for (never require) the peer certificate on 8443. balance-service and
+      # customer-edge call other routes there with server-only TLS; McpTransportGuard makes the
+      # certificate mandatory for MCP-only operations and pins its SAN. Build-time setting, so it
+      # lives under %prod (same shape as balance-service). Plain 8126 stays for existing callers.
+      ssl:
+        client-auth: request
+      insecure-requests: enabled
+      # #12511 listener parity: a client certificate is transport identity only, never an
+      # authenticated principal; every API route authenticates by bearer, exactly as on 8126.
+      auth:
+        permission:
+          api-bearer-only:
+            paths: /api/*
+            policy: permit
+            auth-mechanism: bearer
     # The authority read is a grant-issuance boundary. Production uses a named TLS bucket so
     # trust, client identity and TLS version are one fail-closed unit; local/Pact HTTP fixtures
     # do not need certificate material.
@@ -303,6 +324,11 @@ mp:
         tls-configuration-name: disclosure
 
 "%test":
+  # Plain-HTTP local runs and the existing suites; McpTransportGuardIT turns it back on.
+  openbank:
+    delegation:
+      mcp-transport:
+        enforce: false
   quarkus:
     datasource:
       reactive:
@@ -348,6 +374,12 @@ openbank:
     # DLQ topic can land in any order. Switch-on order: this consumer -> rail binding -> edge switch.
     payment-outcome-consumer:
       enabled: ${OPENBANK_DELEGATION_PAYMENT_OUTCOME_CONSUMER_ENABLED:false}
+    # ADR-0383 D3: MCP-only operations (@McpTransportOnly) are served only over 8443 to a verified
+    # client certificate carrying this DNS SAN (McpTransportGuard). Enforced by default; a pod with
+    # enforcement on and no identity refuses to start. Set per environment (gitops), not here.
+    mcp-transport:
+      enforce: true
+      caller-identity: ${OPENBANK_DELEGATION_MCP_CALLER_IDENTITY:}
     lifecycle-approvals:
       # Evidence reads are safe. Proposal/decision routes remain unreachable until the governed
       # execution path has the revision/CAS integration and two-review rollout approval.

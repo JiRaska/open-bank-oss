@@ -202,9 +202,13 @@ spec:
               value: http://transaction-service.payments.svc:8102
             - name: QUARKUS_REST_CLIENT_CONSENT_SERVICE_URL
               value: http://consent-service.consent.svc:8106
-            # Customer-channel grant lookup (ADR-0383 D3): POST /api/v1/delegations/mcp-client/resolve.
+            # Customer-channel grant lookup and proposal store (ADR-0383 D3/D6): mTLS to delegation's
+            # 8443 listener, presenting mcp-delegation-client-tls, the one SAN delegation-service pins
+            # for its MCP-only operations (McpTransportGuard). Plain 8126 is refused there.
             - name: QUARKUS_REST_CLIENT_DELEGATION_SERVICE_URL
-              value: http://delegation-service.delegation.svc:8126
+              value: https://delegation-service.delegation.svc:8443
+            - name: MCP_DELEGATION_TLS_CONFIGURATION
+              value: delegation-mtls
             # The bound read stays off until an activation overlay supplies the private HTTPS
             # listeners, client identity, and its network policy. These non-secret URLs are
             # optional for the dormant deployment and must be supplied together at activation.
@@ -303,6 +307,9 @@ spec:
               readOnly: true
             - name: tmp
               mountPath: /tmp
+            - name: delegation-client-tls
+              mountPath: /mnt/delegation-client-tls
+              readOnly: true
             - name: internal-tls
               mountPath: /mnt/internal-tls
               readOnly: true
@@ -427,6 +434,14 @@ spec:
                 path: application.properties
         - name: tmp
           emptyDir: {}
+        - name: delegation-client-tls
+          secret:
+            secretName: mcp-delegation-client-tls
+            items:
+              - key: tls.crt
+                path: tls.crt
+              - key: tls.key
+                path: tls.key
         - name: internal-tls
           secret:
             secretName: mcp-service-internal-tls

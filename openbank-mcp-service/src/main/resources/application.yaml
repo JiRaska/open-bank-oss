@@ -132,6 +132,9 @@ quarkus:
     # ADR-0383 D3: the customer's MCP_CLIENT grant lookup (mcp-service's own m2m identity).
     delegation-service:
       url: http://localhost:8126
+      # ADR-0383 D3: in production this hop is mTLS to delegation-service's 8443 listener, which
+      # serves the MCP-only operations solely to this identity (named bucket under %prod below).
+      tls-configuration-name: ${MCP_DELEGATION_TLS_CONFIGURATION:}
       connect-timeout: 2000
       read-timeout: 3000
     # ADR-0383 D4: the customers-realm token endpoint for the RFC 8693 exchange.
@@ -280,6 +283,22 @@ openbank:
 
 "%prod":
   quarkus:
+    # ADR-0383 D3: the client identity delegation-service pins (McpTransportGuard). Server trust is
+    # the fleet CA already mounted for this service's own listener. Selected by
+    # MCP_DELEGATION_TLS_CONFIGURATION=delegation-mtls in gitops; one fail-closed unit.
+    tls:
+      delegation-mtls:
+        # Re-read the pair cert-manager rewrites before expiry (check-tls-certificate-reload.py).
+        reload-period: 1h
+        key-store:
+          pem:
+            client:
+              cert: /mnt/delegation-client-tls/tls.crt
+              key: /mnt/delegation-client-tls/tls.key
+        trust-store:
+          pem:
+            certs: /mnt/internal-tls/ca.crt
+        protocols: TLSv1.3
     http:
       # ADR-0383 D5 / #16847 (owner decision 2026-11-21): the customer route reaches this service ONLY
       # on the TLS listener (8443, QUARKUS_HTTP_SSL_PORT in gitops), and the edge proves itself there by

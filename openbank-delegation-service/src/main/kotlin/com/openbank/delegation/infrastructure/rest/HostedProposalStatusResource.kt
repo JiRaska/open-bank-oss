@@ -29,6 +29,7 @@ class HostedProposalStatusResource(
     private val identity: SecurityIdentity,
 ) {
     @GET
+    @McpTransportOnly
     @RolesAllowed("ROLE_API")
     @Authorize(action = "delegation.proposal.hosted-status", resource = "#id")
     suspend fun get(
