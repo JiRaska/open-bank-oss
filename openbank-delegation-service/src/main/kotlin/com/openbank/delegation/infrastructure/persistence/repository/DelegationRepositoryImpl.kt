@@ -180,7 +180,7 @@ class DelegationRepositoryImpl(
         id: UUID,
         expectedLifecycleRevision: Long,
         expiredAt: OffsetDateTime,
-        event: DomainEvent,
+        event: DomainEvent?,
     ): Uni<Boolean> = Panache.withTransaction {
         update(
             "status = 'EXPIRED', lifecycleRevision = lifecycleRevision + 1, " +
@@ -191,13 +191,23 @@ class DelegationRepositoryImpl(
             expectedLifecycleRevision,
         ).flatMap { count ->
             if (count > 0) {
-                outboxRepository.persistInTransaction(outboxMessage(event))
+                val enqueued = event?.let { outboxRepository.persistInTransaction(outboxMessage(it)) }
+                    ?: Uni.createFrom().voidItem()
+                enqueued
                     .flatMap { paymentProposals.rejectPendingForGrant(id, expiredAt) }
                     .replaceWith(true)
             } else {
                 Uni.createFrom().item(false)
             }
         }
+    }
+
+    override fun countOverdueActivePartyGrants(before: OffsetDateTime): Uni<Long> = Panache.withSession {
+        count(
+            "status = 'ACTIVE' and granteeType = ?1 and validTo is not null and validTo < ?2",
+            DelegationGranteeType.PARTY,
+            before,
+        )
     }
 
     private companion object {

@@ -51,3 +51,18 @@ stores only a definitive answer. A 5xx is released from the idempotency store, n
 customer-edge sends a FIXED key per proposal for reject (`mcp-proposal-reject-<id>`), so a stored
 transient failure would be replayed to every retry for the record's whole TTL and the customer
 could never reject that proposal. A retry after a 5xx therefore executes again.
+
+## Expiry sweep isolation
+
+The hourly expiry sweep (`delegation-expiration-sweep`) expires each grant on its own. If one grant
+fails, the failure is logged and counted in `openbank_delegation_expiration_item_failures_total`, and
+the rest of the batch still expires. A sweep with any failed grant does not record liveness success,
+so the workflow-liveness alert fires while a bad row persists.
+
+An `MCP_CLIENT` grant is expired without a `DelegationExpired` event: `openbank.delegation.events`
+carries PARTY grantees only. Before this, an expiring MCP grant failed the whole batch, and party
+grants after it stayed `ACTIVE` past `validTo`.
+
+`openbank_delegation_expiration_overdue_active_party` reports PARTY grants still `ACTIVE` more than
+one sweep interval past `validTo`. It should be 0; anything else means access that has ended is still
+enforced as live.
