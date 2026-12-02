@@ -137,10 +137,15 @@ ADR-0352 Product-as-Code mechanism instead of a second one:
   layer, golden admission scenarios and property tests, so every rule change has a release and a
   changelog entry. Institution identifiers, notifications and partner contracts are never in it;
   they stay runtime evidence (ADR-0380) referenced opaquely.
-- **Hash and signature.** A layer's identity is the SHA-256 of its canonical form
-  (`CanonicalJson`, RFC 8785, fixed-scale decimals), signed on publication with the publish-path
-  key in OpenBao exactly as ADR-0352 section 4. A grant's `pack_set_digest` is the hash of a
-  signed manifest, and admission refuses an unsigned or unknown one.
+- **Hash and signature.** Every artefact carries a `contentHash` with a named `hashProfile`, plus
+  an `envelopeHash` over its envelope (identity, version, effective interval with explicit end
+  semantics and zone, schema reference, legal sources, dependencies). Market packs use one new,
+  fully specified profile `governed-rfc8785-v1`: RFC 8785 key ordering and RFC 8785 number
+  serialisation, with money and rates as fixed-scale decimal strings. The existing
+  `CanonicalJson` is not that profile, because it writes numbers differently from RFC 8785. The
+  signature is over `envelopeHash`, produced with the publish-path key in OpenBao as in ADR-0352
+  section 4. A grant's `pack_set_digest` is the `envelopeHash` of a signed market manifest;
+  admission refuses an unsigned, unknown or mismatching one.
 - **Market manifest as a bill of materials.** A market manifest contains no domain rules. It
   lists the signed hashes of the domain artefacts it relies on: product IR (ADR-0352), credit
   compliance pack (ADR-0212), financial-crime pack (ADR-0354), return specs (ADR-0367), KYB
@@ -159,12 +164,18 @@ ADR-0352 Product-as-Code mechanism instead of a second one:
   admissions flip, `explain`, `propose`). The CLI, the MCP tools and the admin-UI editor must
   produce byte-identical canonical JSON; the admin-UI editor opens the PR on the author's behalf.
   MCP exposes read and propose tools only; no sign, approve or activate tool exists.
-- **Common envelope, incrementally.** The envelope shared by these artefacts (id, schema version,
-  effective interval, canonical hash, signature, approval policy, legal sources, owner) is
-  extracted into `openbank-libs-domain` for market packs first. Existing pack families that hash
-  and version on their own (`CountPack`, `CompiledCompliancePack`, `CatalogJson`,
-  `FraudThresholdSet`, `StatutoryReturns`) migrate only after their canonicalisation differences
-  are measured, each under its own ADR.
+- **Common envelope wraps, never rehashes.** The envelope (core: `artifactType`, `id`, `version`,
+  `effectiveFrom`, `contentHash`, `hashProfile`, `payload`; optional: `effectiveUntil` with end
+  semantics and zone, `schemaRef`, `signature`, `approval`, `approvalPolicy`, `legalSources`,
+  `owner`, `lifecycleState`, `dependencies`) lives in `openbank-libs-domain` and is adopted by
+  market packs first. A measurement of `origin/main` on 2026-12-02 found 11 pack families with
+  mutually incompatible canonical forms, four of whose hashes are already signed, pinned on
+  contracts or part of an evidence chain (product IR, catalog revisions, credit compliance packs,
+  financial-crime packs), plus fraud thresholds whose hash deliberately excludes the version and
+  filed returns whose hash is attested. Therefore an existing family adopts the envelope with its
+  own legacy `hashProfile` and the envelope only verifies that hash with that profile; no stored
+  hash, signature or pin is ever recomputed. Each family's adoption is its own reviewed change, and
+  a golden-hash gate per family must exist before it migrates.
 
 ## Alternatives considered
 
@@ -206,7 +217,8 @@ per-entity ledger deployments. Needed, as new checkers under `.github/scripts/`:
 (2) no literal home country or `FOS`/`BRANCH` enum in a migration `CHECK` constraint;
 (3) an admission conformance suite in `openbank-libs-market` test fixtures proving monotonic
 layering and refusal on each missing input; (4) `market-pack-authoring-parity` and
-`market-manifest-signed-references`, modelled on `product-ir-authoring-parity` and
+`market-manifest-signed-references` and `pack-hash-stability` (golden hashes per family,
+never recomputed), modelled on `product-ir-authoring-parity` and
 `product-ir-determinism`. Each lands advisory, then enforced.
 
 ### Delivery check
