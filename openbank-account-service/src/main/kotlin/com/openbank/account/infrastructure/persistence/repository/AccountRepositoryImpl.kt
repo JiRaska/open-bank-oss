@@ -364,6 +364,8 @@ private fun Account.toEntity() = AccountEntity().also {
     it.bookingEstablishmentId = bookingContext?.establishmentId
     it.bookingHostCountry = bookingContext?.hostCountry
     it.bookingMode = bookingContext?.mode
+    // ADR-0394 D6: no partner programme exists yet, so every booking context is distributed DIRECT.
+    it.bookingDistributionArrangement = bookingContext?.let { DIRECT_DISTRIBUTION }
     it.termsVersion = termsVersion
     it.termsUrl = termsUrl
     it.termsEffectiveFrom = termsEffectiveFrom
@@ -378,6 +380,8 @@ private fun Account.toEntity() = AccountEntity().also {
         it.productRevisionPinnedAt = pin.pinnedAt
     }
 }
+
+private const val DIRECT_DISTRIBUTION = "DIRECT"
 
 private fun AccountEntity.bookingContextOrNull() = bookingBankId?.let { bank ->
     com.openbank.libs.market.BookingContext(
