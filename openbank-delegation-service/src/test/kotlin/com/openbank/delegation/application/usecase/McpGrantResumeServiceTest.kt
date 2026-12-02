@@ -44,7 +44,7 @@ class McpGrantResumeServiceTest {
         revision: Long = 3,
     ) = DelegationGrant(
         grantorPartyId = grantor,
-        granteePartyId = UUID.randomUUID(),
+        granteePartyId = DelegationGrant.mcpClientGranteeId("client-a"),
         granteeType = DelegationGranteeType.MCP_CLIENT,
         granteeClientId = "client-a",
         granteeKeyThumbprint = "NzbLsXh8uDCcd-6MNwXF4W_7noWXFZAfHkxZsRGC9Xs",

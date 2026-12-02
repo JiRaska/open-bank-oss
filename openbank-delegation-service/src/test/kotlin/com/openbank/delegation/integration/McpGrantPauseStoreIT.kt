@@ -113,6 +113,7 @@ class McpGrantPauseStoreIT {
 
     private fun seed(conn: UUID): UUID {
         val id = UUID.randomUUID()
+        seedConnection(conn)
         jdbc { c ->
             c.prepareStatement(
                 """
@@ -131,6 +132,31 @@ class McpGrantPauseStoreIT {
             }
         }
         return id
+    }
+
+    /** The FK target: one activated connect request per connection (shape of McpBalanceGrantProviderFixture). */
+    private fun seedConnection(conn: UUID) = jdbc { c ->
+        c.prepareStatement(
+            """
+            INSERT INTO mcp_connect_requests
+                (request_ref, party_id, client_id, par_jkt, redirect_host, resource, scopes, expires_at,
+                 challenge_id, context_sha256, code_binding_ref, staged_at, refresh_family_ref,
+                 connection_id, activated_at, grant_valid_until)
+            VALUES (?, ?, 'client-a', 'NzbLsXh8uDCcd-6MNwXF4W_7noWXFZAfHkxZsRGC9Xs', 'localhost',
+                    'https://mcp.test/customer/mcp', ARRAY['openid'], now() + interval '1 hour', gen_random_uuid(),
+                    ?, ?, now() - interval '1 minute', ?, ?, now() - interval '30 seconds', now() + interval '1 day')
+            ON CONFLICT DO NOTHING
+            """.trimIndent(),
+        ).use { s ->
+            val ref = conn.toString().replace("-", "")
+            s.setString(1, (ref + ref).take(64))
+            s.setObject(2, party)
+            s.setString(3, "2".repeat(64))
+            s.setString(4, (ref + "3".repeat(64)).take(64))
+            s.setString(5, (ref + "4".repeat(64)).take(64))
+            s.setObject(6, conn)
+            s.executeUpdate()
+        }
     }
 
     private fun state(id: UUID): Triple<String, String?, Long> = jdbc { c ->

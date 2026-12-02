@@ -59,6 +59,14 @@ class DelegationGrantEntity : PanacheEntityBase() {
     @Column(name = "mcp_connection_id")
     var mcpConnectionId: UUID? = null
 
+    /**
+     * V56: who paused a SUSPENDED MCP grant (`AUTO_ANOMALY` | `BANK`). Written only by
+     * McpGrantPauseStore's native SQL and the guard trigger; mapped read-only so the `select *`
+     * native queries over this table keep a complete column mapping.
+     */
+    @Column(name = "pause_provenance", insertable = false, updatable = false, length = 16)
+    var pauseProvenance: String? = null
+
     /** Nullable by design — see [DelegationGrant.grantorName] (issue #3604). */
     @Column(name = "grantor_name", length = NAME_MAX_LENGTH)
     var grantorName: String? = null
