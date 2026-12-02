@@ -98,11 +98,12 @@ pack until a later ADR or amendment specifies them.
 
 **Type.** A `Restriction` carries: `source ∈ { LEGAL, FRAUD, AML, OPERATOR, PARTY_STANDING }`
 (closed enum, extended only by ADR); for `source = LEGAL` a `legalKind ∈ { ENFORCEMENT,
-INFO_REQUEST, INSOLVENCY, ESTATE, CRIMINAL_SEIZURE }` mirroring the case type (ADR-0396's
+INSOLVENCY, ESTATE, CRIMINAL_SEIZURE }` mirroring the case type (no `INFO_REQUEST`: that
+case type produces a disclosure, never a restriction) (ADR-0396's
 "source LEGAL, subtype INSOLVENCY" is this field); `scope` = party | account | pocket |
 instrument; `extent` = FULL or an amount with currency; `protectedAmount` where a pack
 defines one; effect flags such as `DEBTOR_DISPOSITION_SUSPENDED`; an optional
-`representationRef`; `revision`; reason codes; `tippingOffClass ∈ { NONE, RESTRICTED }`;
+`representationRef`; `revision`; reason codes (held only by the source service, never published); `tippingOffClass ∈ { NONE, RESTRICTED }`;
 `sourceRef` and validity. It is emitted as a **hold/release pair** with a monotonic
 revision per `(sourceRef, scope)` — the ADR-0247 wire shape, generalised. An old release
 can never lift a newer hold.
@@ -125,8 +126,8 @@ flags, revision, validity, `tippingOffClass`. `source`, `legalKind`, reason code
 `sourceRef` and `representationRef` stay in the source service (one exemption: the Ledger
 fence receives `source`, because precedence between a LEGAL permit and an OPERATOR, AML or
 FRAUD FULL restriction depends on it; it never receives a reason code) and are resolvable only
-through its audited, permissioned lookup. For `AML` and `CRIMINAL_SEIZURE` the source
-defaults `tippingOffClass` to `RESTRICTED` and cannot lower it, and their streams carry
+through its audited, permissioned lookup. For `AML` and `legalKind = CRIMINAL_SEIZURE` the
+source forces `tippingOffClass` to `RESTRICTED` and cannot lower it, and their streams carry
 topic ACLs (D5). The projection and its readers — account-service included — therefore
 never learn that a restriction is AML- or seizure-sourced.
 
@@ -138,7 +139,7 @@ amount-extent restriction is authoritative only as a Balance encumbrance (ADR-00
 ADR-0395 D2); the projection mirrors it for display and gating, never for arithmetic.
 
 **Ledger fence scope (S2) — a second, enforcing copy.** The posting fence is hosted in
-**ledger-service** (`RestrictionProjectionService`, Flyway `V46__restriction_posting_fence.sql`,
+**ledger-service** (`RestrictionProjectionService`, the S2 restriction posting fence Flyway migration,
 `PUT /api/v1/ledger/restrictions/{restrictionId}`). The restriction owner pushes each
 decided restriction revision there; Ledger is the **enforcement point** and is
 authoritative for whether a posting may proceed. The account-service projection (Kafka,
@@ -262,8 +263,13 @@ open CRIMINAL_SEIZURE cases and any restriction with `tippingOffClass = RESTRICT
   restriction revision into the Ledger fence; the rego rule denies every other principal.
   This does not breach the rule above: the call **projects** a restriction already decided
   and four-eyes-approved in legal-process-service; it creates, widens or releases nothing
-  that was not decided upstream, and the revision check refuses anything older. The grant
-  is recorded in `shared_m2m_matrix_write_grants.declared` with this reason.
+  that was not decided upstream, and the revision check refuses anything older.
+  `ledger.restriction.apply` is a rego-only action outside
+  `rules.yaml: authz.role_action_matrix`, so `shared_m2m_matrix_write_grants.declared`
+  cannot record it (`check-matrix-write-grants.py` rejects unmatched entries). Instead the
+  exception is pinned by a rego test that fails if the identity check is removed, and is
+  documented in the ledger threat model (`docs/threat-models/openbank-ledger-service.md`).
+  Follow-up: decide whether the write-grant register should also cover rego-only actions.
 - Frontline roles see only the minimal restriction panel (D6).
 - Kafka ACLs: the unstripped AML and criminal-seizure restriction streams (and the
   source lookups behind them) are readable only by their source service and the
