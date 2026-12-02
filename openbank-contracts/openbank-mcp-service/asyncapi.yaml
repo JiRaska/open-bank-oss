@@ -1,0 +1,97 @@
+# SPDX-License-Identifier: Apache-2.0
+asyncapi: 3.0.0
+info:
+  title: OpenBank MCP audit
+  version: 1.0.0
+  description: Ordered producer-side audit evidence for MCP tool discovery and calls.
+defaultContentType: application/json
+channels:
+  audit:
+    address: openbank.agent.audit.events
+    messages:
+      toolCall:
+        $ref: '#/components/messages/toolCall'
+      discovery:
+        $ref: '#/components/messages/discovery'
+operations:
+  publishAudit:
+    action: send
+    channel:
+      $ref: '#/channels/audit'
+components:
+  messages:
+    toolCall:
+      name: mcp.tool.call
+      x-openbank-hand-built: true
+      payload:
+        $ref: '#/components/schemas/AuditEnvelope'
+    discovery:
+      name: mcp.tools.list
+      x-openbank-hand-built: true
+      payload:
+        $ref: '#/components/schemas/AuditEnvelope'
+  schemas:
+    AuditEnvelope:
+      type: object
+      required: [eventId, eventType, sourceService, producer, seq, prevHash, hash, occurredAt, actorId, channel, result, payload]
+      properties:
+        eventId:
+          type: string
+          format: uuid
+        eventType:
+          enum: [mcp.tool.call, mcp.tools.list]
+        producer:
+          const: mcp-service
+        seq:
+          type: integer
+          minimum: 1
+        prevHash:
+          type: string
+          pattern: '^[a-f0-9]{64}$'
+        hash:
+          type: string
+          pattern: '^[a-f0-9]{64}$'
+        occurredAt:
+          type: string
+          format: date-time
+        channel:
+          const: mcp
+        actorId:
+          type: string
+          description: Keyed actor reference or the fixed anonymous marker.
+        actorType:
+          const: AI_AGENT
+        actChain:
+          type: array
+          items: {type: string}
+        sessionId:
+          type: [string, "null"]
+        sourceService:
+          const: mcp-service
+        aggregateType:
+          const: mcp.tool
+        aggregateId:
+          type: string
+        resourceType:
+          const: mcp.tool
+        operation:
+          enum: [mcp.tool.call, mcp.tools.list]
+        correlationId: {type: "null"}
+        traceId: {type: "null"}
+        userAgent: {type: "null"}
+        ipAddress: {type: "null"}
+        resourceId:
+          type: string
+          description: Registered tool name, discovery resource or unmapped marker.
+        result:
+          enum: [SUCCESS, DENIED, FAILURE]
+        payload:
+          type: object
+          additionalProperties: false
+          properties:
+            capability: {type: string}
+            policy_decision: {type: string}
+            consent_ref: {type: string}
+            tools_returned: {type: integer}
+            tools_total: {type: integer}
+            pdp_errors: {type: integer}
