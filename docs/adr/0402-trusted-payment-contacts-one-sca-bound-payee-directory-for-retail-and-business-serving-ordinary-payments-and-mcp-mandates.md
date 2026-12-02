@@ -1,0 +1,132 @@
+---
+date: 2026-12-02
+decision-status: proposed
+delivery-status: planned
+authors: [jiri.raska]
+supersedes: []
+superseded-by: []
+delivery-repos: []
+tags: [payments, sca, fraud, customer-edge]
+summary: "delegation-service keeps one payment-contact directory for persons and entities: added with VoP and SCA, trusted only after a cooling-off, never edited in place; MCP KNOWN_PAYEES and fraud read it, MCP payments get no SCA exemption."
+---
+
+# ADR-0402 — Trusted payment contacts: one SCA-bound payee directory for retail and business, serving ordinary payments and MCP mandates
+
+## Context
+
+ADR-0312 gave delegation-service a `trusted_payees` table (`V25__business_signing.sql`) keyed by
+`entity_party_id` and written only by an approved N-of-M `PAYEE_ADD` / `PAYEE_REMOVE` request.
+It serves one purpose: a payment to a trusted payee under the entity's cap needs fewer signatures.
+A natural person has no such list; nothing in `src/main` of domestic-payment, sepa-payment or
+customer-edge stores a retail payee.
+
+ADR-0400 (open, #17972) adds a customer spending mandate per MCP grant whose payee policy
+`KNOWN_PAYEES` means "the party's ACTIVE trusted payees in the ADR-0312 store". For a retail
+customer that set is empty by construction, so a retail mandate with `KNOWN_PAYEES` refuses every
+proposal. That is the trigger for this ADR: the MCP channel and ordinary payments need the same
+fact ("this customer knowingly saved this payee"), and today only businesses can state it.
+
+Adjacent decisions and why none covers this:
+
+- **ADR-0312** decides the entity's signing workflow; persons are out of its scope.
+- **ADR-0400** consumes the list and states it does not create a second one.
+- **ADR-0171** (VoP) warns, never blocks, and stores no result against a payee.
+- **ADR-0084 / ADR-0378** (fraud) derive `isNewPayee` from payment history, which one fraudulent
+  payment turns into "known".
+- **ADR-0374** (admission chain) has a payee-check step but no source of payee trust.
+- **ADR-0232** (delegated access) is person-to-person sharing, not payee trust.
+
+## Decision
+
+We will generalise the ADR-0312 store into one **payment-contact directory** in delegation-service,
+owned per party, for persons and entities alike.
+
+1. **Model.** A `PaymentContact` has an owner party and owner kind (`PERSON | ENTITY`), a
+   normalised IBAN, optional BIC, the name the customer entered, an optional alias, the VoP outcome
+   and check time (no full VoP response retained, per ADR-0171), a trust level
+   (`SAVED | TRUSTED`), a status (`COOLING_OFF | ACTIVE | SUSPENDED | REMOVED | EXPIRED`), the
+   channel it was added through, and the SCA challenge id or approval id that authorised it.
+   One non-removed contact per (owner, IBAN), as today.
+2. **Adding.** A person adds a contact through app, web or API: VoP runs first and its outcome is
+   shown; the add is confirmed by an SCA challenge dynamically linked to IBAN and name (ADR-0021).
+   The contact starts as `SAVED`. An entity keeps the ADR-0312 N-of-M path unchanged.
+3. **Trusting.** Promotion to `TRUSTED` is a separate, explicit act with its own SCA. A
+   `NO_MATCH` VoP outcome blocks promotion. A promoted contact is `COOLING_OFF` for a configurable
+   period (default 24 h) and behaves as `SAVED` until it ends. The customer is notified on add and
+   on promotion, with a one-tap revoke.
+4. **Editing.** The IBAN is never edited in place; a changed IBAN is a new contact. A changed name
+   needs a fresh VoP and SCA. Alias changes need neither.
+5. **Removing** needs no SCA (narrowing is safe) and takes effect at once. Contacts unused for
+   13 months expire; a fraud verdict or an operator can suspend one (operator action as an
+   approval proposal, ADR-0230).
+6. **MCP.** An assistant may propose a new contact; the customer approves it in the app with SCA,
+   as for payments (ADR-0383). An assistant never promotes a contact. ADR-0400 `KNOWN_PAYEES`
+   means the owner's contacts that are `TRUSTED` and `ACTIVE`. A payment approved through the MCP
+   channel never receives an SCA exemption, whatever the contact's level.
+7. **Fraud and admission.** Contact status, age, channel, VoP outcome and cooling-off state are
+   fraud features (as keyed pseudonyms, ADR-0378) and an input to ADR-0374's payee-check step.
+8. **VoP** still runs on every outbound credit transfer to a contact; a stored outcome is for
+   display only.
+9. **Events.** `payment-contact.*` v1 events (added, trusted, activated, updated, removed,
+   expired, suspended) carry no name and the IBAN only as a keyed pseudonym.
+10. **SCA exemption for trusted beneficiaries** (PSD2 RTS Article 13) is **not** part of this
+    decision. Using the directory for an exemption needs its own ADR with a loss-liability and
+    fraud-reporting position.
+
+## Alternatives considered
+
+- **Retail MCP mandates use only `LISTED_PAYEES`; drop `KNOWN_PAYEES` for persons.** Cheapest,
+  no new lifecycle. Rejected because the customer then maintains payees per assistant, and the app
+  still has no saved payees for ordinary payments; the same list would be built twice later.
+- **Derive "known" from payment history (`payee_history`).** No UX needed. Rejected: one
+  socially engineered payment makes a mule account "known" with no explicit customer act and no
+  SCA on the trust itself.
+- **A new payee service, or party-service as owner.** Rejected: the store, approval workflow,
+  outbox and the ADR-0400 consumer already live in delegation-service; party-service owns identity,
+  not payment policy. A separate table in delegation-service behind a shared port stays open as an
+  implementation choice.
+- **One trust flag that also grants the Article 13 exemption.** Rejected for now: it binds three
+  consequences (mandate scope, exemption, business cap) to one switch the customer cannot read.
+
+## Consequences
+
+**Positive**
+- Retail `KNOWN_PAYEES` becomes meaningful; ADR-0400 needs no second store.
+- Fraud gets an explicit, SCA-backed trust signal instead of history-derived novelty.
+- Customers get saved payees for ordinary payments.
+
+**Negative**
+- A customer coached by a fraudster can still add and promote a mule account; cooling-off,
+  notification and the `NO_MATCH` block only reduce this.
+- Cooling-off delays legitimate first use of a trusted contact.
+- Migration of the ADR-0312 table touches an applied schema (expand/contract, new migration only).
+
+**Neutral**
+- Gate: none yet. In-place IBAN edits are prevented by the type (IBAN immutable on the aggregate).
+  The "MCP never exempt" rule is enforced by the absence of any exemption path until a separate ADR
+  adds one; that ADR must bring a gate.
+
+### Delivery check
+
+- `git grep -l "owner_kind" openbank-delegation-service/src/main/resources/db/migration` lists a
+  migration.
+- `git grep -n "COOLING_OFF" openbank-delegation-service/src/main/kotlin` finds the contact status.
+- `grep -n "payment-contact" openbank-delegation-service/src/main/resources/openapi.yaml` or the
+  customer-edge spec lists the retail add / promote / remove routes.
+
+Until all three print matches, `delivery-status` stays `planned`.
+
+## Compliance impact
+
+- PCI DSS: not applicable — no card data.
+- DORA: not applicable — no ICT-risk or third-party change.
+- GDPR: contact names and IBANs are personal data of third parties, processed to perform the
+  customer's contract; events carry pseudonyms only; retention follows ADR-0118.
+- PSD2: adding and trusting a contact require SCA with dynamic linking; the PSD2 RTS Article 13
+  exemption is explicitly deferred to a separate ADR.
+- CNB: not applicable — no reporting change until the exemption ADR.
+
+## References
+
+- ADR-0312, ADR-0400 (#17972), ADR-0171, ADR-0084, ADR-0378, ADR-0374, ADR-0383, ADR-0021,
+  ADR-0230, ADR-0118
