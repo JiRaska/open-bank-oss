@@ -172,6 +172,8 @@ není důkazem uvolnění rezervace.
 Stejně jako ostatní čtení endpoint vyžaduje roli `ROLE_API`, `ROLE_VIEWER`, `ROLE_OPERATOR` nebo
 `ROLE_ADMIN` a rozhodnutí OPA `balance.read`. Pokud důvěryhodný customer-edge předá
 `X-Customer-Party-Id`, vlastník účtu musí odpovídat; neexistující účet i neshoda vrací 404.
-Bez hlavičky zůstává dosavadní cesta pro službu, nikoli důkaz vlastnictví zákazníkem.
+Bez hlavičky zůstává dosavadní cesta pro službu, nikoli důkaz vlastnictví zákazníkem — kromě
+ověřeného servisního účtu customer-edge, který čte jen za zákazníka: bez hlavičky dostane na všech
+třech čteních zůstatku 404 (#17816).
 Bez identity se vrací 401, s nesouvisející rolí 403. Důvod a reference rezervace jsou citlivá finanční
 metadata; nástroj asistenta `get_balance_holds` předává tuto odpověď beze změny.
