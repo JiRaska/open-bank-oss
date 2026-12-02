@@ -4,7 +4,7 @@
 
 package com.openbank.libs.legal
 
-import com.openbank.libs.domain.identifiers.CaseId
+import com.openbank.libs.domain.case.CaseId
 import com.openbank.libs.domain.identifiers.PartyId
 import java.util.UUID
 

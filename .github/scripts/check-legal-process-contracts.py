@@ -11,6 +11,7 @@ No code from a pack is executed, no network is accessed and no bank state is cha
 from __future__ import annotations
 
 import argparse
+import dataclasses
 import datetime as dt
 import hashlib
 import json
@@ -58,6 +59,43 @@ OWNERS = {"legal-process", "party", "account", "balance", "transaction", "admiss
 # provision, and carries its own verification state. Packs listed here must use it.
 SCHEMA_2 = {"CZ"}
 VERIFICATION = {"verified", "derived", "unverified"}
+PRODUCT_SCOPE = {"natural_person_single_owner": "planned", "joint_accounts": "not_offered"}
+
+
+@dataclasses.dataclass(frozen=True)
+class Domain:
+    """One family of jurisdiction packs sharing the jurisdiction-pack schema (one directory, one manifest).
+
+    `legacy` lists countries still on the pre-schema envelope. Only legal-process carries any
+    (SK, DE); a new domain must put every country on the shared schema, so statutory sources,
+    obligation/control mapping and activation refusal apply to all of it.
+    """
+
+    name: str
+    directory: pathlib.Path
+    common: frozenset
+    countries: dict
+    product_scope: dict
+    legacy: frozenset = frozenset()
+
+    @property
+    def manifest(self):
+        return self.directory / "manifest.json"
+
+
+DOMAINS = {
+    "legal-process": Domain("legal-process", DIRECTORY, frozenset(COMMON), COUNTRIES, PRODUCT_SCOPE,
+                            legacy=frozenset(set(COUNTRIES) - SCHEMA_2)),
+}
+LEGACY_ALLOWED = {"legal-process": frozenset({"SK", "DE"})}
+
+
+def check_domains(domains):
+    for name, domain in domains.items():
+        if domain.name != name or not domain.countries:
+            raise ContractError(f"domain {name}: malformed registration")
+        if not domain.legacy <= LEGACY_ALLOWED.get(name, frozenset()):
+            raise ContractError(f"domain {name}: new packs must use the shared schema, not the legacy envelope")
 IDENTIFIER = re.compile(r"[a-z][a-z0-9]*(?:-[a-z0-9]+)*\Z")
 
 
@@ -149,8 +187,10 @@ class Context:
         defs = schema["$defs"]
         self.top = set(schema["required"])
         self.shape = {name: set(defs[name]["required"]) for name in
-                      ("source", "parameter", "period", "list", "pendingCalendar", "outOfScope", "deadline", "requirement")}
-        self.rules = set(defs["deadline"]["properties"]["rule"]["enum"])
+                      ("source", "parameter", "period", "list", "pendingCalendar", "outOfScope", "deadlineFixed",
+                       "deadlineCourtSet", "requirement")}
+        self.rules = set(defs["deadlineFixed"]["properties"]["rule"]["enum"])
+        self.court_units = set(defs["deadlineCourtSet"]["properties"]["unit"]["enum"])
         self.owners = set(defs["requirement"]["properties"]["owner"]["enum"])
         self.calendar_pattern = re.compile(defs["pendingCalendar"]["properties"]["id"]["pattern"])
         if set(defs["verification"]["enum"]) != VERIFICATION:
@@ -203,11 +243,11 @@ def check_sources(pack, country, root):
     return sources
 
 
-def check_envelope(pack, country, today, top_fields, version_ok):
+def check_envelope(pack, country, today, top_fields, version_ok, domain):
     fields(pack, top_fields, country)
     if not version_ok:
         raise ContractError(f"{country}: unsupported schema_version")
-    if pack["jurisdiction"] != country or country not in COUNTRIES:
+    if pack["jurisdiction"] != country or country not in domain.countries:
         raise ContractError(f"{country}: jurisdiction does not match filename or supported design scope")
     if type(pack["revision"]) is not int or pack["revision"] < 1:
         raise ContractError(f"{country}: revision must be a positive integer")
@@ -218,15 +258,15 @@ def check_envelope(pack, country, today, top_fields, version_ok):
         raise ContractError(f"{country}: reviewed_on is in the future")
     if pack["effective_from"] is not None:
         raise ContractError(f"{country}: design contract cannot assert an activation effective_from")
-    currency, timezone, required = COUNTRIES[country]
+    currency, timezone, required = domain.countries[country]
     if (pack["currency"], pack["timezone"]) != (currency, timezone):
         raise ContractError(f"{country}: initial currency/calendar contract changed")
     try:
         ZoneInfo(pack["timezone"])
     except (ZoneInfoNotFoundError, TypeError) as exc:
         raise ContractError(f"{country}: timezone unavailable") from exc
-    fields(pack["product_scope"], {"natural_person_single_owner", "joint_accounts"}, f"{country}.product_scope")
-    if pack["product_scope"] != {"natural_person_single_owner": "planned", "joint_accounts": "not_offered"}:
+    fields(pack["product_scope"], set(domain.product_scope), f"{country}.product_scope")
+    if pack["product_scope"] != domain.product_scope:
         raise ContractError(f"{country}: product activation requires runtime evidence verification")
     return required
 
@@ -245,19 +285,19 @@ def check_requirement_common(requirement, key, country, sources, owners):
         raise ContractError(f"{country}.{key}: duplicate or unresolved source references")
 
 
-def coverage(requirements, country, required):
-    expected = COMMON | required
+def coverage(requirements, country, required, domain):
+    expected = set(domain.common) | set(required)
     if set(requirements) != expected:
         raise ContractError(f"{country}: requirement coverage mismatch; missing={sorted(expected - requirements.keys())}, "
                             f"unknown={sorted(requirements.keys() - expected)}")
 
 
-def validate_v1(pack, country, today, root):
+def validate_v1(pack, country, today, root, domain):
     required = check_envelope(pack, country, today, V1_FIELDS,
-                              type(pack.get("schema_version")) is int and pack.get("schema_version") == 1)
+                              type(pack.get("schema_version")) is int and pack.get("schema_version") == 1, domain)
     sources = check_sources(pack, country, root)
     requirements = unique_entries(pack["requirements"], f"{country}.requirements")
-    coverage(requirements, country, required)
+    coverage(requirements, country, required, domain)
     for key, requirement in requirements.items():
         fields(requirement, {"id", "owner", "source_ids", "expected", "delivery", "applies_when"},
                f"{country}.requirements.{key}")
@@ -271,7 +311,8 @@ def ids(value, where):
     if (not isinstance(value, list) or not value
             or any(not isinstance(v, str) or not IDENTIFIER.fullmatch(v) for v in value)
             or len(value) != len(set(value))):
-        raise ContractError(f"{where}: expected distinct identifiers")
+        raise ContractError(f"{where}: expected a nonempty list of distinct lowercase-hyphen identifiers "
+                            "(e.g. cz-account-attachment-order)")
     return value
 
 
@@ -280,14 +321,14 @@ def legislation(sources, source_id, where):
         raise ContractError(f"{where}: must cite a legislation source")
 
 
-def validate_v2(pack, country, today, root, ctx, unverified):
+def validate_v2(pack, country, today, root, ctx, unverified, domain):
     """Statute-anchored pack on the shared jurisdiction-pack schema (ADR-0258 profile)."""
     for key in ("parameters", "lists", "pending_calendars", "out_of_scope"):
         if key in pack and not isinstance(pack[key], list):
             raise ContractError(f"{country}.{key}: expected a list")
     if "schema" in pack and pack["schema"] != SCHEMA_ID:
         raise ContractError(f"{country}: schema must be {SCHEMA_ID}")
-    required = check_envelope(pack, country, today, ctx.top, True)
+    required = check_envelope(pack, country, today, ctx.top, True, domain)
     if pack["effective_to"] is not None:
         date(pack["effective_to"], f"{country}.effective_to")
         raise ContractError(f"{country}: design contract cannot assert effective_to")
@@ -342,7 +383,7 @@ def validate_v2(pack, country, today, root, ctx, unverified):
         verification(item["verification"], where, unverified)
         ids(item["entries"], f"{where}.entries")
     requirements = unique_entries(pack["requirements"], f"{country}.requirements")
-    coverage(requirements, country, required)
+    coverage(requirements, country, required, domain)
     overlap = {item["id"] for item in pack["out_of_scope"]} & set(requirements)
     if overlap:
         raise ContractError(f"{country}: requirement declared both in and out of scope: {sorted(overlap)}")
@@ -362,8 +403,23 @@ def validate_v2(pack, country, today, root, ctx, unverified):
         if unknown:
             raise ContractError(f"{where}: unknown control ids {sorted(unknown)} (compliance-controls.yaml)")
         deadline = requirement["deadline"]
-        if deadline is not None:
-            fields(deadline, ctx.shape["deadline"], f"{where}.deadline")
+        if deadline is not None and isinstance(deadline, dict) and deadline.get("rule") == "court-set":
+            # The court fixes the date within statutory bounds (e.g. InsO s.28(1)); the decision supplies it.
+            fields(deadline, ctx.shape["deadlineCourtSet"], f"{where}.deadline")
+            bounds = (deadline["min"], deadline["max"])
+            if any(type(b) is not int or b <= 0 for b in bounds) or bounds[0] > bounds[1]:
+                raise ContractError(f"{where}: court-set bounds must be positive integers with min <= max")
+            if not isinstance(deadline["unit"], str) or deadline["unit"] not in ctx.court_units:
+                raise ContractError(f"{where}: unknown court-set unit")
+            if deadline["calendar"] is not None:
+                raise ContractError(f"{where}: court-set deadlines take their date from the decision, not a calendar")
+            if not isinstance(deadline["anchor"], str) or not IDENTIFIER.fullmatch(deadline["anchor"]):
+                raise ContractError(f"{where}: deadline anchor must be an identifier")
+            if deadline["zone"] != pack["timezone"]:
+                raise ContractError(f"{where}: deadline zone differs from the pack timezone")
+            verification(deadline["verification"], f"{where}.deadline", unverified)
+        elif deadline is not None:
+            fields(deadline, ctx.shape["deadlineFixed"], f"{where}.deadline")
             if not isinstance(deadline["rule"], str) or deadline["rule"] not in ctx.rules:
                 raise ContractError(f"{where}: unknown deadline rule")
             if type(deadline["amount"]) is not int or deadline["amount"] <= 0:
@@ -387,39 +443,52 @@ def validate_v2(pack, country, today, root, ctx, unverified):
     return len(requirements)
 
 
-def validate(pack, country, today, root=ROOT, unverified=None, ctx=None):
+def validate(pack, country, today, root=ROOT, unverified=None, ctx=None, domain=None):
     unverified = [] if unverified is None else unverified
+    domain = domain or DOMAINS["legal-process"]
     if not isinstance(pack, dict):
         raise ContractError(f"{country}: expected a JSON object")
-    if country in SCHEMA_2:
-        return validate_v2(pack, country, today, root, ctx or Context(root), unverified)
-    return validate_v1(pack, country, today, root)
+    if country not in domain.legacy:
+        return validate_v2(pack, country, today, root, ctx or Context(root), unverified, domain)
+    return validate_v1(pack, country, today, root, domain)
 
 
-def manifest_for(root):
+def manifest_for(root, domain=None):
+    domain = domain or DOMAINS["legal-process"]
     entries = {path.name: canonical_sha256(read_json(path))
-               for path in sorted((root / DIRECTORY).glob("*.json")) if path.name != MANIFEST.name}
+               for path in sorted((root / domain.directory).glob("*.json")) if path.name != "manifest.json"}
     return {"schema": {"id": SCHEMA_ID, "path": SCHEMA_PATH.as_posix(),
                        "sha256": canonical_sha256(read_json(root / SCHEMA_PATH))},
             "packs": entries}
 
 
 
-def inspect(root, today, unverified=None):
-    directory = root / DIRECTORY
+def domain_paths(root, domain):
+    directory = root / domain.directory
     if not directory.is_dir():
-        raise ContractError(f"missing design contracts directory: {DIRECTORY}")
-    paths = sorted(path for path in directory.glob("*.json") if path.name != MANIFEST.name)
-    if {path.stem for path in paths} != set(COUNTRIES):
-        raise ContractError("design scope must contain exactly CZ.json, SK.json and DE.json")
-    count = 0
+        raise ContractError(f"missing design contracts directory: {domain.directory}")
+    paths = sorted(path for path in directory.glob("*.json") if path.name != "manifest.json")
+    if {path.stem for path in paths} != set(domain.countries):
+        raise ContractError(f"{domain.name}: design scope must contain exactly "
+                            + ", ".join(f"{c}.json" for c in sorted(domain.countries)))
     for path in paths:
         if path.is_symlink() or not path.resolve().is_relative_to(root.resolve()):
             raise ContractError("design contract must be a regular repository file")
-        count += validate(read_json(path), path.stem, today, root, unverified)
-    if not (root / MANIFEST).is_file() or read_json(root / MANIFEST) != manifest_for(root):
-        raise ContractError(f"{MANIFEST} does not pin the current canonical sha256 of the schema and packs; "
-                            "review the change, then run --write-manifest")
+    return paths
+
+
+def inspect(root, today, unverified=None, domains=None):
+    domains = DOMAINS if domains is None else domains
+    check_domains(domains)
+    ctx = Context(root)
+    count = 0
+    for domain in domains.values():
+        for path in domain_paths(root, domain):
+            count += validate(read_json(path), path.stem, today, root, unverified, ctx, domain)
+        manifest = root / domain.manifest
+        if not manifest.is_file() or read_json(manifest) != manifest_for(root, domain):
+            raise ContractError(f"{domain.manifest} does not pin the current canonical sha256 of the schema and packs; "
+                                "review the change, then run --write-manifest")
     return count
 
 
@@ -436,13 +505,18 @@ def main(argv=None):
     try:
         if args.write_manifest:
             # Validate first (manifest check aside) so a re-pin can never bless a malformed pack.
-            for path in sorted((args.root / DIRECTORY).glob("[A-Z][A-Z].json")):
-                validate(read_json(path), path.stem, dt.datetime.now(dt.timezone.utc).date(), args.root)
-            (args.root / MANIFEST).write_text(json.dumps(manifest_for(args.root), indent=2, sort_keys=True) + "\n",
-                                              encoding="utf-8")
+            check_domains(DOMAINS)
+            ctx = Context(args.root)
+            for domain in DOMAINS.values():
+                for path in domain_paths(args.root, domain):
+                    validate(read_json(path), path.stem, dt.datetime.now(dt.timezone.utc).date(), args.root,
+                             None, ctx, domain)
+            for domain in DOMAINS.values():
+                (args.root / domain.manifest).write_text(
+                    json.dumps(manifest_for(args.root, domain), indent=2, sort_keys=True) + "\n", encoding="utf-8")
         if args.require_jurisdictions is not None:
             codes = args.require_jurisdictions.split(",")
-            if not codes or len(codes) != len(set(codes)) or any(code not in COUNTRIES for code in codes):
+            if not codes or len(codes) != len(set(codes)) or any(code not in DOMAINS["legal-process"].countries for code in codes):
                 raise ContractError("required jurisdictions must be distinct supported country codes: CZ,SK,DE")
         unverified = []
         DERIVED.clear()

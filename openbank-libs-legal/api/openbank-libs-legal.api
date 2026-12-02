@@ -7,14 +7,14 @@ public final class com/openbank/libs/legal/LegalEffectDisposition : java/lang/En
 }
 
 public final class com/openbank/libs/legal/LegalEffectIdentity {
-	public fun <init> (Ljava/util/UUID;Lcom/openbank/libs/domain/identifiers/CaseId;Lcom/openbank/libs/domain/identifiers/PartyId;)V
+	public fun <init> (Ljava/util/UUID;Lcom/openbank/libs/domain/case/CaseId;Lcom/openbank/libs/domain/identifiers/PartyId;)V
 	public final fun component1 ()Ljava/util/UUID;
-	public final fun component2 ()Lcom/openbank/libs/domain/identifiers/CaseId;
+	public final fun component2 ()Lcom/openbank/libs/domain/case/CaseId;
 	public final fun component3 ()Lcom/openbank/libs/domain/identifiers/PartyId;
-	public final fun copy (Ljava/util/UUID;Lcom/openbank/libs/domain/identifiers/CaseId;Lcom/openbank/libs/domain/identifiers/PartyId;)Lcom/openbank/libs/legal/LegalEffectIdentity;
-	public static synthetic fun copy$default (Lcom/openbank/libs/legal/LegalEffectIdentity;Ljava/util/UUID;Lcom/openbank/libs/domain/identifiers/CaseId;Lcom/openbank/libs/domain/identifiers/PartyId;ILjava/lang/Object;)Lcom/openbank/libs/legal/LegalEffectIdentity;
+	public final fun copy (Ljava/util/UUID;Lcom/openbank/libs/domain/case/CaseId;Lcom/openbank/libs/domain/identifiers/PartyId;)Lcom/openbank/libs/legal/LegalEffectIdentity;
+	public static synthetic fun copy$default (Lcom/openbank/libs/legal/LegalEffectIdentity;Ljava/util/UUID;Lcom/openbank/libs/domain/case/CaseId;Lcom/openbank/libs/domain/identifiers/PartyId;ILjava/lang/Object;)Lcom/openbank/libs/legal/LegalEffectIdentity;
 	public fun equals (Ljava/lang/Object;)Z
-	public final fun getCaseId ()Lcom/openbank/libs/domain/identifiers/CaseId;
+	public final fun getCaseId ()Lcom/openbank/libs/domain/case/CaseId;
 	public final fun getEffectId ()Ljava/util/UUID;
 	public final fun getSubjectPartyId ()Lcom/openbank/libs/domain/identifiers/PartyId;
 	public fun hashCode ()I

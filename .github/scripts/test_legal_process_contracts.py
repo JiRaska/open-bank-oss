@@ -106,7 +106,7 @@ class LegalProcessContractsTest(unittest.TestCase):
                                  ({"effective_from": "2026-11-15"}, "activation effective_from")):
             with self.subTest(change=change):
                 self.path().write_text(original)
-                self.mutate(lambda p: p.update(change))
+                self.mutate(lambda p, change=change: p.update(change))
                 self.rejects(fragment)
 
     def test_requirement_omission_and_duplicate_are_rejected(self):
@@ -271,14 +271,14 @@ class LegalProcessContractsTest(unittest.TestCase):
                     continue  # null deadline is valid: not every requirement has one
                 with self.subTest(target=(collection, key), value=value):
                     self.path("CZ").write_text(original)
-                    self.mutate(lambda p: p[collection][index].__setitem__(key, value), "CZ")
+                    self.mutate(lambda p, c=collection, i=index, k=key, v=value: p[c][i].__setitem__(k, v), "CZ")
                     with self.assertRaises(CHECK.ContractError):
                         CHECK.inspect(self.root, TODAY)
         for key in ("parameters", "lists", "pending_calendars", "out_of_scope", "requirements", "sources"):
             for value in (None, 5, "x", {}):
                 with self.subTest(top=key, value=value):
                     self.path("CZ").write_text(original)
-                    self.mutate(lambda p: p.__setitem__(key, value), "CZ")
+                    self.mutate(lambda p, k=key, v=value: p.__setitem__(k, v), "CZ")
                     with self.assertRaises(CHECK.ContractError):
                         CHECK.inspect(self.root, TODAY)
         deadline = {"rule": ["working-days-after"], "amount": 5, "anchor": "x", "calendar": ["CERTIS"],
@@ -312,6 +312,97 @@ class LegalProcessContractsTest(unittest.TestCase):
         self.assertEqual(1, code)
         self.assertIn("LEGAL_PROCESS_DERIVED=", err)
         self.assertIn("CZ.outbox-and-recovery", err)
+
+    # --- second domain on the shared schema (e.g. insolvency, #17938) --------------------------
+    def second_domain(self, legacy=frozenset()):
+        """A synthetic domain reusing the CZ pack under another directory with its own manifest."""
+        directory = pathlib.Path("openbank-libs/governance/synthetic-domain")
+        (self.root / directory).mkdir(parents=True, exist_ok=True)
+        pack = json.loads(self.path("CZ").read_text())
+        ids = {r["id"] for r in pack["requirements"]}
+        (self.root / directory / "CZ.json").write_text(json.dumps(pack))
+        domain = CHECK.Domain("synthetic", directory, frozenset(), {"CZ": ("CZK", "Europe/Prague", ids)},
+                              dict(CHECK.PRODUCT_SCOPE), legacy=frozenset(legacy))
+        (self.root / domain.manifest).write_text(json.dumps(CHECK.manifest_for(self.root, domain)))
+        return domain, {**CHECK.DOMAINS, "synthetic": domain}
+
+    def mutate_domain(self, domain, change):
+        path = self.root / domain.directory / "CZ.json"
+        pack = json.loads(path.read_text())
+        change(pack)
+        path.write_text(json.dumps(pack))
+
+    def rejects_domains(self, domains, fragment):
+        with self.assertRaisesRegex(CHECK.ContractError, fragment):
+            CHECK.inspect(self.root, TODAY, domains=domains)
+
+    def test_second_domain_is_validated_with_its_own_manifest(self):
+        _, domains = self.second_domain()
+        self.assertEqual(78 + 34, CHECK.inspect(self.root, TODAY, domains=domains))
+
+    def test_second_domain_requires_statutory_sources(self):
+        domain, domains = self.second_domain()
+        self.mutate_domain(domain, lambda p: p["requirements"][0].update(source_ids=["architecture"]))
+        self.rejects_domains(domains, "no statutory")
+
+    def test_second_domain_requires_known_obligations_and_controls(self):
+        domain, domains = self.second_domain()
+        self.mutate_domain(domain, lambda p: p["requirements"][0].update(obligations=["nope"]))
+        self.rejects_domains(domains, "unknown obligation ids")
+        domain, domains = self.second_domain()
+        self.mutate_domain(domain, lambda p: p["requirements"][0].update(controls=["nope"]))
+        self.rejects_domains(domains, "unknown control ids")
+
+    def test_second_domain_refuses_activation(self):
+        domain, domains = self.second_domain()
+        claim = {"attestation_ref": "x", "approvals": [{"approver": "a", "signature": "s"}, {"approver": "b", "signature": "t"}]}
+        self.mutate_domain(domain, lambda p: p.update(activation=claim))
+        self.rejects_domains(domains, "four-eyes")
+
+    def test_second_domain_manifest_is_separate_and_checked(self):
+        domain, domains = self.second_domain()
+        (self.root / domain.manifest).write_text((self.root / CHECK.MANIFEST).read_text())
+        self.rejects_domains(domains, "synthetic-domain/manifest.json does not pin")
+
+    def test_second_domain_coverage_is_its_own(self):
+        domain, domains = self.second_domain()
+        self.mutate_domain(domain, lambda p: p["requirements"].pop())
+        self.rejects_domains(domains, "coverage mismatch")
+
+    def test_second_domain_missing_directory_fails(self):
+        domain, domains = self.second_domain()
+        shutil.rmtree(self.root / domain.directory)
+        self.rejects_domains(domains, "missing design contracts directory")
+
+    def test_new_domain_cannot_use_the_legacy_envelope(self):
+        _, domains = self.second_domain(legacy={"CZ"})
+        self.rejects_domains(domains, "must use the shared schema")
+
+    def test_lending_owner_is_accepted_and_unknown_owner_is_not(self):
+        self.mutate(lambda p: p["requirements"][0].update(owner="lending"), "CZ")
+        self.rejects("canonical sha256")  # valid owner: only the manifest pin objects
+        self.mutate(lambda p: p["requirements"][0].update(owner="treasury"), "CZ")
+        self.rejects("unknown operational owner")
+
+    def court_set(self, **overrides):
+        deadline = {"rule": "court-set", "min": 2, "max": 12, "unit": "weeks", "anchor": "insolvency-decision",
+                    "calendar": None, "zone": "Europe/Prague", "verification": "unverified"}
+        deadline.update(overrides)
+        self.mutate(lambda p: p["requirements"][0].update(deadline=deadline), "CZ")
+
+    def test_court_set_deadline_is_accepted(self):
+        self.court_set()
+        self.rejects("canonical sha256")  # shape accepted; only the manifest pin objects
+
+    def test_court_set_bounds_unit_and_calendar_are_strict(self):
+        original = self.path("CZ").read_text()
+        for overrides, fragment in (({"min": 13}, "min <= max"), ({"min": 0}, "positive"), ({"max": "3"}, "positive"),
+                                    ({"unit": "years"}, "court-set unit"), ({"calendar": "CERTIS"}, "not a calendar"),
+                                    ({"amount": 5}, "expected fields")):
+            with self.subTest(overrides=overrides):
+                self.path("CZ").write_text(original)
+                self.court_set(**overrides)
+                self.rejects(fragment)
 
     def test_requirement_owner_wrong_type_fails_cleanly(self):
         self.mutate(lambda p: p["requirements"][0].update(owner=[]))

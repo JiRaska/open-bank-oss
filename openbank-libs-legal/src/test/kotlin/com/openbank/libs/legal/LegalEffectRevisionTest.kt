@@ -4,7 +4,7 @@
 
 package com.openbank.libs.legal
 
-import com.openbank.libs.domain.identifiers.CaseId
+import com.openbank.libs.domain.case.CaseId
 import com.openbank.libs.domain.identifiers.PartyId
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatIllegalArgumentException
@@ -14,7 +14,7 @@ import java.util.UUID
 class LegalEffectRevisionTest {
     private val identity = LegalEffectIdentity(
         UUID.fromString("00000000-0000-0000-0000-000000000001"),
-        CaseId.of("00000000-0000-0000-0000-000000000002"),
+        CaseId.from("00000000-0000-0000-0000-000000000002"),
         PartyId.of("00000000-0000-0000-0000-000000000003"),
     )
     private val original = LegalEffectRevision(identity, 1, LegalEffectDisposition.ACTIVE, "a".repeat(64))
@@ -49,7 +49,7 @@ class LegalEffectRevisionTest {
     @Test
     fun `higher revision cannot move an effect to a different person or case`() {
         val otherParty = identity.copy(subjectPartyId = PartyId.of("00000000-0000-0000-0000-000000000004"))
-        val otherCase = identity.copy(caseId = CaseId.of("00000000-0000-0000-0000-000000000005"))
+        val otherCase = identity.copy(caseId = CaseId.from("00000000-0000-0000-0000-000000000005"))
         val otherEffect = identity.copy(effectId = UUID.fromString("00000000-0000-0000-0000-000000000006"))
         listOf(otherParty, otherCase, otherEffect).forEach {
             assertThat(LegalEffectRevisionGuard.evaluate(original, original.copy(identity = it, revision = 2)))

@@ -348,7 +348,89 @@
         }
       }
     },
-    "deadline": {
+    "requirement": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "owner",
+        "source_ids",
+        "provision",
+        "expected",
+        "obligations",
+        "controls",
+        "deadline",
+        "applies_when",
+        "verification"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "owner": {
+          "enum": [
+            "legal-process",
+            "party",
+            "account",
+            "balance",
+            "transaction",
+            "admission",
+            "lending"
+          ]
+        },
+        "source_ids": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/id"
+          }
+        },
+        "provision": {
+          "$ref": "#/$defs/provision"
+        },
+        "expected": {
+          "type": "string",
+          "minLength": 30
+        },
+        "obligations": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/id"
+          }
+        },
+        "controls": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/id"
+          }
+        },
+        "deadline": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/deadlineFixed"
+            },
+            {
+              "$ref": "#/$defs/deadlineCourtSet"
+            }
+          ]
+        },
+        "applies_when": {
+          "type": "string"
+        },
+        "verification": {
+          "$ref": "#/$defs/verification"
+        }
+      }
+    },
+    "deadlineFixed": {
       "type": "object",
       "additionalProperties": false,
       "required": [
@@ -392,80 +474,51 @@
         "verification": {
           "$ref": "#/$defs/verification"
         }
-      }
+      },
+      "description": "Fixed statutory period from an anchor event."
     },
-    "requirement": {
+    "deadlineCourtSet": {
+      "description": "Period fixed by the court within statutory bounds (e.g. InsO s.28(1)); the actual date comes from the decision.",
       "type": "object",
       "additionalProperties": false,
       "required": [
-        "id",
-        "owner",
-        "source_ids",
-        "provision",
-        "expected",
-        "obligations",
-        "controls",
-        "deadline",
-        "applies_when",
+        "rule",
+        "min",
+        "max",
+        "unit",
+        "anchor",
+        "calendar",
+        "zone",
         "verification"
       ],
       "properties": {
-        "id": {
+        "rule": {
+          "const": "court-set"
+        },
+        "min": {
+          "type": "integer",
+          "exclusiveMinimum": 0
+        },
+        "max": {
+          "type": "integer",
+          "exclusiveMinimum": 0
+        },
+        "unit": {
+          "enum": [
+            "days",
+            "weeks",
+            "months"
+          ]
+        },
+        "anchor": {
           "$ref": "#/$defs/id"
         },
-        "owner": {
-          "enum": [
-            "legal-process",
-            "party",
-            "account",
-            "balance",
-            "transaction",
-            "admission"
-          ]
+        "calendar": {
+          "type": "null"
         },
-        "source_ids": {
-          "type": "array",
-          "minItems": 1,
-          "uniqueItems": true,
-          "items": {
-            "$ref": "#/$defs/id"
-          }
-        },
-        "provision": {
-          "$ref": "#/$defs/provision"
-        },
-        "expected": {
+        "zone": {
           "type": "string",
-          "minLength": 30
-        },
-        "obligations": {
-          "type": "array",
-          "minItems": 1,
-          "uniqueItems": true,
-          "items": {
-            "$ref": "#/$defs/id"
-          }
-        },
-        "controls": {
-          "type": "array",
-          "minItems": 1,
-          "uniqueItems": true,
-          "items": {
-            "$ref": "#/$defs/id"
-          }
-        },
-        "deadline": {
-          "oneOf": [
-            {
-              "type": "null"
-            },
-            {
-              "$ref": "#/$defs/deadline"
-            }
-          ]
-        },
-        "applies_when": {
-          "type": "string"
+          "minLength": 1
         },
         "verification": {
           "$ref": "#/$defs/verification"

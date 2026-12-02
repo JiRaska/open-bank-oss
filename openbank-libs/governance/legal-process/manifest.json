@@ -1,12 +1,12 @@
 {
   "packs": {
-    "CZ.json": "d5b5112dc5c8b97a543734bdb420e58f4ce5a711baa94cc9b915da76e4e159d8",
+    "CZ.json": "dbf384ee0c9f6f10e8cab106576104945068f8fe48ee0c174b7a69aed1e8433e",
     "DE.json": "064387094043847c99c854653ba8360227d30b0fd7a1b65bf0585db63d9f5e90",
     "SK.json": "cef9ead0b5eda62c9dc10b381005431311ee54c0892515ac37f55856eee4d4ff"
   },
   "schema": {
     "id": "urn:openbank:schema:jurisdiction-pack:1",
     "path": "openbank-libs/governance/schemas/jurisdiction-pack-v1.schema.json",
-    "sha256": "034c9c8927babaf5524aa7ba29d07cd07bf95e6fab6002832b88ce5ef39b6de6"
+    "sha256": "3ef5b72434b8b25786503a4cf8fdf7a2f335d2315a0e7ffbe83dc60bc020ca7f"
   }
 }

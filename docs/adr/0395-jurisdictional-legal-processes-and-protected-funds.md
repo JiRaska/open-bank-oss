@@ -330,10 +330,14 @@ verifier exists the validator refuses any state other than `design` and any non-
 activation. Requirements map to obligation ids in `regulatory-obligations.yaml` and control
 ids in `compliance-controls.yaml` (unknown ids fail), replacing, for CZ, the earlier parallel
 `delivery: unimplemented` posture; the controls are `planned`. Deadlines are typed rules
-(`working-days-after`, `calendar-days-after`, `months-after`) with an anchor event and a
+(`working-days-after`, `calendar-days-after`, `months-after`, or `court-set` with
+statutory min/max bounds when the court fixes the date) with an anchor event and a
 calendar id from `openbank-libs-domain` calendar; a needed calendar that does not exist yet
 (the Czech statutory working-day calendar) is declared in `pending_calendars`, which
-counts against readiness, rather than being built locally. SK and DE stay on the legacy
+counts against readiness, rather than being built locally. The validator is driven by a per-domain table (directory, requirement coverage, product
+scope, own manifest) so other pack families such as insolvency register a row instead of
+forking it; a new domain may not use the legacy envelope, so statutory sources,
+obligation/control mapping and activation refusal apply to all of it. SK and DE stay on the legacy
 envelope until they get the same statutory anchoring; retrofitting catalog, fincrime and
 other pack families onto this schema is out of scope.
 

@@ -7548,6 +7548,7 @@ gates:
       - "openbank-libs/governance/schemas/jurisdiction-pack-v1.schema.json"
       - "openbank-libs/governance/regulatory-obligations.yaml"
       - "openbank-libs/governance/compliance-controls.yaml"
+      - "openbank-libs-domain/src/main/kotlin/com/openbank/libs/domain/calendar/BusinessCalendar.kt"
     run: |
       python3 .github/scripts/check-legal-process-contracts.py
   - id: enforcement-reachability

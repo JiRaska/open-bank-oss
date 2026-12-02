@@ -537,8 +537,8 @@
         "osr",
         "subsistence-minimum"
       ],
-      "provision": "o.s.r. s.304b(1), (2)",
-      "expected": "Pay the debtor on request once per proceedings an amount equal to the dated pack parameter one-off-unseizable-multiple times subsistence-minimum-individual valid on the delivery day; never a code constant.",
+      "provision": "o.s.r. s.304b(1) sentences 1-2, s.304b(2)",
+      "expected": "Pay on request an amount equal to the dated multiple times the individual subsistence minimum valid on the delivery day, never a code constant; with several attached accounts at one bank it applies only to the account with the highest balance when the request is filed, unless debtor and bank agree otherwise.",
       "obligations": [
         "cz-account-attachment-order"
       ],
@@ -555,8 +555,8 @@
       "source_ids": [
         "osr"
       ],
-      "provision": "o.s.r. s.304b(2)",
-      "expected": "s.304b(2) as read limits the one-off amount to once per proceedings; whether concurrent proceedings on the same account share one limit or each grant it is not settled by the text read. Until verified, the bank must not pay it more than once without legal review.",
+      "provision": "o.s.r. s.304b(2) sentence 1",
+      "expected": "The one-off amount is paid at most once until all enforcement proceedings on the account whose duration at least partly overlaps have ended: overlapping proceedings share one payout, never one per order.",
       "obligations": [
         "cz-account-attachment-order"
       ],
@@ -565,7 +565,7 @@
       ],
       "deadline": null,
       "applies_when": "always",
-      "verification": "unverified"
+      "verification": "verified"
     },
     {
       "id": "blocking-from-delivery",
@@ -592,7 +592,7 @@
         "osr"
       ],
       "provision": "o.s.r. s.305, s.307(2)",
-      "expected": "Remit to the creditor or executor on the day following delivery of the notice of legal force, never before it.",
+      "expected": "Remit to the creditor or executor on the day following delivery of the notice of legal force, or, if the account claim is not yet due then, on the day after it falls due; never before.",
       "obligations": [
         "cz-account-attachment-order"
       ],
@@ -660,8 +660,8 @@
         "osr",
         "protected-account"
       ],
-      "provision": "o.s.r. s.304c(1)",
-      "expected": "A protected account is established within 5 working days of the debtor's request, measured on the Czech working-day calendar.",
+      "provision": "o.s.r. s.304c(1), s.304d(3)",
+      "expected": "A protected account is established within 5 working days of the request; the clock runs only once the court's s.304d(3) notice of the income-paying accounts is received.",
       "obligations": [
         "cz-protected-account"
       ],
@@ -671,7 +671,7 @@
       "deadline": {
         "rule": "working-days-after",
         "amount": 5,
-        "anchor": "protected-account-request",
+        "anchor": "protected-account-request-with-court-notice",
         "calendar": "CZ-STATUTORY",
         "zone": "Europe/Prague",
         "verification": "verified"
@@ -685,8 +685,8 @@
       "source_ids": [
         "osr"
       ],
-      "provision": "o.s.r. s.304e(1)",
-      "expected": "A debtor holds at most one protected account; a second request is refused regardless of which account is attached.",
+      "provision": "o.s.r. s.304c(1), s.304e(1)",
+      "expected": "Take the debtor's declaration that no other protected account exists; if the bank finds another, notify the courts within 7 days; the court, not the bank, decides which account stays protected.",
       "obligations": [
         "cz-protected-account"
       ],
