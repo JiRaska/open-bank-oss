@@ -591,8 +591,8 @@
       "source_ids": [
         "osr"
       ],
-      "provision": "o.s.r. s.305, s.307(2)",
-      "expected": "Remit to the creditor or executor on the day following delivery of the notice of legal force, or, if the account claim is not yet due then, on the day after it falls due; never before.",
+      "provision": "o.s.r. s.305, s.307(2); carve-out s.304b(1)",
+      "expected": "By default the bank executes on the day following delivery of the s.305 notice of legal force; only where the account claim is not yet due then does it execute on the day after it falls due. Funds protected under s.304b(1) are never remitted.",
       "obligations": [
         "cz-account-attachment-order"
       ],
@@ -660,8 +660,8 @@
         "osr",
         "protected-account"
       ],
-      "provision": "o.s.r. s.304c(1), s.304d(3)",
-      "expected": "A protected account is established within 5 working days of the request; the clock runs only once the court's s.304d(3) notice of the income-paying accounts is received.",
+      "provision": "o.s.r. s.304c(1) (5 working days from the request), s.304d(3) (precondition)",
+      "expected": "A protected account is established within 5 working days counted from the debtor's request (s.304c(1) 'od podani zadosti'). The court's s.304d(3) notice of the income-paying accounts is read as a precondition of the bank's duty, not as the start of the clock; a request without it is held and escalated, not timed from the notice.",
       "obligations": [
         "cz-protected-account"
       ],
@@ -671,7 +671,7 @@
       "deadline": {
         "rule": "working-days-after",
         "amount": 5,
-        "anchor": "protected-account-request-with-court-notice",
+        "anchor": "protected-account-request",
         "calendar": "CZ-STATUTORY",
         "zone": "Europe/Prague",
         "verification": "verified"
@@ -685,7 +685,7 @@
       "source_ids": [
         "osr"
       ],
-      "provision": "o.s.r. s.304c(1), s.304e(1)",
+      "provision": "o.s.r. s.304c(1) (declaration, 7-day notice to courts), s.304e(1) (court decides which account stays)",
       "expected": "Take the debtor's declaration that no other protected account exists; if the bank finds another, notify the courts within 7 days; the court, not the bank, decides which account stays protected.",
       "obligations": [
         "cz-protected-account"

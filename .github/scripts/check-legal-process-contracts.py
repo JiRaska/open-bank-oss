@@ -19,6 +19,7 @@ import pathlib
 import re
 import subprocess
 import sys
+import typing
 from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -178,6 +179,21 @@ def read_json(path):
 
 class Context:
     """Repository facts a statute-anchored pack is checked against."""
+
+    _cache: typing.ClassVar[dict] = {}
+
+    @classmethod
+    def load(cls, root):
+        """Reuse a parsed context while the schema, registers and calendar file are byte-identical.
+
+        Keyed on content, not path, so a test fixture copying the same files reuses one parse."""
+        key = tuple(
+            (root / path).read_bytes() if (root / path).is_file() else None
+            for path in (SCHEMA_PATH, OBLIGATIONS, CONTROLS, CALENDARS))
+        if key not in cls._cache:
+            cls._cache.clear()
+            cls._cache[key] = cls(root)
+        return cls._cache[key]
 
     def __init__(self, root):
         schema = read_json(root / SCHEMA_PATH)
@@ -449,7 +465,7 @@ def validate(pack, country, today, root=ROOT, unverified=None, ctx=None, domain=
     if not isinstance(pack, dict):
         raise ContractError(f"{country}: expected a JSON object")
     if country not in domain.legacy:
-        return validate_v2(pack, country, today, root, ctx or Context(root), unverified, domain)
+        return validate_v2(pack, country, today, root, ctx or Context.load(root), unverified, domain)
     return validate_v1(pack, country, today, root, domain)
 
 
@@ -480,7 +496,7 @@ def domain_paths(root, domain):
 def inspect(root, today, unverified=None, domains=None):
     domains = DOMAINS if domains is None else domains
     check_domains(domains)
-    ctx = Context(root)
+    ctx = Context.load(root)
     count = 0
     for domain in domains.values():
         for path in domain_paths(root, domain):
@@ -506,7 +522,7 @@ def main(argv=None):
         if args.write_manifest:
             # Validate first (manifest check aside) so a re-pin can never bless a malformed pack.
             check_domains(DOMAINS)
-            ctx = Context(args.root)
+            ctx = Context.load(args.root)
             for domain in DOMAINS.values():
                 for path in domain_paths(args.root, domain):
                     validate(read_json(path), path.stem, dt.datetime.now(dt.timezone.utc).date(), args.root,
