@@ -145,15 +145,7 @@ class CustomerChannel @Inject constructor(
             }
             val hasher = ValkeyKeyHasher(secret)
             val timeout = Duration.ofMillis(timeoutMs)
-            val acks = settings.replicaAcks.orElse(0)
-            check(acks >= 1 || launchMode != LaunchMode.NORMAL) {
-                "mcp.customer.shared-store=valkey in a production launch requires " +
-                    "mcp.customer.shared-store-replica-acks >= 1: an unacknowledged replay claim can be " +
-                    "lost on failover and the same DPoP proof admitted twice (ADR-0383 P4)"
-            }
-            // WAIT must give up well inside the command guard, or the guard's timeout wins the race
-            // and a claim that WAS acknowledged reads as a store failure.
-            val durability = ValkeyDpopReplayStore.Durability(acks, (timeoutMs / 2).coerceAtLeast(1))
+            val durability = durability(settings, launchMode, timeoutMs)
             val ds = redis.get()
             val limits = ValkeyCustomerThrottles.Limits(
                 perMinute = limiter.callsPerMinute,
@@ -173,6 +165,25 @@ class CustomerChannel @Inject constructor(
                 ),
                 ValkeyCustomerThrottles(ds, timeout, limits, Clock.systemUTC(), hasher),
             )
+        }
+
+        /**
+         * Replica acknowledgement of every replay claim. Required (>= 1) in a production launch: a claim
+         * no replica holds can be forgotten by a failover. WAIT gives up at half the command timeout,
+         * or the guard's timeout would win the race and an acknowledged claim would read as a failure.
+         */
+        private fun durability(
+            settings: CustomerStoreSettings,
+            launchMode: LaunchMode,
+            timeoutMs: Long,
+        ): ValkeyDpopReplayStore.Durability {
+            val acks = settings.replicaAcks.orElse(0)
+            check(acks >= 1 || launchMode != LaunchMode.NORMAL) {
+                "mcp.customer.shared-store=valkey in a production launch requires " +
+                    "mcp.customer.shared-store-replica-acks >= 1: an unacknowledged replay claim can be " +
+                    "lost on failover and the same DPoP proof admitted twice (ADR-0383 P4)"
+            }
+            return ValkeyDpopReplayStore.Durability(acks, (timeoutMs / 2).coerceAtLeast(1))
         }
 
         /** True when every configured host URI carries a non-empty password in its user-info. */

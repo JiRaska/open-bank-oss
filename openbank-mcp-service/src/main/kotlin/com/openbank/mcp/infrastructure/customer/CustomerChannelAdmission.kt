@@ -190,7 +190,10 @@ class CustomerChannelAdmission internal constructor(
         val epochPart = parts.firstOrNull { it.startsWith(EPOCH_NONCE_PREFIX) }
         val resourcePart = parts.firstOrNull { !it.startsWith(EPOCH_NONCE_PREFIX) }
         nonce?.refreshIfRequired(resourcePart, allowlist.resource, bound.jkt, now)?.let { replacement ->
-            return nonceChallenge(listOfNotNull(replacement, epochPart), "a current resource nonce is required")
+            return nonceRefusal(
+                challenge("use_dpop_nonce", "a current resource nonce is required"),
+                listOfNotNull(replacement, epochPart),
+            )
         }
         // Only a proof signed by the token's own key reaches here; budgets keyed on it are the holder's.
         (throttles.proofKey(bound.jkt) ?: throttles.client(client.clientId))?.let { return throttled(it) }
@@ -199,9 +202,9 @@ class CustomerChannelAdmission internal constructor(
             // The replay store's epoch is younger than this proof could be (a failover or an empty
             // restart): admit only with a nonce of the current epoch. One retry for a compliant client.
             val fresh = verifier.freshnessNonce(bound, now) ?: return storeUnavailable()
-            return nonceChallenge(
+            return nonceRefusal(
+                challenge("use_dpop_nonce", "a current replay-epoch nonce is required"),
                 listOfNotNull(resourcePart.takeIf { nonce != null }, fresh),
-                "a current replay-epoch nonce is required",
             )
         }
         if (result == DpopResult.VALID) {
@@ -212,13 +215,7 @@ class CustomerChannelAdmission internal constructor(
 
     private fun throttled(reason: String) = Outcome.Refused(STATUS_TOO_MANY, null, reason, throttled = true)
 
-    /** 401 `use_dpop_nonce` with the `DPoP-Nonce` to retry with (RFC 9449 §8). */
-    private fun nonceChallenge(parts: List<String>, description: String) = Outcome.Refused(
-        STATUS_UNAUTHORIZED,
-        challenge("use_dpop_nonce", description),
-        "dpop nonce required",
-        resourceNonce = parts.joinToString(NONCE_SEPARATOR),
-    )
+
 
     private fun outcomeOf(result: DpopResult, request: ProofRequest): Outcome = when (result) {
         DpopResult.VALID -> admitted(
@@ -267,7 +264,7 @@ class CustomerChannelAdmission internal constructor(
         private const val CLAIM_AUD = "aud"
         internal const val CLAIM_CONNECTION_ID = "openbank_mcp_connection_id"
         private val CANONICAL_UUID = Regex("^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
-        private const val STATUS_UNAUTHORIZED = 401
+        internal const val STATUS_UNAUTHORIZED = 401
         private const val STATUS_TOO_MANY = 429
         private const val STATUS_UNAVAILABLE = 503
         private const val DPOP_SCHEME = "DPoP "
@@ -346,3 +343,11 @@ private fun stringValue(v: Any?): String? = when (v) {
     is JsonString -> v.string
     else -> null
 }?.takeIf { it.isNotBlank() }
+
+/** 401 `use_dpop_nonce` carrying the `DPoP-Nonce` to retry with (RFC 9449 §8); [parts] joined `resource~epoch`. */
+private fun nonceRefusal(challenge: String, parts: List<String>) = CustomerChannelAdmission.Outcome.Refused(
+    CustomerChannelAdmission.STATUS_UNAUTHORIZED,
+    challenge,
+    "dpop nonce required",
+    resourceNonce = parts.joinToString(ValkeyDpopReplayStore.NONCE_SEPARATOR),
+)
