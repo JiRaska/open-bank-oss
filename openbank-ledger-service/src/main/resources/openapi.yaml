@@ -21,7 +21,7 @@ info:
   # contra) that migration V35 maps for the posting-rule matrix classes.
   # 1.29.0 -> 1.30.0: additive raw journal snapshot reads and optional unverified caller-origin evidence.
   # 1.30.0 -> 1.31.0: additive immutable close evidence, monthly readiness and explicit participant mode.
-  version: 1.35.0
+  version: 1.36.0
   description: Double-entry journal ledger — query journal entries and transaction postings.
   license:
     name: Apache-2.0
@@ -33,6 +33,7 @@ tags:
   - name: Ledger
   - name: YearClose
   - name: AccountingDay
+  - name: Restriction
   - name: ClosedPeriod
 
 paths:
@@ -1207,6 +1208,49 @@ paths:
         '404':
           $ref: '#/components/responses/NotFound'
 
+  /api/v1/ledger/restrictions/{restrictionId}:
+    put:
+      tags: [Restriction]
+      summary: Apply one revisioned account-restriction snapshot to the posting fence (ADR-0397 D2)
+      description: >
+        The only path that enrolls an account into the ledger restriction fence. A complete
+        snapshot per restriction, versioned by a producer-assigned monotonic revision. A LEGAL
+        restriction makes the ADR-0395 posting permit required for every debit of the covered
+        pocket(s); a non-legal FULL or PENDING restriction refuses debits; a non-legal LIMITED hold
+        is Balance's and is not enforced here. Idempotent: a STALE or DUPLICATE delivery answers
+        200 with that outcome and changes nothing; the same revision with different content is 409.
+        PARTY scope is rejected (400); resolve it to accounts upstream. Only the restriction owner's
+        machine identity is authorized.
+      operationId: applyRestriction
+      parameters:
+        - name: restrictionId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RestrictionSnapshotRequest'
+      responses:
+        '200':
+          description: Snapshot evaluated (APPLY, DUPLICATE or STALE)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RestrictionProjectionResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+
   /api/v1/ledger/accounting-days/{businessDate}/participants/{participant}/waiver:
     put:
       tags: [AccountingDay]
@@ -1713,6 +1757,79 @@ components:
             $ref: '#/components/schemas/ApiError'
 
   schemas:
+    RestrictionSnapshotRequest:
+      type: object
+      required: [schemaVersion, revision, source, scope, dispositionHolder, disposition, reasonCode, tippingOff, contentSha256]
+      properties:
+        schemaVersion:
+          type: integer
+          enum: [1]
+        revision:
+          type: integer
+          format: int64
+          minimum: 1
+        source:
+          type: string
+          enum: [LEGAL, FRAUD, AML, OPERATOR, PARTY_STANDING]
+        scope:
+          type: object
+          required: [type, id]
+          properties:
+            type:
+              type: string
+              enum: [PARTY, ACCOUNT, POCKET]
+            id:
+              type: string
+              format: uuid
+            currency:
+              type: string
+              pattern: '^[A-Z]{3}$'
+              description: Required for POCKET.
+        dispositionHolder:
+          type: string
+        disposition:
+          type: string
+          enum: [PENDING, HOLD, RELEASE]
+        amount:
+          $ref: '#/components/schemas/RestrictionAmount'
+        protectedAmount:
+          $ref: '#/components/schemas/RestrictionAmount'
+        reasonCode:
+          type: string
+          pattern: '^[A-Z][A-Z0-9_]{0,63}$'
+        tippingOff:
+          type: string
+          enum: [NONE, RESTRICTED]
+          description: AML restrictions must be RESTRICTED.
+        contentSha256:
+          type: string
+          pattern: '^[0-9a-f]{64}$'
+    RestrictionAmount:
+      type: object
+      required: [type]
+      properties:
+        type:
+          type: string
+          enum: [FULL, LIMITED]
+        value:
+          type: string
+          description: Decimal, required for LIMITED.
+        currency:
+          type: string
+          pattern: '^[A-Z]{3}$'
+    RestrictionProjectionResponse:
+      type: object
+      required: [restrictionId, outcome, accountRevision]
+      properties:
+        restrictionId:
+          type: string
+          format: uuid
+        outcome:
+          type: string
+          enum: [APPLY, DUPLICATE, STALE]
+        accountRevision:
+          type: integer
+          format: int64
     PensionBookIdentity:
       type: object
       required: [kind, bookId]

@@ -8,6 +8,7 @@ flowchart LR
   Runtime --> Domain[openbank-libs-domain]
   Finance[openbank-libs-finance] --> Domain
   Fincrime[openbank-libs-fincrime]
+  Restriction[openbank-libs-restriction] --> Domain
   Legacy[openbank-libs kompatibilitní zastřešení] --> Runtime
   Legacy --> Domain
   Runtime --> DocsResource[DocsResource /q/openbank/docs]

@@ -1,0 +1,151 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright (c) OpenBank contributors. Licensed under the Apache License, Version 2.0.
+// See LICENSE in the repository root or https://www.apache.org/licenses/LICENSE-2.0 for details.
+
+package com.openbank.libs.restriction
+
+import com.openbank.libs.domain.money.CurrencyCode
+import java.math.BigDecimal
+import java.util.UUID
+
+/** Who imposed the restriction. One type for all of them; the source never changes the arithmetic. */
+enum class RestrictionSource { LEGAL, FRAUD, AML, OPERATOR, PARTY_STANDING }
+
+/**
+ * Desired state of ONE restriction.
+ * - PENDING: a restriction exists but its terms are not projected yet. The scope is blocked (scoped fail-closed).
+ * - HOLD: the terms in [Restriction.amount] apply.
+ * - RELEASE: durable tombstone. Retained so an old HOLD cannot resurrect it.
+ */
+enum class RestrictionDisposition { PENDING, HOLD, RELEASE }
+
+/**
+ * Whether the customer may learn of the restriction (ADR-0397 D2). RESTRICTED must never reach a
+ * customer surface or a broadly read topic. AML restrictions are always RESTRICTED.
+ */
+enum class TippingOffClass { NONE, RESTRICTED }
+
+/** What the restriction covers. */
+sealed interface RestrictionScope {
+    data class Party(val partyId: UUID) : RestrictionScope
+
+    /** Every currency pocket of one account, including pockets opened later. */
+    data class Account(val accountId: UUID) : RestrictionScope
+
+    /** One currency pocket of one account. */
+    data class Pocket(val accountId: UUID, val currency: CurrencyCode) : RestrictionScope
+}
+
+/** How much is blocked. */
+sealed interface RestrictionAmount {
+    data object Full : RestrictionAmount
+
+    data class Limited(val value: BigDecimal, val currency: CurrencyCode) : RestrictionAmount {
+        init {
+            require(value.signum() > 0) { "Restricted amount must be positive" }
+        }
+    }
+}
+
+@JvmInline
+value class RestrictionReasonCode(val value: String) {
+    init {
+        require(PATTERN.matches(value)) { "Reason code must match ${PATTERN.pattern}" }
+    }
+
+    private companion object {
+        val PATTERN = Regex("[A-Z][A-Z0-9_]{0,63}")
+    }
+}
+
+/** What a higher revision may never move: the restriction, its source, scope and who may release it. */
+data class RestrictionIdentity(
+    val restrictionId: UUID,
+    val source: RestrictionSource,
+    val scope: RestrictionScope,
+    val dispositionHolder: String,
+)
+
+/**
+ * Complete snapshot of one restriction (hold/release pair by [disposition]), versioned by [revision].
+ * [amount] and [protectedAmount] are mirrored for display and gating only: Balance owns the
+ * arithmetic (ADR-0397 D2). Only source, scope, extent FULL vs LIMITED and disposition decide here.
+ */
+data class Restriction(
+    override val identity: RestrictionIdentity,
+    override val revision: Long,
+    val disposition: RestrictionDisposition,
+    val amount: RestrictionAmount?,
+    val protectedAmount: RestrictionAmount.Limited?,
+    val reasonCode: RestrictionReasonCode,
+    val tippingOff: TippingOffClass,
+    val contentSha256: String,
+) : Revisioned<RestrictionIdentity> {
+    init {
+        require(revision > 0) { "Restriction revision must be positive" }
+        require(SHA256.matches(contentSha256)) { "Restriction content digest must be lowercase SHA-256" }
+        require(identity.dispositionHolder.isNotBlank()) { "Disposition holder is required" }
+        require(identity.source != RestrictionSource.AML || tippingOff == TippingOffClass.RESTRICTED) {
+            "An AML restriction is always tipping-off RESTRICTED"
+        }
+        when (disposition) {
+            RestrictionDisposition.HOLD -> require(amount != null) { "A HOLD must state its amount" }
+            RestrictionDisposition.PENDING, RestrictionDisposition.RELEASE ->
+                require(amount == null && protectedAmount == null) { "$disposition carries no terms" }
+        }
+        val pocketCurrency = (identity.scope as? RestrictionScope.Pocket)?.currency
+        listOfNotNull(amount as? RestrictionAmount.Limited, protectedAmount).forEach {
+            require(pocketCurrency == it.currency) { "An amount requires a pocket scope in the same currency" }
+        }
+    }
+
+    val restrictionId: UUID get() = identity.restrictionId
+
+    /** True while it blocks anything: PENDING and HOLD do, a RELEASE tombstone does not. */
+    val active: Boolean get() = disposition != RestrictionDisposition.RELEASE
+
+    /** Does it reach the given account pocket? A party scope cannot be resolved here and never matches. */
+    fun covers(accountId: UUID, currency: CurrencyCode): Boolean = when (val s = identity.scope) {
+        is RestrictionScope.Party -> false
+        is RestrictionScope.Account -> s.accountId == accountId
+        is RestrictionScope.Pocket -> s.accountId == accountId && s.currency == currency
+    }
+
+    private companion object {
+        val SHA256 = Regex("[0-9a-f]{64}")
+    }
+}
+
+/** What the ledger posting fence does with one debit on one pocket. */
+enum class LedgerDebitRule {
+    /** No restriction the ledger enforces covers the pocket. */
+    FREE,
+
+    /** A LEGAL restriction covers it: the ADR-0395 posting permit is the fence for every debit. */
+    PERMIT_REQUIRED,
+
+    /** A non-legal FULL hold, or a non-legal restriction whose terms are not projected yet (PENDING). */
+    REFUSED,
+}
+
+/**
+ * Which restrictions the ledger enforces (ADR-0397 D2, "Readers"). Deliberately NO amount
+ * arithmetic: available / blocked / protected amounts are Balance's (ADR-0039, ADR-0395 D2), so a
+ * non-legal LIMITED hold is enforced as a Balance encumbrance and is FREE here.
+ *
+ * Stricter wins: REFUSED beats PERMIT_REQUIRED, so a permit can never lift an operator, fraud, AML
+ * or party-standing FULL block. A PENDING restriction already covers its scope, so blocking it is
+ * the scoped fail-closed the ADR asks for; nothing outside an enrolled scope is affected.
+ */
+object LedgerRestrictionPolicy {
+    fun rule(accountId: UUID, currency: CurrencyCode, restrictions: Collection<Restriction>): LedgerDebitRule {
+        val applicable = restrictions.filter { it.active && it.covers(accountId, currency) }
+        val (legal, other) = applicable.partition { it.identity.source == RestrictionSource.LEGAL }
+        return when {
+            other.any { it.disposition == RestrictionDisposition.PENDING || it.amount == RestrictionAmount.Full } ->
+                LedgerDebitRule.REFUSED
+            legal.isNotEmpty() -> LedgerDebitRule.PERMIT_REQUIRED
+            else -> LedgerDebitRule.FREE
+        }
+    }
+}

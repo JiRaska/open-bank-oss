@@ -977,3 +977,34 @@ revert the change.
 ## 2026-12-01 — Resource server pins the Keycloak token signature algorithm (#17700)
 
 **Spoofing.** Quarkus OIDC selects the verification key by `kid` and, unless told otherwise, accepts any algorithm that key supports. While a realm still publishes its RSA key, an RS256 token therefore keeps verifying after the realm default moves to ES256 — so a party able to forge RSA signatures could still mint a token this service accepts. The deployment now sets `QUARKUS_OIDC_TOKEN_SIGNATURE_ALGORITHM=ES256`, and the verifier refuses every token not signed with ES256. No new endpoint, caller, privilege, credential or event. **Availability:** a pinned verifier rejects RS256 tokens outright, so this is deployed only after both realms issue ES256 (verified by the cutover procedure in #17700). Rollback: unset the variable on the deployment.
+
+## 2026-12-02 — Restriction posting fence wired to a production enrolment path (ADR-0397 D2, #16324)
+
+New inbound edge `PUT /api/v1/ledger/restrictions/{restrictionId}` (action
+`ledger.restriction.apply`, `ROLE_API`, OPA admits only `service-account-openbank-legal-process`).
+It projects revisioned `Restriction` snapshots (openbank-libs-restriction) into
+`ledger_restriction` / `ledger_restriction_account` under a per-account advisory lock, in one
+transaction with a `RestrictionProjected` outbox row. `PanacheJournalRepository.save` and
+`saveReversal` run `RestrictionPostingFence` inside the journal transaction.
+
+- **Elevation / tampering (debit past a legal order).** A LEGAL restriction makes the ADR-0395
+  posting permit required for every debit of the covered pocket. A permit binds the account
+  revision, the transaction, the exact posting intent (both legs, dates, amounts; for a reversal,
+  the original journal id) and is consumed once per transaction and direction. Any restriction
+  change advances the account revision and invalidates open permits. The revocation-vs-posting race
+  is serialised by the shared lock (`LedgerRestrictionFenceIT`).
+- **Stricter wins.** A non-legal FULL or PENDING restriction refuses the debit even when a permit
+  exists. Non-legal LIMITED holds are Balance encumbrances and are not enforced here; the ledger
+  does no amount arithmetic.
+- **Fail closed, scoped.** Only enrolled accounts can be blocked. An unenrolled account costs one
+  primary-key lookup and takes no lock (proved by posting while the lock is held elsewhere). There
+  is no remote read, so an outage cannot freeze unrestricted customers.
+- **Repudiation.** Restriction and account rows reject DELETE and non-advancing UPDATE by trigger;
+  RELEASE rows are tombstones; permits keep verification, reservation and actor references.
+- **Information disclosure (tipping-off).** `RestrictionProjected` on the broadly read ledger topic
+  carries ids, revisions and disposition only, never source, reason or amounts.
+- **Residual.** The permit issuer has no production caller yet (legal payout is a follow-up), so a
+  LEGAL-enrolled pocket can only be debited through in-process issuance. Enrolment is therefore an
+  operational action that halts ordinary debits on that pocket until Balance-funded issuance is wired.
+  The endpoint pushes into the ledger rather than reading ADR-0397's account-service compacted
+  projection; non-legal backstop sources must move to that topic with a freshness watermark.

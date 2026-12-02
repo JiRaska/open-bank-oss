@@ -573,3 +573,35 @@ test_close_inspect_grant_reaches_no_write if {
 			with data.rules as rules_mock
 	}
 }
+
+# --- ledger.restriction.apply: restriction projection (ADR-0397 D2) ---
+
+legal_process_m2m := {"service_account": true, "client_id": "openbank-legal-process", "type": "HUMAN", "id": "service-account-openbank-legal-process", "roles": ["ROLE_API"]}
+
+apply_restriction(p) := {
+	"principal": p,
+	"action": "ledger.restriction.apply",
+	"resource": {"type": "ledger", "id": "00000000-0000-0000-0000-000000000001"},
+}
+
+test_restriction_owner_may_apply_a_restriction if {
+	rest.allow.allow with input as apply_restriction(legal_process_m2m) with data.rules as rules_mock
+	"service-restriction-projection" in rest.allowed_reasons with input as apply_restriction(legal_process_m2m)
+		with data.rules as rules_mock
+}
+
+# Remove the machine_named line and this goes red: nobody but the owner enrolls an account.
+test_no_other_principal_may_apply_a_restriction if {
+	every p in [services_m2m, other_role_api_sa, operator, edge, no_role] {
+		not rest.allow.allow with input as apply_restriction(p) with data.rules as rules_mock
+	}
+}
+
+test_restriction_apply_rejects_resource_with_wrong_type if {
+	not rest.allow.allow with input as {
+		"principal": legal_process_m2m,
+		"action": "ledger.restriction.apply",
+		"resource": {"type": "account", "id": "x"},
+	}
+		with data.rules as rules_mock
+}

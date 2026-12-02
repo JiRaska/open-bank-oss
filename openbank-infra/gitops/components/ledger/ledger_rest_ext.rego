@@ -252,6 +252,21 @@ allowed_reasons contains "service-close-participation" if {
 	input.resource.id == participant
 }
 
+# ── ledger.restriction.apply: shared account-restriction projection (ADR-0397 D2) ─────────
+# PUT /api/v1/ledger/restrictions/{restrictionId} enrolls an account into the posting fence.
+# Its own action, never ledger.create. Only the restriction owner's machine identity reaches it:
+# no staff role, no shared client, no other ROLE_API account. legal-process is the only owner
+# today; fraud/aml/account owners are added by name, each with its own test.
+restriction_owner_accounts := {"service-account-openbank-legal-process"}
+
+allowed_reasons contains "service-restriction-projection" if {
+	input.principal.type == "HUMAN"
+	input.action == "ledger.restriction.apply"
+	some account in restriction_owner_accounts
+	machine_named(account)
+	input.resource.type == "ledger"
+}
+
 allowed_reasons contains "service-clearing-ledger-post" if {
 	input.principal.type == "HUMAN"
 	machine_named("service-account-openbank-clearing")
