@@ -25,23 +25,7 @@ object McpConnectionProviderFixture {
             "openbank",
             "openbank_secret",
         ).use { c ->
-            c.prepareStatement(
-                "delete from mcp_connection_activity where connection_id = ?",
-            ).use {
-                it.setObject(1, CONNECTION)
-                it.executeUpdate()
-            }
-            c.prepareStatement(
-                "delete from mcp_connect_selected_accounts where request_ref = ?",
-            ).use {
-                it.setString(1, REF)
-                it.executeUpdate()
-            }
-            c.prepareStatement("delete from mcp_connect_requests where request_ref = ?")
-                .use {
-                    it.setString(1, REF)
-                    it.executeUpdate()
-                }
+            clear(c)
             c.prepareStatement(
                 """
                 insert into mcp_connect_requests
@@ -65,28 +49,52 @@ object McpConnectionProviderFixture {
                 s.setLong(10, LAST_USED_EPOCH_SECOND)
                 s.executeUpdate()
             }
-            c.prepareStatement(
-                """
-                insert into mcp_connect_selected_accounts (request_ref, account_id, capabilities, synthetic)
-                values (?, ?, array['ACCOUNT_READ_BALANCES'], false)
-                """.trimIndent(),
-            ).use {
+            seedChildren(c)
+        }
+    }
+
+    private fun clear(c: java.sql.Connection) {
+        c.prepareStatement(
+            "delete from mcp_connection_activity where connection_id = ?",
+        ).use {
+            it.setObject(1, CONNECTION)
+            it.executeUpdate()
+        }
+        c.prepareStatement(
+            "delete from mcp_connect_selected_accounts where request_ref = ?",
+        ).use {
+            it.setString(1, REF)
+            it.executeUpdate()
+        }
+        c.prepareStatement("delete from mcp_connect_requests where request_ref = ?")
+            .use {
                 it.setString(1, REF)
-                it.setObject(2, ACCOUNT)
                 it.executeUpdate()
             }
-            c.prepareStatement(
-                """
-                insert into mcp_connection_activity (connection_id, tool, capability, outcome, occurred_at)
-                values (?, ?, ?, 'ALLOWED', to_timestamp(?))
-                """.trimIndent(),
-            ).use {
-                it.setObject(1, CONNECTION)
-                it.setString(2, TOOL)
-                it.setString(3, CAPABILITY)
-                it.setLong(4, LAST_USED_EPOCH_SECOND)
-                it.executeUpdate()
-            }
+    }
+
+    private fun seedChildren(c: java.sql.Connection) {
+        c.prepareStatement(
+            """
+            insert into mcp_connect_selected_accounts (request_ref, account_id, capabilities, synthetic)
+            values (?, ?, array['ACCOUNT_READ_BALANCES'], false)
+            """.trimIndent(),
+        ).use {
+            it.setString(1, REF)
+            it.setObject(2, ACCOUNT)
+            it.executeUpdate()
+        }
+        c.prepareStatement(
+            """
+            insert into mcp_connection_activity (connection_id, tool, capability, outcome, occurred_at)
+            values (?, ?, ?, 'ALLOWED', to_timestamp(?))
+            """.trimIndent(),
+        ).use {
+            it.setObject(1, CONNECTION)
+            it.setString(2, TOOL)
+            it.setString(3, CAPABILITY)
+            it.setLong(4, LAST_USED_EPOCH_SECOND)
+            it.executeUpdate()
         }
     }
 

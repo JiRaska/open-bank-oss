@@ -391,7 +391,7 @@ class McpConnectionActivityIT {
     private fun grantIds(connection: UUID): List<UUID?> = jdbc().use { c ->
         c.prepareStatement("select grant_id from mcp_connection_activity where connection_id = ?").use { s ->
             s.setObject(1, connection)
-            s.executeQuery().use { r -> generateSequence { if (r.next()) r.getObject(1) as UUID? ?: NONE else null } }
+            s.executeQuery().use { r -> generateSequence { if (r.next()) r.getObject(1) as? UUID ?: NONE else null } }
                 .toList().map { if (it == NONE) null else it }
         }
     }

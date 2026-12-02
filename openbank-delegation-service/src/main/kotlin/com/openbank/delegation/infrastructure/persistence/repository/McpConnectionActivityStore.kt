@@ -60,7 +60,7 @@ class McpConnectionActivityStore(private val pool: Pool) {
                     String(Base64.getUrlDecoder().decode(raw), StandardCharsets.US_ASCII)
                 }.getOrNull()
                 val parts = text?.split(':')
-                require(parts != null && parts.size == 3 && parts[0] == "v1") { "cursor is malformed" }
+                require(parts != null && parts.size == CURSOR_PARTS && parts[0] == "v1") { "cursor is malformed" }
                 val at = parts[1].toLongOrNull()
                 val id = parts[2].toLongOrNull()
                 require(at != null && id != null && id > 0) { "cursor is malformed" }
@@ -69,6 +69,7 @@ class McpConnectionActivityStore(private val pool: Pool) {
 
             private fun micros(at: Instant) = ChronoUnit.MICROS.between(Instant.EPOCH, at)
             private const val MAX_CURSOR = 64
+            private const val CURSOR_PARTS = 3
         }
     }
 
