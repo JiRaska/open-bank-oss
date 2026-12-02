@@ -60,6 +60,23 @@ account-service freezes (`/api/v2/internal/passport-account-admissions/context`)
 | T11 | An account is admitted in a host country the offering is not marketed in | The redefined `admit_passport_account` also requires the grant's host country in the offering's `market.countries` before it issues or consumes a permit. | `PassportPermitFenceTest` (`account admission is refused when the offering is not marketed in the host country`: 409 and no permit row, for FOS and BRANCH) |
 | R2 | A receipt context disappears after revocation, leaving recovery unable to prove its booking | The context read, like the receipt read, stays available for an already-consumed permit after revocation and never consumes one. | `PassportPermitFenceTest` (same test, read after `revoke`) |
 
+## Grant reads and the admission dry run (admin-UI U2)
+
+`PassportGrantReadResource` adds `GET /api/v2/passport-grants`, `GET /api/v2/passport-grants/{grantId}`
+and `POST /api/v2/passport-grants/simulate`. All three are reads for catalogue viewers
+(`ROLE_VIEWER`, `ROLE_OPERATOR`, `ROLE_ADMIN` or `CATALOG_SCOPE_READ`); none needs or grants author or
+publish authority, and a machine `ROLE_API` token alone is refused.
+
+| # | Threat | Mitigation | Evidence |
+|---|---|---|---|
+| T12 | The dry run issues, consumes or refuses a permit, so "asking" changes what a real admission later decides | The simulator reads through `PassportGrantReadRepository`, which runs plain SELECTs only. It never calls the V17-V22 admission functions and takes no row lock. | `PassportGrantReadSimulateContractTest` (`simulation writes no permit, refusal, outbox or grant row`: row counts of permits, refusals, outbox and grants unchanged) |
+| T13 | The dry run says "admit" where real admission refuses, or the reverse, and an operator acts on it | The decision is a framework-free restatement of the SQL predicates (`PassportAdmissionSimulator`), each annotated with the condition it mirrors. Without a party it answers `ADMIT_IF_SUBJECT_EVIDENCE`, never an unconditional admit. A parity test runs the real functions (in a rolled-back transaction) and the simulator over the same fixtures and requires identical outcomes, with both outcomes present. | `PassportGrantReadSimulateContractTest` (`simulation and real admission agree on every fixture`) |
+| I3 | Reads widen who sees grant decision evidence | Reads return pseudonymous staff ids and the evidence reference, as the V18 lifecycle stream already does for scope. Anonymous and machine-only callers are refused. | `PassportGrantReadSimulateContractTest` (`a machine role without a catalogue read role is refused`, `anonymous reads are refused`) |
+
+Residual: the dry run does not model an exact-operation replay or a retained commitment refusal
+(both keyed by an operation id the dry run does not take), and it reads the revision's current
+state even for a past `evaluationTime`.
+
 ## Residual risk / follow-ups
 - **No subject-evidence writer exists yet.** `admit_passport_account` requires an unexpired row
   in `passport_grant_subject_evidence`, and nothing in this change writes one. In production,

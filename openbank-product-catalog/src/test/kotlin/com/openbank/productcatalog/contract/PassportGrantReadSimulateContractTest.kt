@@ -1,0 +1,392 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright (c) OpenBank contributors. Licensed under the Apache License, Version 2.0.
+// See LICENSE in the repository root or https://www.apache.org/licenses/LICENSE-2.0 for details.
+
+package com.openbank.productcatalog.contract
+
+import com.openbank.libs.testing.containers.PostgresTestResource
+import io.quarkus.test.common.QuarkusTestResource
+import io.quarkus.test.common.ResourceArg
+import io.quarkus.test.junit.QuarkusTest
+import io.quarkus.test.security.TestSecurity
+import io.restassured.RestAssured.given
+import io.restassured.path.json.JsonPath
+import jakarta.inject.Inject
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Test
+import java.sql.Connection
+import java.util.UUID
+import javax.sql.DataSource
+
+/**
+ * Admin-UI slice U2: read-only passport grants and the admission dry run.
+ *
+ * The decisive claim is parity: for every fixture, the authoritative plpgsql admission
+ * (`admit_passport_account` / `admit_passport_commitment`, run in a rolled-back transaction) and
+ * `POST /api/v2/passport-grants/simulate` agree on admit vs refuse. The second claim is that the
+ * simulation writes nothing.
+ */
+@QuarkusTest
+@QuarkusTestResource(
+    value = PostgresTestResource::class,
+    initArgs = [ResourceArg(name = "db", value = "openbank_products")],
+)
+class PassportGrantReadSimulateContractTest {
+    @Inject
+    lateinit var dataSource: DataSource
+
+    // ---------------------------------------------------------------- parity
+
+    @Test
+    @TestSecurity(user = "synthetic-viewer", roles = ["ROLE_VIEWER"])
+    fun `simulation and real admission agree on every fixture`() {
+        val fixtures = listOf(
+            "admits" to Fixture(),
+            "unapproved" to Fixture(approved = false),
+            "revoked" to Fixture(revoked = true),
+            "not yet effective" to Fixture(grantFromHours = 2, grantUntilHours = 48),
+            "expired" to Fixture(grantFromHours = -48, grantUntilHours = -1),
+            "no evidence" to Fixture(evidenceHours = null),
+            "evidence expired" to Fixture(evidenceHours = -1),
+            "market lacks host" to Fixture(marketCountry = "AT"),
+            "revision draft" to Fixture(revisionState = "DRAFT"),
+            "revision not yet effective" to Fixture(revisionFromHours = 2),
+            "revision ended" to Fixture(revisionFromHours = -48, revisionToHours = -1),
+            "branch account" to Fixture(mode = "BRANCH"),
+        )
+        val loanFixtures = listOf(
+            "fos loan" to Fixture(operation = "SIGN"),
+            "branch loan" to Fixture(operation = "DISBURSE", mode = "BRANCH"),
+            "loan revoked" to Fixture(operation = "SIGN", revoked = true),
+            "loan wrong country" to Fixture(operation = "SIGN", askCountry = "AT"),
+            "loan wrong channel" to Fixture(operation = "SIGN", askChannel = "BRANCH_DESK"),
+            "loan no evidence" to Fixture(operation = "DISBURSE", evidenceHours = null),
+        )
+        val outcomes = (fixtures + loanFixtures).map { (name, fixture) ->
+            val seeded = seed(fixture)
+            val real = realAdmission(seeded)
+            val simulated = simulate(seeded.simulationBody()).then().statusCode(200).extract().jsonPath()
+            assertEquals(real, simulated.getBoolean("wouldAdmit"), "parity broken for fixture '$name'")
+            name to real
+        }
+        // Guard against a vacuous parity run: both outcomes must occur.
+        assertEquals(setOf(true, false), outcomes.map { it.second }.toSet())
+    }
+
+    @Test
+    @TestSecurity(user = "synthetic-viewer", roles = ["ROLE_VIEWER"])
+    fun `refusals carry the stable reason code of the first failed check`() {
+        val expectations = mapOf(
+            Fixture(approved = false) to "GRANT_NOT_APPROVED",
+            Fixture(revoked = true) to "GRANT_REVOKED",
+            Fixture(grantFromHours = -48, grantUntilHours = -1) to "GRANT_EXPIRED",
+            Fixture(evidenceHours = null) to "SUBJECT_EVIDENCE_MISSING",
+            Fixture(marketCountry = "AT") to "HOST_COUNTRY_NOT_IN_OFFERING_MARKET",
+            Fixture(revisionState = "DRAFT") to "REVISION_NOT_PUBLISHED",
+            Fixture(askCountry = "AT") to "NO_MATCHING_GRANT",
+        )
+        expectations.forEach { (fixture, code) ->
+            val json = simulate(seed(fixture).simulationBody()).then().statusCode(200).extract().jsonPath()
+            assertEquals("REFUSE", json.getString("decision"))
+            assertEquals(code, json.getString("reasonCode"))
+        }
+        val unknownRevision = seed(Fixture()).simulationBody() + ("revisionId" to UUID.randomUUID().toString())
+        assertEquals("REVISION_NOT_FOUND", simulate(unknownRevision).jsonPath().getString("reasonCode"))
+    }
+
+    @Test
+    @TestSecurity(user = "synthetic-viewer", roles = ["ROLE_VIEWER"])
+    fun `without a party the best answer is conditional, never an unconditional admit`() {
+        val seeded = seed(Fixture())
+        val json = simulate(seeded.simulationBody() - "partyId").then().statusCode(200).extract().jsonPath()
+        assertEquals("ADMIT_IF_SUBJECT_EVIDENCE", json.getString("decision"))
+        assertEquals(false, json.getBoolean("wouldAdmit"))
+        assertEquals(listOf(seeded.grant.toString()), json.getList<String>("matchingGrantIds"))
+    }
+
+    @Test
+    @TestSecurity(user = "synthetic-viewer", roles = ["ROLE_VIEWER"])
+    fun `simulation writes no permit, refusal, outbox or grant row`() {
+        val seeded = (1..3).map { seed(Fixture(operation = if (it == 1) "OPEN" else "SIGN", evidenceHours = 1)) }
+        val before = counts()
+        seeded.forEach { simulate(it.simulationBody()).then().statusCode(200) }
+        seeded.forEach { simulate(it.simulationBody() + ("operation" to "DISBURSE")).then().statusCode(200) }
+        assertEquals(before, counts())
+    }
+
+    // ---------------------------------------------------------------- reads
+
+    @Test
+    @TestSecurity(user = "synthetic-viewer", roles = ["ROLE_VIEWER"])
+    fun `a grant reads back with derived state and decision fields`() {
+        val approved = seed(Fixture())
+        val revoked = seed(Fixture(revoked = true))
+        val proposed = seed(Fixture(approved = false))
+        val expired = seed(Fixture(grantFromHours = -48, grantUntilHours = -1))
+        mapOf(approved to "APPROVED", revoked to "REVOKED", proposed to "PROPOSED", expired to "EXPIRED")
+            .forEach { (seeded, state) ->
+                val json = given().get("/api/v2/passport-grants/${seeded.grant}").then().statusCode(200)
+                    .extract().jsonPath()
+                assertEquals(state, json.getString("state"))
+                assertEquals(HASH, json.getString("packSetDigest"))
+                assertEquals("synthetic-proof", json.getString("evidenceRef"))
+            }
+        val json = given().get("/api/v2/passport-grants/${revoked.grant}").then().extract().jsonPath()
+        assertEquals("synthetic approval", json.getString("approvalReason"))
+        assertEquals("synthetic revoke", json.getString("revokeReason"))
+        assertNull(given().get("/api/v2/passport-grants/${proposed.grant}").jsonPath().getString("approvedBy"))
+    }
+
+    @Test
+    @TestSecurity(user = "synthetic-viewer", roles = ["ROLE_VIEWER"])
+    fun `list filters by derived state and offering, and pages without overlap`() {
+        val offering = seed(Fixture()).offering
+        (1..4).forEach { seed(Fixture(revoked = it % 2 == 0), offering = offering) }
+        val revoked = given().queryParam("offeringId", offering).queryParam("state", "REVOKED")
+            .get("/api/v2/passport-grants").then().statusCode(200).extract().jsonPath()
+        assertEquals(2, revoked.getList<Any>("items").size)
+        assertEquals(setOf("REVOKED"), revoked.getList<String>("items.state").toSet())
+
+        val first = page(offering, null)
+        val second = page(offering, first.getString("nextCursor"))
+        val third = page(offering, second.getString("nextCursor"))
+        val ids = listOf(first, second, third).flatMap { it.getList<String>("items.grantId") }
+        assertEquals(5, ids.size)
+        assertEquals(ids.sorted(), ids)
+        assertEquals(5, ids.toSet().size)
+        assertNull(third.getString("nextCursor"))
+    }
+
+    private fun page(offering: UUID, after: String?): JsonPath {
+        val request = given().queryParam("offeringId", offering).queryParam("limit", 2)
+        if (after != null) request.queryParam("after", after)
+        return request.get("/api/v2/passport-grants").then().statusCode(200).extract().jsonPath()
+    }
+
+    // ---------------------------------------------------------------- negatives
+
+    @Test
+    @TestSecurity(user = "synthetic-viewer", roles = ["ROLE_VIEWER"])
+    fun `malformed input is a 400 and an unknown grant a 404, never a 500`() {
+        given().get("/api/v2/passport-grants/${UUID.randomUUID()}").then().statusCode(404)
+        given().get("/api/v2/passport-grants/not-a-uuid").then().statusCode(400)
+        listOf("limit" to "0", "limit" to "abc", "limit" to "201", "mode" to "SUBSIDIARY", "state" to "LIVE")
+            .plus(listOf("hostCountry" to "sk", "offeringId" to "x", "after" to "x"))
+            .forEach { (key, value) ->
+                given().queryParam(key, value).get("/api/v2/passport-grants").then().statusCode(400)
+            }
+        val valid = seed(Fixture()).simulationBody()
+        listOf(
+            valid - "bankId",
+            valid - "revisionId",
+            valid + ("mode" to "SUBSIDIARY"),
+            valid + ("operation" to "CLOSE"),
+            valid + ("evaluationTime" to "yesterday"),
+            valid + ("packSetDigest" to "XYZ"),
+            valid + ("channel" to " "),
+        ).forEach { simulate(it).then().statusCode(400) }
+        given().contentType("application/json").body("{").post("/api/v2/passport-grants/simulate")
+            .then().statusCode(400)
+        given().contentType("application/json").post("/api/v2/passport-grants/simulate").then().statusCode(400)
+    }
+
+    @Test
+    @TestSecurity(user = "synthetic-machine", roles = ["ROLE_API"])
+    fun `a machine role without a catalogue read role is refused`() {
+        given().get("/api/v2/passport-grants").then().statusCode(403)
+        given().get("/api/v2/passport-grants/${UUID.randomUUID()}").then().statusCode(403)
+        simulate(mapOf("bankId" to UUID.randomUUID().toString())).then().statusCode(403)
+    }
+
+    @Test
+    fun `anonymous reads are refused`() {
+        given().get("/api/v2/passport-grants").then().statusCode(401)
+        simulate(mapOf("bankId" to UUID.randomUUID().toString())).then().statusCode(401)
+    }
+
+    // ---------------------------------------------------------------- fixtures
+
+    private data class Fixture(
+        val operation: String = "OPEN",
+        val mode: String = "FOS",
+        val approved: Boolean = true,
+        val revoked: Boolean = false,
+        val grantFromHours: Long = -24,
+        val grantUntilHours: Long = 24,
+        val evidenceHours: Long? = 1,
+        val marketCountry: String = "SK",
+        val revisionState: String = "PUBLISHED",
+        val revisionFromHours: Long = -24,
+        val revisionToHours: Long? = null,
+        val askCountry: String = "SK",
+        val askChannel: String = "WEB",
+    )
+
+    private data class Seeded(
+        val fixture: Fixture,
+        val grant: UUID,
+        val offering: UUID,
+        val revision: UUID,
+        val party: UUID,
+        val bank: UUID,
+        val establishment: UUID,
+    ) {
+        fun simulationBody(): Map<String, String> = mapOf(
+            "bankId" to bank.toString(),
+            "establishmentId" to establishment.toString(),
+            "hostCountry" to fixture.askCountry,
+            "mode" to fixture.mode,
+            "revisionId" to revision.toString(),
+            "channel" to fixture.askChannel,
+            "customerSegment" to "RETAIL",
+            "operation" to fixture.operation,
+            "partyId" to party.toString(),
+        )
+    }
+
+    private fun simulate(body: Map<String, String>) =
+        given().contentType("application/json").body(body).post("/api/v2/passport-grants/simulate")
+
+    private fun seed(fixture: Fixture, offering: UUID? = null): Seeded = dataSource.connection.use { db ->
+        val offeringId = offering ?: db.seedOffering(fixture)
+        val revision = db.uuid("SELECT id FROM catalog_revisions WHERE offering_id = ? LIMIT 1", offeringId)
+        val grant = UUID.randomUUID()
+        val bank = UUID.randomUUID()
+        val establishment = UUID.randomUUID()
+        val party = UUID.randomUUID()
+        db.execute(
+            """
+            INSERT INTO passport_grants (id, bank_id, establishment_id, host_country, mode, offering_id,
+                channel, customer_segment, pack_set_digest, evidence_ref, proposed_by,
+                approved_by, approved_at, approval_reason, effective_from, effective_until,
+                revoked_at, revoked_by, revoke_reason)
+            VALUES (?, ?, ?, 'SK', ?, ?, 'WEB', 'RETAIL', ?, 'synthetic-proof', ?,
+                CAST(? AS UUID), CASE WHEN ? THEN CURRENT_TIMESTAMP - interval '1 minute' END,
+                CASE WHEN ? THEN 'synthetic approval' END,
+                CURRENT_TIMESTAMP + make_interval(hours => ?), CURRENT_TIMESTAMP + make_interval(hours => ?),
+                CASE WHEN ? THEN CURRENT_TIMESTAMP - interval '1 second' END, CAST(? AS UUID),
+                CASE WHEN ? THEN 'synthetic revoke' END)
+            """.trimIndent(),
+            grant, bank, establishment, fixture.mode, offeringId, HASH, UUID.randomUUID(),
+            if (fixture.approved) UUID.randomUUID() else null, fixture.approved, fixture.approved,
+            fixture.grantFromHours.toInt(), fixture.grantUntilHours.toInt(),
+            fixture.revoked, if (fixture.revoked) UUID.randomUUID() else null, fixture.revoked,
+        )
+        fixture.evidenceHours?.let { hours ->
+            db.execute(
+                """
+                INSERT INTO passport_grant_subject_evidence (grant_id, party_id, evidence_ref, valid_until)
+                VALUES (?, ?, 'synthetic-subject', CURRENT_TIMESTAMP + make_interval(hours => ?))
+                """.trimIndent(),
+                grant,
+                party,
+                hours.toInt(),
+            )
+        }
+        Seeded(fixture, grant, offeringId, revision, party, bank, establishment)
+    }
+
+    private fun Connection.seedOffering(fixture: Fixture): UUID = UUID.randomUUID().also { id ->
+        val db = this
+        val loan = fixture.operation in setOf("SIGN", "DISBURSE")
+        val specification = UUID.randomUUID()
+        db.execute(
+            """
+            INSERT INTO catalog_specifications (id, code, schema_id, schema_version, created_at)
+            SELECT ?, ?, schema_id, schema_version, CURRENT_TIMESTAMP FROM catalog_schemas
+                WHERE schema_id = ? ORDER BY schema_version DESC LIMIT 1
+            """.trimIndent(),
+            specification,
+            "SPEC_$specification",
+            if (loan) LOAN_SCHEMA else "org.openbank.banking.legacy-product",
+        )
+        db.execute(
+            """
+            INSERT INTO catalog_offerings (id, specification_id, code, market)
+            VALUES (?, ?, ?, jsonb_build_object('countries', jsonb_build_array(CAST(? AS text))))
+            """.trimIndent(),
+            id,
+            specification,
+            "OFFER_$id",
+            fixture.marketCountry,
+        )
+        val revision = UUID.randomUUID()
+        val published = fixture.revisionState == "PUBLISHED"
+        db.execute(
+            """
+            INSERT INTO catalog_revisions (id, offering_id, revision_no, schema_id, schema_version,
+                state, content, content_hash, effective_from, effective_to, maker_id, checker_id,
+                created_at, updated_at)
+            SELECT ?, ?, 1, s.schema_id, s.schema_version, ?, '{}', ?,
+                CURRENT_TIMESTAMP + make_interval(hours => ?),
+                CURRENT_TIMESTAMP + make_interval(hours => CAST(? AS INT)),
+                'synthetic_maker', CAST(? AS VARCHAR), CURRENT_TIMESTAMP, CURRENT_TIMESTAMP
+                FROM catalog_specifications s WHERE s.id = ?
+            """.trimIndent(),
+            revision,
+            id,
+            fixture.revisionState,
+            CONTENT_HASH,
+            fixture.revisionFromHours.toInt(),
+            fixture.revisionToHours?.toInt(),
+            if (published) "synthetic_checker" else null,
+            specification,
+        )
+    }
+
+    /** Runs the authoritative admission and rolls it back, so the fixture stays reusable. */
+    private fun realAdmission(seeded: Seeded): Boolean = dataSource.connection.use { db ->
+        db.autoCommit = false
+        try {
+            val f = seeded.fixture
+            val receipt = if (f.operation in setOf("OPEN", "ACTIVATE")) {
+                db.scalar(
+                    "SELECT admit_passport_account(?, ?, ?, ?, ?, ?)",
+                    seeded.grant,
+                    f.operation,
+                    UUID.randomUUID(),
+                    seeded.party,
+                    seeded.revision,
+                    HASH,
+                )
+            } else {
+                db.scalar(
+                    "SELECT admit_passport_commitment(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    seeded.grant, f.operation, UUID.randomUUID(), seeded.party, seeded.revision, HASH,
+                    f.askCountry, seeded.bank, seeded.establishment, f.askChannel, "RETAIL", HASH,
+                    CONTENT_HASH, LOAN_SCHEMA, f.mode,
+                )
+            }
+            receipt != null
+        } finally {
+            db.rollback()
+        }
+    }
+
+    private fun counts(): List<Long> = dataSource.connection.use { db ->
+        listOf("passport_account_permits", "passport_commitment_refusals", "catalog_outbox", "passport_grants")
+            .map { (db.scalar("SELECT count(*) FROM $it") as Number).toLong() }
+    }
+
+    private fun Connection.uuid(sql: String, vararg values: Any?): UUID = scalar(sql, *values) as UUID
+
+    private fun Connection.scalar(sql: String, vararg values: Any?): Any? = prepareStatement(sql).use { statement ->
+        values.forEachIndexed { index, value -> statement.setObject(index + 1, value) }
+        statement.executeQuery().use { result ->
+            check(result.next())
+            result.getObject(1)
+        }
+    }
+
+    private fun Connection.execute(sql: String, vararg values: Any?) = prepareStatement(sql).use { statement ->
+        values.forEachIndexed { index, value -> statement.setObject(index + 1, value) }
+        assertEquals(1, statement.executeUpdate())
+    }
+
+    private companion object {
+        val HASH = "a".repeat(64)
+        val CONTENT_HASH = "1".repeat(64)
+        const val LOAN_SCHEMA = "org.openbank.banking.loan"
+    }
+}
