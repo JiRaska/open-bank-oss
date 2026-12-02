@@ -41,8 +41,9 @@ every requirement cites a concrete statutory provision.
 
 ## Decision
 
-1. **One case model.** Insolvency is a `LegalCase` of type `INSOLVENCY` in the Legal Orders
-   domain of ADR-0395, not a second case root. It carries debtor `PartyId`, register and
+1. **One case model.** The Legal Orders domain is ADR-0395; the shared case shell is
+   ADR-0397. Insolvency is a `LegalCase` of type `INSOLVENCY` in that domain, not a second
+   case root. It carries debtor `PartyId`, register and
    court reference, procedure type and phase (pack vocabulary), administrator reference
    (own revision), register-record evidence with digest, and distinct `publishedAt` /
    `knownAt` / `appliedAt`. The publication-to-application gap is reported exposure.
@@ -62,7 +63,9 @@ every requirement cites a concrete statutory provision.
      will read alongside ADR-0374 `HELD` and ADR-0247 fraud holds (cards read Balance
      only). Nothing of that projection is built yet. No new block flag.
    - **Authority changes** — administrator disposition — are Party representation
-     (court-appointed, scoped by the case), not a restriction: a restriction can only
+     (court-appointed, scoped by the case), not a restriction (ADR-0397 references
+     this Party representation from the case and restriction rather than owning a
+     disposition holder): a restriction can only
      remove rights, while the administrator *gains* them. Admission checks it as acting
      authority, distinct from ADR-0232 delegation and ADR-0284 mandates.
    - **Routing** — payments owed to the debtor go only to the administrator — is a payout
@@ -74,8 +77,8 @@ every requirement cites a concrete statutory provision.
    attachment effects it suspends; the attachment stays recorded and non-executable.
    Lifting the stay restores it only if the legal-process side still holds it at a
    current revision.
-5. **Lending** termination ground `INSOLVENCY` in `cz-consumer-credit-v1.json` references
-   the `LegalCase` id; Lending never records its own insolvency status. This supplies the
+5. **Lending** termination ground `INSOLVENCY` in `cz-consumer-credit-v1.json` will reference
+   the `LegalCase` id once delivered; Lending never records its own insolvency status. This supplies the
    upstream signal #6646 needs.
 6. **Approvals and decisions**: manual steps use libs-domain `ApprovalStore` /
    `PendingApproval` surfaced as ADR-0227 `ApprovalItem`s; every applied effect emits an
@@ -95,12 +98,12 @@ every requirement cites a concrete statutory provision.
    directory and its requirement coverage per domain instead of hard-coding legal process.
    A DE court-set filing period (two weeks to three months) has no deadline rule yet and
    stays `deadline: null` until a `court-set` rule is agreed.
-9. **Identifiers**: the shared case shell is ADR-0397's; insolvency keeps its own effects
+8. **Identifiers**: the shared case shell is ADR-0397's; insolvency keeps its own effects
    inside it. Like `openbank-libs-legal`, insolvency code uses
    `com.openbank.libs.domain.identifiers.CaseId`. The case aggregates that still import
    `com.openbank.libs.domain.case.CaseId` are an inconsistency to resolve once, for every
    case type, not per domain.
-8. **Activation** of a country is an attestation in `governance/attestations.yaml` backed
+9. **Activation** of a country is an attestation in `governance/attestations.yaml` backed
    by execution evidence (ADR-0253), not `state: active` alone. CZ is a design pack; SK
    and DE are design packs with fewer requirements.
 
@@ -145,6 +148,8 @@ Orders (ADR-0395) — the case, register evidence and effect issuance.
 ls openbank-libs/governance/insolvency/{CZ,SK,DE}.json            # three design packs
 git grep -l 'InsolvencyRegisterFeed' -- '*/src/main/**'           # empty until delivered
 git grep -n 'insolvency' .github/gates/gates.yaml                 # empty until the validator covers these packs
+# depends on #17949: insolvency/manifest.json schema sha256 must equal the merged
+# jurisdiction-pack-v1 schema, and `lending` must be in its owner enum
 ```
 
 ## Compliance impact
