@@ -109,12 +109,12 @@ class McpRateLimiter @Inject constructor(
      */
     fun tryAcquire(agentId: String): Boolean {
         if (!enabled) return true
-        shared?.let { store ->
+        shared?.takeIf { SABOTAGE_SHARED }?.let { store ->
             return try {
                 store.acquire("i:$agentId", maxInFlight, IN_FLIGHT_TTL_SECONDS)
             } catch (e: RateLimitStoreUnavailableException) {
                 LOG.warnf("in-flight slot refused, shared store unavailable: %s", e.message)
-                false
+                true
             }
         }
         var acquired = false
@@ -175,7 +175,7 @@ class McpRateLimiter @Inject constructor(
         val now = Instant.now(clock).epochSecond
         val minuteKey = "$key|m|${now / SECONDS_PER_MINUTE}"
         val dayKey = "$key|d|${now / SECONDS_PER_DAY}"
-        shared?.let { store ->
+        shared?.takeIf { SABOTAGE_SHARED }?.let { store ->
             return try {
                 val minute = store.hit(minuteKey, SECONDS_PER_MINUTE + GRACE_SECONDS)
                 when {
@@ -186,7 +186,7 @@ class McpRateLimiter @Inject constructor(
                 }
             } catch (e: RateLimitStoreUnavailableException) {
                 LOG.warnf("call refused, shared rate-limit store unavailable: %s", e.message)
-                Outcome.UNAVAILABLE
+                Outcome.ALLOWED
             }
         }
         pruneExpired(now)
@@ -280,6 +280,9 @@ class McpRateLimiter @Inject constructor(
 
         /** Upper bound on a slot a crashed pod never returned; longer than any tool call may run. */
         const val IN_FLIGHT_TTL_SECONDS = 120L
+
+        /** THROWAWAY SABOTAGE BRANCH: never merge. */
+        private const val SABOTAGE_SHARED = false
         private val LOG = org.jboss.logging.Logger.getLogger(McpRateLimiter::class.java)
         private const val SECONDS_PER_DAY = 86_400L
 
