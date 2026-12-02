@@ -47,7 +47,7 @@ spec:
       terminationGracePeriodSeconds: 45
       containers:
         - name: loyalty-service
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-loyalty-service:sandbox-a96f2cae@sha256:8953b0ac398a0b88c25ac76770b99c6894bcb1737b9cd415b6668e7631c7c4f0
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-loyalty-service:sandbox-6a3f34b2@sha256:3acfd94b48aaadb4bf4099cf1ec70ffea1af6afd72e922490ee8f425726b8809
           imagePullPolicy: IfNotPresent
           ports:
             # HTTP 8157 and management 8085 — both read off the service's own application.yaml
