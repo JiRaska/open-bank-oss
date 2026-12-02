@@ -1068,6 +1068,32 @@ class PaymentProposalApiIT {
         assertThat(outboxCount(id, "PaymentProposalApproved")).isZero()
     }
 
+    @Test
+    @TestSecurity(user = EDGE, roles = ["ROLE_OPERATOR"])
+    @OidcSecurity(
+        claims = [
+            Claim(key = "sub", value = SUB), Claim(key = "azp", value = "openbank-edge"),
+            Claim(key = "preferred_username", value = EDGE),
+        ],
+    )
+    fun `ADR-0400 the customer ends one account's scope earlier - mandate clamped, both events, never later`() {
+        val grant = seedGrant()
+        seedMandate(grant, perPayment = "5000.00")
+        val end = java.time.OffsetDateTime.now().plusHours(2).withNano(0)
+        given().contentType(ContentType.JSON).header(HDR, party)
+            .body(mapOf("validTo" to end.toString()))
+            .put("/api/v1/delegations/mcp/grants/$grant/validity")
+            .then().statusCode(200).body("grantId", equalTo(grant.toString()))
+        assertThat(outboxCount(grant, "McpGrantValidityShortened")).isEqualTo(1)
+        assertThat(outboxCount(grant, "McpSpendingMandateChanged")).isEqualTo(1)
+        // Later than the current end is a new connect, never a customer-session edit.
+        given().contentType(ContentType.JSON).header(HDR, party)
+            .body(mapOf("validTo" to end.plusDays(1).toString()))
+            .put("/api/v1/delegations/mcp/grants/$grant/validity")
+            .then().statusCode(400)
+        assertThat(outboxCount(grant, "McpGrantValidityShortened")).isEqualTo(1)
+    }
+
     private fun seedTrustedPayee(iban: String) = jdbc().use { c ->
         c.prepareStatement(
             "insert into trusted_payees (id, entity_party_id, iban, name, status, added_at, added_by_approval_id) " +
