@@ -7,7 +7,7 @@
     "predev": "node scripts/generate-sdlc-evidence.mjs && node scripts/generate-domain-taxonomy.mjs && node scripts/generate-gate-catalog.mjs && node scripts/generate-platform-versions.mjs && node scripts/generate-markets.mjs",
     "dev": "next dev -p 3000",
     "prebuild": "node scripts/collect-prod-readiness.mjs && npm run prebuild:image",
-    "prebuild:image": "node scripts/generate-sdlc-evidence.mjs && node scripts/generate-domain-taxonomy.mjs && node scripts/generate-product-catalog-v2-types.mjs && node scripts/generate-origination-graph.mjs && node scripts/generate-events.mjs && node scripts/generate-card-capabilities.mjs && node scripts/generate-regulatory-obligations.mjs && node scripts/generate-gate-catalog.mjs && node scripts/generate-platform-versions.mjs",
+    "prebuild:image": "node scripts/generate-sdlc-evidence.mjs && node scripts/generate-domain-taxonomy.mjs && node scripts/generate-product-catalog-v2-types.mjs && node scripts/generate-origination-graph.mjs && node scripts/generate-events.mjs && node scripts/generate-card-capabilities.mjs && node scripts/generate-regulatory-obligations.mjs && node scripts/generate-gate-catalog.mjs && node scripts/generate-platform-versions.mjs && node scripts/generate-markets.mjs",
     "build": "next build --webpack",
     "start": "next start -p 3000",
     "lint": "eslint .",
