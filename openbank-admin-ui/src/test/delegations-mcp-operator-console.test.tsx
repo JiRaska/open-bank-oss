@@ -101,12 +101,60 @@ describe('McpOperatorConsole', () => {
     expect(operatorCalls.join(' ')).not.toContain('Novak')
   })
 
-  it('history says plainly that warehouse data is not there yet', async () => {
-    vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({ clients: [] }))
+  it('history and fraud say plainly that warehouse data is not there yet', async () => {
+    permissions = new Set(['delegations:view', 'delegations:mcp-operate', 'compliance:view'])
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async url =>
+      String(url).startsWith('/api/reporting/')
+        ? Response.json({ available: false, rows: [] }, { status: 404 })
+        : Response.json({ clients: [CLIENT] }))
     mount()
+    expect(await screen.findByTestId('mcp-clients-warehouse-unavailable')).toBeInTheDocument()
     fireEvent.click(screen.getByRole('tab', { name: /History|Historie/ }))
-    expect(screen.getByTestId('mcp-history-unavailable')).toBeInTheDocument()
+    expect(await screen.findByTestId('mcp-history-unavailable')).toBeInTheDocument()
     fireEvent.click(screen.getByRole('tab', { name: /Fraud and abuse|Podvody a zneužití/ }))
-    expect(screen.getByTestId('mcp-fraud-placeholder')).toBeInTheDocument()
+    expect(await screen.findByTestId('mcp-fraud-placeholder')).toBeInTheDocument()
+  })
+
+  it('reads the registry marts: client columns, history tables, abuse reports', async () => {
+    permissions = new Set(['delegations:view', 'compliance:view'])
+    const reports: Record<string, Record<string, unknown>[]> = {
+      'mcp-client-scorecard': [
+        { day: '2026-12-01', client_id: 'mcp-client-a', calls: 40, rejects: 4, proposals_created: 4, proposals_approved: 3 },
+        { day: '2026-12-02', client_id: 'mcp-client-a', calls: 60, rejects: 1, proposals_created: 0, proposals_approved: 0 },
+      ],
+      'mcp-reject-mix': [{ day: '2026-12-01', client_id: 'mcp-client-a', reject_layer: 'dpop', reject_reason: 'replay', rejects: 5 }],
+      'mcp-channel-daily': [{ day: '2026-12-02', client_id: 'mcp-client-a', calls: 60 }],
+      'mcp-key-reuse': [{ jkt_ref: 'abc', client_id: 'mcp-client-a', distinct_parties: 2 }],
+    }
+    const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async url => {
+      const u = String(url)
+      const id = u.match(/^\/api\/reporting\/([^?]+)/)?.[1]
+      if (id) {
+        const rows = reports[id]
+        if (!rows) return Response.json({ available: false, rows: [] }, { status: 404 })
+        return Response.json({ available: true, rows, columns: Object.keys(rows[0]).map(key => ({ key, labelCs: key, labelEn: key })) })
+      }
+      return Response.json({ clients: [CLIENT] })
+    })
+    mount()
+    expect(await screen.findByText('100')).toBeInTheDocument()
+    expect(screen.getByText('dpop/replay (5)')).toBeInTheDocument()
+    expect(screen.getByText('75 %')).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('tab', { name: /History|Historie/ }))
+    expect(await screen.findByTestId('mcp-report-mcp-channel-daily')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('tab', { name: /Fraud and abuse|Podvody a zneužití/ }))
+    expect(await screen.findByTestId('mcp-report-key-reuse')).toBeInTheDocument()
+    const abuseCall = fetch.mock.calls.map(([u]) => String(u)).find(u => u.includes('mcp-abuse-indicators'))
+    expect(abuseCall).toMatch(/indicator=calls_per_party/)
+  })
+
+  it('without compliance:view the abuse reports are never requested', async () => {
+    permissions = new Set(['delegations:view'])
+    const fetch = vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({ clients: [] }))
+    mount()
+    fireEvent.click(screen.getByRole('tab', { name: /Fraud and abuse|Podvody a zneužití/ }))
+    expect(await screen.findByTestId('mcp-fraud-forbidden')).toBeInTheDocument()
+    expect(fetch.mock.calls.some(([u]) => /mcp-(abuse|key-reuse|grant-bursts)/.test(String(u)))).toBe(false)
   })
 })

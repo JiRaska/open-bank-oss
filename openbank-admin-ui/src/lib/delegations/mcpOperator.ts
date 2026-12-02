@@ -193,8 +193,101 @@ export type BreakGlassReview = {
 }
 
 /**
- * ADR-0384 D3 gold marts the History tab will read through the governed query registry
- * (ADR-0286). Empty until the warehouse slice registers them: the tab then shows an explicit
- * "warehouse history not yet available" state instead of an empty chart that reads as "no traffic".
+ * ADR-0384 D3 gold marts, read through the governed query registry (ADR-0286,
+ * `GET /api/reporting/{id}`). The ids are registered by the warehouse slice; until a report is
+ * registered and its mart exists, the route answers 404 or `available: false` and the console shows
+ * an explicit "warehouse history not available yet" state, never an empty chart that reads as
+ * "no traffic". The abuse reports need compliance:view.
  */
-export const MCP_HISTORY_MARTS: readonly string[] = []
+export const MCP_REPORTS = {
+  daily: 'mcp-channel-daily',
+  rejectMix: 'mcp-reject-mix',
+  scorecard: 'mcp-client-scorecard',
+  cohorts: 'mcp-connection-cohorts',
+  funnel: 'mcp-proposal-funnel',
+  abuse: 'mcp-abuse-indicators',
+  keyReuse: 'mcp-key-reuse',
+  grantBursts: 'mcp-grant-bursts',
+} as const
+
+export const ABUSE_INDICATORS = ['calls_per_party', 'denies_per_party', 'read_sweep_score', 'proposals_created_per_party'] as const
+
+export type ReportColumn = { key: string; labelCs: string; labelEn: string; format?: string }
+export type ReportRows = { columns: ReportColumn[]; rows: Record<string, unknown>[]; truncated: boolean }
+
+/** ISO dates for the trailing [days] window ending today (UTC). */
+export function trailingWindow(days: number, now: Date = new Date()): { from: string; to: string } {
+  const to = now.toISOString().slice(0, 10)
+  const from = new Date(now.getTime() - (days - 1) * 86_400_000).toISOString().slice(0, 10)
+  return { from, to }
+}
+
+/** One registry report, or null when it is not registered, not permitted or the mart is absent. */
+export async function loadMcpReport(id: string, params: Record<string, string>): Promise<ReportRows | null> {
+  try {
+    const res = await fetch(`/api/reporting/${encodeURIComponent(id)}?${new URLSearchParams(params)}`, { cache: 'no-store' })
+    if (!res.ok) return null
+    const body = await res.json() as { available?: boolean; columns?: ReportColumn[]; rows?: Record<string, unknown>[]; truncated?: boolean }
+    if (body.available !== true || !Array.isArray(body.rows)) return null
+    return { columns: body.columns ?? [], rows: body.rows, truncated: body.truncated === true }
+  } catch {
+    return null
+  }
+}
+
+const num = (v: unknown): number => {
+  const n = typeof v === 'number' ? v : Number(v)
+  return Number.isFinite(n) ? n : 0
+}
+
+export type ClientWarehouseStats = {
+  calls: number
+  rejects: number
+  proposalsCreated: number
+  proposalsApproved: number
+  /** approved / created, or null when no proposal was created in the window. */
+  approvalRate: number | null
+  /** Top deny reasons as "layer/reason" with counts, largest first (at most 3). */
+  denyMix: { reason: string; count: number }[]
+}
+
+/** Folds the daily scorecard and reject-mix rows into one row of figures per client. */
+export function clientWarehouseStats(
+  scorecard: Record<string, unknown>[],
+  rejectMix: Record<string, unknown>[],
+): Map<string, ClientWarehouseStats> {
+  const out = new Map<string, ClientWarehouseStats>()
+  const get = (client: string) => {
+    let s = out.get(client)
+    if (!s) {
+      s = { calls: 0, rejects: 0, proposalsCreated: 0, proposalsApproved: 0, approvalRate: null, denyMix: [] }
+      out.set(client, s)
+    }
+    return s
+  }
+  for (const row of scorecard) {
+    const s = get(String(row.client_id ?? ''))
+    s.calls += num(row.calls)
+    s.rejects += num(row.rejects)
+    s.proposalsCreated += num(row.proposals_created)
+    s.proposalsApproved += num(row.proposals_approved)
+  }
+  const mix = new Map<string, Map<string, number>>()
+  for (const row of rejectMix) {
+    const client = String(row.client_id ?? '')
+    const reason = `${String(row.reject_layer ?? '?')}/${String(row.reject_reason ?? '?')}`
+    const byReason = mix.get(client) ?? new Map<string, number>()
+    byReason.set(reason, (byReason.get(reason) ?? 0) + num(row.rejects))
+    mix.set(client, byReason)
+  }
+  for (const [client, byReason] of mix) {
+    get(client).denyMix = [...byReason.entries()]
+      .map(([reason, count]) => ({ reason, count }))
+      .sort((a, b) => b.count - a.count || a.reason.localeCompare(b.reason))
+      .slice(0, 3)
+  }
+  for (const s of out.values()) {
+    s.approvalRate = s.proposalsCreated > 0 ? s.proposalsApproved / s.proposalsCreated : null
+  }
+  return out
+}

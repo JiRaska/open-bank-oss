@@ -19,8 +19,14 @@ import { Tabs } from '@/components/ui/Tabs'
 import { StatusBadge } from '@/components/ui/StatusBadge'
 import { HumanReference } from '@/components/ui/HumanReference'
 import {
-  MCP_HISTORY_MARTS,
+  ABUSE_INDICATORS,
+  MCP_REPORTS,
   REASON_CODES,
+  clientWarehouseStats,
+  loadMcpReport,
+  trailingWindow,
+  type ClientWarehouseStats,
+  type ReportRows,
   isUuid,
   type BreakGlassReview,
   type McpActionApproval,
@@ -109,10 +115,26 @@ function ClientsView({ canOperate, onChanged }: { canOperate: boolean; onChanged
   const [reason, setReason] = useState<ReasonCode | ''>('')
   const [message, setMessage] = useState<string | null>(null)
 
+  // undefined = loading, null = warehouse not available (marts absent or not registered yet).
+  const [stats, setStats] = useState<Map<string, ClientWarehouseStats> | null | undefined>(undefined)
+
   const refresh = useCallback(() => {
     void load<{ clients: McpClientRow[] }>(`${BASE}/clients`).then(setRows)
   }, [])
   useEffect(refresh, [refresh])
+  useEffect(() => {
+    const period = trailingWindow(30)
+    void Promise.all([loadMcpReport(MCP_REPORTS.scorecard, period), loadMcpReport(MCP_REPORTS.rejectMix, period)])
+      .then(([scorecard, rejectMix]) =>
+        setStats(scorecard && rejectMix ? clientWarehouseStats(scorecard.rows, rejectMix.rows) : null))
+  }, [])
+
+  const warehouseCell = (clientId: string, pick: (s: ClientWarehouseStats) => string) => {
+    if (stats === undefined) return '…'
+    if (stats === null) return '—'
+    const s = stats.get(clientId)
+    return s ? pick(s) : '0'
+  }
 
   async function submit(e: FormEvent) {
     e.preventDefault()
@@ -144,6 +166,12 @@ function ClientsView({ canOperate, onChanged }: { canOperate: boolean; onChanged
   return (
     <div className="space-y-3">
       {message && <p role="status" className="text-sm">{message}</p>}
+      {stats === null && (
+        <p className="text-xs text-muted-foreground" data-testid="mcp-clients-warehouse-unavailable">{t(
+          'Objem volání, skladba zamítnutí a míra schválení se zobrazí, až bude k dispozici historie ze skladu dat.',
+          'Call volume, deny mix and approval rate appear once warehouse history is available.',
+        )}</p>
+      )}
       <table className="table w-full text-sm" data-testid="mcp-clients">
         <thead>
           <tr>
@@ -152,6 +180,9 @@ function ClientsView({ canOperate, onChanged }: { canOperate: boolean; onChanged
             <th>{t('Aktivní oprávnění', 'Active grants')}</th>
             <th>{t('Zákazníci', 'Customers')}</th>
             <th>{t('Odvoláno za 30 dní', 'Revoked in 30 days')}</th>
+            <th>{t('Volání (30 dní)', 'Calls (30 days)')}</th>
+            <th>{t('Nejčastější zamítnutí', 'Top denials')}</th>
+            <th>{t('Míra schválení návrhů', 'Proposal approval rate')}</th>
             <th>{t('Stav', 'State')}</th>
             {canOperate && <th>{t('Akce', 'Actions')}</th>}
           </tr>
@@ -164,6 +195,11 @@ function ClientsView({ canOperate, onChanged }: { canOperate: boolean; onChanged
               <td>{row.activeGrants}</td>
               <td>{row.connectedParties}</td>
               <td>{row.revokedLast30Days}</td>
+              <td>{warehouseCell(row.clientId, w => String(w.calls))}</td>
+              <td className="text-xs">{warehouseCell(row.clientId, w =>
+                w.denyMix.length === 0 ? '0' : w.denyMix.map(d => `${d.reason} (${d.count})`).join(', '))}</td>
+              <td>{warehouseCell(row.clientId, w =>
+                w.approvalRate === null ? '—' : `${Math.round(w.approvalRate * 100)} %`)}</td>
               <td>
                 <StatusBadge
                   status={row.suspensionState}
@@ -440,33 +476,141 @@ function ApprovalsView({ canOperate, version }: { canOperate: boolean; version: 
   )
 }
 
+function WarehouseUnavailable({ testId }: { testId: string }) {
+  const { t } = useLanguage()
+  return (
+    <div className="card p-4 text-sm" data-testid={testId}>
+      <p className="font-medium">{t('Historie ze skladu dat zatím není k dispozici.', 'Warehouse history is not available yet.')}</p>
+      <p className="text-muted-foreground mt-1">{t(
+        'Data se zobrazí, jakmile budou zaregistrovány a naplněny příslušné datové marty.',
+        'The data appears once its data marts are registered and populated.',
+      )}</p>
+    </div>
+  )
+}
+
+/** One registry report rendered from its own column metadata. */
+function ReportTable({ title, report, testId }: { title: string; report: ReportRows; testId: string }) {
+  const { t, language } = useLanguage()
+  return (
+    <section className="space-y-1" data-testid={testId}>
+      <h3 className="text-sm font-semibold">{title}</h3>
+      {report.rows.length === 0 ? (
+        <p className="text-sm text-muted-foreground">{t('Za zvolené období žádná data.', 'No data for the selected period.')}</p>
+      ) : (
+        <div className="overflow-x-auto">
+          <table className="table w-full text-xs">
+            <thead>
+              <tr>{report.columns.map(c => <th key={c.key}>{language === 'cs' ? c.labelCs : c.labelEn}</th>)}</tr>
+            </thead>
+            <tbody>
+              {report.rows.slice(0, 50).map((row, i) => (
+                <tr key={i}>{report.columns.map(c => <td key={c.key}>{String(row[c.key] ?? '—')}</td>)}</tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      {report.rows.length > 50 && (
+        <p className="text-xs text-muted-foreground">{t('Zobrazeno prvních 50 řádků.', 'Showing the first 50 rows.')}</p>
+      )}
+    </section>
+  )
+}
+
+type Reports = Record<string, ReportRows | null> | undefined
+
+function useReports(ids: readonly string[], params: Record<string, string>, enabled = true): Reports {
+  const [reports, setReports] = useState<Reports>(undefined)
+  const key = JSON.stringify([ids, params, enabled])
+  useEffect(() => {
+    if (!enabled) return
+    let live = true
+    void Promise.all(ids.map(id => loadMcpReport(id, params))).then(results => {
+      if (live) setReports(Object.fromEntries(ids.map((id, i) => [id, results[i]])))
+    })
+    return () => { live = false }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key])
+  return reports
+}
+
 function HistoryView() {
   const { t } = useLanguage()
-  // ADR-0384 D3: the gold marts arrive with the warehouse slice. Until they are registered in the
-  // governed query registry this is an explicit, visible state — never an empty chart.
-  if (MCP_HISTORY_MARTS.length === 0) {
-    return (
-      <div className="card p-4 text-sm" data-testid="mcp-history-unavailable">
-        <p className="font-medium">{t('Historie ze skladu dat zatím není k dispozici.', 'Warehouse history is not available yet.')}</p>
-        <p className="text-muted-foreground mt-1">{t(
-          'Denní ukazatele kanálu, výsledky klientů a kohorty připojení se zobrazí, jakmile budou zaregistrovány příslušné datové marty.',
-          'Daily channel KPIs, per-client scorecards and connection cohorts appear once their data marts are registered.',
-        )}</p>
-      </div>
-    )
+  const [period] = useState(() => trailingWindow(30))
+  const ids = [MCP_REPORTS.daily, MCP_REPORTS.funnel, MCP_REPORTS.cohorts] as const
+  const reports = useReports(ids, period)
+  if (reports === undefined) return <p className="text-sm text-muted-foreground">{t('Načítám…', 'Loading…')}</p>
+  // ADR-0384 D3: until the marts are registered and populated this is an explicit state,
+  // never an empty chart that reads as "no traffic".
+  if (ids.every(id => reports[id] === null)) return <WarehouseUnavailable testId="mcp-history-unavailable" />
+  const titles: Record<string, string> = {
+    [MCP_REPORTS.daily]: t('Denní aktivita kanálu (30 dní)', 'Daily channel activity (30 days)'),
+    [MCP_REPORTS.funnel]: t('Trychtýř návrhů plateb', 'Payment proposal funnel'),
+    [MCP_REPORTS.cohorts]: t('Kohorty připojení', 'Connection cohorts'),
   }
-  return null
+  return (
+    <div className="space-y-4" data-testid="mcp-history">
+      {ids.map(id => {
+        const report = reports[id]
+        return report
+          ? <ReportTable key={id} title={titles[id]} report={report} testId={`mcp-report-${id}`} />
+          : <p key={id} className="text-sm text-muted-foreground">{titles[id]}: {t('zatím nedostupné', 'not available yet')}</p>
+      })}
+    </div>
+  )
 }
 
 function FraudView() {
   const { t } = useLanguage()
+  const { hasPermission } = useAuth()
+  const permitted = hasPermission('compliance:view')
+  const [period] = useState(() => trailingWindow(30))
+  const [indicator, setIndicator] = useState<(typeof ABUSE_INDICATORS)[number]>('calls_per_party')
+  const fixed = useReports([MCP_REPORTS.keyReuse, MCP_REPORTS.grantBursts], period, permitted)
+  const abuse = useReports([MCP_REPORTS.abuse], { ...period, indicator }, permitted)
+
+  if (!permitted) {
+    return (
+      <div className="card p-4 text-sm" data-testid="mcp-fraud-forbidden">
+        {t('Indikátory zneužití vyžadují oprávnění compliance.', 'Abuse indicators require the compliance permission.')}
+      </div>
+    )
+  }
+  if (fixed === undefined || abuse === undefined) {
+    return <p className="text-sm text-muted-foreground">{t('Načítám…', 'Loading…')}</p>
+  }
+  const all = [fixed[MCP_REPORTS.keyReuse], fixed[MCP_REPORTS.grantBursts], abuse[MCP_REPORTS.abuse]]
+  if (all.every(r => r === null)) {
+    return (
+      <div className="card p-4 text-sm" data-testid="mcp-fraud-placeholder">
+        <p className="font-medium">{t('Signály podvodů a zneužití zatím nejsou k dispozici.', 'Fraud and abuse signals are not available yet.')}</p>
+        <p className="text-muted-foreground mt-1">{t(
+          'Ukazatele zneužití kanálu se zobrazí po naplnění skladu dat; napojení na případy podvodů přijde s ADR-0384 D5.',
+          'Channel abuse indicators appear once the warehouse is populated; links to fraud cases follow with ADR-0384 D5.',
+        )}</p>
+      </div>
+    )
+  }
+  const keyReuse = fixed[MCP_REPORTS.keyReuse]
+  const bursts = fixed[MCP_REPORTS.grantBursts]
+  const abuseRows = abuse[MCP_REPORTS.abuse]
   return (
-    <div className="card p-4 text-sm" data-testid="mcp-fraud-placeholder">
-      <p className="font-medium">{t('Signály podvodů a zneužití zatím nejsou napojeny.', 'Fraud and abuse signals are not connected yet.')}</p>
-      <p className="text-muted-foreground mt-1">{t(
-        'Ukazatele zneužití kanálu a vazba na případy podvodů se zde objeví po napojení služby pro podvody (ADR-0384 D5), nejprve ve stínovém režimu.',
-        'Channel abuse indicators and links to fraud cases appear here once fraud-service is connected (ADR-0384 D5), in shadow mode first.',
+    <div className="space-y-4" data-testid="mcp-fraud">
+      <p className="text-xs text-muted-foreground">{t(
+        'Měření, ne verdikty. Pseudonym klienta banky se zobrazí jen nad zvolenou hranicí.',
+        'Measurements, not verdicts. A customer pseudonym appears only above the chosen threshold.',
       )}</p>
+      {keyReuse && <ReportTable title={t('Jeden klíč u více zákazníků', 'One key used by several customers')} report={keyReuse} testId="mcp-report-key-reuse" />}
+      {bursts && <ReportTable title={t('Nárazy nových připojení', 'Bursts of new connections')} report={bursts} testId="mcp-report-grant-bursts" />}
+      <label className="text-sm block">
+        {t('Indikátor', 'Indicator')}{' '}
+        <select className="input" value={indicator} onChange={e => setIndicator(e.target.value as (typeof ABUSE_INDICATORS)[number])}
+          aria-label={t('Indikátor zneužití', 'Abuse indicator')}>
+          {ABUSE_INDICATORS.map(value => <option key={value} value={value}>{value}</option>)}
+        </select>
+      </label>
+      {abuseRows && <ReportTable title={t('Indikátory zneužití', 'Abuse indicators')} report={abuseRows} testId="mcp-report-abuse" />}
     </div>
   )
 }
