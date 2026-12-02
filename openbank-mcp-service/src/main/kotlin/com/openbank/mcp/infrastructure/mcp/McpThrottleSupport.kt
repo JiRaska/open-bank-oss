@@ -25,17 +25,15 @@ internal class McpThrottleSupport(
     private val limiter: McpRateLimiter,
 ) {
 
-    /**
-     * Applies the rate window, then the in-flight cap. Returns the refusal reason, or null when the
-     * call may proceed — in which case an in-flight slot is held and MUST be released by the caller.
-     */
-    fun refusalReason(agentId: String): String? {
+    /** Either a refusal [reason], or a held in-flight [slot] the caller MUST release. */
+    data class Admission(val reason: String?, val slot: McpRateLimiter.Slot?)
+
+    /** Applies the rate window, then the in-flight cap. */
+    fun admit(agentId: String): Admission {
         val limit = limiter.check(agentId)
-        return when {
-            limit != McpRateLimiter.Outcome.ALLOWED -> limit.reason
-            !limiter.tryAcquire(agentId) -> limiter.inFlightReason
-            else -> null
-        }
+        if (limit != McpRateLimiter.Outcome.ALLOWED) return Admission(limit.reason, null)
+        val slot = limiter.acquire(agentId) ?: return Admission(limiter.inFlightReason, null)
+        return Admission(null, slot)
     }
 
     /** Meters a refused authenticated `tools/call`; true when this one should also be audited. */

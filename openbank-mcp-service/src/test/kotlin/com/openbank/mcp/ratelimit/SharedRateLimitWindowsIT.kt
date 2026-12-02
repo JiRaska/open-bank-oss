@@ -6,6 +6,8 @@ import com.openbank.mcp.DockerRequirement
 import com.openbank.mcp.infrastructure.customer.ValkeyKeyHasher
 import com.openbank.mcp.infrastructure.ratelimit.McpRateLimiter
 import com.openbank.mcp.infrastructure.ratelimit.McpRateLimiter.Outcome
+import com.openbank.mcp.infrastructure.ratelimit.RateLimitStoreUnavailableException
+import com.openbank.mcp.infrastructure.ratelimit.SharedRateLimitWindows
 import com.openbank.mcp.infrastructure.ratelimit.ValkeyRateLimitWindows
 import io.quarkus.redis.runtime.datasource.ReactiveRedisDataSourceImpl
 import io.vertx.mutiny.core.Vertx
@@ -26,9 +28,10 @@ import java.time.Duration
  * McpRateLimiter on the SHARED store: two "pods" are two limiters with their own Redis clients
  * against one Valkey. The configured limits must hold for their SUM, which is what makes an HPA safe.
  *
- * Guard-removal proofs (PR evidence): leaving `shared` null on the limiters (per-pod counters) makes
- * the per-minute and in-flight tests red (each pod admits its own full budget); returning ALLOWED from
- * the store-failure branch makes the outage test red.
+ * Guard-removal proofs (PR evidence): per-pod counters make the per-minute and in-flight tests red;
+ * a whole-counter TTL refreshed on every acquire (the first design) makes the leaked-slot test red;
+ * generating the token after the call, or skipping the release on the failure path, makes the
+ * lost-reply test red; no renewal makes the long-call test red.
  */
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 class SharedRateLimitWindowsIT {
@@ -57,13 +60,22 @@ class SharedRateLimitWindowsIT {
         return ValkeyRateLimitWindows(ReactiveRedisDataSourceImpl(vertx, client, RedisAPI.api(client)), TIMEOUT, HASHER)
     }
 
-    private fun pod(store: ValkeyRateLimitWindows = windows()) = McpRateLimiter(
+    private fun pod(store: SharedRateLimitWindows = windows(), leaseMs: Long = LEASE_MS) = McpRateLimiter(
         enabled = true,
         callsPerMinute = PER_MINUTE,
         callsPerDay = 1000,
         anonymousCallsPerMinute = 10,
         maxInFlight = IN_FLIGHT,
+        inFlightLeaseMs = leaseMs,
     ).also { it.shared = store }
+
+    /** The server applies the acquire, then the reply is "lost" (a client-side timeout). */
+    private class LostReply(private val real: SharedRateLimitWindows) : SharedRateLimitWindows by real {
+        override fun acquire(key: String, token: String, max: Int, leaseMs: Long): Boolean {
+            real.acquire(key, token, max, leaseMs)
+            throw RateLimitStoreUnavailableException("simulated: reply lost after the server acquired")
+        }
+    }
 
     @BeforeEach
     fun flush() {
@@ -86,23 +98,71 @@ class SharedRateLimitWindowsIT {
     fun `in-flight slots are shared and returned`() {
         val a = pod()
         val b = pod()
-        assertThat(a.tryAcquire("agent:y")).isTrue()
-        assertThat(b.tryAcquire("agent:y")).isTrue()
-        assertThat(a.tryAcquire("agent:y")).`as`("cap %d reached across pods", IN_FLIGHT).isFalse()
-        b.release("agent:y")
-        assertThat(a.tryAcquire("agent:y")).isTrue()
+        val first = checkNotNull(a.acquire("agent:y"))
+        val second = checkNotNull(b.acquire("agent:y"))
+        assertThat(a.acquire("agent:y")).`as`("cap %d reached across pods", IN_FLIGHT).isNull()
+        b.release(second)
+        val third = checkNotNull(a.acquire("agent:y"))
+        a.release(first)
+        a.release(third)
     }
+
+    @Test
+    fun `a slot whose holder died frees after its lease, even while the key stays busy`() {
+        val dead = pod()
+        // Two slots taken, then the pod "crashes": no release, and its renewals stop.
+        repeat(IN_FLIGHT) { checkNotNull(dead.acquire("agent:leak")).renewal?.cancel(false) }
+        val live = pod()
+        val started = System.nanoTime()
+        var admitted: McpRateLimiter.Slot? = null
+        // Steady traffic on the same key the whole time: under a whole-counter TTL this never frees.
+        while (admitted == null && elapsedMs(started) < LEASE_MS * 3) {
+            admitted = live.acquire("agent:leak")
+            if (admitted == null) Thread.sleep(POLL_MS)
+        }
+        assertThat(admitted).`as`("a leaked slot must free after its lease").isNotNull()
+        assertThat(elapsedMs(started)).isGreaterThanOrEqualTo(LEASE_MS - POLL_MS * 2)
+        live.release(checkNotNull(admitted))
+    }
+
+    @Test
+    fun `a held slot is renewed while its call runs and does not lapse`() {
+        val holder = pod()
+        val slots = (1..IN_FLIGHT).map { checkNotNull(holder.acquire("agent:long")) }
+        Thread.sleep(LEASE_MS + LEASE_MS / 2)
+        assertThat(pod().acquire("agent:long")).`as`("renewed leases still hold the cap").isNull()
+        slots.forEach { holder.release(it) }
+        assertThat(pod().acquire("agent:long")).isNotNull()
+    }
+
+    @Test
+    fun `a reply lost after the server acquired does not leak the slot`() {
+        val real = windows()
+        val flaky = pod(LostReply(real))
+        repeat(IN_FLIGHT * 2) {
+            assertThat(flaky.acquire("agent:lost")).`as`("a lost reply is a refusal").isNull()
+        }
+        // Every server-side acquire was returned by token: the full cap is still free.
+        val healthy = pod(real)
+        val slots = (1..IN_FLIGHT).map { healthy.acquire("agent:lost") }
+        assertThat(slots).doesNotContainNull()
+        slots.forEach { healthy.release(checkNotNull(it)) }
+    }
+
+    private fun elapsedMs(since: Long) = (System.nanoTime() - since) / 1_000_000
 
     @Test
     fun `an unreachable store refuses, never admits`() {
         val dead = pod(windows("redis://127.0.0.1:1"))
         assertThat(dead.check("agent:z")).isEqualTo(Outcome.UNAVAILABLE)
-        assertThat(dead.tryAcquire("agent:z")).isFalse()
+        assertThat(dead.acquire("agent:z")).isNull()
     }
 
     private companion object {
         const val PER_MINUTE = 5
         const val IN_FLIGHT = 2
+        const val LEASE_MS = 3_000L
+        const val POLL_MS = 200L
         val TIMEOUT: Duration = Duration.ofMillis(500)
         val HASHER = ValkeyKeyHasher("0123456789abcdef0123456789abcdef-test-only")
     }

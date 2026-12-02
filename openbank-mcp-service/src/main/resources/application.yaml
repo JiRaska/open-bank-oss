@@ -254,6 +254,9 @@ openbank:
       # limits above are totals (needs quarkus.redis.* and mcp.customer.key-hmac-secret). Gitops: valkey.
       store: ${MCP_RATE_LIMIT_STORE:memory}
       store-timeout-ms: ${MCP_RATE_LIMIT_STORE_TIMEOUT_MS:250}
+      # Lease of one shared in-flight slot, renewed every third of it while the call runs; a slot whose
+      # holder died frees at most this long after its last renewal. Minimum 3000.
+      in-flight-lease-ms: ${MCP_RATE_LIMIT_IN_FLIGHT_LEASE_MS:30000}
     # account-ref.secret (#16678): HMAC key for caller-scoped account handles. Deliberately NOT
     # defined here for prod: it comes from env OPENBANK_MCP_ACCOUNT_REF_SECRET (gitops ExternalSecret),
     # AccountRefKeyConfig falls back to a per-process key when absent and refuses boot when it is set

@@ -17,7 +17,11 @@ metadata:
     app.kubernetes.io/name: mcp-service
     app.kubernetes.io/part-of: platform
 spec:
-  # No `replicas:` - the HorizontalPodAutoscaler mcp-service (hpa.yaml here) owns the count (2-4).
+  # The HorizontalPodAutoscaler mcp-service (hpa.yaml here) owns the count (2-4). `replicas: 2` stays,
+  # equal to the HPA floor, and apps/mcp.yaml ignores .spec.replicas (fleet pattern: interest,
+  # product-catalog). Dropping the field instead would let ServerSideApply release it, and the
+  # Deployment would default to 1 for a moment.
+  replicas: 2
   # Every per-pod budget is gone: DPoP claims and customer budgets in Valkey (shared-store=valkey),
   # and McpRateLimiter's windows and in-flight slots too (MCP_RATE_LIMIT_STORE=valkey), so the
   # configured limits are totals at any replica count.

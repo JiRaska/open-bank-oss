@@ -34,3 +34,14 @@ spec:
     syncOptions:
       - CreateNamespace=false
       - ServerSideApply=true
+      # Keep the HPA-managed replica count on sync too, not only in the diff.
+      - RespectIgnoreDifferences=true
+  # The mcp-service HorizontalPodAutoscaler owns replicas (2-4). Without this, selfHeal would set the
+  # git value back on every reconcile while the HPA scales (fleet pattern: interest, product-catalog).
+  ignoreDifferences:
+    - group: apps
+      kind: Deployment
+      name: mcp-service
+      namespace: platform
+      jqPathExpressions:
+        - .spec.replicas

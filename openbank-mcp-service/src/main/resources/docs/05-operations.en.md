@@ -251,8 +251,18 @@ without multiplying anyone's budget.
 - **Store outage:** staff tool calls are refused ("rate limit store unavailable") rather than
   admitted unthrottled. Same fail-closed rule as the customer channel. `McpCustomerReplayStoreDown`
   fires for the same Valkey.
-- **Leaked slot:** a pod that dies mid-call never returns its in-flight slot; the slot expires after
-  120 s.
+- **In-flight slots are leases:** a sorted set per caller, scored by expiry (`mcp:staff:rl:f:*`). Each
+  slot is a token generated before the store call. It is renewed every 10 s while the call runs
+  (`openbank.mcp.rate-limit.in-flight-lease-ms`, 30 s), and released by token in `finally`, also when
+  the store's reply was lost after it acquired. A slot whose holder died stops being renewed and frees
+  at most 30 s later, regardless of other traffic on the same caller. If a renewal fails while the
+  store is down, a long call's slot can lapse, so the concurrency cap is briefly loose (never the rate
+  windows).
+- **Same Valkey client as the customer channel** (`quarkus.redis.*`, Sentinel once #17992 lands). The
+  limiter keys carry no replay epoch fence, deliberately. A failover can forget a window or a slot,
+  which loosens a rate limit for at most one window; it never admits a replayed credential.
+- **Bounded keys:** customer budgets are keyed by allowlisted client ids only (admission refuses an
+  unlisted `azp` before any budget), staff keys by the resolved agent id, all HMAC'd.
 - **`memory`** remains for tests, dev and a single replica. A production launch on it logs a WARN.
 
 ## Customer-channel Valkey (`mcp-valkey`)
