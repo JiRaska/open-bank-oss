@@ -165,17 +165,6 @@ class McpMetricsAdapter(
         }
     }
 
-    override fun rateLimitStoreUnavailable(operation: McpMetricsPort.RateLimitStoreOperation) {
-        registry?.let { r ->
-            Counter.builder("openbank.mcp.rate_limit_store_unavailable")
-                .tag("service", SERVICE)
-                .tag("operation", operation.name.lowercase())
-                .description("Shared rate-limit store failures (refused, timed out, breaker open); calls fail closed")
-                .register(r)
-                .increment()
-        }
-    }
-
     override fun inputRefused(reason: McpMetricsPort.InputRefusal) {
         registry?.let { r ->
             Counter.builder("openbank.mcp.input_refused")

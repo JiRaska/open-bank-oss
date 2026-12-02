@@ -89,12 +89,6 @@ interface McpMetricsPort {
      */
     fun inputRefused(reason: InputRefusal) = Unit
 
-    /**
-     * Record one shared rate-limit store failure (refused, timed out, breaker open) by operation, so
-     * a store outage is visible apart from ordinary throttling. Default no-op for test doubles.
-     */
-    fun rateLimitStoreUnavailable(operation: RateLimitStoreOperation) = Unit
-
     /** Why a tool call ended in FAILURE. A closed enum, so safe as a tag. */
     enum class ToolFailureKind {
         /** The caller's arguments were rejected (JSON-RPC invalid params): a client error. */
@@ -178,9 +172,6 @@ interface McpMetricsPort {
 
     /** Which JSON-RPC surface was throttled. A closed enum, so safe as a tag. */
     enum class ThrottleSurface { TOOLS_CALL, TOOLS_LIST }
-
-    /** The shared limiter-store operation that failed: a closed enum, safe as a metric tag. */
-    enum class RateLimitStoreOperation { WINDOW, SLOT_ACQUIRE, SLOT_RENEW, SLOT_RELEASE }
 
     /** Whether the throttled request carried a resolvable caller identity. */
     enum class ThrottleCaller { AUTHENTICATED, ANONYMOUS }

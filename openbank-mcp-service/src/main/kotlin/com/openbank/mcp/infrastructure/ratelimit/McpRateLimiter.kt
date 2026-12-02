@@ -4,8 +4,10 @@
 // See LICENSES/AGPL-3.0-only.txt or https://www.gnu.org/licenses/agpl-3.0.html for details.
 package com.openbank.mcp.infrastructure.ratelimit
 
+import io.micrometer.core.instrument.Counter
+import io.micrometer.core.instrument.MeterRegistry
 import jakarta.enterprise.context.ApplicationScoped
-import com.openbank.mcp.application.port.out.McpMetricsPort
+import jakarta.enterprise.inject.Instance
 import jakarta.inject.Inject
 import org.eclipse.microprofile.config.inject.ConfigProperty
 import java.time.Clock
@@ -69,10 +71,15 @@ class McpRateLimiter @Inject constructor(
     var inFlightLeaseMs: Long,
     /** The store chosen at boot; null (tests, `withDefaults`) = this pod's own counters. */
     storeSelection: RateLimitStoreSelection? = null,
-    /** Meters store failures apart from throttling; null in tests that build the limiter by hand. */
-    metrics: McpMetricsPort? = null,
+    /**
+     * Meters store failures apart from throttling. Optional like McpMetricsAdapter's registry (absent
+     * in slim test slices); null in tests that build the limiter by hand.
+     */
+    meters: Instance<MeterRegistry>? = null,
 ) {
-    private val storeFailures = RateLimitStoreFailures(metrics)
+    /** Where store failures are counted; overridable by tests. */
+    internal var meterRegistry: MeterRegistry? = meters?.takeIf { it.isResolvable }?.get()
+    private val storeFailures = RateLimitStoreFailures { meterRegistry }
 
     init {
         require(inFlightLeaseMs >= MIN_LEASE_MS) { "in-flight lease must be at least $MIN_LEASE_MS ms" }
@@ -154,7 +161,7 @@ class McpRateLimiter @Inject constructor(
             try {
                 store.hit("$key|t", SECONDS_PER_MINUTE)
             } catch (e: RateLimitStoreUnavailableException) {
-                storeFailures.record(McpMetricsPort.RateLimitStoreOperation.WINDOW, e)
+                storeFailures.record(RateLimitStoreOperation.WINDOW, e)
                 null
             }
         } ?: hit(window)
@@ -176,7 +183,7 @@ class McpRateLimiter @Inject constructor(
                     else -> Outcome.ALLOWED
                 }
             } catch (e: RateLimitStoreUnavailableException) {
-                storeFailures.record(McpMetricsPort.RateLimitStoreOperation.WINDOW, e)
+                storeFailures.record(RateLimitStoreOperation.WINDOW, e)
                 Outcome.UNAVAILABLE
             }
         }
@@ -284,12 +291,19 @@ class McpRateLimiter @Inject constructor(
  * most once per minute per operation with the number suppressed since. A store outage then shows as a
  * rate in `openbank_mcp_rate_limit_store_unavailable_total`, not as a log flood on every request.
  */
-internal class RateLimitStoreFailures(private val metrics: McpMetricsPort?) {
-    private val lastLogged = ConcurrentHashMap<McpMetricsPort.RateLimitStoreOperation, AtomicLong>()
-    private val suppressed = ConcurrentHashMap<McpMetricsPort.RateLimitStoreOperation, AtomicLong>()
+internal class RateLimitStoreFailures(private val meters: () -> MeterRegistry?) {
+    private val lastLogged = ConcurrentHashMap<RateLimitStoreOperation, AtomicLong>()
+    private val suppressed = ConcurrentHashMap<RateLimitStoreOperation, AtomicLong>()
 
-    fun record(operation: McpMetricsPort.RateLimitStoreOperation, cause: Exception) {
-        metrics?.rateLimitStoreUnavailable(operation)
+    fun record(operation: RateLimitStoreOperation, cause: Exception) {
+        meters()?.let { r ->
+            Counter.builder("openbank.mcp.rate_limit_store_unavailable")
+                .tag("service", "mcp")
+                .tag("operation", operation.name.lowercase())
+                .description("Shared rate-limit store failures (refused, timed out, breaker open); calls fail closed")
+                .register(r)
+                .increment()
+        }
         val now = System.currentTimeMillis()
         val last = lastLogged.computeIfAbsent(operation) { AtomicLong(0) }
         val previous = last.get()

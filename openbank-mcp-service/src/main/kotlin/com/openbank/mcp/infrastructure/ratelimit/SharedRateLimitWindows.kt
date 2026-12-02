@@ -18,6 +18,9 @@ import java.util.Optional
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 
+/** The shared limiter-store operation that failed: a closed enum, safe as a metric tag. */
+enum class RateLimitStoreOperation { WINDOW, SLOT_ACQUIRE, SLOT_RENEW, SLOT_RELEASE }
+
 /** The shared limiter store could not answer; [McpRateLimiter] refuses the call (fail closed). */
 class RateLimitStoreUnavailableException(message: String, cause: Throwable? = null) : RuntimeException(message, cause)
 
@@ -71,54 +74,57 @@ class ValkeyRateLimitWindows(
     private val openUntil = AtomicLong(0)
 
     override fun hit(key: String, windowSeconds: Long): Long =
-        eval(INCR_WINDOW, listOf("w:" + hasher.hash(key)), windowSeconds.toString(), GRACE_SECONDS.toString())
+        eval(INCR_WINDOW, listOf("w:" + hasher.hash(key)), listOf(windowSeconds.toString(), GRACE_SECONDS.toString()))
 
     override fun acquire(key: String, token: String, max: Int, leaseMs: Long): Boolean =
-        eval(ACQUIRE, listOf("f:" + hasher.hash(key)), token, max.toString(), leaseMs.toString()) == 1L
+        eval(ACQUIRE, listOf("f:" + hasher.hash(key)), listOf(token, max.toString(), leaseMs.toString())) == 1L
 
     override fun renewAll(held: List<Pair<String, String>>, leaseMs: Long) {
         if (held.isEmpty()) return
         val keys = held.map { "f:" + hasher.hash(it.first) }
-        eval(RENEW_ALL, keys, leaseMs.toString(), *held.map { it.second }.toTypedArray())
+        eval(RENEW_ALL, keys, listOf(leaseMs.toString()) + held.map { it.second })
     }
 
     override fun release(key: String, token: String) {
-        eval(RELEASE, listOf("f:" + hasher.hash(key)), token)
+        eval(RELEASE, listOf("f:" + hasher.hash(key)), listOf(token))
     }
 
     /** True while the breaker refuses calls without touching the store. */
     internal val breakerOpen: Boolean get() = clock() < openUntil.get()
 
-    @Suppress("TooGenericExceptionCaught", "SpreadOperator") // any client or parse failure must fail closed
-    private fun eval(script: String, keys: List<String>, vararg args: String): Long {
+    /** Open: refuse fast. Half-open: exactly one caller wins the CAS and probes the store. */
+    private fun admitThroughBreaker() {
         val now = clock()
         val until = openUntil.get()
-        // Open: refuse fast. Half-open: exactly one caller wins the CAS and probes the store.
         if (now < until || (until != 0L && !openUntil.compareAndSet(until, now + BREAKER_OPEN_MS))) {
             throw RateLimitStoreUnavailableException("rate-limit store breaker open")
         }
-        return try {
+    }
+
+    @Suppress("TooGenericExceptionCaught", "SpreadOperator") // any client or parse failure must fail closed
+    private fun eval(script: String, keys: List<String>, args: List<String>): Long {
+        admitThroughBreaker()
+        var cause: Exception? = null
+        val reply = try {
             // Both callers are blocking JAX-RS resources on worker threads (McpEndpoint, CustomerMcpEndpoint;
             // no @NonBlocking anywhere in this service). If that ever changes, refuse rather than block an event loop.
-            if (io.vertx.core.Context.isOnEventLoopThread()) {
-                throw RateLimitStoreUnavailableException("rate-limit store called on an event-loop thread")
-            }
+            check(!io.vertx.core.Context.isOnEventLoopThread()) { "rate-limit store called on an event-loop thread" }
             val full = keys.map { "$KEY_PREFIX$it" }
-            val reply = redis.execute("EVAL", script, full.size.toString(), *full.toTypedArray(), *args)
-                .await().atMost(timeout)
-                ?.toLong()
-                ?: throw RateLimitStoreUnavailableException("rate-limit store gave no reply")
-            consecutiveFailures.set(0)
-            openUntil.set(0)
-            reply
+            val command = listOf(script, full.size.toString()) + full + args
+            redis.execute("EVAL", *command.toTypedArray()).await().atMost(timeout)?.toLong()
         } catch (e: Exception) {
+            cause = e
+            null
+        }
+        if (reply == null) {
             if (consecutiveFailures.incrementAndGet() >= BREAKER_THRESHOLD) {
                 openUntil.set(clock() + BREAKER_OPEN_MS)
             }
-            e as? RateLimitStoreUnavailableException
-                ?: throw RateLimitStoreUnavailableException("rate-limit store unavailable", e)
-            throw e
+            throw RateLimitStoreUnavailableException("rate-limit store unavailable", cause)
         }
+        consecutiveFailures.set(0)
+        openUntil.set(0)
+        return reply
     }
 
     companion object {

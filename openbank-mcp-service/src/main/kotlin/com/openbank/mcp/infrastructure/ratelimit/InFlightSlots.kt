@@ -5,7 +5,6 @@
 package com.openbank.mcp.infrastructure.ratelimit
 
 import com.openbank.libs.domain.identifiers.Ids
-import com.openbank.mcp.application.port.out.McpMetricsPort.RateLimitStoreOperation
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 import java.util.concurrent.ScheduledExecutorService

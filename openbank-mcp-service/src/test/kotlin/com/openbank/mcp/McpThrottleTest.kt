@@ -283,8 +283,10 @@ class McpThrottleTest {
             anonymousCallsPerMinute = 10,
             maxInFlight = 4,
             inFlightLeaseMs = McpRateLimiter.DEFAULT_LEASE_MS,
-            metrics = McpMetricsAdapter(meters),
-        ).also { it.shared = DownStore }
+        ).also {
+            it.shared = DownStore
+            it.meterRegistry = meters
+        }
         val ep = endpoint(pdp, rl = metered)
 
         repeat(3) {
