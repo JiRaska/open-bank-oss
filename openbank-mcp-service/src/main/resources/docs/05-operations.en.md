@@ -527,3 +527,19 @@ mobile consent disclosure have been verified. Existing connections retain the li
 they were issued with. A new mobile approval is needed to obtain the independent
 lifetime. For rollback, revoke independent grant families through the existing
 connection revocation path before restoring older service code.
+
+### Advertised capabilities and dev mode
+
+`initialize` advertises exactly the method families the server dispatches: `tools`
+(`tools/list`, `tools/call`) and `resources`, backed by a `resources/list` that returns an
+empty list because this server exposes no resources. `McpSpecConformanceTest` probes every
+known capability family both ways and fails if one is advertised without its method, or served
+without being advertised. The hosted vendor path keeps narrowing the bank's handshake to `tools`.
+
+The `business-domains/` resources (every module's `governance.yaml` and the domain taxonomy) are
+staged into a generated resource root by `stageBusinessDomains`, never added to
+`processResources` from the repository root: Quarkus treats the parent of every first-level
+`processResources` entry as a resource root, so a repository-root source made `quarkusDev` copy
+the whole repository, including this module's build output, and fail with a duplicate
+`HostedOAuthConfiguration` synthetic bean. `verifyQuarkusResourceRoots` (part of `check`) fails
+if any such root lies outside the module.

@@ -19,6 +19,7 @@ import com.openbank.mcp.application.port.out.ConsentContext
 import com.openbank.mcp.application.port.out.PaymentConfirmationReadPort
 import com.openbank.mcp.application.port.out.ProposalPort
 import com.openbank.mcp.application.port.out.StatementReadPort
+import com.openbank.mcp.application.protocol.McpErrorCode
 import com.openbank.mcp.infrastructure.mcp.CallerContextResolver
 import com.openbank.mcp.infrastructure.mcp.McpEndpoint
 import com.openbank.mcp.infrastructure.observability.McpMetricsAdapter
@@ -446,17 +447,24 @@ class McpSpecConformanceTest {
         assertThat(result.size()).isZero()
     }
 
-    @Disabled(
-        "Deviation D7 (#16629): `resources` capability is advertised but resources/list is not implemented (-32601)",
-    )
+    /**
+     * The advertised capability set must EQUAL the set of method families the dispatcher serves
+     * (#16617, found by MCP Inspector in #18017): a capability without its method makes a
+     * conforming client call something that answers -32601, and a served family that is not
+     * advertised is surface no client was told about. Probed both ways, so adding a capability, or
+     * a `when` branch, without the other turns this red.
+     */
     @Test
-    fun `every advertised capability is backed by an implemented method`() {
+    fun `the advertised capabilities equal the implemented method families`() {
         val caps = bodyOf(send(request("initialize"))).path("result").path("capabilities")
-        if (caps.has("resources")) {
-            val listed = bodyOf(send(request("resources/list")))
-            assertThat(listed.path("error").path("code").asInt(0))
-                .`as`("resources capability advertised but resources/list says: %s", listed).isNotEqualTo(-32601)
-        }
+        val advertised = caps.fieldNames().asSequence().toSet()
+        assertThat(CAPABILITY_PROBES.keys)
+            .`as`("initialize advertises a capability this test has no probe for: %s", caps)
+            .containsAll(advertised)
+        val served = CAPABILITY_PROBES.filterValues { method ->
+            bodyOf(send(request(method))).path("error").path("code").asInt(0) != McpErrorCode.METHOD_NOT_FOUND
+        }.keys
+        assertThat(advertised).`as`("advertised capabilities vs served method families").isEqualTo(served)
     }
 
     @Disabled(
@@ -521,6 +529,15 @@ class McpSpecConformanceTest {
     }
 
     private companion object {
+        /** MCP server capability -> the list/entry method a server advertising it must serve. */
+        val CAPABILITY_PROBES = mapOf(
+            "tools" to "tools/list",
+            "resources" to "resources/list",
+            "prompts" to "prompts/list",
+            "logging" to "logging/setLevel",
+            "completions" to "completion/complete",
+        )
+
         val TOOL_NAMES = listOf(
             "list_accounts",
             "get_balance",
