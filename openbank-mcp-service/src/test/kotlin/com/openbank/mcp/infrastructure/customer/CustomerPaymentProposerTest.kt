@@ -288,6 +288,11 @@ class CustomerPaymentProposerTest {
         assertThat(refusal("PAYEE_NOT_ALLOWED").message).contains("payee")
         // An unknown or missing reason never leaks through: generic fixed text.
         assertThat(refusal(null).message).isEqualTo(CustomerPaymentProposer.mandateMessage(null))
+        every { store.create(any(), any()) } throws ProposalStoreRefusal(503, "MANDATE_CHECK_UNAVAILABLE")
+        val unavailable = proposer.propose(CustomerPaymentProposer.parse(args()), key, null)
+            as CustomerPaymentProposer.Result.Refused
+        assertThat(unavailable.message).isEqualTo(CustomerPaymentProposer.MANDATE_CHECK_UNAVAILABLE)
+        assertThat(unavailable.invalidateGrant).isFalse()
     }
 
     @Test

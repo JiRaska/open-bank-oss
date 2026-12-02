@@ -536,3 +536,6 @@ returns one fixed sentence per closed reason (`PER_PAYMENT_LIMIT`, `PERIOD_LIMIT
 that set is dropped and the generic sentence is used. The model never receives the limit, the
 remaining room, the period total or any payee; the cached grant is kept, because the grant is
 still valid — only this payment is outside the customer's mandate.
+A `503 MANDATE_CHECK_UNAVAILABLE` (the store could not read a fact the mandate needs; nothing was
+created) is relayed as "The bank could not check this payment against your limits right now; try
+again later." Every other 5xx from the store remains a transport failure.

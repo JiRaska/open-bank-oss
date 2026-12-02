@@ -154,9 +154,13 @@ class RestPaymentProposalStore @Inject constructor(
         throw e
     } catch (e: WebApplicationException) {
         val status = e.response?.status ?: 0
+        val body = if (status in CLIENT_ERRORS || status == UNAVAILABLE) bodyOf(e) else null
+        val code = codeOf(body)
+        // ADR-0400 D2/D3: the store could not evaluate the customer's mandate. A defined outcome with
+        // its own fixed sentence, not a transport failure; every other 5xx stays one.
+        if (status == UNAVAILABLE && code == MANDATE_CHECK_UNAVAILABLE) throw ProposalStoreRefusal(status, code)
         if (status !in CLIENT_ERRORS) throw e
-        val body = bodyOf(e)
-        throw ProposalStoreRefusal(status, codeOf(body), mandateReasonOf(body))
+        throw ProposalStoreRefusal(status, code, mandateReasonOf(body))
     }
 
     @Suppress("TooGenericExceptionCaught") // an unreadable error body only loses the code, never the refusal
@@ -175,6 +179,8 @@ class RestPaymentProposalStore @Inject constructor(
 
     private companion object {
         val CLIENT_ERRORS = 400..499
+        const val UNAVAILABLE = 503
+        const val MANDATE_CHECK_UNAVAILABLE = "MANDATE_CHECK_UNAVAILABLE"
         val CODE_SHAPE = Regex("^[A-Z_]{1,64}$")
         val MANDATE_REASONS = setOf(
             "PER_PAYMENT_LIMIT",

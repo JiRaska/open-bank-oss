@@ -4,4 +4,6 @@
   a `reason` outside the vocabulary is dropped by `RestPaymentProposalStore`, so store prose, limits,
   totals and payees never reach the model. *Elevation:* the mandate is enforced in
   delegation-service, not here — mcp-service only relays the outcome, so a compromised tool layer
-  cannot raise it. The cached grant is kept on a mandate refusal (the grant is still valid).
+  cannot raise it. The cached grant is kept on a mandate refusal (the grant is still valid). A
+  `503 MANDATE_CHECK_UNAVAILABLE` (the store could not evaluate the mandate and created nothing) gets
+  its own fixed sentence; every other 5xx stays a transport failure.

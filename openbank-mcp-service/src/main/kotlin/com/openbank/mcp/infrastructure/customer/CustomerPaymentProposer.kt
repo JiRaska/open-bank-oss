@@ -161,6 +161,7 @@ class CustomerPaymentProposer @Inject constructor(
         return when {
             e.status == FORBIDDEN -> Result.Refused(reason, NOT_PERMITTED, invalidateGrant = true)
             e.status == TOO_MANY -> Result.Refused(reason, LIMIT_REACHED)
+            e.status == SERVICE_UNAVAILABLE && e.code == CHECK_UNAVAILABLE -> Result.Refused(reason, MANDATE_CHECK_UNAVAILABLE)
             e.status == UNPROCESSABLE && e.code == MANDATE_REFUSED ->
                 Result.Refused("$reason ${e.mandateReason ?: "unknown"}", mandateMessage(e.mandateReason))
             e.status == CONFLICT && e.code == KEY_REUSED -> Result.Refused(reason, REQUEST_ID_REUSED)
@@ -194,6 +195,12 @@ class CustomerPaymentProposer @Inject constructor(
         private const val CONFLICT = 409
         private const val BAD_REQUEST = 400
         private const val UNPROCESSABLE = 422
+        private const val SERVICE_UNAVAILABLE = 503
+        private const val CHECK_UNAVAILABLE = "MANDATE_CHECK_UNAVAILABLE"
+
+        /** ADR-0400 D3: the fixed sentence for a mandate that could not be evaluated. */
+        const val MANDATE_CHECK_UNAVAILABLE =
+            "The bank could not check this payment against your limits right now; try again later."
         private const val MANDATE_REFUSED = "PROPOSAL_MANDATE_REFUSED"
         private const val KEY_REUSED = "IDEMPOTENCY_KEY_REUSED"
         private const val NOT_PERMITTED = "Not permitted"

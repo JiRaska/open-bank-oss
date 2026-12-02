@@ -11,6 +11,7 @@ import io.mockk.mockk
 import jakarta.ws.rs.WebApplicationException
 import jakarta.ws.rs.core.Response
 import org.assertj.core.api.Assertions.assertThat
+import org.assertj.core.api.Assertions.catchThrowable
 import org.assertj.core.api.Assertions.catchThrowableOfType
 import org.junit.jupiter.api.Test
 
@@ -19,9 +20,9 @@ class RestPaymentProposalStoreMandateTest {
     private val client = mockk<PaymentProposalStoreClient>()
     private val store = RestPaymentProposalStore(client, ObjectMapper())
 
-    private fun refusalFor(body: String): ProposalStoreRefusal {
+    private fun refusalFor(body: String, status: Int = 422): ProposalStoreRefusal {
         every { client.create(any(), any()) } throws
-            WebApplicationException(Response.status(422).entity(body).build())
+            WebApplicationException(Response.status(status).entity(body).build())
         return catchThrowableOfType(ProposalStoreRefusal::class.java) { store.create("k", mockk(relaxed = true)) }
     }
 
@@ -37,5 +38,17 @@ class RestPaymentProposalStoreMandateTest {
     fun `any other reason text is dropped, never relayed`() {
         val refusal = refusalFor("""{"code":"PROPOSAL_MANDATE_REFUSED","reason":"limit is 2000 CZK, 150 left"}""")
         assertThat(refusal.mandateReason).isNull()
+    }
+
+    @Test
+    fun `a 503 MANDATE_CHECK_UNAVAILABLE is a defined refusal, any other 503 stays a transport failure`() {
+        val refusal = refusalFor("""{"code":"MANDATE_CHECK_UNAVAILABLE"}""", status = 503)
+        assertThat(refusal.status).isEqualTo(503)
+        assertThat(refusal.code).isEqualTo("MANDATE_CHECK_UNAVAILABLE")
+        every { client.create(any(), any()) } throws
+            WebApplicationException(Response.status(503).entity("""{"code":"SOMETHING_ELSE"}""").build())
+        assertThat(catchThrowable { store.create("k", mockk(relaxed = true)) })
+            .isInstanceOf(WebApplicationException::class.java)
+            .isNotInstanceOf(ProposalStoreRefusal::class.java)
     }
 }
