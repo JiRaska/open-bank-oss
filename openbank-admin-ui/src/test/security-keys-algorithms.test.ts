@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import {
-  buildAlgorithmsReport, COMPLIANT_FAMILIES, loadInventory, measureRealmJwks, summarize, type Inventory, type InventoryEntry,
+  buildAlgorithmsReport, compareJwks, COMPLIANT_FAMILIES, loadInventory, measureRealmJwks, summarize, type Inventory, type InventoryEntry,
 } from '@/lib/security/keys/algorithms'
 
 const mocks = vi.hoisted(() => ({ auth: vi.fn() }))
@@ -108,6 +108,26 @@ describe('the committed derived inventory', () => {
   })
 })
 
+describe('compareJwks', () => {
+  const keys = [
+    row({ id: 'k1', realm: 'r', algorithm: 'ES256' }),
+    row({ id: 'k2', realm: 'r', kind: 'realm-verification-key', algorithm: 'RS256', family: 'RSA' }),
+    row({ id: 'k3', realm: 'r', algorithm: 'HS512', family: 'HMAC' }),
+    row({ id: 'k4', realm: 'r', kind: 'realm-default', algorithm: 'PS256', family: 'RSA' }),
+  ]
+  it('matches when the published set equals the declared keys (HMAC and realm defaults excluded)', () => {
+    expect(compareJwks({ realm: 'r', reachable: true, algorithms: ['ES256', 'RS256'] }, keys))
+      .toEqual(expect.objectContaining({ declared: ['ES256', 'RS256'], status: 'match' }))
+  })
+  it('flags an explicit mismatch, in either direction', () => {
+    expect(compareJwks({ realm: 'r', reachable: true, algorithms: ['ES256'] }, keys).status).toBe('mismatch')
+    expect(compareJwks({ realm: 'r', reachable: true, algorithms: ['ES256', 'RS256', 'PS512'] }, keys).status).toBe('mismatch')
+  })
+  it('is unknown — never match — when the realm did not answer', () => {
+    expect(compareJwks({ realm: 'r', reachable: false, algorithms: [] }, keys).status).toBe('unknown')
+  })
+})
+
 describe('buildAlgorithmsReport', () => {
   it('orders external rows first and measures every realm named in the inventory', async () => {
     const measure = vi.fn(async (realm: string) => ({ realm, reachable: true, algorithms: ['ES256'] }))
@@ -149,7 +169,12 @@ describe('GET /api/security/keys/algorithms', () => {
     expect(text).not.toMatch(/MODULUS|XCOORD|secret-kid/)
     const body = JSON.parse(text)
     expect(body.inventoryAvailable).toBe(true)
-    expect(body.jwks).toEqual(expect.arrayContaining([{ realm: 'openbank', reachable: true, algorithms: ['ES256', 'RS256'] }]))
+    // Staff realm declares ES256 + RS256 and publishes both: match. The customer realm no longer
+    // declares an RSA key, so a JWKS that still publishes RS256 is an explicit MISMATCH.
+    expect(body.jwks).toEqual(expect.arrayContaining([
+      expect.objectContaining({ realm: 'openbank', reachable: true, algorithms: ['ES256', 'RS256'], declared: ['ES256', 'RS256'], status: 'match' }),
+      expect.objectContaining({ realm: 'openbank-customers', declared: ['ES256'], status: 'mismatch' }),
+    ]))
     expect(body.entries[0].exposure).toBe('external')
   })
 
@@ -160,6 +185,7 @@ describe('GET /api/security/keys/algorithms', () => {
     const res = await GET()
     expect(res.status).toBe(200)
     const body = await res.json()
-    expect(body.jwks.every((j: { reachable: boolean; algorithms: string[] }) => !j.reachable && j.algorithms.length === 0)).toBe(true)
+    expect(body.jwks.every((j: { reachable: boolean; algorithms: string[]; status: string }) =>
+      !j.reachable && j.algorithms.length === 0 && j.status === 'unknown')).toBe(true)
   })
 })

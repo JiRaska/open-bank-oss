@@ -89,7 +89,7 @@ export function SigningAlgorithms() {
         <>
           <p style={{ margin: '0 0 10px', fontSize: 15 }}>
             <strong>
-              {t('Externí', 'External')}: {s.externalEcPercent == null ? '—' : `${s.externalEcPercent} % EC`}
+              {t('Externí (deklarováno)', 'External (declared)')}: {s.externalEcPercent == null ? '—' : `${s.externalEcPercent} % EC`}
               {' · '}{t('Interní výjimky', 'Internal exceptions')}: {s.internalExceptions}
               {' · '}{t('Externí výjimky', 'External exceptions')}: {s.externalExceptions}
             </strong>
@@ -110,10 +110,18 @@ export function SigningAlgorithms() {
                 <strong style={{ fontSize: 13 }}>{j.realm}</strong>{' '}
                 <span style={{ fontSize: 12, color: 'var(--text-tertiary)' }}>{t('JWKS — změřeno', 'JWKS — measured')}</span>
                 <div style={{ fontSize: 13, marginTop: 4 }}>
-                  {j.reachable
-                    ? (j.algorithms.length ? j.algorithms.join(', ') : t('žádný podpisový klíč', 'no signing key'))
-                    : <span style={{ color: 'var(--warning-text)' }}>{t('NEODPOVÍDÁ — neověřeno', 'NOT REACHABLE — not verified')}</span>}
+                  {j.status === 'unknown'
+                    ? <span style={{ color: 'var(--warning-text)' }}>{t('NEODPOVÍDÁ — stav neznámý', 'NOT REACHABLE — state unknown')}</span>
+                    : (j.algorithms.length ? j.algorithms.join(', ') : t('žádný podpisový klíč', 'no signing key'))}
                 </div>
+                {j.status === 'mismatch' && (
+                  <div style={{ fontSize: 12, marginTop: 4, color: 'var(--danger-text)', fontWeight: 600 }}>
+                    {t('NESOULAD', 'MISMATCH')}: {t('deklarováno', 'declared')} {j.declared.join(', ') || '—'}
+                  </div>
+                )}
+                {j.status === 'match' && (
+                  <div style={{ fontSize: 12, marginTop: 4, color: 'var(--success-text)' }}>{t('shoda s deklarací', 'matches declared')}</div>
+                )}
               </div>
             ))}
           </div>

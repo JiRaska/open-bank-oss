@@ -51,6 +51,13 @@ export interface RealmJwks {
   algorithms: string[]
 }
 
+export interface RealmJwksComparison extends RealmJwks {
+  /** Algorithms of the realm's DECLARED published signing keys (HMAC excluded: never in a JWKS). */
+  declared: string[]
+  /** unknown = not reachable; mismatch = what is published differs from what the repo declares. */
+  status: 'match' | 'mismatch' | 'unknown'
+}
+
 export interface AlgorithmSummary {
   /** Bank-signed external rows (realm defaults, signing keys, client token overrides). */
   externalBankSigned: number
@@ -67,8 +74,8 @@ export interface AlgorithmsReport {
   summary: AlgorithmSummary
   /** DECLARED rows, external first. */
   entries: InventoryEntry[]
-  /** MEASURED live JWKS per realm. */
-  jwks: RealmJwks[]
+  /** MEASURED live JWKS per realm, compared with the declared keys. */
+  jwks: RealmJwksComparison[]
   inventoryAvailable: boolean
 }
 
@@ -138,6 +145,16 @@ export function sortEntries(entries: InventoryEntry[]): InventoryEntry[] {
   return [...entries].sort((a, b) => rank(a) - rank(b) || a.id.localeCompare(b.id))
 }
 
+export function compareJwks(m: RealmJwks, entries: InventoryEntry[]): RealmJwksComparison {
+  const declared = [...new Set(entries
+    .filter((e) => e.realm === m.realm && (e.kind === 'realm-signing-key' || e.kind === 'realm-verification-key'))
+    .filter((e) => e.family !== 'HMAC' && e.algorithm)
+    .map((e) => e.algorithm as string))].sort()
+  const status = !m.reachable ? 'unknown'
+    : declared.length === m.algorithms.length && declared.every((a, i) => a === m.algorithms[i]) ? 'match' : 'mismatch'
+  return { ...m, declared, status }
+}
+
 export async function buildAlgorithmsReport(
   inventory: Inventory | null,
   measure: (realm: string) => Promise<RealmJwks> = measureRealmJwks,
@@ -145,6 +162,7 @@ export async function buildAlgorithmsReport(
 ): Promise<AlgorithmsReport> {
   const entries = sortEntries(inventory?.entries ?? [])
   const realms = [...new Set(entries.map((e) => e.realm).filter((r): r is string => !!r))].sort()
-  const jwks = await Promise.all(realms.map((r) => measure(r)))
+  const measured = await Promise.all(realms.map((r) => measure(r)))
+  const jwks = measured.map((m) => compareJwks(m, entries))
   return { measuredAt: now.toISOString(), summary: summarize(entries), entries, jwks, inventoryAvailable: inventory !== null }
 }

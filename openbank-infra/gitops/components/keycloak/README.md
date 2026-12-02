@@ -541,8 +541,22 @@ Both realms declare `defaultSignatureAlgorithm: ES256` and an explicit `ecdsa-ge
 **Declaring any key provider suppresses Keycloak's defaults.** Measured on Keycloak 26.4: with
 only `ecdsa-generated` in the template, the imported realm held a single ES256 key and no RSA,
 HMAC or AES key at all. That breaks HS512 refresh tokens and the RS256 client pins below. So the
-templates list the four defaults (`rsa-generated`, `rsa-enc-generated`, `hmac-generated` HS512,
-`aes-generated`) explicitly next to the EC key. Do not delete them as redundant.
+templates list the defaults explicitly next to the EC key. Do not delete them as redundant. The one
+deliberate exception: `openbank-customers` no longer declares `rsa-generated` (the RSA SIGNING key) —
+no customer client needs RS256 bank signing. It keeps `rsa-enc-generated` (an ENCRYPTION key, out of
+scope), HS512 and AES. The staff realm `openbank` keeps `rsa-generated` for the RS256 ID-token pins
+below.
+
+**Retiring the customer realm's live RSA key:** the template change reaches a cold import only. On
+the running realm run `keycloak-es256-cutover.sh remove-customer-rsa`. It refuses unless the realm
+default is ES256, every customer client's bank-signed algorithm attribute is ES256 or unset (a
+client's own `token.endpoint.auth.signing.alg` is its key, not ours, and does not block), and
+`bankSigningKeys` in `platform/mcp-hosted-oauth-site` holds no RSA key. It then DISABLES the
+`rsa-generated` provider (`enabled=false`, `active=false`) instead of deleting it — re-enable the
+component to roll back — and is a no-op on a rerun. `verify` is per realm: `openbank` must still
+publish RS256, `openbank-customers` must publish none. The OpenBao realm-import blob still carries
+`rsa-generated` until it is reconciled (runbook 0009); until then a disaster-recovery cold start
+recreates the key, and `verify` reports it.
 
 **Changing the default does not stop RS256 forgery on its own.** A resource server picks the
 verification key by `kid` and accepts whatever algorithm that key supports, so while the RSA key
