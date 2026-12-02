@@ -77,5 +77,10 @@ each dependency it calls. The Keycloak stand-in serves the customers realm's key
 | Keycloak back with a rotated key | the rotated key verifies |
 | balance-service slower than its read timeout | transport error within 5 s, never treated as a refused customer token |
 
+A connection Valkey drops mid-command (Vert.x `CONNECTION_CLOSED`, which is a `Throwable` but not an
+`Exception`) is a 503 like any other store failure. Before the chaos layer found it, the request escaped
+as a 500. It was still refused, but with the wrong status, and the error body named the client's
+internal type.
+
 None of the customer read clients has a circuit breaker. During a downstream outage every call waits for
 the full read timeout.
