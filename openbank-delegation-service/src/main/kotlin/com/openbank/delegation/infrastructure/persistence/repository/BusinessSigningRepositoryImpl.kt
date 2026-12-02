@@ -159,6 +159,10 @@ class BusinessSigningRepositoryImpl(
             Panache.getSession().flatMap { selectSubmissionBinding(it, key.digest) }
         }.awaitSuspending()
 
+    // The conflict target is deliberately left unnamed. With `ON CONFLICT (submission_key_digest)` only the
+    // primary key arbitrates, so a racing claim checked first against `uq_submission_mode_authority` raised
+    // 23505 and escaped as a 500 instead of reading the winner. Every row conflicting on that index also
+    // conflicts on the primary key, so letting all unique indexes arbitrate admits no additional insert.
     override suspend fun bindSubmission(candidate: DomesticSubmissionBinding): DomesticSubmissionBinding =
         Panache.withTransaction {
             Panache.getSession().flatMap { session ->
@@ -169,7 +173,7 @@ class BusinessSigningRepositoryImpl(
                       (submission_key_digest, authority_digest, entity_party_id, initiator_party_id,
                        debit_account_id, payload_sha256, mode)
                     VALUES (:keyDigest, :authority, :entityId, :initiatorId, :debitAccountId, :payloadSha256, :mode)
-                    ON CONFLICT (submission_key_digest) DO NOTHING
+                    ON CONFLICT DO NOTHING
                     """.trimIndent(),
                 )
                     .setParameter("keyDigest", key.digest)
