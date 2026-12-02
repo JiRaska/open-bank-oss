@@ -333,13 +333,72 @@ def _scan_value(value, rel: str, scope: str, rows: list, ctx: dict) -> int:
     return placed
 
 
+# JSON6902 targets whose effect on a pin is only knowable from the base (positional, wholesale).
+POSITIONAL_TARGET_RE = re.compile(r"/(env|envFrom|args|command)(/|$)|(^|/)data(/|$)")
+POSITIONAL_SCALAR_RE = re.compile(r"/(env/\d+(/value)?|envFrom(/\d+|/-)?|args(/\d+|/-)?|command(/\d+|/-)?)$")
+
+
+def _has_yaml_alias(text: str) -> bool:
+    """Anchors/aliases/merge keys let one written value stand for several placements (or hide one
+    behind another), which defeats the raw-mention-vs-placed count. Files mentioning quarkus.oidc that
+    use them are refused (fail closed) instead of being counted."""
+    try:
+        for tok in yaml.scan(text):
+            if isinstance(tok, (yaml.AliasToken, yaml.AnchorToken)):
+                return True
+            if isinstance(tok, yaml.ScalarToken) and tok.plain and tok.value == "<<":
+                return True
+    except yaml.YAMLError:
+        return False
+    return False
+
+
+def _refused(kind: str, rel: str, why: str) -> dict:
+    return {"id": rid(kind, rel), "kind": "unparseable", "realm": None, "signer": "bank", "exposure": "internal",
+            "file": rel, "subject": why, "algorithm": None, "implicit": False}
+
+
 def _raw_pin_count(text: str) -> int:
     return sum(len(RAW_PIN_RE.findall(line)) for line in text.splitlines()
                if not line.lstrip().startswith(("#", "//", "!")))
 
 
+ENV_TOUCH_RE = re.compile(r"/(env|envFrom|args|command)(/|$)|/containers(/\d+|/-)?$|/spec(/template(/spec)?)?$")
+
+
+def _patch_can_change_env(pt: dict, directory: pathlib.Path) -> bool:
+    """Whether a kustomize `patches:` entry could change a container's env/envFrom/args/command."""
+    text = pt.get("patch")
+    if text is None:
+        f = directory / str(pt.get("path") or "")
+        if not pt.get("path") or not f.is_file():
+            return True  # cannot read it: assume the worst
+        text = f.read_text(encoding="utf-8", errors="replace")
+    try:
+        docs = _load_docs(str(text))
+    except yaml.YAMLError:
+        return True
+    for d in docs:
+        if isinstance(d, list):  # JSON6902
+            for op in d:
+                if not isinstance(op, dict):
+                    return True
+                if op.get("op") == "test":
+                    continue
+                if any(ENV_TOUCH_RE.search(str(t)) for t in (op.get("path", ""), op.get("from", "")) if t):
+                    return True
+        elif isinstance(d, dict):
+            # strategic merge WITHOUT metadata.name (named by target) — its env is not collected by name
+            if any(c.get("env") or c.get("envFrom") or c.get("args") or c.get("command")
+                   for c in _containers(d.get("spec") or {})):
+                return True
+    return False
+
+
 def _gitops_rows(path: pathlib.Path, rel: str, cache: dict, wl_env: dict) -> list[dict]:
     text = path.read_text(encoding="utf-8", errors="replace")
+    if RAW_OIDC_RE.search(text) and _has_yaml_alias(text):
+        return [_refused("yaml-alias", rel, "YAML anchor/alias/merge key in a file naming quarkus.oidc — refused")]
     try:
         docs = _load_docs(text)
     except yaml.YAMLError:
@@ -353,10 +412,17 @@ def _gitops_rows(path: pathlib.Path, rel: str, cache: dict, wl_env: dict) -> lis
     for doc in docs:
         if isinstance(doc, list):  # JSON6902 patch
             for i, op in enumerate(doc):
-                if not (isinstance(op, dict) and "value" in op):
+                if not isinstance(op, dict):
                     continue
                 opath = str(op.get("path", ""))
                 scope = f"json6902[{i}] {opath}"
+                if "value" not in op:
+                    # remove / move / copy: no value to read, so WHAT it does to a pin is only knowable
+                    # from the base. Any such op on env, envFrom, args, command or data fails closed.
+                    if any(POSITIONAL_TARGET_RE.search(t) for t in (opath, str(op.get("from") or "")) if t):
+                        rows.append(_pin_row(rel, f"{scope} ({op.get('op')})", "positional", None, UNRESOLVABLE,
+                                             "json6902 positional"))
+                    continue
                 last = opath.rsplit("/", 1)[-1].replace("~1", "/").replace("~0", "~")
                 val = op["value"]
                 if isinstance(val, (str, int, float)) or val is None:
@@ -365,7 +431,7 @@ def _gitops_rows(path: pathlib.Path, rel: str, cache: dict, wl_env: dict) -> lis
                         rows.append(_pin_row(rel, scope, _tenant(m.group(1)), "" if val is None else str(val), None, "json6902"))
                         placed += 1
                         continue
-                    if re.search(r"/(env/\d+(/value)?|args(/\d+|/-)?|command(/\d+|/-)?)$", opath) and not _props_pins(str(val))[0]:
+                    if POSITIONAL_SCALAR_RE.search(opath) and not _props_pins(str(val))[0]:
                         # A positional env/args edit: WHICH variable it changes is only knowable from the
                         # base, so it cannot be placed. Fail closed: a row that needs a declaration.
                         rows.append(_pin_row(rel, scope, "positional", None, UNRESOLVABLE, "json6902 positional"))
@@ -386,7 +452,7 @@ def _gitops_rows(path: pathlib.Path, rel: str, cache: dict, wl_env: dict) -> lis
             for lit in (gen or {}).get("literals") or []:
                 k, _, v = str(lit).partition("=")
                 p, u = _map_pins({k: v})
-                for t, val, how in p:
+                for t, val, _how in p:
                     rows.append(_pin_row(rel, f"{workload}/{gen.get('name')}", t, val, u.get(t), "literal"))
                     placed += 1
         for c in _containers(doc.get("spec") or {}):
@@ -430,16 +496,48 @@ def _gitops_rows(path: pathlib.Path, rel: str, cache: dict, wl_env: dict) -> lis
                 rows.append(row)
             if configures and not any(t == "default" for t, _v, _h in pins) and not is_patch:
                 rows.append({**_pin_row(rel, scope, "default", "", urls.get("default"), "no pin"), "implicit": True})
-            if not is_patch and meta.get("name"):
-                merged = wl_env.setdefault(meta["name"], {})
-                for e in env:
-                    merged[e["name"]] = _resolve_env_value(e, path.parent, cache)
+            if meta.get("name"):
+                if is_patch:
+                    # A strategic-merge patch: remember what it sets, so a ${VAR} can be resolved
+                    # THROUGH it (or found ambiguous), never past it.
+                    pe = wl_env.setdefault(("patch", meta["name"]), {})
+                    for e in env:
+                        pe.setdefault(e["name"], set()).add(_resolve_env_value(e, path.parent, cache))
+                    if c.get("envFrom"):
+                        wl_env.setdefault(("opaque", meta["name"]), True)
+                else:
+                    entry = wl_env.setdefault(("base", rel, meta["name"]), {"env": {}, "envFrom": False})
+                    for e in env:
+                        entry["env"][e["name"]] = _resolve_env_value(e, path.parent, cache)
+                    entry["envFrom"] = entry["envFrom"] or bool(c.get("envFrom"))
+        # kustomize patch targets: resolve THROUGH them. A target patch that can change env, envFrom,
+        # args or command (or that cannot be read) makes the target workload OPAQUE to resolution.
+        for key in ("patches", "patchesJson6902"):
+            for pt in doc.get(key) or []:
+                tname = ((pt or {}).get("target") or {}).get("name")
+                if tname and _patch_can_change_env(pt, path.parent):
+                    wl_env.setdefault(("opaque", tname), True)
     unplaced = _raw_pin_count(text) - placed
     if unplaced > 0:
         rows.append({"id": rid("unplaced", rel), "kind": "unparseable", "realm": None, "signer": "bank",
                      "exposure": "internal", "file": rel, "algorithm": None, "implicit": False,
                      "subject": f"{unplaced} OIDC signature-algorithm mention(s) the scanner could not place"})
     return rows
+
+
+# First segments under quarkus.oidc.* that configure the DEFAULT tenant. Anything else is a tenant
+# name. An unknown default-tenant key therefore shows up as an unpinned "tenant" (fail closed).
+DEFAULT_TENANT_KEYS = frozenset("""
+auth-server-url client-id client-name credentials token tls enabled tenant-enabled tenant-id
+application-type authentication roles logout backchannel-logout frontchannel-logout
+introspection-credentials discovery-enabled jwks-path jwks introspection-path public-key
+connection-delay connection-retry-count connection-timeout use-blocking-dns-lookup proxy devui
+default-token-cache token-cache resolve-tenants-with-issuer tenant-paths provider
+cache-user-info-in-idtoken allow-token-introspection-cache allow-user-info-cache user-info-path
+authorization-path token-path end-session-path revoke-path registration-path health
+certificate-chain code-grant max-pool-size follow-redirects token-state-manager
+token-introspection-cache user-info-cache-enabled cache-user-info verify-access-token-with-user-info
+""".split())
 
 
 def _flatten(d, prefix=""):
@@ -460,6 +558,8 @@ def _service_config_rows(path: pathlib.Path, rel: str, wl_env: dict) -> list[dic
             k, _, v = line.partition("=")
             flat[k.strip()] = v.strip()
     else:
+        if RAW_OIDC_RE.search(text) and _has_yaml_alias(text):
+            return [_refused("yaml-alias", rel, "YAML anchor/alias/merge key in a file naming quarkus.oidc — refused")]
         try:
             for d in _load_docs(text):
                 for k, v in _flatten(d or {}):
@@ -474,10 +574,17 @@ def _service_config_rows(path: pathlib.Path, rel: str, wl_env: dict) -> list[dic
             prof, _, k = k.partition(".")
         if k.lower().startswith("quarkus.oidc.") and not k.lower().startswith("quarkus.oidc-client"):
             props[(prof, k[len("quarkus.oidc."):])] = v
+    # ANY quarkus.oidc.<seg>.* key whose first segment is not a default-tenant config key defines
+    # tenant <seg> (not just auth-server-url / tenant-enabled).
     tenants = {(prof, key.split(".")[0]) for (prof, key) in props
-               if key.count(".") >= 1 and key.split(".", 1)[1] in ("auth-server-url", "tenant-enabled")}
+               if key.count(".") >= 1 and key.split(".")[0].lower() not in DEFAULT_TENANT_KEYS}
     module = path.parts[len(path.parts) - 5] if len(path.parts) >= 5 else ""
-    env = wl_env.get(module.removeprefix("openbank-"), None)
+    short = module.removeprefix("openbank-")
+    bases = [v for k, v in wl_env.items() if k[0] == "base" and k[2] == short]
+    ambiguous = len({k[1] for k in wl_env if k[0] == "base" and k[2] == short}) > 1
+    base = bases[0] if len(bases) == 1 and not ambiguous else None
+    opaque = bool(wl_env.get(("opaque", short)))
+    patched = wl_env.get(("patch", short)) or {}
     rows = []
 
     def resolve(v: str | None):
@@ -487,14 +594,35 @@ def _service_config_rows(path: pathlib.Path, rel: str, wl_env: dict) -> list[dic
         if not m:
             return v, "literal"
         var, default = m.group(1), m.group(2) or ""
-        if env is not None and var in env:
-            # None = the workload sets it from a Secret/fieldRef we cannot read: unresolvable.
-            return (UNRESOLVABLE if env[var] is None else env[var]), f"env {var} from gitops workload"
-        if env is None and not default:
-            return UNRESOLVABLE, f"{var}: no gitops workload found for this service"
-        return default, f"default of ${{{var}}}"
+        if ambiguous:
+            return UNRESOLVABLE, f"{var}: several gitops workloads named {short}"
+        if base is None:
+            return (UNRESOLVABLE, f"{var}: no gitops workload found for this service") if not default \
+                else (default, f"default of ${{{var}}} (no gitops workload)")
+        if opaque:
+            return UNRESOLVABLE, f"{var}: a JSON6902/envFrom patch targets {short}"
+        values = set()
+        if var in base["env"]:
+            values.add(base["env"][var])
+        elif base["envFrom"]:
+            return UNRESOLVABLE, f"{var}: not set literally and {short} has envFrom"
+        values |= patched.get(var, set())
+        if not values:
+            return default, f"default of ${{{var}}}"
+        if len(values) != 1 or None in values:
+            # Secret/fieldRef (None) or base and overlay disagree: cannot say which one runs.
+            return UNRESOLVABLE, f"env {var}: {'unreadable' if None in values else 'base and overlay differ'}"
+        return next(iter(values)), f"env {var} from gitops workload"
 
     pinned_default = {(prof, "default") for (prof, key) in props if key == "token.signature-algorithm"}
+    placed_keys = {(prof, ("" if t == "default" else f"{t}.") + "token.signature-algorithm")
+                   for prof, t in tenants | pinned_default}
+    # Fail closed: every flattened key that NAMES a signature-algorithm setting must be one we placed.
+    for k in flat:
+        kk = k.partition(".")[2] if k.startswith("%") else k
+        prof = k.partition(".")[0][1:] if k.startswith("%") else ""
+        if RAW_PIN_RE.search(kk) and (prof, kk[len("quarkus.oidc."):]) not in placed_keys:
+            rows.append(_refused("unplaced", f"{rel}#{k}", f"{k}: a signature-algorithm key the scanner could not place"))
     for prof, t in sorted(tenants | pinned_default):
         pre = "" if t == "default" else f"{t}."
         alg, how = resolve(props.get((prof, f"{pre}token.signature-algorithm")))
@@ -694,6 +822,32 @@ quarkus:
     _w(tmp / "openbank-svcy/src/main/resources/application.yaml",
        "quarkus:\n  oidc:\n    t:\n      auth-server-url: http://kc/realms/openbank\n"
        "      token: {signature-algorithm: '${QUARKUS_OIDC_TOKEN_SIGNATURE_ALGORITHM:}'}\n")
+    # Review round 3 (#17922) ------------------------------------------------------------------
+    # 1. a JSON6902 op WITHOUT a value on env (remove of the pin by position)
+    _w(svc / "remove.patch.yaml", "- op: remove\n  path: /spec/template/spec/containers/0/env/1\n")
+    # 4. YAML anchors/aliases in a file naming quarkus.oidc are refused, not counted
+    _w(svc / "alias.yaml", "x: &pin RS256\nkind: ConfigMap\nmetadata: {name: a}\n"
+       "data: {QUARKUS_OIDC_TOKEN_SIGNATURE_ALGORITHM: *pin}\n")
+    # 3. ${VAR} resolution through envFrom / overlays / ambiguous names / opaque kustomize patches
+    pinned_tenant = ("quarkus:\n  oidc:\n    t:\n      auth-server-url: http://kc/realms/openbank\n"
+                     "      token: {signature-algorithm: '${QUARKUS_OIDC_TOKEN_SIGNATURE_ALGORITHM:}'}\n")
+    pin_env = "            - {name: QUARKUS_OIDC_TOKEN_SIGNATURE_ALGORITHM, value: ES256}\n"
+    for m in ("svce", "svcp", "svcd", "svco"):
+        _w(tmp / f"openbank-{m}/src/main/resources/application.yaml", pinned_tenant)
+    _w(tmp / GITOPS_REL / "components/r3/r3.yaml",
+       _deploy("svce", E, "          envFrom:\n            - configMapRef: {name: elsewhere}\n")
+       + _deploy("svcp", E + pin_env) + _deploy("svcd", E + pin_env) + _deploy("svco", E + pin_env))
+    _w(tmp / GITOPS_REL / "components/r3b/dup.yaml", _deploy("svcd", E + pin_env))
+    _w(tmp / GITOPS_REL / "overlays/o/svcp-env.patch.yaml",
+       "kind: Deployment\nmetadata: {name: svcp}\nspec:\n  template:\n    spec:\n      containers:\n"
+       "        - name: app\n          env:\n            - {name: QUARKUS_OIDC_TOKEN_SIGNATURE_ALGORITHM, value: RS256}\n")
+    _w(tmp / GITOPS_REL / "overlays/o/kustomization.yaml",
+       "kind: Kustomization\npatches:\n  - path: svco.json6902.yaml\n    target: {kind: Deployment, name: svco}\n")
+    _w(tmp / GITOPS_REL / "overlays/o/svco.json6902.yaml",
+       "- op: add\n  path: /spec/template/spec/containers/0/env/-\n  value: {name: FOO, value: bar}\n")
+    # 2. tenant defined by a key other than auth-server-url/tenant-enabled; an unplaceable pin key
+    _w(tmp / "openbank-svcz/src/main/resources/application.properties",
+       "quarkus.oidc.impl.client-id=x\nquarkus.oidc.legacy.token.signature-algorithm-override=RS256\n")
     gov = tmp / "openbank-libs/governance"
     _w(gov / "rules.yaml", "signing_algorithm_exceptions:\n  allowed:\n"
        f"    - {{id: '{rid('client', KC_REL + '/realm-template.json', 'staff', 'tool', 'id.token.signed.response.alg')}', reason: r, owner: o, issue: '#1'}}\n")
@@ -743,6 +897,22 @@ FIXTURE_EXPECT = {
     _v("openbank-svcx/src/main/resources/application.yaml", "quarkus.oidc", "cust"): ("ES256", "EC", "external"),
     _v("openbank-svcx/src/main/resources/application.yaml", "quarkus.oidc", "nopin"): (None, "unpinned", "internal"),
     _v("openbank-svcy/src/main/resources/application.yaml", "quarkus.oidc", "t"): ("unresolved", "other", "internal"),
+    # review round 3
+    _v(f"{SVC_REL}/remove.patch.yaml", "json6902[0] /spec/template/spec/containers/0/env/1 (remove)", "positional"): ("unresolved", "other", "external"),
+    rid("yaml-alias", f"{SVC_REL}/alias.yaml"): (None, "other", "internal"),
+    _v(f"{GITOPS_REL}/components/r3/r3.yaml", A.format("svce")): (None, "unpinned", "internal"),
+    _v(f"{GITOPS_REL}/components/r3/r3.yaml", A.format("svcp")): ("ES256", "EC", "internal"),
+    _v(f"{GITOPS_REL}/components/r3/r3.yaml", A.format("svcd")): ("ES256", "EC", "internal"),
+    _v(f"{GITOPS_REL}/components/r3/r3.yaml", A.format("svco")): ("ES256", "EC", "internal"),
+    _v(f"{GITOPS_REL}/components/r3b/dup.yaml", A.format("svcd")): ("ES256", "EC", "internal"),
+    _v(f"{GITOPS_REL}/overlays/o/svcp-env.patch.yaml", "Deployment/svcp / app"): ("RS256", "RSA", "internal"),
+    _v("openbank-svce/src/main/resources/application.yaml", "quarkus.oidc", "t"): ("unresolved", "other", "internal"),
+    _v("openbank-svcp/src/main/resources/application.yaml", "quarkus.oidc", "t"): ("unresolved", "other", "internal"),
+    _v("openbank-svcd/src/main/resources/application.yaml", "quarkus.oidc", "t"): ("unresolved", "other", "internal"),
+    _v("openbank-svco/src/main/resources/application.yaml", "quarkus.oidc", "t"): ("unresolved", "other", "internal"),
+    _v("openbank-svcz/src/main/resources/application.properties", "quarkus.oidc", "impl"): (None, "unpinned", "internal"),
+    _v("openbank-svcz/src/main/resources/application.properties", "quarkus.oidc", "legacy"): (None, "unpinned", "internal"),
+    rid("unplaced", "openbank-svcz/src/main/resources/application.properties#quarkus.oidc.legacy.token.signature-algorithm-override"): (None, "other", "internal"),
 }
 
 

@@ -152,6 +152,13 @@ def self_test() -> int:
     run("service-config tenant with no pin", undeclare(V("openbank-svcx/src/main/resources/application.yaml", "quarkus.oidc", "nopin")), "UNDECLARED UNPINNED")
     run("service-config pin with no gitops workload", undeclare(V("openbank-svcy/src/main/resources/application.yaml", "quarkus.oidc", "t")), "UNDECLARED UNRESOLVED")
     run("bank-signed user.info signature attribute", undeclare(rid("client", gen.KC_CUST, "openbank-customers", "ext", "user.info.response.signature.alg")), "UNDECLARED RSA use")
+    # Review round 3 (#17922).
+    run("JSON6902 positional remove of the pin", undeclare(V(f"{S}/remove.patch.yaml", "json6902[0] /spec/template/spec/containers/0/env/1 (remove)", "positional")), "UNDECLARED UNRESOLVED")
+    run("YAML alias in an OIDC file", undeclare(rid("yaml-alias", f"{S}/alias.yaml")), "UNDECLARED UNRESOLVED")
+    for m_ in ("svce", "svcp", "svcd", "svco"):
+        run(f"${{VAR}} unresolvable through {m_}", undeclare(V(f"openbank-{m_}/src/main/resources/application.yaml", "quarkus.oidc", "t")), "UNDECLARED UNRESOLVED")
+    run("tenant defined by any key", undeclare(V("openbank-svcz/src/main/resources/application.properties", "quarkus.oidc", "impl")), "UNDECLARED UNPINNED")
+    run("unplaceable signature key in service config", undeclare(rid("unplaced", "openbank-svcz/src/main/resources/application.properties#quarkus.oidc.legacy.token.signature-algorithm-override")), "UNDECLARED UNRESOLVED")
     run("stale declaration", remove_tool_client, "STALE declaration: client:")
     run("declaration excusing an EC row", declare_ec_row, "excuses nothing")
     run("declaration missing owner", drop_owner, "missing owner")
