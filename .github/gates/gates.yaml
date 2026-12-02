@@ -6040,6 +6040,21 @@ gates:
     selftest_expect: pass
     run: |
       python3 .github/scripts/check-otel-endpoint-declared.py --enforce
+  - id: shutdown-budget
+    name: "every Quarkus pod's shutdown budget fits its terminationGracePeriodSeconds (enforced)"
+    group: gitops
+    mode: enforced
+    min_subjects: 60   # 72 Quarkus workloads in gitops components today (2026-12-01); 55 set quarkus.shutdown.timeout
+    budget_seconds: 30   # ~2s locally (parses only files that declare a workload kind)
+    rationale: "quarkus.shutdown.timeout 30S + the ShutdownQuiescer drain (default 10s) + 5s for Kafka close and pool teardown exceeds the Kubernetes default grace period of 30s, so a pod busy on both fronts is SIGKILLed mid-teardown. 55 services shipped that way; nothing errors, the pod just dies before its own shutdown finishes."
+    review_after: "2027-06-01"
+    verified: "2026-12-01 — against origin/main the gate reported 55 findings (every service with shutdown.timeout 30S and no terminationGracePeriodSeconds); after the manifests set 45 it reports 0; --selftest covers 9 negative/positive cases incl. env override, quiesce disabled/raised, off-by-one grace"
+    selftest_inputs: [".github/scripts/check-shutdown-budget.py"]
+    selftest: |
+      python3 .github/scripts/check-shutdown-budget.py --selftest
+    selftest_expect: pass
+    run: |
+      python3 .github/scripts/check-shutdown-budget.py --enforce
   - id: alert-metric-emitted
     name: "every alert rule depends on a metric some code emits (issue #5733, enforced)"
     group: data
