@@ -140,13 +140,17 @@ class McpLifecycleOutbox(private val objectMapper: ObjectMapper, private val jkt
             ORDER BY g.id
         """
 
+        // The id comes from Hibernate's pooled `delegation_outbox_seq`, never the BIGSERIAL default:
+        // the entity path allocates blocks from that sequence, so a default-generated id collides
+        // with an id Hibernate already handed out (duplicate key on delegation_outbox_pkey). Taking
+        // nextval reserves a whole block, of which only its upper bound is used here.
         const val INSERT_PG = """
-            INSERT INTO delegation_outbox (event_id, aggregate_id, event_type, payload, created_at, synthetic)
-            VALUES ($1, $2, $3, $4, $5, $6)
+            INSERT INTO delegation_outbox (id, event_id, aggregate_id, event_type, payload, created_at, synthetic)
+            VALUES (nextval('delegation_outbox_seq'), $1, $2, $3, $4, $5, $6)
         """
         const val INSERT_HIBERNATE = """
-            INSERT INTO delegation_outbox (event_id, aggregate_id, event_type, payload, created_at)
-            VALUES (:eventId, :aggregateId, :eventType, :payload, :createdAt)
+            INSERT INTO delegation_outbox (id, event_id, aggregate_id, event_type, payload, created_at)
+            VALUES (nextval('delegation_outbox_seq'), :eventId, :aggregateId, :eventType, :payload, :createdAt)
         """
     }
 }
