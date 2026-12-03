@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.20.1](https://github.com/JiRaska/open-bank-oss/compare/fraud-service-v0.20.0...fraud-service-v0.20.1) (2026-12-03)
+
+
+### Bug Fixes
+
+* **fraud:** wire openbank.ml.require-signature through an @Inject constructor ([#18030](https://github.com/JiRaska/open-bank-oss/issues/18030)) ([8803abc](https://github.com/JiRaska/open-bank-oss/commit/8803abc67d9c52621a2ac6e16ffc749244d01a80))
+
 ## [0.20.0](https://github.com/JiRaska/open-bank-oss/compare/fraud-service-v0.19.0...fraud-service-v0.20.0) (2026-11-14)
 
 
