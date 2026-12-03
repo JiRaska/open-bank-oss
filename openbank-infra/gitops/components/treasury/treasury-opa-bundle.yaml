@@ -9,7 +9,7 @@ metadata:
     app.kubernetes.io/name: treasury-service
     app.kubernetes.io/part-of: treasury
   annotations:
-    openbank.tech/policy-checksum: "a89486b4673e322e"
+    openbank.tech/policy-checksum: "fae4d365e8799f31"
 data:
   rest.rego: |
     # SPDX-License-Identifier: Apache-2.0
@@ -1514,6 +1514,9 @@ data:
       - product.compile
       - product.simulate
       - product.explain
+      - markets.list_grants
+      - markets.get_grant
+      - markets.simulate_admission
       write_proposal:
       - draft.ticket
       - propose.aml.decision
@@ -1532,6 +1535,9 @@ data:
       - secrets.read.raw
       - product.publish
       - product.sign
+      - markets.approve_grant
+      - markets.activate_grant
+      - markets.revoke_grant
     agents:
     - id: compliance-officer
       data_scope: {}
@@ -1604,6 +1610,28 @@ data:
         - product.sign
         - money.*
         - gh.pr.*
+        - '*.write'
+        - secrets.read.raw
+    - id: market-analyst
+      data_scope: {}
+      tools:
+        allow:
+        - markets.list_grants
+        - markets.get_grant
+        - markets.simulate_admission
+        deny:
+        - markets.approve*
+        - markets.activate*
+        - markets.revoke*
+        - product.**
+        - propose.**
+        - draft.**
+        - gh.**
+        - git.**
+        - run.skill
+        - sanctions.review.maker
+        - flags.write
+        - money.*
         - '*.write'
         - secrets.read.raw
     - id: rca-investigator

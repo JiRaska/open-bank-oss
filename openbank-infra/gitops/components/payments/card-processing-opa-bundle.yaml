@@ -9,7 +9,7 @@ metadata:
     app.kubernetes.io/name: card-processing-service
     app.kubernetes.io/part-of: payments
   annotations:
-    openbank.tech/policy-checksum: "870e22a3ba583d67"
+    openbank.tech/policy-checksum: "11b8d45c0a5f05e5"
 data:
   rest.rego: |
     # SPDX-License-Identifier: Apache-2.0
@@ -1305,6 +1305,9 @@ data:
       - product.compile
       - product.simulate
       - product.explain
+      - markets.list_grants
+      - markets.get_grant
+      - markets.simulate_admission
       write_proposal:
       - draft.ticket
       - propose.aml.decision
@@ -1323,6 +1326,9 @@ data:
       - secrets.read.raw
       - product.publish
       - product.sign
+      - markets.approve_grant
+      - markets.activate_grant
+      - markets.revoke_grant
     agents:
     - id: compliance-officer
       data_scope: {}
@@ -1395,6 +1401,28 @@ data:
         - product.sign
         - money.*
         - gh.pr.*
+        - '*.write'
+        - secrets.read.raw
+    - id: market-analyst
+      data_scope: {}
+      tools:
+        allow:
+        - markets.list_grants
+        - markets.get_grant
+        - markets.simulate_admission
+        deny:
+        - markets.approve*
+        - markets.activate*
+        - markets.revoke*
+        - product.**
+        - propose.**
+        - draft.**
+        - gh.**
+        - git.**
+        - run.skill
+        - sanctions.review.maker
+        - flags.write
+        - money.*
         - '*.write'
         - secrets.read.raw
     - id: rca-investigator

@@ -9,7 +9,7 @@ metadata:
     app.kubernetes.io/name: delegation-service
     app.kubernetes.io/part-of: delegation
   annotations:
-    openbank.tech/policy-checksum: "ede7a907d054acfc"
+    openbank.tech/policy-checksum: "9028ee8a251a4eb0"
 data:
   rest.rego: |
     # SPDX-License-Identifier: Apache-2.0
@@ -1603,6 +1603,9 @@ data:
       - product.compile
       - product.simulate
       - product.explain
+      - markets.list_grants
+      - markets.get_grant
+      - markets.simulate_admission
       write_proposal:
       - draft.ticket
       - propose.aml.decision
@@ -1621,6 +1624,9 @@ data:
       - secrets.read.raw
       - product.publish
       - product.sign
+      - markets.approve_grant
+      - markets.activate_grant
+      - markets.revoke_grant
     agents:
     - id: compliance-officer
       data_scope: {}
@@ -1693,6 +1699,28 @@ data:
         - product.sign
         - money.*
         - gh.pr.*
+        - '*.write'
+        - secrets.read.raw
+    - id: market-analyst
+      data_scope: {}
+      tools:
+        allow:
+        - markets.list_grants
+        - markets.get_grant
+        - markets.simulate_admission
+        deny:
+        - markets.approve*
+        - markets.activate*
+        - markets.revoke*
+        - product.**
+        - propose.**
+        - draft.**
+        - gh.**
+        - git.**
+        - run.skill
+        - sanctions.review.maker
+        - flags.write
+        - money.*
         - '*.write'
         - secrets.read.raw
     - id: rca-investigator

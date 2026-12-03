@@ -10,7 +10,7 @@ metadata:
     app.kubernetes.io/name: customer-edge
     app.kubernetes.io/part-of: customer-edge
   annotations:
-    openbank.tech/policy-checksum: "73282d55f48dba57"
+    openbank.tech/policy-checksum: "a808c484fcdf12b0"
 data:
   rest.rego: |
     # SPDX-License-Identifier: Apache-2.0
@@ -2045,6 +2045,9 @@ data:
       - product.compile
       - product.simulate
       - product.explain
+      - markets.list_grants
+      - markets.get_grant
+      - markets.simulate_admission
       write_proposal:
       - draft.ticket
       - propose.aml.decision
@@ -2063,6 +2066,9 @@ data:
       - secrets.read.raw
       - product.publish
       - product.sign
+      - markets.approve_grant
+      - markets.activate_grant
+      - markets.revoke_grant
     agents:
     - id: compliance-officer
       data_scope: {}
@@ -2135,6 +2141,28 @@ data:
         - product.sign
         - money.*
         - gh.pr.*
+        - '*.write'
+        - secrets.read.raw
+    - id: market-analyst
+      data_scope: {}
+      tools:
+        allow:
+        - markets.list_grants
+        - markets.get_grant
+        - markets.simulate_admission
+        deny:
+        - markets.approve*
+        - markets.activate*
+        - markets.revoke*
+        - product.**
+        - propose.**
+        - draft.**
+        - gh.**
+        - git.**
+        - run.skill
+        - sanctions.review.maker
+        - flags.write
+        - money.*
         - '*.write'
         - secrets.read.raw
     - id: rca-investigator

@@ -129,6 +129,11 @@ quarkus:
       url: http://localhost:8116
       connect-timeout: 2000
       read-timeout: 5000
+    # U7 markets.* read tools: product-catalog passport-grant reads + simulate (no write endpoint).
+    product-catalog:
+      url: http://localhost:8104
+      connect-timeout: 2000
+      read-timeout: 5000
     # ADR-0383 D3: the customer's MCP_CLIENT grant lookup (mcp-service's own m2m identity).
     delegation-service:
       url: http://localhost:8126
