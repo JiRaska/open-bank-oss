@@ -43,4 +43,8 @@ class McpConnectionPactCoverageTest {
             }
         }
     }
+
+    private companion object {
+        const val NOT_FOUND = 404
+    }
 }
