@@ -8,6 +8,6 @@
   default values are policy constants, not part of the signed connect context: changing them is a
   reviewed config change. **Known limitation:** the customer's connect SCA does not dynamically link
   the default mandate's values (they are not in the connect context hash), so the SCA proves consent
-  to the connection, not to these exact limits; binding them needs an app change and is with the owner. *Tampering:* shortening a grant's `valid_to` is edge-only, may only move
+  to the connection, not to these exact limits; binding them needs an app change; residual risk accepted by owner 2026-12-03. *Tampering:* shortening a grant's `valid_to` is edge-only, may only move
   earlier and stay in the future; the V54 trigger clamps the mandate and both changes publish
   events in the same transaction.
