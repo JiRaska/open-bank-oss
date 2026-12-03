@@ -346,10 +346,14 @@ Valkey nodes (one primary, two replicas) with a Sentinel beside each (master nam
   - Drain: commit the `MCP_CUSTOMER_ENABLED` env value `"false"` in `gitops/components/mcp/mcp-service.yaml`. The
     pods roll, and with the channel off nothing under `/customer/*` is served and a customers-realm
     token is refused.
-  - Verify drained: the Argo app `mcp` is Synced and Healthy on that commit, every running pod has
-    the new value
-    (`kubectl -n platform get pods -l app.kubernetes.io/name=mcp-service -o jsonpath='{range .items[*]}{.metadata.name}{" "}{.spec.containers[0].env[?(@.name=="MCP_CUSTOMER_ENABLED")].value}{"\n"}{end}'`
-    prints `false` for each), and a request to `/customer/mcp` answers 404.
+  - Verify drained, with a control reading first. Before committing, run
+    `kubectl -n platform get pods -l app.kubernetes.io/name=mcp-service -o jsonpath='{range .items[*]}{.metadata.name}{" "}{.spec.containers[0].env[?(@.name=="MCP_CUSTOMER_ENABLED")].value}{"\n"}{end}'`
+    and confirm it prints `true` for every pod (if it does not, the check cannot see the switch and
+    proves nothing). After the commit, wait for `kubectl -n platform rollout status deploy/mcp-service`
+    to succeed and the Argo app `mcp` to be Synced and Healthy, then run the same command: it must
+    print `false` for every pod and list exactly the expected number of pods. Do not use a plain-HTTP
+    request to `/customer/mcp` as the check: that path answers 404 off the mTLS listener whether or
+    not the channel is enabled, so it cannot fail.
   - Undrain: revert that commit (`"true"`), then check the same command prints `true` for each pod.
 - **Rotation** (customer channel drained, as above):
   - Valkey password: delete Secret `platform/mcp-customer-store-valkey` (ESO regenerates it), then

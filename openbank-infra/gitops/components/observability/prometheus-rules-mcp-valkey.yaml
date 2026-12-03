@@ -107,7 +107,7 @@ spec:
           # host_ip means MCPNodeClockDrift cannot see that node (instance format changed, or node-exporter
           # missing there).
           expr: |
-            max by (host_ip) (kube_pod_info{namespace="platform", pod=~"mcp-(service|valkey)-.*"})
+            max by (host_ip) (kube_pod_info{namespace="platform", pod=~"mcp-(service|valkey)-.*", host_ip!=""})
             unless on (host_ip)
             max by (host_ip) (label_replace(node_timex_sync_status, "host_ip", "$1", "instance", "([^:]+):.*"))
           for: 15m

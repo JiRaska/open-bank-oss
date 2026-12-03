@@ -710,8 +710,8 @@ markers. Entries recorded before this section adopted fragments follow the block
     - **Clock alerts.** `MCPNodeClockDrift` is scoped to nodes that run mcp-service or mcp-valkey
       (`kube_pod_info` host_ip join). `MCPValkeyNoReplica` also fires when the exporter series are
       absent.
-    - **Ops doc.** Losing all three nodes keeps replay closed: a new replid starts a new epoch. Only
-      the budgets reset.
+    - **Ops doc.** Losing all three nodes: a new replid starts a new epoch and the budgets reset.
+      Replay stays closed only under the clock precondition stated in the next review.
   - *Review of b727085979.*
     - **Nonce expiry bound is a constant.** It is TTL + the maximum configurable margin (30 s) + 1 s,
       not this pod's margin, so a rollout that changes the margin never makes pods refuse each other's
