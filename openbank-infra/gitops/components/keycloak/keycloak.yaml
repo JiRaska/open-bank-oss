@@ -43,10 +43,32 @@ spec:
         # for consolidation ("Evicted pod: Underutilized"). Even with the optimized
         # image (~10s start) a consolidation still lands a cold pod on a possibly
         # new node, so keep Karpenter from draining it for bin-packing/expiry;
-        # involuntary disruption (hardware, manual drain) can still move it. Real
-        # HA (2 replicas + clustered Infinispan) is the proper fix, out of scope here.
+        # involuntary disruption (hardware, manual drain) can still move it -- which is
+        # why the pod also runs on on-demand capacity (nodeSelector below). Real HA
+        # (2 replicas + clustered Infinispan) is the proper fix, tracked separately.
         karpenter.sh/do-not-disrupt: "true"
     spec:
+      # On-demand `stateful` pool, not spot. do-not-disrupt above only stops VOLUNTARY
+      # Karpenter moves; a spot reclaim ignores it. Measured 2026-11-18..12-02: 43 replacements
+      # of this single pod outside any rollout (~3/day), each a 30-50 s window in which nobody
+      # can sign in (admin-ui answered `error=Configuration`), 58 of 59 hosting nodes spot. The
+      # `stateful` pool (on-demand, WhenEmpty consolidation, expireAfter Never) only moves it
+      # for a deliberate node roll. Same placement as customer-edge/redis and langfuse-valkey.
+      # Its 250m / 512Mi is counted in stateful_load_by_zone (aws/envs/sandbox-platform/main.tf).
+      # Selected by Karpenter's own NodePool label, not openbank.io/pool, so this file adds no
+      # node LABEL to the open-bank.tech key migration -- only the taint toleration below.
+      nodeSelector:
+        karpenter.sh/nodepool: stateful
+      tolerations:
+        - key: openbank.io/stateful
+          operator: Equal
+          value: "true"
+          effect: NoSchedule
+        # Node-key migration to open-bank.tech, stage 1: tolerate both taint keys.
+        - key: open-bank.tech/stateful
+          operator: Equal
+          value: "true"
+          effect: NoSchedule
       securityContext:
         runAsNonRoot: true
         seccompProfile:
