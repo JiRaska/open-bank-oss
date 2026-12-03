@@ -3,6 +3,7 @@
 // See LICENSE in the repository root or https://www.apache.org/licenses/LICENSE-2.0 for details.
 package com.openbank.delegation.infrastructure.audit
 
+import com.openbank.delegation.application.port.out.DelegationOutboxRepository
 import com.openbank.delegation.domain.model.PaymentProposal
 import com.openbank.delegation.domain.model.PaymentProposalStatus
 import com.openbank.delegation.domain.model.ProposalActor
@@ -14,6 +15,7 @@ import com.openbank.libs.audit.AuditEvent
 import com.openbank.libs.audit.AuditEventPublisher
 import com.openbank.libs.audit.AuditOutboxRecord
 import com.openbank.libs.audit.HashLinkedOutboxAuditEventPublisher
+import com.openbank.libs.persistence.outbox.OutboxMessage
 import io.quarkus.arc.properties.IfBuildProperty
 import io.quarkus.hibernate.reactive.panache.Panache
 import io.smallrye.mutiny.Uni
@@ -35,7 +37,7 @@ import java.util.UUID
  * decision's position in the chain: the `auditRef` an ADR-0401 receipt signs.
  */
 @ApplicationScoped
-class DelegationAuditChainWriter {
+class DelegationAuditChainWriter(private val outbox: DelegationOutboxRepository) {
     /** Hash-link [event] after the current head and enqueue it, inside [session]'s transaction. */
     fun append(session: Mutiny.Session, event: AuditEvent, synthetic: Boolean): Uni<AuditChainLink> =
         appendRecord(session, synthetic) { head ->
@@ -64,18 +66,18 @@ class DelegationAuditChainWriter {
             val seq = (row[0] as Number).toLong()
             val head = if (seq == 0L) null else AuditChainLink(PRODUCER, seq, row[1] as String, row[2] as String)
             val record = build(head)
-            session.createNativeQuery<Any>(INSERT_SQL)
-                .setParameter("eventId", record.eventId)
-                .setParameter("aggregateId", record.aggregateId)
-                .setParameter("seq", record.link.seq)
-                .setParameter("type", record.eventType)
-                .setParameter("payload", record.payload)
-                .setParameter("synthetic", synthetic)
-                .executeUpdate()
-                .flatMap { inserted ->
-                    // A dropped audit row must fail the whole transaction: otherwise the head would
-                    // advance and a receipt could later point at a record that does not exist.
-                    check(inserted == 1) { "delegation audit record not persisted" }
+            // The link is a plain row in the EXISTING lifecycle outbox, in this same transaction;
+            // its event id IS the audit event id, which audit-service deduplicates on.
+            outbox.persistInTransaction(
+                OutboxMessage(
+                    eventId = record.eventId,
+                    aggregateId = record.aggregateId,
+                    eventType = record.eventType,
+                    payload = record.payload,
+                    synthetic = synthetic,
+                ),
+            )
+                .flatMap {
                     session.createNativeQuery<Any>(ADVANCE_HEAD_SQL)
                         .setParameter("seq", record.link.seq)
                         .setParameter("prev", record.link.prevHash)
@@ -100,10 +102,6 @@ class DelegationAuditChainWriter {
         """
         private const val LOCK_HEAD_SQL =
             "SELECT seq, prev_hash, hash FROM delegation_audit_chain_head WHERE producer = :producer FOR UPDATE"
-        private const val INSERT_SQL = """
-            INSERT INTO delegation_audit_outbox (event_id, aggregate_id, chain_seq, event_type, payload, synthetic)
-            VALUES (:eventId, :aggregateId, :seq, :type, :payload, :synthetic)
-        """
         private const val ADVANCE_HEAD_SQL =
             "UPDATE delegation_audit_chain_head SET seq = :seq, prev_hash = :prev, hash = :hash " +
                 "WHERE producer = :producer"
@@ -162,6 +160,17 @@ object PaymentProposalAudit {
     const val ACTOR_TYPE_HUMAN = "HUMAN"
     const val ACTOR_TYPE_AI_AGENT = "AI_AGENT"
     const val ACTOR_TYPE_SYSTEM = "SYSTEM"
+
+    /** Every operation this producer chains: routed to openbank.delegation.audit-chain. */
+    val OPERATIONS: Set<String> = setOf(
+        "payment-proposal.created",
+        "payment-proposal.approved",
+        "payment-proposal.rejected",
+        "payment-proposal.system_rejected",
+        "payment-proposal.expired",
+        "payment-proposal.executed",
+        "payment-proposal.execution_failed",
+    )
 
     /** Literal per (state, cause), so the AsyncAPI contract gate binds every envelope name to source. */
     fun operationOf(status: PaymentProposalStatus, actor: ProposalActor): String = when (status) {

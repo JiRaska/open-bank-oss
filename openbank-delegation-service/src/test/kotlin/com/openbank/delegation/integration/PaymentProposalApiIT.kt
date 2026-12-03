@@ -1040,14 +1040,17 @@ class PaymentProposalApiIT {
 
     /** The producer's chain in sequence order, decoded the way an offline verifier reads it. */
     private fun auditEnvelopes(): List<Map<String, Any?>> = jdbc().use { c ->
-        c.createStatement().executeQuery("select payload from delegation_audit_outbox order by chain_seq").use { rs ->
+        // The links are rows of the lifecycle outbox under the producer's chain aggregate id.
+        val chain = com.openbank.delegation.infrastructure.audit.DelegationAuditChainWriter.AGGREGATE_ID
+        val sql = "select payload from delegation_outbox where aggregate_id = '$chain'"
+        c.createStatement().executeQuery(sql).use { rs ->
             val mapper = com.fasterxml.jackson.databind.ObjectMapper()
             buildList {
                 while (rs.next()) {
                     @Suppress("UNCHECKED_CAST")
                     add(mapper.readValue(rs.getString(1), Map::class.java) as Map<String, Any?>)
                 }
-            }
+            }.sortedBy { (it["seq"] as Number).toLong() }
         }
     }
 

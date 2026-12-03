@@ -58,3 +58,5 @@ data:
     mp.messaging.incoming.audit-events-in.auto.offset.reset=earliest
     mp.messaging.incoming.agent-audit-events-in.group.id=audit-service-agent-provenance
     mp.messaging.incoming.agent-audit-events-in.auto.offset.reset=earliest
+    mp.messaging.incoming.delegation-audit-chain-in.group.id=audit-service-delegation-audit-chain
+    mp.messaging.incoming.delegation-audit-chain-in.auto.offset.reset=earliest
