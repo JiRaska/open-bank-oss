@@ -60,6 +60,10 @@ posts a customer-pocket journal itself to call it.
    billing hashes its fee key (`BillingJournalFactory`; reversals use `fee-reversal-...`), and
    settlement uses `settlementId = nameUUIDFromBytes("settlement:" + idempotencyKey)`
    (`SettlementService`). Separation between producers is by key-prefix convention only.
+   A settlement journal carries **two** customer pockets (payer DEBIT, payee CREDIT) under one
+   `transactionId`, which a single globally unique record-only id cannot hold. Settlement is
+   therefore not an allowed record-only producer until #17837 defines a per-leg id scheme; the
+   first implementation admits interest and billing only.
    What makes a cross-producer collision harmless is transaction-service. The implementation
    (#17821) is **stricter than a (producer, `transactionId`) key**: migration V26
    `record_only_transaction_ids` claims each record-only `transactionId` once, across every
