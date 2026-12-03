@@ -542,7 +542,7 @@ def selftest_pre_merge() -> int:
         for svc in svcs:
             write(mig(svc, "V1__a.sql"), f"-- {svc} 1\n")
             write(mig(svc, "V50__b.sql"), f"-- {svc} 50 unique body {svc}\n" * 5)
-        write(f"openbank-ooo/src/main/resources/application.yaml",
+        write("openbank-ooo/src/main/resources/application.yaml",
               "quarkus:\n  flyway:\n    out-of-order: true\n")
         write("openbank-infra/gitops/components/x/ooo.yaml",
               "apiVersion: apps/v1\nkind: Deployment\nmetadata: {name: ooo-gitops}\nspec:\n"
