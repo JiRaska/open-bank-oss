@@ -190,7 +190,7 @@ class McpConnectRequestStore(
 
     /** Rows are `(newly revoked grant id or null, revokedAt text)`; only newly revoked grants emit. */
     internal fun emitRevoked(session: Mutiny.Session, rows: List<Array<Any?>>, reason: McpRevocationReason): Uni<Void> {
-        val ids = rows.mapNotNull { it[0] as UUID? }
+        val ids = rows.mapNotNull { it[0] as? UUID }
         if (ids.isEmpty()) return Uni.createFrom().voidItem()
         val at = OffsetDateTime.parse(rows.first()[1] as String).toInstant()
         return lifecycle.facts(session, ids).flatMap { facts ->

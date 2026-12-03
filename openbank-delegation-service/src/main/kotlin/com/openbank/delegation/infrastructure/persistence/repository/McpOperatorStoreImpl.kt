@@ -9,6 +9,7 @@ import com.openbank.delegation.application.port.out.McpClientActionDecision
 import com.openbank.delegation.application.port.out.McpClientAggregate
 import com.openbank.delegation.application.port.out.McpOperatorConnectionView
 import com.openbank.delegation.application.port.out.McpOperatorGrantView
+import com.openbank.delegation.application.port.out.McpOperatorReadModel
 import com.openbank.delegation.application.port.out.McpOperatorStore
 import com.openbank.delegation.application.port.out.SuspendOutcome
 import com.openbank.delegation.application.usecase.McpJktRefHasher
@@ -49,7 +50,8 @@ class McpOperatorStoreImpl(
     private val connections: McpConnectRequestStore,
     private val lifecycle: McpLifecycleOutbox,
     private val jktRefs: McpJktRefHasher,
-) : McpOperatorStore {
+) : McpOperatorStore,
+    McpOperatorReadModel {
 
     override suspend fun isSuspended(clientId: String): Boolean = pool.preparedQuery(IS_SUSPENDED)
         .execute(Tuple.of(clientId)).awaitSuspending().rowCount() == 1
@@ -326,6 +328,7 @@ class McpOperatorStoreImpl(
         }
     }
 
+    @Suppress("MagicNumber") // positional columns of the suspension SELECT, in order
     private fun readSuspension(
         session: Mutiny.Session,
         clientId: String,
@@ -368,6 +371,7 @@ class McpOperatorStoreImpl(
         .resultList
         .map { rows -> rows.firstOrNull()?.let { approvalOf(it) } }
 
+    @Suppress("MagicNumber") // positional columns of SELECT_APPROVAL, in order
     private fun approvalOf(r: Array<Any?>): McpClientActionApproval = McpClientActionApproval(
         id = r[0] as UUID,
         action = McpClientAction(
@@ -378,14 +382,15 @@ class McpOperatorStoreImpl(
         requestKey = r[4] as String,
         proposedBy = r[5] as String,
         proposedAt = Instant.parse(r[6] as String),
-        expectedSuspensionRevision = (r[7] as Number?)?.toLong(),
+        expectedSuspensionRevision = (r[7] as? Number)?.toLong(),
         state = ProposalState.valueOf(r[8] as String),
-        decidedBy = r[9] as String?,
-        decidedAt = (r[10] as String?)?.let(Instant::parse),
-        decisionReason = r[11] as String?,
-        executedAt = (r[12] as String?)?.let(Instant::parse),
+        decidedBy = r[9] as? String,
+        decidedAt = (r[10] as? String)?.let(Instant::parse),
+        decisionReason = r[11] as? String,
+        executedAt = (r[12] as? String)?.let(Instant::parse),
     )
 
+    @Suppress("MagicNumber") // positional columns of SELECT_REVIEW, in order
     private fun reviewOf(r: Array<Any?>): BreakGlassReview = BreakGlassReview(
         id = r[0] as UUID,
         clientId = r[1] as String,
@@ -394,8 +399,8 @@ class McpOperatorStoreImpl(
         openedAt = Instant.parse(r[4] as String),
         dueAt = Instant.parse(r[5] as String),
         state = BreakGlassReviewState.valueOf(r[6] as String),
-        closedBy = r[7] as String?,
-        closedAt = (r[8] as String?)?.let(Instant::parse),
+        closedBy = r[7] as? String,
+        closedAt = (r[8] as? String)?.let(Instant::parse),
     )
 
     private fun Row.suspension(): McpClientSuspension = McpClientSuspension(

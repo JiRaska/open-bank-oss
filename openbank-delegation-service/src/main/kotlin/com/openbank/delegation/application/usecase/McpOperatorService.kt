@@ -8,6 +8,7 @@ import com.openbank.delegation.application.port.out.McpClientActionCreateOutcome
 import com.openbank.delegation.application.port.out.McpClientActionDecision
 import com.openbank.delegation.application.port.out.McpClientAggregate
 import com.openbank.delegation.application.port.out.McpOperatorConnectionView
+import com.openbank.delegation.application.port.out.McpOperatorReadModel
 import com.openbank.delegation.application.port.out.McpOperatorStore
 import com.openbank.delegation.application.port.out.SuspendOutcome
 import com.openbank.delegation.domain.event.McpRevocationReason
@@ -35,16 +36,20 @@ import java.util.UUID
  * a database CHECK on the approval row, so neither layer alone carries segregation of duties.
  */
 @ApplicationScoped
-class McpOperatorService(private val store: McpOperatorStore, private val clock: Clock) {
+class McpOperatorService(
+    private val store: McpOperatorStore,
+    private val reads: McpOperatorReadModel,
+    private val clock: Clock,
+) {
     @Inject
-    constructor(store: McpOperatorStore) : this(store, Clock.systemUTC())
+    constructor(store: McpOperatorStore, reads: McpOperatorReadModel) : this(store, reads, Clock.systemUTC())
 
-    suspend fun clients(): List<McpClientAggregate> = store.clientAggregates()
+    suspend fun clients(): List<McpClientAggregate> = reads.clientAggregates()
 
-    suspend fun connections(partyId: UUID): List<McpOperatorConnectionView> = store.connectionsForParty(partyId)
+    suspend fun connections(partyId: UUID): List<McpOperatorConnectionView> = reads.connectionsForParty(partyId)
 
     /** Single actor, effective immediately: it only reduces access. */
-    suspend fun revokeConnection(connectionId: UUID, actor: String, reason: McpOperatorReasonCode): Int {
+    suspend fun revokeConnection(connectionId: UUID, actor: String): Int {
         requireActor(actor)
         return store.revokeConnection(connectionId, McpRevocationReason.OPERATOR)
             ?: throw McpOperatorNotFound("MCP connection $connectionId not found")
@@ -86,6 +91,7 @@ class McpOperatorService(private val store: McpOperatorStore, private val clock:
         }
     }
 
+    @Suppress("ThrowsCount") // self-approval, already decided, stale suspension and not found are four distinct answers
     suspend fun decide(id: UUID, checker: String, approve: Boolean, reason: String): McpClientActionApproval {
         requireActor(checker)
         val decisionReason = reason.trim()
@@ -146,35 +152,33 @@ class McpOperatorService(private val store: McpOperatorStore, private val clock:
         return store.closeReview(id) { it.close(actor, outcome, at) }
             ?: throw McpOperatorNotFound("break-glass review $id not found")
     }
+}
 
-    private fun requireSameProposal(
-        existing: McpClientActionApproval,
-        action: McpClientAction,
-        actor: String,
-    ): McpClientActionApproval {
-        if (existing.action != action || existing.proposedBy != actor) {
-            throw McpOperatorConflict("X-Request-ID already belongs to another proposal")
-        }
-        return existing
+private fun requireSameProposal(
+    existing: McpClientActionApproval,
+    action: McpClientAction,
+    actor: String,
+): McpClientActionApproval {
+    if (existing.action != action || existing.proposedBy != actor) {
+        throw McpOperatorConflict("X-Request-ID already belongs to another proposal")
     }
+    return existing
+}
 
-    private fun requireActor(actor: String) {
-        require(actor.isNotBlank() && actor.length <= McpClientActionApproval.MAX_TEXT) {
-            "operator identity is required"
-        }
-    }
-
-    private fun requireClientId(clientId: String) {
-        require(
-            clientId.isNotBlank() && clientId.length <= DelegationGrant.CLIENT_ID_MAX_LENGTH &&
-                CLIENT_ID.matches(clientId),
-        ) {
-            "invalid client id"
-        }
-    }
-
-    private companion object {
-        const val MAX_PAGE = 200
-        val CLIENT_ID = Regex("^[A-Za-z0-9._:-]+$")
+private fun requireActor(actor: String) {
+    require(actor.isNotBlank() && actor.length <= McpClientActionApproval.MAX_TEXT) {
+        "operator identity is required"
     }
 }
+
+private fun requireClientId(clientId: String) {
+    require(
+        clientId.isNotBlank() && clientId.length <= DelegationGrant.CLIENT_ID_MAX_LENGTH &&
+            CLIENT_ID.matches(clientId),
+    ) {
+        "invalid client id"
+    }
+}
+
+private const val MAX_PAGE = 200
+private val CLIENT_ID = Regex("^[A-Za-z0-9._:-]+$")

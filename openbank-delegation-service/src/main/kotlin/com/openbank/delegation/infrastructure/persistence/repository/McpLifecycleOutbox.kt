@@ -97,16 +97,17 @@ class McpLifecycleOutbox(private val objectMapper: ObjectMapper, private val jkt
         jktRef = jktRefs.refOf(getString("grantee_key_thumbprint")),
     )
 
+    @Suppress("MagicNumber") // positional columns of FACTS_BY_ID_HIBERNATE, in order
     private fun factsOf(row: Array<Any?>): McpClientGrantFacts = McpClientGrantFacts(
         grantId = row[0] as UUID,
-        connectionId = row[1] as UUID?,
+        connectionId = row[1] as? UUID,
         grantorPartyId = row[2] as UUID,
         clientId = row[3] as String,
         resourceType = DelegationResourceType.valueOf(row[4] as String),
         resourceId = row[5] as UUID,
-        capabilities = capabilities(row[8] as String?),
-        expiresAt = (row[6] as String?)?.let { OffsetDateTime.parse(it) },
-        jktRef = jktRefs.refOf(row[7] as String?),
+        capabilities = capabilities(row[8] as? String),
+        expiresAt = (row[6] as? String)?.let { OffsetDateTime.parse(it) },
+        jktRef = jktRefs.refOf(row[7] as? String),
     )
 
     private fun capabilities(csv: String?): Set<DelegationCapability> = csv.orEmpty().split(',')

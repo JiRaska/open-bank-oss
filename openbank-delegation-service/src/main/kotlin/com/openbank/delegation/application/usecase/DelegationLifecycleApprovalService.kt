@@ -229,57 +229,57 @@ class DelegationLifecycleApprovalService(
         grant: DelegationGrant,
         at: java.time.Instant,
     ): DomainEvent = if (grant.granteeType == DelegationGranteeType.MCP_CLIENT) {
-        mcpLifecycleEvent(action, grant, at)
+        mcpLifecycleEvent(jktRefs, action, grant, at)
     } else {
-        partyLifecycleEvent(action, grant, at)
-    }
+        when (action.operation) {
+            DelegationLifecycleOperation.SUSPEND -> DelegationSuspended(
+                aggregateId = grant.id, lifecycleRevision = grant.lifecycleRevision,
+                grantorPartyId = grant.grantorPartyId, granteePartyId = grant.granteePartyId,
+                granteeType = grant.granteeType, granteeClientId = grant.granteeClientId,
+                resourceType = grant.resourceType, resourceId = grant.resourceId,
+                capabilities = grant.capabilities, reason = action.reason, occurredAt = at,
+            )
 
-    private fun mcpLifecycleEvent(
-        action: DelegationLifecycleAction,
-        grant: DelegationGrant,
-        at: java.time.Instant,
-    ): DomainEvent {
-        val facts = jktRefs.factsOf(grant)
-        return when (action.operation) {
-            DelegationLifecycleOperation.SUSPEND -> McpClientGrantSuspended(facts, at)
-            DelegationLifecycleOperation.REINSTATE -> McpClientGrantReinstated(facts, at)
-            DelegationLifecycleOperation.REVOKE -> McpClientGrantRevoked(facts, McpRevocationReason.OPERATOR, at)
+            DelegationLifecycleOperation.REINSTATE -> DelegationReinstated(
+                aggregateId = grant.id, lifecycleRevision = grant.lifecycleRevision,
+                grantorPartyId = grant.grantorPartyId, granteePartyId = grant.granteePartyId,
+                granteeType = grant.granteeType, granteeClientId = grant.granteeClientId,
+                resourceType = grant.resourceType, resourceId = grant.resourceId,
+                capabilities = grant.capabilities, validFrom = grant.validFrom,
+                validTo = grant.validTo,
+                perTransactionLimit = EventMoney.from(
+                    grant.perTransactionLimit,
+                ),
+                occurredAt = at,
+            )
+
+            DelegationLifecycleOperation.REVOKE -> DelegationRevoked(
+                aggregateId = grant.id, lifecycleRevision = grant.lifecycleRevision,
+                grantorPartyId = grant.grantorPartyId, granteePartyId = grant.granteePartyId,
+                granteeType = grant.granteeType, granteeClientId = grant.granteeClientId,
+                resourceType = grant.resourceType, resourceId = grant.resourceId,
+                capabilities = grant.capabilities, reason = action.reason, occurredAt = at,
+            )
         }
-    }
-
-    private fun partyLifecycleEvent(
-        action: DelegationLifecycleAction,
-        grant: DelegationGrant,
-        at: java.time.Instant,
-    ): DomainEvent = when (action.operation) {
-        DelegationLifecycleOperation.SUSPEND -> DelegationSuspended(
-            aggregateId = grant.id, lifecycleRevision = grant.lifecycleRevision,
-            grantorPartyId = grant.grantorPartyId, granteePartyId = grant.granteePartyId,
-            granteeType = grant.granteeType, granteeClientId = grant.granteeClientId,
-            resourceType = grant.resourceType, resourceId = grant.resourceId,
-            capabilities = grant.capabilities, reason = action.reason, occurredAt = at,
-        )
-
-        DelegationLifecycleOperation.REINSTATE -> DelegationReinstated(
-            aggregateId = grant.id, lifecycleRevision = grant.lifecycleRevision,
-            grantorPartyId = grant.grantorPartyId, granteePartyId = grant.granteePartyId,
-            granteeType = grant.granteeType, granteeClientId = grant.granteeClientId,
-            resourceType = grant.resourceType, resourceId = grant.resourceId,
-            capabilities = grant.capabilities, validFrom = grant.validFrom,
-            validTo = grant.validTo, perTransactionLimit = EventMoney.from(grant.perTransactionLimit), occurredAt = at,
-        )
-
-        DelegationLifecycleOperation.REVOKE -> DelegationRevoked(
-            aggregateId = grant.id, lifecycleRevision = grant.lifecycleRevision,
-            grantorPartyId = grant.grantorPartyId, granteePartyId = grant.granteePartyId,
-            granteeType = grant.granteeType, granteeClientId = grant.granteeClientId,
-            resourceType = grant.resourceType, resourceId = grant.resourceId,
-            capabilities = grant.capabilities, reason = action.reason, occurredAt = at,
-        )
     }
 
     private companion object {
         const val MAX_PAGE_SIZE = 200
         val PERSISTED_STATES = setOf(ProposalState.PROPOSED, ProposalState.REJECTED, ProposalState.EXECUTED)
+    }
+}
+
+/** ADR-0384 D2: an MCP_CLIENT grant's bank-side transition, on its own lifecycle topic. */
+private fun mcpLifecycleEvent(
+    jktRefs: McpJktRefHasher,
+    action: DelegationLifecycleAction,
+    grant: DelegationGrant,
+    at: java.time.Instant,
+): DomainEvent {
+    val facts = jktRefs.factsOf(grant)
+    return when (action.operation) {
+        DelegationLifecycleOperation.SUSPEND -> McpClientGrantSuspended(facts, at)
+        DelegationLifecycleOperation.REINSTATE -> McpClientGrantReinstated(facts, at)
+        DelegationLifecycleOperation.REVOKE -> McpClientGrantRevoked(facts, McpRevocationReason.OPERATOR, at)
     }
 }

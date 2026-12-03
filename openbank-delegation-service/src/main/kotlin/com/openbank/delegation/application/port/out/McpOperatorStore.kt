@@ -101,7 +101,10 @@ interface McpOperatorStore : McpClientSuspensionQuery {
 
     suspend fun listReviews(state: BreakGlassReviewState?, limit: Int): List<BreakGlassReview>
     suspend fun closeReview(id: UUID, close: (BreakGlassReview) -> BreakGlassReview): BreakGlassReview?
+}
 
+/** The admin view's reads: per-client counts and one party's connections. Never a party list. */
+interface McpOperatorReadModel {
     suspend fun clientAggregates(): List<McpClientAggregate>
     suspend fun connectionsForParty(partyId: UUID): List<McpOperatorConnectionView>
 }

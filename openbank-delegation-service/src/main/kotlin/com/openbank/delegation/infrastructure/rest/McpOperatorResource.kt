@@ -97,7 +97,7 @@ class McpOperatorResource(private val operator: McpOperatorService, private val 
     ): McpRevokeResponse {
         val actor = requireHumanOperator()
         val reason = requireReason(request)
-        val revoked = operator.revokeConnection(connectionId, actor, reason)
+        val revoked = operator.revokeConnection(connectionId, actor)
         record(
             actor,
             "delegation.operatorRevoke",

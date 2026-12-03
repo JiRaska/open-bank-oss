@@ -5,6 +5,7 @@ import com.openbank.delegation.application.port.out.McpClientActionCreateOutcome
 import com.openbank.delegation.application.port.out.McpClientActionDecision
 import com.openbank.delegation.application.port.out.McpClientAggregate
 import com.openbank.delegation.application.port.out.McpOperatorConnectionView
+import com.openbank.delegation.application.port.out.McpOperatorReadModel
 import com.openbank.delegation.application.port.out.McpOperatorStore
 import com.openbank.delegation.application.port.out.SuspendOutcome
 import com.openbank.delegation.domain.event.McpRevocationReason
@@ -32,7 +33,7 @@ import java.util.UUID
 class McpOperatorServiceTest {
     private val clock = Clock.fixed(Instant.parse("2026-12-02T10:00:00Z"), ZoneOffset.UTC)
     private val store = FakeStore(clock)
-    private val service = McpOperatorService(store, clock)
+    private val service = McpOperatorService(store, store, clock)
     private val client = "mcp-client-a"
 
     @Test
@@ -161,7 +162,9 @@ class McpOperatorServiceTest {
     }
 
     /** In-memory store that applies the decision plan the way the Postgres store does. */
-    private class FakeStore(private val clock: Clock) : McpOperatorStore {
+    private class FakeStore(private val clock: Clock) :
+        McpOperatorStore,
+        McpOperatorReadModel {
         val suspensions = mutableMapOf<String, McpClientSuspension>()
         val reviews = mutableMapOf<UUID, BreakGlassReview>()
         val approvals = mutableMapOf<UUID, McpClientActionApproval>()
