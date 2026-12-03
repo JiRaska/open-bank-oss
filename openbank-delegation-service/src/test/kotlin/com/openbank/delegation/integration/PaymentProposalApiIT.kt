@@ -1185,7 +1185,9 @@ class PaymentProposalApiIT {
                 }
             }
             // Proven, not timed: the write's session is observed WAITING on a lock on the grant row.
-            assertThat(awaitGrantLockWait()).describedAs("the write must wait for the grant lock").isTrue()
+            assertThat(awaitBlockedBy(holder))
+                .describedAs { "the write must wait for the grant lock; write done=${write.isDone}" }
+                .isTrue()
             assertThat(write.isDone).isFalse()
             holder.commit()
             write.get(LOCK_RELEASE_SECONDS, java.util.concurrent.TimeUnit.SECONDS)
@@ -1285,7 +1287,12 @@ class PaymentProposalApiIT {
                     .put("/api/v1/delegations/mcp/grants/$grant/validity")
                     .then().extract()
             }
-            assertThat(awaitGrantLockWait()).describedAs("the PUT must reach its compare-and-set").isTrue()
+            assertThat(awaitBlockedBy(holder))
+                .describedAs {
+                    "the PUT must reach its compare-and-set; done=${put.isDone} " +
+                        (if (put.isDone) "status=${put.get().statusCode()} ${put.get().asString()}" else "")
+                }
+                .isTrue()
             holder.commit()
             val answer = put.get(LOCK_RELEASE_SECONDS, java.util.concurrent.TimeUnit.SECONDS)
             assertThat(answer.statusCode()).describedAs(answer.asString()).isEqualTo(409)
@@ -1295,24 +1302,33 @@ class PaymentProposalApiIT {
     }
 
     /**
-     * Bounded poll: is some session blocked on a lock while touching delegation_grants? Each poll uses
-     * a FRESH autocommit connection: pg_stat_activity is snapshotted once per transaction, so a poll
-     * from inside the lock holder's open transaction would never see a wait that starts later.
+     * Bounded poll: is some session BLOCKED BY [holder] (pg_blocking_pids, read from the lock manager,
+     * so it needs no query text and no stats visibility)? Each poll uses a FRESH autocommit connection,
+     * because pg_stat_activity is snapshotted once per transaction.
      */
-    private fun awaitGrantLockWait(): Boolean {
+    private fun awaitBlockedBy(holder: Connection): Boolean {
+        val holderPid = backendPid(holder)
         val deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(LOCK_RELEASE_SECONDS)
         while (System.nanoTime() < deadline) {
-            if (grantLockWaiters() > 0) return true
+            if (sessionsBlockedBy(holderPid) > 0) return true
             Thread.sleep(LOCK_POLL_MS)
         }
         return false
     }
 
+    private fun backendPid(c: Connection): Int {
+        val rows = c.prepareStatement("select pg_backend_pid()").executeQuery()
+        check(rows.next())
+        return rows.getInt(1)
+    }
+
     /** Closing the connection closes its statement and result set; kept flat for detekt. */
-    private fun grantLockWaiters(): Int {
+    private fun sessionsBlockedBy(holderPid: Int): Int {
         val observer = jdbc()
         try {
-            val rows = observer.prepareStatement(LOCK_WAITERS_SQL).executeQuery()
+            val query = observer.prepareStatement(BLOCKED_BY_SQL)
+            query.setInt(1, holderPid)
+            val rows = query.executeQuery()
             return if (rows.next()) rows.getInt(1) else 0
         } finally {
             observer.close()
@@ -1516,9 +1532,7 @@ class PaymentProposalApiIT {
         const val SUB = "5f0c2a8e-7d1b-4c3e-9a6f-2b8d4e1c7a90"
         const val HDR = "X-Customer-Party-Id"
         const val LOCK_POLL_MS = 50L
-        const val LOCK_WAITERS_SQL =
-            "select count(*) from pg_stat_activity where wait_event_type = 'Lock' " +
-                "and pid <> pg_backend_pid() and query ilike '%delegation_grants%'"
+        const val BLOCKED_BY_SQL = "select count(*) from pg_stat_activity where ? = any(pg_blocking_pids(pid))"
         const val LOCK_RELEASE_SECONDS = 10L
         const val CLIENT = "mcp-hosted-reference"
         const val JKT = "NzbLsXh8uDCcd-6MNwXF4W_7noWXFZAfHkxZsRGC9Xs"
