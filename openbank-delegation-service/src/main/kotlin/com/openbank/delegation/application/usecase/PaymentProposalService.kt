@@ -168,7 +168,8 @@ class PaymentProposalService(
 
     /**
      * Answers also with the mandate revision the approval was checked against inside its own
-     * transaction (ADR-0400 D7). A retry re-checks nothing, so it reports no revision.
+     * transaction (ADR-0400 D7). A retry answers with the revision stored by that first approval,
+     * so a retried payment is stamped with the same evidence.
      */
     suspend fun approve(id: UUID, partyId: UUID, payloadSha256: String): MandateCheckedApproval {
         val current = get(id, partyId)
@@ -179,7 +180,9 @@ class PaymentProposalService(
             if (grants.findById(current.grantId)?.isActiveOn(now) != true) {
                 throw PaymentProposalStateException("proposal $id can no longer be retried: its grant is not active")
             }
-            return MandateCheckedApproval(current.confirmRetry(payloadSha256, now))
+            val retried = current.confirmRetry(payloadSha256, now)
+            val stored = proposals.checkedMandate(id)
+            return MandateCheckedApproval(retried, stored?.checkedMandateId, stored?.checkedMandateRevision)
         }
         // ADR-0400 D2: the mandate is re-checked under the grant lock; a lowered mandate binds here.
         return (

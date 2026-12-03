@@ -34,13 +34,8 @@ data class PaymentProposalStatusProjection(
 )
 
 /**
- * Every write commits its lifecycle outbox event in the same transaction. Every transition is a
- * compare-and-set under a row lock: two concurrent approvals of one proposal produce one APPROVED.
- */
-/**
- * ADR-0400 D7: an approval and the mandate it was checked against, read in the same transaction.
- * Both mandate fields are null when no mandate existed, and for an approval retry, which re-checks
- * nothing and therefore has no checked revision to report.
+ * ADR-0400 D7: an approval and the mandate it was checked against, read in the same transaction
+ * and stored on the proposal row with it. Both mandate fields are null when no mandate bound it.
  */
 data class MandateCheckedApproval(
     val proposal: PaymentProposal,
@@ -48,6 +43,10 @@ data class MandateCheckedApproval(
     val checkedMandateRevision: Long? = null,
 )
 
+/**
+ * Every write commits its lifecycle outbox event in the same transaction. Every transition is a
+ * compare-and-set under a row lock: two concurrent approvals of one proposal produce one APPROVED.
+ */
 interface PaymentProposalRepository {
     /**
      * Under a per-party transaction lock: expire this party's stale PENDING rows, return an
@@ -79,6 +78,9 @@ interface PaymentProposalRepository {
         mandateRequired: Boolean,
         transition: (PaymentProposal) -> PaymentProposal,
     ): MandateCheckedApproval?
+
+    /** ADR-0400 D7: the mandate id + revision stored by [approveWithinMandate]; null when the row is absent. */
+    suspend fun checkedMandate(id: UUID): MandateCheckedApproval?
 
     /** Lock the row, apply [transition], persist + outbox. Null when the row does not exist. */
     suspend fun transition(id: UUID, transition: (PaymentProposal) -> PaymentProposal): PaymentProposal?
