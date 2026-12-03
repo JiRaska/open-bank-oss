@@ -182,11 +182,12 @@ named below is `GovernedArtifactVerifier` in `openbank-libs-domain` (introduced 
 codes marked *planned* do not exist yet.
 
 1. **Legacy hash profiles are registered, never retired by rehashing.** Each legacy `hashProfile`
-   name is recorded in a registry file, `pack-hash-families.yaml` (planned; it does not exist yet),
+   name is recorded in a registry file, `openbank-libs/governance/pack-hash-families.yaml` (added by #18018),
    and an existing pack is only ever wrapped, never rehashed. Why: a rehash silently invalidates
    signatures, contract pins and evidence chains. Enforced by: the verifier, which refuses a
-   profile outside the registry with `governed.unknown_hash_profile` (#18048), and a planned
-   registry check that fails when a registered family's golden hash changes.
+   profile outside the registry with `governed.unknown_hash_profile` (#18048), and the registry
+   check `.github/scripts/check-pack-hash-stability.py` (#18018), which fails when a registered
+   family's golden hash changes.
 2. **No overlapping versions of one pack.** The verifier refuses a set in which two versions of
    the same pack `id` have overlapping effective intervals; an open-ended `effectiveUntil` counts
    as infinite. Consecutive versions (v1 until X, v2 from X) are valid. Why: an overlap makes
@@ -205,9 +206,9 @@ codes marked *planned* do not exist yet.
 5. **The base layer is its own signed artefact.** The platform and home-axes base layer is
    published as a separate signed artefact. Market manifests reference it by hash, and that
    reference lives inside `payload` (point 4); it is never embedded. Why: embedding copies the
-   base into every market and lets the copies drift. Enforced by: the verifier, refusal code
-   `governed.base_layer_embedded` (planned) when a manifest carries base-layer content instead of
-   a hash reference.
+   base into every market and lets the copies drift. Enforced by: the market-manifest payload
+   schema (planned, #18070), which has no base-layer content fields and permits only a hash
+   reference.
 6. **`markets` is a data domain.** `openbank-markets` and `openbank-libs-market` will declare
    `dataDomain: markets` in their `governance.yaml` when they land (#18070), which requires adding
    `markets` to the `dataDomain` enum in `openbank-libs/governance/governance.schema.json`. Why:
@@ -223,13 +224,13 @@ codes marked *planned* do not exist yet.
 
 | Point | Command | Expected |
 |---|---|---|
-| 1 | `git ls-files \| grep pack-hash-families.yaml` | one path (planned; empty today) |
+| 1 | `git ls-files openbank-libs/governance/pack-hash-families.yaml` | one path (after #18018) |
 | 1 | `git grep -n "governed.unknown_hash_profile" -- openbank-libs-domain` | at least one hit (after #18048) |
-| 2 | `git grep -n "governed.pack_version_overlap" -- openbank-libs-domain` | at least one hit (planned) |
-| 4 | `git grep -n "governed.ref_outside_payload" -- openbank-libs-domain` | at least one hit (planned) |
-| 5 | `git grep -n "governed.base_layer_embedded" -- openbank-libs-domain` | at least one hit (planned) |
+| 2 | `git grep -n "governed.pack_version_overlap" -- openbank-libs-domain` | code present + negative test in `GovernedArtifactVerifierTest` refusing two versions of one pack id with overlapping intervals, including an open-ended `effectiveUntil` (planned) |
+| 4 | `git grep -n "governed.ref_outside_payload" -- openbank-libs-domain` | code present + negative test in `GovernedArtifactVerifierTest` refusing an envelope whose metadata references another artefact (planned) |
+| 5 | market-manifest payload schema validation (#18070) | schema declares no base-layer content fields; a negative fixture embedding base-layer content fails schema validation (planned) |
 | 6 | `grep -c '"markets"' openbank-libs/governance/governance.schema.json` | `2` (both `dataDomain` enums; `0` today) |
-| 7 | `git log --diff-filter=M --format=%h -- '*product-golden/*.json'` | no commit changing an existing expected hash |
+| 7 (manual review) | `git log --diff-filter=M --format=%h -- '*/pack-hash-golden/**' '*HashGoldenTest.kt'` (fixtures from #18018) | each modifying commit reviewed; an existing expected hash must never change |
 
 Point 3 is checked by its tests rather than a grep.
 
