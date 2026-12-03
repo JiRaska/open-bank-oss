@@ -51,7 +51,8 @@ posts a customer-pocket journal itself to call it.
 1. **Record-only, never posting.** transaction-service creates a COMPLETED transaction for a
    journal that already exists. It calls no posting path; a test asserts zero journal POSTs.
 2. **`transactionId` unique across all producers; producers keep their id derivation.** The new row
-   takes the journal's `transactionId`. Producers do **not** change how they derive it: a
+   takes the journal's `transactionId`. Interest and billing do **not** change how they derive it
+   (settlement's single-journal id needs the per-leg scheme of #17837, below): a
    renumbering would give the same idempotency key a different id across a deploy boundary, the
    ledger's `transactionId` idempotency would not recognise a replay spanning that boundary, and
    the journal could post twice. Stated honestly, those ids are name-based v3 (MD5) hashes of
@@ -107,9 +108,11 @@ posts a customer-pocket journal itself to call it.
    ledger unavailable) is retryable: the producer's outbox retries with exponential backoff up to
    a capped attempt count, then dead-letters. A **ledger mismatch** (journal found, facts differ:
    422, `reason="ledger_mismatch"`) or a 409 conflict is terminal at once: dead-letter, no retry. Both paths increment
-   `openbank_record_only_failures_total{producer,reason}` and alert on any increase; the
-   unrecorded posting also stays visible to the #17819 sweep. `journal_not_owned` is terminal in
-   the same way. API error codes are `RECORD_ONLY_*` values in a separate `RecordOnlyErrorCode`
+   `openbank_record_only_failures_total{producer,reason}`; terminal reasons alert on any
+   increase, retryable ones (`journal_not_found`, `journal_not_posted`, `ledger_unavailable`) only
+   when they persist; the
+   unrecorded posting also stays visible to the #17819 sweep. `journal_not_owned` and `type_not_allowed` (a producer recording a
+   type it is not bound to) are terminal in the same way. API error codes are `RECORD_ONLY_*` values in a separate `RecordOnlyErrorCode`
    enum; the metric `reason` labels above are unchanged by that.
 4. **Dated by the journal.** Booking and value date come from the journal entry, not the call,
    so a late record lands in the period the posting belongs to.
@@ -172,7 +175,7 @@ the independent control.
 ## Consequences
 
 **Positive**
-- Every customer-pocket posting has a transaction, so period close reconciles without weakening
+- Every customer-pocket posting has a transaction (interest and billing now, settlement with #17837), so period close reconciles without weakening
   the control.
 - Missing pairings surface within a day (#17819), not as an unexplained delta at month end.
 
@@ -196,15 +199,20 @@ module's journal factories for customer-pocket ledger account types (the deposit
 accounts) and fails on a hit; and the runtime alert is routed to on-call by **2027-01-31**,
 tracked in #17826 as a release condition of the gate graduating. The static gate (#17826; #17834 is a duplicate)
 stays in place; whether a ledger-side control later replaces it is the follow-up ADR's decision.
+Until #17837 lands, settlement-service is a declared gate exception tracked to #17837 (it posts
+customer pockets but has no record-only path yet); the #17819 sweep and its alert cover its
+postings in the meantime, so "every customer-pocket posting has a transaction" holds for interest
+and billing first and for settlement only with #17837.
 
 ### Delivery check
 
 ```
-# 1. The operation exists in transaction-service's contract (expect one match):
-grep -n 'record-only\|recordOnly' openbank-transaction-service/src/main/resources/openapi.yaml
+# 1. The operation exists in transaction-service's contract (expect exactly one match):
+grep -n '^  /api/v1/transactions/record-only:' openbank-transaction-service/src/main/resources/openapi.yaml
 # 2. Both producers have the client class (expect one file in each module;
 #    settlement is added to this check by #17837):
-git grep -lE '(class|interface) RecordOnlyTransactionClient\b' -- \
+#    ([^A-Za-z0-9_]|$) instead of \b: BSD git grep -E matches nothing with \b)
+git grep -lE '(class|interface) RecordOnlyTransactionClient([^A-Za-z0-9_]|$)' -- \
   openbank-interest-service/src/main openbank-billing-service/src/main
 # 3. The static gate is registered (expect an entry):
 grep -n 'pocket-posting-record-only' .github/gates/gates.yaml
@@ -233,13 +241,14 @@ grep -n 'pocket-posting-record-only' .github/gates/gates.yaml
 
 8. **Item 7, authorization:** against the transaction-service bundle
    (`openbank-infra/gitops/components/payments/transaction-opa-bundle.yaml`), materialised into the
-   sidecar's directory layout (`rules-data.yaml` becomes `rules/data.yaml`), with the action named in
-   #17821:
+   sidecar's directory layout (`rules-data.yaml` becomes `rules/data.yaml`), with the action
+   `transaction.record`:
    ```
    opa eval -d <bundle-dir> -i <input.json> 'data.openbank.rest.allow'
    ```
-   It must return `false` for `service-account-openbank-services` (the shared M2M client) and for the
-   customer-edge service account, and `true` for `service-account-openbank-interest`. Every run
+   It must return `false` for `service-account-openbank-services` (the shared M2M client), for the
+   customer-edge service account and for `service-account-openbank-settlement` (not granted until
+   #17837), and `true` for `service-account-openbank-interest` and `service-account-openbank-billing`. Every run
    includes both a must-DENY and a must-ALLOW case.
 
 9. **FX invariant (#17824):**
@@ -250,7 +259,14 @@ grep -n 'pocket-posting-record-only' .github/gates/gates.yaml
 10. **Journal ownership enforced.** After interest (#17822) and billing (#17823)
     both post journals with `origin`, ledger #17855 is deployed, and `RecordOnlyJournalOriginMissing`
     has been quiet for 7 days, set `openbank.transaction.record-only.require-journal-origin=true`
-    for transaction-service (gitops). Not delivered while
+    for transaction-service (gitops). The metric cannot prove this by itself — it is incremented
+    only while the flag is `false`, so zero is also what no traffic or an unflipped flag shows. Check
+    by effect: (a) the deployed transaction-service config carries
+    `openbank.transaction.record-only.require-journal-origin=true` (gitops value, and the running
+    pod's resolved config); (b)
+    `./gradlew :openbank-transaction-service:test --tests '*RecordOnlyTransactionJournalOriginTest'`
+    passes, asserting that with the flag on a null origin is a terminal 422 `journal_not_owned` and
+    a foreign submitter is refused whatever the flag. Not delivered while (a) is false, or while
     `sum(increase(openbank_record_only_failures_total{reason="journal_origin_missing"}[7d])) > 0`.
     Historical backfill (#17825) cannot satisfy it (old journals carry no origin) and needs its own
     separately authorized path.
