@@ -8,6 +8,7 @@ import com.fasterxml.jackson.databind.JsonNode
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.fasterxml.jackson.databind.node.ObjectNode
 import com.fasterxml.jackson.databind.node.TextNode
+import com.openbank.libs.domain.money.CurrencyCode
 import jakarta.enterprise.context.ApplicationScoped
 
 /**
@@ -93,6 +94,8 @@ class McpPiiMasker(private val mapper: ObjectMapper) {
     }
 
     private fun allowed(key: String, value: String): Boolean {
+        // Currency codes are validated by the fleet's one ISO 4217 validator (#16748), not a regex.
+        if (key in CURRENCY_FIELDS) return CurrencyCode.isCanonical(value)
         val shape = ALLOWED[key]
             ?: when {
                 key.endsWith("amount") -> AMOUNT
@@ -122,9 +125,10 @@ class McpPiiMasker(private val mapper: ObjectMapper) {
         val UUID_PATTERN = Regex("^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")
 
         val AMOUNT = Regex("^[+-]?\\d{1,18}(\\.\\d{1,8})?$")
-        val CURRENCY = Regex("^[A-Z]{3}$")
         private const val TIME_OF_DAY = "[T ]\\d{2}:\\d{2}(:\\d{2}(\\.\\d{1,9})?)?(Z|[+-]\\d{2}:?\\d{2})?"
         val TIMESTAMP = Regex("^\\d{4}-\\d{2}-\\d{2}($TIME_OF_DAY)?$")
+
+        val CURRENCY_FIELDS = setOf("currency", "currencycode", "pocketcurrency")
 
         /** A code or opaque bank reference: one token, no whitespace, so no sentence or full name fits. */
         val TOKEN = Regex("^[A-Za-z0-9][A-Za-z0-9_.:=/+-]{0,127}$")
@@ -142,7 +146,6 @@ class McpPiiMasker(private val mapper: ObjectMapper) {
         val ALLOWED: Map<String, Regex> = buildMap {
             val amounts = listOf("netmovement", "arrangedoverdraftlimit", "notyeteffectivecredit")
             (amounts + listOf("openingbalance", "closingbalance")).forEach { put(it, AMOUNT) }
-            listOf("currency", "currencycode", "pocketcurrency").forEach { put(it, CURRENCY) }
             listOf("periodfrom", "periodto", "asof", "termseffectivefrom").forEach { put(it, TIMESTAMP) }
             listOf("variablesymbol", "constantsymbol", "specificsymbol").forEach { put(it, PAYMENT_SYMBOL) }
             listOf(
