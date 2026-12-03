@@ -31,11 +31,13 @@ class McpParseErrorMapper {
     /**
      * Quarkus REST's Jackson reader wraps a body that is not JSON (a `StreamReadException`) in a
      * `WebApplicationException(400)` before any mapper sees it, so the JSON-RPC answer has to be
-     * keyed on that wrapper's cause. Any other WebApplicationException is left to the next mapper.
+     * keyed on that wrapper's cause. Any other WebApplicationException keeps exactly its own
+     * response (405, 415, 401 …) — returning null here does NOT defer for this base type, it was
+     * measured to break them.
      */
     @ServerExceptionMapper
-    fun wrappedParseError(exception: WebApplicationException, uriInfo: UriInfo): Response? =
-        if (exception.cause is JsonProcessingException) parseErrorAt(uriInfo) else null
+    fun wrappedParseError(exception: WebApplicationException, uriInfo: UriInfo): Response =
+        (if (exception.cause is JsonProcessingException) parseErrorAt(uriInfo) else null) ?: exception.response
 
     private fun parseErrorAt(uriInfo: UriInfo): Response? =
         if (McpOriginFilter.isMcpRoot("/" + uriInfo.path.trimStart('/'))) {
