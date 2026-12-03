@@ -1,0 +1,18 @@
+{
+  "alg": "ES256",
+  "approvedAt": "2026-12-02T10:15:30Z",
+  "auditRef": {
+    "hash": "66a114ce56da416851460e7a3812c63d683a120854bed4acd933ea008d3a5e69",
+    "producer": "delegation-service",
+    "seq": 42
+  },
+  "grantId": "01938a3e-0000-7000-8000-0000000000bb",
+  "kid": "receipt-test-2026-12",
+  "mcpClientId": "test-client",
+  "payloadSha256": "19296c96b72ceab3285b7deda0ec84be54e9ae865bf4cd77417261187c6aff41",
+  "proposalId": "01938a3e-0000-7000-8000-0000000000aa",
+  "receiptId": "01938a3e-0000-7000-8000-000000000001",
+  "signature": "g3fKAxuX2CYSyaxUrFH2thtau9fd9TwxxdJXineT311pc9l0EBhxge-Tjq-h_CLfjer99m-udbquQ6_xf87sUw",
+  "type": "openbank.mcp.proposal.receipt",
+  "v": 1
+}
