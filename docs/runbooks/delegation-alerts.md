@@ -37,9 +37,9 @@ are unaffected; customers see their receipt as `PENDING`.
 
 1. `openbank_delegation_receipt_stuck` by `reason`.
 2. The delegation-service log for `signer_unavailable`.
-3. Whether `openbank.outbox.dispatch-enabled` is true.
+3. Whether `openbank.delegation.receipt.signing-enabled` is true.
 
-**Resolve.** Restore the signer. The relay retries every row with backoff, and no receipt is
+**Resolve.** Restore the signer. The signer retries every row with its own backoff, and no receipt is
 dropped.
 
 ## DelegationReceiptStuck

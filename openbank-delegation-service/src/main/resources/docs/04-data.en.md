@@ -236,14 +236,15 @@ transaction (Flyway V52, ADR-0401 D3). The row holds the statement to sign:
 - approval time
 - the approval's own audit-chain position (`audit_producer`, `audit_seq`, `audit_hash`)
 
-A signing relay on the outbox kernel signs each receipt after the approval commits, retrying per
-row with backoff, and moves it to `SIGNED`.
+A scheduled signer signs each receipt after the approval commits and moves it to `SIGNED`. The
+receipts table is its own work queue: rows are leased with `FOR UPDATE SKIP LOCKED`, and each row
+has its own backoff, so there is no outbox table and no dispatcher cutover.
 
 - **Format.** The signature is ES256 over `openbank.mcp.proposal.receipt.v1`, a `0x00` byte, and
   the RFC 8785 JCS form of the body. It is stored as JOSE `r || s`. The row stores the exact
-  signed body, and the relay emits `PaymentProposalReceiptSigned`.
+  signed body, and the signer emits `PaymentProposalReceiptSigned`.
 - **Failure.** A signing failure never affects the approval. Lag shows on
-  `openbank_outbox_oldest_age_seconds{service="delegation-receipt"}` and
+  `openbank_delegation_receipt_oldest_pending_age_seconds` and
   `openbank_delegation_receipt_stuck{reason}`.
 - **Signer.** `openbank.delegation.receipt.signer` selects it. `local` is a throwaway key for dev
   and test only. `kms` is the managed key and needs `kms-key-id` and `kid`. `none`, the

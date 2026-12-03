@@ -399,12 +399,7 @@ class PaymentProposalApiIT {
         assertThat(receiptColumn(id, "audit_seq")).isEqualTo(approvalRecord["seq"].toString())
         assertThat(receiptColumn(id, "audit_hash")).isEqualTo(approvalRecord["hash"])
 
-        val entry = com.openbank.libs.persistence.outbox.OutboxEntry(
-            eventId = UUID.randomUUID(), aggregateId = id, eventType = "sign-approval-receipt", payload = id.toString(),
-            status = com.openbank.libs.persistence.outbox.OutboxStatus.PENDING, attemptCount = 0,
-            createdAt = Instant.now(), updatedAt = Instant.now(), sentAt = null, lastError = null,
-        )
-        onEventLoop { receiptPublisher.publish(entry) }
+        assertThat(onEventLoop { receiptSigning.sign(id) }).isTrue()
         assertThat(receiptColumn(id, "status")).isEqualTo("SIGNED")
         val body = receiptColumn(id, "signed_body")!!
         val signature = receiptColumn(id, "signature")!!
@@ -418,14 +413,14 @@ class PaymentProposalApiIT {
         assertThat(verifier.verify(com.openbank.delegation.domain.model.ApprovalReceipts.joseToDer(signature))).isTrue()
         assertThat(body).contains("\"payloadSha256\":\"$hash\"").doesNotContain(IBAN)
         assertThat(outboxCount(id, "PaymentProposalReceiptSigned")).isEqualTo(1)
-        // A redelivered claim never signs twice.
-        onEventLoop { receiptPublisher.publish(entry) }
+        // A second pass (another replica, a lost lease) never signs twice.
+        assertThat(onEventLoop { receiptSigning.sign(id) }).isFalse()
         assertThat(receiptColumn(id, "signature")).isEqualTo(signature)
         assertThat(outboxCount(id, "PaymentProposalReceiptSigned")).isEqualTo(1)
     }
 
     @Inject
-    lateinit var receiptPublisher: com.openbank.delegation.infrastructure.receipt.ReceiptSigningPublisher
+    lateinit var receiptSigning: com.openbank.delegation.infrastructure.receipt.ReceiptSigningService
 
     @Inject
     lateinit var receiptSigner: com.openbank.delegation.application.port.out.ReceiptSigner

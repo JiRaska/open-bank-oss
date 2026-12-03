@@ -1,7 +1,9 @@
 -- ADR-0401 D3: signed approval receipts. The approval transaction writes the receipt row PENDING
--- with the statement it will sign, plus one signing-outbox row; a relay signs AFTER commit.
--- Rollback: stop the signing relay; receipts are evidence, so retain both tables, then drop
--- delegation_receipt_signing_outbox first and delegation_approval_receipts last.
+-- with the statement it will sign; a scheduled signer signs it AFTER commit. The table is its own
+-- work queue (lease + per-row backoff, claimed with FOR UPDATE SKIP LOCKED, the V25 business-
+-- signing shape), so there is no outbox table and no dispatcher cutover.
+-- Rollback: stop the signer (openbank.delegation.receipt.signing-enabled=false); receipts are
+-- evidence, so retain the table.
 CREATE TABLE delegation_approval_receipts (
     -- No foreign key: delegation_payment_proposals is append-only by trigger, and a referencing key
     -- would change how that table refuses TRUNCATE. The approval transaction writes both rows.
@@ -19,28 +21,17 @@ CREATE TABLE delegation_approval_receipts (
     signed_body TEXT,
     signature TEXT,
     signed_at TIMESTAMPTZ,
+    -- Work-queue state, meaningful only while PENDING.
+    attempt_count INTEGER NOT NULL DEFAULT 0,
+    next_attempt_at TIMESTAMPTZ,
+    lease_owner UUID,
+    lease_until TIMESTAMPTZ,
+    last_error TEXT,
+    synthetic BOOLEAN NOT NULL DEFAULT FALSE,
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     CHECK ((status = 'PENDING') = (signature IS NULL)),
     CHECK ((status = 'SIGNED') = (kid IS NOT NULL AND signed_body IS NOT NULL AND signed_at IS NOT NULL))
 );
 
-CREATE TABLE delegation_receipt_signing_outbox (
-    id BIGSERIAL PRIMARY KEY,
-    event_id UUID NOT NULL UNIQUE,
-    aggregate_id UUID NOT NULL,
-    event_type VARCHAR(128) NOT NULL,
-    payload TEXT NOT NULL,
-    status VARCHAR(16) NOT NULL DEFAULT 'PENDING',
-    attempt_count INTEGER NOT NULL DEFAULT 0,
-    last_error TEXT,
-    claimed_at TIMESTAMPTZ,
-    claim_token UUID,
-    next_attempt_at TIMESTAMPTZ,
-    sent_at TIMESTAMPTZ,
-    synthetic BOOLEAN NOT NULL DEFAULT FALSE,
-    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-    updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
-);
-
-CREATE INDEX ix_delegation_receipt_signing_claim ON delegation_receipt_signing_outbox (created_at, id)
-    WHERE status IN ('PENDING', 'FAILED', 'DISPATCHING');
+CREATE INDEX ix_delegation_approval_receipts_pending ON delegation_approval_receipts (created_at)
+    WHERE status = 'PENDING';

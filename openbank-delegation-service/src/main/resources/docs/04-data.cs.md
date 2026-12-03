@@ -177,14 +177,16 @@ Schválení zapíše ve stejné transakci také řádek `PENDING` do `delegation
 - čas schválení
 - pozici auditního záznamu schválení v řetězci (`audit_producer`, `audit_seq`, `audit_hash`)
 
-Podepisovací relay nad outbox jádrem podepíše každý doklad až po potvrzení schválení, opakuje
-pokusy pro každý řádek s prodlevou a převede jej do stavu `SIGNED`.
+Plánovaný podepisovatel podepíše každý doklad až po potvrzení schválení a převede ho do stavu
+`SIGNED`. Tabulka dokladů je sama sobě pracovní frontou: řádky se zapůjčují přes
+`FOR UPDATE SKIP LOCKED` a každý řádek má vlastní prodlevu, takže není potřeba žádná outbox tabulka
+ani přepnutí dispečera.
 
 - **Formát.** Podpis je ES256 nad `openbank.mcp.proposal.receipt.v1`, bajtem `0x00` a tvarem
   těla podle RFC 8785 JCS. Ukládá se jako JOSE `r || s`. Řádek uchovává přesně podepsané tělo a
-  relay vydá událost `PaymentProposalReceiptSigned`.
+  podepisovatel vydá událost `PaymentProposalReceiptSigned`.
 - **Selhání.** Selhání podpisu nikdy neovlivní schválení. Zpoždění ukazují
-  `openbank_outbox_oldest_age_seconds{service="delegation-receipt"}` a
+  `openbank_delegation_receipt_oldest_pending_age_seconds` a
   `openbank_delegation_receipt_stuck{reason}`.
 - **Podepisovatel.** Volí ho `openbank.delegation.receipt.signer`. `local` je jednorázový klíč
   jen pro vývoj a testy. `kms` je spravovaný klíč a vyžaduje `kms-key-id` a `kid`. `none`,

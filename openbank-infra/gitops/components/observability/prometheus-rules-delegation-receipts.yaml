@@ -1,6 +1,6 @@
 # ADR-0401 D4: signed approval receipts are signed AFTER the approval commits, so their lag is the
 # only thing that can go wrong silently. Fed by delegation-service's receipt signing relay:
-#   openbank_outbox_oldest_age_seconds{service="delegation-receipt"}  (oldest unsigned receipt)
+#   openbank_delegation_receipt_oldest_pending_age_seconds         (oldest unsigned receipt)
 #   openbank_delegation_receipt_stuck{reason}                          (rows failing >= 5 times)
 # Both are registered at boot, so a cold pod reads 0, not absent, and cannot fire.
 apiVersion: monitoring.coreos.com/v1
@@ -17,7 +17,7 @@ spec:
         # An approval whose receipt is still unsigned after 15 minutes: the customer's app shows
         # PENDING evidence. Approvals themselves are never blocked by this (ADR-0401 D4).
         - alert: DelegationReceiptSigningBacklog
-          expr: max(openbank_outbox_oldest_age_seconds{service="delegation-receipt"}) > 900
+          expr: max(openbank_delegation_receipt_oldest_pending_age_seconds) > 900
           for: 5m
           labels:
             severity: warning
