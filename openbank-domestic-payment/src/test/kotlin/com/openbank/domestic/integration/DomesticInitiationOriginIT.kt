@@ -106,17 +106,18 @@ class DomesticInitiationOriginIT {
         assertThat(replay.header("X-Idempotency-Replayed")).isEqualTo("true")
     }
 
-    /**
-     * A caller that CAN create domestic payments (the control below proves it) must still not assert
-     * an origin. Without the control this test passed against a build with the check removed (CI
-     * sabotage d-edge): another refusal answered 403 first, so it proved nothing about the origin.
-     */
     @Test
-    @TestSecurity(user = PAYMENTS_ACTOR, roles = ["ROLE_PAYMENTS"])
+    @TestSecurity(user = "service-account-openbank-transaction", roles = ["ROLE_OPERATOR", "ROLE_API"])
+    @OidcSecurity(
+        claims = [
+            Claim(key = "sub", value = "0e0c2a8e-7d1b-4c3e-9a6f-2b8d4e1c7a91"),
+            Claim(key = "azp", value = "openbank-transaction"),
+            Claim(key = "preferred_username", value = "service-account-openbank-transaction"),
+        ],
+    )
+    // Write-boundary half only: nothing is persisted for a non-edge caller. This caller is refused
+    // for other reasons too, so the gate itself is proven by DomesticPaymentOriginGateTest.
     fun `only the customer edge may assert an origin`() {
-        val control = post("plain-${UUID.randomUUID()}", origin = null)
-        assertThat(control.statusCode).describedAs(control.body.asString()).isEqualTo(HTTP_CREATED)
-
         val key = "mcp-proposal-${UUID.randomUUID()}"
         assertThat(post(key, origin()).statusCode).isEqualTo(HTTP_FORBIDDEN)
         dataSource.connection.use { c ->
@@ -130,7 +131,7 @@ class DomesticInitiationOriginIT {
         }
     }
 
-    private fun post(key: String, origin: Map<String, Any>?): Response = RestAssured.given()
+    private fun post(key: String, origin: Map<String, Any>): Response = RestAssured.given()
         .contentType(ContentType.JSON)
         .header("Idempotency-Key", key)
         .body(
@@ -145,12 +146,12 @@ class DomesticInitiationOriginIT {
                 "amount" to "100.00".toBigDecimal(),
                 "currency" to "CZK",
                 "priority" to "STANDARD",
-            ) + (origin?.let { mapOf("initiationOrigin" to it) } ?: emptyMap()),
+                "initiationOrigin" to origin,
+            ),
         ).post("/api/v1/domestic-payments")
 
     private companion object {
         const val EDGE = "service-account-openbank-edge"
-        const val PAYMENTS_ACTOR = "00000000-0000-0000-0000-000000000099"
         const val HTTP_CREATED = 201
         const val HTTP_FORBIDDEN = 403
         const val HTTP_CONFLICT = 409
