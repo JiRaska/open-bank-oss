@@ -18,12 +18,12 @@ exercised DR drill, tracked as TTL'd attestations, never faked here. -->
 | Datastore | PostgreSQL (database `openbank_mcp`) |
 | Classification | confidential |
 | Retention | 13-months |
-| Lineage role | consumer |
+| Lineage role | both |
 
 ## Dependencies
 
 - **Upstream (this service consumes):** _none declared_
-- **Downstream (depends on this service):** _none declared_
+- **Downstream (depends on this service):** `audit-service`
 
 A failure here propagates to the downstream services above — check them when
 triaging an incident that starts on `mcp`.
@@ -38,7 +38,7 @@ triaging an incident that starts on `mcp`.
 ## Routine operations
 
 - **Restart:** `kubectl rollout restart deploy/mcp-service -n platform` (rolling, zero-downtime at >1 replica).
-- **Scale:** `kubectl scale deploy/mcp-service -n platform --replicas=<n>` (or edit the GitOps manifest — GitOps is source of truth, a later ArgoCD sync reconciles manual changes).
+- **Scale:** the HorizontalPodAutoscaler `mcp-service` owns the count (2-4, CPU 70%). Change `minReplicas`/`maxReplicas` in `components/mcp/hpa.yaml`; `apps/mcp.yaml` ignores `.spec.replicas`, so `kubectl scale` is overwritten by the HPA. Budgets are totals at any count because `McpRateLimiter` counts in `mcp-valkey`.
 - **Config/secret change:** edit the GitOps manifest; ArgoCD syncs. Never `kubectl edit` in place.
 
 ## Common failure modes
