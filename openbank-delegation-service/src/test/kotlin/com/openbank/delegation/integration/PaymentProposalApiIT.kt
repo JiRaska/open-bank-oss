@@ -614,6 +614,9 @@ class PaymentProposalApiIT {
     @Inject
     lateinit var proposalService: PaymentProposalService
 
+    @Inject
+    lateinit var mandateStore: com.openbank.delegation.application.port.out.McpSpendingMandateRepository
+
     private fun <T> onEventLoop(block: suspend () -> T): T = io.quarkus.vertx.VertxContextSupport.subscribeAndAwait {
         io.smallrye.mutiny.coroutines.uni(
             kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Unconfined),
@@ -1135,6 +1138,112 @@ class PaymentProposalApiIT {
         assertThat(mandateRevision(grant)).isEqualTo(1L)
     }
 
+    @Test
+    fun `ADR-0400 the approval holds the grant lock while it checks the mandate`() {
+        val grant = seedGrant()
+        val id = seedProposal(grant = grant)
+        seedMandate(grant, perPayment = "5000.00")
+        var lockFree: Boolean? = null
+        onEventLoop {
+            proposalRepository.approveWithinMandate(id, mandateRequired = false) { current ->
+                // Another session asks for the grant row the way every mandate writer does. While the
+                // approval is open it must not get it, or an edit could commit between check and commit.
+                lockFree = grantLockAvailable(grant)
+                current.approve(hashOf(id), java.time.OffsetDateTime.now())
+            }
+        }
+        assertThat(lockFree).isFalse()
+        assertThat(grantLockAvailable(grant)).isTrue()
+    }
+
+    @Test
+    fun `ADR-0400 a mandate write waits for the grant lock an approval holds`() {
+        val grant = seedGrant()
+        seedMandate(grant, perPayment = "5000.00")
+        jdbc().use { holder ->
+            holder.autoCommit = false
+            holder.prepareStatement("select id from delegation_grants where id = ? for update").use {
+                it.setObject(1, grant)
+                it.executeQuery().close()
+            }
+            val write = java.util.concurrent.CompletableFuture.supplyAsync {
+                onEventLoop {
+                    mandateStore.write(0L, grant, null) { stored ->
+                        com.openbank.delegation.domain.event.McpSpendingMandateChanged(
+                            aggregateId = grant,
+                            mandateId = stored?.id,
+                            partyId = party,
+                            mcpClientId = CLIENT,
+                            revision = -1,
+                            payeePolicy = null,
+                            removed = true,
+                            widened = true,
+                            scaConsumed = false,
+                            occurredAt = java.time.Instant.now(),
+                        )
+                    }
+                }
+            }
+            Thread.sleep(LOCK_WAIT_MS)
+            assertThat(write.isDone).describedAs("the write must wait for the grant lock").isFalse()
+            holder.commit()
+            write.get(LOCK_RELEASE_SECONDS, java.util.concurrent.TimeUnit.SECONDS)
+        }
+        val left = jdbc().use { c ->
+            c.prepareStatement("select count(*) from mcp_spending_mandates where grant_id = ?").use {
+                it.setObject(1, grant)
+                it.executeQuery().use { r ->
+                    r.next()
+                    r.getInt(1)
+                }
+            }
+        }
+        assertThat(left).isZero()
+    }
+
+    @Test
+    @TestSecurity(user = EDGE, roles = ["ROLE_OPERATOR"])
+    @OidcSecurity(
+        claims = [
+            Claim(key = "sub", value = SUB), Claim(key = "azp", value = "openbank-edge"),
+            Claim(key = "preferred_username", value = EDGE),
+        ],
+    )
+    fun `ADR-0400 a retried approval answers with the mandate revision of the first approval`() {
+        val grant = seedGrant()
+        val id = seedProposal(grant = grant)
+        seedMandate(grant, perPayment = "5000.00")
+        val first = decide(id, "approve", hashOf(id), party).statusCode(200).extract().jsonPath()
+        // The mandate moves on after the approval; the retry must still report what bound it.
+        jdbc().use { c ->
+            c.prepareStatement("update mcp_spending_mandates set revision = 7 where grant_id = ?").use {
+                it.setObject(1, grant)
+                it.executeUpdate()
+            }
+        }
+        val retry = decide(id, "approve", hashOf(id), party).statusCode(200).extract().jsonPath()
+        assertThat(first.getString("mandateId")).isNotNull()
+        assertThat(retry.getString("mandateId")).isEqualTo(first.getString("mandateId"))
+        assertThat(first.getLong("mandateRevision")).isZero()
+        assertThat(retry.getLong("mandateRevision")).isEqualTo(first.getLong("mandateRevision"))
+    }
+
+    private fun grantLockAvailable(grant: UUID): Boolean = jdbc().use { c ->
+        c.autoCommit = false
+        try {
+            c.prepareStatement("select id from delegation_grants where id = ? for update nowait").use {
+                it.setObject(1, grant)
+                it.executeQuery().close()
+            }
+            true
+        } catch (e: java.sql.SQLException) {
+            check(e.sqlState == "55P03") { "unexpected ${e.sqlState}: ${e.message}" }
+            false
+        } finally {
+            c.rollback()
+        }
+    }
+
     private fun mandateRevision(grant: UUID): Long = jdbc().use { c ->
         c.prepareStatement("select revision from mcp_spending_mandates where grant_id = ?").use { s ->
             s.setObject(1, grant)
@@ -1315,6 +1424,8 @@ class PaymentProposalApiIT {
         const val EDGE = "service-account-openbank-edge"
         const val SUB = "5f0c2a8e-7d1b-4c3e-9a6f-2b8d4e1c7a90"
         const val HDR = "X-Customer-Party-Id"
+        const val LOCK_WAIT_MS = 500L
+        const val LOCK_RELEASE_SECONDS = 10L
         const val CLIENT = "mcp-hosted-reference"
         const val JKT = "NzbLsXh8uDCcd-6MNwXF4W_7noWXFZAfHkxZsRGC9Xs"
         const val IBAN = "CZ6508000000192000145399"
