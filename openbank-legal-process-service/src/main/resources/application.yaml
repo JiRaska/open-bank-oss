@@ -4,7 +4,8 @@ quarkus:
   http:
     port: 8191
     limits:
-      max-body-size: 8K
+      # Reply drafts carry their attachments (base64, up to 10 MiB decoded) in one JSON body.
+      max-body-size: 16M
   oidc:
     auth-server-url: ${QUARKUS_OIDC_AUTH_SERVER_URL:http://localhost:8080/realms/openbank}
     client-id: ${QUARKUS_OIDC_CLIENT_ID:openbank-services}
@@ -58,6 +59,19 @@ legal:
       keystore-type: PKCS12
     poll:
       enabled: ${LEGAL_ISDS_POLL_ENABLED:false}
+  # Outbound replies (cooperation with authorities). Sending is OFF by default; drafting and
+  # approval work without it. PRODUCTION sending additionally needs certificate auth and the
+  # S3 Object Lock evidence backend (validated at startup).
+  reply:
+    send:
+      enabled: ${LEGAL_REPLY_SEND_ENABLED:false}
+    # Calendar days to reply when neither the request nor the jurisdiction pack sets a deadline.
+    default-due-days: ${LEGAL_REPLY_DEFAULT_DUE_DAYS:15}
+    retention-years: ${LEGAL_REPLY_RETENTION_YEARS:10}
+    # legal.reply.jurisdiction-pack-path (optional): mounted CZ jurisdiction pack JSON.
+  worm:
+    backend: ${LEGAL_WORM_BACKEND:POSTGRES}
+    # legal.worm.s3.bucket / legal.worm.s3.region (optional): required only for S3_OBJECT_LOCK.
 
 # OPA sidecar (ADR-0034). Advisory until the legal-inbox policy has run its shadow window.
 opa:

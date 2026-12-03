@@ -46,6 +46,7 @@ class MigratedPostgres : AutoCloseable {
             "V3__legal_inbox_review.sql",
             "V4__isds_poll_history.sql",
             "V5__isds_verification_delivery_tracking.sql",
+            "V6__legal_reply_outbound.sql",
         )
     }
 }

@@ -25,7 +25,8 @@ class IsdsCallException(val kind: IsdsFailureKind, message: String, cause: Throw
 
 /** ISDS ws1 ordinary-message operations used by the intake. */
 class IsdsSoapDownloads private constructor(private val transport: (String, String) -> ByteArray) :
-    IsdsSignedDownloads {
+    IsdsSignedDownloads,
+    IsdsOutbound {
     override fun message(messageId: String): ByteArray = download("SignedMessageDownload", "dz", messageId)
 
     override fun deliveryInfo(messageId: String): ByteArray = download("GetSignedDeliveryInfo", "dx", messageId)
@@ -52,6 +53,49 @@ class IsdsSoapDownloads private constructor(private val transport: (String, Stri
         if (ids.size > limit) throw protocol("ISDS listing exceeded the requested page size")
         return ids
     }
+
+    /** Sends a CreateMessage request built by [IsdsCreateMessage.request]; returns the new dmID. */
+    override fun createMessage(request: ByteArray): String {
+        val response = response(call("dz", request.decodeToString()), "CreateMessage")
+        val id = response.child(ISDS, "dmID").textContent.trim()
+        if (!ISDS_MESSAGE_ID.matches(id)) throw protocol("ISDS CreateMessage returned an invalid message ID")
+        return id
+    }
+
+    override fun sentMessageBySenderIdent(from: Instant, to: Instant, senderIdent: String): String? {
+        require(from < to)
+        val operation = "GetListOfSentMessages"
+        val matches = mutableListOf<String>()
+        var offset = 1
+        while (true) {
+            val request = """
+                <s:Envelope xmlns:s="$SOAP" xmlns:v="$ISDS" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+                  <s:Body><v:$operation>
+                    <v:dmFromTime>$from</v:dmFromTime><v:dmToTime>$to</v:dmToTime>
+                    <v:dmSenderOrgUnitNum xsi:nil="true"/><v:dmStatusFilter>-1</v:dmStatusFilter>
+                    <v:dmOffset>$offset</v:dmOffset><v:dmLimit>$SENT_PAGE</v:dmLimit>
+                  </v:$operation></s:Body>
+                </s:Envelope>
+            """.trimIndent()
+            val records = response(call("dx", request), operation).child(ISDS, "dmRecords").children(ISDS, "dmRecord")
+            records.forEach { record ->
+                val ident = record.children(ISDS, "dmSenderIdent").singleOrNull()?.textContent?.trim()
+                if (ident == senderIdent) {
+                    matches += record.child(ISDS, "dmID").textContent.trim().also {
+                        if (!ISDS_MESSAGE_ID.matches(it)) throw protocol("ISDS listing returned an invalid message ID")
+                    }
+                }
+            }
+            if (records.size < SENT_PAGE || offset > MAX_SENT_SCAN) break
+            offset += SENT_PAGE
+        }
+        // Two sent messages with one of our idents means a duplicate already happened: surface it.
+        if (matches.size > 1) throw protocol("More than one ISDS sent message carries this reply ident")
+        return matches.singleOrNull()
+    }
+
+    override fun signedSentMessage(messageId: String): ByteArray =
+        download("SignedSentMessageDownload", "dz", messageId)
 
     private fun download(operation: String, endpoint: String, id: String): ByteArray {
         require(ISDS_MESSAGE_ID.matches(id)) { "Invalid ISDS message ID" }
@@ -91,6 +135,8 @@ class IsdsSoapDownloads private constructor(private val transport: (String, Stri
         private const val HTTP_UNAUTHORIZED = 401
         private const val HTTP_FORBIDDEN = 403
         private const val MAX_RESPONSE_BYTES = 40 * 1024 * 1024
+        private const val SENT_PAGE = 100
+        private const val MAX_SENT_SCAN = 10_000
 
         /** Username/password (HTTP Basic). Allowed only against PUBLIC_TEST — see [IsdsPollSettings]. */
         fun basic(environment: Environment, base64Credentials: () -> String): IsdsSoapDownloads =
