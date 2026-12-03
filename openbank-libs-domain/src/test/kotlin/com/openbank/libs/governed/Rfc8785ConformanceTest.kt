@@ -179,6 +179,72 @@ class Rfc8785ConformanceTest {
         assertThatThrownBy { JcsParser.parse("") }.isInstanceOf(IllegalArgumentException::class.java)
     }
 
+    private fun nestedList(depth: Int): Any? {
+        var v: Any? = 0
+        repeat(depth) { v = listOf(v) }
+        return v
+    }
+
+    private fun nestedObject(depth: Int): Any? {
+        var v: Any? = "leaf"
+        repeat(depth) { v = mapOf("k" to v) }
+        return v
+    }
+
+    private fun limitOf(block: () -> Unit): JcsLimit? = try {
+        block()
+        null
+    } catch (e: JcsLimitExceeded) {
+        e.limit
+    }
+
+    @Test
+    fun `serializer accepts nesting depth 256 and refuses 257`() {
+        assertThat(Jcs.canonicalString(nestedList(Jcs.MAX_DEPTH)))
+            .isEqualTo("[".repeat(Jcs.MAX_DEPTH) + "0" + "]".repeat(Jcs.MAX_DEPTH))
+        assertThat(Jcs.canonicalString(nestedObject(Jcs.MAX_DEPTH))).startsWith("{\"k\":{")
+        assertThat(limitOf { Jcs.canonicalString(nestedList(Jcs.MAX_DEPTH + 1)) }).isEqualTo(JcsLimit.DEPTH)
+        assertThat(limitOf { Jcs.canonicalString(nestedObject(Jcs.MAX_DEPTH + 1)) }).isEqualTo(JcsLimit.DEPTH)
+    }
+
+    @Test
+    fun `parser accepts nesting depth 256 and refuses 257`() {
+        val ok = "[".repeat(Jcs.MAX_DEPTH) + "]".repeat(Jcs.MAX_DEPTH)
+        assertThat(Jcs.canonicalString(JcsParser.parse(ok))).isEqualTo(ok)
+        val objOk = "{\"k\":".repeat(Jcs.MAX_DEPTH - 1) + "{}" + "}".repeat(Jcs.MAX_DEPTH - 1)
+        assertThat(Jcs.canonicalString(JcsParser.parse(objOk))).isEqualTo(objOk)
+        val tooDeep = "[".repeat(Jcs.MAX_DEPTH + 1) + "]".repeat(Jcs.MAX_DEPTH + 1)
+        assertThat(limitOf { JcsParser.parse(tooDeep) }).isEqualTo(JcsLimit.DEPTH)
+    }
+
+    /** Sabotage-verified: with the depth check removed this goes red with StackOverflowError. */
+    @Test
+    fun `depth 100000 is refused without a StackOverflowError`() {
+        val deep = 100_000
+        assertThat(limitOf { JcsParser.parse("[".repeat(deep) + "]".repeat(deep)) }).isEqualTo(JcsLimit.DEPTH)
+        assertThat(limitOf { JcsParser.parse("{\"a\":".repeat(deep)) }).isEqualTo(JcsLimit.DEPTH)
+        assertThat(limitOf { Jcs.canonicalString(nestedList(deep)) }).isEqualTo(JcsLimit.DEPTH)
+        assertThat(limitOf { Rfc8785HashProfile.hashBytes(("[".repeat(deep) + "]".repeat(deep)).toByteArray()) })
+            .isEqualTo(JcsLimit.DEPTH)
+        val payload = GovernedPayload { nestedObject(deep) }
+        val a = GovernedArtifact("t", "i", 1, java.time.Instant.EPOCH, "0".repeat(64), Rfc8785HashProfile.ID, payload)
+        val alwaysValid = SignatureVerifier { _, _ -> SignatureVerdict.VALID }
+        val r = GovernedArtifactVerifier.verify(a, HashProfileRegistry.governedDefault(), alwaysValid, a.effectiveFrom)
+        assertThat(r)
+            .isEqualTo(GovernedVerification.Refused(GovernedRefusal.PAYLOAD_LIMIT_EXCEEDED, JcsLimit.DEPTH.code))
+    }
+
+    @Test
+    fun `input over 4 MiB is refused before parsing, input at the cap is read`() {
+        val atCap = ByteArray(Jcs.MAX_INPUT_BYTES) { ' '.code.toByte() }.also { it[0] = '0'.code.toByte() }
+        assertThat(Jcs.canonicalizeJson(atCap)).isEqualTo("0".toByteArray())
+        val over = ByteArray(Jcs.MAX_INPUT_BYTES + 1) { ' '.code.toByte() }.also { it[0] = '0'.code.toByte() }
+        assertThat(limitOf { Rfc8785HashProfile.hashBytes(over) }).isEqualTo(JcsLimit.INPUT_SIZE)
+        assertThat(JcsLimitExceeded(JcsLimit.INPUT_SIZE, "x")).isInstanceOf(IllegalArgumentException::class.java)
+        assertThat(JcsLimit.entries.map { it.code })
+            .containsExactly("jcs.max_depth_exceeded", "jcs.max_input_size_exceeded")
+    }
+
     @Test
     fun `parser accepts every RFC 8259 form`() {
         val v = JcsParser.parse(

@@ -2992,6 +2992,7 @@ public final class com/openbank/libs/governed/GovernedRefusal : java/lang/Enum {
 	public static final field ENVELOPE_HASH_MISMATCH Lcom/openbank/libs/governed/GovernedRefusal;
 	public static final field EXPIRED Lcom/openbank/libs/governed/GovernedRefusal;
 	public static final field NOT_YET_EFFECTIVE Lcom/openbank/libs/governed/GovernedRefusal;
+	public static final field PAYLOAD_LIMIT_EXCEEDED Lcom/openbank/libs/governed/GovernedRefusal;
 	public static final field PAYLOAD_NOT_CANONICALISABLE Lcom/openbank/libs/governed/GovernedRefusal;
 	public static final field SIGNATURE_INVALID Lcom/openbank/libs/governed/GovernedRefusal;
 	public static final field SIGNATURE_KEY_UNKNOWN Lcom/openbank/libs/governed/GovernedRefusal;
@@ -3050,10 +3051,26 @@ public final class com/openbank/libs/governed/HashProfileRegistry$Companion {
 
 public final class com/openbank/libs/governed/Jcs {
 	public static final field INSTANCE Lcom/openbank/libs/governed/Jcs;
+	public static final field MAX_DEPTH I
+	public static final field MAX_INPUT_BYTES I
 	public final fun canonicalBytes (Ljava/lang/Object;)[B
 	public final fun canonicalString (Ljava/lang/Object;)Ljava/lang/String;
 	public final fun canonicalizeJson ([B)[B
 	public final fun formatNumber (D)Ljava/lang/String;
+}
+
+public final class com/openbank/libs/governed/JcsLimit : java/lang/Enum {
+	public static final field DEPTH Lcom/openbank/libs/governed/JcsLimit;
+	public static final field INPUT_SIZE Lcom/openbank/libs/governed/JcsLimit;
+	public final fun getCode ()Ljava/lang/String;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lcom/openbank/libs/governed/JcsLimit;
+	public static fun values ()[Lcom/openbank/libs/governed/JcsLimit;
+}
+
+public final class com/openbank/libs/governed/JcsLimitExceeded : java/lang/IllegalArgumentException {
+	public fun <init> (Lcom/openbank/libs/governed/JcsLimit;Ljava/lang/String;)V
+	public final fun getLimit ()Lcom/openbank/libs/governed/JcsLimit;
 }
 
 public final class com/openbank/libs/governed/JcsParser {
