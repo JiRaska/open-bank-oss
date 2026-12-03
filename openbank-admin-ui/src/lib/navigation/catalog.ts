@@ -174,6 +174,13 @@ const paymentsNav: NavItem[] = [
 
 ]
 
+// #16327 U4: market passport grants (product-catalog). Propose for catalogue authors, revoke for
+// publishers. There is no approve entry: approval waits for step-up (ADR-0399) and #17931.
+export const marketsNav: NavItem[] = [
+  { nameCs: 'Navrhnout grant trhu', nameEn: 'Propose market grant', href: '/markets/grants/new', icon: FilePlus, permission: 'markets:grant:propose', owner: 'product-catalog' },
+  { nameCs: 'Odvolat grant trhu',   nameEn: 'Revoke market grant',  href: '/markets/grants',     icon: Globe,    permission: 'markets:grant:revoke',  owner: 'product-catalog' },
+]
+
 export const complianceNav: NavItem[] = [
   { nameCs: 'AML',                nameEn: 'AML',              href: '/aml',               icon: AlertOctagon,          permission: 'compliance:view', owner: 'aml' },
   { nameCs: 'Fraud',              nameEn: 'Fraud',            href: '/fraud',             icon: ShieldAlert,           permission: 'compliance:view', owner: 'fraud' },
@@ -272,7 +279,7 @@ export const sysNav: NavItem[] = [
 ]
 
 export const ALL_NAV: NavItem[] = [
-  ...coreNav, ...revenueNav, ...balanceSheetNav, ...treasuryNav, ...pensionNav, ...customerNav, ...paymentsNav,
+  ...coreNav, ...revenueNav, ...balanceSheetNav, ...treasuryNav, ...pensionNav, ...customerNav, ...paymentsNav, ...marketsNav,
   ...complianceNav, ...opsNav, ...docsNav, ...platformNav, ...toolsNav, ...sysNav,
 ]
 
