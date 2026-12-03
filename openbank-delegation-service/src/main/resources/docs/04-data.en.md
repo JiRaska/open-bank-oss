@@ -196,3 +196,7 @@ window and any linked connection must still be active.
 `openbank_delegation_mcp_connected_clients` counts distinct clients across the full set.
 Admin UI shows a measured zero after a successful count. An unavailable or stale
 `mcp-grant-projection` workflow leaves both figures unavailable.
+
+## Schema management
+
+Hibernate never manages the schema: `quarkus.hibernate-orm.schema-management.strategy` is `none` and Flyway owns every DDL change. The key replaces `database.generation`, which Quarkus 4 removes (#17914).
