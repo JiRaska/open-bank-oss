@@ -9,6 +9,7 @@ import com.fasterxml.jackson.databind.node.NullNode
 import com.openbank.mcp.application.protocol.McpError
 import com.openbank.mcp.application.protocol.McpErrorCode
 import com.openbank.mcp.application.protocol.McpResponse
+import jakarta.ws.rs.WebApplicationException
 import jakarta.ws.rs.core.Response
 import jakarta.ws.rs.core.UriInfo
 import org.jboss.resteasy.reactive.server.ServerExceptionMapper
@@ -25,7 +26,18 @@ class McpParseErrorMapper {
     // deliberately never read (it can quote the request body).
     @Suppress("UnusedParameter")
     @ServerExceptionMapper
-    fun parseError(exception: JsonProcessingException, uriInfo: UriInfo): Response? =
+    fun parseError(exception: JsonProcessingException, uriInfo: UriInfo): Response? = parseErrorAt(uriInfo)
+
+    /**
+     * Quarkus REST's Jackson reader wraps a body that is not JSON (a `StreamReadException`) in a
+     * `WebApplicationException(400)` before any mapper sees it, so the JSON-RPC answer has to be
+     * keyed on that wrapper's cause. Any other WebApplicationException is left to the next mapper.
+     */
+    @ServerExceptionMapper
+    fun wrappedParseError(exception: WebApplicationException, uriInfo: UriInfo): Response? =
+        if (exception.cause is JsonProcessingException) parseErrorAt(uriInfo) else null
+
+    private fun parseErrorAt(uriInfo: UriInfo): Response? =
         if (McpOriginFilter.isMcpRoot("/" + uriInfo.path.trimStart('/'))) {
             Response.status(Response.Status.BAD_REQUEST)
                 .entity(McpResponse(id = NullNode.instance, error = McpError(McpErrorCode.PARSE_ERROR, "Parse error")))

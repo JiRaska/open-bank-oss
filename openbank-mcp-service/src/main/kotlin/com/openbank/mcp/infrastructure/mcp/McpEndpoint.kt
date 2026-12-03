@@ -249,8 +249,11 @@ class McpEndpoint(
     }
 
     /** The `MCP-Protocol-Version` header, or null when absent or the request is unreadable. */
-    private fun protocolHeader(): String? =
-        if (::httpRequest.isInitialized) httpRequest.getHeader(McpProtocolProfile.HEADER) else null
+    private fun protocolHeader(): String? {
+        if (!::httpRequest.isInitialized) return null
+        // An unreadable request yields null here; the credential read that follows refuses it 400.
+        return runCatching { httpRequest.getHeader(McpProtocolProfile.HEADER) }.getOrNull()
+    }
 
     @Suppress("ReturnCount", "CyclomaticComplexMethod")
     private fun dispatch(
