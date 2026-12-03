@@ -4,6 +4,7 @@
 
 package com.openbank.delegation.infrastructure
 
+import com.openbank.delegation.application.port.out.DelegationExpiryWatch
 import com.openbank.delegation.application.port.out.DelegationRepository
 import com.openbank.delegation.application.usecase.McpJktRefHasher
 import com.openbank.delegation.domain.event.DelegationExpired
@@ -13,6 +14,9 @@ import com.openbank.delegation.domain.model.DelegationGranteeType
 import com.openbank.libs.domain.event.DomainEvent
 import com.openbank.libs.observability.DomainMetrics
 import com.openbank.libs.observability.WorkflowLivenessRecorder
+import io.micrometer.core.instrument.Counter
+import io.micrometer.core.instrument.Gauge
+import io.micrometer.core.instrument.MeterRegistry
 import io.quarkus.logging.Log
 import io.quarkus.runtime.StartupEvent
 import io.quarkus.scheduler.Scheduled
@@ -25,6 +29,8 @@ import jakarta.inject.Inject
 import java.time.Clock
 import java.time.Duration
 import java.time.OffsetDateTime
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
 
 /**
  * Hourly sweep transitioning ACTIVE grants past validTo to EXPIRED, enqueueing a
@@ -45,15 +51,35 @@ class DelegationExpirationJob {
     @Inject
     lateinit var domainMetrics: DomainMetrics
 
-    /** ADR-0384 D2: keys the `jktRef` of an expiring MCP_CLIENT grant's lifecycle event. */
-    @Inject
-    lateinit var jktRefs: McpJktRefHasher
+    /** ADR-0384 D2: keys the `jktRef` of an MCP grant's expiry event; nullable for hand-built jobs. */
+    @field:Inject
+    var jktRefs: McpJktRefHasher? = null
+
+    /** Nullable so a hand-built job (unit tests) runs without it; the gauge then stays NaN. */
+    @field:Inject
+    var expiryWatch: DelegationExpiryWatch? = null
+
+    /** Nullable so a hand-built job (unit tests) runs without a registry. */
+    @field:Inject
+    var meterRegistry: MeterRegistry? = null
 
     private var liveness: WorkflowLivenessRecorder? = null
+    private var itemFailures: Counter? = null
+
+    /** Last observed count of PARTY grants ACTIVE past validTo + one sweep interval; -1 = not measured yet. */
+    private val overdueActive = AtomicLong(-1)
 
     /** Registers the boot-seeded ADR-0237 heartbeat before the first hourly sweep. */
     fun registerLiveness(@Observes @Suppress("UNUSED_PARAMETER") event: StartupEvent) {
         liveness = domainMetrics.registerWorkflowLiveness(WORKFLOW_NAME, EXPECTED_INTERVAL)
+        meterRegistry?.let { registry ->
+            itemFailures = Counter.builder("openbank.delegation.expiration.item.failures")
+                .description("Grants the expiry sweep could not expire; the rest of the batch still ran")
+                .register(registry)
+            Gauge.builder("openbank.delegation.expiration.overdue.active.party", overdueActive) { v ->
+                v.get().takeIf { it >= 0 }?.toDouble() ?: Double.NaN
+            }.description("PARTY grants still ACTIVE more than one sweep interval past validTo").register(registry)
+        }
     }
 
     /**
@@ -72,16 +98,31 @@ class DelegationExpirationJob {
     @Scheduled(cron = "{openbank.delegation.expiration.cron}", identity = "delegation-expiration-sweep")
     suspend fun sweepExpiredGrants() {
         val threshold = OffsetDateTime.now(clock)
+        val failures = AtomicInteger()
         val count = try {
-            buildSweepPipeline(threshold).awaitSuspending()
+            buildSweepPipeline(threshold, failures).awaitSuspending()
         } catch (e: Exception) {
             Log.errorf(e, "delegation.expiration.sweep FAILED threshold=%s", threshold)
             return
         }
-        liveness?.recordSuccess()
-        if (count > 0) {
-            Log.infof("delegation.expiration.sweep expired=%d threshold=%s", count, threshold)
+        // A sweep that left grants behind is not a successful run: the liveness gauge must age.
+        if (failures.get() == 0) liveness?.recordSuccess()
+        if (count > 0 || failures.get() > 0) {
+            Log.infof("delegation.expiration.sweep expired=%d failed=%d threshold=%s", count, failures.get(), threshold)
         }
+        recordOverdue(threshold)
+    }
+
+    @Suppress("SwallowedException") // the gauge goes NaN; the sweep result above already stands
+    private suspend fun recordOverdue(threshold: OffsetDateTime) {
+        overdueActive.set(
+            try {
+                expiryWatch?.countOverdueActivePartyGrants(threshold.minus(EXPECTED_INTERVAL))?.awaitSuspending() ?: -1L
+            } catch (e: Exception) {
+                Log.warnf("delegation.expiration.overdue count failed: %s", e.javaClass.simpleName)
+                -1L
+            },
+        )
     }
 
     companion object {
@@ -89,32 +130,52 @@ class DelegationExpirationJob {
         private val EXPECTED_INTERVAL: Duration = Duration.ofHours(1)
     }
 
-    internal fun buildSweepPipeline(threshold: OffsetDateTime): Uni<Int> = delegationRepo.findExpiredActive(threshold)
-        .flatMap { expired ->
-            if (expired.isEmpty()) return@flatMap Uni.createFrom().item(0)
-            Multi.createFrom().iterable(expired)
-                .onItem().transformToUniAndConcatenate { grant ->
-                    delegationRepo.markExpired(
-                        grant.id,
-                        grant.lifecycleRevision,
-                        threshold,
-                        expiryEvent(grant, threshold),
-                    ).map { transitioned -> if (transitioned) 1 else 0 }
-                }
-                .collect().asList()
-                .map { results -> results.sum() }
+    /**
+     * Each grant is expired in isolation: a grant that fails (a mapping error, a lost revision
+     * race, a database fault) is counted and logged, and the rest of the batch still expires.
+     *
+     * Before this, one expiring MCP_CLIENT grant failed the WHOLE batch: the sweep built a
+     * `DelegationExpired` for it, whose ADR-0383 D3 dormancy guard throws for a non-PARTY grantee,
+     * and that exception aborted the stream — so every PARTY grant queued behind it stayed ACTIVE
+     * past `validTo`, every hour, with one ERROR line to show for it.
+     */
+    internal fun buildSweepPipeline(threshold: OffsetDateTime, failures: AtomicInteger = AtomicInteger()): Uni<Int> =
+        delegationRepo.findExpiredActive(threshold)
+            .flatMap { expired ->
+                if (expired.isEmpty()) return@flatMap Uni.createFrom().item(0)
+                Multi.createFrom().iterable(expired)
+                    .onItem().transformToUniAndConcatenate { grant -> expireOne(grant, threshold, failures) }
+                    .collect().asList()
+                    .map { results -> results.sum() }
+            }
+
+    private fun expireOne(grant: DelegationGrant, threshold: OffsetDateTime, failures: AtomicInteger): Uni<Int> =
+        Uni.createFrom().deferred {
+            delegationRepo.markExpired(grant.id, grant.lifecycleRevision, threshold, expiryEvent(grant, threshold))
         }
+            .map { transitioned -> if (transitioned) 1 else 0 }
+            // observed-by: nothing is acked or lost here. The grant stays ACTIVE and the next hourly
+            // run retries it; meanwhile the failure is counted (item.failures), and the run records
+            // no liveness success, so WorkflowLivenessStale fires while the row keeps failing.
+            .onFailure().recoverWithItem { e ->
+                failures.incrementAndGet()
+                itemFailures?.increment()
+                Log.errorf(e, "delegation.expiration.sweep grant=%s FAILED; continuing with the batch", grant.id)
+                0
+            }
 
     /**
-     * ADR-0384 D2. An MCP_CLIENT grant's expiry goes to `openbank.delegation.mcp-client-events` as
-     * [McpClientGrantExpired] and never to the shared topic. Before this, the sweep built a
-     * `DelegationExpired` for it, whose dormancy guard throws for a non-PARTY grantee — so the first
-     * expiring MCP grant failed the WHOLE sweep, and every party grant after it in the batch stayed
-     * ACTIVE past `validTo` with nothing but one ERROR line per hour to show for it.
+     * An MCP_CLIENT grant expires onto its own topic as [McpClientGrantExpired] (ADR-0384 D2) and
+     * never as `DelegationExpired`: the shared topic's consumers model PARTY grantees only.
      */
-    internal fun expiryEvent(grant: DelegationGrant, threshold: OffsetDateTime): DomainEvent =
+    internal fun expiryEvent(grant: DelegationGrant, threshold: OffsetDateTime): DomainEvent? =
         if (grant.granteeType == DelegationGranteeType.MCP_CLIENT) {
-            McpClientGrantExpired(jktRefs.factsOf(grant), threshold.toInstant())
+            McpClientGrantExpired(
+                (jktRefs ?: McpJktRefHasher(java.util.Optional.empty())).factsOf(grant),
+                threshold.toInstant(),
+            )
+        } else if (grant.granteeType != DelegationGranteeType.PARTY) {
+            null
         } else {
             DelegationExpired(
                 aggregateId = grant.id,
