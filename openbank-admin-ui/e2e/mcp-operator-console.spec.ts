@@ -58,7 +58,7 @@ test.describe('customer MCP operator console', () => {
     await expect.poll(() => writes.length).toBe(2)
     expect(writes[1].url).toMatch(/bulk-revoke-requests$/)
     expect(writes[1].requestId).toBeTruthy()
-    await expect(page.getByRole('status')).toContainText(/another operator|jiného operátora/)
+    await expect(page.getByTestId('mcp-clients-message')).toContainText(/another operator|jiného operátora/)
 
     await page.getByRole('tab', { name: /History|Historie/ }).click()
     await expect(page.getByTestId('mcp-history-unavailable')).toBeVisible()

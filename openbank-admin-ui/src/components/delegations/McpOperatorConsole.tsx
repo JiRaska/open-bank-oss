@@ -165,7 +165,7 @@ function ClientsView({ canOperate, onChanged }: { canOperate: boolean; onChanged
   }
   return (
     <div className="space-y-3">
-      {message && <p role="status" className="text-sm">{message}</p>}
+      {message && <p role="status" className="text-sm" data-testid="mcp-clients-message">{message}</p>}
       {stats === null && (
         <p className="text-xs text-muted-foreground" data-testid="mcp-clients-warehouse-unavailable">{t(
           'Objem volání, skladba zamítnutí a míra schválení se zobrazí, až bude k dispozici historie ze skladu dat.',
