@@ -11,18 +11,22 @@ import com.openbank.delegation.domain.model.ApprovalReceiptStatement
 import com.openbank.delegation.domain.model.ApprovalReceipts
 import com.openbank.delegation.domain.model.Jcs
 import com.openbank.libs.domain.identifiers.Ids
+import com.openbank.libs.observability.DomainMetrics
+import com.openbank.libs.observability.WorkflowLivenessRecorder
 import com.openbank.libs.persistence.outbox.OutboxMessage
 import io.micrometer.core.instrument.Gauge
 import io.micrometer.core.instrument.MeterRegistry
 import io.quarkus.hibernate.reactive.panache.Panache
 import io.quarkus.runtime.Startup
+import io.quarkus.runtime.StartupEvent
 import io.quarkus.scheduler.Scheduled
 import io.smallrye.mutiny.Uni
 import io.smallrye.mutiny.coroutines.awaitSuspending
 import io.vertx.core.Vertx
 import jakarta.annotation.PostConstruct
 import jakarta.enterprise.context.ApplicationScoped
-import kotlinx.coroutines.future.await
+import jakarta.enterprise.event.Observes
+import jakarta.inject.Inject
 import org.eclipse.microprofile.config.inject.ConfigProperty
 import org.hibernate.reactive.mutiny.Mutiny
 import org.jboss.logging.Logger
@@ -34,6 +38,7 @@ import java.util.UUID
 import java.util.concurrent.Callable
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicLong
+import kotlinx.coroutines.future.await
 
 /*
  * ADR-0401 D3/D4: approval receipts are signed AFTER the approval commits. The receipts table is
@@ -189,6 +194,16 @@ class ReceiptSigningJob(
     @ConfigProperty(name = "openbank.delegation.receipt.signing-enabled", defaultValue = "true")
     private val enabled: Boolean,
 ) {
+    // Field-injected so the constructor (used by tests) is unchanged; null in a hand-built job.
+    @Inject
+    lateinit var domainMetrics: DomainMetrics
+
+    private var liveness: WorkflowLivenessRecorder? = null
+
+    fun registerLiveness(@Observes @Suppress("UNUSED_PARAMETER") event: StartupEvent) {
+        liveness = domainMetrics.registerWorkflowLiveness(SIGNER_WORKFLOW, SIGNER_INTERVAL)
+    }
+
     @Scheduled(
         every = "\${openbank.delegation.receipt.poll-interval:2s}",
         concurrentExecution = Scheduled.ConcurrentExecution.SKIP,
@@ -207,6 +222,9 @@ class ReceiptSigningJob(
             }
         }.awaitSuspending()
         leased.forEach { proposalId -> signOneRecordingFailure(proposalId) }
+        // A pass that leased and handled its rows is a successful run, even if some rows backed off:
+        // their failures are counted on the stuck gauge, the heartbeat says the signer itself runs.
+        liveness?.recordSuccess()
     }
 
     // One row's failure must never stop the batch: it is recorded on that row instead.
@@ -236,6 +254,8 @@ class ReceiptSigningJob(
         val LEASE: Duration = Duration.ofSeconds(60)
         const val BATCH = 20
         val STUCK_REASONS = setOf("signer_unavailable", "signer_unconfigured")
+        const val SIGNER_WORKFLOW = "delegation-receipt-signer"
+        val SIGNER_INTERVAL: Duration = Duration.ofSeconds(2)
         private const val LEASE_SQL = """
             UPDATE delegation_approval_receipts SET lease_owner = :owner,
                 lease_until = now() + (:lease * interval '1 second')
@@ -267,8 +287,9 @@ class ReceiptSigningJob(
  */
 @Startup
 @ApplicationScoped
-class ReceiptLagGauges(private val registry: MeterRegistry) {
+class ReceiptLagGauges(private val registry: MeterRegistry, private val domainMetrics: DomainMetrics) {
     private val stuck = ConcurrentHashMap<String, AtomicLong>()
+    private var liveness: WorkflowLivenessRecorder? = null
     private val oldestPendingSeconds = AtomicLong()
 
     @PostConstruct
@@ -278,6 +299,7 @@ class ReceiptLagGauges(private val registry: MeterRegistry) {
             val cell = stuck.computeIfAbsent(reason) { AtomicLong() }
             Gauge.builder(STUCK_METRIC, cell) { it.get().toDouble() }.tag("reason", reason).register(registry)
         }
+        liveness = domainMetrics.registerWorkflowLiveness(LAG_WORKFLOW, LAG_INTERVAL)
     }
 
     @Scheduled(
@@ -296,12 +318,15 @@ class ReceiptLagGauges(private val registry: MeterRegistry) {
         oldestPendingSeconds.set((oldest as? Number)?.toLong() ?: 0L)
         val counts = rows.associate { (it[0] as String) to (it[1] as Number).toLong() }
         REASONS.forEach { stuck.getValue(it).set(counts[it] ?: 0L) }
+        liveness?.recordSuccess()
     }
 
     companion object {
         const val OLDEST_METRIC = "openbank.delegation.receipt.oldest_pending_age_seconds"
         const val STUCK_METRIC = "openbank.delegation.receipt.stuck"
         const val STUCK_AFTER = 5
+        private const val LAG_WORKFLOW = "delegation-receipt-lag"
+        private val LAG_INTERVAL: Duration = Duration.ofSeconds(30)
         val REASONS = listOf("signer_unavailable", "signer_unconfigured", "other")
         private const val OLDEST_SQL = """
             SELECT COALESCE(EXTRACT(EPOCH FROM now() - min(created_at)), 0)::bigint
