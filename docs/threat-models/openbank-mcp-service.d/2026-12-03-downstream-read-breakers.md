@@ -11,7 +11,10 @@
     intended — the breaker is a downstream-health signal, not a per-caller control — and it fails
     closed (no data, never a wrong answer). `McpDownstreamBreakerOpen` (warning) fires when an mcp
     breaker keeps opening for 5m; runbook `docs/runbooks/mcp-customer-channel.md`.
-  - *Gate.* The ADR-0383 D6 propose-only gate admits `@ResilienceProfile` only when its explicit
-    import resolves to `com.openbank.libs.resilience.ResilienceProfile`, and refuses any local
-    annotation of that name (a meta-annotated `@HttpMethod("DELETE")` would otherwise hide a write).
+  - *Gate.* The ADR-0383 D6 propose-only gate no longer admits annotations by resolving names. Every
+    client method must carry exactly one direct HTTP verb (jakarta/javax.ws.rs only), GET unless
+    allow-listed; every other annotation must be on a fixed list, imported only from its own package;
+    local declarations or typealiases of an admitted name, backticked annotations, foreign wildcard
+    imports and duplicate import bindings are findings. `RestClientVerbReflectionTest` checks the
+    compiled interfaces through `@HttpMethod` meta-annotations, independent of source parsing.
   - Rollback: revert the commit; the clients lose their breakers and the alert goes silent.

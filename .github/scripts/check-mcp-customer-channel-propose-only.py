@@ -128,16 +128,44 @@ KNOWN_METHOD_ANNOTATIONS = VERB_ANNOTATIONS | {
     "HttpMethod", "Path", "Produces", "Consumes", "ClientHeaderParam", "ClientHeaderParams",
     "Timeout", "Retry", "Fallback", "CircuitBreaker", "Bulkhead", "Deprecated", "JvmDefault",
     "Override", "Suppress", "SuppressWarnings", "Blocking", "NonBlocking", "RunOnVirtualThread",
-    "Valid", "ClientExceptionMapper",
+    "Valid", "ClientExceptionMapper", "ResilienceProfile",
 }
-# The fleet resilience declaration (openbank-libs-runtime) carries no @HttpMethod meta-annotation, so
-# it cannot smuggle a verb — but only THAT class. It is admitted by resolution, not by simple name:
-# an unimported or aliased `@ResilienceProfile` could be a local annotation meta-annotated with
-# @HttpMethod("DELETE"), and any local declaration of the name is itself a finding. A fully-qualified
-# use is also refused (annotations() reads simple names): import it.
-RESILIENCE_PROFILE = "ResilienceProfile"
-RESILIENCE_PROFILE_FQCN = "com.openbank.libs.resilience.ResilienceProfile"
-LOCAL_RESILIENCE_DECL_RE = re.compile(r"\b(?:annotation\s+class|@interface)\s+ResilienceProfile\b")
+# POSITIVE RULE (#18024 review). The gate does not try to resolve what an annotation means. Every
+# method of a client interface in repo source must carry exactly ONE HTTP-verb annotation, written
+# directly (unqualified, or qualified by jakarta.ws.rs / javax.ws.rs only), and that verb must be GET
+# unless the method is allow-listed. Every other annotation must be on KNOWN_METHOD_ANNOTATIONS.
+# Name-based evasions are then closed structurally instead of by resolution:
+#  - a local annotation, typealias or class named like a known annotation or a verb is a finding
+#    (LOCAL_SHADOW_RE), so `@ResilienceProfile` / `@GET` can only mean the library one;
+#  - a backticked annotation (`@\`X\``) is a finding, it is invisible to ANNOT_RE;
+#  - a verb qualified by any other package is a finding;
+#  - imports are read from the file header only, with string literals masked, and an import that
+#    binds the same name twice is a finding (Kotlin rejects it, but a regex would take the last).
+JAXRS_PACKAGES = {"jakarta.ws.rs", "javax.ws.rs"}
+# Where each admitted annotation may come from. An import that binds an admitted NAME to any other
+# package (including `import x.Danger as ResilienceProfile`) is a finding, as is a wildcard import
+# from outside these packages (it could supply an admitted name unseen).
+_FT = {"org.eclipse.microprofile.faulttolerance"}
+ADMITTED_PACKAGES: dict[str, set[str]] = {
+    **{v: JAXRS_PACKAGES for v in VERB_ANNOTATIONS | {"HttpMethod", "Path", "Produces", "Consumes"}},
+    **{a: _FT for a in ("Timeout", "Retry", "Fallback", "CircuitBreaker", "Bulkhead")},
+    "ResilienceProfile": {"com.openbank.libs.resilience"},
+    "ClientHeaderParam": {"org.eclipse.microprofile.rest.client.annotation"},
+    "ClientHeaderParams": {"org.eclipse.microprofile.rest.client.annotation"},
+    "ClientExceptionMapper": {"io.quarkus.rest.client.reactive"},
+    "Blocking": {"io.smallrye.common.annotation"},
+    "NonBlocking": {"io.smallrye.common.annotation"},
+    "RunOnVirtualThread": {"io.smallrye.common.annotation"},
+    "Valid": {"jakarta.validation", "javax.validation"},
+}
+SAFE_WILDCARD_PACKAGES = set().union(*ADMITTED_PACKAGES.values())
+LOCAL_SHADOW_RE = re.compile(
+    r"\b(?:annotation\s+class|typealias|@interface|class|interface|object)\s+`?("
+    + "|".join(sorted(KNOWN_METHOD_ANNOTATIONS - {"Override", "Suppress", "Deprecated", "JvmDefault"}))
+    + r")`?\b"
+)
+BACKTICK_ANNOT_RE = re.compile(r"@(?:[a-z]+:)?`")
+HEADER_END_RE = re.compile(r"^[ \t]*(?!import\b|package\b|@file:)[A-Za-z@]", re.MULTILINE)
 ANNOT_RE = re.compile(r"@(?:[a-z]+:)?([A-Za-z_][\w.]*)")
 REGISTER_RE = re.compile(r"@(?:[\w.]+\.)?RegisterRestClient\b")
 LITERAL_ARG_RE = re.compile(r'^\(\s*(?:value\s*=\s*)?"([^"\\]*)"\s*\)$')
@@ -305,14 +333,18 @@ class Iface:
 def _method_annotations(iface: Iface, ann_text: str, label: str) -> tuple[list[str], str]:
     verbs: list[str] = []
     path = ""
+    if BACKTICK_ANNOT_RE.search(ann_text):
+        iface.problems.append(f"{label}: backticked annotation (unreadable by this gate)")
+    for m in ANNOT_RE.finditer(ann_text):
+        qualified = m.group(1)
+        if "." in qualified and qualified.rsplit(".", 1)[-1] in VERB_ANNOTATIONS | {"HttpMethod"}:
+            if qualified.rsplit(".", 1)[0] not in JAXRS_PACKAGES:
+                iface.problems.append(f"{label}: verb annotation @{qualified} is not jakarta/javax.ws.rs")
     for name, args in annotations(ann_text):
-        if name == RESILIENCE_PROFILE:
-            if iface.imports.get(RESILIENCE_PROFILE) != RESILIENCE_PROFILE_FQCN:
-                iface.problems.append(
-                    f"{label}: @{name} does not resolve to {RESILIENCE_PROFILE_FQCN} by an explicit import "
-                    "(an unimported or aliased name could be a local meta-annotated verb)"
-                )
-            continue
+        if name in VERB_ANNOTATIONS | {"HttpMethod"}:
+            bound = iface.imports.get(name)
+            if bound is not None and bound.rsplit(".", 1)[0] not in JAXRS_PACKAGES:
+                iface.problems.append(f"{label}: @{name} is imported from {bound}, not jakarta/javax.ws.rs")
         if name not in KNOWN_METHOD_ANNOTATIONS:
             iface.problems.append(f"{label}: unknown method annotation @{name} (could be a meta-annotated verb)")
         elif name in VERB_ANNOTATIONS:
@@ -330,6 +362,10 @@ def _method_annotations(iface: Iface, ann_text: str, label: str) -> tuple[list[s
                 iface.problems.append(f"{label}: non-literal @Path")
             else:
                 path = p
+    if len(verbs) != 1:
+        iface.problems.append(
+            f"{label}: carries {len(verbs)} HTTP-verb annotations; exactly one direct verb is required"
+        )
     return verbs, path
 
 
@@ -420,13 +456,27 @@ def parse_file(file: pathlib.Path, text: str) -> tuple[list[Iface], int]:
     pkg = pkg_m.group(1) if pkg_m else ""
     imports: dict[str, str] = {}
     wildcards: list[str] = []
-    for m in IMPORT_RE.finditer(clean):
+    file_problems: list[str] = []
+    masked = mask_strings(clean)
+    end = HEADER_END_RE.search(masked)
+    header_only = masked[: end.start()] if end else masked
+    for m in IMPORT_RE.finditer(header_only):
         if m.group(1):
             continue
         if m.group(3):
             wildcards.append(m.group(2))
+            if REGISTER_RE.search(clean) and m.group(2) not in SAFE_WILDCARD_PACKAGES:
+                file_problems.append(f"wildcard import {m.group(2)}.* in a REST-client file could supply an admitted name")
         else:
-            imports[m.group(4) or m.group(2).rsplit(".", 1)[-1]] = m.group(2)
+            alias = m.group(4) or m.group(2).rsplit(".", 1)[-1]
+            pkg_of = m.group(2).rsplit(".", 1)[0]
+            if alias in ADMITTED_PACKAGES and (
+                pkg_of not in ADMITTED_PACKAGES[alias] or m.group(2).rsplit(".", 1)[-1] != alias
+            ):
+                file_problems.append(f"import binds admitted annotation name `{alias}` to {m.group(2)}")
+            if alias in imports and imports[alias] != m.group(2):
+                file_problems.append(f"import binds `{alias}` twice ({imports[alias]}, {m.group(2)})")
+            imports[alias] = m.group(2)
     registers = len(REGISTER_RE.findall(clean))
     result: list[Iface] = []
     prev_end = pos = 0
@@ -474,6 +524,7 @@ def parse_file(file: pathlib.Path, text: str) -> tuple[list[Iface], int]:
             prev_end = pos = close_idx + 1
         else:
             prev_end = pos = header_end
+        iface.problems.extend(file_problems)
         result.append(iface)
     return result, registers
 
@@ -715,10 +766,10 @@ def check(
     files = sorted([*(root / MCP_SRC).glob("**/*.kt"), *(root / MCP_SRC).glob("**/*.java")])
     for f in files:
         rel = f.relative_to(root)
-        if LOCAL_RESILIENCE_DECL_RE.search(strip_comments(f.read_text(encoding="utf-8"))):
+        for shadow in LOCAL_SHADOW_RE.finditer(mask_strings(strip_comments(f.read_text(encoding="utf-8")))):
             findings.append(
-                f"{rel}: declares an annotation named {RESILIENCE_PROFILE}. Only {RESILIENCE_PROFILE_FQCN} "
-                "may carry that name here"
+                f"{rel}: declares `{shadow.group(1)}`, the name of an annotation this gate admits by name. "
+                "Only the library declaration may carry it here"
             )
         ifaces, regs = parse_file(f, f.read_text(encoding="utf-8"))
         parsed = [i for i in ifaces if i.is_client]
@@ -870,6 +921,95 @@ import com.elsewhere.Danger as ResilienceProfile
 interface A {
     @GET
     @ResilienceProfile("x")
+    fun go(): String
+}
+''')}, True),
+    # #18024 review probes against the positive rule: each must be a finding.
+    "positive_typealias_shadow": ({"kotlin/x/A.kt": _kt("x", '''
+typealias ResilienceProfile = com.elsewhere.Danger
+@RegisterRestClient(configKey = "x")
+interface A {
+    @GET
+    @ResilienceProfile("x")
+    fun go(): String
+}
+''')}, True),
+    "positive_backtick_annotation": ({"kotlin/x/A.kt": _kt("x", '''
+@RegisterRestClient(configKey = "x")
+interface A {
+    @GET
+    @`ResilienceProfile`("x")
+    fun go(): String
+}
+''')}, True),
+    "positive_qualified_foreign_verb": ({"kotlin/x/A.kt": _kt("x", '''
+@RegisterRestClient(configKey = "x")
+interface A {
+    @com.elsewhere.GET
+    fun go(): String
+}
+''')}, True),
+    "positive_import_of_admitted_name_from_elsewhere": ({"kotlin/x/A.kt": _kt("x", '''
+import com.elsewhere.ResilienceProfile
+@RegisterRestClient(configKey = "x")
+interface A {
+    @GET
+    @ResilienceProfile("x")
+    fun go(): String
+}
+''')}, True),
+    "positive_duplicate_import_binding": ({"kotlin/x/A.kt": _kt("x", '''
+import com.openbank.libs.resilience.ResilienceProfile
+import com.other.ResilienceProfile
+@RegisterRestClient(configKey = "x")
+interface A {
+    @GET
+    fun go(): String
+}
+''')}, True),
+    "positive_nested_shadow_declaration": ({"kotlin/x/A.kt": _kt("x", '''
+object Outer {
+    @HttpMethod("DELETE")
+    annotation class GET
+}
+@RegisterRestClient(configKey = "x")
+interface A {
+    @GET
+    fun go(): String
+}
+''')}, True),
+    "negative_import_text_inside_string_is_not_an_import": ({"kotlin/x/A.kt": _kt("x", '''
+@RegisterRestClient(configKey = "x")
+interface A {
+    @GET
+    @Path("/a")
+    fun go(): String
+}
+val s = """
+import com.elsewhere.Danger as GET
+"""
+val t = 1
+''')}, False),
+    "positive_two_verbs_on_one_method": ({"kotlin/x/A.kt": _kt("x", '''
+@RegisterRestClient(configKey = "x")
+interface A {
+    @GET
+    @DELETE
+    fun go(): String
+}
+''')}, True),
+    "positive_method_without_verb": ({"kotlin/x/A.kt": _kt("x", '''
+@RegisterRestClient(configKey = "x")
+interface A {
+    @Path("/a")
+    fun go(): String
+}
+''')}, True),
+    "positive_foreign_wildcard_in_client_file": ({"kotlin/x/A.kt": _kt("x", '''
+import com.elsewhere.*
+@RegisterRestClient(configKey = "x")
+interface A {
+    @GET
     fun go(): String
 }
 ''')}, True),
