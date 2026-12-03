@@ -39,7 +39,8 @@ class McpAnomalyPauseServiceTest {
             .evaluate(grantId, connection, DelegationGranteeType.MCP_CLIENT, DelegationStatus.ACTIVE, burst)
         assertThat(outcome).isEqualTo(McpPauseOutcome.WOULD_PAUSE)
         coVerify(exactly = 0) { lifecycle.pause(any(), any(), any()) }
-        assertThat(count("would_pause")).isEqualTo(1.0)
+        // one count per firing pattern: PROPOSAL_BURST + NEW_PAYEE_PROPOSAL_BURST
+        assertThat(count("would_pause")).isEqualTo(2.0)
         assertThat(count("paused")).isZero()
     }
 
@@ -52,7 +53,8 @@ class McpAnomalyPauseServiceTest {
         coVerify(exactly = 1) {
             lifecycle.pause(grantId, connection, "mcp-anomaly-auto-pause:NEW_PAYEE_PROPOSAL_BURST+PROPOSAL_BURST")
         }
-        assertThat(count("paused")).isEqualTo(1.0)
+        // one count per firing pattern: PROPOSAL_BURST + NEW_PAYEE_PROPOSAL_BURST
+        assertThat(count("paused")).isEqualTo(2.0)
     }
 
     @Test
@@ -129,7 +131,8 @@ class McpAnomalyPauseServiceTest {
         val outcome = McpAnomalyPauseService(lifecycle, registry, McpAnomalyPauseMode.ENFORCE)
             .evaluate(grantId, connection, DelegationGranteeType.MCP_CLIENT, DelegationStatus.ACTIVE, burst)
         assertThat(outcome).isEqualTo(McpPauseOutcome.FAILED)
-        assertThat(count("pause_failed")).isEqualTo(1.0)
+        // one count per firing pattern: PROPOSAL_BURST + NEW_PAYEE_PROPOSAL_BURST
+        assertThat(count("pause_failed")).isEqualTo(2.0)
     }
 
     @Test
