@@ -8,6 +8,12 @@ import com.fasterxml.jackson.databind.JsonNode
 import com.openbank.mcp.application.protocol.McpErrorCode
 import java.time.LocalDate
 
+// File-level, not in the companion: enum entry bodies initialise before the companion object.
+private const val HTTP_OK = 200
+private const val HTTP_ACCEPTED = 202
+private const val HTTP_NO_CONTENT = 204
+private const val HTTP_NOT_FOUND = 404
+
 /**
  * The MCP protocol revisions this server speaks, and every behaviour that differs between them
  * (#16629). [McpEndpoint] asks the profile instead of branching on a version string, so a revision
@@ -94,11 +100,6 @@ enum class McpProtocolProfile(val version: String) {
 
         /** [LEGACY] may be removed after this date (#16629); announced in 05-operations.en.md. */
         val LEGACY_DEPRECATED_AFTER: LocalDate = LocalDate.of(2027, 6, 30)
-
-        private const val HTTP_OK = 200
-        private const val HTTP_ACCEPTED = 202
-        private const val HTTP_NO_CONTENT = 204
-        private const val HTTP_NOT_FOUND = 404
 
         /** Newest first. */
         val SUPPORTED: List<McpProtocolProfile> = entries.sortedByDescending { it.version }

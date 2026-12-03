@@ -22,9 +22,7 @@ import java.util.Optional
  * an empty allow-list admits no Origin.
  */
 @ApplicationScoped
-class McpOriginFilter(
-    @ConfigProperty(name = "mcp.http.allowed-origins") allowedOrigins: Optional<List<String>>,
-) {
+class McpOriginFilter(@ConfigProperty(name = "mcp.http.allowed-origins") allowedOrigins: Optional<List<String>>) {
     private val allowed: Set<String> = allowedOrigins.orElse(emptyList()).map { it.trim() }.toSet()
 
     private val log = Logger.getLogger(McpOriginFilter::class.java)
