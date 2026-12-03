@@ -32,3 +32,31 @@ A discovered message has not been imported for an hour. Each failing import is r
 5 minutes. Look at `legal_isds_pending.attempted_at` and the failure counters by kind. The daily
 reconciliation run (`run_kind = 'RECONCILE'`) re-lists the last 90 days and re-enqueues anything
 missing, so a gap closes by itself once the cause is fixed.
+
+## LegalReplyOverdue
+
+An open reply (draft or approved, not yet sent) is past its due date. The due date comes from the
+authority's request when the officer entered one, otherwise the CZ jurisdiction pack, otherwise
+`legal.reply.default-due-days`. Open the queue (`GET /api/v1/legal-replies`, ordered by due date):
+drafts need an approver who is not their maker; approved replies are waiting on the sender (see
+the next alert). Counts only — the alert never names a reply, an authority or a basis, because a
+criminal or FIU request must not become visible outside restricted staff.
+
+## LegalReplySendStuck
+
+An approved reply has not been sent for an hour, or was parked `FAILED` after its retries. Read
+`legal_reply_outbox.last_failure_kind` and `legal_reply_send_attempt` for that reply:
+`AUTH` (certificate or credential), `TRANSPORT` (ISDS or network), `PROTOCOL` (ISDS refused the
+message — check the recipient box and attachments). **Never resend by hand, never insert a new
+outbox row and never clear `legal_reply_send_attempt`:** an earlier attempt may already have
+reached ISDS, and the worker resolves that by searching sent messages for the reply's
+`dmSenderIdent` (`OB-<replyId>`) before any resend. A `FAILED` row is re-armed by setting
+`state = 'PENDING'` and `next_attempt_at = now()`; the reconciliation still runs first.
+
+## LegalReplyDuplicateSend
+
+Reconciliation found a second ISDS message for a reply that already had a dmID. The authority
+holds two copies of the same disclosure. Both are evidence (`legal_reply_send_attempt`, WORM
+objects under `replies/<replyId>/`). Escalate to legal counsel — whether and how to notify the
+authority is a legal decision — and open an incident to find how the lease or reconciliation was
+bypassed.

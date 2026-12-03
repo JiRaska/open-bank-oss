@@ -64,6 +64,20 @@ internal object IsdsEnvelopeExtraction {
         }
     }
 
+    /** dmID of already-VERIFIED message content (dmReturnedMessage/dmDm/dmID), or null. */
+    fun messageId(content: ByteArray): String? = try {
+        val root = SecureXml.parse(content).documentElement
+        if (root.namespaceURI !in namespaces) {
+            null
+        } else {
+            root.child("dmReturnedMessage")?.child("dmDm")?.child("dmID")?.textContent?.trim()
+        }
+    } catch (_: SAXException) {
+        null
+    } catch (_: IllegalArgumentException) {
+        null
+    }
+
     private fun parseEnvelope(bytes: ByteArray, deliveryId: String): EnvelopeDraft? {
         val document = SecureXml.parse(bytes)
         val root = document.documentElement

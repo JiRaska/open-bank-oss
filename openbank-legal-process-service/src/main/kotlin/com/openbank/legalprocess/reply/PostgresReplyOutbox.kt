@@ -31,6 +31,8 @@ internal data class ReplyPayload(
     val message: IsdsOutboundMessage,
     /** First STARTED attempt, or null when nothing was ever sent towards ISDS. */
     val firstStartedAt: Instant?,
+    /** Last STARTED attempt; with [firstStartedAt] it bounds when ISDS could have accepted a copy. */
+    val lastStartedAt: Instant?,
     val receiptId: UUID,
 )
 
@@ -93,11 +95,11 @@ internal class PostgresReplyOutbox(private val source: DataSource, private val s
             }
         }
         val started = db.query(
-            "SELECT min(recorded_at) FROM legal_reply_send_attempt WHERE reply_id = ? AND event = 'STARTED'",
+            "SELECT min(recorded_at), max(recorded_at) FROM legal_reply_send_attempt WHERE reply_id = ? AND event = 'STARTED'",
             replyId,
         ) {
             next()
-            getObject(1, OffsetDateTime::class.java)?.toInstant()
+            getObject(1, OffsetDateTime::class.java)?.toInstant() to getObject(2, OffsetDateTime::class.java)?.toInstant()
         }
         ReplyPayload(
             replyId,
@@ -110,7 +112,8 @@ internal class PostgresReplyOutbox(private val source: DataSource, private val s
                 PostgresReplyStore.senderIdent(replyId),
                 files,
             ),
-            started,
+            started.first,
+            started.second,
             reply.receiptId,
         )
     }

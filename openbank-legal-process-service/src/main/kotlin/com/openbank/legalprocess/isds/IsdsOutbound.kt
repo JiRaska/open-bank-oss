@@ -15,7 +15,8 @@ interface IsdsOutbound {
     /**
      * The dmID of a message WE sent in [from, to) whose dmSenderIdent equals [senderIdent], or
      * null. This is how an attempt whose outcome was lost (crash, timeout after ISDS accepted) is
-     * resolved without sending twice.
+     * resolved without sending twice. Null ONLY when the whole window was scanned; a truncated or
+     * ambiguous scan throws [IsdsCallException] (PROTOCOL), so the caller can never read it as absence.
      */
     fun sentMessageBySenderIdent(from: Instant, to: Instant, senderIdent: String): String?
 

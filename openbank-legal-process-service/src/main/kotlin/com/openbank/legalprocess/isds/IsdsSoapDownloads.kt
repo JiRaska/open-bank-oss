@@ -86,8 +86,10 @@ class IsdsSoapDownloads private constructor(private val transport: (String, Stri
                     }
                 }
             }
-            if (records.size < SENT_PAGE || offset > MAX_SENT_SCAN) break
+            if (records.size < SENT_PAGE) break
             offset += SENT_PAGE
+            // A truncated scan cannot prove absence; "not found" here would license a resend.
+            if (offset > MAX_SENT_SCAN) throw protocol("ISDS sent-message scan truncated; outcome unknown")
         }
         // Two sent messages with one of our idents means a duplicate already happened: surface it.
         if (matches.size > 1) throw protocol("More than one ISDS sent message carries this reply ident")

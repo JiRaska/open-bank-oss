@@ -203,6 +203,44 @@ class ReplyWorkflowTest {
     }
 
     @Test
+    fun `a truncated sent-message scan never licenses a resend and the row parks FAILED`() {
+        val reply = approved(box(7))
+        val isds = FakeIsds()
+        isds.failBeforeAccept = true
+        worker(isds, box(7)).drain(1)
+        isds.failBeforeAccept = false
+        isds.truncatedScan = true
+        repeat(3) {
+            makeDue(reply.replyId)
+            worker(isds, box(7)).drain(1)
+        }
+        assertEquals(0, isds.created.size, "a resend happened on an incomplete scan")
+        assertEquals("FAILED", text("SELECT state FROM legal_reply_outbox WHERE reply_id = ?", reply.replyId))
+        assertEquals(listOf("STARTED", "FAILED", "FAILED", "FAILED"), attempts(reply.replyId))
+        // Control: the same history with a COMPLETE scan that finds nothing does resend (see the
+        // negative test above), so it is the truncation, not the history, that stops it.
+    }
+
+    @Test
+    fun `an unverified or mismatched signed sent copy is kept aside and never recorded as the copy`() {
+        val reply = approved(box(8))
+        val isds = FakeIsds()
+        val w = worker(isds, box(8))
+        w.drain(1)
+        isds.sentCopy = { pki.sign(TestPki.envelope(it), trusted = false) }
+        w.archiveSent(5)
+        assertNull(db.scalar<String>("SELECT signed_message_key FROM legal_reply WHERE reply_id = ?", reply.replyId))
+        isds.sentCopy = { pki.sign(TestPki.envelope("999999")) }
+        w.archiveSent(5)
+        assertNull(db.scalar<String>("SELECT signed_message_key FROM legal_reply WHERE reply_id = ?", reply.replyId))
+        assertEquals(2L, count("SELECT count(*) FROM legal_worm_object WHERE object_key LIKE ?", "replies/${reply.replyId}/sent-unverified-%"))
+        // Positive control: a verified copy naming this message is recorded.
+        isds.sentCopy = { pki.sign(TestPki.envelope(it)) }
+        assertEquals(1, w.archiveSent(5))
+        assertEquals("replies/${reply.replyId}/sent.zfo", text("SELECT signed_message_key FROM legal_reply WHERE reply_id = ?", reply.replyId))
+    }
+
+    @Test
     fun `a held lease blocks a second claim and repeated failures park the row as FAILED`() {
         val reply = approved(box(4))
         val outbox = PostgresReplyOutbox(db.dataSource, "isds:${box(4)}")
@@ -289,9 +327,15 @@ class ReplyWorkflowTest {
             return id
         }
 
-        override fun sentMessageBySenderIdent(from: Instant, to: Instant, senderIdent: String): String? = idents[senderIdent]
+        var truncatedScan = false
+        var sentCopy: (String) -> ByteArray = { pki.sign(TestPki.envelope(it)) }
 
-        override fun signedSentMessage(messageId: String): ByteArray = pki.sign("<sent>$messageId</sent>".toByteArray())
+        override fun sentMessageBySenderIdent(from: Instant, to: Instant, senderIdent: String): String? {
+            if (truncatedScan) throw IsdsCallException(IsdsFailureKind.PROTOCOL, "scan truncated")
+            return idents[senderIdent]
+        }
+
+        override fun signedSentMessage(messageId: String): ByteArray = sentCopy(messageId)
 
         override fun deliveryInfo(messageId: String): ByteArray = checkNotNull(delivery)
     }

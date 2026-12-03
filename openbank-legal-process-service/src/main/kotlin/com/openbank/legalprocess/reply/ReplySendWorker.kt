@@ -11,6 +11,7 @@ import com.openbank.legalprocess.isds.IsdsDeliveryInfoParser
 import com.openbank.legalprocess.isds.IsdsOutbound
 import com.openbank.legalprocess.isds.IsdsSignatureVerifier
 import com.openbank.legalprocess.isds.PRAGUE
+import com.openbank.legalprocess.review.IsdsEnvelopeExtraction
 import com.openbank.legalprocess.worm.EvidenceBackend
 import com.openbank.legalprocess.worm.EvidenceKind
 import com.openbank.legalprocess.worm.EvidenceObjectStore
@@ -75,10 +76,14 @@ internal class ReplySendWorker(
         try {
             val payload = outbox.payload(claim.replyId)
             val first = payload.firstStartedAt
-            if (first != null) {
+            val last = payload.lastStartedAt
+            if (first != null && last != null) {
+                // ISDS can only have accepted a copy while some attempt held its lease. A truncated
+                // or ambiguous scan throws PROTOCOL: the row is retried and finally parked FAILED
+                // for an operator, never resent on a guess.
                 val found = isds.sentMessageBySenderIdent(
                     first.minus(timing.reconcileSkew),
-                    clock().plus(timing.reconcileSkew),
+                    last.plus(timing.leaseTtl).plus(timing.reconcileSkew),
                     payload.message.senderIdent,
                 )
                 if (found != null) {
@@ -126,10 +131,20 @@ internal class ReplySendWorker(
                 val inboundStored = evidence.put("inbound/${sent.receiptId}/message.zfo", inbound, retain)
                 outbox.indexEvidence(inboundStored, EvidenceKind.INBOUND_MESSAGE, retentionPolicy, backend)
                 val signed = isds.signedSentMessage(sent.isdsMessageId)
-                if (!verifier.verify(signed).verified) metrics.failure("EVIDENCE")
-                val stored = evidence.put("replies/${sent.replyId}/sent.zfo", signed, retain)
-                outbox.indexEvidence(stored, EvidenceKind.REPLY_SIGNED_MESSAGE, retentionPolicy, backend)
-                outbox.recordSignedCopy(sent.replyId, stored)
+                val content = verifier.verify(signed).content
+                if (content != null && IsdsEnvelopeExtraction.messageId(content) == sent.isdsMessageId) {
+                    val stored = evidence.put("replies/${sent.replyId}/sent.zfo", signed, retain)
+                    outbox.indexEvidence(stored, EvidenceKind.REPLY_SIGNED_MESSAGE, retentionPolicy, backend)
+                    outbox.recordSignedCopy(sent.replyId, stored)
+                } else {
+                    // Kept as evidence of what ISDS returned, but never recorded as THE signed copy:
+                    // signed_message_key stays NULL and the next run fetches again.
+                    val key = "replies/${sent.replyId}/sent-unverified-${sha256Hex(signed).take(DIGEST_KEY_CHARS)}.zfo"
+                    val stored = evidence.put(key, signed, retain)
+                    outbox.indexEvidence(stored, EvidenceKind.REPLY_SIGNED_MESSAGE, retentionPolicy, backend)
+                    LOG.warn("Legal reply signed sent message failed verification or names another message")
+                    metrics.failure("EVIDENCE")
+                }
             } catch (failure: IsdsCallException) {
                 LOG.warnf("Legal reply evidence download failed: kind=%s", failure.kind)
                 metrics.failure(failure.kind.name)
