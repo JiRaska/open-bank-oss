@@ -7,7 +7,7 @@ supersedes: []
 superseded-by: []
 delivery-repos: []
 tags: [payments, sca, fraud, customer-edge]
-summary: "delegation-service keeps one payment-contact directory for persons and entities: added with VoP and SCA, trusted only after a cooling-off, never edited in place; MCP KNOWN_PAYEES and fraud read it, MCP payments get no SCA exemption."
+summary: "delegation-service keeps one payment-contact directory for persons and entities: added with VoP and SCA, trusted only on a VoP match (persons after a cooling-off), never edited in place; MCP KNOWN_PAYEES and fraud read it, MCP payments get no SCA exemption."
 ---
 
 # ADR-0402 — Trusted payment contacts: one SCA-bound payee directory for retail and business, serving ordinary payments and MCP mandates
@@ -42,8 +42,9 @@ We will generalise the ADR-0312 store into one **payment-contact directory** in 
 owned per party, for persons and entities alike.
 
 1. **Model.** A `PaymentContact` has an owner party and owner kind (`PERSON | ENTITY`), a
-   normalised IBAN, optional BIC, the name the customer entered, an optional alias, the VoP outcome
-   and check time (no full VoP response retained, per ADR-0171), a trust level
+   normalised IBAN, optional BIC, the name the customer entered, the name VoP returned on a
+   `CLOSE_MATCH` (if any), an optional alias, the VoP outcome, its reason code and check time (no
+   full VoP response retained, per ADR-0171), a trust level
    (`SAVED | TRUSTED`), a status (`COOLING_OFF | ACTIVE | SUSPENDED | REMOVED | EXPIRED`), the
    channel it was added through, and the SCA challenge id or approval id that authorised it.
    At most one contact per (owner, IBAN) in `COOLING_OFF`, `ACTIVE` or `SUSPENDED`; `REMOVED` and
@@ -57,7 +58,11 @@ owned per party, for persons and entities alike.
    control, so no cooling-off), and removal stays an approved `PAYEE_REMOVE`. VoP runs when the
    `PAYEE_ADD` request is created and its outcome is part of the hashed payload every signer signs
    over; it runs again at the final signature, and the contact is created only if the trust rule
-   below still holds. Steps 3 and 5 below apply to persons only.
+   below still holds. If the re-run outcome differs from the signed one, the request is rejected
+   and a new `PAYEE_ADD` is needed, because signers approved a different fact; the re-run outcome
+   is never stored silently. An entity has no `SAVED` level (the ADR-0312 store is a trust list
+   only), so a `PAYEE_ADD` the trust rule refuses is refused outright; the entity can still pay
+   that IBAN with full signatures. Step 3 and removal in step 5 apply to persons only.
 3. **Trusting.** Promotion to `TRUSTED` is a separate, explicit act with its own SCA. A
    `NO_MATCH` VoP outcome blocks promotion. A promoted contact is `COOLING_OFF` for a configurable
    period (default 24 h) and behaves as `SAVED` until it ends. The customer is notified on add and
@@ -65,8 +70,12 @@ owned per party, for persons and entities alike.
 4. **Editing.** The IBAN is never edited in place; a changed IBAN is a new contact. A changed name
    needs a fresh VoP and SCA. Alias changes need neither.
 5. **Removing** needs no SCA (narrowing is safe) and takes effect at once. Contacts unused for
-   13 months expire; a fraud verdict or an operator can suspend one (operator action as an
-   approval proposal, ADR-0230).
+   13 months expire. **Suspension** applies to both owner kinds: a fraud verdict, a later
+   `NO_MATCH` (step 8) or an operator (as an approval proposal, ADR-0230) suspends a contact,
+   which then counts as neither trusted nor known. The owner can remove a suspended contact,
+   freeing the slot. Reinstating it to `ACTIVE` needs a fresh VoP that the trust rule accepts plus
+   the owner's SCA (person) or an approved `PAYEE_ADD` (entity); an operator suspension is lifted
+   only by an operator approval, never by the owner.
 6. **MCP.** The MCP channel stays as ADR-0383 D3/D4 fix it (`query.*.readonly` and
    `propose.payment` only); an assistant cannot add, promote or remove a contact. Letting an
    assistant propose a contact for in-app SCA approval is deferred: it needs its own amendment of
@@ -79,12 +88,18 @@ owned per party, for persons and entities alike.
    identity, so it does not depend on how many people authorised it. `NO_MATCH` never yields
    `TRUSTED` (a person's promotion and an entity's `PAYEE_ADD` are both refused); the payer can
    still pay that IBAN with full SCA or full signatures, as ADR-0171 and the VoP regulation allow.
-   `CLOSE_MATCH` yields `TRUSTED` only if the contact adopts the name VoP returned. `NO_DATA`
-   (a rail or PSP without VoP) does not block, and the outcome stays visible on the contact.
-   A later `NO_MATCH` on a payment to a `TRUSTED` contact suspends it and notifies the owner.
-9. **VoP** still runs on every outbound transfer to a contact on the rails ADR-0171 covers (not
-   domestic, where the admission chain leaves payee verification unbound); a stored outcome is
-   for display only and never replaces that run.
+   `MATCH` is eligible. `CLOSE_MATCH` is eligible only if the contact adopts the name VoP
+   returned, inside the same SCA or signed request (no separate name-change step). `NO_DATA` is
+   judged by its reason code: a structural one (the payee's PSP or scheme is not reachable by VoP,
+   e.g. `NO_SCHEME_CONNECTIVITY`) is eligible and the outcome stays visible on the contact; a
+   transient one (rate limit, timeout, service error) is not, and the customer retries later, so
+   tripping a limit can never be used to skip the check. Contacts migrated from ADR-0312 carry no
+   outcome; they keep `TRUSTED` as grandfathered and get their first check on the next payment.
+   A later `NO_MATCH` on a payment to a `TRUSTED` contact suspends it (step 5) and notifies the
+   owner.
+9. **VoP** still runs on every outbound transfer to a contact wherever the admission chain binds
+   payee verification (ADR-0171, ADR-0374); a stored outcome is for display only and never
+   replaces that run. This ADR does not change which rails bind it.
 10. **Events.** `payment-contact.*` v1 events (added, trusted, activated, updated, removed,
    expired, suspended) carry no name and the IBAN only as a keyed pseudonym.
 11. **SCA exemption for trusted beneficiaries** (PSD2 RTS Article 13) is **not** part of this
@@ -119,7 +134,10 @@ owned per party, for persons and entities alike.
 - Cooling-off delays legitimate first use of a trusted contact.
 - Migration of the ADR-0312 table touches an applied schema (expand/contract, new migration only).
   Existing rows become `ENTITY`, `TRUSTED`, `ACTIVE` with no cooling-off and a null VoP outcome,
-  so entity `KNOWN_PAYEES` behaves exactly as before.
+  so entity `KNOWN_PAYEES` behaves exactly as before. The new migration also adds owner party and
+  owner kind (backfilled from `entity_party_id`), widens the V25 `status` CHECK to the five
+  statuses, and relaxes `added_by_approval_id` to nullable under a CHECK that exactly one of an
+  approval id or an SCA challenge id is present.
 
 **Neutral**
 - Gate: none yet. In-place IBAN edits are prevented by the type (IBAN immutable on the aggregate).
