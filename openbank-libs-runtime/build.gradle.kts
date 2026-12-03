@@ -71,6 +71,12 @@ dependencies {
         "io.quarkus:quarkus-hibernate-reactive-panache-kotlin:${libs.versions.quarkus.asProvider().get()}",
     )
     compileOnly("io.quarkus:quarkus-scheduler:${libs.versions.quarkus.asProvider().get()}")
+    // ShutdownQuiescer (lifecycle/): pauses incoming channels at ShutdownEvent. compileOnly and only
+    // linked after a class-presence probe, so services without messaging never load these types.
+    // Version = what quarkus-bom 3.40.1.2 manages (already in verification-metadata.xml).
+    // Non-transitive: only ChannelRegistry/PausableChannel are needed at compile time. Kafka's
+    // KafkaClientService is reached reflectively so kafka-clients never enters this graph.
+    compileOnly("io.smallrye.reactive:smallrye-reactive-messaging-api:4.37.0") { isTransitive = false }
     compileOnly("org.eclipse.microprofile.fault-tolerance:microprofile-fault-tolerance-api:4.1.1")
     // 1.14.5 -> 1.17.0: GHSA-g3pr-3p32-fp23 / CVE-2026-40984 (HIGH, DoS in Micrometer's HTTP
     // server instrumentations). The 1.14.x line has NO fix (advisory's first_patched_version
@@ -89,6 +95,11 @@ dependencies {
     // Startup warm-up (HibernateReactiveWarmup): VertxContextSupport supplies the Vert.x context
     // Hibernate Reactive needs off the event loop. Every service already ships quarkus-vertx.
     compileOnly("io.quarkus:quarkus-vertx:${libs.versions.quarkus.asProvider().get()}")
+    // MalformedAcceptHeaderSanitizer (#17597) registers a Vert.x HTTP request filter via the
+    // io.quarkus.vertx.http.runtime.filters.Filters API — before routing/auth/negotiation, so it
+    // covers the error-response paths a JAX-RS @PreMatching filter cannot. quarkus-vertx-http is
+    // the base HTTP layer every consuming service already ships (transitively via quarkus-rest).
+    compileOnly("io.quarkus:quarkus-vertx-http:${libs.versions.quarkus.asProvider().get()}")
     // StartupWarmup (#11890): the readiness check implements MicroProfile Health, which every
     // consuming service already ships via quarkus-smallrye-health. (The reactive Pool ping is
     // reflective on purpose: the sql-client's transitive POMs are not in verification-metadata,
@@ -161,6 +172,8 @@ dependencies {
     testImplementation("com.fasterxml.jackson.module:jackson-module-kotlin:2.22.1")
     testImplementation("io.quarkus:quarkus-jackson:${libs.versions.quarkus.asProvider().get()}")
     testImplementation("io.opentelemetry:opentelemetry-api:1.62.0")
+    // ShutdownQuiescerTest constructs the real scheduler event types the observer matches by name.
+    testImplementation("io.quarkus:quarkus-scheduler-api:${libs.versions.quarkus.asProvider().get()}")
     testImplementation("io.smallrye.reactive:mutiny-kotlin:3.1.1")
     // HashLinkedOutboxAuditEventPublisherTest asserts the @IfBuildProperty opt-in gate by reflection
     // (ADR-0323), so the annotation class must be on the test classpath; compileOnly above.
@@ -223,6 +236,9 @@ tasks.test {
         .withPathSensitivity(PathSensitivity.RELATIVE)
     inputs.file(rootProject.file("openbank-infra/gitops/components/billing/prometheus-rules-billing.yaml"))
         .withPropertyName("billingAlertRulesUnderTest")
+        .withPathSensitivity(PathSensitivity.RELATIVE)
+    inputs.file(rootProject.file("openbank-infra/gitops/components/referral/prometheus-rules-referral.yaml"))
+        .withPropertyName("referralAlertRulesUnderTest")
         .withPathSensitivity(PathSensitivity.RELATIVE)
 
     // `every dead-letter gauge binding is covered here` derives its scope by walking the service

@@ -74,7 +74,17 @@ def scan_application_yaml(path: pathlib.Path, service: str) -> tuple[dict[str, s
 
     section: str | None = None
     section_indent = -1
+    # Inside a `delayed-retry-topic:` block the `topics:` list names the connector's OWN retry
+    # topics (it produces and consumes them itself), not a subscription another service feeds.
+    retry_indent = -1
     for line in lines:
+        stripped_any = line.strip()
+        indent_any = len(line) - len(line.lstrip(" "))
+        if retry_indent >= 0 and stripped_any and not stripped_any.startswith("#") and indent_any <= retry_indent:
+            retry_indent = -1
+        if stripped_any == "delayed-retry-topic:":
+            retry_indent = indent_any
+            continue
         header = SECTION_HEADER.match(line)
         if header:
             section, section_indent = header.group(2), len(header.group(1))
@@ -95,7 +105,7 @@ def scan_application_yaml(path: pathlib.Path, service: str) -> tuple[dict[str, s
         # `topics:` (plural, comma list) is only ever a multi-topic @Incoming subscriber
         # (audit-service, analytics-sink) — never valid under `outgoing:`.
         m = TOPICS_LINE.match(line)
-        if m:
+        if m and retry_indent < 0:
             for raw in m.group(1).split(","):
                 topic = resolve_topic_value(raw)
                 if topic:
@@ -254,10 +264,16 @@ def self_test() -> int:
             "        topic: b.consumed\n"
             "      multi:\n"
             "        topics: c.one, c.two\n"
+            "        delayed-retry-topic:\n"
+            "          topics: r.retry_1000, r.retry_2000\n"
+            "          max-retries: 3\n"
+            "      after:\n"
+            "        topics: d.after\n"
         )
         prod, cons = scan_application_yaml(f, "openbank-x")
         case("the produced topic is a producer", sorted(prod), ["a.produced"])
-        case("consumed topics include both forms", sorted(cons), ["b.consumed", "c.one", "c.two"])
+        case("consumed topics include both forms, not the connector's retry topics",
+             sorted(cons), ["b.consumed", "c.one", "c.two", "d.after"])
 
         # SECTION BOUNDARY: a `topic:` that dedents back out of the incoming/outgoing block
         # belongs to neither. Read as a consumer it would silently close a real gap — the

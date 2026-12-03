@@ -113,4 +113,26 @@ takže poprvé čte topik od začátku retence (#13177).
 
 Kanál `agent-audit-events-in` odebírá téma `openbank.agent.audit.events` s AI-atribučními událostmi z agent-service a připisuje je do auditního úložiště. Nasazený Deployment nastavuje `AUDIT_AGENT_AUDIT_KAFKA_ENABLED=true`; výchozí hodnota v `application.yaml` zůstává `false`, takže lokální běh a testy bez brokeru zůstávají fail-closed. Consumer group je `audit-service-agent-provenance` a offset reset `earliest`, obojí z override ConfigMapy.
 
-`AgentAuditConsumer` potvrdí záznam až po commitu do auditního úložiště. Při chybě dělá NACK místo rethrow, protože handler používá ruční potvrzování a vyhozená výjimka by zrušila Kafka zdroj místo zaparkování záznamu. Kanál používá `failure-strategy: dead-letter-queue` s tématem `openbank.dlq.audit.agent-audit-events-in`. Opakované doručení již uloženého id události se deduplikuje.
+`AgentAuditConsumer` potvrdí záznam až po commitu do auditního úložiště. Při chybě dělá NACK místo rethrow, protože handler používá ruční potvrzování a vyhozená výjimka by zrušila Kafka zdroj místo zaparkování záznamu. Kanál používá `failure-strategy: delayed-retry-topic` (viz níže); poison a záznamy, které vyčerpají opakování, končí v tématu `openbank.dlq.audit.agent-audit-events-in`. Opakované doručení již uloženého id události se deduplikuje.
+
+Oba auditní kanály používají failure strategii SmallRye `delayed-retry-topic`. Selhání zápisu způsobené nedostupnou infrastrukturou (zavřený reaktivní pool spojení při vypínání (`HR000092`), odmítnuté spojení nebo SQLSTATE vypínání či spojení Postgresu) se NACKuje bez přepsání tématu. Strategie záznam znovu publikuje do dalšího retry tématu (`openbank.retry.audit.<kanál>_retry_10000`, `_60000`, `_600000`; poslední se opakuje), původní záznam potvrdí, takže zdrojová partition pokračuje, a po prodlevě ho znovu zpracuje. Restart podu není potřeba. Po 25 pokusech nebo 4 hodinách od prvního zpracování záznamu (`delayed-retry-topic.timeout`) jde záznam do DLQ kanálu. Každé jiné selhání je poison: NACKuje se s tématem DLQ jako přepsáním a jde rovnou do DLQ bez opakování. Klasifikace je pouze podle typu výjimky a SQLSTATE (`TransientInfrastructureFailure` v libs-runtime), nikdy podle textu zprávy. Retry témata jsou deklarována v `components/kafka/kafka-retry-topics.yaml` a KafkaUser `audit-service` má Read, Write a Describe na prefix `openbank.retry.audit.`. Limit 4 hodiny pokrývá realistický výpadek databáze (failover, obnova); delší výpadek pošle záznamy do DLQ a níže uvedený runbook je přehraje.
+
+#### Přehrání záznamů z DLQ
+
+Záznamy se do DLQ dostanou buď jako poison, nebo když výpadek úložiště přesáhne limit opakování. Po odstranění příčiny je přehrajte zpět do zdrojového tématu. Přehrání je idempotentní: `agent-audit-events-in` ukládá podle producentova `eventId` a `audit-events-in` podle hlavičky `ce-id` (nebo původní adresy záznamu, pokud producent `ce-id` neposlal). Hlavičky proto musí cestovat se záznamem. Legacy záznam bez `ce-id` dostane při přehrání NOVOU identitu, takže před přehráním ověřte, že řádek ještě neexistuje.
+
+```bash
+# 1. Nejprve prohlédnout bez commitu offsetů (jeden záznam na řádek: hlavičky, klíč, hodnota).
+kafka-console-consumer.sh --bootstrap-server "$BROKER" --consumer.config client.properties \
+  --topic openbank.dlq.audit.agent-audit-events-in --from-beginning --timeout-ms 10000 \
+  --property print.headers=true --property print.key=true --property key.separator=$'\t' \
+  --property headers.separator=, > dlq-agent.tsv
+
+# 2. Přehrát do zdrojového tématu se zachováním klíče a hlaviček.
+kafka-console-producer.sh --bootstrap-server "$BROKER" --producer.config client.properties \
+  --topic openbank.agent.audit.events \
+  --property parse.headers=true --property parse.key=true --property key.separator=$'\t' \
+  --property headers.delimiter=$'\t' --property headers.separator=, < dlq-agent.tsv
+```
+
+To je bezpečné pro `openbank.agent.audit.events`, protože audit-service je jeho jediný konzument (agent-service a flaky-test-hunter do něj jen produkují). `openbank.dlq.audit.audit-events-in` takto NEpřehrávejte: legacy kanál odebírá sdílená doménová témata (ledger, platby, …) a znovupublikování do nich spustí znovu všechny ostatní konzumenty. Legacy záznamy z DLQ vyžadují cílené přehrání jen do audit-service, které zatím neexistuje (#17809). Záznamy, které po přehrání skončí v DLQ znovu, jsou skutečný poison.
