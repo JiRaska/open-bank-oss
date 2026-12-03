@@ -7,7 +7,7 @@ supersedes: []
 superseded-by: []
 delivery-repos: []
 tags: [payments, sca, fraud, customer-edge]
-summary: "delegation-service keeps one payment-contact directory for persons and entities: VoP+SCA to add, trust only on a VoP match (persons after cooling-off), no in-place edits; MCP KNOWN_PAYEES and fraud read it; MCP gets no SCA exemption."
+summary: "delegation-service keeps one payment-contact directory for persons and entities: VoP+SCA to add, trust only on VoP match, structural no-data or grandfathering, no in-place edits; MCP KNOWN_PAYEES and fraud read it, no MCP SCA exemption."
 ---
 
 # ADR-0402 — Trusted payment contacts: one SCA-bound payee directory for retail and business, serving ordinary payments and MCP mandates
@@ -67,15 +67,19 @@ owned per party, for persons and entities alike.
    `NO_MATCH` VoP outcome blocks promotion. A promoted contact is `COOLING_OFF` for a configurable
    period (default 24 h) and behaves as `SAVED` until it ends. The customer is notified on add and
    on promotion, with a one-tap revoke.
-4. **Editing.** The IBAN is never edited in place; a changed IBAN is a new contact. A changed name
-   needs a fresh VoP and SCA. Alias changes need neither.
+4. **Editing.** The IBAN is never edited in place; a changed IBAN is a new contact. A changed
+   name needs a fresh VoP and SCA, except adopting the VoP-returned name under step 8, which rides
+   that step's SCA or signed request. Alias changes need neither.
 5. **Removing** needs no SCA (narrowing is safe) and takes effect at once. Contacts unused for
    13 months expire. **Suspension** applies to both owner kinds: a fraud verdict, a later
    `NO_MATCH` (step 8) or an operator (as an approval proposal, ADR-0230) suspends a contact,
    which then counts as neither trusted nor known. The owner can remove a suspended contact,
-   freeing the slot. Reinstating it to `ACTIVE` needs a fresh VoP that the trust rule accepts plus
-   the owner's SCA (person) or an approved `PAYEE_ADD` (entity); an operator suspension is lifted
-   only by an operator approval, never by the owner.
+   freeing the slot (a person directly, an entity by an approved `PAYEE_REMOVE`). Reinstatement
+   reactivates the existing row, never creates a new one: it needs a fresh VoP that the trust rule
+   accepts plus the owner's SCA (person) or an approved reinstatement request (entity), and it is
+   available only for a suspension the owner side may lift (fraud verdict, later `NO_MATCH`). An
+   operator suspension is lifted only by an operator approval; no owner request, SCA or N-of-M
+   approval can lift it.
 6. **MCP.** The MCP channel stays as ADR-0383 D3/D4 fix it (`query.*.readonly` and
    `propose.payment` only); an assistant cannot add, promote or remove a contact. Letting an
    assistant propose a contact for in-app SCA approval is deferred: it needs its own amendment of
@@ -92,7 +96,10 @@ owned per party, for persons and entities alike.
    returned, inside the same SCA or signed request (no separate name-change step). `NO_DATA` is
    judged by its reason code: a structural one (the payee's PSP or scheme is not reachable by VoP,
    e.g. `NO_SCHEME_CONNECTIVITY`) is eligible and the outcome stays visible on the contact; a
-   transient one (rate limit, timeout, service error) is not, and the customer retries later, so
+   transient one (rate limit, timeout, service error) is not, and the customer retries later,
+   so the reason code must reach the contact path intact: delegation-service treats a VoP `429`
+   or call failure as transient itself and never maps it to a stored `NO_DATA` (ADR-0171 §5
+   renders such a call as `no_data` for a payment, which is right there and wrong for trust), so
    tripping a limit can never be used to skip the check. Contacts migrated from ADR-0312 carry no
    outcome; they keep `TRUSTED` as grandfathered and get their first check on the next payment.
    A later `NO_MATCH` on a payment to a `TRUSTED` contact suspends it (step 5) and notifies the
@@ -136,8 +143,8 @@ owned per party, for persons and entities alike.
   Existing rows become `ENTITY`, `TRUSTED`, `ACTIVE` with no cooling-off and a null VoP outcome,
   so entity `KNOWN_PAYEES` behaves exactly as before. The new migration also adds owner party and
   owner kind (backfilled from `entity_party_id`), widens the V25 `status` CHECK to the five
-  statuses, and relaxes `added_by_approval_id` to nullable under a CHECK that exactly one of an
-  approval id or an SCA challenge id is present.
+  statuses, and adds a nullable `sca_challenge_id`, and relaxes `added_by_approval_id` to nullable under a
+  CHECK that exactly one of the two is present.
 
 **Neutral**
 - Gate: none yet. In-place IBAN edits are prevented by the type (IBAN immutable on the aggregate).
