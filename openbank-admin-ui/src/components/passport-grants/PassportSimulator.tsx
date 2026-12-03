@@ -16,7 +16,9 @@ import type { PassportAccountAdmissionRequest, PassportCommitmentRequest } from 
 // The simulation request types `operation` as a oneOf, which the generator renders as `unknown`; the
 // account and commitment requests carry the same two enums as plain unions, so derive it from them.
 type Operation = PassportAccountAdmissionRequest['operation'] | PassportCommitmentRequest['operation']
-const OPERATIONS: readonly Operation[] = ['OPEN', 'ACTIVATE', 'SIGN', 'DISBURSE']
+// `satisfies` makes the set exhaustive: a spec value added to either enum fails type-check here.
+const OPERATION_SET = { OPEN: true, ACTIVATE: true, SIGN: true, DISBURSE: true } satisfies Record<Operation, true>
+export const OPERATIONS = Object.keys(OPERATION_SET) as Operation[]
 
 const OUTCOME_TONE = { PASSED: 'success', FAILED: 'danger', NOT_EVALUATED: 'neutral' } as const
 

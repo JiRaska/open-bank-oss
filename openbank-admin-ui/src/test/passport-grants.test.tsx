@@ -8,7 +8,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import YAML from 'yaml'
 import { LanguageProvider } from '@/lib/i18n/LanguageContext'
 import { PassportGrantDetail, PassportGrantList } from '@/components/passport-grants/PassportGrantList'
-import { PassportSimulator } from '@/components/passport-grants/PassportSimulator'
+import { OPERATIONS, PassportSimulator } from '@/components/passport-grants/PassportSimulator'
 import { PassportReadinessMatrix } from '@/components/passport-grants/PassportReadinessMatrix'
 import { PassportGrantHelp, passportHelpHref } from '@/components/passport-grants/PassportGrantHelp'
 import {
@@ -100,6 +100,61 @@ describe('grant list', () => {
     await waitFor(() => expect(document.body.textContent).not.toMatch(/HTTP 404/))
     expect(screen.queryByRole('button', { name: 'Propose grant' })).toBeNull()
   })
+
+  it('ignores a stale response that lands after a filter change', async () => {
+    const OLD_ID = '018f4a3c-1b2d-7e00-9a11-0000000000c1'
+    const NEW_ID = '018f4a3c-1b2d-7e00-9a11-0000000000c2'
+    const deferred = () => {
+      let resolve!: (response: Response) => void
+      const promise = new Promise<Response>(r => { resolve = r })
+      return { promise, resolve }
+    }
+    const oldRequest = deferred()
+    const newRequest = deferred()
+    const fetcher = vi.fn()
+      .mockReturnValueOnce(oldRequest.promise)
+      .mockReturnValueOnce(newRequest.promise)
+      .mockResolvedValue(json({ items: [], nextCursor: null }))
+    vi.stubGlobal('fetch', fetcher)
+    mount(<PassportGrantList canPropose={false} canRevoke={false} />)
+    await waitFor(() => expect(fetcher).toHaveBeenCalledTimes(1))
+    fireEvent.change(screen.getByLabelText('Host country'), { target: { value: 'AT' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Filter' }))
+    await waitFor(() => expect(fetcher).toHaveBeenCalledTimes(2))
+    expect(String(fetcher.mock.calls[1][0])).toContain('hostCountry=AT')
+
+    newRequest.resolve(json({ items: [grant({ grantId: NEW_ID, hostCountry: 'AT' })], nextCursor: 'cursor-new' }))
+    await screen.findByText('AT')
+    oldRequest.resolve(json({ items: [grant({ grantId: OLD_ID, hostCountry: 'SK' })], nextCursor: 'cursor-old' }))
+    await new Promise(r => setTimeout(r, 20))
+    expect(screen.queryByText('SK')).toBeNull()
+    expect(screen.getAllByRole('button', { name: 'Detail' })).toHaveLength(1)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Load more grants' }))
+    await waitFor(() => expect(fetcher).toHaveBeenCalledTimes(3))
+    expect(String(fetcher.mock.calls[2][0])).toContain('after=cursor-new')
+    expect(String(fetcher.mock.calls[2][0])).toContain('hostCountry=AT')
+  })
+
+  it('hides propose from a reader without the author permission', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(json({ items: [grant()], nextCursor: null })))
+    mount(<PassportGrantList canPropose={false} canRevoke={false} />)
+    expect(await screen.findByRole('button', { name: 'Detail' })).toBeVisible()
+    expect(screen.queryByRole('button', { name: 'Propose grant' })).toBeNull()
+  })
+
+  it('passes canRevoke through to the detail drawer', async () => {
+    for (const canRevoke of [true, false]) {
+      vi.stubGlobal('fetch', vi.fn().mockImplementation((url: unknown) => Promise.resolve(
+        String(url).includes('/api/v2/passport-grants?') ? json({ items: [grant()], nextCursor: null }) : json(grant()),
+      )))
+      mount(<PassportGrantList canPropose={false} canRevoke={canRevoke} />)
+      fireEvent.click(await screen.findByRole('button', { name: 'Detail' }))
+      await screen.findByText('EV-1')
+      expect(screen.queryByRole('button', { name: 'Revoke grant' }) !== null).toBe(canRevoke)
+      cleanup()
+    }
+  })
 })
 
 describe('grant detail', () => {
@@ -127,6 +182,40 @@ describe('grant detail', () => {
     expect(screen.queryByRole('button', { name: 'Revoke grant' })).toBeNull()
   })
 
+  it('never renders evidence values the backend marked as not included', async () => {
+    const leaked = {
+      evidenceRef: 'LEAK-EVIDENCE-REF', proposedBy: 'LEAK-PROPOSED-BY', approvedBy: 'LEAK-APPROVED-BY',
+      approvalReason: 'LEAK-APPROVAL-REASON', revokedBy: 'LEAK-REVOKED-BY', revokeReason: 'LEAK-REVOKE-REASON',
+    }
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(json(grant({ decisionEvidenceIncluded: false, ...leaked }))))
+    mount(<PassportGrantDetail grantId={grant().grantId} canRevoke onClose={() => {}} onChanged={() => {}} />)
+    await screen.findByTestId('evidence-redacted')
+    for (const value of Object.values(leaked)) expect(document.body.textContent).not.toContain(value)
+  })
+
+  it('hides revoke without the permission even on a revocable grant', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(json(grant())))
+    mount(<PassportGrantDetail grantId={grant().grantId} canRevoke={false} onClose={() => {}} onChanged={() => {}} />)
+    await screen.findByText('EV-1')
+    expect(screen.queryByRole('button', { name: 'Revoke grant' })).toBeNull()
+    expect(screen.queryByLabelText('Revocation reason')).toBeNull()
+  })
+
+  it.each([
+    [403, 'Revoking needs the catalogue publisher role.'],
+    [409, 'This grant can no longer be revoked.'],
+  ])('explains a %i revoke refusal', async (status, message) => {
+    vi.stubGlobal('fetch', vi.fn()
+      .mockResolvedValueOnce(json(grant()))
+      .mockResolvedValueOnce(json({ error: 'refused' }, status)))
+    const changed = vi.fn()
+    mount(<PassportGrantDetail grantId={grant().grantId} canRevoke onClose={() => {}} onChanged={changed} />)
+    fireEvent.change(await screen.findByLabelText('Revocation reason'), { target: { value: 'Market exit' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Revoke grant' }))
+    expect((await screen.findByRole('status')).textContent).toBe(message)
+    expect(changed).not.toHaveBeenCalled()
+  })
+
   it('revokes with a reason through the existing endpoint', async () => {
     const fetcher = vi.fn()
       .mockResolvedValueOnce(json(grant()))
@@ -145,6 +234,16 @@ describe('grant detail', () => {
 })
 
 describe('admission simulator', () => {
+  it('offers exactly the spec operation enums', () => {
+    const spec = YAML.parse(readFileSync(resolve(__dirname, '../../../openbank-product-catalog/src/main/resources/openapi.yaml'), 'utf8'))
+    const published = [
+      ...spec.components.schemas.PassportAccountAdmissionRequest.properties.operation.enum,
+      ...spec.components.schemas.PassportCommitmentRequest.properties.operation.enum,
+    ] as string[]
+    expect([...OPERATIONS].sort()).toEqual(['ACTIVATE', 'DISBURSE', 'OPEN', 'SIGN'])
+    expect([...OPERATIONS].sort()).toEqual([...published].sort())
+  })
+
   const fill = () => {
     fireEvent.change(screen.getByLabelText('Bank (UUID)'), { target: { value: grant().bankId } })
     fireEvent.change(screen.getByLabelText('Establishment (UUID)'), { target: { value: grant().establishmentId } })

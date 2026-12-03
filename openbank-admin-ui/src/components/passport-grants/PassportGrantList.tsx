@@ -2,7 +2,7 @@
 // Copyright (c) OpenBank contributors. Licensed under the Apache License, Version 2.0.
 'use client'
 
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { DataUnavailable, type UnavailableKind } from '@/components/feedback/DataUnavailable'
 import { Drawer, LoadMoreControl, ShortId, StatusBadge } from '@/components/ui'
 import { useLanguage } from '@/lib/i18n/LanguageContext'
@@ -34,19 +34,29 @@ export function PassportGrantList({ canPropose, canRevoke }: Props) {
   const [proposing, setProposing] = useState(false)
   const problems = filterProblems(draft)
 
+  // Only the most recent request may write state: after a filter change an older response can still
+  // land last, and appending it (or taking its cursor) would mix rows from the previous filter.
+  // Same idea as PassportReadinessMatrix's `live` flag, as a counter because `load` is re-entrant.
+  const latestRequest = useRef(0)
+
   const load = useCallback(async (after: string | null) => {
+    const request = ++latestRequest.current
+    const current = () => request === latestRequest.current
     setLoading(true)
     try {
       const page = await listPassportGrants(filters, after)
+      if (!current()) return
       setUnavailable(null)
       setItems(previous => after ? [...previous, ...page.items] : page.items)
       setCursor(page.nextCursor ?? null)
     } catch (error) {
-      setUnavailable({ kind: failureKind(error) })
+      if (current()) setUnavailable({ kind: failureKind(error) })
     } finally {
-      setLoading(false)
+      if (current()) setLoading(false)
     }
   }, [filters])
+
+  useEffect(() => () => { latestRequest.current += 1 }, [])
 
   useEffect(() => { void load(null) }, [load])
 
@@ -188,6 +198,9 @@ export function PassportGrantDetail({ grantId, canRevoke, onClose, onChanged }: 
     }
   }
 
+  // Whether decision evidence is shown is the backend's decision (`decisionEvidenceIncluded`), not a
+  // client-side permission check: the server withholds it unless the caller is entitled, and the UI
+  // must not reveal a value the server marked as not included even if one arrives.
   const evidence = (value: string | null | undefined) => grant?.decisionEvidenceIncluded
     ? (value ?? t('—', '—'))
     : <em>{t('skryto', 'redacted')}</em>
