@@ -37,12 +37,18 @@ data class VerifiedDebitReservation(
 )
 
 /**
- * In-process issuer of restriction permits: one net debit pocket per authorized posting. It has no
- * REST surface; its production caller (legal payout) is a follow-up. Refuses while any restriction
- * on the account is PENDING (terms unknown) or the reviewed revision is no longer current.
+ * Issuer of restriction permits: one net debit pocket per authorized posting. Its production caller
+ * is Balance, which owns the protected and remittable amounts (POST
+ * /api/v1/ledger/restrictions/permits, RestrictionPermitResource). Refuses while any restriction on
+ * the account is PENDING (terms unknown) or the reviewed revision is no longer current.
  */
 @ApplicationScoped
 class RestrictionPermitIssuer {
+    /** The account's current restriction revision; null when the account is not enrolled. */
+    suspend fun accountRevision(accountId: UUID): Long? = Panache.withSession {
+        Panache.getSession().flatMap { RestrictionRows.accountRevision(it, accountId) }
+    }.awaitSuspending()
+
     suspend fun issue(command: PostJournalCommand, reservation: VerifiedDebitReservation): Boolean {
         if (command.transactionId != reservation.transactionId) return false
         val net =

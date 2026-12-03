@@ -21,7 +21,8 @@ info:
   # contra) that migration V35 maps for the posting-rule matrix classes.
   # 1.29.0 -> 1.30.0: additive raw journal snapshot reads and optional unverified caller-origin evidence.
   # 1.30.0 -> 1.31.0: additive immutable close evidence, monthly readiness and explicit participant mode.
-  version: 1.38.0
+  # 1.38.0 -> 1.39.0: additive Balance-funded restriction permits (GET restriction account, POST permit).
+  version: 1.39.0
   description: Double-entry journal ledger — query journal entries and transaction postings.
   license:
     name: Apache-2.0
@@ -1251,6 +1252,74 @@ paths:
         '409':
           $ref: '#/components/responses/Conflict'
 
+  /api/v1/ledger/restrictions/accounts/{accountId}:
+    get:
+      tags: [Restriction]
+      summary: Current restriction revision of an enrolled account
+      description: >
+        The revision a Balance-funded permit must be bound to. 404 when the account is not enrolled
+        in the restriction fence (its debits are then not fenced at all). Reveals no restriction
+        terms or reasons.
+      operationId: getRestrictionAccount
+      parameters:
+        - name: accountId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: The account is enrolled
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RestrictionAccountResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /api/v1/ledger/restrictions/permits:
+    post:
+      tags: [Restriction]
+      summary: Issue one single-use posting permit funded by a Balance reservation
+      description: >
+        Balance owns the amounts (protected funds, creditor share) and requests a permit for one
+        exact posting; the ledger checks only that the account revision is current, no restriction
+        is PENDING, and the posting's net debit on the pocket equals the amount. Idempotent for the
+        identical request. 409 when refused (stale revision, pending restriction, mismatched
+        posting, already consumed, expired). Not granted to any principal until Balance has its own
+        machine identity.
+      operationId: issueRestrictionPermit
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RestrictionPermitRequest'
+      responses:
+        '200':
+          description: Permit issued (or the identical permit already exists)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RestrictionPermitResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          description: Permit refused
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RestrictionPermitResponse'
+
   /api/v1/ledger/accounting-days/{businessDate}/participants/{participant}/waiver:
     put:
       tags: [AccountingDay]
@@ -1821,6 +1890,37 @@ components:
         currency:
           type: string
           pattern: '^[A-Z]{3}$'
+    RestrictionAccountResponse:
+      type: object
+      required: [accountId, revision]
+      properties:
+        accountId:
+          type: string
+          format: uuid
+        revision:
+          type: integer
+          format: int64
+    RestrictionPermitRequest:
+      type: object
+      required: [accountId, currency, amount, transactionId, accountRevision, verificationRef, actorPartyId,
+        reservationRef, expiresAt, posting]
+      properties:
+        accountId: { type: string, format: uuid }
+        currency: { type: string, pattern: '^[A-Z]{3}$' }
+        amount: { type: number }
+        transactionId: { type: string, format: uuid }
+        accountRevision: { type: integer, format: int64, minimum: 1 }
+        verificationRef: { type: string, format: uuid }
+        actorPartyId: { type: string, format: uuid }
+        reservationRef: { type: string, format: uuid }
+        expiresAt: { type: string, format: date-time }
+        posting:
+          $ref: '#/components/schemas/PostJournalRequest'
+    RestrictionPermitResponse:
+      type: object
+      required: [issued]
+      properties:
+        issued: { type: boolean }
     RestrictionProjectionResponse:
       type: object
       required: [restrictionId, outcome, accountRevision]
