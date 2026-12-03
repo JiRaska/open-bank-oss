@@ -1187,8 +1187,9 @@ class PaymentProposalApiIT {
                     }
                 }
             }
-            Thread.sleep(LOCK_WAIT_MS)
-            assertThat(write.isDone).describedAs("the write must wait for the grant lock").isFalse()
+            // Proven, not timed: the write's session is observed WAITING on a lock on the grant row.
+            assertThat(awaitGrantLockWait(holder)).describedAs("the write must wait for the grant lock").isTrue()
+            assertThat(write.isDone).isFalse()
             holder.commit()
             write.get(LOCK_RELEASE_SECONDS, java.util.concurrent.TimeUnit.SECONDS)
         }
@@ -1259,6 +1260,55 @@ class PaymentProposalApiIT {
         }
         assertThat(refused).isNotNull().hasMessageContaining("write-once")
         assertThat(rowStatus(id)).isEqualTo("APPROVED")
+    }
+
+    @Test
+    @TestSecurity(user = EDGE, roles = ["ROLE_OPERATOR"])
+    @OidcSecurity(
+        claims = [
+            Claim(key = "sub", value = SUB), Claim(key = "azp", value = "openbank-edge"),
+            Claim(key = "preferred_username", value = EDGE),
+        ],
+    )
+    fun `ADR-0400 a validity shortening that loses its compare-and-set answers 409 MANDATE_CHANGED`() {
+        val grant = seedGrant()
+        val end = java.time.OffsetDateTime.now().plusHours(2).withNano(0)
+        jdbc().use { holder ->
+            holder.autoCommit = false
+            // Another writer moves the grant's end and holds the row: the PUT reads the old end, then
+            // its compare-and-set waits behind this lock and re-checks against the committed value.
+            holder.prepareStatement("update delegation_grants set valid_to = now() + interval '3 hours' where id = ?")
+                .use {
+                    it.setObject(1, grant)
+                    it.executeUpdate()
+                }
+            val put = java.util.concurrent.CompletableFuture.supplyAsync {
+                given().contentType(ContentType.JSON).header(HDR, party)
+                    .body(mapOf("validTo" to end.toString()))
+                    .put("/api/v1/delegations/mcp/grants/$grant/validity")
+                    .then().extract()
+            }
+            assertThat(awaitGrantLockWait(holder)).describedAs("the PUT must reach its compare-and-set").isTrue()
+            holder.commit()
+            val answer = put.get(LOCK_RELEASE_SECONDS, java.util.concurrent.TimeUnit.SECONDS)
+            assertThat(answer.statusCode()).describedAs(answer.asString()).isEqualTo(409)
+            assertThat(answer.asString()).contains("MANDATE_CHANGED")
+        }
+        assertThat(outboxCount(grant, "McpGrantValidityShortened")).isZero()
+    }
+
+    /** Bounded poll: is some OTHER session blocked on a lock while touching delegation_grants? */
+    private fun awaitGrantLockWait(observer: Connection): Boolean {
+        val deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(LOCK_RELEASE_SECONDS)
+        while (System.nanoTime() < deadline) {
+            val waiting = observer.prepareStatement(
+                "select count(*) from pg_stat_activity where wait_event_type = 'Lock' " +
+                    "and pid <> pg_backend_pid() and query ilike '%delegation_grants%'",
+            ).use { s -> s.executeQuery().use { r -> r.next() && r.getInt(1) > 0 } }
+            if (waiting) return true
+            Thread.sleep(LOCK_POLL_MS)
+        }
+        return false
     }
 
     private fun grantLockAvailable(grant: UUID): Boolean = jdbc().use { c ->
@@ -1457,7 +1507,7 @@ class PaymentProposalApiIT {
         const val EDGE = "service-account-openbank-edge"
         const val SUB = "5f0c2a8e-7d1b-4c3e-9a6f-2b8d4e1c7a90"
         const val HDR = "X-Customer-Party-Id"
-        const val LOCK_WAIT_MS = 500L
+        const val LOCK_POLL_MS = 50L
         const val LOCK_RELEASE_SECONDS = 10L
         const val CLIENT = "mcp-hosted-reference"
         const val JKT = "NzbLsXh8uDCcd-6MNwXF4W_7noWXFZAfHkxZsRGC9Xs"
