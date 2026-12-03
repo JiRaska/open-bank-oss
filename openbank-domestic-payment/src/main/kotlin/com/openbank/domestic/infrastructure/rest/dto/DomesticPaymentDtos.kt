@@ -109,6 +109,12 @@ data class CreateDelegatedDomesticPaymentRequest(
     val priority: String? = null,
     val statementLabel: String? = null,
     val endToEndId: String? = null,
+    /**
+     * ADR-0400 D7: an MCP-approved payment a delegate makes reaches the rail through THIS route
+     * (the edge's reservation-bound create), so the origin must be carried here as well, never
+     * dropped. The whole endpoint is already restricted to the verified customer-edge workload.
+     */
+    val initiationOrigin: InitiationOriginRequest? = null,
 ) {
     fun toCommand(idempotencyKey: String, synthetic: Boolean): CreateDomesticPaymentCommand =
         CreateDomesticPaymentCommand(
@@ -137,6 +143,7 @@ data class CreateDelegatedDomesticPaymentRequest(
             statementLabel = statementLabel,
             endToEndId = endToEndId,
             synthetic = synthetic,
+            initiationOrigin = initiationOrigin?.toDomain(),
         )
 }
 

@@ -739,18 +739,7 @@ components:
           pattern: '^[0-9a-f]{64}$'
           description: Optional correlation binding accepted only from the verified customer-edge workload.
         initiationOrigin:
-          type: object
-          description: >-
-            ADR-0400 D7 agent-origin reference, accepted only from the verified customer-edge workload
-            (403 from anyone else). Identifiers only; immutable once stored; part of the idempotency
-            fingerprint.
-          required: [channel, proposalId, mcpClientId]
-          properties:
-            channel: {type: string, enum: [MCP_PROPOSAL]}
-            proposalId: {type: string, format: uuid}
-            mcpClientId: {type: string, maxLength: 255, pattern: '^[A-Za-z0-9._:-]{1,255}$'}
-            mandateId: {type: string, format: uuid}
-            mandateRevision: {type: integer, format: int64, minimum: 0}
+          $ref: '#/components/schemas/InitiationOrigin'
         debtorAccountId:
           type: string
           format: uuid
@@ -857,6 +846,26 @@ components:
           type: string
         endToEndId:
           type: string
+        initiationOrigin:
+          description: >-
+            ADR-0400 D7: an MCP-approved payment made by a delegate arrives on this route, so the
+            origin is carried here too and never dropped.
+          allOf:
+            - $ref: '#/components/schemas/InitiationOrigin'
+
+    InitiationOrigin:
+      type: object
+      description: >-
+        ADR-0400 D7 agent-origin reference, accepted only from the verified customer-edge workload
+        (403 from anyone else). Identifiers only; immutable once stored; part of the idempotency
+        fingerprint.
+      required: [channel, proposalId, mcpClientId]
+      properties:
+        channel: {type: string, enum: [MCP_PROPOSAL]}
+        proposalId: {type: string, format: uuid}
+        mcpClientId: {type: string, maxLength: 255, pattern: '^[A-Za-z0-9._:-]{1,255}$'}
+        mandateId: {type: string, format: uuid}
+        mandateRevision: {type: integer, format: int64, minimum: 0}
 
     DelegatedPaymentRefusal:
       type: object
