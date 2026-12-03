@@ -1231,6 +1231,36 @@ class PaymentProposalApiIT {
         assertThat(retry.getLong("mandateRevision")).isEqualTo(first.getLong("mandateRevision"))
     }
 
+    @Test
+    @TestSecurity(user = EDGE, roles = ["ROLE_OPERATOR"])
+    @OidcSecurity(
+        claims = [
+            Claim(key = "sub", value = SUB), Claim(key = "azp", value = "openbank-edge"),
+            Claim(key = "preferred_username", value = EDGE),
+        ],
+    )
+    fun `ADR-0400 the checked mandate is write-once - a later update cannot rewrite the evidence`() {
+        val grant = seedGrant()
+        val id = seedProposal(grant = grant)
+        seedMandate(grant, perPayment = "5000.00")
+        decide(id, "approve", hashOf(id), party).statusCode(200).body("mandateRevision", equalTo(0))
+        // An otherwise legal transition (APPROVED -> EXECUTION_FAILED, revision + 1) that also rewrites the
+        // evidence: only the write-once guard can refuse it.
+        val refused = jdbc().use { c ->
+            runCatching {
+                c.prepareStatement(
+                    "update delegation_payment_proposals set status = 'EXECUTION_FAILED', revision = revision + 1, " +
+                        "checked_mandate_revision = 99 where id = ?",
+                ).use {
+                    it.setObject(1, id)
+                    it.executeUpdate()
+                }
+            }.exceptionOrNull()
+        }
+        assertThat(refused).isNotNull().hasMessageContaining("write-once")
+        assertThat(rowStatus(id)).isEqualTo("APPROVED")
+    }
+
     private fun grantLockAvailable(grant: UUID): Boolean = jdbc().use { c ->
         c.autoCommit = false
         try {
