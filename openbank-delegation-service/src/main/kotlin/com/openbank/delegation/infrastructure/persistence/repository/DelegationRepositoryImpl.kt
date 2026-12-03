@@ -8,6 +8,7 @@ import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.delegation.application.port.out.DelegationConcurrentTransitionException
 import com.openbank.delegation.application.port.out.DelegationOutboxRepository
 import com.openbank.delegation.application.port.out.DelegationRepository
+import com.openbank.delegation.application.port.out.GrantValidityRepository
 import com.openbank.delegation.application.port.out.PaymentProposalRepository
 import com.openbank.delegation.domain.model.DelegationGrant
 import com.openbank.delegation.domain.model.DelegationGranteeType
@@ -31,6 +32,7 @@ class DelegationRepositoryImpl(
     private val outboxRepository: DelegationOutboxRepository,
     private val objectMapper: ObjectMapper,
 ) : DelegationRepository,
+    GrantValidityRepository,
     PanacheRepository<DelegationGrantEntity> {
 
     override suspend fun save(grant: DelegationGrant, event: DomainEvent): DelegationGrant = Panache.withTransaction {
@@ -76,9 +78,23 @@ class DelegationRepositoryImpl(
         event: DomainEvent,
     ): Boolean = Panache.withTransaction {
         // The V54 trigger on valid_to clamps the grant's spending mandate in this same transaction.
-        val sameEnd = if (previousValidTo == null) "validTo is null" else "validTo = ?4"
-        val args = listOfNotNull(grant.validTo, grant.updatedAt, grant.id, previousValidTo).toTypedArray()
-        update("validTo = ?1, updatedAt = ?2 where id = ?3 and status = 'ACTIVE' and $sameEnd", *args)
+        val written = if (previousValidTo == null) {
+            update(
+                "validTo = ?1, updatedAt = ?2 where id = ?3 and status = 'ACTIVE' and validTo is null",
+                grant.validTo,
+                grant.updatedAt,
+                grant.id,
+            )
+        } else {
+            update(
+                "validTo = ?1, updatedAt = ?2 where id = ?3 and status = 'ACTIVE' and validTo = ?4",
+                grant.validTo,
+                grant.updatedAt,
+                grant.id,
+                previousValidTo,
+            )
+        }
+        written
             .flatMap { count ->
                 if (count != 1) {
                     Uni.createFrom().item(false)

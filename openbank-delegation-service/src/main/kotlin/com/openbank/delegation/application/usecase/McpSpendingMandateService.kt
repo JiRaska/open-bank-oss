@@ -6,6 +6,8 @@ package com.openbank.delegation.application.usecase
 
 import com.openbank.delegation.application.port.out.BusinessSigningRepository
 import com.openbank.delegation.application.port.out.DelegationRepository
+import com.openbank.delegation.application.port.out.GrantValidityRepository
+import com.openbank.delegation.application.port.out.McpSpendingMandateConflictException
 import com.openbank.delegation.application.port.out.McpSpendingMandateRepository
 import com.openbank.delegation.application.port.out.ScaChallengeClient
 import com.openbank.delegation.domain.event.McpGrantValidityShortened
@@ -62,6 +64,9 @@ class McpSpendingMandateService(
     private val clock: Clock,
 ) {
     @Inject
+    lateinit var validity: GrantValidityRepository
+
+    @Inject
     constructor(
         grants: DelegationRepository,
         mandates: McpSpendingMandateRepository,
@@ -117,7 +122,7 @@ class McpSpendingMandateService(
         val grant = ownedGrant(partyId, grantId)
         val now = OffsetDateTime.now(clock)
         val shortened = grant.shortenValidity(validTo, now)
-        val written = grants.shortenValidity(
+        val written = validity.shortenValidity(
             shortened,
             grant.validTo,
             McpGrantValidityShortened(
