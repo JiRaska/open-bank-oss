@@ -7,7 +7,7 @@ info:
   # endpoint only (PATCH /approvals/{id}, ADR-0155 four-eyes) — no breaking change.
   # ADR-0227 D1: additive projection fields (summary, domain, amount, currency, riskClass,
   # payloadRef — all optional) on ApprovalResponse; no breaking change.
-  version: 1.15.1
+  version: 1.16.0
   description: >-
     Data sharing consent lifecycle — create, activate, reject, revoke, validate. GET /approvals
     lists pending four-eyes work for checkers; PATCH /approvals/{id} decides an approval paused by
@@ -237,12 +237,32 @@ paths:
         content:
           application/json:
             schema:
+              # Mirrors ValidateConsentRequest (ConsentDtos.kt); ValidateConsentSpecDriftTest
+              # fails on drift in either direction (#16877). This used to publish a `scopes`
+              # array the service never read, so the account check was undocumented.
               type: object
+              required: [granteeId, requiredScope]
               properties:
-                scopes:
-                  type: array
-                  items:
-                    type: string
+                granteeId:
+                  type: string
+                  description: The grantee the consent must have been granted to.
+                requiredScope:
+                  type: string
+                  description: The single scope the caller needs; the consent must include it.
+                  enum: [ACCOUNTS_READ, BALANCES_READ, TRANSACTIONS_READ, STATEMENTS_READ,
+                         PAYMENT_ACCOUNTS_READ, STANDING_ORDERS_READ, DIRECT_DEBITS_READ,
+                         PAYMENTS_INITIATE, PAYMENTS_STATUS_READ, DOMESTIC_PAYMENT_INITIATE,
+                         SIPO_PAYMENT_INITIATE, FUNDS_CONFIRMATION,
+                         AGENT_QUERY, AGENT_INITIATE, AGENT_NOTIFY, AGENT_ANALYZE,
+                         TELEMETRY_RUM,
+                         MARKETING_COMMS_EMAIL, MARKETING_COMMS_PUSH, MARKETING_COMMS_INAPP,
+                         CREDIT_OFFERS, CREDIT_PROFILE_USE, CREDIT_AI_AGENT]
+                accountIban:
+                  type: string
+                  nullable: true
+                  description: >-
+                    When present, the consent must explicitly list this account; a consent without
+                    an explicit account list covers no account and is answered valid=false.
       responses:
         '200':
           description: Validation result

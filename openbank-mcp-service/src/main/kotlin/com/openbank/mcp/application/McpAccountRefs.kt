@@ -58,16 +58,23 @@ class McpAccountRefs(
      */
     fun refFor(ctx: ConsentContext, iban: String): String? {
         val session = ctx.sessionId?.takeIf { it.isNotBlank() } ?: return null
+        return PREFIX + digest(DOMAIN, listOf(ctx.agentId, ctx.consentId, session, iban))
+    }
+
+    /** A separate HMAC domain prevents audit references from being used as account handles. */
+    fun auditRef(field: String, value: String): String = digest("openbank-mcp-audit-ref/v1", listOf(field, value))
+
+    private fun digest(domain: String, fields: List<String>): String {
         val mac = Mac.getInstance(ALGORITHM).apply { init(keySpec) }
-        mac.update(DOMAIN.toByteArray(Charsets.UTF_8))
+        mac.update(domain.toByteArray(Charsets.UTF_8))
         // Length-prefixed fields, all non-null by construction (session checked above), so no choice
         // of agentId/consentId/sid can make two scopes collide and null vs "" cannot arise.
-        listOf(ctx.agentId, ctx.consentId, session, iban).forEach { field ->
+        fields.forEach { field ->
             val bytes = field.toByteArray(Charsets.UTF_8)
             mac.update(ByteBuffer.allocate(Int.SIZE_BYTES).putInt(bytes.size).array())
             mac.update(bytes)
         }
-        return PREFIX + ENCODER.encodeToString(mac.doFinal())
+        return ENCODER.encodeToString(mac.doFinal())
     }
 
     /**
