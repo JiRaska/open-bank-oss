@@ -247,3 +247,7 @@ row with backoff, and moves it to `SIGNED`.
   and test only. `kms` is the managed key and needs `kms-key-id` and `kid`. `none`, the
   production default until a key is configured, signs nothing, so receipts stay `PENDING` under
   reason `signer_unconfigured`.
+
+## Schema management
+
+Hibernate never manages the schema: `quarkus.hibernate-orm.schema-management.strategy` is `none` and Flyway owns every DDL change. The key replaces `database.generation`, which Quarkus 4 removes (#17914).
