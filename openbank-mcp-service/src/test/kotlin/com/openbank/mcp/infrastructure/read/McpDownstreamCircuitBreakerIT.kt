@@ -112,7 +112,10 @@ class McpDownstreamCircuitBreakerIT {
                     .associate { it.substringBefore('=') to it.substringAfter('=') }
                 val path = ex.requestURI.path
                 val (code, body) = when {
-                    path == "/__status" -> { status[q.getValue("path")] = q.getValue("code").toInt(); OK to "" }
+                    path == "/__status" -> {
+                        status[q.getValue("path")] = q.getValue("code").toInt()
+                        OK to ""
+                    }
                     path == "/__hits" -> OK to hits.getValue(q.getValue("path")).get().toString()
                     path.startsWith("/api/v1/balances") -> served("balances")
                     path.startsWith("/api/v1/transactions") -> served("transactions")

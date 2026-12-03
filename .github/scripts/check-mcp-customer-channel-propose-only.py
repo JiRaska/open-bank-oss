@@ -129,6 +129,9 @@ KNOWN_METHOD_ANNOTATIONS = VERB_ANNOTATIONS | {
     "Timeout", "Retry", "Fallback", "CircuitBreaker", "Bulkhead", "Deprecated", "JvmDefault",
     "Override", "Suppress", "SuppressWarnings", "Blocking", "NonBlocking", "RunOnVirtualThread",
     "Valid", "ClientExceptionMapper",
+    # Fleet resilience declaration (openbank-libs-runtime ResilienceProfile): FUNCTION/CLASS target,
+    # carries no @HttpMethod meta-annotation, so it cannot smuggle a verb.
+    "ResilienceProfile",
 }
 ANNOT_RE = re.compile(r"@(?:[a-z]+:)?([A-Za-z_][\w.]*)")
 REGISTER_RE = re.compile(r"@(?:[\w.]+\.)?RegisterRestClient\b")
@@ -804,6 +807,23 @@ abstract class A {
 @RegisterRestClient(configKey = "x")
 interface A {
     @MyVerb
+    fun go(): String
+}
+''')}, True),
+    "negative_resilience_profile_on_get": ({"kotlin/x/A.kt": _kt("x", '''
+@RegisterRestClient(configKey = "x")
+interface A {
+    @GET
+    @ResilienceProfile(ResilienceProfiles.CUSTOM, reason = "r")
+    @CircuitBreaker(requestVolumeThreshold = 4)
+    fun go(): String
+}
+''')}, False),
+    "positive_resilience_profile_does_not_hide_post": ({"kotlin/x/A.kt": _kt("x", '''
+@RegisterRestClient(configKey = "x")
+interface A {
+    @POST
+    @ResilienceProfile(ResilienceProfiles.CUSTOM, reason = "r")
     fun go(): String
 }
 ''')}, True),
