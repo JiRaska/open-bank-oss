@@ -6,7 +6,6 @@ package com.openbank.delegation.infrastructure.rest
 
 import com.fasterxml.jackson.annotation.JsonInclude
 import com.fasterxml.jackson.databind.ObjectMapper
-import com.openbank.delegation.application.port.out.McpSpendingMandateRepository
 import com.openbank.delegation.application.usecase.CreatePaymentProposalCommand
 import com.openbank.delegation.application.usecase.PaymentProposalService
 import com.openbank.delegation.domain.model.OwnAccountTransferProposalPayload
@@ -73,9 +72,6 @@ class PaymentProposalResource(
 
     @Inject
     lateinit var connectRequests: McpConnectRequestStore
-
-    @Inject
-    lateinit var mandates: McpSpendingMandateRepository
 
     /**
      * Every POST here requires an `Idempotency-Key` (money-path rule, #8351). The state machine is
@@ -269,14 +265,14 @@ class PaymentProposalResource(
         }
     }
 
-    private suspend fun approveNow(id: UUID, party: UUID, body: ProposalDecisionRequest): PaymentProposalView {
+    internal suspend fun approveNow(id: UUID, party: UUID, body: ProposalDecisionRequest): PaymentProposalView {
         val hash = requireText(body.payloadSha256, "payloadSha256", SHA256_LEN)
+        // ADR-0400 D7: the mandate revision the enforcer CHECKED inside the approve transaction, so
+        // the edge stamps the payment's agent-origin reference with the evidence that actually bound
+        // it. Never a later read: a concurrent edit would otherwise be stamped as that evidence.
         val approved = proposals.approve(id, party, hash)
-        // ADR-0400 D7: the mandate the approval was just checked against, so the edge can stamp the
-        // payment's agent-origin reference with it. Identifiers only; absent when there is none.
-        val mandate = mandates.find(approved.grantId)
-        return PaymentProposalView.of(approved, OffsetDateTime.now())
-            .copy(mandateId = mandate?.id, mandateRevision = mandate?.revision)
+        return PaymentProposalView.of(approved.proposal, OffsetDateTime.now())
+            .copy(mandateId = approved.checkedMandateId, mandateRevision = approved.checkedMandateRevision)
     }
 
     @POST

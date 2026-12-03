@@ -37,6 +37,17 @@ data class PaymentProposalStatusProjection(
  * Every write commits its lifecycle outbox event in the same transaction. Every transition is a
  * compare-and-set under a row lock: two concurrent approvals of one proposal produce one APPROVED.
  */
+/**
+ * ADR-0400 D7: an approval and the mandate it was checked against, read in the same transaction.
+ * Both mandate fields are null when no mandate existed, and for an approval retry, which re-checks
+ * nothing and therefore has no checked revision to report.
+ */
+data class MandateCheckedApproval(
+    val proposal: PaymentProposal,
+    val checkedMandateId: UUID? = null,
+    val checkedMandateRevision: Long? = null,
+)
+
 interface PaymentProposalRepository {
     /**
      * Under a per-party transaction lock: expire this party's stale PENDING rows, return an
@@ -60,12 +71,14 @@ interface PaymentProposalRepository {
      * ADR-0400 D2: lock the proposal's GRANT for update (serialising every approval of that grant),
      * re-evaluate its spending mandate against what is already approved in the period, then apply
      * [transition] like [transition]. Refuses with MandateRefusedException; null when absent.
+     * The answer carries the mandate revision the enforcer CHECKED inside that transaction, never a
+     * later read, so a concurrent mandate edit cannot be stamped as the approval's evidence (D7).
      */
     suspend fun approveWithinMandate(
         id: UUID,
         mandateRequired: Boolean,
         transition: (PaymentProposal) -> PaymentProposal,
-    ): PaymentProposal?
+    ): MandateCheckedApproval?
 
     /** Lock the row, apply [transition], persist + outbox. Null when the row does not exist. */
     suspend fun transition(id: UUID, transition: (PaymentProposal) -> PaymentProposal): PaymentProposal?

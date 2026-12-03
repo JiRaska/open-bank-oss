@@ -16,7 +16,9 @@ asyncapi: 3.0.0
 
 info:
   title: OpenBank Delegation Service — events
-  version: 1.10.0
+  # Version history: 1.8.0 = #17981; 1.9.0 unused allocation; 1.10.0 = #18040 (connect default,
+  # validity shortening); 1.11.0 = CONNECT_DEFAULT added to McpSpendingMandateChanged.reason.
+  version: 1.11.0
   description: |
     Domain events emitted when a customer-to-party delegation grant changes state (ADR-0232).
 
@@ -318,7 +320,7 @@ components:
         removed: { type: boolean }
         widened: { type: boolean }
         scaConsumed: { type: boolean }
-        reason: { type: string, enum: [CUSTOMER_EDIT, GRANT_EXPIRY_CLAMP, CONNECT_DEFAULT], description: GRANT_EXPIRY_CLAMP is written by the V54 trigger when a grant's valid_to shortens; CONNECT_DEFAULT by connect activation }
+        reason: { type: string, enum: [CUSTOMER_EDIT, GRANT_EXPIRY_CLAMP, CONNECT_DEFAULT], description: GRANT_EXPIRY_CLAMP is written by the V54 trigger when a grant's valid_to shortens; CONNECT_DEFAULT by connect activation (added in 1.11.0; additive enum value - the only consumers of this topic on main are audit-service, which archives raw payloads, and notification-service, which acts only on PaymentProposalCreated; nothing reads reason) }
         occurredAt: { type: string, format: date-time }
     # ADR-0400 D5. Keyed by the grant id. Identifiers and instants only.
     mcpGrantValidityShortened:

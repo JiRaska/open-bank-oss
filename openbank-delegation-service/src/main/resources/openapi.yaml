@@ -25,6 +25,8 @@ info:
   # 1.48 -> 1.49 (#10247, #15681): accept a verified human actor from customer-edge and report
   # unavailable signer evidence.
   # 1.49 -> 1.50 (#15732): additive domestic submission claim, receipt lookup and release claim.
+  # Version history (ADR-0048): 1.52.0 = #17981 (spending mandate); 1.53.0, 1.54.0 and 1.55.0 are
+  # held by #18001, #17995 and #18031; 1.56.0 = this change (#18040). The gaps are allocations.
   version: 1.56.0
 servers:
   - url: http://localhost:8126
@@ -1623,6 +1625,7 @@ paths:
         '400': { description: The new end is not in the future or not earlier than the current one }
         '403': { description: Caller is not the customer edge }
         '404': { description: No active propose-capable MCP grant of this customer }
+        '409': { description: 'MANDATE_CHANGED - the grant changed concurrently (compare-and-set on the previous validTo lost); re-read and retry' }
   /api/v1/delegations/mcp/grants/{grantId}/spending-mandate:
     parameters:
       - { name: grantId, in: path, required: true, schema: { type: string, format: uuid } }
