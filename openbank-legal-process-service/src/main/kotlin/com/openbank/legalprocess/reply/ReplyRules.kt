@@ -2,6 +2,8 @@
 // Copyright (c) OpenBank contributors. Licensed under the Apache License, Version 2.0.
 // See LICENSE in the repository root or https://www.apache.org/licenses/LICENSE-2.0 for details.
 
+@file:Suppress("TooManyFunctions")
+
 package com.openbank.legalprocess.reply
 
 import java.security.MessageDigest
@@ -186,9 +188,9 @@ object ReplyRules {
      * Shape check only: a PDF header plus a PDF/A identification entry in its XMP metadata. Full
      * PDF/A conformance (veraPDF) is a follow-up; this refuses an ordinary PDF or a renamed file.
      */
-    fun isPdfA(bytes: ByteArray): Boolean =
-        bytes.size > PDF_MAGIC.size && bytes.copyOfRange(0, PDF_MAGIC.size).contentEquals(PDF_MAGIC) &&
-            indexOf(bytes, PDFA_MARKER) >= 0
+    fun isPdfA(bytes: ByteArray): Boolean = bytes.size > PDF_MAGIC.size &&
+        bytes.copyOfRange(0, PDF_MAGIC.size).contentEquals(PDF_MAGIC) &&
+        indexOf(bytes, PDFA_MARKER) >= 0
 
     /**
      * Canonical digest of everything that goes on the wire. The approver approves THIS value, so
@@ -211,16 +213,17 @@ object ReplyRules {
             listOf(annotation, toHands, recipientRefNumber, senderRefNumber).forEach {
                 append(it?.length ?: -1).append(':').append(it.orEmpty()).append('\n')
             }
-            attachmentDigests.forEach { (name, digest) -> append(name.length).append(':').append(name).append('=').append(digest).append('\n') }
+            attachmentDigests.forEach { (name, digest) ->
+                append(name.length).append(':').append(name).append('=').append(digest).append('\n')
+            }
         }
         return sha256Hex(canonical.toByteArray(Charsets.UTF_8))
     }
 
     private fun text(value: String, limit: Int, required: Boolean = false) {
-        val trimmed = value.trim()
-        if ((required && trimmed.isEmpty()) || value.length > limit || value.any { it.isISOControl() }) {
-            refuse(ReplyRefusal.FIELD_INVALID)
-        }
+        val blank = required && value.isBlank()
+        val malformed = value.length > limit || value.any { it.isISOControl() }
+        if (blank || malformed) refuse(ReplyRefusal.FIELD_INVALID)
     }
 
     private fun indexOf(haystack: ByteArray, needle: ByteArray): Int {

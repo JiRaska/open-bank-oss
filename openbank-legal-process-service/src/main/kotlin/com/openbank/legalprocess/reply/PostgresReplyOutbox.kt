@@ -2,6 +2,8 @@
 // Copyright (c) OpenBank contributors. Licensed under the Apache License, Version 2.0.
 // See LICENSE in the repository root or https://www.apache.org/licenses/LICENSE-2.0 for details.
 
+@file:Suppress("MagicNumber")
+
 package com.openbank.legalprocess.reply
 
 import com.openbank.legalprocess.isds.DeliveryAssessment
@@ -99,7 +101,8 @@ internal class PostgresReplyOutbox(private val source: DataSource, private val s
             replyId,
         ) {
             next()
-            getObject(1, OffsetDateTime::class.java)?.toInstant() to getObject(2, OffsetDateTime::class.java)?.toInstant()
+            getObject(1, OffsetDateTime::class.java)?.toInstant() to
+                getObject(2, OffsetDateTime::class.java)?.toInstant()
         }
         ReplyPayload(
             replyId,
@@ -194,7 +197,8 @@ internal class PostgresReplyOutbox(private val source: DataSource, private val s
     fun sentWithoutSignedCopy(limit: Int): List<SentReply> = source.connection.use { db ->
         db.query(
             "SELECT r.reply_id, r.isds_message_id, r.sent_at, r.receipt_id FROM legal_reply r " +
-                "JOIN legal_delivery_inbox i USING (receipt_id) WHERE r.status = 'SENT' AND r.signed_message_key IS NULL " +
+                "JOIN legal_delivery_inbox i USING (receipt_id) " +
+                "WHERE r.status = 'SENT' AND r.signed_message_key IS NULL " +
                 "AND i.source_namespace = ? ORDER BY r.sent_at LIMIT ?",
             sourceNamespace,
             limit,

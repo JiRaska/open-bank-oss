@@ -85,7 +85,9 @@ class ReplyWorkflowTest {
         assertEquals(ReplyStatus.APPROVED, approved.status)
         assertEquals(1, approved.version)
         assertEquals(1L, count("SELECT count(*) FROM legal_reply_outbox WHERE reply_id = ?", reply.replyId))
-        refused(ReplyRefusal.NOT_A_DRAFT) { store.approve(reply.replyId, actor("second-approver"), 1, reply.contentSha256) }
+        refused(ReplyRefusal.NOT_A_DRAFT) {
+            store.approve(reply.replyId, actor("second-approver"), 1, reply.contentSha256)
+        }
         assertEquals(listOf("CREATE", "APPROVE"), audit(reply.replyId))
     }
 
@@ -107,10 +109,14 @@ class ReplyWorkflowTest {
     }
 
     @Test
-    fun `the database refuses maker-as-approver, content edits, backward status and deletes even if the app would not`() {
+    fun `the database refuses self-approval, content edits, backward status and deletes`() {
         val reply = draft()
         // Negative case for the CHECK constraint below the application.
-        sqlRefused("UPDATE legal_reply SET status = 'APPROVED', approver_subject = maker_subject, approved_at = now() WHERE reply_id = ?", reply.replyId)
+        sqlRefused(
+            "UPDATE legal_reply SET status = 'APPROVED', approver_subject = maker_subject, approved_at = now() " +
+                "WHERE reply_id = ?",
+            reply.replyId,
+        )
         sqlRefused("UPDATE legal_reply SET annotation = 'changed' WHERE reply_id = ?", reply.replyId)
         sqlRefused("UPDATE legal_reply SET recipient_box = 'zzz9999' WHERE reply_id = ?", reply.replyId)
         sqlRefused("DELETE FROM legal_reply WHERE reply_id = ?", reply.replyId)
@@ -127,7 +133,9 @@ class ReplyWorkflowTest {
         refused(ReplyRefusal.SCOPE_EXCEEDED) {
             draft(fields = setOf(DisclosureField.SAFE_DEPOSIT_BOX))
         }
-        refused(ReplyRefusal.RESTRICTED_BASIS_NOT_RESTRICTED) { draft(LegalBasis.CRIMINAL_PROCEEDINGS, restricted = false) }
+        refused(ReplyRefusal.RESTRICTED_BASIS_NOT_RESTRICTED) {
+            draft(LegalBasis.CRIMINAL_PROCEEDINGS, restricted = false)
+        }
         refused(ReplyRefusal.RESTRICTED_CLEARANCE) { draft(LegalBasis.CRIMINAL_PROCEEDINGS, restricted = true) }
 
         // Unverified inbound original: no pinned sender, so only a supervisor override can address it.
@@ -136,8 +144,14 @@ class ReplyWorkflowTest {
         refused(ReplyRefusal.RECIPIENT_UNPINNED) {
             store.create(unverified, officer, input(), RecipientOverride("zzz9999", "confirmed"))
         }
-        val supervisor = ReplyActor(InboxOperator("supervisor-subject", MAILBOXES), supervisor = true, restrictedClearance = false)
-        val overridden = store.create(unverified, supervisor, input(), RecipientOverride("zzz9999", "confirmed by phone"))
+        val supervisor =
+            ReplyActor(InboxOperator("supervisor-subject", MAILBOXES), supervisor = true, restrictedClearance = false)
+        val overridden = store.create(
+            unverified,
+            supervisor,
+            input(),
+            RecipientOverride("zzz9999", "confirmed by phone"),
+        )
         assertEquals(RecipientSource.SUPERVISOR_OVERRIDE, overridden.recipientSource)
         assertEquals(listOf("CREATE", "RECIPIENT_OVERRIDE"), audit(overridden.replyId))
 
@@ -166,7 +180,10 @@ class ReplyWorkflowTest {
         assertEquals(0, worker(isds, box(1)).drain(5))
         // The exact request bytes are WORM evidence, hashed at STARTED.
         assertEquals(
-            count("SELECT count(*) FROM legal_worm_object WHERE object_key = ?", "replies/${reply.replyId}/request.xml"),
+            count(
+                "SELECT count(*) FROM legal_worm_object WHERE object_key = ?",
+                "replies/${reply.replyId}/request.xml",
+            ),
             1L,
         )
     }
@@ -233,11 +250,20 @@ class ReplyWorkflowTest {
         isds.sentCopy = { pki.sign(TestPki.envelope("999999")) }
         w.archiveSent(5)
         assertNull(db.scalar<String>("SELECT signed_message_key FROM legal_reply WHERE reply_id = ?", reply.replyId))
-        assertEquals(2L, count("SELECT count(*) FROM legal_worm_object WHERE object_key LIKE ?", "replies/${reply.replyId}/sent-unverified-%"))
+        assertEquals(
+            2L,
+            count(
+                "SELECT count(*) FROM legal_worm_object WHERE object_key LIKE ?",
+                "replies/${reply.replyId}/sent-unverified-%",
+            ),
+        )
         // Positive control: a verified copy naming this message is recorded.
         isds.sentCopy = { pki.sign(TestPki.envelope(it)) }
         assertEquals(1, w.archiveSent(5))
-        assertEquals("replies/${reply.replyId}/sent.zfo", text("SELECT signed_message_key FROM legal_reply WHERE reply_id = ?", reply.replyId))
+        assertEquals(
+            "replies/${reply.replyId}/sent.zfo",
+            text("SELECT signed_message_key FROM legal_reply WHERE reply_id = ?", reply.replyId),
+        )
     }
 
     @Test
@@ -262,14 +288,17 @@ class ReplyWorkflowTest {
         assertEquals(1, w.drain(1))
         assertEquals(1, isds.created.size)
         val messageId = store.detail(reply.replyId, approver).isdsMessageId!!
-        isds.delivery = pki.sign(TestPki.deliveryXml(messageId, 6, "2026-12-01T10:00:00+01:00", "2026-12-02T09:00:00+01:00"))
+        isds.delivery =
+            pki.sign(TestPki.deliveryXml(messageId, 6, "2026-12-01T10:00:00+01:00", "2026-12-02T09:00:00+01:00"))
         assertEquals(1, w.archiveSent(5))
         assertEquals(0, w.archiveSent(5))
         assertEquals(1, w.trackDelivery(5))
         val tracked = store.detail(reply.replyId, approver)
         assertEquals("ACCEPTED", tracked.deliveryBasis)
         val kinds = db.dataSource.connection.use { c ->
-            c.prepareStatement("SELECT kind FROM legal_worm_object WHERE object_key LIKE ? OR object_key = ? ORDER BY kind")
+            c.prepareStatement(
+                "SELECT kind FROM legal_worm_object WHERE object_key LIKE ? OR object_key = ? ORDER BY kind",
+            )
                 .use {
                     it.setString(1, "replies/${reply.replyId}/%")
                     it.setString(2, "inbound/${reply.receiptId}/message.zfo")
@@ -277,7 +306,13 @@ class ReplyWorkflowTest {
                 }
         }
         assertEquals(listOf("INBOUND_MESSAGE", "REPLY_DELIVERY_INFO", "REPLY_REQUEST", "REPLY_SIGNED_MESSAGE"), kinds)
-        assertEquals(1L, count("SELECT count(*) FROM legal_reply_delivery_event WHERE signature_status = 'VERIFIED' AND reply_id = ?", reply.replyId))
+        assertEquals(
+            1L,
+            count(
+                "SELECT count(*) FROM legal_reply_delivery_event WHERE signature_status = 'VERIFIED' AND reply_id = ?",
+                reply.replyId,
+            ),
+        )
     }
 
     @Test
@@ -287,10 +322,20 @@ class ReplyWorkflowTest {
         val w = worker(isds, box(6))
         w.drain(1)
         val messageId = store.detail(reply.replyId, approver).isdsMessageId!!
-        isds.delivery = pki.sign(TestPki.deliveryXml(messageId, 6, "2026-12-01T10:00:00+01:00", "2026-12-02T09:00:00+01:00"), trusted = false)
+        isds.delivery =
+            pki.sign(
+                TestPki.deliveryXml(messageId, 6, "2026-12-01T10:00:00+01:00", "2026-12-02T09:00:00+01:00"),
+                trusted = false,
+            )
         w.trackDelivery(5)
         assertEquals("PENDING", store.detail(reply.replyId, approver).deliveryBasis)
-        assertEquals(1L, count("SELECT count(*) FROM legal_reply_delivery_event WHERE signature_status = 'UNVERIFIED' AND reply_id = ?", reply.replyId))
+        assertEquals(
+            1L,
+            count(
+                "SELECT count(*) FROM legal_reply_delivery_event WHERE signature_status = 'UNVERIFIED' AND reply_id = ?",
+                reply.replyId,
+            ),
+        )
     }
 
     @Test
@@ -322,7 +367,12 @@ class ReplyWorkflowTest {
             if (failBeforeAccept) throw IsdsCallException(IsdsFailureKind.TRANSPORT, "connect refused")
             val id = nextId.incrementAndGet().toString()
             created += id
-            idents[Regex("<v:dmSenderIdent>([^<]+)</v:dmSenderIdent>").find(request.decodeToString())!!.groupValues[1]] = id
+            idents[
+                Regex(
+                    "<v:dmSenderIdent>([^<]+)</v:dmSenderIdent>",
+                ).find(request.decodeToString())!!.groupValues[1],
+            ] =
+                id
             if (failAfterAccept) throw IsdsCallException(IsdsFailureKind.TRANSPORT, "read timed out")
             return id
         }
@@ -396,14 +446,27 @@ class ReplyWorkflowTest {
         val source = pki.sign(TestPki.envelope(id), trusted = trusted)
         val delivery = pki.sign(TestPki.deliveryXml(id, 4, "2026-12-01T10:00:00+01:00", null))
         val downloads = IsdsSoapDownloads.usingTransport { endpoint, _ ->
-            if (endpoint == "dz") TestPki.signedSoap("SignedMessageDownload", source) else TestPki.signedSoap("GetSignedDeliveryInfo", delivery)
+            if (endpoint ==
+                "dz"
+            ) {
+                TestPki.signedSoap("SignedMessageDownload", source)
+            } else {
+                TestPki.signedSoap("GetSignedDeliveryInfo", delivery)
+            }
         }
-        val outcome = IsdsImport(mailbox, downloads, PostgresLegalDeliveryInbox(db.dataSource), verifier).importMessage(id)
+        val outcome = IsdsImport(
+            mailbox,
+            downloads,
+            PostgresLegalDeliveryInbox(db.dataSource),
+            verifier,
+        ).importMessage(id)
         return (outcome as LegalDeliveryOutcome.Received).receiptId
     }
 
     private fun makeDue(replyId: UUID) = db.dataSource.connection.use { c ->
-        c.prepareStatement("UPDATE legal_reply_outbox SET next_attempt_at = now() - interval '1 second' WHERE reply_id = ?").use {
+        c.prepareStatement(
+            "UPDATE legal_reply_outbox SET next_attempt_at = now() - interval '1 second' WHERE reply_id = ?",
+        ).use {
             it.setObject(1, replyId)
             it.executeUpdate()
         }
@@ -414,7 +477,12 @@ class ReplyWorkflowTest {
 
     private fun sqlRefused(sql: String, id: UUID) {
         assertThrows<PSQLException>(sql) {
-            db.dataSource.connection.use { c -> c.prepareStatement(sql).use { it.setObject(1, id); it.executeUpdate() } }
+            db.dataSource.connection.use { c ->
+                c.prepareStatement(sql).use {
+                    it.setObject(1, id)
+                    it.executeUpdate()
+                }
+            }
         }
     }
 
@@ -431,7 +499,8 @@ class ReplyWorkflowTest {
 
     private fun audit(id: UUID) = rows("SELECT action FROM legal_reply_audit WHERE reply_id = ? ORDER BY id", id)
 
-    private fun attempts(id: UUID) = rows("SELECT event FROM legal_reply_send_attempt WHERE reply_id = ? ORDER BY id", id)
+    private fun attempts(id: UUID) =
+        rows("SELECT event FROM legal_reply_send_attempt WHERE reply_id = ? ORDER BY id", id)
 
     private companion object {
         fun box(n: Int) = "test-bank-$n"

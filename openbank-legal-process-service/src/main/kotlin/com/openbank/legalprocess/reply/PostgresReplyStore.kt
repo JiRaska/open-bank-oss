@@ -2,6 +2,8 @@
 // Copyright (c) OpenBank contributors. Licensed under the Apache License, Version 2.0.
 // See LICENSE in the repository root or https://www.apache.org/licenses/LICENSE-2.0 for details.
 
+@file:Suppress("MagicNumber")
+
 package com.openbank.legalprocess.reply
 
 import com.openbank.legalprocess.isds.IsdsSignatureVerifier
@@ -141,7 +143,11 @@ internal class PostgresReplyStore(
                 )
             }
             audit(db, replyId, actor.subject, "CREATE", 0)
-            if (source == RecipientSource.SUPERVISOR_OVERRIDE) audit(db, replyId, actor.subject, "RECIPIENT_OVERRIDE", 0)
+            if (source ==
+                RecipientSource.SUPERVISOR_OVERRIDE
+            ) {
+                audit(db, replyId, actor.subject, "RECIPIENT_OVERRIDE", 0)
+            }
             view(db, replyId)
         }
     }
@@ -239,7 +245,8 @@ internal class PostgresReplyStore(
         if (reply.version != expectedVersion) throw ReplyRefused(ReplyRefusal.VERSION_CONFLICT)
         val next = Math.addExact(expectedVersion, 1)
         db.update(
-            "UPDATE legal_reply SET status = 'WITHDRAWN', version = ?, withdrawn_by = ?, withdrawn_at = clock_timestamp() " +
+            "UPDATE legal_reply SET status = 'WITHDRAWN', version = ?, withdrawn_by = ?, " +
+                "withdrawn_at = clock_timestamp() " +
                 "WHERE reply_id = ? AND version = ?",
             next,
             actor.subject,
@@ -348,9 +355,8 @@ internal class PostgresReplyStore(
     }
 }
 
-private fun ResultSet.startDate(): LocalDate =
-    getObject("legal_delivery_date", LocalDate::class.java)
-        ?: getObject("recorded_at", OffsetDateTime::class.java).atZoneSameInstant(PRAGUE).toLocalDate()
+private fun ResultSet.startDate(): LocalDate = getObject("legal_delivery_date", LocalDate::class.java)
+    ?: getObject("recorded_at", OffsetDateTime::class.java).atZoneSameInstant(PRAGUE).toLocalDate()
 
 @Suppress("UNCHECKED_CAST")
 private fun ResultSet.reply(attachments: List<ReplyAttachmentView>) = ReplyView(

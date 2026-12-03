@@ -75,8 +75,14 @@ class LegalReplyHttpTest {
         val approval = """{"expectedVersion":0,"contentSha256":"${created.body["contentSha256"].asText()}"}"""
         assertEquals(403, send("POST", "/legal-replies/$replyId/approval", approval, "approveLegalReply").status)
         assertEquals(200, send("GET", "/legal-inbox/$receipt/replies", null, "listLegalReceiptReplies").status)
-        assertEquals(200, send("GET", "/legal-replies/$replyId/attachments/0", null, "downloadLegalReplyAttachment").status)
-        assertEquals(404, send("GET", "/legal-replies/$replyId/attachments/5", null, "downloadLegalReplyAttachment").status)
+        assertEquals(
+            200,
+            send("GET", "/legal-replies/$replyId/attachments/0", null, "downloadLegalReplyAttachment").status,
+        )
+        assertEquals(
+            404,
+            send("GET", "/legal-replies/$replyId/attachments/5", null, "downloadLegalReplyAttachment").status,
+        )
     }
 
     @Test
@@ -87,7 +93,8 @@ class LegalReplyHttpTest {
         val typed = send("POST", "/legal-inbox/$receipt/replies", override, "draftLegalReply")
         assertEquals(400, typed.status)
         assertEquals("RECIPIENT_UNPINNED", typed.body["refusal"].asText())
-        val scope = send("POST", "/legal-inbox/$receipt/replies", body(fields = "\"SAFE_DEPOSIT_BOX\""), "draftLegalReply")
+        val scope =
+            send("POST", "/legal-inbox/$receipt/replies", body(fields = "\"SAFE_DEPOSIT_BOX\""), "draftLegalReply")
         assertEquals("SCOPE_EXCEEDED", scope.body["refusal"].asText())
         val restricted = send(
             "POST",
@@ -106,13 +113,22 @@ class LegalReplyHttpTest {
         val receipt = import()
         val draft = draftAs("officer-subject", receipt)
         val secret = draftAs("cleared-officer", receipt, LegalBasis.CRIMINAL_PROCEEDINGS, cleared = true)
-        val stale = send("POST", "/legal-replies/${draft.replyId}/approval", """{"expectedVersion":0,"contentSha256":"${"0".repeat(64)}"}""", "approveLegalReply")
+        val stale =
+            send(
+                "POST",
+                "/legal-replies/${draft.replyId}/approval",
+                """{"expectedVersion":0,"contentSha256":"${"0".repeat(64)}"}""",
+                "approveLegalReply",
+            )
         assertEquals(409, stale.status)
         assertEquals("CONTENT_CHANGED", stale.body["refusal"].asText())
         val ok = send("POST", "/legal-replies/${draft.replyId}/approval", approval(draft), "approveLegalReply")
         assertEquals(200, ok.status)
         assertEquals("APPROVED", ok.body["status"].asText())
-        assertEquals(409, send("POST", "/legal-replies/${draft.replyId}/approval", approval(draft), "approveLegalReply").status)
+        assertEquals(
+            409,
+            send("POST", "/legal-replies/${draft.replyId}/approval", approval(draft), "approveLegalReply").status,
+        )
         assertEquals(404, send("GET", "/legal-replies/${secret.replyId}", null, "readLegalReply").status)
         val queue = send("GET", "/legal-replies", null, "listOpenLegalReplies")
         assertEquals(200, queue.status)
@@ -126,7 +142,8 @@ class LegalReplyHttpTest {
         val receipt = import()
         val created = send("POST", "/legal-inbox/$receipt/replies", body(), "draftLegalReply")
         val approval = """{"expectedVersion":0,"contentSha256":"${created.body["contentSha256"].asText()}"}"""
-        val refused = send("POST", "/legal-replies/${created.body["replyId"].asText()}/approval", approval, "approveLegalReply")
+        val refused =
+            send("POST", "/legal-replies/${created.body["replyId"].asText()}/approval", approval, "approveLegalReply")
         assertEquals(403, refused.status)
         assertEquals("MAKER_IS_CHECKER", refused.body["refusal"].asText())
     }
@@ -161,13 +178,19 @@ class LegalReplyHttpTest {
     private fun send(method: String, path: String, payload: String?, operationId: String): Answer {
         val request = HttpRequest.newBuilder(URI.create(api.toString() + path))
         if (payload != null) {
-            request.header("Content-Type", "application/json").method(method, HttpRequest.BodyPublishers.ofString(payload))
+            request.header(
+                "Content-Type",
+                "application/json",
+            ).method(method, HttpRequest.BodyPublishers.ofString(payload))
         } else {
             request.method(method, HttpRequest.BodyPublishers.noBody())
         }
         val response = client.send(request.build(), HttpResponse.BodyHandlers.ofByteArray())
         val declared = CONTRACT.getValue(operationId)
-        assertTrue(response.statusCode().toString() in declared, "$operationId answered ${response.statusCode()}, undeclared in openapi.yaml")
+        assertTrue(
+            response.statusCode().toString() in declared,
+            "$operationId answered ${response.statusCode()}, undeclared in openapi.yaml",
+        )
         val text = response.body().decodeToString()
         val body = if (text.startsWith("{") || text.startsWith("[")) json.readTree(text) else json.nullNode()
         return Answer(response.statusCode(), body)
@@ -200,7 +223,11 @@ class LegalReplyHttpTest {
         cleared: Boolean = false,
     ): ReplyView = store.create(
         receipt,
-        ReplyActor(InboxOperator(subject, listOf("isds:synthetic-inbox")), supervisor = false, restrictedClearance = cleared),
+        ReplyActor(
+            InboxOperator(subject, listOf("isds:synthetic-inbox")),
+            supervisor = false,
+            restrictedClearance = cleared,
+        ),
         ReplyDraftInput(
             basis,
             setOf(DisclosureField.ACCOUNT_BALANCE),
@@ -220,9 +247,20 @@ class LegalReplyHttpTest {
         val source = pki.sign(TestPki.envelope(id))
         val delivery = pki.sign(TestPki.deliveryXml(id, 4, "2026-12-01T10:00:00+01:00", null))
         val downloads = IsdsSoapDownloads.usingTransport { endpoint, _ ->
-            if (endpoint == "dz") TestPki.signedSoap("SignedMessageDownload", source) else TestPki.signedSoap("GetSignedDeliveryInfo", delivery)
+            if (endpoint ==
+                "dz"
+            ) {
+                TestPki.signedSoap("SignedMessageDownload", source)
+            } else {
+                TestPki.signedSoap("GetSignedDeliveryInfo", delivery)
+            }
         }
-        val outcome = IsdsImport("synthetic-inbox", downloads, PostgresLegalDeliveryInbox(dataSource), verifier).importMessage(id)
+        val outcome = IsdsImport(
+            "synthetic-inbox",
+            downloads,
+            PostgresLegalDeliveryInbox(dataSource),
+            verifier,
+        ).importMessage(id)
         return (outcome as LegalDeliveryOutcome.Received).receiptId
     }
 

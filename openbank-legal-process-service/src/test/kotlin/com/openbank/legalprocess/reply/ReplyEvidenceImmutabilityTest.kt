@@ -60,7 +60,10 @@ class ReplyEvidenceImmutabilityTest {
             c.autoCommit = false
             c.createStatement().use {
                 it.execute("DROP TRIGGER legal_worm_blob_append_only ON legal_worm_blob")
-                assertEquals(1, it.executeUpdate("DELETE FROM legal_worm_blob WHERE object_key = 'replies/b/request.xml'"))
+                assertEquals(
+                    1,
+                    it.executeUpdate("DELETE FROM legal_worm_blob WHERE object_key = 'replies/b/request.xml'"),
+                )
             }
             c.rollback()
         }

@@ -57,7 +57,10 @@ class ReplyDueDates(private val packDeadline: Period?, private val defaultDays: 
             val period = try {
                 Period.parse(deadline.asText())
             } catch (failure: DateTimeParseException) {
-                throw IllegalStateException("Jurisdiction pack deadline for $RULE_ID is not an ISO-8601 period", failure)
+                throw IllegalStateException(
+                    "Jurisdiction pack deadline for $RULE_ID is not an ISO-8601 period",
+                    failure,
+                )
             }
             check(!period.isNegative && !period.isZero) { "Jurisdiction pack deadline must be positive" }
             return period

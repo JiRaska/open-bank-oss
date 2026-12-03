@@ -2,6 +2,8 @@
 // Copyright (c) OpenBank contributors. Licensed under the Apache License, Version 2.0.
 // See LICENSE in the repository root or https://www.apache.org/licenses/LICENSE-2.0 for details.
 
+@file:Suppress("MagicNumber")
+
 package com.openbank.legalprocess.reply
 
 import com.openbank.legalprocess.isds.DeliveryAssessor
@@ -103,7 +105,12 @@ internal class ReplySendWorker(
         } catch (failure: IsdsCallException) {
             LOG.warnf("Legal reply send failed: kind=%s attempt=%d", failure.kind, claim.attempt)
             metrics.failure(failure.kind.name)
-            outbox.recordFailure(claim, failure.kind.name, timing.retryAfter.multipliedBy(claim.attempt.toLong()), timing.maxAttempts)
+            outbox.recordFailure(
+                claim,
+                failure.kind.name,
+                timing.retryAfter.multipliedBy(claim.attempt.toLong()),
+                timing.maxAttempts,
+            )
         }
     }
 

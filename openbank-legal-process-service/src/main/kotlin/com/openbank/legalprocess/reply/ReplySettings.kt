@@ -34,9 +34,13 @@ data class ReplySendPolicy(val sendEnabled: Boolean, val mailbox: String?) {
             backend: EvidenceBackend,
             retentionYears: Int,
         ): ReplySendPolicy {
-            require(retentionYears in 1..MAX_RETENTION_YEARS) { "legal.reply.retention-years must be 1..$MAX_RETENTION_YEARS" }
+            require(retentionYears in 1..MAX_RETENTION_YEARS) {
+                "legal.reply.retention-years must be 1..$MAX_RETENTION_YEARS"
+            }
             if (!sendEnabled) return ReplySendPolicy(false, null)
-            val key = mailbox.orElseThrow { IllegalStateException("legal.isds.poll.mailbox is required to send replies") }
+            val key = mailbox.orElseThrow {
+                IllegalStateException("legal.isds.poll.mailbox is required to send replies")
+            }
             require(MAILBOX.matches(key)) { "Invalid ISDS mailbox key" }
             when (environment) {
                 IsdsSoapDownloads.Environment.PUBLIC_TEST ->

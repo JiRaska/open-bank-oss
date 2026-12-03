@@ -29,7 +29,12 @@ class ReplyRulesTest {
             ReplyRefusal.SCOPE_EXCEEDED,
             refusal { ReplyRules.scope(LegalBasis.COURT_EXECUTOR, setOf(DisclosureField.SAFE_DEPOSIT_BOX), false) },
         )
-        assertEquals(ReplyRefusal.SCOPE_EXCEEDED, refusal { ReplyRules.scope(LegalBasis.COURT_EXECUTOR, emptySet(), false) })
+        assertEquals(
+            ReplyRefusal.SCOPE_EXCEEDED,
+            refusal {
+                ReplyRules.scope(LegalBasis.COURT_EXECUTOR, emptySet(), false)
+            },
+        )
     }
 
     @Test
@@ -37,7 +42,9 @@ class ReplyRulesTest {
         ReplyRules.scope(LegalBasis.CRIMINAL_PROCEEDINGS, setOf(DisclosureField.TRANSACTION_HISTORY), restricted = true)
         assertEquals(
             ReplyRefusal.RESTRICTED_BASIS_NOT_RESTRICTED,
-            refusal { ReplyRules.scope(LegalBasis.FINANCIAL_INTELLIGENCE_UNIT, setOf(DisclosureField.NO_RECORDS), false) },
+            refusal {
+                ReplyRules.scope(LegalBasis.FINANCIAL_INTELLIGENCE_UNIT, setOf(DisclosureField.NO_RECORDS), false)
+            },
         )
     }
 
@@ -46,7 +53,12 @@ class ReplyRulesTest {
         assertEquals("abc1234" to RecipientSource.INBOUND_SENDER, ReplyRules.recipient("abc1234", null, null, false))
         assertEquals(ReplyRefusal.RECIPIENT_UNPINNED, refusal { ReplyRules.recipient(null, null, null, true) })
         // Negative: an officer cannot type a box id.
-        assertEquals(ReplyRefusal.RECIPIENT_UNPINNED, refusal { ReplyRules.recipient("abc1234", "zzz9999", "x", false) })
+        assertEquals(
+            ReplyRefusal.RECIPIENT_UNPINNED,
+            refusal {
+                ReplyRules.recipient("abc1234", "zzz9999", "x", false)
+            },
+        )
         assertEquals(ReplyRefusal.OVERRIDE_REASON_MISSING, refusal { ReplyRules.recipient(null, "zzz9999", " ", true) })
         assertEquals(ReplyRefusal.RECIPIENT_INVALID, refusal { ReplyRules.recipient(null, "ZZZ-999", "why", true) })
         assertEquals(
@@ -74,7 +86,11 @@ class ReplyRulesTest {
         val wrongMime = ReplyAttachment("a.pdf", "text/html", pdfA("a.pdf").content)
         assertEquals(ReplyRefusal.ATTACHMENT_INVALID, refusal { ReplyRules.attachments(listOf(wrongMime)) })
         assertEquals(ReplyRefusal.ATTACHMENT_INVALID, refusal { ReplyRules.attachments(emptyList()) })
-        val huge = ReplyAttachment("a.pdf", "application/pdf", pdfA("a.pdf").content + ByteArray(ReplyRules.MAX_TOTAL_BYTES))
+        val huge = ReplyAttachment(
+            "a.pdf",
+            "application/pdf",
+            pdfA("a.pdf").content + ByteArray(ReplyRules.MAX_TOTAL_BYTES),
+        )
         assertEquals(ReplyRefusal.ATTACHMENTS_TOO_LARGE, refusal { ReplyRules.attachments(listOf(huge)) })
     }
 
@@ -84,7 +100,10 @@ class ReplyRulesTest {
         assertEquals(base, digest())
         assertNotEquals(base, digest(recipient = "zzz9999"))
         assertNotEquals(base, digest(annotation = "Other"))
-        assertNotEquals(base, digest(fields = setOf(DisclosureField.ACCOUNT_BALANCE, DisclosureField.TRANSACTION_HISTORY)))
+        assertNotEquals(
+            base,
+            digest(fields = setOf(DisclosureField.ACCOUNT_BALANCE, DisclosureField.TRANSACTION_HISTORY)),
+        )
         assertNotEquals(base, digest(attachment = "f".repeat(64)))
         // Field boundaries are length-prefixed: moving text between fields changes the digest.
         assertNotEquals(digest(annotation = "ab", toHands = null), digest(annotation = "a", toHands = "b"))
@@ -94,8 +113,14 @@ class ReplyRulesTest {
     fun `due date prefers the request, then the pack, then the default`() {
         val start = LocalDate.parse("2026-12-01")
         val packed = ReplyDueDates(Period.ofDays(8), 15)
-        assertEquals(ReplyDueDate(LocalDate.parse("2026-12-05"), DueDateSource.REQUEST), packed.due(LocalDate.parse("2026-12-05"), start))
-        assertEquals(ReplyDueDate(LocalDate.parse("2026-12-09"), DueDateSource.JURISDICTION_PACK), packed.due(null, start))
+        assertEquals(
+            ReplyDueDate(LocalDate.parse("2026-12-05"), DueDateSource.REQUEST),
+            packed.due(LocalDate.parse("2026-12-05"), start),
+        )
+        assertEquals(
+            ReplyDueDate(LocalDate.parse("2026-12-09"), DueDateSource.JURISDICTION_PACK),
+            packed.due(null, start),
+        )
         assertEquals(
             ReplyDueDate(LocalDate.parse("2026-12-16"), DueDateSource.CONFIGURED_DEFAULT),
             ReplyDueDates(null, 15).due(null, start),
@@ -111,21 +136,38 @@ class ReplyRulesTest {
         assertEquals(null, ReplyDueDates.packDeadline(pack("null")))
         assertEquals(Period.ofDays(15), ReplyDueDates.packDeadline(pack("\"P15D\"")))
         assertThrows<IllegalStateException> { ReplyDueDates.packDeadline(pack("\"fifteen\"")) }
-        val sk = Files.createTempFile("sk-pack", ".json").also { Files.writeString(it, """{"jurisdiction":"SK","rules":[]}""") }
+        val sk = Files.createTempFile("sk-pack", ".json").also {
+            Files.writeString(it, """{"jurisdiction":"SK","rules":[]}""")
+        }
         assertThrows<IllegalStateException> { ReplyDueDates.packDeadline(sk) }
     }
 
     @Test
     fun `production sending requires certificate auth and storage-enforced WORM`() {
-        fun validate(env: IsdsSoapDownloads.Environment, mailbox: String, auth: IsdsAuthMode, backend: EvidenceBackend) =
-            ReplySendPolicy.validate(true, env, productionEnabled = true, auth, Optional.of(mailbox), backend, 10)
+        fun validate(
+            env: IsdsSoapDownloads.Environment,
+            mailbox: String,
+            auth: IsdsAuthMode,
+            backend: EvidenceBackend,
+        ) = ReplySendPolicy.validate(true, env, productionEnabled = true, auth, Optional.of(mailbox), backend, 10)
         val prod = IsdsSoapDownloads.Environment.PRODUCTION
         validate(prod, "bank-box", IsdsAuthMode.CERTIFICATE, EvidenceBackend.S3_OBJECT_LOCK)
-        assertThrows<IllegalArgumentException> { validate(prod, "bank-box", IsdsAuthMode.CERTIFICATE, EvidenceBackend.POSTGRES) }
-        assertThrows<IllegalArgumentException> { validate(prod, "bank-box", IsdsAuthMode.BASIC, EvidenceBackend.S3_OBJECT_LOCK) }
-        assertThrows<IllegalArgumentException> { validate(prod, "test-box", IsdsAuthMode.CERTIFICATE, EvidenceBackend.S3_OBJECT_LOCK) }
         assertThrows<IllegalArgumentException> {
-            validate(IsdsSoapDownloads.Environment.PUBLIC_TEST, "bank-box", IsdsAuthMode.BASIC, EvidenceBackend.POSTGRES)
+            validate(prod, "bank-box", IsdsAuthMode.CERTIFICATE, EvidenceBackend.POSTGRES)
+        }
+        assertThrows<IllegalArgumentException> {
+            validate(prod, "bank-box", IsdsAuthMode.BASIC, EvidenceBackend.S3_OBJECT_LOCK)
+        }
+        assertThrows<IllegalArgumentException> {
+            validate(prod, "test-box", IsdsAuthMode.CERTIFICATE, EvidenceBackend.S3_OBJECT_LOCK)
+        }
+        assertThrows<IllegalArgumentException> {
+            validate(
+                IsdsSoapDownloads.Environment.PUBLIC_TEST,
+                "bank-box",
+                IsdsAuthMode.BASIC,
+                EvidenceBackend.POSTGRES,
+            )
         }
         assertThrows<IllegalStateException> {
             ReplySendPolicy.validate(
@@ -139,7 +181,15 @@ class ReplyRulesTest {
             )
         }
         assertFalse(
-            ReplySendPolicy.validate(false, prod, false, IsdsAuthMode.BASIC, Optional.empty(), EvidenceBackend.POSTGRES, 10)
+            ReplySendPolicy.validate(
+                false,
+                prod,
+                false,
+                IsdsAuthMode.BASIC,
+                Optional.empty(),
+                EvidenceBackend.POSTGRES,
+                10,
+            )
                 .sendEnabled,
         )
     }

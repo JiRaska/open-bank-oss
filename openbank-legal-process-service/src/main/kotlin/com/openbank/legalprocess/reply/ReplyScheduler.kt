@@ -2,6 +2,8 @@
 // Copyright (c) OpenBank contributors. Licensed under the Apache License, Version 2.0.
 // See LICENSE in the repository root or https://www.apache.org/licenses/LICENSE-2.0 for details.
 
+@file:Suppress("MagicNumber")
+
 package com.openbank.legalprocess.reply
 
 import com.openbank.legalprocess.isds.IsdsAuthMode
@@ -72,14 +74,23 @@ internal class ReplyScheduler(
     private val sla = ReplySla(dataSource)
     private val worker: ReplySendWorker?
     private val sendLiveness =
-        if (settings.policy.sendEnabled) domainMetrics.registerWorkflowLiveness("legal-reply-send", SEND_INTERVAL) else null
+        if (settings.policy.sendEnabled) {
+            domainMetrics.registerWorkflowLiveness(
+                "legal-reply-send",
+                SEND_INTERVAL,
+            )
+        } else {
+            null
+        }
 
     init {
         worker = settings.policy.mailbox?.let { mailbox ->
             val client = when (authMode) {
                 IsdsAuthMode.BASIC -> {
                     val secret = basic.filter { it.isNotBlank() }
-                        .orElseThrow { IllegalStateException("legal.isds.auth.basic is required for BASIC authentication") }
+                        .orElseThrow {
+                            IllegalStateException("legal.isds.auth.basic is required for BASIC authentication")
+                        }
                     IsdsSoapDownloads.basic(environment) { secret }
                 }
                 IsdsAuthMode.CERTIFICATE -> IsdsSoapDownloads.certificate(
