@@ -229,16 +229,10 @@ class PaymentProposalRepositoryImpl(
             session.createNativeQuery(FIND_BY_ID_SQL, PaymentProposalEntity::class.java)
                 .setParameter("id", id)
                 .resultList
-                .flatMap { rows ->
-                    val proposal = rows.firstOrNull()?.toDomain()
-                        ?: return@flatMap Uni.createFrom().nullItem<MandateCheckedApproval>()
-                    session.createNativeQuery<Array<Any?>>(FIND_CHECKED_MANDATE_SQL)
-                        .setParameter("id", id)
-                        .resultList
-                        .map { found ->
-                            val row = found.single()
-                            MandateCheckedApproval(proposal, row[0] as? UUID, (row[1] as? Number)?.toLong())
-                        }
+                .map { rows ->
+                    rows.firstOrNull()?.let {
+                        MandateCheckedApproval(it.toDomain(), it.checkedMandateId, it.checkedMandateRevision)
+                    }
                 }
         }
     }.awaitSuspending()
@@ -499,8 +493,6 @@ class PaymentProposalRepositoryImpl(
                set checked_mandate_id = cast(:mandate as uuid), checked_mandate_revision = cast(:revision as bigint)
              where id = :id
         """
-        const val FIND_CHECKED_MANDATE_SQL =
-            "select checked_mandate_id, checked_mandate_revision from delegation_payment_proposals where id = :id"
         const val UPDATE_SQL = """
             update delegation_payment_proposals
                set status = :status, revision = :revision, decided_at = :decidedAt, executed_payment_id = :paymentId
