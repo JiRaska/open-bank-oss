@@ -21,6 +21,8 @@ data class ProceedingsSnapshot(
     val claimDueOn: LocalDate?,
     val legalForceNoticeOn: LocalDate?,
     val ended: Boolean,
+    /** The only account a remittance may credit; null until the owner records it. */
+    val creditorAccountId: UUID?,
     /** Attached accounts; a later revision may add accounts, never remove one (ending does). */
     val accountIds: Set<UUID>,
 )
@@ -42,6 +44,10 @@ data class Disbursement(
     val proceedingsId: UUID?,
     val reservationRef: UUID,
     val status: DisbursementStatus,
+    /** SHA-256 of the canonical posting the permit is bound to. */
+    val postingSha256: String,
+    /** The authenticated principal that requested it. */
+    val actor: String,
 )
 
 /** One active proceedings attaching the pocket, with what it may still collect. */
@@ -51,6 +57,7 @@ data class AttachmentState(
     val claimDueOn: LocalDate?,
     val legalForceNoticeOn: LocalDate?,
     val outstanding: BigDecimal,
+    val creditorAccountId: UUID?,
 )
 
 /** Everything a disbursement decision reads, loaded under the debtor's lock. */
@@ -100,6 +107,9 @@ interface LegalFundsRepository {
     ): ReserveResult
 
     suspend fun advance(transactionId: UUID, status: DisbursementStatus)
+
+    /** HELD disbursements authorised before [cutoff] whose hold was never released by a booking. */
+    suspend fun unbookedHeldBefore(cutoff: java.time.Instant): List<Disbursement>
 }
 
 /** What the ledger's restriction fence needs to admit one debit (ledger RestrictionPermitIssuer). */

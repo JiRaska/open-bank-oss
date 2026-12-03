@@ -38,6 +38,8 @@ CREATE TABLE balance_legal_proceedings (
     claim_due_on          DATE,
     -- s.307(2): remittance starts the day after this notice arrives (or after maturity).
     legal_force_notice_on DATE,
+    -- The only account a remittance may credit (an internal account id); NULL = none recorded yet.
+    creditor_account_id   UUID,
     ended                 BOOLEAN        NOT NULL DEFAULT FALSE,
     allowance_id          UUID           NOT NULL REFERENCES balance_protected_allowance (allowance_id),
     revision              BIGINT         NOT NULL CHECK (revision > 0),
@@ -57,7 +59,8 @@ CREATE INDEX balance_legal_attached_pocket ON balance_legal_attached_account (ac
 
 -- One authorised debit from an attached pocket: a debtor withdrawal or a creditor remittance.
 -- RESERVING = authorised, hold not placed yet (counted explicitly); HELD = the balance hold
--- carries it until the ledger booking releases it; VOID = refused downstream, never booked.
+-- carries it until the ledger booking releases it; VOID = refused downstream or expired unbooked
+-- (LegalDisbursementExpiryScheduler), never booked, and no longer counted against anything.
 CREATE TABLE balance_legal_disbursement (
     transaction_id   UUID PRIMARY KEY,
     kind             VARCHAR(16)    NOT NULL CHECK (kind IN ('DEBTOR', 'REMITTANCE')),
@@ -68,6 +71,9 @@ CREATE TABLE balance_legal_disbursement (
     from_allowance   NUMERIC(19, 4) NOT NULL DEFAULT 0 CHECK (from_allowance >= 0 AND from_allowance <= amount),
     proceedings_id   UUID REFERENCES balance_legal_proceedings (proceedings_id),
     reservation_ref  UUID           NOT NULL UNIQUE,
+    -- A replay of the transactionId must match ALL of: pocket, amount, kind, proceedings, posting, actor.
+    posting_sha256   CHAR(64)       NOT NULL CHECK (posting_sha256 ~ '^[0-9a-f]{64}$'),
+    actor            VARCHAR(255)   NOT NULL,
     status           VARCHAR(16)    NOT NULL CHECK (status IN ('RESERVING', 'HELD', 'VOID')),
     created_at       TIMESTAMPTZ    NOT NULL DEFAULT now(),
     updated_at       TIMESTAMPTZ    NOT NULL DEFAULT now(),
@@ -97,7 +103,8 @@ BEGIN
         END IF;
     ELSIF TG_TABLE_NAME = 'balance_legal_proceedings' THEN
         IF NEW.revision <= OLD.revision OR NEW.debtor_party_id <> OLD.debtor_party_id OR NEW.currency <> OLD.currency
-            OR NEW.delivered_on <> OLD.delivered_on OR NEW.allowance_id <> OLD.allowance_id OR (OLD.ended AND NOT NEW.ended) THEN
+            OR NEW.delivered_on <> OLD.delivered_on OR NEW.allowance_id <> OLD.allowance_id
+            OR (OLD.creditor_account_id IS NOT NULL AND NEW.creditor_account_id IS DISTINCT FROM OLD.creditor_account_id) OR (OLD.ended AND NOT NEW.ended) THEN
             RAISE EXCEPTION 'proceedings change only by a newer revision of their mutable terms' USING ERRCODE = '23514';
         END IF;
     END IF;

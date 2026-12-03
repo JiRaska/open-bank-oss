@@ -574,3 +574,57 @@ The Delegation HTTPS listener also admits the Customer Edge workload for native 
 ## 2026-12-01 — Resource server pins the Keycloak token signature algorithm (#17700)
 
 **Spoofing.** Quarkus OIDC selects the verification key by `kid` and, unless told otherwise, accepts any algorithm that key supports. While a realm still publishes its RSA key, an RS256 token therefore keeps verifying after the realm default moves to ES256 — so a party able to forge RSA signatures could still mint a token this service accepts. The deployment now sets `QUARKUS_OIDC_TOKEN_SIGNATURE_ALGORITHM=ES256`, and the verifier refuses every token not signed with ES256. No new endpoint, caller, privilege, credential or event. **Availability:** a pinned verifier rejects RS256 tokens outright, so this is deployed only after both realms issue ES256 (verified by the cutover procedure in #17700). Rollback: unset the variable on the deployment.
+
+## 2026-12-03 — Protected funds and Balance-funded ledger permits (ADR-0395, ADR-0397)
+
+**What changed.** Balance now owns the amounts of a legal attachment (CZ o.s.r. §§304b, 307, 309):
+the one-off protected amount (multiple × subsistence minimum, effective-dated pack parameters
+read at the delivery day of the first order), its single allowance shared by overlapping
+proceedings, the choice of the highest-balance account, delivery-day priority with same-day pro
+rata shares, and the remittance date. Two endpoints: `PUT /api/v1/balances/legal/proceedings/{id}`
+(owner snapshots) and `POST /api/v1/balances/legal/debits` (authorise one debit and obtain its
+ledger permit). Tables `balance_protected_allowance`, `balance_legal_proceedings`,
+`balance_legal_attached_account`, `balance_legal_disbursement` (V18) are append-only evidence,
+guarded by triggers.
+
+**Spoofing / Elevation.** Both actions (`balance.legal.apply`, `balance.legal.authorize`) have NO
+OPA grant: the legal-process owner's and the payment initiator's machine identities do not exist
+yet, and Balance calls the ledger with the shared service client, to which the ledger deliberately
+grants no permit. Until those identities land every principal is denied when OPA enforces. The
+actor recorded on a disbursement (and sent to the ledger as a derived UUID) is the authenticated
+principal, never a body field.
+
+**Tampering.** The caller supplies the ledger posting the permit is bound to, so Balance validates
+it: its transactionId must equal the request's, it must debit exactly the amount from the
+attached pocket and no other customer account, customer legs must be in pocket currency with
+amount = base amount, and a remittance must credit exactly the amount to the creditor account
+recorded on the proceedings (immutable once set) and nothing else. Its canonical SHA-256 is stored;
+a replayed transactionId is refused unless pocket, currency, amount, kind, proceedings, posting
+digest and actor all match, and the permit is built from the stored record only.
+
+**Repudiation.** Every authorisation, its allowance draw and its fate (HELD / VOID) is a row that
+cannot be deleted; status only advances.
+
+**Denial of service / fail-closed drift.** A decision runs under a per-debtor advisory lock and
+re-checks the balance row version, so concurrent authorisations cannot both spend the same funds;
+amounts between decision and hold are counted as RESERVING. A definite ledger refusal (409) voids
+the record and releases its hold immediately; an outage leaves it HELD, and
+`LegalDisbursementExpiryScheduler` voids any HELD record whose permit window plus a grace
+(`expiry-grace-seconds`, default 1 h, for booking-event lag) passed without the booking releasing
+its hold, so an unused permit stops consuming the protected amount.
+
+**Information disclosure.** No reason codes or creditor identities are stored; the proceedings row
+carries only ids, dates and amounts.
+
+**Residual risks / open legal questions.**
+- The successor subsistence-minimum period from 2026-10-01 is UNVERIFIED in the pack, so proceedings
+  delivered from that date are refused (409) until it is verified: fail-closed for the debtor too.
+- "Highest balance at request time" (§304b(1) sentence 2) is evaluated at the first authorisation
+  touching the allowance (debtor withdrawal or remittance) and fixed thereafter; ties pick the
+  lowest account id. Whether the statutory moment is the delivery of the order is open.
+- Remittance dates are calendar days; the CZ statutory working-day calendar is a pack follow-up.
+- Only CZK proceedings and pockets are supported; a remittance to another bank (no internal
+  creditor account) is refused until an outbound-payment shape is designed.
+- A booking event delayed beyond the grace could let an expired-but-booked withdrawal be voided and
+  its allowance counted again; the ledger permit window (300 s) bounds when a posting can occur.
+- Rollback: switch the ledger's legal enforcement flag off first, then remove the wiring; keep rows.

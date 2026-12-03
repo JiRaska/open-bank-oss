@@ -606,6 +606,10 @@ components:
         claimDueOn: { type: string, format: date }
         legalForceNoticeOn: { type: string, format: date }
         ended: { type: boolean, default: false }
+        creditorAccountId:
+          type: string
+          format: uuid
+          description: The only account a remittance may credit; set once, never changed.
         accountIds:
           type: array
           minItems: 1
@@ -618,17 +622,20 @@ components:
         outcome: { type: string, enum: [APPLIED, STALE, CONFLICT] }
     LegalDebitRequest:
       type: object
-      required: [accountId, currency, amount, transactionId, actorPartyId, posting]
+      required: [accountId, currency, amount, transactionId, posting]
       properties:
         accountId: { type: string, format: uuid }
         currency: { type: string, pattern: '^[A-Z]{3}$' }
         amount: { type: number }
         transactionId: { type: string, format: uuid }
-        actorPartyId: { type: string, format: uuid }
         proceedingsId: { type: string, format: uuid }
         posting:
           type: object
-          description: The exact ledger POST /api/v1/journals body the permit is bound to.
+          description: >-
+            The exact ledger POST /api/v1/journals body the permit is bound to. 400 unless its
+            transactionId equals the request's and it debits exactly amount from accountId and no
+            other customer account; a remittance must credit exactly amount to the proceedings'
+            recorded creditor account and nothing else. The actor is the authenticated caller.
           additionalProperties: true
     LegalDebitResponse:
       type: object

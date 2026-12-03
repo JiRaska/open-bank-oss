@@ -1035,3 +1035,17 @@ transaction with a `RestrictionProjected` outbox row. `PanacheJournalRepository.
 - **Residual.** The permit issuer has no production caller yet (Balance-funded issuance, PR 5);
   the flag above must stay off until it does. The endpoint pushes into the ledger rather than reading the legal-orders ADR (#17943)'s account-service compacted
   projection; non-legal backstop sources must move to that topic with a freshness watermark.
+
+## 2026-12-03 — Balance-funded restriction permits over REST
+
+`GET /api/v1/ledger/restrictions/accounts/{accountId}` (action `ledger.restriction.inspect`)
+returns only an enrolled account's restriction revision; `POST /api/v1/ledger/restrictions/permits`
+(action `ledger.restriction.permit`) hands a Balance reservation to the existing in-process
+`RestrictionPermitIssuer`, which still checks the current revision, no PENDING restriction, a
+single debited pocket and an exact amount, and binds the permit to the posting's full intent.
+**Elevation:** neither action has an OPA allow reason. Balance calls with the shared service
+client, and granting permits to that client would give every service sharing it the ability to
+release attached funds; the grant lands with Balance's own machine identity, together with
+flipping `legal-enforcement-enabled`. **Tampering:** the ledger does no amount arithmetic; a
+caller with the grant could permit any debit of an enrolled pocket, which is why the grant must
+be identity-scoped to Balance alone.

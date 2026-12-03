@@ -1,0 +1,261 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright (c) OpenBank contributors. Licensed under the Apache License, Version 2.0.
+// See LICENSE in the repository root or https://www.apache.org/licenses/LICENSE-2.0 for details.
+
+package com.openbank.balance.integration
+
+import com.openbank.balance.application.usecase.LegalFundsService
+import com.openbank.balance.it.RecordingLedgerPermitPort
+import io.quarkus.test.common.QuarkusTestResource
+import io.quarkus.test.junit.QuarkusTest
+import io.quarkus.test.security.TestSecurity
+import io.quarkus.vertx.VertxContextSupport
+import io.restassured.RestAssured.given
+import io.restassured.http.ContentType
+import io.smallrye.mutiny.coroutines.asUni
+import jakarta.inject.Inject
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import org.assertj.core.api.Assertions.assertThat
+import org.junit.jupiter.api.AfterEach
+import org.junit.jupiter.api.Test
+import java.math.BigDecimal
+import java.util.UUID
+import javax.sql.DataSource
+
+/**
+ * Real HTTP + PostgreSQL for protected funds (CZ o.s.r. ss.304b, 307, 309). The ledger is the
+ * recording stand-in; what reaches it is asserted, because a permit IS the money leaving.
+ */
+@QuarkusTest
+@QuarkusTestResource(com.openbank.balance.it.PostgresRedpandaTestResource::class)
+@TestSecurity(user = "service-account-openbank-legal-it", roles = ["ROLE_API"])
+class LegalFundsIT {
+    @Inject
+    lateinit var dataSource: DataSource
+
+    @Inject
+    lateinit var ledger: RecordingLedgerPermitPort
+
+    @Inject
+    lateinit var service: LegalFundsService
+
+    private val debtor = UUID.randomUUID()
+    private val account = UUID.randomUUID()
+    private val creditor = UUID.randomUUID()
+
+    @AfterEach
+    fun reset() {
+        ledger.refuse = false
+    }
+
+    @Test
+    fun `debtor debit within the protected amount is permitted, above it refused with no permit`() {
+        seed(account, "20000")
+        proceedings(UUID.randomUUID(), listOf(account), claim = "10000")
+        val first = debit(account, "14000").statusCode(200).extract().jsonPath()
+        assertThat(BigDecimal(first.getString("fromAllowance"))).isEqualByComparingTo("14000")
+        assertThat(ledger.issued.filter { it.accountId == account }).singleElement().satisfies({
+            assertThat(it.amount).isEqualByComparingTo("14000")
+            assertThat(it.accountRevision).isEqualTo(RecordingLedgerPermitPort.REVISION)
+        })
+        // 580 of the allowance is left and nothing above the claim is free.
+        debit(account, "581").statusCode(409)
+        debit(account, "580").statusCode(200)
+        assertThat(ledger.issued.count { it.accountId == account }).isEqualTo(2)
+    }
+
+    @Test
+    fun `remittance waits for legal force, takes only its share and never the protected amount`() {
+        seed(account, "20000")
+        val p = UUID.randomUUID()
+        proceedings(p, listOf(account), claim = "10000", notice = null)
+        debit(account, "100", proceedings = p).statusCode(409)
+        proceedings(p, listOf(account), claim = "10000", notice = "2026-03-10", revision = 2)
+        // 20 000 - 14 580 protected = 5 420 seizable.
+        debit(account, "5421", proceedings = p).statusCode(409)
+        debit(account, "5420", proceedings = p).statusCode(200)
+        // The protected amount is still fully payable to the debtor.
+        debit(account, "14580").statusCode(200)
+    }
+
+    @Test
+    fun `a remittance crediting anything but the recorded creditor account is refused`() {
+        seed(account, "20000")
+        val p = UUID.randomUUID()
+        proceedings(p, listOf(account), claim = "10000", notice = "2026-03-10")
+        debit(account, "100", proceedings = p, credit = UUID.randomUUID()).statusCode(409)
+        debit(account, "100", proceedings = p, credit = null).statusCode(409)
+        assertThat(ledger.issued.none { it.accountId == account }).isTrue()
+    }
+
+    @Test
+    fun `a posting that does not debit exactly the amount from the pocket is a 400`() {
+        seed(account, "20000")
+        proceedings(UUID.randomUUID(), listOf(account), claim = "10000")
+        val tx = UUID.randomUUID()
+        request(account, "100", tx, posting(tx, account, "99", null)).statusCode(400)
+        request(account, "100", tx, posting(UUID.randomUUID(), account, "100", null)).statusCode(400)
+        val other = UUID.randomUUID()
+        val twoDebits = posting(tx, account, "100", null).let { p ->
+            @Suppress("UNCHECKED_CAST")
+            p + ("lines" to (p["lines"] as List<Any>) + listOf(leg("DEBIT", "1", other), leg("CREDIT", "1", null)))
+        }
+        request(account, "100", tx, twoDebits).statusCode(400)
+    }
+
+    @Test
+    fun `a replayed transactionId with any other fact is refused and builds no permit`() {
+        val second = UUID.randomUUID()
+        seed(account, "20000")
+        seed(second, "1")
+        proceedings(UUID.randomUUID(), listOf(account, second), claim = "10000")
+        val tx = UUID.randomUUID()
+        request(account, "100", tx, posting(tx, account, "100", null)).statusCode(200)
+        request(account, "100", tx, posting(tx, account, "100", null)).statusCode(200) // identical replay
+        request(account, "100", tx, posting(tx, account, "100", UUID.randomUUID())).statusCode(409)
+        request(second, "100", tx, posting(tx, second, "100", null)).statusCode(409)
+        assertThat(ledger.issued.filter { it.transactionId == tx }).allSatisfy({ assertThat(it.accountId).isEqualTo(account) })
+    }
+
+    @Test
+    fun `a ledger refusal releases the hold and the protected amount counts again`() {
+        seed(account, "20000")
+        proceedings(UUID.randomUUID(), listOf(account), claim = "10000")
+        ledger.refuse = true
+        debit(account, "14580").statusCode(409)
+        ledger.refuse = false
+        debit(account, "14580").statusCode(200)
+        assertThat(reserved(account)).isEqualByComparingTo("14580")
+    }
+
+    @Test
+    fun `an unbooked permit past its window is voided and stops consuming the allowance`() {
+        seed(account, "20000")
+        proceedings(UUID.randomUUID(), listOf(account), claim = "10000")
+        debit(account, "14580").statusCode(200)
+        debit(account, "1").statusCode(409)
+        sql(
+            "ALTER TABLE balance_legal_disbursement DISABLE TRIGGER balance_legal_disbursement_guard;" +
+                "UPDATE balance_legal_disbursement SET created_at = now() - interval '1 day' WHERE account_id = '$account';" +
+                "ALTER TABLE balance_legal_disbursement ENABLE TRIGGER balance_legal_disbursement_guard",
+        )
+        assertThat(await { service.expireUnbooked() }).isGreaterThanOrEqualTo(1)
+        assertThat(reserved(account)).isEqualByComparingTo("0")
+        debit(account, "14580").statusCode(200)
+    }
+
+    @Test
+    fun `overlapping proceedings share one allowance paid from the highest-balance account`() {
+        val low = UUID.randomUUID()
+        seed(account, "20000")
+        seed(low, "15000")
+        proceedings(UUID.randomUUID(), listOf(low, account), claim = "1000")
+        proceedings(UUID.randomUUID(), listOf(low), claim = "1000", delivered = "2026-04-01")
+        assertThat(count("balance_protected_allowance WHERE debtor_party_id = '$debtor'")).isEqualTo(1)
+        // The allowance lives on the higher account; the lower one keeps only its unattached excess.
+        debit(low, "14000").statusCode(409)
+        debit(account, "14580").statusCode(200)
+    }
+
+    @Test
+    fun `an unverified pack period is refused, never applied`() {
+        given().contentType(ContentType.JSON).body(proceedingsBody(listOf(account), "1000", null, 1, "2026-10-01"))
+            .put("/api/v1/balances/legal/proceedings/${UUID.randomUUID()}").then().statusCode(409)
+    }
+
+    // --- fixtures ---------------------------------------------------------------------------------
+
+    private fun proceedings(
+        id: UUID,
+        accounts: List<UUID>,
+        claim: String,
+        notice: String? = null,
+        revision: Long = 1,
+        delivered: String = "2026-03-01",
+    ) {
+        given().contentType(ContentType.JSON).body(proceedingsBody(accounts, claim, notice, revision, delivered))
+            .put("/api/v1/balances/legal/proceedings/$id").then().statusCode(200)
+    }
+
+    private fun proceedingsBody(accounts: List<UUID>, claim: String, notice: String?, revision: Long, delivered: String) = mapOf(
+        "revision" to revision,
+        "debtorPartyId" to debtor,
+        "currency" to "CZK",
+        "deliveredOn" to delivered,
+        "claimAmount" to BigDecimal(claim),
+        "legalForceNoticeOn" to notice,
+        "accountIds" to accounts,
+        "creditorAccountId" to creditor,
+    )
+
+    private fun debit(from: UUID, amount: String, proceedings: UUID? = null, credit: UUID? = if (proceedings != null) creditor else null) =
+        UUID.randomUUID().let { tx -> request(from, amount, tx, posting(tx, from, amount, credit), proceedings) }
+
+    private fun request(from: UUID, amount: String, tx: UUID, posting: Map<String, Any?>, proceedings: UUID? = null) =
+        given().contentType(ContentType.JSON).body(
+            mapOf(
+                "accountId" to from,
+                "currency" to "CZK",
+                "amount" to BigDecimal(amount),
+                "transactionId" to tx,
+                "proceedingsId" to proceedings,
+                "posting" to posting,
+            ),
+        ).post("/api/v1/balances/legal/debits").then()
+
+    private fun posting(tx: UUID, from: UUID, amount: String, credit: UUID?) = mapOf(
+        "idempotencyKey" to tx.toString(),
+        "transactionId" to tx.toString(),
+        "entryDate" to "2026-12-03",
+        "valueDate" to "2026-12-03",
+        "createdBy" to UUID.randomUUID().toString(),
+        "lines" to listOf(leg("DEBIT", amount, from), leg("CREDIT", amount, credit)),
+    )
+
+    private fun leg(side: String, amount: String, sub: UUID?) = mapOf(
+        "glAccountId" to "a0000000-0000-0000-0000-000000000002",
+        "side" to side,
+        "amount" to BigDecimal(amount),
+        "currencyCode" to "CZK",
+        "baseAmount" to BigDecimal(amount),
+        "baseCurrencyCode" to "CZK",
+        "subAccountId" to sub?.toString(),
+    )
+
+    private fun seed(id: UUID, amount: String) = dataSource.connection.use { conn ->
+        conn.prepareStatement(
+            "INSERT INTO balances(id,account_id,currency,booked_amount,available_amount,reserved_amount) " +
+                "VALUES (?, ?, 'CZK', ?, ?, 0)",
+        ).use { ps ->
+            ps.setLong(1, id.mostSignificantBits or Long.MIN_VALUE)
+            ps.setObject(2, id)
+            ps.setBigDecimal(3, BigDecimal(amount))
+            ps.setBigDecimal(4, BigDecimal(amount))
+            ps.executeUpdate()
+        }
+    }
+
+    private fun reserved(id: UUID): BigDecimal = dataSource.connection.use { conn ->
+        conn.prepareStatement("SELECT reserved_amount FROM balances WHERE account_id = ?").use { ps ->
+            ps.setObject(1, id)
+            ps.executeQuery().use { rs ->
+                check(rs.next())
+                rs.getBigDecimal(1)
+            }
+        }
+    }
+
+    private fun count(from: String): Long = dataSource.connection.use { conn ->
+        conn.createStatement().use { st -> st.executeQuery("SELECT count(*) FROM $from").use { rs -> rs.next(); rs.getLong(1) } }
+    }
+
+    private fun sql(statements: String) = dataSource.connection.use { conn ->
+        statements.split(";").forEach { stmt -> conn.createStatement().use { it.execute(stmt) } }
+    }
+
+    private fun <T> await(block: suspend () -> T): T = VertxContextSupport.subscribeAndAwait {
+        CoroutineScope(Dispatchers.Unconfined).async { block() }.asUni()
+    }
+}

@@ -7,6 +7,7 @@ package com.openbank.balance.application.usecase
 import com.openbank.balance.application.port.`in`.BalanceUseCase
 import com.openbank.balance.application.port.`in`.GetBalanceQuery
 import com.openbank.balance.application.port.`in`.PlaceHoldCommand
+import com.openbank.balance.application.port.`in`.ReleaseHoldCommand
 import com.openbank.balance.application.port.out.AttachmentState
 import com.openbank.balance.application.port.out.Disbursement
 import com.openbank.balance.application.port.out.DisbursementKind
@@ -32,7 +33,7 @@ import java.time.Clock
 import java.time.Instant
 import java.util.UUID
 
-data class LegalFundsSettings(val permitTtlSeconds: Long, val holdTtlSeconds: Long)
+data class LegalFundsSettings(val permitTtlSeconds: Long, val holdTtlSeconds: Long, val expiryGraceSeconds: Long = 3600)
 
 /** A debit from an attached pocket, with the exact ledger posting it is for. */
 data class LegalDebitCommand(
@@ -40,7 +41,8 @@ data class LegalDebitCommand(
     val currency: String,
     val amount: BigDecimal,
     val transactionId: UUID,
-    val actorPartyId: UUID,
+    /** The authenticated principal (never a body field). */
+    val actor: String,
     val posting: Map<String, Any?>,
     /** Set for a creditor remittance; null for the debtor's own withdrawal. */
     val proceedingsId: UUID? = null,
@@ -84,23 +86,49 @@ class LegalFundsService(
 
     suspend fun authorize(cmd: LegalDebitCommand): LegalDebitOutcome {
         require(cmd.amount.signum() > 0) { "amount must be positive" }
-        val reserved = reserveWithRetry(cmd) ?: return LegalDebitOutcome.Refused("the balance kept changing; retry")
+        val posting = LegalPosting.parse(cmd.posting, cmd.accountId, cmd.currency, cmd.amount, cmd.transactionId)
+        val reserved = reserveWithRetry(cmd, posting) ?: return LegalDebitOutcome.Refused("the balance kept changing; retry")
         val disbursement = when (reserved) {
             is ReserveResult.Refused -> return LegalDebitOutcome.Refused(reserved.reason)
             is ReserveResult.Stale -> return LegalDebitOutcome.Refused("the balance kept changing; retry")
             is ReserveResult.Replayed -> reserved.disbursement
             is ReserveResult.Reserved -> reserved.disbursement
         }
+        if (!sameRequest(disbursement, cmd, posting)) {
+            return LegalDebitOutcome.Refused("transactionId was already used for a different debit")
+        }
         if (disbursement.status == DisbursementStatus.VOID) {
             return LegalDebitOutcome.Refused("this transaction was refused before; use a new transactionId")
         }
-        if (disbursement.amount.compareTo(cmd.amount) != 0 || disbursement.proceedingsId != cmd.proceedingsId) {
-            return LegalDebitOutcome.Refused("transactionId was already used for a different debit")
-        }
-        return hold(disbursement)?.let { refused -> LegalDebitOutcome.Refused(refused) } ?: permit(cmd, disbursement)
+        return hold(disbursement)?.let { refused -> LegalDebitOutcome.Refused(refused) } ?: permit(disbursement, cmd.posting)
     }
 
-    private suspend fun reserveWithRetry(cmd: LegalDebitCommand): ReserveResult? {
+    /** A replay must match EVERY stored fact, not only the amount: pocket, kind, posting, actor. */
+    private fun sameRequest(d: Disbursement, cmd: LegalDebitCommand, posting: LegalPosting): Boolean =
+        d.accountId == cmd.accountId && d.currency == cmd.currency && d.amount.compareTo(cmd.amount) == 0 &&
+            d.proceedingsId == cmd.proceedingsId &&
+            d.kind == (if (cmd.proceedingsId == null) DisbursementKind.DEBTOR else DisbursementKind.REMITTANCE) &&
+            d.postingSha256 == posting.sha256 && d.actor == cmd.actor
+
+    /**
+     * Voids every HELD disbursement whose permit window (plus a grace for the booking event to
+     * arrive) has passed without the ledger booking releasing its hold: the permit has expired at
+     * the fence, so the posting can no longer happen, and the amount must count again.
+     */
+    suspend fun expireUnbooked(): Int {
+        val cutoff = Instant.now(clock).minusSeconds(settings.permitTtlSeconds + settings.expiryGraceSeconds)
+        val stale = repo.unbookedHeldBefore(cutoff)
+        stale.forEach { void(it) }
+        return stale.size
+    }
+
+    private suspend fun void(d: Disbursement) {
+        balances.listHolds(d.accountId).filter { it.referenceId == d.transactionId.toString() }
+            .forEach { balances.releaseHold(ReleaseHoldCommand(it.id)) }
+        repo.advance(d.transactionId, DisbursementStatus.VOID)
+    }
+
+    private suspend fun reserveWithRetry(cmd: LegalDebitCommand, posting: LegalPosting): ReserveResult? {
         repeat(MAX_ATTEMPTS) {
             val pocket = balances.getBalance(GetBalanceQuery(cmd.accountId, cmd.currency))
             val selection = selectionFor(cmd)
@@ -111,8 +139,8 @@ class LegalFundsService(
                 cmd.transactionId,
                 pocket.version,
                 selection,
-                decide = { state -> decide(cmd, pocket, state, today) },
-                refusal = { state -> refusal(cmd, pocket, state, today) },
+                decide = { state -> decide(cmd, posting, pocket, state, today) },
+                refusal = { state -> refusal(cmd, posting, pocket, state, today) },
             )
             if (result !is ReserveResult.Stale) return result
         }
@@ -129,7 +157,7 @@ class LegalFundsService(
         }
     }
 
-    private fun decide(cmd: LegalDebitCommand, pocket: Balance, state: PocketLegalState, today: java.time.LocalDate): Disbursement? {
+    private fun decide(cmd: LegalDebitCommand, posting: LegalPosting, pocket: Balance, state: PocketLegalState, today: java.time.LocalDate): Disbursement? {
         if (state.attachments.isEmpty()) return null
         val protectedHere = protectedRemaining(state)
         return if (cmd.proceedingsId == null) {
@@ -140,27 +168,39 @@ class LegalFundsService(
                 state.attachments.fold(BigDecimal.ZERO) { acc, a -> acc + a.outstanding },
                 protectedHere,
             ) ?: return null
-            disbursement(cmd, DisbursementKind.DEBTOR, plan.fromAllowance, state.allowance?.id.takeIf { plan.fromAllowance.signum() > 0 })
+            disbursement(cmd, posting, DisbursementKind.DEBTOR, plan.fromAllowance, state.allowance?.id.takeIf { plan.fromAllowance.signum() > 0 })
         } else {
             val target = state.attachments.firstOrNull { it.proceedingsId == cmd.proceedingsId } ?: return null
+            if (!creditsOnlyCreditor(posting, cmd, target)) return null
             val payableFrom = RemittanceDate.earliest(target.legalForceNoticeOn, target.claimDueOn) ?: return null
             if (today.isBefore(payableFrom)) return null
             val share = allocation(pocket, state, protectedHere)[target.proceedingsId] ?: BigDecimal.ZERO
             if (cmd.amount > share) return null
-            disbursement(cmd, DisbursementKind.REMITTANCE, BigDecimal.ZERO, null)
+            disbursement(cmd, posting, DisbursementKind.REMITTANCE, BigDecimal.ZERO, null)
         }
     }
 
-    private fun refusal(cmd: LegalDebitCommand, pocket: Balance, state: PocketLegalState, today: java.time.LocalDate): String {
+    private fun refusal(cmd: LegalDebitCommand, posting: LegalPosting, pocket: Balance, state: PocketLegalState, today: java.time.LocalDate): String {
         if (state.attachments.isEmpty()) return "the pocket is not attached by any active proceedings"
         if (cmd.proceedingsId == null) return "the amount exceeds the protected amount and the unattached excess"
         val target = state.attachments.firstOrNull { it.proceedingsId == cmd.proceedingsId }
             ?: return "the proceedings do not attach this pocket"
+        if (!creditsOnlyCreditor(posting, cmd, target)) {
+            return "a remittance must credit exactly the amount to the creditor account recorded on the proceedings"
+        }
         val payableFrom = RemittanceDate.earliest(target.legalForceNoticeOn, target.claimDueOn)
             ?: return "no notice of legal force has arrived (s.307(2))"
         if (today.isBefore(payableFrom)) return "remittance is not due before $payableFrom (s.307(2))"
         val share = allocation(pocket, state, protectedRemaining(state))[target.proceedingsId] ?: BigDecimal.ZERO
         return "the amount exceeds this proceedings' share ${share.toPlainString()} (s.309(2))"
+    }
+
+    /** A remittance credits the full amount to the recorded creditor account and nothing else. */
+    private fun creditsOnlyCreditor(posting: LegalPosting, cmd: LegalDebitCommand, target: AttachmentState): Boolean {
+        val creditor = target.creditorAccountId ?: return false
+        val legs = posting.legs.filter { it.subAccountId != cmd.accountId }
+        return legs.size == 1 && legs[0].subAccountId == creditor && legs[0].side == "CREDIT" &&
+            legs[0].amount.compareTo(cmd.amount) == 0
     }
 
     private fun protectedRemaining(state: PocketLegalState): BigDecimal =
@@ -174,7 +214,7 @@ class LegalFundsService(
 
     private fun attached(a: AttachmentState) = RankedClaim(a.proceedingsId, a.deliveredOn, a.outstanding)
 
-    private fun disbursement(cmd: LegalDebitCommand, kind: DisbursementKind, fromAllowance: BigDecimal, allowanceId: UUID?) =
+    private fun disbursement(cmd: LegalDebitCommand, posting: LegalPosting, kind: DisbursementKind, fromAllowance: BigDecimal, allowanceId: UUID?) =
         Disbursement(
             transactionId = cmd.transactionId,
             kind = kind,
@@ -186,6 +226,8 @@ class LegalFundsService(
             proceedingsId = cmd.proceedingsId,
             reservationRef = UUID.randomUUID(),
             status = DisbursementStatus.RESERVING,
+            postingSha256 = posting.sha256,
+            actor = cmd.actor,
         )
 
     /** Null on success; the refusal reason otherwise (the record is voided). */
@@ -209,27 +251,30 @@ class LegalFundsService(
         }
     }
 
-    private suspend fun permit(cmd: LegalDebitCommand, d: Disbursement): LegalDebitOutcome {
+    /** Built ONLY from the stored disbursement; [posting] is the one whose digest it stores. */
+    private suspend fun permit(d: Disbursement, posting: Map<String, Any?>): LegalDebitOutcome {
         val expiresAt = Instant.now(clock).plusSeconds(settings.permitTtlSeconds)
-        val revision = ledger.accountRevision(cmd.accountId)
+        val revision = ledger.accountRevision(d.accountId)
             ?: return LegalDebitOutcome.Permitted(d.reservationRef, d.fromAllowance, expiresAt) // not enrolled: no fence
         val issued = ledger.issue(
             PermitRequest(
-                accountId = cmd.accountId,
-                currency = cmd.currency,
-                amount = cmd.amount,
-                transactionId = cmd.transactionId,
+                accountId = d.accountId,
+                currency = d.currency,
+                amount = d.amount,
+                transactionId = d.transactionId,
                 accountRevision = revision,
                 verificationRef = d.allowanceId ?: d.proceedingsId ?: d.reservationRef,
-                actorPartyId = cmd.actorPartyId,
+                actorPartyId = UUID.nameUUIDFromBytes("principal:${d.actor}".toByteArray()),
                 reservationRef = d.reservationRef,
                 expiresAt = expiresAt,
-                posting = cmd.posting,
+                posting = posting,
             ),
         )
         if (!issued) {
-            // Deliberately not voided: the hold stays until its TTL, so a permit that was in fact
-            // issued (lost response) can never let the amount be authorised a second time.
+            // A 409 is a definite refusal (the ledger's issue is idempotent, so an identical permit
+            // would have answered 200): release the hold and stop counting the amount. An outage
+            // throws instead and leaves it HELD for expireUnbooked.
+            void(d)
             return LegalDebitOutcome.Refused("the ledger refused the permit; the restriction may have changed")
         }
         return LegalDebitOutcome.Permitted(d.reservationRef, d.fromAllowance, expiresAt)

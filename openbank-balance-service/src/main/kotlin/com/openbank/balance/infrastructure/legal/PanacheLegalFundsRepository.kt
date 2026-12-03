@@ -76,12 +76,14 @@ class PanacheLegalFundsRepository : LegalFundsRepository {
     }.flatMap { allowanceId ->
         s.createNativeQuery<Any>(
             "INSERT INTO balance_legal_proceedings (proceedings_id, debtor_party_id, currency, delivered_on, claim_amount, " +
-                "claim_due_on, legal_force_notice_on, ended, allowance_id, revision) VALUES (:id, :debtor, :c, :delivered, " +
-                ":claim, CAST(CAST(:due AS text) AS date), CAST(CAST(:notice AS text) AS date), :ended, :allowance, :rev)",
+                "claim_due_on, legal_force_notice_on, ended, allowance_id, revision, creditor_account_id) VALUES (:id, :debtor, :c, " +
+                ":delivered, :claim, CAST(CAST(:due AS text) AS date), CAST(CAST(:notice AS text) AS date), :ended, " +
+                ":allowance, :rev, CAST(CAST(:creditor AS text) AS uuid))",
         ).setParameter("id", p.proceedingsId).setParameter("debtor", p.debtorPartyId).setParameter("c", p.currency)
             .setParameter("delivered", p.deliveredOn).setParameter("claim", p.claimAmount)
             .setParameter("due", p.claimDueOn?.toString()).setParameter("notice", p.legalForceNoticeOn?.toString())
             .setParameter("ended", p.ended).setParameter("allowance", allowanceId).setParameter("rev", p.revision)
+            .setParameter("creditor", p.creditorAccountId?.toString())
             .executeUpdate()
     }.flatMap { attach(s, p) }
 
@@ -89,10 +91,12 @@ class PanacheLegalFundsRepository : LegalFundsRepository {
         s.createNativeQuery<Any>(
             "UPDATE balance_legal_proceedings SET claim_amount = :claim, claim_due_on = CAST(CAST(:due AS text) AS date), " +
                 "legal_force_notice_on = CAST(CAST(:notice AS text) AS date), ended = (ended OR :ended), revision = :rev, " +
+                "creditor_account_id = COALESCE(creditor_account_id, CAST(CAST(:creditor AS text) AS uuid)), " +
                 "updated_at = now() WHERE proceedings_id = :id",
         ).setParameter("claim", p.claimAmount).setParameter("due", p.claimDueOn?.toString())
             .setParameter("notice", p.legalForceNoticeOn?.toString()).setParameter("ended", p.ended)
-            .setParameter("rev", p.revision).setParameter("id", p.proceedingsId).executeUpdate()
+            .setParameter("rev", p.revision).setParameter("id", p.proceedingsId)
+            .setParameter("creditor", p.creditorAccountId?.toString()).executeUpdate()
             .flatMap { attach(s, p) }
 
     private fun attach(s: Mutiny.Session, p: ProceedingsSnapshot): Uni<ProceedingsOutcome> =
@@ -201,7 +205,8 @@ class PanacheLegalFundsRepository : LegalFundsRepository {
         s.createNativeQuery<Array<Any?>>(
             "SELECT CAST(p.proceedings_id AS text), CAST(p.delivered_on AS text), CAST(p.claim_due_on AS text), " +
                 "CAST(p.legal_force_notice_on AS text), p.claim_amount - COALESCE((SELECT SUM(d.amount) " +
-                "FROM balance_legal_disbursement d WHERE d.proceedings_id = p.proceedings_id AND d.status <> 'VOID'), 0) " +
+                "FROM balance_legal_disbursement d WHERE d.proceedings_id = p.proceedings_id AND d.status <> 'VOID'), 0), " +
+                "CAST(p.creditor_account_id AS text) " +
                 "FROM balance_legal_proceedings p JOIN balance_legal_attached_account a ON a.proceedings_id = p.proceedings_id " +
                 "WHERE a.account_id = :a AND a.currency = :c AND NOT p.ended ORDER BY p.delivered_on, p.proceedings_id",
         ).setParameter("a", accountId).setParameter("c", currency).resultList.flatMap { rows ->
@@ -212,6 +217,7 @@ class PanacheLegalFundsRepository : LegalFundsRepository {
                     claimDueOn = (it[2] as String?)?.let(LocalDate::parse),
                     legalForceNoticeOn = (it[3] as String?)?.let(LocalDate::parse),
                     outstanding = (it[4] as BigDecimal).max(BigDecimal.ZERO),
+                    creditorAccountId = (it[5] as String?)?.let(UUID::fromString),
                 )
             }
             s.createNativeQuery<Any>(
@@ -224,12 +230,14 @@ class PanacheLegalFundsRepository : LegalFundsRepository {
 
     private fun insert(s: Mutiny.Session, d: Disbursement): Uni<Int> = s.createNativeQuery<Any>(
         "INSERT INTO balance_legal_disbursement (transaction_id, kind, account_id, currency, amount, allowance_id, " +
-            "from_allowance, proceedings_id, reservation_ref, status) VALUES (:t, :k, :a, :c, :amount, " +
-            "CAST(CAST(:allowance AS text) AS uuid), :fromAllowance, CAST(CAST(:proceedings AS text) AS uuid), :ref, 'RESERVING')",
+            "from_allowance, proceedings_id, reservation_ref, status, posting_sha256, actor) VALUES (:t, :k, :a, :c, :amount, " +
+            "CAST(CAST(:allowance AS text) AS uuid), :fromAllowance, CAST(CAST(:proceedings AS text) AS uuid), :ref, " +
+            "'RESERVING', :sha, :actor)",
     ).setParameter("t", d.transactionId).setParameter("k", d.kind.name).setParameter("a", d.accountId)
         .setParameter("c", d.currency).setParameter("amount", d.amount).setParameter("allowance", d.allowanceId?.toString())
         .setParameter("fromAllowance", d.fromAllowance).setParameter("proceedings", d.proceedingsId?.toString())
-        .setParameter("ref", d.reservationRef).executeUpdate()
+        .setParameter("ref", d.reservationRef).setParameter("sha", d.postingSha256).setParameter("actor", d.actor)
+        .executeUpdate()
 
     override suspend fun advance(transactionId: UUID, status: DisbursementStatus) {
         Panache.withTransaction {
@@ -242,14 +250,24 @@ class PanacheLegalFundsRepository : LegalFundsRepository {
         }.awaitSuspending()
     }
 
+    override suspend fun unbookedHeldBefore(cutoff: java.time.Instant): List<Disbursement> = Panache.withSession {
+        Panache.getSession().flatMap { s ->
+            s.createNativeQuery<Array<Any?>>(
+                "SELECT $COLUMNS FROM balance_legal_disbursement d WHERE d.status = 'HELD' AND d.created_at < :cut " +
+                    "AND NOT EXISTS (SELECT 1 FROM balance_holds h WHERE h.reference_id = CAST(d.transaction_id AS text) " +
+                    "AND h.account_id = d.account_id AND h.released_at IS NOT NULL)",
+            ).setParameter("cut", java.time.OffsetDateTime.ofInstant(cutoff, java.time.ZoneOffset.UTC)).resultList
+                .map { rows -> rows.map(::toDisbursement) }
+        }
+    }.awaitSuspending()
+
     private fun disbursement(s: Mutiny.Session, transactionId: UUID): Uni<Disbursement?> = s.createNativeQuery<Array<Any?>>(
-        "SELECT kind, CAST(account_id AS text), currency, amount, CAST(allowance_id AS text), from_allowance, " +
-            "CAST(proceedings_id AS text), CAST(reservation_ref AS text), status FROM balance_legal_disbursement " +
-            "WHERE transaction_id = :t",
-    ).setParameter("t", transactionId).resultList.map { rows ->
-        rows.firstOrNull()?.let {
+        "SELECT $COLUMNS FROM balance_legal_disbursement d WHERE d.transaction_id = :t",
+    ).setParameter("t", transactionId).resultList.map { rows -> rows.firstOrNull()?.let(::toDisbursement) }
+
+    private fun toDisbursement(it: Array<Any?>): Disbursement =
             Disbursement(
-                transactionId = transactionId,
+                transactionId = UUID.fromString(it[9] as String),
                 kind = DisbursementKind.valueOf(it[0] as String),
                 accountId = UUID.fromString(it[1] as String),
                 currency = (it[2] as String).trim(),
@@ -259,9 +277,9 @@ class PanacheLegalFundsRepository : LegalFundsRepository {
                 proceedingsId = (it[6] as String?)?.let(UUID::fromString),
                 reservationRef = UUID.fromString(it[7] as String),
                 status = DisbursementStatus.valueOf(it[8] as String),
+                postingSha256 = (it[10] as String).trim(),
+                actor = it[11] as String,
             )
-        }
-    }
 
     private fun allowance(s: Mutiny.Session, id: UUID): Uni<ProtectedAllowance> = s.createNativeQuery<Array<Any?>>(
         "SELECT CAST(debtor_party_id AS text), currency, amount, CAST(account_id AS text), COALESCE((SELECT SUM(d.from_allowance) " +
@@ -292,6 +310,12 @@ class PanacheLegalFundsRepository : LegalFundsRepository {
             "WHERE p.allowance_id = a.allowance_id AND NOT p.ended) ORDER BY a.created_at LIMIT 1",
     ).setParameter("d", debtor).setParameter("c", currency).resultList
         .map { rows -> (rows.firstOrNull() as String?)?.let(UUID::fromString) }
+
+    private companion object {
+        const val COLUMNS = "d.kind, CAST(d.account_id AS text), d.currency, d.amount, CAST(d.allowance_id AS text), " +
+            "d.from_allowance, CAST(d.proceedings_id AS text), CAST(d.reservation_ref AS text), d.status, " +
+            "CAST(d.transaction_id AS text), d.posting_sha256, d.actor"
+    }
 
     private fun lock(s: Mutiny.Session, debtor: UUID): Uni<Void> = s.createNativeQuery<Any>(
         "SELECT CAST(pg_advisory_xact_lock(hashtextextended('balance-legal:' || CAST(:d AS text), 0)) AS text)",

@@ -34,6 +34,10 @@ interface LegalFundsConfig {
     @WithDefault("86400")
     fun holdTtlSeconds(): Long
 
+    /** How long after permit expiry an unbooked authorisation is voided (booking-event lag). */
+    @WithDefault("3600")
+    fun expiryGraceSeconds(): Long
+
     fun cz(): Pack
 
     interface Pack {
@@ -76,7 +80,7 @@ class LegalFundsConfiguration {
             config.cz().subsistenceMinimum().map(::period),
             config.cz().currency(),
         ),
-        settings = LegalFundsSettings(config.permitTtlSeconds(), config.holdTtlSeconds()),
+        settings = LegalFundsSettings(config.permitTtlSeconds(), config.holdTtlSeconds(), config.expiryGraceSeconds()),
         clock = clock,
         accountingClock = accountingClock,
     )

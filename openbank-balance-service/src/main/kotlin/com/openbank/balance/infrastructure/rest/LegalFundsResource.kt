@@ -13,6 +13,7 @@ import com.openbank.balance.domain.legal.UnverifiedLegalParameterException
 import com.openbank.libs.authz.Authorize
 import com.openbank.libs.domain.money.Money
 import com.openbank.libs.security.Roles
+import io.quarkus.security.identity.SecurityIdentity
 import jakarta.annotation.security.RolesAllowed
 import jakarta.ws.rs.Consumes
 import jakarta.ws.rs.POST
@@ -38,6 +39,8 @@ data class ProceedingsRequest(
     val claimDueOn: LocalDate? = null,
     val legalForceNoticeOn: LocalDate? = null,
     val ended: Boolean? = null,
+    /** The internal account a remittance may credit; once recorded it never changes. */
+    val creditorAccountId: UUID? = null,
     val accountIds: List<UUID?>? = null,
 )
 
@@ -48,7 +51,6 @@ data class LegalDebitRequest(
     val currency: String? = null,
     val amount: BigDecimal? = null,
     val transactionId: UUID? = null,
-    val actorPartyId: UUID? = null,
     /** Set for a creditor remittance; absent for the debtor's own withdrawal. */
     val proceedingsId: UUID? = null,
     /** The exact ledger posting (POST /api/v1/journals body) the permit will be bound to. */
@@ -73,7 +75,7 @@ data class LegalDebitResponse(
 @Produces(MediaType.APPLICATION_JSON)
 @Consumes(MediaType.APPLICATION_JSON)
 @Tag(name = "Legal funds", description = "Protected amounts and creditor remittance under a legal order")
-class LegalFundsResource(private val service: LegalFundsService) {
+class LegalFundsResource(private val service: LegalFundsService, private val identity: SecurityIdentity) {
 
     @PUT
     @Path("/proceedings/{proceedingsId}")
@@ -93,6 +95,7 @@ class LegalFundsResource(private val service: LegalFundsService) {
             claimDueOn = b.claimDueOn,
             legalForceNoticeOn = b.legalForceNoticeOn,
             ended = b.ended ?: false,
+            creditorAccountId = b.creditorAccountId,
             accountIds = requireNotNull(b.accountIds) { "accountIds is required" }
                 .mapIndexed { i, id -> requireNotNull(id) { "accountIds[$i] must not be null" } }.toSet(),
         )
@@ -118,7 +121,8 @@ class LegalFundsResource(private val service: LegalFundsService) {
             currency = currency,
             amount = Money.parseInbound(requireNotNull(b.amount) { "amount is required" }, currency, "amount").amount,
             transactionId = requireNotNull(b.transactionId) { "transactionId is required" },
-            actorPartyId = requireNotNull(b.actorPartyId) { "actorPartyId is required" },
+            // The actor is the verified caller, never a body field.
+            actor = identity.principal.name,
             posting = requireNotNull(b.posting) { "posting is required" },
             proceedingsId = b.proceedingsId,
         )
