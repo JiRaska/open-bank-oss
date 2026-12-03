@@ -26,6 +26,7 @@ tests:
               service: statement-service
               currency: CZK
             exp_annotations:
+              subject_period: "24h"
               runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/0036-statement-posting-without-transaction.md"
               summary: "Ledger postings reached CZK customer pockets with no customer-facing transaction"
               description: >-
@@ -61,6 +62,7 @@ tests:
               team: platform
               service: statement-service
             exp_annotations:
+              subject_period: "24h"
               runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/0036-statement-posting-without-transaction.md"
               summary: "The unbacked-posting sweep could not read some pockets"
               description: >-
@@ -79,6 +81,7 @@ tests:
         exp_alerts:
           - exp_labels: {severity: warning, team: platform, service: statement-service, currency: CZK}
             exp_annotations:
+              subject_period: "24h"
               runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/0036-statement-posting-without-transaction.md"
               summary: "Ledger postings reached CZK customer pockets with no customer-facing transaction"
               description: >-
@@ -88,6 +91,7 @@ tests:
         exp_alerts:
           - exp_labels: {severity: warning, team: platform, service: statement-service, currency: CZK}
             exp_annotations:
+              subject_period: "24h"
               runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/0036-statement-posting-without-transaction.md"
               summary: "Ledger postings reached CZK customer pockets with no customer-facing transaction"
               description: >-
@@ -107,6 +111,7 @@ tests:
         exp_alerts:
           - exp_labels: {severity: warning, team: platform, service: statement-service, currency: CZK}
             exp_annotations:
+              subject_period: "24h"
               runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/0036-statement-posting-without-transaction.md"
               summary: "Ledger postings reached CZK customer pockets with no customer-facing transaction"
               description: >-
@@ -128,6 +133,7 @@ tests:
         exp_alerts:
           - exp_labels: {severity: warning, team: platform, service: statement-service}
             exp_annotations:
+              subject_period: "24h"
               runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/0036-statement-posting-without-transaction.md"
               summary: "The unbacked-posting sweep could not read some pockets"
               description: >-

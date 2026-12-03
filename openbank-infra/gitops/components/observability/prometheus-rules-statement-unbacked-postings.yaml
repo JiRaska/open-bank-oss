@@ -50,6 +50,7 @@ spec:
             team: platform
             service: statement-service
           annotations:
+            subject_period: 24h  # daily 04:15 sweep; the 26h window spans one missed-by-restart cycle
             runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/0036-statement-posting-without-transaction.md"
             summary: "Ledger postings reached {{ $labels.currency }} customer pockets with no customer-facing transaction"
             description: >-
@@ -77,6 +78,7 @@ spec:
             team: platform
             service: statement-service
           annotations:
+            subject_period: 24h  # daily 04:15 sweep; the 26h window spans one missed-by-restart cycle
             runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/0036-statement-posting-without-transaction.md"
             summary: "The unbacked-posting sweep could not read some pockets"
             description: >-
