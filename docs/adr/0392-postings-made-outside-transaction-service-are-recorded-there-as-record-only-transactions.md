@@ -101,8 +101,8 @@ posts a customer-pocket journal itself to call it.
    It is then counted as `reason="journal_origin_missing"` and raises the warning alert
    `RecordOnlyJournalOriginMissing`. Once the flag is `true`, a null submitter is refused as a terminal 422
    (`RECORD_ONLY_JOURNAL_NOT_OWNED`, counted as `reason="journal_not_owned"`) — no retry, since
-   the journal will never gain an origin after the fact. Interest, billing and settlement must send `origin` when
-   they post.
+   the journal will never gain an origin after the fact. Interest and billing must send `origin` when
+   they post; settlement will under #17837.
 3a. **Failure semantics, no infinite retry.** Ledger `404` or `5xx` (journal not yet visible, or
    ledger unavailable) is retryable: the producer's outbox retries with exponential backoff up to
    a capped attempt count, then dead-letters. A **ledger mismatch** (journal found, facts differ:
@@ -119,7 +119,7 @@ posts a customer-pocket journal itself to call it.
    command written in the same transaction as the producer's journal receipt, so a crash between
    posting and recording is retried rather than lost.
 7. **Authorization.** The operation has its own action, granted to the named producer service
-   accounts only (interest, billing and settlement) — not to the shared M2M client (ADR-0223's matrix-grant caution applies).
+   accounts only (interest and billing; settlement joins when #17837 lands) — not to the shared M2M client (ADR-0223's matrix-grant caution applies).
 8. **FX is a representation fix, not a record.** A cross-currency exchange already has a
    transaction; transaction-service makes it listable from both pockets with each pocket's leg
    amount (#17824). No record-only call for FX legs. Invariant: each leg's amount is taken from
