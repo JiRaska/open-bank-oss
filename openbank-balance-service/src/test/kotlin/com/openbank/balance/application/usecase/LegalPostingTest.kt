@@ -46,10 +46,10 @@ class LegalPostingTest {
     @Test
     fun `keys are escaped like values, so a crafted key cannot collide with another posting`() {
         val legs = listOf(leg("DEBIT", "100", account), leg("CREDIT", "100", null))
-        val a = parse(mapOf("transactionId" to tx.toString(), "lines" to legs, "x" to "1\",\"y\":\"2"))
-        val b = parse(mapOf("transactionId" to tx.toString(), "lines" to legs, "x\":\"1\",\"y" to "2"))
-        assertThat(a.sha256).isNotEqualTo(b.sha256)
-        assertThat(a.canonical).contains("\"x\":\"1\\\",")
+        // Unescaped, the crafted single key renders exactly like the two honest keys x and y.
+        val honest = parse(mapOf("transactionId" to tx.toString(), "lines" to legs, "x" to "1", "y" to "2"))
+        val crafted = parse(mapOf("transactionId" to tx.toString(), "lines" to legs, "x\":\"1\",\"y" to "2"))
+        assertThat(crafted.sha256).isNotEqualTo(honest.sha256)
     }
 
     @Test
