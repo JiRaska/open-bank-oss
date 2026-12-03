@@ -21,7 +21,7 @@ A natural person has no such list; nothing in `src/main` of domestic-payment, se
 customer-edge stores a retail payee.
 
 ADR-0400 (open, #17972) adds a customer spending mandate per MCP grant whose payee policy
-`KNOWN_PAYEES` means "the party's ACTIVE trusted payees in the ADR-0312 store". For a retail
+`KNOWN_PAYEES` reads the party's trusted payees from the ADR-0312 store. For a retail
 customer that set is empty by construction, so a retail mandate with `KNOWN_PAYEES` refuses every
 proposal. That is the trigger for this ADR: the MCP channel and ordinary payments need the same
 fact ("this customer knowingly saved this payee"), and today only businesses can state it.
@@ -46,10 +46,16 @@ owned per party, for persons and entities alike.
    and check time (no full VoP response retained, per ADR-0171), a trust level
    (`SAVED | TRUSTED`), a status (`COOLING_OFF | ACTIVE | SUSPENDED | REMOVED | EXPIRED`), the
    channel it was added through, and the SCA challenge id or approval id that authorised it.
-   One non-removed contact per (owner, IBAN), as today.
+   At most one contact per (owner, IBAN) in `COOLING_OFF`, `ACTIVE` or `SUSPENDED`; `REMOVED` and
+   `EXPIRED` free the slot, so re-adding creates a new contact with a fresh VoP and SCA. The
+   expand migration rewrites the V25 partial unique index predicate (today `status = 'ACTIVE'`)
+   to those three statuses.
 2. **Adding.** A person adds a contact through app, web or API: VoP runs first and its outcome is
    shown; the add is confirmed by an SCA challenge dynamically linked to IBAN and name (ADR-0021).
-   The contact starts as `SAVED`. An entity keeps the ADR-0312 N-of-M path unchanged.
+   The contact starts as `SAVED`. An entity keeps the ADR-0312 N-of-M path: an approved
+   `PAYEE_ADD` creates the contact directly as `TRUSTED` and `ACTIVE` (the N-of-M approval is the
+   control, so no cooling-off), and removal stays an approved `PAYEE_REMOVE`. Steps 3 and 5 below
+   apply to persons only.
 3. **Trusting.** Promotion to `TRUSTED` is a separate, explicit act with its own SCA. A
    `NO_MATCH` VoP outcome blocks promotion. A promoted contact is `COOLING_OFF` for a configurable
    period (default 24 h) and behaves as `SAVED` until it ends. The customer is notified on add and
@@ -59,14 +65,16 @@ owned per party, for persons and entities alike.
 5. **Removing** needs no SCA (narrowing is safe) and takes effect at once. Contacts unused for
    13 months expire; a fraud verdict or an operator can suspend one (operator action as an
    approval proposal, ADR-0230).
-6. **MCP.** An assistant may propose a new contact; the customer approves it in the app with SCA,
-   as for payments (ADR-0383). An assistant never promotes a contact. ADR-0400 `KNOWN_PAYEES`
+6. **MCP.** This amends ADR-0383 D3: a grant may carry a second propose capability,
+   `propose.contact`, alongside `propose.payment`. An assistant may propose a new contact; the
+   customer approves it in the app with SCA, as for payments. An assistant never promotes a contact. ADR-0400 `KNOWN_PAYEES`
    means the owner's contacts that are `TRUSTED` and `ACTIVE`. A payment approved through the MCP
    channel never receives an SCA exemption, whatever the contact's level.
 7. **Fraud and admission.** Contact status, age, channel, VoP outcome and cooling-off state are
    fraud features (as keyed pseudonyms, ADR-0378) and an input to ADR-0374's payee-check step.
-8. **VoP** still runs on every outbound credit transfer to a contact; a stored outcome is for
-   display only.
+8. **VoP** still runs on every outbound transfer to a contact on the rails ADR-0171 covers (not
+   domestic, where the admission chain leaves payee verification unbound); a stored outcome is
+   for display only and never replaces that run.
 9. **Events.** `payment-contact.*` v1 events (added, trusted, activated, updated, removed,
    expired, suspended) carry no name and the IBAN only as a keyed pseudonym.
 10. **SCA exemption for trusted beneficiaries** (PSD2 RTS Article 13) is **not** part of this
@@ -100,6 +108,8 @@ owned per party, for persons and entities alike.
   notification and the `NO_MATCH` block only reduce this.
 - Cooling-off delays legitimate first use of a trusted contact.
 - Migration of the ADR-0312 table touches an applied schema (expand/contract, new migration only).
+  Existing rows become `ENTITY`, `TRUSTED`, `ACTIVE` with no cooling-off and a null VoP outcome,
+  so entity `KNOWN_PAYEES` behaves exactly as before.
 
 **Neutral**
 - Gate: none yet. In-place IBAN edits are prevented by the type (IBAN immutable on the aggregate).
@@ -121,7 +131,10 @@ Until all three print matches, `delivery-status` stays `planned`.
 - PCI DSS: not applicable — no card data.
 - DORA: not applicable — no ICT-risk or third-party change.
 - GDPR: contact names and IBANs are personal data of third parties, processed to perform the
-  customer's contract; events carry pseudonyms only; retention follows ADR-0118.
+  customer's contract; events carry pseudonyms only; ADR-0118's retention table has no row for third-party payee contacts, so this ADR adds the
+  need: a removed or expired contact is deleted once no retained payment record references it
+  (follow-up to add the row to ADR-0118). The 13-month expiry is a product rule of this ADR, not
+  a retention period.
 - PSD2: adding and trusting a contact require SCA with dynamic linking; the PSD2 RTS Article 13
   exemption is explicitly deferred to a separate ADR.
 - CNB: not applicable — no reporting change until the exemption ADR.
