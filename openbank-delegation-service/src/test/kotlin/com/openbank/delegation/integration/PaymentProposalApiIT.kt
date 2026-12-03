@@ -1097,6 +1097,57 @@ class PaymentProposalApiIT {
         assertThat(outboxCount(grant, "McpGrantValidityShortened")).isEqualTo(1)
     }
 
+    @Test
+    @TestSecurity(user = EDGE, roles = ["ROLE_OPERATOR"])
+    @OidcSecurity(
+        claims = [
+            Claim(key = "sub", value = SUB), Claim(key = "azp", value = "openbank-edge"),
+            Claim(key = "preferred_username", value = EDGE),
+        ],
+    )
+    fun `ADR-0400 another customer cannot shorten a grant - 404 and nothing changes`() {
+        val grant = seedGrant()
+        given().contentType(ContentType.JSON).header(HDR, UUID.randomUUID())
+            .body(mapOf("validTo" to java.time.OffsetDateTime.now().plusHours(2).withNano(0).toString()))
+            .put("/api/v1/delegations/mcp/grants/$grant/validity")
+            .then().statusCode(404)
+        assertThat(outboxCount(grant, "McpGrantValidityShortened")).isZero()
+    }
+
+    @Test
+    fun `ADR-0400 the approve answer carries the revision it was checked against, not a later edit`() {
+        val grant = seedGrant()
+        val id = seedProposal(grant = grant)
+        seedMandate(grant, perPayment = "5000.00")
+        // A mandate edit committed by another session WHILE the approval's transaction is open, after
+        // the enforcer has checked revision 0. A read of the mandate after the approval (the bug this
+        // pins) would see revision 1 and stamp it as the approval's evidence.
+        val approved = onEventLoop {
+            proposalRepository.approveWithinMandate(id, mandateRequired = false) { current ->
+                jdbc().use { c ->
+                    c.prepareStatement("update mcp_spending_mandates set revision = 1 where grant_id = ?").use {
+                        it.setObject(1, grant)
+                        it.executeUpdate()
+                    }
+                }
+                current.approve(hashOf(id), java.time.OffsetDateTime.now())
+            }
+        }
+        assertThat(approved?.proposal?.status?.name).isEqualTo("APPROVED")
+        assertThat(approved?.checkedMandateRevision).isEqualTo(0L)
+        assertThat(mandateRevision(grant)).isEqualTo(1L)
+    }
+
+    private fun mandateRevision(grant: UUID): Long = jdbc().use { c ->
+        c.prepareStatement("select revision from mcp_spending_mandates where grant_id = ?").use { s ->
+            s.setObject(1, grant)
+            s.executeQuery().use { r ->
+                check(r.next())
+                r.getLong(1)
+            }
+        }
+    }
+
     private fun seedTrustedPayee(iban: String) = jdbc().use { c ->
         c.prepareStatement(
             "insert into trusted_payees (id, entity_party_id, iban, name, status, added_at, added_by_approval_id) " +

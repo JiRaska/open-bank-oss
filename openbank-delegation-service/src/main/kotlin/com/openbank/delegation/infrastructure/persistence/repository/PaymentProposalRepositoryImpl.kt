@@ -7,6 +7,7 @@ package com.openbank.delegation.infrastructure.persistence.repository
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.delegation.application.port.out.DelegationOutboxRepository
 import com.openbank.delegation.application.port.out.ExpireOneOutcome
+import com.openbank.delegation.application.port.out.MandateCheckedApproval
 import com.openbank.delegation.application.port.out.PaymentProposalFunnel
 import com.openbank.delegation.application.port.out.PaymentProposalFunnel.Stage
 import com.openbank.delegation.application.port.out.PaymentProposalRepository
@@ -186,14 +187,14 @@ class PaymentProposalRepositoryImpl(
         id: UUID,
         mandateRequired: Boolean,
         transition: (PaymentProposal) -> PaymentProposal,
-    ): PaymentProposal? = Panache.withTransaction {
+    ): MandateCheckedApproval? = Panache.withTransaction {
         Panache.getSession().flatMap { session ->
             session.createNativeQuery(FIND_BY_ID_SQL, PaymentProposalEntity::class.java)
                 .setParameter("id", id)
                 .resultList
                 .flatMap { found ->
                     val grantId = found.firstOrNull()?.toDomain()?.grantId
-                        ?: return@flatMap Uni.createFrom().nullItem<PaymentProposal>()
+                        ?: return@flatMap Uni.createFrom().nullItem<MandateCheckedApproval>()
                     // Grant first, then proposal: the same order as create (grant share lock first).
                     session.createNativeQuery<String>(McpMandateEnforcer.LOCK_GRANT_FOR_APPROVAL_SQL)
                         .setParameter("grant", grantId)
@@ -204,11 +205,12 @@ class PaymentProposalRepositoryImpl(
                         }
                         .flatMap { rows ->
                             val current = rows.firstOrNull()?.toDomain()
-                                ?: return@flatMap Uni.createFrom().nullItem<PaymentProposal>()
+                                ?: return@flatMap Uni.createFrom().nullItem<MandateCheckedApproval>()
                             val now = OffsetDateTime.now()
-                            McpMandateEnforcer.enforce(session, current, mandateRequired, now).flatMap {
+                            McpMandateEnforcer.enforce(session, current, mandateRequired, now).flatMap { checked ->
                                 val next = transition(current)
-                                write(session, current, next, now).replaceWith(next)
+                                write(session, current, next, now)
+                                    .replaceWith(MandateCheckedApproval(next, checked?.id, checked?.revision))
                             }
                         }
                 }

@@ -1624,6 +1624,7 @@ paths:
         '400': { description: The new end is not in the future or not earlier than the current one }
         '403': { description: Caller is not the customer edge }
         '404': { description: No active propose-capable MCP grant of this customer }
+        '409': { description: 'MANDATE_CHANGED - the grant changed concurrently (compare-and-set on the previous validTo lost); re-read and retry' }
   /api/v1/delegations/mcp/grants/{grantId}/spending-mandate:
     parameters:
       - { name: grantId, in: path, required: true, schema: { type: string, format: uuid } }
