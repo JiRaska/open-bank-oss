@@ -59,4 +59,15 @@ class OnnxRequireSignatureWiringIT {
         assertThat(OnnxFraudModel.verifyCard(tampered, OnnxFraudModel.MODEL_CARD_PATH, enforce)).isFalse()
         assertThat(OnnxFraudModel.verifyCard(modelBytes, OnnxFraudModel.MODEL_CARD_PATH, enforce)).isTrue()
     }
+
+    @Test
+    fun `with the bean's setting a refused card leaves no session to score with`() {
+        val env = requireNotNull(OnnxFraudModel.loadEnvironment()) { "onnxruntime must load in this test JVM" }
+        val enforce = bean().requireSignature
+        assertThat(
+            OnnxFraudModel.loadSession(env, OnnxFraudModel.MODEL_RESOURCE_PATH, "ml/does-not-exist.card.json", enforce),
+        ).isNull()
+        OnnxFraudModel.loadSession(env, OnnxFraudModel.MODEL_RESOURCE_PATH, OnnxFraudModel.MODEL_CARD_PATH, enforce)
+            .use { assertThat(it).isNotNull() }
+    }
 }
