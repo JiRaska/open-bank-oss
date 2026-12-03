@@ -73,13 +73,14 @@ owned per party, for persons and entities alike.
 5. **Removing** needs no SCA (narrowing is safe) and takes effect at once. Contacts unused for
    13 months expire. **Suspension** applies to both owner kinds: a fraud verdict, a later
    `NO_MATCH` (step 8) or an operator (as an approval proposal, ADR-0230) suspends a contact,
-   which then counts as neither trusted nor known. The owner can remove a suspended contact,
-   freeing the slot (a person directly, an entity by an approved `PAYEE_REMOVE`). Reinstatement
-   reactivates the existing row, never creates a new one: it needs a fresh VoP that the trust rule
-   accepts plus the owner's SCA (person) or an approved reinstatement request (entity), and it is
+   which then counts as neither trusted nor known. A suspended contact keeps its (owner, IBAN)
+   slot and the owner cannot remove it, so remove-then-re-add cannot shed a suspension; the owner
+   may only hide it from lists. Reinstatement reactivates the existing row, never creates a new
+   one: it needs a fresh VoP that the trust rule accepts plus the owner's SCA (person) or an
+   approved `PAYEE_ADD` targeting that existing row (entity, no new request kind), and it is
    available only for a suspension the owner side may lift (fraud verdict, later `NO_MATCH`). An
-   operator suspension is lifted only by an operator approval; no owner request, SCA or N-of-M
-   approval can lift it.
+   operator suspension is lifted, or the contact released to `REMOVED`, only by an operator
+   approval; no owner request, SCA or N-of-M approval can do either.
 6. **MCP.** The MCP channel stays as ADR-0383 D3/D4 fix it (`query.*.readonly` and
    `propose.payment` only); an assistant cannot add, promote or remove a contact. Letting an
    assistant propose a contact for in-app SCA approval is deferred: it needs its own amendment of
