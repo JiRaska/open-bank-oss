@@ -8,7 +8,7 @@ nodeSelectors and tolerations:
 | Key | Kind | Set by | Read by |
 |---|---|---|---|
 | `openbank.io/pool` | node label | Karpenter NodePools (`sandbox-platform/main.tf`, `arc-runners.tf`), EKS bootstrap nodegroup (`modules/eks`) | `nodeSelector` in langfuse, customer-edge redis; ARC `runner_node_selector` |
-| `openbank.io/stateful` | node taint | `stateful` NodePool | tolerations: Kyverno `stateful-on-demand-cel`, alloy, falco, argocd controller, langfuse, redis |
+| `openbank.io/stateful` | node taint | `stateful` NodePool | tolerations: Kyverno `stateful-on-demand-cel`, alloy, falco, argocd controller, langfuse, redis, keycloak |
 | `openbank.io/runner` | node taint | `runners-warm` / `runners-spot` NodePools | ARC `runner_tolerations` |
 | `openbank.io/runner-tier` | node label | runner NodePools | ARC `runner_affinity` (preferred, not required) |
 
