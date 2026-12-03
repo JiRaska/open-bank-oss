@@ -36,9 +36,7 @@ class DomesticPaymentOriginGateTest {
     ).apply {
         val token = mockk<JsonWebToken> {
             every { subject } returns UUID.randomUUID().toString()
-            every { getClaim<Any?>("azp") } returns client
-            every { getClaim<Any?>("preferred_username") } returns "service-account-$client"
-            every { getClaim<Any?>(any()) } answers {
+            every { getClaim<Any?>(any<String>()) } answers {
                 when (firstArg<String>()) {
                     "azp" -> client
                     "preferred_username" -> "service-account-$client"
