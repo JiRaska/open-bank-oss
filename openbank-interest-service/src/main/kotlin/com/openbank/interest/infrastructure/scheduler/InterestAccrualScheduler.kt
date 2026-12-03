@@ -66,11 +66,20 @@ class InterestAccrualScheduler(
         return accrueInterestUseCase.accrueAllWithOutcome(date)
             .onItem().invoke { outcome ->
                 log.infof("interest accrual for %s wrote %d accrual(s)", date, outcome.accrued)
-                if (outcome.complete) {
-                    // Liveness means "the day's accrual completed", not "the tick ran": a tick that
-                    // could not read accounts or balances must keep the staleness alert climbing.
-                    liveness?.recordSuccess()
-                } else {
+                // Liveness means "the day's accrual completed", not "the tick ran": a tick that
+                // could not read accounts or balances must keep the staleness alert climbing.
+                // recordRun also counts the failed units by reason, so a run that skipped every
+                // account (Dec 2026: 0 of 106 accrued, all balance reads 403) is visible as a skip
+                // ratio, not only as a WARN line.
+                liveness?.recordRun(
+                    succeeded = outcome.accrued,
+                    failedByReason = mapOf(
+                        "accrual_failed" to outcome.failed,
+                        "balance_unavailable" to outcome.unavailable,
+                        "listing_failed" to if (outcome.listingFailed) 1 else 0,
+                    ),
+                )
+                if (!outcome.complete) {
                     log.warnf(
                         "interest accrual for %s: %d account(s) FAILED, %d balance(s) UNAVAILABLE, " +
                             "listingFailed=%s - the day is reported as not complete",

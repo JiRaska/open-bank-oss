@@ -121,6 +121,11 @@ Trust boundaries:
 | E-10 | A customer writes their own `party_id` (account console, registration, update-profile) and so receives an MCP token, and an MCP-connect consume, for another party (ADR-0385, review of #16672) | `party_id` is a declared customers-realm user-profile attribute with `view` and `edit` both `["admin"]` and no input type, so no user-facing form can set it; the edge's M2M service account (realm-management `manage-users`) remains the only writer. Held by `check-mcp-client-realm-parity.py` and proven live by `test_customer_cannot_set_party_id`. | Low — any holder of `manage-users` in the customers realm can still set it; that is E-2's exposure |
 ---
 
+Company delegation acceptance (#10247) sends the verified human actor and acting-for principal
+separately. Delegation-service accepts the actor header only from the authenticated edge service
+account and checks the actor's current sole mandate and human-owned SCA. The edge depends on that
+current Party mandate evidence for company acceptance.
+
 ## 4. Open Risks (pre-GA gate)
 
 | Risk | Severity | Owner | Target |

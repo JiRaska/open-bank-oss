@@ -49,6 +49,13 @@ spec:
               == on (namespace, owner_name) group_left ()
               openbank:cronjob_latest_job_created
             )
+            # A Job that exhausted retries on one pod and then SUCCEEDED on the next carries
+            # status.failed>=1 AND status.succeeded=1 and is Complete: the CronJob did its work
+            # (measured 2026-12-01: infra-vuln-scanner-29934855, failed=1 succeeded=1, Complete,
+            # lastSuccessfulTime 02:29Z, alert still lit for 8h). "The latest run failed" must
+            # mean the run did not complete.
+            unless on (namespace, job_name)
+            (kube_job_status_succeeded{job="kube-state-metrics"} > 0)
             unless on (namespace, owner_name)
             label_replace(
               kube_cronjob_annotations{job="kube-state-metrics", annotation_openbank_tech_failure_is_finding="true"},
@@ -158,6 +165,47 @@ spec:
               nothing it guards has been checked for that long. Start with
               kubectl -n {{ $labels.namespace }} get cronjob {{ $labels.cronjob }} -o wide
               and kubectl -n {{ $labels.namespace }} get jobs --sort-by=.status.startTime
+        # ESCALATION. CronJobSuccessStale is a warning that goes to Slack only, and
+        # AlertFiringTooLong (also a warning) only repeats it. Measured 2026-12-01:
+        # standing-critical-digest -- the daily summary of the critical alerts, the one CronJob
+        # whose job is to tell a human something -- had been stale for 14 days (it had never
+        # succeeded since its creation), four more CronJobs for 1-2 days, and every one of those
+        # alerts was firing in #openbank-alerts the whole time. A warning that nobody reads is
+        # indistinguishable from no alert, and it cannot be the channel for "the notifier is dead".
+        # So a CronJob that is past THREE of its own budgets and at least three days stale becomes a
+        # critical -- which reaches GoAlert and the standing-critical digest. `3x` keeps a
+        # tight-budget puller from paging on a bad afternoon; the 3-day floor is the "someone
+        # must have looked by now" line, and lets a page follow a repair rather than land on merge. Same exemptions as CronJobSuccessStale (suspended,
+        # failure-is-finding). Tiers top out at 15 days, so a 15-day-budget CronJob escalates at 45.
+        - alert: CronJobSuccessStaleEscalated
+          expr: |
+            (
+              (openbank:cronjob_success_age_seconds > 3 * 86400)
+                and on (namespace, cronjob)
+              (
+                openbank:cronjob_success_age_seconds
+                  > on (namespace, cronjob)
+                3 * openbank:cronjob_max_success_age_seconds
+              )
+            )
+              unless on (namespace, cronjob)
+            (kube_cronjob_spec_suspend{job="kube-state-metrics"} == 1)
+              unless on (namespace, cronjob)
+            kube_cronjob_annotations{job="kube-state-metrics", annotation_openbank_tech_failure_is_finding="true"}
+          for: 1h
+          labels:
+            severity: critical
+            team: platform
+          annotations:
+            summary: "CronJob {{ $labels.namespace }}/{{ $labels.cronjob }} is dead (>3x its success budget)"
+            runbook_url: https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/cronjob-stale-escalation.md
+            description: >-
+              No success for {{ $value | humanizeDuration }}. CronJobSuccessStale has been a warning for this CronJob long enough that nobody
+              acted on it; this is the escalation. If it is the standing-critical digest or a
+              verifier, the thing that was supposed to tell you something has itself gone silent.
+              kubectl -n {{ $labels.namespace }} get jobs --sort-by=.status.startTime and
+              kubectl -n {{ $labels.namespace }} describe job <latest>; the pod is garbage-collected
+              by the next run, so read it from Loki ({namespace="{{ $labels.namespace }}",pod=~"{{ $labels.cronjob }}.*"}).
         - alert: CronJobMaxSuccessAgeUndeclared
           expr: |
             max by (namespace, cronjob, annotation_openbank_tech_max_success_age_seconds) (
@@ -196,6 +244,15 @@ spec:
           # labelset and Prometheus fails the whole evaluation ("vector contains metrics with
           # the same labelset after applying alert labels"). Carry them as alert_name /
           # alert_severity instead (tests/promtool/alert_hygiene_alerts_test.yaml).
+          #
+          # Aggregate BEFORE label_replace (2026-12-01). A source alert may already carry
+          # alert_name/alert_severity -- AlertRuleFlapping does, one series per flapping rule --
+          # and label_replace then overwrites them onto ONE labelset, so the function itself
+          # fails with "vector cannot contain metrics with the same labelset". AlertRuleFlapping
+          # runs at 10m, longer than the 5m lookback, so its ALERTS_FOR_STATE was visible half
+          # the time and this rule failed ~33 evaluations/h, reporting nothing. Collapsing to
+          # (alertname, severity, namespace) first makes every label_replace input unique.
+          # severity="info" is excluded: an info alert is not a page, so it is not "unresolved".
           expr: |
             (
               time()
@@ -203,7 +260,9 @@ spec:
               min by (alert_name, alert_severity, namespace) (
                 label_replace(
                   label_replace(
-                    ALERTS_FOR_STATE{alertname!~"Watchdog|InfoInhibitor|AlertFiringTooLong"},
+                    min by (alertname, severity, namespace) (
+                      ALERTS_FOR_STATE{alertname!~"Watchdog|InfoInhibitor|AlertFiringTooLong", severity!="info"}
+                    ),
                     "alert_name", "$1", "alertname", "(.*)"
                   ),
                   "alert_severity", "$1", "severity", "(.*)"
