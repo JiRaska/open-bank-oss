@@ -87,17 +87,17 @@ class McpPiiMasker(private val mapper: ObjectMapper) {
     private fun maskObject(node: JsonNode, path: String): ObjectNode = mapper.createObjectNode().apply {
         var redactedKeys = 0
         node.properties().forEach { (name, value) ->
-            if (isKnownKey(name, path)) {
-                val child = if (path.isEmpty()) normalise(name) else "$path.${normalise(name)}"
-                set<JsonNode>(name, maskNode(value, name, child))
-            } else {
-                redactedKeys++
-                // The key itself was data (a name, an IBAN): drop it, and treat the value as unknown.
-                set<JsonNode>(
-                    "$REDACTED_KEY_PREFIX$redactedKeys",
-                    maskNode(value, REDACTED_KEY_PREFIX, REDACTED_KEY_PREFIX),
-                )
+            val known = isKnownKey(name, path)
+            if (!known) redactedKeys++
+            // An unknown key was data itself (a name, an IBAN): it is dropped, its value treated as unknown.
+            val outName = if (known) name else "$REDACTED_KEY_PREFIX$redactedKeys"
+            val fieldName = if (known) name else REDACTED_KEY_PREFIX
+            val childPath = when {
+                !known -> REDACTED_KEY_PREFIX
+                path.isEmpty() -> normalise(name)
+                else -> "$path.${normalise(name)}"
             }
+            set<JsonNode>(outName, maskNode(value, fieldName, childPath))
         }
     }
 
@@ -162,6 +162,9 @@ class McpPiiMasker(private val mapper: ObjectMapper) {
         const val MASK_PREFIX = "****"
         const val IBAN_TAIL = 4
         const val REDACTED_KEY_PREFIX = "redacted-"
+
+        /** `identity`+`document`+`number`-style three-word field names. */
+        const val WORD_TRIPLE = 3
 
         /** Lower-case and drop `_`/`-`, so `account_number` and `accountNumber` are one key. */
         fun normalise(fieldName: String?): String = fieldName.orEmpty().lowercase().filter { it.isLetterOrDigit() }
@@ -322,7 +325,7 @@ class McpPiiMasker(private val mapper: ObjectMapper) {
         /** The key's camelCase/snake words, plus joined adjacent pairs (`account`+`number`). */
         fun keyWords(raw: String): Set<String> {
             val w = words(raw).filter { it.isNotEmpty() }
-            return (w + w.zipWithNext { a, b -> a + b } + w.windowed(3) { it.joinToString("") }).toSet()
+            return (w + w.zipWithNext { a, b -> a + b } + w.windowed(WORD_TRIPLE) { it.joinToString("") }).toSet()
         }
     }
 }

@@ -28,7 +28,8 @@ class McpPiiMaskerKnownKeysTest {
         val names = mutableSetOf<String>()
         fun walk(type: JavaType) {
             val raw = type.rawClass
-            if (raw.isPrimitive || raw.isEnum || raw.name.startsWith("java.") || !seen.add(raw)) return
+            val leaf = raw.isPrimitive || raw.isEnum || raw.name.startsWith("java.")
+            if (leaf || !seen.add(raw)) return
             if (type.isContainerType) {
                 type.contentType?.let(::walk)
                 return
@@ -53,7 +54,7 @@ class McpPiiMaskerKnownKeysTest {
 
     @Test
     fun `every field of the red-team base records is a known key`() {
-        val corpus = mapper.readTree(javaClass.classLoader.getResource("redteam/poisoned-corpus.json"))
+        val corpus = javaClass.classLoader.getResourceAsStream("redteam/poisoned-corpus.json").use { mapper.readTree(it) }
         val names = mutableSetOf<String>()
         fun collect(n: JsonNode) {
             if (n.isObject) {
