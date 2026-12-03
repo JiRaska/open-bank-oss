@@ -274,7 +274,6 @@ class McpRateLimiter @Inject constructor(
 
         private const val SECONDS_PER_MINUTE = 60L
 
-
         const val DEFAULT_LEASE_MS = 30_000L
         const val DEFAULT_LEASE_MS_STR = "30000"
         private const val MIN_LEASE_MS = 3_000L
