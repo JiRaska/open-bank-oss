@@ -7,7 +7,7 @@ supersedes: []
 superseded-by: []
 delivery-repos: []
 tags: [payments, sca, fraud, customer-edge]
-summary: "delegation-service keeps one payment-contact directory for persons and entities: added with VoP and SCA, trusted only on a VoP match (persons after a cooling-off), never edited in place; MCP KNOWN_PAYEES and fraud read it, MCP payments get no SCA exemption."
+summary: "delegation-service keeps one payment-contact directory for persons and entities: VoP+SCA to add, trust only on a VoP match (persons after cooling-off), no in-place edits; MCP KNOWN_PAYEES and fraud read it; MCP gets no SCA exemption."
 ---
 
 # ADR-0402 — Trusted payment contacts: one SCA-bound payee directory for retail and business, serving ordinary payments and MCP mandates
