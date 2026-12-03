@@ -4,6 +4,7 @@
 // See LICENSES/AGPL-3.0-only.txt or https://www.gnu.org/licenses/agpl-3.0.html for details.
 package com.openbank.mcp.infrastructure.customer
 
+import com.openbank.libs.domain.identifiers.Ids
 import com.openbank.libs.security.DpopReplayStore
 import com.openbank.libs.security.ReplayClaim
 import io.quarkus.redis.datasource.ReactiveRedisDataSource
@@ -59,6 +60,7 @@ internal class ValkeyCommands(private val redis: ReactiveRedisDataSource, privat
     suspend fun claimThenWait(
         args: List<String>,
         claimKey: String,
+        token: String,
         replicas: Int,
         waitMs: Long,
     ): Pair<Long, Long?> = try {
@@ -76,7 +78,7 @@ internal class ValkeyCommands(private val redis: ReactiveRedisDataSource, privat
                         // Shortfall: the claim is refused (503), so un-burn the jti on the same connection
                         // and the client's retry of that proof is a first use, not REPLAYED.
                         if ((acks ?: 0) < replicas) {
-                            conn.execute("DEL", claimKey).replaceWithVoid()
+                            conn.execute("EVAL", RELEASE_OWN, "1", claimKey, token).replaceWithVoid()
                         } else {
                             Uni.createFrom().voidItem()
                         }
@@ -122,6 +124,13 @@ internal class ValkeyCommands(private val redis: ReactiveRedisDataSource, privat
 
     companion object {
         private const val MS = 1000L
+
+        /**
+         * KEYS[1] a claim key, ARGV[1] the token THIS request wrote. Deletes only its own claim: a failed
+         * or refused request must never un-burn a claim a different request legitimately made.
+         */
+        const val RELEASE_OWN =
+            "if redis.call('GET', KEYS[1]) == ARGV[1] then return redis.call('DEL', KEYS[1]) end return 0"
         private const val CLOCK_SAMPLE =
             "local t = redis.call('TIME') local hw = redis.call('GET', KEYS[1]) or '0' return {t[1], t[2], hw}"
 
@@ -274,12 +283,15 @@ class ValkeyDpopReplayStore internal constructor(
         fence: DpopReplayStore.EpochFence?,
     ): ReplayClaim {
         val claimKey = key(jkt, jti)
-        return claimOnce(claimKey, jkt, ttl, now, fence)
+        // A per-request token is the claim's value, so cleanup can prove the claim is its own.
+        val token = Ids.randomId().toString()
+        return claimOnce(claimKey, token, jkt, ttl, now, fence)
     }
 
     @Suppress("LongParameterList")
     private suspend fun claimOnce(
         claimKey: String,
+        token: String,
         jkt: String,
         ttl: Duration,
         now: Instant,
@@ -298,8 +310,9 @@ class ValkeyDpopReplayStore internal constructor(
             fence?.nonce?.let { nonceEpoch(it, jkt, now) } ?: "",
             epochMargin.toMillis().toString(),
             keyVersion,
+            token,
         )
-        val (reply, acks) = commands.claimThenWait(args, claimKey, durability.replicas, durability.waitMs)
+        val (reply, acks) = commands.claimThenWait(args, claimKey, token, durability.replicas, durability.waitMs)
         when (reply) {
             STALE -> ReplayClaim.STALE_EPOCH
             // iat beyond the STORE clock + margin + skew: refused before it can raise anything (fail closed).
@@ -316,7 +329,18 @@ class ValkeyDpopReplayStore internal constructor(
         // The claim may have been written before the failure (a WAIT or reply lost to the timeout).
         // Best effort to un-burn it, so the client's retry is not REPLAYED. If this DEL fails too, the
         // retry of THAT proof answers 401 and the client mints a fresh proof (accepted residual).
-        runCatching { commands.execute("DEL", claimKey, parse = ValkeyCommands.integer("DEL")) }
+        // Compare-and-delete: only if the claim still holds THIS request's token. A replay of a proof that
+        // another request claimed reaches here too (it timed out), and must leave that claim alone.
+        runCatching {
+            commands.execute(
+                "EVAL",
+                ValkeyCommands.RELEASE_OWN,
+                "1",
+                claimKey,
+                token,
+                parse = ValkeyCommands.integer("EVAL"),
+            )
+        }
         ReplayClaim.UNAVAILABLE
     }
 
@@ -436,7 +460,8 @@ class ValkeyDpopReplayStore internal constructor(
 
         /**
          * KEYS[1] claim, KEYS[2] epoch, KEYS[3] high-water; ARGV[1] ttl ms, ARGV[2] pod now ms, ARGV[3] iat
-         * ms or 'none', ARGV[4] future skew ms, ARGV[5] verified nonce epoch id or '', ARGV[6] margin ms.
+         * ms or 'none', ARGV[4] future skew ms, ARGV[5] verified nonce epoch id or '', ARGV[6] margin ms,
+         * ARGV[7] key version, ARGV[8] this request's claim token (the claim's value).
          * Returns -1 (inside the fence, no current-epoch nonce), 0 replayed, 1 claimed; a claim raises
          * the high-water mark to its accept time.
          */
@@ -446,7 +471,7 @@ class ValkeyDpopReplayStore internal constructor(
             "if ARGV[3] ~= 'none' and tonumber(ARGV[3]) > srv + margin + tonumber(ARGV[4]) then return -2 end " +
             "if ARGV[3] ~= 'none' and tonumber(ARGV[3]) <= epoch + tonumber(ARGV[4]) and ARGV[5] ~= eid then " +
             "return -1 end " +
-            "if redis.call('SET', KEYS[1], '1', 'NX', 'PX', ARGV[1]) then " +
+            "if redis.call('SET', KEYS[1], ARGV[8], 'NX', 'PX', ARGV[1]) then " +
             "local acc = math.max(srv, podnow) " +
             "local hw = tonumber(redis.call('GET', KEYS[3]) or '0') " +
             "if acc > hw then redis.call('SET', KEYS[3], string.format('%d', acc)) end " +

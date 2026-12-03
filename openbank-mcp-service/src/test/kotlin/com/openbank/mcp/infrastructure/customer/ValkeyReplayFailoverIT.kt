@@ -354,6 +354,29 @@ class ValkeyReplayFailoverIT {
                 .isEqualTo(ReplayClaim.FIRST_USE)
         }
 
+    @Test
+    fun `a replay that fails mid-call never un-burns the claim another request made`(): Unit = runBlocking {
+        seedAncientEpoch(primary)
+        val jti = newJti()
+        // A legitimately claims the proof.
+        assertThat(store(primary, NO_WAIT).firstUse(JKT, jti, TTL, Instant.now())).isEqualTo(ReplayClaim.FIRST_USE)
+        // B presents the SAME proof and times out: the store is frozen, so its claim script and its
+        // cleanup both sit in the socket and run when the store resumes, after B has given up.
+        val b = store(primary, NO_WAIT)
+        docker().pauseContainerCmd(primary.containerId).exec()
+        val bClaim = try {
+            b.firstUse(JKT, jti, TTL, Instant.now())
+        } finally {
+            docker().unpauseContainerCmd(primary.containerId).exec()
+        }
+        assertThat(bClaim).isEqualTo(ReplayClaim.UNAVAILABLE)
+        delay(FRESH_MARGIN_MS) // let the queued commands run
+        // A's claim survives, so a third presentation is still a replay.
+        assertThat(store(primary, NO_WAIT).firstUse(JKT, jti, TTL, Instant.now()))
+            .`as`("B's cleanup must not delete A's claim")
+            .isEqualTo(ReplayClaim.REPLAYED)
+    }
+
     private companion object {
         const val PORT = 6379
         const val PASSWORD = "failover-it-test-only"
