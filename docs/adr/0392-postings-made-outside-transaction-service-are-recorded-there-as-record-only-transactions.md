@@ -65,9 +65,11 @@ posts a customer-pocket journal itself to call it.
    `record_only_transaction_ids` claims each record-only `transactionId` once, across every
    producer and every partition, so a concurrent cross-producer race loses at the database. The
    claim covers record-only rows only: the partitioned transaction table has a composite id
-   (`id`, `bookingDate`) and cannot carry a global unique index, so a record-only id is not
-   checked against transaction-service's own transactions. Producer ids are name-based UUIDs from
-   producer-prefixed keys, which keeps that overlap theoretical, not enforced. The producer is stored immutably on the record-only row and is the **authenticated machine
+   (`id`, `bookingDate`) and cannot carry a global unique index. Overlap with transaction-service's
+   own transactions is refused in the application instead (a lookup by id; an ordinary row found
+   there is a 409 `fact_mismatch`), which the database does not enforce against a concurrent
+   insert. Producer ids are name-based UUIDs from producer-prefixed keys, which keeps that race
+   theoretical. The producer is stored immutably on the record-only row and is the **authenticated machine
    identity** of the caller, never a request field. A replay from the same producer with
    identical facts returns the existing row; the same producer with different account, currency,
    amount or direction is a 409 conflict counted with `reason="fact_mismatch"`; the same `transactionId` from a different producer is a
