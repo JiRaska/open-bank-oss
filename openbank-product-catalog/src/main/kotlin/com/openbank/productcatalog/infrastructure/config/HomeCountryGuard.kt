@@ -15,9 +15,7 @@ import org.eclipse.microprofile.config.inject.ConfigProperty
  */
 @Startup
 @ApplicationScoped
-class HomeCountryGuard(
-    @ConfigProperty(name = "openbank.catalog.home-country") homeCountry: String,
-) {
+class HomeCountryGuard(@ConfigProperty(name = "openbank.catalog.home-country") homeCountry: String) {
     init {
         validate(homeCountry)
     }
