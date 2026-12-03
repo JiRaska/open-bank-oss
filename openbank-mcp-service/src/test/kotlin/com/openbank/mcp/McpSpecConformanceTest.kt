@@ -445,6 +445,14 @@ class McpSpecConformanceTest {
     }
 
     @Test
+    fun `a rejected request id is never echoed back`() {
+        // #16629 review: an id that is itself invalid (an object here) is answered with a null id.
+        val body = rawStateless("""{"jsonrpc":"2.0","id":{"x":"Jana Testova"},"method":"ping"}""")
+        assertThat(body.path("error").path("code").asInt()).isEqualTo(-32600)
+        assertThat(body.path("id").isNull).`as`(body.toString()).isTrue()
+    }
+
+    @Test
     fun `a null request id is an Invalid Request`() {
         val body = bodyOf(sendStateless(request("ping", id = null)))
         assertThat(body.path("error").path("code").asInt()).isEqualTo(-32600)

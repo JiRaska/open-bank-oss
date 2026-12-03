@@ -23,7 +23,10 @@ import java.util.Optional
  */
 @ApplicationScoped
 class McpOriginFilter(@ConfigProperty(name = "mcp.http.allowed-origins") allowedOrigins: Optional<List<String>>) {
-    private val allowed: Set<String> = allowedOrigins.orElse(emptyList()).map { it.trim() }.toSet()
+    // Blank entries are dropped: a stray empty list element must not admit a blank Origin.
+    private val allowed: Set<String> = allowedOrigins.orElse(emptyList()).map {
+        it.trim()
+    }.filter { it.isNotEmpty() }.toSet()
 
     private val log = Logger.getLogger(McpOriginFilter::class.java)
 
@@ -42,9 +45,12 @@ class McpOriginFilter(@ConfigProperty(name = "mcp.http.allowed-origins") allowed
         }
     }
 
-    /** True when [path] is an MCP root and [origin] is present and not allow-listed. */
+    /**
+     * True when [path] is an MCP root and [origin] is present and not allow-listed. A PRESENT but
+     * blank Origin is refused (only an absent header — a server-side client — passes).
+     */
     fun refuses(path: String?, origin: String?): Boolean =
-        path != null && isMcpRoot(path) && origin != null && origin.trim() !in allowed
+        path != null && isMcpRoot(path) && origin != null && (origin.isBlank() || origin.trim() !in allowed)
 
     companion object {
         private const val ORIGIN = "Origin"

@@ -112,6 +112,17 @@ class McpCustomerChannelIT {
     }
 
     @Test
+    fun `an unsupported protocol version cannot skip authentication on the customer root`() {
+        // #16629 review: the version is refused only AFTER authentication, so the RFC 9728 401 wins.
+        GatewayTls.spec().contentType(ContentType.JSON)
+            .header("Host", "mcp.test.example")
+            .header("MCP-Protocol-Version", "1999-01-01")
+            .body(LIST).post("/customer/mcp").then()
+            .statusCode(401)
+            .header("WWW-Authenticate", containsString("DPoP"))
+    }
+
+    @Test
     fun `an unauthenticated call gets 401 pointing at the metadata, and no tools`() {
         post(LIST, proof = null, scheme = null)
             .statusCode(401)

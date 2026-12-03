@@ -154,6 +154,9 @@ the endpoint only dispatches. A request's revision is taken from the `MCP-Protoc
 header, else from `params._meta.protocolVersion`, else, for `initialize` only, from
 negotiation on the proposed version. If none of these is present, the request is treated as
 2025-06-18. A header naming any other revision gets HTTP 400 and is never silently downgraded.
+The 400 is decided after authentication. The legacy profile is not byte-for-byte frozen: it also
+gains the empty `resources/list`, tool `annotations`, `additionalProperties: false` on parameterless
+tools, and the -32700 parse error — all additive.
 
 `initialize` echoes a supported proposal. For any other proposal it answers the newest
 supported revision that is not newer than the proposal. If no supported revision is that old,

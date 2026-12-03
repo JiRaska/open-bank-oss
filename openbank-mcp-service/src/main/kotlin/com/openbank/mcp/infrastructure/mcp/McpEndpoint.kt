@@ -4,6 +4,7 @@
 // See LICENSES/AGPL-3.0-only.txt or https://www.gnu.org/licenses/agpl-3.0.html for details.
 package com.openbank.mcp.infrastructure.mcp
 
+import com.fasterxml.jackson.core.JsonProcessingException
 import com.fasterxml.jackson.databind.JsonNode
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.fasterxml.jackson.databind.node.NullNode
@@ -149,6 +150,21 @@ class McpEndpoint(
      * is not a customers-realm token is refused rather than handed to the staff path. On `/mcp` the
      * branch never runs; [CallerContextResolver] refuses a customers-realm token on the staff path.
      */
+
+    /** The authentication half of [preDispatch], with no dispatch (see [McpCustomerBranch.authenticate]). */
+    private fun authenticateOnly(customer: Boolean, params: JsonNode, observation: McpRequestObservation): Response? =
+        if (customer) {
+            customerBranch?.authenticate(
+                callerResolver.token,
+                httpRequest.getHeader(AUTHORIZATION_HEADER),
+                httpRequest.headers().getAll(DPOP_HEADER).orEmpty(),
+                params,
+                observation,
+            ) ?: if (customerBranch == null) Response.status(Response.Status.NOT_FOUND).build() else null
+        } else {
+            staffPreDispatch(observation.method, params)
+        }
+
     private fun preDispatch(
         customer: Boolean,
         id: JsonNode,
@@ -197,8 +213,11 @@ class McpEndpoint(
                     McpMetricsPort.CustomerRejectReason.CUSTOMER_ROOT_REQUIRED
                 },
             )
+
             value != null && !STAFF_BEARER.matches(value) -> audienceRefusal.respondMalformedCredential(method)
+
             callerResolver.presentsForeignAudience() -> audienceRefusal.respond(method, params)
+
             else -> null
         }
     }
@@ -219,9 +238,32 @@ class McpEndpoint(
         }
     }
 
-    /** The staff root. Never runs the customer branch, whatever the request path says. */
+    /**
+     * The staff root's HTTP entry. The body is read as text and parsed HERE, so a body that is not
+     * JSON is a JSON-RPC -32700 in a 400 (#16629, deviation H4) without any service-local exception
+     * mapper — those would shadow libs-runtime's mapper for every other endpoint (#526).
+     */
     @POST
+    fun post(body: String?): Response = parseBody(body)?.let(::handle) ?: parseError()
+
+    /** The staff root. Never runs the customer branch, whatever the request path says. */
     fun handle(body: JsonNode): Response = dispatch(body, customer = false)
+
+    /** The JSON tree of [body], or null when it is absent, blank or not JSON. */
+    internal fun parseBody(body: String?): JsonNode? {
+        if (body.isNullOrBlank()) return null
+        return try {
+            mapper.readTree(body)
+        } catch (_: JsonProcessingException) {
+            // The parser's message can quote the body, so it is never logged or echoed.
+            null
+        }
+    }
+
+    /** JSON-RPC Parse error with a null id (no id can be read from an unparsable body). */
+    internal fun parseError(): Response = Response.status(Response.Status.BAD_REQUEST)
+        .entity(McpResponse(id = NullNode.instance, error = McpError(McpErrorCode.PARSE_ERROR, "Parse error")))
+        .build()
 
     /** The customer root's entry, called only by [CustomerMcpEndpoint]; never runs the staff audience path. */
     fun handleCustomer(body: JsonNode): Response = dispatch(body, customer = true)
@@ -238,13 +280,10 @@ class McpEndpoint(
         val method = body.path("method").asText("")
         return McpRequestObservation(metrics, method, channel).use { observation ->
             // #16629: the negotiated protocol revision decides every version-dependent behaviour.
-            when (val resolved = McpProtocolProfile.resolve(protocolHeader(), body)) {
-                McpProtocolProfile.Resolution.Unsupported -> McpProtocolResponses.unsupportedVersion(metrics)
-                is McpProtocolProfile.Resolution.Supported -> {
-                    metrics.protocolVersionUsed(resolved.profile.version)
-                    dispatch(body, customer, observation, resolved.profile)
-                }
-            }
+            // Resolved here but ACTED ON only after authentication (preDispatch): an unsupported version
+            // header must not turn a 401 challenge or a staff-root refusal into a 400.
+            val resolved = McpProtocolProfile.resolve(protocolHeader(), body)
+            dispatch(body, customer, observation, resolved)
         }
     }
 
@@ -255,12 +294,15 @@ class McpEndpoint(
         return runCatching { httpRequest.getHeader(McpProtocolProfile.HEADER) }.getOrNull()
     }
 
+    // ReturnCount / CyclomaticComplexMethod: each early return is one ordered fail-closed gate (NUL,
+    // authentication, version, envelope), and the `when` below IS the JSON-RPC method table — splitting
+    // either would scatter the order the security review depends on.
     @Suppress("ReturnCount", "CyclomaticComplexMethod")
     private fun dispatch(
         body: JsonNode,
         customer: Boolean,
         observation: McpRequestObservation,
-        profile: McpProtocolProfile,
+        resolution: McpProtocolProfile.Resolution,
     ): Response {
         val method = observation.method
         val id = body.path("id").let { if (it.isMissingNode) NullNode.instance else it }
@@ -292,13 +334,25 @@ class McpEndpoint(
         // audience is not this server.
         // The fleet NUL guard above runs FIRST, for both paths: no branch, refusal or audit sees a
         // raw U+0000, and no response echoes one (review of #16721).
-        preDispatch(customer, id, params, observation)?.let { response ->
+        val authRefusal = if (resolution is McpProtocolProfile.Resolution.Unsupported) {
+            authenticateOnly(customer, params, observation)
+        } else {
+            preDispatch(customer, id, params, observation)
+        }
+        authRefusal?.let { response ->
             observation.afterPreDispatch(response)
             return response
         }
 
-        // #16629: envelope validity and notification handling are per-revision.
-        profile.envelopeRejection(body)?.let { return error(id, it, "Invalid Request") }
+        val profile = when (resolution) {
+            McpProtocolProfile.Resolution.Unsupported -> return McpProtocolResponses.unsupportedVersion(metrics)
+            is McpProtocolProfile.Resolution.Supported -> resolution.profile
+        }
+        metrics.protocolVersionUsed(profile.version)
+
+        // #16629: envelope validity and notification handling are per-revision. A rejected envelope is
+        // answered with a null id: the id may itself be what was invalid, and is never echoed.
+        profile.envelopeRejection(body)?.let { return error(NullNode.instance, it, "Invalid Request") }
         if (profile.isIgnoredNotification(body)) {
             return Response.status(profile.notificationStatus).build()
         }
@@ -313,13 +367,19 @@ class McpEndpoint(
                 // a client that never reads the docs still gets it.
                 instructions = McpUntrustedData.PREAMBLE,
             )
+
             "notifications/initialized" -> return Response.status(profile.notificationStatus).build()
+
             "ping" -> profile.pingResult()
+
             // D7 (#16629): the advertised `resources` capability is backed; this server exposes none.
             "resources/list" -> mapOf("resources" to emptyList<Any>())
+
             "tools/list" -> return handleToolsList(id, observation)
+
             "tools/call" -> return McpProtocolResponses.malformedToolCall(profile, id, params)
                 ?: handleToolCall(id, params, observation, profile)
+
             else -> return Response.status(profile.methodNotFoundStatus).entity(
                 McpResponse(
                     id = id,
@@ -409,7 +469,7 @@ class McpEndpoint(
         id: JsonNode,
         params: JsonNode,
         observation: McpRequestObservation,
-        profile: McpProtocolProfile = McpProtocolProfile.LEGACY,
+        profile: McpProtocolProfile,
     ): Response {
         val startedAt = System.nanoTime()
         // Bounded for every reflection below — response text, audit record and log line (#16628).

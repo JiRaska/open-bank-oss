@@ -27,13 +27,17 @@ private const val HTTP_NOT_FOUND = 404
  * that predates the header behaved like. An UNSUPPORTED named version is refused with HTTP 400, never
  * silently downgraded ([resolve]).
  *
- * [LEGACY] keeps today's behaviour byte for byte, so no connected client changes under it. It is
- * deprecated: [LEGACY_DEPRECATED_AFTER] is the date after which it may be removed, announced in
+ * [LEGACY] keeps the 2025-06-18 envelope, notification and error-status behaviour, but it is NOT
+ * byte-for-byte unchanged: four additive changes reach LEGACY clients too, all backward compatible —
+ * `resources/list` is answered (an empty list, backing the advertised capability), tools carry MCP
+ * `annotations` hints, a parameterless tool's schema says `additionalProperties: false`, and a body
+ * that is not JSON is a JSON-RPC -32700 in a 400 (previously a bare 400). The Origin check applies to
+ * both revisions as a security control. It is deprecated: [LEGACY_DEPRECATED_AFTER] is the date after which it may be removed, announced in
  * `05-operations.en.md`; `openbank_mcp_protocol_requests_total{protocol_version}` says who still uses it.
  */
 enum class McpProtocolProfile(val version: String) {
 
-    /** The initialize-handshake revision this server shipped with. Behaviour frozen. */
+    /** The initialize-handshake revision this server shipped with; see the class KDoc for what changed under it. */
     LEGACY("2025-06-18") {
         override fun envelopeRejection(body: JsonNode): Int? = null
         override fun isIgnoredNotification(body: JsonNode): Boolean = false

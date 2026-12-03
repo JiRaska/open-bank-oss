@@ -77,10 +77,36 @@ internal class McpCustomerBranch(
         val outcome = runBlocking { admission.admit(jwt, authorization, dpop, throttles) }
         return when (outcome) {
             is Outcome.Refused -> refuse(outcome, jwt.subject, observation.method, params)
+
             is Outcome.Admitted -> {
                 observation.channel = observation.channel.copy(client = outcome.client.clientId)
                 admitted(outcome, jwt, authorization, dpop.singleOrNull(), id, params, observation)
             }
+        }
+    }
+
+    /**
+     * Admission ONLY — the same refusals [handle] gives (401 challenge, non-customer token, DPoP and
+     * budget refusals) — with no dispatch: null means admitted. Used when the request carries an
+     * unsupported protocol version, which is answered 400 only AFTER authentication (#16629 review).
+     */
+    @Suppress("ReturnCount")
+    fun authenticate(
+        jwt: JsonWebToken,
+        authorization: String?,
+        dpop: List<String>,
+        params: JsonNode,
+        observation: McpRequestObservation,
+    ): Response? {
+        if (jwt.subject == null && authorization.isNullOrBlank()) {
+            return Response.status(Response.Status.UNAUTHORIZED)
+                .header(WWW_AUTHENTICATE, admission.missingTokenChallenge())
+                .build()
+        }
+        if (!admission.isCustomerToken(jwt)) return refuseNonCustomerToken()
+        return when (val outcome = runBlocking { admission.admit(jwt, authorization, dpop, throttles) }) {
+            is Outcome.Refused -> refuse(outcome, jwt.subject, observation.method, params)
+            is Outcome.Admitted -> null
         }
     }
 
@@ -243,12 +269,14 @@ internal class McpCustomerBranch(
             )
             Response.ok(McpResponse(id = id, result = result.result)).build()
         }
+
         is CustomerReadTools.Outcome.Refused -> {
             if (result.invalidateGrant) deps.grantCache.invalidate(key)
             val decision = result.auditDecision()
             audit(ctx.agentId, tool, params, result.reason, ctx.actChain, decision, result.capability)
             toolError(id, result.message ?: if (result.unavailable) AUTHZ_UNAVAILABLE else NOT_PERMITTED)
         }
+
         is CustomerReadTools.Outcome.DownstreamRejected -> {
             // The grant may have been revoked since it was cached: forget it, so the next call asks again.
             deps.grantCache.invalidate(key)
@@ -291,7 +319,9 @@ internal class McpCustomerBranch(
             when {
                 grants is Grants.Unknown && grants.decision == UNAVAILABLE ->
                     McpMetricsPort.ToolsListOutcome.GRANT_UNAVAILABLE
+
                 offered.isEmpty() -> McpMetricsPort.ToolsListOutcome.GRANT_DENIED
+
                 else -> McpMetricsPort.ToolsListOutcome.OK
             },
         )
@@ -373,11 +403,13 @@ private fun reason(outcome: McpRateLimiter.Outcome): String? =
 
 private fun CustomerReadTools.Outcome.auditDecision(): McpCallAuditor.Decision = when (this) {
     is CustomerReadTools.Outcome.Allowed -> McpCallAuditor.Decision.ALLOW
+
     is CustomerReadTools.Outcome.Refused -> if (unavailable) {
         McpCallAuditor.Decision.UNAVAILABLE
     } else {
         McpCallAuditor.Decision.DENY
     }
+
     is CustomerReadTools.Outcome.DownstreamRejected -> McpCallAuditor.Decision.DENY
 }
 
