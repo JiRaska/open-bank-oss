@@ -49,6 +49,31 @@ import yaml
 
 CNPG_API_PREFIX = "postgresql.cnpg.io/"
 EXEMPT_ANNOTATION = "open-bank.tech/backup-exempt-reason"
+# THIRD RULE. The annotation satisfies THIS gate and nothing else: PostgresNoRecoveryPoint is
+# silenced only by a record in this recording rule, so a cluster exempted by annotation alone
+# passes CI and then pages critical until someone notices (mcp-synthetic-keycloak-db, 4 days,
+# 2026-11-27). Both declarations are required; the file is part of the contract.
+EXEMPT_RECORD = "openbank:cnpg_backup_exempt"
+EXEMPT_RULES_FILE = "components/observability/prometheus-rules-db.yaml"
+
+
+def exempt_records(gitops_dir: pathlib.Path):
+    """(namespace, cluster) pairs declared in the recording rule, or None if it cannot be read."""
+    path = gitops_dir / EXEMPT_RULES_FILE
+    try:
+        docs = list(yaml.safe_load_all(path.read_text()))
+    except (OSError, yaml.YAMLError):
+        return None
+    found = set()
+    for doc in docs:
+        if not isinstance(doc, dict):
+            continue
+        for group in (doc.get("spec") or {}).get("groups") or []:
+            for rule in group.get("rules") or []:
+                if rule.get("record") == EXEMPT_RECORD:
+                    lab = rule.get("labels") or {}
+                    found.add((lab.get("namespace"), lab.get("cluster")))
+    return found
 
 
 def cnpg_resources(gitops_dir: pathlib.Path):
@@ -72,6 +97,7 @@ def check(gitops_dir: pathlib.Path) -> tuple[int, int]:
     subjects = 0
     cluster_messages = []
     scheduled_messages = []
+    annotated_exempt = []
 
     # SECOND RULE: a declared backup is not a recovery point until a BASE backup exists.
     #
@@ -100,6 +126,7 @@ def check(gitops_dir: pathlib.Path) -> tuple[int, int]:
             reason = ((meta.get("annotations") or {}).get(EXEMPT_ANNOTATION) or "").strip()
             if reason:
                 cluster_messages.append(f"  exempt: {ns}/{name} — {reason}")
+                annotated_exempt.append((ns, name, path))
                 continue
             findings += 1
             cluster_messages.append(
@@ -121,6 +148,24 @@ def check(gitops_dir: pathlib.Path) -> tuple[int, int]:
                 f"and ContinuousArchiving both read True. Set immediate: true; CNPG honours it only "
                 f"at creation, so it cannot be added later to a cluster that already exists."
             )
+    if annotated_exempt:
+        records = exempt_records(gitops_dir)
+        for ns, name, path in annotated_exempt:
+            if records is None:
+                findings += 1
+                cluster_messages.append(
+                    f"::error file={path}::{ns}/{name} is exempt by annotation but "
+                    f"{gitops_dir / EXEMPT_RULES_FILE} could not be read, so the {EXEMPT_RECORD} "
+                    f"record that silences PostgresNoRecoveryPoint cannot be confirmed."
+                )
+            elif (ns, name) not in records:
+                findings += 1
+                cluster_messages.append(
+                    f"::error file={path}::CNPG Cluster {ns}/{name} is exempt by annotation, but "
+                    f"PostgresNoRecoveryPoint reads only {EXEMPT_RECORD}: the annotation passes "
+                    f"this gate and the alert still pages critical. Add a record with "
+                    f"namespace={ns}, cluster={name} in {EXEMPT_RULES_FILE}."
+                )
     for message in cluster_messages + scheduled_messages:
         print(message)
     return subjects, findings
@@ -145,12 +190,6 @@ def self_test() -> int:
             "metadata": {"name": "b", "namespace": "n"},
             "spec": {"instances": 1},
         }, 1),
-        ("no backup, exempt with a reason", {
-            "apiVersion": "postgresql.cnpg.io/v1", "kind": "Cluster",
-            "metadata": {"name": "c", "namespace": "n",
-                         "annotations": {EXEMPT_ANNOTATION: "scratch data, rebuilt on boot"}},
-            "spec": {"instances": 1},
-        }, 0),
         ("empty reason is not a reason — MUST fire", {
             "apiVersion": "postgresql.cnpg.io/v1", "kind": "Cluster",
             "metadata": {"name": "d", "namespace": "n",
@@ -187,6 +226,39 @@ def self_test() -> int:
         with tempfile.TemporaryDirectory() as d:
             p = pathlib.Path(d)
             (p / "m.yaml").write_text(yaml.safe_dump(doc))
+            _, got = check(p)
+        status = "ok" if got == want else "FAIL"
+        if got != want:
+            failures += 1
+        print(f"  {status:4}  want={want} got={got}  {label}")
+
+    # THIRD RULE: an annotation-exempt cluster also needs the alert's exemption record.
+    exempt_doc = {
+        "apiVersion": "postgresql.cnpg.io/v1", "kind": "Cluster",
+        "metadata": {"name": "c", "namespace": "n",
+                     "annotations": {EXEMPT_ANNOTATION: "scratch data, rebuilt on boot"}},
+        "spec": {"instances": 1},
+    }
+
+    def rules(*pairs):
+        return {"kind": "PrometheusRule", "spec": {"groups": [{"name": "x", "rules": [
+            {"record": EXEMPT_RECORD, "expr": "vector(1)", "labels": {"namespace": n, "cluster": c}}
+            for n, c in pairs]}]}}
+
+    record_cases = [
+        ("annotated AND recorded", rules(("n", "c")), 0),
+        ("annotated, rules file has NO record — MUST fire (the alert would still page)", rules(), 1),
+        ("annotated, record names a different cluster — MUST fire", rules(("n", "other")), 1),
+        ("annotated, record names the same cluster in another namespace — MUST fire", rules(("m", "c")), 1),
+        ("annotated, rules file missing — MUST fire (cannot confirm)", None, 1),
+    ]
+    for label, rules_doc, want in record_cases:
+        with tempfile.TemporaryDirectory() as d:
+            p = pathlib.Path(d)
+            (p / "m.yaml").write_text(yaml.safe_dump(exempt_doc))
+            if rules_doc is not None:
+                (p / EXEMPT_RULES_FILE).parent.mkdir(parents=True)
+                (p / EXEMPT_RULES_FILE).write_text(yaml.safe_dump(rules_doc))
             _, got = check(p)
         status = "ok" if got == want else "FAIL"
         if got != want:
