@@ -1853,6 +1853,29 @@ gates:
     run: |
       python3 .github/scripts/check-oidc-client-secret-wiring.py --enforce
 
+  # The INBOUND sibling: a `quarkus.oidc` block naming a client-id introspects as that client
+  # whenever a token cannot be verified locally, and without a secret Keycloak answers 401
+  # invalid_client (campaign-service, 2026-12-01). Silent until the first such token arrives.
+  - id: oidc-inbound-introspection-secret
+    name: "inbound OIDC client-id carries its secret for token introspection (issue #17800, enforced, baseline-ratcheted)"
+    group: gitops
+    mode: enforced
+    rationale: >-
+      Measured 2026-12-01 over every application[-profile].y(a)ml, flattened (nested, dotted and
+      "%profile" forms) and including named tenants: 70 services with inbound OIDC config, 7 with
+      a client-id block and no secret. One (campaign) was failing live with 401 invalid_client;
+      none of the others logged an introspection call in 7 days. Engagement is fixed with the
+      gate; the other six are baselined. Fail-closed: an unparseable file, an unparsed OIDC
+      shape, an empty walk and a stale baseline entry are all errors.
+    review_after: '2027-06-01'
+    min_subjects: 35   # 70 measured 2026-12-01; half
+    budget_seconds: 30
+    selftest: python3 .github/scripts/check-oidc-inbound-introspection-secret.py --self-test
+    selftest_expect: pass
+    selftest_inputs: [".github/scripts/check-oidc-inbound-introspection-secret.py"]
+    run: |
+      python3 .github/scripts/check-oidc-inbound-introspection-secret.py --enforce
+
   # A GitOps config that DECLARES a messaging channel must not deploy ahead of an image
   # that can SERVE it. openbank-card-issuance-service died at boot for an hour on
   # 2026-08-02 — money-path — with SRMSG00071, because the msg-override ConfigMap carried
