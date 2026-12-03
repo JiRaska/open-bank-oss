@@ -674,6 +674,20 @@ STALE_CULPRIT_MESSAGE = ("merge-train: a train over main isolated this PR as the
                          "check while its own CI was green against an older main, so a rule that landed on main "
                          "since is the likely cause. The train has merged main into the branch once; its own "
                          "CI now shows the failure on this PR. Push a fix if it stays red.")
+# A carrier whose chain ends in the regeneration commit is verified as members + regeneration, but settle
+# lands each member by squash-merging that member's OWN head: the regeneration commit is in no member,
+# so it never reaches main and main lands exactly one commit short of the verified tree. Measured
+# 2026-11-26..12-03: 7 of 139 carriers carried one (all docs/adr derived files), and each one whose
+# members merged was followed by main red on the ADR registry and a hand/autoheal regeneration PR
+# (#17590 -> #17588, #17751 -> #17750, #18056 -> #18065, #18090 -> #18094). Such a carrier is never
+# landed: one member is named (its derived files disagree with main + its change), several are halved.
+REGEN_UNLANDABLE_DESC = CULPRIT_PREFIX + "derived files stale vs main; the train cannot land a regeneration commit"
+REGEN_UNLANDABLE_MESSAGE = ("merge-train: a train containing only this PR needed a regeneration commit — this "
+                            "PR's committed derived files (for example `docs/adr/README.md`, `DIGEST.md`, "
+                            "`CURRENT.md`, `index.json`) disagree with main plus this change. The train merges "
+                            "each PR by its own head, so it cannot land a regeneration on the PR's behalf. "
+                            "Update the branch to main, run `bash .github/scripts/regen-derived.sh`, commit the "
+                            "result and push; the next train clears this status.")
 MANUAL_LANE_MESSAGE = ("merge-train: the train containing only this PR could not be verified by the merge "
                        "train (for example, it adds a symlink or its regeneration touches a file outside the "
                        "derived-output inventory). It needs the owner's manual lane; see ADR-0343.")
@@ -3007,6 +3021,12 @@ def parse_own_chain(git: Git, tip: str, limit: int = 64) -> tuple[str, list[tupl
     return cur, list(reversed(members))
 
 
+def carries_regeneration(git: Git, tip: str) -> bool:
+    """True when a carrier's head is publish's regeneration commit (the only place parse_own_chain admits
+    one). Exact-message match, so it cannot be confused with a member commit."""
+    return git("log", "-1", "--format=%B", tip).stdout.rstrip("\n") + "\n" == OWN_REGEN_MSG
+
+
 def record_problem(record_desc: str | None, record_creator: str | None, sha_tree: str) -> str | None:
     if record_creator != BOT_LOGIN:
         return "no merge-train/record status from the App on this exact sha"
@@ -5224,6 +5244,33 @@ def mode_settle(gh, git, repo: str, shadow: bool, run_id: str = "", attempt: str
             # A stacked carrier is accepted over a moved main ONLY when main's tree is exactly the holder
             # head's tree it was verified over (the holder's squash), re-read against live main here.
             problem = "main moved since publish — the next tick rebuilds"
+        if not problem and not failing and carries_regeneration(git, sha):
+            # Green, but on a tree the members' own squash-merges cannot reach (REGEN_UNLANDABLE_DESC):
+            # landing them would leave main exactly the regeneration commit short of what CI verified.
+            members = chain[1]
+            if main_red:
+                # Main itself may be the stale side; that names no member. Autoheal repairs main first.
+                log(f"::warning::carrier #{carrier}: carries a regeneration commit while main is red — "
+                    f"closed with no verdict, nothing merged, nobody blamed")
+                summary["inconclusive"].append(carrier)
+            elif len(members) == 1:
+                n, head = members[0]
+                log(f"carrier #{carrier}: green only with a regeneration commit the train cannot land — #{n} named")
+                gh.post_status(head, "failure", REGEN_UNLANDABLE_DESC)
+                gh.comment(n, REGEN_UNLANDABLE_MESSAGE)
+                summary["culprits"].append(n)
+            else:
+                log(f"carrier #{carrier}: green only with a regeneration commit the train cannot land — "
+                    f"nothing merged, {len(members)} member(s) halved")
+                for _n, head in members:
+                    gh.post_status(head, "pending", f"bisect size {max(1, len(members) // 2)}")
+                summary["bisected"].append([n for n, _ in members])
+            summary.setdefault("regen_unlandable", []).append(carrier)
+            acted = True
+            gh.close_carrier(carrier)
+            if TRAIN_BRANCH_RE.fullmatch(branch):
+                Pusher(git, branch, gh.remote).delete()
+            continue
         if not problem and not failing and holder is not None:
             hstate, hview = next(((st, v) for st, v in strict if v["number"] == holder), (None, None))
             if (hstate == "green" and not shadow and len(chain[1]) <= STRICT_FIRST_MAX_MEMBERS
@@ -9492,7 +9539,9 @@ def _synthetic_origin(root: str) -> None:
         g("commit", "-q", "-m", name)
         g("checkout", "-q", "main")
 
-    pr("pA", {"services/a.txt": "a\n", "count.txt": "2\n"})
+    # pA commits its own regenerated index (#18094: a train cannot land a regeneration for it); pB does not,
+    # so the pair never conflicts textually on derived/index.txt and pB's red is judged before regeneration.
+    pr("pA", {"services/a.txt": "a\n", "count.txt": "2\n", "derived/index.txt": "a.txt\ns1.txt\n"})
     pr("pB", {"services/b.txt": "b\n", "count.txt": "2\n"})
     pr("p1", {"docs/one.md": "1\n"})
     pr("p2", {"docs/two.md": "2\n"})
@@ -12109,23 +12158,22 @@ def self_test(shard: tuple[int, int] | None = None) -> int:
             _sc = _scenario(24)
             if _sc:
 
-                # Semantic pair green alone, red together: one merges, the other is the culprit.
-                # The fake squashes the PR head, not the carrier, so main would lack the regenerated derived
-                # file and read red on `derived` — and no train is built over a red main. Not under test here.
+                # Semantic pair green alone, red together: one merges, the other is the culprit. Each commits
+                # its own derived index, so no override is needed: main stays green on `derived` throughout.
                 open_only("pA", "pB")
-                gh.carrier_override = gh.main_override = {"derived": "success"}
                 drain()
-                gh.carrier_override, gh.main_override = {}, {}
                 check("semantic pair: exactly one merges, the other is the culprit",
                       gh.merged == [11] and (12, CULPRIT_MESSAGE) in gh.comments, f"{gh.merged} {gh.comments}")
                 reset()
             _sc = _scenario(25)
             if _sc:
 
-                # Regeneration: pR needs derived/index.txt regenerated; the train carries it and merges.
+                # Regeneration: pR needs derived/index.txt regenerated. The generator runs (the probes below),
+                # but settle merges member HEADS, so the regeneration could never land (#18094): pR is named.
                 open_only("pR")
                 drain()
-                check("regen: pR merges through a train whose regeneration commit is in the inventory", gh.merged == [21], str(gh.merged))
+                check("#18094: pR, green only with the train's regeneration commit, is named, never merged",
+                      gh.merged == [] and (21, REGEN_UNLANDABLE_MESSAGE) in gh.comments, f"{gh.merged} {gh.comments}")
                 rec = json.loads(pathlib.Path(probe).read_text())
                 check("exfiltration probe: the generator saw no GH_TOKEN and no *TOKEN* key",
                       rec["GH_TOKEN"] == "" and not any("TOKEN" in k for k in rec["keys"]), str(rec)[:160])
@@ -12319,24 +12367,22 @@ def self_test(shard: tuple[int, int] | None = None) -> int:
                 # commit. pR (older) needs regeneration, pK (check script) does not: build trains pR
                 # first and defers pK WITHOUT a drop notice; pK then rides its own train.
                 open_only("pR", "pK")
-                # The fake merges member HEADS, not the carrier tree, so after pR main lacks the regenerated
-                # file that real main would carry from the carrier: hold it green, then commit the
-                # regeneration on main as the real merge would have, and let pK ride.
-                gh.main_override = {"derived": "success"}
+                # #18094: settle merges member HEADS, never the carrier tree, so a regeneration commit can
+                # never reach main. This scenario used to hold main green and hand-commit the regeneration
+                # on main "as the real merge would have" — no real merge ever did, and real main went red
+                # each time (#17588, #17750, #18065, #18094). pR (older, needs regeneration) rides alone and
+                # is NAMED instead of landing main one commit short; pK (gate code) rides its own train.
                 drain()
-                check("gate code: deferred while main itself would need regeneration (never mixed, never dropped)",
-                      gh.merged == [21] and gh.prs[38]["state"] == "open" and not gh.comments, f"{gh.merged} {gh.comments}")
-                gh.g("checkout", "-q", "-f", "main")
-                subprocess.run([sys.executable, SYN_GENERATOR], cwd=origin, check=True, env=base_env())
-                gh.g("add", "derived")
-                gh.g("commit", "-q", "-m", "regenerated (as the carrier carried it)")
-                gh.main_override = {}
-                drain()
+                pr_state, pr_desc = gh.app_statuses(gh.prs[21]["head"]["sha"]).get(STATUS_CONTEXT, ("", ""))
+                check("#18094: a carrier green only WITH its regeneration commit never lands; its member is named",
+                      21 not in gh.merged and gh.prs[21]["state"] == "open" and pr_state == "failure"
+                      and pr_desc == REGEN_UNLANDABLE_DESC and (21, REGEN_UNLANDABLE_MESSAGE) in gh.comments,
+                      f"{gh.merged} {pr_state} {pr_desc!r} {gh.comments}")
                 pk_head = gh.prs[38]["head"]["sha"]
                 check("gate code: a check-script PR merges through a TRAIN (not the strict lane), with no notice",
-                      sorted(gh.merged) == [21, 38] and not gh.updates
+                      gh.merged == [38] and not gh.updates
                       and not gh.app_statuses(pk_head).get(STATUS_CONTEXT, ("", ""))[1].startswith("strict lane:")
-                      and not gh.comments, f"{gh.merged} updates={gh.updates} {gh.comments}")
+                      and [c for c in gh.comments if c[0] != 21] == [], f"{gh.merged} updates={gh.updates} {gh.comments}")
                 regen_with_gate = []
                 for t in gh.carriers.values():
                     chain = parse_own_chain(gh.g, t["head"]["sha"])
