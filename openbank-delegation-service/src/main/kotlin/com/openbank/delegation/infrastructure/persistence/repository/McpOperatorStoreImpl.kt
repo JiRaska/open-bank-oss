@@ -491,8 +491,10 @@ class McpOperatorStoreImpl(
      * Serialises every write that decides whether [clientId] may hold connections or move money: the
      * kill switch, a bulk revoke and connect activation take this transaction-scoped advisory lock
      * EXCLUSIVE; proposal approval takes it SHARED. Lock order: (approval row, for decide) → client
-     * lock → suspension row; proposal paths: client lock → proposal row. Nothing takes the client lock
-     * after a suspension or proposal row, so no cycle is possible.
+     * lock → suspension row. Activation: client lock → connect-request row (the suspension is read,
+     * not locked). Proposal paths: client lock → proposal row; when #18040 lands, its grant lock goes
+     * between those two. Nothing takes the client lock after a suspension or proposal row, so no cycle
+     * is possible.
      */
     private fun lockClient(session: Mutiny.Session, clientId: String): Uni<Any> =
         session.createNativeQuery<Any>(LOCK_CLIENT).setParameter("key", McpClientLock.key(clientId)).singleResult

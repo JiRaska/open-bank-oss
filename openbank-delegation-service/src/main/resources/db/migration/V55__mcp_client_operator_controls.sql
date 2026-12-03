@@ -11,7 +11,8 @@
 --
 -- Rollback: DROP TABLE mcp_client_action_approvals, mcp_breakglass_reviews, mcp_client_suspensions;
 --   DROP INDEX IF EXISTS idx_mcp_connect_requests_client_active;
---   ALTER TABLE mcp_connect_requests DROP COLUMN revoked_reason_code, DROP COLUMN revoked_by_kind.
+--   ALTER TABLE mcp_connect_requests DROP COLUMN revoked_reason_code, DROP COLUMN revoked_by_kind
+--   (dropping the column also drops mcp_connect_requests_revoked_by_kind_check).
 --   WARNING: mcp_client_action_approvals and mcp_breakglass_reviews are four-eyes and break-glass
 --   EVIDENCE (who proposed, who decided, who reviewed). Dropping them destroys it. Export both
 --   tables (e.g. COPY ... TO a retained location) before any drop, and prefer leaving them in
@@ -19,10 +20,15 @@
 --   Dropping loses the suspension state: a client suspended at rollback time becomes reachable again,
 --   so lift or re-apply the stop through another control before rolling back.
 
--- Lock posture: the CREATE TABLEs take no lock on existing data. The ALTER TABLE below takes an
--- ACCESS EXCLUSIVE lock on mcp_connect_requests only for the catalog change (nullable columns with
--- no default: no rewrite). lock_timeout bounds how long it may queue behind open transactions, so a
--- busy table fails the migration fast instead of stalling every connect request behind it.
+-- Lock posture: the CREATE TABLEs take no lock on existing data. ADD COLUMN on mcp_connect_requests
+-- takes an ACCESS EXCLUSIVE lock for the catalog change only (nullable columns with no default: no
+-- rewrite, no scan). The CHECK on revoked_by_kind is added NOT VALID (no scan) and then VALIDATEd,
+-- which scans the table under SHARE UPDATE EXCLUSIVE. Flyway runs the whole file as one transaction,
+-- so the ACCESS EXCLUSIVE lock from ADD COLUMN is still held during that scan: splitting the steps
+-- does not shorten the lock window here. The scan is short because every row has NULL in the new
+-- column and the table is small pre-launch. lock_timeout bounds how long the ALTER may queue behind
+-- open transactions, so a busy table fails the migration fast instead of stalling every connect
+-- request behind it.
 SET LOCAL lock_timeout = '5s';
 
 -- The per-client index on mcp_connect_requests (end of file) is a plain CREATE INDEX, not
@@ -31,9 +37,15 @@ SET LOCAL lock_timeout = '5s';
 -- connect. A plain build holds a SHARE lock that blocks connect-request WRITES (not reads) for its
 -- duration; the table is small pre-launch (test and synthetic ceremonies only).
 -- OPERATIONS: if mcp_connect_requests is large when this deploys, pre-build the index out of band
--- BEFORE the rollout; the CREATE INDEX IF NOT EXISTS below is then a no-op:
+-- BEFORE the rollout. The CREATE INDEX IF NOT EXISTS below is then a no-op:
 --     CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_mcp_connect_requests_client_active
 --         ON mcp_connect_requests (client_id) WHERE connection_id IS NOT NULL AND revoked_at IS NULL;
+--   A CONCURRENTLY build that fails or is cancelled leaves an INVALID index behind, and IF NOT EXISTS
+--   would accept it by name. Before the rollout, confirm it is valid:
+--     SELECT i.indisvalid FROM pg_index AS i
+--     WHERE i.indexrelid = 'idx_mcp_connect_requests_client_active'::regclass;
+--   If it returns false, run DROP INDEX CONCURRENTLY idx_mcp_connect_requests_client_active; and
+--   build it again. This migration refuses to proceed past an INVALID index (DO block at end of file).
 
 CREATE TABLE mcp_client_suspensions (
     client_id VARCHAR(255) PRIMARY KEY,
@@ -85,7 +97,24 @@ CREATE INDEX idx_mcp_client_action_approvals_state ON mcp_client_action_approval
 
 ALTER TABLE mcp_connect_requests
     ADD COLUMN revoked_reason_code VARCHAR(40),
-    ADD COLUMN revoked_by_kind VARCHAR(16) CHECK (revoked_by_kind IN ('CUSTOMER', 'OPERATOR', 'SYSTEM'));
+    ADD COLUMN revoked_by_kind VARCHAR(16);
+
+ALTER TABLE mcp_connect_requests
+    ADD CONSTRAINT mcp_connect_requests_revoked_by_kind_check
+    CHECK (revoked_by_kind IN ('CUSTOMER', 'OPERATOR', 'SYSTEM')) NOT VALID;
+
+ALTER TABLE mcp_connect_requests VALIDATE CONSTRAINT mcp_connect_requests_revoked_by_kind_check;
+
+-- A pre-built index left INVALID by a failed CONCURRENTLY build would satisfy IF NOT EXISTS below
+-- while serving no queries. Fail loudly instead.
+DO $$
+BEGIN
+    IF EXISTS (SELECT 1 FROM pg_index AS i JOIN pg_class AS c ON c.oid = i.indexrelid
+               WHERE c.relname = 'idx_mcp_connect_requests_client_active' AND NOT i.indisvalid) THEN
+        RAISE EXCEPTION 'idx_mcp_connect_requests_client_active exists but is INVALID: drop it and rebuild';
+    END IF;
+END
+$$;
 
 CREATE INDEX IF NOT EXISTS idx_mcp_connect_requests_client_active ON mcp_connect_requests (client_id)
     WHERE connection_id IS NOT NULL AND revoked_at IS NULL;

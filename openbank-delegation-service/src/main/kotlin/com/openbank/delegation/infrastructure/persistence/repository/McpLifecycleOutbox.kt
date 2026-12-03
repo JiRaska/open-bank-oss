@@ -89,7 +89,11 @@ class McpLifecycleOutbox(private val objectMapper: ObjectMapper, private val jkt
         return chain
     }
 
-    /** The client a client-scoped event is about; null for grant-scoped events. */
+    /**
+     * The client a client-scoped event is about; null for grant-scoped events. Client-scoped events
+     * are tainted synthetic only if every selection that client has ever had was synthetic; one real
+     * selection makes them real (see INSERT_HIBERNATE).
+     */
     private fun clientOf(event: DomainEvent): String? = when (event) {
         is McpClientSuspended -> event.clientId
         is McpClientUnsuspended -> event.clientId
@@ -163,9 +167,11 @@ class McpLifecycleOutbox(private val objectMapper: ObjectMapper, private val jkt
         const val INSERT_HIBERNATE = """
             INSERT INTO delegation_outbox (id, event_id, aggregate_id, event_type, payload, created_at, synthetic)
             VALUES (nextval('delegation_outbox_seq'), :eventId, :aggregateId, :eventType, :payload, :createdAt,
-                    -- ADR-0252 taint. A grant-scoped event inherits its grant's selection; a client-scoped
-                    -- one (suspension, operator record) is synthetic when every selection the client
-                    -- has ever had was synthetic, i.e. it is a synthetic-only client.
+                    -- ADR-0252 taint. A grant-scoped event inherits its grant's selection. A client-scoped
+                    -- event (suspension, operator record) is synthetic ONLY if every selection the client
+                    -- has ever had was synthetic (bool_and). A client with any real selection is real, so
+                    -- a mixed client's stop is never hidden as synthetic from real-traffic consumers.
+                    -- A client with no selections at all is real (FALSE).
                     coalesce(
                         (SELECT bool_or(a.synthetic) FROM mcp_connect_selected_accounts AS a
                           WHERE a.grant_id = :aggregateId),

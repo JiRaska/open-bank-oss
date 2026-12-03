@@ -7,8 +7,10 @@ import com.openbank.delegation.application.usecase.McpOperatorService
 import com.openbank.delegation.domain.event.McpRevocationReason
 import com.openbank.delegation.domain.model.BreakGlassReviewState
 import com.openbank.delegation.domain.model.McpClientActionOperation
+import com.openbank.delegation.domain.model.McpClientLock
 import com.openbank.delegation.domain.model.McpOperatorConflict
 import com.openbank.delegation.domain.model.McpOperatorReasonCode
+import com.openbank.delegation.infrastructure.persistence.repository.HOSTED_PAYMENT_PROPOSAL_SCOPE
 import com.openbank.delegation.infrastructure.persistence.repository.McpConnectRequestStore
 import com.openbank.delegation.it.PostgresTestResource
 import com.openbank.libs.approval.SelfApprovalNotAllowedException
@@ -23,9 +25,6 @@ import io.vertx.mutiny.sqlclient.Tuple
 import jakarta.inject.Inject
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.async
-import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.delay
 import org.assertj.core.api.Assertions.assertThat
 import org.eclipse.microprofile.config.ConfigProvider
 import org.junit.jupiter.api.Test
@@ -68,33 +67,25 @@ class McpOperatorStoreIT {
     }
 
     @Test
-    fun `an activation racing a suspension never commits after the stop`(): Unit = onEventLoop {
+    fun `an activation racing a suspension never commits after the stop`() {
         val client = "it-race-${UUID.randomUUID().toString().take(8)}"
-        val staged = stage(client)
-        // Another transaction takes the client lock and commits a suspension while activation waits.
-        val jdbc = jdbc()
-        jdbc.autoCommit = false
-        jdbc.prepareStatement("SELECT pg_advisory_xact_lock(hashtextextended(?, 0))").use {
-            it.setString(1, "mcp-client:$client")
-            it.executeQuery().close()
+        val staged = onEventLoop { stage(client) }
+        // A plain JDBC transaction holds the client lock with nothing else in it. The SHIPPED suspend
+        // path queues on that lock first and the activation queues behind it; releasing the holder
+        // lets Postgres grant them in queue order, so the suspension commits before activation decides.
+        val holder = holdClientLock(client)
+        val suspension = CompletableFuture.supplyAsync {
+            onEventLoop { service.suspendClient(client, "alice", McpOperatorReasonCode.SUSPECTED_ABUSE) }
         }
-        jdbc.prepareStatement(
-            "INSERT INTO mcp_client_suspensions (client_id, state, revision, changed_by, reason_code, changed_at) " +
-                "VALUES (?, 'SUSPENDED', 1, 'alice', 'SUSPECTED_ABUSE', now())",
-        ).use {
-            it.setString(1, client)
-            it.executeUpdate()
-        }
-        val activation = coroutineScope {
-            val pending = async { requests.activate(staged, reference(), null) }
-            delay(LOCK_HOLD_MILLIS)
-            jdbc.commit()
-            jdbc.close()
-            pending.await()
-        }
+        awaitLockWaiters(client, 1)
+        val activation = CompletableFuture.supplyAsync { onEventLoop { requests.activate(staged, reference(), null) } }
+        awaitLockWaiters(client, 2)
+        holder.commit()
+        holder.close()
 
-        assertThat(activation).isNull()
-        assertThat(grantCount(client)).isZero()
+        assertThat(suspension.get(DECIDE_TIMEOUT_SECONDS, TimeUnit.SECONDS).changed).isTrue()
+        assertThat(activation.get(DECIDE_TIMEOUT_SECONDS, TimeUnit.SECONDS)).isNull()
+        assertThat(onEventLoop { grantCount(client) }).isZero()
     }
 
     @Test
@@ -244,33 +235,34 @@ class McpOperatorStoreIT {
     }
 
     @Test
-    fun `a bulk revoke racing an activation leaves the in-flight ceremony unable to activate`(): Unit = onEventLoop {
+    fun `a bulk revoke racing an activation leaves the in-flight ceremony unable to activate`() {
         val client = "it-bulkrace-${UUID.randomUUID().toString().take(8)}"
-        val staged = stage(client)
-        // The bulk revoke's transaction, held open: client lock taken, pending ceremonies expired.
-        val jdbc = jdbc()
-        jdbc.autoCommit = false
-        jdbc.prepareStatement("SELECT pg_advisory_xact_lock(hashtextextended(?, 0))").use {
-            it.setString(1, "mcp-client:$client")
-            it.executeQuery().close()
+        val staged = onEventLoop { stage(client) }
+        val proposal = onEventLoop {
+            service.propose(
+                client,
+                McpClientActionOperation.BULK_REVOKE,
+                McpOperatorReasonCode.CLIENT_COMPROMISED,
+                "alice",
+                "k-$client",
+            )
         }
-        jdbc.prepareStatement(
-            "UPDATE mcp_connect_requests SET expires_at = GREATEST(now(), staged_at + INTERVAL '1 microsecond') " +
-                "WHERE client_id = ? AND connection_id IS NULL",
-        ).use {
-            it.setString(1, client)
-            it.executeUpdate()
+        // The SHIPPED decide path executes the bulk revoke; it queues on the held client lock first and
+        // the activation queues behind it.
+        val holder = holdClientLock(client)
+        val decision = CompletableFuture.supplyAsync {
+            onEventLoop { service.decide(proposal.id, "bob", true, "confirmed") }
         }
-        val activation = coroutineScope {
-            val pending = async { requests.activate(staged, reference(), null) }
-            delay(LOCK_HOLD_MILLIS)
-            jdbc.commit()
-            jdbc.close()
-            pending.await()
-        }
+        awaitLockWaiters(client, 1)
+        val activation = CompletableFuture.supplyAsync { onEventLoop { requests.activate(staged, reference(), null) } }
+        awaitLockWaiters(client, 2)
+        holder.commit()
+        holder.close()
 
-        assertThat(activation).isNull()
-        assertThat(grantCount(client)).isZero()
+        decision.get(DECIDE_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+        assertThat(activation.get(DECIDE_TIMEOUT_SECONDS, TimeUnit.SECONDS)).isNull()
+        assertThat(onEventLoop { grantCount(client) }).isZero()
+        onEventLoop { assertThat(store.findApproval(proposal.id)!!.state).isEqualTo(ProposalState.EXECUTED) }
     }
 
     @Test
@@ -337,6 +329,50 @@ class McpOperatorStoreIT {
         }
     }
 
+    @Test
+    fun `a client with one real selection is real, so its suspension is not tainted synthetic`(): Unit = onEventLoop {
+        val client = "it-mixed-${UUID.randomUUID().toString().take(8)}"
+        requireNotNull(requests.activate(stage(client, synthetic = true), reference(), null))
+        requireNotNull(requests.activate(stage(client, synthetic = false), reference(), null))
+        service.suspendClient(client, "alice", McpOperatorReasonCode.SUSPECTED_ABUSE)
+        assertThat(outboxSynthetic("McpClientSuspended", client)).isFalse()
+        assertThat(outboxSynthetic("McpOperatorActionRecorded", client)).isFalse()
+    }
+
+    @Test
+    fun `a suspended client's hosted connection admits no payment proposal until lifted`(): Unit = onEventLoop {
+        val client = "it-hostedpay-${UUID.randomUUID().toString().take(8)}"
+        val staged = stage(client, key = null, scopes = setOf("openid", HOSTED_PAYMENT_PROPOSAL_SCOPE))
+        val connection = requireNotNull(requests.activate(staged, reference(), null)).connectionId
+        val party = staged.binding.partyId
+        assertThat(requests.allowsHostedPaymentProposal(party, client, connection)).isTrue()
+
+        service.suspendClient(client, "alice", McpOperatorReasonCode.SUSPECTED_ABUSE)
+        assertThat(requests.allowsHostedPaymentProposal(party, client, connection)).isFalse()
+
+        setSuspension(client, "ACTIVE")
+        assertThat(requests.allowsHostedPaymentProposal(party, client, connection)).isTrue()
+    }
+
+    @Test
+    fun `a suspended client's hosted refresh token does not rotate`(): Unit = onEventLoop {
+        // Hosted refresh is admitted only for the bank-hosted client ids, so this test suspends a real
+        // one and always lifts the stop again.
+        val client = "mcp-bank-hosted-claude"
+        val staged = stage(client, key = "H".repeat(43), scopes = setOf("openid", "mcp:hosted:read:90d"))
+        val family = reference()
+        val initial = McpConnectRequestStore.HostedRefreshBinding(UUID.randomUUID().toString(), reference())
+        requireNotNull(requests.activate(staged, family, initial))
+        val stopped = service.suspendClient(client, "alice", McpOperatorReasonCode.SUSPECTED_ABUSE).changed
+        try {
+            assertThat(requests.rotateHostedRefresh(staged.binding, family, initial, reference())).isNull()
+            assertThat(hostedDigest(family)).isEqualTo(initial.digest)
+        } finally {
+            if (stopped) setSuspension(client, "ACTIVE")
+        }
+        assertThat(requests.rotateHostedRefresh(staged.binding, family, initial, reference())).isNotNull()
+    }
+
     private suspend fun refuseAuditFor(client: String, block: suspend () -> Unit) {
         jdbc().use { c ->
             c.createStatement().use {
@@ -364,6 +400,46 @@ class McpOperatorStoreIT {
         }
     }
 
+    /** Opens a JDBC transaction that holds [client]'s advisory lock until the caller commits it. */
+    private fun holdClientLock(client: String): java.sql.Connection {
+        val c = jdbc()
+        c.autoCommit = false
+        c.prepareStatement("SELECT pg_advisory_xact_lock(hashtextextended(?, 0))").use {
+            it.setString(1, McpClientLock.key(client))
+            it.executeQuery().close()
+        }
+        return c
+    }
+
+    /** Waits until [count] transactions are queued on [client]'s advisory lock. */
+    private fun awaitLockWaiters(client: String, count: Int) {
+        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(DECIDE_TIMEOUT_SECONDS)
+        while (lockWaiters(client) < count) {
+            check(System.nanoTime() < deadline) { "fewer than $count waiters queued on the client lock" }
+            Thread.sleep(WAITER_POLL_MILLIS)
+        }
+    }
+
+    private fun lockWaiters(client: String): Int = jdbc().use { c ->
+        c.prepareStatement(
+            "SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND NOT granted " +
+                "AND ((classid::bigint << 32) | objid::bigint) = hashtextextended(?, 0)",
+        ).use {
+            it.setString(1, McpClientLock.key(client))
+            it.executeQuery().use { rs ->
+                rs.next()
+                rs.getInt(1)
+            }
+        }
+    }
+
+    private fun hostedDigest(family: String): String? = jdbc().use { c ->
+        c.prepareStatement("SELECT hosted_refresh_sha256 FROM mcp_connect_requests WHERE refresh_family_ref = ?").use {
+            it.setString(1, family)
+            it.executeQuery().use { rs -> if (rs.next()) rs.getString(1) else null }
+        }
+    }
+
     private fun setSuspension(client: String, state: String) = jdbc().use { c ->
         c.prepareStatement(
             "UPDATE mcp_client_suspensions SET state = ?, revision = revision + 1 WHERE client_id = ?",
@@ -387,9 +463,13 @@ class McpOperatorStoreIT {
         }
     }
 
-    private suspend fun stage(client: String, synthetic: Boolean = false): McpConnectRequestStore.StageBinding {
+    private suspend fun stage(
+        client: String,
+        synthetic: Boolean = false,
+        key: String? = "J".repeat(43),
+        scopes: Set<String> = setOf("openid"),
+    ): McpConnectRequestStore.StageBinding {
         val party = UUID.randomUUID()
-        val key = "J".repeat(43)
         val request = McpConnectRequestStore.Request(
             requestRef = reference(),
             partyId = party,
@@ -397,7 +477,7 @@ class McpOperatorStoreIT {
             parJkt = key,
             redirectHost = "client.test",
             resource = "https://mcp.test/customer/mcp",
-            scopes = setOf("openid"),
+            scopes = scopes,
             // Whole seconds: Postgres keeps microseconds, and register() compares the stored value exactly.
             expiresAt = OffsetDateTime.ofInstant(
                 Instant.now().plusSeconds(600).truncatedTo(ChronoUnit.SECONDS),
@@ -453,7 +533,7 @@ class McpOperatorStoreIT {
     }
 
     private companion object {
-        const val LOCK_HOLD_MILLIS = 1_500L
+        const val WAITER_POLL_MILLIS = 20L
         const val DECIDE_TIMEOUT_SECONDS = 30L
     }
 }

@@ -5,9 +5,11 @@ package com.openbank.delegation.integration
 
 import com.openbank.delegation.application.port.out.OwnershipVerdict
 import com.openbank.delegation.application.port.out.PaymentProposalRepository
+import com.openbank.delegation.application.usecase.McpOperatorService
 import com.openbank.delegation.application.usecase.PaymentProposalService
 import com.openbank.delegation.domain.model.DelegationGrant
 import com.openbank.delegation.domain.model.DelegationResourceType
+import com.openbank.delegation.domain.model.McpOperatorReasonCode
 import com.openbank.delegation.domain.model.OwnAccountTransferProposalPayload
 import com.openbank.delegation.domain.model.PaymentProposal
 import com.openbank.delegation.domain.model.PaymentProposalOperationType
@@ -73,6 +75,9 @@ class PaymentProposalApiIT {
 
     @Inject
     lateinit var meters: MeterRegistry
+
+    @Inject
+    lateinit var operator: McpOperatorService
 
     private fun count(stage: String, synthetic: Boolean = false): Double = meters.get("openbank.mcp.customer.proposals")
         .tags("stage", stage, "client", CLIENT, "synthetic", synthetic.toString()).counter().count()
@@ -388,43 +393,34 @@ class PaymentProposalApiIT {
     fun `an approval racing a suspension waits for it and is refused`() {
         val id = seedProposal()
         val hash = hashOf(id)
-        // The suspend transaction, held open: it owns the client lock EXCLUSIVE, as the operator path does.
-        val suspend = jdbc()
-        suspend.autoCommit = false
+        // A bare JDBC transaction holds the client lock. The SHIPPED suspend path (McpOperatorService) queues
+        // on it first; approve, on the test thread (it carries the test identity), queues behind it. Once
+        // both wait, the holder commits and Postgres grants them in queue order: the suspension commits
+        // first, so approve must see it.
+        val holder = jdbc()
+        holder.autoCommit = false
         try {
-            suspend.prepareStatement("SELECT pg_advisory_xact_lock(hashtextextended(?, 0))").use {
+            holder.prepareStatement("SELECT pg_advisory_xact_lock(hashtextextended(?, 0))").use {
                 it.setString(1, "mcp-client:$CLIENT")
                 it.executeQuery().close()
             }
-            suspend.prepareStatement(
-                "INSERT INTO mcp_client_suspensions " +
-                    "(client_id, state, revision, changed_by, reason_code, changed_at) " +
-                    "VALUES (?, 'SUSPENDED', 1, 'it', 'SUSPECTED_ABUSE', now()) " +
-                    "ON CONFLICT (client_id) DO UPDATE SET state = 'SUSPENDED', " +
-                    "revision = mcp_client_suspensions.revision + 1",
-            ).use {
-                it.setString(1, CLIENT)
-                it.executeUpdate()
+            val suspension = java.util.concurrent.CompletableFuture.supplyAsync {
+                onEventLoop { operator.suspendClient(CLIENT, "it-operator", McpOperatorReasonCode.SUSPECTED_ABUSE) }
             }
-            // The suspend transaction commits from another thread after a hold; approve runs on the test
-            // thread (it carries the test identity) and must block until that commit.
+            awaitLockWaiters(1)
             val committer = Thread {
-                Thread.sleep(RACE_HOLD_MILLIS)
-                suspend.commit()
+                awaitLockWaiters(2)
+                holder.commit()
             }
-            val started = System.nanoTime()
             committer.start()
             val response = decide(id, "approve", hash, party).extract()
-            val waitedMillis = (System.nanoTime() - started) / 1_000_000
             committer.join(RACE_TIMEOUT_SECONDS * 1_000)
-            assertThat(waitedMillis)
-                .describedAs("approve must wait for the client lock")
-                .isGreaterThanOrEqualTo(RACE_HOLD_MILLIS - RACE_SLACK_MILLIS)
+            assertThat(suspension.get(RACE_TIMEOUT_SECONDS, java.util.concurrent.TimeUnit.SECONDS).changed).isTrue()
             assertThat(response.statusCode()).isEqualTo(409)
             assertThat(response.path<String>("code")).isEqualTo("CLIENT_SUSPENDED")
             assertThat(rowStatus(id)).isEqualTo("PENDING")
         } finally {
-            suspend.close()
+            holder.close()
             jdbc().use { c ->
                 c.prepareStatement("UPDATE mcp_client_suspensions SET state = 'ACTIVE' WHERE client_id = ?").use {
                     it.setString(1, CLIENT)
@@ -902,6 +898,28 @@ class PaymentProposalApiIT {
 
     private fun hashOf(id: UUID) = PaymentProposal.canonicalSha256(id, party, payload())
 
+    /** Waits until [count] transactions are queued on the test client's advisory lock. */
+    private fun awaitLockWaiters(count: Int) {
+        val deadline = System.nanoTime() + RACE_TIMEOUT_SECONDS * 1_000_000_000L
+        while (true) {
+            val waiting = jdbc().use { c ->
+                c.prepareStatement(
+                    "SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND NOT granted " +
+                        "AND ((classid::bigint << 32) | objid::bigint) = hashtextextended(?, 0)",
+                ).use {
+                    it.setString(1, "mcp-client:$CLIENT")
+                    it.executeQuery().use { rs ->
+                        rs.next()
+                        rs.getInt(1)
+                    }
+                }
+            }
+            if (waiting >= count) return
+            check(System.nanoTime() < deadline) { "fewer than $count waiters queued on the client lock" }
+            Thread.sleep(RACE_POLL_MILLIS)
+        }
+    }
+
     private fun jdbc(): Connection = DriverManager.getConnection(
         ConfigProvider.getConfig().getValue("quarkus.datasource.jdbc.url", String::class.java),
         "openbank",
@@ -1034,8 +1052,7 @@ class PaymentProposalApiIT {
     }
 
     private companion object {
-        const val RACE_HOLD_MILLIS = 1_500L
-        const val RACE_SLACK_MILLIS = 200L
+        const val RACE_POLL_MILLIS = 20L
         const val RACE_TIMEOUT_SECONDS = 30L
         const val MCP = "service-account-openbank-mcp"
         const val EDGE = "service-account-openbank-edge"

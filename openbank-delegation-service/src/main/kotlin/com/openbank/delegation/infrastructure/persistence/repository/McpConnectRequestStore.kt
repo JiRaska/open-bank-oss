@@ -515,6 +515,9 @@ class McpConnectRequestStore(
             WHERE party_id = $1 AND client_id = $2 AND connection_id = $3 AND par_jkt IS NULL
               AND activated_at IS NOT NULL AND revoked_at IS NULL AND grant_valid_until > statement_timestamp()
               AND $4 = ANY(scopes)
+              -- ADR-0384 D4: a suspended client's hosted connection admits no new payment proposal.
+              AND NOT EXISTS (SELECT 1 FROM mcp_client_suspensions AS s
+                              WHERE s.client_id = mcp_connect_requests.client_id AND s.state = 'SUSPENDED')
         """
         const val LIST_CONNECTIONS = """
             SELECT r.connection_id, r.client_id, r.resource, r.grant_valid_until, a.account_id, a.capabilities,
