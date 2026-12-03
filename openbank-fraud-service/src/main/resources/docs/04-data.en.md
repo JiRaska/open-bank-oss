@@ -49,3 +49,7 @@ The V12 rollback leaves evidence rows in place and stops the shadow reader.
 - **When a payee becomes established.** A payee is recorded only when the verdict is `ALLOW`; a challenged, reviewed or declined payment does not make the payee count as known.
 - **Missing key.** Without a key the payee signal is unavailable: there is no unkeyed fallback, the service logs one warning at startup and counts each affected request in `openbank.fraud.counterparty.key.missing`.
 - **Retention.** Unchanged by this feature: pseudonym rows follow the same retention as the rest of `payee_history`.
+
+## Schema management
+
+Hibernate never manages the schema: `quarkus.hibernate-orm.schema-management.strategy` is `none` and Flyway owns every DDL change. The key replaces `database.generation`, which Quarkus 4 removes (#17914).
