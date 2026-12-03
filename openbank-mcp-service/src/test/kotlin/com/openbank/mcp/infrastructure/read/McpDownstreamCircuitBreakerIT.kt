@@ -2,6 +2,7 @@
 // Copyright (c) OpenBank contributors. Licensed under the GNU Affero General Public License v3.0 only.
 package com.openbank.mcp.infrastructure.read
 
+import com.openbank.libs.resilience.ResilienceProfiles
 import com.openbank.libs.testing.containers.PostgresTestResource
 import com.openbank.mcp.infrastructure.customer.CustomerBalanceClient
 import com.openbank.mcp.infrastructure.customer.CustomerTransactionClient
@@ -80,7 +81,7 @@ class McpDownstreamCircuitBreakerIT {
         assertThat(hits("balances")).`as`("an open breaker must not call the downstream").isEqualTo(before)
         assertThat(registry.meters.map { it.id.name }).anyMatch { it.startsWith("ft.circuitbreaker") }
 
-        // Half-open after the (test-shortened) delay: the downstream recovered, two successes close it.
+        // Half-open after the production breaker delay: the downstream recovered, two successes close it.
         set("balances", OK)
         Thread.sleep(HALF_OPEN_WAIT_MS)
         repeat(2) { balances.getBalances("Bearer t", account) }
@@ -128,12 +129,11 @@ class McpDownstreamCircuitBreakerIT {
             }
             server.start()
             val url = "http://127.0.0.1:${server.address.port}"
-            val breaker =
-                "com.openbank.mcp.infrastructure.customer.CustomerBalanceClient/getBalances/CircuitBreaker/delay"
+            // No delay override: the half-open step waits out the production delay, so the test
+            // exercises the shipped constant rather than depending on an FT config-key spelling.
             return mapOf(
                 "quarkus.rest-client.balance-service.url" to url,
                 "quarkus.rest-client.transaction-service.url" to url,
-                breaker to HALF_OPEN_DELAY_MS.toString(),
             )
         }
 
@@ -153,7 +153,6 @@ class McpDownstreamCircuitBreakerIT {
         const val SERVICE_UNAVAILABLE = 503
         const val VOLUME = 10
         const val NANOS_PER_MS = 1_000_000L
-        const val HALF_OPEN_DELAY_MS = 300L
-        const val HALF_OPEN_WAIT_MS = 600L
+        const val HALF_OPEN_WAIT_MS = ResilienceProfiles.Read.CB_DELAY_MS + 1_000L
     }
 }

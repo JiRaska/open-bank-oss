@@ -60,7 +60,10 @@ private fun customerOn(binding: String) = mapOf(
 @QuarkusTestResource(PostgresTestResource::class, initArgs = [ResourceArg(name = "db", value = "openbank_mcp_it")])
 class CustomerConnectionBindingOnIT {
     class BindingOn : QuarkusTestProfile {
-        override fun getConfigOverrides(): Map<String, String> = customerOn("true")
+        override fun getConfigOverrides(): Map<String, String> = customerOn("true") + GatewayTls.listener()
+
+        // ProxyForwardingGuard refuses to boot the customer root without mTLS client-auth=required.
+        override fun testResources() = GatewayTls.resources
     }
 
     @Inject
@@ -77,7 +80,10 @@ class CustomerConnectionBindingOnIT {
 @QuarkusTestResource(PostgresTestResource::class, initArgs = [ResourceArg(name = "db", value = "openbank_mcp_it")])
 class CustomerConnectionBindingOffIT {
     class BindingOff : QuarkusTestProfile {
-        override fun getConfigOverrides(): Map<String, String> = customerOn("false")
+        override fun getConfigOverrides(): Map<String, String> = customerOn("false") + GatewayTls.listener()
+
+        // ProxyForwardingGuard refuses to boot the customer root without mTLS client-auth=required.
+        override fun testResources() = GatewayTls.resources
     }
 
     @Inject
