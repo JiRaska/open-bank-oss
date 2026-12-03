@@ -297,3 +297,93 @@ test_tax_reporting_false_or_bad_client_binding_denied if {
 		not rest.allow.allow with input as {"principal": object.union(tax_reporting_guard_identity, changed), "action": "balance.read"}
 	}
 }
+
+# --- #17802: the diagnostic posting read is the statement check's grant, plus staff ---
+
+statement_m2m := {"service_account": true, "client_id": "openbank-statement", "type": "HUMAN", "id": "service-account-openbank-statement", "roles": ["ROLE_API"]}
+
+# The mock matrix grants the new action to ROLE_OPERATOR, so the edge veto is tested against a
+# live grant, not against an absence.
+movements_mock := object.union(rules_mock, {"authz": {"role_action_matrix": {"ROLE_OPERATOR": {"grant": ["balance.movements.read"]}}}})
+
+test_statement_check_may_read_movements if {
+	rest.allow.allow with input as {"principal": statement_m2m, "action": "balance.movements.read"}
+		with data.rules as movements_mock
+}
+
+test_operator_may_read_movements if {
+	rest.allow.allow with input as {"principal": operator, "action": "balance.movements.read"}
+		with data.rules as movements_mock
+}
+
+test_other_role_api_service_account_denied_movements if {
+	not rest.allow.allow with input as {"principal": other_role_api_sa, "action": "balance.movements.read"}
+		with data.rules as movements_mock
+	not rest.allow.allow with input as {"principal": tax_reporting_m2m, "action": "balance.movements.read"}
+		with data.rules as movements_mock
+}
+
+test_customer_edge_and_shared_client_denied_movements_despite_matrix if {
+	not rest.allow.allow with input as {"principal": edge, "action": "balance.movements.read"}
+		with data.rules as movements_mock
+	not rest.allow.allow with input as {"principal": services_m2m, "action": "balance.movements.read"}
+		with data.rules as movements_mock
+}
+
+test_statement_identity_gets_nothing_else if {
+	every action in balance_actions {
+		not rest.allow.allow with input as {"principal": statement_m2m, "action": action}
+			with data.rules as rules_mock
+	}
+}
+
+# The edge identity carries ROLE_OPERATOR: prove the operator ALLOW reason does not fire for it at
+# all (principal_is_machine), and that the shared client gets no movements reason either.
+test_operator_movements_reason_never_fires_for_machines if {
+	not "operator-balance-movements-read" in rest.allowed_reasons with input as {"principal": edge, "action": "balance.movements.read"}
+		with data.rules as movements_mock
+	not "operator-balance-movements-read" in rest.allowed_reasons with input as {"principal": services_m2m, "action": "balance.movements.read"}
+		with data.rules as movements_mock
+	not "service-statement-posting-check" in rest.allowed_reasons with input as {"principal": services_m2m, "action": "balance.movements.read"}
+		with data.rules as movements_mock
+
+	# Final decision, not only the reason: the matrix mock still grants ROLE_OPERATOR, so only the
+	# machine prohibition at the allow head stands between these identities and the read.
+	not rest.allow.allow with input as {"principal": edge, "action": "balance.movements.read"}
+		with data.rules as movements_mock
+	not rest.allow.allow with input as {"principal": services_m2m, "action": "balance.movements.read"}
+		with data.rules as movements_mock
+}
+
+# --- interest-service's own identity reads balances through account-service, nothing else ---
+# account-service propagates the caller's bearer to balance-service (BalanceAuthPropagationFilter),
+# so the principal that reaches this policy for GET /accounts/{id}/balance is interest's own.
+
+interest_m2m := {"service_account": true, "client_id": "openbank-interest", "type": "HUMAN", "id": "service-account-openbank-interest", "roles": ["ROLE_API"]}
+
+test_interest_may_read_balance_via_its_identity_rule if {
+	decision := rest.allow with input as {"principal": interest_m2m, "action": "balance.read"}
+		with data.rules as rules_mock
+	decision.allow == true
+	"service-interest-balance-read" in rest.allowed_reasons with input as {"principal": interest_m2m, "action": "balance.read"}
+		with data.rules as rules_mock
+}
+
+test_interest_denied_every_other_balance_action if {
+	every action in balance_actions - {"balance.read"} {
+		rest.allow == false with input as {"principal": interest_m2m, "action": action}
+			with data.rules as rules_mock
+	}
+}
+
+test_interest_balance_rule_does_not_admit_other_service_accounts if {
+	not "service-interest-balance-read" in rest.allowed_reasons with input as {"principal": other_role_api_sa, "action": "balance.read"}
+		with data.rules as rules_mock
+	not "service-interest-balance-read" in rest.allowed_reasons with input as {"principal": services_m2m, "action": "balance.read"}
+		with data.rules as rules_mock
+}
+
+test_interest_renamed_client_cannot_borrow_the_rule if {
+	not rest.allow.allow with input as {"principal": object.union(interest_m2m, {"client_id": "another-client"}), "action": "balance.read"}
+		with data.rules as rules_mock
+}

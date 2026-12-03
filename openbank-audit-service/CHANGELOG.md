@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.32.2](https://github.com/JiRaska/open-bank-oss/compare/audit-service-v0.32.1...audit-service-v0.32.2) (2026-12-02)
+
+
+### Bug Fixes
+
+* **audit:** retry transient store failures via delayed retry topics instead of dead-lettering ([#17810](https://github.com/JiRaska/open-bank-oss/issues/17810)) ([6a3f34b](https://github.com/JiRaska/open-bank-oss/commit/6a3f34b260f92ab8425c367f1091408d0ef1cbaa))
+
 ## [0.32.1](https://github.com/JiRaska/open-bank-oss/compare/audit-service-v0.32.0...audit-service-v0.32.1) (2026-11-21)
 
 

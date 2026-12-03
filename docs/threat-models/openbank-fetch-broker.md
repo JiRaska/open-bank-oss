@@ -18,7 +18,7 @@ the internet**, and what it returns is untrusted content an agent will read.
 ## 1. Scope
 
 **In scope.** The broker Deployment, its OPA sidecar and bundle, its egress to public HTTPS hosts,
-the optional JS renderer (Cloudflare Browser Run) and its credential.
+the optional hosted JS renderer and its credential.
 
 **Out of scope.** What a consuming agent does with fetched text (its own charter, evals and
 threat model), the renderer provider's internals, and the content of the public sites themselves.
@@ -30,7 +30,7 @@ threat model), the renderer provider's internals, and the content of the public 
                                                                                           │
                                           OPA sidecar (localhost:8181, read.public_web) ◀─┤
                                                                                           ├─(TB-2: 443 only, minus private/link-local)─▶ public host
-                                                                                          └─(TB-3: 443, render: js hosts only)─▶ Browser Run
+                                                                                          └─(TB-3: 443, render: js hosts only)─▶ JS renderer
 ```
 
 - **TB-1** — ingress is the generated allow-list: callers that declare the broker URL, plus the
@@ -45,7 +45,7 @@ threat model), the renderer provider's internals, and the content of the public 
 
 | Asset | Where | Why it matters |
 |---|---|---|
-| Browser Run API token and endpoint | `browser-run-api-token` Secret, env of this pod only | renderer spend, account misuse at the provider |
+| Renderer API token and endpoint | `browser-run-api-token` Secret, env of this pod only | renderer spend, account misuse at the provider |
 | The per-charter host allowlist | `agents.yaml` → OPA bundle, re-checked in the broker | it is the only thing bounding where agents can read |
 | Agent identity in a call | caller's bearer token | decides which charter's hosts apply |
 | Fetched content | memory, returned to the agent | untrusted, may carry prompt-injection text |

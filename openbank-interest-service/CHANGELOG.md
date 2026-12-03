@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.29.3](https://github.com/JiRaska/open-bank-oss/compare/interest-service-v0.29.2...interest-service-v0.29.3) (2026-12-02)
+
+
+### Bug Fixes
+
+* **interest:** a run whose every unit failed no longer records liveness success ([#17811](https://github.com/JiRaska/open-bank-oss/issues/17811)) ([682f00d](https://github.com/JiRaska/open-bank-oss/commit/682f00dcf9fe657da1957ccf6c1c9041e6cd111b))
+
 ## [0.29.2](https://github.com/JiRaska/open-bank-oss/compare/interest-service-v0.29.1...interest-service-v0.29.2) (2026-11-16)
 
 

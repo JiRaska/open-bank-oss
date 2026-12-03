@@ -227,6 +227,18 @@ account, supply the original CZK `amount` when several grants cover the account.
 edge could not establish the original instruction. Keep the pending warning and never start a
 new payment from this result. This lookup consumes no SCA and sends no payment.
 
+For a company payment held for co-signature, send `POST /customer/v1/domestic-payments/submissions/approval-lookup`
+with the same key, debit account, business profile and original amount. The lookup returns the
+original approval ID and current status when the receipt exists. A domestic approval stays
+`APPROVED` while the rail result is uncertain. `RELEASED` includes a recorded payment ID or one
+read from the persisted rail instruction for the same debit authority, approval ID and original key.
+This confirms receipt of the instruction by the rail. Settlement is a separate payment status.
+
+For a new company instruction, the key durably binds its debit authority, frozen payload, and
+dispatch mode before SCA. The exact decimal amount is retained from JSON input through approval
+and dispatch. A different payload or authority, or a policy that no longer permits the
+bound mode, produces `409`. Use the lookup endpoints after a timeout.
+
 ## Payment symbols (#16748)
 
 `variableSymbol` and `specificSymbol` must be 1-10 ASCII digits and `constantSymbol` 1-4 (libs-domain `CzechPaymentSymbol`; KS matches the domestic-payment column); a blank value counts as absent. Anything else is refused with 400 before the request goes further.
@@ -273,3 +285,9 @@ The native OpenBank app can open an assistant payment proposal for the signed-in
 ### Assistant draft for an own-account transfer
 
 The native approval path checks both accounts against the signed-in customer and verifies the stored proposal hash. Its SCA challenge binds the destination IBAN, amount, currency and proposal hash. The hash binds both account IDs. Once the challenge is consumed, Customer Edge submits the usual transfer instruction using the proposal ID as its idempotency key.
+
+## Delegation acceptance for an organization
+
+The edge forwards the active profile as the grantee and the authenticated
+human as the accepting actor. For an organization, delegation-service verifies
+the human's sole mandate before consuming their acceptance challenge.
