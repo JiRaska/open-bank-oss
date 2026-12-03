@@ -38,6 +38,7 @@ tests:
         exp_alerts:
           - exp_labels: {severity: critical, team: platform, namespace: platform}
             exp_annotations:
+              subject_period: continuous
               summary: "mcp-service refuses staff tool calls: its shared rate-limit store is failing"
               description: "Window or slot operations against mcp-valkey are failing, so McpRateLimiter refuses calls (fail closed) instead of admitting them unthrottled. Check mcp-valkey health, Sentinel and network reachability."
               runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/openbank-mcp-service/src/main/resources/docs/05-operations.en.md#staffagent-rate-limiter-on-valkey-scaling"
@@ -59,6 +60,7 @@ tests:
         exp_alerts:
           - exp_labels: {severity: warning, team: platform, namespace: platform}
             exp_annotations:
+              subject_period: continuous
               summary: "mcp-service cannot renew in-flight slot leases"
               description: "Batched lease renewals against mcp-valkey are failing, so in-flight slots of long calls can lapse and the per-caller concurrency cap is loose until renewals recover."
               runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/openbank-mcp-service/src/main/resources/docs/05-operations.en.md#staffagent-rate-limiter-on-valkey-scaling"

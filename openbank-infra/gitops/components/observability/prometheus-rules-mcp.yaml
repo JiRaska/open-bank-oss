@@ -45,6 +45,8 @@ spec:
             severity: critical
             team: platform
           annotations:
+            # Driven by real request traffic, not a schedule.
+            subject_period: continuous
             summary: "mcp-service refuses staff tool calls: its shared rate-limit store is failing"
             description: >-
               Window or slot operations against mcp-valkey are failing, so McpRateLimiter refuses calls
@@ -60,6 +62,8 @@ spec:
             severity: warning
             team: platform
           annotations:
+            # The renewer ticks every lease/3 (10 s) while any slot is held.
+            subject_period: continuous
             summary: "mcp-service cannot renew in-flight slot leases"
             description: >-
               Batched lease renewals against mcp-valkey are failing, so in-flight slots of long calls can
