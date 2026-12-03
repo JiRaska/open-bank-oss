@@ -11,8 +11,11 @@ import {
   PASSPORT_MODES, isCountryCode, isPackSetDigest, isUuid, simulatePassportAdmission,
   type PassportAdmissionSimulation, type PassportAdmissionSimulationRequest, type PassportGrantMode,
 } from '@/lib/passport-grants'
+import type { PassportAccountAdmissionRequest, PassportCommitmentRequest } from '@/lib/generated/product-catalog-v2'
 
-type Operation = NonNullable<PassportAdmissionSimulationRequest['operation']>
+// The simulation request types `operation` as a oneOf, which the generator renders as `unknown`; the
+// account and commitment requests carry the same two enums as plain unions, so derive it from them.
+type Operation = PassportAccountAdmissionRequest['operation'] | PassportCommitmentRequest['operation']
 const OPERATIONS: readonly Operation[] = ['OPEN', 'ACTIVATE', 'SIGN', 'DISBURSE']
 
 const OUTCOME_TONE = { PASSED: 'success', FAILED: 'danger', NOT_EVALUATED: 'neutral' } as const
