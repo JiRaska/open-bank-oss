@@ -3,6 +3,8 @@
 // See LICENSE in the repository root or https://www.apache.org/licenses/LICENSE-2.0 for details.
 package com.openbank.statement.infrastructure.client
 
+import com.fasterxml.jackson.databind.ObjectMapper
+import com.openbank.libs.domain.money.CurrencyCode
 import com.openbank.statement.application.port.out.AccountInfoPort
 import com.openbank.statement.application.port.out.BackingTransactionPort
 import com.openbank.statement.application.port.out.BalancePort
@@ -17,9 +19,12 @@ import com.openbank.statement.application.usecase.NotViableAccountException
 import com.openbank.statement.domain.model.BalanceAnchor
 import com.openbank.statement.domain.model.CreditDebit
 import com.openbank.statement.domain.model.StatementEntry
+import io.micrometer.core.instrument.MeterRegistry
 import io.smallrye.mutiny.Uni
 import jakarta.enterprise.context.ApplicationScoped
 import jakarta.inject.Inject
+import jakarta.ws.rs.WebApplicationException
+import jakarta.ws.rs.core.Response
 import org.eclipse.microprofile.rest.client.inject.RestClient
 import java.math.BigDecimal
 import java.time.LocalDate
@@ -204,16 +209,51 @@ class BackingTransactionRestAdapter @Inject constructor(@RestClient private val 
 }
 
 @ApplicationScoped
-class BalanceRestAdapter @Inject constructor(@RestClient private val client: BalanceRestClient) : BalancePort {
+class BalanceRestAdapter @Inject constructor(
+    @RestClient private val client: BalanceRestClient,
+    private val registry: MeterRegistry,
+) : BalancePort {
 
     override fun closingBalance(accountId: UUID, currency: String, asOf: LocalDate): Uni<BalanceAnchor> =
         // Point-in-time read (balance-service >= 1.3.0): pass `asOf` so the upstream rewinds the booked
         // balance to the end-of-day balance as of that date. This anchors statement opening/closing at
         // the true period boundaries; with the upstream projection ledger empty it degrades to the
         // current balance (unchanged from prior behavior).
-        client.pocketBalance(accountId, currency, asOf.toString()).map { dto ->
-            BalanceAnchor(dto.bookedAmount ?: BigDecimal.ZERO, dto.currency ?: currency, asOf)
-        }
+        client.pocketBalance(accountId, currency, asOf.toString())
+            .onFailure(::isNoBalanceRow)
+            .recoverWithItem { _ ->
+                registry.counter(ZERO_ANCHOR_METRIC, "currency", currencyLabel(currency)).increment()
+                BalanceDto(currency = currency, bookedAmount = BigDecimal.ZERO)
+            }
+            .map { dto ->
+                BalanceAnchor(dto.bookedAmount ?: BigDecimal.ZERO, dto.currency ?: currency, asOf)
+            }
+
+    // balance-service creates a pocket's balance row on its first posting, so an ACTIVE pocket that
+    // has never moved has no row (14 such pockets failed every close as UPSTREAM, #17802). Only the
+    // 404 that carries balance-service's stable `code: BALANCE_ROW_ABSENT` means that. A bare 404
+    // (renamed or unregistered route, ownership mismatch, a proxy) carries no such code and stays a
+    // failure, as does an unreadable body. "No row" then means a booked balance of zero, which is
+    // safe only because reconciliation still has to net the window's entries to that zero.
+    private fun isNoBalanceRow(t: Throwable): Boolean {
+        val resp = (t as? WebApplicationException)?.response ?: return false
+        if (resp.status != HTTP_NOT_FOUND) return false
+        val body = bodyOf(resp) ?: return false
+        return runCatching { JSON.readTree(body)?.get("code")?.asText() == BALANCE_ROW_ABSENT }.getOrDefault(false)
+    }
+
+    private fun bodyOf(resp: Response): String? = runCatching { resp.readEntity(String::class.java) }.getOrNull()
+        ?: runCatching { resp.entity as? String }.getOrNull()
+
+    private companion object {
+        const val HTTP_NOT_FOUND = 404
+        const val BALANCE_ROW_ABSENT = "BALANCE_ROW_ABSENT"
+        const val ZERO_ANCHOR_METRIC = "openbank_statement_zero_balance_anchor_total"
+        val JSON = ObjectMapper()
+
+        /** Metric label: a canonical ISO 4217 code (libs-domain validator), else "invalid" (bounded). */
+        fun currencyLabel(c: String) = if (CurrencyCode.isCanonical(c)) c else "invalid"
+    }
 }
 
 @ApplicationScoped

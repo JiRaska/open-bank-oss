@@ -57,6 +57,9 @@ _Toto jsou cílové návrhové SLO pro produkčně tvarované nasazení — v je
 
 ## Runbooky
 
+### Kapsa bez jediného zápisu se uzavře na nule (`openbank_statement_zero_balance_anchor_total`)
+balance-service zakládá řádek zůstatku až při prvním zápisu. AKTIVNÍ kapsa, na které se nic nepohnulo, proto odpoví `404` s `code: BALANCE_ROW_ABSENT`. Uzávěrka čte právě tento kód jako účetní zůstatek nula, zvýší `openbank_statement_zero_balance_anchor_total{currency}` a stále vyžaduje, aby se položky období vynulovaly. Kapsa s položkami a bez řádku tak skončí jako RECONCILIATION. Holá `404` (neexistující nebo přejmenovaná cesta, nesoulad vlastníka, proxy) i každý jiný status zůstávají chybou UPSTREAM (#17802).
+
 ### Zápisy bez klientské transakce (`openbank_statement_unbacked_postings`)
 Denní kontrola (`openbank.statement.unbacked-posting-check.*`, 04:15 Europe/Prague) porovná účetní zápisy každé kapsy s jejími transakcemi COMPLETED ve stejné měně. Zápisy čte do dneška minus 3 dny, transakce do dneška; zbývají tak dva dny rezervy na pozdní dokončení.
 - `openbank_statement_unbacked_postings{currency}` drží počet zápisů bez transakce z posledního běhu. Label je ISO kód, jinak `invalid`.
