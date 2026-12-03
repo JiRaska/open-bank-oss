@@ -82,18 +82,30 @@ describe('MCP operator BFF', () => {
     expect((upstream().init.headers as Record<string, string>)['x-request-id']).toBe('req-1')
   })
 
-  it('the party lookup accepts only a UUID and drops unknown parameters', async () => {
-    expect((await call('GET', ['connections'], { query: '?partyId=Jan%20Novak' })).status).toBe(400)
-    expect((await call('GET', ['connections'])).status).toBe(400)
+  it('the party lookup is a POST body, forwarded upstream as GET, and only a UUID passes', async () => {
+    expect((await call('POST', ['connections', 'lookup'], { body: { partyId: 'Jan Novak' } })).status).toBe(400)
+    expect((await call('POST', ['connections', 'lookup'], { body: {} })).status).toBe(400)
+    expect((await call('GET', ['connections'], { query: `?partyId=${ID}` })).status).toBe(404)
     expect(global.fetch).not.toHaveBeenCalled()
-    await call('GET', ['connections'], { query: `?partyId=${ID}&iban=CZ6508000000192000145399` })
-    expect(upstream().url).toMatch(new RegExp(`/connections\\?partyId=${ID}$`))
+    await call('POST', ['connections', 'lookup'], { body: { partyId: ID, iban: 'CZ6508000000192000145399' } })
+    const { url, init } = upstream()
+    expect(url).toMatch(new RegExp(`/mcp-operator/connections\\?partyId=${ID}$`))
+    expect(init.method).toBe('GET')
+    expect(init.body).toBeUndefined()
   })
 
-  it('relays a self-approval refusal as 403 so the console can say why', async () => {
-    vi.mocked(global.fetch).mockResolvedValue(new Response(JSON.stringify({ message: 'cannot approve their own request' }), { status: 403 }))
+  it('an upstream refusal is relayed as a fixed code, never the upstream body', async () => {
+    vi.mocked(global.fetch).mockResolvedValue(new Response(JSON.stringify({ message: 'cannot approve their own request', trace: 'x' }), { status: 403 }))
     const res = await call('POST', ['action-approvals', ID, 'decision'], { body: { approve: true, reason: 'ok' } })
     expect(res.status).toBe(403)
+    expect(await res.json()).toEqual({ error: 'forbidden' })
+  })
+
+  it('an upstream 5xx becomes a 502 with no detail', async () => {
+    vi.mocked(global.fetch).mockResolvedValue(new Response(JSON.stringify({ stack: 'java.lang.NullPointerException at ...' }), { status: 500 }))
+    const res = await call('GET', ['clients'])
+    expect(res.status).toBe(502)
+    expect(await res.json()).toEqual({ error: 'upstream_error' })
   })
 
   it('a decision needs a boolean and a bounded reason', async () => {

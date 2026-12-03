@@ -23,7 +23,8 @@ export const REASON_CODES = [
 export type ReasonCode = (typeof REASON_CODES)[number]
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
-const CLIENT_ID_RE = /^[A-Za-z0-9._:-]{1,255}$/
+// At least one letter or digit: a dot-only segment (".", "..") is a path-traversal shape, never a client id.
+const CLIENT_ID_RE = /^(?=.*[A-Za-z0-9])[A-Za-z0-9._:-]{1,255}$/
 const REQUEST_KEY_RE = /^[A-Za-z0-9._:-]{1,200}$/
 
 export const isUuid = (v: string): boolean => UUID_RE.test(v)
@@ -39,7 +40,12 @@ export type OperatorRoute = {
   segments: readonly Segment[]
   permission: Permission
   /** Body shape the BFF accepts and re-serialises; anything else is a 400. */
-  body?: 'reason' | 'decision' | 'review'
+  body?: 'reason' | 'decision' | 'review' | 'party'
+  /**
+   * A read sent as POST so its parameter stays out of URLs and access logs (the party id). The BFF
+   * forwards it upstream as a GET with the validated value; it changes nothing.
+   */
+  readViaPost?: { upstream: readonly string[]; queryParam: 'partyId' }
   /** Query parameters forwarded (validated); everything else is dropped. */
   query?: readonly ('partyId' | 'state' | 'limit')[]
   /** Forward the X-Request-ID idempotency key (four-eyes proposals). */
@@ -49,7 +55,13 @@ export type OperatorRoute = {
 /** The whole operator surface. A path that matches none of these never leaves the BFF. */
 export const OPERATOR_ROUTES: readonly OperatorRoute[] = [
   { method: 'GET', segments: ['clients'], permission: 'delegations:view' },
-  { method: 'GET', segments: ['connections'], permission: 'delegations:view', query: ['partyId'] },
+  {
+    method: 'POST',
+    segments: ['connections', 'lookup'],
+    permission: 'delegations:view',
+    body: 'party',
+    readViaPost: { upstream: ['connections'], queryParam: 'partyId' },
+  },
   { method: 'GET', segments: ['action-approvals'], permission: 'delegations:view', query: ['state', 'limit'] },
   { method: 'GET', segments: ['breakglass-reviews'], permission: 'delegations:view', query: ['state', 'limit'] },
   { method: 'POST', segments: ['connections', { param: 'uuid' }, 'revoke'], permission: 'delegations:mcp-operate', body: 'reason' },
@@ -118,6 +130,8 @@ export function operatorBody(route: OperatorRoute, raw: unknown): { body: string
       if (reason.length < 1 || reason.length > 500) return { error: 'invalid_decision_reason' }
       return { body: JSON.stringify({ approve: b.approve, reason }) }
     }
+    case 'party':
+      return typeof b.partyId === 'string' && isUuid(b.partyId) ? { body: b.partyId } : { error: 'invalid_party_id' }
     case 'review':
       return b.outcome === 'CONFIRMED' || b.outcome === 'DISPUTED'
         ? { body: JSON.stringify({ outcome: b.outcome }) }

@@ -27,7 +27,6 @@ afterEach(() => vi.restoreAllMocks())
 describe('operatorQuery', () => {
   const approvals = route('GET', ['action-approvals'])
   const reviews = route('GET', ['breakglass-reviews'])
-  const connections = route('GET', ['connections'])
 
   it('validates state per report family and drops unknown parameters', () => {
     expect(operatorQuery(approvals, new URLSearchParams('state=PROPOSED&limit=10&x=1'))).toEqual({ query: '?state=PROPOSED&limit=10' })
@@ -43,10 +42,18 @@ describe('operatorQuery', () => {
     expect(operatorQuery(approvals, new URLSearchParams('limit=200'))).toEqual({ query: '?limit=200' })
   })
 
-  it('requires a UUID party id', () => {
-    expect(operatorQuery(connections, new URLSearchParams(''))).toEqual({ error: 'party_id_required' })
-    expect(operatorQuery(connections, new URLSearchParams('partyId=nope'))).toEqual({ error: 'invalid_party_id' })
-    expect(operatorQuery(connections, new URLSearchParams(`partyId=${ID}`))).toEqual({ query: `?partyId=${ID}` })
+  it('the party lookup takes a UUID from the body only', () => {
+    const lookup = route('POST', ['connections', 'lookup'])
+    expect(operatorBody(lookup, { partyId: ID })).toEqual({ body: ID })
+    expect(operatorBody(lookup, { partyId: 'nope' })).toEqual({ error: 'invalid_party_id' })
+    expect(operatorBody(lookup, {})).toEqual({ error: 'invalid_party_id' })
+  })
+
+  it('a dot-only client id is never a client id (path traversal shape)', () => {
+    for (const bad of ['.', '..', decodeURIComponent('%2E%2E'), '...', ':-.']) {
+      expect(matchOperatorRoute('POST', ['clients', bad, 'suspend']), bad).toBeNull()
+    }
+    expect(matchOperatorRoute('POST', ['clients', 'client.v2', 'suspend'])).not.toBeNull()
   })
 
   it('a route with no declared query forwards nothing', () => {

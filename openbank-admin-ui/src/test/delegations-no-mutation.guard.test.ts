@@ -223,8 +223,11 @@ describe('the MCP operator surface stays inside its family (ADR-0384 D4)', () =>
 
   it('every write needs the operate permission, every read only view', () => {
     for (const route of OPERATOR_ROUTES) {
-      expect(route.permission).toBe(route.method === 'POST' ? 'delegations:mcp-operate' : 'delegations:view')
+      const write = route.method === 'POST' && !route.readViaPost
+      expect(route.permission).toBe(write ? 'delegations:mcp-operate' : 'delegations:view')
     }
+    // A read sent as POST only ever maps to a GET of the same family.
+    expect(OPERATOR_ROUTES.filter(r => r.readViaPost).map(r => r.readViaPost!.upstream.join('/'))).toEqual(['connections'])
   })
 
   it('refuses the generic grant mutations and malformed parameters (falsifiability)', () => {

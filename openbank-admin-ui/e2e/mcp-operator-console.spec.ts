@@ -32,6 +32,8 @@ test.describe('customer MCP operator console', () => {
   test('kill switch, bulk-revoke proposal and the honest history state', async ({ page }) => {
     const writes: { url: string; body: unknown; requestId: string | null }[] = []
     await page.route('**/api/delegations/mcp-channel', route => route.fulfill({ json: { state: 'unavailable' } }))
+    // The warehouse reports must not depend on live state: answer them as unregistered.
+    await page.route('**/api/reporting/**', route => route.fulfill({ status: 404, json: { available: false, rows: [] } }))
     await page.route('**/api/delegations/mcp-channel/operator/**', async route => {
       const req = route.request()
       if (req.method() === 'POST') {

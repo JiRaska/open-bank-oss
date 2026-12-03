@@ -13,6 +13,16 @@ vi.mock('@/lib/auth/useAuth', () => ({
   useAuth: () => ({ hasPermission: (p: string) => permissions.has(p) }),
 }))
 
+/** An unsigned JWT whose principal claim is [name] — what Quarkus records as maker/checker. */
+function token(name: string): string {
+  const b64 = (o: object) => btoa(JSON.stringify(o)).replace(/=+$/, '')
+  return `${b64({ alg: 'none' })}.${b64({ preferred_username: name })}.x`
+}
+let me = 'alice'
+vi.mock('next-auth/react', () => ({
+  useSession: () => ({ data: { user: { accessToken: token(me) } } }),
+}))
+
 import { McpOperatorConsole } from '@/components/delegations/McpOperatorConsole'
 
 const CLIENT = {
@@ -94,10 +104,11 @@ describe('McpOperatorConsole', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Jan Novak' }))
 
     await waitFor(() => expect(fetch.mock.calls.some(([u]) => String(u).includes('/operator/connections'))).toBe(true))
-    const operatorCalls = fetch.mock.calls.map(([u]) => String(u)).filter(u => u.includes('/operator/'))
-    expect(operatorCalls.filter(u => u.includes('connections'))).toEqual([
-      `/api/delegations/mcp-channel/operator/connections?partyId=${PARTY}`,
-    ])
+    const lookups = fetch.mock.calls.filter(([u]) => String(u).includes('/operator/connections'))
+    expect(lookups.map(([u]) => String(u))).toEqual(['/api/delegations/mcp-channel/operator/connections/lookup'])
+    expect(lookups[0][1]?.method).toBe('POST')
+    expect(lookups[0][1]?.body).toBe(JSON.stringify({ partyId: PARTY }))
+    const operatorCalls = fetch.mock.calls.map(([u, i]) => `${String(u)} ${String(i?.body ?? '')}`).filter(u => u.includes('/operator/'))
     expect(operatorCalls.join(' ')).not.toContain('Novak')
   })
 
@@ -156,5 +167,47 @@ describe('McpOperatorConsole', () => {
     fireEvent.click(screen.getByRole('tab', { name: /Fraud and abuse|Podvody a zneužití/ }))
     expect(await screen.findByTestId('mcp-fraud-forbidden')).toBeInTheDocument()
     expect(fetch.mock.calls.some(([u]) => /mcp-(abuse|key-reuse|grant-bursts)/.test(String(u)))).toBe(false)
+  })
+
+  it('a double click on Confirm sends one proposal, with the key minted when the form opened', async () => {
+    let release: () => void = () => {}
+    const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async (_url, init) => {
+      if (init?.method === 'POST') {
+        await new Promise<void>(resolve => { release = resolve })
+        return Response.json({ state: 'PROPOSED' }, { status: 202 })
+      }
+      return Response.json({ clients: [CLIENT] })
+    })
+    mount()
+    fireEvent.click(await screen.findByRole('button', { name: /Propose bulk revoke|Navrhnout hromadné odvolání/ }))
+    fireEvent.change(screen.getByRole('combobox'), { target: { value: 'CLIENT_COMPROMISED' } })
+    const confirm = screen.getByRole('button', { name: /Confirm|Potvrdit/ })
+    fireEvent.click(confirm)
+    fireEvent.click(confirm)
+    await waitFor(() => expect(confirm).toBeDisabled())
+    release()
+    await screen.findByTestId('mcp-clients-message')
+    expect(fetch.mock.calls.filter(([, i]) => i?.method === 'POST')).toHaveLength(1)
+  })
+
+  it('hides decide and review buttons on the operator own proposal and suspension', async () => {
+    me = 'alice'
+    const approvals = [
+      { id: 'a1', clientId: 'c', operation: 'BULK_REVOKE', reasonCode: 'CLIENT_COMPROMISED', state: 'PROPOSED', proposedBy: 'alice', proposedAt: 't' },
+      { id: 'a2', clientId: 'c', operation: 'UNSUSPEND', reasonCode: 'INCIDENT_RESOLVED', state: 'PROPOSED', proposedBy: 'bob', proposedAt: 't' },
+    ]
+    const reviews = [{ id: 'r1', clientId: 'c', suspensionRevision: 1, openedBy: 'alice', openedAt: 't', dueAt: 't', state: 'OPEN' }]
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async url => {
+      const u = String(url)
+      if (u.includes('action-approvals')) return Response.json(approvals)
+      if (u.includes('breakglass-reviews')) return Response.json(reviews)
+      return Response.json({ clients: [] })
+    })
+    mount()
+    fireEvent.click(screen.getByRole('tab', { name: /Four eyes|Čtyři oči/ }))
+    expect(await screen.findByTestId('mcp-own-proposal')).toBeInTheDocument()
+    expect(screen.getAllByRole('button', { name: /Approve and execute|Schválit a provést/ })).toHaveLength(1)
+    expect(screen.getByTestId('mcp-own-suspension')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Confirm justified|Potvrdit oprávněnost/ })).toBeNull()
   })
 })

@@ -11,7 +11,9 @@
 'use client'
 
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
+import { useSession } from 'next-auth/react'
 import { useAuth } from '@/lib/auth/useAuth'
+import { principalNameFromToken } from '@/lib/auth/principal'
 import { useLanguage } from '@/lib/i18n/LanguageContext'
 import { DataUnavailable, type UnavailableKind } from '@/components/feedback/DataUnavailable'
 import { classifyBffFailure } from '@/lib/services/bff'
@@ -50,17 +52,27 @@ async function load<T>(url: string): Promise<Load<T>> {
   }
 }
 
+/** A read sent as POST so its parameter stays out of URLs and access logs. */
+async function loadPost<T>(url: string, body: unknown): Promise<Load<T>> {
+  try {
+    const res = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), cache: 'no-store' })
+    if (!res.ok) return { state: 'unavailable', kind: await classifyBffFailure(res) }
+    return { state: 'ok', data: (await res.json()) as T }
+  } catch {
+    return { state: 'unavailable', kind: 'unreachable' }
+  }
+}
+
 /** One write. Returns null on success, or a calm message key (never a raw HTTP status). */
-async function act(url: string, body: unknown, requestKey?: string): Promise<'ok' | 'self' | 'stale' | 'denied' | 'failed'> {
+async function act(url: string, body: unknown, requestKey?: string): Promise<'ok' | 'stale' | 'denied' | 'failed'> {
   try {
     const headers: Record<string, string> = { 'content-type': 'application/json' }
     if (requestKey) headers['x-request-id'] = requestKey
     const res = await fetch(url, { method: 'POST', headers, body: JSON.stringify(body) })
     if (res.ok) return 'ok'
-    if (res.status === 403) {
-      const b = await res.json().catch(() => null) as { message?: string; error?: string } | null
-      return /own|segregation|maker|review their own/i.test(`${b?.message ?? ''} ${b?.error ?? ''}`) ? 'self' : 'denied'
-    }
+    // The BFF relays only a fixed code per status; a 403 here is either a missing permission or the
+    // server's own segregation-of-duties refusal (the buttons are already hidden for the maker).
+    if (res.status === 403) return 'denied'
     if (res.status === 409) return 'stale'
     return 'failed'
   } catch {
@@ -72,9 +84,11 @@ function useOutcomeText() {
   const { t } = useLanguage()
   return (o: Awaited<ReturnType<typeof act>>) => ({
     ok: t('Hotovo.', 'Done.'),
-    self: t('Tento krok musí provést jiný operátor (čtyři oči).', 'A different operator must take this step (four eyes).'),
     stale: t('Stav se mezitím změnil. Obnovte a zkuste znovu.', 'The state changed in the meantime. Refresh and try again.'),
-    denied: t('K této akci nemáte oprávnění.', 'You are not allowed to take this action.'),
+    denied: t(
+      'Tuto akci nemůžete provést: chybí oprávnění, nebo jde o váš vlastní návrh (čtyři oči).',
+      'You cannot take this action: a missing permission, or your own proposal (four eyes).',
+    ),
     failed: t('Akci se nepodařilo provést. Zkuste to znovu.', 'The action did not complete. Try again.'),
   })[o]
 }
@@ -111,7 +125,10 @@ function ClientsView({ canOperate, onChanged }: { canOperate: boolean; onChanged
   const { t, language } = useLanguage()
   const outcomeText = useOutcomeText()
   const [rows, setRows] = useState<Load<{ clients: McpClientRow[] }>>({ state: 'loading' })
-  const [pending, setPending] = useState<{ clientId: string; action: 'suspend' | 'unsuspend' | 'bulk' } | null>(null)
+  // The idempotency key is minted once, when the confirm form opens: a double click or a retry of
+  // the same confirmation replays one proposal instead of creating two.
+  const [pending, setPending] = useState<{ clientId: string; action: 'suspend' | 'unsuspend' | 'bulk'; requestKey: string } | null>(null)
+  const [inFlight, setInFlight] = useState(false)
   const [reason, setReason] = useState<ReasonCode | ''>('')
   const [message, setMessage] = useState<string | null>(null)
 
@@ -138,20 +155,22 @@ function ClientsView({ canOperate, onChanged }: { canOperate: boolean; onChanged
 
   async function submit(e: FormEvent) {
     e.preventDefault()
-    if (!pending || !reason) return
+    if (!pending || !reason || inFlight) return
+    setInFlight(true)
     const id = encodeURIComponent(pending.clientId)
     const outcome = pending.action === 'suspend'
       ? await act(`${BASE}/clients/${id}/suspend`, { reasonCode: reason })
       : await act(
         `${BASE}/clients/${id}/${pending.action === 'unsuspend' ? 'unsuspend-requests' : 'bulk-revoke-requests'}`,
         { reasonCode: reason },
-        crypto.randomUUID(),
+        pending.requestKey,
       )
     setMessage(outcome === 'ok' && pending.action !== 'suspend'
       ? t('Návrh čeká na rozhodnutí jiného operátora.', 'The proposal now waits for another operator to decide.')
       : outcomeText(outcome))
     setPending(null)
     setReason('')
+    setInFlight(false)
     refresh()
     onChanged()
   }
@@ -211,17 +230,17 @@ function ClientsView({ canOperate, onChanged }: { canOperate: boolean; onChanged
                 <td className="space-x-2">
                   {row.suspensionState === 'SUSPENDED' ? (
                     <button type="button" className="btn btn-secondary btn-sm"
-                      onClick={() => setPending({ clientId: row.clientId, action: 'unsuspend' })}>
+                      onClick={() => setPending({ clientId: row.clientId, action: 'unsuspend', requestKey: crypto.randomUUID() })}>
                       {t('Navrhnout obnovení', 'Propose lifting')}
                     </button>
                   ) : (
                     <button type="button" className="btn btn-danger btn-sm"
-                      onClick={() => setPending({ clientId: row.clientId, action: 'suspend' })}>
+                      onClick={() => setPending({ clientId: row.clientId, action: 'suspend', requestKey: crypto.randomUUID() })}>
                       {t('Nouzově pozastavit', 'Kill switch')}
                     </button>
                   )}
                   <button type="button" className="btn btn-secondary btn-sm"
-                    onClick={() => setPending({ clientId: row.clientId, action: 'bulk' })}>
+                    onClick={() => setPending({ clientId: row.clientId, action: 'bulk', requestKey: crypto.randomUUID() })}>
                     {t('Navrhnout hromadné odvolání', 'Propose bulk revoke')}
                   </button>
                 </td>
@@ -245,7 +264,7 @@ function ClientsView({ canOperate, onChanged }: { canOperate: boolean; onChanged
           </p>
           <ReasonSelect id="mcp-client-reason" value={reason} onChange={setReason} />
           <div className="space-x-2">
-            <button type="submit" className="btn btn-primary btn-sm" disabled={!reason}>{t('Potvrdit', 'Confirm')}</button>
+            <button type="submit" className="btn btn-primary btn-sm" disabled={!reason || inFlight}>{t('Potvrdit', 'Confirm')}</button>
             <button type="button" className="btn btn-secondary btn-sm" onClick={() => setPending(null)}>{t('Zrušit', 'Cancel')}</button>
           </div>
         </form>
@@ -294,7 +313,8 @@ function ConnectionsView({ canOperate }: { canOperate: boolean }) {
   async function open(target: EntityRef) {
     setParty(target)
     setResult({ state: 'loading' })
-    setResult(await load(`${BASE}/connections?partyId=${encodeURIComponent(target.id)}`))
+    // POST, not a query string: the party id must not land in URLs or access logs.
+    setResult(await loadPost(`${BASE}/connections/lookup`, { partyId: target.id }))
   }
 
   async function search() {
@@ -385,7 +405,7 @@ function ConnectionsView({ canOperate }: { canOperate: boolean }) {
   )
 }
 
-function ApprovalsView({ canOperate, version }: { canOperate: boolean; version: number }) {
+function ApprovalsView({ canOperate, version, actor }: { canOperate: boolean; version: number; actor: string | null }) {
   const { t, language } = useLanguage()
   const outcomeText = useOutcomeText()
   const [approvals, setApprovals] = useState<Load<McpActionApproval[]>>({ state: 'loading' })
@@ -439,7 +459,12 @@ function ApprovalsView({ canOperate, version }: { canOperate: boolean; version: 
                 <li key={a.id} className="card p-3 text-sm" data-testid="mcp-approval">
                   <div><strong>{opLabel(a.operation)}</strong> — <ClientName name={a.clientId} /> — {a.reasonCode}</div>
                   <div className="text-xs text-muted-foreground">{t('Navrhl', 'Proposed by')} {a.proposedBy}, {a.proposedAt}</div>
-                  {canOperate && (
+                  {canOperate && actor !== null && a.proposedBy === actor && (
+                    <p className="mt-2 text-xs text-muted-foreground" data-testid="mcp-own-proposal">{t(
+                      'Váš návrh: rozhodnout musí jiný operátor.', 'Your proposal: another operator must decide it.',
+                    )}</p>
+                  )}
+                  {canOperate && actor !== null && a.proposedBy !== actor && (
                     <div className="mt-2 space-x-2">
                       <button type="button" className="btn btn-primary btn-sm" onClick={() => void decide(a.id, true)}>{t('Schválit a provést', 'Approve and execute')}</button>
                       <button type="button" className="btn btn-secondary btn-sm" onClick={() => void decide(a.id, false)}>{t('Zamítnout', 'Reject')}</button>
@@ -463,7 +488,12 @@ function ApprovalsView({ canOperate, version }: { canOperate: boolean; version: 
           <div key={r.id} className="card p-3 text-sm" data-testid="mcp-review">
             <div><ClientName name={r.clientId} /> — {t('pozastavil', 'suspended by')} {r.openedBy}</div>
             <div className="text-xs text-muted-foreground">{t('Termín kontroly', 'Review due')} {r.dueAt}</div>
-            {canOperate && (
+            {canOperate && actor !== null && r.openedBy === actor && (
+              <p className="mt-2 text-xs text-muted-foreground" data-testid="mcp-own-suspension">{t(
+                'Vaše pozastavení: kontrolu provede jiný operátor.', 'Your suspension: another operator reviews it.',
+              )}</p>
+            )}
+            {canOperate && actor !== null && r.openedBy !== actor && (
               <div className="mt-2 space-x-2">
                 <button type="button" className="btn btn-primary btn-sm" onClick={() => void closeReview(r.id, 'CONFIRMED')}>{t('Potvrdit oprávněnost', 'Confirm justified')}</button>
                 <button type="button" className="btn btn-secondary btn-sm" onClick={() => void closeReview(r.id, 'DISPUTED')}>{t('Zpochybnit', 'Dispute')}</button>
@@ -619,6 +649,10 @@ export function McpOperatorConsole() {
   const { t } = useLanguage()
   const { hasPermission } = useAuth()
   const canOperate = hasPermission('delegations:mcp-operate')
+  // The same identifier delegation-service records as maker/checker: Quarkus OIDC's principal name
+  // (upn, then preferred_username, then sub), read from the operator's own token.
+  const { data: session } = useSession()
+  const actor = principalNameFromToken(session?.user?.accessToken)
   const [view, setView] = useState<View>('clients')
   const [version, setVersion] = useState(0)
 
@@ -637,7 +671,7 @@ export function McpOperatorConsole() {
       <div role="tabpanel" id={`mcp-operator-panel-${view}`} aria-labelledby={`mcp-operator-tab-${view}`}>
         {view === 'clients' && <ClientsView canOperate={canOperate} onChanged={() => setVersion(v => v + 1)} />}
         {view === 'connections' && <ConnectionsView canOperate={canOperate} />}
-        {view === 'approvals' && <ApprovalsView canOperate={canOperate} version={version} />}
+        {view === 'approvals' && <ApprovalsView canOperate={canOperate} version={version} actor={actor} />}
         {view === 'history' && <HistoryView />}
         {view === 'fraud' && <FraudView />}
       </div>

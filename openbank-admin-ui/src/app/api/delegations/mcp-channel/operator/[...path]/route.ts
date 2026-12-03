@@ -27,6 +27,15 @@ export const dynamic = 'force-dynamic'
 
 const TIMEOUT_MS = 5000
 
+/** The only upstream failures the console can act on; anything else is a 502 with no detail. */
+const ERROR_CODES: Record<number, string> = {
+  400: 'invalid_request',
+  401: 'unauthenticated',
+  403: 'forbidden',
+  404: 'not_found',
+  409: 'conflict',
+}
+
 type Ctx = { params: Promise<{ path: string[] }> }
 
 async function forward(req: Request, ctx: Ctx, method: 'GET' | 'POST'): Promise<Response> {
@@ -58,25 +67,38 @@ async function forward(req: Request, ctx: Ctx, method: 'GET' | 'POST'): Promise<
     }
   }
 
-  const upstreamPath = `${UPSTREAM_PREFIX}/${path.map(encodeURIComponent).join('/')}${query.query}`
+  // A read sent as POST (the party lookup) keeps its parameter out of this app's URLs and access
+  // logs; upstream it is the plain GET delegation-service serves.
+  const read = route.readViaPost
+  const upstreamMethod = read ? 'GET' : method
+  const upstreamPath = read
+    ? `${UPSTREAM_PREFIX}/${read.upstream.join('/')}?${new URLSearchParams({ [read.queryParam]: body ?? '' })}`
+    : `${UPSTREAM_PREFIX}/${path.map(encodeURIComponent).join('/')}${query.query}`
+  if (read) {
+    body = undefined
+    delete headers['content-type']
+  }
   try {
     const res = await fetch(serverSvcUrl('delegation-service', 'delegation', 8126, upstreamPath), {
-      method,
+      method: upstreamMethod,
       headers,
       body,
       signal: AbortSignal.timeout(TIMEOUT_MS),
       cache: 'no-store',
     })
+    if (!res.ok) {
+      // Never relay an upstream error body: only a fixed code per status class reaches the browser.
+      const code = ERROR_CODES[res.status]
+      return NextResponse.json({ error: code ?? 'upstream_error' }, { status: code ? res.status : 502 })
+    }
     const text = await res.text()
-    // Relay the upstream status so the console can tell 403 (self-approval) from 409 (stale) —
-    // but only a JSON body, never an arbitrary upstream payload.
     let json: unknown = null
     try {
       json = text ? JSON.parse(text) : null
     } catch {
-      json = null
+      return NextResponse.json({ error: 'upstream_error' }, { status: 502 })
     }
-    return NextResponse.json(json ?? { error: res.ok ? 'empty' : 'upstream_error' }, { status: res.status })
+    return NextResponse.json(json ?? {}, { status: res.status })
   } catch {
     return NextResponse.json({ error: 'upstream_unreachable' }, { status: 502 })
   }
