@@ -493,7 +493,7 @@ gates:
       python3 .github/scripts/alert-rca-ledger.py --self-test
 
   - id: standing-critical-digest-guards
-    selftest_exempt: "is-a-test-suite — the run: IS standing-critical-digest.py --self-test"
+    selftest_exempt: "is-a-test-suite — the run executes the digest and relay regression suites"
     name: "standing-critical digest guards (severity filter, observation envelope)"
     group: lint
     mode: enforced
@@ -502,6 +502,7 @@ gates:
     review_after: "2027-02-21"
     run: |
       python3 .github/scripts/standing-critical-digest.py --self-test
+      python3 openbank-infra/scripts/alert_digest_readonly_test.py
 
   - id: yamllint
     selftest_exempt: "third-party — yamllint's own test suite is not ours to run"
@@ -1995,7 +1996,7 @@ gates:
       db-backup-association-gate only inspects clusters that already declare a
       barmanObjectStore, so a database that never asked to be backed up is invisible to it.
       This covers that case: no recovery point at all, which is the worse one.
-    review_after: "2026-09-15"
+    review_after: "2027-03-01"
     verified: >-
       2026-08-16 — measured against the sandbox with two independent probes that agree:
       59 live CNPG clusters, 57 with a recovery point, 0 declared-but-unrecoverable, and 2
@@ -2005,6 +2006,11 @@ gates:
       of any gitops-scoped check. Self-test falsified in both directions — it fires on a
       cluster with no backup and on an empty exemption reason, and stays silent on a
       declared backup, a reasoned exemption and a non-CNPG kind: Cluster.
+      2026-12-01 — third rule: an annotation-exempt cluster must also have its
+      openbank:cnpg_backup_exempt record, because the annotation never reached
+      PostgresNoRecoveryPoint (mcp-synthetic-keycloak-db paged critical for 4 days with the
+      annotation present). Re-verified 2026-12-01: self-test passes with the new cases, the real tree is clean (76 subjects), and
+      run against origin/main's rules file the gate fails on exactly that cluster.
     min_subjects: 50
     selftest_inputs: ["openbank-infra/scripts/check-cnpg-backup-declared.py"]
     selftest: python3 openbank-infra/scripts/check-cnpg-backup-declared.py --self-test
@@ -2867,7 +2873,10 @@ gates:
     mode: enforced
     selftest: python3 .github/scripts/check-slo-registry.py --self-test
     selftest_expect: pass
-    selftest_inputs: [".github/scripts/check-slo-registry.py"]
+    selftest_inputs:
+      - .github/scripts/check-slo-registry.py
+      - openbank-libs/governance/rules.yaml
+      - openbank-infra/gitops/components/observability/pyrra-slo-mcp-customer.yaml
     run: |
       python3 .github/scripts/check-slo-registry.py
 
@@ -5969,7 +5978,10 @@ gates:
     selftest: |
       python3 .github/scripts/check-clickhouse-ddl-in-configmap.py --self-test
     selftest_expect: pass
-    selftest_inputs: [".github/scripts/check-clickhouse-ddl-in-configmap.py"]
+    selftest_inputs:
+      - .github/scripts/check-clickhouse-ddl-in-configmap.py
+      - openbank-infra/gitops/components/analytics/ci-gate-runs-schema-apply-job.yaml
+      - openbank-infra/gitops/components/analytics/clickhouse-init-configmap.yaml
     run: |
       python3 .github/scripts/check-clickhouse-ddl-in-configmap.py --root .
 
@@ -6054,6 +6066,21 @@ gates:
     selftest_expect: pass
     run: |
       python3 .github/scripts/check-otel-endpoint-declared.py --enforce
+  - id: shutdown-budget
+    name: "every Quarkus pod's shutdown budget fits its terminationGracePeriodSeconds (enforced)"
+    group: gitops
+    mode: enforced
+    min_subjects: 60   # 72 Quarkus workloads in gitops components today (2026-12-01); 55 set quarkus.shutdown.timeout
+    budget_seconds: 30   # ~2s locally (parses only files that declare a workload kind)
+    rationale: "quarkus.shutdown.timeout 30S + the ShutdownQuiescer drain (default 10s) + 5s for Kafka close and pool teardown exceeds the Kubernetes default grace period of 30s, so a pod busy on both fronts is SIGKILLed mid-teardown. 55 services shipped that way; nothing errors, the pod just dies before its own shutdown finishes."
+    review_after: "2027-06-01"
+    verified: "2026-12-01 — against origin/main the gate reported 55 findings (every service with shutdown.timeout 30S and no terminationGracePeriodSeconds); after the manifests set 45 it reports 0; --selftest covers 9 negative/positive cases incl. env override, quiesce disabled/raised, off-by-one grace"
+    selftest_inputs: [".github/scripts/check-shutdown-budget.py"]
+    selftest: |
+      python3 .github/scripts/check-shutdown-budget.py --selftest
+    selftest_expect: pass
+    run: |
+      python3 .github/scripts/check-shutdown-budget.py --enforce
   - id: alert-metric-emitted
     name: "every alert rule depends on a metric some code emits (issue #5733, enforced)"
     group: data
@@ -6132,6 +6159,26 @@ gates:
       python3 .github/scripts/check-kafka-acl-coverage.py --selftest
     run: |
       python3 .github/scripts/check-kafka-acl-coverage.py --enforce
+
+  # The HEAD scan above is consistent by construction when one commit removes a consumer AND its
+  # ACL; the cluster is not, if a deploy hold keeps the old image (#17778: transaction-service's
+  # held image consumed payment.scheme-accepted after its ACL was gone, lag 0, no alert). This
+  # evaluates each service's channel config at its gitops image pin. Advisory: a finding here is
+  # usually an owner-gated image roll-forward, which no PR can fix.
+  - id: kafka-acl-coverage-deployed
+    name: "Kafka ACL coverage of the DEPLOYED image config (issue #17778, advisory)"
+    group: data
+    mode: advisory
+    rationale: "A deploy hold or stuck pin leaves an image whose channels need grants that a later commit removed from gitops; the HEAD scan is consistent by construction and cannot see it, the consumer reads nothing with lag 0, and nothing alerts (#17778)."
+    review_after: "2027-06-01"
+    verified: "2026-12-01 — 5 findings on the deployed pins: 4 = held transaction-service image (#17778, confirmed in live logs and KafkaUser), 1 = card-issuance implicit DLQ without KafkaTopic CR (#17779)"
+    min_subjects: 40   # 51 deployed services with Kafka channels and a KafkaUser on 2026-12-01
+    budget_seconds: 120   # ~70 pins, one git show (and at most one shallow fetch) each
+    selftest_inputs: [".github/scripts/check-kafka-acl-coverage-deployed.py", ".github/scripts/check-kafka-acl-coverage.py"]
+    selftest: |
+      python3 .github/scripts/check-kafka-acl-coverage-deployed.py --selftest
+    run: |
+      python3 .github/scripts/check-kafka-acl-coverage-deployed.py
 
   # billing-service's outbox producer read KAFKA_BOOTSTRAP_SERVERS from its own
   # application.yaml since ADR-0248 shipped it, and its Deployment never supplied it — no env
@@ -6450,6 +6497,26 @@ gates:
     selftest_inputs: [".github/scripts/check-noop-not-success.py"]
     run: |
       python3 .github/scripts/check-noop-not-success.py --root .
+
+  - id: reloader-annotation-needs-controller
+    name: "reloader annotations and dynamic-DB-secret consumers require a rotation controller (enforced)"
+    group: data
+    mode: enforced
+    budget_seconds: 15
+    rationale: >-
+      A `reloader.stakater.com` annotation only does something if a Reloader controller runs. None
+      is declared or running, so eight `secret.reloader.stakater.com/match` annotations on the
+      `*-db-dynamic` ExternalSecrets were decoration and were deleted (#17807). Fails on any new
+      such annotation without a declared controller, and on any workload consuming a `*-db-dynamic`
+      Secret (hourly refresh, 24h lease) without one, so ADR-0099 Phase 2 ships its rotation
+      restart in the same change. Baseline is empty.
+    review_after: '2027-03-01'
+    min_subjects: 600   # 1207 measured 2026-12-01
+    selftest: python3 .github/scripts/check-reloader-annotation-has-controller.py --self-test
+    selftest_expect: pass
+    selftest_inputs: [".github/scripts/check-reloader-annotation-has-controller.py"]
+    run: |
+      python3 .github/scripts/check-reloader-annotation-has-controller.py --root .
 
   - id: kafka-dotted-key-ratchet
     name: "kafka dotted-key ratchet (issues #686/#2945, enforced)"
