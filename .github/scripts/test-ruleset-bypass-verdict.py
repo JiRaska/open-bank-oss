@@ -270,8 +270,10 @@ const github = {rest: {actions: {
   getWorkflowRun: async args => read('producer', fixture.run, args),
   getWorkflowRunAttempt: async args => read('attempt', {run_started_at: '2026-12-03T08:00:00Z'}, args),
   // fixture.inflightUntil: a producer run stays queued until that clock value (ms).
-  listWorkflowRuns: async args => read('producers', {workflow_runs: clock < (fixture.inflightUntil || 0)
-    ? [{status: 'queued', path: '.github/workflows/ruleset-bypass-evidence.yml'}] : []}, args)
+  // fixture.producerRuns: a fixed listing, for runs the in-flight filter must ignore.
+  listWorkflowRuns: async args => read('producers', {workflow_runs: fixture.producerRuns ||
+    (clock < (fixture.inflightUntil || 0)
+      ? [{status: 'queued', path: '.github/workflows/ruleset-bypass-evidence.yml'}] : [])}, args)
 }}};
 const mockRequire = name => {
   if (name !== 'fs') throw new Error('Unexpected import');
@@ -334,9 +336,17 @@ const execute = async override => {
             # NEGATIVE: no unfinished producer => no extension; fails at the 30-minute deadline.
             ('no-producer-in-flight-no-extension', locate, {'artifactAfter': 45 * 60 * 1000,
              'expect': {'clock': 30 * 60 * 1000}}, True),
+            # NEGATIVE: listed runs that are finished, or belong to another workflow path, are
+            # not an in-flight producer and must not extend the wait.
+            ('only-completed-producer-listed', locate, {'artifactAfter': 10 ** 9, 'producerRuns': [
+             {'status': 'completed', 'path': '.github/workflows/ruleset-bypass-evidence.yml'}],
+             'expect': {'clock': 30 * 60 * 1000}}, True),
+            ('only-other-path-run-listed', locate, {'artifactAfter': 10 ** 9, 'producerRuns': [
+             {'status': 'queued', 'path': '.github/workflows/ci.yml'}],
+             'expect': {'clock': 30 * 60 * 1000}}, True),
             # NEGATIVE: the producer finished (e.g. failed) mid-extension; the wait ends there.
             ('producer-finishes-without-evidence', locate, {'inflightUntil': 40 * 60 * 1000, 'artifactAfter': 10 ** 9,
-             'expect': {'max_clock': 46 * 60 * 1000}}, True),
+             'expect': {'clock': 2525000}}, True),  # last in-flight check 37:05 + 5 min
             # A proven quota exhaustion waits for the hourly reset past the 30-minute
             # evidence window, up to the 62-minute hard cap (40851745901 failed 14 min short).
             ('quota-reset-after-deadline', locate, {'failures': {'workflow': [

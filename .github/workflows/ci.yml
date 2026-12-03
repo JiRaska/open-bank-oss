@@ -780,7 +780,9 @@ jobs:
     if: needs.agent-admission.outputs.proceed == 'true'
     runs-on: ubuntu-latest
     # The lint shard may now wait on the trusted producer inside the job (the receiver's own
-    # deadline is 30 min, the step below caps it at 32), so it gets that wait on top of the 25-minute traced gate budget.
+    # deadline is 30 min, extended only while the producer is still in flight up to a 62-minute
+    # hard cap; the step below caps it at 64), so it gets that wait on top of the 25-minute
+    # traced gate budget.
     timeout-minutes: ${{ matrix.slug == 'lint-supplychain-security' && 89 || 25 }}
     strategy:
       # Never fail-fast: one red shard must not hide the state of the other seven, or a PR
