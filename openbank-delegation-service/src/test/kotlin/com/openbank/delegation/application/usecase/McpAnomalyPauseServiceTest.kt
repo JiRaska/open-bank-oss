@@ -147,9 +147,7 @@ class McpAnomalyPauseServiceTest {
     @Test
     fun `policy thresholds - each high-confidence pattern fires alone, weak signals never do`() {
         val p = McpAnomalyPausePolicy
-        assertThat(
-            p.patterns(McpAnomalySignals(fraudVerdict = "DECLINE")),
-        ).containsExactly(McpAnomalyPattern.FRAUD_SHADOW_DECLINE)
+        assertThat(p.patterns(McpAnomalySignals(fraudReasons = listOf("NEW_PAYEE_BURST")))).isEmpty()
         assertThat(
             p.patterns(McpAnomalySignals(proposalsByGrantLastHour = 10)),
         ).containsExactly(McpAnomalyPattern.PROPOSAL_BURST)
