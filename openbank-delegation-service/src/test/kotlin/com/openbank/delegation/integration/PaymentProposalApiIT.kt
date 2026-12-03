@@ -388,6 +388,65 @@ class PaymentProposalApiIT {
             ), Claim(key = "azp", value = "openbank-edge"), Claim(key = "preferred_username", value = EDGE),
         ],
     )
+    fun `two concurrent signers produce exactly one signature and one event`() {
+        val id = seedProposal()
+        decide(id, "approve", hashOf(id), party).statusCode(200)
+        val pool = java.util.concurrent.Executors.newFixedThreadPool(2)
+        val results = try {
+            List(2) { pool.submit<Boolean> { onEventLoop { receiptSigning.sign(id) } } }
+                .map { it.get(30, java.util.concurrent.TimeUnit.SECONDS) }
+        } finally {
+            pool.shutdownNow()
+        }
+        assertThat(results.count { it }).isEqualTo(1)
+        assertThat(receiptColumn(id, "status")).isEqualTo("SIGNED")
+        assertThat(outboxCount(id, "PaymentProposalReceiptSigned")).isEqualTo(1)
+    }
+
+    @Test
+    @TestSecurity(user = EDGE, roles = ["ROLE_OPERATOR"])
+    @OidcSecurity(
+        claims = [
+            Claim(
+                key = "sub",
+                value = SUB,
+            ), Claim(key = "azp", value = "openbank-edge"), Claim(key = "preferred_username", value = EDGE),
+        ],
+    )
+    fun `a failing receipt backs off on its own row and never blocks another`() {
+        val bad = seedProposal()
+        decide(bad, "approve", hashOf(bad), party).statusCode(200)
+        val good = seedProposal()
+        decide(good, "approve", hashOf(good), party).statusCode(200)
+        val signing =
+            io.mockk.mockk<com.openbank.delegation.infrastructure.receipt.ReceiptSigningService>(relaxed = true)
+        io.mockk.coEvery { signing.sign(bad) } throws
+            com.openbank.delegation.application.port.out.ReceiptSignerUnavailableException("signer_unavailable: test")
+        io.mockk.coEvery { signing.sign(good) } returns true
+        val job = com.openbank.delegation.infrastructure.receipt.ReceiptSigningJob(signing, true)
+
+        onEventLoop { job.signDue() }
+        io.mockk.coVerify(exactly = 1) { signing.sign(good) }
+        assertThat(receiptColumn(bad, "attempt_count")).isEqualTo("1")
+        assertThat(receiptColumn(bad, "last_error")).isEqualTo("signer_unavailable")
+        assertThat(receiptColumn(bad, "lease_owner")).isNull()
+        assertThat(receiptColumn(bad, "case when next_attempt_at > now() then 'later' end")).isEqualTo("later")
+
+        // Backed off: the next pass does not lease the failed row again.
+        onEventLoop { job.signDue() }
+        io.mockk.coVerify(exactly = 1) { signing.sign(bad) }
+    }
+
+    @Test
+    @TestSecurity(user = EDGE, roles = ["ROLE_OPERATOR"])
+    @OidcSecurity(
+        claims = [
+            Claim(
+                key = "sub",
+                value = SUB,
+            ), Claim(key = "azp", value = "openbank-edge"), Claim(key = "preferred_username", value = EDGE),
+        ],
+    )
     fun `an approval enqueues a PENDING receipt that the relay signs over the approval's own chain position`() {
         val id = seedProposal()
         val hash = hashOf(id)
