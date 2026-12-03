@@ -8,6 +8,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import {
   ADMISSION_CHECKS,
+  CHECK_LABELS,
   REASON_TEMPLATES,
   REFUSAL_REASONS,
   acceptRephrase,
@@ -47,19 +48,35 @@ const admit: PassportAdmissionSimulation = {
   ] }],
 }
 
-// The enum is read from the product-catalog spec when it is on this tree, so a new code that
-// the console lacks a template for goes red here rather than silently falling back.
-function specEnum(name: string): string[] | null {
-  try {
-    const spec = parse(readFileSync(path.resolve(process.cwd(), '../openbank-product-catalog/src/main/resources/openapi.yaml'), 'utf8'))
-    return spec?.components?.schemas?.[name]?.enum ?? null
-  } catch { return null }
+// The product-catalog spec is the source of truth for both vocabularies. It is read from this tree
+// and its absence is a FAILURE, never a skip: a guard that passes when the thing it compares against
+// is missing guards nothing (the spec lands with #18036, which this PR merges after).
+const SPEC_PATH = path.resolve(process.cwd(), '../openbank-product-catalog/src/main/resources/openapi.yaml')
+function specAt(...keys: string[]): unknown {
+  let node: unknown = parse(readFileSync(SPEC_PATH, 'utf8'))
+  for (const k of keys) node = node && typeof node === 'object' ? (node as Record<string, unknown>)[k] : undefined
+  return node
+}
+function specEnum(name: string): string[] {
+  const values = specAt('components', 'schemas', name, 'enum')
+  if (!Array.isArray(values) || values.length === 0) {
+    throw new Error(`product-catalog openapi.yaml has no enum schema ${name} (${SPEC_PATH})`)
+  }
+  return values as string[]
+}
+function specCheckNames(): string[] {
+  const values = specAt('components', 'schemas', 'PassportAdmissionSimulation', 'properties', 'candidates',
+    'items', 'properties', 'checks', 'items', 'properties', 'check', 'enum')
+  if (!Array.isArray(values) || values.length === 0) {
+    throw new Error(`product-catalog openapi.yaml defines no PassportAdmissionSimulation check enum (${SPEC_PATH})`)
+  }
+  return values as string[]
 }
 
 describe('passport admission simulation explanation', () => {
   it('has a distinct bilingual template for every refusal reason code', () => {
     const fromSpec = specEnum('PassportAdmissionRefusalReason')
-    if (fromSpec) expect([...REFUSAL_REASONS].sort()).toEqual([...fromSpec].sort())
+    expect([...REFUSAL_REASONS].sort()).toEqual([...fromSpec].sort())
     expect(Object.keys(REASON_TEMPLATES).sort()).toEqual([...REFUSAL_REASONS].sort())
     const en = new Set(REFUSAL_REASONS.map(r => REASON_TEMPLATES[r].en))
     const cs = new Set(REFUSAL_REASONS.map(r => REASON_TEMPLATES[r].cs))
@@ -112,7 +129,9 @@ describe('passport admission simulation explanation', () => {
   })
 
   it('labels every check in the spec enum', () => {
-    expect(ADMISSION_CHECKS.length).toBe(9)
+    const labelled = Object.keys(CHECK_LABELS).sort()
+    expect(labelled).toEqual([...ADMISSION_CHECKS].sort())
+    expect(labelled).toEqual([...specCheckNames()].sort())
   })
 
   it('derives the BRANCH help mode from the response, or takes the caller mode', () => {
