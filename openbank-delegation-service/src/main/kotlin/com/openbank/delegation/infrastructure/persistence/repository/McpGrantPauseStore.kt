@@ -100,7 +100,8 @@ class McpGrantPauseStore(private val proposals: PaymentProposalRepository) : Mcp
         """
         const val RESUME = """
             UPDATE delegation_grants
-               SET status = 'ACTIVE', closed_reason = NULL, updated_at = statement_timestamp()
+               SET status = 'ACTIVE', closed_reason = NULL, updated_at = statement_timestamp(),
+                   lifecycle_revision = lifecycle_revision + 1
              WHERE id = :id AND grantor_party_id = :party AND grantee_type = 'MCP_CLIENT'
                AND status = 'SUSPENDED' AND lifecycle_revision = :revision AND closed_reason LIKE :prefix
                AND pause_provenance = 'AUTO_ANOMALY'
