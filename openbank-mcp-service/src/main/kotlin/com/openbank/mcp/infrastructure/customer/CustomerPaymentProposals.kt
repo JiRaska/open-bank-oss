@@ -132,8 +132,7 @@ class ProposalStoreRefusal(
     val code: String?,
     /** ADR-0400 D3: the store's closed mandate reason, or null when absent or not in the vocabulary. */
     val mandateReason: String? = null,
-) :
-    RuntimeException("proposal store refused ($status${code?.let { " $it" } ?: ""})")
+) : RuntimeException("proposal store refused ($status${code?.let { " $it" } ?: ""})")
 
 @ApplicationScoped
 class RestPaymentProposalStore @Inject constructor(
