@@ -231,7 +231,8 @@ class SharedRateLimitWindowsIT {
                 }
             }
             assertThat(closed).`as`("a successful probe closes the breaker").isEqualTo(Outcome.ALLOWED)
-            assertThat((1..5).map { limiter.check("agent:c") }).containsOnly(Outcome.ALLOWED)
+            // Closed: the rest of this key's minute budget (the probe used one) is served normally.
+            assertThat((2..PER_MINUTE).map { limiter.check("agent:c") }).containsOnly(Outcome.ALLOWED)
         } finally {
             slow.stop()
         }
