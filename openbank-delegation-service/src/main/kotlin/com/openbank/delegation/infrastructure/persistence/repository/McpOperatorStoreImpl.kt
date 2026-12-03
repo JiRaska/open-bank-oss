@@ -79,72 +79,78 @@ class McpOperatorStoreImpl(
                     .flatMap { rows ->
                         val revision = rows.firstOrNull()?.let { (it as Number).toLong() }
                         if (revision == null) {
-                            // Already suspended: nothing changes, but the attempt is still an operator
-                            // write and is audited (outcome NOOP), in the same transaction.
-                            readSuspension(session, clientId).flatMap { current ->
-                                lifecycle.persist(
-                                    session,
-                                    listOf(
-                                        McpOperatorActionRecorded(
-                                            operation = "breakglass.mcpClientSuspend",
-                                            actor = actor,
-                                            clientId = clientId,
-                                            connectionId = null,
-                                            approvalId = null,
-                                            reviewId = null,
-                                            reasonCode = reason.name,
-                                            outcome = "NOOP",
-                                            occurredAt = at,
-                                        ),
-                                    ),
-                                ).replaceWith(
-                                    SuspendOutcome(requireNotNull(current) { "suspension row vanished" }, null, false),
-                                )
-                            }
+                            recordNoopSuspend(session, clientId, actor, reason, at)
                         } else {
-                            val review = BreakGlassReview(
-                                id = Ids.newId(),
-                                clientId = clientId,
-                                suspensionRevision = revision,
-                                openedBy = actor,
-                                openedAt = at,
-                                dueAt = at.plus(BreakGlassReview.DUE_AFTER),
-                            )
-                            val suspension = McpClientSuspension(
-                                clientId,
-                                McpClientSuspensionState.SUSPENDED,
-                                revision,
-                                actor,
-                                reason,
-                                at,
-                            )
-                            insertReview(session, review)
-                                .flatMap {
-                                    lifecycle.persist(
-                                        session,
-                                        listOf(
-                                            McpClientSuspended(clientId, revision, reason.name, at),
-                                            McpOperatorActionRecorded(
-                                                operation = "breakglass.mcpClientSuspend",
-                                                actor = actor,
-                                                clientId = clientId,
-                                                connectionId = null,
-                                                approvalId = null,
-                                                reviewId = review.id,
-                                                reasonCode = reason.name,
-                                                outcome = "SUSPENDED",
-                                                occurredAt = at,
-                                            ),
-                                        ),
-                                    )
-                                }
-                                .replaceWith(SuspendOutcome(suspension, review, true))
+                            openSuspension(session, clientId, actor, reason, at, revision)
                         }
                     }
             }
         }
     }.awaitSuspending()
 
+    // Already suspended: nothing changes, but the attempt is still an operator write and is audited
+    // (outcome NOOP), in the same transaction.
+    private fun recordNoopSuspend(
+        session: Mutiny.Session,
+        clientId: String,
+        actor: String,
+        reason: McpOperatorReasonCode,
+        at: Instant,
+    ): Uni<SuspendOutcome> = readSuspension(session, clientId).flatMap { current ->
+        lifecycle.persist(
+            session,
+            listOf(suspendAudit(actor, clientId, null, reason, "NOOP", at)),
+        ).replaceWith(SuspendOutcome(requireNotNull(current) { "suspension row vanished" }, null, false))
+    }
+
+    private fun openSuspension(
+        session: Mutiny.Session,
+        clientId: String,
+        actor: String,
+        reason: McpOperatorReasonCode,
+        at: Instant,
+        revision: Long,
+    ): Uni<SuspendOutcome> {
+        val review = BreakGlassReview(
+            id = Ids.newId(),
+            clientId = clientId,
+            suspensionRevision = revision,
+            openedBy = actor,
+            openedAt = at,
+            dueAt = at.plus(BreakGlassReview.DUE_AFTER),
+        )
+        val suspension = McpClientSuspension(clientId, McpClientSuspensionState.SUSPENDED, revision, actor, reason, at)
+        return insertReview(session, review)
+            .flatMap {
+                lifecycle.persist(
+                    session,
+                    listOf(
+                        McpClientSuspended(clientId, revision, reason.name, at),
+                        suspendAudit(actor, clientId, review.id, reason, "SUSPENDED", at),
+                    ),
+                )
+            }
+            .replaceWith(SuspendOutcome(suspension, review, true))
+    }
+
+    private fun suspendAudit(
+        actor: String,
+        clientId: String,
+        reviewId: UUID?,
+        reason: McpOperatorReasonCode,
+        outcome: String,
+        at: Instant,
+    ) = McpOperatorActionRecorded(
+        operation = "breakglass.mcpClientSuspend",
+        actor = actor,
+        clientId = clientId,
+        connectionId = null,
+        approvalId = null,
+        reviewId = reviewId,
+        reasonCode = reason.name,
+        outcome = outcome,
+        occurredAt = at,
+    )
     override suspend fun revokeConnection(
         connectionId: UUID,
         reason: McpRevocationReason,
