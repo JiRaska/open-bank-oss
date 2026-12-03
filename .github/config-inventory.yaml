@@ -95,8 +95,8 @@ github:
       issue: 17006
       review_by: 2027-02-21
     - kind: variable
-      names: [PR_RUNNER_POOL]
-      reason: "opt-in PR build pool trial; unset is the kill switch (every PR build hosted) and only allowlisted labels are honoured"
+      names: [PR_RUNNER_POOL, PR_RUNNER_SERVICES]
+      reason: "opt-in PR build pool trial; both must be set (an allowlisted label AND a JSON array of services); either unset is the kill switch (every PR build hosted)"
       issue: 16006
       review_by: 2026-12-03
     - kind: secret
@@ -122,7 +122,7 @@ github:
     - kind: variable
       names:
         - ALERT_DIGEST_READER_ROLE_ARN
-      reason: "ADR-0382 reader role for the in-cluster digest envelopes; the S3 step is skipped until the owner applies alert-digest.tf and sets it"
+      reason: "ADR-0382 reader role for alert RCA and alert-noise; noise reports UNREADABLE until the owner provisions the role and sets it"
       issue: 6432
       review_by: 2027-01-15
     - kind: variable

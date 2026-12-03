@@ -42,3 +42,7 @@ before it expires; without a reload period the process would keep presenting the
 the peer rejects it, while every expiry signal measured the renewed Secret and read healthy.
 After a renewal the new certificate is in use within an hour, with no restart. The
 `tls-certificate-reload` gate keeps every such configuration covered.
+
+## Schema management
+
+Hibernate never manages the schema: `quarkus.hibernate-orm.schema-management.strategy` is `none` and Flyway owns every DDL change. The key replaces `database.generation`, which Quarkus 4 removes (#17914).
