@@ -4,6 +4,18 @@ Copyright (c) OpenBank contributors. Licensed under the Apache License, Version 
 -->
 # Threat model — openbank-mcp-service
 
+### Durable producer evidence (ADR-0384 D0)
+
+The audit publisher records a bounded projection of each MCP call or discovery. It translates
+caller, delegation and session identifiers into scoped HMAC references and keeps bank-defined tool
+names, decisions and discovery counts. The persisted envelope excludes arguments and results.
+A PostgreSQL row lock serialises the chain, and the head advances in the same transaction as the
+outbox insert. Only the authenticated HTTP filter can mark a request as synthetic. The writer
+persists that decision separately from the event payload, and the relay propagates it to Kafka.
+The relay uses a producer-specific partition key and claim fencing across replicas.
+Broker outages retain pending evidence and raise its age gauge. The central audit consumer handles
+redelivery by event ID. Shared key rotation changes pseudonyms without changing historical hashes.
+
 STRIDE/DFD threat model for the first-party Model Context Protocol server, per ADR-0030 D2.
 **Not** currently listed in `rules.yaml: money_path_services` (see §7); money-path-adjacent by
 design intent, and — as of the phase-2 cutover recorded here — no longer inert: the read tools now
