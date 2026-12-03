@@ -154,11 +154,13 @@ Pokud se auditní řádek nezapíše, celá transakce selže. Rozhodnutí, kter�
 nezanechá žádný záznam, a potvrzené rozhodnutí má záznam vždy.
 
 - **Řetězec.** Producent `delegation-service` vede jeden řetězec. Jeho hlava je v
-  `delegation_audit_chain_head` a přežije mazání odeslaných řádků. Záznamy čekají v
-  `delegation_audit_outbox`, seřazené podle `chain_seq`.
-- **Doručení.** Relay je posílá v pořadí řetězce do `openbank.agent.audit.events`, kde je
-  ukládá audit-service. Když Kafka není dostupná, čelní řádek čeká a zkouší se znovu s
-  prodlevou. Jeho stáří sleduje `openbank_outbox_oldest_age_seconds{service="delegation-audit"}`.
+  `delegation_audit_chain_head` a přežije mazání odeslaných řádků.
+- **Doručení.** Každý článek je běžný řádek stávajícího `delegation_outbox`, zapsaný ve stejné
+  transakci. Dispečer životního cyklu ho podle typu události směruje do
+  `openbank.delegation.audit-chain` a posílá kanonický JSON beze změny. audit-service ho uloží a
+  deduplikuje podle ID události. Na pořadí doručení se nespoléhá: ověřovatel řadí články podle
+  `seq`, a článek, který po omezeném počtu pokusů skončí jako DEAD, zůstane v outboxu a projeví se
+  jako chybějící `seq`. Pokrývají ho metriky stáří a mrtvých řádků outboxu životního cyklu.
 - **Obsah.** Každý záznam obsahuje ID návrhu, haš instrukce (`payloadSha256`), ID MCP klienta,
   ID oprávnění, revizi a stav. Nikdy neobsahuje příjemce, IBAN, částku ani zprávu, protože ty
   už váže haš.

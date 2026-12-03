@@ -213,11 +213,13 @@ If the audit row is not written, the whole transaction fails. A decision that ro
 record, and a committed decision always has one.
 
 - **Chain.** The producer `delegation-service` keeps one chain. Its head lives in
-  `delegation_audit_chain_head` and survives the purge of sent rows. Records wait in
-  `delegation_audit_outbox`, which is append-ordered by `chain_seq`.
-- **Delivery.** The relay sends records in chain order to `openbank.agent.audit.events`, where
-  audit-service stores them. While Kafka is unavailable the head row waits and retries with
-  backoff. `openbank_outbox_oldest_age_seconds{service="delegation-audit"}` tracks its age.
+  `delegation_audit_chain_head` and survives the purge of sent rows.
+- **Delivery.** Each link is an ordinary row of the existing `delegation_outbox`, written in the
+  same transaction. The lifecycle dispatcher routes it by event type to
+  `openbank.delegation.audit-chain`, sending the canonical JSON unchanged. audit-service stores it
+  and deduplicates on the event id. Delivery order is not relied on: a verifier sorts the links by
+  `seq`, and a link that ends DEAD after the dispatcher's bounded retries stays in the outbox and
+  shows as a missing `seq`. The lifecycle outbox's age and dead-letter metrics cover it.
 - **Content.** Each record holds the proposal id, the instruction hash (`payloadSha256`), the
   MCP client id, the grant id, the revision and the status. It never holds the payee, IBAN,
   amount or reference, because the hash already binds them.

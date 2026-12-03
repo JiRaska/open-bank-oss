@@ -3,8 +3,9 @@
   state change, including the bulk rejection when a grant is revoked, in the same transaction
   as the change (Flyway V51). It goes through one repository choke point, guarded by a
   structural test. The record carries the real actor, and a system rejection has its own
-  operation name. Records are relayed in chain order to `openbank.agent.audit.events` under a
-  new Write ACL. If the audit row is not written, the whole transaction fails.
+  operation name. Each link is a row of the existing lifecycle outbox, so there is no second
+  dispatcher and no outbox cutover. Links go to `openbank.delegation.audit-chain` under a new Write
+  ACL, sent byte-identical so the hash still verifies. If the audit row is not written, the whole transaction fails.
   - *Repudiation:* a committed decision always has a chain position. Deleting, reordering or
     editing a record breaks `AuditChain.verify`, and that position is what an ADR-0401 receipt
     will sign.

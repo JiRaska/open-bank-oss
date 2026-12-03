@@ -166,12 +166,13 @@ channels:
         $ref: '#/components/messages/PaymentProposalExecutionFailed'
 
   delegationAudit:
-    address: openbank.agent.audit.events
+    address: openbank.delegation.audit-chain
     title: delegation-service hash-linked audit envelopes (ADR-0323, ADR-0401 D5)
     description: |
       One producer-side hash-linked audit envelope per payment-proposal state change (creation,
       customer decision, expiry, grant-driven rejection, execution outcome), written in the
-      change's own transaction and relayed in chain order. A system-driven rejection is
+      change's own transaction as a row of the lifecycle outbox, and sent unchanged so its hash
+      verifies. A system-driven rejection is
       `payment-proposal.system_rejected`, never the customer's `payment-proposal.rejected`. Shared audit topic, stored by
       audit-service. Data-minimised: proposal id, instruction hash, client id, grant id, revision
       and status only.
