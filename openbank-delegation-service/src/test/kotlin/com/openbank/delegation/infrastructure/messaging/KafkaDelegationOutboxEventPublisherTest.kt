@@ -129,9 +129,11 @@ class KafkaDelegationOutboxEventPublisherTest {
     }
 
     /**
-     * ADR-0401 D5: a hash-linked audit envelope must leave BYTE-IDENTICAL. Its hash covers the
-     * canonical JSON, so the sourceService stamp (a re-serialisation) would break the chain. Routed
-     * to the audit-chain emitter, never the lifecycle topic.
+     * ADR-0401 D5 / ADR-0323: a hash-linked audit envelope must leave BYTE-IDENTICAL — the stored
+     * record is the exact bytes the producer hashed. The sourceService stamp re-serialises through
+     * Jackson, which escapes a control character as `\u001F` where canonical JSON writes `\u001f`,
+     * so the payload carries one on purpose: a stamped envelope fails this test even though it
+     * would still verify after re-canonicalisation. Routed to the audit-chain emitter only.
      */
     @Test
     fun `an audit-chain envelope is routed to its own topic and sent byte-identical`() {
@@ -145,7 +147,7 @@ class KafkaDelegationOutboxEventPublisherTest {
             operation = "payment-proposal.approved",
             resourceType = "PaymentProposal",
             resourceId = UUID.randomUUID().toString(),
-            payload = mapOf("payloadSha256" to "a".repeat(64)),
+            payload = mapOf("payloadSha256" to "a".repeat(64), "note" to "unit\u001fseparator"),
         )
         val envelope = com.openbank.libs.audit.AuditChain.link(event, "delegation-service", null).canonicalJson
         val publisher = KafkaDelegationOutboxEventPublisher(lifecycle, lifecycle, lifecycle, mapper, lifecycle)

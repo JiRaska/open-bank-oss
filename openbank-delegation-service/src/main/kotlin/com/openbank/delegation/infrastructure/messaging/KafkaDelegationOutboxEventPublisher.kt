@@ -54,8 +54,9 @@ class KafkaDelegationOutboxEventPublisher(
             .withKey(partitionKey(entry))
             .withHeaders(kafkaHeaders)
             .build()
-        // A chained audit envelope is sent BYTE-IDENTICAL: its hash covers the canonical JSON, and it
-        // already carries sourceService. Re-serialising it here would break the chain.
+        // A chained audit envelope is sent BYTE-IDENTICAL: the stored record must be the exact bytes
+        // the producer hashed (ADR-0323), and it already carries sourceService. Re-serialising it here
+        // could change those bytes (e.g. Jackson's escapes differ from canonical JSON's).
         val payload =
             if (entry.eventType in PaymentProposalAudit.OPERATIONS) entry.payload else withSourceService(entry.payload)
         emitterFor(entry).sendMessage(Message.of(payload).addMetadata(meta)).awaitSuspending()
