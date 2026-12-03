@@ -171,7 +171,7 @@ nezanechá žádný záznam, a potvrzené rozhodnutí má záznam vždy.
 ## Podepsané doklady o schválení
 
 Schválení zapíše ve stejné transakci také řádek `PENDING` do `delegation_approval_receipts`
-(Flyway V52, ADR-0401 D3). Řádek nese výrok, který se podepíše:
+(Flyway V54, ADR-0401 D3). Řádek nese výrok, který se podepíše:
 
 - ID dokladu, ID návrhu a haš instrukce
 - ID MCP klienta a ID oprávnění

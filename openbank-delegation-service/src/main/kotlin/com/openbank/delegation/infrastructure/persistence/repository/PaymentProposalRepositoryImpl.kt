@@ -6,6 +6,7 @@ package com.openbank.delegation.infrastructure.persistence.repository
 
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.delegation.application.port.out.DelegationOutboxRepository
+import com.openbank.delegation.application.port.out.ExpireOneOutcome
 import com.openbank.delegation.application.port.out.PaymentProposalFunnel
 import com.openbank.delegation.application.port.out.PaymentProposalFunnel.Stage
 import com.openbank.delegation.application.port.out.PaymentProposalRepository
@@ -217,6 +218,79 @@ class PaymentProposalRepositoryImpl(
         }
     }.awaitSuspending()
 
+    override suspend fun findPartiesWithDueExpiry(now: OffsetDateTime, limit: Int, skip: Set<UUID>): List<UUID> =
+        Panache.withSession {
+            Panache.getSession().flatMap { session ->
+                session.createNativeQuery<UUID>(DUE_PARTIES_SQL, UUID::class.java)
+                    .setParameter("now", now)
+                    .setParameter("skip", skipList(skip))
+                    .setParameter("limit", limit)
+                    .resultList
+            }
+        }.awaitSuspending()
+
+    override suspend fun findDueIdsForParty(
+        partyId: UUID,
+        now: OffsetDateTime,
+        limit: Int,
+        skip: Set<UUID>,
+    ): List<UUID> = Panache.withSession {
+        Panache.getSession().flatMap { session ->
+            session.createNativeQuery<UUID>(DUE_IDS_FOR_PARTY_SQL, UUID::class.java)
+                .setParameter("party", partyId)
+                .setParameter("now", now)
+                .setParameter("skip", skipList(skip))
+                .setParameter("limit", limit)
+                .resultList
+        }
+    }.awaitSuspending()
+
+    /**
+     * The sweep's write, one row per transaction (see the port). Each row moves through the
+     * aggregate's [PaymentProposal.expire] and the same [write] (revision compare-and-set + outbox
+     * row) every other transition uses; a row whose load or write fails rolls back alone.
+     */
+    override suspend fun expireOne(partyId: UUID, id: UUID, now: OffsetDateTime): ExpireOneOutcome {
+        val outcome = Panache.withTransaction {
+            Panache.getSession().flatMap { session ->
+                session.createNativeQuery<Boolean>(PARTY_TRY_LOCK_SQL, Boolean::class.javaObjectType)
+                    .setParameter("party", partyId.toString())
+                    .singleResult
+                    .flatMap { acquired ->
+                        if (acquired != true) {
+                            Uni.createFrom().item<ExpireOneOutcome>(ExpireOneOutcome.PartyBusy)
+                        } else {
+                            session.createNativeQuery(LOCK_DUE_ONE_SQL, PaymentProposalEntity::class.java)
+                                .setParameter("id", id)
+                                .setParameter("party", partyId)
+                                .setParameter("now", now)
+                                .resultList
+                                .flatMap { rows -> expireRow(session, rows.firstOrNull(), now) }
+                        }
+                    }
+            }
+        }.awaitSuspending()
+        // Panache.withTransaction completes after commit: a rolled-back row records nothing.
+        if (outcome is ExpireOneOutcome.Expired) funnel.record(Stage.EXPIRED, outcome.proposal)
+        return outcome
+    }
+
+    private fun expireRow(
+        session: Mutiny.Session,
+        row: PaymentProposalEntity?,
+        now: OffsetDateTime,
+    ): Uni<ExpireOneOutcome> {
+        if (row == null) return Uni.createFrom().item(ExpireOneOutcome.NotDue)
+        val current = row.toDomain()
+        val expired = current.expire(now)
+        // The sweep is delegation-service's own decision: a SYSTEM expiry, audited like every change.
+        return write(session, current, expired, now, ProposalActor.System)
+            .replaceWith(ExpireOneOutcome.Expired(expired))
+    }
+
+    /** Proposal ids as one text parameter (`string_to_array`), so an empty set needs no special case. */
+    private fun skipList(skip: Set<UUID>): String = skip.joinToString(",")
+
     /**
      * Set-based on purpose: a grant revocation must NEVER be blocked by a proposal row. No row is
      * loaded through the domain (a legacy or malformed row would fail validation there and abort
@@ -397,6 +471,28 @@ class PaymentProposalRepositoryImpl(
         const val PARTY_SCAN_LIMIT = 200
         const val PARTY_LOCK_SQL =
             "select 1 from (select pg_advisory_xact_lock(hashtextextended('payment-proposal:' || :party, 0))) l"
+        const val PARTY_TRY_LOCK_SQL =
+            "select pg_try_advisory_xact_lock(hashtextextended('payment-proposal:' || :party, 0))"
+        const val DUE_PARTIES_SQL = """
+            select party_id from delegation_payment_proposals
+             where status = 'PENDING' and expires_at <= :now
+               and cast(id as text) <> all(string_to_array(:skip, ','))
+             group by party_id
+             order by min(expires_at), party_id
+             limit :limit
+        """
+        const val DUE_IDS_FOR_PARTY_SQL = """
+            select id from delegation_payment_proposals
+             where party_id = :party and status = 'PENDING' and expires_at <= :now
+               and cast(id as text) <> all(string_to_array(:skip, ','))
+             order by expires_at, id
+             limit :limit
+        """
+        const val LOCK_DUE_ONE_SQL = """
+            select * from delegation_payment_proposals
+             where id = :id and party_id = :party and status = 'PENDING' and expires_at <= :now
+             for update skip locked
+        """
         const val LOCK_ACTIVE_GRANT_SQL = """
             select coalesce((
                 select cast(s.synthetic as text)

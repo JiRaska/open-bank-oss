@@ -33,7 +33,8 @@ class PaymentProposalAuditCoverageTest {
     @Test
     fun `every status-changing path goes through the choke point`() {
         // create (PENDING), write (approve/reject/expire/execution), and the set-based grant rejection.
-        listOf("fun decideCreate(", "fun write(", "fun rejectPendingForGrant(").forEach { path ->
+        // ...and the expiry sweep (expireRow, one row per transaction).
+        listOf("fun decideCreate(", "fun write(", "fun rejectPendingForGrant(", "fun expireRow(").forEach { path ->
             val body = source.substringAfter(path)
                 .substringBefore("\n    private fun ")
                 .substringBefore("\n    override ")

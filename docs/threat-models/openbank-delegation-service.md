@@ -294,7 +294,7 @@ markers. Entries recorded before this section adopted fragments follow the block
 - **2026-12-02: hash-linked audit of payment-proposal state changes (ADR-0323, ADR-0401 D5).**
   delegation-service now writes a producer-side hash-linked audit record for every proposal
   state change, including the bulk rejection when a grant is revoked, in the same transaction
-  as the change (Flyway V51). It goes through one repository choke point, guarded by a
+  as the change (Flyway V53). It goes through one repository choke point, guarded by a
   structural test. The record carries the real actor, and a system rejection has its own
   operation name. Each link is a row of the existing lifecycle outbox, so there is no second
   dispatcher and no outbox cutover. Links go to `openbank.delegation.audit-chain` under a new Write
@@ -307,8 +307,21 @@ markers. Entries recorded before this section adopted fragments follow the block
   - *Denial of service:* the per-producer head lock serialises decision commits. Decisions are
     human-paced, and the lock is taken last in the transaction.
 
+- **2026-12-02** — Payment-proposal expiry sweep (ADR-0383 D6). A scheduled job now persists
+  PENDING → EXPIRED for proposals past `expires_at`, with `PaymentProposalExpired` in the same
+  transaction, through the aggregate's `expire` and the existing revision compare-and-set. Before
+  it, an unread proposal stayed PENDING in storage (it was refused on read, so never approvable),
+  and its expiry was never announced. No new trust boundary, input or principal: the job takes no
+  external input, writes only rows already past expiry, and the V38 trigger still forbids any
+  transition but PENDING → EXPIRED for them. Concurrency: party advisory lock TRIED (same key as
+  create), rows `FOR UPDATE SKIP LOCKED`, so an approval racing the sweep either wins the row
+  (and is refused as expired by the aggregate) or finds it EXPIRED. Each row is expired in its own
+  transaction, so a row that cannot be expired rolls back alone and is parked (per pod, capped,
+  one-hour TTL); a parked row is visible as a gauge with an alert rather than silently retried. Logs
+  carry counts, proposal ids and exception class names only.
+
 - **2026-12-02: signed approval receipts (ADR-0401 D1 to D4).** An approval enqueues a `PENDING`
-  receipt in its own transaction (Flyway V52). A scheduled signer, leasing rows of that table (no outbox
+  receipt in its own transaction (Flyway V54). A scheduled signer, leasing rows of that table (no outbox
   table), signs it after commit with ES256 over a
   domain-separated JCS body that binds the instruction hash and the approval's audit-chain
   position.

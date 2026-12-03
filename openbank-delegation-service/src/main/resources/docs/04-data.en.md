@@ -230,7 +230,7 @@ record, and a committed decision always has one.
 ## Signed approval receipts
 
 An approval also writes a `PENDING` row in `delegation_approval_receipts`, in the same
-transaction (Flyway V52, ADR-0401 D3). The row holds the statement to sign:
+transaction (Flyway V54, ADR-0401 D3). The row holds the statement to sign:
 
 - receipt id, proposal id and instruction hash
 - MCP client id and grant id
