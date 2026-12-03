@@ -1250,6 +1250,18 @@ An activation with different context fails before status change. Existing null h
 No raw identity evidence or national identifier is added. Branch opening remains TEST-only pending wider B2 and
 country launch evidence. The lower catalogue migration prerequisites must be deployed before V22.
 
+### ADR-0394 D6 offering axes on the account booking context (V38)
+
+The operating model and distribution arrangement become reference tables referenced by FK, and the
+host-differs-from-home rule reads a single-row `booking_entity_home` table instead of a literal. New
+tampering surface: whoever can write those tables changes what the database admits. They are written
+only by migrations under the service's own database role; no endpoint, port or event reads or writes
+them, and the catalogue receipt still decides admission before the row is written, so the database rule
+is a second fence, not the first. The tuple frozen in SQL now also covers `booking_distribution_arrangement`
+(existing contexts backfilled `DIRECT`, the only arrangement that existed) and `booking_programme_id`
+(always NULL until partner programmes exist). No tenant or entity column, no new identity data.
+Rollback: forward-fix migration restoring the V37 function and CHECK.
+
 ## 2026-11-18 - IBAN check digits from the shared libs-domain generator (#16748)
 
 `IbanGenerator` computed ISO 7064 check digits with its own copy. It now uses

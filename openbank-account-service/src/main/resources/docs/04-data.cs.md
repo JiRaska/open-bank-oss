@@ -167,3 +167,22 @@ Backfill je samostatná, revidovaná změna:
    pinu dovolí, změnu odmítne), po dávkách, idempotentně, s `product_revision_pinned_at` = okamžik běhu
    backfillu a s auditní událostí na účet, která odliší backfillovaný pin od pinu z otevření.
 4. Hotovo, když gauge ukazuje `0` a každý zbývající účet bez pinu je pokryt bodem 2.
+
+### Osy nabídky v kontextu zaúčtování (V38, ADR-0394)
+
+V38 ruší pevné zakódování jednoho trhu v kontextu zaúčtování účtu. Provozní model je referenční
+údaj: `booking_mode` odkazuje cizím klíčem na `booking_operating_model` (`HOME`, `FOS`, `BRANCH`,
+každý s příznakem `cross_border`) místo uzavřeného CHECK seznamu. `booking_distribution_arrangement`
+odkazuje na `booking_distribution_arrangement` (`DIRECT`, `TIED_AGENT`, `CREDIT_INTERMEDIARY`,
+`EMBEDDED_PARTNER`, `WHITE_LABEL`) a `booking_programme_id` je nepovinné; prázdný program znamená
+přímou distribuci, nikdy neznámou. Kontext je vše-nebo-nic přes pět sloupců (banka, provozovna,
+hostitel, režim, ujednání) a program vyžaduje kontext. Existující kontexty byly doplněny `DIRECT`
+a repozitář zapisuje `DIRECT` u každého nového kontextu, dokud neexistují partnerské programy.
+
+`booking_entity_home` je jednořádková tabulka s domovskou zemí licencované entity tohoto nasazení
+(ISO 3166-1 alpha-2, výchozí `CZ`; nasazení jiné entity ji upraví před zápisem kontextů). Trigger
+BEFORE INSERT `trg_account_booking_context_admissible` ji čte: přeshraniční model vyžaduje hostitele
+odlišného od domova, `HOME` vyžaduje shodu a chybějící řádek domova insert odmítne (SQLSTATE 23514).
+Trigger neměnnosti z V37 nově hlídá i sloupce ujednání a programu a JPA mapování je označuje
+`updatable = false`. Žádný sloupec tenanta ani entity se nepřidává (ADR-0152). Poznámka k rollbacku
+je v hlavičce migrace.
