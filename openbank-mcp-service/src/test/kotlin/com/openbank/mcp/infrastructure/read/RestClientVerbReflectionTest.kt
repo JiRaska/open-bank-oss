@@ -3,10 +3,12 @@
 package com.openbank.mcp.infrastructure.read
 
 import jakarta.ws.rs.HttpMethod
+import jakarta.ws.rs.Path
 import org.assertj.core.api.Assertions.assertThat
 import org.eclipse.microprofile.rest.client.inject.RegisterRestClient
 import org.junit.jupiter.api.Test
 import java.io.File
+import java.lang.reflect.Method
 import java.lang.reflect.Modifier
 
 /**
@@ -15,7 +17,7 @@ import java.lang.reflect.Modifier
  * every compiled `@RegisterRestClient` interface in this service and ask the JVM which HTTP method
  * each abstract method resolves to — through ANY annotation meta-annotated with `@HttpMethod`, so a
  * renamed, aliased or locally declared verb is seen for what it is. Only GET is allowed, except the
- * same allow-listed POSTs the gate documents.
+ * same allow-listed POSTs the gate documents, each pinned to its resolved path.
  */
 class RestClientVerbReflectionTest {
 
@@ -30,15 +32,17 @@ class RestClientVerbReflectionTest {
             .`as`("inherited methods are walked").isNotEmpty
 
         val violations = clients.flatMap { client ->
-            client.methods.filter { Modifier.isAbstract(it.modifiers) }.mapNotNull { method ->
-                val verbs = method.annotations.mapNotNull {
-                    it.annotationClass.java.getAnnotation(HttpMethod::class.java)?.value
-                }
+            // Every abstract method AND every method carrying a verb (a default method with a verb
+            // annotation is still a REST call site).
+            client.methods.filter {
+                Modifier.isAbstract(it.modifiers) || verbsOf(it).isNotEmpty()
+            }.mapNotNull { method ->
+                val verbs = verbsOf(method)
                 val key = "${client.simpleName}.${method.name}"
                 when {
                     verbs.size != 1 -> "$key resolves to $verbs"
                     verbs.single() == HttpMethod.GET -> null
-                    key in ALLOWED_WRITES && verbs.single() == HttpMethod.POST -> null
+                    ALLOWED_WRITES[key] == "${verbs.single()} ${pathOf(client, method)}" -> null
                     "$key ${verbs.single()}" in INHERITED_BASELINE -> null
                     else -> "$key resolves to ${verbs.single()}"
                 }
@@ -57,11 +61,22 @@ class RestClientVerbReflectionTest {
         assertThat(INHERITED_BASELINE - present).`as`("stale INHERITED_BASELINE entries").isEmpty()
     }
 
+    private fun verbsOf(method: Method): List<String> =
+        method.annotations.mapNotNull { it.annotationClass.java.getAnnotation(HttpMethod::class.java)?.value }
+
+    /** Class-level `@Path` of the client (or the declaring supertype) joined with the method's. */
+    private fun pathOf(client: Class<*>, method: Method): String {
+        val base = client.getAnnotation(Path::class.java)?.value
+            ?: method.declaringClass.getAnnotation(Path::class.java)?.value.orEmpty()
+        val sub = method.getAnnotation(Path::class.java)?.value.orEmpty()
+        return ("/" + listOf(base, sub).joinToString("/") { it.trim('/') }.trim('/'))
+    }
+
     private fun restClients(): List<Class<*>> {
         val loader = javaClass.classLoader
         return loader.getResources(ROOT).toList().filter { it.protocol == "file" }.flatMap { url ->
             val base = File(url.toURI())
-            base.walkTopDown().filter { it.isFile && it.name.endsWith(".class") && '$' !in it.name }.map { f ->
+            base.walkTopDown().filter { it.isFile && it.name.endsWith(".class") }.map { f ->
                 val name = ROOT.replace('/', '.') + "." +
                     f.relativeTo(base).path.removeSuffix(".class").replace(File.separatorChar, '.')
                 Class.forName(name, false, loader)
@@ -98,13 +113,13 @@ class RestClientVerbReflectionTest {
         const val MIN_CLIENTS = 10
 
         /** Mirrors ALLOWLIST in .github/scripts/check-mcp-customer-channel-propose-only.py. */
-        val ALLOWED_WRITES = setOf(
-            "ConsentValidateClient.validate",
-            "DelegationGrantClient.resolve",
-            "McpBoundBalanceIssuer.issue",
-            "CustomerTokenEndpointClient.exchange",
-            "PaymentProposalStoreClient.create",
-            "PaymentProposalStoreClient.createHosted",
+        val ALLOWED_WRITES = mapOf(
+            "ConsentValidateClient.validate" to "POST /api/v1/consents/{id}/validate",
+            "DelegationGrantClient.resolve" to "POST /api/v1/delegations/mcp-client/resolve",
+            "McpBoundBalanceIssuer.issue" to "POST /protocol/openid-connect/token",
+            "CustomerTokenEndpointClient.exchange" to "POST /protocol/openid-connect/token",
+            "PaymentProposalStoreClient.create" to "POST /api/v1/payment-proposals",
+            "PaymentProposalStoreClient.createHosted" to "POST /api/v1/payment-proposals/hosted",
         )
     }
 }

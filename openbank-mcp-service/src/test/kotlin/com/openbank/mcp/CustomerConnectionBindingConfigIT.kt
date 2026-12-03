@@ -19,7 +19,6 @@ import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.hamcrest.Matchers.containsString
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test
-import java.net.SocketException
 import javax.net.ssl.SSLException
 
 /**
@@ -152,7 +151,8 @@ class CustomerConnectionBindingHttpIT {
 
     @Test
     fun `without a client certificate the customer root is not reachable at all`() {
-        assertThatThrownBy { post(null) }.isInstanceOfAny(SSLException::class.java, SocketException::class.java)
+        // A TLS handshake failure (client-auth=required, no certificate), not a generic socket error.
+        assertThatThrownBy { post(null) }.isInstanceOf(SSLException::class.java)
     }
 
     private companion object {

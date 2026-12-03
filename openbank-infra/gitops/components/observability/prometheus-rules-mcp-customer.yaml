@@ -185,13 +185,14 @@ spec:
         # health signal, and only 5xx/transport failures count (4xx is excluded so customer input cannot
         # trip it). SmallRye FT meters each breaker as ft_circuitbreaker_opened_total{method}; the method
         # regex scopes it to mcp-service's clients (other services emit the same metric). A breaker opens,
-        # waits its delay, half-opens and re-opens while the outage lasts, so a sustained outage keeps
-        # increase() > 0 across the 10m window for the whole `for:`; one blip does not.
+        # waits its delay (5s), half-opens and re-opens while the outage lasts, so a sustained outage
+        # opens it many times per 10m. The threshold is >= 3 opens in 10m held for 5m: a single blip
+        # (one open, then recovery) stays below it and never fires.
         # COLD POD / t=0: the counter is registered when a breaker is first used and starts at 0, so an
         # absent or zero series yields no result -> silent. Proven in mcp_customer_alerts_test.yaml.
         - alert: McpDownstreamBreakerOpen
           expr: |
-            sum by (method) (increase(ft_circuitbreaker_opened_total{method=~"com\\.openbank\\.mcp\\..*"}[10m])) > 0
+            sum by (method) (increase(ft_circuitbreaker_opened_total{method=~"com\\.openbank\\.mcp\\..*"}[10m])) >= 3
           for: 5m
           labels:
             severity: warning

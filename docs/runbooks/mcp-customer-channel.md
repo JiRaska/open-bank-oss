@@ -19,8 +19,9 @@ is the only signal of the outage.
 
 ## McpDownstreamBreakerOpen
 
-Warning. A circuit breaker on one of mcp-service's downstream read clients keeps opening
-(`ft_circuitbreaker_opened_total{method}`, #18024). Breakers are per client method and shared by
+Warning. A circuit breaker on one of mcp-service's downstream read clients has opened at least
+three times in 10 minutes, sustained for 5 minutes (`ft_circuitbreaker_opened_total{method}`,
+#18024); a single open that recovers does not fire. Breakers are per client method and shared by
 all callers, so while one is open that tool answers "unavailable" for every customer and agent. Only
 5xx and transport failures count; a 4xx (customer input) never does.
 

@@ -504,6 +504,11 @@ def parse_file(file: pathlib.Path, text: str) -> tuple[list[Iface], int]:
         attached = header[cut + 1 :] if cut >= 0 else header
         fqcn = f"{pkg}.{m.group(1)}" if pkg else m.group(1)
         iface = Iface(fqcn, file, bool(REGISTER_RE.search(attached)), pkg, imports, wildcards)
+        # A REST client declared inside another type gets the wrong FQCN here (enclosing names are
+        # not tracked), so nested clients are refused outright rather than resolved.
+        masked_before = mask_strings(clean[: m.start()])
+        if iface.is_client and masked_before.count("{") > masked_before.count("}"):
+            iface.problems.append(f"{iface.name}: nested REST client interface; declare it at top level")
         body_open: int | None
         if java:
             supers_raw = (m.group(3) or "").strip()
@@ -743,6 +748,9 @@ RAW_HTTP_PATTERNS: dict[str, re.Pattern] = {
     "apache-httpclient": re.compile(r"\borg\.apache\.(?:http|hc)\b"),
     "RestClientBuilder": re.compile(r"\b(?:Quarkus)?RestClientBuilder\b"),
     "jaxrs-client": re.compile(r"\bjakarta\.ws\.rs\.client\b|\bClientBuilder\.new(?:Client|Builder)\b"),
+    "ktor-client": re.compile(r"\bio\.ktor\.client\b"),
+    "raw-socket": re.compile(r"\bjava\.net\.Socket\b|\bSocket\s*\(|\bSocketChannel\b|\bjavax\.net\.ssl\.SSLSocket"),
+    "url-stream": re.compile(r"\.openStream\s*\(|\bURL\s*\([^)]*\)\s*\.\s*readText\b|\.toURL\s*\(\s*\)\s*\.\s*readText\b"),
 }
 
 
@@ -1071,6 +1079,15 @@ interface A {
 }
 '''),
     }, True),
+    "positive_nested_rest_client": ({"kotlin/x/A.kt": _kt("x", '''
+object Outer {
+    @RegisterRestClient(configKey = "x")
+    interface A {
+        @GET
+        fun go(): String
+    }
+}
+''')}, True),
     "positive_custom_httpmethod": ({"kotlin/x/A.kt": _kt("x", '''
 @RegisterRestClient(configKey = "x")
 interface A {
@@ -1112,6 +1129,10 @@ interface A {
     @GET fun a(): String; @POST fun b(body: String): String
 }
 ''')}, True),
+    "positive_raw_ktor": ({"kotlin/x/Raw.kt": _kt("x", 'import io.ktor.client.HttpClient\nval c = HttpClient()\n')}, True),
+    "positive_raw_socket": ({"kotlin/x/Raw.kt": _kt("x", 'import java.net.Socket\nfun f() = Socket("h", 443)\n')}, True),
+    "positive_raw_url_readtext": ({"kotlin/x/Raw.kt": _kt("x", 'import java.net.URL\nfun f() = URL("https://x").readText()\n')}, True),
+    "positive_raw_open_stream": ({"kotlin/x/Raw.kt": _kt("x", 'fun f(u: java.net.URI) = u.toURL().openStream()\n')}, True),
     "positive_raw_http_client": ({"kotlin/x/Raw.kt": _kt("x", '''
 import java.net.http.HttpClient
 class Raw { val c = HttpClient.newHttpClient() }
