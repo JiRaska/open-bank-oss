@@ -58,7 +58,7 @@ class McpPiiMasker(private val mapper: ObjectMapper) {
     fun mask(node: JsonNode): JsonNode = maskNode(node, fieldName = null)
 
     private fun maskNode(node: JsonNode, fieldName: String?): JsonNode = when {
-        node.isObject -> maskObject(node)
+        node.isObject -> maskObject(node, normalise(fieldName))
 
         node.isArray -> mapper.createArrayNode().apply {
             node.forEach { add(maskNode(it, fieldName)) }
@@ -80,10 +80,10 @@ class McpPiiMasker(private val mapper: ObjectMapper) {
         else -> TextNode.valueOf(MASK)
     }
 
-    private fun maskObject(node: JsonNode): ObjectNode = mapper.createObjectNode().apply {
+    private fun maskObject(node: JsonNode, parent: String): ObjectNode = mapper.createObjectNode().apply {
         var redactedKeys = 0
         node.properties().forEach { (name, value) ->
-            if (isSafeKey(name)) {
+            if (isKnownKey(name, parent)) {
                 set<JsonNode>(name, maskNode(value, name))
             } else {
                 redactedKeys++
@@ -141,13 +141,15 @@ class McpPiiMasker(private val mapper: ObjectMapper) {
         return if (compact.length <= IBAN_TAIL) MASK else MASK_PREFIX + compact.takeLast(IBAN_TAIL)
     }
 
-    private fun isSafeKey(name: String): Boolean {
-        val key = normalise(name)
-        if (key in KNOWN_KEYS) return true
-        return SAFE_KEY.matches(name) && !DIGIT_RUN_4.containsMatchIn(name) && !looksLikeIban(name)
-    }
+    /**
+     * Keys are deny-by-default: kept only if the normalised name is a known schema key, or the parent
+     * field is one of the few dynamic maps ([DYNAMIC_KEY_PARENTS]) and the key has that map's strict
+     * shape. There is no generic "looks like an identifier" pass — a surname is identifier-shaped.
+     */
+    private fun isKnownKey(name: String, parent: String): Boolean =
+        normalise(name) in KNOWN_KEYS || DYNAMIC_KEY_PARENTS[parent]?.matches(name) == true
 
-    private companion object {
+    internal companion object {
         const val MASK = "***"
         const val MASK_PREFIX = "****"
         const val IBAN_TAIL = 4
@@ -194,8 +196,11 @@ class McpPiiMasker(private val mapper: ObjectMapper) {
 
         val TOKEN_SHAPES = setOf(CODE, SLUG, ENTRY_REF, CURSOR, TOOL_NAME)
 
-        val SAFE_KEY = Regex("^[A-Za-z][A-Za-z0-9_]{0,63}$")
-        val DIGIT_RUN_4 = Regex("\\d{4,}")
+        /** Parents whose children are a dynamic map, with the only key shape allowed there. */
+        val DYNAMIC_KEY_PARENTS: Map<String, Regex> = mapOf(
+            // count_marketing_consents: activeByScope { MARKETING_COMMS_EMAIL: 0, ... }
+            "activebyscope" to CODE,
+        )
 
         val CURRENCY_FIELDS = setOf("currency", "currencycode", "pocketcurrency")
 
@@ -237,12 +242,6 @@ class McpPiiMasker(private val mapper: ObjectMapper) {
         /** Exact (normalised) field names whose BOOLEAN may leave verbatim. */
         val BOOLEAN_FIELDS = setOf("valid", "hasnextpage", "maydebit", "maycredit", "deduplicated")
 
-        /** Structural keys that hold objects/arrays: kept as keys, their contents masked as usual. */
-        val STRUCTURAL_KEYS = setOf(
-            "accounts", "balances", "data", "entries", "pagination", "merchant", "geo", "bookingcontext",
-            "productrevision", "standing", "activebyscope", "grantedaccounts",
-        )
-
         /** Field words whose value is an account identifier — masked to a correlatable tail. */
         val IBAN_FIELDS = setOf("iban", "accountnumber", "cardnumber", "pan")
 
@@ -264,8 +263,49 @@ class McpPiiMasker(private val mapper: ObjectMapper) {
             "detail",
         )
 
-        val KNOWN_KEYS: Set<String> =
-            ALLOWED.keys + NUMERIC_FIELDS + BOOLEAN_FIELDS + STRUCTURAL_KEYS + CURRENCY_FIELDS + REDACTED_FIELDS
+        /**
+         * Every field name a tool result may carry (normalised), enumerated from the tool output
+         * schemas: account-service `AccountResponse`, balance-service `Balance`, transaction-service
+         * `TransactionResponse` page, consent validation, statement-service `StatementModel`, SEPA and
+         * domestic payment responses, the marketing-reach stub, and the customer channel's own
+         * selectors, proposal receipt and proposal status. A key outside this set is renamed
+         * `redacted-N`; `McpPiiMaskerKnownKeysTest` holds the generated client DTOs and the red-team
+         * base records to it, so a new field is a reviewed addition, never a silent leak.
+         */
+        val KNOWN_KEYS: Set<String> = setOf(
+            // structure
+            "accounts", "balances", "data", "entries", "pagination", "merchant", "geo", "bookingcontext",
+            "productrevision", "standing", "activebyscope", "grantedaccounts",
+            // ids and references
+            "id", "accountid", "partyid", "productid", "sourceaccountid", "targetaccountid", "debtoraccountid",
+            "destinationaccountid", "proposalid", "paymentid", "bankid", "establishmentid", "offeringid",
+            "revisionid", "consentid", "referencenumber", "entryref", "endtoendid", "idempotencykey",
+            "nextcursor", "previouscursor", "contenthash", "irrevisionhash",
+            // account identifiers (values tail-masked or redacted)
+            "iban", "bban", "accountnumber", "debtoriban", "creditoriban", "debtoraccountnumber",
+            "creditoraccountnumber", "debtorbankcode", "creditorbankcode", "creditorbic",
+            // people and free text (values redacted)
+            "holdername", "debtorname", "creditorname", "counterparty", "counterpartyname", "counterpartyiban",
+            "description", "detail", "cleanname",
+            "city", "remittanceinfo", "messageforpayee", "statementlabel", "rejectdetail", "summary", "note",
+            "goalname", "nickname", "termsurl", "logourl",
+            // codes
+            "status", "type", "rail", "instructiontype", "accounttype", "mode", "reason", "rejectreason",
+            "creditdebit", "category", "categorysource", "merchantcategory", "source", "precision", "priority",
+            "transferscope", "technicalaccountcode", "code", "scopes", "country", "hostcountry", "productcode",
+            "termsversion", "phase", "grantee", "tools",
+            // money, counts, flags
+            "amount", "currency", "currencycode", "pocketcurrency", "bookedamount", "availableamount",
+            "reservedamount", "pendingamount", "arrangedoverdraftlimit", "notyeteffectivecredit", "openingbalance",
+            "closingbalance", "netmovement", "goaltargetminorunits", "variablesymbol", "specificsymbol",
+            "constantsymbol", "limit", "totalcount", "hasnextpage", "version", "aggregaterevision",
+            "legalsequencenumber", "electronicsequencenumber", "supersedessequence", "revisionnumber", "irversion",
+            "frequencyperday", "valid", "maydebit", "maycredit", "deduplicated", "lat", "lon",
+            // dates
+            "openedat", "closedat", "goaltargetdate", "termseffectivefrom", "pinnedat", "updatedat", "valuedate",
+            "bookingdate", "initiatedat", "completedat", "periodfrom", "periodto", "date", "submittedat",
+            "createdat", "settledat", "expiresat", "asof",
+        )
 
         /** The key's camelCase/snake words, plus joined adjacent pairs (`account`+`number`). */
         fun keyWords(raw: String): Set<String> {

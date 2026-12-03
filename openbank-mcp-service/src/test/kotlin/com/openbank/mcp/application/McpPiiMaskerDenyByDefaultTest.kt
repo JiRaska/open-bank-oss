@@ -18,6 +18,10 @@ class McpPiiMaskerDenyByDefaultTest {
 
     private fun mask(json: String) = masker.mask(mapper.readTree(json))
 
+    /** Unknown keys are renamed `redacted-N`; this reads the values that survived under them. */
+    private fun redactedValues(node: com.fasterxml.jackson.databind.JsonNode): List<String> =
+        node.properties().filter { it.key.startsWith("redacted-") }.map { it.value.asText() }
+
     @Test
     fun `a numeric account number keeps only its tail`() {
         val out = mask("""{"accountNumber":19200014539,"creditorAccountNumber":1920001453}""")
@@ -28,21 +32,28 @@ class McpPiiMaskerDenyByDefaultTest {
     }
 
     @Test
-    fun `a numeric or boolean value under a PII key is redacted`() {
-        val out = mask("""{"taxId":8001011234,"phone":777000111,"holderName":true}""")
+    fun `a numeric or boolean value under a known PII key is redacted`() {
+        val out = mask("""{"debtorName":8001011234,"holderName":true,"description":777000111}""")
 
-        assertEquals("***", out.path("taxId").asText())
-        assertEquals("***", out.path("phone").asText())
-        assertEquals("***", out.path("holderName").asText())
+        listOf("debtorName", "holderName", "description").forEach { assertEquals("***", out.path(it).asText(), it) }
     }
 
     @Test
-    fun `a string in a field nobody allow-listed is redacted`() {
+    fun `a field nobody listed loses its key and its value, whatever its type`() {
         val out = mask(
-            """{"contactHint":"Petr Vzorek","statementLabel":"Jana Testova rent","endToEndId":"call 777000111"}""",
+            """{"contactHint":"Petr Vzorek","personalNumber":8001011234,"loyaltyPoints":5,"vip":true,""" +
+                """"account_number":19200014539}""",
         )
 
-        assertEquals("***", out.path("contactHint").asText())
+        assertEquals(listOf("***", "***", "***", "***"), redactedValues(out))
+        assertEquals("****4539", out.path("account_number").asText(), "a snake_case known key still matches")
+        assertTrue(listOf("Petr", "8001011234", "contactHint", "personalNumber").none { it in out.toString() }, "$out")
+    }
+
+    @Test
+    fun `a known string field is masked unless allow-listed in its shape`() {
+        val out = mask("""{"statementLabel":"Jana Testova rent","endToEndId":"call 777000111","company":"x"}""")
+
         assertEquals("***", out.path("statementLabel").asText())
         assertEquals("***", out.path("endToEndId").asText())
     }
@@ -59,51 +70,31 @@ class McpPiiMaskerDenyByDefaultTest {
     }
 
     @Test
-    fun `a Czech payment symbol passes only as 1-10 digits`() {
-        val out = mask(
-            """{"variableSymbol":"1102","constantSymbol":"0308","specificSymbol":"1234567890",""" +
-                """"debtorNote":"x","variableSymbol2":"1","payment":{"variableSymbol":"call Jana 777000111"}}""",
-        )
+    fun `an object key that is itself data is dropped, an identifier-shaped surname included`() {
+        val out =
+            mask(
+                """{"data":{"Jana Testova":"12.00","Novak":"1.00","CZ6508000000192000145399":"3.00","status":"BOOKED"}}""",
+            )
+        val data = out.path("data")
 
-        assertEquals("1102", out.path("variableSymbol").asText())
-        assertEquals("0308", out.path("constantSymbol").asText())
-        assertEquals("1234567890", out.path("specificSymbol").asText())
-        assertEquals("***", out.path("payment").path("variableSymbol").asText())
-        assertEquals("***", mask("""{"variableSymbol":"12345678901"}""").path("variableSymbol").asText())
+        assertEquals(setOf("redacted-1", "redacted-2", "redacted-3", "status"), data.fieldNames().asSequence().toSet())
+        assertEquals("BOOKED", data.path("status").asText())
+        assertTrue(listOf("Jana", "Novak", "CZ65").none { it in out.toString() }, "a key leaked: $out")
     }
 
     @Test
-    fun `a BBAN is masked whole and an IBAN keeps its tail`() {
-        val out = mask("""{"iban":"CZ6508000000192000145399","bban":"08000000192000145399"}""")
+    fun `a dynamic map keeps only strictly shaped keys under its declared parent`() {
+        val out = mask("""{"activeByScope":{"MARKETING_COMMS_EMAIL":3,"Novak":1},"other":{"MARKETING_COMMS_SMS":2}}""")
 
-        assertEquals("****5399", out.path("iban").asText())
-        assertEquals("***", out.path("bban").asText())
-    }
-
-    @Test
-    fun `a number or boolean in a field nobody allow-listed is redacted`() {
-        val out = mask("""{"personalNumber":8001011234,"account_number":19200014539,"loyaltyPoints":5,"vip":true}""")
-
-        assertEquals("***", out.path("personalNumber").asText())
-        assertEquals("****4539", out.path("account_number").asText())
-        assertEquals("***", out.path("loyaltyPoints").asText())
-        assertEquals("***", out.path("vip").asText())
-    }
-
-    @Test
-    fun `an object key that is itself data is dropped and its value masked`() {
-        val out = mask("""{"byPayee":{"Jana Testova":"12.00","CZ6508000000192000145399":"3.00","status":"BOOKED"}}""")
-        val byPayee = out.path("byPayee")
-
-        assertEquals(setOf("redacted-1", "redacted-2", "status"), byPayee.fieldNames().asSequence().toSet())
-        assertEquals("***", byPayee.path("redacted-1").asText())
-        assertEquals("BOOKED", byPayee.path("status").asText())
-        assertTrue(!out.toString().contains("Jana") && !out.toString().contains("CZ65"), "a key leaked: $out")
+        assertEquals(3, out.path("activeByScope").path("MARKETING_COMMS_EMAIL").asInt())
+        assertTrue("Novak" !in out.toString() && "MARKETING_COMMS_SMS" !in out.toString(), "$out")
     }
 
     @Test
     fun `a company field is not an account number and leaks no tail`() {
-        assertEquals("***", mask("""{"company":"Acme Holdings"}""").path("company").asText())
+        val out = mask("""{"company":"Acme Holdings"}""")
+
+        assertTrue("ings" !in out.toString() && "Acme" !in out.toString(), "$out")
     }
 
     @Test
@@ -117,6 +108,25 @@ class McpPiiMaskerDenyByDefaultTest {
         listOf("status", "type", "reason", "nextCursor", "referenceNumber", "grantee").forEach {
             assertEquals("***", out.path(it).asText(), "$it passed personal-looking data: $out")
         }
+    }
+
+    @Test
+    fun `a Czech payment symbol passes only as 1-10 digits`() {
+        val out = mask("""{"variableSymbol":"1102","constantSymbol":"0308","specificSymbol":"1234567890"}""")
+
+        assertEquals("1102", out.path("variableSymbol").asText())
+        assertEquals("0308", out.path("constantSymbol").asText())
+        assertEquals("1234567890", out.path("specificSymbol").asText())
+        assertEquals("***", mask("""{"variableSymbol":"12345678901"}""").path("variableSymbol").asText())
+        assertEquals("***", mask("""{"variableSymbol":"call Jana"}""").path("variableSymbol").asText())
+    }
+
+    @Test
+    fun `a BBAN is masked whole and an IBAN keeps its tail`() {
+        val out = mask("""{"iban":"CZ6508000000192000145399","bban":"08000000192000145399"}""")
+
+        assertEquals("****5399", out.path("iban").asText())
+        assertEquals("***", out.path("bban").asText())
     }
 
     @Test
