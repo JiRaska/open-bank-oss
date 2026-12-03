@@ -83,7 +83,7 @@ tests:
   - interval: 1m
     name: "journal_origin_missing persisting an hour fires the origin warning"
     input_series:
-      - series: 'openbank_record_only_failures_total{producer="settlement", reason="journal_origin_missing", pod="tx-a"}'
+      - series: 'openbank_record_only_failures_total{producer="billing", reason="journal_origin_missing", pod="tx-a"}'
         values: "0+1x180"
     alert_rule_test:
       - eval_time: 150m
@@ -92,11 +92,11 @@ tests:
           - exp_labels:
               severity: warning
               service: transaction
-              producer: settlement
+              producer: billing
             exp_annotations:
               subject_period: continuous
-              summary: "settlement records journals that carry no ledger origin"
-              description: "transaction-service accepted settlement record-only calls for journals with no `origin.submitter`, so it could not confirm the producer posted them. Once every producer sends origin, set openbank.transaction.record-only.require-journal-origin=true."
+              summary: "billing records journals that carry no ledger origin"
+              description: "transaction-service accepted billing record-only calls for journals with no `origin.submitter`, so it could not confirm the producer posted them. Once every producer sends origin, set openbank.transaction.record-only.require-journal-origin=true."
               runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/svc-transaction.md"
 
   - interval: 1m

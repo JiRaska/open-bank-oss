@@ -85,7 +85,8 @@ class RecordOnlyTransactionTypeBindingTest {
         assertThat(RecordOnlyProducer.INTEREST.allowedTypes).containsExactly(TransactionType.INTEREST)
         assertThat(RecordOnlyProducer.BILLING.allowedTypes)
             .containsExactlyInAnyOrder(TransactionType.FEE, TransactionType.REVERSAL)
-        assertThat(RecordOnlyProducer.SETTLEMENT.allowedTypes).containsExactly(TransactionType.TRANSFER)
+        // Settlement is deferred to #17837 (one journal, two customer pockets under one transactionId).
+        assertThat(RecordOnlyProducer.entries).containsExactly(RecordOnlyProducer.INTEREST, RecordOnlyProducer.BILLING)
     }
 
     @ParameterizedTest(name = "{0} may NOT record {1}")

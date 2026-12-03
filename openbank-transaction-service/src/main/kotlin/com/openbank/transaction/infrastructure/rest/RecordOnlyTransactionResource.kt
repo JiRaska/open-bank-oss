@@ -36,8 +36,8 @@ import java.util.UUID
  * Posts nothing.
  *
  * Two independent gates on who may call it:
- *  - OPA: `transaction.record` is granted only to `service-account-openbank-interest`,
- *    `-billing` and `-settlement` (transaction_rest_ext.rego); every other identity, the customer
+ *  - OPA: `transaction.record` is granted only to `service-account-openbank-interest`
+ *    and `-billing` (transaction_rest_ext.rego; settlement deferred to #17837); every other identity, the customer
  *    edge included, is denied once AUTHZ_ENFORCE is on.
  *  - In code, always: the producer is DERIVED from the verified client id, never read from the
  *    body, and an unknown client is 403 before anything is read. So even with OPA in shadow mode

@@ -45,12 +45,12 @@ class RecordOnlyTransactionContractTest {
     }
 
     @Test
-    fun `producers are exactly interest, billing and settlement, keyed by verified client id`() {
+    fun `producers are exactly interest and billing, keyed by verified client id`() {
         assertThat(RecordOnlyProducer.ofClientId("openbank-interest")).isEqualTo(RecordOnlyProducer.INTEREST)
         assertThat(RecordOnlyProducer.ofClientId("openbank-billing")).isEqualTo(RecordOnlyProducer.BILLING)
-        assertThat(RecordOnlyProducer.ofClientId("openbank-settlement")).isEqualTo(RecordOnlyProducer.SETTLEMENT)
-        assertThat(RecordOnlyProducer.entries).hasSize(3)
-        listOf("openbank-edge", "openbank-services", "openbank-transaction", null, "").forEach {
+        assertThat(RecordOnlyProducer.entries).hasSize(2)
+        // Settlement deferred to #17837: its client id resolves to no producer, so it is refused (403).
+        listOf("openbank-settlement", "openbank-edge", "openbank-services", "openbank-transaction", null, "").forEach {
             assertThat(RecordOnlyProducer.ofClientId(it)).describedAs("client %s", it).isNull()
         }
     }
@@ -79,18 +79,23 @@ class RecordOnlyTransactionContractTest {
 
     @Test
     fun `a client that is not a named producer is 403 before the use case runs`(): Unit = runBlocking {
-        val useCase = mockk<RecordOnlyTransactionUseCase>()
-        val edge = mockk<JsonWebToken>()
-        every { edge.subject } returns "sa"
-        every { edge.getClaim<Any?>("azp") } returns "openbank-edge"
-        every { edge.getClaim<Any?>("preferred_username") } returns "service-account-openbank-edge"
-        val ctx = mockk<SecurityContext>()
-        every { ctx.userPrincipal } returns edge
-        assertThatThrownBy {
-            runBlocking { RecordOnlyTransactionResource(useCase).record(RecordOnlyTransactionRequest(), ctx) }
+        // openbank-settlement included: deferred to #17837 (one journal, two customer pockets under
+        // one transactionId), so it must be refused exactly like any other non-producer.
+        listOf("openbank-edge", "openbank-settlement").forEach { clientId ->
+            val useCase = mockk<RecordOnlyTransactionUseCase>()
+            val caller = mockk<JsonWebToken>()
+            every { caller.subject } returns "sa"
+            every { caller.getClaim<Any?>("azp") } returns clientId
+            every { caller.getClaim<Any?>("preferred_username") } returns "service-account-$clientId"
+            val ctx = mockk<SecurityContext>()
+            every { ctx.userPrincipal } returns caller
+            assertThatThrownBy {
+                runBlocking { RecordOnlyTransactionResource(useCase).record(RecordOnlyTransactionRequest(), ctx) }
+            }
+                .describedAs("client %s", clientId)
+                .isInstanceOf(ForbiddenException::class.java)
+            coVerify(exactly = 0) { useCase.record(any()) }
         }
-            .isInstanceOf(ForbiddenException::class.java)
-        coVerify(exactly = 0) { useCase.record(any()) }
     }
 
     @Test

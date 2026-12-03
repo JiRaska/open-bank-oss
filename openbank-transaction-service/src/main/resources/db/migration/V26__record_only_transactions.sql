@@ -5,7 +5,7 @@ ALTER TABLE transactions ADD COLUMN record_only_producer VARCHAR(16);
 ALTER TABLE transactions ADD COLUMN ledger_journal_id UUID;
 
 ALTER TABLE transactions ADD CONSTRAINT ck_transactions_record_only_producer
-    CHECK (record_only_producer IS NULL OR record_only_producer IN ('INTEREST', 'BILLING', 'SETTLEMENT'));
+    CHECK (record_only_producer IS NULL OR record_only_producer IN ('INTEREST', 'BILLING'));
 ALTER TABLE transactions ADD CONSTRAINT ck_transactions_record_only_pair
     CHECK ((record_only_producer IS NULL) = (ledger_journal_id IS NULL));
 

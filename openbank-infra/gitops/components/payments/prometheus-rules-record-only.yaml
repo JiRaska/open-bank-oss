@@ -2,7 +2,7 @@
 # ADR-0392 (#17821): record-only transactions refused by transaction-service.
 #
 # Signal: openbank_record_only_failures_total{producer,reason}, a counter with closed label sets
-# (producer in {interest, billing, settlement}; reason in {journal_not_found, journal_not_posted,
+# (producer in {interest, billing}; settlement deferred to #17837; reason in {journal_not_found, journal_not_posted,
 # ledger_unavailable, ledger_mismatch, producer_conflict, fact_mismatch,
 # type_not_allowed, journal_not_owned, journal_origin_missing}). Every series is
 # registered at 0 when the pod boots, so `increase()` sees the FIRST failure as well; a series born
@@ -64,8 +64,8 @@ spec:
             runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/svc-transaction.md"
         - alert: RecordOnlyJournalOriginMissing
           # Not a refusal: the record was accepted because origin is not yet required. Expected to
-          # fire until interest, billing and settlement all send `origin` when posting (#17822,
-          # #17823, #17837); it is the signal that says when the require-journal-origin flag can flip.
+          # fire until interest and billing both send `origin` when posting (#17822,
+          # #17823); it is the signal that says when the require-journal-origin flag can flip.
           expr: |
             sum by (producer) (
               increase(openbank_record_only_failures_total{reason="journal_origin_missing"}[1h])

@@ -26,13 +26,12 @@ enum class RecordOnlyProducer(
     /** Fee journals, and the reversal journal billing posts when a fee is reversed (refund to the pocket). */
     BILLING("billing", "openbank-billing", setOf(TransactionType.FEE, TransactionType.REVERSAL)),
 
-    /**
-     * Settlement journals move money from the payer's pocket to the payee's pocket inside the bank
-     * (SettlementJournalFactory: one deposit-control leg per party). TRANSFER is the existing type
-     * for an account-to-account movement that never leaves the ledger, so each pocket's leg is a
-     * TRANSFER; settlement never records interest, fees or reversals.
-     */
-    SETTLEMENT("settlement", "openbank-settlement", setOf(TransactionType.TRANSFER)),
+    // SETTLEMENT is deliberately NOT a producer yet (deferred to #17837). settlement-service posts
+    // ONE journal per settlement (SettlementJournalFactory) whose transactionId is the settlementId
+    // and which carries TWO customer-pocket legs (payer DEBIT, payee CREDIT). Record-only requires
+    // command.transactionId == journal.transactionId and the id is globally unique (V26), so the
+    // second leg would always be refused fact_mismatch. It needs a per-leg id scheme first; until
+    // then the settlement client id resolves to no producer and is 403 like any other caller.
     ;
 
     /** The principal the ledger stamps as a journal's `origin.submitter` when this producer posts it. */

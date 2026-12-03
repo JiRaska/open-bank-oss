@@ -374,7 +374,7 @@ paths:
       description: >-
         Record-only: creates a COMPLETED transaction for a customer-pocket journal the caller
         already posted, and posts nothing. Reserved for the named producer machine identities
-        (interest, billing, settlement; OPA action `transaction.record`); the producer is derived from the
+        (interest, billing; OPA action `transaction.record`; settlement is deferred to #17837); the producer is derived from the
         verified client id, never from the body. The journal is read back from ledger-service
         (`GET /api/v1/journals/{journalId}`) and must be POSTED, posted by this producer (ledger
         `origin.submitter`; a journal with no origin is accepted and counted until
@@ -1091,8 +1091,8 @@ components:
           type: string
         type:
           type: string
-          enum: [INTEREST, FEE, REVERSAL, TRANSFER]
-          description: Bound per producer (interest INTEREST; billing FEE, REVERSAL; settlement TRANSFER); any other is 422 RECORD_ONLY_TYPE_NOT_ALLOWED.
+          enum: [INTEREST, FEE, REVERSAL]
+          description: Bound per producer (interest INTEREST; billing FEE, REVERSAL); any other is 422 RECORD_ONLY_TYPE_NOT_ALLOWED.
         description:
           type: string
           description: Customer-facing description, supplied by the producer.
@@ -1131,7 +1131,7 @@ components:
           format: date
         producer:
           type: string
-          enum: [interest, billing, settlement]
+          enum: [interest, billing]
         journalId:
           type: string
           format: uuid

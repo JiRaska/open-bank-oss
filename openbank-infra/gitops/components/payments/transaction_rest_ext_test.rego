@@ -205,11 +205,11 @@ test_operator_sweep_grant_does_not_leak_to_other_actions if {
 		with data.rules as rules_mock
 }
 
-# --- ADR-0392 (#17821): transaction.record, the two named producers only ---
+# --- ADR-0392 (#17821): transaction.record, the two named producers (interest, billing) only ---
 record_in(principal) := {"principal": principal, "action": "transaction.record"}
 
 test_named_producers_may_record if {
-	every name in ["interest", "billing", "settlement"] {
+	every name in ["interest", "billing"] {
 		decision := rest.allow with input as record_in(sa(name)) with data.rules as rules_mock
 		decision.allow == true
 		"service-record-only-producer" in rest.allowed_reasons with input as record_in(sa(name))
@@ -256,7 +256,7 @@ test_human_operator_and_admin_denied_record if {
 }
 
 test_record_grant_does_not_leak_to_other_actions if {
-	every name in ["billing", "settlement"] {
+	every name in ["billing"] {
 		every action in all_actions {
 			rest.allow == false with input as {"principal": sa(name), "action": action}
 				with data.rules as rules_mock
@@ -266,6 +266,13 @@ test_record_grant_does_not_leak_to_other_actions if {
 		rest.allow == false with input as {"principal": sa("interest"), "action": action}
 			with data.rules as rules_mock
 	}
+}
+
+# Settlement is deferred to #17837 (two customer pockets under one transactionId): refused.
+test_settlement_denied_record if {
+	rest.allow == false with input as record_in(sa("settlement")) with data.rules as rules_mock
+	not "service-record-only-producer" in rest.allowed_reasons with input as record_in(sa("settlement"))
+		with data.rules as rules_mock
 }
 
 test_impostor_id_with_producer_client_id_denied_record if {

@@ -40,8 +40,13 @@ class RecordOnlyTransactionJournalOriginTest {
     private val rows = mutableListOf<Transaction>()
     private val registry = SimpleMeterRegistry()
 
-    private fun service(txId: UUID, submitter: String?, requireOrigin: Boolean) = RecordOnlyTransactionService(
-        transactionRepository = Repo(rows),
+    private fun service(
+        txId: UUID,
+        submitter: String?,
+        requireOrigin: Boolean,
+        failSave: Boolean = false,
+    ) = RecordOnlyTransactionService(
+        transactionRepository = Repo(rows, failSave),
         ledgerJournals = object : LedgerJournalPort {
             override suspend fun findJournal(journalId: UUID) = LedgerJournalView(
                 id = journalId,
@@ -76,7 +81,7 @@ class RecordOnlyTransactionJournalOriginTest {
     }
 
     @Test
-    fun `billing recording a journal settlement posted is 422 journal_not_owned, flag or not`() {
+    fun `billing recording a journal another service posted is 422 journal_not_owned, flag or not`() {
         listOf(false, true).forEach { requireOrigin ->
             val e = refusal(UUID.randomUUID(), "service-account-openbank-settlement", requireOrigin)
             assertThat(e.reason).isEqualTo(RecordOnlyFailureReason.JOURNAL_NOT_OWNED)
@@ -106,6 +111,16 @@ class RecordOnlyTransactionJournalOriginTest {
     }
 
     @Test
+    fun `no origin is NOT counted when the save fails, only an accepted record is`() {
+        val txId = UUID.randomUUID()
+        val svc = service(txId, null, requireOrigin = false, failSave = true)
+        val thrown = runCatching { runBlocking { svc.record(billingFee(txId)) } }.exceptionOrNull()
+        assertThat(thrown).isInstanceOf(IllegalStateException::class.java)
+        assertThat(count("journal_origin_missing")).isZero()
+        assertThat(rows).isEmpty()
+    }
+
+    @Test
     fun `no origin once required is 422 journal_not_owned`() {
         val e = refusal(UUID.randomUUID(), null, requireOrigin = true)
         assertThat(e.reason).isEqualTo(RecordOnlyFailureReason.JOURNAL_NOT_OWNED)
@@ -114,13 +129,16 @@ class RecordOnlyTransactionJournalOriginTest {
         assertThat(rows).isEmpty()
     }
 
-    private class Repo(private val rows: MutableList<Transaction>) : TransactionRepository {
+    private class Repo(
+        private val rows: MutableList<Transaction>,
+        private val failSave: Boolean = false,
+    ) : TransactionRepository {
         override suspend fun findById(id: UUID) = rows.firstOrNull { it.id == id }
         override suspend fun findByIdempotencyKey(key: String) = rows.firstOrNull { it.idempotencyKey == key }
         override suspend fun findByAccountId(accountId: UUID, limit: Int, afterId: UUID?) = rows.toList()
-        override suspend fun save(transaction: Transaction, outboxMessage: OutboxMessage) = transaction.also {
-            rows +=
-                it
+        override suspend fun save(transaction: Transaction, outboxMessage: OutboxMessage): Transaction {
+            check(!failSave) { "database unavailable" }
+            return transaction.also { rows += it }
         }
         override suspend fun update(transaction: Transaction) = error("record-only never updates")
         override suspend fun update(transaction: Transaction, outboxMessage: OutboxMessage) = error("never")

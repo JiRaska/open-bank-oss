@@ -8,7 +8,7 @@ import com.openbank.transaction.application.port.out.RecordOnlyPolicy
 import jakarta.enterprise.context.ApplicationScoped
 import org.eclipse.microprofile.config.inject.ConfigProperty
 
-/** Default false: flipped only after interest, billing and settlement all send `origin` (ADR-0392). */
+/** Default false: flipped only after interest and billing both send `origin` (ADR-0392). */
 @ApplicationScoped
 class ConfiguredRecordOnlyPolicy(
     @ConfigProperty(name = "openbank.transaction.record-only.require-journal-origin", defaultValue = "false")

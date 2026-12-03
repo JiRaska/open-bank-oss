@@ -33,7 +33,7 @@ import java.time.Duration
 import java.time.Instant
 
 /**
- * ADR-0392 — record a COMPLETED transaction for a journal a producer (interest, billing, settlement) already
+ * ADR-0392 — record a COMPLETED transaction for a journal a producer (interest, billing) already
  * posted to the ledger.
  *
  * **It never posts.** The only ledger dependency is [LedgerJournalPort], a read port; no payment
@@ -91,7 +91,7 @@ class RecordOnlyTransactionService(
             )
         }
         val journal = readJournal(command)
-        verifyJournal(journal, command)
+        val originMissing = verifyJournal(journal, command)
 
         val currency = CurrencyCode.of(command.currencyCode)
         val amount = Money.of(RoundingPolicy.LEDGER_POSTING.round(command.amount, currency), command.currencyCode)
@@ -135,6 +135,9 @@ class RecordOnlyTransactionService(
         } catch (e: PgException) {
             return recoverConcurrentRace(e, key, command)
         }
+        // Counted only once the row is durably saved: a failed or raced save (answered as a replay
+        // by recoverConcurrentRace) is not an accepted origin-less record.
+        if (originMissing) metrics.failure(command.producer, RecordOnlyFailureReason.JOURNAL_ORIGIN_MISSING)
         return RecordOnlyResult(saved, true)
     }
 
@@ -153,7 +156,8 @@ class RecordOnlyTransactionService(
         return journal ?: reject(command, RecordOnlyFailureReason.JOURNAL_NOT_FOUND, "journal not found in the ledger")
     }
 
-    private fun verifyJournal(journal: LedgerJournalView, command: RecordOnlyTransactionCommand) {
+    /** Returns true when the journal is accepted without an origin (counted by the caller after save). */
+    private fun verifyJournal(journal: LedgerJournalView, command: RecordOnlyTransactionCommand): Boolean {
         when (journal.status) {
             "POSTED" -> Unit
             "PENDING" -> reject(command, RecordOnlyFailureReason.JOURNAL_NOT_POSTED, "journal is not posted yet")
@@ -171,24 +175,25 @@ class RecordOnlyTransactionService(
         if (!pocketLine) {
             reject(command, RecordOnlyFailureReason.LEDGER_MISMATCH, "journal has no matching customer-pocket line")
         }
-        // Last: only a journal that otherwise matches is counted as journal_origin_missing.
-        verifyOrigin(journal, command)
+        // Last: only a journal that otherwise matches can be counted as journal_origin_missing.
+        return verifyOrigin(journal, command)
     }
 
     /**
      * ADR-0392: the journal must have been posted by THIS producer. A present origin naming anyone
      * else is refused always. A missing origin is refused only once origin is required; until then
-     * it is accepted and counted, so the rollout is visible on `journal_origin_missing`.
+     * it is accepted and (after a successful save) counted, so the rollout is visible on
+     * `journal_origin_missing`. Returns true for that accepted-without-origin case.
      */
-    private fun verifyOrigin(journal: LedgerJournalView, command: RecordOnlyTransactionCommand) {
+    private fun verifyOrigin(journal: LedgerJournalView, command: RecordOnlyTransactionCommand): Boolean {
         val submitter = journal.originSubmitter
-        when {
-            submitter == command.producer.ledgerSubmitter() -> Unit
+        return when {
+            submitter == command.producer.ledgerSubmitter() -> false
             submitter != null ->
                 reject(command, RecordOnlyFailureReason.JOURNAL_NOT_OWNED, "journal was posted by $submitter")
             policy.requireJournalOrigin() ->
                 reject(command, RecordOnlyFailureReason.JOURNAL_NOT_OWNED, "journal carries no origin")
-            else -> metrics.failure(command.producer, RecordOnlyFailureReason.JOURNAL_ORIGIN_MISSING)
+            else -> true
         }
     }
 

@@ -242,11 +242,12 @@ allowed_reasons contains "service-mcp-transaction-read" if {
 # producer from the verified client id and 403s any other client, so this rule and the code agree.
 #   interest-service RecordOnlyTransactionClient (#17822) capitalization journals  transaction.record
 #   billing-service  RecordOnlyTransactionClient (#17823) fee journals             transaction.record
-#   settlement-service RecordOnlyTransactionClient (#17837) customer-pocket postings transaction.record
+# settlement-service is deliberately NOT granted (deferred to #17837): its single journal carries
+# two customer pockets (payer DEBIT, payee CREDIT) under one transactionId, which record-only's
+# one-id-per-record rule cannot express until a per-leg id scheme exists.
 record_only_producer_accounts := {
 	"service-account-openbank-interest",
 	"service-account-openbank-billing",
-	"service-account-openbank-settlement",
 }
 
 allowed_reasons contains "service-record-only-producer" if {
