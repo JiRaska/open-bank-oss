@@ -18,12 +18,12 @@ exercised DR drill, tracked as TTL'd attestations, never faked here. -->
 | Datastore | PostgreSQL (database `openbank_mcp`) |
 | Classification | confidential |
 | Retention | 13-months |
-| Lineage role | consumer |
+| Lineage role | both |
 
 ## Dependencies
 
 - **Upstream (this service consumes):** _none declared_
-- **Downstream (depends on this service):** _none declared_
+- **Downstream (depends on this service):** `audit-service`
 
 A failure here propagates to the downstream services above — check them when
 triaging an incident that starts on `mcp`.

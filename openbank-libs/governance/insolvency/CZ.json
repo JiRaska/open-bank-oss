@@ -1,0 +1,561 @@
+{
+  "schema": "urn:openbank:schema:jurisdiction-pack:1",
+  "jurisdiction": "CZ",
+  "revision": 1,
+  "state": "design",
+  "currency": "CZK",
+  "timezone": "Europe/Prague",
+  "reviewed_on": "2026-12-02",
+  "effective_from": null,
+  "effective_to": null,
+  "activation": null,
+  "product_scope": {
+    "natural_person_single_owner": "planned",
+    "joint_accounts": "not_offered"
+  },
+  "sources": [
+    {
+      "id": "architecture",
+      "ref": "docs/adr/0396-insolvency-as-a-legal-case-type-register-monitoring-and-per-country-insolvency-packs.md",
+      "locator": "Decision sections 1-8",
+      "kind": "architecture"
+    },
+    {
+      "id": "iz-97-101",
+      "ref": "https://www.zakonyprolidi.cz/cs/2006-182#p101-1",
+      "locator": "Act 182/2006 s. 97(1) commencement on receipt of petition; s. 101(1) notice published in register within 2 hours [consolidation version 48, in force 2026-01-01 to 2026-12-31; checked 2026-12-02]",
+      "kind": "legislation"
+    },
+    {
+      "id": "iz-109",
+      "ref": "https://www.zakonyprolidi.cz/cs/2006-182#p109",
+      "locator": "Act 182/2006 s. 109(1)(a)-(c) and s. 109(4): effects of commencement arise on publication; enforcement may be ordered but not executed [consolidation version 48, in force 2026-01-01 to 2026-12-31; checked 2026-12-02]",
+      "kind": "legislation"
+    },
+    {
+      "id": "iz-111",
+      "ref": "https://www.zakonyprolidi.cz/cs/2006-182#p111",
+      "locator": "Act 182/2006 s. 111(1): debtor restricted from substantial dispositions with the estate after commencement [consolidation version 48, in force 2026-01-01 to 2026-12-31; checked 2026-12-02]",
+      "kind": "legislation"
+    },
+    {
+      "id": "iz-82-112-113",
+      "ref": "https://www.zakonyprolidi.cz/cs/2006-182#p113",
+      "locator": "Act 182/2006 s. 82 preliminary measures; s. 112 preliminary administrator; s. 113 court restrictions incl. payment to preliminary administrator [consolidation version 48, in force 2026-01-01 to 2026-12-31; checked 2026-12-02]",
+      "kind": "legislation"
+    },
+    {
+      "id": "iz-115",
+      "ref": "https://www.zakonyprolidi.cz/cs/2006-182#p115",
+      "locator": "Act 182/2006 s. 115 ff: moratorium (entrepreneur debtors only) [consolidation version 48, in force 2026-01-01 to 2026-12-31; checked 2026-12-02]",
+      "kind": "legislation"
+    },
+    {
+      "id": "iz-136-173",
+      "ref": "https://www.zakonyprolidi.cz/cs/2006-182#p173",
+      "locator": "Act 182/2006 s. 136(2)(d) two-month filing call in decision on bankruptcy; s. 173(1)-(2) claim filing, late filings disregarded [consolidation version 48, in force 2026-01-01 to 2026-12-31; checked 2026-12-02]",
+      "kind": "legislation"
+    },
+    {
+      "id": "iz-140",
+      "ref": "https://www.zakonyprolidi.cz/cs/2006-182#p140",
+      "locator": "Act 182/2006 s. 140(2)-(3): set-off after decision on bankruptcy and its exclusions [consolidation version 48, in force 2026-01-01 to 2026-12-31; checked 2026-12-02]",
+      "kind": "legislation"
+    },
+    {
+      "id": "iz-140e",
+      "ref": "https://www.zakonyprolidi.cz/cs/2006-182#p140e",
+      "locator": "Act 182/2006 s.140e(1): while effects of the decision on bankruptcy last, enforcement affecting the estate cannot be ORDERED or COMMENCED, except on an insolvency-court decision under s.203(5); s.140e(2) applies s.109(6) to enforcement started in breach [consolidation version 48, in force 2026-01-01 to 2026-12-31; checked 2026-12-02]",
+      "kind": "legislation"
+    },
+    {
+      "id": "iz-170",
+      "ref": "https://www.zakonyprolidi.cz/cs/2006-182#p170",
+      "locator": "Act 182/2006 s. 170(a)-(b): post-decision interest and default interest not satisfied [consolidation version 48, in force 2026-01-01 to 2026-12-31; checked 2026-12-02]",
+      "kind": "legislation"
+    },
+    {
+      "id": "iz-71-89",
+      "ref": "https://www.zakonyprolidi.cz/cs/2006-182#p89",
+      "locator": "Act 182/2006 s. 71 service by publication; s. 89 decisions effective on publication (or on announcement at hearing) [consolidation version 48, in force 2026-01-01 to 2026-12-31; checked 2026-12-02]",
+      "kind": "legislation"
+    },
+    {
+      "id": "iz-229-245-246",
+      "ref": "https://www.zakonyprolidi.cz/cs/2006-182#p245",
+      "locator": "Act 182/2006 s. 229(3)(c), s. 245(1), s. 246(1): on declared bankruptcy, published decision moves disposition to administrator [consolidation version 48, in force 2026-01-01 to 2026-12-31; checked 2026-12-02]",
+      "kind": "legislation"
+    },
+    {
+      "id": "iz-249",
+      "ref": "https://www.zakonyprolidi.cz/cs/2006-182#p249-2",
+      "locator": "Act 182/2006 s.249(2): performance to the debtor after declaration of bankruptcy that does not reach the estate does not discharge, unless the payer proves it could not have known of the bankruptcy or that the debtor would evidently hand the performance into the estate [consolidation version 48, in force 2026-01-01 to 2026-12-31; checked 2026-12-02]",
+      "kind": "legislation"
+    },
+    {
+      "id": "iz-389-412",
+      "ref": "https://www.zakonyprolidi.cz/cs/2006-182#p409",
+      "locator": "Act 182/2006 s. 389, 398, 407-409, 412: debt relief; under repayment schedule debtor keeps disposition except collateral [consolidation version 48, in force 2026-01-01 to 2026-12-31; checked 2026-12-02]",
+      "kind": "legislation"
+    },
+    {
+      "id": "iz-316-330",
+      "ref": "https://www.zakonyprolidi.cz/cs/2006-182#p330",
+      "locator": "Act 182/2006 s. 316 ff, s. 330: reorganisation, debtor in possession with committee consent for major transactions [consolidation version 48, in force 2026-01-01 to 2026-12-31; checked 2026-12-02]",
+      "kind": "legislation"
+    },
+    {
+      "id": "iz-419-421",
+      "ref": "https://www.zakonyprolidi.cz/cs/2006-182#p419",
+      "locator": "Act 182/2006 s. 419-420 public insolvency register kept by Ministry of Justice, entry contents; s. 421 only partly read [consolidation version 48, in force 2026-01-01 to 2026-12-31; checked 2026-12-02]",
+      "kind": "legislation"
+    },
+    {
+      "id": "bank-38",
+      "ref": "https://www.zakonyprolidi.cz/cs/1992-21#p38-3",
+      "locator": "Act 21/1992 s. 38(3): secrecy exceptions do NOT expressly name the insolvency administrator; disclosure basis is interpretation pending legal review [consolidation version 90, in force from 2026-01-11; checked 2026-12-02]",
+      "kind": "legislation"
+    },
+    {
+      "id": "exr-46",
+      "ref": "https://www.zakonyprolidi.cz/cs/2001-120#p46-7",
+      "locator": "Act 120/2001 s.46(7): where the law bars execution the executor performs no enforcement acts; recovered proceeds go to the insolvency administrator after deduction of enforcement costs, once the executor's resolution on handover (issued without undue delay after the decision on bankruptcy) is final [consolidation version 56, in force from 2026-10-01; checked 2026-12-02]",
+      "kind": "legislation"
+    },
+    {
+      "id": "osr-268",
+      "ref": "https://www.zakonyprolidi.cz/cs/1963-99#p268-1-h",
+      "locator": "Act 99/1963 s. 268(1)(h) general impermissibility ground; insolvency not named; s. 52 not read [consolidation version 137, in force from 2026-11-01; checked 2026-12-02]",
+      "kind": "legislation"
+    },
+    {
+      "id": "aml-16",
+      "ref": "https://www.zakonyprolidi.cz/cs/2008-253#p16",
+      "locator": "Act 253/2008 s. 16: 10-year retention from end of relationship [consolidation version 33, in force from 2026-11-01; checked 2026-12-02]",
+      "kind": "legislation"
+    },
+    {
+      "id": "iz-252",
+      "ref": "https://www.zakonyprolidi.cz/cs/2006-182#p252",
+      "locator": "Act 182/2006 s.252(1)-(2): declaration of bankruptcy terminates the debtor's unilateral legal acts CONCERNING THE ESTATE, notably orders, mandates and powers of attorney, unless the law provides otherwise; s.252(2) urgent continuation duty [consolidation version 48, in force 2026-01-01 to 2026-12-31; checked 2026-12-02]",
+      "kind": "legislation"
+    }
+  ],
+  "parameters": [
+    {
+      "id": "claim-filing-period",
+      "unit": "months",
+      "provision": "Act 182/2006 s.136(2)(d)",
+      "periods": [
+        {
+          "valid_from": "2026-12-02",
+          "valid_to": null,
+          "value": 2,
+          "source_id": "iz-136-173",
+          "verification": "verified"
+        }
+      ]
+    },
+    {
+      "id": "commencement-notice-publication",
+      "unit": "hours",
+      "provision": "Act 182/2006 s.101(1)",
+      "periods": [
+        {
+          "valid_from": "2026-12-02",
+          "valid_to": null,
+          "value": 2,
+          "source_id": "iz-97-101",
+          "verification": "verified"
+        }
+      ]
+    }
+  ],
+  "lists": [
+    {
+      "id": "procedure-types",
+      "source_id": "iz-109",
+      "provision": "Act 182/2006 s.109, s.115, s.229, s.316, s.389",
+      "verification": "derived",
+      "entries": [
+        "preliminary-measures",
+        "moratorium",
+        "bankruptcy",
+        "reorganisation",
+        "debt-relief"
+      ]
+    }
+  ],
+  "pending_calendars": [],
+  "out_of_scope": [
+    {
+      "id": "cross-border-insolvency",
+      "reason": "Main and secondary proceedings opened in another Member State under the EU insolvency regulation need their own recognition design; not covered by this pack."
+    },
+    {
+      "id": "joint-account-insolvency",
+      "reason": "Joint accounts are not offered in the initial product scope; one holder's insolvency on a shared account is not modelled."
+    }
+  ],
+  "requirements": [
+    {
+      "id": "register-monitoring",
+      "owner": "legal-process",
+      "source_ids": [
+        "iz-97-101",
+        "iz-109",
+        "iz-419-421"
+      ],
+      "provision": "Act 182/2006 s.97(1), s.101(1); Act 182/2006 s.109(1)(c), s.109(4); Act 182/2006 s.419-421",
+      "expected": "Monitor the public insolvency register; a feed older than its freshness bound answers UNAVAILABLE, never no case.",
+      "obligations": [
+        "cz-insolvency-proceedings"
+      ],
+      "controls": [
+        "observability",
+        "audit-trail"
+      ],
+      "deadline": null,
+      "applies_when": "always",
+      "verification": "unverified"
+    },
+    {
+      "id": "identity-matching",
+      "owner": "party",
+      "source_ids": [
+        "iz-419-421"
+      ],
+      "provision": "Act 182/2006 s.419-421",
+      "expected": "Match register entries to parties by declared identifiers; any ambiguity goes to manual review before an effect is applied.",
+      "obligations": [
+        "cz-insolvency-proceedings"
+      ],
+      "controls": [
+        "legal-capacity-authority"
+      ],
+      "deadline": null,
+      "applies_when": "always",
+      "verification": "unverified"
+    },
+    {
+      "id": "publication-time",
+      "owner": "legal-process",
+      "source_ids": [
+        "iz-109",
+        "iz-71-89",
+        "iz-229-245-246"
+      ],
+      "provision": "Act 182/2006 s.109(1)(c), s.109(4); Act 182/2006 s.71, s.89; Act 182/2006 s.229(3)(c), s.245(1), s.246(1)",
+      "expected": "publishedAt from the register is the legal effect time; knownAt and appliedAt are kept distinct and the gap is reported.",
+      "obligations": [
+        "cz-insolvency-proceedings"
+      ],
+      "controls": [
+        "legal-order-enforcement"
+      ],
+      "deadline": null,
+      "applies_when": "always",
+      "verification": "verified"
+    },
+    {
+      "id": "commencement-restriction",
+      "owner": "legal-process",
+      "source_ids": [
+        "iz-111"
+      ],
+      "provision": "Act 182/2006 s.111(1)",
+      "expected": "The s. 111 duty binds the debtor, not the bank: large or unusual debits after commencement raise a risk review with evidence; no automatic admission block.",
+      "obligations": [
+        "cz-insolvency-proceedings"
+      ],
+      "controls": [
+        "legal-order-enforcement"
+      ],
+      "deadline": null,
+      "applies_when": "always",
+      "verification": "verified"
+    },
+    {
+      "id": "preliminary-measures",
+      "owner": "balance",
+      "source_ids": [
+        "iz-82-112-113"
+      ],
+      "provision": "Act 182/2006 s.82, s.112, s.113",
+      "expected": "A published s. 113 restriction is applied as its own effect, incl. redirecting payments to the preliminary administrator.",
+      "obligations": [
+        "cz-insolvency-proceedings"
+      ],
+      "controls": [
+        "legal-order-enforcement"
+      ],
+      "deadline": null,
+      "applies_when": "always",
+      "verification": "verified"
+    },
+    {
+      "id": "moratorium",
+      "owner": "legal-process",
+      "source_ids": [
+        "iz-115"
+      ],
+      "provision": "Act 182/2006 s.115",
+      "expected": "Moratorium is modelled as a distinct procedure phase applicable only to entrepreneur debtors.",
+      "obligations": [
+        "cz-insolvency-proceedings"
+      ],
+      "controls": [
+        "legal-order-enforcement"
+      ],
+      "deadline": null,
+      "applies_when": "always",
+      "verification": "verified"
+    },
+    {
+      "id": "enforcement-stay-commencement",
+      "owner": "balance",
+      "source_ids": [
+        "iz-109",
+        "exr-46"
+      ],
+      "provision": "Act 182/2006 s.109(1)(c), s.109(4); Act 120/2001 s.46(7)",
+      "expected": "From publication of commencement, existing attachments stay recorded but are not executed: no remittance to the executor; proceeds already held go to the administrator net of enforcement costs, only after the executor's final handover resolution.",
+      "obligations": [
+        "cz-insolvency-proceedings"
+      ],
+      "controls": [
+        "legal-order-enforcement"
+      ],
+      "deadline": null,
+      "applies_when": "always",
+      "verification": "verified"
+    },
+    {
+      "id": "enforcement-bar-bankruptcy",
+      "owner": "balance",
+      "source_ids": [
+        "iz-140e",
+        "osr-268"
+      ],
+      "provision": "Act 182/2006 s.140e(1)-(2), s.109(6); Act 99/1963 s.268(1)(h)",
+      "expected": "While decision-on-bankruptcy effects last, an order ordering or commencing new enforcement is not executed and goes to review; only an insolvency-court decision under s.203(5) lets it proceed.",
+      "obligations": [
+        "cz-insolvency-proceedings"
+      ],
+      "controls": [
+        "legal-order-enforcement"
+      ],
+      "deadline": null,
+      "applies_when": "always",
+      "verification": "unverified"
+    },
+    {
+      "id": "administrator-disposition",
+      "owner": "party",
+      "source_ids": [
+        "iz-229-245-246"
+      ],
+      "provision": "Act 182/2006 s.229(3)(c), s.245(1), s.246(1)",
+      "expected": "On published declaration of bankruptcy, disposition over estate accounts passes to the administrator; debtor instructions are refused.",
+      "obligations": [
+        "cz-insolvency-proceedings"
+      ],
+      "controls": [
+        "legal-capacity-authority"
+      ],
+      "deadline": null,
+      "applies_when": "always",
+      "verification": "verified"
+    },
+    {
+      "id": "performance-redirect",
+      "owner": "balance",
+      "source_ids": [
+        "iz-249"
+      ],
+      "provision": "Act 182/2006 s.249(2)",
+      "expected": "Once the bank knows of the published bankruptcy, amounts it owes the debtor are paid only to the administrator; a debtor payout is valid only if the bank proves it could not have known or the money evidently reached the estate, and that evidence is retained.",
+      "obligations": [
+        "cz-insolvency-proceedings"
+      ],
+      "controls": [
+        "legal-order-enforcement"
+      ],
+      "deadline": null,
+      "applies_when": "always",
+      "verification": "verified"
+    },
+    {
+      "id": "debtor-orders-lapse",
+      "owner": "account",
+      "source_ids": [
+        "iz-252"
+      ],
+      "provision": "Act 182/2006 s.252(1)-(2)",
+      "expected": "On published declaration of bankruptcy, debtor orders, mandates and powers of attorney concerning estate accounts stop being executed unless the administrator confirms them; orders unrelated to the estate or saved by another statute are not lapsed.",
+      "obligations": [
+        "cz-insolvency-proceedings"
+      ],
+      "controls": [
+        "legal-capacity-authority"
+      ],
+      "deadline": null,
+      "applies_when": "always",
+      "verification": "verified"
+    },
+    {
+      "id": "debt-relief-disposition",
+      "owner": "party",
+      "source_ids": [
+        "iz-389-412"
+      ],
+      "provision": "Act 182/2006 s.389, s.398, s.407-409, s.412",
+      "expected": "Under an approved repayment-schedule debt relief, the debtor keeps disposition except over collateral; no blanket freeze.",
+      "obligations": [
+        "cz-insolvency-proceedings"
+      ],
+      "controls": [
+        "legal-capacity-authority"
+      ],
+      "deadline": null,
+      "applies_when": "always",
+      "verification": "verified"
+    },
+    {
+      "id": "reorganisation",
+      "owner": "admission",
+      "source_ids": [
+        "iz-316-330"
+      ],
+      "provision": "Act 182/2006 s.316, s.330",
+      "expected": "Reorganisation keeps debtor in possession; major transactions require evidence of committee consent.",
+      "obligations": [
+        "cz-insolvency-proceedings"
+      ],
+      "controls": [
+        "legal-order-enforcement"
+      ],
+      "deadline": null,
+      "applies_when": "always",
+      "verification": "verified"
+    },
+    {
+      "id": "claim-filing-deadline",
+      "owner": "lending",
+      "source_ids": [
+        "iz-136-173"
+      ],
+      "provision": "Act 182/2006 s.136(2)(d), s.173(1)-(2)",
+      "expected": "Bank exposures are snapshotted and the filing deadline from the decision on bankruptcy is tracked; evidence of filing is kept.",
+      "obligations": [
+        "cz-insolvency-claim-filing"
+      ],
+      "controls": [
+        "insolvency-creditor-claims"
+      ],
+      "deadline": {
+        "rule": "months-after",
+        "amount": 2,
+        "anchor": "decision-on-bankruptcy-published",
+        "calendar": null,
+        "zone": "Europe/Prague",
+        "verification": "verified"
+      },
+      "applies_when": "always",
+      "verification": "verified"
+    },
+    {
+      "id": "set-off-restriction",
+      "owner": "lending",
+      "source_ids": [
+        "iz-140"
+      ],
+      "provision": "Act 182/2006 s.140(2)-(3)",
+      "expected": "Set-off after the decision on bankruptcy is permitted only where conditions predate it and no s. 140(3) exclusion applies.",
+      "obligations": [
+        "cz-insolvency-claim-filing"
+      ],
+      "controls": [
+        "insolvency-creditor-claims"
+      ],
+      "deadline": null,
+      "applies_when": "always",
+      "verification": "verified"
+    },
+    {
+      "id": "interest-stop",
+      "owner": "lending",
+      "source_ids": [
+        "iz-170"
+      ],
+      "provision": "Act 182/2006 s.170(a)-(b)",
+      "expected": "Interest and default interest accruing after the decision on bankruptcy are not claimed in the proceedings.",
+      "obligations": [
+        "cz-insolvency-claim-filing"
+      ],
+      "controls": [
+        "insolvency-creditor-claims"
+      ],
+      "deadline": null,
+      "applies_when": "always",
+      "verification": "verified"
+    },
+    {
+      "id": "administrator-disclosure",
+      "owner": "legal-process",
+      "source_ids": [
+        "bank-38"
+      ],
+      "provision": "Act 21/1992 s.38(3)",
+      "expected": "Disclosure to the administrator requires a recorded legal basis; unverified basis blocks automated disclosure.",
+      "obligations": [
+        "cz-insolvency-proceedings"
+      ],
+      "controls": [
+        "legal-disclosure-scope",
+        "audit-trail"
+      ],
+      "deadline": null,
+      "applies_when": "always",
+      "verification": "unverified"
+    },
+    {
+      "id": "retention",
+      "owner": "legal-process",
+      "source_ids": [
+        "aml-16"
+      ],
+      "provision": "Act 253/2008 s.16",
+      "expected": "Case evidence and register snapshots are retained per the cited statutory period and audited on read.",
+      "obligations": [
+        "cz-insolvency-proceedings"
+      ],
+      "controls": [
+        "audit-trail"
+      ],
+      "deadline": null,
+      "applies_when": "always",
+      "verification": "verified"
+    },
+    {
+      "id": "effect-revisions",
+      "owner": "legal-process",
+      "source_ids": [
+        "architecture",
+        "iz-71-89"
+      ],
+      "provision": "Act 182/2006 s.71, s.89",
+      "expected": "Each effect is revisioned independently; termination releases by revision and a stale revision cannot resurrect an effect.",
+      "obligations": [
+        "cz-insolvency-proceedings"
+      ],
+      "controls": [
+        "legal-order-enforcement",
+        "audit-trail"
+      ],
+      "deadline": null,
+      "applies_when": "always",
+      "verification": "verified"
+    }
+  ]
+}

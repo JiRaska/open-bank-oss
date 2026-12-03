@@ -31,8 +31,8 @@ quarkus:
     jdbc:
       url: ${JDBC_URL:jdbc:postgresql://localhost:5432/openbank_copilots}
   hibernate-orm:
-    database:
-      generation: none
+    schema-management:
+      strategy: none
   flyway:
     migrate-at-start: true
     validate-on-migrate: false
@@ -41,7 +41,9 @@ quarkus:
 
   oidc:
     auth-server-url: ${QUARKUS_OIDC_AUTH_SERVER_URL:http://keycloak.iam.svc:8080/realms/openbank-customers}
-    client-id: ${QUARKUS_OIDC_CLIENT_ID:openbank-edge}
+    # No client-id on purpose (issue #17800): a client-id makes Quarkus introspect any token it
+    # cannot verify against the JWKS as that client, and without credentials.secret Keycloak
+    # answers 401 invalid_client. This service validates signed JWTs locally, so it names none.
     application-type: service
     token:
       # Pin the public issuer (as in the JWT iss claim). The inbound bearer arrives from the

@@ -82,7 +82,7 @@ class AgentAuditKafkaTestResource : QuarkusTestResourceLifecycleManager {
             "openbank.retry.audit.%s_retry_%d".format("agent-audit-events-in", it)
         }
         const val REDPANDA_IMAGE = "redpandadata/redpanda:v24.1.2"
-        const val AGENT_TOPIC = "openbank.agent.audit.events.it"
+        const val AGENT_TOPIC = "openbank.agent.audit.events"
 
         // The deployed DLQ topic name, deliberately: this IT proves the application.yaml
         // wiring, not a test-only twin.

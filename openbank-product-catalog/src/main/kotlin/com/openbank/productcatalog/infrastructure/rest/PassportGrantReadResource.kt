@@ -9,10 +9,12 @@ import com.openbank.libs.market.PassportMode
 import com.openbank.libs.security.Roles
 import com.openbank.productcatalog.application.CatalogNotFoundException
 import com.openbank.productcatalog.domain.passport.CheckOutcome
+import com.openbank.productcatalog.domain.passport.PassportAccountOperation
 import com.openbank.productcatalog.domain.passport.PassportAdmissionDecision
 import com.openbank.productcatalog.domain.passport.PassportAdmissionQuery
 import com.openbank.productcatalog.domain.passport.PassportAdmissionSimulator
 import com.openbank.productcatalog.domain.passport.PassportCheck
+import com.openbank.productcatalog.domain.passport.PassportCommitmentOperation
 import com.openbank.productcatalog.domain.passport.PassportGrantState
 import com.openbank.productcatalog.domain.passport.PassportGrantView
 import com.openbank.productcatalog.domain.passport.PassportOperation
@@ -122,6 +124,11 @@ class PassportGrantReadResource(
     }
 }
 
+private fun parseOperation(value: String): PassportOperation =
+    PassportAccountOperation.entries.firstOrNull { it.name == value }
+        ?: PassportCommitmentOperation.entries.firstOrNull { it.name == value }
+        ?: throw IllegalArgumentException("parameter 'operation' must be one of OPEN, ACTIVATE, SIGN, DISBURSE")
+
 internal fun parseUuid(name: String, value: String): UUID = runCatching { UUID.fromString(value) }.getOrNull()
     ?: throw IllegalArgumentException("parameter '$name' must be a UUID")
 
@@ -164,7 +171,7 @@ data class PassportAdmissionSimulationRequest(
             channel = channelValue,
             customerSegment = segment,
             packSetDigest = packSetDigest,
-            operation = operation?.let { parseEnum<PassportOperation>("operation", it) } ?: PassportOperation.OPEN,
+            operation = operation?.let(::parseOperation) ?: PassportAccountOperation.OPEN,
             evaluationTime = evaluationTime?.let {
                 runCatching { OffsetDateTime.parse(it).toInstant() }.getOrNull()
                     ?: throw IllegalArgumentException("evaluationTime must be an RFC 3339 date-time")
