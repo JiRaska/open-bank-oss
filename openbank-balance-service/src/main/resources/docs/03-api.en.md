@@ -172,6 +172,8 @@ is not evidence that the reservation has been released.
 The endpoint uses the sibling reads' `ROLE_API`, `ROLE_VIEWER`, `ROLE_OPERATOR`, `ROLE_ADMIN`
 role gate and `balance.read` OPA decision. When trusted customer-edge supplies
 `X-Customer-Party-Id`, the account owner must match; missing accounts and mismatches return 404.
-Omitting that header retains the existing service-reader path, not a customer ownership proof.
+Omitting that header retains the existing service-reader path, not a customer ownership proof —
+except for customer-edge's own verified service-account, which reads only for a customer: on all
+three balance reads it gets 404 without the header (#17816).
 No identity returns 401 and an unrelated role returns 403. Hold reasons and reference ids are
 sensitive financial metadata; the assistant's `get_balance_holds` tool passes this response through.
