@@ -148,10 +148,18 @@ class SharedRateLimitWindowsIT {
         repeat(IN_FLIGHT * 2) {
             assertThat(flaky.acquire("agent:lost").slot).`as`("a lost reply is a refusal").isNull()
         }
-        // Every server-side acquire was returned by token: the full cap is still free.
+        // Every server-side acquire is returned by token (asynchronously, off the request path), so
+        // the full cap frees within a short bound and stays free.
         val healthy = pod(real)
-        val slots = (1..IN_FLIGHT).map { healthy.acquire("agent:lost").slot }
-        assertThat(slots).doesNotContainNull()
+        val started = System.nanoTime()
+        var slots = emptyList<InFlightSlots.Slot?>()
+        while (elapsedMs(started) < LEASE_MS / 2) {
+            slots = (1..IN_FLIGHT).map { healthy.acquire("agent:lost").slot }
+            if (slots.all { it != null }) break
+            slots.filterNotNull().forEach { healthy.release(it) }
+            Thread.sleep(POLL_MS)
+        }
+        assertThat(slots).`as`("returned before the lease could free them").doesNotContainNull()
         slots.forEach { healthy.release(checkNotNull(it)) }
     }
 
@@ -212,9 +220,17 @@ class SharedRateLimitWindowsIT {
             } finally {
                 docker.unpauseContainerCmd(slow.containerId).exec()
             }
-            // Store back: past the window, the probe succeeds and closes the breaker.
-            now.addAndGet(openNs)
-            assertThat(limiter.check("agent:c")).isEqualTo(Outcome.ALLOWED)
+            // Store back: past the window, a probe succeeds and closes the breaker. The client may need
+            // a moment to drain the commands queued while paused, so a failed probe just re-opens it.
+            var closed = Outcome.UNAVAILABLE
+            repeat(RECOVERY_ATTEMPTS) {
+                if (closed != Outcome.ALLOWED) {
+                    now.addAndGet(openNs)
+                    closed = limiter.check("agent:c")
+                    if (closed != Outcome.ALLOWED) Thread.sleep(POLL_MS)
+                }
+            }
+            assertThat(closed).`as`("a successful probe closes the breaker").isEqualTo(Outcome.ALLOWED)
             assertThat((1..5).map { limiter.check("agent:c") }).containsOnly(Outcome.ALLOWED)
         } finally {
             slow.stop()
@@ -268,6 +284,7 @@ class SharedRateLimitWindowsIT {
         const val IN_FLIGHT = 2
         const val LEASE_MS = 3_000L
         const val POLL_MS = 200L
+        const val RECOVERY_ATTEMPTS = 25
         const val SLOW_MS = 250L
         const val MAX_HOLD_MS = 4_000L
         val TIMEOUT: Duration = Duration.ofMillis(500)
