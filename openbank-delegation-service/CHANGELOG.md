@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.36.0](https://github.com/JiRaska/open-bank-oss/compare/delegation-service-v0.35.0...delegation-service-v0.36.0) (2026-12-02)
+
+
+### Features
+
+* **delegation:** recover original domestic approval submissions ([#15732](https://github.com/JiRaska/open-bank-oss/issues/15732)) ([a809da9](https://github.com/JiRaska/open-bank-oss/commit/a809da9b3d48149c44407966535542c5de5e90a4))
+
 ## [0.35.0](https://github.com/JiRaska/open-bank-oss/compare/delegation-service-v0.34.0...delegation-service-v0.35.0) (2026-12-01)
 
 
