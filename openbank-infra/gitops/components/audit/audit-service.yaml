@@ -138,9 +138,6 @@ spec:
             # never as dotted YAML keys (SmallRye quotes them inertly, #686).
             - name: AUDIT_AGENT_AUDIT_KAFKA_ENABLED
               value: "true"
-            # ADR-0401 D5: delegation-service's hash-linked audit envelopes (same strict path).
-            - name: AUDIT_DELEGATION_AUDIT_KAFKA_ENABLED
-              value: "true"
             # ADR-0031 D5: the asymmetric signing key is held by KMS; the alias is only
             # the signing input. AuditAnchorService records KMS's immutable returned key id
             # with each anchor so verification remains correct across key rotation.
