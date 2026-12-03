@@ -33,6 +33,7 @@ spec:
         fsGroup: 101
         seccompProfile:
           type: RuntimeDefault
+      terminationGracePeriodSeconds: 45
       containers:
         - name: finops-agent
           image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-finops-agent:sandbox-2e500af2@sha256:a0262a151bdbd86ecf659295612b30ab7174700611a2ba3dcc8e091b32c2f7f7
@@ -91,7 +92,7 @@ spec:
             - name: PROMETHEUS_URL
               value: http://prometheus-operated.observability.svc:9090
             - name: ALERTMANAGER_URL
-              value: http://alertmanager-operated.observability.svc:9093
+              value: http://alertmanager-operated.observability.svc:9093/tools/alertmanager
             - name: LLM_GATEWAY_URL
               value: http://litellm.ai-platform.svc:4000
             - name: TEMPORAL_NAMESPACE

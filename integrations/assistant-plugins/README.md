@@ -1,9 +1,9 @@
 # Assistant platform packages for the customer MCP channel
 
-Packages that put the OpenBank customer MCP channel (ADR-0383, proposed; client admission in
-ADR-0385, proposed, PR #16611) into
-the two largest hosted assistant platforms' official listings, so a customer never types the MCP
-URL by hand. Issue #16614, part of #16590.
+These packages describe the OpenBank customer MCP channel for ChatGPT and Claude. Customers
+connect through their assistant and select the accounts they want to share in OpenBank.
+Issue #16614 tracks directory publication. The decision records linked in `listing.json`
+cover customer access (ADR-0383), operational evidence (ADR-0384) and client admission (ADR-0385).
 
 > **Shared package version 0.1.2.** The [customer MCP endpoint](https://mcp.open-bank.tech/customer/mcp)
 > and its [RFC 9728 discovery document](https://mcp.open-bank.tech/.well-known/oauth-protected-resource/customer/mcp)
@@ -31,11 +31,10 @@ packages/
   claude-connector-listing/  answers for the Claude Connectors Directory portal form (not a file upload)
 ```
 
-The display names, logo and MCP profiles are defined in `listing.json`. The consent screen and
-the app show a name and logo the bank assigns, never taken from vendor metadata (ADR-0385 D1,
-"The bank names the client"), so the customers-realm client entries
-must take theirs from this file as well when they are built. `check.py` fails if any package
-carries a second URL, name or icon.
+The package names, icons and MCP profiles come from `listing.json`. The bank assigns the
+identity shown on its consent screen. The customers realm is generated from the
+[bank's client allowlist](../../openbank-mcp-service/src/main/resources/mcp-client-allowlist.yaml).
+The realm parity check validates those registrations. The package check validates the listing assets.
 
 ## Validate
 
@@ -104,7 +103,7 @@ metadata URL, with a pinned hash. A changed document disables the client.
 | Platform path | Client identity | Verdict |
 |---|---|---|
 | ChatGPT hosted sandbox (this package) | The hosted issuer advertises CIMD. Client ID `https://chatgpt.com/oauth/client.json`, authentication `private_key_jwt`, JWKS `https://chatgpt.com/oauth/jwks.json`, exact redirect `https://chatgpt.com/connector_platform_oauth_redirect`. | **Tier H candidate.** Vendor end-to-end qualification remains required. |
-| Claude Connectors Directory listing | `oauth_anthropic_creds`: a confidential client whose secret the owner enters in the portal; redirect `https://claude.ai/api/mcp/auth_callback`. The docs offer no `private_key_jwt` for a listing-held client | **Tier H only under the secret exception** (≤ 6 months, owner risk acceptance, expiry enforced, `invalid_client` after). Bank side not built |
+| Claude Connectors Directory listing | `oauth_anthropic_creds`: a confidential client whose secret the owner enters in the portal. Redirect `https://claude.ai/api/mcp/auth_callback`. | Directory admission requires a time-limited, owner-approved secret exception and a verified vendor connection. The separate bank-hosted sandbox registration uses its own credentials. |
 | Claude custom connector added by URL | Anthropic's CIMD as a public client, or DCR; the portal secret is never used | **Not supported by the bank** |
 | Claude Code plugin (`claude-code-plugin/`) | Claude Code's own CIMD, public client, loopback redirect on `localhost`, DPoP not documented | **Not supported by the bank** (Tier L needs DPoP and `127.0.0.1`/`[::1]`) |
 | ChatGPT / Codex custom MCP server typed by URL, `token_endpoint_auth_method: none` | public client | **Not supported by the bank** |
@@ -115,7 +114,9 @@ Tier L. Its `.mcp.json` pins no `clientId` and carries no secret.
 
 ## Preconditions for the directory demo
 
-From ADR-0383 and ADR-0385. Each one must be live before a single step below can work:
+Use ADR-0383, ADR-0384 and ADR-0385 to qualify each client and profile. A successful ChatGPT
+sandbox transfer is evidence for that profile. Claude needs its own recorded connection and
+tool results. The shared sandbox grants the hosted proposal scope to the ChatGPT adapter.
 
 1. ADR-0383 P1: DPoP proof verifier and shared replay store (ADR-0320 primitive). Needed for Tier L
    only, but also for DPoP whenever a Tier H platform offers it.
@@ -124,23 +125,26 @@ From ADR-0383 and ADR-0385. Each one must be live before a single step below can
    at refresh, PAR, the fresh-WebAuthn flow, the withheld code and whether CIMD is supported.
 4. ADR-0383 P4: the Valkey connection for mcp-service (replay store, nonces, buckets; fails closed).
 5. The ADR-0383 D1 customer tenant in `CallerContextResolver`, and D4 token exchange per read.
-6. The ADR-0383 D6 proposal store, plus the customer approval surface in customer-edge and the app.
-   Until then `propose_payment` is refused.
-7. ADR-0385 D2/D3: PAR, a fresh passkey in the starting browser with no cookie alternative, and
-   the context-linked `MCP_CLIENT_CONNECT` SCA challenge in the app before any code is issued.
+6. The ADR-0383 D6 proposal store and the approval flow in customer-edge and OpenBank. Confirm
+   that a draft reaches the right customer and only moves money after the customer signs it.
+7. The client's registered authentication flow and the context-linked `MCP_CLIENT_CONNECT`
+   SCA in OpenBank. The hosted bank adapter uses a QR or app link and the existing app passkey.
+   The separate browser WebAuthn profile requires a fresh assertion in the starting browser.
 8. Verify the live route at `server.url` and discovery at `server.protectedResourceMetadata`.
    An unauthenticated MCP call must return a `401` with a resource metadata challenge.
-9. Realm clients for the Tier H platforms, with the scope names in `listing.json` defined.
-   They are proposed there and do not exist yet.
+9. A registered client and verified scopes for the chosen profile. Directory scope names are
+   listed under `server.scopes`. The hosted ChatGPT sandbox requests `openid` and can request
+   `mcp:payment:propose`. The customer selects permissions on each account.
 
 ## Demo script (target behaviour once the preconditions hold)
 
 1. **Connect.** In a directory using the shared customer endpoint, open **OpenBank** and press Connect.
    The customer types no URL. The platform reads the RFC 9728 metadata and sends a PAR-backed
    authorize request to the customers realm.
-2. **Authenticate.** The bank page asks for a passkey in that browser. If the passkey is on the
-   phone, the OS shows its own QR and the phone checks BLE proximity. There is no password, SMS or
-   device-code fallback.
+2. **Authenticate.** For the hosted ChatGPT sandbox, scan the bank's QR to open OpenBank, or
+   follow the app link on the same device. Verify with the passkey in OpenBank. The browser
+   displays the status while the customer selects accounts and signs the connection in the app.
+   For a client registered for browser WebAuthn, use the browser's passkey prompt instead.
 3. **Consent** (ADR-0385 D3). The bank app shows a context-linked SCA challenge
    (`MCP_CLIENT_CONNECT`), rendered only from the signed context, and the bank page in the browser
    shows the same context:
@@ -198,10 +202,9 @@ From ADR-0383 and ADR-0385. Each one must be live before a single step below can
   privacy policy and terms URLs, and, for the Claude listing, the risk-acceptance reference and the
   expiry date of the client-secret exception. Then run `generate.py`. The privacy policy must cover collection,
   use and storage, third-party sharing (the platform's provider), retention and contact.
-- Create the Tier H realm clients. ChatGPT: a pre-registered client with `private_key_jwt` (CIMD only if
-  ADR-0385 D7 item 9 confirms Keycloak 26.8.1 supports it). Claude: a
-  confidential client under the recorded secret exception, whose ID and secret the owner enters in the Anthropic developer portal, and
-  never in this repository.
+- Verify the exact Tier H registration for the directory submission against the bank's
+  allowlist. For a Claude directory submission, supply the confidential client credentials
+  through the Anthropic portal under the recorded, time-limited secret exception.
 - Record the demo video for OpenAI review, and provide the reviewer test account through the
   vendor dashboard, not in the ZIP.
 - Submit. ZIP `packages/openai-plugin/` for the OpenAI dashboard. Fill in the Claude portal form

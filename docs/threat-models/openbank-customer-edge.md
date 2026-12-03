@@ -121,6 +121,11 @@ Trust boundaries:
 | E-10 | A customer writes their own `party_id` (account console, registration, update-profile) and so receives an MCP token, and an MCP-connect consume, for another party (ADR-0385, review of #16672) | `party_id` is a declared customers-realm user-profile attribute with `view` and `edit` both `["admin"]` and no input type, so no user-facing form can set it; the edge's M2M service account (realm-management `manage-users`) remains the only writer. Held by `check-mcp-client-realm-parity.py` and proven live by `test_customer_cannot_set_party_id`. | Low — any holder of `manage-users` in the customers realm can still set it; that is E-2's exposure |
 ---
 
+Company delegation acceptance (#10247) sends the verified human actor and acting-for principal
+separately. Delegation-service accepts the actor header only from the authenticated edge service
+account and checks the actor's current sole mandate and human-owned SCA. The edge depends on that
+current Party mandate evidence for company acceptance.
+
 ## 4. Open Risks (pre-GA gate)
 
 | Risk | Severity | Owner | Target |
@@ -421,3 +426,32 @@ Edge validates the returned duration and expiry and retains its 72-hour default 
 policy is available. The synthetic per-party policy has precedence. The new site switches
 default off independently of the original synthetic setting. Disable the Edge site switch to
 revert immediately after its pods restart, then disable Party and Admin UI.
+
+## Business domestic approval recovery
+
+Before SCA or dispatch, Edge binds a new company domestic key to the same human, company, debit
+account, active grant, and frozen payload in Delegation. The claim stores a key digest and a
+separate domain-separated authority correlation. The raw key stays in the client header and the
+existing direct rail header. A missing or unreadable claim stops dispatch. A held command cannot
+fall through to direct dispatch when current signing policy relaxes or enforcement is disabled.
+The approval policy uses the canonical IBAN of the resolved destination. The initiator's SCA
+still validates the original signed destination representation, including a NearbyPay mask.
+
+Lookup verifies the current authority and sends both digests to the named approval endpoint. A
+receipt exposes only the approval ID, lifecycle status and a proven rail ID. After an ambiguous
+mode-bound rail response, Edge retains the one-shot claim and leaves the result unreported.
+Customer reads keep the approval `APPROVED` until release evidence exists. Original-key lookup
+accepts a recorded rail ID or a rail instruction that matches the approval ID as its transport key,
+the verified debit account and authority, and the stored original-key digest. The rail must echo the
+matched digest. A missing or unqualified result leaves the approval unchanged. Lookup does not
+create or release an instruction, consume SCA, or record a release result.
+
+Activate the new Edge writer after the Delegation migrations and routes are available, and drain
+old company domestic writers before accepting bound commands. Older commands without original-key
+evidence have no backfilled approval receipt. Clients keep the pending warning if both lookups
+return `UNKNOWN`.
+
+For a mode-bound domestic release, Edge uses the dedicated Delegation claim and forwards the
+original key digest to the dedicated rail writer. The rail's uniqueness constraint covers
+historical direct keys. The frozen body and approval-ID idempotency key are preserved. Activate
+this writer after the release-capable Delegation and rail endpoints are available.

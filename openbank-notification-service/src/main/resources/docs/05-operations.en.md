@@ -132,3 +132,7 @@ After a renewal the new certificate is in use within an hour, with no restart. T
 ### Assistant payment draft notifications
 
 The payment proposal event triggers a push for the intended customer. The push uses localized draft copy and opens the exact proposal in the native OpenBank app. It carries no payment details. Event and recipient deduplication prevents a broker replay from generating a second push. The Kafka consumer identity ships with the service image.
+
+## Schema management
+
+Hibernate never manages the schema: `quarkus.hibernate-orm.schema-management.strategy` is `none` and Flyway owns every DDL change. The key replaces `database.generation`, which Quarkus 4 removes (#17914).
