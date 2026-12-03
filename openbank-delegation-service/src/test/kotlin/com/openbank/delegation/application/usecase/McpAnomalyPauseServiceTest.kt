@@ -11,11 +11,13 @@ import com.openbank.delegation.domain.model.McpAnomalyPattern
 import com.openbank.delegation.domain.model.McpAnomalyPausePolicy
 import com.openbank.delegation.domain.model.McpAnomalySignals
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry
+import io.quarkus.runtime.Startup
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.mockk
 import kotlinx.coroutines.runBlocking
 import org.assertj.core.api.Assertions.assertThat
+import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
 import java.util.UUID
 
@@ -98,6 +100,19 @@ class McpAnomalyPauseServiceTest {
                 McpAnomalySignals(fraudReasons = listOf("NEW_PAYEE_BURST"), distinctKeysForClientLast24h = 3),
             ),
         ).contains(McpAnomalyPattern.NEW_PAYEE_PROPOSAL_BURST, McpAnomalyPattern.KEY_CHURN)
+    }
+
+    @Test
+    fun `an unknown mode refuses to construct the bean, so the service does not boot`() {
+        listOf("enforce", "ENFORCED", "", "ON").forEach { raw ->
+            assertThatThrownBy { McpAnomalyPauseMode.parse(raw) }
+                .`as`(raw)
+                .isInstanceOf(IllegalArgumentException::class.java)
+                .hasMessageContaining("mcp-anomaly-pause.mode")
+        }
+        assertThat(McpAnomalyPauseMode.parse("SHADOW")).isEqualTo(McpAnomalyPauseMode.SHADOW)
+        val startup = McpAnomalyPauseService::class.java.isAnnotationPresent(Startup::class.java)
+        assertThat(startup).`as`("validated at boot, not on first use").isTrue()
     }
 
     @Test

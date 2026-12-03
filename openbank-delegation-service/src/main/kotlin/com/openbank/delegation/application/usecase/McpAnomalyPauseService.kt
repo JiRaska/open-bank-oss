@@ -12,6 +12,7 @@ import com.openbank.delegation.domain.model.McpAnomalyPausePolicy
 import com.openbank.delegation.domain.model.McpAnomalySignals
 import io.micrometer.core.instrument.Counter
 import io.micrometer.core.instrument.MeterRegistry
+import io.quarkus.runtime.Startup
 import jakarta.enterprise.context.ApplicationScoped
 import jakarta.enterprise.inject.Instance
 import jakarta.inject.Inject
@@ -28,7 +29,20 @@ enum class McpPauseOutcome { NONE, WOULD_PAUSE, PAUSED, FAILED, NOT_APPLICABLE }
  * pattern is recorded as `would_pause`. [OFF] skips evaluation entirely (no scans). [ENFORCE]
  * pauses; keep it off until the customer resume and notification are live.
  */
-enum class McpAnomalyPauseMode { OFF, SHADOW, ENFORCE }
+enum class McpAnomalyPauseMode {
+    OFF,
+    SHADOW,
+    ENFORCE,
+    ;
+
+    companion object {
+        /** Exact, case-sensitive: an unknown value (a typo of ENFORCE included) refuses to boot. */
+        fun parse(raw: String): McpAnomalyPauseMode = entries.firstOrNull { it.name == raw.trim() }
+            ?: throw IllegalArgumentException(
+                "openbank.delegation.mcp-anomaly-pause.mode=$raw is not one of ${entries.joinToString()}",
+            )
+    }
+}
 
 /**
  * Anomaly auto-pause for an MCP_CLIENT grant ([McpAnomalyPauseMode], default SHADOW — never pauses):
@@ -42,6 +56,7 @@ enum class McpAnomalyPauseMode { OFF, SHADOW, ENFORCE }
  *
  * Never throws into its caller: a pause failure is logged and counted, the approval is untouched.
  */
+@Startup // the mode is validated at boot, not on the first proposal (an @ApplicationScoped bean is lazy)
 @ApplicationScoped
 class McpAnomalyPauseService(
     private val pauses: McpGrantPausePort,
@@ -53,8 +68,8 @@ class McpAnomalyPauseService(
         pauses: McpGrantPausePort,
         registry: Instance<MeterRegistry>,
         @ConfigProperty(name = "openbank.delegation.mcp-anomaly-pause.mode", defaultValue = "SHADOW")
-        mode: McpAnomalyPauseMode,
-    ) : this(pauses, if (registry.isResolvable) registry.get() else null, mode)
+        mode: String,
+    ) : this(pauses, if (registry.isResolvable) registry.get() else null, McpAnomalyPauseMode.parse(mode))
 
     suspend fun evaluate(
         grantId: UUID,
