@@ -3,23 +3,28 @@ package com.openbank.libs.json
 import io.quarkus.jackson.JsonMapperBuilderCustomizer
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
+import tools.jackson.core.json.JsonWriteFeature
 import tools.jackson.databind.DeserializationFeature
 import tools.jackson.databind.MapperFeature
 import tools.jackson.databind.SerializationFeature
 import tools.jackson.databind.cfg.DateTimeFeature
+import tools.jackson.databind.cfg.EnumFeature
+import tools.jackson.databind.cfg.JsonNodeFeature
 import tools.jackson.databind.json.JsonMapper
+import java.math.BigDecimal
 import java.time.Duration
 import java.util.Properties
 
 /**
- * Pins the Jackson features whose default flipped in Jackson 3 (#17914) to the Jackson 2 wire
- * behaviour the fleet shipped with. Under Quarkus 4 the mapper IS Jackson 3, so the honesty check
- * is now the other way round: the table must hold the Jackson 2 values (written out literally
- * below) and, for the four that flipped, differ from the Jackson 3 default — otherwise the pin
- * would be decorative.
+ * Pins every Jackson feature whose default flipped in Jackson 3 and that can change wire bytes
+ * (#17914, the table #17919 derived on Jackson 2) to the Jackson 2 value. Under Quarkus 4 the mapper
+ * IS Jackson 3, so the honesty checks run the other way round: the table holds the Jackson 2 values,
+ * written out literally, and EVERY entry differs from the Jackson 3 default (else the pin is
+ * decorative). The wire tests assert bytes, not feature flags.
  */
 class WireDefaultsJacksonTest {
     private val jackson3Defaults = JsonMapper.builder().build()
+    private val pinned = JsonMapper.builder().also { WireDefaultsObjectMapperCustomizer().customize(it) }.build()
 
     @Test
     fun `the table holds the Jackson 2 values`() {
@@ -30,55 +35,119 @@ class WireDefaultsJacksonTest {
             ),
         )
         assertThat(WireDefaults.serialization).containsExactlyInAnyOrderEntriesOf(
-            mapOf(SerializationFeature.FAIL_ON_EMPTY_BEANS to true),
+            mapOf(
+                SerializationFeature.FAIL_ON_EMPTY_BEANS to true,
+                SerializationFeature.FAIL_ON_ORDER_MAP_BY_INCOMPARABLE_KEY to true,
+            ),
         )
         assertThat(WireDefaults.dateTime).containsExactlyInAnyOrderEntriesOf(
             mapOf(DateTimeFeature.WRITE_DURATIONS_AS_TIMESTAMPS to true),
         )
+        assertThat(WireDefaults.enums).containsExactlyInAnyOrderEntriesOf(
+            mapOf(EnumFeature.READ_ENUMS_USING_TO_STRING to false, EnumFeature.WRITE_ENUMS_USING_TO_STRING to false),
+        )
+        assertThat(WireDefaults.nodes).containsExactlyInAnyOrderEntriesOf(
+            mapOf(JsonNodeFeature.STRIP_TRAILING_BIGDECIMAL_ZEROES to true),
+        )
+        assertThat(WireDefaults.generator).containsExactlyInAnyOrderEntriesOf(
+            mapOf(JsonWriteFeature.COMBINE_UNICODE_SURROGATES_IN_UTF8 to false),
+        )
         assertThat(WireDefaults.mapper).containsExactlyInAnyOrderEntriesOf(
-            mapOf(MapperFeature.DEFAULT_VIEW_INCLUSION to true, MapperFeature.USE_GETTERS_AS_SETTERS to true),
+            mapOf(
+                MapperFeature.DEFAULT_VIEW_INCLUSION to true,
+                MapperFeature.USE_GETTERS_AS_SETTERS to true,
+                MapperFeature.SORT_PROPERTIES_ALPHABETICALLY to false,
+                MapperFeature.ALLOW_FINAL_FIELDS_AS_MUTATORS to true,
+                MapperFeature.ALLOW_VOID_VALUED_PROPERTIES to false,
+                MapperFeature.FIX_FIELD_NAME_UPPER_CASE_PREFIX to false,
+            ),
         )
     }
 
     @Test
-    fun `the four flipped features really differ from the Jackson 3 default`() {
+    fun `every pinned feature really differs from the Jackson 3 default`() {
         WireDefaults.deserialization.forEach { (f, v) ->
+            assertThat(jackson3Defaults.isEnabled(f)).describedAs(f.name).isEqualTo(!v)
+        }
+        WireDefaults.serialization.forEach { (f, v) ->
             assertThat(jackson3Defaults.isEnabled(f)).describedAs(f.name).isEqualTo(!v)
         }
         WireDefaults.mapper.forEach { (f, v) ->
             assertThat(jackson3Defaults.isEnabled(f)).describedAs(f.name).isEqualTo(!v)
         }
+        val cfg = jackson3Defaults.deserializationConfig()
+        WireDefaults.dateTime.forEach { (f, v) -> assertThat(cfg.isEnabled(f)).describedAs(f.name).isEqualTo(!v) }
+        WireDefaults.enums.forEach { (f, v) -> assertThat(cfg.isEnabled(f)).describedAs(f.name).isEqualTo(!v) }
+        WireDefaults.nodes.forEach { (f, v) -> assertThat(cfg.isEnabled(f)).describedAs(f.name).isEqualTo(!v) }
+        WireDefaults.generator.forEach { (f, v) ->
+            assertThat(jackson3Defaults.serializationConfig().hasFormatFeature(f)).describedAs(f.name).isEqualTo(!v)
+        }
     }
 
     @Test
     fun `the customizer leaves the mapper with exactly the pinned values`() {
-        // Start from the opposite of every pin, so the assertion proves the customizer sets each value.
-        val builder = JsonMapper.builder()
-        WireDefaults.deserialization.forEach { (f, v) -> builder.configure(f, !v) }
-        WireDefaults.serialization.forEach { (f, v) -> builder.configure(f, !v) }
-        WireDefaults.dateTime.forEach { (f, v) -> builder.configure(f, !v) }
-        WireDefaults.mapper.forEach { (f, v) -> builder.configure(f, !v) }
-        WireDefaultsObjectMapperCustomizer().customize(builder)
-        val mapper = builder.build()
+        val cfg = pinned.deserializationConfig()
         WireDefaults.deserialization.forEach { (f, v) ->
-            assertThat(mapper.isEnabled(f)).describedAs(f.name).isEqualTo(v)
+            assertThat(pinned.isEnabled(f)).describedAs(f.name).isEqualTo(v)
         }
         WireDefaults.serialization.forEach { (f, v) ->
-            assertThat(mapper.isEnabled(f)).describedAs(f.name).isEqualTo(v)
+            assertThat(pinned.isEnabled(f)).describedAs(f.name).isEqualTo(v)
         }
-        WireDefaults.dateTime.forEach { (f, v) -> assertThat(mapper.isEnabled(f)).describedAs(f.name).isEqualTo(v) }
-        WireDefaults.mapper.forEach { (f, v) -> assertThat(mapper.isEnabled(f)).describedAs(f.name).isEqualTo(v) }
+        WireDefaults.mapper.forEach { (f, v) -> assertThat(pinned.isEnabled(f)).describedAs(f.name).isEqualTo(v) }
+        WireDefaults.dateTime.forEach { (f, v) -> assertThat(cfg.isEnabled(f)).describedAs(f.name).isEqualTo(v) }
+        WireDefaults.enums.forEach { (f, v) -> assertThat(cfg.isEnabled(f)).describedAs(f.name).isEqualTo(v) }
+        WireDefaults.nodes.forEach { (f, v) -> assertThat(cfg.isEnabled(f)).describedAs(f.name).isEqualTo(v) }
+        WireDefaults.generator.forEach { (f, v) ->
+            assertThat(pinned.serializationConfig().hasFormatFeature(f)).describedAs(f.name).isEqualTo(v)
+        }
         assertThat(
             WireDefaultsObjectMapperCustomizer().priority(),
         ).isEqualTo(JsonMapperBuilderCustomizer.MAXIMUM_PRIORITY)
     }
 
     @Test
-    fun `wire behaviour - trailing tokens accepted, null primitive decodes, duration is numeric`() {
-        val mapper = JsonMapper.builder().also { WireDefaultsObjectMapperCustomizer().customize(it) }.build()
-        assertThat(mapper.readTree("""{"a":1} {"b":2}""").get("a").asInt()).isEqualTo(1)
-        assertThat(mapper.readValue("null", Long::class.javaPrimitiveType)).isEqualTo(0L)
-        assertThat(mapper.writeValueAsString(Duration.ofSeconds(90))).isEqualTo("90.000000000")
+    fun `wire bytes - trailing tokens accepted, null primitive decodes, duration is numeric`() {
+        assertThat(pinned.readTree("""{"a":1} {"b":2}""").get("a").asInt()).isEqualTo(1)
+        assertThat(pinned.readValue("null", Long::class.javaPrimitiveType)).isEqualTo(0L)
+        assertThat(pinned.writeValueAsString(Duration.ofSeconds(90))).isEqualTo("90.000000000")
+    }
+
+    @Test
+    fun `wire bytes - an emoji is written as a surrogate escape pair`() {
+        val bytes = pinned.writeValueAsBytes("😀")
+        assertThat(String(bytes, Charsets.UTF_8)).isEqualTo("\"\\uD83D\\uDE00\"")
+        // Negative control: the same value on an unpinned Jackson 3 mapper is raw 4-byte UTF-8.
+        assertThat(jackson3Defaults.writeValueAsBytes("😀")).hasSize(6)
+    }
+
+    @Test
+    fun `wire bytes - a BigDecimal turned into a tree loses its trailing zeros, as on Jackson 2`() {
+        assertThat(pinned.writeValueAsString(pinned.valueToTree<tools.jackson.databind.JsonNode>(BigDecimal("1.10"))))
+            .isEqualTo("1.1")
+        assertThat(
+            jackson3Defaults.writeValueAsString(
+                jackson3Defaults.valueToTree<tools.jackson.databind.JsonNode>(BigDecimal("1.10")),
+            ),
+        )
+            .isEqualTo("1.10")
+    }
+
+    enum class Side {
+        BUY,
+        SELL,
+        ;
+
+        override fun toString() = name.lowercase()
+    }
+
+    data class Order(val zeta: Int, val alpha: Int, val side: Side)
+
+    @Test
+    fun `wire bytes - enums by name and properties in declaration order`() {
+        assertThat(
+            pinned.writeValueAsString(Order(1, 2, Side.SELL)),
+        ).isEqualTo("""{"zeta":1,"alpha":2,"side":"SELL"}""")
+        assertThat(pinned.readValue(""""SELL"""", Side::class.java)).isEqualTo(Side.SELL)
     }
 
     @Test

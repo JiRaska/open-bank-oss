@@ -2,10 +2,13 @@ package com.openbank.libs.json
 
 import io.quarkus.jackson.JsonMapperBuilderCustomizer
 import jakarta.inject.Singleton
+import tools.jackson.core.json.JsonWriteFeature
 import tools.jackson.databind.DeserializationFeature
 import tools.jackson.databind.MapperFeature
 import tools.jackson.databind.SerializationFeature
 import tools.jackson.databind.cfg.DateTimeFeature
+import tools.jackson.databind.cfg.EnumFeature
+import tools.jackson.databind.cfg.JsonNodeFeature
 import tools.jackson.databind.json.JsonMapper
 
 /**
@@ -33,6 +36,7 @@ object WireDefaults {
     val serialization: Map<SerializationFeature, Boolean> =
         mapOf(
             SerializationFeature.FAIL_ON_EMPTY_BEANS to true,
+            SerializationFeature.FAIL_ON_ORDER_MAP_BY_INCOMPARABLE_KEY to true,
         )
 
     /** Jackson 3 moved the java.time switches out of [SerializationFeature] into [DateTimeFeature]. */
@@ -40,10 +44,37 @@ object WireDefaults {
         mapOf(
             DateTimeFeature.WRITE_DURATIONS_AS_TIMESTAMPS to true,
         )
+
+    /** Jackson 3 moved `READ_/WRITE_ENUMS_USING_TO_STRING` out of Deserialization/SerializationFeature. */
+    val enums: Map<EnumFeature, Boolean> =
+        mapOf(
+            EnumFeature.READ_ENUMS_USING_TO_STRING to false,
+            EnumFeature.WRITE_ENUMS_USING_TO_STRING to false,
+        )
+
+    /**
+     * `JsonNodeFeature.STRIP_TRAILING_BIGDECIMAL_ZEROES`: Jackson 2 normalised `1.10` to `1.1` when a
+     * `BigDecimal` became a tree node; Jackson 3 keeps the scale. Money and fingerprinting go through
+     * trees (`valueToTree`), so the flip would change both bytes on the wire and idempotency hashes.
+     */
+    val nodes: Map<JsonNodeFeature, Boolean> =
+        mapOf(
+            JsonNodeFeature.STRIP_TRAILING_BIGDECIMAL_ZEROES to true,
+        )
+
+    /** jackson-core generator: an emoji stays a `\uXXXX\uXXXX` escape pair, not raw 4-byte UTF-8. */
+    val generator: Map<JsonWriteFeature, Boolean> =
+        mapOf(
+            JsonWriteFeature.COMBINE_UNICODE_SURROGATES_IN_UTF8 to false,
+        )
     val mapper: Map<MapperFeature, Boolean> =
         mapOf(
             MapperFeature.DEFAULT_VIEW_INCLUSION to true,
             MapperFeature.USE_GETTERS_AS_SETTERS to true,
+            MapperFeature.SORT_PROPERTIES_ALPHABETICALLY to false,
+            MapperFeature.ALLOW_FINAL_FIELDS_AS_MUTATORS to true,
+            MapperFeature.ALLOW_VOID_VALUED_PROPERTIES to false,
+            MapperFeature.FIX_FIELD_NAME_UPPER_CASE_PREFIX to false,
         )
 
     /** Jackson 3 mappers are immutable: the pin is applied to the builder, before the mapper exists. */
@@ -51,6 +82,9 @@ object WireDefaults {
         deserialization.forEach { (feature, on) -> builder.configure(feature, on) }
         serialization.forEach { (feature, on) -> builder.configure(feature, on) }
         dateTime.forEach { (feature, on) -> builder.configure(feature, on) }
+        enums.forEach { (feature, on) -> builder.configure(feature, on) }
+        nodes.forEach { (feature, on) -> builder.configure(feature, on) }
+        generator.forEach { (feature, on) -> builder.configure(feature, on) }
         mapper.forEach { (feature, on) -> builder.configure(feature, on) }
     }
 }
@@ -59,10 +93,10 @@ object WireDefaults {
  * Applies [WireDefaults] to every service's `JsonMapper` builder (same discovery path as
  * `NulByteObjectMapperCustomizer`).
  *
- * Under Quarkus 4 the `quarkus.jackson.*` keys for the same six features (set in this module's
+ * Under Quarkus 4 the `quarkus.jackson.*` keys for six of these features (set in this module's
  * `microprofile-config.properties`) are applied by Quarkus' own customizer, which shares
  * [JsonMapperBuilderCustomizer.MAXIMUM_PRIORITY] with this one — so their relative order is not
- * defined. Both carry the same values, so either order yields the pinned mapper; the config keys are
+ * defined. Where both set a feature they carry the same value, so either order yields the pinned mapper; the config keys are
  * the primary pin and this customizer is the belt that a config edit alone cannot remove.
  */
 @Singleton
