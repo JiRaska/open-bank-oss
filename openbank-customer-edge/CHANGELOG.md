@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.18.2](https://github.com/JiRaska/open-bank-oss/compare/customer-edge-v1.18.1...customer-edge-v1.18.2) (2026-12-02)
+
+
+### Bug Fixes
+
+* **delegation:** bind acceptance to statutory signer evidence ([#15681](https://github.com/JiRaska/open-bank-oss/issues/15681)) ([3245c68](https://github.com/JiRaska/open-bank-oss/commit/3245c68174801c94d20510190678d27739e9bf9f))
+
 ## [1.18.1](https://github.com/JiRaska/open-bank-oss/compare/customer-edge-v1.18.0...customer-edge-v1.18.1) (2026-11-30)
 
 
