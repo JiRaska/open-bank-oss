@@ -177,6 +177,35 @@ ADR-0352 Product-as-Code mechanism instead of a second one:
   hash, signature or pin is ever recomputed. Each family's adoption is its own reviewed change, and
   a golden-hash gate per family must exist before it migrates.
 
+Governed-artifact invariants. These bind every family that adopts the envelope:
+
+1. **Legacy hash profiles are registered, never retired by rehashing.** Each legacy `hashProfile`
+   name is recorded in a registry file, `pack-hash-families.yaml` (to be created with the
+   envelope; it does not exist yet), and an existing pack is only ever wrapped, never rehashed.
+   Why: a rehash silently invalidates signatures, contract pins and evidence chains.
+2. **One version per pack in a verified set.** The verifier refuses any set that contains two
+   artefacts with the same pack `id` and different `version`. Why: two live versions of one pack
+   make admission depend on evaluation order.
+3. **The IR revision version is in the envelope.** When product IR adopts the envelope, its
+   revision version becomes an envelope field, and `approvalDigest` binds that revision number,
+   not the optimistic-lock version (#18049). Why: an approval must name the content it approved,
+   not a persistence counter.
+4. **Cross-artefact references live only in the payload.** Envelope metadata never carries a
+   reference to another artefact; dependencies are expressed inside `payload` and covered by
+   `contentHash`. Why: a reference outside the hashed content could be changed without changing
+   the hash.
+5. **The base layer is its own signed artefact.** The platform and home-axes base layer is
+   published as a separate signed artefact that market manifests reference by hash, never embed.
+   Why: embedding copies the base into every market and lets the copies drift.
+6. **`markets` is a data domain.** `openbank-markets` and `openbank-libs-market` declare
+   `dataDomain: markets` in their `governance.yaml`, which requires adding `markets` to the
+   `dataDomain` enum in `openbank-libs/governance/governance.schema.json`. Why: market rules are
+   their own business domain for ownership and cost allocation, not `products` or `compliance`.
+7. **Golden-hash tests use CZK.** The golden-hash test currency switches to CZK now that the
+   `savings-czk-reference.json` golden exists under
+   `openbank-products/src/main/resources/openbank-products/product-golden/`. Why: the home
+   market's currency is the one whose rounding and scale the hashes must pin.
+
 ## Alternatives considered
 
 - **Shared multi-tenant deployment (`tenant_id`, Postgres RLS, keys per tenant).** Cheaper per
