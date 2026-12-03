@@ -77,7 +77,7 @@ owned per party, for persons and entities alike.
    operator keeps its (owner, IBAN) slot, does not expire, and cannot be removed by the owner, so
    remove-then-re-add cannot shed it; the owner may only hide it from lists. A contact suspended
    by a later `NO_MATCH` may be removed by the owner: a re-add runs a fresh VoP and the trust rule
-   applies to its result, so it becomes trustable again only on a genuine match. The prior
+   applies to its result, so it becomes trustable again only if step 8 admits that result. The prior
    suspension is not forgotten: the (owner, IBAN) suspension history is a fraud feature (step 7)
    and is shown to the owner or signers on the re-add. Reinstatement reactivates the existing row, never creates a new
    one: it needs a fresh VoP that the trust rule accepts plus the owner's SCA (person) or an
@@ -92,7 +92,8 @@ owned per party, for persons and entities alike.
    ADR-0383 D3 and D4, the OPA grant, and a gate proving it is the only new write.
    ADR-0400 `KNOWN_PAYEES` means the owner's contacts that are `TRUSTED` and `ACTIVE`. A payment approved through the MCP
    channel never receives an SCA exemption, whatever the contact's level.
-7. **Fraud and admission.** Contact status, age, channel, VoP outcome and cooling-off state are
+7. **Fraud and admission.** Contact status, age, channel, VoP outcome, cooling-off state and the
+   (owner, IBAN) suspension history are
    fraud features (as keyed pseudonyms, ADR-0378) and an input to ADR-0374's payee-check step.
 8. **Trust rule (persons and entities alike).** Trust is a bank risk decision about the payee's
    identity, so it does not depend on how many people authorised it. `NO_MATCH` never yields
