@@ -631,7 +631,7 @@ class AuditConsumerTest {
     }
 
     @Test
-    fun `consume namespaces channel by the raw topic when the topic is not one of the known two`(): Unit = runBlocking {
+    fun `consume namespaces channel by the raw topic when the topic is unrecognised`(): Unit = runBlocking {
         // No hardcoded mapping for a topic this consumer has not been told the shape of — see
         // resolveChannel's own KDoc for why guessing a namespace here would be worse than an
         // honest, disjoint fallback. Expected value computed the same way resolveChannel builds

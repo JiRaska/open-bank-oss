@@ -1,0 +1,57 @@
+# SPDX-License-Identifier: Apache-2.0
+#
+# ContainerOOMKilled: must-FIRE for a fresh OOM kill, must-NOT-fire for the two ways the metric
+# pair can read a kill that is not news: an old kill (last_terminated_reason persists for the life
+# of the pod) and a fresh restart for another reason.
+rule_files:
+  - prometheus-rules-workload-availability.yaml
+
+evaluation_interval: 1m
+
+tests:
+  - interval: 1m
+    name: "a container OOMKilled 5 minutes ago fires"
+    input_series:
+      - series: 'kube_pod_container_status_last_terminated_reason{namespace="observability",pod="glitchtip-web-x",container="glitchtip",reason="OOMKilled"}'
+        values: "1+0x30"
+      # killed at t=10m (unix seconds), so at t=15m it is 5 minutes old
+      - series: 'kube_pod_container_status_last_terminated_timestamp{namespace="observability",pod="glitchtip-web-x",container="glitchtip"}'
+        values: "600+0x30"
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: ContainerOOMKilled
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              namespace: observability
+              pod: glitchtip-web-x
+              container: glitchtip
+            exp_annotations:
+              summary: "glitchtip in observability/glitchtip-web-x was OOMKilled"
+              description: "The container exceeded its memory limit and was killed in the last 15 minutes. Compare the limit with the container's working-set maximum over 7d before raising it, and raise it with that number in the commit message (runbook)."
+              for_zero_reason: "one-shot event; the 15 minute last-terminated window is the debounce"
+              runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/oomkilled-alerts.md"
+
+  - interval: 1m
+    name: "an OOM kill older than 15 minutes does NOT fire (reason persists on the pod)"
+    input_series:
+      - series: 'kube_pod_container_status_last_terminated_reason{namespace="observability",pod="glitchtip-web-x",container="glitchtip",reason="OOMKilled"}'
+        values: "1+0x60"
+      - series: 'kube_pod_container_status_last_terminated_timestamp{namespace="observability",pod="glitchtip-web-x",container="glitchtip"}'
+        values: "600+0x60"
+    alert_rule_test:
+      - eval_time: 40m
+        alertname: ContainerOOMKilled
+        exp_alerts: []
+
+  - interval: 1m
+    name: "a fresh termination for another reason does NOT fire"
+    input_series:
+      - series: 'kube_pod_container_status_last_terminated_reason{namespace="observability",pod="glitchtip-web-x",container="glitchtip",reason="Error"}'
+        values: "1+0x30"
+      - series: 'kube_pod_container_status_last_terminated_timestamp{namespace="observability",pod="glitchtip-web-x",container="glitchtip"}'
+        values: "600+0x30"
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: ContainerOOMKilled
+        exp_alerts: []

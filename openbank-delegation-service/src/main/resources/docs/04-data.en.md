@@ -20,6 +20,13 @@ of one. A joint mandate or incomplete representation evidence needs a separate
 statutory signing workflow. Employee approval groups retain their own
 management and operation rules.
 
+At offer creation the grant stores the signing human and, for an organization,
+the verified sole mandate ID. Acceptance rechecks the issuing organization's
+mandate and confirms that the accepting human can sign for the grantee. The
+grantee's SCA challenge belongs to that human. Organization offers created
+without verified issuance evidence require a new offer. Existing individual
+offers remain eligible after party-service verifies the grantor.
+
 ## Resource-ownership reads, per resource type (ADR-0375 D5)
 
 A grant is authority in itself once a product service projects it, so before an offer is minted this
@@ -189,3 +196,7 @@ window and any linked connection must still be active.
 `openbank_delegation_mcp_connected_clients` counts distinct clients across the full set.
 Admin UI shows a measured zero after a successful count. An unavailable or stale
 `mcp-grant-projection` workflow leaves both figures unavailable.
+
+## Schema management
+
+Hibernate never manages the schema: `quarkus.hibernate-orm.schema-management.strategy` is `none` and Flyway owns every DDL change. The key replaces `database.generation`, which Quarkus 4 removes (#17914).

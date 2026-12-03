@@ -21,6 +21,7 @@ import com.openbank.campaign.domain.model.SegmentRef
 import com.openbank.campaign.domain.model.StepCondition
 import com.openbank.campaign.domain.model.StopCondition
 import com.openbank.libs.authz.Authorize
+import jakarta.annotation.security.RolesAllowed
 import jakarta.enterprise.context.ApplicationScoped
 import jakarta.ws.rs.GET
 import jakarta.ws.rs.POST
@@ -223,10 +224,19 @@ private fun CreateCampaignRequest.toDefinition(): CampaignDefinition = CampaignD
  * Operator API for the campaign first slice (ADR-0200). Activation is four-eyes gated by the
  * `campaign.activate` action (rules.yaml four_eyes.actions) and re-asserted by the domain
  * maker/checker invariant — the REST layer renders capability, policy decides it.
+ *
+ * Authentication is the outer gate and `@Authorize` (OPA) the fine-grained one. Before the
+ * class-level `@RolesAllowed`, this resource carried `@Authorize` alone, so an unauthenticated
+ * request reached the PDP as an ANONYMOUS principal: refused only while `AUTHZ_ENFORCE=true`, and
+ * served wherever the interceptor runs advisory (the deployed value). The class gate admits the
+ * human staff personas the campaign caller audit names (OPERATOR/ADMIN, plus AUDITOR read-only —
+ * campaign_rest_ext.rego: no M2M caller for these resources); writes are narrowed to
+ * OPERATOR/ADMIN per method, mirroring `campaign-staff-write`.
  */
 @Path("/api/v1/campaigns")
 @ApplicationScoped
 @Suppress("TooManyFunctions") // Each method is a separately authorised lifecycle endpoint.
+@RolesAllowed("ROLE_OPERATOR", "ROLE_ADMIN", "ROLE_AUDITOR")
 class CampaignResource(
     private val service: CampaignService,
     private val admission: BulkAdmissionService,
@@ -244,6 +254,7 @@ class CampaignResource(
         service.get(id)?.let { Response.ok(it).build() } ?: Response.status(Response.Status.NOT_FOUND).build()
 
     @POST
+    @RolesAllowed("ROLE_OPERATOR", "ROLE_ADMIN")
     @Authorize(action = "campaign.create", resource = "#request.name")
     suspend fun create(request: CreateCampaignRequest): Response = try {
         val createdBy = jwt.principalName()
@@ -271,6 +282,7 @@ class CampaignResource(
     /** The authenticated maker may revise only the unsubmitted definition. */
     @PUT
     @Path("/{id}")
+    @RolesAllowed("ROLE_OPERATOR", "ROLE_ADMIN")
     @Authorize(action = "campaign.create", resource = "#id")
     suspend fun revise(@PathParam("id") id: UUID, request: CreateCampaignRequest): Response = runCatching {
         Response.ok(
@@ -290,6 +302,7 @@ class CampaignResource(
      */
     @POST
     @Path("/{id}/duplicate")
+    @RolesAllowed("ROLE_OPERATOR", "ROLE_ADMIN")
     @Authorize(action = "campaign.create", resource = "#id")
     suspend fun duplicate(@PathParam("id") id: UUID): Response = try {
         Response.status(Response.Status.CREATED).entity(service.duplicateAsDraft(id, jwt.principalName())).build()
@@ -303,6 +316,7 @@ class CampaignResource(
 
     @POST
     @Path("/{id}/submit")
+    @RolesAllowed("ROLE_OPERATOR", "ROLE_ADMIN")
     @Authorize(action = "campaign.submit", resource = "#id")
     suspend fun submit(@PathParam("id") id: UUID): Response = runCatching { Response.ok(service.submit(id)).build() }
         .getOrElse { Response.status(Response.Status.CONFLICT).entity(mapOf("error" to it.message)).build() }
@@ -319,6 +333,7 @@ class CampaignResource(
      */
     @POST
     @Path("/{id}/activate")
+    @RolesAllowed("ROLE_OPERATOR", "ROLE_ADMIN")
     @Authorize(action = "campaign.activate", resource = "#id")
     suspend fun activate(@PathParam("id") id: UUID): Response =
         runCatching { Response.ok(service.activate(id, jwt.principalName())).build() }
@@ -326,24 +341,28 @@ class CampaignResource(
 
     @POST
     @Path("/{id}/pause")
+    @RolesAllowed("ROLE_OPERATOR", "ROLE_ADMIN")
     @Authorize(action = "campaign.pause", resource = "#id")
     suspend fun pause(@PathParam("id") id: UUID): Response = runCatching { Response.ok(service.pause(id)).build() }
         .getOrElse { Response.status(Response.Status.CONFLICT).entity(mapOf("error" to it.message)).build() }
 
     @POST
     @Path("/{id}/resume")
+    @RolesAllowed("ROLE_OPERATOR", "ROLE_ADMIN")
     @Authorize(action = "campaign.resume", resource = "#id")
     suspend fun resume(@PathParam("id") id: UUID): Response = runCatching { Response.ok(service.resume(id)).build() }
         .getOrElse { Response.status(Response.Status.CONFLICT).entity(mapOf("error" to it.message)).build() }
 
     @POST
     @Path("/{id}/close")
+    @RolesAllowed("ROLE_OPERATOR", "ROLE_ADMIN")
     @Authorize(action = "campaign.close", resource = "#id")
     suspend fun close(@PathParam("id") id: UUID): Response = runCatching { Response.ok(service.close(id)).build() }
         .getOrElse { Response.status(Response.Status.CONFLICT).entity(mapOf("error" to it.message)).build() }
 
     @POST
     @Path("/{id}/enrol")
+    @RolesAllowed("ROLE_OPERATOR", "ROLE_ADMIN")
     @Authorize(action = "campaign.enrol", resource = "#id")
     suspend fun enrol(@PathParam("id") id: UUID): Response = runCatching {
         val outcome = admission.enrolSmall(id)
