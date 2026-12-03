@@ -77,7 +77,3 @@ A separately approved client rollout requires v2 capability across every active 
 ## Outbound client configuration
 
 The machine-identity OIDC client (`quarkus.oidc-client`) and the outbound REST clients (`quarkus.rest-client`) are configured under `quarkus:` in `application.yaml`. They used to sit under the top-level `kafka:` key, where Quarkus never read them. Once the treasury portfolio client required the OIDC client at startup, the service could not boot. The base URLs of the five read-model upstreams (pension, pension fund, party, account, balance) must be supplied by the deployment environment. Their local defaults point at localhost.
-
-## Inbound OIDC has no client-id
-
-The inbound `quarkus.oidc` block names no `client-id`. A client-id makes Quarkus introspect any token it cannot verify against the JWKS as that client, and without a `credentials.secret` Keycloak answers `401 invalid_client`. This service validates signed JWTs locally against the JWKS, so no client identity is needed (the outbound `oidc-client` is separate and unchanged). Guard: CI gate `oidc-inbound-introspection-secret`.

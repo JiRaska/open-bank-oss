@@ -72,6 +72,7 @@ DEFAULT_TENANT_SEGMENTS = {
 # service dir -> issue. Measured 2026-12-01 (see gates.yaml rationale).
 BASELINE = {
     "openbank-campaign-service": "#17780",  # fixed by #17781; remove this entry there
+    "openbank-tax-reporting-service": "#17800",  # inbound client-id names no realm client
     "openbank-balance-service": "#17800",  # named tenant mcp-customer, behind BALANCE_MCP_ENABLED
 }
 
