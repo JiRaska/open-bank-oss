@@ -1134,6 +1134,7 @@ public final class com/openbank/libs/json/WireDefaults {
 	public static final field INSTANCE Lcom/openbank/libs/json/WireDefaults;
 	public final fun apply (Lcom/fasterxml/jackson/databind/ObjectMapper;)V
 	public final fun getDeserialization ()Ljava/util/Map;
+	public final fun getGenerator ()Ljava/util/Map;
 	public final fun getMapper ()Ljava/util/Map;
 	public final fun getSerialization ()Ljava/util/Map;
 }

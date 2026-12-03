@@ -1,5 +1,6 @@
 package com.openbank.libs.json
 
+import com.fasterxml.jackson.core.json.JsonWriteFeature
 import com.fasterxml.jackson.databind.DeserializationFeature
 import com.fasterxml.jackson.databind.MapperFeature
 import com.fasterxml.jackson.databind.ObjectMapper
@@ -17,6 +18,14 @@ import jakarta.inject.Singleton
  * already sets them and Jackson 3's new default agrees with the Quarkus value:
  * `WRITE_DATES_AS_TIMESTAMPS` (`quarkus.jackson.write-dates-as-timestamps=false`) and
  * `FAIL_ON_UNKNOWN_PROPERTIES` (`quarkus.jackson.fail-on-unknown-properties=false`).
+ *
+ * The jackson-core stream features (JsonWrite/JsonRead/StreamRead/StreamWrite/factory features,
+ * core 2.23.0 vs 3.1.8, compared by `enabledByDefault`) flip in four places. Only
+ * `COMBINE_UNICODE_SURROGATES_IN_UTF8` changes bytes on the wire (an emoji as a `\uXXXX\uXXXX`
+ * escape pair today, raw 4-byte UTF-8 under Jackson 3), so it is pinned in [generator].
+ * `USE_FAST_DOUBLE_PARSER` / `USE_FAST_BIG_NUMBER_PARSER` select a faster parser for the same
+ * numeric value, and `INTERN_FIELD_NAMES` (renamed `INTERN_PROPERTY_NAMES`) is a memory-only
+ * setting, so neither is pinned.
  *
  * Every entry here is a no-op on Jackson 2 — it restates the default. It exists so the Quarkus 4
  * move (Jackson 3, #17914) cannot silently change what a service accepts or emits: a request with
@@ -45,6 +54,10 @@ object WireDefaults {
             SerializationFeature.WRITE_ENUMS_USING_TO_STRING to false,
             SerializationFeature.FAIL_ON_ORDER_MAP_BY_INCOMPARABLE_KEY to true,
         )
+    val generator: Map<JsonWriteFeature, Boolean> =
+        mapOf(
+            JsonWriteFeature.COMBINE_UNICODE_SURROGATES_IN_UTF8 to false,
+        )
     val mapper: Map<MapperFeature, Boolean> =
         mapOf(
             MapperFeature.DEFAULT_VIEW_INCLUSION to true,
@@ -60,6 +73,7 @@ object WireDefaults {
         deserialization.forEach { (feature, on) -> objectMapper.configure(feature, on) }
         serialization.forEach { (feature, on) -> objectMapper.configure(feature, on) }
         mapper.forEach { (feature, on) -> objectMapper.configure(feature, on) }
+        generator.forEach { (feature, on) -> objectMapper.factory.configure(feature.mappedFeature(), on) }
     }
 }
 

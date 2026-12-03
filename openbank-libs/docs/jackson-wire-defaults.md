@@ -24,11 +24,19 @@ pin, a framework bump would silently change what the fleet accepts and emits.
 | `MapperFeature.ALLOW_FINAL_FIELDS_AS_MUTATORS` | `true` | final fields stop being written on deserialisation |
 | `MapperFeature.ALLOW_VOID_VALUED_PROPERTIES` | `false` | `void` getters become properties |
 | `MapperFeature.FIX_FIELD_NAME_UPPER_CASE_PREFIX` | `false` | names of fields like `xValue` change |
+| `JsonWriteFeature.COMBINE_UNICODE_SURROGATES_IN_UTF8` | `false` | an emoji is written as raw 4-byte UTF-8 instead of a `\uXXXX\uXXXX` escape pair |
 
 The set was derived by diffing `isEnabled` for every feature on a default databind 2.23.0
 `ObjectMapper` and a default databind 3.1.8 `JsonMapper`. Two flips are deliberately not pinned:
 `WRITE_DATES_AS_TIMESTAMPS` and `FAIL_ON_UNKNOWN_PROPERTIES` are already `false` through Quarkus's
 own `quarkus.jackson.*` defaults, which equal Jackson 3's new defaults.
+
+The jackson-core stream features (`JsonWriteFeature`, `JsonReadFeature`, `StreamReadFeature`,
+`StreamWriteFeature`, factory features; core 2.23.0 vs 3.1.8, by `enabledByDefault`) flip in four
+places. Only `COMBINE_UNICODE_SURROGATES_IN_UTF8` is pinned (above). `USE_FAST_DOUBLE_PARSER` and
+`USE_FAST_BIG_NUMBER_PARSER` (`false` → `true`) choose a faster parser for the same value.
+`INTERN_FIELD_NAMES`, renamed `INTERN_PROPERTY_NAMES` (`true` → `false`), only affects memory. None
+of the three changes what goes over the wire, so they are left at Jackson 3's defaults.
 
 `fail-on-empty-beans` and `write-durations-as-timestamps` are also set as `quarkus.jackson.*` keys
 in libs-runtime's `META-INF/microprofile-config.properties` (ordinal 100, so a service's own config
@@ -39,6 +47,6 @@ Changing any of these values is a versioned API decision. Do not let it arrive w
 upgrade.
 
 `WireDefaultsJacksonTest` asserts that each pinned value equals the Jackson 2 default, and that the
-customizer sets every pinned value (Deserialization, Serialization and Mapper features) on a mapper
+customizer sets every pinned value (Deserialization, Serialization, Mapper and JsonWrite features) on a mapper
 where each one was first flipped to the opposite value. It cannot check the Jackson 3 defaults
 themselves; this module does not have Jackson 3 on its classpath.

@@ -1,5 +1,6 @@
 package com.openbank.libs.json
 
+import com.fasterxml.jackson.core.json.JsonWriteFeature
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule
 import org.assertj.core.api.Assertions.assertThat
@@ -26,6 +27,9 @@ class WireDefaultsJacksonTest {
         WireDefaults.mapper.forEach { (f, v) ->
             assertThat(jackson2Defaults.isEnabled(f)).describedAs(f.name).isEqualTo(v)
         }
+        WireDefaults.generator.forEach { (f, v) ->
+            assertThat(jackson2Defaults.factory.isEnabled(f.mappedFeature())).describedAs(f.name).isEqualTo(v)
+        }
     }
 
     @Test
@@ -36,6 +40,7 @@ class WireDefaultsJacksonTest {
         WireDefaults.serialization.forEach { (f, v) -> mapper.configure(f, !v) }
         @Suppress("DEPRECATION")
         WireDefaults.mapper.forEach { (f, v) -> mapper.configure(f, !v) }
+        WireDefaults.generator.forEach { (f, v) -> mapper.factory.configure(f.mappedFeature(), !v) }
         WireDefaultsObjectMapperCustomizer().customize(mapper)
         WireDefaults.deserialization.forEach { (f, v) ->
             assertThat(mapper.isEnabled(f)).describedAs(f.name).isEqualTo(v)
@@ -44,6 +49,9 @@ class WireDefaultsJacksonTest {
             assertThat(mapper.isEnabled(f)).describedAs(f.name).isEqualTo(v)
         }
         WireDefaults.mapper.forEach { (f, v) -> assertThat(mapper.isEnabled(f)).describedAs(f.name).isEqualTo(v) }
+        WireDefaults.generator.forEach { (f, v) ->
+            assertThat(mapper.factory.isEnabled(f.mappedFeature())).describedAs(f.name).isEqualTo(v)
+        }
     }
 
     @Test
@@ -54,6 +62,15 @@ class WireDefaultsJacksonTest {
         assertThat(mapper.readTree("""{"a":1} {"b":2}""").get("a").asInt()).isEqualTo(1)
         assertThat(mapper.readValue("null", Long::class.javaPrimitiveType)).isEqualTo(0L)
         assertThat(mapper.writeValueAsString(Duration.ofSeconds(90))).isEqualTo("90.000000000")
+    }
+
+    @Test
+    fun `wire behaviour - a surrogate pair is written as escapes even when the factory had combined it`() {
+        val mapper = ObjectMapper()
+        mapper.factory.configure(JsonWriteFeature.COMBINE_UNICODE_SURROGATES_IN_UTF8.mappedFeature(), true)
+        WireDefaultsObjectMapperCustomizer().customize(mapper)
+        val bytes = mapper.writeValueAsBytes("\uD83D\uDE00")
+        assertThat(String(bytes, Charsets.UTF_8)).isEqualTo("\"\\uD83D\\uDE00\"")
     }
 
     @Test
