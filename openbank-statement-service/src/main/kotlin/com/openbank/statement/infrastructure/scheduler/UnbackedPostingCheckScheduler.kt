@@ -21,13 +21,14 @@ import java.time.Duration
 import java.time.LocalDate
 import java.time.ZoneId
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 
 /**
  * Daily sweep for postings that reached a customer pocket with no customer-facing transaction
  * (#17802). Exposes, per pocket currency, the count found by the LAST completed sweep:
  *  - `openbank_statement_unbacked_postings{currency}` (gauge; held between sweeps, reset on the next)
- *  - `openbank_statement_unbacked_check_pocket_errors` (gauge; pockets whose reads failed last sweep)
+ *  - `openbank_statement_unbacked_check_pocket_errors` (gauge; pockets whose reads failed last sweep; absent until the first sweep after a start)
  *
  * Gauges, not counters: the condition is a standing state of the data ("these postings exist"), and
  * a counter over a window would forget an orphan that is still there. Per-pocket detail (account,
@@ -47,12 +48,12 @@ class UnbackedPostingCheckScheduler(
 ) {
     private val byCurrency = ConcurrentHashMap<String, AtomicLong>()
     private val pocketErrors = AtomicLong(0)
+    private val errorsGaugeRegistered = AtomicBoolean(false)
     private var liveness: WorkflowLivenessRecorder? = null
     internal var clock: Clock = Clock.system(BANK_ZONE)
 
     @Suppress("UNUSED_PARAMETER")
     fun onStart(@Observes event: StartupEvent) {
-        Gauge.builder(ERRORS_METRIC, pocketErrors) { it.get().toDouble() }.register(registry)
         if (enabled) liveness = domainMetrics.registerWorkflowLiveness(WORKFLOW_NAME, EXPECTED_INTERVAL)
     }
 
@@ -92,6 +93,18 @@ class UnbackedPostingCheckScheduler(
             gaugeFor(ccy).set((counts[ccy] ?: 0).toLong())
         }
         pocketErrors.set(result.pocketErrors.toLong())
+        registerErrorsGaugeOnce()
+    }
+
+    /**
+     * Registered by the first completed sweep, NOT at boot: a gauge born at boot reads 0 on a restarted
+     * pod, which the alert would take as "no unreadable pockets" and so mask the previous pod's 1. Until a
+     * sweep has run the series is absent, and the alert's last_over_time carries the old value across.
+     */
+    private fun registerErrorsGaugeOnce() {
+        if (errorsGaugeRegistered.compareAndSet(false, true)) {
+            Gauge.builder(ERRORS_METRIC, pocketErrors) { it.get().toDouble() }.register(registry)
+        }
     }
 
     private fun gaugeFor(currency: String): AtomicLong = byCurrency.computeIfAbsent(currencyLabel(currency)) { ccy ->

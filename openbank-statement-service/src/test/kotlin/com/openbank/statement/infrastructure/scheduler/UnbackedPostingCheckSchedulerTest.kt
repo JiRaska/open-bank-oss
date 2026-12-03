@@ -57,4 +57,14 @@ class UnbackedPostingCheckSchedulerTest {
         assertThat(registry.find("openbank_statement_unbacked_postings").tag("currency", "czk").gauge()).isNull()
         assertThat(registry.find("openbank_statement_unbacked_postings").tag("currency", "CZK1").gauge()).isNull()
     }
+
+    @Test
+    fun `the pocket-error gauge is absent until a sweep completes, then reports the last sweep`() {
+        val errors = { registry.find("openbank_statement_unbacked_check_pocket_errors").gauge()?.value() }
+        assertThat(errors()).isNull() // a restarted pod must not report a 0 it has not measured
+        sut.publish(UnbackedCheckResult(3, 2, emptyList(), setOf("CZK")))
+        assertThat(errors()).isEqualTo(2.0)
+        sut.publish(UnbackedCheckResult(5, 0, emptyList(), setOf("CZK")))
+        assertThat(errors()).isEqualTo(0.0)
+    }
 }

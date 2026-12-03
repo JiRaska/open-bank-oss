@@ -60,7 +60,8 @@ _Toto jsou cílové návrhové SLO pro produkčně tvarované nasazení — v je
 ### Zápisy bez klientské transakce (`openbank_statement_unbacked_postings`)
 Denní kontrola (`openbank.statement.unbacked-posting-check.*`, 04:15 Europe/Prague) porovná účetní zápisy každé kapsy s jejími transakcemi COMPLETED ve stejné měně. Zápisy čte do dneška minus 3 dny, transakce do dneška; zbývají tak dva dny rezervy na pozdní dokončení.
 - `openbank_statement_unbacked_postings{currency}` drží počet zápisů bez transakce z posledního běhu. Label je ISO kód, jinak `invalid`.
-- `openbank_statement_unbacked_check_pocket_errors` počítá kapsy, které nešlo přečíst.
+- `openbank_statement_unbacked_check_pocket_errors` počítá kapsy, které nešlo přečíst. Registruje ji až první dokončená kontrola po startu, takže restartovaný pod nehlásí nulu, kterou nezměřil.
+- Obě řady po restartu podu chybí do další kontroly (až den); alerty čtou `last_over_time(...[26h])`, takže přes restart dál hoří, a dokončená kontrola, která nic nenajde, publikuje 0 a alerty hned ukončí. Zhasnutý alert nedokazuje, že je zápis opraven: zápis starší než 35denní okno se přestane kontrolovat.
 - Liveness (`statement-unbacked-posting-check`) se zaznamená jen tehdy, když se přečetla aspoň jedna kapsa a žádná neselhala.
 
 Postup je v `docs/runbooks/0036-statement-posting-without-transaction.md` (#17802).

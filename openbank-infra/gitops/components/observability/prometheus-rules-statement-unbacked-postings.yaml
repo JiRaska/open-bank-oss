@@ -11,6 +11,15 @@
 # The gauges hold the LAST sweep's result (a standing state of the data, not an event), so no
 # increase() window is involved. The sweep is daily (period 24h); a stopped sweep is covered by the
 # fleet workflow-liveness alert on workflow="statement-unbacked-posting-check".
+#
+# RESTART SAFETY: the gauges live in pod memory and a series only exists after the pod's first sweep
+# (up to ~24h after a restart, and auto-deploys restart it routinely). A bare `> 0` would therefore
+# resolve silently on every restart while the orphans are still there. Both alerts read
+# last_over_time(...[26h]) (one day plus a 2h margin) so the last published value survives the gap,
+# and keep only the FRESHEST series per currency (the one whose last sample is newest) so that the
+# new pod's 0 after a sweep resolves the alert at once instead of the dead pod's old value holding
+# it for another 26h. The check-incomplete gauge is registered only by a completed sweep for the
+# same reason: a gauge born at boot would read 0 on the new pod and mask the old pod's 1.
 apiVersion: monitoring.coreos.com/v1
 kind: PrometheusRule
 metadata:
@@ -23,8 +32,18 @@ spec:
     - name: openbank.statement.unbacked-postings
       rules:
         - alert: StatementPostingWithoutTransaction
-          # max by (currency): collapse the brief two-pod overlap during a rollout.
-          expr: max by (currency) (openbank_statement_unbacked_postings) > 0
+          # last_over_time[26h]: survive the gap after a pod restart (see RESTART SAFETY above).
+          # The `and on (currency, pod)` half keeps only the series with the newest sample per
+          # currency, so a fresh 0 resolves the alert. max by (currency) collapses a rollout overlap.
+          expr: |
+            max by (currency) (
+              last_over_time(openbank_statement_unbacked_postings[26h])
+              and on (currency, pod) (
+                max_over_time(timestamp(openbank_statement_unbacked_postings)[26h:1m])
+                == on (currency) group_left ()
+                max by (currency) (max_over_time(timestamp(openbank_statement_unbacked_postings)[26h:1m]))
+              )
+            ) > 0
           for: 15m
           labels:
             severity: warning
@@ -42,7 +61,16 @@ spec:
               the transaction; do not edit the ledger. Refs #17802.
         - alert: StatementUnbackedPostingCheckIncomplete
           # An unreadable pocket is reported separately so it is never mistaken for a clean one.
-          expr: max(openbank_statement_unbacked_check_pocket_errors) > 0
+          # Same restart handling as above; the gauge exists only after a completed sweep.
+          expr: |
+            max(
+              last_over_time(openbank_statement_unbacked_check_pocket_errors[26h])
+              and on (pod) (
+                max_over_time(timestamp(openbank_statement_unbacked_check_pocket_errors)[26h:1m])
+                == on () group_left ()
+                max(max_over_time(timestamp(openbank_statement_unbacked_check_pocket_errors)[26h:1m]))
+              )
+            ) > 0
           for: 15m
           labels:
             severity: warning

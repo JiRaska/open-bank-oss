@@ -23,3 +23,10 @@ A posting whose transaction is booked more than 3 days before its ledger entry d
 reported. That is a deliberate false positive: it is visible and cheap, whereas a wider window could
 hide a real orphan.
 
+Alert clearing is not the same as the orphan being fixed: the sweep reads postings only inside a 35-day
+lookback, so once a posting ages out of that window the gauge returns to 0 and the alert resolves while the
+posting is still unbacked. Confirm the producer fix and the statement close, not just a green alert.
+The gauges live in pod memory and a restarted pod publishes nothing until its first sweep (up to a day), so
+both alerts read `last_over_time(...[26h])` and keep firing across a restart; a completed sweep that finds
+nothing publishes 0 and resolves them at once. statement-service runs one replica today; with more, each pod
+sweeps independently (N times the read load) and the alerts take the freshest series, so the value stays correct.
