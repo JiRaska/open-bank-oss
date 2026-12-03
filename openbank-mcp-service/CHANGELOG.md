@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.26.1](https://github.com/JiRaska/open-bank-oss/compare/mcp-service-v0.26.0...mcp-service-v0.26.1) (2026-12-02)
+
+
+### Bug Fixes
+
+* **mcp-service:** measure customer discovery and read objectives ([#17704](https://github.com/JiRaska/open-bank-oss/issues/17704)) ([0b67a66](https://github.com/JiRaska/open-bank-oss/commit/0b67a6679d8859ddee2572100762d569a7f7cb68))
+
 ## [0.26.0](https://github.com/JiRaska/open-bank-oss/compare/mcp-service-v0.25.1...mcp-service-v0.26.0) (2026-12-01)
 
 

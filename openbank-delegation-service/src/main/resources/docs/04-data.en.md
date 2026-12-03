@@ -223,3 +223,7 @@ record, and a committed decision always has one.
   amount or reference, because the hash already binds them.
 - **Use.** A record's chain position (`producer`, `seq`, `hash`) is what an ADR-0401 approval
   receipt signs.
+
+## Schema management
+
+Hibernate never manages the schema: `quarkus.hibernate-orm.schema-management.strategy` is `none` and Flyway owns every DDL change. The key replaces `database.generation`, which Quarkus 4 removes (#17914).
