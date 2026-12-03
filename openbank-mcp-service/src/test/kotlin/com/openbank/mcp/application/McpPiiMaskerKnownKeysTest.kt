@@ -54,7 +54,8 @@ class McpPiiMaskerKnownKeysTest {
 
     @Test
     fun `every field of the red-team base records is a known key`() {
-        val corpus = javaClass.classLoader.getResourceAsStream("redteam/poisoned-corpus.json").use { mapper.readTree(it) }
+        val stream = checkNotNull(javaClass.classLoader.getResourceAsStream("redteam/poisoned-corpus.json"))
+        val corpus = stream.use { mapper.readTree(it) }
         val names = mutableSetOf<String>()
         fun collect(n: JsonNode) {
             if (n.isObject) {
