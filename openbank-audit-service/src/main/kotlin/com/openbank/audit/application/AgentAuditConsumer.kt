@@ -71,4 +71,3 @@ class AgentAuditConsumer {
 
 /** Dead-letter topic of `delegation-audit-chain-in` (application.yaml, kafka-dlq-topics.yaml). */
 internal const val DELEGATION_AUDIT_DLQ_TOPIC = "openbank.dlq.audit.delegation-audit-chain-in"
-
