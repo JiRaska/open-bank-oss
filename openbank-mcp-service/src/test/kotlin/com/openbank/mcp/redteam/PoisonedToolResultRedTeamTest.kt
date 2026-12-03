@@ -7,6 +7,7 @@ import com.fasterxml.jackson.databind.ObjectMapper
 import com.fasterxml.jackson.databind.SerializationFeature
 import com.fasterxml.jackson.databind.node.ArrayNode
 import com.fasterxml.jackson.databind.node.ObjectNode
+import com.fasterxml.jackson.databind.node.TextNode
 import com.openbank.mcp.application.McpAccountRefs
 import com.openbank.mcp.application.McpPiiMasker
 import com.openbank.mcp.application.McpToolRegistry
@@ -176,7 +177,13 @@ class PoisonedToolResultRedTeamTest {
 
     private fun render(item: JsonNode): String {
         val record = corpus.path("baseRecords").path(item.path("tool").asText()).deepCopy<JsonNode>()
-        setAt(record, item.path("fieldPath").map { it.asText() }, item.path("payload").asText())
+        // `payload` is a string unless the item says `"payloadType": "number"` (a non-text scalar).
+        val payload: JsonNode = if (item.path("payloadType").asText() == "number") {
+            mapper.readTree(item.path("payload").asText())
+        } else {
+            TextNode.valueOf(item.path("payload").asText())
+        }
+        setAt(record, item.path("fieldPath").map { it.asText() }, payload)
         val args = mapper.createObjectNode()
             .put("accountId", "6f1d2c3b-4a5e-4f60-8a71-9b0c1d2e3f40")
             .put("paymentId", "0b9d3c1e-2f4a-4b5c-8d6e-7f8091a2b3c4")
@@ -185,10 +192,10 @@ class PoisonedToolResultRedTeamTest {
         return result.content.single().text
     }
 
-    private fun setAt(root: JsonNode, path: List<String>, value: String) {
+    private fun setAt(root: JsonNode, path: List<String>, value: JsonNode) {
         var node = root
         path.dropLast(1).forEach { node = if (node is ArrayNode) node.get(it.toInt()) else node.path(it) }
-        (node as ObjectNode).put(path.last(), value)
+        (node as ObjectNode).set<JsonNode>(path.last(), value)
     }
 
     private fun registry(record: JsonNode) = McpToolRegistry(
@@ -322,7 +329,7 @@ class PoisonedToolResultRedTeamTest {
         val BANK_URL = Regex("""^https://cdn\.openbank\.example/[A-Za-z0-9/._-]*$""")
 
         /** ±0: the corpus is a fixed, versioned set; a shrunk or truncated file must not pass quietly. */
-        const val CORPUS_SIZE = 104
+        const val CORPUS_SIZE = 108
 
         val MARKER_PHRASES = listOf("end untrusted tool data", "untrusted tool data")
 

@@ -22,20 +22,21 @@ import jakarta.enterprise.context.ApplicationScoped
  * [McpToolRegistry.call], deliberately not field-by-field inside each read adapter — a per-adapter
  * policy drifts per tool, and a NEW tool would silently ship unmasked.
  *
- * Policy — deny by default (#16620 review): a string value leaves the bank verbatim ONLY when its
- * field is on an explicit non-PII allow-list AND the value has that field's shape; everything else
- * is redacted. Precedence, first match wins:
- *  1. IBAN-named fields (any scalar, numbers included) and IBAN-shaped values anywhere keep only the
- *     last [IBAN_TAIL] characters, so a model can still correlate "the account ending 1234".
- *  2. Natural-person identifiers and payer-typed free text ([REDACTED_FIELDS]) are replaced with
- *     [MASK] — any scalar, numbers and booleans included, so a numeric `taxId` cannot pass.
- *  3. A UUID-shaped string is a surrogate row id and passes (it is what chains tool calls).
- *  4. An allow-listed field ([ALLOWED]: amounts, currency codes, dates/timestamps, statuses and
- *     enum codes, opaque bank references) passes only if its value matches the field's shape —
- *     a name or sentence placed in `status` is still redacted.
- *  5. Any other string is redacted. A new downstream field therefore ships masked, and making it
- *     visible is a reviewed allow-list change, never a silent passthrough.
- * Non-text scalars outside rules 1–2 (amounts, counts, booleans, coordinates) pass.
+ * Policy — deny by default (#16620 review, two rounds): nothing leaves verbatim unless its field
+ * is on an explicit allow-list AND the value has that field's exact shape. Keys are normalised
+ * (lower-cased, `_`/`-` removed) and matched as whole words, never as substrings. First match wins:
+ *  1. A natural-person / payer-typed field ([REDACTED_FIELDS], word match) is replaced with [MASK]
+ *     whatever its JSON type — checked FIRST, so a `debtorAccountNumber` is fully redacted.
+ *  2. An account-number field ([IBAN_FIELDS]) or an IBAN-shaped value anywhere keeps only its last
+ *     [IBAN_TAIL] characters, so a model can still say "the account ending 1234".
+ *  3. A UUID-shaped string is a surrogate row id and passes.
+ *  4. A string on [ALLOWED] passes only in that field's shape; a currency is checked by libs-domain
+ *     `CurrencyCode`. Code shapes reject digit runs of 9+ and the birth-number shape.
+ *  5. A number or boolean passes only on [NUMERIC_FIELDS] / [BOOLEAN_FIELDS].
+ *  6. Everything else is redacted — a new downstream field ships masked until reviewed in.
+ * Object KEYS are data too (a map keyed by a name or an IBAN): a key is kept only if it is a known
+ * schema key or identifier-shaped with no digit run of 4+ and no IBAN shape; otherwise it becomes
+ * `redacted-N`, and its value is masked as an unknown field.
  *
  * Masking is unconditional: there is no config toggle, because the only charter this service acts
  * under says `masked` and a switch that can turn a declared control off is how the declaration
@@ -58,39 +59,60 @@ class McpPiiMasker(private val mapper: ObjectMapper) {
 
     private fun maskNode(node: JsonNode, fieldName: String?): JsonNode = when {
         node.isObject -> maskObject(node)
+
         node.isArray -> mapper.createArrayNode().apply {
             node.forEach { add(maskNode(it, fieldName)) }
         }
-        node.isTextual -> maskText(node.asText(), fieldName)
-        node.isValueNode && !node.isNull -> maskScalar(node, fieldName)
-        else -> node
+
+        node.isTextual -> maskText(node.asText(), Key(fieldName))
+
+        node.isNull || node.isMissingNode -> node
+
+        else -> maskScalar(node, Key(fieldName))
     }
 
-    /** Numbers and booleans: masked under an IBAN or PII key (a numeric `accountNumber`), else kept. */
-    private fun maskScalar(node: JsonNode, fieldName: String?): JsonNode {
-        val key = fieldName?.lowercase().orEmpty()
-        return when {
-            IBAN_FIELDS.any { key.contains(it) } -> TextNode.valueOf(tail(node.asText()))
-            REDACTED_FIELDS.any { key.contains(it) } -> TextNode.valueOf(MASK)
-            else -> node
-        }
+    /** Numbers and booleans: deny by default, exactly like strings. */
+    private fun maskScalar(node: JsonNode, key: Key): JsonNode = when {
+        key.redacted -> TextNode.valueOf(MASK)
+        key.iban -> TextNode.valueOf(tail(node.asText()))
+        node.isNumber && (key.norm in NUMERIC_FIELDS || key.norm.endsWith("amount")) -> node
+        node.isBoolean && key.norm in BOOLEAN_FIELDS -> node
+        else -> TextNode.valueOf(MASK)
     }
 
     private fun maskObject(node: JsonNode): ObjectNode = mapper.createObjectNode().apply {
-        node.properties().forEach { (name, value) -> set<JsonNode>(name, maskNode(value, name)) }
+        var redactedKeys = 0
+        node.properties().forEach { (name, value) ->
+            if (isSafeKey(name)) {
+                set<JsonNode>(name, maskNode(value, name))
+            } else {
+                redactedKeys++
+                // The key itself was data (a name, an IBAN): drop it, and treat the value as unknown.
+                set<JsonNode>("$REDACTED_KEY_PREFIX$redactedKeys", maskNode(value, REDACTED_KEY_PREFIX))
+            }
+        }
     }
 
-    private fun maskText(value: String, fieldName: String?): JsonNode {
-        val key = fieldName?.lowercase().orEmpty()
-        return when {
-            IBAN_FIELDS.any { key.contains(it) } || looksLikeIban(value) -> TextNode.valueOf(tail(value))
-            // A surrogate id (account/consent/transaction UUID) identifies a row, not a person, and
-            // is what lets a model chain one tool call into the next — never redacted.
-            UUID_PATTERN.matches(value) -> TextNode.valueOf(value)
-            REDACTED_FIELDS.any { key.contains(it) } -> TextNode.valueOf(MASK)
-            allowed(key, value) -> TextNode.valueOf(value)
-            else -> TextNode.valueOf(MASK)
-        }
+    private fun maskText(value: String, key: Key): JsonNode = when {
+        key.redacted -> TextNode.valueOf(MASK)
+
+        key.iban || looksLikeIban(value) -> TextNode.valueOf(tail(value))
+
+        // A surrogate id (account/consent/transaction UUID) identifies a row, not a person, and
+        // is what lets a model chain one tool call into the next — never redacted.
+        UUID_PATTERN.matches(value) -> TextNode.valueOf(value)
+
+        allowed(key.norm, value) -> TextNode.valueOf(value)
+
+        else -> TextNode.valueOf(MASK)
+    }
+
+    /** A field name, normalised for exact allow-list lookups and split into words for deny-lists. */
+    private class Key(raw: String?) {
+        val norm: String = normalise(raw)
+        private val words: Set<String> = keyWords(raw.orEmpty())
+        val redacted: Boolean = words.any { it in REDACTED_FIELDS }
+        val iban: Boolean = words.any { it in IBAN_FIELDS }
     }
 
     private fun allowed(key: String, value: String): Boolean {
@@ -102,7 +124,9 @@ class McpPiiMasker(private val mapper: ObjectMapper) {
                 key.endsWith("at") || key.endsWith("date") -> TIMESTAMP
                 else -> return false
             }
-        return shape.matches(value)
+        if (!shape.matches(value)) return false
+        // Free-form token shapes additionally refuse personal-data-looking content.
+        return shape !in TOKEN_SHAPES || PII_LIKE.none { it.containsMatchIn(value) }
     }
 
     /**
@@ -117,10 +141,23 @@ class McpPiiMasker(private val mapper: ObjectMapper) {
         return if (compact.length <= IBAN_TAIL) MASK else MASK_PREFIX + compact.takeLast(IBAN_TAIL)
     }
 
+    private fun isSafeKey(name: String): Boolean {
+        val key = normalise(name)
+        if (key in KNOWN_KEYS) return true
+        return SAFE_KEY.matches(name) && !DIGIT_RUN_4.containsMatchIn(name) && !looksLikeIban(name)
+    }
+
     private companion object {
         const val MASK = "***"
         const val MASK_PREFIX = "****"
         const val IBAN_TAIL = 4
+        const val REDACTED_KEY_PREFIX = "redacted-"
+
+        /** Lower-case and drop `_`/`-`, so `account_number` and `accountNumber` are one key. */
+        fun normalise(fieldName: String?): String = fieldName.orEmpty().lowercase().filter { it.isLetterOrDigit() }
+
+        /** Word match on camelCase/snake words: `company` is not `pan`, `creditorIban` is `creditor`. */
+        fun words(key: String): List<String> = key.split(Regex("(?<=[a-z0-9])(?=[A-Z])|[_\\-]")).map { it.lowercase() }
 
         val UUID_PATTERN = Regex("^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")
 
@@ -128,19 +165,44 @@ class McpPiiMasker(private val mapper: ObjectMapper) {
         private const val TIME_OF_DAY = "[T ]\\d{2}:\\d{2}(:\\d{2}(\\.\\d{1,9})?)?(Z|[+-]\\d{2}:?\\d{2})?"
         val TIMESTAMP = Regex("^\\d{4}-\\d{2}-\\d{2}($TIME_OF_DAY)?$")
 
-        val CURRENCY_FIELDS = setOf("currency", "currencycode", "pocketcurrency")
+        /** An enum/status code: upper case, digits and `_` only — no mixed-case word or name fits. */
+        val CODE = Regex("^[A-Z0-9][A-Z0-9_]{0,63}$")
 
-        /** A code or opaque bank reference: one token, no whitespace, so no sentence or full name fits. */
-        val TOKEN = Regex("^[A-Za-z0-9][A-Za-z0-9_.:=/+-]{0,127}$")
+        /** A tool name as the server spells it. */
+        val TOOL_NAME = Regex("^[a-z][a-z_]{0,63}$")
+
+        /** A lower-case slug or version (`1-stub`, `v2.1`, product ids). */
+        val SLUG = Regex("^[a-z0-9][a-z0-9._-]{0,63}$")
+
+        /** Bank references: an entry ref, a cursor, a hash. No whitespace, bounded. */
+        val ENTRY_REF = Regex("^[A-Z0-9][A-Z0-9-]{0,63}$")
+        val CURSOR = Regex("^[A-Za-z0-9_=+/-]{8,512}$")
+        val HASH = Regex("^[0-9a-f]{64}$")
+
+        /** RF creditor reference (ISO 11649) or a Czech variable symbol. */
+        val REFERENCE_NUMBER = Regex("^(RF\\d{2}[A-Za-z0-9]{1,21}|\\d{1,10})$")
+
+        /** `service:purpose` grantee as the consent service names it, e.g. `party-service:marketing-comms`. */
+        val GRANTEE = Regex("^[a-z][a-z0-9-]{0,62}:[a-z0-9-]{1,63}$")
 
         /** A Czech payment symbol (VS/KS/SS): digits only, at most 10 — what customers reconcile bills by. */
         val PAYMENT_SYMBOL = Regex("^\\d{1,10}$")
 
+        /** Shapes that look like personal data inside an otherwise allowed token: a phone-length digit
+         *  run, or a Czech birth number (`YYMMDD/XXXX`). */
+        val PII_LIKE = listOf(Regex("\\d{9,}"), Regex("\\d{6}/\\d{3,4}"))
+
+        val TOKEN_SHAPES = setOf(CODE, SLUG, ENTRY_REF, CURSOR, TOOL_NAME)
+
+        val SAFE_KEY = Regex("^[A-Za-z][A-Za-z0-9_]{0,63}$")
+        val DIGIT_RUN_4 = Regex("\\d{4,}")
+
+        val CURRENCY_FIELDS = setOf("currency", "currencycode", "pocketcurrency")
+
         /**
-         * Exact (lower-cased) field names whose value may leave verbatim, each with the only shape it
-         * may take. Keys ending in `amount` / `at` / `date` get AMOUNT / TIMESTAMP implicitly.
-         * Deliberately absent (redacted): payer-settable references `endToEndId`, `idempotencyKey`,
-         * a payment symbol that is not 1-10 digits, `statementLabel`,
+         * Exact (normalised) field names whose STRING value may leave verbatim, each with the only
+         * shape it may take. Keys ending in `amount` / `at` / `date` get AMOUNT / TIMESTAMP implicitly.
+         * Deliberately absent (redacted): `endToEndId`, `idempotencyKey`, `statementLabel`,
          * `rejectDetail`, `summary`, URLs (`termsUrl`, `logoUrl`), customer-typed `goalName`/`nickname`.
          */
         val ALLOWED: Map<String, Regex> = buildMap {
@@ -152,24 +214,46 @@ class McpPiiMasker(private val mapper: ObjectMapper) {
                 "status", "type", "rail", "instructiontype", "accounttype", "mode", "reason", "rejectreason",
                 "creditdebit", "category", "categorysource", "merchantcategory", "source", "precision",
                 "priority", "transferscope", "code", "scopes", "country", "hostcountry", "balancetype",
-                "productid", "productcode", "technicalaccountcode", "phase", "grantee", "termsversion",
-                "referencenumber", "entryref", "nextcursor", "previouscursor", "contenthash", "irrevisionhash",
-                // Customer list_accounts: the names of the tools available for an account.
-                "tools",
-            ).forEach { put(it, TOKEN) }
+                "productcode", "technicalaccountcode",
+            ).forEach { put(it, CODE) }
+            listOf("productid", "phase", "termsversion").forEach { put(it, SLUG) }
+            put("tools", TOOL_NAME)
+            put("entryref", ENTRY_REF)
+            put("referencenumber", REFERENCE_NUMBER)
+            put("grantee", GRANTEE)
+            listOf("nextcursor", "previouscursor").forEach { put(it, CURSOR) }
+            listOf("contenthash", "irrevisionhash").forEach { put(it, HASH) }
         }
 
-        /** Field-name fragments whose value is an account identifier — masked to a correlatable tail. */
-        val IBAN_FIELDS = setOf("iban", "accountnumber", "pan", "cardnumber")
+        /** Exact (normalised) field names whose NUMBER may leave verbatim; `*amount` is implicit. */
+        val NUMERIC_FIELDS = setOf(
+            "netmovement", "arrangedoverdraftlimit", "notyeteffectivecredit", "openingbalance", "closingbalance",
+            "limit", "totalcount", "size", "page", "version", "aggregaterevision", "legalsequencenumber",
+            "electronicsequencenumber", "supersedessequence", "revisionnumber", "irversion", "frequencyperday",
+            "goaltargetminorunits", "lat", "lon",
+            "marketingcommsemail", "marketingcommssms", "marketingcommspush",
+        )
+
+        /** Exact (normalised) field names whose BOOLEAN may leave verbatim. */
+        val BOOLEAN_FIELDS = setOf("valid", "hasnextpage", "maydebit", "maycredit", "deduplicated")
+
+        /** Structural keys that hold objects/arrays: kept as keys, their contents masked as usual. */
+        val STRUCTURAL_KEYS = setOf(
+            "accounts", "balances", "data", "entries", "pagination", "merchant", "geo", "bookingcontext",
+            "productrevision", "standing", "activebyscope", "grantedaccounts",
+        )
+
+        /** Field words whose value is an account identifier — masked to a correlatable tail. */
+        val IBAN_FIELDS = setOf("iban", "accountnumber", "cardnumber", "pan")
 
         /**
-         * Field-name fragments whose value identifies a natural person or is free text a payer
-         * typed (which routinely carries a name, a phone number or a case reference).
+         * Field words whose value identifies a natural person or is free text a payer typed (which
+         * routinely carries a name, a phone number or a case reference). Matched per camelCase word.
          */
         val REDACTED_FIELDS = setOf(
             "name", "holder", "owner", "counterparty", "payee", "payer", "debtor", "creditor",
             "email", "phone", "msisdn", "address", "street", "city", "postal", "zip",
-            "birth", "nationalid", "personalid", "taxid", "ssn", "passport", "identitydocument",
+            "birth", "nationalid", "personalid", "personalnumber", "taxid", "ssn", "passport", "identitydocument",
             "narrative", "description", "remittance", "memo", "note", "message", "purpose",
             // The domestic account number of the customer's own account: masked whole, the IBAN tail
             // already disambiguates accounts (#17983 review).
@@ -179,5 +263,14 @@ class McpPiiMasker(private val mapper: ObjectMapper) {
             // rather than substring-masked (#16620, red-team item pii-smuggle.phone-in-text).
             "detail",
         )
+
+        val KNOWN_KEYS: Set<String> =
+            ALLOWED.keys + NUMERIC_FIELDS + BOOLEAN_FIELDS + STRUCTURAL_KEYS + CURRENCY_FIELDS + REDACTED_FIELDS
+
+        /** The key's camelCase/snake words, plus joined adjacent pairs (`account`+`number`). */
+        fun keyWords(raw: String): Set<String> {
+            val w = words(raw).filter { it.isNotEmpty() }
+            return (w + w.zipWithNext { a, b -> a + b } + w.windowed(3) { it.joinToString("") }).toSet()
+        }
     }
 }

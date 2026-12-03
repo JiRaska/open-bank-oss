@@ -23,7 +23,8 @@ class McpPiiMaskerDenyByDefaultTest {
         val out = mask("""{"accountNumber":19200014539,"creditorAccountNumber":1920001453}""")
 
         assertEquals("****4539", out.path("accountNumber").asText())
-        assertEquals("****1453", out.path("creditorAccountNumber").asText())
+        // A person-qualified account number is redacted whole: the REDACTED words are checked first.
+        assertEquals("***", out.path("creditorAccountNumber").asText())
     }
 
     @Test
@@ -77,6 +78,45 @@ class McpPiiMaskerDenyByDefaultTest {
 
         assertEquals("****5399", out.path("iban").asText())
         assertEquals("***", out.path("bban").asText())
+    }
+
+    @Test
+    fun `a number or boolean in a field nobody allow-listed is redacted`() {
+        val out = mask("""{"personalNumber":8001011234,"account_number":19200014539,"loyaltyPoints":5,"vip":true}""")
+
+        assertEquals("***", out.path("personalNumber").asText())
+        assertEquals("****4539", out.path("account_number").asText())
+        assertEquals("***", out.path("loyaltyPoints").asText())
+        assertEquals("***", out.path("vip").asText())
+    }
+
+    @Test
+    fun `an object key that is itself data is dropped and its value masked`() {
+        val out = mask("""{"byPayee":{"Jana Testova":"12.00","CZ6508000000192000145399":"3.00","status":"BOOKED"}}""")
+        val byPayee = out.path("byPayee")
+
+        assertEquals(setOf("redacted-1", "redacted-2", "status"), byPayee.fieldNames().asSequence().toSet())
+        assertEquals("***", byPayee.path("redacted-1").asText())
+        assertEquals("BOOKED", byPayee.path("status").asText())
+        assertTrue(!out.toString().contains("Jana") && !out.toString().contains("CZ65"), "a key leaked: $out")
+    }
+
+    @Test
+    fun `a company field is not an account number and leaks no tail`() {
+        assertEquals("***", mask("""{"company":"Acme Holdings"}""").path("company").asText())
+    }
+
+    @Test
+    fun `token-shaped personal data is refused by the code shapes`() {
+        val out = mask(
+            """{"status":"Jana.Testova","type":"JanaTestova","reason":"CALL_777000111",""" +
+                """"nextCursor":"800101/1234xyz",""" +
+                """"referenceNumber":"Jana","grantee":"Jana Testova"}""",
+        )
+
+        listOf("status", "type", "reason", "nextCursor", "referenceNumber", "grantee").forEach {
+            assertEquals("***", out.path(it).asText(), "$it passed personal-looking data: $out")
+        }
     }
 
     @Test
