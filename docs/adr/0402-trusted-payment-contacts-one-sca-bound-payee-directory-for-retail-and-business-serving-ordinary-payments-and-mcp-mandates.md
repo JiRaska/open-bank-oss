@@ -73,9 +73,11 @@ owned per party, for persons and entities alike.
 5. **Removing** needs no SCA (narrowing is safe) and takes effect at once. Contacts unused for
    13 months expire. **Suspension** applies to both owner kinds: a fraud verdict, a later
    `NO_MATCH` (step 8) or an operator (as an approval proposal, ADR-0230) suspends a contact,
-   which then counts as neither trusted nor known. A suspended contact keeps its (owner, IBAN)
-   slot and the owner cannot remove it, so remove-then-re-add cannot shed a suspension; the owner
-   may only hide it from lists. Reinstatement reactivates the existing row, never creates a new
+   which then counts as neither trusted nor known. A contact suspended by a fraud verdict or an
+   operator keeps its (owner, IBAN) slot, does not expire, and cannot be removed by the owner, so
+   remove-then-re-add cannot shed it; the owner may only hide it from lists. A contact suspended
+   by a later `NO_MATCH` may be removed by the owner, because a re-add meets the same VoP and the
+   trust rule refuses it again. Reinstatement reactivates the existing row, never creates a new
    one: it needs a fresh VoP that the trust rule accepts plus the owner's SCA (person) or an
    approved `PAYEE_ADD` targeting that existing row (entity, no new request kind), and it is
    available only for a suspension caused by a later `NO_MATCH`. A fraud-verdict or operator
