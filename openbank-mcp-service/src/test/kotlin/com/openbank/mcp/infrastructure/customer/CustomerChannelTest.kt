@@ -44,6 +44,7 @@ class CustomerChannelTest {
         secret: String? = SECRET,
         password: String? = PASSWORD,
         replicaAcks: Int? = 1,
+        epochMarginMs: Long? = null,
     ) = CustomerStoreSettings(
         Optional.ofNullable(store),
         Optional.ofNullable(timeoutMs),
@@ -51,7 +52,7 @@ class CustomerChannelTest {
         Optional.ofNullable(password),
         Optional.ofNullable(secret),
         Optional.ofNullable(replicaAcks),
-        Optional.empty(),
+        Optional.ofNullable(epochMarginMs),
     )
 
     private fun withRedis(): Instance<ReactiveRedisDataSource> {
@@ -165,6 +166,18 @@ class CustomerChannelTest {
             .isInstanceOf(IllegalStateException::class.java)
             .hasMessageContaining("shared-store-replica-acks >= 1")
         assertThat(valkey(settings(CustomerChannel.STORE_VALKEY, replicaAcks = 1)).enabled).isTrue()
+    }
+
+    @Test
+    fun `the replay epoch margin is refused at boot outside its bounds`() {
+        assertThatThrownBy { valkey(settings(CustomerChannel.STORE_VALKEY, epochMarginMs = 2_499)) }
+            .isInstanceOf(IllegalStateException::class.java)
+            .hasMessageContaining("replay-epoch-margin-ms must be between 2500 and 30000")
+        assertThatThrownBy { valkey(settings(CustomerChannel.STORE_VALKEY, epochMarginMs = 30_001)) }
+            .isInstanceOf(IllegalStateException::class.java)
+            .hasMessageContaining("replay-epoch-margin-ms must be between 2500 and 30000")
+        assertThat(valkey(settings(CustomerChannel.STORE_VALKEY, epochMarginMs = 2_500)).enabled).isTrue()
+        assertThat(valkey(settings(CustomerChannel.STORE_VALKEY, epochMarginMs = 30_000)).enabled).isTrue()
     }
 
     @Test

@@ -90,7 +90,8 @@ class ValkeyCustomerStoresIT {
         podA.execute("FLUSHALL").awaitSuspending()
         val info = podA.execute("INFO", "replication").awaitSuspending().toString()
         val id = checkNotNull(Regex("master_replid:(\\w+)").find(info)).groupValues[1]
-        podA.execute("SET", ValkeyDpopReplayStore.EPOCH_KEY, "$id|0").awaitSuspending()
+        val kv = ValkeyDpopReplayStore(podA, TIMEOUT, HASHER).keyVersion
+        podA.execute("SET", ValkeyDpopReplayStore.EPOCH_KEY, "$id|0|$kv").awaitSuspending()
     }
 
     private val allowlist = McpClientAllowlist.parse(

@@ -160,8 +160,7 @@ class CustomerChannel @Inject constructor(
                     timeout,
                     hasher,
                     durability,
-                    settings.epochMarginMs.map { Duration.ofMillis(it) }
-                        .orElse(ValkeyDpopReplayStore.DEFAULT_EPOCH_MARGIN),
+                    epochMargin(settings),
                 ),
                 ValkeyCustomerThrottles(ds, timeout, limits, Clock.systemUTC(), hasher),
             )
@@ -184,6 +183,21 @@ class CustomerChannel @Inject constructor(
                     "lost on failover and the same DPoP proof admitted twice (ADR-0383 P4)"
             }
             return ValkeyDpopReplayStore.Durability(acks, (timeoutMs / 2).coerceAtLeast(1))
+        }
+
+        /**
+         * The replay fence's clock-drift margin, refused at boot outside
+         * [ValkeyDpopReplayStore.MIN_EPOCH_MARGIN_MS]..[ValkeyDpopReplayStore.MAX_EPOCH_MARGIN_MS]. Below
+         * the floor, `MCPNodeClockDrift` (2.5 s) no longer guarantees the fence. Above the ceiling, every
+         * failover means a needlessly long refusal window for clients that do not retry with a nonce.
+         */
+        private fun epochMargin(settings: CustomerStoreSettings): Duration {
+            val ms = settings.epochMarginMs.orElse(ValkeyDpopReplayStore.DEFAULT_EPOCH_MARGIN.toMillis())
+            check(ms in ValkeyDpopReplayStore.MIN_EPOCH_MARGIN_MS..ValkeyDpopReplayStore.MAX_EPOCH_MARGIN_MS) {
+                "mcp.customer.replay-epoch-margin-ms must be between ${ValkeyDpopReplayStore.MIN_EPOCH_MARGIN_MS} " +
+                    "and ${ValkeyDpopReplayStore.MAX_EPOCH_MARGIN_MS}, was $ms"
+            }
+            return Duration.ofMillis(ms)
         }
 
         /** True when every configured host URI carries a non-empty password in its user-info. */

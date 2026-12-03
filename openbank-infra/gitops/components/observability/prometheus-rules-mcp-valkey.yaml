@@ -55,6 +55,30 @@ spec:
             description: "A node reports a kernel clock max-error above 2.5 s or an unsynchronised clock. The customer-channel replay epoch fence adds a 5 s margin for clock drift between pods and Valkey nodes; past half of it, a failover could start an epoch early enough to admit an old DPoP proof. Fix NTP (chrony) on the node, or cordon it, before raising the margin."
             runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/openbank-mcp-service/src/main/resources/docs/05-operations.en.md#customer-channel-valkey-mcp-valkey"
         # An alert on a metric that is not scraped is silently dead: say so instead.
+        # Pod-to-store clock offset, measured by each mcp-service pod against Valkey TIME every 30 s
+        # (CustomerReplayStoreHealth). This is the offset the replay epoch fence actually depends on.
+        - alert: MCPReplayClockOffset
+          expr: max(abs(openbank_mcp_customer_replay_clock_offset_seconds)) > 2.5
+          for: 5m
+          labels:
+            severity: critical
+            team: platform
+          annotations:
+            summary: "An mcp-service pod's clock differs from the replay store's by more than 2.5 s"
+            description: "max |pod - Valkey TIME| is {{ $value }} s, past half the replay epoch margin (5 s). The fence that keeps DPoP replay closed across failover assumes less. Fix NTP on the node running that pod or on the Valkey node."
+            runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/openbank-mcp-service/src/main/resources/docs/05-operations.en.md#customer-channel-valkey-mcp-valkey"
+        # The claim script clamps the high-water mark to store clock + margin. A lead above the margin means
+        # that clamp is not holding: a fast pod could be pushing epochs (and refusal windows) ahead.
+        - alert: MCPReplayHighWaterAhead
+          expr: max(openbank_mcp_customer_replay_high_water_lead_seconds) > 5
+          for: 5m
+          labels:
+            severity: warning
+            team: platform
+          annotations:
+            summary: "The replay high-water mark leads the store clock by more than the epoch margin"
+            description: "mcp:customer:dpop-hw is {{ $value }} s ahead of Valkey TIME (margin 5 s). The claim script should clamp it to the margin; investigate a pod clock running fast and the clamp."
+            runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/openbank-mcp-service/src/main/resources/docs/05-operations.en.md#customer-channel-valkey-mcp-valkey"
         - alert: MCPNodeClockSignalMissing
           expr: absent(node_timex_maxerror_seconds) or absent(node_timex_sync_status)
           for: 15m

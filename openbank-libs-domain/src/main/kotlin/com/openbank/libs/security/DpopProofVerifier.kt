@@ -172,6 +172,10 @@ sealed interface DpopCheck {
      * [DpopProofVerifier.claim] can never be handed a value that skipped the checks.
      */
     @ConsistentCopyVisibility
+    // ABI note (replay epoch fence): `iat` was inserted as the third component, so `component3()` is now
+    // the iat (it was `nonce`) and `component4()` is `nonce`. The constructor is internal, but code that
+    // DESTRUCTURES a Bound (`val (jkt, jti, nonce) = bound`) silently reads the iat as its third value.
+    // Read the properties by name.
     data class Bound internal constructor(
         val jkt: String,
         val jti: String,
@@ -209,7 +213,12 @@ class DpopProofVerifier(
     private val replayStore: DpopReplayStore,
     private val policy: DpopPolicy = DpopPolicy(),
 ) {
-    /** The full check: [check], then [claim] for a bound proof. Unchanged for existing callers. */
+    /**
+     * The full check: [check], then [claim] for a bound proof. CHANGED by the replay epoch fence: with a
+     * store that implements [DpopReplayStore.EpochFence] it can now return [DpopResult.USE_NONCE], and a
+     * caller must answer that with 401 `use_dpop_nonce` and a `DPoP-Nonce` from [freshnessNonce]. With a
+     * store that keeps the defaults (no fence), it never does.
+     */
     suspend fun verify(request: DpopRequest, now: Instant): DpopResult = when (val checked = check(request, now)) {
         is DpopCheck.Rejected -> checked.result
         is DpopCheck.Bound -> claim(checked, now)

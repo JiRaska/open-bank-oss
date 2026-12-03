@@ -104,3 +104,12 @@ proof its lost memory could have accepted.
 - **Implementation.** The Valkey implementation (mcp-service) binds E to the primary's
   `master_replid`, starts it at `max(server time, caller time, high-water mark) + margin`, and checks
   the nonce inside the same Lua call as the claim.
+
+### Compatibility notes (replay epoch fence)
+- `DpopProofVerifier.verify`/`claim` can now return `USE_NONCE`. This only happens with a store that
+  implements the fence; with the default store methods it never does.
+- `DpopCheck.Bound` gained `iat` as its third component: `component3()` is now the iat and
+  `component4()` the nonce. Code that destructures a `Bound` positionally must switch to the property
+  names. The constructor stays internal.
+- `ReplayClaim` gained `STALE_EPOCH`, and `DpopResult` gained `USE_NONCE`. A `when` over either needs
+  the new branch, or an `else`.

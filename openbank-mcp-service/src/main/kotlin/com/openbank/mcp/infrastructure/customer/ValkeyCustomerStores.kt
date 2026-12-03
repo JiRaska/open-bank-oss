@@ -56,7 +56,12 @@ internal class ValkeyCommands(private val redis: ReactiveRedisDataSource, privat
      * WAIT runs only when the claim wrote (reply 1).
      */
     @Suppress("TooGenericExceptionCaught", "SpreadOperator") // any client or parse failure must fail closed
-    suspend fun claimThenWait(args: List<String>, replicas: Int, waitMs: Long): Pair<Long, Long?> = try {
+    suspend fun claimThenWait(
+        args: List<String>,
+        claimKey: String,
+        replicas: Int,
+        waitMs: Long,
+    ): Pair<Long, Long?> = try {
         var claim: Long? = null
         var acks: Long? = null
         redis.withConnection { conn ->
@@ -65,13 +70,19 @@ internal class ValkeyCommands(private val redis: ReactiveRedisDataSource, privat
                 claim = reply?.toLong()
                     ?: throw SharedStoreUnavailableException("customer-channel shared store gave no claim reply")
                 if (claim == 1L && replicas > 0) {
-                    conn.execute("WAIT", replicas.toString(), waitMs.toString()).map { w ->
+                    conn.execute("WAIT", replicas.toString(), waitMs.toString()).chain { w ->
                         acks = w?.toLong()
                             ?: throw SharedStoreUnavailableException("customer-channel shared store gave no WAIT reply")
-                        null
+                        // Shortfall: the claim is refused (503), so un-burn the jti on the same connection
+                        // and the client's retry of that proof is a first use, not REPLAYED.
+                        if ((acks ?: 0) < replicas) {
+                            conn.execute("DEL", claimKey).replaceWithVoid()
+                        } else {
+                            Uni.createFrom().voidItem()
+                        }
                     }
                 } else {
-                    Uni.createFrom().nullItem()
+                    Uni.createFrom().voidItem()
                 }
             }.replaceWithVoid()
         }.ifNoItem().after(timeout).fail().awaitSuspending()
@@ -91,7 +102,29 @@ internal class ValkeyCommands(private val redis: ReactiveRedisDataSource, privat
             .map { it?.toString() == "OK" }
             .onFailure().recoverWithItem(false)
 
+    /**
+     * (pod clock minus store clock, high-water mark minus store clock), in seconds; null on any failure.
+     * The pod time is the midpoint of the round trip, so the offset error is at most half the RTT.
+     */
+    fun clockSample(hwKey: String): Uni<Pair<Double, Double>?> {
+        val sent = System.currentTimeMillis()
+        return Uni.createFrom().deferred { redis.execute("EVAL", CLOCK_SAMPLE, "1", hwKey) }
+            .ifNoItem().after(timeout).fail()
+            .map { reply ->
+                val received = System.currentTimeMillis()
+                val storeMs = reply!!.get(0).toLong() * MS + reply.get(1).toLong() / MS
+                val hwMs = reply.get(2).toString().toLong()
+                val podMid = (sent + received) / 2.0
+                Pair((podMid - storeMs) / MS, if (hwMs == 0L) 0.0 else (hwMs - storeMs).toDouble() / MS)
+            }
+            .onFailure().recoverWithNull()
+    }
+
     companion object {
+        private const val MS = 1000L
+        private const val CLOCK_SAMPLE =
+            "local t = redis.call('TIME') local hw = redis.call('GET', KEYS[1]) or '0' return {t[1], t[2], hw}"
+
         /** An integer reply; anything else (null, a non-integer) is a store failure. */
         fun integer(command: String): (Response?) -> Long = { reply ->
             reply?.toLong()
@@ -223,6 +256,7 @@ class ValkeyDpopReplayStore internal constructor(
             HIGH_WATER_KEY,
             now.toEpochMilli().toString(),
             epochMargin.toMillis().toString(),
+            keyVersion,
         ) { reply ->
             reply?.toString()?.takeIf(EPOCH_ID_FORMAT::matches)
                 ?: throw SharedStoreUnavailableException("customer-channel shared store gave an odd epoch id")
@@ -238,11 +272,23 @@ class ValkeyDpopReplayStore internal constructor(
         ttl: Duration,
         now: Instant,
         fence: DpopReplayStore.EpochFence?,
+    ): ReplayClaim {
+        val claimKey = key(jkt, jti)
+        return claimOnce(claimKey, jkt, ttl, now, fence)
+    }
+
+    @Suppress("LongParameterList")
+    private suspend fun claimOnce(
+        claimKey: String,
+        jkt: String,
+        ttl: Duration,
+        now: Instant,
+        fence: DpopReplayStore.EpochFence?,
     ): ReplayClaim = try {
         val args = listOf(
             CLAIM,
             "3",
-            key(jkt, jti),
+            claimKey,
             EPOCH_KEY,
             HIGH_WATER_KEY,
             ttl.toMillis().coerceAtLeast(1).toString(),
@@ -251,10 +297,13 @@ class ValkeyDpopReplayStore internal constructor(
             (fence?.futureSkew?.toMillis() ?: 0L).toString(),
             fence?.nonce?.let { nonceEpoch(it, jkt, now) } ?: "",
             epochMargin.toMillis().toString(),
+            keyVersion,
         )
-        val (reply, acks) = commands.claimThenWait(args, durability.replicas, durability.waitMs)
+        val (reply, acks) = commands.claimThenWait(args, claimKey, durability.replicas, durability.waitMs)
         when (reply) {
             STALE -> ReplayClaim.STALE_EPOCH
+            // iat beyond the STORE clock + margin + skew: refused before it can raise anything (fail closed).
+            AHEAD -> ReplayClaim.UNAVAILABLE
             0L -> ReplayClaim.REPLAYED
             1L -> if (durability.replicas > 0 && (acks ?: 0) < durability.replicas) {
                 ReplayClaim.UNAVAILABLE
@@ -264,6 +313,10 @@ class ValkeyDpopReplayStore internal constructor(
             else -> ReplayClaim.UNAVAILABLE
         }
     } catch (_: SharedStoreUnavailableException) {
+        // The claim may have been written before the failure (a WAIT or reply lost to the timeout).
+        // Best effort to un-burn it, so the client's retry is not REPLAYED. If this DEL fails too, the
+        // retry of THAT proof answers 401 and the client mints a fresh proof (accepted residual).
+        runCatching { commands.execute("DEL", claimKey, parse = ValkeyCommands.integer("DEL")) }
         ReplayClaim.UNAVAILABLE
     }
 
@@ -296,8 +349,26 @@ class ValkeyDpopReplayStore internal constructor(
 
     internal fun canWrite(): Uni<Boolean> = commands.canWrite()
 
-    /** `jti` is a random proof id and stays readable; `jkt` (a stable per-device key id) is hashed. */
-    fun key(jkt: String, jti: String): String = "$KEY_PREFIX${hasher.hash(jkt)}:$jti"
+    /**
+     * Both `jkt` (a stable per-device key id) and `jti` are HMAC'd: a key dump names neither. The
+     * format version is part of [keyVersion], so changing this layout starts a new epoch (claims
+     * written under the old layout are fenced, not silently orphaned).
+     */
+    fun key(jkt: String, jti: String): String = "$KEY_PREFIX${hasher.hash(jkt)}:${hasher.hash(JTI_CONTEXT, jti)}"
+
+    /**
+     * Binds the epoch to the key-HMAC secret and the key layout. Rotating the secret, or changing the
+     * layout, makes every existing epoch unrecognised, so the next claim starts a new one. Claims
+     * hashed under the old secret can no longer be looked up, and they are fenced rather than replayable.
+     */
+    internal val keyVersion: String = hasher.hash(KEY_VERSION_CONTEXT, KEY_FORMAT_VERSION).take(KEY_VERSION_HEX)
+
+    /**
+     * One clock sample for the fence's assumption, for the health probe: this pod's offset from the
+     * store's clock (pod minus store, round-trip midpoint), and how far the high-water mark leads the
+     * store's clock. Null when the store cannot answer.
+     */
+    internal fun clockSample(): Uni<Pair<Double, Double>?> = commands.clockSample(HIGH_WATER_KEY)
 
     companion object {
         const val KEY_PREFIX = "mcp:customer:dpop:"
@@ -314,6 +385,19 @@ class ValkeyDpopReplayStore internal constructor(
         private const val NONCE_FIELDS = 3
         private const val NONCE_CONTEXT = "mcp-epoch-nonce/v1"
         private const val STALE = -1L
+        private const val AHEAD = -2L
+        private const val JTI_CONTEXT = "jti"
+        private const val KEY_VERSION_CONTEXT = "mcp-replay-key-version"
+
+        /** Bump when [key]'s layout changes: v2 = HMAC'd jti. */
+        private const val KEY_FORMAT_VERSION = "2"
+        private const val KEY_VERSION_HEX = 16
+
+        /** The fence's drift bound is enforced at boot: below this the clock alert cannot protect it. */
+        const val MIN_EPOCH_MARGIN_MS = 2_500L
+
+        /** Above this, every failover becomes a needless long refusal window for non-nonce clients. */
+        const val MAX_EPOCH_MARGIN_MS = 30_000L
         private const val NO_FENCE = "none"
         private val EPOCH_ID_FORMAT = Regex("^[0-9a-f]{40}$")
 
@@ -323,25 +407,32 @@ class ValkeyDpopReplayStore internal constructor(
          * (sha1 of the epoch string) set. TIME and INFO are readable from a script; on a replica every
          * write fails (READONLY), which the caller answers 503.
          */
-        private fun prelude(nowArg: String, marginArg: String, epochKey: String, hwKey: String) =
+        @Suppress("LongParameterList")
+        private fun prelude(nowArg: String, marginArg: String, kvArg: String, epochKey: String, hwKey: String) =
             "local t = redis.call('TIME') " +
                 "local srv = tonumber(t[1]) * 1000 + math.floor(tonumber(t[2]) / 1000) " +
-                "local podnow = tonumber($nowArg) " +
+                "local margin = tonumber($marginArg) " +
+                // A pod clock counts only up to the store clock + margin: a fast pod cannot ratchet anything.
+                "local podnow = math.min(tonumber($nowArg), srv + margin) " +
                 "local info = redis.call('INFO', 'replication') " +
                 "local id = string.match(info, 'master_replid:(%w+)') " +
                 "local cur = redis.call('GET', $epochKey) " +
                 "local epoch = nil local estr = nil " +
-                "if cur then local cid, ce = string.match(cur, '^(%w+)|(%d+)$') " +
-                "if cid == id then epoch = tonumber(ce) estr = cur end end " +
+                "if cur then local cid, ce, ckv = string.match(cur, '^(%w+)|(%d+)|(%w+)$') " +
+                "if cid == id and ckv == $kvArg then epoch = tonumber(ce) estr = cur end end " +
                 "if not epoch then " +
                 "local hw = tonumber(redis.call('GET', $hwKey) or '0') " +
-                "epoch = math.max(srv, podnow, hw) + tonumber($marginArg) " +
-                "estr = id .. '|' .. string.format('%d', epoch) " +
+                // Two margins: one for the clock of the node that accepted, one for this node's clock.
+                "epoch = math.max(srv, podnow, hw) + 2 * margin " +
+                "estr = id .. '|' .. string.format('%d', epoch) .. '|' .. $kvArg " +
                 "redis.call('SET', $epochKey, estr) end " +
                 "local eid = redis.sha1hex(estr) "
 
-        /** KEYS[1] epoch, KEYS[2] high-water; ARGV[1] pod now ms, ARGV[2] margin ms. Returns the epoch id. */
-        val EPOCH_ID = prelude("ARGV[1]", "ARGV[2]", "KEYS[1]", "KEYS[2]") + "return eid"
+        /**
+         * KEYS[1] epoch, KEYS[2] high-water; ARGV[1] pod now ms, ARGV[2] margin ms, ARGV[3] key version.
+         * Returns the epoch id.
+         */
+        val EPOCH_ID = prelude("ARGV[1]", "ARGV[2]", "ARGV[3]", "KEYS[1]", "KEYS[2]") + "return eid"
 
         /**
          * KEYS[1] claim, KEYS[2] epoch, KEYS[3] high-water; ARGV[1] ttl ms, ARGV[2] pod now ms, ARGV[3] iat
@@ -349,7 +440,10 @@ class ValkeyDpopReplayStore internal constructor(
          * Returns -1 (inside the fence, no current-epoch nonce), 0 replayed, 1 claimed; a claim raises
          * the high-water mark to its accept time.
          */
-        val CLAIM = prelude("ARGV[2]", "ARGV[6]", "KEYS[2]", "KEYS[3]") +
+        val CLAIM = prelude("ARGV[2]", "ARGV[6]", "ARGV[7]", "KEYS[2]", "KEYS[3]") +
+            // No proof is admitted with an iat the STORE clock could not have accepted, so every admitted
+            // iat is at most (accept time on the store clock) + margin + skew, which the epoch covers.
+            "if ARGV[3] ~= 'none' and tonumber(ARGV[3]) > srv + margin + tonumber(ARGV[4]) then return -2 end " +
             "if ARGV[3] ~= 'none' and tonumber(ARGV[3]) <= epoch + tonumber(ARGV[4]) and ARGV[5] ~= eid then " +
             "return -1 end " +
             "if redis.call('SET', KEYS[1], '1', 'NX', 'PX', ARGV[1]) then " +

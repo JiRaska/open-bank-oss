@@ -70,9 +70,9 @@ With the customer MCP channel on and `mcp.customer.shared-store=valkey` (require
 
 | Key | Value | TTL | Purpose |
 |---|---|---|---|
-| `mcp:customer:dpop:<H(jkt)>:<jti>` | `1` | the DPoP proof window (`DpopPolicy.replayTtl`, 365 s by default) | one-time use of a DPoP proof across every replica (`SET NX PX`) |
-| `mcp:customer:dpop-epoch` | `<master_replid>\|<millis>` | none (noeviction) | the replay epoch fence: a new epoch on every promotion or empty restart |
-| `mcp:customer:dpop-hw` | latest accept time (millis) | none (noeviction) | high-water mark the next epoch must start after |
+| `mcp:customer:dpop:<H(jkt)>:<H(jti)>` | `1` | the DPoP proof window (`DpopPolicy.replayTtl`, 365 s by default) | one-time use of a DPoP proof across every replica (`SET NX PX`) |
+| `mcp:customer:dpop-epoch` | `<master_replid>\|<millis>\|<key version>` | none (noeviction) | the replay epoch fence: a new epoch on every promotion or empty restart |
+| `mcp:customer:dpop-hw` | latest accept time (millis) | none (noeviction) | high-water mark the next epoch must start after; clamped to the store clock + margin |
 | `mcp:customer:rl:<bucket>:<H(...)>:m:<minute>` / `:d:<day>` | counter | window + 10 s | ADR-0383 D5.3 budgets per proof key, per client, per (subject, client) |
 
 `H` is HMAC-SHA-256 under the deployment secret `mcp.customer.key-hmac-secret` (at least 32 bytes), over length-prefixed fields. No key carries the customer-realm `sub`, the proof-key thumbprint or the client id in clear, and a key dump cannot be joined back to a customer without that secret. The `jti` stays readable: it is a random, single-use proof id with no meaning outside its 365 s window. Rotating the secret orphans live entries, so rotate only with the channel drained, or accept one proof window of reopened replay.

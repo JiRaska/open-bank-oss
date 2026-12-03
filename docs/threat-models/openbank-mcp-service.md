@@ -406,7 +406,7 @@ step 1 starts. "Open PR" means not on `main`; the PR number is the only claim ma
 | ID | STRIDE | Threat | Control (what enforces it) | State |
 |----|--------|--------|----------------------------|-------|
 | C-S1 | Spoofing | A stolen access token is replayed from another device | DPoP: `CustomerChannelAdmission` requires `cnf.jkt` and the `DPoP` scheme, and `DpopProofVerifier` checks signature, `htm`, `htu` against the allowlist's published resource, `iat`, `ath`, proof key = `cnf.jkt` | LIVE (channel off by default) |
-| C-S2 | Spoofing | A captured proof is replayed within its `iat` window | `jti` replay claim in shared `mcp-valkey` (`SET NX PX`), now a Sentinel set (3 nodes, quorum 2); each claim is one Lua call (the REPLAY EPOCH FENCE). The epoch is bound to the primary's `master_replid` and starts at max(primary TIME, pod clock, replicated high-water) + 5 s margin. Inside `iat <= epoch + futureSkew` a proof needs a server nonce of the current epoch (else 401 `use_dpop_nonce` + `DPoP-Nonce`, one retry). `WAIT 1` and `min-replicas-to-write 1` are best effort | LIVE in code + gitops (2026-12-02); `ValkeyReplayFailoverIT` (lost claim, FLUSHALL property, nonce, lagging and leading clocks). Residuals: assumes node clock drift within the margin (`MCPNodeClockDrift` on kernel max-error, plus a missing-signal alert); clients without `use_dpop_nonce` are refused for <= 60 s and hosted assertions for <= 5 s after a (rare) epoch change |
+| C-S2 | Spoofing | A captured proof is replayed within its `iat` window | `jti` replay claim in shared `mcp-valkey` (`SET NX PX`), now a Sentinel set (3 nodes, quorum 2); each claim is one Lua call (the REPLAY EPOCH FENCE). The epoch is bound to the primary's `master_replid` and starts at max(primary TIME, pod clock, replicated high-water) + 5 s margin. Inside `iat <= epoch + futureSkew` a proof needs a server nonce of the current epoch (else 401 `use_dpop_nonce` + `DPoP-Nonce`, one retry). `WAIT 1` and `min-replicas-to-write 1` are best effort | LIVE in code + gitops (2026-12-02); `ValkeyReplayFailoverIT` (lost claim, FLUSHALL property, nonce, lagging and leading clocks). Residuals: assumes pod-to-store clock offset within the margin (measured per pod: `MCPReplayClockOffset`; the high-water mark is clamped to store clock + margin); clients without `use_dpop_nonce` are refused for <= 60 s and hosted assertions for <= 5 s after a (rare) epoch change. **Accepted risk: Valkey and Sentinel traffic is in-cluster plaintext** (password-authenticated, NetworkPolicy-restricted to mcp-service and the store's own pods). TLS to the store is a tracked follow-up |
 | C-S3 | Spoofing | An unlisted or disabled MCP client obtains a customer token | `azp` must be declared AND enabled in `McpClientAllowlist`; tier is read from the allowlist, never the token; `CustomerChannel` refuses to boot on a missing or malformed list | LIVE; realm-side admission tiers are open PRs #16664, #16672 |
 | C-S4 | Spoofing | A client forges `X-Forwarded-Host`/`-Proto` to satisfy `htu`, or a client address to choose its audit key | Service: no `quarkus.http.proxy.*` forwarding at all (`ProxyForwardingGuard` refuses it); `htu` is checked by quarkus-oidc against the request's absolute URI on the `:8443` listener with the external Host passed through. The edge client-address header is honoured only from a verified client certificate whose DNS SAN equals `MCP_EDGE_GATEWAY_IDENTITY`. Edge: the route removes `X-Forwarded-For`, `Forwarded`, `X-Forwarded-Proto/-Host/-Port/-Prefix/-Server`, `X-Real-IP`; `ClientTrafficPolicy` `mcp-edge` trusts zero XFF hops; `BackendTLSPolicy` `mcp-customer-backend` validates the server certificate | Edge: in this route (off). Service mTLS identity pin: open PR #17004. Who may mint the pinned SAN (`openbank-ca` has no approver policy): **OPEN, blocks go-live** |
 | C-T1 | Tampering | An MCP client turns a proposal into an executed payment | Propose-only: `ProposedOnly` whitelists `PROPOSED` on every `status`; `UnwiredProposalPort` refuses while no store exists; gate `mcp-customer-channel-propose-only` (enforced) forbids any non-GET REST client in `openbank-mcp-service/src/main` unless allow-listed | LIVE |
@@ -649,7 +649,30 @@ markers. Entries recorded before this section adopted fragments follow the block
   - *Budgets do not wait or fence (by decision).* A D5.3 counter that a failover forgets lets a caller
     re-spend at most the last unreplicated instant of one window. That bounds a rate, not a security
     decision.
+  - *Review of c416af7ab6.*
+    - **Clamp.** A pod's clock counts only up to store clock + margin, both for the accept stamp (the
+      high-water mark) and for a new epoch. The epoch adds two margins (one for each clock involved).
+      A proof whose `iat` exceeds store clock + margin + skew is refused (503) before it can raise
+      anything. A fast pod therefore cannot ratchet the high-water mark or the epoch, and every
+      admitted `iat` stays within the fence. IT: a +30 s pod; a lost claim from it is still fenced.
+    - **Measured offset.** Each pod reports its offset against Valkey `TIME`
+      (`openbank_mcp_customer_replay_clock_offset_seconds`) and the high-water lead. Alerts
+      `MCPReplayClockOffset` (critical, > 2.5 s) and `MCPReplayHighWaterAhead` are promtool-tested.
+    - **Margin bounds.** `mcp.customer.replay-epoch-margin-ms` is refused at boot outside 2.5 s to 30 s.
+    - **WAIT shortfall.** The claim is deleted on the same connection, so the client's retry of that
+      proof is a first use, not 401 REPLAYED (IT). If the store failed after writing, a best-effort
+      DEL follows. If that also fails, the retry of that one proof answers 401 and the client mints a
+      fresh proof.
+    - **Key layout and version.** `jti` is now HMAC'd in the key. The epoch carries a version derived
+      from the key-HMAC secret and the key layout, so rotating the secret, or this layout change,
+      starts a new epoch instead of orphaning claims into replayability.
+    - **Sentinel AUTH.** Vert.x 5.2.3 `SharedSentinelTopology` opens each Sentinel connection through
+      `RedisConnectionManager`, whose `hello` sends `AUTH` with the URI password or
+      `RedisConnectOptions.getPassword()` (checked with javap). The Sentinels run `requirepass` with the
+      same password.
   - **Residuals (accepted 2026-12-02):**
+    - *Transport.* Valkey and Sentinel traffic is in-cluster plaintext, password-authenticated and
+      NetworkPolicy-restricted. TLS to the store is a tracked public follow-up.
     - *Clock assumption.* The fence holds only while inter-node drift stays within the 5 s margin.
       This is watched as above.
     - *Clients without `use_dpop_nonce`.* For up to `futureSkew` (60 s) after an epoch change they are

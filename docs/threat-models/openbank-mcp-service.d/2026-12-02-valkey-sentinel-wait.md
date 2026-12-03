@@ -63,7 +63,30 @@
   - *Budgets do not wait or fence (by decision).* A D5.3 counter that a failover forgets lets a caller
     re-spend at most the last unreplicated instant of one window. That bounds a rate, not a security
     decision.
+  - *Review of c416af7ab6.*
+    - **Clamp.** A pod's clock counts only up to store clock + margin, both for the accept stamp (the
+      high-water mark) and for a new epoch. The epoch adds two margins (one for each clock involved).
+      A proof whose `iat` exceeds store clock + margin + skew is refused (503) before it can raise
+      anything. A fast pod therefore cannot ratchet the high-water mark or the epoch, and every
+      admitted `iat` stays within the fence. IT: a +30 s pod; a lost claim from it is still fenced.
+    - **Measured offset.** Each pod reports its offset against Valkey `TIME`
+      (`openbank_mcp_customer_replay_clock_offset_seconds`) and the high-water lead. Alerts
+      `MCPReplayClockOffset` (critical, > 2.5 s) and `MCPReplayHighWaterAhead` are promtool-tested.
+    - **Margin bounds.** `mcp.customer.replay-epoch-margin-ms` is refused at boot outside 2.5 s to 30 s.
+    - **WAIT shortfall.** The claim is deleted on the same connection, so the client's retry of that
+      proof is a first use, not 401 REPLAYED (IT). If the store failed after writing, a best-effort
+      DEL follows. If that also fails, the retry of that one proof answers 401 and the client mints a
+      fresh proof.
+    - **Key layout and version.** `jti` is now HMAC'd in the key. The epoch carries a version derived
+      from the key-HMAC secret and the key layout, so rotating the secret, or this layout change,
+      starts a new epoch instead of orphaning claims into replayability.
+    - **Sentinel AUTH.** Vert.x 5.2.3 `SharedSentinelTopology` opens each Sentinel connection through
+      `RedisConnectionManager`, whose `hello` sends `AUTH` with the URI password or
+      `RedisConnectOptions.getPassword()` (checked with javap). The Sentinels run `requirepass` with the
+      same password.
   - **Residuals (accepted 2026-12-02):**
+    - *Transport.* Valkey and Sentinel traffic is in-cluster plaintext, password-authenticated and
+      NetworkPolicy-restricted. TLS to the store is a tracked public follow-up.
     - *Clock assumption.* The fence holds only while inter-node drift stays within the 5 s margin.
       This is watched as above.
     - *Clients without `use_dpop_nonce`.* For up to `futureSkew` (60 s) after an epoch change they are

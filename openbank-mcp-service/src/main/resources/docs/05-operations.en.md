@@ -257,7 +257,15 @@ Valkey nodes (one primary, two replicas) with a Sentinel beside each (master nam
   delete the epoch or high-water key by hand: deleting either only starts a new epoch (safe), but
   every client then takes the nonce round trip. `WAIT 1` (`mcp.customer.shared-store-replica-acks=1`,
   required in prod) and `min-replicas-to-write 1` are a best effort on top.
-- **Clock drift is the fence's one assumption.** `MCPNodeClockDrift` (critical) fires when a node's
+- **Clock drift is the fence's one assumption, and it is MEASURED, not assumed.**
+  - Each mcp-service pod samples its own offset against the store's clock every 30 s:
+    `openbank_mcp_customer_replay_clock_offset_seconds`, pod minus Valkey `TIME`, taken at the round-trip
+    midpoint. `MCPReplayClockOffset` (critical) fires above 2.5 s.
+  - The high-water mark's lead over the store clock (`openbank_mcp_customer_replay_high_water_lead_seconds`)
+    is clamped to the margin in the claim script, so a fast pod cannot ratchet it.
+  - `MCPReplayHighWaterAhead` fires if the lead ever exceeds the margin anyway.
+  - The margin itself is refused at boot outside 2.5 s to 30 s.
+- **Node clocks (chrony).** `MCPNodeClockDrift` (critical) fires when a node's
   kernel clock max-error (`node_timex_maxerror_seconds`) exceeds 2.5 s, or its clock is
   unsynchronised, for 10m. Do not alert on `node_timex_offset_seconds`: under chrony it reads 0
   on every node. `MCPNodeClockSignalMissing` warns if the timex metrics disappear. Fix chrony or
@@ -305,8 +313,15 @@ Valkey nodes (one primary, two replicas) with a Sentinel beside each (master nam
     entries and budgets reset.
   - Metrics password: delete Secret `platform/mcp-customer-store-metrics`, then restart `mcp-valkey`
     (same store-emptying effect).
-  - Key HMAC secret: delete Secret `platform/mcp-customer-store-hmac`, then restart every mcp-service
-    pod. Keys hashed with the old secret are orphaned until they expire (at most a day).
+  - Key HMAC secret: delete Secret `platform/mcp-customer-store-hmac`, delete the key
+    `mcp:customer:dpop-epoch` (forces a new replay epoch), then restart every mcp-service pod.
+    - What breaks: keys hashed with the old secret become unreachable. Replay claims live for
+      `replayTtl` (365 s), the D5.3 budget windows for up to a day.
+    - Why the replay window stays closed: the epoch is bound to a version derived from this secret,
+      so the new pods start a NEW epoch even without the manual delete. Proofs claimed under the old
+      secret are fenced, not replayable. Deleting the epoch key makes this explicit and immediate.
+    - The epoch NONCE MAC uses the same secret, so outstanding `use_dpop_nonce` nonces (60 s life)
+      also stop verifying. Clients get one more challenge and retry.
 
 ### McpCustomerReplayStoreDown
 
