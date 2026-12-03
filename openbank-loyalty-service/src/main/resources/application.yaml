@@ -23,8 +23,8 @@ quarkus:
       # supplied one cannot start from this repository alone.
       url: ${JDBC_URL:jdbc:postgresql://localhost:5432/openbank_loyalty}
   hibernate-orm:
-    database:
-      generation: none
+    schema-management:
+      strategy: none
     # Deliberately NO physical-naming-strategy. Every entity column in this service is named
     # explicitly, and the two facts belong together — check-entity-column-names.py enforces the
     # pairing, because the implicit name is right for single-word properties and wrong for
