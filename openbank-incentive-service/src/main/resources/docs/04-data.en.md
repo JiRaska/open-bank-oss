@@ -12,6 +12,10 @@ Delivered rows (`status = 'SENT'`) are therefore deleted once their **`published
 - After a purge, `incentive_outbox` holds fewer rows than `incentive_audit_event` — expected; the 1:1 relation holds only at write time.
 - Signals: `openbank_outbox_purged_total{service="incentive",status="SENT"}`, `openbank_outbox_purge_failed_total`, workflow liveness `outbox-sent-retention`.
 
+## Schema management
+
+Hibernate never manages the schema: `quarkus.hibernate-orm.schema-management.strategy` is `none` and Flyway owns every DDL change. The key replaces `database.generation`, which Quarkus 4 removes (#17914).
+
 ## Telemetry export settings
 
 The OTLP exporter protocol (`grpc`) and the trace sampler are pinned in `application.yaml` to the values this service ran with before the pin, so the Quarkus 4 default changes (http/protobuf, 10% sampler) cannot alter them silently (#17914). The sampler ratio itself is tracked in #17923.

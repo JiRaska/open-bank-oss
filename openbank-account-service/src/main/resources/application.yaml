@@ -35,8 +35,8 @@ quarkus:
     connect-retries-interval: 2S
     locations: db/migration
   hibernate-orm:
-    database:
-      generation: none
+    schema-management:
+      strategy: none
 
   oidc:
     auth-server-url: http://localhost:8080/realms/openbank

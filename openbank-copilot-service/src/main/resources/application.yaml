@@ -38,8 +38,8 @@ quarkus:
     jdbc:
       url: ${JDBC_URL:jdbc:postgresql://localhost:5432/openbank_copilots}
   hibernate-orm:
-    database:
-      generation: none
+    schema-management:
+      strategy: none
   flyway:
     migrate-at-start: true
     validate-on-migrate: false

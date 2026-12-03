@@ -45,8 +45,8 @@ quarkus:
     baseline-on-migrate: true
 
   hibernate-orm:
-    database:
-      generation: none
+    schema-management:
+      strategy: none
     log:
       sql: false
 

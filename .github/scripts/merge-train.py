@@ -103,6 +103,7 @@ KNOBS: dict[str, tuple[int, int, int]] = {
     "MERGE_TRAIN_RESERVATION_CEILING_S": (14400, 1800, 28800),
     "MERGE_TRAIN_API_RETRY_ATTEMPTS": (5, 1, 10),
     "MERGE_TRAIN_PREFETCH_BATCH": (8, 1, 16),
+    "MERGE_TRAIN_FLEET_SPLIT": (1, 0, 1),            # 1 = fleet-wide and scoped members never share a carrier
 }
 
 
@@ -638,6 +639,25 @@ REGEN_COMMIT_SUBJECT = "chore(train): regenerate derived files"
 OWN_MEMBER_RE = re.compile(r"^merge-train: member #([0-9]+)\n\nPR-Number: #\1\nPR-Head: ([0-9a-f]{40})\n$")
 OWN_REGEN_MSG = "merge-train: regenerate derived files\n"
 BISECT_RE = re.compile(r"^bisect size ([0-9]+)$")
+# A `bisect size N` older than this no longer caps a batch (bisect_size). Each halving step posts a FRESH
+# status on the members it halves, so the age measures one step, not the whole chain; a step is one carrier
+# build plus its CI (tens of minutes). Measured 2026-12-02: #17827 still carried `bisect size 1` 19 h after
+# an infra-only carrier failure nothing re-judged, pinning every carrier that applied it to ONE member.
+BISECT_TTL_S = 4 * 3600
+
+
+class AppStatus(tuple):
+    """(state, description) of an App status, plus `at`: its GitHub `updated_at` (None when unknown). A
+    tuple so every `state, desc = ...` reader and every fake that returns a plain 2-tuple is unchanged."""
+    at: str | None = None
+
+    def __new__(cls, state: str, desc: str, at: str | None = None):
+        self = super().__new__(cls, (state, desc))
+        self.at = at
+        return self
+
+    def __getnewargs__(self):   # copy/pickle rebuild through __new__ with all three fields
+        return (self[0], self[1], self.at)
 RECORD_RE = re.compile(r"^tree=([0-9a-f]{40})$")
 COMMENT_MARK = "<!-- merge-train -->"
 URGENT_DROPPED_COMMENT = (f"{COMMENT_MARK}\nMerge-train: this PR carried `merge-priority:urgent` and was green "
@@ -2289,10 +2309,22 @@ def fast_lane_eligible(pr_files: list[str], main_files: list[str], other_files: 
     return True, "disjoint from main and from the batch, no protected path"
 
 
-def bisect_size(app: dict[str, tuple[str, str]]) -> int | None:
-    state, desc = app.get(STATUS_CONTEXT, ("", ""))
+def bisect_size(app: dict[str, tuple[str, str]], now: float | None = None) -> int | None:
+    """The live `bisect size N` on a head, or None. A size older than BISECT_TTL_S is EXPIRED (None): the
+    status outlives its reason when the failure that posted it was never re-judged (an infra-only carrier
+    failure before #17886), and batch_cap would then hold every carrier applying that PR to N forever.
+    Fails CLOSED: a missing or unparseable timestamp counts as fresh, so the halving protection is only
+    ever lifted on positive evidence of age. A real culprit therefore rides a large batch again only after
+    BISECT_TTL_S with no fresh halving — and the first red carrier it then rides re-posts a fresh size."""
+    st = app.get(STATUS_CONTEXT, ("", ""))
+    state, desc = st
     m = BISECT_RE.fullmatch(desc or "") if state == "pending" else None
-    return int(m.group(1)) if m else None
+    if not m:
+        return None
+    posted = iso_epoch(getattr(st, "at", None))
+    if posted is not None and (time.time() if now is None else now) - posted > BISECT_TTL_S:
+        return None
+    return int(m.group(1))
 
 
 def batch_cap(applied: list[Member], sizes: dict[int, int | None], default: int) -> int:
@@ -2315,6 +2347,28 @@ def select_batch(train_cands: list[Member], sizes: dict[int, int | None], defaul
     candidates it tries — a candidate build drops (no-op, conflict, untrainable) must not consume a slot,
     or a permanently dropped oldest PR at cap 1 would starve the train."""
     return train_cands[:max(1, default)] if train_cands else []
+
+
+# Fleet-wide members ride alone (ADR-0343 amendment 2026-12-03). Services CI widens to EVERY Gradle module
+# (88 build jobs in 12 fixed chains) when a diff touches a code-global input; a carrier's diff is the union
+# of its members, so ONE such member turns the whole carrier into a full-fleet run. Measured on the ten
+# carriers before 2026-12-03 04:44Z (jobs of every run on each carrier head): the four full-fleet carriers
+# went all-green at 123/126/132/151 min, all past CARRIER_PRIORITY_S, while every
+# required context except all-green had finished by 63 min. Four of them held exactly ONE fleet-wide member
+# (#18047: 1 of 11, a one-line libs.versions.toml; #18033: 1 of 13; #17958: 1 of 3; #18071: 1 of 2), so
+# 2-12 scoped members paid the fleet run and were voided with it, carrier after carrier.
+# This mirrors service-ci-pact-modules.sh:global_service_build_input_changed and the selector's carve-outs
+# (governance data, libs docs, the three libraries scoped to their declared consumers). It is a SCHEDULING
+# hint only: what a carrier builds is still decided by Services CI over the carrier's own diff, so a drift
+# here can cost wall-clock, never coverage.
+FLEET_WIDE_RE = re.compile(r"^(openbank-libs[^/]*/|gradle/|build-logic/|settings\.gradle\.kts$|build\.gradle\.kts$"
+                           r"|gradle\.properties$|\.github/workflows/(Dockerfile\.deploy|_service-ci[^/]*\.yml|services-ci\.yml)$)")
+FLEET_SCOPED_RE = re.compile(r"^(openbank-libs/governance/|openbank-libs/docs/[^/]+\.md$|openbank-libs-(lending|iso20022|finance)/)")
+
+
+def fleet_wide(files: list[str]) -> bool:
+    """True when this change set makes Services CI build the whole fleet (see FLEET_WIDE_RE)."""
+    return any(FLEET_WIDE_RE.match(f) and not FLEET_SCOPED_RE.match(f) for f in files)
 
 
 def first_paragraph(body: str | None) -> str:
@@ -2682,6 +2736,8 @@ class TrainBuilder:
         # #13400: gate code and a regeneration commit never share a train; members held back for that
         # are DEFERRED (no drop notice; the next tick takes them), never dropped.
         self.separate_gate_code = True
+        # Fleet-wide and scoped members never share a train (FLEET_WIDE_RE); the other class is DEFERRED.
+        self.separate_fleet_wide = env_knob("MERGE_TRAIN_FLEET_SPLIT") == 1
         self.deferred: list[int] = []
         self.sizes: dict[int, int | None] = {}   # live `bisect size N` per candidate (batch_cap)
         self.default_size: int | None = None      # batch size; None = no cap (direct builds in tests)
@@ -2694,7 +2750,22 @@ class TrainBuilder:
         """(tip, applied, dropped); self.deferred lists members held back for the next train."""
         self.deferred = []
         tip, applied, dropped, regen, gate = self._build(base, members)
+        held: list[int] = []
+        if self.separate_fleet_wide:
+            fleet = {m.number for m in members if fleet_wide(m.files)}
+            if fleet & set(applied) and set(applied) - fleet:
+                # Keep the class of the OLDEST applied member, as the gate-code split below does, so neither
+                # class starves: a dropped oldest candidate never decides, only one that actually applies.
+                keep_fleet = applied[0] in fleet
+                held = [m.number for m in members if (m.number in fleet) != keep_fleet]
+                log(f"build: fleet-wide member(s) {sorted(fleet)} and scoped members never share a train — "
+                    f"keeping the {'fleet-wide' if keep_fleet else 'scoped'} member(s), deferring {held}")
+                members = [m for m in members if m.number not in held]
+                tip, applied, dropped, regen, gate = self._build(base, members)
         if not (self.separate_gate_code and regen and gate):
+            self.deferred = held
+            if held:
+                log(f"build: deferred {self.deferred} to the next train")
             return tip, applied, dropped
         # Keep the class of the OLDEST applied member, so neither class starves behind the other.
         keep_gate = applied[0] in gate
@@ -2707,7 +2778,7 @@ class TrainBuilder:
             keep = [m for m in members if m.number not in gate]
             tip, applied2, dropped2, regen2, gate2 = self._build(base, keep) if keep else (base, [], [], False, [])
         kept = {m.number for m in keep}
-        self.deferred = [m.number for m in members if m.number not in kept]
+        self.deferred = held + [m.number for m in members if m.number not in kept]
         log(f"build: deferred {self.deferred} to the next train")
         return tip, applied2, dropped2
 
@@ -3578,7 +3649,8 @@ class GitHub:
         out: dict[str, tuple[str, str]] = {}
         for st in sorted(paginate(f"/repos/{self.repo}/commits/{sha}/statuses"), key=lambda s: s["id"], reverse=True):
             if (st.get("creator") or {}).get("login") == BOT_LOGIN:
-                out.setdefault(st["context"], (st["state"], st.get("description") or ""))
+                out.setdefault(st["context"], AppStatus(st["state"], st.get("description") or "",
+                                                        st.get("updated_at") or st.get("created_at")))
         return out
 
     def app_status_latest(self, sha: str, context: str) -> tuple[int, str, str] | None:
@@ -11156,10 +11228,79 @@ def self_test(shard: tuple[int, int] | None = None) -> int:
         check("batch: a dropped candidate's bisect size does not pin the train", batch_cap(mk(2, 3), {1: 1}, 8) == 8)
         check("batch: the window is the default size; the cap bounds APPLIED members, not candidates",
               [m.number for m in select_batch(mk(1, 2, 3, 4), {1: 2}, 3)] == [1, 2, 3])
+        # Fleet-wide members ride alone (ADR-0343 amendment 2026-12-03). Classifier first, both directions.
+        for f in ("openbank-libs-domain/api/openbank-libs-domain.api", "openbank-libs/gradle/libs.versions.toml",
+                  "build-logic/build.gradle.kts", "gradle/verification-metadata.xml", "settings.gradle.kts",
+                  "build.gradle.kts", "gradle.properties", "openbank-libs-runtime/src/main/kotlin/X.kt",
+                  ".github/workflows/_service-ci-pr.yml", ".github/workflows/services-ci.yml",
+                  ".github/workflows/Dockerfile.deploy", "openbank-libs/docs/nested/guide.md"):
+            check(f"fleet-wide: {f} widens Services CI to the whole fleet", fleet_wide(["svc/a.kt", f]))
+        for f in ("openbank-ledger-service/src/main/kotlin/X.kt", "openbank-libs/governance/rules.yaml",
+                  "openbank-libs/docs/02-architecture.en.md", "openbank-libs-lending/src/main/kotlin/X.kt",
+                  "openbank-libs-finance/x.kt", "openbank-libs-iso20022/x.kt", ".github/workflows/ci.yml",
+                  "docs/adr/0343-x.md", "openbank-admin-ui/gradle/x", "xbuild.gradle.kts"):
+            check(f"fleet-wide: {f} does NOT", not fleet_wide([f]))
+        check("fleet-wide: an empty change set is not fleet-wide", not fleet_wide([]))
+
+        class _SplitBuilder(TrainBuilder):
+            """build()'s class split over a stub _build: `drop` members fail to apply, the rest apply."""
+            def __init__(self, drop=(), split=True):   # noqa: no super(): no workdir, no git
+                self.drop, self.calls, self.deferred = set(drop), [], []
+                self.separate_gate_code, self.separate_fleet_wide = True, split
+
+            def _build(self, base, members):
+                nums = [m.number for m in members]
+                self.calls.append(nums)
+                return "tip", [n for n in nums if n not in self.drop], [n for n in nums if n in self.drop], False, []
+
+        def fm(n: int, fleet: bool) -> Member:
+            return Member(n, "", "", "a" * 40, "", "", files=["openbank-libs-domain/x.kt" if fleet else f"openbank-s{n}/x.kt"])
+        # NEGATIVE first (#18047, #18033): one fleet-wide member among scoped ones made every member pay a full fleet.
+        sb = _SplitBuilder()
+        _t, ap, _d = sb.build("b", [fm(1, False), fm(2, True), fm(3, False)])
+        check("fleet split: an older scoped member keeps the scoped class; the fleet-wide one is deferred, not dropped",
+              ap == [1, 3] and sb.deferred == [2] and sb.calls[-1] == [1, 3] and _d == [], f"{ap} {sb.deferred} {sb.calls}")
+        sb = _SplitBuilder()
+        _t, ap, _d = sb.build("b", [fm(1, True), fm(2, False), fm(3, True)])
+        check("fleet split: an older fleet-wide member keeps the fleet-wide class (no starvation either way)",
+              ap == [1, 3] and sb.deferred == [2], f"{ap} {sb.deferred}")
+        sb = _SplitBuilder(drop=(1,))
+        _t, ap, _d = sb.build("b", [fm(1, True), fm(2, False), fm(3, True)])
+        check("fleet split: a DROPPED oldest candidate never decides the class — the first member that applies does",
+              ap == [2] and sb.deferred == [1, 3], f"{ap} {sb.deferred}")
+        sb = _SplitBuilder()
+        _t, ap, _d = sb.build("b", [fm(1, False), fm(2, False)])
+        check("fleet split: a single-class train builds once and defers nothing",
+              ap == [1, 2] and sb.deferred == [] and len(sb.calls) == 1, f"{sb.calls}")
+        sb = _SplitBuilder(split=False)
+        _t, ap, _d = sb.build("b", [fm(1, False), fm(2, True)])
+        check("fleet split: MERGE_TRAIN_FLEET_SPLIT=0 is the rollback (mixed train, as before)",
+              ap == [1, 2] and sb.deferred == [], f"{ap} {sb.deferred}")
+        check("fleet split: the knob is 0/1 and defaults ON",
+              knob(None, "MERGE_TRAIN_FLEET_SPLIT") == 1 and knob("0", "MERGE_TRAIN_FLEET_SPLIT") == 0
+              and knob("2", "MERGE_TRAIN_FLEET_SPLIT", log=lambda _m: None) == 1)
         check("bisect status: only a pending `bisect size N` counts",
               bisect_size({STATUS_CONTEXT: ("pending", "bisect size 2")}) == 2
               and bisect_size({STATUS_CONTEXT: ("success", "bisect size 2")}) is None
               and bisect_size({STATUS_CONTEXT: ("pending", "bisect size 2; rm -rf")}) is None)
+        t0 = iso_epoch("2026-12-01T18:24:00Z")
+        aged = lambda at: {STATUS_CONTEXT: AppStatus("pending", "bisect size 1", at)}  # noqa: E731
+        check("bisect expiry: a FRESH bisect size 1 still caps",
+              bisect_size(aged("2026-12-01T18:24:00Z"), t0 + 600) == 1
+              and batch_cap(mk(1, 2, 3), {1: bisect_size(aged("2026-12-01T18:24:00Z"), t0 + 600)}, 8) == 1)
+        check("bisect expiry: still caps at exactly the TTL",
+              bisect_size(aged("2026-12-01T18:24:00Z"), t0 + BISECT_TTL_S) == 1)
+        # NEGATIVE first: the live #17827 shape, 19 h old, must stop pinning the train at one.
+        check("bisect expiry: a size older than the TTL is ignored (#17827, 19 h)",
+              bisect_size(aged("2026-12-01T18:24:00Z"), t0 + 19 * 3600) is None
+              and batch_cap(mk(1, 2, 3), {1: bisect_size(aged("2026-12-01T18:24:00Z"), t0 + 19 * 3600)}, 8) == 8)
+        check("bisect expiry: a malformed or missing timestamp fails CLOSED (treated as fresh)",
+              all(bisect_size(aged(bad), t0 + 99 * 3600) == 1
+                  for bad in (None, "", "yesterday", "2026-12-01 18:24:00", "2026-12-01T18:24:00+00:00")))
+        check("bisect expiry: a plain 2-tuple (no timestamp) still caps",
+              bisect_size({STATUS_CONTEXT: ("pending", "bisect size 1")}, t0 + 99 * 3600) == 1)
+        check("bisect expiry: a stale NON-pending status stays ignored",
+              bisect_size({STATUS_CONTEXT: AppStatus("success", "bisect size 1", "2026-12-01T18:24:00Z")}, t0) is None)
 
         # ---- branch names ----------------------------------------------------------------------
         check("branch: derived from the run", train_branch("123", "1") == "train/123-1")
@@ -12224,6 +12365,8 @@ def self_test(shard: tuple[int, int] | None = None) -> int:
                 counter[0] += 1
                 bdir = clone("build")
                 b = TrainBuilder(bdir, regen_commands=(f"{sys.executable} -I {SYN_GENERATOR}",), overlay_roots=(".github/scripts",))
+                # pE1 touches build-logic/ (fleet-wide): keep the three in ONE train, which is this case's premise.
+                b.separate_fleet_wide = False
                 out = os.path.join(root, f"bundle-{counter[0]}")
                 built = mode_build(gh, Git(bdir), b, "o/r", out, 8)
                 bot_rewrite(93)

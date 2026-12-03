@@ -20,8 +20,8 @@ quarkus:
     jdbc:
       url: jdbc:postgresql://localhost:5432/openbank_tax_reporting
   hibernate-orm:
-    database:
-      generation: none
+    schema-management:
+      strategy: none
   flyway:
     # Committing migrations does not run them — this key defaults to FALSE (#3350).
     migrate-at-start: true

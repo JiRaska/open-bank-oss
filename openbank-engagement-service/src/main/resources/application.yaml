@@ -30,6 +30,11 @@ quarkus:
   oidc:
     auth-server-url: ${KEYCLOAK_URL:http://localhost:8080}/realms/openbank
     client-id: openbank-services
+    # A token Quarkus cannot verify locally is introspected, and Keycloak answers 401
+    # invalid_client to an introspection call without client authentication (campaign-service,
+    # 2026-12-01). OIDC_CLIENT_SECRET is already mounted for the oidc-client block below.
+    credentials:
+      secret: ${OIDC_CLIENT_SECRET:CHANGE_ME_LOCAL_DEV_ONLY}
   # Outbound M2M token for the consent-service check (ContactPolicyGate's consent port).
   # Its inbound block two lines up reads KEYCLOAK_URL, which is what the workload sets; this
   # one read QUARKUS_OIDC_AUTH_SERVER_URL, which it does not — so the outbound URL silently

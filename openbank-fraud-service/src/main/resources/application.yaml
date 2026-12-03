@@ -25,8 +25,8 @@ quarkus:
     connect-retries: 10
     connect-retries-interval: 2S
   hibernate-orm:
-    database:
-      generation: none
+    schema-management:
+      strategy: none
   oidc:
     auth-server-url: http://localhost:8080/realms/openbank
     client-id: openbank-services
@@ -211,6 +211,9 @@ openbank:
   # verdict has ever differed because of this — the bundled model reproduces the previous
   # pure-Kotlin logistic exactly.
   # openbank.ml.require-signature (ADR-0141 model-card pinning) only takes effect once it does.
+  # The flag reaches the bean through OnnxFraudModel's @Inject constructor; it defaults to false
+  # (advisory) and no gitops environment sets it today. OnnxRequireSignatureWiringIT proves that
+  # setting it to true makes a missing or mismatched card refuse the model.
   rate-limit:
     enabled: true
     max-concurrent-requests: 100
