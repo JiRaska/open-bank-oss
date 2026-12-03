@@ -475,7 +475,7 @@ def parse_file(file: pathlib.Path, text: str) -> tuple[list[Iface], int]:
             continue
         if m.group(3):
             wildcards.append(m.group(2))
-            if m.group(2) not in SAFE_WILDCARD_PACKAGES and not m.group(2).startswith("com.openbank."):
+            if m.group(2) not in SAFE_WILDCARD_PACKAGES:
                 file_problems.append(f"wildcard import {m.group(2)}.* in a REST-client file could supply an admitted name")
         else:
             alias = m.group(4) or m.group(2).rsplit(".", 1)[-1]
@@ -1058,6 +1058,18 @@ interface Base {
 }
 '''),
         "kotlin/x/A.kt": _kt("x", '@RegisterRestClient(configKey = "x")\ninterface A : Base\n'),
+    }, True),
+    # #18024 review: no package-prefix exemption for wildcards — com.openbank.* can shadow too.
+    "positive_openbank_wildcard_supplying_shadow": ({
+        "kotlin/x/A.kt": _kt("x", '''
+import com.openbank.evil.*
+@RegisterRestClient(configKey = "x")
+interface A {
+    @GET
+    @ResilienceProfile("x")
+    fun go(): String
+}
+'''),
     }, True),
     "positive_custom_httpmethod": ({"kotlin/x/A.kt": _kt("x", '''
 @RegisterRestClient(configKey = "x")
