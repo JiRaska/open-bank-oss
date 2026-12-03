@@ -68,10 +68,11 @@ class ValkeyRateLimitWindows(
     private val redis: ReactiveRedisDataSource,
     private val timeout: Duration,
     private val hasher: ValkeyKeyHasher,
-    private val clock: () -> Long = System::currentTimeMillis,
+    /** Monotonic nanoseconds (never the wall clock, which can step). Overridable by tests. */
+    private val clock: () -> Long = System::nanoTime,
 ) : SharedRateLimitWindows {
     private val consecutiveFailures = AtomicInteger()
-    private val openUntil = AtomicLong(0)
+    private val openUntil = AtomicLong(CLOSED)
 
     override fun hit(key: String, windowSeconds: Long): Long =
         eval(INCR_WINDOW, listOf("w:" + hasher.hash(key)), listOf(windowSeconds.toString(), GRACE_SECONDS.toString()))
@@ -90,13 +91,15 @@ class ValkeyRateLimitWindows(
     }
 
     /** True while the breaker refuses calls without touching the store. */
-    internal val breakerOpen: Boolean get() = clock() < openUntil.get()
+    internal val breakerOpen: Boolean get() = openUntil.get().let { it != CLOSED && clock() - it < 0 }
 
     /** Open: refuse fast. Half-open: exactly one caller wins the CAS and probes the store. */
     private fun admitThroughBreaker() {
         val now = clock()
         val until = openUntil.get()
-        if (now < until || (until != 0L && !openUntil.compareAndSet(until, now + BREAKER_OPEN_MS))) {
+        // Open: refuse fast. Past the pause, exactly one caller wins the CAS (pushing the window out again)
+        // and probes the store: half-open. nanoTime values are compared by difference, never by sign.
+        if (until != CLOSED && (now - until < 0 || !openUntil.compareAndSet(until, now + BREAKER_OPEN_NS))) {
             throw RateLimitStoreUnavailableException("rate-limit store breaker open")
         }
     }
@@ -117,13 +120,14 @@ class ValkeyRateLimitWindows(
             null
         }
         if (reply == null) {
+            // A failed half-open probe re-opens at once (the count is already past the threshold).
             if (consecutiveFailures.incrementAndGet() >= BREAKER_THRESHOLD) {
-                openUntil.set(clock() + BREAKER_OPEN_MS)
+                openUntil.set(clock() + BREAKER_OPEN_NS)
             }
             throw RateLimitStoreUnavailableException("rate-limit store unavailable", cause)
         }
         consecutiveFailures.set(0)
-        openUntil.set(0)
+        openUntil.set(CLOSED)
         return reply
     }
 
@@ -131,6 +135,8 @@ class ValkeyRateLimitWindows(
         const val KEY_PREFIX = "mcp:staff:rl:"
         const val BREAKER_THRESHOLD = 3
         const val BREAKER_OPEN_MS = 5_000L
+        private const val BREAKER_OPEN_NS = BREAKER_OPEN_MS * 1_000_000L
+        private const val CLOSED = Long.MIN_VALUE
 
         /** A window key outlives its window by this much, so a hit at the boundary never lands on an expired key. */
         private const val GRACE_SECONDS = 10L

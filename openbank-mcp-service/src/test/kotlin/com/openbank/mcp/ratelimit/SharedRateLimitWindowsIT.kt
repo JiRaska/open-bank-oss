@@ -56,10 +56,14 @@ class SharedRateLimitWindowsIT {
         if (valkey.isRunning) valkey.stop()
     }
 
-    private fun windows(url: String = "redis://${valkey.host}:${valkey.firstMappedPort}"): ValkeyRateLimitWindows {
+    private fun windows(
+        url: String = "redis://${valkey.host}:${valkey.firstMappedPort}",
+        clock: () -> Long = System::nanoTime,
+    ): ValkeyRateLimitWindows {
         val client = Redis.createClient(vertx, RedisOptions().setConnectionString(url))
         clients += client
-        return ValkeyRateLimitWindows(ReactiveRedisDataSourceImpl(vertx, client, RedisAPI.api(client)), TIMEOUT, HASHER)
+        val ds = ReactiveRedisDataSourceImpl(vertx, client, RedisAPI.api(client))
+        return ValkeyRateLimitWindows(ds, TIMEOUT, HASHER, clock)
     }
 
     private fun pod(store: SharedRateLimitWindows = windows(), leaseMs: Long = LEASE_MS) = McpRateLimiter(
@@ -174,31 +178,63 @@ class SharedRateLimitWindowsIT {
     }
 
     @Test
-    fun `a brownout opens the breaker - refusals become fast instead of holding a worker for the timeout`() {
+    fun `a brownout opens the breaker - exactly 3 calls wait, one half-open probe, re-open, then close`() {
         val slow = GenericContainer(DockerImageName.parse("valkey/valkey:9.1.3-alpine")).withExposedPorts(6379)
         slow.start()
+        val docker = DockerClientFactory.instance().client()
+        // A monotonic test clock the test advances past the open window instead of sleeping 5 s.
+        val now = java.util.concurrent.atomic.AtomicLong(System.nanoTime())
+        val openNs = ValkeyRateLimitWindows.BREAKER_OPEN_MS * 1_000_000L + 1
         try {
-            val limiter = pod(windows("redis://${slow.host}:${slow.firstMappedPort}"))
+            val limiter = pod(windows("redis://${slow.host}:${slow.firstMappedPort}") { now.get() })
             assertThat(limiter.check("agent:warm")).isEqualTo(Outcome.ALLOWED)
-            DockerClientFactory.instance().client().pauseContainerCmd(slow.containerId).exec()
+            docker.pauseContainerCmd(slow.containerId).exec()
             try {
-                val slowCalls = (1..ValkeyRateLimitWindows.BREAKER_THRESHOLD).map { timed { limiter.check("agent:b") } }
-                val fastCalls = (1..20).map { timed { limiter.check("agent:b") } }
-                assertThat(slowCalls.map { it.first }).containsOnly(Outcome.UNAVAILABLE)
-                assertThat(fastCalls.map { it.first }).containsOnly(Outcome.UNAVAILABLE)
-                assertThat(fastCalls.maxOf { it.second })
-                    .`as`("breaker open: no call waits for the %d ms timeout", TIMEOUT.toMillis())
-                    .isLessThan(TIMEOUT.toMillis() / 5)
-                println(
-                    "brownout: first ${slowCalls.size} calls ms=${slowCalls.map { it.second }}, " +
-                        "then max ${fastCalls.maxOf { it.second }} ms",
-                )
+                // Closed -> open: exactly the first 3 calls wait for the timeout, the rest are refused fast.
+                val first = (1..10).map { timed { limiter.check("agent:b") } }
+                assertThat(first.map { it.first }).containsOnly(Outcome.UNAVAILABLE)
+                assertThat(first.count { it.second >= SLOW_MS }).`as`("calls that waited").isEqualTo(3)
+                assertThat(first.take(3).all { it.second >= SLOW_MS }).isTrue()
+                println("brownout: ms=${first.map { it.second }}")
+
+                // Half-open: past the window, of 4 concurrent callers exactly ONE probes the store.
+                now.addAndGet(openNs)
+                val pool = java.util.concurrent.Executors.newFixedThreadPool(4)
+                val probes = (1..4).map { pool.submit<Pair<Outcome, Long>> { timed { limiter.check("agent:b") } } }
+                    .map { it.get() }
+                pool.shutdown()
+                assertThat(probes.map { it.first }).containsOnly(Outcome.UNAVAILABLE)
+                assertThat(probes.count { it.second >= SLOW_MS }).`as`("half-open probes").isEqualTo(1)
+
+                // The failed probe re-opened the breaker: refused fast again.
+                val reopened = (1..5).map { timed { limiter.check("agent:b") } }
+                assertThat(reopened.maxOf { it.second }).isLessThan(SLOW_MS)
             } finally {
-                DockerClientFactory.instance().client().unpauseContainerCmd(slow.containerId).exec()
+                docker.unpauseContainerCmd(slow.containerId).exec()
             }
+            // Store back: past the window, the probe succeeds and closes the breaker.
+            now.addAndGet(openNs)
+            assertThat(limiter.check("agent:c")).isEqualTo(Outcome.ALLOWED)
+            assertThat((1..5).map { limiter.check("agent:c") }).containsOnly(Outcome.ALLOWED)
         } finally {
             slow.stop()
         }
+    }
+
+    @Test
+    fun `a slot held past the max hold is released even though its call never ended`() {
+        val holder = pod().also { it.inFlightMaxHoldMs = MAX_HOLD_MS }
+        repeat(IN_FLIGHT) { checkNotNull(holder.acquire("agent:stuck").slot) } // never released
+        // Still inside the max hold: held and renewed, so the cap is full.
+        Thread.sleep(LEASE_MS / 2)
+        assertThat(pod().acquire("agent:stuck").slot).isNull()
+        val started = System.nanoTime()
+        var freed: InFlightSlots.Slot? = null
+        while (freed == null && elapsedMs(started) < MAX_HOLD_MS + LEASE_MS * 3) {
+            freed = pod().acquire("agent:stuck").slot
+            if (freed == null) Thread.sleep(POLL_MS)
+        }
+        assertThat(freed).`as`("a stuck call must not pin the cap past the max hold").isNotNull()
     }
 
     @Test
@@ -232,6 +268,8 @@ class SharedRateLimitWindowsIT {
         const val IN_FLIGHT = 2
         const val LEASE_MS = 3_000L
         const val POLL_MS = 200L
+        const val SLOW_MS = 250L
+        const val MAX_HOLD_MS = 4_000L
         val TIMEOUT: Duration = Duration.ofMillis(500)
         val HASHER = ValkeyKeyHasher("0123456789abcdef0123456789abcdef-test-only")
     }

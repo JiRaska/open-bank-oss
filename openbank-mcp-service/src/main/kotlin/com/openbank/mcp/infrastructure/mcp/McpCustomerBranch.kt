@@ -124,11 +124,17 @@ internal class McpCustomerBranch(
         )
     }
 
+    /**
+     * Meters a budget refusal as throttled. A shared-store failure is NOT a caller over budget: the
+     * limiter meters it as `rate_limit_store_unavailable`, the same split as McpThrottleSupport.
+     */
     private fun metered(reason: String?): String? = reason?.also {
-        deps.metrics.requestThrottled(
-            McpMetricsPort.ThrottleSurface.TOOLS_CALL,
-            McpMetricsPort.ThrottleCaller.AUTHENTICATED,
-        )
+        if (it != McpRateLimiter.Outcome.UNAVAILABLE.reason) {
+            deps.metrics.requestThrottled(
+                McpMetricsPort.ThrottleSurface.TOOLS_CALL,
+                McpMetricsPort.ThrottleCaller.AUTHENTICATED,
+            )
+        }
     }
 
     /**

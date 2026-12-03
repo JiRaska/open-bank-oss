@@ -47,7 +47,7 @@ tests:
         exp_alerts: []
 
   - interval: 1m
-    name: "renewal failures for 10m warn"
+    name: "only slot_renew failing: the renewal warning fires, the store-unavailable page stays silent"
     input_series:
       - series: 'openbank_mcp_rate_limit_store_unavailable_total{namespace="platform",pod="mcp-service-a",operation="slot_renew"}'
         values: "0+3x30"
@@ -64,3 +64,6 @@ tests:
               summary: "mcp-service cannot renew in-flight slot leases"
               description: "Batched lease renewals against mcp-valkey are failing, so in-flight slots of long calls can lapse and the per-caller concurrency cap is loose until renewals recover."
               runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/openbank-mcp-service/src/main/resources/docs/05-operations.en.md#staffagent-rate-limiter-on-valkey-scaling"
+      - eval_time: 20m
+        alertname: McpRateLimitStoreUnavailable
+        exp_alerts: []

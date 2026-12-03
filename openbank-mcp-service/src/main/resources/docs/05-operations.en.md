@@ -287,9 +287,13 @@ without multiplying anyone's budget.
 - **Bounded keys:** customer budgets are keyed by allowlisted client ids only (admission refuses an
   unlisted `azp` before any budget), staff keys by the resolved agent id, all HMAC'd.
 - **`memory`** remains for tests, dev and a single replica. A production launch on it logs a WARN.
-  To roll back to it, first remove the HPA (or set `minReplicas: 1`) and set `replicas: 1`.
-  `apps/mcp.yaml` ignores `.spec.replicas`, so the HPA's floor of 2 would otherwise keep two pods
-  with doubled budgets.
+  **Rollback to the per-pod (`memory`) store.** Order matters: `apps/mcp.yaml` ignores `.spec.replicas`, so a `replicas:` edit in git does nothing to a live Deployment, and the HPA (even at `minReplicas: 1`) can scale to 4 on a store that is no longer shared.
+  1. Remove `components/mcp/hpa.yaml` in git and let Argo prune it. Confirm the object is gone: `kubectl -n platform get hpa mcp-service` answers NotFound.
+  2. MANUAL LIVE STEP (owner): `kubectl -n platform scale deploy/mcp-service --replicas=1`.
+  3. Verify exactly one pod: `kubectl -n platform get pods -l app.kubernetes.io/name=mcp-service`.
+  4. Only then set `MCP_RATE_LIMIT_STORE=memory` in git.
+
+  Reverting the whole commit instead takes the same order: the HPA has to be gone and the Deployment at one pod before the memory store serves.
 - **Store failures** are refused (fail closed) and metered as
   `openbank_mcp_rate_limit_store_unavailable_total{operation}` (window, slot_acquire, slot_renew,
   slot_release), not as `openbank_mcp_throttled`. Alerts: `McpRateLimitStoreUnavailable` (critical,

@@ -130,7 +130,17 @@ class McpRateLimiter @Inject constructor(
         leaseMs = { inFlightLeaseMs },
         shared = { shared },
         onStoreFailure = storeFailures::record,
+        maxHoldMs = { inFlightMaxHoldMs },
     )
+
+    /**
+     * The longest a shared in-flight slot is renewed (default 120 s). Past it the slot is released even
+     * if its call never ended, so a stuck call cannot pin a caller's cap. Field-injected, so the
+     * constructor stays below detekt's parameter limit. Overridable by tests.
+     */
+    @field:ConfigProperty(name = "openbank.mcp.rate-limit.in-flight-max-hold-ms", defaultValue = "120000")
+    @JvmField
+    var inFlightMaxHoldMs: Long = DEFAULT_MAX_HOLD_MS
 
     /**
      * Reserves one in-flight slot for [agentId]. A refusal says whether the caller is at
@@ -275,6 +285,7 @@ class McpRateLimiter @Inject constructor(
         private const val SECONDS_PER_MINUTE = 60L
 
         const val DEFAULT_LEASE_MS = 30_000L
+        const val DEFAULT_MAX_HOLD_MS = 120_000L
         const val DEFAULT_LEASE_MS_STR = "30000"
         private const val MIN_LEASE_MS = 3_000L
 

@@ -59,6 +59,12 @@ class McpCustomerChannelIT {
     @Inject
     lateinit var recorder: RecordingAuditEventPublisher
 
+    @Inject
+    lateinit var limiter: com.openbank.mcp.infrastructure.ratelimit.McpRateLimiter
+
+    @Inject
+    lateinit var meters: io.micrometer.core.instrument.MeterRegistry
+
     private val key = DpopTestProofs.newKey()
 
     @BeforeEach
@@ -325,6 +331,34 @@ class McpCustomerChannelIT {
         val statuses = (1..20).map { post(LIST).extract().statusCode() }
         assertThat(statuses).contains(429)
         assertThat(statuses.first()).isEqualTo(200)
+    }
+
+    /** A shared limiter store that is down, as a refused or timed-out Valkey would be. */
+    private object DownStore : com.openbank.mcp.infrastructure.ratelimit.SharedRateLimitWindows {
+        private fun down(): Nothing =
+            throw com.openbank.mcp.infrastructure.ratelimit.RateLimitStoreUnavailableException("down")
+
+        override fun hit(key: String, windowSeconds: Long): Long = down()
+
+        override fun acquire(key: String, token: String, max: Int, leaseMs: Long): Boolean = down()
+
+        override fun renewAll(held: List<Pair<String, String>>, leaseMs: Long) = down()
+
+        override fun release(key: String, token: String) = down()
+    }
+
+    @Test
+    fun `a limiter-store failure on the customer path is refused but not metered as a throttled caller`() {
+        CustomerTokenSource.claims = customerClaims(sub = "store-down-0000-0000-0000-000000000004")
+        val throttled = { meters.find("openbank.mcp.throttled").tag("surface", "tools_call").counter()?.count() ?: 0.0 }
+        val before = throttled()
+        limiter.shared = DownStore
+        try {
+            repeat(3) { assertThat(post(LIST).extract().statusCode()).isEqualTo(429) }
+        } finally {
+            limiter.shared = null
+        }
+        assertThat(throttled()).`as`("a store outage is not callers over budget").isEqualTo(before)
     }
 
     @Test

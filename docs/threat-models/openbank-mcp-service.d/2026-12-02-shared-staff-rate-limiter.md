@@ -33,6 +33,19 @@
       500 slots), not one call per slot on one thread. IT: 150 held slots, none lapses.
     - **Endpoint-level test:** with the store down, no PDP call and no tool execution, and the refusal
       is not metered as a throttled caller.
+  - *Review of b99ac577bc.*
+    - **Breaker clock.** The breaker runs on monotonic `nanoTime`. IT, with a test clock: exactly the
+      first 3 calls wait; of 4 concurrent callers past the window exactly one probes; a failed probe
+      re-opens; a successful one closes.
+    - **Acquire failure.** On a store failure the acquire returns its slot asynchronously, off the
+      request path (one failure counted, no second synchronous call). A definite "cap reached" releases
+      nothing.
+    - **Max hold.** A slot is renewed for at most `openbank.mcp.rate-limit.in-flight-max-hold-ms`
+      (120 s), then released, so a stuck call cannot pin a caller's cap. IT covers it.
+    - **Customer-path metering.** A customer-path refusal caused by a store failure is no longer
+      metered as throttled (IT).
+    - **Rollback.** The procedure is now explicit: Argo prunes the HPA, the owner runs a manual
+      `kubectl scale` to 1, and only then is the store switched to memory.
   - **Residuals:**
     - The staff path depends on `mcp-valkey` for availability (refusal, not bypass).
     - A dead holder's slot frees after one lease (30 s).
@@ -42,7 +55,10 @@
       loose; this is alerted.
     - Limiter keys carry no replay epoch fence: a failover may forget a window, which loosens a rate
       but makes no security decision.
-  - **Rollback (order matters):** first disable the HPA (`hpa.yaml` removed, or `minReplicas: 1`) and
-    set `replicas: 1`; only then set `MCP_RATE_LIMIT_STORE=memory`. `apps/mcp.yaml` ignores
-    `.spec.replicas`, so with the HPA still at `minReplicas: 2`, `replicas: 1` alone keeps two pods,
-    and switching to `memory` then doubles every budget. Or revert the commit.
+  - **Rollback to the per-pod (`memory`) store.** Order matters: `apps/mcp.yaml` ignores `.spec.replicas`, so a `replicas:` edit in git does nothing to a live Deployment, and the HPA (even at `minReplicas: 1`) can scale to 4 on a store that is no longer shared.
+    1. Remove `components/mcp/hpa.yaml` in git and let Argo prune it. Confirm the object is gone: `kubectl -n platform get hpa mcp-service` answers NotFound.
+    2. MANUAL LIVE STEP (owner): `kubectl -n platform scale deploy/mcp-service --replicas=1`.
+    3. Verify exactly one pod: `kubectl -n platform get pods -l app.kubernetes.io/name=mcp-service`.
+    4. Only then set `MCP_RATE_LIMIT_STORE=memory` in git.
+
+    Reverting the whole commit instead takes the same order: the HPA has to be gone and the Deployment at one pod before the memory store serves.
