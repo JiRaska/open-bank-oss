@@ -3610,8 +3610,10 @@ class CustomerEdgeResource(
         }
         // The idempotency key is the proposal id: a retry after a failed payment replays, never pays twice.
         val idempotencyKey = "mcp-proposal-$id"
-        // ADR-0400 D7: the rail stores and publishes where this payment came from. The binding runs
-        // the approve CAS before the rail call, so approvedBody is set whenever a payment is made.
+        // ADR-0400 D7: the rail stores and publishes where this payment came from once the rail
+        // changes (#18041 domestic, #18042 SEPA) are on main; this PR merges only after them, so the
+        // field is never sent to a rail that would drop it. The binding runs the approve CAS before
+        // the rail call, so approvedBody is set whenever a payment is made.
         val origin: () -> Map<String, Any?> = { mcpOrigin(proposal, approvedBody) }
         val created = when (proposal.operationType) {
             "DOMESTIC_PAYMENT" ->
