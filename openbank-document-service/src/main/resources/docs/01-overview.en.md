@@ -64,3 +64,7 @@
 - **Kafka** (topic `openbank.documents.document.event`).
 - **Keycloak** — OIDC authentication; **OPA sidecar** — authorization (`@Authorize`, ADR-0034).
 - **openbank-libs** — authz, outbox plumbing, `ServiceInfoResource` (`/api/v1/info`), docs.
+
+## Schema management
+
+Hibernate never manages the schema: `quarkus.hibernate-orm.schema-management.strategy` is `none` and Flyway owns every DDL change. The key replaces `database.generation`, which Quarkus 4 removes (#17914).

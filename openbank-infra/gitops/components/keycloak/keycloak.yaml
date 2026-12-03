@@ -43,10 +43,32 @@ spec:
         # for consolidation ("Evicted pod: Underutilized"). Even with the optimized
         # image (~10s start) a consolidation still lands a cold pod on a possibly
         # new node, so keep Karpenter from draining it for bin-packing/expiry;
-        # involuntary disruption (hardware, manual drain) can still move it. Real
-        # HA (2 replicas + clustered Infinispan) is the proper fix, out of scope here.
+        # involuntary disruption (hardware, manual drain) can still move it -- which is
+        # why the pod also runs on on-demand capacity (nodeSelector below). Real HA
+        # (2 replicas + clustered Infinispan) is the proper fix, tracked separately.
         karpenter.sh/do-not-disrupt: "true"
     spec:
+      # On-demand `stateful` pool, not spot. do-not-disrupt above only stops VOLUNTARY
+      # Karpenter moves; a spot reclaim ignores it. Measured 2026-11-18..12-02: 43 replacements
+      # of this single pod outside any rollout (~3/day), each a 30-50 s window in which nobody
+      # can sign in (admin-ui answered `error=Configuration`), 58 of 59 hosting nodes spot. The
+      # `stateful` pool (on-demand, WhenEmpty consolidation, expireAfter Never) only moves it
+      # for a deliberate node roll. Same placement as customer-edge/redis and langfuse-valkey.
+      # Its 250m / 512Mi is counted in stateful_load_by_zone (aws/envs/sandbox-platform/main.tf).
+      # Selected by Karpenter's own NodePool label, not openbank.io/pool, so this file adds no
+      # node LABEL to the open-bank.tech key migration -- only the taint toleration below.
+      nodeSelector:
+        karpenter.sh/nodepool: stateful
+      tolerations:
+        - key: openbank.io/stateful
+          operator: Equal
+          value: "true"
+          effect: NoSchedule
+        # Node-key migration to open-bank.tech, stage 1: tolerate both taint keys.
+        - key: open-bank.tech/stateful
+          operator: Equal
+          value: "true"
+          effect: NoSchedule
       securityContext:
         runAsNonRoot: true
         seccompProfile:
@@ -60,7 +82,7 @@ spec:
           # live in the Dockerfile now and MUST NOT be re-set as env below, or
           # `--optimized` aborts on a build-option mismatch. Bump = rebuild via
           # openbank-infra/scripts/build-push-keycloak.sh, then bump this tag.
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-keycloak:26.8.2-3-optimized-a0707a2f53d4@sha256:7e11c9d9b7af169e1726623535077e88ad3e7956896bd904d0068e6177f0d668
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-keycloak:26.8.2-3-optimized-a757b4b5cbe4@sha256:8452d9a82a219c48f141d8373c5c33ed19bc73b2fdfdcedd06298960898adcfb
           args: ["start", "--optimized", "--import-realm"]
           env:
             # --- front/back-channel hostname split ---
