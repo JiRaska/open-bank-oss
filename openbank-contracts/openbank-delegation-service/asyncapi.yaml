@@ -16,7 +16,10 @@ asyncapi: 3.0.0
 
 info:
   title: OpenBank Delegation Service — events
-  version: 1.8.0
+  # Version history: 1.8.0 = #17981 (also claimed by #18009); 1.9.0 = #18015; 1.10.0 and
+  # 1.11.0 = #18040/#18043; 1.12.0 = #17995 (mcpClientEvents channel, ADR-0384 D2). Whichever
+  # lands later re-checks live main and open PRs and takes the next free number.
+  version: 1.12.0
   description: |
     Domain events emitted when a customer-to-party delegation grant changes state (ADR-0232).
 
