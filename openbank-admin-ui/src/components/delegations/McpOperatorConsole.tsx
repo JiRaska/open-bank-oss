@@ -168,9 +168,12 @@ function ClientsView({ canOperate, onChanged }: { canOperate: boolean; onChanged
     setMessage(outcome === 'ok' && pending.action !== 'suspend'
       ? t('Návrh čeká na rozhodnutí jiného operátora.', 'The proposal now waits for another operator to decide.')
       : outcomeText(outcome))
+    setInFlight(false)
+    // A failed or timed-out request may still have been committed server-side: keep the form and
+    // its key, so confirming again replays the same proposal instead of creating a second one.
+    if (outcome === 'failed') return
     setPending(null)
     setReason('')
-    setInFlight(false)
     refresh()
     onChanged()
   }

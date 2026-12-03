@@ -118,4 +118,25 @@ describe('MCP operator BFF', () => {
     vi.mocked(global.fetch).mockRejectedValue(new Error('ECONNREFUSED'))
     expect((await call('GET', ['clients'])).status).toBe(502)
   })
+
+  it('an unlisted 4xx keeps its status with a generic code; only a 5xx becomes 502', async () => {
+    for (const status of [405, 413, 422, 429]) {
+      vi.mocked(global.fetch).mockResolvedValueOnce(new Response(JSON.stringify({ detail: 'secret' }), { status }))
+      const res = await call('GET', ['clients'])
+      expect(res.status).toBe(status)
+      expect(await res.json()).toEqual({ error: 'upstream_error' })
+    }
+  })
+
+  it('an empty 2xx is passed through without inventing a body', async () => {
+    vi.mocked(global.fetch).mockResolvedValueOnce(new Response(null, { status: 204 }))
+    const noContent = await call('POST', ['clients', 'mcp-client-a', 'suspend'], { body: { reasonCode: 'SUSPECTED_ABUSE' } })
+    expect(noContent.status).toBe(204)
+    expect(await noContent.text()).toBe('')
+    vi.mocked(global.fetch).mockResolvedValueOnce(new Response('', { status: 200 }))
+    const empty = await call('GET', ['clients'])
+    expect(empty.status).toBe(200)
+    expect(await empty.json()).toEqual({})
+  })
 })
+

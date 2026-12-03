@@ -210,4 +210,28 @@ describe('McpOperatorConsole', () => {
     expect(screen.getByTestId('mcp-own-suspension')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /Confirm justified|Potvrdit oprávněnost/ })).toBeNull()
   })
+
+  it('a timed-out proposal keeps its key, so confirming again replays the same proposal', async () => {
+    let attempt = 0
+    const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async (_url, init) => {
+      if (init?.method === 'POST') {
+        attempt += 1
+        if (attempt === 1) throw new TypeError('network timeout')
+        return Response.json({ state: 'PROPOSED' }, { status: 202 })
+      }
+      return Response.json({ clients: [CLIENT] })
+    })
+    mount()
+    fireEvent.click(await screen.findByRole('button', { name: /Propose bulk revoke|Navrhnout hromadné odvolání/ }))
+    fireEvent.change(screen.getByRole('combobox'), { target: { value: 'CLIENT_COMPROMISED' } })
+    fireEvent.click(screen.getByRole('button', { name: /Confirm|Potvrdit/ }))
+    await screen.findByTestId('mcp-clients-message')
+    fireEvent.click(await screen.findByRole('button', { name: /Confirm|Potvrdit/ }))
+    await waitFor(() => expect(attempt).toBe(2))
+    const keys = fetch.mock.calls.filter(([, i]) => i?.method === 'POST')
+      .map(([, i]) => (i?.headers as Record<string, string>)['x-request-id'])
+    expect(keys).toHaveLength(2)
+    expect(keys[0]).toBe(keys[1])
+  })
 })
+

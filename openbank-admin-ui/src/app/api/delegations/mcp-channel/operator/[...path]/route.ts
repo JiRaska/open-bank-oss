@@ -67,8 +67,9 @@ async function forward(req: Request, ctx: Ctx, method: 'GET' | 'POST'): Promise<
     }
   }
 
-  // A read sent as POST (the party lookup) keeps its parameter out of this app's URLs and access
-  // logs; upstream it is the plain GET delegation-service serves.
+  // A read sent as POST (the party lookup) keeps the party id out of the browser's and this BFF's
+  // URLs and access logs. The BFF -> delegation-service hop still carries it in the query string:
+  // accepted, because that is the service's existing API and an in-cluster hop.
   const read = route.readViaPost
   const upstreamMethod = read ? 'GET' : method
   const upstreamPath = read
@@ -87,10 +88,12 @@ async function forward(req: Request, ctx: Ctx, method: 'GET' | 'POST'): Promise<
       cache: 'no-store',
     })
     if (!res.ok) {
-      // Never relay an upstream error body: only a fixed code per status class reaches the browser.
-      const code = ERROR_CODES[res.status]
-      return NextResponse.json({ error: code ?? 'upstream_error' }, { status: code ? res.status : 502 })
+      // Never relay an upstream error body: only a fixed code reaches the browser. A 4xx keeps its
+      // status (the request was refused, not the service broken); only a 5xx becomes a 502.
+      if (res.status >= 500) return NextResponse.json({ error: 'upstream_error' }, { status: 502 })
+      return NextResponse.json({ error: ERROR_CODES[res.status] ?? 'upstream_error' }, { status: res.status })
     }
+    if (res.status === 204) return new NextResponse(null, { status: 204 })
     const text = await res.text()
     let json: unknown = null
     try {
