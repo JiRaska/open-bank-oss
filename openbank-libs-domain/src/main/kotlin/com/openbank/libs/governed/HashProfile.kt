@@ -28,7 +28,11 @@ interface HashProfile {
     /** Lower-case SHA-256 hex of the profile's canonical form of [payload]. */
     fun hash(payload: GovernedPayload): String
 
-    /** Lower-case SHA-256 hex of the profile's canonical form of the serialised document [bytes]. */
+    /**
+     * Lower-case SHA-256 hex of the profile's canonical form of the serialised document [bytes].
+     * `governed-rfc8785-v1` refuses input over [Jcs.MAX_INPUT_BYTES] or nested deeper than
+     * [Jcs.MAX_DEPTH] with [JcsLimitExceeded].
+     */
     fun hashBytes(bytes: ByteArray): String
 }
 

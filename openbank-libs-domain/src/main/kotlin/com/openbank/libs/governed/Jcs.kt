@@ -40,16 +40,35 @@ object Jcs {
     private const val HEX_WIDTH = 4
     private const val HEX_RADIX = 16
 
+    /**
+     * Maximum container nesting (objects + arrays) accepted by both [Jcs] and [JcsParser]; the
+     * outermost container is depth 1. Bounds recursion so hostile input is refused with
+     * [JcsLimitExceeded] instead of a `StackOverflowError`.
+     */
+    const val MAX_DEPTH = 256
+
+    /** Maximum size of a serialised document accepted by [canonicalizeJson] / `hashBytes`: 4 MiB. */
+    const val MAX_INPUT_BYTES = 4 * 1024 * 1024
+
     /** Canonical UTF-8 bytes of [value]. */
     fun canonicalBytes(value: Any?): ByteArray = canonicalString(value).toByteArray(Charsets.UTF_8)
 
     /** Canonical text of [value]; throws [IllegalArgumentException] for a value outside the model. */
-    fun canonicalString(value: Any?): String = StringBuilder().also { append(it, value) }.toString()
+    fun canonicalString(value: Any?): String = StringBuilder().also { append(it, value, 0) }.toString()
 
     /** Canonical UTF-8 bytes of a JSON document given as UTF-8 [json] (parsed with [JcsParser]). */
-    fun canonicalizeJson(json: ByteArray): ByteArray = canonicalBytes(JcsParser.parse(String(json, Charsets.UTF_8)))
+    fun canonicalizeJson(json: ByteArray): ByteArray {
+        if (json.size > MAX_INPUT_BYTES) {
+            throw JcsLimitExceeded(JcsLimit.INPUT_SIZE, "input of ${json.size} bytes exceeds $MAX_INPUT_BYTES")
+        }
+        return canonicalBytes(JcsParser.parse(String(json, Charsets.UTF_8)))
+    }
 
-    private fun append(sb: StringBuilder, value: Any?) {
+    internal fun checkDepth(depth: Int) {
+        if (depth > MAX_DEPTH) throw JcsLimitExceeded(JcsLimit.DEPTH, "nesting deeper than $MAX_DEPTH")
+    }
+
+    private fun append(sb: StringBuilder, value: Any?, depth: Int) {
         when (value) {
             null -> sb.append("null")
             is Boolean -> sb.append(value)
@@ -62,12 +81,13 @@ object Jcs {
                 sb.append(value)
             }
             is Double -> sb.append(formatNumber(value))
-            is Map<*, *> -> appendObject(sb, value)
+            is Map<*, *> -> appendObject(sb, value, depth + 1)
             is List<*> -> {
+                checkDepth(depth + 1)
                 sb.append('[')
                 value.forEachIndexed { i, v ->
                     if (i > 0) sb.append(',')
-                    append(sb, v)
+                    append(sb, v, depth + 1)
                 }
                 sb.append(']')
             }
@@ -79,7 +99,8 @@ object Jcs {
         }
     }
 
-    private fun appendObject(sb: StringBuilder, map: Map<*, *>) {
+    private fun appendObject(sb: StringBuilder, map: Map<*, *>, depth: Int) {
+        checkDepth(depth)
         val entries = map.entries.map { (k, v) ->
             require(k is String) { "object member names must be strings, got ${k?.let { it::class.java.name }}" }
             k to v
@@ -89,7 +110,7 @@ object Jcs {
             if (i > 0) sb.append(',')
             appendString(sb, k)
             sb.append(':')
-            append(sb, v)
+            append(sb, v, depth)
         }
         sb.append('}')
     }
@@ -191,6 +212,7 @@ object JcsParser {
 
     private class Cursor(val s: String) {
         var pos = 0
+        private var depth = 0
 
         fun skipWs() {
             while (pos < s.length && s[pos] in " \t\n\r") pos++
@@ -207,8 +229,14 @@ object JcsParser {
         }
 
         fun value(): Any? = when (val c = peek()) {
-            '{' -> obj()
-            '[' -> arr()
+            '{', '[' -> {
+                // Checked BEFORE descending, so recursion depth is bounded by MAX_DEPTH.
+                depth++
+                Jcs.checkDepth(depth)
+                val container: Any = if (c == '{') obj() else arr()
+                depth--
+                container
+            }
             '"' -> str()
             't' -> literal("true", true)
             'f' -> literal("false", false)
@@ -341,3 +369,12 @@ object JcsParser {
 
     private fun Char.isAsciiHexDigit() = isAsciiDigit() || this in 'a'..'f' || this in 'A'..'F'
 }
+
+/** Which resource bound a document exceeded; [code] is stable. */
+enum class JcsLimit(val code: String) {
+    DEPTH("jcs.max_depth_exceeded"),
+    INPUT_SIZE("jcs.max_input_size_exceeded"),
+}
+
+/** A canonicalisation input exceeded a resource bound ([Jcs.MAX_DEPTH], [Jcs.MAX_INPUT_BYTES]). */
+class JcsLimitExceeded(val limit: JcsLimit, detail: String) : IllegalArgumentException("${limit.code}: $detail")

@@ -22,6 +22,7 @@ fun interface SignatureVerifier {
 enum class GovernedRefusal(val code: String) {
     UNKNOWN_HASH_PROFILE("governed.unknown_hash_profile"),
     PAYLOAD_NOT_CANONICALISABLE("governed.payload_not_canonicalisable"),
+    PAYLOAD_LIMIT_EXCEEDED("governed.payload_limit_exceeded"),
     CONTENT_HASH_MISMATCH("governed.content_hash_mismatch"),
     ENVELOPE_HASH_MISMATCH("governed.envelope_hash_mismatch"),
     UNSIGNED("governed.unsigned"),
@@ -56,14 +57,7 @@ object GovernedArtifactVerifier {
                 GovernedRefusal.UNKNOWN_HASH_PROFILE,
                 "hash profile '${artifact.hashProfile}' is not registered",
             )
-        val recomputed = try {
-            profile.hash(artifact.payload)
-        } catch (e: IllegalArgumentException) {
-            return refuse(GovernedRefusal.PAYLOAD_NOT_CANONICALISABLE, e.message ?: "payload outside the profile")
-        }
-        if (recomputed != artifact.contentHash) {
-            return refuse(GovernedRefusal.CONTENT_HASH_MISMATCH, "payload hashes to $recomputed")
-        }
+        checkContent(artifact, profile)?.let { return it }
         val envelopeHash = artifact.envelopeHash()
         if (expectedEnvelopeHash != null && expectedEnvelopeHash != envelopeHash) {
             return refuse(GovernedRefusal.ENVELOPE_HASH_MISMATCH, "envelope hashes to $envelopeHash")
@@ -87,6 +81,22 @@ object GovernedArtifactVerifier {
             return refuse(GovernedRefusal.EXPIRED, "ended at ${artifact.effectiveUntil?.exclusiveEnd()} (exclusive)")
         }
         return GovernedVerification.Verified(envelopeHash)
+    }
+
+    /** Recomputes the content hash with the artefact's own profile; null when it matches. */
+    private fun checkContent(artifact: GovernedArtifact<*>, profile: HashProfile): GovernedVerification.Refused? {
+        val recomputed = try {
+            profile.hash(artifact.payload)
+        } catch (e: JcsLimitExceeded) {
+            return refuse(GovernedRefusal.PAYLOAD_LIMIT_EXCEEDED, e.limit.code)
+        } catch (e: IllegalArgumentException) {
+            return refuse(GovernedRefusal.PAYLOAD_NOT_CANONICALISABLE, e.message ?: "payload outside the profile")
+        }
+        return if (recomputed == artifact.contentHash) {
+            null
+        } else {
+            refuse(GovernedRefusal.CONTENT_HASH_MISMATCH, "payload hashes to $recomputed")
+        }
     }
 
     private fun refuse(reason: GovernedRefusal, detail: String) = GovernedVerification.Refused(reason, detail)
