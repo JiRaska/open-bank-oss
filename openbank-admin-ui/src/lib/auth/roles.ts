@@ -396,8 +396,11 @@ const ROUTE_PREFIXES: ReadonlyArray<readonly [Permission | readonly Permission[]
   ['system:config', ['/system/config']],
   ['catalog:read', ['/product-studio']],
   // Longest prefix wins: /markets/grants/new is the author's form; the rest (lookup, revoke) the publisher's.
-  ['markets:grant:revoke', ['/markets/grants', '/api/markets/grants']],
-  ['markets:grant:propose', ['/markets/grants/new']],
+  // Each BFF action has its own API path so the proxy checks the permission that action needs:
+  // a propose-only author must reach /api/markets/grants/propose and never /api/markets/grants/revoke.
+  // The bare /api/markets/grants prefix stays on the stricter permission for anything unlisted.
+  ['markets:grant:revoke', ['/markets/grants', '/api/markets/grants', '/api/markets/grants/revoke']],
+  ['markets:grant:propose', ['/markets/grants/new', '/api/markets/grants/propose']],
   ['templates:view', ['/document-templates']],
   ['delegations:view', ['/delegations']],
   ['feedback:view', ['/feedback']],

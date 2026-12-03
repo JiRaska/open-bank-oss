@@ -83,7 +83,7 @@ export function ProposeGrantForm() {
     setBusy(true)
     setNotice(null)
     try {
-      const res = await fetch('/api/markets/grants', {
+      const res = await fetch('/api/markets/grants/propose', {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(values),
       })
       const body = await res.json().catch(() => ({})) as { grantId?: string; error?: unknown }
@@ -174,7 +174,7 @@ export function RevokeGrantForm({ grantId }: { grantId: string }) {
     setBusy(true)
     setNotice(null)
     try {
-      const res = await fetch(`/api/markets/grants/${encodeURIComponent(grantId)}/revoke`, {
+      const res = await fetch(`/api/markets/grants/revoke/${encodeURIComponent(grantId)}`, {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ reason: reason.trim() }),
       })
       const body = await res.json().catch(() => ({})) as { error?: unknown }

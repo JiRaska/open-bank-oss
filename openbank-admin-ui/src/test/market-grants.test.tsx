@@ -13,7 +13,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 vi.mock('@/auth', () => ({ auth: vi.fn() }))
 
 import { auth } from '@/auth'
-import { hasPermission, permissionForPath, ROLES } from '@/lib/auth/roles'
+import { hasPermission, pathAllowedByRoles, permissionForPath, ROLES } from '@/lib/auth/roles'
 import { visibleNavigation } from '@/lib/navigation/catalog'
 import { validateProposal, validateRevoke } from '@/lib/markets/grants'
 import { LanguageProvider } from '@/lib/i18n/LanguageContext'
@@ -81,6 +81,23 @@ describe('role gating', () => {
     expect(permissionForPath('/markets/grants')).toBe('markets:grant:revoke')
     expect(permissionForPath(`/markets/grants/${GRANT}`)).toBe('markets:grant:revoke')
   })
+  it('each grant API route resolves to the permission its action needs', () => {
+    expect(permissionForPath('/api/markets/grants/propose')).toBe('markets:grant:propose')
+    expect(permissionForPath(`/api/markets/grants/revoke/${GRANT}`)).toBe('markets:grant:revoke')
+    expect(permissionForPath('/api/markets/grants')).toBe('markets:grant:revoke')
+  })
+  it('a propose-only author can submit a proposal but cannot reach revoke', () => {
+    const author = [ROLES.CATALOG_AUTHOR]
+    expect(pathAllowedByRoles('/api/markets/grants/propose', author)).toBe(true)
+    expect(pathAllowedByRoles(`/api/markets/grants/revoke/${GRANT}`, author)).toBe(false)
+    expect(pathAllowedByRoles(`/api/markets/grants/revoke/${GRANT}`, [ROLES.CATALOG_PUBLISH])).toBe(true)
+    expect(pathAllowedByRoles('/api/markets/grants/propose', [ROLES.CATALOG_PUBLISH])).toBe(false)
+  })
+  it('the forms post to the API paths the route map gates', () => {
+    const src = readFileSync('src/components/markets/GrantForms.tsx', 'utf8')
+    expect(src).toContain("'/api/markets/grants/propose'")
+    expect(src).toContain('`/api/markets/grants/revoke/${encodeURIComponent(grantId)}`')
+  })
   it('navigation shows each entry only to its role', () => {
     const hrefs = (roles: string[]) => visibleNavigation(roles).map(i => i.href)
     expect(hrefs([ROLES.CATALOG_AUTHOR])).toContain('/markets/grants/new')
@@ -102,12 +119,12 @@ describe('BFF routes relay the bearer and map failures readably', () => {
   afterEach(() => { vi.restoreAllMocks() })
 
   async function propose(body: unknown = VALID) {
-    const { POST } = await import('@/app/api/markets/grants/route')
-    return POST(post('http://localhost/api/markets/grants', body))
+    const { POST } = await import('@/app/api/markets/grants/propose/route')
+    return POST(post('http://localhost/api/markets/grants/propose', body))
   }
   async function revoke(id = GRANT, body: unknown = { reason: 'withdrawn' }) {
-    const { POST } = await import('@/app/api/markets/grants/[grantId]/revoke/route')
-    return POST(post(`http://localhost/api/markets/grants/${id}/revoke`, body), { params: Promise.resolve({ grantId: id }) })
+    const { POST } = await import('@/app/api/markets/grants/revoke/[grantId]/route')
+    return POST(post(`http://localhost/api/markets/grants/revoke/${id}`, body), { params: Promise.resolve({ grantId: id }) })
   }
 
   it('propose forwards the operator bearer and returns the grant id', async () => {
