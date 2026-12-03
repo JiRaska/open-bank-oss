@@ -160,11 +160,13 @@ class McpConnectRequestStore(private val pool: Pool, private val proposals: Paym
             listedPayeeIbans = emptySet(),
             expiresAt = null,
         )
+        // NUMERIC parameters are bound as BigDecimal: the server describes $3/$4 as numeric, and the
+        // Vert.x client refuses to coerce a String into one.
         val parameters = Tuple.of(
             stage.requestRef,
             defaults.currency,
-            requireNotNull(defaults.maxPerPayment).toPlainString(),
-            requireNotNull(defaults.maxPerPeriod).toPlainString(),
+            requireNotNull(defaults.maxPerPayment),
+            requireNotNull(defaults.maxPerPeriod),
         ).addLong(requireNotNull(defaults.period).seconds)
         return connection.preparedQuery(DEFAULT_MANDATES).execute(parameters).replaceWith(Unit)
     }
