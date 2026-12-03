@@ -2,9 +2,11 @@ package com.openbank.libs.json
 
 import com.fasterxml.jackson.core.json.JsonWriteFeature
 import com.fasterxml.jackson.databind.ObjectMapper
+import com.fasterxml.jackson.databind.cfg.JsonNodeFeature
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
+import java.math.BigDecimal
 import java.time.Duration
 import java.util.Properties
 
@@ -27,6 +29,9 @@ class WireDefaultsJacksonTest {
         WireDefaults.mapper.forEach { (f, v) ->
             assertThat(jackson2Defaults.isEnabled(f)).describedAs(f.name).isEqualTo(v)
         }
+        WireDefaults.node.forEach { (f, v) ->
+            assertThat(jackson2Defaults.deserializationConfig.isEnabled(f)).describedAs(f.name).isEqualTo(v)
+        }
         WireDefaults.generator.forEach { (f, v) ->
             assertThat(jackson2Defaults.factory.isEnabled(f.mappedFeature())).describedAs(f.name).isEqualTo(v)
         }
@@ -41,6 +46,7 @@ class WireDefaultsJacksonTest {
         @Suppress("DEPRECATION")
         WireDefaults.mapper.forEach { (f, v) -> mapper.configure(f, !v) }
         WireDefaults.generator.forEach { (f, v) -> mapper.factory.configure(f.mappedFeature(), !v) }
+        WireDefaults.node.forEach { (f, v) -> mapper.configure(f, !v) }
         WireDefaultsObjectMapperCustomizer().customize(mapper)
         WireDefaults.deserialization.forEach { (f, v) ->
             assertThat(mapper.isEnabled(f)).describedAs(f.name).isEqualTo(v)
@@ -49,6 +55,9 @@ class WireDefaultsJacksonTest {
             assertThat(mapper.isEnabled(f)).describedAs(f.name).isEqualTo(v)
         }
         WireDefaults.mapper.forEach { (f, v) -> assertThat(mapper.isEnabled(f)).describedAs(f.name).isEqualTo(v) }
+        WireDefaults.node.forEach { (f, v) ->
+            assertThat(mapper.deserializationConfig.isEnabled(f)).describedAs(f.name).isEqualTo(v)
+        }
         WireDefaults.generator.forEach { (f, v) ->
             assertThat(mapper.factory.isEnabled(f.mappedFeature())).describedAs(f.name).isEqualTo(v)
         }
@@ -62,6 +71,15 @@ class WireDefaultsJacksonTest {
         assertThat(mapper.readTree("""{"a":1} {"b":2}""").get("a").asInt()).isEqualTo(1)
         assertThat(mapper.readValue("null", Long::class.javaPrimitiveType)).isEqualTo(0L)
         assertThat(mapper.writeValueAsString(Duration.ofSeconds(90))).isEqualTo("90.000000000")
+    }
+
+    @Test
+    fun `wire behaviour - a BigDecimal in a JsonNode loses trailing zeroes even when stripping was off`() {
+        val mapper = ObjectMapper()
+        mapper.configure(JsonNodeFeature.STRIP_TRAILING_BIGDECIMAL_ZEROES, false)
+        WireDefaultsObjectMapperCustomizer().customize(mapper)
+        assertThat(mapper.valueToTree<com.fasterxml.jackson.databind.JsonNode>(BigDecimal("1.10")).decimalValue())
+            .isEqualTo(BigDecimal("1.1"))
     }
 
     @Test

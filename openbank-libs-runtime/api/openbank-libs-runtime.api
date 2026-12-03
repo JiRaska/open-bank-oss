@@ -1136,6 +1136,7 @@ public final class com/openbank/libs/json/WireDefaults {
 	public final fun getDeserialization ()Ljava/util/Map;
 	public final fun getGenerator ()Ljava/util/Map;
 	public final fun getMapper ()Ljava/util/Map;
+	public final fun getNode ()Ljava/util/Map;
 	public final fun getSerialization ()Ljava/util/Map;
 }
 

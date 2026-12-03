@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.DeserializationFeature
 import com.fasterxml.jackson.databind.MapperFeature
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.fasterxml.jackson.databind.SerializationFeature
+import com.fasterxml.jackson.databind.cfg.JsonNodeFeature
 import io.quarkus.jackson.ObjectMapperCustomizer
 import jakarta.inject.Singleton
 
@@ -12,9 +13,11 @@ import jakarta.inject.Singleton
  * The Jackson features whose default flips between Jackson 2 and Jackson 3 and which can change
  * what goes over the wire, pinned to the value the fleet has today (Jackson 2).
  *
- * The set was derived by reading `isEnabled` for every Mapper/Serialization/Deserialization/Enum/
- * DateTime feature on a default `ObjectMapper` (databind 2.23.0) and a default `JsonMapper`
- * (databind 3.1.8) and diffing by name. Two flips are deliberately NOT pinned here, because Quarkus
+ * The set was derived by comparing defaults by name, Jackson 2.23.0 against 3.1.8, across: every
+ * Mapper/Serialization/Deserialization feature (Jackson 3 moved some of them to `EnumFeature` and
+ * `DateTimeFeature`), the `DatatypeFeature` enums `JsonNodeFeature` and `EnumFeature`, jsr310's
+ * `JavaTimeFeature` (Jackson 3's `DateTimeFeature`), and the jackson-core stream and factory
+ * features. Not covered: other modules (Kotlin, JDK8 and so on). Two flips are deliberately NOT pinned here, because Quarkus
  * already sets them and Jackson 3's new default agrees with the Quarkus value:
  * `WRITE_DATES_AS_TIMESTAMPS` (`quarkus.jackson.write-dates-as-timestamps=false`) and
  * `FAIL_ON_UNKNOWN_PROPERTIES` (`quarkus.jackson.fail-on-unknown-properties=false`).
@@ -27,14 +30,23 @@ import jakarta.inject.Singleton
  * numeric value, and `INTERN_FIELD_NAMES` (renamed `INTERN_PROPERTY_NAMES`) is a memory-only
  * setting, so neither is pinned.
  *
+ * `JsonNodeFeature.STRIP_TRAILING_BIGDECIMAL_ZEROES` is pinned to `true` in [node]: Jackson 3 keeps
+ * `1.10` as `1.10` in a `JsonNode` (`valueToTree`, `convertValue`, `readTree`) where today it
+ * becomes `1.1`. That is an amount's scale.
+ *
+ * NOT pinned, because it cannot be set from here: `ONE_BASED_MONTHS` is `false` in Jackson 2
+ * (jsr310 `JavaTimeFeature`) and `true` in Jackson 3 (`DateTimeFeature`). It changes how an integer
+ * reads as a `java.time.Month`. Jackson 2 sets it only where `JavaTimeModule` is constructed, which
+ * Quarkus owns. The Jackson 3 migration must set it to `false` explicitly.
+ *
  * Every entry here is a no-op on Jackson 2 — it restates the default. It exists so the Quarkus 4
  * move (Jackson 3, #17914) cannot silently change what a service accepts or emits: a request with
  * trailing tokens would start answering 400, a `null` for a primitive field would stop decoding to
  * `0`/`false`, a `java.time.Duration` would serialise as an ISO-8601 string instead of a number, and
  * a `@JsonView` would drop un-annotated properties. Any of those is a breaking API change hidden
  * inside a framework bump. So would response property order (`SORT_PROPERTIES_ALPHABETICALLY`)
- * and enums switching from `name()` to `toString()` (`WRITE_/READ_ENUMS_USING_TO_STRING`). Changing one of these values is a deliberate, versioned API decision —
- * not something to inherit.
+ * and enums switching from `name()` to `toString()` (`WRITE_/READ_ENUMS_USING_TO_STRING`). Changing one of these values is a deliberate,
+ * versioned API decision — not something to inherit.
  *
  * `fail-on-empty-beans` and `write-durations-as-timestamps` also have Quarkus keys; they are set in
  * this module's `microprofile-config.properties` as well, so the pin survives a customizer that is
@@ -58,6 +70,10 @@ object WireDefaults {
         mapOf(
             JsonWriteFeature.COMBINE_UNICODE_SURROGATES_IN_UTF8 to false,
         )
+    val node: Map<JsonNodeFeature, Boolean> =
+        mapOf(
+            JsonNodeFeature.STRIP_TRAILING_BIGDECIMAL_ZEROES to true,
+        )
     val mapper: Map<MapperFeature, Boolean> =
         mapOf(
             MapperFeature.DEFAULT_VIEW_INCLUSION to true,
@@ -73,6 +89,7 @@ object WireDefaults {
         deserialization.forEach { (feature, on) -> objectMapper.configure(feature, on) }
         serialization.forEach { (feature, on) -> objectMapper.configure(feature, on) }
         mapper.forEach { (feature, on) -> objectMapper.configure(feature, on) }
+        node.forEach { (feature, on) -> objectMapper.configure(feature, on) }
         generator.forEach { (feature, on) -> objectMapper.factory.configure(feature.mappedFeature(), on) }
     }
 }
