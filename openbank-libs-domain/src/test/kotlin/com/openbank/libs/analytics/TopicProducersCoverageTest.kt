@@ -67,7 +67,7 @@ class TopicProducersCoverageTest {
         assertTrue(line != null, "no `topics:` line naming openbank topics in $path")
         val multi = line!!.removePrefix("topics:").trim()
             .split(',').map { it.trim() }.filter { it.isNotEmpty() }.toSet()
-        return multi + singleTopicChannels(f.readText())
+        return multi
     }
 
     /**
@@ -93,7 +93,9 @@ class TopicProducersCoverageTest {
 
     @Test
     fun `every mapped topic is consumed by at least one reader of this table`() {
-        val consumed = consumers.flatMap { subscribedTopics(it) }.toSet()
+        // This direction also counts single-topic incoming channels (a topic read on its own channel
+        // IS read); the producer direction below keeps the multi-topic subscription lists only.
+        val consumed = consumers.flatMap { subscribedTopics(it) + singleTopicChannels(File(it).readText()) }.toSet()
 
         // Guard the probe itself: had both parses returned nothing, the assertion would report
         // every row as surplus — loudly, but about the wrong thing.
