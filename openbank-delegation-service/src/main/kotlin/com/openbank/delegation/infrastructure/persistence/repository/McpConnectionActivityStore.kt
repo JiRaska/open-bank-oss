@@ -101,8 +101,15 @@ class McpConnectionActivityStore(private val pool: Pool) {
                 .addOffsetDateTime(OffsetDateTime.ofInstant(it.occurredAt, ZoneOffset.UTC))
         }
         var stored = 0
+        val parties = records.map { it.partyId }.distinct().sorted().toTypedArray()
         pool.withTransaction { connection ->
-            connection.preparedQuery(CLAIM_BATCH).execute(Tuple.of(batchKey)).flatMap { claim ->
+            // Party-scoped lock, taken in a fixed order, BEFORE any insert: an erasure running in
+            // parallel either finishes first (and its tombstone refuses these rows) or waits for this
+            // commit (and then deletes them). Without it, READ COMMITTED lets an in-flight insert
+            // survive the erasure's DELETE.
+            connection.preparedQuery(LOCK_PARTIES).execute(Tuple.tuple().addArrayOfUUID(parties)).flatMap {
+                connection.preparedQuery(CLAIM_BATCH).execute(Tuple.of(batchKey))
+            }.flatMap { claim ->
                 if (claim.rowCount() == 0 || batch.isEmpty()) {
                     io.smallrye.mutiny.Uni.createFrom().voidItem()
                 } else {
@@ -161,14 +168,22 @@ class McpConnectionActivityStore(private val pool: Pool) {
      * re-create the history that was just erased. Idempotent.
      */
     suspend fun eraseParty(partyId: UUID): Int = pool.withTransaction { connection ->
-        connection.preparedQuery(TOMBSTONE).execute(Tuple.of(partyId)).flatMap {
+        connection.preparedQuery(LOCK_PARTIES).execute(Tuple.tuple().addArrayOfUUID(arrayOf(partyId))).flatMap {
+            connection.preparedQuery(TOMBSTONE).execute(Tuple.of(partyId))
+        }.flatMap {
             connection.preparedQuery(ERASE).execute(Tuple.of(partyId))
         }.flatMap { deleted ->
             connection.preparedQuery(FORGET_LAST_USE).execute(Tuple.of(partyId)).map { deleted.rowCount() }
         }
     }.awaitSuspending()
 
-    private companion object {
+    internal companion object {
+        /** Same key in [record] and [eraseParty]; `ORDER BY` keeps multi-party batches deadlock-free. */
+        const val LOCK_PARTIES = """
+            SELECT pg_advisory_xact_lock(hashtext('mcp-activity:' || p::text))
+            FROM unnest($1::uuid[]) AS p ORDER BY p
+        """
+
         /**
          * One statement per record. The connection must belong to (party, client) and be activated;
          * a grant id is kept only if that grant is the connection's own. `occurred_at` is clamped to

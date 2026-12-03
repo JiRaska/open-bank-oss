@@ -6,6 +6,7 @@ package com.openbank.delegation.integration
 import com.openbank.delegation.domain.model.DelegationGrant
 import com.openbank.delegation.infrastructure.messaging.PartyErasureConsumer
 import com.openbank.delegation.infrastructure.persistence.repository.McpConnectRequestStore
+import com.openbank.delegation.infrastructure.persistence.repository.McpConnectionActivityStore
 import com.openbank.delegation.it.PostgresTestResource
 import io.quarkus.test.common.QuarkusTestResource
 import io.quarkus.test.junit.QuarkusTest
@@ -314,6 +315,60 @@ class McpConnectionActivityIT {
         assertThat(lastUsed(connection)).isNull()
     }
 
+    /**
+     * The erasure race (#16650 review): connection A is an ingest transaction mid-flight — it has
+     * taken the party lock and inserted with production's own statements, but not committed. The
+     * erasure must WAIT for it and then delete the row; without the shared lock it would finish
+     * first, and A's commit would resurrect history for an erased party.
+     */
+    @Test
+    fun `an erasure racing an in-flight ingest leaves nothing behind`() {
+        val connection = seedConnection(party)
+        jdbc().use { a ->
+            a.autoCommit = false
+            a.prepareStatement(positional(McpConnectionActivityStore.LOCK_PARTIES)).use { st ->
+                st.setArray(1, a.createArrayOf("uuid", arrayOf(party)))
+                st.executeQuery().close()
+            }
+            a.prepareStatement(positional(McpConnectionActivityStore.RECORD)).use { st ->
+                bindRecord(st, McpConnectionActivityStore.RECORD, connection)
+                st.executeQuery().close()
+            }
+            val erased = java.util.concurrent.CompletableFuture.runAsync {
+                runBlocking {
+                    erasure.consume(
+                        """{"eventType":"PARTY_ERASED","partyId":"$party","erasedAt":"2026-12-02T00:00:00Z"}""",
+                    )
+                }
+            }
+            Thread.sleep(RACE_WINDOW_MS)
+            assertThat(erased).describedAs("erasure must wait for the in-flight ingest").isNotDone
+            a.commit()
+            erased.get(30, java.util.concurrent.TimeUnit.SECONDS)
+        }
+        assertThat(activityRows(connection)).isZero()
+    }
+
+    /** Production SQL uses `$n` (Vert.x); JDBC wants `?` in order of appearance. */
+    private fun positional(sql: String) = sql.replace(Regex("""\$\d+"""), "?")
+
+    private fun bindRecord(st: java.sql.PreparedStatement, sql: String, connection: UUID) {
+        val values = mapOf(
+            1 to party,
+            2 to CLIENT,
+            3 to connection,
+            4 to null,
+            5 to "get_balance",
+            6 to "ACCOUNT_READ_BALANCES",
+            7 to "ALLOWED",
+            8 to java.time.OffsetDateTime.now(java.time.ZoneOffset.UTC),
+        )
+        Regex("""\$(\d+)""").findAll(sql).forEachIndexed { i, m ->
+            val v = values.getValue(m.groupValues[1].toInt())
+            if (v == null) st.setNull(i + 1, java.sql.Types.OTHER) else st.setObject(i + 1, v)
+        }
+    }
+
     // ---- helpers ----
 
     private fun clearActivity(connection: UUID) = jdbc().use { c ->
@@ -524,6 +579,7 @@ class McpConnectionActivityIT {
         const val HDR = "X-Customer-Party-Id"
         const val CLIENT = "mcp-hosted-reference"
         const val JKT = "NzbLsXh8uDCcd-6MNwXF4W_7noWXFZAfHkxZsRGC9Xs"
+        const val RACE_WINDOW_MS = 1_500L
         const val INGEST = "/api/v1/delegations/mcp-client/activity"
         const val LIST = "/api/v1/delegations/mcp-connect/customer/connections"
     }
