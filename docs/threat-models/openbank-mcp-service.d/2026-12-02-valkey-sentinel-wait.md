@@ -86,7 +86,7 @@
       repo's code). The Sentinels run `requirepass` with the same password.
   - **Residuals (accepted 2026-12-02):**
     - *Transport.* Valkey and Sentinel traffic is in-cluster plaintext, password-authenticated and
-      NetworkPolicy-restricted. TLS to the store is a tracked public follow-up.
+      NetworkPolicy-restricted. TLS to the store is tracked in #18072.
     - *Clock assumption.* The fence holds only while inter-node drift stays within the 5 s margin.
       This is watched as above.
     - *Clients without `use_dpop_nonce`.* For up to `futureSkew` (60 s) after an epoch change they are
