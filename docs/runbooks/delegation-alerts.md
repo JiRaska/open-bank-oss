@@ -52,3 +52,32 @@ why.
 - `signer_unavailable`: the managed key refused the request or could not be reached. Check the
   workload identity and the key policy.
 - `canonicalisation_error` or `other`: a code defect. Escalate it. Do not edit the row.
+
+## DelegationAuditChainLinkDead
+
+**Meaning.** At least one of delegation-service's hash-linked audit envelopes (ADR-0401 D5)
+exhausted the lifecycle outbox's bounded retries and is `DEAD` in `delegation_outbox`. The record
+exists in the producer's database, but audit-service is missing that `seq`: there is a hole in the
+evidence.
+
+**Check.**
+
+1. Find the cause in `last_error` of the dead links. Kafka, the topic
+   `openbank.delegation.audit-chain` and the producer ACL are the usual suspects.
+2. Confirm the topic and the Write ACL exist before redriving.
+
+**Redrive.** Reset only this producer's chain rows. They all share one aggregate id:
+`DelegationAuditChainWriter.AGGREGATE_ID`, the name-based UUID of `openbank-audit-chain:delegation-service`.
+
+```sql
+UPDATE delegation_outbox
+SET status = 'PENDING', attempt_count = 0, last_error = NULL, claimed_at = NULL, updated_at = now()
+WHERE aggregate_id = '<chain aggregate id>' AND status = 'DEAD';
+```
+
+The payload is never edited, so each envelope's hash still verifies. audit-service deduplicates
+on the event id, so a link that did arrive earlier is not stored twice. The alert clears once the
+gauge reads 0.
+
+**Verify.** Run the offline chain verification over audit-service's stored envelopes for producer
+`delegation-service`. It must report no gap.

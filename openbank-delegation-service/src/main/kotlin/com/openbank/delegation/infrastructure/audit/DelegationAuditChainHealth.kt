@@ -1,0 +1,59 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright (c) OpenBank contributors. Licensed under the Apache License, Version 2.0.
+// See LICENSE in the repository root or https://www.apache.org/licenses/LICENSE-2.0 for details.
+package com.openbank.delegation.infrastructure.audit
+
+import io.micrometer.core.instrument.Gauge
+import io.micrometer.core.instrument.MeterRegistry
+import io.quarkus.hibernate.reactive.panache.Panache
+import io.quarkus.runtime.Startup
+import io.quarkus.scheduler.Scheduled
+import io.smallrye.mutiny.coroutines.awaitSuspending
+import jakarta.annotation.PostConstruct
+import jakarta.enterprise.context.ApplicationScoped
+import java.util.concurrent.atomic.AtomicLong
+
+/**
+ * `openbank_delegation_audit_chain_dead_links`: hash-linked audit envelopes the lifecycle outbox
+ * gave up on (status DEAD). The links ride the existing outbox, whose retries are bounded, so a
+ * DEAD link is a HOLE in the evidence audit-service holds — the record still exists here, but the
+ * trail is missing a `seq`. It is alerted critical on any value above zero and redriven by the
+ * `DelegationAuditChainLinkDead` runbook step (reset to PENDING; the payload is unchanged, so the
+ * hash still verifies, and audit-service deduplicates on the event id).
+ *
+ * No labels: the count is the whole signal. Registered at boot, so a cold pod reads 0, not absent.
+ */
+@Startup
+@ApplicationScoped
+class DelegationAuditChainHealth(private val registry: MeterRegistry) {
+    private val deadLinks = AtomicLong()
+
+    @PostConstruct
+    fun register() {
+        Gauge.builder(METRIC, deadLinks) { it.get().toDouble() }.register(registry)
+    }
+
+    @Scheduled(
+        every = "30s",
+        concurrentExecution = Scheduled.ConcurrentExecution.SKIP,
+        identity = "delegation-audit-chain-dead-links",
+    )
+    suspend fun refresh() {
+        val count = Panache.withSession {
+            Panache.getSession().flatMap { s ->
+                s.createNativeQuery<Any>(DEAD_SQL)
+                    .setParameter("chain", DelegationAuditChainWriter.AGGREGATE_ID)
+                    .singleResult
+            }
+        }.awaitSuspending()
+        deadLinks.set((count as Number).toLong())
+    }
+
+    companion object {
+        const val METRIC = "openbank.delegation.audit_chain.dead_links"
+
+        // Every link of this producer's chain shares one aggregate id, so no event-type list can drift.
+        private const val DEAD_SQL =
+            "SELECT count(*) FROM delegation_outbox WHERE aggregate_id = :chain AND status = 'DEAD'"
+    }
+}
