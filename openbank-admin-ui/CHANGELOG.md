@@ -1,5 +1,12 @@
 # Changelog
 
+## [4.31.0](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v4.30.0...admin-ui-v4.31.0) (2026-12-02)
+
+
+### Features
+
+* **admin-ui:** chart payment drafts and customer decisions separately from execution ([#17718](https://github.com/JiRaska/open-bank-oss/issues/17718)) ([a2f26ad](https://github.com/JiRaska/open-bank-oss/commit/a2f26ad9d0d4ad1584d7360dde0744464f36c584))
+
 ## [4.30.0](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v4.29.0...admin-ui-v4.30.0) (2026-12-01)
 
 
