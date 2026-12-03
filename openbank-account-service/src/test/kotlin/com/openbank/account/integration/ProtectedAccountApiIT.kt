@@ -53,7 +53,14 @@ class ProtectedAccountApiIT {
 
     @Test
     @TestSecurity(user = "legal-multi", roles = [INTAKE, OFFICER, APPROVER])
-    @OidcSecurity(claims = [Claim(key = "azp", value = "openbank-admin-ui"), Claim(key = "preferred_username", value = "legal-multi"), Claim(key = "sub", value = "legal-multi")])
+    @OidcSecurity(
+        claims = [
+            Claim(
+                key = "azp",
+                value = "openbank-admin-ui",
+            ), Claim(key = "preferred_username", value = "legal-multi"), Claim(key = "sub", value = "legal-multi"),
+        ],
+    )
     fun `held request, notice, recorder cannot propose, maker cannot approve, three identities establish`() {
         val party = UUID.randomUUID()
         val account = seedAccount(party)
@@ -101,8 +108,18 @@ class ProtectedAccountApiIT {
 
     @Test
     @TestSecurity(user = "legal-approver", roles = [APPROVER])
-    @OidcSecurity(claims = [Claim(key = "azp", value = "openbank-admin-ui"), Claim(key = "preferred_username", value = "legal-approver"), Claim(key = "sub", value = "legal-approver")])
-    fun `approval re-reads the account - enforcement after the proposal refuses, a court designation passes and is shown`() {
+    @OidcSecurity(
+        claims = [
+            Claim(
+                key = "azp",
+                value = "openbank-admin-ui",
+            ), Claim(
+                key = "preferred_username",
+                value = "legal-approver",
+            ), Claim(key = "sub", value = "legal-approver"),
+        ],
+    )
+    fun `approval re-reads the account - late enforcement refuses, a court designation passes`() {
         val party = UUID.randomUUID()
         val account = seedAccount(party)
         val id = seedPending(party, account)
@@ -114,13 +131,28 @@ class ProtectedAccountApiIT {
         val designated = seedPending(party, seedAccount(party, status = "FROZEN"), designate = true)
         given().post("$PATH/$designated/establish/approve").then().statusCode(200)
             .extract().jsonPath().also { assertThat(it.getBoolean("enforcementExceptionApplied")).isTrue() }
-        assertThat(query("SELECT payload FROM account_outbox WHERE aggregate_id = ? AND event_type = 'ProtectedAccountEstablished'", designated))
+        assertThat(
+            query(
+                "SELECT payload FROM account_outbox WHERE aggregate_id = ? AND event_type = 'ProtectedAccountEstablished'",
+                designated,
+            ),
+        )
             .contains("\"enforcementExceptionApplied\":true")
     }
 
     @Test
     @TestSecurity(user = "legal-approver", roles = [APPROVER])
-    @OidcSecurity(claims = [Claim(key = "azp", value = "openbank-admin-ui"), Claim(key = "preferred_username", value = "legal-approver"), Claim(key = "sub", value = "legal-approver")])
+    @OidcSecurity(
+        claims = [
+            Claim(
+                key = "azp",
+                value = "openbank-admin-ui",
+            ), Claim(
+                key = "preferred_username",
+                value = "legal-approver",
+            ), Claim(key = "sub", value = "legal-approver"),
+        ],
+    )
     fun `two concurrent establishments for one debtor - both establish, exactly one is reported to the courts`() {
         val party = UUID.randomUUID()
         val ids = (1..2).map { seedPending(party, seedAccount(party)) }
@@ -137,14 +169,24 @@ class ProtectedAccountApiIT {
         pool.shutdown()
 
         ids.forEach { assertThat(status(it.toString())).isEqualTo("ESTABLISHED") }
-        val flagged = ids.count { query("SELECT duplicate_of_account_id FROM protected_account_requests WHERE id = ?", it) != null }
+        val flagged = ids.count {
+            query("SELECT duplicate_of_account_id FROM protected_account_requests WHERE id = ?", it) !=
+                null
+        }
         assertThat(flagged).isEqualTo(1)
         assertThat(ids.sumOf { id -> outboxTypes(id).count { it == "ProtectedAccountDuplicateDetected" } }).isEqualTo(1)
     }
 
     @Test
     @TestSecurity(user = "legal-officer", roles = [OFFICER])
-    @OidcSecurity(claims = [Claim(key = "azp", value = "openbank-admin-ui"), Claim(key = "preferred_username", value = "legal-officer"), Claim(key = "sub", value = "legal-officer")])
+    @OidcSecurity(
+        claims = [
+            Claim(
+                key = "azp",
+                value = "openbank-admin-ui",
+            ), Claim(key = "preferred_username", value = "legal-officer"), Claim(key = "sub", value = "legal-officer"),
+        ],
+    )
     fun `foreign account is not found, a frozen account needs the court to designate it`() {
         val party = UUID.randomUUID()
         val id = readyRequest(party, designated = null)
@@ -164,7 +206,14 @@ class ProtectedAccountApiIT {
 
     @Test
     @TestSecurity(user = "legal-officer", roles = [OFFICER])
-    @OidcSecurity(claims = [Claim(key = "azp", value = "openbank-admin-ui"), Claim(key = "preferred_username", value = "legal-officer"), Claim(key = "sub", value = "legal-officer")])
+    @OidcSecurity(
+        claims = [
+            Claim(
+                key = "azp",
+                value = "openbank-admin-ui",
+            ), Claim(key = "preferred_username", value = "legal-officer"), Claim(key = "sub", value = "legal-officer"),
+        ],
+    )
     fun `an officer cannot record a court notice, approve, or create a request carrying one`() {
         given().contentType(ContentType.JSON)
             .body(mapOf("reference" to "r", "receivedOn" to today.toString(), "sourceMessageId" to "dm"))
@@ -174,7 +223,8 @@ class ProtectedAccountApiIT {
                 mapOf(
                     "partyId" to UUID.randomUUID(),
                     "requestedOn" to today.toString(),
-                    "courtNotice" to mapOf("reference" to "r", "receivedOn" to today.toString(), "sourceMessageId" to "dm"),
+                    "courtNotice" to
+                        mapOf("reference" to "r", "receivedOn" to today.toString(), "sourceMessageId" to "dm"),
                 ),
             )
             .post(PATH).then().statusCode(403)
@@ -182,7 +232,14 @@ class ProtectedAccountApiIT {
 
     @Test
     @TestSecurity(user = "legal-officer", roles = [OFFICER])
-    @OidcSecurity(claims = [Claim(key = "azp", value = "openbank-admin-ui"), Claim(key = "preferred_username", value = "legal-officer"), Claim(key = "sub", value = "legal-officer")])
+    @OidcSecurity(
+        claims = [
+            Claim(
+                key = "azp",
+                value = "openbank-admin-ui",
+            ), Claim(key = "preferred_username", value = "legal-officer"), Claim(key = "sub", value = "legal-officer"),
+        ],
+    )
     fun `missing fields and a future request date are 400, an officer cannot approve`() {
         given().contentType(ContentType.JSON).body(mapOf("requestedOn" to today.toString()))
             .post(PATH).then().statusCode(400)
@@ -194,7 +251,14 @@ class ProtectedAccountApiIT {
 
     @Test
     @TestSecurity(user = "operator", roles = ["ROLE_OPERATOR", "ROLE_ADMIN"])
-    @OidcSecurity(claims = [Claim(key = "azp", value = "openbank-admin-ui"), Claim(key = "preferred_username", value = "operator"), Claim(key = "sub", value = "operator")])
+    @OidcSecurity(
+        claims = [
+            Claim(
+                key = "azp",
+                value = "openbank-admin-ui",
+            ), Claim(key = "preferred_username", value = "operator"), Claim(key = "sub", value = "operator"),
+        ],
+    )
     fun `a generic operator or admin cannot request, propose or approve`() {
         given().contentType(ContentType.JSON)
             .body(mapOf("partyId" to UUID.randomUUID(), "requestedOn" to today.toString()))
@@ -206,7 +270,17 @@ class ProtectedAccountApiIT {
 
     @Test
     @TestSecurity(user = "service-account-openbank-services", roles = [APPROVER])
-    @OidcSecurity(claims = [Claim(key = "azp", value = "openbank-services"), Claim(key = "preferred_username", value = "service-account-openbank-services"), Claim(key = "sub", value = "sa")])
+    @OidcSecurity(
+        claims = [
+            Claim(
+                key = "azp",
+                value = "openbank-services",
+            ), Claim(
+                key = "preferred_username",
+                value = "service-account-openbank-services",
+            ), Claim(key = "sub", value = "sa"),
+        ],
+    )
     fun `a machine principal holding the approver role is refused`() {
         val id = UUID.randomUUID().let { p -> seedPending(p, seedAccount(p)) }
         given().post("$PATH/$id/establish/approve").then().statusCode(403)
@@ -221,28 +295,40 @@ class ProtectedAccountApiIT {
                 court_notice_recorded_by, court_notice_source_message_id, created_at)
             VALUES (?, ?, ?, ?, ?, 'READY', 'ref', ?, ?, 'intake-x', 'dm-seed', now())
             """.trimIndent(),
-            id, party, today, today.plusDays(9), today.plusDays(9), today, designated,
+            id,
+            party,
+            today,
+            today.plusDays(9),
+            today.plusDays(9),
+            today,
+            designated,
         )
     }.toString()
 
-    private fun seedPending(party: UUID, account: UUID, designate: Boolean = false): UUID = UUID.randomUUID().also { id ->
-        sql(
-            """
+    private fun seedPending(party: UUID, account: UUID, designate: Boolean = false): UUID =
+        UUID.randomUUID().also { id ->
+            sql(
+                """
             INSERT INTO protected_account_requests (id, party_id, requested_on, due_by, operational_due_by, status,
                 court_notice_reference, court_notice_received_on, court_notice_designated_account_id,
                 court_notice_recorded_by, court_notice_source_message_id, proposed_account_id, proposed_by, created_at)
             VALUES (?, ?, ?, ?, ?, 'PENDING_APPROVAL', 'ref', ?, ?, 'intake-x', 'dm-seed', ?, 'legal-maker', now())
-            """.trimIndent(),
-            id, party, today, today.plusDays(9), today.plusDays(9), today, if (designate) account else null, account,
-        )
-    }
+                """.trimIndent(),
+                id, party, today,
+                today.plusDays(
+                    9,
+                ),
+                today.plusDays(9), today, if (designate) account else null, account,
+            )
+        }
 
-    private fun status(id: String): String? = query("SELECT status FROM protected_account_requests WHERE id = ?", UUID.fromString(id))
+    private fun status(id: String): String? =
+        query("SELECT status FROM protected_account_requests WHERE id = ?", UUID.fromString(id))
 
     private fun query(sqlText: String, id: UUID): String? = dataSource.connection.use { c ->
         c.prepareStatement(sqlText).use { s ->
             s.setObject(1, id)
-            s.executeQuery().use { rs -> if (rs.next()) rs.getString(1) else null }
+            s.executeQuery().use { rs -> rs.takeIf { it.next() }?.getString(1) }
         }
     }
 
@@ -272,7 +358,11 @@ class ProtectedAccountApiIT {
                                   opened_at, terms_version)
             VALUES (?, ?, 'CURRENT', ?, ?, 'CZK', ?, now(), 'protected-fixture')
             """.trimIndent(),
-            id, "CZ${checksum.toString().padStart(2, '0')}$bban", party, UUID.randomUUID(), status,
+            id,
+            "CZ${checksum.toString().padStart(2, '0')}$bban",
+            party,
+            UUID.randomUUID(),
+            status,
         )
         return id
     }

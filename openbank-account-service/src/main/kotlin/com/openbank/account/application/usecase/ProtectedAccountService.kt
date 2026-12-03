@@ -43,7 +43,9 @@ class ProtectedAccountService(
 
     suspend fun request(partyId: UUID, requestedOn: LocalDate, courtNotice: CourtNotice?): ProtectedAccountRequest {
         require(!accountingClock.isFuture(requestedOn)) { "requestedOn must not be in the future" }
-        courtNotice?.let { require(!accountingClock.isFuture(it.receivedOn)) { "receivedOn must not be in the future" } }
+        courtNotice?.let {
+            require(!accountingClock.isFuture(it.receivedOn)) { "receivedOn must not be in the future" }
+        }
         val now = clock.instant()
         val request = ProtectedAccountRequest.open(
             UUID.randomUUID(),

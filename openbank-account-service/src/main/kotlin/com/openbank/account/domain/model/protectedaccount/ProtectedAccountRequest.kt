@@ -83,7 +83,11 @@ data class ProtectedAccountRequest(
         }
         require(by.isNotBlank()) { "maker identity is required" }
         if (by == courtNotice?.recordedBy) throw SameMakerCheckerException(id, "the maker recorded the court notice")
-        return copy(status = ProtectedAccountRequestStatus.PENDING_APPROVAL, proposedAccountId = accountId, proposedBy = by)
+        return copy(
+            status = ProtectedAccountRequestStatus.PENDING_APPROVAL,
+            proposedAccountId = accountId,
+            proposedBy = by,
+        )
     }
 
     /**
@@ -103,24 +107,32 @@ data class ProtectedAccountRequest(
             "protected-account request $id cannot be approved from $status"
         }
         val accountId = checkNotNull(proposedAccountId)
-        if (by == proposedBy) throw SameMakerCheckerException(id, "the approver proposed the account")
-        if (by == courtNotice?.recordedBy) throw SameMakerCheckerException(id, "the approver recorded the court notice")
-        if (!account.exists || account.partyId != partyId) throw ProposedAccountIneligibleException(id, "account not found")
-        if (account.closed) throw ProposedAccountIneligibleException(id, "account is closed")
-        val designated = courtNotice?.designatedAccountId == accountId
-        if (account.underEnforcement && !designated) {
-            throw ProposedAccountIneligibleException(id, "account is under an enforcement restriction the court notice does not lift")
-        }
+        fourEyesViolation(by)?.let { throw SameMakerCheckerException(id, it) }
+        ineligibility(accountId, account)?.let { throw ProposedAccountIneligibleException(id, it) }
         require(otherProtectedAccountId != accountId) { "account $accountId is already a protected account" }
         return copy(
             status = ProtectedAccountRequestStatus.ESTABLISHED,
             accountId = accountId,
             establishedOn = on,
             approvedBy = by,
-            enforcementExceptionApplied = account.underEnforcement && designated,
+            enforcementExceptionApplied = account.underEnforcement && courtNotice?.designatedAccountId == accountId,
             duplicateOfAccountId = otherProtectedAccountId,
             courtsNotifyBy = otherProtectedAccountId?.let { on.plusDays(COURT_NOTIFICATION_DAYS) },
         )
+    }
+
+    private fun fourEyesViolation(by: String): String? = when (by) {
+        proposedBy -> "the approver proposed the account"
+        courtNotice?.recordedBy -> "the approver recorded the court notice"
+        else -> null
+    }
+
+    private fun ineligibility(accountId: UUID, account: EstablishmentFacts): String? = when {
+        !account.exists || account.partyId != partyId -> "account not found"
+        account.closed -> "account is closed"
+        account.underEnforcement && courtNotice?.designatedAccountId != accountId ->
+            "account is under an enforcement restriction the court notice does not lift"
+        else -> null
     }
 
     /** Escalate once when the request is past its due date and still not established. */
@@ -194,7 +206,12 @@ class ProposedAccountIneligibleException(id: UUID, why: String) :
     IllegalStateException("protected-account request $id: $why")
 
 /** Account facts read inside the approving transaction. */
-data class EstablishmentFacts(val exists: Boolean, val partyId: UUID?, val closed: Boolean, val underEnforcement: Boolean)
+data class EstablishmentFacts(
+    val exists: Boolean,
+    val partyId: UUID?,
+    val closed: Boolean,
+    val underEnforcement: Boolean,
+)
 
 enum class EscalationReason { COURT_NOTICE_MISSING, ESTABLISHMENT_OVERDUE }
 

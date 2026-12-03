@@ -56,7 +56,10 @@ class ProtectedAccountRequestTest {
     @Test
     fun `a late court notice keeps the statutory deadline and sets a next-working-day operational one`() {
         val held = open("2026-11-30").escalateIfOverdue(LocalDate.parse("2026-12-08"), at)!!
-        val ready = held.receiveCourtNotice(CourtNotice("ref", LocalDate.parse("2026-12-11"), null, "intake-c", "msg-2"), cz)
+        val ready = held.receiveCourtNotice(
+            CourtNotice("ref", LocalDate.parse("2026-12-11"), null, "intake-c", "msg-2"),
+            cz,
+        )
         assertThat(ready.dueBy).isEqualTo(LocalDate.parse("2026-12-07"))
         assertThat(ready.operationalDueBy).isEqualTo(LocalDate.parse("2026-12-14"))
         assertThat(ready.courtNoticeLate).isTrue()
@@ -105,7 +108,9 @@ class ProtectedAccountRequestTest {
 
     @Test
     fun `an unproposed request cannot be approved`() {
-        assertThatThrownBy { open("2026-11-30", notice).approveEstablishment("b", LocalDate.parse("2026-12-02"), null, eligible) }
+        assertThatThrownBy {
+            open("2026-11-30", notice).approveEstablishment("b", LocalDate.parse("2026-12-02"), null, eligible)
+        }
             .isInstanceOf(IllegalStateException::class.java)
     }
 
@@ -130,20 +135,40 @@ class ProtectedAccountRequestTest {
         val account = UUID.randomUUID()
         val restricted = eligible.copy(underEnforcement = true)
         val pending = open("2026-11-30", notice).proposeEstablishment(account, "officer-a")
-        assertThatThrownBy { pending.approveEstablishment("approver-b", LocalDate.parse("2026-12-02"), null, restricted) }
+        assertThatThrownBy {
+            pending.approveEstablishment("approver-b", LocalDate.parse("2026-12-02"), null, restricted)
+        }
             .isInstanceOf(ProposedAccountIneligibleException::class.java)
         assertThatThrownBy {
-            pending.approveEstablishment("approver-b", LocalDate.parse("2026-12-02"), null, eligible.copy(closed = true))
+            pending.approveEstablishment(
+                "approver-b",
+                LocalDate.parse("2026-12-02"),
+                null,
+                eligible.copy(closed = true),
+            )
         }.isInstanceOf(ProposedAccountIneligibleException::class.java)
         assertThatThrownBy {
-            pending.approveEstablishment("approver-b", LocalDate.parse("2026-12-02"), null, eligible.copy(partyId = UUID.randomUUID()))
+            pending.approveEstablishment(
+                "approver-b",
+                LocalDate.parse("2026-12-02"),
+                null,
+                eligible.copy(partyId = UUID.randomUUID()),
+            )
         }.isInstanceOf(ProposedAccountIneligibleException::class.java)
 
-        val designated = open("2026-11-30", notice.copy(designatedAccountId = account)).proposeEstablishment(account, "officer-a")
+        val designated = open(
+            "2026-11-30",
+            notice.copy(designatedAccountId = account),
+        ).proposeEstablishment(account, "officer-a")
         val done = designated.approveEstablishment("approver-b", LocalDate.parse("2026-12-02"), null, restricted)
         assertThat(done.enforcementExceptionApplied).isTrue()
         assertThat(
-            designated.approveEstablishment("approver-b", LocalDate.parse("2026-12-02"), null, eligible).enforcementExceptionApplied,
+            designated.approveEstablishment(
+                "approver-b",
+                LocalDate.parse("2026-12-02"),
+                null,
+                eligible,
+            ).enforcementExceptionApplied,
         ).isFalse()
     }
 

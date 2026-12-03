@@ -8,10 +8,10 @@ import com.openbank.account.application.usecase.ProtectedAccountService
 import com.openbank.account.domain.model.protectedaccount.CourtNotice
 import com.openbank.account.domain.model.protectedaccount.ProtectedAccountRequest
 import com.openbank.account.domain.model.protectedaccount.SameMakerCheckerException
-import io.quarkus.security.identity.SecurityIdentity
 import com.openbank.libs.authz.Authorize
 import com.openbank.libs.authz.ServiceAccountIdentity
 import com.openbank.libs.security.Roles
+import io.quarkus.security.identity.SecurityIdentity
 import jakarta.annotation.security.RolesAllowed
 import jakarta.ws.rs.Consumes
 import jakarta.ws.rs.ForbiddenException
@@ -41,12 +41,12 @@ import java.util.UUID
  */
 @Path("/api/v1/protected-account-requests")
 @Produces(MediaType.APPLICATION_JSON)
-@Consumes(MediaType.APPLICATION_JSON)
 class ProtectedAccountResource(private val service: ProtectedAccountService, private val identity: SecurityIdentity) {
 
     @POST
     @RolesAllowed(LEGAL_INTAKE, LEGAL_OFFICER)
     @Authorize(action = "account.protected.request")
+    @Consumes(MediaType.APPLICATION_JSON)
     @Operation(summary = "Record a debtor's protected-account request")
     suspend fun create(body: CreateProtectedAccountRequest?): RestResponse<ProtectedAccountRequestResponse> {
         val actor = humanActor()
@@ -70,6 +70,7 @@ class ProtectedAccountResource(private val service: ProtectedAccountService, pri
     @Path("/{id}/court-notice")
     @RolesAllowed(LEGAL_INTAKE, LEGAL_COUNSEL)
     @Authorize(action = "account.protected.notice", resource = "#id")
+    @Consumes(MediaType.APPLICATION_JSON)
     @Operation(summary = "Record the court's §304d(3) notice for a held request")
     suspend fun courtNotice(@PathParam("id") id: UUID, body: CourtNoticeDto?): ProtectedAccountRequestResponse {
         val actor = humanActor()
@@ -82,8 +83,12 @@ class ProtectedAccountResource(private val service: ProtectedAccountService, pri
     @Path("/{id}/establish")
     @RolesAllowed(LEGAL_OFFICER)
     @Authorize(action = "account.protected.propose", resource = "#id")
+    @Consumes(MediaType.APPLICATION_JSON)
     @Operation(summary = "Maker: propose the debtor's account as the protected account")
-    suspend fun propose(@PathParam("id") id: UUID, body: EstablishProtectedAccountRequest?): ProtectedAccountRequestResponse {
+    suspend fun propose(
+        @PathParam("id") id: UUID,
+        body: EstablishProtectedAccountRequest?,
+    ): ProtectedAccountRequestResponse {
         val maker = humanActor()
         val accountId = requireNotNull(body?.accountId) { "accountId is required" }
         return service.proposeEstablishment(id, accountId, maker).toResponse()
@@ -129,7 +134,12 @@ class ProtectedAccountResource(private val service: ProtectedAccountService, pri
 @Provider
 class SameMakerCheckerExceptionMapper : ExceptionMapper<SameMakerCheckerException> {
     override fun toResponse(exception: SameMakerCheckerException): Response = Response.status(Response.Status.FORBIDDEN)
-        .entity(mapOf("code" to "FOUR_EYES_SAME_IDENTITY", "message" to "recorder, proposer and approver must be different identities"))
+        .entity(
+            mapOf(
+                "code" to "FOUR_EYES_SAME_IDENTITY",
+                "message" to "recorder, proposer and approver must be different identities",
+            ),
+        )
         .type(MediaType.APPLICATION_JSON)
         .build()
 }

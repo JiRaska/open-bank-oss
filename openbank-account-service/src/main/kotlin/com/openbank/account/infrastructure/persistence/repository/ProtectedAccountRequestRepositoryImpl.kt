@@ -6,12 +6,12 @@ package com.openbank.account.infrastructure.persistence.repository
 
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.account.application.port.out.AccountOutboxRepository
-import com.openbank.account.application.port.out.ProtectedAccountRequestRepository
 import com.openbank.account.application.port.out.AccountSnapshot
+import com.openbank.account.application.port.out.ProtectedAccountRequestRepository
 import com.openbank.account.application.port.out.ProtectedAccountTransition
 import com.openbank.account.application.port.out.TransitionContext
-import com.openbank.account.domain.model.AccountStatus
 import com.openbank.account.application.usecase.ProtectedAccountRequestNotFoundException
+import com.openbank.account.domain.model.AccountStatus
 import com.openbank.account.domain.model.protectedaccount.ProtectedAccountRequest
 import com.openbank.account.domain.model.protectedaccount.ProtectedAccountRequestStatus
 import com.openbank.account.infrastructure.persistence.entity.AccountEntity
@@ -64,7 +64,9 @@ class ProtectedAccountRequestRepositoryImpl(
                     val other = if (serializeDebtor) otherEstablished(session, current) else Uni.createFrom().nullItem()
                     val account = current.proposedAccountId?.takeIf { loadProposedAccount }
                         ?.let { proposedAccount(session, it) } ?: Uni.createFrom().nullItem()
-                    other.flatMap { otherAccount -> account.map { TransitionContext(otherAccount, it) } }.flatMap { context ->
+                    other.flatMap { otherAccount ->
+                        account.map { TransitionContext(otherAccount, it) }
+                    }.flatMap { context ->
                         val change = transition.apply(current, context)
                         if (change == null) {
                             Uni.createFrom().item(current)
@@ -105,18 +107,16 @@ class ProtectedAccountRequestRepositoryImpl(
         Panache.withSession { find("id", id).firstResult<ProtectedAccountRequestEntity>() }
             .awaitSuspending()?.toDomain()
 
-    override suspend fun findByAccountId(accountId: UUID): ProtectedAccountRequest? =
-        Panache.withSession {
-            find("accountId = ?1 or proposedAccountId = ?1", accountId).firstResult<ProtectedAccountRequestEntity>()
-        }.awaitSuspending()?.toDomain()
+    override suspend fun findByAccountId(accountId: UUID): ProtectedAccountRequest? = Panache.withSession {
+        find("accountId = ?1 or proposedAccountId = ?1", accountId).firstResult<ProtectedAccountRequestEntity>()
+    }.awaitSuspending()?.toDomain()
 
-    override suspend fun findOpenUnescalatedIds(limit: Int): List<UUID> =
-        Panache.withSession {
-            find(
-                "status <> ?1 and escalatedAt is null order by dueBy asc",
-                ProtectedAccountRequestStatus.ESTABLISHED,
-            ).page<ProtectedAccountRequestEntity>(0, limit).list<ProtectedAccountRequestEntity>()
-        }.awaitSuspending().map { it.id }
+    override suspend fun findOpenUnescalatedIds(limit: Int): List<UUID> = Panache.withSession {
+        find(
+            "status <> ?1 and escalatedAt is null order by dueBy asc",
+            ProtectedAccountRequestStatus.ESTABLISHED,
+        ).page<ProtectedAccountRequestEntity>(0, limit).list<ProtectedAccountRequestEntity>()
+    }.awaitSuspending().map { it.id }
 
     private fun writeEvents(events: List<DomainEvent>): Uni<Void> =
         events.fold(Uni.createFrom().voidItem()) { chain, event ->
