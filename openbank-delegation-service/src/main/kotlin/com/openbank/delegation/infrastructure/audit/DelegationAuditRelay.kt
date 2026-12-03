@@ -23,6 +23,7 @@ import io.smallrye.reactive.messaging.kafka.api.OutgoingKafkaRecordMetadata
 import jakarta.annotation.PostConstruct
 import jakarta.enterprise.context.ApplicationScoped
 import jakarta.enterprise.inject.Instance
+import jakarta.enterprise.inject.Typed
 import jakarta.persistence.Entity
 import jakarta.persistence.Table
 import org.apache.kafka.common.header.internals.RecordHeaders
@@ -83,6 +84,9 @@ class DelegationAuditOutboxAge(private val repo: DelegationAuditRelayRepository,
 }
 
 @ApplicationScoped
+// Typed to itself: the lifecycle dispatcher injects OutboxEventPublisher by interface, and a second
+// bean of that type would make it ambiguous. Only DelegationAuditOutboxDispatcher uses this one.
+@Typed(DelegationAuditTransport::class)
 class DelegationAuditTransport(@Channel("delegation-audit-out") private val emitter: Instance<MutinyEmitter<String>>) :
     OutboxEventPublisher {
     override suspend fun publish(entry: OutboxEntry) {
