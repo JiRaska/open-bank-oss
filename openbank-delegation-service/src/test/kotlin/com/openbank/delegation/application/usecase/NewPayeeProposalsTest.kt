@@ -48,7 +48,7 @@ class NewPayeeProposalsTest {
     )
 
     @Test
-    fun `counts recent payees not seen in older proposals; own-account transfers never count`() {
+    fun `counts recent payees not seen in older proposals, own-account transfers never count`() {
         val recent = listOf(
             proposal(48, toIban("CZ6508000000192000145399")),
             proposal(2, toIban("CZ6508000000192000145399")), // a payee already seen
