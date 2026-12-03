@@ -211,6 +211,24 @@ RUN set -e; \
     find openbank-infra/gitops -name '*.yaml' | while read -r f; do mkdir -p "/pv-src/$(dirname "$f")"; cp "$f" "/pv-src/$f"; done; \
     test -s /pv-src/openbank-infra/gitops/components/kafka/kafka.yaml
 
+# ──────────────────────────────────────────────────────────────────────
+# Stage: markets-collector - the three inputs scripts/generate-markets.mjs PARSES beyond the
+# product-catalog openapi.yaml (already staged from openapi-collector): the passport-grant event
+# schema, the PassportMode enum, and the derived ADR index. Exactly these files, at their
+# repo-relative paths; `test -s` fails the build here rather than shipping an empty /docs/markets.
+# ──────────────────────────────────────────────────────────────────────
+FROM alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf AS markets-collector
+COPY . /repo
+RUN set -e; \
+    cd /repo; \
+    for f in openbank-product-catalog/src/main/resources/event-schemas/passport-grant-changed-v1.schema.json \
+             openbank-libs-market/src/main/kotlin/com/openbank/libs/market/PassportMode.kt \
+             docs/adr/index.json; do \
+      test -s "$f" || { echo "ERROR: markets input $f missing from build context" >&2; exit 1; }; \
+      mkdir -p "/markets-src/$(dirname "$f")"; cp "$f" "/markets-src/$f"; \
+    done; \
+    find /markets-src -type f | sort
+
 FROM --platform=$BUILDPLATFORM node:26-alpine@sha256:6bd9ab43c0ec0190ca7b2d193906cb8b7edf6e7f4afa43ddeccd6452710bffb5 AS deps
 WORKDIR /app
 COPY openbank-admin-ui/package.json openbank-admin-ui/package-lock.json* ./
@@ -271,6 +289,8 @@ COPY --from=openapi-collector /openapi-bundle/openbank-product-catalog/openapi.y
 # the directory at its repo-relative path so adding another registry-backed generator cannot pass
 # local CI and then fail only inside the deploy image build.
 COPY --from=governance-collector /governance-src/openbank-libs/governance /openbank-libs/governance
+# /docs/markets facts (#16327): generate-markets.mjs resolves --repo to /, like the generators above.
+COPY --from=markets-collector /markets-src/ /
 ENV NEXT_TELEMETRY_DISABLED=1
 ENV NEXT_STANDALONE=true
 # Source-map upload to GlitchTip (#3235). The token arrives as a BuildKit SECRET, not a build arg:
@@ -332,6 +352,8 @@ COPY --from=build /app/gate-catalog.json ./gate-catalog.json
 # /cards and /regulatory pages render an empty register in the image only.
 COPY --from=build /app/card-capabilities.json ./card-capabilities.json
 COPY --from=build /app/regulatory-obligations.json ./regulatory-obligations.json
+# Baked by prebuild:image (generate-markets.mjs); read from cwd by src/lib/docs/marketsEvidence.ts.
+COPY --from=build /app/markets.json ./markets.json
 # OpenTelemetry preload. Both files sit at the package root rather than inside the standalone
 # bundle because Next.js only emits application code there; a --require preload is invisible to
 # its file tracing. See otel-bootstrap.cjs for why the SDK cannot be started from
