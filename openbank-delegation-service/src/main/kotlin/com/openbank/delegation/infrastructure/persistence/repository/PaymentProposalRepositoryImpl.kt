@@ -237,7 +237,7 @@ class PaymentProposalRepositoryImpl(
                         .resultList
                         .map { found ->
                             val row = found.single()
-                            MandateCheckedApproval(proposal, row[0] as UUID?, (row[1] as Number?)?.toLong())
+                            MandateCheckedApproval(proposal, row[0] as? UUID, (row[1] as? Number)?.toLong())
                         }
                 }
         }
