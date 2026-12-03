@@ -182,8 +182,8 @@ quarkus:
     connect-retries: 10
     connect-retries-interval: 2S
   hibernate-orm:
-    database:
-      generation: none
+    schema-management:
+      strategy: none
 
 # OPA PDP (ADR-0034). Phase 1: no sidecar deployed yet, so the default localhost:8181 fails closed
 # (every tools/call denied) until the gitops component ships the sidecar (deploy follow-up).
@@ -241,6 +241,10 @@ mcp:
 # (McpRateLimiter); `calls-per-day` mirrors the `mcp-anonymous` charter's `limits.runs_per_day`
 # in openbank-libs/governance/agents.yaml, which nothing read before this landed.
 openbank:
+  audit:
+    publisher: hash-linked-outbox
+  outbox:
+    dispatch-enabled: true
   # Opt in to the libs-runtime OPA sidecar PolicyDecisionPoint producer (replaces the
   # per-service AuthzProducer; same opa.url / opa.path / opa.timeout-ms keys and defaults).
   authz:
@@ -261,6 +265,33 @@ openbank:
     # but shorter than 32 bytes. Only the
     # dev/test profiles below carry a fixed, non-secret value.
 
+mp:
+  messaging:
+    connector:
+      smallrye-kafka:
+        security:
+          protocol: ${KAFKA_SECURITY_PROTOCOL:PLAINTEXT}
+        ssl:
+          keystore:
+            type: ${KAFKA_SSL_KEYSTORE_TYPE:PKCS12}
+            location: ${KAFKA_SSL_KEYSTORE_LOCATION:}
+            password: ${KAFKA_SSL_KEYSTORE_PASSWORD:}
+          truststore:
+            type: ${KAFKA_SSL_TRUSTSTORE_TYPE:PKCS12}
+            location: ${KAFKA_SSL_TRUSTSTORE_LOCATION:}
+            password: ${KAFKA_SSL_TRUSTSTORE_PASSWORD:}
+    outgoing:
+      mcp-audit-out:
+        connector: smallrye-kafka
+        topic: openbank.agent.audit.events
+        key:
+          serializer: org.apache.kafka.common.serialization.StringSerializer
+        value:
+          serializer: org.apache.kafka.common.serialization.StringSerializer
+        acks: all
+        enable:
+          idempotence: true
+
 "%dev":
   quarkus:
     oidc-client:
@@ -272,13 +303,25 @@ openbank:
         secret: dev-only-account-ref-key-not-a-secret-0001
 
 "%test":
+  mp:
+    messaging:
+      outgoing:
+        mcp-audit-out:
+          enabled: false
   quarkus:
+    scheduler:
+      enabled: false
+    kafka:
+      devservices:
+        enabled: false
     # No Keycloak in @QuarkusTest: OIDC resource-server and the outbound oidc-client stay off.
     oidc:
       tenant-enabled: false
     oidc-client:
       enabled: false
   openbank:
+    outbox:
+      dispatch-enabled: false
     mcp:
       account-ref:
         secret: test-only-account-ref-key-not-a-secret-001
