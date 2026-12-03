@@ -26,8 +26,8 @@ quarkus:
     connect-retries: 10
     connect-retries-interval: 2S
   hibernate-orm:
-    database:
-      generation: none
+    schema-management:
+      strategy: none
     # Flyway schema is snake_case (base_currency, valid_to, …) but the JPA entities use
     # camelCase fields with no @Column(name). Without this strategy Hibernate's default
     # physical naming lowercases the field as-is → `basecurrency`, so every query threw
