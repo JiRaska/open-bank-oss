@@ -151,15 +151,17 @@ class McpEndpoint(
      * branch never runs; [CallerContextResolver] refuses a customers-realm token on the staff path.
      */
 
-    /** The authentication half of [preDispatch], with no dispatch (see [McpCustomerBranch.authenticate]). */
+    /** The authentication half of [preDispatch], with no dispatch (McpCustomerBranch.handle with dispatch = false). */
     private fun authenticateOnly(customer: Boolean, params: JsonNode, observation: McpRequestObservation): Response? =
         if (customer) {
-            customerBranch?.authenticate(
+            customerBranch?.handle(
                 callerResolver.token,
                 httpRequest.getHeader(AUTHORIZATION_HEADER),
                 httpRequest.headers().getAll(DPOP_HEADER).orEmpty(),
+                NullNode.instance,
                 params,
                 observation,
+                dispatch = false,
             ) ?: if (customerBranch == null) Response.status(Response.Status.NOT_FOUND).build() else null
         } else {
             staffPreDispatch(observation.method, params)

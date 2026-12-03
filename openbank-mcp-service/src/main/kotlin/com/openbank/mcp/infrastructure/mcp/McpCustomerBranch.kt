@@ -58,7 +58,12 @@ internal class McpCustomerBranch(
 ) {
     private val log = Logger.getLogger(McpCustomerBranch::class.java)
 
-    /** Returns null only for an admitted protocol method that continues through MCP dispatch. */
+    /**
+     * Returns null only for an admitted protocol method that continues through MCP dispatch. With
+     * [dispatch] false it is admission ONLY — the same refusals (401 challenge, non-customer token,
+     * DPoP and budget refusals) and null once admitted, never a tool call. That is how a request with
+     * an unsupported protocol version is authenticated before its 400 (#16629 review).
+     */
     @Suppress("ReturnCount")
     fun handle(
         jwt: JsonWebToken,
@@ -67,6 +72,7 @@ internal class McpCustomerBranch(
         id: JsonNode,
         params: JsonNode,
         observation: McpRequestObservation,
+        dispatch: Boolean = true,
     ): Response? {
         if (jwt.subject == null && authorization.isNullOrBlank()) {
             return Response.status(Response.Status.UNAUTHORIZED)
@@ -78,35 +84,12 @@ internal class McpCustomerBranch(
         return when (outcome) {
             is Outcome.Refused -> refuse(outcome, jwt.subject, observation.method, params)
 
-            is Outcome.Admitted -> {
+            is Outcome.Admitted -> if (!dispatch) {
+                null
+            } else {
                 observation.channel = observation.channel.copy(client = outcome.client.clientId)
                 admitted(outcome, jwt, authorization, dpop.singleOrNull(), id, params, observation)
             }
-        }
-    }
-
-    /**
-     * Admission ONLY — the same refusals [handle] gives (401 challenge, non-customer token, DPoP and
-     * budget refusals) — with no dispatch: null means admitted. Used when the request carries an
-     * unsupported protocol version, which is answered 400 only AFTER authentication (#16629 review).
-     */
-    @Suppress("ReturnCount")
-    fun authenticate(
-        jwt: JsonWebToken,
-        authorization: String?,
-        dpop: List<String>,
-        params: JsonNode,
-        observation: McpRequestObservation,
-    ): Response? {
-        if (jwt.subject == null && authorization.isNullOrBlank()) {
-            return Response.status(Response.Status.UNAUTHORIZED)
-                .header(WWW_AUTHENTICATE, admission.missingTokenChallenge())
-                .build()
-        }
-        if (!admission.isCustomerToken(jwt)) return refuseNonCustomerToken()
-        return when (val outcome = runBlocking { admission.admit(jwt, authorization, dpop, throttles) }) {
-            is Outcome.Refused -> refuse(outcome, jwt.subject, observation.method, params)
-            is Outcome.Admitted -> null
         }
     }
 
