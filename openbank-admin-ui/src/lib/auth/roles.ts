@@ -237,6 +237,13 @@ export const PERMISSIONS = {
   // src/test/delegations-no-mutation.guard.test.ts. Adding the permission before the
   // action exists would be a role matrix that lies about what the UI can do.
   "delegations:view":     [ROLES.ADMIN, ROLES.OPERATOR],
+  // ADR-0384 D4: the customer MCP channel's operator actions — revoke one connection, the client
+  // kill switch, and the maker/checker steps of unsuspend and bulk revoke. Unlike the generic
+  // grant mutations above, these DO have a governed home: single-actor break-glass with an
+  // independent review for tightening, delegation-service's four-eyes store for loosening. The
+  // service enforces maker != checker and refuses every service account; this permission is the
+  // console's UX gate on the BFF routes that forward them (operator/[...path]/route.ts).
+  "delegations:mcp-operate": [ROLES.ADMIN, ROLES.OPERATOR],
   // Audit
   "audit:view":           [ROLES.ADMIN, ROLES.AUDITOR, ROLES.COMPLIANCE, ROLES.SUPERVISOR],
   // Compliance / Regulatory
