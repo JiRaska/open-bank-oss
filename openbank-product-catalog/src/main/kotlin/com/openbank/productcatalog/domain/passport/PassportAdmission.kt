@@ -73,7 +73,30 @@ data class PassportAdmissionQuery(
     val evaluationTime: Instant,
 )
 
-enum class PassportOperation(val account: Boolean) { OPEN(true), ACTIVATE(true), SIGN(false), DISBURSE(false) }
+/**
+ * The operation a dry run asks about. The two wire vocabularies stay separate, exactly as the
+ * admission endpoints publish them: account admission takes OPEN/ACTIVATE, commitment admission
+ * SIGN/DISBURSE.
+ */
+sealed interface PassportOperation {
+    val account: Boolean
+}
+
+enum class PassportAccountOperation : PassportOperation {
+    OPEN,
+    ACTIVATE,
+    ;
+
+    override val account: Boolean get() = true
+}
+
+enum class PassportCommitmentOperation : PassportOperation {
+    SIGN,
+    DISBURSE,
+    ;
+
+    override val account: Boolean get() = false
+}
 
 enum class PassportRefusalReason(val message: String) {
     REVISION_NOT_FOUND("The product revision does not exist."),
