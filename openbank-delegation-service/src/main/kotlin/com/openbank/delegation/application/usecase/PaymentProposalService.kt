@@ -185,7 +185,12 @@ class PaymentProposalService(
             }
             return current.confirmRetry(payloadSha256, now)
         }
-        return mutate(id) { it.approve(payloadSha256, now) }.also { funnel.record(Stage.APPROVED, it) }
+        // The fast check above answers the common case without a lock; this is the authoritative one,
+        // under the client lock suspend takes, so a suspension committing concurrently cannot slip past.
+        val approved = proposals.transitionWhileClientActive(id) { proposal ->
+            proposal.approve(payloadSha256, now)
+        } ?: throw PaymentProposalNotFoundException()
+        return approved.also { funnel.record(Stage.APPROVED, it) }
     }
 
     suspend fun reject(id: UUID, partyId: UUID): PaymentProposal {

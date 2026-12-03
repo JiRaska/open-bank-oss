@@ -385,6 +385,58 @@ class PaymentProposalApiIT {
             ), Claim(key = "azp", value = "openbank-edge"), Claim(key = "preferred_username", value = EDGE),
         ],
     )
+    fun `an approval racing a suspension waits for it and is refused`() {
+        val id = seedProposal()
+        val hash = hashOf(id)
+        // The suspend transaction, held open: it owns the client lock EXCLUSIVE, as the operator path does.
+        val suspend = jdbc()
+        suspend.autoCommit = false
+        try {
+            suspend.prepareStatement("SELECT pg_advisory_xact_lock(hashtextextended(?, 0))").use {
+                it.setString(1, "mcp-client:$CLIENT")
+                it.executeQuery().close()
+            }
+            suspend.prepareStatement(
+                "INSERT INTO mcp_client_suspensions " +
+                    "(client_id, state, revision, changed_by, reason_code, changed_at) " +
+                    "VALUES (?, 'SUSPENDED', 1, 'it', 'SUSPECTED_ABUSE', now()) " +
+                    "ON CONFLICT (client_id) DO UPDATE SET state = 'SUSPENDED', " +
+                    "revision = mcp_client_suspensions.revision + 1",
+            ).use {
+                it.setString(1, CLIENT)
+                it.executeUpdate()
+            }
+            val approval = java.util.concurrent.CompletableFuture.supplyAsync {
+                decide(id, "approve", hash, party).extract()
+            }
+            Thread.sleep(RACE_HOLD_MILLIS)
+            assertThat(approval.isDone).describedAs("approve must wait for the client lock").isFalse()
+            suspend.commit()
+            val response = approval.get(RACE_TIMEOUT_SECONDS, java.util.concurrent.TimeUnit.SECONDS)
+            assertThat(response.statusCode()).isEqualTo(409)
+            assertThat(response.path<String>("code")).isEqualTo("CLIENT_SUSPENDED")
+            assertThat(rowStatus(id)).isEqualTo("PENDING")
+        } finally {
+            suspend.close()
+            jdbc().use { c ->
+                c.prepareStatement("UPDATE mcp_client_suspensions SET state = 'ACTIVE' WHERE client_id = ?").use {
+                    it.setString(1, CLIENT)
+                    it.executeUpdate()
+                }
+            }
+        }
+    }
+
+    @Test
+    @TestSecurity(user = EDGE, roles = ["ROLE_OPERATOR"])
+    @OidcSecurity(
+        claims = [
+            Claim(
+                key = "sub",
+                value = SUB,
+            ), Claim(key = "azp", value = "openbank-edge"), Claim(key = "preferred_username", value = EDGE),
+        ],
+    )
     fun `kill switch - a suspended client's proposal is not approvable until lifted`() {
         val id = seedProposal()
         val hash = hashOf(id)
@@ -966,6 +1018,8 @@ class PaymentProposalApiIT {
     }
 
     private companion object {
+        const val RACE_HOLD_MILLIS = 1_500L
+        const val RACE_TIMEOUT_SECONDS = 30L
         const val MCP = "service-account-openbank-mcp"
         const val EDGE = "service-account-openbank-edge"
         const val SUB = "5f0c2a8e-7d1b-4c3e-9a6f-2b8d4e1c7a90"

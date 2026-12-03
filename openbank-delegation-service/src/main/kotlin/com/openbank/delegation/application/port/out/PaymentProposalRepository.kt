@@ -55,6 +55,19 @@ interface PaymentProposalRepository {
     suspend fun transition(id: UUID, transition: (PaymentProposal) -> PaymentProposal): PaymentProposal?
 
     /**
+     * ADR-0384 D4: [transition] under the kill switch. In one transaction: take the proposal's client
+     * lock in SHARED mode (suspend takes the same key EXCLUSIVE), re-check the client's suspension,
+     * then lock and move the row. A suspension committed first is seen; one in flight waits for this
+     * transition to commit. Throws PaymentProposalClientSuspendedException, changing nothing, when
+     * the client is suspended. Lock order: client lock, then proposal row (and #18040's grant lock
+     * after the client lock), the same order every client-gating path uses.
+     */
+    suspend fun transitionWhileClientActive(
+        id: UUID,
+        transition: (PaymentProposal) -> PaymentProposal,
+    ): PaymentProposal?
+
+    /**
      * REJECT every PENDING proposal made under [grantId], with events, inside the CALLER's open
      * transaction (the grant's revoke/suspend write), so a grant can never leave ACTIVE while a
      * proposal made under it stays approvable.
