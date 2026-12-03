@@ -177,34 +177,61 @@ ADR-0352 Product-as-Code mechanism instead of a second one:
   hash, signature or pin is ever recomputed. Each family's adoption is its own reviewed change, and
   a golden-hash gate per family must exist before it migrates.
 
-Governed-artifact invariants. These bind every family that adopts the envelope:
+Governed-artifact invariants. These bind every family that adopts the envelope. The verifier
+named below is `GovernedArtifactVerifier` in `openbank-libs-domain` (introduced by #18048); refusal
+codes marked *planned* do not exist yet.
 
 1. **Legacy hash profiles are registered, never retired by rehashing.** Each legacy `hashProfile`
-   name is recorded in a registry file, `pack-hash-families.yaml` (to be created with the
-   envelope; it does not exist yet), and an existing pack is only ever wrapped, never rehashed.
-   Why: a rehash silently invalidates signatures, contract pins and evidence chains.
-2. **One version per pack in a verified set.** The verifier refuses any set that contains two
-   artefacts with the same pack `id` and different `version`. Why: two live versions of one pack
-   make admission depend on evaluation order.
-3. **The IR revision version is in the envelope.** When product IR adopts the envelope, its
-   revision version becomes an envelope field, and `approvalDigest` binds that revision number,
-   not the optimistic-lock version (#18049). Why: an approval must name the content it approved,
-   not a persistence counter.
+   name is recorded in a registry file, `pack-hash-families.yaml` (planned; it does not exist yet),
+   and an existing pack is only ever wrapped, never rehashed. Why: a rehash silently invalidates
+   signatures, contract pins and evidence chains. Enforced by: the verifier, which refuses a
+   profile outside the registry with `governed.unknown_hash_profile` (#18048), and a planned
+   registry check that fails when a registered family's golden hash changes.
+2. **No overlapping versions of one pack.** The verifier refuses a set in which two versions of
+   the same pack `id` have overlapping effective intervals; an open-ended `effectiveUntil` counts
+   as infinite. Consecutive versions (v1 until X, v2 from X) are valid. Why: an overlap makes
+   admission depend on evaluation order. Enforced by: the verifier, refusal code
+   `governed.pack_version_overlap` (planned).
+3. **The IR revision version is in the envelope.** `approvalDigest` must bind the revision number,
+   not the optimistic-lock version; that bug (#18049) is fixable independently and now, and does
+   not wait on any migration. When product IR adopts the envelope, the envelope simply carries
+   the revision version as a field. Why: an approval must name the content it approved, not a
+   persistence counter. Enforced by: tests, a regression test in #18049 and an envelope-adoption
+   test that the revision field equals the digest's revision number.
 4. **Cross-artefact references live only in the payload.** Envelope metadata never carries a
    reference to another artefact; dependencies are expressed inside `payload` and covered by
    `contentHash`. Why: a reference outside the hashed content could be changed without changing
-   the hash.
+   the hash. Enforced by: the verifier, refusal code `governed.ref_outside_payload` (planned).
 5. **The base layer is its own signed artefact.** The platform and home-axes base layer is
-   published as a separate signed artefact that market manifests reference by hash, never embed.
-   Why: embedding copies the base into every market and lets the copies drift.
-6. **`markets` is a data domain.** `openbank-markets` and `openbank-libs-market` declare
-   `dataDomain: markets` in their `governance.yaml`, which requires adding `markets` to the
-   `dataDomain` enum in `openbank-libs/governance/governance.schema.json`. Why: market rules are
-   their own business domain for ownership and cost allocation, not `products` or `compliance`.
-7. **Golden-hash tests use CZK.** The golden-hash test currency switches to CZK now that the
-   `savings-czk-reference.json` golden exists under
-   `openbank-products/src/main/resources/openbank-products/product-golden/`. Why: the home
-   market's currency is the one whose rounding and scale the hashes must pin.
+   published as a separate signed artefact. Market manifests reference it by hash, and that
+   reference lives inside `payload` (point 4); it is never embedded. Why: embedding copies the
+   base into every market and lets the copies drift. Enforced by: the verifier, refusal code
+   `governed.base_layer_embedded` (planned) when a manifest carries base-layer content instead of
+   a hash reference.
+6. **`markets` is a data domain.** `openbank-markets` and `openbank-libs-market` will declare
+   `dataDomain: markets` in their `governance.yaml` when they land (#18070), which requires adding
+   `markets` to the `dataDomain` enum in `openbank-libs/governance/governance.schema.json`. Why:
+   market rules have their own owner, distinct from `products` or `compliance`. Enforced by: the
+   governance schema validation, which rejects a `dataDomain` outside the enum.
+7. **Golden hashes are pinned in both currencies.** A CZK golden is added alongside the existing
+   goldens; no existing expected hash is ever changed, consistent with wrap-never-rehash. A
+   `savings-czk-reference.json` product golden already exists under
+   `openbank-products/src/main/resources/openbank-products/product-golden/`. Why: both currencies'
+   rounding and scale must stay pinned. Enforced by: tests, the per-family golden-hash tests.
+
+#### Delivery check
+
+| Point | Command | Expected |
+|---|---|---|
+| 1 | `git ls-files \| grep pack-hash-families.yaml` | one path (planned; empty today) |
+| 1 | `git grep -n "governed.unknown_hash_profile" -- openbank-libs-domain` | at least one hit (after #18048) |
+| 2 | `git grep -n "governed.pack_version_overlap" -- openbank-libs-domain` | at least one hit (planned) |
+| 4 | `git grep -n "governed.ref_outside_payload" -- openbank-libs-domain` | at least one hit (planned) |
+| 5 | `git grep -n "governed.base_layer_embedded" -- openbank-libs-domain` | at least one hit (planned) |
+| 6 | `grep -c '"markets"' openbank-libs/governance/governance.schema.json` | `2` (both `dataDomain` enums; `0` today) |
+| 7 | `git log --diff-filter=M --format=%h -- '*product-golden/*.json'` | no commit changing an existing expected hash |
+
+Point 3 is checked by its tests rather than a grep.
 
 ## Alternatives considered
 
