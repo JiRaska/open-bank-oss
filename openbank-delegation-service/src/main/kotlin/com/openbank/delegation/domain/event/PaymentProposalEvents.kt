@@ -36,8 +36,10 @@ object PaymentProposalEvents {
         PaymentProposalExpired.EVENT_TYPE,
         PaymentProposalExecuted.EVENT_TYPE,
         PaymentProposalExecutionFailed.EVENT_TYPE,
-        PaymentProposalReceiptSigned.EVENT_TYPE,
     )
+
+    /** Everything published on the proposal topic: the status events plus the ADR-0401 receipt fact. */
+    val TOPIC_EVENT_TYPES: Set<String> = EVENT_TYPES + PaymentProposalReceiptSigned.EVENT_TYPE
 
     @Suppress("LongParameterList")
     fun of(proposal: PaymentProposal, at: Instant): DomainEvent = forStatus(

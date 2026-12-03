@@ -95,6 +95,7 @@ class ApprovalReceiptWriter {
                     .setParameter("eventId", Ids.newId())
                     .setParameter("proposal", statement.proposalId)
                     .setParameter("type", SIGN_RECEIPT)
+                    .setParameter("payload", statement.proposalId.toString())
                     .setParameter("synthetic", synthetic)
                     .executeUpdate()
             }
@@ -108,7 +109,7 @@ class ApprovalReceiptWriter {
         """
         const val INSERT_SIGNING_ROW_SQL = """
             INSERT INTO delegation_receipt_signing_outbox (event_id, aggregate_id, event_type, payload, synthetic)
-            VALUES (:eventId, :proposal, :type, CAST(:proposal AS TEXT), :synthetic)
+            VALUES (:eventId, :proposal, :type, :payload, :synthetic)
         """
     }
 }

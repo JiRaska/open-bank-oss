@@ -3,7 +3,9 @@
 -- Rollback: stop the signing relay; receipts are evidence, so retain both tables, then drop
 -- delegation_receipt_signing_outbox first and delegation_approval_receipts last.
 CREATE TABLE delegation_approval_receipts (
-    proposal_id UUID PRIMARY KEY REFERENCES delegation_payment_proposals (id),
+    -- No foreign key: delegation_payment_proposals is append-only by trigger, and a referencing key
+    -- would change how that table refuses TRUNCATE. The approval transaction writes both rows.
+    proposal_id UUID PRIMARY KEY,
     receipt_id UUID NOT NULL UNIQUE,
     payload_sha256 CHAR(64) NOT NULL,
     mcp_client_id TEXT NOT NULL,
