@@ -170,6 +170,41 @@ data:
                 over (check-external-feeds.py probes the URL's payload SHAPE, not its status code
                 — a 404 HTML page is a perfectly valid HTTP response).
 
+          # A Kafka client the broker refuses is invisible to every lag-based signal: a consumer
+          # denied Read never fetches, so its lag is 0 and its group looks idle; a producer denied
+          # Write retries inside the client. The broker runs allow.everyone.if.no.acl.found=false,
+          # so every missing grant takes this shape. Measured 2026-12-01: transaction-service's
+          # `payment-scheme-accepted` consumer logged "Topic authorization failed" 281x/24h for
+          # weeks and no alert fired; over the same 24h it was the ONLY workload matching this
+          # filter (the other matches were pod=loki-*, excluded below — check-loki-rule-self-match).
+          # Prometheus has no per-client authorization-failure counter (only failed_authentication,
+          # i.e. TLS/SASL), and kafka_consumer_coordinator_assigned_partitions == 0 was measured as
+          # 1 true + 1 false positive (a healthy idle group member), so the log line is the signal.
+          # Static twin: check-kafka-acl-coverage.py --deployed (gate kafka-acl-coverage-deployed).
+          - alert: KafkaClientAuthorizationDenied
+            expr: |
+              sum by (namespace, container) (
+                count_over_time(
+                  {namespace=~".+", pod!~"loki-.*"}
+                    |~ "(Topic|Group|TransactionalId|Cluster) authorization failed|(TOPIC|GROUP)_AUTHORIZATION_FAILED"
+                  [15m]
+                )
+              ) > 0
+            for: 15m
+            labels:
+              severity: warning
+              team: platform
+            annotations:
+              summary: "{{ $labels.container }} in {{ $labels.namespace }} is denied by the Kafka broker ACLs"
+              description: >-
+                A Kafka client in this workload is being refused by the broker's ACLs (topic, group
+                or transactional id). A denied consumer reads nothing and reports lag 0; a denied
+                producer retries or parks events DEAD. Compare the channel config the RUNNING image
+                carries with the workload's KafkaUser ACLs:
+                `python3 .github/scripts/check-kafka-acl-coverage.py --deployed`. A finding there
+                with a clean HEAD scan means the image is older than the gitops ACLs (a deploy hold
+                or a stuck pin), not that the ACL file is wrong.
+
           # The accrual run that reports success having accrued nothing. AccountDirectoryAdapter
           # turns a failed balance read into "skipping its accrual" and carries on, so when every
           # read fails (account-service forwards the caller's bearer to balance-service, and a
