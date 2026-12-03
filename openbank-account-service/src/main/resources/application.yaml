@@ -267,6 +267,11 @@ mp:
       tls:
         verification: none
       enabled: false
+  # Local development only: no data-box store exists locally. NEVER set this to false in any
+  # deployed environment — production requires a VERIFIED court notice to open a protected account.
+  openbank:
+    protected-account:
+      require-verified-notice: false
 
 "%test":
   quarkus:

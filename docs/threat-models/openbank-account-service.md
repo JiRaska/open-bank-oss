@@ -1288,6 +1288,8 @@ one breaches the bank's duty to the debtor.
 | State changes between proposal and approval | Approval re-validates under the row lock (`FOR UPDATE` + `@Version`): status, four-eyes, notice verification. Debtor eligibility beyond that is re-checked by the opening use case itself (sanctions screening of the debtor's legal name). |
 | Two concurrent openings for one debtor miss each other | Completion reads the debtor's other established protected account under `pg_advisory_xact_lock` in the same transaction as the write; `ProtectedAccountApiIT` drives two parallel approvals and requires exactly one `ProtectedAccountDuplicateDetected`. |
 | Account substitution through the global idempotency namespace | The opening key is bound to a fingerprint of (request, debtor, product) — the opening use case refuses a key reused with another fingerprint — and the returned account must belong to the debtor and carry the configured product, or nothing is recorded (`ProtectedAccountApiIT` pre-seeds the key with another party's account and requires 422). The returned id is persisted (`opened_account_id`) before completion; completion and resumption use only the stored id, and a CHECK ties `account_id` to it. |
+| A public caller pre-occupies the opening key | Openings use the reserved `protected-account:` key namespace; the public `POST /api/v1/accounts` refuses any Idempotency-Key with that prefix (400). |
+| Shielding the wrong source account (§304c(4)) | The debtor-named enforced account must be the debtor's own account at this bank (another party's answers 404); a debtor with several open accounts here must name one (400). Re-designation within 14 days is follow-up #18098. |
 | Screening a name the requester typed | The debtor is looked up in the party directory and must match the keyed name; screening runs on the directory's legal name. |
 | Replaying one court message onto another debtor | The verification port must confirm the message names this debtor; a unique index binds one inbound message to one request (422 on reuse). |
 | Unilateral withdrawal to kill a request | Withdrawal needs the debtor's signed document reference, is recorded by one identity and confirmed or declined by another, neither the proposer nor the notice recorder (domain + V39 CHECK); while pending the request cannot progress and is still escalated. |
@@ -1303,8 +1305,14 @@ working day after receipt drives escalation.
 (§304c(1), §304e(1)); it opens, records `duplicateOfAccountId` with `duplicateDiscoveredAt`, and
 sets `courtsNotifyBy = discovery + 7 calendar days`.
 
+**Out of scope — court notifications.** This service does not SEND the statutory notices (that a
+protected account was established, and the 7-day duplicate notice of §304c(1)); it records the
+obligation (`ProtectedAccountEstablished`, `ProtectedAccountDuplicateDetected` with
+`courtsNotifyBy`) for the legal-process outbound consumer, tracked in #18099. Until that lands a
+human must act on the events.
+
 **Residual / follow-ups.** Moving funds that arrive for the debtor into the protected account by
 end of that working day (§304c(3)/(4)) using the notice's payer and enforced accounts; the §304d
 crediting rule; fee exemption in billing; the enforcement-side exclusion in libs-restriction
-(#18037); sending the court notification; the §304e court decision path; the real
+(#18037); sending the court notifications (#18099); the §304c(4) 14-day re-designation (#18098); the §304e court decision path; the real
 `CourtNoticeVerificationPort` adapter (#18064); a named statutory calendar (#18068); admin-ui.

@@ -38,6 +38,8 @@ data class ProtectedAccountRequest(
     val id: UUID,
     val partyId: UUID,
     val debtorLegalName: String,
+    /** §304c(4): the debtor-named enforced account at this bank, if any (see [DebtorRequestForm]). */
+    val enforcedAccountId: UUID? = null,
     /** The debtor's §304c(1) declaration that no other protected account exists. */
     val declaredNoOtherProtectedAccount: Boolean,
     val requestedOn: LocalDate,
@@ -233,6 +235,7 @@ data class ProtectedAccountRequest(
                 id = id,
                 partyId = form.partyId,
                 debtorLegalName = form.debtorLegalName,
+                enforcedAccountId = form.enforcedAccountId,
                 declaredNoOtherProtectedAccount = form.declaredNoOtherProtectedAccount,
                 requestedOn = form.requestedOn,
                 dueBy = due,
@@ -285,6 +288,12 @@ data class DebtorRequestForm(
     /** The debtor's declaration that no other protected account exists at any bank. */
     val declaredNoOtherProtectedAccount: Boolean,
     val requestedOn: LocalDate,
+    /**
+     * §304c(4): the debtor's account at THIS bank that is under enforcement and that the debtor
+     * names as the source. Required when the debtor holds several accounts here; validated as the
+     * debtor's own by the service.
+     */
+    val enforcedAccountId: UUID? = null,
 ) {
     init {
         require(debtorLegalName.isNotBlank()) { "debtorLegalName is required" }

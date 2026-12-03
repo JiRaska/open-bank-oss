@@ -14,6 +14,8 @@ CREATE TABLE protected_account_requests (
     party_id                          UUID         NOT NULL,
     debtor_legal_name                 VARCHAR(255) NOT NULL,
     declared_no_other_protected_account BOOLEAN    NOT NULL,
+    -- §304c(4): the debtor-named enforced account at this bank (required when there are several).
+    debtor_enforced_account_id        UUID REFERENCES accounts (id),
     requested_on                      DATE         NOT NULL,
     due_by                            DATE         NOT NULL,
     operational_due_by                DATE         NOT NULL,

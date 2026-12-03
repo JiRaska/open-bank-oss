@@ -37,6 +37,9 @@ class ProtectedAccountRequestEntity {
     @Column(name = "debtor_legal_name", nullable = false)
     lateinit var debtorLegalName: String
 
+    @Column(name = "debtor_enforced_account_id")
+    var debtorEnforcedAccountId: UUID? = null
+
     @Column(name = "declared_no_other_protected_account", nullable = false)
     var declaredNoOtherProtectedAccount: Boolean = false
 
@@ -144,6 +147,7 @@ class ProtectedAccountRequestEntity {
         id = id,
         partyId = partyId,
         debtorLegalName = debtorLegalName,
+        enforcedAccountId = debtorEnforcedAccountId,
         declaredNoOtherProtectedAccount = declaredNoOtherProtectedAccount,
         requestedOn = requestedOn,
         dueBy = dueBy,
@@ -230,6 +234,7 @@ class ProtectedAccountRequestEntity {
             id = d.id
             partyId = d.partyId
             debtorLegalName = d.debtorLegalName
+            debtorEnforcedAccountId = d.enforcedAccountId
             declaredNoOtherProtectedAccount = d.declaredNoOtherProtectedAccount
             requestedOn = d.requestedOn
             dueBy = d.dueBy

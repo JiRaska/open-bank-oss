@@ -4,6 +4,7 @@
 
 package com.openbank.account.application.usecase
 
+import com.openbank.account.application.port.out.AccountRepository
 import com.openbank.account.application.port.out.CourtNoticeVerificationPort
 import com.openbank.account.application.port.out.ProtectedAccountChange
 import com.openbank.account.application.port.out.ProtectedAccountRequestRepository
@@ -14,6 +15,7 @@ import com.openbank.account.domain.event.ProtectedAccountEscalatedEvent
 import com.openbank.account.domain.event.ProtectedAccountEstablishedEvent
 import com.openbank.account.domain.event.ProtectedAccountProposalRejectedEvent
 import com.openbank.account.domain.event.ProtectedAccountRequestedEvent
+import com.openbank.account.domain.model.AccountStatus
 import com.openbank.account.domain.model.protectedaccount.CourtNotice
 import com.openbank.account.domain.model.protectedaccount.DebtorRequestForm
 import com.openbank.account.domain.model.protectedaccount.ProtectedAccountRequest
@@ -46,6 +48,7 @@ data class CourtNoticeInput(
 class ProtectedAccountService(
     private val requests: ProtectedAccountRequestRepository,
     private val opener: ProtectedAccountOpener,
+    private val accounts: AccountRepository,
     private val calendars: StatutoryCalendarPort,
     private val verification: CourtNoticeVerificationPort,
     private val clock: Clock,
@@ -56,6 +59,17 @@ class ProtectedAccountService(
 
     suspend fun request(form: DebtorRequestForm, notice: CourtNoticeInput?, recorder: String): ProtectedAccountRequest {
         require(!accountingClock.isFuture(form.requestedOn)) { "requestedOn must not be in the future" }
+        // §304c(4): the enforced account must be the debtor's own here (a foreign one answers like
+        // a missing one), and a debtor with several accounts here must name it.
+        if (form.enforcedAccountId != null) {
+            val enforced = accounts.findById(form.enforcedAccountId)
+            if (enforced == null || enforced.partyId != form.partyId) {
+                throw AccountNotFoundException("Account not found: ${form.enforcedAccountId}")
+            }
+        } else {
+            val open = accounts.findByPartyId(form.partyId, MULTIPLE, null).count { it.status != AccountStatus.CLOSED }
+            require(open < MULTIPLE) { "the debtor holds several accounts here: name the enforced account (§304c(4))" }
+        }
         val courtNotice = notice?.let { toCourtNotice(it, recorder, form.partyId) }
         val now = clock.instant()
         val request = ProtectedAccountRequest.open(UUID.randomUUID(), form, courtNotice, calendars.czStatutory(), now)
@@ -191,6 +205,7 @@ class ProtectedAccountService(
     private companion object {
         const val EVENT_VERSION = 1L
         const val SWEEP_BATCH = 200
+        const val MULTIPLE = 2
         const val PROTECTED_ACCOUNT_CURRENCY = "CZK"
     }
 }

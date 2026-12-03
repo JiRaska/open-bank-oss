@@ -47,7 +47,7 @@ class ProtectedAccountOpener(
         }
         val account = accounts.openAccount(
             OpenAccountCommand(
-                idempotencyKey = "protected-account:${request.id}",
+                idempotencyKey = "$PROTECTED_ACCOUNT_KEY_PREFIX${request.id}",
                 requestHash = AuditChain.sha256Hex("protected-account:${request.id}:${request.partyId}:$product"),
                 partyId = request.partyId,
                 productId = product,
@@ -68,6 +68,12 @@ class ProtectedAccountOpener(
         const val PROTECTED_ACCOUNT_CURRENCY = "CZK"
     }
 }
+
+/**
+ * Idempotency-key namespace owned by protected-account openings. The public open-account endpoint
+ * refuses keys in it, so no external caller can pre-occupy the key a request will open under.
+ */
+const val PROTECTED_ACCOUNT_KEY_PREFIX = "protected-account:"
 
 /** The debtor cannot be verified against the party directory; nothing is opened. */
 class DebtorIneligibleException(id: UUID, why: String) : IllegalStateException("protected-account request $id: $why")

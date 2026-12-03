@@ -328,6 +328,27 @@ class ProtectedAccountApiIT {
     }
 
     @Test
+    @TestSecurity(user = "legal-officer", roles = [OFFICER])
+    @OidcSecurity(
+        claims = [
+            Claim(
+                key = "azp",
+                value = UI,
+            ), Claim(key = "preferred_username", value = "legal-officer"), Claim(key = "sub", value = "legal-officer"),
+        ],
+    )
+    fun `a debtor with several accounts must name the enforced one, and it must be the debtor's own`() {
+        val party = UUID.randomUUID()
+        val first = db.seedAccount(party)
+        db.seedAccount(party)
+        json().body(requestBody(party)).post(PATH).then().statusCode(400)
+        json().body(requestBody(party) + ("enforcedAccountId" to db.seedAccount(UUID.randomUUID()))).post(PATH)
+            .then().statusCode(404)
+        json().body(requestBody(party) + ("enforcedAccountId" to first)).post(PATH).then().statusCode(201)
+            .extract().jsonPath().also { assertThat(it.getString("enforcedAccountId")).isEqualTo(first.toString()) }
+    }
+
+    @Test
     @TestSecurity(user = "operator", roles = ["ROLE_OPERATOR", "ROLE_ADMIN"])
     @OidcSecurity(
         claims = [
@@ -338,6 +359,18 @@ class ProtectedAccountApiIT {
         ],
     )
     fun `a generic operator or admin cannot request, propose, decide or withdraw`() {
+        // ...and cannot pre-occupy the protected-account opening key namespace either.
+        json().header("Idempotency-Key", "protected-account:${UUID.randomUUID()}")
+            .body(
+                mapOf(
+                    "partyId" to UUID.randomUUID(),
+                    "productId" to PRODUCT,
+                    "accountType" to "CURRENT",
+                    "currencyCode" to "CZK",
+                    "legalName" to "X",
+                ),
+            )
+            .post("/api/v1/accounts").then().statusCode(400)
         json().body(requestBody(UUID.randomUUID())).post(PATH).then().statusCode(403)
         given().post("$PATH/${UUID.randomUUID()}/proposal").then().statusCode(403)
         given().post("$PATH/${UUID.randomUUID()}/proposal/approve").then().statusCode(403)

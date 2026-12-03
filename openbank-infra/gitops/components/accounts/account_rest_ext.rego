@@ -46,7 +46,7 @@ allowed_reasons contains "operator-account-write" if {
 }
 
 # Czech protected account (o.s.ř. §304c–§304e). Opening one creates an account outside general
-# enforcement, so it is maker-checker across ADR-0397 legal roles: intake/counsel records the
+# enforcement, so it is maker-checker across the legal roles of PR #17943: intake/counsel records the
 # court notice, a legal officer proposes the opening (account.protected.propose), a legal approver
 # approves or rejects it (account.protected.establish); the service additionally refuses any
 # identity holding two of those duties. Human-only:

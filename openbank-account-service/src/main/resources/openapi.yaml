@@ -24,7 +24,7 @@ info:
   # 422 PRODUCT_REVISION_NOT_PUBLISHED and 503 PRODUCT_CATALOG_UNAVAILABLE (fail-closed on the pin).
   # 1.30 -> 1.31 (legal-process PR 7): additive — staff-only protected-account (o.s.ř. §304c–§304e)
   # request, court-notice, propose / approve / reject and withdraw operations under
-  # /api/v1/protected-account-requests (ADR-0397 legal-operations roles, human staff only).
+  # /api/v1/protected-account-requests (legal-operations roles of PR #17943, human staff only).
   version: 1.31.0
   description: BIAN-aligned account lifecycle management — open, query, freeze, close accounts.
   contact:
@@ -51,6 +51,7 @@ paths:
         - name: Idempotency-Key
           in: header
           required: true
+          description: The prefix `protected-account:` is reserved for protected-account openings and refused with 400.
           schema:
             type: string
             format: uuid
@@ -242,11 +243,13 @@ paths:
               schema:
                 $ref: '#/components/schemas/ProtectedAccountRequest'
         '400':
-          description: Missing or invalid field, a date in the future, or the declaration of no other protected account absent
+          description: Missing or invalid field, a date in the future, the declaration absent, or several accounts here and no enforced account named
         '401':
           description: Authentication required
         '403':
           description: Caller lacks the role, is not interactive staff, or may not record a court notice
+        '404':
+          description: The named enforced account is not the debtor's account at this bank
   /api/v1/protected-account-requests/{id}:
     get:
       tags: [ProtectedAccounts]
@@ -2079,6 +2082,12 @@ components:
           type: boolean
           description: The debtor's §304c(1) declaration that no other protected account exists; must be true.
         requestedOn: { type: string, format: date }
+        enforcedAccountId:
+          type: string
+          format: uuid
+          description: >
+            §304c(4): the debtor-named account at this bank under enforcement. Required when the
+            debtor holds several accounts here (400 otherwise); another party's account answers 404.
         courtNotice:
           $ref: '#/components/schemas/CourtNotice'
     CourtNotice:
@@ -2112,6 +2121,7 @@ components:
           type: string
           enum: [AWAITING_COURT_NOTICE, READY, PENDING_APPROVAL, OPENING, ESTABLISHED, WITHDRAWN]
         declaredNoOtherProtectedAccount: { type: boolean }
+        enforcedAccountId: { type: [string, 'null'], format: uuid }
         requestedOn: { type: string, format: date }
         dueBy: { type: string, format: date }
         operationalDueBy: { type: string, format: date }

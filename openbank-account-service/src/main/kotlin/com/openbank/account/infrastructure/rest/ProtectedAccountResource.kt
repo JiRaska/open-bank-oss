@@ -38,7 +38,7 @@ import java.util.UUID
  * the debtor's request and the court's notice reach the bank through branch / data-box channels
  * and are keyed in by legal operations; no customer-edge route and no machine caller exists.
  *
- * Opening a protected account is maker-checker across ADR-0397 legal roles: intake or counsel
+ * Opening a protected account is maker-checker across the legal-operations roles proposed in PR #17943: intake or counsel
  * records the court notice, a legal officer proposes the opening, a legal approver — a third
  * identity — approves or rejects it. Generic operator roles are not enough.
  */
@@ -65,6 +65,7 @@ class ProtectedAccountResource(
                 "declaredNoOtherProtectedAccount is required"
             },
             requestedOn = parseDate(req.requestedOn, "requestedOn"),
+            enforcedAccountId = req.enforcedAccountId,
         )
         if (req.courtNotice != null) identity.requireNoticeRecorder()
         val created = service.request(form, req.courtNotice?.toInput(), actor)
@@ -147,7 +148,7 @@ class ProtectedAccountResource(
         withdrawals.decideWithdrawal(id, identity.humanActor(), confirm = false).toResponse()
 
     companion object {
-        // ADR-0397 legal-operations roles (staff realms only).
+        // Legal-operations roles proposed in PR #17943 (staff realms only).
         const val LEGAL_INTAKE = "ROLE_LEGAL_INTAKE"
         const val LEGAL_OFFICER = "ROLE_LEGAL_OFFICER"
         const val LEGAL_APPROVER = "ROLE_LEGAL_APPROVER"
@@ -207,6 +208,7 @@ data class CreateProtectedAccountRequest(
     val debtorLegalName: String? = null,
     val declaredNoOtherProtectedAccount: Boolean? = null,
     val requestedOn: String? = null,
+    val enforcedAccountId: UUID? = null,
     val courtNotice: CourtNoticeDto? = null,
 )
 
@@ -235,6 +237,7 @@ data class ProtectedAccountRequestResponse(
     val partyId: UUID,
     val status: String,
     val declaredNoOtherProtectedAccount: Boolean,
+    val enforcedAccountId: UUID?,
     val requestedOn: LocalDate,
     val dueBy: LocalDate,
     val operationalDueBy: LocalDate,
@@ -275,6 +278,7 @@ private fun ProtectedAccountRequest.toResponse() = ProtectedAccountRequestRespon
     partyId = partyId,
     status = status.name,
     declaredNoOtherProtectedAccount = declaredNoOtherProtectedAccount,
+    enforcedAccountId = enforcedAccountId,
     requestedOn = requestedOn,
     dueBy = dueBy,
     operationalDueBy = operationalDueBy,
