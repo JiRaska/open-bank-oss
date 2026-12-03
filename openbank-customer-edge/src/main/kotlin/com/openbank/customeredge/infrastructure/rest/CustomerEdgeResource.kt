@@ -3436,11 +3436,14 @@ class CustomerEdgeResource(
     @Blocking
     fun listMcpConnectionActivity(
         @PathParam("connectionId") connectionId: UUID,
-        @QueryParam("limit") limit: Int?,
+        // A String, not Int: JAX-RS answers an unparseable Int query parameter with 404 before this
+        // method runs, while the contract promises 400 for any invalid limit.
+        @QueryParam("limit") rawLimit: String?,
         @QueryParam("cursor") cursor: String?,
     ): Response = withMcpConnectCustomer(allowNative = true) { party ->
-        if (limit != null && limit !in 1..MCP_ACTIVITY_MAX_LIMIT) {
-            return@withMcpConnectCustomer badRequest("limit must be between 1 and $MCP_ACTIVITY_MAX_LIMIT")
+        val limit = rawLimit?.let { raw ->
+            raw.takeIf { MCP_ACTIVITY_LIMIT.matches(it) }?.toInt()?.takeIf { it in 1..MCP_ACTIVITY_MAX_LIMIT }
+                ?: return@withMcpConnectCustomer badRequest("limit must be between 1 and $MCP_ACTIVITY_MAX_LIMIT")
         }
         if (cursor != null && !CustomerMcpConnectionActivityPage.ACTIVITY_CURSOR.matches(cursor)) {
             return@withMcpConnectCustomer badRequest("cursor is malformed")
@@ -6612,6 +6615,7 @@ class CustomerEdgeResource(
         private const val EDGE_AUDIENCE = "openbank-edge"
         private val MCP_CONNECT_REQUEST_REF = Regex("^[0-9a-f]{64}$")
         private const val MCP_ACTIVITY_MAX_LIMIT = 100
+        private val MCP_ACTIVITY_LIMIT = Regex("^[0-9]{1,3}$")
         private const val MCP_PROPOSAL_APP_ONLY = "Proposals can only be viewed and approved in the bank app"
         internal val PAYMENT_LINKING_KEYS = setOf("amount", "currency", "creditor", "partyId")
 

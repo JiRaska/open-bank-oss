@@ -380,7 +380,7 @@ class McpConnectProxyTest {
         val upstream = mockk<UpstreamClient>()
         every { upstream.get("$activityUrl?limit=20&cursor=djE6MTIzOjQ1", mergedParty.toString()) } returns
             Response.ok(activityJson()).build()
-        val resp = edge(upstream).listMcpConnectionActivity(connectionId, 20, "djE6MTIzOjQ1")
+        val resp = edge(upstream).listMcpConnectionActivity(connectionId, "20", "djE6MTIzOjQ1")
         assertThat(resp.status).isEqualTo(200)
         assertThat(resp.getHeaderString(HttpHeaders.CACHE_CONTROL)).isEqualTo("no-store")
         val page = resp.entity as CustomerMcpConnectionActivityPage
@@ -401,7 +401,14 @@ class McpConnectProxyTest {
     @Test
     fun `activity rejects an out of range limit or malformed cursor before any upstream call`() {
         val upstream = mockk<UpstreamClient>()
-        listOf(0 to null, 101 to null, -1 to null, null to "", null to "a&partyId=x", null to "x".repeat(65))
+        listOf<Pair<String?, String?>>(
+            "0" to null,
+            "101" to null,
+            "-1" to null,
+            null to "",
+            null to "a&partyId=x",
+            null to "x".repeat(65),
+        )
             .forEach { (limit, cursor) ->
                 assertThat(edge(upstream).listMcpConnectionActivity(connectionId, limit, cursor).status)
                     .describedAs("limit=$limit cursor=$cursor").isEqualTo(400)
@@ -488,5 +495,15 @@ class McpConnectProxyTest {
         assertThat(page.entries).isEmpty()
         verify(exactly = 1) { upstream.get(otherUrl, mergedParty.toString()) }
         verify(exactly = 0) { upstream.get(match { it.contains(connectionId.toString()) }, any()) }
+    }
+
+    @Test
+    fun `a non-numeric limit is a 400, never the framework's 404, and never reaches the owner`() {
+        val upstream = mockk<UpstreamClient>()
+        listOf("abc", "", " 5", "5.0", "1e2", "0x10", "+5", "99999999999", "20;drop").forEach { limit ->
+            assertThat(edge(upstream).listMcpConnectionActivity(connectionId, limit, null).status)
+                .describedAs("limit=$limit").isEqualTo(400)
+        }
+        verify(exactly = 0) { upstream.get(any(), any()) }
     }
 }

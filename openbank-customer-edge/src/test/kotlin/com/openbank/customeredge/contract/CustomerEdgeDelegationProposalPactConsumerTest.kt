@@ -380,7 +380,7 @@ class CustomerEdgeDelegationProposalPactConsumerTest {
     @PactTestFor(pactMethod = "activityPact")
     fun `the edge reads a connection's activity through the contracted route`(mockServer: MockServer) {
         val resp = mcpConnectionEdge(mockServer.getUrl())
-            .listMcpConnectionActivity(UUID.fromString(MCP_CONNECTION), 20, null)
+            .listMcpConnectionActivity(UUID.fromString(MCP_CONNECTION), "20", null)
         assertThat(resp.status).isEqualTo(200)
         val entry = (resp.entity as CustomerMcpConnectionActivityPage).entries.single()
         assertThat(entry.tool).isEqualTo(MCP_TOOL)
