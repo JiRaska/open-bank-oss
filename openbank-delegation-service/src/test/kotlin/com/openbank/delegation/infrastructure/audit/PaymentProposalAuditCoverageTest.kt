@@ -32,15 +32,20 @@ class PaymentProposalAuditCoverageTest {
 
     @Test
     fun `every status-changing path goes through the choke point`() {
-        // create (PENDING), write (approve/reject/expire/execution), and the set-based grant rejection.
-        // ...and the expiry sweep (expireRow, one row per transaction).
-        listOf("fun decideCreate(", "fun write(", "fun rejectPendingForGrant(", "fun expireRow(").forEach { path ->
-            val body = source.substringAfter(path)
-                .substringBefore("\n    private fun ")
-                .substringBefore("\n    override ")
-            assertThat(body).describedAs(path).contains("recordChange(")
+        // write() itself must reach the choke point...
+        assertThat(bodyOf("fun write(")).contains("recordChange(")
+        // ...and every other status-changing path calls recordChange directly or goes through write():
+        // create (PENDING), the set-based grant rejection, and the expiry sweep (one row per transaction).
+        listOf("fun decideCreate(", "fun rejectPendingForGrant(", "fun expireRow(").forEach { path ->
+            val body = bodyOf(path)
+            assertThat(body.contains("recordChange(") || body.contains("write(session,"))
+                .describedAs("%s reaches recordChange", path).isTrue()
         }
     }
+
+    private fun bodyOf(signature: String): String = source.substringAfter(signature)
+        .substringBefore("\n    private fun ")
+        .substringBefore("\n    override ")
 
     @Test
     fun `a system rejection can never read as the customer's decision`() {
