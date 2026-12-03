@@ -1188,7 +1188,7 @@ class PaymentProposalApiIT {
                 }
             }
             // Proven, not timed: the write's session is observed WAITING on a lock on the grant row.
-            assertThat(awaitGrantLockWait(holder)).describedAs("the write must wait for the grant lock").isTrue()
+            assertThat(awaitGrantLockWait()).describedAs("the write must wait for the grant lock").isTrue()
             assertThat(write.isDone).isFalse()
             holder.commit()
             write.get(LOCK_RELEASE_SECONDS, java.util.concurrent.TimeUnit.SECONDS)
@@ -1288,7 +1288,7 @@ class PaymentProposalApiIT {
                     .put("/api/v1/delegations/mcp/grants/$grant/validity")
                     .then().extract()
             }
-            assertThat(awaitGrantLockWait(holder)).describedAs("the PUT must reach its compare-and-set").isTrue()
+            assertThat(awaitGrantLockWait()).describedAs("the PUT must reach its compare-and-set").isTrue()
             holder.commit()
             val answer = put.get(LOCK_RELEASE_SECONDS, java.util.concurrent.TimeUnit.SECONDS)
             assertThat(answer.statusCode()).describedAs(answer.asString()).isEqualTo(409)
@@ -1297,14 +1297,20 @@ class PaymentProposalApiIT {
         assertThat(outboxCount(grant, "McpGrantValidityShortened")).isZero()
     }
 
-    /** Bounded poll: is some OTHER session blocked on a lock while touching delegation_grants? */
-    private fun awaitGrantLockWait(observer: Connection): Boolean {
+    /**
+     * Bounded poll: is some session blocked on a lock while touching delegation_grants? Each poll uses
+     * a FRESH autocommit connection: pg_stat_activity is snapshotted once per transaction, so a poll
+     * from inside the lock holder's open transaction would never see a wait that starts later.
+     */
+    private fun awaitGrantLockWait(): Boolean {
         val deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(LOCK_RELEASE_SECONDS)
         while (System.nanoTime() < deadline) {
-            val waiting = observer.prepareStatement(
-                "select count(*) from pg_stat_activity where wait_event_type = 'Lock' " +
-                    "and pid <> pg_backend_pid() and query ilike '%delegation_grants%'",
-            ).use { s -> s.executeQuery().use { r -> r.next() && r.getInt(1) > 0 } }
+            val waiting = jdbc().use { observer ->
+                observer.prepareStatement(
+                    "select count(*) from pg_stat_activity where wait_event_type = 'Lock' " +
+                        "and pid <> pg_backend_pid() and query ilike '%delegation_grants%'",
+                ).use { s -> s.executeQuery().use { r -> r.next() && r.getInt(1) > 0 } }
+            }
             if (waiting) return true
             Thread.sleep(LOCK_POLL_MS)
         }
