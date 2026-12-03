@@ -8,6 +8,7 @@ import com.openbank.legalprocess.isds.IsdsEvidenceSql
 import com.openbank.legalprocess.isds.IsdsInbox
 import com.openbank.legalprocess.isds.IsdsSignedEvidence
 import com.openbank.legalprocess.isds.MAX_SIGNED_EVIDENCE_BYTES
+import com.openbank.libs.domain.identifiers.Ids
 import java.nio.ByteBuffer
 import java.security.MessageDigest
 import java.sql.Connection
@@ -40,7 +41,7 @@ class PostgresLegalDeliveryInbox(private val dataSource: DataSource) :
             sourceNamespace = "isds:$mailboxNamespace",
             deliveryId = messageId,
             route = IntakeRoute.CZ,
-            evidenceId = UUID.randomUUID(),
+            evidenceId = Ids.newId(),
             contentSha256 = HexFormat.of().formatHex(digest.digest(delivery)),
         )
         return transact { connection ->
@@ -71,7 +72,7 @@ class PostgresLegalDeliveryInbox(private val dataSource: DataSource) :
         delivery: ObservedLegalDelivery,
         isIsds: Boolean = false,
     ): LegalDeliveryOutcome {
-        val receipt = UUID.randomUUID()
+        val receipt = Ids.newId()
         return if (insert(connection, delivery, receipt)) {
             LegalDeliveryOutcome.Received(receipt)
         } else {

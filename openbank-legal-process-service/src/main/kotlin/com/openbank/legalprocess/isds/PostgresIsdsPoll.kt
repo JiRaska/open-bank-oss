@@ -4,6 +4,7 @@
 
 package com.openbank.legalprocess.isds
 
+import com.openbank.libs.domain.identifiers.Ids
 import jakarta.enterprise.context.ApplicationScoped
 import java.sql.Connection
 import java.sql.ResultSet
@@ -40,7 +41,7 @@ internal data class DueDeliveryCheck(val receiptId: UUID, val deliveryId: String
 internal class PostgresIsdsPoll(private val source: DataSource) {
     /** Claims the mailbox lease, or null when another live holder owns it. */
     fun tryLease(mailbox: String, ttl: Duration): UUID? {
-        val holder = UUID.randomUUID()
+        val holder = Ids.randomId()
         val acquired = source.connection.use { db ->
             db.query(
                 """
@@ -96,7 +97,7 @@ internal class PostgresIsdsPoll(private val source: DataSource) {
     }
 
     fun start(mailbox: String, kind: String, from: Instant, through: Instant): UUID {
-        val run = UUID.randomUUID()
+        val run = Ids.newId()
         source.connection.use { db ->
             db.update(
                 "INSERT INTO legal_isds_poll_run (id, mailbox, run_kind, window_from, window_through, status)" +

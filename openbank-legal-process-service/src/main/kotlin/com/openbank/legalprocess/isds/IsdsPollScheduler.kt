@@ -46,6 +46,8 @@ data class IsdsPollSettings(
             authMode: IsdsAuthMode,
             basic: Optional<String>,
             keystorePath: Optional<String>,
+            trustAnchorsConfigured: Boolean,
+            signerPinsConfigured: Boolean,
             now: Instant = Instant.now(),
         ): IsdsPollSettings {
             val key = mailbox.orElseThrow { IllegalStateException("legal.isds.poll.mailbox is required") }
@@ -57,6 +59,10 @@ data class IsdsPollSettings(
                     require(productionEnabled) { "PRODUCTION requires legal.isds.production.enabled=true" }
                     require(!key.startsWith("test-")) { "A test- mailbox key cannot poll PRODUCTION" }
                     require(authMode == IsdsAuthMode.CERTIFICATE) { "PRODUCTION requires certificate authentication" }
+                    // Without anchors nothing verifies; without pins any certificate under the anchor
+                    // (e.g. a public qualified CA) would be accepted as an ISDS signer.
+                    require(trustAnchorsConfigured) { "PRODUCTION requires legal.isds.trust-anchors-path" }
+                    require(signerPinsConfigured) { "PRODUCTION requires legal.isds.signer-fingerprints" }
                 }
             }
             when (authMode) {
@@ -117,6 +123,8 @@ internal class IsdsPollScheduler(
                 authMode,
                 basic,
                 keystorePath,
+                verifier.hasTrustAnchors,
+                verifier.hasSignerPins,
             )
             val client = when (settings.authMode) {
                 IsdsAuthMode.BASIC -> {

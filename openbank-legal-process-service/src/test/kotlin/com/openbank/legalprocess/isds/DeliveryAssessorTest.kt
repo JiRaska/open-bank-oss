@@ -80,7 +80,13 @@ class DeliveryAssessorTest {
     @Test
     fun `production requires the explicit switch and certificate login`() {
         val prod = IsdsSoapDownloads.Environment.PRODUCTION
-        fun settings(enabled: Boolean, mode: IsdsAuthMode, mailbox: String = "bank-main") = IsdsPollSettings.validate(
+        fun settings(
+            enabled: Boolean,
+            mode: IsdsAuthMode,
+            mailbox: String = "bank-main",
+            anchors: Boolean = true,
+            pins: Boolean = true,
+        ) = IsdsPollSettings.validate(
             prod,
             enabled,
             Optional.of(mailbox),
@@ -88,12 +94,43 @@ class DeliveryAssessorTest {
             mode,
             Optional.of("c2VjcmV0"),
             Optional.of("/keystore.p12"),
+            anchors,
+            pins,
         )
         assertThrows(IllegalArgumentException::class.java) { settings(false, IsdsAuthMode.CERTIFICATE) }
         assertThrows(IllegalArgumentException::class.java) { settings(true, IsdsAuthMode.BASIC) }
         assertThrows(IllegalArgumentException::class.java) { settings(true, IsdsAuthMode.CERTIFICATE, "test-box") }
         assertEquals(prod, settings(true, IsdsAuthMode.CERTIFICATE).environment)
     }
+
+    @Test
+    fun `production refuses to boot without trust anchors`() {
+        val failure = assertThrows(IllegalArgumentException::class.java) {
+            productionSettings(anchors = false, pins = true)
+        }
+        assertTrue(failure.message!!.contains("trust-anchors"), failure.message)
+    }
+
+    @Test
+    fun `production refuses to boot without signer pins even with trust anchors`() {
+        // Anchors alone would accept any certificate the anchor CA issued as an ISDS signer.
+        val failure = assertThrows(IllegalArgumentException::class.java) {
+            productionSettings(anchors = true, pins = false)
+        }
+        assertTrue(failure.message!!.contains("signer-fingerprints"), failure.message)
+    }
+
+    private fun productionSettings(anchors: Boolean, pins: Boolean) = IsdsPollSettings.validate(
+        IsdsSoapDownloads.Environment.PRODUCTION,
+        true,
+        Optional.of("bank-main"),
+        Optional.of("2026-01-01T00:00:00Z"),
+        IsdsAuthMode.CERTIFICATE,
+        Optional.empty(),
+        Optional.of("/keystore.p12"),
+        anchors,
+        pins,
+    )
 
     @Test
     fun `public test keeps the test- prefix and needs a secret`() {
@@ -106,6 +143,8 @@ class DeliveryAssessorTest {
             IsdsAuthMode.BASIC,
             basic,
             Optional.empty(),
+            trustAnchorsConfigured = false,
+            signerPinsConfigured = false,
         )
         assertThrows(IllegalArgumentException::class.java) { settings("bank-main", Optional.of("x")) }
         assertThrows(IllegalArgumentException::class.java) { settings("test-box", Optional.empty()) }

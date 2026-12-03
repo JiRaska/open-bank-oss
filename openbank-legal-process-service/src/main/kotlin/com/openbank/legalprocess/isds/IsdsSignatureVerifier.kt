@@ -93,6 +93,12 @@ class IsdsSignatureVerifier(
     private val anchors: Set<TrustAnchor> = trustAnchors.map { TrustAnchor(it, null) }.toSet()
     private val converter = JcaX509CertificateConverter()
 
+    /** True when at least one ISDS trust anchor is configured. */
+    val hasTrustAnchors: Boolean get() = anchors.isNotEmpty()
+
+    /** True when the accepted ISDS signing certificates are pinned. Without pins, any signer chaining to an anchor is accepted. */
+    val hasSignerPins: Boolean get() = pinnedSigners.isNotEmpty()
+
     @Suppress("ReturnCount")
     fun verify(original: ByteArray): SignatureVerification {
         if (anchors.isEmpty()) return SignatureVerification.unverified(SignatureReason.NO_TRUST_ANCHORS)
