@@ -278,7 +278,8 @@ class CustomerProposePaymentToolTest {
         assertThat(out.capability).isEqualTo(CustomerCapabilities.PROPOSE_PAYMENT)
         assertThat(text).startsWith(McpUntrustedData.wrap("").substringBefore("\n"))
         assertThat(text).contains("PENDING").contains("****5399").doesNotContain("CZ6508000000192000145399")
-        assertThat(text).contains("with strong customer authentication before it expires.")
+        // #17983 review: the bank-rendered summary is not on the masker's allow-list.
+        assertThat(text).contains("\"summary\":\"***\"")
         verify(exactly = 0) { exchange.exchange(any(), any(), any()) }
     }
 

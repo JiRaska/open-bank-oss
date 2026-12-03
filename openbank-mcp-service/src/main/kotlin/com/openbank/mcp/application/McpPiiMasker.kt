@@ -140,7 +140,8 @@ class McpPiiMasker(private val mapper: ObjectMapper) {
          * `rejectDetail`, `summary`, URLs (`termsUrl`, `logoUrl`), customer-typed `goalName`/`nickname`.
          */
         val ALLOWED: Map<String, Regex> = buildMap {
-            listOf("netmovement", "arrangedoverdraftlimit", "notyeteffectivecredit").forEach { put(it, AMOUNT) }
+            val amounts = listOf("netmovement", "arrangedoverdraftlimit", "notyeteffectivecredit")
+            (amounts + listOf("openingbalance", "closingbalance")).forEach { put(it, AMOUNT) }
             listOf("currency", "currencycode", "pocketcurrency").forEach { put(it, CURRENCY) }
             listOf("periodfrom", "periodto", "asof", "termseffectivefrom").forEach { put(it, TIMESTAMP) }
             listOf("variablesymbol", "constantsymbol", "specificsymbol").forEach { put(it, PAYMENT_SYMBOL) }
