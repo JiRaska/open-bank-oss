@@ -22,6 +22,14 @@ updates:
       - dependency-name: "com.webauthn4j:*"
         # The Gradle comparator orders 0.31.0.RELEASE below plain 0.31.0.
         versions: ["0.31.0.RELEASE", ">= 0.31.0"]
+      # webauthn4j is 0.x, so 0.28 -> 0.30 is a "minor" that already pulls Jackson 3 (the >= 0.31
+      # rule above missed 0.30.x, see #17942). Hold all minor/patch bumps; tracked in #17955.
+      - dependency-name: "com.webauthn4j:*"
+        update-types: ["version-update:semver-minor", "version-update:semver-patch"]
+      # Temporal is the money-path workflow runtime: PaymentWorkflowReplayTest pins SDK 1.40.0 against
+      # recorded payment histories, so an SDK bump needs its own versioned rollout. Tracked in #17955.
+      - dependency-name: "io.temporal:*"
+        update-types: ["version-update:semver-minor", "version-update:semver-patch"]
     groups:
       quarkus:
         patterns:

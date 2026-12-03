@@ -638,6 +638,25 @@ REGEN_COMMIT_SUBJECT = "chore(train): regenerate derived files"
 OWN_MEMBER_RE = re.compile(r"^merge-train: member #([0-9]+)\n\nPR-Number: #\1\nPR-Head: ([0-9a-f]{40})\n$")
 OWN_REGEN_MSG = "merge-train: regenerate derived files\n"
 BISECT_RE = re.compile(r"^bisect size ([0-9]+)$")
+# A `bisect size N` older than this no longer caps a batch (bisect_size). Each halving step posts a FRESH
+# status on the members it halves, so the age measures one step, not the whole chain; a step is one carrier
+# build plus its CI (tens of minutes). Measured 2026-12-02: #17827 still carried `bisect size 1` 19 h after
+# an infra-only carrier failure nothing re-judged, pinning every carrier that applied it to ONE member.
+BISECT_TTL_S = 4 * 3600
+
+
+class AppStatus(tuple):
+    """(state, description) of an App status, plus `at`: its GitHub `updated_at` (None when unknown). A
+    tuple so every `state, desc = ...` reader and every fake that returns a plain 2-tuple is unchanged."""
+    at: str | None = None
+
+    def __new__(cls, state: str, desc: str, at: str | None = None):
+        self = super().__new__(cls, (state, desc))
+        self.at = at
+        return self
+
+    def __getnewargs__(self):   # copy/pickle rebuild through __new__ with all three fields
+        return (self[0], self[1], self.at)
 RECORD_RE = re.compile(r"^tree=([0-9a-f]{40})$")
 COMMENT_MARK = "<!-- merge-train -->"
 URGENT_DROPPED_COMMENT = (f"{COMMENT_MARK}\nMerge-train: this PR carried `merge-priority:urgent` and was green "
@@ -2289,10 +2308,22 @@ def fast_lane_eligible(pr_files: list[str], main_files: list[str], other_files: 
     return True, "disjoint from main and from the batch, no protected path"
 
 
-def bisect_size(app: dict[str, tuple[str, str]]) -> int | None:
-    state, desc = app.get(STATUS_CONTEXT, ("", ""))
+def bisect_size(app: dict[str, tuple[str, str]], now: float | None = None) -> int | None:
+    """The live `bisect size N` on a head, or None. A size older than BISECT_TTL_S is EXPIRED (None): the
+    status outlives its reason when the failure that posted it was never re-judged (an infra-only carrier
+    failure before #17886), and batch_cap would then hold every carrier applying that PR to N forever.
+    Fails CLOSED: a missing or unparseable timestamp counts as fresh, so the halving protection is only
+    ever lifted on positive evidence of age. A real culprit therefore rides a large batch again only after
+    BISECT_TTL_S with no fresh halving — and the first red carrier it then rides re-posts a fresh size."""
+    st = app.get(STATUS_CONTEXT, ("", ""))
+    state, desc = st
     m = BISECT_RE.fullmatch(desc or "") if state == "pending" else None
-    return int(m.group(1)) if m else None
+    if not m:
+        return None
+    posted = iso_epoch(getattr(st, "at", None))
+    if posted is not None and (time.time() if now is None else now) - posted > BISECT_TTL_S:
+        return None
+    return int(m.group(1))
 
 
 def batch_cap(applied: list[Member], sizes: dict[int, int | None], default: int) -> int:
@@ -3578,7 +3609,8 @@ class GitHub:
         out: dict[str, tuple[str, str]] = {}
         for st in sorted(paginate(f"/repos/{self.repo}/commits/{sha}/statuses"), key=lambda s: s["id"], reverse=True):
             if (st.get("creator") or {}).get("login") == BOT_LOGIN:
-                out.setdefault(st["context"], (st["state"], st.get("description") or ""))
+                out.setdefault(st["context"], AppStatus(st["state"], st.get("description") or "",
+                                                        st.get("updated_at") or st.get("created_at")))
         return out
 
     def app_status_latest(self, sha: str, context: str) -> tuple[int, str, str] | None:
@@ -11160,6 +11192,24 @@ def self_test(shard: tuple[int, int] | None = None) -> int:
               bisect_size({STATUS_CONTEXT: ("pending", "bisect size 2")}) == 2
               and bisect_size({STATUS_CONTEXT: ("success", "bisect size 2")}) is None
               and bisect_size({STATUS_CONTEXT: ("pending", "bisect size 2; rm -rf")}) is None)
+        t0 = iso_epoch("2026-12-01T18:24:00Z")
+        aged = lambda at: {STATUS_CONTEXT: AppStatus("pending", "bisect size 1", at)}  # noqa: E731
+        check("bisect expiry: a FRESH bisect size 1 still caps",
+              bisect_size(aged("2026-12-01T18:24:00Z"), t0 + 600) == 1
+              and batch_cap(mk(1, 2, 3), {1: bisect_size(aged("2026-12-01T18:24:00Z"), t0 + 600)}, 8) == 1)
+        check("bisect expiry: still caps at exactly the TTL",
+              bisect_size(aged("2026-12-01T18:24:00Z"), t0 + BISECT_TTL_S) == 1)
+        # NEGATIVE first: the live #17827 shape, 19 h old, must stop pinning the train at one.
+        check("bisect expiry: a size older than the TTL is ignored (#17827, 19 h)",
+              bisect_size(aged("2026-12-01T18:24:00Z"), t0 + 19 * 3600) is None
+              and batch_cap(mk(1, 2, 3), {1: bisect_size(aged("2026-12-01T18:24:00Z"), t0 + 19 * 3600)}, 8) == 8)
+        check("bisect expiry: a malformed or missing timestamp fails CLOSED (treated as fresh)",
+              all(bisect_size(aged(bad), t0 + 99 * 3600) == 1
+                  for bad in (None, "", "yesterday", "2026-12-01 18:24:00", "2026-12-01T18:24:00+00:00")))
+        check("bisect expiry: a plain 2-tuple (no timestamp) still caps",
+              bisect_size({STATUS_CONTEXT: ("pending", "bisect size 1")}, t0 + 99 * 3600) == 1)
+        check("bisect expiry: a stale NON-pending status stays ignored",
+              bisect_size({STATUS_CONTEXT: AppStatus("success", "bisect size 1", "2026-12-01T18:24:00Z")}, t0) is None)
 
         # ---- branch names ----------------------------------------------------------------------
         check("branch: derived from the run", train_branch("123", "1") == "train/123-1")

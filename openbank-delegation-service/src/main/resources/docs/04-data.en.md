@@ -224,3 +224,7 @@ Erasure also writes `mcp_connection_activity_erased_parties` (party id and time)
 refuses every later record for that party. Malformed ingest records are dropped one by one and
 counted in `openbank_delegation_mcp_activity_rejected_total{reason="malformed"|"stale"}`. To roll
 back, revert the image first, then drop the V53 objects: the running image writes `client_name`.
+
+## Schema management
+
+Hibernate never manages the schema: `quarkus.hibernate-orm.schema-management.strategy` is `none` and Flyway owns every DDL change. The key replaces `database.generation`, which Quarkus 4 removes (#17914).
