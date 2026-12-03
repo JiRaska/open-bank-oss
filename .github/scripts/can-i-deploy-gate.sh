@@ -179,7 +179,18 @@ if [ "${RECONCILE_SOURCE_REQUIRED:-false}" = "true" ]; then
             --arg svc "$svc" '$old + [$svc]')"
           ;;
         absent)
-          refuse_reconcile_source "$svc"
+          # Not a Pacticipant is NOT a refusal by itself: a service no committed pact names never
+          # becomes one (first deploy of openbank-fetch-broker, 2026-12-01: every reconcile
+          # refused it, so a contract-free service could not be deployed for the first time by
+          # anything but a push). Send it to the historical resolver, which accepts it ONLY as
+          # contract_free (no committed pact names it at the source AND at the tip) and only
+          # with green Services CI; the verdict then re-reads the broker integrations. A service
+          # that does have a committed pact has no exact Pact version without a Pacticipant, so
+          # the resolver leaves it unresolved and it is refused exactly as before.
+          historical_services="$(jq -cn --argjson old "$historical_services" \
+            --arg svc "$svc" '$old + [$svc]')"
+          source_probe_map="$(jq -cn --argjson old "$source_probe_map" --arg svc "$svc" \
+            '$old + {($svc): "unregistered"}')"
           ;;
         *)
           echo "::error::reconcile source refused for ${svc}: no exact or tree-equivalent Pact source (${present})"
@@ -234,7 +245,11 @@ if [ "${RECONCILE_SOURCE_REQUIRED:-false}" = "true" ]; then
         unresolved_reason="not reached before the source-resolution time budget ran out; reconcile it alone via reconcile_services"
       fi
       for svc in $(jq -r '.unresolved[]' <<< "$historical_source_map"); do
-        refuse_reconcile_source "$svc" "$unresolved_reason"
+        if [ "$(jq -r --arg svc "$svc" '.[$svc] // empty' <<< "$source_probe_map")" = unregistered ]; then
+          refuse_reconcile_source "$svc" "Broker has no Pacticipant and no verified Pact source (no contract-free proof either)"
+        else
+          refuse_reconcile_source "$svc" "$unresolved_reason"
+        fi
       done
       historical_services="$(jq -c --argjson gone "$(jq -c '.unresolved' <<< "$historical_source_map")" \
         '[.[] | select(. as $s | $gone | index($s) | not)]' <<< "$historical_services")"
@@ -277,9 +292,14 @@ if [ "${RECONCILE_SOURCE_REQUIRED:-false}" = "true" ]; then
               source_ci_verified=true
             fi
             ;;
-          no)
+          no|unregistered)
             source_sha="$(jq -er --arg svc "$svc" '.[$svc].sha' <<< "$historical_source_map")"
             resolved="$(jq -c --arg svc "$svc" '.[$svc]' <<< "$historical_source_map")"
+            if [ "$present" = unregistered ] && ! jq -e '.contract_free == true' >/dev/null <<< "$resolved"; then
+              # No Pacticipant and not proven contract-free: there is no Pact source at all.
+              refuse_reconcile_source "$svc"
+              continue
+            fi
             present="equivalent:${source_sha}"
             source_ci_verified=true
             if jq -e '.contract_free == true' >/dev/null <<< "$resolved"; then
