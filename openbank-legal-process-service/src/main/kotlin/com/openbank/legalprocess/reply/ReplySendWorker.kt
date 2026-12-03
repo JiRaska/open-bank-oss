@@ -111,6 +111,21 @@ internal class ReplySendWorker(
                 timing.retryAfter.multipliedBy(claim.attempt.toLong()),
                 timing.maxAttempts,
             )
+        } catch (
+            @Suppress("TooGenericExceptionCaught") failure: RuntimeException,
+        ) {
+            // Not an ISDS answer (database, evidence store, a bug): park the row for an operator.
+            // A re-armed row still reconciles with ISDS before any resend.
+            LOG.errorf(
+                "Legal reply send failed internally: type=%s attempt=%d",
+                failure.javaClass.simpleName,
+                claim.attempt,
+            )
+            metrics.failure(INTERNAL)
+            runCatching { outbox.recordFailure(claim, INTERNAL, timing.retryAfter, maxAttempts = 0) }
+                .onFailure {
+                    LOG.errorf("Could not park legal reply after internal failure: %s", it.javaClass.simpleName)
+                }
         }
     }
 
@@ -198,5 +213,6 @@ internal class ReplySendWorker(
     private companion object {
         val LOG: Logger = Logger.getLogger(ReplySendWorker::class.java)
         const val DIGEST_KEY_CHARS = 16
+        const val INTERNAL = "INTERNAL"
     }
 }

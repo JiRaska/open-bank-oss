@@ -31,7 +31,13 @@ class ReplyMetrics(private val registry: MeterRegistry?) {
     fun failure(kind: String) = failureCounter(kind)?.increment()
 
     /** Measured SLA state of open replies and the outbox. */
-    fun measured(overdue: Long, oldestOverdueSeconds: Double, oldestPendingSendSeconds: Double) {
+    fun measured(
+        overdue: Long,
+        oldestOverdueSeconds: Double,
+        oldestPendingSendSeconds: Double,
+        oldestMissingSignedCopySeconds: Double,
+    ) {
+        gauge(MISSING_SIGNED_COPY_AGE, oldestMissingSignedCopySeconds)
         gauge(OVERDUE, overdue.toDouble())
         gauge(OLDEST_OVERDUE_AGE, oldestOverdueSeconds)
         gauge(OUTBOX_OLDEST_AGE, oldestPendingSendSeconds)
@@ -59,10 +65,14 @@ class ReplyMetrics(private val registry: MeterRegistry?) {
         const val FAILURES = "openbank.legal.reply.send.failures"
         const val OVERDUE = "openbank.legal.reply.overdue"
         const val OLDEST_OVERDUE_AGE = "openbank.legal.reply.oldest.overdue.age.seconds"
+
+        /** Age of the oldest SENT reply still without a verified signed copy; 0 when none. */
+        const val MISSING_SIGNED_COPY_AGE = "openbank.legal.reply.signed.copy.missing.oldest.age.seconds"
         const val OUTBOX_OLDEST_AGE = "openbank.legal.reply.outbox.oldest.pending.age.seconds"
 
         /** accepted: ISDS returned a dmID; recovered: a lost outcome was found by reconciliation; duplicate: two dmIDs. */
         val SEND_OUTCOMES = listOf("accepted", "recovered", "duplicate", "lease_lost")
-        val FAILURE_KINDS = listOf("AUTH", "TRANSPORT", "PROTOCOL", "STORAGE", "SATURATED", "LEASE_LOST", "EVIDENCE")
+        val FAILURE_KINDS =
+            listOf("AUTH", "TRANSPORT", "PROTOCOL", "STORAGE", "SATURATED", "LEASE_LOST", "EVIDENCE", "INTERNAL")
     }
 }

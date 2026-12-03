@@ -129,6 +129,109 @@ class ReplyWorkflowTest {
     }
 
     @Test
+    fun `triage, not the maker, decides the basis and the tipping-off class`() {
+        // Unclassified receipt: fail closed.
+        val untriaged = receipt(classify = false)
+        refused(ReplyRefusal.UNCLASSIFIED) { store.create(untriaged, officer, input(), null) }
+
+        // A police request triaged restricted cannot be answered as an unrestricted executor reply.
+        val police = receipt(restrictedTriage = true)
+        val cleared = actor("officer-subject", cleared = true)
+        refused(ReplyRefusal.BASIS_NOT_ALLOWED) {
+            store.create(police, cleared, input(LegalBasis.COURT_EXECUTOR), null)
+        }
+        refused(ReplyRefusal.RESTRICTED_CLEARANCE) {
+            store.create(police, officer, input(LegalBasis.CRIMINAL_PROCEEDINGS, restricted = true), null)
+        }
+        // Lowering the triage is refused by the store and by the database.
+        refused(ReplyRefusal.CLASSIFICATION_INVALID) {
+            store.classify(police, triage, false, setOf(LegalBasis.COURT_EXECUTOR), "downgrade")
+        }
+        sqlRefused(
+            "INSERT INTO legal_receipt_classification (receipt_id, restricted, allowed_bases, reason, classified_by) " +
+                "VALUES (?, false, ARRAY['TAX_ADMINISTRATION'], 'x', 'someone')",
+            police,
+        )
+        // A criminal basis can never be triaged unrestricted, even on a fresh receipt.
+        sqlRefused(
+            "INSERT INTO legal_receipt_classification (receipt_id, restricted, allowed_bases, reason, classified_by) " +
+                "VALUES (?, false, ARRAY['CRIMINAL_PROCEEDINGS'], 'x', 'someone')",
+            untriaged,
+        )
+
+        // A restricted triage with a non-criminal basis is inherited: the maker's false is raised.
+        val taxSecret = receipt(classify = false)
+        store.classify(taxSecret, triage, true, setOf(LegalBasis.TAX_ADMINISTRATION), "tax request flagged no-notice")
+        val inherited = store.create(taxSecret, cleared, input(LegalBasis.TAX_ADMINISTRATION, restricted = false), null)
+        assertTrue(inherited.restricted)
+
+        // Basis outside triage (widening) is refused; the classifier cannot draft on their own triage.
+        val tax = receipt(classify = false)
+        store.classify(tax, triage, false, setOf(LegalBasis.TAX_ADMINISTRATION), "tax request")
+        refused(ReplyRefusal.BASIS_NOT_ALLOWED) {
+            store.create(tax, officer, input(LegalBasis.COURT_CIVIL_PROCEEDINGS), null)
+        }
+        refused(ReplyRefusal.CLASSIFIER_IS_MAKER) {
+            store.create(tax, triage, input(LegalBasis.TAX_ADMINISTRATION), null)
+        }
+
+        // Reclassification after drafting blocks the approval.
+        val draft = store.create(tax, officer, input(LegalBasis.TAX_ADMINISTRATION), null)
+        store.classify(tax, triage, true, setOf(LegalBasis.TAX_ADMINISTRATION), "now no-notice")
+        refused(ReplyRefusal.RECLASSIFIED) {
+            store.approve(draft.replyId, actor("approver-subject", cleared = true), 0, draft.contentSha256)
+        }
+    }
+
+    @Test
+    fun `the due date is bounded and part of the approved digest`() {
+        // Delivered by fiction: legal delivery date 2026-01-15, independent of the day the test runs.
+        val start = receipt(deliveryStatus = 5, deliveredAt = "2026-01-05T10:00:00+01:00")
+        val legal = java.time.LocalDate.parse("2026-01-15")
+        refused(ReplyRefusal.DUE_DATE_INVALID) {
+            store.create(start, officer, input(dueDate = legal.minusDays(1)), null)
+        }
+        refused(ReplyRefusal.DUE_DATE_INVALID) {
+            store.create(start, officer, input(dueDate = legal.plusDays(181)), null)
+        }
+        store.create(start, officer, input(dueDate = legal.plusDays(180)), null)
+        val a = store.create(start, officer, input(dueDate = legal.plusDays(5)), null)
+        val b = store.create(start, officer, input(dueDate = legal.plusDays(6)), null)
+        assertTrue(a.contentSha256 != b.contentSha256, "the due date is not covered by the digest")
+    }
+
+    @Test
+    fun `an internal failure parks the reply FAILED and never calls ISDS`() {
+        val reply = approved(box(9))
+        val isds = FakeIsds()
+        val broken = object : com.openbank.legalprocess.worm.EvidenceObjectStore {
+            override val storageEnforcedImmutability = true
+
+            override fun put(key: String, bytes: ByteArray, retainUntil: java.time.LocalDate) = error("store down")
+
+            override fun get(key: String, expectedSha256: String): ByteArray? = null
+        }
+        val w = ReplySendWorker(
+            PostgresReplyOutbox(db.dataSource, "isds:${box(9)}"),
+            isds,
+            broken,
+            EvidenceBackend.POSTGRES,
+            verifier,
+            ReplyMetrics(null),
+            10,
+            "legal-reply-10y",
+            fast,
+        )
+        assertEquals(1, w.drain(5))
+        assertEquals(0, isds.created.size)
+        assertEquals("FAILED", text("SELECT state FROM legal_reply_outbox WHERE reply_id = ?", reply.replyId))
+        assertEquals(
+            "INTERNAL",
+            text("SELECT last_failure_kind FROM legal_reply_outbox WHERE reply_id = ?", reply.replyId),
+        )
+    }
+
+    @Test
     fun `scope, recipient pinning and restricted visibility are enforced on create and read`() {
         refused(ReplyRefusal.SCOPE_EXCEEDED) {
             draft(fields = setOf(DisclosureField.SAFE_DEPOSIT_BOX))
@@ -257,6 +360,10 @@ class ReplyWorkflowTest {
                 "replies/${reply.replyId}/sent-unverified-%",
             ),
         )
+        // The missing copy is visible to the SLA measurement, so the alert can see a reply stuck here.
+        val missing = ReplyMetrics(null)
+        ReplySla(db.dataSource).measure(missing)
+        assertTrue(missing.value(ReplyMetrics.MISSING_SIGNED_COPY_AGE)!! > 0.0)
         // Positive control: a verified copy naming this message is recorded.
         isds.sentCopy = { pki.sign(TestPki.envelope(it)) }
         assertEquals(1, w.archiveSent(5))
@@ -344,7 +451,9 @@ class ReplyWorkflowTest {
         assertNull(metrics.value(ReplyMetrics.OVERDUE), "a gauge existed before any measurement")
         ReplySla(db.dataSource).measure(metrics)
         val before = metrics.value(ReplyMetrics.OVERDUE)!!
-        val overdue = draft(dueDate = java.time.LocalDate.now().minusDays(3))
+        // Receipt delivered by fiction long ago, so a due date in the past is still >= its start.
+        val old = receipt(deliveryStatus = 5, deliveredAt = "2026-01-05T10:00:00+01:00")
+        val overdue = store.create(old, officer, input(dueDate = java.time.LocalDate.parse("2026-01-20")), null)
         ReplySla(db.dataSource).measure(metrics)
         assertEquals(before + 1, metrics.value(ReplyMetrics.OVERDUE))
         assertTrue(metrics.value(ReplyMetrics.OLDEST_OVERDUE_AGE)!! in 1.0..(Duration.ofDays(400).seconds.toDouble()))
@@ -430,7 +539,7 @@ class ReplyWorkflowTest {
         dueDate: java.time.LocalDate? = null,
         mailbox: String = box(0),
     ): ReplyView = store.create(
-        receipt(mailbox = mailbox),
+        receipt(mailbox = mailbox, restrictedTriage = basis.restricted),
         actor("officer-subject", cleared),
         input(basis, restricted, fields, dueDate),
         null,
@@ -441,10 +550,18 @@ class ReplyWorkflowTest {
         return store.approve(reply.replyId, approver, 0, reply.contentSha256)
     }
 
-    private fun receipt(trusted: Boolean = true, mailbox: String = box(0)): UUID {
+    @Suppress("LongParameterList")
+    private fun receipt(
+        trusted: Boolean = true,
+        mailbox: String = box(0),
+        restrictedTriage: Boolean = false,
+        classify: Boolean = true,
+        deliveryStatus: Int = 4,
+        deliveredAt: String = "2026-12-01T10:00:00+01:00",
+    ): UUID {
         val id = nextId.incrementAndGet().toString()
         val source = pki.sign(TestPki.envelope(id), trusted = trusted)
-        val delivery = pki.sign(TestPki.deliveryXml(id, 4, "2026-12-01T10:00:00+01:00", null))
+        val delivery = pki.sign(TestPki.deliveryXml(id, deliveryStatus, deliveredAt, null))
         val downloads = IsdsSoapDownloads.usingTransport { endpoint, _ ->
             if (endpoint ==
                 "dz"
@@ -460,7 +577,12 @@ class ReplyWorkflowTest {
             PostgresLegalDeliveryInbox(db.dataSource),
             verifier,
         ).importMessage(id)
-        return (outcome as LegalDeliveryOutcome.Received).receiptId
+        val receiptId = (outcome as LegalDeliveryOutcome.Received).receiptId
+        if (classify) {
+            val bases = if (restrictedTriage) RESTRICTED_BASES else OPEN_BASES
+            store.classify(receiptId, triage, restrictedTriage, bases, "synthetic triage")
+        }
+        return receiptId
     }
 
     private fun makeDue(replyId: UUID) = db.dataSource.connection.use { c ->
@@ -502,7 +624,13 @@ class ReplyWorkflowTest {
     private fun attempts(id: UUID) =
         rows("SELECT event FROM legal_reply_send_attempt WHERE reply_id = ? ORDER BY id", id)
 
+    private val triage =
+        ReplyActor(InboxOperator("intake-subject", MAILBOXES), supervisor = false, restrictedClearance = true)
+
     private companion object {
+        val RESTRICTED_BASES = setOf(LegalBasis.CRIMINAL_PROCEEDINGS, LegalBasis.FINANCIAL_INTELLIGENCE_UNIT)
+        val OPEN_BASES = LegalBasis.entries.filterNot { it.restricted }.toSet()
+
         fun box(n: Int) = "test-bank-$n"
         val MAILBOXES = (0..9).map { "isds:${box(it)}" }
     }

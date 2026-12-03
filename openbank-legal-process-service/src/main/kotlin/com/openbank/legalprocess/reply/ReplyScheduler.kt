@@ -35,11 +35,13 @@ internal class ReplySla(private val source: DataSource) {
                  FROM legal_reply
                  WHERE status IN ('DRAFT', 'APPROVED') AND due_date < (clock_timestamp() AT TIME ZONE 'Europe/Prague')::date), 0),
               COALESCE((SELECT extract(epoch FROM clock_timestamp() - min(created_at))
-                 FROM legal_reply_outbox WHERE state IN ('PENDING', 'FAILED')), 0)
+                 FROM legal_reply_outbox WHERE state IN ('PENDING', 'FAILED')), 0),
+              COALESCE((SELECT extract(epoch FROM clock_timestamp() - min(sent_at))
+                 FROM legal_reply WHERE status = 'SENT' AND signed_message_key IS NULL), 0)
             """.trimIndent(),
         ) {
             check(next())
-            metrics.measured(getLong(1), getDouble(2), getDouble(3))
+            metrics.measured(getLong(1), getDouble(2), getDouble(3), getDouble(4))
         }
     }
 }

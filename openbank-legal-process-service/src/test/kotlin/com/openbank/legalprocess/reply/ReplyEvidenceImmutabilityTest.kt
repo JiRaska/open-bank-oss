@@ -41,14 +41,19 @@ class ReplyEvidenceImmutabilityTest {
         store.put("replies/b/request.xml", "evidence".toByteArray(), retain)
         refused("UPDATE legal_worm_blob SET content = 'x'::bytea WHERE object_key = 'replies/b/request.xml'")
         refused("DELETE FROM legal_worm_blob WHERE object_key = 'replies/b/request.xml'")
-        refused("TRUNCATE legal_worm_blob")
-        refused("TRUNCATE legal_reply_send_attempt")
-        refused("TRUNCATE legal_worm_object")
+        for (table in listOf(
+            "legal_worm_blob", "legal_worm_object", "legal_reply", "legal_reply_attachment", "legal_reply_send_attempt",
+            "legal_reply_delivery_event", "legal_reply_audit", "legal_receipt_classification", "legal_isds_evidence",
+            "legal_delivery_inbox",
+        )) {
+            refused("TRUNCATE $table CASCADE")
+        }
         for (table in listOf(
             "legal_reply_attachment",
             "legal_reply_send_attempt",
             "legal_reply_delivery_event",
             "legal_reply_audit",
+            "legal_receipt_classification",
             "legal_worm_object",
             "legal_isds_evidence",
             "legal_delivery_inbox",

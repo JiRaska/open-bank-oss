@@ -96,14 +96,26 @@ class LegalReplyHttpTest {
         val scope =
             send("POST", "/legal-inbox/$receipt/replies", body(fields = "\"SAFE_DEPOSIT_BOX\""), "draftLegalReply")
         assertEquals("SCOPE_EXCEEDED", scope.body["refusal"].asText())
+        val police = import(restricted = true)
         val restricted = send(
             "POST",
-            "/legal-inbox/$receipt/replies",
+            "/legal-inbox/$police/replies",
             body(basis = "CRIMINAL_PROCEEDINGS", restricted = true),
             "draftLegalReply",
         )
         assertEquals(403, restricted.status)
         assertEquals("RESTRICTED_CLEARANCE", restricted.body["refusal"].asText())
+        // The maker cannot downgrade the police request to an unrestricted executor answer.
+        val downgrade = send("POST", "/legal-inbox/$police/replies", body(), "draftLegalReply")
+        assertEquals("BASIS_NOT_ALLOWED", downgrade.body["refusal"].asText())
+        // additionalProperties: false: an unknown field is refused, not ignored.
+        val unknown = body(extra = ""","restrictedOverride":false""")
+        assertEquals(400, send("POST", "/legal-inbox/$receipt/replies", unknown, "draftLegalReply").status)
+        // Untriaged receipts fail closed; an officer cannot triage.
+        val untriaged = import(classify = false)
+        val closed = send("POST", "/legal-inbox/$untriaged/replies", body(), "draftLegalReply")
+        assertEquals("UNCLASSIFIED", closed.body["refusal"].asText())
+        assertEquals(403, send("POST", "/legal-inbox/$untriaged/classification", TRIAGE, "classifyLegalReceipt").status)
         assertEquals(0L, count("SELECT count(*) FROM legal_reply WHERE receipt_id = ?", receipt))
     }
 
@@ -112,7 +124,8 @@ class LegalReplyHttpTest {
     fun `an approver approves another person's draft once, and cannot see restricted replies`() {
         val receipt = import()
         val draft = draftAs("officer-subject", receipt)
-        val secret = draftAs("cleared-officer", receipt, LegalBasis.CRIMINAL_PROCEEDINGS, cleared = true)
+        val secret =
+            draftAs("cleared-officer", import(restricted = true), LegalBasis.CRIMINAL_PROCEEDINGS, cleared = true)
         val stale =
             send(
                 "POST",
@@ -163,6 +176,24 @@ class LegalReplyHttpTest {
         val receipt = import()
         assertEquals(403, send("GET", "/legal-replies", null, "listOpenLegalReplies").status)
         assertEquals(403, send("POST", "/legal-inbox/$receipt/replies", body(), "draftLegalReply").status)
+    }
+
+    @Test
+    @TestSecurity(user = "intake-subject", roles = [LEGAL_INTAKE])
+    fun `intake triages a receipt and cannot lower a restricted one`() {
+        val receipt = import(classify = false)
+        val triaged = send("POST", "/legal-inbox/$receipt/classification", TRIAGE, "classifyLegalReceipt")
+        assertEquals(201, triaged.status)
+        assertEquals("intake-subject", triaged.body["classifiedBy"].asText())
+        val invalid = """{"restricted":false,"allowedBases":["CRIMINAL_PROCEEDINGS"],"reason":"police"}"""
+        assertEquals(400, send("POST", "/legal-inbox/$receipt/classification", invalid, "classifyLegalReceipt").status)
+        assertEquals(
+            listOf("CLASSIFY"),
+            rows(
+                "SELECT action FROM legal_inbox_audit WHERE receipt_id = ? AND actor_subject = 'intake-subject'",
+                receipt,
+            ),
+        )
     }
 
     @Test
@@ -242,7 +273,7 @@ class LegalReplyHttpTest {
         null,
     )
 
-    private fun import(): UUID {
+    private fun import(classify: Boolean = true, restricted: Boolean = false): UUID {
         val id = SEQUENCE.incrementAndGet().toString()
         val source = pki.sign(TestPki.envelope(id))
         val delivery = pki.sign(TestPki.deliveryXml(id, 4, "2026-12-01T10:00:00+01:00", null))
@@ -261,7 +292,17 @@ class LegalReplyHttpTest {
             PostgresLegalDeliveryInbox(dataSource),
             verifier,
         ).importMessage(id)
-        return (outcome as LegalDeliveryOutcome.Received).receiptId
+        val receiptId = (outcome as LegalDeliveryOutcome.Received).receiptId
+        if (classify) {
+            store.classify(
+                receiptId,
+                ReplyActor(InboxOperator("intake-subject", listOf("isds:synthetic-inbox")), false, true),
+                restricted,
+                if (restricted) setOf(LegalBasis.CRIMINAL_PROCEEDINGS) else setOf(LegalBasis.COURT_EXECUTOR),
+                "synthetic triage",
+            )
+        }
+        return receiptId
     }
 
     private fun count(sql: String, id: UUID): Long = dataSource.connection.use { c ->
@@ -274,7 +315,15 @@ class LegalReplyHttpTest {
         }
     }
 
+    private fun rows(sql: String, id: UUID): List<String> = dataSource.connection.use { c ->
+        c.prepareStatement(sql).use {
+            it.setObject(1, id)
+            it.executeQuery().use { r -> buildList { while (r.next()) add(r.getString(1)) } }
+        }
+    }
+
     private companion object {
+        const val TRIAGE = """{"restricted":false,"allowedBases":["COURT_EXECUTOR"],"reason":"executor request"}"""
         val SEQUENCE = AtomicInteger(800)
 
         @Suppress("UNCHECKED_CAST")

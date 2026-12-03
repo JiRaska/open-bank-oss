@@ -88,16 +88,23 @@ internal class PostgresReplyStore(
     @Suppress("LongMethod", "MagicNumber")
     fun create(receiptId: UUID, actor: ReplyActor, input: ReplyDraftInput, override: RecipientOverride?): ReplyView {
         ReplyRules.validateDraft(input)
-        if (input.restricted && !actor.restrictedClearance) throw ReplyRefused(ReplyRefusal.RESTRICTED_CLEARANCE)
         return transaction { db ->
             val receipt = db.query(RECEIPT, mailboxes(db, actor), receiptId) {
                 if (!next()) throw ReplyMissing()
                 Triple(getString("delivery_id"), getBytes("signed_message"), startDate())
             }
+            val restricted = ReplyRules.classified(
+                classification(db, receiptId, lock = "FOR SHARE"),
+                input.legalBasis,
+                input.restricted,
+                actor.subject,
+            )
+            if (restricted && !actor.restrictedClearance) throw ReplyRefused(ReplyRefusal.RESTRICTED_CLEARANCE)
             val pinned = IsdsEnvelopeExtraction.senderBox(receipt.second, receipt.first, verifier)
             val (recipient, source) =
                 ReplyRules.recipient(pinned, override?.databoxId, override?.reason, actor.supervisor)
             val due = settings.dueDates.due(input.dueDate, receipt.third)
+            ReplyRules.dueDate(due.date, receipt.third, ReplyDueDates.MAX_DAYS)
             val replyId = Ids.randomId()
             val digest = ReplyRules.contentDigest(
                 recipient,
@@ -107,6 +114,7 @@ internal class PostgresReplyStore(
                 input.toHands,
                 input.recipientRefNumber,
                 input.senderRefNumber,
+                due.date,
                 input.attachments.map { it.fileName to it.sha256 },
             )
             db.prepareStatement(INSERT).use { sql ->
@@ -114,7 +122,7 @@ internal class PostgresReplyStore(
                 sql.setObject(2, receiptId)
                 sql.setString(3, input.legalBasis.name)
                 sql.setArray(4, db.createArrayOf("text", input.disclosedFields.map { it.name }.sorted().toTypedArray()))
-                sql.setBoolean(5, input.restricted)
+                sql.setBoolean(5, restricted)
                 sql.setString(6, recipient)
                 sql.setString(7, source.name)
                 sql.setString(8, override?.reason?.trim())
@@ -221,6 +229,13 @@ internal class PostgresReplyStore(
             if (reply.version != expectedVersion) throw ReplyRefused(ReplyRefusal.VERSION_CONFLICT)
             if (reply.contentSha256 != expectedDigest) throw ReplyRefused(ReplyRefusal.CONTENT_CHANGED)
             ReplyRules.scope(reply.legalBasis, reply.disclosedFields.toSet(), reply.restricted)
+            // Triage may have changed since drafting: the basis must still be allowed and the reply
+            // at least as restricted as the receipt now is.
+            val triage =
+                classification(db, reply.receiptId, lock = null) ?: throw ReplyRefused(ReplyRefusal.UNCLASSIFIED)
+            if (reply.legalBasis !in triage.allowedBases || (triage.restricted && !reply.restricted)) {
+                throw ReplyRefused(ReplyRefusal.RECLASSIFIED)
+            }
             check(recomputedDigest(reply) == reply.contentSha256) { "Stored reply digest does not match its content" }
             val next = Math.addExact(expectedVersion, 1)
             val updated = db.update(
@@ -265,8 +280,70 @@ internal class PostgresReplyStore(
         reply.toHands,
         reply.recipientRefNumber,
         reply.senderRefNumber,
+        reply.dueDate,
         reply.attachments.map { it.fileName to it.sha256 },
     )
+
+    /**
+     * Records the triage of a receipt (intake or counsel). Append-only; the database refuses to
+     * lower a restricted receipt. Audited on the receipt.
+     */
+    fun classify(
+        receiptId: UUID,
+        actor: ReplyActor,
+        restricted: Boolean,
+        bases: Set<LegalBasis>,
+        reason: String,
+    ): ReceiptClassification = transaction { db ->
+        ReplyRules.classification(restricted, bases, reason)
+        val current = classification(db, receiptId, lock = "FOR UPDATE")
+        // Without clearance a restricted receipt's triage does not exist; nobody may lower it.
+        if (current?.restricted == true && !actor.restrictedClearance) throw ReplyMissing()
+        if (current?.restricted == true && !restricted) throw ReplyRefused(ReplyRefusal.CLASSIFICATION_INVALID)
+        db.query(
+            "SELECT 1 FROM legal_delivery_inbox WHERE receipt_id = ? AND route_country = 'CZ' AND source_namespace = ANY(?)",
+            receiptId,
+            mailboxes(db, actor),
+        ) { if (!next()) throw ReplyMissing() }
+        db.update(
+            "INSERT INTO legal_receipt_classification (receipt_id, restricted, allowed_bases, reason, classified_by) " +
+                "VALUES (?, ?, ?, ?, ?)",
+            receiptId,
+            restricted,
+            db.createArrayOf("text", bases.map { it.name }.sorted().toTypedArray()),
+            reason.trim(),
+            actor.subject,
+        )
+        db.update(
+            "INSERT INTO legal_inbox_audit (receipt_id, actor_subject, action, review_revision) VALUES (?, ?, 'CLASSIFY', 0)",
+            receiptId,
+            actor.subject,
+        )
+        ReceiptClassification(restricted, bases, actor.subject)
+    }
+
+    @Suppress("UNCHECKED_CAST")
+    private fun classification(db: Connection, receiptId: UUID, lock: String?): ReceiptClassification? {
+        if (lock != null) {
+            // Triage takes FOR UPDATE, drafting FOR SHARE: a draft never races a reclassification.
+            db.query("SELECT 1 FROM legal_delivery_inbox WHERE receipt_id = ? $lock", receiptId) { next() }
+        }
+        return db.query(
+            "SELECT restricted, allowed_bases, classified_by FROM legal_receipt_classification " +
+                "WHERE receipt_id = ? ORDER BY id DESC LIMIT 1",
+            receiptId,
+        ) {
+            if (!next()) {
+                null
+            } else {
+                ReceiptClassification(
+                    getBoolean(1),
+                    (getArray(2).array as Array<String>).map(LegalBasis::valueOf).toSet(),
+                    getString(3),
+                )
+            }
+        }
+    }
 
     private fun visible(db: Connection, replyId: UUID, actor: ReplyActor, lock: Boolean): ReplyView {
         val sql = "SELECT r.restricted FROM legal_reply r JOIN legal_delivery_inbox i USING (receipt_id) " +

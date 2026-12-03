@@ -75,7 +75,19 @@ enum class ReplyRefusal {
     CONTENT_CHANGED,
     RESTRICTED_CLEARANCE,
     NOT_MAKER,
+    UNCLASSIFIED,
+    BASIS_NOT_ALLOWED,
+    RECLASSIFIED,
+    CLASSIFIER_IS_MAKER,
+    DUE_DATE_INVALID,
+    CLASSIFICATION_INVALID,
 }
+
+/**
+ * Triage of an inbound request by intake or counsel: whether it is tipping-off restricted and
+ * which bases a reply may cite. The maker of a reply never chooses these.
+ */
+data class ReceiptClassification(val restricted: Boolean, val allowedBases: Set<LegalBasis>, val classifiedBy: String)
 
 class ReplyRefused(val refusal: ReplyRefusal) : RuntimeException(refusal.name)
 
@@ -137,6 +149,37 @@ object ReplyRules {
     fun scope(basis: LegalBasis, fields: Set<DisclosureField>, restricted: Boolean) {
         if (fields.isEmpty() || !basis.allowed.containsAll(fields)) refuse(ReplyRefusal.SCOPE_EXCEEDED)
         if (basis.restricted && !restricted) refuse(ReplyRefusal.RESTRICTED_BASIS_NOT_RESTRICTED)
+    }
+
+    /** A classification naming a criminal or FIU basis must itself be restricted. */
+    fun classification(restricted: Boolean, bases: Set<LegalBasis>, reason: String) {
+        val valid = bases.isNotEmpty() &&
+            (restricted || bases.none { it.restricted }) &&
+            reason.isNotBlank() &&
+            reason.length <= OVERRIDE_REASON_LIMIT
+        if (!valid) refuse(ReplyRefusal.CLASSIFICATION_INVALID)
+    }
+
+    /**
+     * Applies the receipt's triage to a draft: no triage ⇒ no draft (fail closed); the basis must
+     * be one triage allowed; the classifier cannot be the maker; restricted is inherited and a
+     * draft can only raise it. Returns the effective restricted flag.
+     */
+    fun classified(
+        classification: ReceiptClassification?,
+        basis: LegalBasis,
+        requested: Boolean,
+        maker: String,
+    ): Boolean {
+        val triage = classification ?: refuse(ReplyRefusal.UNCLASSIFIED)
+        if (triage.classifiedBy == maker) refuse(ReplyRefusal.CLASSIFIER_IS_MAKER)
+        if (basis !in triage.allowedBases) refuse(ReplyRefusal.BASIS_NOT_ALLOWED)
+        return triage.restricted || requested
+    }
+
+    /** The deadline lies between the start date and [maxDays] after it. */
+    fun dueDate(due: java.time.LocalDate, start: java.time.LocalDate, maxDays: Int) {
+        if (due.isBefore(start) || due.isAfter(start.plusDays(maxDays.toLong()))) refuse(ReplyRefusal.DUE_DATE_INVALID)
     }
 
     /**
@@ -205,10 +248,11 @@ object ReplyRules {
         toHands: String?,
         recipientRefNumber: String?,
         senderRefNumber: String?,
+        dueDate: LocalDate,
         attachmentDigests: List<Pair<String, String>>,
     ): String {
         val canonical = buildString {
-            append("v1\n").append(recipient).append('\n').append(basis.name).append('\n')
+            append("v2\n").append(dueDate).append('\n').append(recipient).append('\n').append(basis.name).append('\n')
             append(fields.map { it.name }.sorted().joinToString(",")).append('\n')
             listOf(annotation, toHands, recipientRefNumber, senderRefNumber).forEach {
                 append(it?.length ?: -1).append(':').append(it.orEmpty()).append('\n')
@@ -240,7 +284,7 @@ object ReplyRules {
 fun sha256Hex(bytes: ByteArray): String = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes))
 
 /**
- * Clearance for tipping-off-restricted replies (ADR-0397 D5 `legal:restricted`). No realm role
+ * Clearance for tipping-off-restricted replies (legal-orders operating model, PR #17943, D5 `legal:restricted`). No realm role
  * carries it yet, so today nobody can open a restricted reply: fail closed.
  */
 const val LEGAL_RESTRICTED = "legal:restricted"

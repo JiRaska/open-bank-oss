@@ -11,6 +11,36 @@
 -- delivery events and WORM objects are evidence. Never drop them and never disable a trigger to
 -- "fix" a row; a wrong reply is corrected by a NEW reply, not by editing the old one.
 
+-- Triage of an inbound request, by intake or counsel (never by the reply's maker): whether it is
+-- tipping-off restricted, and which legal bases a reply to it may cite. Append-only; the latest
+-- row applies. Restricted is monotonic: once a receipt is restricted, no later row may lower it.
+CREATE TABLE legal_receipt_classification (
+    id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    receipt_id UUID NOT NULL REFERENCES legal_delivery_inbox (receipt_id),
+    restricted BOOLEAN NOT NULL,
+    allowed_bases TEXT[] NOT NULL CHECK (cardinality(allowed_bases) >= 1),
+    reason VARCHAR(500) NOT NULL CHECK (length(trim(reason)) > 0),
+    classified_by VARCHAR(255) NOT NULL,
+    classified_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp(),
+    CHECK (allowed_bases <@ ARRAY['COURT_CIVIL_PROCEEDINGS', 'COURT_EXECUTOR', 'INSOLVENCY_ADMINISTRATOR',
+        'TAX_ADMINISTRATION', 'CUSTOMS_ADMINISTRATION', 'CRIMINAL_PROCEEDINGS', 'FINANCIAL_INTELLIGENCE_UNIT']::text[]),
+    -- A request that may be answered on a criminal or FIU basis is restricted, always.
+    CHECK (restricted OR NOT (allowed_bases && ARRAY['CRIMINAL_PROCEEDINGS', 'FINANCIAL_INTELLIGENCE_UNIT']::text[]))
+);
+CREATE INDEX legal_receipt_classification_latest ON legal_receipt_classification (receipt_id, id DESC);
+
+CREATE FUNCTION legal_receipt_classification_monotonic() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    IF NOT NEW.restricted AND EXISTS (
+        SELECT 1 FROM legal_receipt_classification WHERE receipt_id = NEW.receipt_id AND restricted) THEN
+        RAISE EXCEPTION 'a restricted receipt cannot be reclassified as unrestricted';
+    END IF;
+    RETURN NEW;
+END;
+$$;
+CREATE TRIGGER legal_receipt_classification_monotonic BEFORE INSERT ON legal_receipt_classification
+    FOR EACH ROW EXECUTE FUNCTION legal_receipt_classification_monotonic();
+
 CREATE TABLE legal_reply (
     reply_id UUID PRIMARY KEY,
     receipt_id UUID NOT NULL REFERENCES legal_delivery_inbox (receipt_id),
@@ -195,6 +225,8 @@ CREATE TRIGGER legal_reply_audit_append_only BEFORE UPDATE OR DELETE ON legal_re
     FOR EACH ROW EXECUTE FUNCTION legal_isds_append_only();
 CREATE TRIGGER legal_worm_object_append_only BEFORE UPDATE OR DELETE ON legal_worm_object
     FOR EACH ROW EXECUTE FUNCTION legal_isds_append_only();
+CREATE TRIGGER legal_receipt_classification_append_only BEFORE UPDATE OR DELETE ON legal_receipt_classification
+    FOR EACH ROW EXECUTE FUNCTION legal_isds_append_only();
 CREATE TRIGGER legal_worm_blob_append_only BEFORE UPDATE OR DELETE ON legal_worm_blob
     FOR EACH ROW EXECUTE FUNCTION legal_isds_append_only();
 -- TRUNCATE bypasses row triggers; refuse it on every evidence table.
@@ -213,12 +245,26 @@ CREATE TRIGGER legal_worm_object_no_truncate BEFORE TRUNCATE ON legal_worm_objec
     FOR EACH STATEMENT EXECUTE FUNCTION legal_evidence_no_truncate();
 CREATE TRIGGER legal_worm_blob_no_truncate BEFORE TRUNCATE ON legal_worm_blob
     FOR EACH STATEMENT EXECUTE FUNCTION legal_evidence_no_truncate();
+CREATE TRIGGER legal_reply_delivery_event_no_truncate BEFORE TRUNCATE ON legal_reply_delivery_event
+    FOR EACH STATEMENT EXECUTE FUNCTION legal_evidence_no_truncate();
+CREATE TRIGGER legal_reply_audit_no_truncate BEFORE TRUNCATE ON legal_reply_audit
+    FOR EACH STATEMENT EXECUTE FUNCTION legal_evidence_no_truncate();
+CREATE TRIGGER legal_receipt_classification_no_truncate BEFORE TRUNCATE ON legal_receipt_classification
+    FOR EACH STATEMENT EXECUTE FUNCTION legal_evidence_no_truncate();
+CREATE TRIGGER legal_isds_evidence_no_truncate BEFORE TRUNCATE ON legal_isds_evidence
+    FOR EACH STATEMENT EXECUTE FUNCTION legal_evidence_no_truncate();
+CREATE TRIGGER legal_delivery_inbox_no_truncate BEFORE TRUNCATE ON legal_delivery_inbox
+    FOR EACH STATEMENT EXECUTE FUNCTION legal_evidence_no_truncate();
 
 -- Received evidence becomes append-only too (it was insert-only by convention until now).
 CREATE TRIGGER legal_isds_evidence_append_only BEFORE UPDATE OR DELETE ON legal_isds_evidence
     FOR EACH ROW EXECUTE FUNCTION legal_isds_append_only();
 CREATE TRIGGER legal_delivery_inbox_append_only BEFORE UPDATE OR DELETE ON legal_delivery_inbox
     FOR EACH ROW EXECUTE FUNCTION legal_isds_append_only();
+
+ALTER TABLE legal_inbox_audit DROP CONSTRAINT legal_inbox_audit_action_check;
+ALTER TABLE legal_inbox_audit ADD CONSTRAINT legal_inbox_audit_action_check
+    CHECK (action IN ('DOWNLOAD_MESSAGE', 'DOWNLOAD_DELIVERY', 'EXTRACT', 'READ_DRAFT', 'READ_RECEIPT', 'ASSIGN', 'CLASSIFY'));
 
 ALTER TABLE legal_inbox_access_audit DROP CONSTRAINT legal_inbox_access_audit_action_check;
 ALTER TABLE legal_inbox_access_audit ADD CONSTRAINT legal_inbox_access_audit_action_check

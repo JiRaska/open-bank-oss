@@ -113,6 +113,7 @@ spec:
         # ISDS holds two messages for one reply. Must never happen; page immediately.
         - alert: LegalReplyDuplicateSend
           expr: sum(increase(openbank_legal_reply_sent_total{outcome="duplicate"}[30m])) > 0
+          for: 1m
           labels:
             severity: critical
             team: legal
@@ -122,3 +123,38 @@ spec:
               Reconciliation found a second ISDS message for a reply that already had one. The
               authority has two copies; legal must decide whether to notify it.
             runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/legal-process-alerts.md#legalreplyduplicatesend"
+            # The sender runs every minute; a duplicate is a single event, any window catches it.
+            subject_period: 1m
+
+        # The signed sent copy keeps failing verification (or names another message). The reply
+        # left, but the bank holds no verified evidence of what ISDS recorded. Follow-up runs every
+        # 15 minutes, so three failures in 3h is a persistent fault, not one bad fetch.
+        - alert: LegalReplyEvidenceUnverified
+          expr: sum(increase(openbank_legal_reply_send_failures_total{kind="evidence"}[3h])) >= 3
+          for: 1m
+          labels:
+            severity: warning
+            team: legal
+          annotations:
+            summary: "Signed copies of sent legal replies repeatedly fail verification"
+            description: >-
+              The signed sent-message copy fetched from ISDS failed verification or named another
+              message at least 3 times in 3 hours. Sent replies lack verified evidence.
+            runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/legal-process-alerts.md#legalreplyevidenceunverified"
+            # Evidence follow-up runs every 15 minutes, so 3h holds twelve attempts.
+            subject_period: 15m
+
+        # A sent reply has had no verified signed copy for 6 hours. Measured from the database at
+        # startup (0 when none), never EPOCH-seeded.
+        - alert: LegalReplySignedCopyMissing
+          expr: max(openbank_legal_reply_signed_copy_missing_oldest_age_seconds) > 21600
+          for: 15m
+          labels:
+            severity: critical
+            team: legal
+          annotations:
+            summary: "A sent legal reply has had no verified signed copy for over 6 hours"
+            description: >-
+              The oldest sent reply without a verified signed copy was sent
+              {{ $value | humanizeDuration }} ago. ISDS deletes messages after 90 days.
+            runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/legal-process-alerts.md#legalreplysignedcopymissing"

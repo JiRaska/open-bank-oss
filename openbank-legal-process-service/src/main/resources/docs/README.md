@@ -30,13 +30,17 @@ flowchart LR
   isds -->|"dmID, signed delivery info"| sender
 ```
 
+- **Triage first.** Intake or counsel classifies each receipt (`POST
+  /api/v1/legal-inbox/{id}/classification`): restricted or not, and which legal bases a reply may
+  cite. No triage, no draft. The maker cannot choose a basis outside it or lower its restricted
+  class, and the person who triaged cannot draft the reply.
 - **Need-to-know.** Each draft records the legal basis of the request (Act 21/1992 s.38(3)
   exceptions and the authority's procedural act) and the categories of data its attachments
   disclose. A category outside the basis is refused. The basis-to-category map is an engineering
   default pending counsel review (see the open questions below).
 - **Tipping-off.** Criminal-proceedings and financial-intelligence bases always produce a
   `restricted` reply, which cannot be lowered. Without the `legal:restricted` clearance
-  (ADR-0397 D5) a restricted reply does not exist: 404, absent from lists and counts.
+  (legal-orders operating model (PR #17943) D5) a restricted reply does not exist: 404, absent from lists and counts.
 - **Recipient.** The ISDS box id of the verified sender of the inbound message. Unverified
   inbound ⇒ no recipient; only a supervisor may name a box, with a reason, audited.
 - **Four eyes.** The approver approves the exact content digest they reviewed; the maker, a
@@ -82,6 +86,7 @@ acceptance is an open legal question and is not decided in code.
 | Assign to a team | `ROLE_LEGAL_INTAKE`, `_SUPERVISOR` |
 | Read replies and their attachments | `ROLE_LEGAL_OFFICER`, `_APPROVER`, `_COUNSEL`, `_SUPERVISOR` |
 | Draft and withdraw a reply | `ROLE_LEGAL_OFFICER`, `_SUPERVISOR` (supervisor alone may override the recipient) |
+| Triage a receipt | `ROLE_LEGAL_INTAKE`, `_COUNSEL` |
 | Approve a reply | `ROLE_LEGAL_APPROVER`, never the reply's maker, never a service account |
 | Anything restricted | additionally `legal:restricted` |
 

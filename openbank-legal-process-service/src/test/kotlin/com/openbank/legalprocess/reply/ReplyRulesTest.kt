@@ -105,6 +105,7 @@ class ReplyRulesTest {
             digest(fields = setOf(DisclosureField.ACCOUNT_BALANCE, DisclosureField.TRANSACTION_HISTORY)),
         )
         assertNotEquals(base, digest(attachment = "f".repeat(64)))
+        assertNotEquals(base, digest(due = LocalDate.parse("2026-12-21")))
         // Field boundaries are length-prefixed: moving text between fields changes the digest.
         assertNotEquals(digest(annotation = "ab", toHands = null), digest(annotation = "a", toHands = "b"))
     }
@@ -200,6 +201,7 @@ class ReplyRulesTest {
         toHands: String? = null,
         fields: Set<DisclosureField> = setOf(DisclosureField.ACCOUNT_BALANCE),
         attachment: String = "a".repeat(64),
+        due: LocalDate = LocalDate.parse("2026-12-20"),
     ) = ReplyRules.contentDigest(
         recipient,
         LegalBasis.COURT_EXECUTOR,
@@ -208,6 +210,7 @@ class ReplyRulesTest {
         toHands,
         null,
         null,
+        due,
         listOf("odpoved.pdf" to attachment),
     )
 

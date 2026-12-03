@@ -60,3 +60,18 @@ holds two copies of the same disclosure. Both are evidence (`legal_reply_send_at
 objects under `replies/<replyId>/`). Escalate to legal counsel — whether and how to notify the
 authority is a legal decision — and open an incident to find how the lease or reconciliation was
 bypassed.
+
+## LegalReplyEvidenceUnverified
+
+The signed copy of a sent reply, downloaded from ISDS, failed signature verification or named a
+different dmID at least three times in three hours. Each such copy is kept under
+`replies/<replyId>/sent-unverified-*.zfo` and is never recorded as the reply's copy. Check the
+ISDS trust anchors and signer pins first (a rotated ISDS signing certificate fails every copy),
+then whether ISDS returned a different message. The reply itself was sent; this is missing
+evidence, not a missing disclosure.
+
+## LegalReplySignedCopyMissing
+
+A sent reply has had no verified signed copy for six hours. Follow-up runs every 15 minutes and
+retries; see the alert above for verification failures, or the failure counters for `AUTH` /
+`TRANSPORT`. ISDS deletes messages 90 days after delivery: the copy must be secured before then.

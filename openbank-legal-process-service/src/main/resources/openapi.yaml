@@ -177,6 +177,50 @@ paths:
             application/json:
               schema: {$ref: '#/components/schemas/Refusal'}
         "404": {description: Receipt unavailable to this operator}
+  /api/v1/legal-inbox/{id}/classification:
+    parameters:
+      - $ref: '#/components/parameters/ReceiptId'
+    post:
+      operationId: classifyLegalReceipt
+      summary: Triage a receipt (intake or counsel) - restricted flag and the legal bases a reply may cite; append-only, restricted cannot be lowered
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [restricted, allowedBases, reason]
+              properties:
+                restricted: {type: boolean}
+                allowedBases:
+                  type: array
+                  minItems: 1
+                  items: {$ref: '#/components/schemas/LegalBasis'}
+                reason: {type: string, minLength: 1, maxLength: 500}
+      responses:
+        "201":
+          description: Classification recorded and audited
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [restricted, allowedBases, classifiedBy]
+                properties:
+                  restricted: {type: boolean}
+                  allowedBases:
+                    type: array
+                    items: {$ref: '#/components/schemas/LegalBasis'}
+                  classifiedBy: {type: string}
+        "400":
+          description: Invalid classification, or an attempt to lower a restricted receipt
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Refusal'}
+        "401": {description: Authentication required}
+        "403": {description: Classification permission or mailbox grant missing}
+        "404": {description: Receipt unavailable to this operator}
   /api/v1/legal-replies:
     get:
       operationId: listOpenLegalReplies
@@ -384,15 +428,19 @@ components:
         TRANSACTION_HISTORY, AUTHORISED_PERSONS, SAFE_DEPOSIT_BOX]
     Refusal:
       type: object
+      additionalProperties: false
       required: [refusal]
       properties:
         refusal:
           type: string
           enum: [SCOPE_EXCEEDED, RESTRICTED_BASIS_NOT_RESTRICTED, RECIPIENT_UNPINNED, RECIPIENT_INVALID,
             OVERRIDE_REASON_MISSING, ATTACHMENT_INVALID, ATTACHMENTS_TOO_LARGE, FIELD_INVALID, MAKER_IS_CHECKER,
-            MACHINE_PRINCIPAL, NOT_A_DRAFT, VERSION_CONFLICT, CONTENT_CHANGED, RESTRICTED_CLEARANCE, NOT_MAKER]
+            MACHINE_PRINCIPAL, NOT_A_DRAFT, VERSION_CONFLICT, CONTENT_CHANGED, RESTRICTED_CLEARANCE, NOT_MAKER,
+            UNCLASSIFIED, BASIS_NOT_ALLOWED, RECLASSIFIED, CLASSIFIER_IS_MAKER, DUE_DATE_INVALID,
+            CLASSIFICATION_INVALID]
     CreateReply:
       type: object
+      additionalProperties: false
       required: [legalBasis, disclosedFields, restricted, annotation, attachments]
       properties:
         legalBasis: {$ref: '#/components/schemas/LegalBasis'}
@@ -400,13 +448,15 @@ components:
           type: array
           minItems: 1
           items: {$ref: '#/components/schemas/DisclosureField'}
-        restricted: {type: boolean}
+        restricted:
+          description: May only RAISE the receipt's classification; a restricted receipt always yields a restricted reply.
+          type: boolean
         annotation: {type: string, minLength: 1, maxLength: 255}
         toHands: {type: [string, "null"], maxLength: 50}
         recipientRefNumber: {type: [string, "null"], maxLength: 50}
         senderRefNumber: {type: [string, "null"], maxLength: 50}
         dueDate:
-          description: Deadline set by the authority in its request, if any.
+          description: Deadline set by the authority in its request, if any; between the receipt's start date and 180 days after it.
           type: [string, "null"]
           format: date
         recipientOverride:
@@ -431,6 +481,7 @@ components:
               contentBase64: {type: string, contentEncoding: base64}
     Reply:
       type: object
+      additionalProperties: false
       required: [replyId, receiptId, version, status, legalBasis, disclosedFields, restricted, recipientBox,
         recipientSource, annotation, toHands, recipientRefNumber, senderRefNumber, contentSha256, dueDate,
         dueSource, makerSubject, approverSubject, createdAt, approvedAt, isdsMessageId, sentAt, deliveryBasis,
@@ -466,7 +517,7 @@ components:
         deliveryBasis:
           description: Derived from VERIFIED delivery info of the sent message only.
           type: [string, "null"]
-          enum: [PENDING, ACCEPTED, FICTION, UNDELIVERABLE, null]
+          enum: [PENDING, ACCEPTED, FICTION, UNDELIVERABLE, UNVERIFIED, null]
         deliveryTime: {type: [string, "null"], format: date-time}
         acceptanceTime: {type: [string, "null"], format: date-time}
         attachments:

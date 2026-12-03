@@ -15,6 +15,7 @@ import com.openbank.legalprocess.isds.update
 import com.openbank.legalprocess.worm.EvidenceBackend
 import com.openbank.legalprocess.worm.EvidenceKind
 import com.openbank.legalprocess.worm.StoredEvidence
+import com.openbank.libs.domain.identifiers.Ids
 import java.sql.Connection
 import java.sql.SQLException
 import java.time.Duration
@@ -54,7 +55,7 @@ internal class PostgresReplyOutbox(private val source: DataSource, private val s
      * ISDS has had time to list what it may have accepted.
      */
     fun claim(leaseTtl: Duration, retryAfter: Duration): ReplyClaim? {
-        val holder = UUID.randomUUID()
+        val holder = Ids.randomId()
         return source.connection.use { db ->
             db.query(
                 """
