@@ -1,0 +1,259 @@
+# SPDX-License-Identifier: Apache-2.0
+#
+# #17923 follow-up: the money-path burn-rate alerts (PaymentSLOFastBurn / PaymentSLOSlowBurn),
+# LendingHighErrorRate, and the latency-SLO inputs Pyrra reads, all on the Micrometer HTTP RED
+# recording layer. Every alert case pairs a known positive with a shape that must stay silent.
+rule_files:
+  - prometheus-rules-http-red.yaml
+  - prometheus-rules-tier1.yaml
+  - lending-prometheus-rules.yaml
+
+evaluation_interval: 30s
+
+tests:
+  # ---- PaymentSLOFastBurn: error ratio / 0.001 > 14.4 over 1h AND 5m, for 2m ----
+  - interval: 30s
+    name: "10% 5xx on sepa-payment for 70m fires PaymentSLOFastBurn (100x burn)"
+    input_series:
+      - series: 'http_server_requests_seconds_count{job="observability/openbank-services",service="sepa-payment",namespace="payments",pod="p1",uri="/api/v1/payments",status="201"}'
+        values: "0+540x150"
+      - series: 'http_server_requests_seconds_count{job="observability/openbank-services",service="sepa-payment",namespace="payments",pod="p1",uri="/api/v1/payments",status="500"}'
+        values: "0+60x150"
+    alert_rule_test:
+      - eval_time: 70m
+        alertname: PaymentSLOFastBurn
+        exp_alerts:
+          - exp_labels:
+              service: openbank-sepa-payment
+              severity: critical
+            exp_annotations:
+              summary: "Fast SLO burn on openbank-sepa-payment"
+              description: "openbank-sepa-payment is burning its 99.9% error budget >14.4x (1h & 5m) — budget gone in ~2 days."
+
+  - interval: 30s
+    name: "0.5% 5xx (5x burn) does not fire PaymentSLOFastBurn"
+    input_series:
+      - series: 'http_server_requests_seconds_count{job="observability/openbank-services",service="sepa-payment",namespace="payments",pod="p1",uri="/api/v1/payments",status="201"}'
+        values: "0+597x150"
+      - series: 'http_server_requests_seconds_count{job="observability/openbank-services",service="sepa-payment",namespace="payments",pod="p1",uri="/api/v1/payments",status="500"}'
+        values: "0+3x150"
+    alert_rule_test:
+      - eval_time: 70m
+        alertname: PaymentSLOFastBurn
+        exp_alerts: []
+
+  - interval: 30s
+    name: "100% 5xx on a NON-payment service does not fire PaymentSLOFastBurn"
+    input_series:
+      - series: 'http_server_requests_seconds_count{job="observability/openbank-services",service="party-service",namespace="party",pod="p1",uri="/api/v1/parties",status="500"}'
+        values: "0+600x150"
+    alert_rule_test:
+      - eval_time: 70m
+        alertname: PaymentSLOFastBurn
+        exp_alerts: []
+
+  # ---- PaymentSLOSlowBurn: error ratio / 0.001 > 6 over 6h AND 30m, for 15m ----
+  - interval: 30s
+    name: "1% 5xx on domestic-payment for 6.5h fires PaymentSLOSlowBurn (10x) but not FastBurn"
+    input_series:
+      - series: 'http_server_requests_seconds_count{job="observability/openbank-services",service="domestic-payment",namespace="payments",pod="p1",uri="/api/v1/payments",status="201"}'
+        values: "0+594x800"
+      - series: 'http_server_requests_seconds_count{job="observability/openbank-services",service="domestic-payment",namespace="payments",pod="p1",uri="/api/v1/payments",status="503"}'
+        values: "0+6x800"
+    alert_rule_test:
+      - eval_time: 6h30m
+        alertname: PaymentSLOSlowBurn
+        exp_alerts:
+          - exp_labels:
+              service: openbank-domestic-payment
+              severity: warning
+            exp_annotations:
+              summary: "Slow SLO burn on openbank-domestic-payment"
+              description: "openbank-domestic-payment is burning its 99.9% error budget >6x (6h & 30m)."
+      - eval_time: 6h30m
+        alertname: PaymentSLOFastBurn
+        exp_alerts: []
+
+  - interval: 30s
+    name: "0.3% 5xx (3x burn) does not fire PaymentSLOSlowBurn"
+    input_series:
+      - series: 'http_server_requests_seconds_count{job="observability/openbank-services",service="domestic-payment",namespace="payments",pod="p1",uri="/api/v1/payments",status="201"}'
+        values: "0+997x800"
+      - series: 'http_server_requests_seconds_count{job="observability/openbank-services",service="domestic-payment",namespace="payments",pod="p1",uri="/api/v1/payments",status="503"}'
+        values: "0+3x800"
+    alert_rule_test:
+      - eval_time: 6h30m
+        alertname: PaymentSLOSlowBurn
+        exp_alerts: []
+
+  # ---- LendingHighErrorRate: ratio > 10% AND > 0.5 err/s over 5m, for 5m ----
+  - interval: 30s
+    name: "20% 5xx at 1 err/s on lending-service fires LendingHighErrorRate"
+    input_series:
+      - series: 'http_server_requests_seconds_count{job="observability/openbank-services",service="lending-service",namespace="lending",pod="p1",uri="/api/v1/loans",status="200"}'
+        values: "0+120x40"
+      - series: 'http_server_requests_seconds_count{job="observability/openbank-services",service="lending-service",namespace="lending",pod="p1",uri="/api/v1/loans",status="500"}'
+        values: "0+30x40"
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: LendingHighErrorRate
+        exp_alerts:
+          - exp_labels:
+              service: lending
+              severity: critical
+            exp_annotations:
+              summary: "High error rate on lending-service"
+              description: ">10% of HTTP requests on lending-service are answering 5xx at >0.5 err/s."
+
+  - interval: 30s
+    name: "50% 5xx below the 0.5 err/s floor, and 5xx on /q/health, do not fire LendingHighErrorRate"
+    input_series:
+      - series: 'http_server_requests_seconds_count{job="observability/openbank-services",service="lending-service",namespace="lending",pod="p1",uri="/api/v1/loans",status="200"}'
+        values: "0+3x40"
+      - series: 'http_server_requests_seconds_count{job="observability/openbank-services",service="lending-service",namespace="lending",pod="p1",uri="/api/v1/loans",status="500"}'
+        values: "0+3x40"
+      - series: 'http_server_requests_seconds_count{job="observability/openbank-services",service="lending-service",namespace="lending",pod="p1",uri="/q/health/ready",status="503"}'
+        values: "0+300x40"
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: LendingHighErrorRate
+        exp_alerts: []
+
+  # ---- Latency SLO inputs (Pyrra: success = ..._seconds_bucket{le="1"}, total = ..._seconds_count) ----
+  - interval: 30s
+    name: "Micrometer: the 1s bucket is recorded per pod as le=1 from either le spelling, customer traffic only"
+    input_series:
+      # p1: Java-client spelling le="1.0"; 95 of 100 customer requests per 30s are under 1s.
+      - series: 'http_server_requests_seconds_bucket{job="observability/openbank-services",service="ledger-service",namespace="ledger",pod="p1",uri="/api/v1/journal",method="POST",outcome="SUCCESS",status="201",le="1.0"}'
+        values: "0+90x40"
+      - series: 'http_server_requests_seconds_bucket{job="observability/openbank-services",service="ledger-service",namespace="ledger",pod="p1",uri="/api/v1/journal",method="POST",outcome="SERVER_ERROR",status="500",le="1.0"}'
+        values: "0+5x40"
+      # Neighbouring default buckets must not leak into the SLO bucket.
+      - series: 'http_server_requests_seconds_bucket{job="observability/openbank-services",service="ledger-service",namespace="ledger",pod="p1",uri="/api/v1/journal",method="POST",outcome="SUCCESS",status="201",le="1.073741824"}'
+        values: "0+94x40"
+      - series: 'http_server_requests_seconds_bucket{job="observability/openbank-services",service="ledger-service",namespace="ledger",pod="p1",uri="/api/v1/journal",method="POST",outcome="SUCCESS",status="201",le="0.984263336"}'
+        values: "0+80x40"
+      # Probe traffic under 1s must not count as fast customer requests.
+      - series: 'http_server_requests_seconds_bucket{job="observability/openbank-services",service="ledger-service",namespace="ledger",pod="p1",uri="/q/health/ready",method="GET",outcome="SUCCESS",status="200",le="1.0"}'
+        values: "0+1000x40"
+      - series: 'http_server_requests_seconds_count{job="observability/openbank-services",service="ledger-service",namespace="ledger",pod="p1",uri="/api/v1/journal",method="POST",outcome="SUCCESS",status="201"}'
+        values: "0+95x40"
+      - series: 'http_server_requests_seconds_count{job="observability/openbank-services",service="ledger-service",namespace="ledger",pod="p1",uri="/api/v1/journal",method="POST",outcome="SERVER_ERROR",status="500"}'
+        values: "0+5x40"
+      - series: 'http_server_requests_seconds_count{job="observability/openbank-services",service="ledger-service",namespace="ledger",pod="p1",uri="/q/health/ready",method="GET",outcome="SUCCESS",status="200"}'
+        values: "0+1000x40"
+      # p2: Prometheus-3 normalised spelling le="1".
+      - series: 'http_server_requests_seconds_bucket{job="observability/openbank-services",service="ledger-service",namespace="ledger",pod="p2",uri="/api/v1/journal",method="POST",outcome="SUCCESS",status="201",le="1"}'
+        values: "0+10x40"
+      - series: 'http_server_requests_seconds_count{job="observability/openbank-services",service="ledger-service",namespace="ledger",pod="p2",uri="/api/v1/journal",method="POST",outcome="SUCCESS",status="201"}'
+        values: "0+10x40"
+      # p3: an old pod without the bucket must not enter the TOTAL (it would read as slow).
+      - series: 'http_server_requests_seconds_count{job="observability/openbank-services",service="ledger-service",namespace="ledger",pod="p3",uri="/api/v1/journal",method="POST",outcome="SUCCESS",status="201"}'
+        values: "0+500x40"
+    promql_expr_test:
+      - expr: openbank:http_server_requests_seconds_bucket
+        eval_time: 10m
+        exp_samples:
+          - labels: 'openbank:http_server_requests_seconds_bucket{job="observability/openbank-services",service="openbank-ledger-service",namespace="ledger",pod="p1",le="1",sli_source="micrometer"}'
+            value: 1900
+          - labels: 'openbank:http_server_requests_seconds_bucket{job="observability/openbank-services",service="openbank-ledger-service",namespace="ledger",pod="p2",le="1",sli_source="micrometer"}'
+            value: 200
+      # The SLI as Pyrra forms it (success / total): (95 + 10) fast of (100 + 10); p3 excluded.
+      - expr: |
+          sum(increase(openbank:http_server_requests_seconds_bucket{service="openbank-ledger-service",le="1"}[5m]))
+            / sum(increase(openbank:http_server_requests_seconds_count{service="openbank-ledger-service"}[5m]))
+        eval_time: 10m
+        exp_samples:
+          - labels: '{}'
+            value: 0.9545454545454546
+      - expr: openbank:latency_slo_spanmetrics_fallback
+        eval_time: 10m
+        exp_samples: []
+
+  - interval: 30s
+    name: "span-metrics only: a not-yet-rebuilt service still gets SLO data, from the fallback"
+    input_series:
+      - series: 'traces_spanmetrics_latency_bucket{service="openbank-sepa-payment",span_kind="SPAN_KIND_SERVER",span_name="POST /api/v1/payments",le="1"}'
+        values: "0+8x900"
+      - series: 'traces_spanmetrics_calls_total{service="openbank-sepa-payment",span_kind="SPAN_KIND_SERVER",span_name="POST /api/v1/payments"}'
+        values: "0+10x900"
+      # Probe and non-SERVER spans stay out, as before.
+      - series: 'traces_spanmetrics_calls_total{service="openbank-sepa-payment",span_kind="SPAN_KIND_SERVER",span_name="GET /"}'
+        values: "0+100x40"
+      - series: 'traces_spanmetrics_calls_total{service="openbank-sepa-payment",span_kind="SPAN_KIND_CLIENT",span_name="POST"}'
+        values: "0+100x40"
+      # Micrometer counter WITHOUT the 1s bucket: must not displace the fallback.
+      - series: 'http_server_requests_seconds_count{job="observability/openbank-services",service="sepa-payment",namespace="payments",pod="p1",uri="/api/v1/payments",status="201"}'
+        values: "0+100x40"
+    promql_expr_test:
+      - expr: openbank:http_server_requests_seconds_bucket
+        eval_time: 10m
+        exp_samples:
+          - labels: 'openbank:http_server_requests_seconds_bucket{service="openbank-sepa-payment",le="1",sli_source="spanmetrics"}'
+            value: 160
+      - expr: openbank:http_server_requests_seconds_count
+        eval_time: 10m
+        exp_samples:
+          - labels: 'openbank:http_server_requests_seconds_count{service="openbank-sepa-payment",sli_source="spanmetrics"}'
+            value: 200
+      - expr: openbank:latency_slo_spanmetrics_fallback
+        eval_time: 10m
+        exp_samples:
+          - labels: 'openbank:latency_slo_spanmetrics_fallback{service="openbank-sepa-payment"}'
+            value: 1
+    alert_rule_test:
+      - eval_time: 5h50m
+        alertname: LatencySLOOnSpanMetricsFallback
+        exp_alerts: []
+      - eval_time: 7h
+        alertname: LatencySLOOnSpanMetricsFallback
+        exp_alerts:
+          - exp_labels:
+              service: openbank-sepa-payment
+              severity: info
+            exp_annotations:
+              summary: "openbank-sepa-payment latency SLO still reads sampled span-metrics"
+              description: "openbank-sepa-payment emits no 1s Micrometer SLO bucket yet, so its latency SLI falls back to Tempo span-metrics (sampling-sensitive volume). Rebuild and redeploy it with current openbank-libs-runtime. Not paging: the SLO is still measured."
+
+  - interval: 30s
+    name: "both sources: a rebuilt service is read from Micrometer ONLY (no double counting), and leaves the fallback list"
+    input_series:
+      - series: 'traces_spanmetrics_latency_bucket{service="openbank-sepa-payment",span_kind="SPAN_KIND_SERVER",span_name="POST /api/v1/payments",le="1"}'
+        values: "0+8x900"
+      - series: 'traces_spanmetrics_calls_total{service="openbank-sepa-payment",span_kind="SPAN_KIND_SERVER",span_name="POST /api/v1/payments"}'
+        values: "0+10x900"
+      - series: 'http_server_requests_seconds_bucket{job="observability/openbank-services",service="sepa-payment",namespace="payments",pod="p1",uri="/api/v1/payments",status="201",le="1.0"}'
+        values: "0+90x900"
+      - series: 'http_server_requests_seconds_count{job="observability/openbank-services",service="sepa-payment",namespace="payments",pod="p1",uri="/api/v1/payments",status="201"}'
+        values: "0+100x900"
+    promql_expr_test:
+      - expr: sum by (sli_source) (openbank:http_server_requests_seconds_bucket{service="openbank-sepa-payment"})
+        eval_time: 10m
+        exp_samples:
+          - labels: '{sli_source="micrometer"}'
+            value: 1800
+      - expr: sum by (sli_source) (openbank:http_server_requests_seconds_count{service="openbank-sepa-payment"})
+        eval_time: 10m
+        exp_samples:
+          - labels: '{sli_source="micrometer"}'
+            value: 2000
+      - expr: openbank:latency_slo_spanmetrics_fallback
+        eval_time: 10m
+        exp_samples: []
+    alert_rule_test:
+      - eval_time: 7h
+        alertname: LatencySLOOnSpanMetricsFallback
+        exp_alerts: []
+
+  - interval: 30s
+    name: "neither source: no latency SLI series at all (absence, not a fabricated zero)"
+    input_series:
+      - series: 'http_server_requests_seconds_count{job="observability/openbank-services",service="vop-service",namespace="vop",pod="p1",uri="/q/health/ready",status="200"}'
+        values: "0+100x40"
+    promql_expr_test:
+      - expr: openbank:http_server_requests_seconds_bucket
+        eval_time: 10m
+        exp_samples: []
+      - expr: openbank:http_server_requests_seconds_count
+        eval_time: 10m
+        exp_samples: []
