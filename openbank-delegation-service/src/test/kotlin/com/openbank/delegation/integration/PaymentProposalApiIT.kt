@@ -406,13 +406,20 @@ class PaymentProposalApiIT {
                 it.setString(1, CLIENT)
                 it.executeUpdate()
             }
-            val approval = java.util.concurrent.CompletableFuture.supplyAsync {
-                decide(id, "approve", hash, party).extract()
+            // The suspend transaction commits from another thread after a hold; approve runs on the test
+            // thread (it carries the test identity) and must block until that commit.
+            val committer = Thread {
+                Thread.sleep(RACE_HOLD_MILLIS)
+                suspend.commit()
             }
-            Thread.sleep(RACE_HOLD_MILLIS)
-            assertThat(approval.isDone).describedAs("approve must wait for the client lock").isFalse()
-            suspend.commit()
-            val response = approval.get(RACE_TIMEOUT_SECONDS, java.util.concurrent.TimeUnit.SECONDS)
+            val started = System.nanoTime()
+            committer.start()
+            val response = decide(id, "approve", hash, party).extract()
+            val waitedMillis = (System.nanoTime() - started) / 1_000_000
+            committer.join(RACE_TIMEOUT_SECONDS * 1_000)
+            assertThat(waitedMillis)
+                .describedAs("approve must wait for the client lock")
+                .isGreaterThanOrEqualTo(RACE_HOLD_MILLIS - RACE_SLACK_MILLIS)
             assertThat(response.statusCode()).isEqualTo(409)
             assertThat(response.path<String>("code")).isEqualTo("CLIENT_SUSPENDED")
             assertThat(rowStatus(id)).isEqualTo("PENDING")
@@ -1019,6 +1026,7 @@ class PaymentProposalApiIT {
 
     private companion object {
         const val RACE_HOLD_MILLIS = 1_500L
+        const val RACE_SLACK_MILLIS = 200L
         const val RACE_TIMEOUT_SECONDS = 30L
         const val MCP = "service-account-openbank-mcp"
         const val EDGE = "service-account-openbank-edge"

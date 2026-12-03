@@ -32,7 +32,10 @@ import java.sql.DriverManager
 import java.time.Instant
 import java.time.OffsetDateTime
 import java.time.ZoneOffset
+import java.time.temporal.ChronoUnit
 import java.util.UUID
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.TimeUnit
 
 /**
  * ADR-0384 D4 store behaviour against a real Postgres: the races and atomicity the unit tests and
@@ -94,24 +97,30 @@ class McpOperatorStoreIT {
     }
 
     @Test
-    fun `two checkers deciding at once execute the action exactly once`(): Unit = onEventLoop {
+    fun `two checkers deciding at once execute the action exactly once`() {
         val client = "it-decide-${UUID.randomUUID().toString().take(8)}"
-        val proposal = service.propose(
-            client,
-            McpClientActionOperation.BULK_REVOKE,
-            McpOperatorReasonCode.CLIENT_COMPROMISED,
-            "alice",
-            "k-$client",
-        )
-        val outcomes = coroutineScope {
-            listOf("bob", "carol").map { checker ->
-                async { runCatching { service.decide(proposal.id, checker, true, "confirmed") } }
-            }.map { it.await() }
+        val proposal = onEventLoop {
+            service.propose(
+                client,
+                McpClientActionOperation.BULK_REVOKE,
+                McpOperatorReasonCode.CLIENT_COMPROMISED,
+                "alice",
+                "k-$client",
+            )
         }
+        // Each checker on its own thread and Vert.x context, as two requests would be: a shared
+        // reactive session cannot run two transactions at once.
+        val outcomes = listOf("bob", "carol").map { checker ->
+            CompletableFuture.supplyAsync {
+                runCatching { onEventLoop { service.decide(proposal.id, checker, true, "confirmed") } }
+            }
+        }.map { it.get(DECIDE_TIMEOUT_SECONDS, TimeUnit.SECONDS) }
 
-        assertThat(outcomes.count { it.isSuccess }).isEqualTo(1)
+        assertThat(outcomes.count { it.isSuccess }).describedAs(outcomes.toString()).isEqualTo(1)
         assertThat(outcomes.single { it.isFailure }.exceptionOrNull()).isInstanceOf(McpOperatorConflict::class.java)
-        assertThat(store.findApproval(proposal.id)!!.state).isEqualTo(ProposalState.EXECUTED)
+        onEventLoop {
+            assertThat(store.findApproval(proposal.id)!!.state).isEqualTo(ProposalState.EXECUTED)
+        }
         assertThat(outboxCount("McpOperatorActionRecorded", "delegation.mcpClientAction.decide", client)).isEqualTo(1)
     }
 
@@ -229,7 +238,11 @@ class McpOperatorStoreIT {
             redirectHost = "client.test",
             resource = "https://mcp.test/customer/mcp",
             scopes = setOf("openid"),
-            expiresAt = OffsetDateTime.ofInstant(Instant.now().plusSeconds(600), ZoneOffset.UTC),
+            // Whole seconds: Postgres keeps microseconds, and register() compares the stored value exactly.
+            expiresAt = OffsetDateTime.ofInstant(
+                Instant.now().plusSeconds(600).truncatedTo(ChronoUnit.SECONDS),
+                ZoneOffset.UTC,
+            ),
         )
         val owner = McpConnectRequestStore.Binding(party, client, key)
         val challenge = McpConnectRequestStore.Challenge(UUID.randomUUID(), reference())
@@ -281,5 +294,6 @@ class McpOperatorStoreIT {
 
     private companion object {
         const val LOCK_HOLD_MILLIS = 1_500L
+        const val DECIDE_TIMEOUT_SECONDS = 30L
     }
 }
