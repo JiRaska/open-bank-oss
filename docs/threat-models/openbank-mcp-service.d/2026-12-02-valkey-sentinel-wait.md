@@ -80,10 +80,10 @@
     - **Key layout and version.** `jti` is now HMAC'd in the key. The epoch carries a version derived
       from the key-HMAC secret and the key layout, so rotating the secret, or this layout change,
       starts a new epoch instead of orphaning claims into replayability.
-    - **Sentinel AUTH.** Vert.x 5.2.3 `SharedSentinelTopology` opens each Sentinel connection through
-      `RedisConnectionManager`, whose `hello` sends `AUTH` with the URI password or
-      `RedisConnectOptions.getPassword()` (checked with javap). The Sentinels run `requirepass` with the
-      same password.
+    - **Sentinel AUTH.** In the Vert.x Redis client (5.2.3), the Sentinel topology lookup opens each
+      Sentinel connection through the client's connection manager, which sends `AUTH` with the URI
+      password or the connect options' password (checked with javap; library internals, not this
+      repo's code). The Sentinels run `requirepass` with the same password.
   - **Residuals (accepted 2026-12-02):**
     - *Transport.* Valkey and Sentinel traffic is in-cluster plaintext, password-authenticated and
       NetworkPolicy-restricted. TLS to the store is a tracked public follow-up.
