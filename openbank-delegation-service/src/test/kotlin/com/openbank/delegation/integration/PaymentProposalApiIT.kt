@@ -1284,20 +1284,19 @@ class PaymentProposalApiIT {
                     it.setObject(1, grant)
                     it.executeUpdate()
                 }
-            val put = java.util.concurrent.CompletableFuture.supplyAsync {
-                given().contentType(ContentType.JSON).header(HDR, party)
-                    .body(mapOf("validTo" to end.toString()))
-                    .put("/api/v1/delegations/mcp/grants/$grant/validity")
-                    .then().extract()
+            // The release runs off the test thread; the HTTP call stays ON it (RestAssured's object
+            // mapping needs the test classloader).
+            val released = java.util.concurrent.CompletableFuture.supplyAsync {
+                val blocked = awaitBlockedBy(holder)
+                holder.commit()
+                blocked
             }
-            assertThat(awaitBlockedBy(holder))
-                .describedAs {
-                    "the PUT must reach its compare-and-set; done=${put.isDone} " +
-                        (if (put.isDone) "status=${put.get().statusCode()} ${put.get().asString()}" else "")
-                }
-                .isTrue()
-            holder.commit()
-            val answer = put.get(LOCK_RELEASE_SECONDS, java.util.concurrent.TimeUnit.SECONDS)
+            val answer = given().contentType(ContentType.JSON).header(HDR, party)
+                .body(mapOf("validTo" to end.toString()))
+                .put("/api/v1/delegations/mcp/grants/$grant/validity")
+                .then().extract()
+            assertThat(released.get(LOCK_RELEASE_SECONDS, java.util.concurrent.TimeUnit.SECONDS))
+                .describedAs("the PUT must have waited at its compare-and-set").isTrue()
             assertThat(answer.statusCode()).describedAs(answer.asString()).isEqualTo(409)
             assertThat(answer.asString()).contains("MANDATE_CHANGED")
         }
