@@ -219,7 +219,8 @@ record, and a committed decision always has one.
   `openbank.delegation.audit-chain`, sending the canonical JSON unchanged. audit-service stores it
   and deduplicates on the event id. Delivery order is not relied on: a verifier sorts the links by
   `seq`, and a link that ends DEAD after the dispatcher's bounded retries stays in the outbox and
-  shows as a missing `seq`. The lifecycle outbox's age and dead-letter metrics cover it.
+  shows as a missing `seq`. That hole is counted on `openbank_delegation_audit_chain_dead_links`,
+  alerted critical (`DelegationAuditChainLinkDead`) and redriven per the runbook.
 - **Content.** Each record holds the proposal id, the instruction hash (`payloadSha256`), the
   MCP client id, the grant id, the revision and the status. It never holds the payee, IBAN,
   amount or reference, because the hash already binds them.
