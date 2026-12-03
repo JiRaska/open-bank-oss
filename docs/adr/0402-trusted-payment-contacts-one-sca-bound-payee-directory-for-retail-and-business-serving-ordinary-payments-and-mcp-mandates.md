@@ -65,10 +65,11 @@ owned per party, for persons and entities alike.
 5. **Removing** needs no SCA (narrowing is safe) and takes effect at once. Contacts unused for
    13 months expire; a fraud verdict or an operator can suspend one (operator action as an
    approval proposal, ADR-0230).
-6. **MCP.** This amends ADR-0383 D3: a grant may carry a second propose capability,
-   `propose.contact`, alongside `propose.payment`. An assistant may propose a new contact; the
-   customer approves it in the app with SCA, as for payments. An assistant never promotes a contact. ADR-0400 `KNOWN_PAYEES`
-   means the owner's contacts that are `TRUSTED` and `ACTIVE`. A payment approved through the MCP
+6. **MCP.** The MCP channel stays as ADR-0383 D3/D4 fix it (`query.*.readonly` and
+   `propose.payment` only); an assistant cannot add, promote or remove a contact. Letting an
+   assistant propose a contact for in-app SCA approval is deferred: it needs its own amendment of
+   ADR-0383 D3 and D4, the OPA grant, and a gate proving it is the only new write.
+   ADR-0400 `KNOWN_PAYEES` means the owner's contacts that are `TRUSTED` and `ACTIVE`. A payment approved through the MCP
    channel never receives an SCA exemption, whatever the contact's level.
 7. **Fraud and admission.** Contact status, age, channel, VoP outcome and cooling-off state are
    fraud features (as keyed pseudonyms, ADR-0378) and an input to ADR-0374's payee-check step.
@@ -132,8 +133,9 @@ Until all three print matches, `delivery-status` stays `planned`.
 - DORA: not applicable — no ICT-risk or third-party change.
 - GDPR: contact names and IBANs are personal data of third parties, processed to perform the
   customer's contract; events carry pseudonyms only; ADR-0118's retention table has no row for third-party payee contacts, so this ADR adds the
-  need: a removed or expired contact is deleted once no retained payment record references it
-  (follow-up to add the row to ADR-0118). The 13-month expiry is a product rule of this ADR, not
+  need: a removed or expired person contact is deleted once no retained payment record references it
+  (follow-up to add the row to ADR-0118). Entity contacts keep their
+  ADR-0312 approval trail and are not deleted by this rule. The 13-month expiry is a product rule of this ADR, not
   a retention period.
 - PSD2: adding and trusting a contact require SCA with dynamic linking; the PSD2 RTS Article 13
   exemption is explicitly deferred to a separate ADR.
