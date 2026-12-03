@@ -109,8 +109,8 @@ class McpGrantPauseStore(private val proposals: PaymentProposalRepository) : Mcp
 
         // Any hold the customer may not lift: a revoked connection, or a grant of the connection
         // suspended by the bank (BANK provenance, or SUSPENDED without auto-pause provenance). The
-        // client-level kill switch and the operator takeover of an auto-pause (which sets BANK provenance)
-        // arrive with #17995's operator surface; this check already honours BANK.
+        // The client-level kill switch (mcp_client_suspensions, #17995) joins this query once #17995 is on
+        // main; until then a suspended client is not visible here. BANK provenance is reserved (no writer).
         const val BANK_HOLD = """
             SELECT 1 FROM mcp_connect_requests r
              WHERE r.party_id = :party AND r.connection_id = :connection AND r.revoked_at IS NOT NULL

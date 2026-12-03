@@ -50,7 +50,9 @@ BEGIN
     -- A bank takeover of an existing pause is one-way and is a lifecycle step of its own. Revision
     -- arithmetic: a provenance-only UPDATE (SUSPENDED -> SUSPENDED) does not name `status` or
     -- `lifecycle_revision`, so V8's trigger (BEFORE UPDATE OF status, lifecycle_revision) does not
-    -- fire; this trigger alone sets OLD + 1, exactly once. The writer is #17995's operator surface.
+    -- fire; this trigger alone sets OLD + 1, exactly once. No writer sets BANK today: it is reserved
+    -- and guarded (ADR-0384: operator revocation moves grants to REVOKED; the kill switch is
+    -- client-level and does not touch grants).
     IF NEW.pause_provenance = 'BANK' AND OLD.status = 'SUSPENDED' AND NEW.status = 'SUSPENDED' THEN
         NEW.lifecycle_revision := OLD.lifecycle_revision + 1;
         RETURN NEW;

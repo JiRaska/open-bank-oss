@@ -122,6 +122,13 @@ class McpAnomalySignalReaderIT {
                 s.setObject(4, conn)
                 s.executeUpdate()
             }
+            // A grant loads only with at least one capability (domain invariant).
+            c.prepareStatement(
+                "INSERT INTO delegation_capabilities (grant_id, capability) VALUES (?, 'ACCOUNT_PROPOSE_PAYMENT')",
+            ).use { s ->
+                s.setObject(1, id)
+                s.executeUpdate()
+            }
         }
         return id
     }

@@ -54,9 +54,10 @@ reads as 404. The flag stays off until this resume and the customer notification
 ## Bank holds win
 
 Who paused a grant is stored apart from the reason (`pause_provenance`). Only `AUTO_ANOMALY` is
-customer-resumable; `BANK` (written by the operator surface that arrives with #17995) is not, and a
+customer-resumable. `BANK` is a reserved, guarded state that no writer sets today (operator
+revocation moves grants to REVOKED, and the client kill switch does not touch grants, ADR-0384); a
 database trigger forbids turning `BANK` back into `AUTO_ANOMALY`. Resume is refused when the
-connection is revoked or any of its grants is suspended without auto-pause provenance, and the
+connection is revoked, when the client is suspended by the kill switch (`mcp_client_suspensions`, once #17995 is on main), or any of its grants is suspended without auto-pause provenance, and the
 compare-and-set re-checks revocation in the same statement. On the SCA side the device signs the
 connection and pause hash and must be at least 72 h enrolled. The challenge is spent before the
 compare-and-set, so a state change in between costs the customer one fresh approval.
