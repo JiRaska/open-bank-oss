@@ -72,6 +72,24 @@ class DelegationRepositoryImpl(
      * independently enforces the state graph and revision increment, including for an older writer
      * that is still rolling out and does not know this column.
      */
+    override suspend fun shortenValidity(
+        grant: DelegationGrant,
+        previousValidTo: java.time.OffsetDateTime?,
+        event: DomainEvent,
+    ): Boolean = Panache.withTransaction {
+        // The V54 trigger on valid_to clamps the grant's spending mandate in this same transaction.
+        val sameEnd = if (previousValidTo == null) "validTo is null" else "validTo = ?4"
+        val args = listOfNotNull(grant.validTo, grant.updatedAt, grant.id, previousValidTo).toTypedArray()
+        update("validTo = ?1, updatedAt = ?2 where id = ?3 and status = 'ACTIVE' and $sameEnd", *args)
+            .flatMap { count ->
+                if (count != 1) {
+                    Uni.createFrom().item(false)
+                } else {
+                    outboxRepository.persistInTransaction(outboxMessage(event)).replaceWith(true)
+                }
+            }
+    }.awaitSuspending()
+
     private fun updateLifecycle(grant: DelegationGrant): Uni<Int> {
         val expectedRevision = grant.lifecycleRevision - 1
         if (expectedRevision < INITIAL_LIFECYCLE_REVISION) {
