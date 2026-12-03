@@ -37,6 +37,8 @@ spec:
               minutes. No legal deliveries are being imported; check the credential or client
               certificate expiry.
             runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/legal-process-alerts.md#legalisdsauthfailing"
+            # The poll runs every 5 minutes, so a 15m window always holds at least two attempts.
+            subject_period: 5m
 
         # No COMPLETE poll run for an hour: intake is discovering but not draining, or not running.
         - alert: LegalIsdsIntakeStale

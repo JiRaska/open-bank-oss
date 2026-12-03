@@ -63,10 +63,9 @@ internal class PostgresInboxReview(private val dataSource: DataSource, private v
         rows
     }
 
-    /** Records a read that has no single receipt (the run history). */
-    fun auditAccess(operator: InboxOperator, action: String, resultCount: Int) {
-        transaction { db -> accessAudit(db, operator, action, null, resultCount) }
-    }
+    /** A read with no single receipt (the run history): the read and its audit row commit together. */
+    fun <T> auditedRead(operator: InboxOperator, action: String, read: (Connection) -> List<T>): List<T> =
+        transaction { db -> read(db).also { accessAudit(db, operator, action, null, it.size) } }
 
     @Suppress("MagicNumber")
     private fun accessAudit(db: Connection, operator: InboxOperator, action: String, offset: Int?, count: Int) {
@@ -112,7 +111,9 @@ internal class PostgresInboxReview(private val dataSource: DataSource, private v
         transaction { db ->
             val receipt = find(db, id, operator, lock = true, map = ResultSet::receipt)
             // Extraction from this immutable original and parser version is deterministic.
-            if (receipt.extractionStatus != null) return@transaction
+            // A DRAFT came from a verified original and is final. MANUAL_REVIEW may stem from a
+            // transient cause (trust anchors not yet mounted, an older verifier), so re-run it.
+            if (receipt.extractionStatus == ExtractionStatus.DRAFT.name) return@transaction
             val draft = IsdsEnvelopeExtraction.read(
                 evidence(db, id, EvidenceFile.MESSAGE),
                 receipt.deliveryId,

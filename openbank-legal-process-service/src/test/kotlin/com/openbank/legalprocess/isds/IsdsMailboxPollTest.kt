@@ -195,6 +195,40 @@ class IsdsMailboxPollTest {
     }
 
     @Test
+    fun `a skipped run never reports discovery success`() {
+        val start = Instant.parse("2026-06-09T12:00:00Z")
+        val worker = poll(FakeIsds(emptyList()), "test-liveness", start)
+        worker.run(start.plusSeconds(300))
+        assertTrue(worker.lastDiscoveryOk)
+        val holder = store.tryLease("test-liveness", Duration.ofMinutes(5))!!
+        worker.run(start.plusSeconds(600))
+        assertTrue(!worker.lastDiscoveryOk, "a lease-skipped run must not carry the previous success")
+        store.releaseLease("test-liveness", holder)
+    }
+
+    @Test
+    fun `reconciliation over a saturated day halves the slice and completes`() {
+        val now = Instant.parse("2026-06-10T12:00:00Z")
+        val from = now.minus(Duration.ofDays(1))
+        // 300 messages spread over the single day; page size 5 => 60 pages > MAX_PAGES for the whole day.
+        val ids = (1..300).map { (9000 + it).toString() }
+        val client = IsdsSoapDownloads.usingTransport { _, request ->
+            val f = Instant.parse(Regex("<v:dmFromTime>([^<]+)").find(request)!!.groupValues[1])
+            val t = Instant.parse(Regex("<v:dmToTime>([^<]+)").find(request)!!.groupValues[1])
+            val offset = Regex("<v:dmOffset>(\\d+)").find(request)!!.groupValues[1].toInt()
+            val inside = ids.filterIndexed { i, _ ->
+                val at = from.plusSeconds(i * 280L)
+                !at.isBefore(f) && at.isBefore(t)
+            }
+            TestPki.listing(inside.drop(offset - 1).take(5))
+        }
+        IsdsMailboxPoll(store, inbox, client, verifier, "test-busy-day", from, pageLimit = 5).reconcile(now)
+        val run = store.recent(listOf("test-busy-day")).single()
+        assertNotNull(run.discoveredAt, run.toString())
+        assertEquals(300, run.discoveredCount)
+    }
+
+    @Test
     fun `reconciliation re-lists 90 days and enqueues what the cursor missed`() {
         val now = Instant.parse("2026-06-07T12:00:00Z")
         val fake = FakeIsds(listOf("8001", "8002"))

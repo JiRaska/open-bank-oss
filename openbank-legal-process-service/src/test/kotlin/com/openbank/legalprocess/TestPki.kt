@@ -8,6 +8,8 @@ import org.bouncycastle.asn1.ASN1EncodableVector
 import org.bouncycastle.asn1.DERSet
 import org.bouncycastle.asn1.cms.Attribute
 import org.bouncycastle.asn1.cms.AttributeTable
+import org.bouncycastle.asn1.cms.CMSAttributes
+import org.bouncycastle.asn1.cms.Time
 import org.bouncycastle.asn1.nist.NISTObjectIdentifiers
 import org.bouncycastle.asn1.pkcs.PKCSObjectIdentifiers
 import org.bouncycastle.asn1.x500.X500Name
@@ -23,6 +25,7 @@ import org.bouncycastle.cert.jcajce.JcaX509v3CertificateBuilder
 import org.bouncycastle.cms.CMSProcessableByteArray
 import org.bouncycastle.cms.CMSSignedData
 import org.bouncycastle.cms.CMSSignedDataGenerator
+import org.bouncycastle.cms.DefaultSignedAttributeTableGenerator
 import org.bouncycastle.cms.SignerInformation
 import org.bouncycastle.cms.SignerInformationStore
 import org.bouncycastle.cms.jcajce.JcaSignerInfoGeneratorBuilder
@@ -60,20 +63,46 @@ class TestPki(name: String = "ISDS Test") {
 
     fun writeAnchors(): Path = Files.createTempFile("isds-anchors", ".pem").also { Files.writeString(it, pem()) }
 
-    /** CMS SignedData with attached [content], signed by [signer] (or a self-signed stranger). */
+    /** Which certificate signs: the trusted signer, a stranger, or a CA-issued signer with a defect. */
+    enum class Signer { TRUSTED, STRANGER, EXPIRED, CA_USAGE_ONLY }
+
+    private val expiredKeys = keys()
+    private val expiredSigner: X509Certificate =
+        certificate(X500Name("CN=Expired Signer"), expiredKeys, caName, caKeys, expired = true)
+    private val caUsageKeys = keys()
+    private val caUsageSigner: X509Certificate =
+        certificate(X500Name("CN=CA-usage Signer"), caUsageKeys, caName, caKeys, keyUsage = KeyUsage.keyCertSign)
+
+    /** CMS SignedData with attached [content]. [signingTime] overrides the signed attribute (backdating). */
+    @Suppress("LongParameterList")
     fun sign(
         content: ByteArray,
         timestamp: Boolean = false,
         trusted: Boolean = true,
         at: Instant = Instant.now(),
+        signer: Signer = if (trusted) Signer.TRUSTED else Signer.STRANGER,
+        signingTime: Instant? = null,
     ): ByteArray {
-        val keys = if (trusted) signerKeys else keys()
-        val cert = if (trusted) signer else certificate(X500Name("CN=Stranger"), keys, X500Name("CN=Stranger"), keys)
+        val (keys, cert) = when (signer) {
+            Signer.TRUSTED -> signerKeys to this.signer
+            Signer.EXPIRED -> expiredKeys to expiredSigner
+            Signer.CA_USAGE_ONLY -> caUsageKeys to caUsageSigner
+            Signer.STRANGER -> keys().let {
+                it to certificate(X500Name("CN=Stranger"), it, X500Name("CN=Stranger"), it)
+            }
+        }
+        val chained = signer != Signer.STRANGER
         val contentSigner = JcaContentSignerBuilder("SHA256withRSA").build(keys.private)
-        val info = JcaSignerInfoGeneratorBuilder(JcaDigestCalculatorProviderBuilder().build())
-            .build(contentSigner, cert)
+        val builder = JcaSignerInfoGeneratorBuilder(JcaDigestCalculatorProviderBuilder().build())
+        if (signingTime != null) {
+            val attribute = Attribute(CMSAttributes.signingTime, DERSet(Time(Date.from(signingTime))))
+            builder.setSignedAttributeGenerator(
+                DefaultSignedAttributeTableGenerator(AttributeTable(ASN1EncodableVector().apply { add(attribute) })),
+            )
+        }
+        val info = builder.build(contentSigner, cert)
         val signed = CMSSignedDataGenerator().apply {
-            addCertificates(JcaCertStore(listOfNotNull(cert, if (trusted) ca else null)))
+            addCertificates(JcaCertStore(listOfNotNull(cert, if (chained) ca else null)))
             addSignerInfoGenerator(info)
         }.generate(CMSProcessableByteArray(content), true)
         return if (timestamp) withTimestamp(signed, at).encoded else signed.encoded
@@ -116,13 +145,16 @@ class TestPki(name: String = "ISDS Test") {
         issuerKeys: KeyPair,
         ca: Boolean = false,
         timestamping: Boolean = false,
+        expired: Boolean = false,
+        keyUsage: Int? = null,
     ): X509Certificate {
-        val now = Instant.now()
+        // An expired certificate was valid 10..5 days ago.
+        val now = if (expired) Instant.now().minusSeconds(EXPIRED_SHIFT) else Instant.now()
         val builder = JcaX509v3CertificateBuilder(
             issuer,
             BigInteger.valueOf(serial.incrementAndGet()),
             Date.from(now.minusSeconds(3600)),
-            Date.from(now.plusSeconds(86400)),
+            Date.from(if (expired) now.plusSeconds(EXPIRED_VALIDITY) else now.plusSeconds(86400)),
             subject,
             subjectKeys.public,
         )
@@ -130,6 +162,7 @@ class TestPki(name: String = "ISDS Test") {
             builder.addExtension(Extension.basicConstraints, true, BasicConstraints(true))
             builder.addExtension(Extension.keyUsage, true, KeyUsage(KeyUsage.keyCertSign or KeyUsage.cRLSign))
         }
+        if (keyUsage != null) builder.addExtension(Extension.keyUsage, true, KeyUsage(keyUsage))
         if (timestamping) {
             builder.addExtension(Extension.extendedKeyUsage, true, ExtendedKeyUsage(KeyPurposeId.id_kp_timeStamping))
         }
@@ -139,6 +172,9 @@ class TestPki(name: String = "ISDS Test") {
     }
 
     companion object {
+        private const val EXPIRED_SHIFT = 10L * 86400
+        private const val EXPIRED_VALIDITY = 5L * 86400
+
         /** One PKI for the whole test JVM, shared by the Quarkus app (anchors file) and the tests. */
         val shared: TestPki by lazy { TestPki() }
         val sharedAnchors: Path by lazy { shared.writeAnchors() }

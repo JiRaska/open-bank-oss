@@ -21,6 +21,7 @@ dependencies {
     implementation(project(":openbank-libs-domain"))
     implementation(project(":openbank-libs-runtime"))
 
+    testImplementation(project(":openbank-libs-testing"))
     testImplementation(libs.quarkus.test.security)
     testImplementation(platform(libs.junit.bom))
     testImplementation(libs.junit.jupiter)

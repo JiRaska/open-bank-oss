@@ -144,6 +144,7 @@ services-ci.yml|job:build_other_openbank_interest_service|id-token
 services-ci.yml|job:build_other_openbank_kyb_service|id-token
 services-ci.yml|job:build_other_openbank_kyc_service|id-token
 services-ci.yml|job:build_other_openbank_ledger_service|id-token
+services-ci.yml|job:build_other_openbank_legal_process_service|id-token
 services-ci.yml|job:build_other_openbank_lending_service|id-token
 services-ci.yml|job:build_other_openbank_libs_benchmarks|id-token
 services-ci.yml|job:build_other_openbank_libs_detekt_rules|id-token
@@ -232,6 +233,7 @@ services-ci.yml|job:build_pr_openbank_interest_service|id-token
 services-ci.yml|job:build_pr_openbank_kyb_service|id-token
 services-ci.yml|job:build_pr_openbank_kyc_service|id-token
 services-ci.yml|job:build_pr_openbank_ledger_service|id-token
+services-ci.yml|job:build_pr_openbank_legal_process_service|id-token
 services-ci.yml|job:build_pr_openbank_lending_service|id-token
 services-ci.yml|job:build_pr_openbank_libs_benchmarks|id-token
 services-ci.yml|job:build_pr_openbank_libs_detekt_rules|id-token

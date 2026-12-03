@@ -4,6 +4,7 @@
 
 package com.openbank.legalprocess.isds
 
+import com.openbank.libs.xml.SecureXml
 import org.w3c.dom.Element
 import org.xml.sax.SAXException
 import java.io.IOException
@@ -15,8 +16,6 @@ import java.time.Duration
 import java.time.Instant
 import java.util.Base64
 import javax.net.ssl.SSLContext
-import javax.xml.XMLConstants
-import javax.xml.parsers.DocumentBuilderFactory
 
 /** Why an ISDS call failed. Carries no message content and no identifiers. */
 enum class IsdsFailureKind { AUTH, TRANSPORT, PROTOCOL, STORAGE, SATURATED, LEASE_LOST }
@@ -141,14 +140,8 @@ class IsdsSoapDownloads private constructor(private val transport: (String, Stri
         @Suppress("ThrowsCount")
         private fun response(xml: ByteArray, operation: String): Element {
             if (xml.size > MAX_RESPONSE_BYTES) throw protocol("ISDS response exceeds import limit")
-            val factory = DocumentBuilderFactory.newNSInstance().apply {
-                setFeature(XMLConstants.FEATURE_SECURE_PROCESSING, true)
-                setFeature("http://apache.org/xml/features/disallow-doctype-decl", true)
-                setAttribute(XMLConstants.ACCESS_EXTERNAL_DTD, "")
-                setAttribute(XMLConstants.ACCESS_EXTERNAL_SCHEMA, "")
-            }
             val envelope = try {
-                factory.newDocumentBuilder().parse(xml.inputStream()).documentElement
+                SecureXml.parse(xml).documentElement
             } catch (failure: SAXException) {
                 throw IsdsCallException(IsdsFailureKind.PROTOCOL, "ISDS response is not XML", failure)
             }

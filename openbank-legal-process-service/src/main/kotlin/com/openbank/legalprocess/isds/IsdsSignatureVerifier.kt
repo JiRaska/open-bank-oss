@@ -53,6 +53,8 @@ enum class SignatureReason {
     SIGNATURE_INVALID,
     CERT_NOT_VALID_AT_SIGNING_TIME,
     CHAIN_UNTRUSTED,
+    SIGNER_KEY_USAGE,
+    SIGNER_NOT_PINNED,
     TIMESTAMP_INVALID,
 }
 
@@ -83,7 +85,11 @@ class SignatureVerification(
  * imprint over the signer's signature value, TSA chain). An invalid timestamp fails the whole
  * verification — a forged or mismatched timestamp is a tampering signal, not an absent one.
  */
-class IsdsSignatureVerifier(trustAnchors: Collection<X509Certificate>) {
+class IsdsSignatureVerifier(
+    trustAnchors: Collection<X509Certificate>,
+    /** Optional pin: SHA-256 fingerprints (lower-case hex) of the accepted ISDS signing certificates. */
+    private val pinnedSigners: Set<String> = emptySet(),
+) {
     private val anchors: Set<TrustAnchor> = trustAnchors.map { TrustAnchor(it, null) }.toSet()
     private val converter = JcaX509CertificateConverter()
 
@@ -106,14 +112,24 @@ class IsdsSignatureVerifier(trustAnchors: Collection<X509Certificate>) {
             ?: return SignatureVerification.unverified(SignatureReason.SIGNER_CERT_MISSING)
 
         signatureFailure(signer, holder)?.let { return SignatureVerification.unverified(it) }
+        val signerCertificate = converter.getCertificate(holder)
+        if (!signingKeyUsage(signerCertificate)) {
+            return SignatureVerification.unverified(SignatureReason.SIGNER_KEY_USAGE)
+        }
+        if (pinnedSigners.isNotEmpty() && sha256(holder.encoded) !in pinnedSigners) {
+            return SignatureVerification.unverified(SignatureReason.SIGNER_NOT_PINNED)
+        }
 
         val signingTime = signer.signedAttributes?.get(CMSAttributes.signingTime)?.let(::attributeTime)
         val (timestampStatus, timestampTime) = timestamp(signer, certificates)
         if (timestampStatus == TimestampStatus.INVALID) {
             return SignatureVerification.unverified(SignatureReason.TIMESTAMP_INVALID, TimestampStatus.INVALID)
         }
-        val validationTime = timestampTime ?: signingTime ?: Instant.now()
-        if (!chains(converter.getCertificate(holder), certificates, validationTime)) {
+        // Only a VERIFIED timestamp may move the validation time into the past. The signingTime
+        // attribute is chosen by the key holder, so it never does: without a timestamp the chain
+        // must be valid NOW (an expired or backdated signer is UNVERIFIED).
+        val validationTime = timestampTime ?: Instant.now()
+        if (!chains(signerCertificate, certificates, validationTime)) {
             return SignatureVerification.unverified(SignatureReason.CHAIN_UNTRUSTED, timestampStatus)
         }
         return SignatureVerification(
@@ -125,6 +141,12 @@ class IsdsSignatureVerifier(trustAnchors: Collection<X509Certificate>) {
             signerCertificateSha256 = sha256(holder.encoded),
             content = content,
         )
+    }
+
+    /** A signer certificate that declares key usage must allow digitalSignature or nonRepudiation. */
+    private fun signingKeyUsage(certificate: X509Certificate): Boolean {
+        val usage = certificate.keyUsage ?: return true
+        return usage[DIGITAL_SIGNATURE] || usage[NON_REPUDIATION]
     }
 
     private fun signatureFailure(signer: SignerInformation, holder: X509CertificateHolder): SignatureReason? = try {
@@ -197,7 +219,9 @@ class IsdsSignatureVerifier(trustAnchors: Collection<X509Certificate>) {
 
     companion object {
         /** Bump when the verification rules change; persisted with every check. */
-        const val VERSION = 1
+        const val VERSION = 2
+        private const val DIGITAL_SIGNATURE = 0
+        private const val NON_REPUDIATION = 1
 
         fun sha256(bytes: ByteArray): String =
             HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes))

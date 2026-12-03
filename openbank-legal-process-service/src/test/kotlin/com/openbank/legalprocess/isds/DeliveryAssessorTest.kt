@@ -45,6 +45,23 @@ class DeliveryAssessorTest {
     }
 
     @Test
+    fun `fiction without any date keeps tracking instead of finalising undated`() {
+        val a = DeliveryAssessor.assess(IsdsDeliveryInfo(5, null, null))
+        assertEquals(DeliveryBasis.FICTION, a.basis)
+        assertFalse(a.final)
+    }
+
+    @Test
+    fun `a dmDelivery nested below the response is ignored`() {
+        val nested = (
+            "<q:GetDeliveryInfoResponse xmlns:q=\"http://isds.czechpoint.cz/v20/delivery\">" +
+                "<q:wrapper>" + String(TestPki.deliveryXml("77", 6, null, null)).substringAfter("?>") + "</q:wrapper>" +
+                "</q:GetDeliveryInfoResponse>"
+            ).toByteArray()
+        assertNull(IsdsDeliveryInfoParser.parse(nested, "77"))
+    }
+
+    @Test
     fun `login acceptance before the fiction date is the legal delivery date`() {
         val a = DeliveryAssessor.assess(
             IsdsDeliveryInfo(6, Instant.parse("2026-03-02T09:00:00Z"), Instant.parse("2026-03-04T08:00:00Z")),

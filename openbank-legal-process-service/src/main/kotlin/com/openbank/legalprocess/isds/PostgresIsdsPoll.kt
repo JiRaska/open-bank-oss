@@ -280,34 +280,35 @@ internal class PostgresIsdsPoll(private val source: DataSource) {
         ) { buildList { while (next()) add(getString(1) to getBoolean(2)) } }
     }
 
-    fun recent(mailboxes: List<String>): List<IsdsPollRun> = source.connection.use { db ->
-        db.query(
-            """
+    fun recent(mailboxes: List<String>): List<IsdsPollRun> = source.connection.use { recent(it, mailboxes) }
+
+    /** Run history on the caller's connection, so a read and its audit row share one transaction. */
+    fun recent(db: Connection, mailboxes: List<String>): List<IsdsPollRun> = db.query(
+        """
             SELECT mailbox, run_kind, window_from, window_through, started_at, discovered_at, status, failure_kind,
                    discovered_count, imported_count, pending_count
             FROM legal_isds_poll_run WHERE mailbox = ANY(?)
             ORDER BY started_at DESC, id DESC LIMIT 50
-            """.trimIndent(),
-            db.createArrayOf("text", mailboxes.toTypedArray()),
-        ) {
-            buildList {
-                while (next()) {
-                    add(
-                        IsdsPollRun(
-                            getString("mailbox"),
-                            getString("run_kind"),
-                            getObject("window_from", OffsetDateTime::class.java),
-                            getObject("window_through", OffsetDateTime::class.java),
-                            getObject("started_at", OffsetDateTime::class.java),
-                            getObject("discovered_at", OffsetDateTime::class.java),
-                            getString("status"),
-                            getString("failure_kind"),
-                            getInt("discovered_count"),
-                            getInt("imported_count"),
-                            getObject("pending_count", Long::class.javaObjectType),
-                        ),
-                    )
-                }
+        """.trimIndent(),
+        db.createArrayOf("text", mailboxes.toTypedArray()),
+    ) {
+        buildList {
+            while (next()) {
+                add(
+                    IsdsPollRun(
+                        getString("mailbox"),
+                        getString("run_kind"),
+                        getObject("window_from", OffsetDateTime::class.java),
+                        getObject("window_through", OffsetDateTime::class.java),
+                        getObject("started_at", OffsetDateTime::class.java),
+                        getObject("discovered_at", OffsetDateTime::class.java),
+                        getString("status"),
+                        getString("failure_kind"),
+                        getInt("discovered_count"),
+                        getInt("imported_count"),
+                        getObject("pending_count", Long::class.javaObjectType),
+                    ),
+                )
             }
         }
     }

@@ -4,11 +4,9 @@
 package com.openbank.legalprocess.review
 
 import com.openbank.legalprocess.isds.IsdsSignatureVerifier
+import com.openbank.libs.xml.SecureXml
 import org.w3c.dom.Element
 import org.xml.sax.SAXException
-import org.xml.sax.helpers.DefaultHandler
-import javax.xml.XMLConstants
-import javax.xml.parsers.DocumentBuilderFactory
 
 internal enum class ExtractionStatus { DRAFT, MANUAL_REVIEW }
 
@@ -46,12 +44,7 @@ internal object IsdsEnvelopeExtraction {
     }
 
     private fun parseEnvelope(bytes: ByteArray, deliveryId: String): EnvelopeDraft? {
-        val document = DocumentBuilderFactory.newNSInstance().apply {
-            setFeature(XMLConstants.FEATURE_SECURE_PROCESSING, true)
-            setFeature("http://apache.org/xml/features/disallow-doctype-decl", true)
-            setAttribute(XMLConstants.ACCESS_EXTERNAL_DTD, "")
-            setAttribute(XMLConstants.ACCESS_EXTERNAL_SCHEMA, "")
-        }.newDocumentBuilder().apply { setErrorHandler(DefaultHandler()) }.parse(bytes.inputStream())
+        val document = SecureXml.parse(bytes)
         val root = document.documentElement
         if (root.namespaceURI !in namespaces || root.localName != "MessageDownloadResponse") return null
         val returned = root.child("dmReturnedMessage") ?: return null

@@ -24,6 +24,7 @@ tests:
               summary: "ISDS authentication is failing for mailbox test-box"
               description: "ISDS answered 401/403 to the intake of mailbox test-box in the last 15 minutes. No legal deliveries are being imported; check the credential or client certificate expiry."
               runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/legal-process-alerts.md#legalisdsauthfailing"
+              subject_period: 5m
 
   - interval: 1m
     name: "a flat auth counter (boot at 0) does NOT fire"

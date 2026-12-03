@@ -66,6 +66,29 @@ class IsdsSignatureVerifierTest {
     }
 
     @Test
+    fun `an expired signer cannot pass by backdating its own signing time`() {
+        // The attack: the signingTime attribute is set inside the expired certificate's validity.
+        val backdated = Instant.now().minus(java.time.Duration.ofDays(7))
+        val result = verifier.verify(pki.sign(content, signer = TestPki.Signer.EXPIRED, signingTime = backdated))
+        assertFalse(result.verified, result.toString())
+        assertEquals(SignatureReason.CHAIN_UNTRUSTED, result.reason)
+    }
+
+    @Test
+    fun `a CA-issued certificate without a signing key usage is rejected`() {
+        val result = verifier.verify(pki.sign(content, signer = TestPki.Signer.CA_USAGE_ONLY))
+        assertEquals(SignatureReason.SIGNER_KEY_USAGE, result.reason)
+    }
+
+    @Test
+    fun `a signer outside the configured pin is rejected even though it chains`() {
+        val pinned = IsdsSignatureVerifier(listOf(pki.ca), setOf("0".repeat(64)))
+        assertEquals(SignatureReason.SIGNER_NOT_PINNED, pinned.verify(pki.sign(content)).reason)
+        val ok = IsdsSignatureVerifier(listOf(pki.ca), setOf(IsdsSignatureVerifier.sha256(pki.signer.encoded)))
+        assertTrue(ok.verify(pki.sign(content)).verified)
+    }
+
+    @Test
     fun `an intact trusted signature verifies and returns its content`() {
         val result = verifier.verify(pki.sign(content))
         assertTrue(result.verified)

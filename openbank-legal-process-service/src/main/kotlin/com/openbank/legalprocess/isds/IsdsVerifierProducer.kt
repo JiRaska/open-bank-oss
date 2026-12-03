@@ -22,6 +22,10 @@ internal class IsdsVerifierProducer {
     @ConfigProperty(name = "legal.isds.trust-anchors-path")
     lateinit var trustAnchorsPath: Optional<String>
 
+    /** Optional pin of the ISDS signing certificates (SHA-256, hex), e.g. from the operating rules. */
+    @ConfigProperty(name = "legal.isds.signer-fingerprints")
+    lateinit var signerFingerprints: Optional<List<String>>
+
     @Produces
     @ApplicationScoped
     fun verifier(): IsdsSignatureVerifier {
@@ -31,7 +35,8 @@ internal class IsdsVerifierProducer {
         if (anchors.isEmpty()) {
             LOG.warn("No ISDS trust anchors configured: every ISDS original will be recorded UNVERIFIED")
         }
-        return IsdsSignatureVerifier(anchors)
+        val pins = signerFingerprints.orElse(emptyList()).map { it.trim().lowercase() }.filter { it.isNotEmpty() }
+        return IsdsSignatureVerifier(anchors, pins.toSet())
     }
 
     private companion object {

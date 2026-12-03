@@ -4,17 +4,15 @@
 
 package com.openbank.legalprocess.isds
 
+import com.openbank.libs.xml.SecureXml
 import org.w3c.dom.Element
 import org.xml.sax.SAXException
-import org.xml.sax.helpers.DefaultHandler
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.OffsetDateTime
 import java.time.ZoneId
 import java.time.format.DateTimeParseException
-import javax.xml.XMLConstants
-import javax.xml.parsers.DocumentBuilderFactory
 
 /** Fields of a VERIFIED signed delivery info (dmDelivery). Never built from unverified content. */
 data class IsdsDeliveryInfo(val messageStatus: Int?, val deliveryTime: Instant?, val acceptanceTime: Instant?)
@@ -37,19 +35,16 @@ internal object IsdsDeliveryInfoParser {
     @Suppress("ReturnCount")
     fun parse(content: ByteArray, messageId: String): IsdsDeliveryInfo? {
         val root = try {
-            DocumentBuilderFactory.newNSInstance().apply {
-                setFeature(XMLConstants.FEATURE_SECURE_PROCESSING, true)
-                setFeature("http://apache.org/xml/features/disallow-doctype-decl", true)
-                setAttribute(XMLConstants.ACCESS_EXTERNAL_DTD, "")
-                setAttribute(XMLConstants.ACCESS_EXTERNAL_SCHEMA, "")
-            }.newDocumentBuilder().apply { setErrorHandler(DefaultHandler()) }
-                .parse(content.inputStream()).documentElement
+            SecureXml.parse(content).documentElement
         } catch (_: SAXException) {
             return null
         } catch (_: java.io.IOException) {
             return null
         }
-        val delivery = root.descendant("dmDelivery") ?: return null
+        // Fixed position only: the response root itself, or its direct child. A dmDelivery nested
+        // deeper (e.g. inside a quoted document) is not this message's delivery info.
+        val delivery = (if (isIsds(root) && root.localName == "dmDelivery") root else root.child("dmDelivery"))
+            ?: return null
         val id = delivery.child("dmDm")?.child("dmID")?.textContent?.trim()
         if (id != messageId) return null
         return IsdsDeliveryInfo(
@@ -79,11 +74,6 @@ internal object IsdsDeliveryInfoParser {
         (0 until childNodes.length).mapNotNull { childNodes.item(it) as? Element }.filter(::isIsds)
 
     private fun Element.child(name: String): Element? = children().singleOrNull { it.localName == name }
-
-    private fun Element.descendant(name: String): Element? {
-        if (isIsds(this) && localName == name) return this
-        return children().firstNotNullOfOrNull { it.descendant(name) }
-    }
 }
 
 internal val PRAGUE: ZoneId = ZoneId.of("Europe/Prague")
@@ -115,17 +105,22 @@ internal object DeliveryAssessor {
         val status = info.messageStatus
         return when {
             status == UNDELIVERABLE -> DeliveryAssessment(DeliveryBasis.UNDELIVERABLE, true, null, null)
-            status == FICTION ->
+            status == FICTION && (fictionDate ?: acceptanceDate) != null ->
                 DeliveryAssessment(DeliveryBasis.FICTION, true, fictionDate, fictionDate ?: acceptanceDate)
-            (status in ACCEPTED || status in REMOVED) && acceptanceDate != null ->
-                if (fictionDate != null && acceptanceDate.isAfter(fictionDate)) {
-                    DeliveryAssessment(DeliveryBasis.FICTION, true, fictionDate, fictionDate)
-                } else {
-                    DeliveryAssessment(DeliveryBasis.ACCEPTED, true, fictionDate, acceptanceDate)
-                }
+            // Fiction reported but no date to anchor it: keep tracking rather than finalise undated.
+            status == FICTION -> DeliveryAssessment(DeliveryBasis.FICTION, false, null, null)
+            (status in ACCEPTED || status in REMOVED) && acceptanceDate != null -> accepted(acceptanceDate, fictionDate)
             status in REMOVED && fictionDate != null ->
                 DeliveryAssessment(DeliveryBasis.FICTION, true, fictionDate, fictionDate)
             else -> DeliveryAssessment(DeliveryBasis.PENDING, false, fictionDate, null)
         }
     }
+
+    /** Acceptance by login counts only if it came before the fiction completed. */
+    private fun accepted(acceptanceDate: LocalDate, fictionDate: LocalDate?): DeliveryAssessment =
+        if (fictionDate != null && acceptanceDate.isAfter(fictionDate)) {
+            DeliveryAssessment(DeliveryBasis.FICTION, true, fictionDate, fictionDate)
+        } else {
+            DeliveryAssessment(DeliveryBasis.ACCEPTED, true, fictionDate, acceptanceDate)
+        }
 }

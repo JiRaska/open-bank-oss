@@ -46,7 +46,7 @@ internal class IsdsMailboxPoll(
         if (through <= cursor) return@leased null
         val from = maxOf(firstFrom, cursor.minus(OVERLAP))
         val run = store.start(mailbox, "POLL", from, through)
-        val discovery = discoverProgressing(run, from, through)
+        val discovery = discoverProgressing(run, from, through, holder)
         importPending(run, holder)
         refreshDeliveryInfo(holder)
         close("POLL", run, discovery)
@@ -63,16 +63,27 @@ internal class IsdsMailboxPoll(
         val ids = mutableSetOf<String>()
         var failure: IsdsFailureKind? = null
         var day = from
+        var span = Duration.ofDays(1)
         while (day < now && failure == null) {
-            val end = minOf(now, day.plus(Duration.ofDays(1)))
+            val end = minOf(now, day.plus(span))
             try {
-                ids += discover(day, end)
-                if (!store.renewLease(mailbox, holder, LEASE_TTL)) failure = IsdsFailureKind.LEASE_LOST
+                ids += discover(day, end, holder)
+                day = end
+                span = Duration.ofDays(1)
+            } catch (@Suppress("SwallowedException") e: Saturated) {
+                // A busy day: halve the slice and retry the same start, as the poll does.
+                span = span.dividedBy(2)
+                if (span < MIN_WINDOW) failure = IsdsFailureKind.SATURATED
             } catch (e: IsdsCallException) {
                 failure = e.kind
+            } catch (e: InterruptedException) {
+                Thread.currentThread().interrupt()
+                break
+            } catch (@Suppress("SwallowedException") e: SQLException) {
+                failure = IsdsFailureKind.STORAGE
             }
-            day = end
         }
+        if (Thread.currentThread().isInterrupted) return@leased close("RECONCILE", run, Discovery.Interrupted)
         val outcome = if (failure == null) {
             val enqueued = store.recordDiscovery(mailbox, run, ids)
             metrics.discovered(enqueued)
@@ -86,9 +97,13 @@ internal class IsdsMailboxPoll(
     }
 
     private fun leased(kind: String, body: (UUID) -> UUID?): UUID? {
+        // Liveness only ever reflects THIS call: a skipped or empty run is not a success.
+        lastDiscoveryOk = false
         val holder = store.tryLease(mailbox, LEASE_TTL)
         if (holder == null) {
             metrics.run(kind, "SKIPPED_LEASE_HELD")
+            // Keep this pod's gauge measured, not frozen at its boot value.
+            metrics.pendingAge(store.oldestPendingAgeSeconds(mailbox))
             return null
         }
         try {
@@ -111,11 +126,11 @@ internal class IsdsMailboxPoll(
      * window is halved and the run's window narrowed, so the cursor still advances — a busy
      * mailbox makes intake slower, never stuck.
      */
-    private fun discoverProgressing(run: UUID, from: Instant, through: Instant): Discovery {
+    private fun discoverProgressing(run: UUID, from: Instant, through: Instant, holder: UUID): Discovery {
         var end = through
         while (true) {
             try {
-                val ids = discover(from, end)
+                val ids = discover(from, end, holder)
                 if (end != through) store.narrow(run, end)
                 metrics.discovered(store.recordDiscovery(mailbox, run, ids))
                 return Discovery.Ok
@@ -142,10 +157,13 @@ internal class IsdsMailboxPoll(
 
     private class Saturated : RuntimeException()
 
-    private fun discover(from: Instant, to: Instant): Set<String> {
+    private fun discover(from: Instant, to: Instant, holder: UUID): Set<String> {
         val ids = mutableSetOf<String>()
         var offset = 1
         repeat(MAX_PAGES) {
+            if (!store.renewLease(mailbox, holder, LEASE_TTL)) {
+                throw IsdsCallException(IsdsFailureKind.LEASE_LOST, "ISDS poll lease lost during discovery")
+            }
             val page = client.received(from, to, offset, pageLimit)
             ids += page
             if (page.size < pageLimit) return ids

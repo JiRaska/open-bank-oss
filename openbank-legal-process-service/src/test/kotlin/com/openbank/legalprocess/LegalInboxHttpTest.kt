@@ -12,8 +12,10 @@ import com.openbank.legalprocess.isds.PostgresIsdsPoll
 import com.openbank.legalprocess.review.LEGAL_APPROVER
 import com.openbank.legalprocess.review.LEGAL_INTAKE
 import com.openbank.legalprocess.review.LEGAL_OFFICER
+import com.openbank.libs.domain.identifiers.Ids
+import com.openbank.libs.testing.containers.PostgresBase
 import io.quarkus.test.common.QuarkusTestResource
-import io.quarkus.test.common.QuarkusTestResourceLifecycleManager
+import io.quarkus.test.common.ResourceArg
 import io.quarkus.test.common.http.TestHTTPResource
 import io.quarkus.test.junit.QuarkusTest
 import io.quarkus.test.security.TestSecurity
@@ -23,7 +25,6 @@ import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
-import org.testcontainers.postgresql.PostgreSQLContainer
 import java.net.URI
 import java.net.http.HttpClient
 import java.net.http.HttpRequest
@@ -33,26 +34,25 @@ import java.util.UUID
 import java.util.concurrent.TimeUnit
 import javax.sql.DataSource
 
-class LegalInboxDatabase : QuarkusTestResourceLifecycleManager {
-    private val postgres = PostgreSQLContainer("postgres:18.6-alpine")
+/**
+ * The fleet's shared Postgres resource (lifecycle evidence, ADR-0273) plus the per-JVM test trust
+ * anchors, so HTTP tests verify the same signatures as [TestPki.shared] produces.
+ */
+class LegalInboxDatabase : PostgresBase(RESOURCE_SCOPE_ID) {
+    override fun start(): Map<String, String> =
+        postgresConfig(startPostgres()) + ("legal.isds.trust-anchors-path" to TestPki.sharedAnchors.toString())
 
-    override fun start(): Map<String, String> {
-        postgres.start()
-        return mapOf(
-            "quarkus.datasource.jdbc.url" to postgres.jdbcUrl,
-            "quarkus.datasource.username" to postgres.username,
-            "quarkus.datasource.password" to postgres.password,
-            "legal.isds.trust-anchors-path" to TestPki.sharedAnchors.toString(),
-        )
-    }
-
-    override fun stop() {
-        postgres.stop()
+    private companion object {
+        val RESOURCE_SCOPE_ID = Ids.randomId().toString()
     }
 }
 
 @QuarkusTest
-@QuarkusTestResource(value = LegalInboxDatabase::class, restrictToAnnotatedClass = true)
+@QuarkusTestResource(
+    value = LegalInboxDatabase::class,
+    restrictToAnnotatedClass = true,
+    initArgs = [ResourceArg(name = "db", value = "openbank_legal_process")],
+)
 class LegalInboxHttpTest {
     @Inject
     lateinit var dataSource: DataSource
