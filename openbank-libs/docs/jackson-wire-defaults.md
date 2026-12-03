@@ -17,6 +17,18 @@ pin, a framework bump would silently change what the fleet accepts and emits.
 | `SerializationFeature.WRITE_DURATIONS_AS_TIMESTAMPS` | `true` | a `Duration` serialises as an ISO-8601 string, not a number |
 | `MapperFeature.DEFAULT_VIEW_INCLUSION` | `true` | a `@JsonView` drops un-annotated properties |
 | `MapperFeature.USE_GETTERS_AS_SETTERS` | `true` | collection getters stop acting as setters |
+| `MapperFeature.SORT_PROPERTIES_ALPHABETICALLY` | `false` | response properties reorder alphabetically |
+| `SerializationFeature.WRITE_ENUMS_USING_TO_STRING` | `false` | enums serialise via `toString()`, not `name()` |
+| `DeserializationFeature.READ_ENUMS_USING_TO_STRING` | `false` | enums decode via `toString()`, not `name()` |
+| `SerializationFeature.FAIL_ON_ORDER_MAP_BY_INCOMPARABLE_KEY` | `true` | (only with `ORDER_MAP_ENTRIES_BY_KEYS`) unsortable maps stop failing |
+| `MapperFeature.ALLOW_FINAL_FIELDS_AS_MUTATORS` | `true` | final fields stop being written on deserialisation |
+| `MapperFeature.ALLOW_VOID_VALUED_PROPERTIES` | `false` | `void` getters become properties |
+| `MapperFeature.FIX_FIELD_NAME_UPPER_CASE_PREFIX` | `false` | names of fields like `xValue` change |
+
+The set was derived by diffing `isEnabled` for every feature on a default databind 2.23.0
+`ObjectMapper` and a default databind 3.1.8 `JsonMapper`. Two flips are deliberately not pinned:
+`WRITE_DATES_AS_TIMESTAMPS` and `FAIL_ON_UNKNOWN_PROPERTIES` are already `false` through Quarkus's
+own `quarkus.jackson.*` defaults, which equal Jackson 3's new defaults.
 
 `fail-on-empty-beans` and `write-durations-as-timestamps` are also set as `quarkus.jackson.*` keys
 in libs-runtime's `META-INF/microprofile-config.properties` (ordinal 100, so a service's own config
@@ -26,4 +38,7 @@ builder API.
 Changing any of these values is a versioned API decision. Do not let it arrive with a framework
 upgrade.
 
-`WireDefaultsJacksonTest` asserts each pinned value on a mapper the customizer has configured.
+`WireDefaultsJacksonTest` asserts that each pinned value equals the Jackson 2 default, and that the
+customizer sets every pinned value (Deserialization, Serialization and Mapper features) on a mapper
+where each one was first flipped to the opposite value. It cannot check the Jackson 3 defaults
+themselves; this module does not have Jackson 3 on its classpath.

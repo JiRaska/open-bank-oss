@@ -31,9 +31,11 @@ class WireDefaultsJacksonTest {
     @Test
     fun `the customizer leaves the mapper with exactly the pinned values`() {
         val mapper = ObjectMapper()
-        // Start from the Jackson 3 direction, so the assertion proves the customizer sets each value.
-        WireDefaults.deserialization.keys.forEach { mapper.configure(it, true) }
-        WireDefaults.serialization.keys.forEach { mapper.configure(it, false) }
+        // Start from the opposite of every pinned value, so the assertion proves the customizer sets each value.
+        WireDefaults.deserialization.forEach { (f, v) -> mapper.configure(f, !v) }
+        WireDefaults.serialization.forEach { (f, v) -> mapper.configure(f, !v) }
+        @Suppress("DEPRECATION")
+        WireDefaults.mapper.forEach { (f, v) -> mapper.configure(f, !v) }
         WireDefaultsObjectMapperCustomizer().customize(mapper)
         WireDefaults.deserialization.forEach { (f, v) ->
             assertThat(mapper.isEnabled(f)).describedAs(f.name).isEqualTo(v)
