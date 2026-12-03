@@ -577,3 +577,7 @@ mobile consent disclosure have been verified. Existing connections retain the li
 they were issued with. A new mobile approval is needed to obtain the independent
 lifetime. For rollback, revoke independent grant families through the existing
 connection revocation path before restoring older service code.
+
+## Schema management
+
+Hibernate never manages the schema: `quarkus.hibernate-orm.schema-management.strategy` is `none` and Flyway owns every DDL change. The key replaces `database.generation`, which Quarkus 4 removes (#17914).
