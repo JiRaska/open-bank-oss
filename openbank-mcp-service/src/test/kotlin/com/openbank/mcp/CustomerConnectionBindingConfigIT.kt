@@ -5,15 +5,22 @@ package com.openbank.mcp
 import com.openbank.libs.testing.containers.PostgresTestResource
 import com.openbank.mcp.infrastructure.customer.CustomerChannel
 import com.openbank.mcp.infrastructure.customer.CustomerChannelAdmission
+import com.openbank.mcp.infrastructure.customer.DpopTestProofs
 import io.quarkus.test.common.QuarkusTestResource
 import io.quarkus.test.common.ResourceArg
 import io.quarkus.test.junit.QuarkusTest
 import io.quarkus.test.junit.QuarkusTestProfile
 import io.quarkus.test.junit.TestProfile
+import io.restassured.http.ContentType
 import jakarta.inject.Inject
 import kotlinx.coroutines.runBlocking
 import org.assertj.core.api.Assertions.assertThat
+import org.assertj.core.api.Assertions.assertThatThrownBy
+import org.hamcrest.Matchers.containsString
+import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test
+import java.net.SocketException
+import javax.net.ssl.SSLException
 
 /**
  * `mcp.customer.connection-binding.enabled` must reach [CustomerChannel] THROUGH Quarkus config: the
@@ -95,5 +102,60 @@ class CustomerConnectionBindingOffIT {
         assertThat(refusalReason(channel)).isNotEqualTo(NO_CONNECTION).isNotEqualTo(BINDING_UNAVAILABLE)
         assertThat(refusalReason(channel, "openbank_mcp_connection_id" to "00000000-0000-4000-8000-000000000001"))
             .isEqualTo(BINDING_UNAVAILABLE)
+    }
+}
+
+/**
+ * #18024 review: the binding gate over the REAL mTLS listener, not only `admission.admit`. With the
+ * gateway's client certificate a customer token carrying no MCP connection is refused by the binding
+ * gate itself (its reason is in the challenge); without a client certificate the handshake fails
+ * before any MCP code runs.
+ */
+@QuarkusTest
+@TestProfile(CustomerConnectionBindingHttpIT.BindingOnOverTls::class)
+@QuarkusTestResource(PostgresTestResource::class, initArgs = [ResourceArg(name = "db", value = "openbank_mcp_it")])
+class CustomerConnectionBindingHttpIT {
+    class BindingOnOverTls : QuarkusTestProfile {
+        override fun getConfigOverrides(): Map<String, String> = customerOn("true") + GatewayTls.listener()
+
+        override fun testResources() = GatewayTls.resources
+
+        override fun getEnabledAlternatives(): Set<Class<*>> = setOf(CustomerTokenSource::class.java)
+    }
+
+    private val key = DpopTestProofs.newKey()
+
+    @AfterEach
+    fun reset() {
+        CustomerTokenSource.claims = emptyMap()
+    }
+
+    private fun post(identity: String?) = GatewayTls.spec(identity).contentType(ContentType.JSON)
+        .header("Host", "mcp.test.example")
+        .header("Authorization", "DPoP ${DpopTestProofs.ACCESS_TOKEN}")
+        .header("DPoP", DpopTestProofs.proof(key))
+        .body(LIST_TOOLS).post("/customer/mcp")
+
+    @Test
+    fun `with the gateway certificate an unbound customer token is refused by the binding gate`() {
+        CustomerTokenSource.claims = mapOf(
+            "iss" to DpopTestProofs.ISSUER,
+            "sub" to "c0ffee00-0000-0000-0000-000000000002",
+            "aud" to "openbank-mcp-service",
+            "azp" to "mcp-local-test",
+            "cnf" to mapOf("jkt" to DpopTestProofs.jkt(key)),
+        )
+
+        post("gateway").then().statusCode(401)
+            .header("WWW-Authenticate", containsString(NO_CONNECTION))
+    }
+
+    @Test
+    fun `without a client certificate the customer root is not reachable at all`() {
+        assertThatThrownBy { post(null) }.isInstanceOfAny(SSLException::class.java, SocketException::class.java)
+    }
+
+    private companion object {
+        const val LIST_TOOLS = """{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}"""
     }
 }

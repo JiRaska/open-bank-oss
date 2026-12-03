@@ -91,13 +91,20 @@ class McpDownstreamCircuitBreakerIT {
 
     @Test
     fun `a deliberate 4xx never opens the breaker`() {
-        set("transactions", FORBIDDEN)
-        repeat(VOLUME * 2) {
-            assertThatThrownBy { transactions.listTransactions("Bearer t", UUID.randomUUID().toString(), 5) }
-                .isInstanceOf(WebApplicationException::class.java)
-                .isNotInstanceOf(McpDownstreamFault::class.java)
+        // Customer input decides these statuses (a bad argument, an absent or foreign account), so
+        // none may count: one customer must not be able to trip the shared per-method breaker.
+        val clientErrors = listOf(BAD_REQUEST, FORBIDDEN, NOT_FOUND, CONFLICT, UNPROCESSABLE, TOO_MANY_REQUESTS)
+        clientErrors.forEach { code ->
+            set("transactions", code)
+            repeat(VOLUME * 2) {
+                assertThatThrownBy { transactions.listTransactions("Bearer t", UUID.randomUUID().toString(), 5) }
+                    .`as`("HTTP $code")
+                    .isInstanceOf(WebApplicationException::class.java)
+                    .isNotInstanceOf(McpDownstreamFault::class.java)
+                    .isNotInstanceOf(CircuitBreakerOpenException::class.java)
+            }
         }
-        assertThat(hits("transactions")).isEqualTo(VOLUME * 2)
+        assertThat(hits("transactions")).isEqualTo(VOLUME * 2 * clientErrors.size)
     }
 
     /** A tiny HTTP downstream whose status per path is set over its own control routes. */
@@ -148,7 +155,11 @@ class McpDownstreamCircuitBreakerIT {
 
     private companion object {
         const val OK = 200
+        const val BAD_REQUEST = 400
         const val FORBIDDEN = 403
+        const val CONFLICT = 409
+        const val UNPROCESSABLE = 422
+        const val TOO_MANY_REQUESTS = 429
         const val NOT_FOUND = 404
         const val SERVICE_UNAVAILABLE = 503
         const val VOLUME = 10

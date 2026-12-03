@@ -17,6 +17,19 @@ is the only signal of the outage.
 2. Check mcp-service logs for store connection errors.
 3. Do not disable replay protection to restore service: failing closed is the control.
 
+## McpDownstreamBreakerOpen
+
+Warning. A circuit breaker on one of mcp-service's downstream read clients keeps opening
+(`ft_circuitbreaker_opened_total{method}`, #18024). Breakers are per client method and shared by
+all callers, so while one is open that tool answers "unavailable" for every customer and agent. Only
+5xx and transport failures count; a 4xx (customer input) never does.
+
+1. The `method` label names the client and therefore the downstream service: check that service's
+   health, error rate and recent deploys.
+2. mcp-service itself is the messenger: restarting it resets the breaker and re-exposes the downstream
+   to full load, so do not.
+3. The breaker half-opens after its delay and closes after two successes once the downstream recovers.
+
 ## McpCustomerGrantProjectionStale
 
 The delegation service reports its projection schedule, but none of its replicas has produced

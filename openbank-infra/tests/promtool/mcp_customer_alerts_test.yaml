@@ -342,3 +342,30 @@ tests:
               runbook_url: https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/mcp-customer-channel.md#mcpcustomerproposalrejectionhigh
               summary: "Customers rejected most payment drafts from MCP client pilot"
               description: "Over half of at least 20 customer decisions for pilot in the past 24 hours were rejections."
+
+  - name: "breaker: cold pod (counter at 0) and another service's breaker are silent; sustained mcp opens fire"
+    interval: 1m
+    input_series:
+      - series: 'ft_circuitbreaker_opened_total{method="com.openbank.mcp.infrastructure.read.StatementServiceClient.listStatements"}'
+        values: "0x40"
+      - series: 'ft_circuitbreaker_opened_total{method="com.openbank.ledger.adapter.FxClient.rate"}'
+        values: "0+1x40"
+      - series: 'ft_circuitbreaker_opened_total{method="com.openbank.mcp.infrastructure.customer.CustomerBalanceClient.getBalances"}'
+        values: "0x10 1+1x30"
+    alert_rule_test:
+      - eval_time: 8m
+        alertname: McpDownstreamBreakerOpen
+        exp_alerts: []
+      - eval_time: 30m
+        alertname: McpDownstreamBreakerOpen
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              team: platform
+              method: com.openbank.mcp.infrastructure.customer.CustomerBalanceClient.getBalances
+            exp_annotations:
+              subject_period: continuous
+              runbook_url: https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/mcp-customer-channel.md#mcpdownstreambreakeropen
+              summary: "An MCP downstream read breaker keeps opening: com.openbank.mcp.infrastructure.customer.CustomerBalanceClient.getBalances"
+              description: "The circuit breaker on com.openbank.mcp.infrastructure.customer.CustomerBalanceClient.getBalances has opened repeatedly for 5m: the downstream answers 5xx or does not answer. While it is open the tool fails fast as unavailable for EVERY customer and agent. Check the downstream service, not mcp-service."
+

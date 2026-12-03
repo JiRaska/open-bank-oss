@@ -129,10 +129,15 @@ KNOWN_METHOD_ANNOTATIONS = VERB_ANNOTATIONS | {
     "Timeout", "Retry", "Fallback", "CircuitBreaker", "Bulkhead", "Deprecated", "JvmDefault",
     "Override", "Suppress", "SuppressWarnings", "Blocking", "NonBlocking", "RunOnVirtualThread",
     "Valid", "ClientExceptionMapper",
-    # Fleet resilience declaration (openbank-libs-runtime ResilienceProfile): FUNCTION/CLASS target,
-    # carries no @HttpMethod meta-annotation, so it cannot smuggle a verb.
-    "ResilienceProfile",
 }
+# The fleet resilience declaration (openbank-libs-runtime) carries no @HttpMethod meta-annotation, so
+# it cannot smuggle a verb — but only THAT class. It is admitted by resolution, not by simple name:
+# an unimported or aliased `@ResilienceProfile` could be a local annotation meta-annotated with
+# @HttpMethod("DELETE"), and any local declaration of the name is itself a finding. A fully-qualified
+# use is also refused (annotations() reads simple names): import it.
+RESILIENCE_PROFILE = "ResilienceProfile"
+RESILIENCE_PROFILE_FQCN = "com.openbank.libs.resilience.ResilienceProfile"
+LOCAL_RESILIENCE_DECL_RE = re.compile(r"\b(?:annotation\s+class|@interface)\s+ResilienceProfile\b")
 ANNOT_RE = re.compile(r"@(?:[a-z]+:)?([A-Za-z_][\w.]*)")
 REGISTER_RE = re.compile(r"@(?:[\w.]+\.)?RegisterRestClient\b")
 LITERAL_ARG_RE = re.compile(r'^\(\s*(?:value\s*=\s*)?"([^"\\]*)"\s*\)$')
@@ -301,6 +306,13 @@ def _method_annotations(iface: Iface, ann_text: str, label: str) -> tuple[list[s
     verbs: list[str] = []
     path = ""
     for name, args in annotations(ann_text):
+        if name == RESILIENCE_PROFILE:
+            if iface.imports.get(RESILIENCE_PROFILE) != RESILIENCE_PROFILE_FQCN:
+                iface.problems.append(
+                    f"{label}: @{name} does not resolve to {RESILIENCE_PROFILE_FQCN} by an explicit import "
+                    "(an unimported or aliased name could be a local meta-annotated verb)"
+                )
+            continue
         if name not in KNOWN_METHOD_ANNOTATIONS:
             iface.problems.append(f"{label}: unknown method annotation @{name} (could be a meta-annotated verb)")
         elif name in VERB_ANNOTATIONS:
@@ -703,6 +715,11 @@ def check(
     files = sorted([*(root / MCP_SRC).glob("**/*.kt"), *(root / MCP_SRC).glob("**/*.java")])
     for f in files:
         rel = f.relative_to(root)
+        if LOCAL_RESILIENCE_DECL_RE.search(strip_comments(f.read_text(encoding="utf-8"))):
+            findings.append(
+                f"{rel}: declares an annotation named {RESILIENCE_PROFILE}. Only {RESILIENCE_PROFILE_FQCN} "
+                "may carry that name here"
+            )
         ifaces, regs = parse_file(f, f.read_text(encoding="utf-8"))
         parsed = [i for i in ifaces if i.is_client]
         clients += len(parsed)
@@ -811,6 +828,7 @@ interface A {
 }
 ''')}, True),
     "negative_resilience_profile_on_get": ({"kotlin/x/A.kt": _kt("x", '''
+import com.openbank.libs.resilience.ResilienceProfile
 @RegisterRestClient(configKey = "x")
 interface A {
     @GET
@@ -820,10 +838,38 @@ interface A {
 }
 ''')}, False),
     "positive_resilience_profile_does_not_hide_post": ({"kotlin/x/A.kt": _kt("x", '''
+import com.openbank.libs.resilience.ResilienceProfile
 @RegisterRestClient(configKey = "x")
 interface A {
     @POST
     @ResilienceProfile(ResilienceProfiles.CUSTOM, reason = "r")
+    fun go(): String
+}
+''')}, True),
+    # Review probe (#18024): a same-package annotation named ResilienceProfile, meta-annotated with
+    # @HttpMethod("DELETE"), used unimported on a client method. Admitting it by simple name made a
+    # DELETE invisible.
+    "positive_local_resilience_profile_meta_annotated_delete": ({
+        "kotlin/x/ResilienceProfile.kt": _kt("x", '''
+@Target(AnnotationTarget.FUNCTION)
+@HttpMethod("DELETE")
+annotation class ResilienceProfile(val value: String, val reason: String = "")
+'''),
+        "kotlin/x/A.kt": _kt("x", '''
+@RegisterRestClient(configKey = "x")
+interface A {
+    @ResilienceProfile("x", reason = "r")
+    @Path("/{id}")
+    fun go(): String
+}
+'''),
+    }, True),
+    "positive_resilience_profile_aliased_import": ({"kotlin/x/A.kt": _kt("x", '''
+import com.elsewhere.Danger as ResilienceProfile
+@RegisterRestClient(configKey = "x")
+interface A {
+    @GET
+    @ResilienceProfile("x")
     fun go(): String
 }
 ''')}, True),
