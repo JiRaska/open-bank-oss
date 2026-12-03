@@ -1283,10 +1283,12 @@ class PaymentProposalApiIT {
                 }
             // The release runs off the test thread; the HTTP call stays ON it (RestAssured's object
             // mapping needs the test classloader).
-            val released = java.util.concurrent.CompletableFuture.supplyAsync {
-                val blocked = awaitBlockedBy(holder)
-                holder.commit()
-                blocked
+            val released = onTestClassLoaderThread {
+                try {
+                    awaitBlockedBy(holder)
+                } finally {
+                    holder.commit()
+                }
             }
             val answer = given().contentType(ContentType.JSON).header(HDR, party)
                 .body(mapOf("validTo" to end.toString()))
@@ -1313,6 +1315,17 @@ class PaymentProposalApiIT {
             Thread.sleep(LOCK_POLL_MS)
         }
         return false
+    }
+
+    /** Off the test thread but WITH its context classloader (JDBC driver lookup needs it). */
+    private fun <T> onTestClassLoaderThread(block: () -> T): java.util.concurrent.CompletableFuture<T> {
+        val loader = Thread.currentThread().contextClassLoader
+        val result = java.util.concurrent.CompletableFuture<T>()
+        Thread {
+            Thread.currentThread().contextClassLoader = loader
+            runCatching(block).fold(result::complete, result::completeExceptionally)
+        }.start()
+        return result
     }
 
     private fun backendPid(c: Connection): Int {
