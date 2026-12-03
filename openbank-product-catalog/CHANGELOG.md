@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.14.0](https://github.com/JiRaska/open-bank-oss/compare/product-catalog-v1.13.0...product-catalog-v1.14.0) (2026-12-03)
+
+
+### Features
+
+* **product-catalog:** read passport grants and dry-run admission ([#18036](https://github.com/JiRaska/open-bank-oss/issues/18036)) ([240ee64](https://github.com/JiRaska/open-bank-oss/commit/240ee6423d59082fc310fd284510b88246883337))
+
 ## [1.13.0](https://github.com/JiRaska/open-bank-oss/compare/product-catalog-v1.12.0...product-catalog-v1.13.0) (2026-11-28)
 
 

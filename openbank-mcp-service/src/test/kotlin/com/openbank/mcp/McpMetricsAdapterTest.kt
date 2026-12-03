@@ -104,7 +104,10 @@ class McpMetricsAdapterTest {
         )
         val scrape = prom.scrape().lines().filter { it.startsWith("openbank_mcp_tool_calls_total{") }
 
-        assertThat(scrape).hasSize(2)
+        // A first successful customer call also registers its zero-valued failure series.
+        assertThat(scrape).hasSize(3)
+        assertThat(scrape.count { it.endsWith(" 1.0") }).isEqualTo(2)
+        assertThat(scrape).anyMatch { it.contains("decision=\"UNAVAILABLE\"") && it.endsWith(" 0.0") }
         assertThat(scrape).anyMatch {
             it.contains("channel=\"agent\"") &&
                 it.contains("client=\"none\"") &&
@@ -118,7 +121,7 @@ class McpMetricsAdapterTest {
     }
 
     @Test
-    fun `the Pyrra SLO series exist in a real scrape - the 1,07s bucket and the failure counter`() {
+    fun `the published read latency bucket, call decisions and failure kinds exist in a real scrape`() {
         val prom = PrometheusMeterRegistry(PrometheusConfig.DEFAULT)
         val a = McpMetricsAdapter(prom, McpCustomerClientAllowlist(listOf("acme")))
         val customer = McpMetricsPort.ChannelTags(McpMetricsPort.McpChannel.CUSTOMER, client = "acme")
@@ -132,7 +135,7 @@ class McpMetricsAdapterTest {
         a.toolCallFailed("list_accounts", McpMetricsPort.ToolFailureKind.ERROR, customer)
         val scrape = prom.scrape().lines()
 
-        // pyrra-slo-mcp-customer.yaml reads exactly these series; a rename here must fail this test.
+        // Customer read objectives use the decision and the histogram. Failure-kind counters remain queryable.
         val customerFalse = listOf("channel=\"customer\"", "synthetic=\"false\"")
         assertThat(scrape).anyMatch { line ->
             line.startsWith("openbank_mcp_tool_call_duration_seconds_bucket{") &&

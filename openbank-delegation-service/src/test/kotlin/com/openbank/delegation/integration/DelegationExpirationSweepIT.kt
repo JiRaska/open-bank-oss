@@ -3,6 +3,7 @@
 // See LICENSE in the repository root or https://www.apache.org/licenses/LICENSE-2.0 for details.
 package com.openbank.delegation.integration
 
+import com.openbank.delegation.domain.model.DelegationGrant
 import com.openbank.delegation.it.PostgresTestResource
 import io.quarkus.test.common.QuarkusTestResource
 import io.quarkus.test.common.QuarkusTestResourceLifecycleManager
@@ -71,6 +72,8 @@ class DelegationExpirationSweepIT {
     // assertion would look for a row the app never saw.
     private val expiredGrantId = UUID.fromString("0198f2aa-0000-7000-8000-00000000e401")
     private val liveGrantId = UUID.fromString("0198f2aa-0000-7000-8000-00000000e402")
+    private val mcpGrantId = UUID.fromString("0198f2aa-0000-7000-8000-00000000e403")
+    private val partyBehindMcpGrantId = UUID.fromString("0198f2aa-0000-7000-8000-00000000e404")
 
     private fun jdbcUrl(): String =
         ConfigProvider.getConfig().getValue("quarkus.datasource.jdbc.url", String::class.java)
@@ -107,6 +110,39 @@ class DelegationExpirationSweepIT {
             ).use { statement ->
                 statement.setObject(1, id)
                 statement.setString(2, "ACCOUNT_READ_BALANCES")
+                statement.executeUpdate()
+            }
+        }
+    }
+
+    /**
+     * An MCP_CLIENT grant past validTo whose valid_to sorts FIRST, so the sweep meets it before the
+     * party grant (findExpiredActive has no ORDER BY; earliest-inserted is the heap order here).
+     */
+    private fun seedMcpGrant(id: UUID) {
+        connect().use { connection ->
+            connection.prepareStatement(
+                """
+                INSERT INTO delegation_grants
+                  (id, grantor_party_id, grantee_party_id, grantee_type, grantee_client_id, grantee_key_thumbprint,
+                   resource_type, resource_id, approval_policy, valid_from, valid_to, status, created_at, updated_at)
+                VALUES (?, ?, ?, 'MCP_CLIENT', 'mcp-sweep-it', ?, 'ACCOUNT', ?, 'SOLO',
+                        NOW() - INTERVAL '10 days', NOW() - INTERVAL '2 days', 'ACTIVE', NOW(), NOW())
+                ON CONFLICT (id) DO NOTHING
+                """.trimIndent(),
+            ).use { statement ->
+                statement.setObject(1, id)
+                statement.setObject(2, UUID.randomUUID())
+                statement.setObject(3, DelegationGrant.mcpClientGranteeId("mcp-sweep-it"))
+                statement.setString(4, "J".repeat(43))
+                statement.setObject(5, UUID.randomUUID())
+                statement.executeUpdate()
+            }
+            connection.prepareStatement(
+                "INSERT INTO delegation_capabilities (grant_id, capability) VALUES (?, 'ACCOUNT_READ_BALANCES') " +
+                    "ON CONFLICT DO NOTHING",
+            ).use { statement ->
+                statement.setObject(1, id)
                 statement.executeUpdate()
             }
         }
@@ -173,6 +209,27 @@ class DelegationExpirationSweepIT {
 
         assertThat(statusOf(liveGrantId)).isEqualTo("ACTIVE")
         assertThat(outboxCount(liveGrantId, "DelegationExpired")).isZero()
+    }
+
+    /**
+     * The hotfix regression. Before it, the sweep built a DelegationExpired for the MCP grant, whose
+     * dormancy guard throws, and the exception aborted the batch: the party grant stayed ACTIVE past
+     * validTo on every run. Both must now expire, and the MCP grant must publish nothing.
+     */
+    @Test
+    fun `an expiring MCP grant does not stop the party grant behind it from expiring`() {
+        seedMcpGrant(mcpGrantId)
+        seedGrant(partyBehindMcpGrantId, "NOW() - INTERVAL '1 day'")
+
+        val bothExpired = await { statusOf(mcpGrantId) == "EXPIRED" && statusOf(partyBehindMcpGrantId) == "EXPIRED" }
+
+        assertThat(bothExpired)
+            .describedAs("mcp=%s party=%s", statusOf(mcpGrantId), statusOf(partyBehindMcpGrantId))
+            .isTrue()
+        assertThat(outboxCount(partyBehindMcpGrantId, "DelegationExpired")).isEqualTo(1)
+        assertThat(
+            queryOne("SELECT COUNT(*) FROM delegation_outbox WHERE aggregate_id = ?", mcpGrantId) { it.getInt(1) },
+        ).describedAs("no event for an MCP grant may reach the shared delegation topic").isZero()
     }
 
     private companion object {

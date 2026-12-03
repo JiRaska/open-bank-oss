@@ -17,12 +17,20 @@ metadata:
     app.kubernetes.io/name: mcp-service
     app.kubernetes.io/part-of: platform
 spec:
-  replicas: 1
-  # Terminate-first, deliberately (#3545): with one replica the default maxSurge 1 /
-  # maxUnavailable 0 needs room for two pods, and the old pod holds exactly those
-  # resources - on a full cluster the rollout never completes and reports 1/1 READY.
-  # This workload is single-replica BY CONSTRAINT: it holds per-pod in-memory state, so
-  # scaling it past 1 needs the #3467-class fix first, not a replica bump.
+  # Two replicas (ADR-0383 go-live, check-public-workload-ha): the customer channel is publicly
+  # routed (mcp-customer-route), and at one replica every rollout, eviction and Karpenter move is a
+  # customer-visible outage. What made this single-replica before is resolved for the PUBLIC path:
+  # DPoP replay claims and the D5.3 budgets live in mcp-valkey (mcp.customer.shared-store=valkey;
+  # CustomerChannel refuses to boot in prod on anything per-pod), hosted-OAuth transactions and
+  # grants are in Postgres, and account handles use the shared mcp-service-account-ref key
+  # (McpAccountRefEphemeralKey alerts if a pod falls back to a per-process one).
+  # What is STILL per pod is McpRateLimiter, used only by the in-cluster staff/agent path: with N
+  # replicas its windows are N x the configured value, so the MCP_RATE_LIMIT_* env below sets each
+  # pod to 1/N of the intended total. That division is why this is a FIXED count and not an HPA:
+  # change replicas and those four values together, or move McpRateLimiter onto the shared store.
+  replicas: 2
+  # Terminate-first stays (#3545): it needs no headroom on a full cluster, and with two replicas
+  # maxUnavailable 1 still leaves one pod serving throughout the roll.
   strategy:
     type: RollingUpdate
     rollingUpdate:
@@ -50,9 +58,24 @@ spec:
         fsGroup: 101
         seccompProfile:
           type: RuntimeDefault
+      # Two replicas on one node are one replica with extra steps (customer-edge pattern): hard on
+      # the node, best-effort on the zone so a single-zone capacity shortfall cannot leave a pod Pending.
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: DoNotSchedule
+          labelSelector:
+            matchLabels:
+              app.kubernetes.io/name: mcp-service
+        - maxSkew: 1
+          topologyKey: topology.kubernetes.io/zone
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              app.kubernetes.io/name: mcp-service
       containers:
         - name: mcp-service
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-mcp-service:sandbox-a9d3bb3e@sha256:a9797c58b2993a19b99f055d91c4c9bf227bd376439e3071889657356d206d0d
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-mcp-service:sandbox-0b67a667@sha256:2f19a6712c89538434add0f5d0582c3a4601d36b962758acf5720969cb251986
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
@@ -62,6 +85,32 @@ spec:
             - name: management
               containerPort: 8085
           env:
+            - name: AUDIT_BROKER_SERVICE
+              value: openbank-cluster-kafka-bootstrap
+            - name: AUDIT_BROKER_NAMESPACE
+              value: messaging
+            - name: KAFKA_BOOTSTRAP_SERVERS
+              value: "$(AUDIT_BROKER_SERVICE).$(AUDIT_BROKER_NAMESPACE).svc:9093"
+            - name: KAFKA_SECURITY_PROTOCOL
+              value: SSL
+            - name: KAFKA_SSL_KEYSTORE_LOCATION
+              value: /mnt/kafka-keystore/user.p12
+            - name: KAFKA_SSL_KEYSTORE_TYPE
+              value: PKCS12
+            - name: KAFKA_SSL_KEYSTORE_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: mcp-service-kafka-keystore
+                  key: user.password
+            - name: KAFKA_SSL_TRUSTSTORE_LOCATION
+              value: /mnt/kafka-truststore/ca.p12
+            - name: KAFKA_SSL_TRUSTSTORE_TYPE
+              value: PKCS12
+            - name: KAFKA_SSL_TRUSTSTORE_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: kafka-cluster-ca-truststore
+                  key: ca.password
             # Missing site configuration leaves the adapter disabled.
             - name: MCP_HOSTED_OAUTH_VENDORS
               valueFrom:
@@ -78,6 +127,19 @@ spec:
               value: "false"
             - name: MCP_BOUND_TLS_CONFIGURATION
               value: mcp-bound-read
+            # Per-pod share of the in-process McpRateLimiter budgets (staff/agent path only; the
+            # customer channel uses the shared Valkey windows). Intended totals are the code defaults
+            # 60/min, 1000/day (mcp-anonymous runs_per_day), 10/min anonymous, 4 in flight, divided by
+            # `replicas: 2` above. Uneven load-balancing can refuse a caller below the total, never
+            # admit one above it - the fail-closed direction.
+            - name: MCP_RATE_LIMIT_PER_MINUTE
+              value: "30"
+            - name: MCP_RATE_LIMIT_PER_DAY
+              value: "500"
+            - name: MCP_RATE_LIMIT_ANON_PER_MINUTE
+              value: "5"
+            - name: MCP_RATE_LIMIT_MAX_IN_FLIGHT
+              value: "2"
             - name: MCP_READ_NONCE_KEY
               valueFrom:
                 secretKeyRef:
@@ -153,6 +215,9 @@ spec:
               value: "true"
             - name: MCP_CUSTOMER_ALLOWLIST
               value: /mnt/mcp-customer-allowlist/allowlist.yaml
+            # Only enabled, registered short IDs may label metrics. URL-valued IDs stay in the unlisted bucket.
+            - name: MCP_CUSTOMER_CLIENT_ALLOWLIST
+              value: mcp-bank-hosted-chatgpt,mcp-bank-hosted-claude
             - name: MCP_CUSTOMER_SHARED_STORE
               value: valkey
             # Reuse the exchange client registered in the existing customer realm.
@@ -274,6 +339,12 @@ spec:
               drop:
                 - ALL
           volumeMounts:
+            - name: kafka-keystore
+              mountPath: /mnt/kafka-keystore
+              readOnly: true
+            - name: kafka-truststore
+              mountPath: /mnt/kafka-truststore
+              readOnly: true
             - name: mcp-hosted-oauth-site
               mountPath: /mnt/mcp-hosted-oauth-site
               readOnly: true
@@ -375,6 +446,12 @@ spec:
             requests: {cpu: 25m, memory: 32Mi}
             limits: {cpu: 100m, memory: 64Mi}
       volumes:
+        - name: kafka-keystore
+          secret:
+            secretName: mcp-service-kafka-keystore
+        - name: kafka-truststore
+          secret:
+            secretName: kafka-cluster-ca-truststore
         - name: mcp-hosted-oauth-site
           secret:
             secretName: mcp-hosted-oauth-site
@@ -452,6 +529,23 @@ spec:
       port: 8443
       targetPort: https
 
+---
+# A voluntary disruption (node drain, Karpenter consolidation/drift) may take at most one of the two
+# replicas at a time. maxUnavailable rather than minAvailable, as customer-edge: during a roll that
+# is already one pod down this still lets the drain wait instead of deadlocking it.
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: mcp-service
+  namespace: platform
+  labels:
+    app.kubernetes.io/name: mcp-service
+    app.kubernetes.io/part-of: platform
+spec:
+  maxUnavailable: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: mcp-service
 ---
 apiVersion: v1
 kind: ServiceAccount

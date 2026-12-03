@@ -25,8 +25,8 @@ quarkus:
     connect-retries: 10
     connect-retries-interval: 2S
   hibernate-orm:
-    database:
-      generation: none
+    schema-management:
+      strategy: none
   oidc:
     auth-server-url: http://localhost:8080/realms/openbank
     client-id: openbank-services
@@ -95,7 +95,17 @@ mp:
         # acknowledgment, and a rethrown exception bypasses message.nack entirely — the stream
         # cancels instead of parking the record. Verified against Redpanda in
         # AgentAuditKafkaPersistenceIT, #12256.)
-        failure-strategy: dead-letter-queue
+        # Transient store failures (closed pool at shutdown, DB restarting) are NACKed WITHOUT a
+        # topic override and retried through these delay topics (10 s, 60 s, 600 s; the last one
+        # repeats) — the source partition keeps moving and no pod restart is needed. Poison is NACKed
+        # with the DLQ topic as override and skips the retries (FailureRouting.kt). After
+        # max-retries or 4 h (timeout, ms) a still-failing record lands in the DLQ below.
+        # NESTED keys (#686). Topics + ACLs: kafka-retry-topics.yaml, kafka-audit-mtls.yaml.
+        failure-strategy: delayed-retry-topic
+        delayed-retry-topic:
+          topics: openbank.retry.audit.agent-audit-events-in_retry_10000,openbank.retry.audit.agent-audit-events-in_retry_60000,openbank.retry.audit.agent-audit-events-in_retry_600000
+          max-retries: 25
+          timeout: 14400000
         dead-letter-queue:
           topic: openbank.dlq.audit.agent-audit-events-in
           # Preserve the String payload; JSON serialization would quote the whole event again.
@@ -139,7 +149,17 @@ mp:
         # eight) — two services would dead-letter into one topic. NESTED, not the dotted leaf
         # `dead-letter-queue.topic:` — SmallRye's YAML source quotes a leaf key containing a dot,
         # registering it as ..."dead-letter-queue.topic" which the connector never reads (#686).
-        failure-strategy: dead-letter-queue
+        # Transient store failures (closed pool at shutdown, DB restarting) are NACKed WITHOUT a
+        # topic override and retried through these delay topics (10 s, 60 s, 600 s; the last one
+        # repeats) — the source partition keeps moving and no pod restart is needed. Poison is NACKed
+        # with the DLQ topic as override and skips the retries (FailureRouting.kt). After
+        # max-retries or 4 h (timeout, ms) a still-failing record lands in the DLQ below.
+        # NESTED keys (#686). Topics + ACLs: kafka-retry-topics.yaml, kafka-audit-mtls.yaml.
+        failure-strategy: delayed-retry-topic
+        delayed-retry-topic:
+          topics: openbank.retry.audit.audit-events-in_retry_10000,openbank.retry.audit.audit-events-in_retry_60000,openbank.retry.audit.audit-events-in_retry_600000
+          max-retries: 25
+          timeout: 14400000
         dead-letter-queue:
           topic: openbank.dlq.audit.audit-events-in
           # Preserve the String payload; JSON serialization would quote the whole event again.

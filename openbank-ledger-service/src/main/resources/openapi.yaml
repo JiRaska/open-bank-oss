@@ -21,7 +21,7 @@ info:
   # contra) that migration V35 maps for the posting-rule matrix classes.
   # 1.29.0 -> 1.30.0: additive raw journal snapshot reads and optional unverified caller-origin evidence.
   # 1.30.0 -> 1.31.0: additive immutable close evidence, monthly readiness and explicit participant mode.
-  version: 1.35.0
+  version: 1.36.0
   description: Double-entry journal ledger — query journal entries and transaction postings.
   license:
     name: Apache-2.0
@@ -2224,6 +2224,19 @@ components:
         entryDate:
           type: string
           format: date
+        origin:
+          type: object
+          nullable: true
+          description: >-
+            ADR-0392: who posted this journal. Present only when the poster sent an origin;
+            `submitter` is the authenticated principal the ledger stamped at posting time, never a
+            value taken from the request. Consumers verifying a journal's producer read it here.
+          properties:
+            kind:
+              type: string
+              enum: [PAYMENT_TRANSACTION, BILLING_FEE, INTEREST_CAPITALIZATION, OTHER]
+            submitter:
+              type: string
         valueDate:
           type: string
           format: date
