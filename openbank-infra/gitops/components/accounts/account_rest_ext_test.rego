@@ -343,3 +343,9 @@ test_protected_withdraw_by_officer_not_approver if {
 	not rest.allow with input as {"principal": operator, "action": "account.protected.withdraw", "resource": "r"}
 		with data.rules as rules_mock
 }
+
+test_protected_withdrawal_decided_by_approver_only if {
+	rest.allow with input as {"principal": legal_approver, "action": "account.protected.withdrawDecide", "resource": "r"}
+	not rest.allow with input as {"principal": legal_officer, "action": "account.protected.withdrawDecide", "resource": "r"}
+	not rest.allow with input as {"principal": legal_machine, "action": "account.protected.withdrawDecide", "resource": "r"}
+}

@@ -6,6 +6,7 @@ package com.openbank.account.infrastructure.rest
 
 import com.openbank.account.application.usecase.CourtNoticeInput
 import com.openbank.account.application.usecase.ProtectedAccountService
+import com.openbank.account.application.usecase.ProtectedAccountWithdrawalService
 import com.openbank.account.domain.model.protectedaccount.CourtNoticeUnverifiedException
 import com.openbank.account.domain.model.protectedaccount.DebtorRequestForm
 import com.openbank.account.domain.model.protectedaccount.ProtectedAccountRequest
@@ -43,7 +44,11 @@ import java.util.UUID
  */
 @Path("/api/v1/protected-account-requests")
 @Produces(MediaType.APPLICATION_JSON)
-class ProtectedAccountResource(private val service: ProtectedAccountService, private val identity: SecurityIdentity) {
+class ProtectedAccountResource(
+    private val service: ProtectedAccountService,
+    private val withdrawals: ProtectedAccountWithdrawalService,
+    private val identity: SecurityIdentity,
+) {
 
     @POST
     @RolesAllowed(LEGAL_INTAKE, LEGAL_OFFICER)
@@ -51,7 +56,7 @@ class ProtectedAccountResource(private val service: ProtectedAccountService, pri
     @Consumes(MediaType.APPLICATION_JSON)
     @Operation(summary = "Record a debtor's protected-account request")
     suspend fun create(body: CreateProtectedAccountRequest?): RestResponse<ProtectedAccountRequestResponse> {
-        val actor = humanActor()
+        val actor = identity.humanActor()
         val req = requireNotNull(body) { "request body is required" }
         val form = DebtorRequestForm(
             partyId = requireNotNull(req.partyId) { "partyId is required" },
@@ -61,7 +66,7 @@ class ProtectedAccountResource(private val service: ProtectedAccountService, pri
             },
             requestedOn = parseDate(req.requestedOn, "requestedOn"),
         )
-        if (req.courtNotice != null) requireNoticeRecorder()
+        if (req.courtNotice != null) identity.requireNoticeRecorder()
         val created = service.request(form, req.courtNotice?.toInput(), actor)
         return RestResponse.status(RestResponse.Status.CREATED, created.toResponse())
     }
@@ -80,8 +85,8 @@ class ProtectedAccountResource(private val service: ProtectedAccountService, pri
     @Consumes(MediaType.APPLICATION_JSON)
     @Operation(summary = "Record the court's §304d(3) notice for a held request")
     suspend fun courtNotice(@PathParam("id") id: UUID, body: CourtNoticeDto?): ProtectedAccountRequestResponse {
-        val actor = humanActor()
-        requireNoticeRecorder()
+        val actor = identity.humanActor()
+        identity.requireNoticeRecorder()
         val input = requireNotNull(body) { "request body is required" }.toInput()
         return service.recordCourtNotice(id, input, actor).toResponse()
     }
@@ -92,7 +97,7 @@ class ProtectedAccountResource(private val service: ProtectedAccountService, pri
     @Authorize(action = "account.protected.propose", resource = "#id")
     @Operation(summary = "Maker: propose opening the protected account")
     suspend fun propose(@PathParam("id") id: UUID): ProtectedAccountRequestResponse =
-        service.proposeOpening(id, humanActor()).toResponse()
+        service.proposeOpening(id, identity.humanActor()).toResponse()
 
     @POST
     @Path("/{id}/proposal/approve")
@@ -100,7 +105,7 @@ class ProtectedAccountResource(private val service: ProtectedAccountService, pri
     @Authorize(action = "account.protected.establish", resource = "#id")
     @Operation(summary = "Checker: approve the proposal and open the protected account")
     suspend fun approve(@PathParam("id") id: UUID): ProtectedAccountRequestResponse =
-        service.approveOpening(id, humanActor()).toResponse()
+        service.approveOpening(id, identity.humanActor()).toResponse()
 
     @POST
     @Path("/{id}/proposal/reject")
@@ -110,37 +115,36 @@ class ProtectedAccountResource(private val service: ProtectedAccountService, pri
     @Operation(summary = "Checker: reject the proposal with a reason; the request returns to READY")
     suspend fun reject(@PathParam("id") id: UUID, body: ReasonDto?): ProtectedAccountRequestResponse {
         val reason = requireNotNull(body?.reason) { "reason is required" }
-        return service.reject(id, humanActor(), reason).toResponse()
+        return service.reject(id, identity.humanActor(), reason).toResponse()
     }
 
     @POST
-    @Path("/{id}/withdraw")
+    @Path("/{id}/withdrawal")
     @RolesAllowed(LEGAL_INTAKE, LEGAL_OFFICER)
     @Authorize(action = "account.protected.withdraw", resource = "#id")
     @Consumes(MediaType.APPLICATION_JSON)
-    @Operation(summary = "Record the debtor's withdrawal of the request")
-    suspend fun withdraw(@PathParam("id") id: UUID, body: ReasonDto?): ProtectedAccountRequestResponse {
+    @Operation(summary = "Record the debtor's signed withdrawal; a second identity must confirm it")
+    suspend fun requestWithdrawal(@PathParam("id") id: UUID, body: WithdrawalDto?): ProtectedAccountRequestResponse {
         val reason = requireNotNull(body?.reason) { "reason is required" }
-        return service.withdraw(id, humanActor(), reason).toResponse()
+        val document = requireNotNull(body?.documentReference) { "documentReference is required" }
+        return withdrawals.requestWithdrawal(id, identity.humanActor(), reason, document).toResponse()
     }
 
-    /**
-     * The court notice is the evidence that makes the bank's duty arise, so only intake or counsel
-     * record it — never the officer who proposes. The domain also refuses recorder == maker/checker.
-     */
-    private fun requireNoticeRecorder() {
-        if (!identity.hasRole(LEGAL_INTAKE) && !identity.hasRole(LEGAL_COUNSEL)) {
-            throw ForbiddenException("a court notice is recorded by legal intake or counsel only")
-        }
-    }
+    @POST
+    @Path("/{id}/withdrawal/confirm")
+    @RolesAllowed(LEGAL_APPROVER)
+    @Authorize(action = "account.protected.withdrawDecide", resource = "#id")
+    @Operation(summary = "Second identity: confirm the pending withdrawal; the request ends")
+    suspend fun confirmWithdrawal(@PathParam("id") id: UUID): ProtectedAccountRequestResponse =
+        withdrawals.decideWithdrawal(id, identity.humanActor(), confirm = true).toResponse()
 
-    /** Interactive staff token only — a machine principal never acts here, whatever its roles. */
-    private fun humanActor(): String {
-        if (!ServiceAccountIdentity.isHumanStaff(identity)) {
-            throw ForbiddenException("protected-account actions require an interactive staff identity")
-        }
-        return identity.principal.name
-    }
+    @POST
+    @Path("/{id}/withdrawal/decline")
+    @RolesAllowed(LEGAL_APPROVER)
+    @Authorize(action = "account.protected.withdrawDecide", resource = "#id")
+    @Operation(summary = "Second identity: decline the pending withdrawal; the request continues")
+    suspend fun declineWithdrawal(@PathParam("id") id: UUID): ProtectedAccountRequestResponse =
+        withdrawals.decideWithdrawal(id, identity.humanActor(), confirm = false).toResponse()
 
     companion object {
         // ADR-0397 legal-operations roles (staff realms only).
@@ -149,6 +153,24 @@ class ProtectedAccountResource(private val service: ProtectedAccountService, pri
         const val LEGAL_APPROVER = "ROLE_LEGAL_APPROVER"
         const val LEGAL_COUNSEL = "ROLE_LEGAL_COUNSEL"
     }
+}
+
+/**
+ * The court notice is the evidence that makes the bank's duty arise, so only intake or counsel
+ * record it — never the officer who proposes. The domain also refuses recorder == maker/checker.
+ */
+private fun SecurityIdentity.requireNoticeRecorder() {
+    if (!hasRole(ProtectedAccountResource.LEGAL_INTAKE) && !hasRole(ProtectedAccountResource.LEGAL_COUNSEL)) {
+        throw ForbiddenException("a court notice is recorded by legal intake or counsel only")
+    }
+}
+
+/** Interactive staff token only — a machine principal never acts here, whatever its roles. */
+private fun SecurityIdentity.humanActor(): String {
+    if (!ServiceAccountIdentity.isHumanStaff(this)) {
+        throw ForbiddenException("protected-account actions require an interactive staff identity")
+    }
+    return principal.name
 }
 
 /** Four-eyes refused (recorder / maker / checker overlap): answered as 403. */
@@ -206,6 +228,8 @@ data class CourtNoticeDto(
 
 data class ReasonDto(val reason: String? = null)
 
+data class WithdrawalDto(val reason: String? = null, val documentReference: String? = null)
+
 data class ProtectedAccountRequestResponse(
     val id: UUID,
     val partyId: UUID,
@@ -226,8 +250,12 @@ data class ProtectedAccountRequestResponse(
     val approvedBy: String?,
     val lastRejectionBy: String?,
     val lastRejectionReason: String?,
-    val withdrawnBy: String?,
+    val withdrawalRequestedBy: String?,
+    val withdrawalConfirmedBy: String?,
+    val withdrawalPending: Boolean,
     val withdrawalReason: String?,
+    val withdrawalDocumentReference: String?,
+    val openedAccountId: UUID?,
     val accountId: UUID?,
     val establishedOn: LocalDate?,
     val establishedLate: Boolean,
@@ -262,8 +290,12 @@ private fun ProtectedAccountRequest.toResponse() = ProtectedAccountRequestRespon
     approvedBy = approvedBy,
     lastRejectionBy = lastRejection?.by,
     lastRejectionReason = lastRejection?.reason,
-    withdrawnBy = withdrawal?.by,
-    withdrawalReason = withdrawal?.reason,
+    withdrawalRequestedBy = withdrawal?.requestedBy ?: pendingWithdrawal?.by,
+    withdrawalConfirmedBy = withdrawal?.confirmedBy,
+    withdrawalPending = pendingWithdrawal != null,
+    withdrawalReason = withdrawal?.reason ?: pendingWithdrawal?.reason,
+    withdrawalDocumentReference = withdrawal?.documentReference ?: pendingWithdrawal?.documentReference,
+    openedAccountId = openedAccountId,
     accountId = accountId,
     establishedOn = establishedOn,
     establishedLate = establishedLate,

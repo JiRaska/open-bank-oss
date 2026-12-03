@@ -28,8 +28,11 @@ import java.util.UUID
  *   DISCOVERS it and must notify the courts within seven days of that discovery.
  * - **Three identities** — intake/counsel records the notice, an officer proposes the opening, a
  *   different approver approves it. No identity holds two of those roles on one request.
- * - **No dead ends** — an approver may reject a proposal (back to READY for a new proposal); the
- *   request may be withdrawn at any point before the account is being opened.
+ * - **No dead ends** — an approver may reject a proposal (back to READY for a new proposal).
+ * - **Withdrawal is four-eyes too** — one identity records the debtor's signed withdrawal (with
+ *   its document reference), a different one confirms or declines it; neither may be the
+ *   proposer or the notice recorder. While pending the request cannot progress, and the sweep
+ *   still escalates it.
  */
 data class ProtectedAccountRequest(
     val id: UUID,
@@ -46,7 +49,14 @@ data class ProtectedAccountRequest(
     val proposedBy: String? = null,
     val approvedBy: String? = null,
     val lastRejection: Rejection? = null,
+    /** A withdrawal recorded by one identity and not yet confirmed by a second one. */
+    val pendingWithdrawal: WithdrawalRequest? = null,
     val withdrawal: Withdrawal? = null,
+    /**
+     * The account the opening use case returned, persisted BEFORE completion. A resumed opening
+     * completes from this stored id only — it never trusts a second idempotent replay.
+     */
+    val openedAccountId: UUID? = null,
     val accountId: UUID? = null,
     val establishedOn: LocalDate? = null,
     val duplicateOfAccountId: UUID? = null,
@@ -80,6 +90,7 @@ data class ProtectedAccountRequest(
             "protected-account request $id cannot be proposed from $status"
         }
         require(by.isNotBlank()) { "maker identity is required" }
+        check(pendingWithdrawal == null) { "protected-account request $id has a pending withdrawal" }
         if (by == courtNotice?.recordedBy) throw SameMakerCheckerException(id, "the maker recorded the court notice")
         return copy(status = ProtectedAccountRequestStatus.PENDING_APPROVAL, proposedBy = by)
     }
@@ -107,6 +118,7 @@ data class ProtectedAccountRequest(
         check(status == ProtectedAccountRequestStatus.PENDING_APPROVAL) {
             "protected-account request $id cannot be approved from $status"
         }
+        check(pendingWithdrawal == null) { "protected-account request $id has a pending withdrawal" }
         fourEyesViolation(by)?.let { throw SameMakerCheckerException(id, it) }
         val notice = checkNotNull(courtNotice)
         if (requireVerifiedNotice && notice.verification != NoticeVerification.VERIFIED) {
@@ -115,22 +127,30 @@ data class ProtectedAccountRequest(
         return copy(status = ProtectedAccountRequestStatus.OPENING, approvedBy = by)
     }
 
+    /** Persist the account the opening use case returned, before completing. */
+    fun recordOpenedAccount(accountId: UUID): ProtectedAccountRequest {
+        check(status == ProtectedAccountRequestStatus.OPENING) {
+            "protected-account request $id cannot record an opened account from $status"
+        }
+        check(openedAccountId == null || openedAccountId == accountId) {
+            "protected-account request $id already opened account $openedAccountId"
+        }
+        return copy(openedAccountId = accountId)
+    }
+
     /**
-     * The new account is open. [otherProtectedAccountId] is another protected account the debtor
-     * already holds here — it never blocks; the duplicate is recorded with its discovery time.
+     * Complete on the stored [openedAccountId]. [otherProtectedAccountId] is another protected
+     * account the debtor already holds here — it never blocks; the duplicate is recorded with its
+     * discovery time.
      */
-    fun completeOpening(
-        accountId: UUID,
-        on: LocalDate,
-        otherProtectedAccountId: UUID?,
-        at: Instant,
-    ): ProtectedAccountRequest {
+    fun completeOpening(on: LocalDate, otherProtectedAccountId: UUID?, at: Instant): ProtectedAccountRequest {
         check(status == ProtectedAccountRequestStatus.OPENING) {
             "protected-account request $id cannot complete opening from $status"
         }
+        val opened = checkNotNull(openedAccountId) { "protected-account request $id has no opened account" }
         return copy(
             status = ProtectedAccountRequestStatus.ESTABLISHED,
-            accountId = accountId,
+            accountId = opened,
             establishedOn = on,
             duplicateOfAccountId = otherProtectedAccountId,
             duplicateDiscoveredAt = otherProtectedAccountId?.let { at },
@@ -138,11 +158,36 @@ data class ProtectedAccountRequest(
         )
     }
 
-    /** The debtor withdraws (keyed in by an officer). Not once the account is being opened. */
-    fun withdraw(by: String, reason: String, at: Instant): ProtectedAccountRequest {
+    /**
+     * Record the debtor's signed withdrawal. Not by the proposer or the notice recorder — the
+     * people with a stake in the request's outcome cannot also end it.
+     */
+    fun requestWithdrawal(by: String, reason: String, documentReference: String, at: Instant): ProtectedAccountRequest {
         check(status in WITHDRAWABLE) { "protected-account request $id cannot be withdrawn from $status" }
+        check(pendingWithdrawal == null) { "protected-account request $id already has a pending withdrawal" }
         require(reason.isNotBlank()) { "withdrawal reason is required" }
-        return copy(status = ProtectedAccountRequestStatus.WITHDRAWN, withdrawal = Withdrawal(by, reason, at))
+        require(documentReference.isNotBlank()) { "the debtor's signed withdrawal document reference is required" }
+        withdrawalConflict(by)?.let { throw SameMakerCheckerException(id, it) }
+        return copy(pendingWithdrawal = WithdrawalRequest(by, reason, documentReference, at))
+    }
+
+    /** A second identity confirms the withdrawal; the request ends. */
+    fun confirmWithdrawal(by: String, at: Instant): ProtectedAccountRequest {
+        val pending = checkNotNull(pendingWithdrawal) { "protected-account request $id has no pending withdrawal" }
+        check(status in WITHDRAWABLE) { "protected-account request $id cannot be withdrawn from $status" }
+        confirmerConflict(by, pending)?.let { throw SameMakerCheckerException(id, it) }
+        return copy(
+            status = ProtectedAccountRequestStatus.WITHDRAWN,
+            pendingWithdrawal = null,
+            withdrawal = Withdrawal(pending.by, by, pending.reason, pending.documentReference, at),
+        )
+    }
+
+    /** A second identity declines the withdrawal (e.g. the signed document does not check out). */
+    fun declineWithdrawal(by: String): ProtectedAccountRequest {
+        val pending = checkNotNull(pendingWithdrawal) { "protected-account request $id has no pending withdrawal" }
+        confirmerConflict(by, pending)?.let { throw SameMakerCheckerException(id, it) }
+        return copy(pendingWithdrawal = null)
     }
 
     /** Escalate once when past the relevant due date and still not established. */
@@ -158,12 +203,6 @@ data class ProtectedAccountRequest(
             -> if (today.isAfter(operationalDueBy)) EscalationReason.ESTABLISHMENT_OVERDUE else return null
         }
         return copy(escalation = ProtectedAccountEscalation(reason, at))
-    }
-
-    private fun fourEyesViolation(by: String): String? = when (by) {
-        proposedBy -> "the approver proposed the opening"
-        courtNotice?.recordedBy -> "the approver recorded the court notice"
-        else -> null
     }
 
     companion object {
@@ -215,7 +254,29 @@ data class ProtectedAccountRequest(
     }
 }
 
-enum class ProtectedAccountRequestStatus { AWAITING_COURT_NOTICE, READY, PENDING_APPROVAL, OPENING, ESTABLISHED, WITHDRAWN }
+private fun ProtectedAccountRequest.confirmerConflict(by: String, pending: WithdrawalRequest): String? =
+    if (by == pending.by) "the confirmer recorded the withdrawal" else withdrawalConflict(by)
+
+private fun ProtectedAccountRequest.withdrawalConflict(by: String): String? = when (by) {
+    proposedBy -> "the proposer cannot withdraw the request"
+    courtNotice?.recordedBy -> "the court-notice recorder cannot withdraw the request"
+    else -> null
+}
+
+private fun ProtectedAccountRequest.fourEyesViolation(by: String): String? = when (by) {
+    proposedBy -> "the approver proposed the opening"
+    courtNotice?.recordedBy -> "the approver recorded the court notice"
+    else -> null
+}
+
+enum class ProtectedAccountRequestStatus {
+    AWAITING_COURT_NOTICE,
+    READY,
+    PENDING_APPROVAL,
+    OPENING,
+    ESTABLISHED,
+    WITHDRAWN,
+}
 
 /** The debtor's §304c(1) request as keyed in from the signed form. */
 data class DebtorRequestForm(
@@ -241,7 +302,15 @@ data class ProtectedAccountEscalation(val reason: EscalationReason, val at: Inst
 
 data class Rejection(val by: String, val reason: String, val at: Instant)
 
-data class Withdrawal(val by: String, val reason: String, val at: Instant)
+data class WithdrawalRequest(val by: String, val reason: String, val documentReference: String, val at: Instant)
+
+data class Withdrawal(
+    val requestedBy: String,
+    val confirmedBy: String,
+    val reason: String,
+    val documentReference: String,
+    val at: Instant,
+)
 
 /** Four-eyes refused: the same identity holds two of recorder / maker / checker. */
 class SameMakerCheckerException(id: UUID, why: String) :

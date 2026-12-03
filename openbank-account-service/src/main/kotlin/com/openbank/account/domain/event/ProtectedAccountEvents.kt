@@ -74,8 +74,12 @@ data class ProtectedAccountRequestWithdrawnEvent(
     override val aggregateId: UUID,
     override val version: Long,
     val partyId: UUID,
-    val withdrawnBy: String,
+    /** Four-eyes: who recorded the debtor's withdrawal, and the different identity who confirmed it. */
+    val requestedBy: String,
+    val confirmedBy: String,
     val reason: String,
+    /** Reference of the debtor's signed withdrawal document. */
+    val documentReference: String,
     override val occurredAt: Instant,
     val sourceService: String = SOURCE_SERVICE,
 ) : DomainEvent(occurredAt) {

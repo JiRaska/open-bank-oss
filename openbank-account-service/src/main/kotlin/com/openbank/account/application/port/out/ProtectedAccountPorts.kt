@@ -41,6 +41,9 @@ interface ProtectedAccountRequestRepository {
 
     suspend fun findById(id: UUID): ProtectedAccountRequest?
 
+    /** The request a court message is already recorded on, if any (one message ↔ one request). */
+    suspend fun findIdBySourceMessage(sourceMessageId: String): UUID?
+
     /**
      * Ids of unescalated, unfinished requests already past their due date on [today]: held ones
      * past `dueBy`, the rest past `operationalDueBy`. Only those — the sweep never loads the
@@ -59,9 +62,10 @@ fun interface StatutoryCalendarPort {
 }
 
 /**
- * Was this court notice really received? Matches the recorder's `sourceMessageId` against the
- * inbound data-box store, so the notice is not merely self-attested by whoever keyed it in.
+ * Was this court notice really received, and is it about THIS debtor? Matches the recorder's
+ * `sourceMessageId` against the inbound data-box store: the message must exist, carry
+ * [courtReference] and name [debtorPartyId]. VERIFIED only when all three hold.
  */
 fun interface CourtNoticeVerificationPort {
-    suspend fun verify(sourceMessageId: String, courtReference: String): NoticeVerification
+    suspend fun verify(sourceMessageId: String, courtReference: String, debtorPartyId: UUID): NoticeVerification
 }

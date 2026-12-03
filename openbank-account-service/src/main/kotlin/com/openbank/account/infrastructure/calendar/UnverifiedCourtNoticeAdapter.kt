@@ -7,6 +7,7 @@ package com.openbank.account.infrastructure.calendar
 import com.openbank.account.application.port.out.CourtNoticeVerificationPort
 import com.openbank.account.domain.model.protectedaccount.NoticeVerification
 import jakarta.enterprise.context.ApplicationScoped
+import java.util.UUID
 
 /**
  * Fail-closed stand-in: the inbound data-box store lives in the legal-process service, which is
@@ -16,6 +17,9 @@ import jakarta.enterprise.context.ApplicationScoped
  */
 @ApplicationScoped
 class UnverifiedCourtNoticeAdapter : CourtNoticeVerificationPort {
-    override suspend fun verify(sourceMessageId: String, courtReference: String): NoticeVerification =
-        NoticeVerification.UNVERIFIED
+    override suspend fun verify(
+        sourceMessageId: String,
+        courtReference: String,
+        debtorPartyId: UUID,
+    ): NoticeVerification = NoticeVerification.UNVERIFIED
 }

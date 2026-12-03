@@ -64,8 +64,10 @@ protected_account_grants := {
 	"account.protected.propose": {"ROLE_LEGAL_OFFICER"},
 	# approve AND reject: both are the checker's decision on a proposal.
 	"account.protected.establish": {"ROLE_LEGAL_APPROVER"},
-	# the debtor's withdrawal, keyed in by intake or the officer handling the request.
+	# the debtor's signed withdrawal is recorded by intake or an officer, and confirmed or
+	# declined by an approver — a second identity (the service refuses the same person).
 	"account.protected.withdraw": {"ROLE_LEGAL_INTAKE", "ROLE_LEGAL_OFFICER"},
+	"account.protected.withdrawDecide": {"ROLE_LEGAL_APPROVER"},
 }
 
 allowed_reasons contains "legal-protected-account" if {

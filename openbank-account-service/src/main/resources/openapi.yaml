@@ -275,7 +275,8 @@ paths:
       description: >
         ROLE_LEGAL_INTAKE or ROLE_LEGAL_COUNSEL only; the recorder can never propose or approve.
         The notice names the payer's account and the debtor's enforced account, and is checked
-        against the inbound data-box store (verification VERIFIED / UNVERIFIED). A notice received
+        against the inbound data-box store, which must name this debtor (VERIFIED / UNVERIFIED).
+        One inbound message backs one request only (422 on reuse). A notice received
         after the statutory deadline does not move dueBy; operationalDueBy becomes the next
         working day after receipt.
       operationId: recordProtectedAccountCourtNotice
@@ -337,8 +338,10 @@ paths:
       description: >
         ROLE_LEGAL_APPROVER, interactive staff only, never the proposer or the notice recorder.
         Re-validates under the row lock; when require-verified-notice is on (production) an
-        UNVERIFIED notice is refused. Opens a NEW fee-free CZK account for the debtor (idempotent
-        per request: repeating the call on OPENING resumes with the same account). Another
+        UNVERIFIED notice is refused; the debtor must match the party directory, whose legal name is
+        used for screening. Opens a NEW fee-free CZK account; the returned account must belong to
+        the debtor and carry the protected-account product, and is stored before completion
+        (repeating the call on OPENING resumes from the stored account only). Another
         protected account held by the same debtor never blocks this (§304c(1), §304e(1)): the
         response carries duplicateOfAccountId, duplicateDiscoveredAt and courtsNotifyBy.
       operationId: approveProtectedAccount
@@ -392,13 +395,15 @@ paths:
           description: Unknown request
         '422':
           description: No pending proposal
-  /api/v1/protected-account-requests/{id}/withdraw:
+  /api/v1/protected-account-requests/{id}/withdrawal:
     post:
       tags: [ProtectedAccounts]
-      summary: Record the debtor's withdrawal of the request
+      summary: Record the debtor's signed withdrawal (pending until a second identity decides)
       description: >
-        ROLE_LEGAL_INTAKE or ROLE_LEGAL_OFFICER. Allowed until the account is being opened.
-      operationId: withdrawProtectedAccountRequest
+        ROLE_LEGAL_INTAKE or ROLE_LEGAL_OFFICER, never the proposer or the notice recorder. Requires
+        the reference of the debtor's signed withdrawal document. While pending, the request cannot
+        be proposed or approved and is still escalated when overdue.
+      operationId: requestProtectedAccountWithdrawal
       parameters:
         - $ref: '#/components/parameters/ProtectedAccountRequestId'
       requestBody:
@@ -406,7 +411,32 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/ProtectedAccountReason'
+              $ref: '#/components/schemas/ProtectedAccountWithdrawal'
+      responses:
+        '200':
+          description: Withdrawal recorded and pending
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProtectedAccountRequest'
+        '400':
+          description: Missing reason or document reference
+        '401':
+          description: Authentication required
+        '403':
+          description: Caller lacks the role, is a machine, or is the proposer / notice recorder
+        '404':
+          description: Unknown request
+        '422':
+          description: Already opening, established, withdrawn, or a withdrawal is already pending
+  /api/v1/protected-account-requests/{id}/withdrawal/confirm:
+    post:
+      tags: [ProtectedAccounts]
+      summary: "Second identity: confirm the pending withdrawal"
+      description: ROLE_LEGAL_APPROVER, a different identity from the recorder; the request ends WITHDRAWN.
+      operationId: confirmProtectedAccountWithdrawal
+      parameters:
+        - $ref: '#/components/parameters/ProtectedAccountRequestId'
       responses:
         '200':
           description: Withdrawn
@@ -414,16 +444,37 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ProtectedAccountRequest'
-        '400':
-          description: Missing reason
         '401':
           description: Authentication required
         '403':
-          description: Caller lacks the role or is not interactive staff
+          description: Caller lacks the approver role, is a machine, or recorded the withdrawal / proposed / recorded the notice
         '404':
           description: Unknown request
         '422':
-          description: Already opening, established or withdrawn
+          description: No pending withdrawal, or the request can no longer be withdrawn
+  /api/v1/protected-account-requests/{id}/withdrawal/decline:
+    post:
+      tags: [ProtectedAccounts]
+      summary: "Second identity: decline the pending withdrawal"
+      description: ROLE_LEGAL_APPROVER, a different identity from the recorder; the request continues.
+      operationId: declineProtectedAccountWithdrawal
+      parameters:
+        - $ref: '#/components/parameters/ProtectedAccountRequestId'
+      responses:
+        '200':
+          description: Pending withdrawal cleared
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProtectedAccountRequest'
+        '401':
+          description: Authentication required
+        '403':
+          description: Caller lacks the approver role, is a machine, or recorded the withdrawal / proposed / recorded the notice
+        '404':
+          description: Unknown request
+        '422':
+          description: No pending withdrawal, or the request can no longer be withdrawn
   /api/v1/accounts/reporting/deposits:
     get:
       tags: [Accounts]
@@ -2039,6 +2090,12 @@ components:
         payerAccount: { type: string, maxLength: 128, description: "The payer's account named in the notice." }
         enforcedAccount: { type: string, maxLength: 128, description: "The debtor's account under enforcement named in the notice." }
         sourceMessageId: { type: string, maxLength: 128, description: Id of the inbound data-box message. }
+    ProtectedAccountWithdrawal:
+      type: object
+      required: [reason, documentReference]
+      properties:
+        reason: { type: string, maxLength: 500 }
+        documentReference: { type: string, maxLength: 128, description: "Reference of the debtor's signed withdrawal." }
     ProtectedAccountReason:
       type: object
       required: [reason]
@@ -2047,7 +2104,7 @@ components:
     ProtectedAccountRequest:
       type: object
       required: [id, partyId, status, declaredNoOtherProtectedAccount, requestedOn, dueBy, operationalDueBy,
-                 courtNoticeLate, establishedLate]
+                 courtNoticeLate, establishedLate, withdrawalPending]
       properties:
         id: { type: string, format: uuid }
         partyId: { type: string, format: uuid }
@@ -2072,8 +2129,12 @@ components:
         approvedBy: { type: [string, 'null'] }
         lastRejectionBy: { type: [string, 'null'] }
         lastRejectionReason: { type: [string, 'null'] }
-        withdrawnBy: { type: [string, 'null'] }
+        withdrawalRequestedBy: { type: [string, 'null'] }
+        withdrawalConfirmedBy: { type: [string, 'null'] }
+        withdrawalPending: { type: boolean }
         withdrawalReason: { type: [string, 'null'] }
+        withdrawalDocumentReference: { type: [string, 'null'] }
+        openedAccountId: { type: [string, 'null'], format: uuid, description: Account returned by the opening, persisted before completion. }
         accountId: { type: [string, 'null'], format: uuid, description: The newly opened protected account. }
         establishedOn: { type: [string, 'null'], format: date }
         establishedLate: { type: boolean }

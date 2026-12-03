@@ -94,6 +94,10 @@ class ProtectedAccountRequestRepositoryImpl(
         Panache.withSession { find("id", id).firstResult<ProtectedAccountRequestEntity>() }
             .awaitSuspending()?.toDomain()
 
+    override suspend fun findIdBySourceMessage(sourceMessageId: String): UUID? = Panache.withSession {
+        find("noticeSourceMessageId", sourceMessageId).firstResult<ProtectedAccountRequestEntity>()
+    }.awaitSuspending()?.id
+
     override suspend fun findOverdueIds(today: LocalDate, limit: Int): List<UUID> = Panache.withSession {
         find(
             "escalatedAt is null and status not in ?1 and " +

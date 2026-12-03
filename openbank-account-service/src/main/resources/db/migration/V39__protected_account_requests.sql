@@ -30,9 +30,13 @@ CREATE TABLE protected_account_requests (
     rejected_by                       VARCHAR(255),
     rejection_reason                  VARCHAR(500),
     rejected_at                       TIMESTAMPTZ,
-    withdrawn_by                      VARCHAR(255),
+    withdrawal_requested_by           VARCHAR(255),
     withdrawal_reason                 VARCHAR(500),
+    withdrawal_document_ref           VARCHAR(128),
+    withdrawal_requested_at           TIMESTAMPTZ,
+    withdrawal_confirmed_by           VARCHAR(255),
     withdrawn_at                      TIMESTAMPTZ,
+    opened_account_id                 UUID REFERENCES accounts (id),
     account_id                        UUID REFERENCES accounts (id),
     established_on                    DATE,
     duplicate_of_account_id           UUID,
@@ -63,8 +67,21 @@ CREATE TABLE protected_account_requests (
     CONSTRAINT chk_protected_account_established CHECK (
         (status = 'ESTABLISHED') = (account_id IS NOT NULL AND established_on IS NOT NULL)),
     CONSTRAINT chk_protected_account_rejection_whole CHECK (num_nonnulls(rejected_by, rejection_reason, rejected_at) IN (0, 3)),
+    CONSTRAINT chk_protected_account_withdrawal_pending CHECK (num_nonnulls(
+        withdrawal_requested_by, withdrawal_reason, withdrawal_document_ref, withdrawal_requested_at) IN (0, 4)),
+    -- Withdrawal is four-eyes: confirmed by a second identity, never the proposer or recorder.
     CONSTRAINT chk_protected_account_withdrawal CHECK (
-        (status = 'WITHDRAWN') = (num_nonnulls(withdrawn_by, withdrawal_reason, withdrawn_at) = 3)),
+        (status = 'WITHDRAWN') = (withdrawal_confirmed_by IS NOT NULL AND withdrawn_at IS NOT NULL)),
+    CONSTRAINT chk_protected_account_withdrawal_identities CHECK (
+        withdrawal_requested_by IS NULL OR (
+            withdrawal_requested_by IS DISTINCT FROM proposed_by
+            AND withdrawal_requested_by IS DISTINCT FROM court_notice_recorded_by
+            AND (withdrawal_confirmed_by IS NULL OR (
+                withdrawal_confirmed_by <> withdrawal_requested_by
+                AND withdrawal_confirmed_by IS DISTINCT FROM proposed_by
+                AND withdrawal_confirmed_by IS DISTINCT FROM court_notice_recorded_by)))),
+    CONSTRAINT chk_protected_account_opened CHECK (
+        account_id IS NULL OR account_id = opened_account_id),
     CONSTRAINT chk_protected_account_duplicate_whole CHECK (
         num_nonnulls(duplicate_of_account_id, duplicate_discovered_at, courts_notify_by) IN (0, 3)),
     CONSTRAINT chk_protected_account_escalation_whole CHECK (num_nonnulls(escalation_reason, escalated_at) IN (0, 2)),
@@ -73,6 +90,11 @@ CREATE TABLE protected_account_requests (
 
 CREATE UNIQUE INDEX uq_protected_account_requests_account ON protected_account_requests (account_id)
     WHERE account_id IS NOT NULL;
+-- One inbound court message backs exactly one request: the same notice cannot be replayed onto
+-- another debtor's request.
+CREATE UNIQUE INDEX uq_protected_account_requests_source_message
+    ON protected_account_requests (court_notice_source_message_id)
+    WHERE court_notice_source_message_id IS NOT NULL;
 CREATE INDEX idx_protected_account_requests_party ON protected_account_requests (party_id, status);
 CREATE INDEX idx_protected_account_requests_overdue ON protected_account_requests (operational_due_by)
     WHERE status NOT IN ('ESTABLISHED', 'WITHDRAWN') AND escalated_at IS NULL;

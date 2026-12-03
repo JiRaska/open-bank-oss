@@ -4,8 +4,6 @@
 
 package com.openbank.account.application.usecase
 
-import com.openbank.account.application.port.`in`.AccountUseCase
-import com.openbank.account.application.port.`in`.OpenAccountCommand
 import com.openbank.account.application.port.out.CourtNoticeVerificationPort
 import com.openbank.account.application.port.out.ProtectedAccountChange
 import com.openbank.account.application.port.out.ProtectedAccountRequestRepository
@@ -15,22 +13,18 @@ import com.openbank.account.domain.event.ProtectedAccountDuplicateDetectedEvent
 import com.openbank.account.domain.event.ProtectedAccountEscalatedEvent
 import com.openbank.account.domain.event.ProtectedAccountEstablishedEvent
 import com.openbank.account.domain.event.ProtectedAccountProposalRejectedEvent
-import com.openbank.account.domain.event.ProtectedAccountRequestWithdrawnEvent
 import com.openbank.account.domain.event.ProtectedAccountRequestedEvent
-import com.openbank.account.domain.model.AccountType
 import com.openbank.account.domain.model.protectedaccount.CourtNotice
 import com.openbank.account.domain.model.protectedaccount.DebtorRequestForm
 import com.openbank.account.domain.model.protectedaccount.ProtectedAccountRequest
 import com.openbank.account.domain.model.protectedaccount.ProtectedAccountRequestStatus
 import com.openbank.libs.domain.calendar.AccountingClock
 import com.openbank.libs.domain.error.ResourceNotFoundException
-import com.openbank.libs.domain.money.CurrencyCode
 import jakarta.enterprise.context.ApplicationScoped
 import org.eclipse.microprofile.config.inject.ConfigProperty
 import java.time.Clock
 import java.time.Instant
 import java.time.LocalDate
-import java.util.Optional
 import java.util.UUID
 
 /** A court notice as keyed in, before the recorder identity and verification are attached. */
@@ -51,12 +45,10 @@ data class CourtNoticeInput(
 @ApplicationScoped
 class ProtectedAccountService(
     private val requests: ProtectedAccountRequestRepository,
-    private val accounts: AccountUseCase,
+    private val opener: ProtectedAccountOpener,
     private val calendars: StatutoryCalendarPort,
     private val verification: CourtNoticeVerificationPort,
     private val clock: Clock,
-    @ConfigProperty(name = "openbank.protected-account.product-id")
-    private val productId: Optional<String>,
     @ConfigProperty(name = "openbank.protected-account.require-verified-notice", defaultValue = "true")
     private val requireVerifiedNotice: Boolean,
 ) {
@@ -64,7 +56,7 @@ class ProtectedAccountService(
 
     suspend fun request(form: DebtorRequestForm, notice: CourtNoticeInput?, recorder: String): ProtectedAccountRequest {
         require(!accountingClock.isFuture(form.requestedOn)) { "requestedOn must not be in the future" }
-        val courtNotice = notice?.let { toCourtNotice(it, recorder) }
+        val courtNotice = notice?.let { toCourtNotice(it, recorder, form.partyId) }
         val now = clock.instant()
         val request = ProtectedAccountRequest.open(UUID.randomUUID(), form, courtNotice, calendars.czStatutory(), now)
         val events = buildList {
@@ -86,7 +78,7 @@ class ProtectedAccountService(
     }
 
     suspend fun recordCourtNotice(id: UUID, input: CourtNoticeInput, recorder: String): ProtectedAccountRequest {
-        val notice = toCourtNotice(input, recorder)
+        val notice = toCourtNotice(input, recorder, get(id).partyId)
         val calendar = calendars.czStatutory()
         return requests.transition(id, serializeDebtor = false) { current, _ ->
             val updated = current.receiveCourtNotice(notice, calendar)
@@ -112,17 +104,6 @@ class ProtectedAccountService(
         }
     }
 
-    suspend fun withdraw(id: UUID, by: String, reason: String): ProtectedAccountRequest {
-        val now = clock.instant()
-        return requests.transition(id, serializeDebtor = false) { current, _ ->
-            val withdrawn = current.withdraw(by, reason, now)
-            ProtectedAccountChange(
-                withdrawn,
-                listOf(ProtectedAccountRequestWithdrawnEvent(id, EVENT_VERSION, withdrawn.partyId, by, reason, now)),
-            )
-        }
-    }
-
     /**
      * Checker: approve, then open the NEW account and complete. Approval re-validates four-eyes
      * and notice verification under the row lock. The opening uses an idempotency key derived from
@@ -139,27 +120,22 @@ class ProtectedAccountService(
                 ProtectedAccountChange(locked.approveOpening(checker, requireVerifiedNotice), emptyList())
             }
         }
-        val product = productId.map(UUID::fromString).orElseThrow {
-            IllegalStateException("openbank.protected-account.product-id is not configured")
-        }
-        val account = accounts.openAccount(
-            OpenAccountCommand(
-                idempotencyKey = "protected-account-$id",
-                partyId = approved.partyId,
-                productId = product,
-                accountType = AccountType.CURRENT,
-                currency = CurrencyCode.of(PROTECTED_ACCOUNT_CURRENCY),
-                requestedBy = UUID.nameUUIDFromBytes(checker.toByteArray()),
-                legalName = approved.debtorLegalName,
-            ),
-        )
+        val opened = approved.openedAccountId ?: recordOpened(approved, opener.openVerified(approved, checker))
         val today = accountingClock.today()
         val now = clock.instant()
         return requests.transition(id, serializeDebtor = true) { locked, other ->
             if (locked.status == ProtectedAccountRequestStatus.ESTABLISHED) return@transition null
-            val done = locked.completeOpening(account.id, today, other, now)
+            check(locked.openedAccountId == opened) { "opened account changed under the completion" }
+            val done = locked.completeOpening(today, other, now)
             ProtectedAccountChange(done, establishedEvents(done, now))
         }
+    }
+
+    private suspend fun recordOpened(request: ProtectedAccountRequest, accountId: UUID): UUID {
+        requests.transition(request.id, serializeDebtor = false) { locked, _ ->
+            ProtectedAccountChange(locked.recordOpenedAccount(accountId), emptyList())
+        }
+        return accountId
     }
 
     suspend fun get(id: UUID): ProtectedAccountRequest =
@@ -195,8 +171,12 @@ class ProtectedAccountService(
     suspend fun overdueIds(limit: Int = SWEEP_BATCH): List<UUID> =
         requests.findOverdueIds(accountingClock.today(), limit)
 
-    private suspend fun toCourtNotice(input: CourtNoticeInput, recorder: String): CourtNotice {
+    private suspend fun toCourtNotice(input: CourtNoticeInput, recorder: String, debtor: UUID): CourtNotice {
         require(!accountingClock.isFuture(input.receivedOn)) { "receivedOn must not be in the future" }
+        // Friendly pre-check; the unique index on the source message is the binding control.
+        check(requests.findIdBySourceMessage(input.sourceMessageId) == null) {
+            "this court message is already recorded on another protected-account request"
+        }
         return CourtNotice(
             reference = input.reference,
             receivedOn = input.receivedOn,
@@ -204,7 +184,7 @@ class ProtectedAccountService(
             enforcedAccount = input.enforcedAccount,
             recordedBy = recorder,
             sourceMessageId = input.sourceMessageId,
-            verification = verification.verify(input.sourceMessageId, input.reference),
+            verification = verification.verify(input.sourceMessageId, input.reference, debtor),
         )
     }
 

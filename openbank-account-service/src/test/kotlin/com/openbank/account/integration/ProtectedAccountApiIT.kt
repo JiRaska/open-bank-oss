@@ -4,6 +4,9 @@
 
 package com.openbank.account.integration
 
+import com.openbank.account.application.port.out.DirectoryPage
+import com.openbank.account.application.port.out.DirectoryParty
+import com.openbank.account.application.port.out.PartyDirectoryPort
 import com.openbank.libs.testing.containers.PostgresRedpandaRedisTestResource
 import io.quarkus.test.junit.QuarkusTest
 import io.quarkus.test.junit.QuarkusTestProfile
@@ -14,16 +17,45 @@ import io.quarkus.test.security.oidc.OidcSecurity
 import io.restassured.RestAssured.given
 import io.restassured.http.ContentType
 import io.restassured.specification.RequestSpecification
+import jakarta.enterprise.context.ApplicationScoped
+import jakarta.enterprise.inject.Alternative
 import jakarta.inject.Inject
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
+import java.math.BigInteger
+import java.sql.Timestamp
 import java.time.LocalDate
 import java.time.ZoneId
 import java.util.UUID
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicLong
 import javax.sql.DataSource
+
+/** party-service directory: every debtor is "Jan Dlužník" except [MISMATCH_PARTY]. Literals only. */
+@Alternative
+@ApplicationScoped
+class StubPartyDirectory : PartyDirectoryPort {
+    override suspend fun find(partyId: UUID): DirectoryParty = DirectoryParty(
+        partyId,
+        "INDIVIDUAL",
+        "ACTIVE",
+        if (partyId ==
+            MISMATCH_PARTY
+        ) {
+            "Someone Else"
+        } else {
+            "Jan  dlužník"
+        },
+    )
+
+    override suspend fun listActive(page: Int, size: Int) = DirectoryPage(emptyList(), hasMore = false)
+
+    companion object {
+        val MISMATCH_PARTY: UUID = UUID.fromString("00000000-3333-0000-0000-0000000000ee")
+    }
+}
 
 /**
  * Drives the protected-account flow through real HTTP (a reactive Panache repo needs the Vert.x
@@ -41,6 +73,8 @@ class ProtectedAccountApiIT {
             "openbank.protected-account.product-id" to PRODUCT,
             "openbank.protected-account.require-verified-notice" to "false",
         )
+
+        override fun getEnabledAlternatives(): MutableSet<Class<*>> = mutableSetOf(StubPartyDirectory::class.java)
 
         override fun testResources() = listOf(
             QuarkusTestProfile.TestResourceEntry(
@@ -101,6 +135,7 @@ class ProtectedAccountApiIT {
         assertThat(done.getString("status")).isEqualTo("ESTABLISHED")
         assertThat(done.getString("approvedBy")).isEqualTo("legal-multi")
         val account = UUID.fromString(done.getString("accountId"))
+        assertThat(done.getString("openedAccountId")).isEqualTo(account.toString())
         assertThat(db.query("SELECT party_id FROM accounts WHERE id = ?", account)).isEqualTo(party.toString())
         assertThat(db.query("SELECT product_id FROM accounts WHERE id = ?", account)).isEqualTo(PRODUCT)
         assertThat(db.outboxTypes(uuid)).containsExactlyInAnyOrder(
@@ -140,18 +175,110 @@ class ProtectedAccountApiIT {
         pool.shutdown()
 
         ids.forEach { assertThat(db.status(it)).isEqualTo("ESTABLISHED") }
-        assertThat(
-            ids.count {
-                db.query("SELECT duplicate_of_account_id FROM protected_account_requests WHERE id = ?", it) !=
-                    null
-            },
-        )
-            .isEqualTo(1)
+        val flagged = ids.count {
+            db.query("SELECT duplicate_of_account_id FROM protected_account_requests WHERE id = ?", it) != null
+        }
+        assertThat(flagged).isEqualTo(1)
         assertThat(
             ids.sumOf { id ->
                 db.outboxTypes(id).count { it == "ProtectedAccountDuplicateDetected" }
             },
         ).isEqualTo(1)
+    }
+
+    @Test
+    @TestSecurity(user = "legal-approver", roles = [APPROVER])
+    @OidcSecurity(
+        claims = [
+            Claim(
+                key = "azp",
+                value = UI,
+            ), Claim(
+                key = "preferred_username",
+                value = "legal-approver",
+            ), Claim(key = "sub", value = "legal-approver"),
+        ],
+    )
+    fun `withdrawal is confirmed by a second identity only, and a pending one freezes approval`() {
+        val own = db.seedPending(UUID.randomUUID(), today, withdrawalBy = "legal-approver")
+        given().post("$PATH/$own/withdrawal/confirm").then().statusCode(403)
+        val other = db.seedPending(UUID.randomUUID(), today, withdrawalBy = "intake-z")
+        given().post("$PATH/$other/proposal/approve").then().statusCode(422)
+        given().post("$PATH/$other/withdrawal/confirm").then().statusCode(200)
+            .extract().jsonPath().also {
+                assertThat(it.getString("status")).isEqualTo("WITHDRAWN")
+                assertThat(it.getString("withdrawalConfirmedBy")).isEqualTo("legal-approver")
+                assertThat(it.getString("withdrawalDocumentReference")).isEqualTo("doc-9")
+            }
+        assertThat(db.outboxTypes(other)).containsExactly("ProtectedAccountRequestWithdrawn")
+    }
+
+    @Test
+    @TestSecurity(user = "legal-approver", roles = [APPROVER])
+    @OidcSecurity(
+        claims = [
+            Claim(
+                key = "azp",
+                value = UI,
+            ), Claim(
+                key = "preferred_username",
+                value = "legal-approver",
+            ), Claim(key = "sub", value = "legal-approver"),
+        ],
+    )
+    fun `a pre-seeded idempotency key pointing at another party's account is refused, nothing recorded`() {
+        val id = db.seedPending(UUID.randomUUID(), today)
+        val foreign = db.seedAccount(UUID.randomUUID())
+        db.sql(
+            "INSERT INTO account_idempotency (idempotency_key, account_id, created_at) VALUES (?, ?, now())",
+            "protected-account:$id",
+            foreign,
+        )
+        given().post("$PATH/$id/proposal/approve").then().statusCode(422)
+        assertThat(db.status(id)).isEqualTo("OPENING")
+        assertThat(db.query("SELECT opened_account_id FROM protected_account_requests WHERE id = ?", id)).isNull()
+        assertThat(db.outboxTypes(id)).isEmpty()
+    }
+
+    @Test
+    @TestSecurity(user = "legal-approver", roles = [APPROVER])
+    @OidcSecurity(
+        claims = [
+            Claim(
+                key = "azp",
+                value = UI,
+            ), Claim(
+                key = "preferred_username",
+                value = "legal-approver",
+            ), Claim(key = "sub", value = "legal-approver"),
+        ],
+    )
+    fun `a debtor whose name does not match the party directory is not opened`() {
+        val id = db.seedPending(StubPartyDirectory.MISMATCH_PARTY, today)
+        given().post("$PATH/$id/proposal/approve").then().statusCode(422)
+        assertThat(db.query("SELECT count(*) FROM accounts WHERE party_id = ?", StubPartyDirectory.MISMATCH_PARTY))
+            .isEqualTo("0")
+    }
+
+    @Test
+    @TestSecurity(user = "legal-intake", roles = [INTAKE])
+    @OidcSecurity(
+        claims = [
+            Claim(
+                key = "azp",
+                value = UI,
+            ), Claim(key = "preferred_username", value = "legal-intake"), Claim(key = "sub", value = "legal-intake"),
+        ],
+    )
+    fun `one court message backs one request only`() {
+        val message = "dm-${UUID.randomUUID()}"
+        val first = json().body(requestBody(UUID.randomUUID())).post(PATH).then().statusCode(201)
+            .extract().jsonPath().getString("id")
+        val second = json().body(requestBody(UUID.randomUUID())).post(PATH).then().statusCode(201)
+            .extract().jsonPath().getString("id")
+        json().body(noticeBody(message)).post("$PATH/$first/court-notice").then().statusCode(200)
+        json().body(noticeBody(message)).post("$PATH/$second/court-notice").then().statusCode(422)
+        assertThat(db.status(UUID.fromString(second))).isEqualTo("AWAITING_COURT_NOTICE")
     }
 
     @Test
@@ -164,22 +291,22 @@ class ProtectedAccountApiIT {
             ), Claim(key = "preferred_username", value = "legal-officer"), Claim(key = "sub", value = "legal-officer"),
         ],
     )
-    fun `an officer records a withdrawal but never a court notice, and cannot decide`() {
+    fun `an officer records a withdrawal but never a court notice, and decides nothing`() {
         json().body(noticeBody()).post("$PATH/${UUID.randomUUID()}/court-notice").then().statusCode(403)
         json().body(requestBody(UUID.randomUUID()) + ("courtNotice" to noticeBody())).post(PATH).then().statusCode(403)
         given().post("$PATH/${UUID.randomUUID()}/proposal/approve").then().statusCode(403)
 
         val id = json().body(requestBody(UUID.randomUUID())).post(PATH).then().statusCode(201)
             .extract().jsonPath().getString("id")
-        json().body(
-            mapOf("reason" to "debtor withdrew at the branch"),
-        ).post("$PATH/$id/withdraw").then().statusCode(200)
+        json().body(mapOf("reason" to "no document")).post("$PATH/$id/withdrawal").then().statusCode(400)
+        json().body(mapOf("reason" to "debtor withdrew at the branch", "documentReference" to "doc-1"))
+            .post("$PATH/$id/withdrawal").then().statusCode(200)
             .extract().jsonPath().also {
-                assertThat(it.getString("status")).isEqualTo("WITHDRAWN")
-                assertThat(it.getString("withdrawnBy")).isEqualTo("legal-officer")
+                assertThat(it.getString("status")).isEqualTo("AWAITING_COURT_NOTICE")
+                assertThat(it.getBoolean("withdrawalPending")).isTrue()
             }
-        given().post("$PATH/$id/proposal").then().statusCode(422)
-        json().body(mapOf("reason" to "again")).post("$PATH/$id/withdraw").then().statusCode(422)
+        given().post("$PATH/$id/withdrawal/confirm").then().statusCode(403)
+        assertThat(db.status(UUID.fromString(id))).isEqualTo("AWAITING_COURT_NOTICE")
     }
 
     @Test
@@ -194,13 +321,10 @@ class ProtectedAccountApiIT {
     )
     fun `missing fields, no declaration and a future request date are 400`() {
         json().body(mapOf("requestedOn" to today.toString())).post(PATH).then().statusCode(400)
-        json().body(
-            requestBody(UUID.randomUUID()) + ("declaredNoOtherProtectedAccount" to false),
-        ).post(PATH).then().statusCode(400)
-        json().body(
-            requestBody(UUID.randomUUID()) + ("requestedOn" to today.plusDays(3).toString()),
-        ).post(PATH).then().statusCode(400)
-        json().body(mapOf<String, String>()).post("$PATH/${UUID.randomUUID()}/withdraw").then().statusCode(400)
+        json().body(requestBody(UUID.randomUUID()) + ("declaredNoOtherProtectedAccount" to false)).post(PATH)
+            .then().statusCode(400)
+        json().body(requestBody(UUID.randomUUID()) + ("requestedOn" to today.plusDays(3).toString())).post(PATH)
+            .then().statusCode(400)
     }
 
     @Test
@@ -217,7 +341,8 @@ class ProtectedAccountApiIT {
         json().body(requestBody(UUID.randomUUID())).post(PATH).then().statusCode(403)
         given().post("$PATH/${UUID.randomUUID()}/proposal").then().statusCode(403)
         given().post("$PATH/${UUID.randomUUID()}/proposal/approve").then().statusCode(403)
-        json().body(mapOf("reason" to "r")).post("$PATH/${UUID.randomUUID()}/withdraw").then().statusCode(403)
+        json().body(mapOf("reason" to "r", "documentReference" to "d")).post("$PATH/${UUID.randomUUID()}/withdrawal")
+            .then().statusCode(403)
     }
 
     @Test
@@ -248,12 +373,12 @@ class ProtectedAccountApiIT {
         "requestedOn" to today.toString(),
     )
 
-    private fun noticeBody() = mapOf(
+    private fun noticeBody(message: String = "dm-${UUID.randomUUID()}") = mapOf(
         "reference" to "12 EXE 1/2026",
         "receivedOn" to today.toString(),
         "payerAccount" to "123/0100",
         "enforcedAccount" to "456/0300",
-        "sourceMessageId" to "dm-1",
+        "sourceMessageId" to message,
     )
 
     companion object {
@@ -276,6 +401,8 @@ class ProtectedAccountVerifiedNoticeIT {
         override fun getConfigOverrides() = mapOf(
             "openbank.protected-account.product-id" to ProtectedAccountApiIT.PRODUCT,
         )
+
+        override fun getEnabledAlternatives(): MutableSet<Class<*>> = mutableSetOf(StubPartyDirectory::class.java)
 
         override fun testResources() = listOf(
             QuarkusTestProfile.TestResourceEntry(
@@ -313,26 +440,45 @@ class ProtectedAccountVerifiedNoticeIT {
 
 /** Plain-JDBC fixtures and probes, shared by both protected-account IT classes. */
 class ProtectedAccountDb(private val dataSource: DataSource) {
-    fun seedPending(party: UUID, today: LocalDate, verification: String = "VERIFIED"): UUID =
-        UUID.randomUUID().also { id ->
-            sql(
-                """
+    fun seedPending(
+        party: UUID,
+        today: LocalDate,
+        verification: String = "VERIFIED",
+        withdrawalBy: String? = null,
+    ): UUID = UUID.randomUUID().also { id ->
+        sql(
+            """
             INSERT INTO protected_account_requests (id, party_id, debtor_legal_name, declared_no_other_protected_account,
                 requested_on, due_by, operational_due_by, status, court_notice_reference, court_notice_received_on,
                 court_notice_payer_account, court_notice_enforced_account, court_notice_recorded_by,
-                court_notice_source_message_id, court_notice_verification, proposed_by, created_at)
+                court_notice_source_message_id, court_notice_verification, proposed_by,
+                withdrawal_requested_by, withdrawal_reason, withdrawal_document_ref, withdrawal_requested_at, created_at)
             VALUES (?, ?, 'Jan Dlužník', true, ?, ?, ?, 'PENDING_APPROVAL', 'ref', ?, '123/0100', '456/0300',
-                'intake-x', 'dm-seed', ?, 'legal-maker', now())
-                """.trimIndent(),
-                id,
-                party,
-                today,
-                today.plusDays(9),
-                today.plusDays(9),
-                today,
-                verification,
-            )
-        }
+                'intake-x', ?, ?, 'legal-maker', ?, ?, ?, ?, now())
+            """.trimIndent(),
+            id, party, today, today.plusDays(9), today.plusDays(9), today, "dm-${UUID.randomUUID()}", verification,
+            withdrawalBy, withdrawalBy?.let { "debtor withdrew" }, withdrawalBy?.let { "doc-9" },
+            withdrawalBy?.let { Timestamp(System.currentTimeMillis()) },
+        )
+    }
+
+    fun seedAccount(party: UUID): UUID {
+        val id = UUID.randomUUID()
+        val bban = "7777" + SEQ.incrementAndGet().toString().padStart(16, '0')
+        val checksum = 98 - BigInteger("${bban}123500").mod(BigInteger.valueOf(97)).toInt()
+        sql(
+            """
+            INSERT INTO accounts (id, account_number, account_type, party_id, product_id, currency_code, status,
+                                  opened_at, terms_version)
+            VALUES (?, ?, 'CURRENT', ?, ?, 'CZK', 'ACTIVE', now(), 'protected-fixture')
+            """.trimIndent(),
+            id,
+            "CZ${checksum.toString().padStart(2, '0')}$bban",
+            party,
+            UUID.randomUUID(),
+        )
+        return id
+    }
 
     fun status(id: UUID): String? = query("SELECT status FROM protected_account_requests WHERE id = ?", id)
 
@@ -357,5 +503,9 @@ class ProtectedAccountDb(private val dataSource: DataSource) {
             s.setObject(1, aggregate)
             s.executeQuery().use { rs -> buildList { while (rs.next()) add(rs.getString(1)) } }
         }
+    }
+
+    private companion object {
+        val SEQ = AtomicLong(System.nanoTime() % 1_000_000_000L)
     }
 }

@@ -128,16 +128,56 @@ class ProtectedAccountRequestTest {
     }
 
     @Test
-    fun `withdrawal is possible until the account is being opened, never after`() {
-        assertThat(open("2026-11-30").withdraw("officer-a", "debtor withdrew", at).status)
-            .isEqualTo(ProtectedAccountRequestStatus.WITHDRAWN)
-        assertThat(pending().withdraw("officer-a", "debtor withdrew", at).status)
-            .isEqualTo(ProtectedAccountRequestStatus.WITHDRAWN)
-        val opening = pending().approveOpening("approver-b", requireVerifiedNotice = true)
-        assertThatThrownBy { opening.withdraw("officer-a", "late", at) }.isInstanceOf(IllegalStateException::class.java)
-        assertThat(
-            open("2026-11-30").withdraw("o", "r", at).escalateIfOverdue(LocalDate.parse("2027-01-30"), at),
-        ).isNull()
+    fun `withdrawal needs the signed document and a second identity, never the proposer or recorder`() {
+        val held = open("2026-11-30")
+        assertThatThrownBy {
+            held.requestWithdrawal("officer-a", "r", " ", at)
+        }.isInstanceOf(IllegalArgumentException::class.java)
+        val pendingW = held.requestWithdrawal("officer-a", "debtor withdrew", "doc-7", at)
+        assertThat(pendingW.status).isEqualTo(ProtectedAccountRequestStatus.AWAITING_COURT_NOTICE)
+        assertThatThrownBy {
+            pendingW.confirmWithdrawal("officer-a", at)
+        }.isInstanceOf(SameMakerCheckerException::class.java)
+        val done = pendingW.confirmWithdrawal("approver-b", at)
+        assertThat(done.status).isEqualTo(ProtectedAccountRequestStatus.WITHDRAWN)
+        assertThat(done.withdrawal?.documentReference).isEqualTo("doc-7")
+        assertThat(done.escalateIfOverdue(LocalDate.parse("2027-01-30"), at)).isNull()
+
+        // proposer and notice recorder cannot request or confirm
+        assertThatThrownBy { pending().requestWithdrawal("officer-a", "r", "d", at) }
+            .isInstanceOf(SameMakerCheckerException::class.java)
+        assertThatThrownBy { pending().requestWithdrawal("intake-c", "r", "d", at) }
+            .isInstanceOf(SameMakerCheckerException::class.java)
+        val w = pending().requestWithdrawal("intake-z", "r", "d", at)
+        assertThatThrownBy { w.confirmWithdrawal("officer-a", at) }.isInstanceOf(SameMakerCheckerException::class.java)
+    }
+
+    @Test
+    fun `a pending withdrawal freezes progress, still escalates, and can be declined`() {
+        val w = pending().requestWithdrawal("intake-z", "r", "d", at)
+        assertThatThrownBy { w.approveOpening("approver-b", true) }.isInstanceOf(IllegalStateException::class.java)
+        assertThat(w.escalateIfOverdue(LocalDate.parse("2026-12-08"), at)?.escalation?.reason)
+            .isEqualTo(EscalationReason.ESTABLISHMENT_OVERDUE)
+        val declined = w.declineWithdrawal("approver-b")
+        assertThat(declined.pendingWithdrawal).isNull()
+        assertThat(declined.approveOpening("approver-b", true).status).isEqualTo(ProtectedAccountRequestStatus.OPENING)
+        val opening = pending().approveOpening("approver-b", true)
+        assertThatThrownBy {
+            opening.requestWithdrawal("intake-z", "r", "d", at)
+        }.isInstanceOf(IllegalStateException::class.java)
+    }
+
+    @Test
+    fun `completion uses only the stored opened account, which cannot be replaced`() {
+        val opening = pending().approveOpening("approver-b", true)
+        assertThatThrownBy { opening.completeOpening(LocalDate.parse("2026-12-02"), null, at) }
+            .isInstanceOf(IllegalStateException::class.java)
+        val first = UUID.randomUUID()
+        val recorded = opening.recordOpenedAccount(first)
+        assertThatThrownBy {
+            recorded.recordOpenedAccount(UUID.randomUUID())
+        }.isInstanceOf(IllegalStateException::class.java)
+        assertThat(recorded.completeOpening(LocalDate.parse("2026-12-02"), null, at).accountId).isEqualTo(first)
     }
 
     @Test
@@ -145,8 +185,8 @@ class ProtectedAccountRequestTest {
         val other = UUID.randomUUID()
         val account = UUID.randomUUID()
         val discovered = Instant.parse("2026-12-02T10:00:00Z")
-        val done = pending().approveOpening("approver-b", true)
-            .completeOpening(account, LocalDate.parse("2026-12-02"), other, discovered)
+        val done = pending().approveOpening("approver-b", true).recordOpenedAccount(account)
+            .completeOpening(LocalDate.parse("2026-12-02"), other, discovered)
         assertThat(done.status).isEqualTo(ProtectedAccountRequestStatus.ESTABLISHED)
         assertThat(done.accountId).isEqualTo(account)
         assertThat(done.duplicateOfAccountId).isEqualTo(other)
@@ -157,11 +197,11 @@ class ProtectedAccountRequestTest {
 
     @Test
     fun `opening after the deadline is flagged late, and only an approved request can complete`() {
-        val done = pending().approveOpening("approver-b", true)
-            .completeOpening(UUID.randomUUID(), LocalDate.parse("2026-12-08"), null, at)
+        val done = pending().approveOpening("approver-b", true).recordOpenedAccount(UUID.randomUUID())
+            .completeOpening(LocalDate.parse("2026-12-08"), null, at)
         assertThat(done.establishedLate).isTrue()
         assertThat(done.courtsNotifyBy).isNull()
-        assertThatThrownBy { pending().completeOpening(UUID.randomUUID(), LocalDate.parse("2026-12-02"), null, at) }
+        assertThatThrownBy { pending().completeOpening(LocalDate.parse("2026-12-02"), null, at) }
             .isInstanceOf(IllegalStateException::class.java)
     }
 

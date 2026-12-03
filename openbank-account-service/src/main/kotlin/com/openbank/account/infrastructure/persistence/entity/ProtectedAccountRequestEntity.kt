@@ -12,6 +12,7 @@ import com.openbank.account.domain.model.protectedaccount.ProtectedAccountReques
 import com.openbank.account.domain.model.protectedaccount.ProtectedAccountRequestStatus
 import com.openbank.account.domain.model.protectedaccount.Rejection
 import com.openbank.account.domain.model.protectedaccount.Withdrawal
+import com.openbank.account.domain.model.protectedaccount.WithdrawalRequest
 import jakarta.persistence.Column
 import jakarta.persistence.Entity
 import jakarta.persistence.EnumType
@@ -89,14 +90,26 @@ class ProtectedAccountRequestEntity {
     @Column(name = "rejected_at")
     var rejectedAt: Instant? = null
 
-    @Column(name = "withdrawn_by")
-    var withdrawnBy: String? = null
+    @Column(name = "withdrawal_requested_by")
+    var withdrawalRequestedBy: String? = null
 
     @Column(name = "withdrawal_reason")
     var withdrawalReason: String? = null
 
+    @Column(name = "withdrawal_document_ref")
+    var withdrawalDocumentRef: String? = null
+
+    @Column(name = "withdrawal_requested_at")
+    var withdrawalRequestedAt: Instant? = null
+
+    @Column(name = "withdrawal_confirmed_by")
+    var withdrawalConfirmedBy: String? = null
+
     @Column(name = "withdrawn_at")
     var withdrawnAt: Instant? = null
+
+    @Column(name = "opened_account_id")
+    var openedAccountId: UUID? = null
 
     @Column(name = "account_id")
     var accountId: UUID? = null
@@ -151,7 +164,24 @@ class ProtectedAccountRequestEntity {
         proposedBy = proposedBy,
         approvedBy = approvedBy,
         lastRejection = rejectedBy?.let { Rejection(it, checkNotNull(rejectionReason), checkNotNull(rejectedAt)) },
-        withdrawal = withdrawnBy?.let { Withdrawal(it, checkNotNull(withdrawalReason), checkNotNull(withdrawnAt)) },
+        pendingWithdrawal = withdrawalRequestedBy?.takeIf { withdrawalConfirmedBy == null }?.let {
+            WithdrawalRequest(
+                it,
+                checkNotNull(withdrawalReason),
+                checkNotNull(withdrawalDocumentRef),
+                checkNotNull(withdrawalRequestedAt),
+            )
+        },
+        withdrawal = withdrawalConfirmedBy?.let {
+            Withdrawal(
+                requestedBy = checkNotNull(withdrawalRequestedBy),
+                confirmedBy = it,
+                reason = checkNotNull(withdrawalReason),
+                documentReference = checkNotNull(withdrawalDocumentRef),
+                at = checkNotNull(withdrawnAt),
+            )
+        },
+        openedAccountId = openedAccountId,
         accountId = accountId,
         establishedOn = establishedOn,
         duplicateOfAccountId = duplicateOfAccountId,
@@ -177,9 +207,15 @@ class ProtectedAccountRequestEntity {
         rejectedBy = d.lastRejection?.by
         rejectionReason = d.lastRejection?.reason
         rejectedAt = d.lastRejection?.at
-        withdrawnBy = d.withdrawal?.by
-        withdrawalReason = d.withdrawal?.reason
-        withdrawnAt = d.withdrawal?.at
+        val w = d.withdrawal
+        val pw = d.pendingWithdrawal
+        withdrawalRequestedBy = w?.requestedBy ?: pw?.by
+        withdrawalReason = w?.reason ?: pw?.reason
+        withdrawalDocumentRef = w?.documentReference ?: pw?.documentReference
+        withdrawalRequestedAt = pw?.at ?: w?.let { withdrawalRequestedAt ?: it.at }
+        withdrawalConfirmedBy = w?.confirmedBy
+        withdrawnAt = w?.at
+        openedAccountId = d.openedAccountId
         accountId = d.accountId
         establishedOn = d.establishedOn
         duplicateOfAccountId = d.duplicateOfAccountId
