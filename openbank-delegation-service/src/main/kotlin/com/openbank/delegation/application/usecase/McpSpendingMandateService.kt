@@ -117,8 +117,9 @@ class McpSpendingMandateService(
         val grant = ownedGrant(partyId, grantId)
         val now = OffsetDateTime.now(clock)
         val shortened = grant.shortenValidity(validTo, now)
-        return grants.save(
+        val written = grants.shortenValidity(
             shortened,
+            grant.validTo,
             McpGrantValidityShortened(
                 aggregateId = grant.id,
                 partyId = grant.grantorPartyId,
@@ -128,6 +129,8 @@ class McpSpendingMandateService(
                 occurredAt = now.toInstant(),
             ),
         )
+        if (!written) throw McpSpendingMandateConflictException()
+        return shortened
     }
 
     /** Removing a mandate is the widest change there is: always SCA. */
