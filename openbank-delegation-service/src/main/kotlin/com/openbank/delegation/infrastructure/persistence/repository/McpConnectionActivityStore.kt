@@ -121,7 +121,7 @@ class McpConnectionActivityStore(private val pool: Pool) {
                         }
                     }.replaceWithVoid()
                 }
-            }
+            }.flatMap { beforeCommit() }
         }.awaitSuspending()
         return stored
     }
@@ -155,6 +155,18 @@ class McpConnectionActivityStore(private val pool: Pool) {
             next,
         )
     }
+
+    /**
+     * TEST SEAM ONLY: when set, [record] parks after its rows are written and before its
+     * transaction commits, until the stage completes. This is how the erasure-race IT holds the
+     * PRODUCTION ingest transaction open; null (always, outside that test) costs nothing.
+     */
+    @Volatile
+    internal var commitGate: java.util.concurrent.CompletionStage<Void>? = null
+
+    private fun beforeCommit(): io.smallrye.mutiny.Uni<Void> =
+        commitGate?.let { io.smallrye.mutiny.Uni.createFrom().completionStage(it) }
+            ?: io.smallrye.mutiny.Uni.createFrom().voidItem()
 
     /** Deletes up to [limit] rows past retention (and spent batch keys); returns how many activity rows. */
     suspend fun purgeExpired(limit: Int): Int {

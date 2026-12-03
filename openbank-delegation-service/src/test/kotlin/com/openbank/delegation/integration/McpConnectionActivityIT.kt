@@ -55,6 +55,9 @@ class McpConnectionActivityIT {
     @Inject
     lateinit var erasure: PartyErasureConsumer
 
+    @Inject
+    lateinit var activityStore: McpConnectionActivityStore
+
     private val party = UUID.randomUUID()
 
     // ---- ingest: mcp-service only ----
@@ -316,24 +319,25 @@ class McpConnectionActivityIT {
     }
 
     /**
-     * The erasure race (#16650 review): connection A is an ingest transaction mid-flight — it has
-     * taken the party lock and inserted with production's own statements, but not committed. The
-     * erasure must WAIT for it and then delete the row; without the shared lock it would finish
-     * first, and A's commit would resurrect history for an erased party.
+     * The erasure race (#16650 review). PRODUCTION [McpConnectionActivityStore.record] runs and is
+     * parked by its test seam after inserting, before committing. The party advisory lock must
+     * then be visible in `pg_locks`, the erasure must WAIT for it, and after both finish nothing
+     * may remain. Without the record-side lock the lock never appears and the erasure finishes
+     * first, so its DELETE misses the uncommitted row and the commit resurrects it.
      */
     @Test
     fun `an erasure racing an in-flight ingest leaves nothing behind`() {
         val connection = seedConnection(party)
-        jdbc().use { a ->
-            a.autoCommit = false
-            a.prepareStatement(positional(McpConnectionActivityStore.LOCK_PARTIES)).use { st ->
-                st.setArray(1, a.createArrayOf("uuid", arrayOf(party)))
-                st.executeQuery().close()
+        val gate = java.util.concurrent.CompletableFuture<Void>()
+        activityStore.commitGate = gate
+        try {
+            val ingest = java.util.concurrent.CompletableFuture.supplyAsync {
+                runBlocking { activityStore.record(UUID.randomUUID(), listOf(storeRecord(connection))) }
             }
-            a.prepareStatement(positional(McpConnectionActivityStore.RECORD)).use { st ->
-                bindRecord(st, McpConnectionActivityStore.RECORD, connection)
-                st.executeQuery().close()
-            }
+            val deadline = System.currentTimeMillis() + LOCK_WAIT_MS
+            while (advisoryLocksHeld() == 0 && System.currentTimeMillis() < deadline) Thread.sleep(POLL_MS)
+            assertThat(advisoryLocksHeld()).describedAs("record() holds the party lock mid-transaction").isPositive
+            activityStore.commitGate = null // the erasure below must not park on the seam
             val erased = java.util.concurrent.CompletableFuture.runAsync {
                 runBlocking {
                     erasure.consume(
@@ -343,29 +347,33 @@ class McpConnectionActivityIT {
             }
             Thread.sleep(RACE_WINDOW_MS)
             assertThat(erased).describedAs("erasure must wait for the in-flight ingest").isNotDone
-            a.commit()
+            gate.complete(null)
+            assertThat(ingest.get(30, java.util.concurrent.TimeUnit.SECONDS)).isEqualTo(1)
             erased.get(30, java.util.concurrent.TimeUnit.SECONDS)
+        } finally {
+            activityStore.commitGate = null
+            gate.complete(null)
         }
         assertThat(activityRows(connection)).isZero()
     }
 
-    /** Production SQL uses `$n` (Vert.x); JDBC wants `?` in order of appearance. */
-    private fun positional(sql: String) = sql.replace(Regex("""\$\d+"""), "?")
+    private fun storeRecord(connection: UUID) = McpConnectionActivityStore.Record(
+        party,
+        CLIENT,
+        connection,
+        null,
+        "get_balance",
+        "ACCOUNT_READ_BALANCES",
+        McpConnectionActivityStore.Outcome.ALLOWED,
+        Instant.now(),
+    )
 
-    private fun bindRecord(st: java.sql.PreparedStatement, sql: String, connection: UUID) {
-        val values = mapOf(
-            1 to party,
-            2 to CLIENT,
-            3 to connection,
-            4 to null,
-            5 to "get_balance",
-            6 to "ACCOUNT_READ_BALANCES",
-            7 to "ALLOWED",
-            8 to java.time.OffsetDateTime.now(java.time.ZoneOffset.UTC),
-        )
-        Regex("""\$(\d+)""").findAll(sql).forEachIndexed { i, m ->
-            val v = values.getValue(m.groupValues[1].toInt())
-            if (v == null) st.setNull(i + 1, java.sql.Types.OTHER) else st.setObject(i + 1, v)
+    private fun advisoryLocksHeld(): Int = jdbc().use { c ->
+        c.createStatement().use { st ->
+            st.executeQuery("select count(*) from pg_locks where locktype = 'advisory' and granted").use { r ->
+                r.next()
+                r.getInt(1)
+            }
         }
     }
 
@@ -580,6 +588,8 @@ class McpConnectionActivityIT {
         const val CLIENT = "mcp-hosted-reference"
         const val JKT = "NzbLsXh8uDCcd-6MNwXF4W_7noWXFZAfHkxZsRGC9Xs"
         const val RACE_WINDOW_MS = 1_500L
+        const val LOCK_WAIT_MS = 15_000L
+        const val POLL_MS = 50L
         const val INGEST = "/api/v1/delegations/mcp-client/activity"
         const val LIST = "/api/v1/delegations/mcp-connect/customer/connections"
     }
