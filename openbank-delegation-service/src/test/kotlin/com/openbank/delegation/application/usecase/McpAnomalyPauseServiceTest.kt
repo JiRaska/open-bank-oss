@@ -11,10 +11,10 @@ import com.openbank.delegation.domain.model.McpAnomalyPattern
 import com.openbank.delegation.domain.model.McpAnomalyPausePolicy
 import com.openbank.delegation.domain.model.McpAnomalySignals
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry
-import io.quarkus.runtime.Startup
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.mockk
+import io.quarkus.runtime.Startup
 import kotlinx.coroutines.runBlocking
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
