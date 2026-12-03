@@ -285,18 +285,6 @@ class ValkeyDpopReplayStore internal constructor(
         val claimKey = key(jkt, jti)
         // A per-request token is the claim's value, so cleanup can prove the claim is its own.
         val token = Ids.randomId().toString()
-        return claimOnce(claimKey, token, jkt, ttl, now, fence)
-    }
-
-    @Suppress("LongParameterList")
-    private suspend fun claimOnce(
-        claimKey: String,
-        token: String,
-        jkt: String,
-        ttl: Duration,
-        now: Instant,
-        fence: DpopReplayStore.EpochFence?,
-    ): ReplayClaim = try {
         val args = listOf(
             CLAIM,
             "3",
@@ -312,36 +300,37 @@ class ValkeyDpopReplayStore internal constructor(
             keyVersion,
             token,
         )
-        val (reply, acks) = commands.claimThenWait(args, claimKey, token, durability.replicas, durability.waitMs)
-        when (reply) {
-            STALE -> ReplayClaim.STALE_EPOCH
-            // iat beyond the STORE clock + margin + skew: refused before it can raise anything (fail closed).
-            AHEAD -> ReplayClaim.UNAVAILABLE
-            0L -> ReplayClaim.REPLAYED
-            1L -> if (durability.replicas > 0 && (acks ?: 0) < durability.replicas) {
-                ReplayClaim.UNAVAILABLE
-            } else {
-                ReplayClaim.FIRST_USE
+        return try {
+            val (reply, acks) = commands.claimThenWait(args, claimKey, token, durability.replicas, durability.waitMs)
+            when (reply) {
+                STALE -> ReplayClaim.STALE_EPOCH
+                // iat beyond the STORE clock + margin + skew: refused before it can raise anything (fail closed).
+                AHEAD -> ReplayClaim.UNAVAILABLE
+                0L -> ReplayClaim.REPLAYED
+                1L -> if (durability.replicas > 0 && (acks ?: 0) < durability.replicas) {
+                    ReplayClaim.UNAVAILABLE
+                } else {
+                    ReplayClaim.FIRST_USE
+                }
+                else -> ReplayClaim.UNAVAILABLE
             }
-            else -> ReplayClaim.UNAVAILABLE
+        } catch (_: SharedStoreUnavailableException) {
+            // The claim may have been written before the failure (a WAIT or reply lost to the timeout).
+            // Compare-and-delete: only if the claim still holds THIS request's token. A replay of a proof
+            // another request claimed reaches here too (it timed out), and must leave that claim alone.
+            // If this cleanup fails as well, the retry of THAT proof answers 401 (accepted residual).
+            runCatching {
+                commands.execute(
+                    "EVAL",
+                    ValkeyCommands.RELEASE_OWN,
+                    "1",
+                    claimKey,
+                    token,
+                    parse = ValkeyCommands.integer("EVAL"),
+                )
+            }
+            ReplayClaim.UNAVAILABLE
         }
-    } catch (_: SharedStoreUnavailableException) {
-        // The claim may have been written before the failure (a WAIT or reply lost to the timeout).
-        // Best effort to un-burn it, so the client's retry is not REPLAYED. If this DEL fails too, the
-        // retry of THAT proof answers 401 and the client mints a fresh proof (accepted residual).
-        // Compare-and-delete: only if the claim still holds THIS request's token. A replay of a proof that
-        // another request claimed reaches here too (it timed out), and must leave that claim alone.
-        runCatching {
-            commands.execute(
-                "EVAL",
-                ValkeyCommands.RELEASE_OWN,
-                "1",
-                claimKey,
-                token,
-                parse = ValkeyCommands.integer("EVAL"),
-            )
-        }
-        ReplayClaim.UNAVAILABLE
     }
 
     /** `e1.<epoch id>.<expiry s>.<mac>`, the mac binding all three to [jkt]. */
