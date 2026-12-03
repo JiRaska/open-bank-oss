@@ -144,3 +144,7 @@ retained lending events before using the facts for reporting.
 The report still reads the existing exposure register. #9890 tracks historical population and
 reconciliation at the reference date, debtor classification, the reference-date FX conversion,
 and regulatory arrears and default attributes needed before these facts can supply report rows.
+
+## Schema management
+
+Hibernate never manages the schema: `quarkus.hibernate-orm.schema-management.strategy` is `none` and Flyway owns every DDL change. The key replaces `database.generation`, which Quarkus 4 removes (#17914).

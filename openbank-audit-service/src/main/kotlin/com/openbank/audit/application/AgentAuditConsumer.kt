@@ -34,7 +34,7 @@ class AgentAuditConsumer {
     @Suppress("TooGenericExceptionCaught") // Any parse/store failure must NACK at this transport boundary.
     suspend fun consume(message: Message<String>) {
         try {
-            auditConsumer.persist(message.payload)
+            auditConsumer.persist(message.payload, EventAddress.from(message))
         } catch (cancelled: CancellationException) {
             // Shutdown/rebalance cancellation is not a poison record: never dead-letter it.
             throw cancelled
