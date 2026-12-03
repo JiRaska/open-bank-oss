@@ -120,6 +120,9 @@ internal class ReplyHttp(
         ReplyRefusal.MACHINE_PRINCIPAL,
         ReplyRefusal.RESTRICTED_CLEARANCE,
         ReplyRefusal.NOT_MAKER,
+        ReplyRefusal.UNCLASSIFIED,
+        ReplyRefusal.CLASSIFIER_IS_MAKER,
+        ReplyRefusal.CLASSIFIER_IS_CHECKER,
         -> Response.Status.FORBIDDEN
         ReplyRefusal.NOT_A_DRAFT,
         ReplyRefusal.VERSION_CONFLICT,
@@ -158,7 +161,11 @@ constructor(
     @JsonProperty("restricted") val restricted: Boolean?,
     @JsonProperty("allowedBases") val allowedBases: List<LegalBasis>?,
     @JsonProperty("reason") val reason: String?,
-)
+) {
+    @Suppress("UnusedParameter", "UNUSED_PARAMETER")
+    @JsonAnySetter
+    fun unknown(name: String, value: Any?): Unit = throw BadRequestException("Unknown property")
+}
 
 /** Who triages an inbound request: intake or counsel, never the officer who drafts the reply. */
 internal val RECEIPT_CLASSIFY = setOf(LEGAL_INTAKE, LEGAL_COUNSEL)

@@ -187,6 +187,8 @@ class LegalReplyHttpTest {
         assertEquals("intake-subject", triaged.body["classifiedBy"].asText())
         val invalid = """{"restricted":false,"allowedBases":["CRIMINAL_PROCEEDINGS"],"reason":"police"}"""
         assertEquals(400, send("POST", "/legal-inbox/$receipt/classification", invalid, "classifyLegalReceipt").status)
+        val extra = TRIAGE.dropLast(1) + ""","classifiedBy":"someone-else"}"""
+        assertEquals(400, send("POST", "/legal-inbox/$receipt/classification", extra, "classifyLegalReceipt").status)
         assertEquals(
             listOf("CLASSIFY"),
             rows(

@@ -184,6 +184,33 @@ class ReplyWorkflowTest {
     }
 
     @Test
+    fun `triage is four-eyes too and a later restriction hides earlier drafts`() {
+        // A machine principal cannot triage.
+        val r = receipt(classify = false)
+        val machine = ReplyActor(InboxOperator("service-account-openbank-services", MAILBOXES), false, true)
+        refused(ReplyRefusal.MACHINE_PRINCIPAL) {
+            store.classify(r, machine, false, setOf(LegalBasis.TAX_ADMINISTRATION), "x")
+        }
+        // An EARLIER (not latest) classifier still cannot make the reply, nor can any classifier approve it.
+        store.classify(r, actor("officer-subject"), false, setOf(LegalBasis.TAX_ADMINISTRATION), "first look")
+        store.classify(r, triage, false, setOf(LegalBasis.TAX_ADMINISTRATION), "confirmed")
+        refused(ReplyRefusal.CLASSIFIER_IS_MAKER) {
+            store.create(r, officer, input(LegalBasis.TAX_ADMINISTRATION), null)
+        }
+        val draft = store.create(r, actor("other-officer"), input(LegalBasis.TAX_ADMINISTRATION), null)
+        refused(ReplyRefusal.CLASSIFIER_IS_CHECKER) {
+            store.approve(draft.replyId, actor("intake-subject", cleared = true), 0, draft.contentSha256)
+        }
+
+        // Reclassified to restricted: the existing unrestricted draft disappears for non-cleared readers.
+        assertEquals(draft.replyId, store.detail(draft.replyId, approver).replyId)
+        store.classify(r, triage, true, setOf(LegalBasis.TAX_ADMINISTRATION), "now no-notice")
+        assertThrows<ReplyMissing> { store.detail(draft.replyId, approver) }
+        assertTrue(store.openQueue(approver, 0).none { it.replyId == draft.replyId })
+        assertTrue(store.detail(draft.replyId, actor("cleared-reader", cleared = true)).restricted)
+    }
+
+    @Test
     fun `the due date is bounded and part of the approved digest`() {
         // Delivered by fiction: legal delivery date 2026-01-15, independent of the day the test runs.
         val start = receipt(deliveryStatus = 5, deliveredAt = "2026-01-05T10:00:00+01:00")

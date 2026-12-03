@@ -98,6 +98,7 @@ internal class PostgresReplyStore(
                 input.legalBasis,
                 input.restricted,
                 actor.subject,
+                classifiers(db, receiptId),
             )
             if (restricted && !actor.restrictedClearance) throw ReplyRefused(ReplyRefusal.RESTRICTED_CLEARANCE)
             val pinned = IsdsEnvelopeExtraction.senderBox(receipt.second, receipt.first, verifier)
@@ -169,7 +170,7 @@ internal class PostgresReplyStore(
     fun forReceipt(receiptId: UUID, actor: ReplyActor): List<ReplyView> = transaction { db ->
         val ids = db.query(
             "SELECT r.reply_id FROM legal_reply r JOIN legal_delivery_inbox i USING (receipt_id) " +
-                "WHERE r.receipt_id = ? AND i.source_namespace = ANY(?) AND (? OR NOT r.restricted) " +
+                "WHERE r.receipt_id = ? AND i.source_namespace = ANY(?) AND (? OR NOT $EFFECTIVE_RESTRICTED) " +
                 "ORDER BY r.created_at DESC LIMIT 100",
             receiptId,
             mailboxes(db, actor),
@@ -183,7 +184,8 @@ internal class PostgresReplyStore(
     fun openQueue(actor: ReplyActor, offset: Int): List<ReplyView> = transaction { db ->
         val ids = db.query(
             "SELECT r.reply_id FROM legal_reply r JOIN legal_delivery_inbox i USING (receipt_id) " +
-                "WHERE r.status IN ('DRAFT', 'APPROVED') AND i.source_namespace = ANY(?) AND (? OR NOT r.restricted) " +
+                "WHERE r.status IN ('DRAFT', 'APPROVED') AND i.source_namespace = ANY(?) " +
+                "AND (? OR NOT $EFFECTIVE_RESTRICTED) " +
                 "ORDER BY r.due_date, r.reply_id LIMIT 51 OFFSET ?",
             mailboxes(db, actor),
             actor.restrictedClearance,
@@ -225,6 +227,14 @@ internal class PostgresReplyStore(
         transaction { db ->
             val reply = visible(db, replyId, actor, lock = true)
             ReplyRules.approver(reply.makerSubject, actor.subject, actor.machine)
+            // Four eyes across triage too: no one who ever triaged this receipt makes or approves.
+            val classifiers = classifiers(db, reply.receiptId)
+            if (reply.makerSubject in classifiers) throw ReplyRefused(ReplyRefusal.CLASSIFIER_IS_MAKER)
+            if (actor.subject in classifiers) throw ReplyRefused(ReplyRefusal.CLASSIFIER_IS_CHECKER)
+            val storedRestricted = db.query("SELECT restricted FROM legal_reply WHERE reply_id = ?", replyId) {
+                check(next())
+                getBoolean(1)
+            }
             if (reply.status != ReplyStatus.DRAFT) throw ReplyRefused(ReplyRefusal.NOT_A_DRAFT)
             if (reply.version != expectedVersion) throw ReplyRefused(ReplyRefusal.VERSION_CONFLICT)
             if (reply.contentSha256 != expectedDigest) throw ReplyRefused(ReplyRefusal.CONTENT_CHANGED)
@@ -233,7 +243,7 @@ internal class PostgresReplyStore(
             // at least as restricted as the receipt now is.
             val triage =
                 classification(db, reply.receiptId, lock = null) ?: throw ReplyRefused(ReplyRefusal.UNCLASSIFIED)
-            if (reply.legalBasis !in triage.allowedBases || (triage.restricted && !reply.restricted)) {
+            if (reply.legalBasis !in triage.allowedBases || (triage.restricted && !storedRestricted)) {
                 throw ReplyRefused(ReplyRefusal.RECLASSIFIED)
             }
             check(recomputedDigest(reply) == reply.contentSha256) { "Stored reply digest does not match its content" }
@@ -295,6 +305,7 @@ internal class PostgresReplyStore(
         bases: Set<LegalBasis>,
         reason: String,
     ): ReceiptClassification = transaction { db ->
+        if (actor.machine) throw ReplyRefused(ReplyRefusal.MACHINE_PRINCIPAL)
         ReplyRules.classification(restricted, bases, reason)
         val current = classification(db, receiptId, lock = "FOR UPDATE")
         // Without clearance a restricted receipt's triage does not exist; nobody may lower it.
@@ -345,8 +356,13 @@ internal class PostgresReplyStore(
         }
     }
 
+    private fun classifiers(db: Connection, receiptId: UUID): Set<String> = db.query(
+        "SELECT DISTINCT classified_by FROM legal_receipt_classification WHERE receipt_id = ?",
+        receiptId,
+    ) { buildSet { while (next()) add(getString(1)) } }
+
     private fun visible(db: Connection, replyId: UUID, actor: ReplyActor, lock: Boolean): ReplyView {
-        val sql = "SELECT r.restricted FROM legal_reply r JOIN legal_delivery_inbox i USING (receipt_id) " +
+        val sql = "SELECT $EFFECTIVE_RESTRICTED FROM legal_reply r JOIN legal_delivery_inbox i USING (receipt_id) " +
             "WHERE r.reply_id = ? AND i.source_namespace = ANY(?)" + if (lock) " FOR UPDATE OF r" else ""
         val restricted = db.query(sql, replyId, mailboxes(db, actor)) {
             if (!next()) throw ReplyMissing()
@@ -387,6 +403,14 @@ internal class PostgresReplyStore(
     }
 
     companion object {
+        /**
+         * A reply is restricted if it was drafted restricted OR its receipt has since been triaged
+         * restricted (monotonic): a reclassification hides existing drafts at once.
+         */
+        const val EFFECTIVE_RESTRICTED =
+            "(r.restricted OR EXISTS (SELECT 1 FROM legal_receipt_classification c " +
+                "WHERE c.receipt_id = r.receipt_id AND c.restricted))"
+
         /** dmSenderIdent: unique per reply, the key that finds a send whose outcome was lost. */
         fun senderIdent(replyId: UUID): String = "OB-$replyId"
 
@@ -424,7 +448,10 @@ internal class PostgresReplyStore(
                     }
                 }
             }
-            return db.query("SELECT * FROM legal_reply WHERE reply_id = ?", replyId) {
+            return db.query(
+                "SELECT r.*, $EFFECTIVE_RESTRICTED AS effective_restricted FROM legal_reply r WHERE reply_id = ?",
+                replyId,
+            ) {
                 if (!next()) throw ReplyMissing()
                 reply(attachments)
             }
@@ -443,7 +470,7 @@ private fun ResultSet.reply(attachments: List<ReplyAttachmentView>) = ReplyView(
     ReplyStatus.valueOf(getString("status")),
     LegalBasis.valueOf(getString("legal_basis")),
     (getArray("disclosed_fields").array as Array<String>).map(DisclosureField::valueOf),
-    getBoolean("restricted"),
+    getBoolean("effective_restricted"),
     getString("recipient_box"),
     RecipientSource.valueOf(getString("recipient_source")),
     getString("annotation"),

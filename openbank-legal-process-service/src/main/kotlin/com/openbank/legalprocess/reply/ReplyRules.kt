@@ -79,6 +79,7 @@ enum class ReplyRefusal {
     BASIS_NOT_ALLOWED,
     RECLASSIFIED,
     CLASSIFIER_IS_MAKER,
+    CLASSIFIER_IS_CHECKER,
     DUE_DATE_INVALID,
     CLASSIFICATION_INVALID,
 }
@@ -162,7 +163,7 @@ object ReplyRules {
 
     /**
      * Applies the receipt's triage to a draft: no triage ⇒ no draft (fail closed); the basis must
-     * be one triage allowed; the classifier cannot be the maker; restricted is inherited and a
+     * be one triage allowed; nobody who ever triaged the receipt can be the maker; restricted is inherited and a
      * draft can only raise it. Returns the effective restricted flag.
      */
     fun classified(
@@ -170,9 +171,10 @@ object ReplyRules {
         basis: LegalBasis,
         requested: Boolean,
         maker: String,
+        classifiers: Set<String>,
     ): Boolean {
         val triage = classification ?: refuse(ReplyRefusal.UNCLASSIFIED)
-        if (triage.classifiedBy == maker) refuse(ReplyRefusal.CLASSIFIER_IS_MAKER)
+        if (maker in classifiers) refuse(ReplyRefusal.CLASSIFIER_IS_MAKER)
         if (basis !in triage.allowedBases) refuse(ReplyRefusal.BASIS_NOT_ALLOWED)
         return triage.restricted || requested
     }

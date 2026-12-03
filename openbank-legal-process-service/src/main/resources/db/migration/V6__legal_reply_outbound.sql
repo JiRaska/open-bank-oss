@@ -255,6 +255,10 @@ CREATE TRIGGER legal_isds_evidence_no_truncate BEFORE TRUNCATE ON legal_isds_evi
     FOR EACH STATEMENT EXECUTE FUNCTION legal_evidence_no_truncate();
 CREATE TRIGGER legal_delivery_inbox_no_truncate BEFORE TRUNCATE ON legal_delivery_inbox
     FOR EACH STATEMENT EXECUTE FUNCTION legal_evidence_no_truncate();
+CREATE TRIGGER legal_inbox_audit_no_truncate BEFORE TRUNCATE ON legal_inbox_audit
+    FOR EACH STATEMENT EXECUTE FUNCTION legal_evidence_no_truncate();
+CREATE TRIGGER legal_inbox_access_audit_no_truncate BEFORE TRUNCATE ON legal_inbox_access_audit
+    FOR EACH STATEMENT EXECUTE FUNCTION legal_evidence_no_truncate();
 
 -- Received evidence becomes append-only too (it was insert-only by convention until now).
 CREATE TRIGGER legal_isds_evidence_append_only BEFORE UPDATE OR DELETE ON legal_isds_evidence

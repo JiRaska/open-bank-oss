@@ -172,7 +172,7 @@ paths:
               schema: {$ref: '#/components/schemas/Refusal'}
         "401": {description: Authentication required}
         "403":
-          description: Drafting permission, restricted clearance or mailbox grant missing
+          description: Drafting permission, restricted clearance or mailbox grant missing; receipt not triaged; or the maker triaged it
           content:
             application/json:
               schema: {$ref: '#/components/schemas/Refusal'}
@@ -219,7 +219,11 @@ paths:
             application/json:
               schema: {$ref: '#/components/schemas/Refusal'}
         "401": {description: Authentication required}
-        "403": {description: Classification permission or mailbox grant missing}
+        "403":
+          description: Classification permission or mailbox grant missing, or a machine principal
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Refusal'}
         "404": {description: Receipt unavailable to this operator}
   /api/v1/legal-replies:
     get:
@@ -304,7 +308,7 @@ paths:
         "400": {description: Missing or invalid approval}
         "401": {description: Authentication required}
         "403":
-          description: Approver is the maker, a machine identity, or lacks the approver role or clearance
+          description: Approver is the maker, triaged the receipt, is a machine identity, or lacks the approver role or clearance
           content:
             application/json:
               schema: {$ref: '#/components/schemas/Refusal'}
@@ -437,7 +441,7 @@ components:
             OVERRIDE_REASON_MISSING, ATTACHMENT_INVALID, ATTACHMENTS_TOO_LARGE, FIELD_INVALID, MAKER_IS_CHECKER,
             MACHINE_PRINCIPAL, NOT_A_DRAFT, VERSION_CONFLICT, CONTENT_CHANGED, RESTRICTED_CLEARANCE, NOT_MAKER,
             UNCLASSIFIED, BASIS_NOT_ALLOWED, RECLASSIFIED, CLASSIFIER_IS_MAKER, DUE_DATE_INVALID,
-            CLASSIFICATION_INVALID]
+            CLASSIFICATION_INVALID, CLASSIFIER_IS_CHECKER]
     CreateReply:
       type: object
       additionalProperties: false

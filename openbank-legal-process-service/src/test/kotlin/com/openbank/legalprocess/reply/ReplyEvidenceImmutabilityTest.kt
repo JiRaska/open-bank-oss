@@ -41,13 +41,7 @@ class ReplyEvidenceImmutabilityTest {
         store.put("replies/b/request.xml", "evidence".toByteArray(), retain)
         refused("UPDATE legal_worm_blob SET content = 'x'::bytea WHERE object_key = 'replies/b/request.xml'")
         refused("DELETE FROM legal_worm_blob WHERE object_key = 'replies/b/request.xml'")
-        for (table in listOf(
-            "legal_worm_blob", "legal_worm_object", "legal_reply", "legal_reply_attachment", "legal_reply_send_attempt",
-            "legal_reply_delivery_event", "legal_reply_audit", "legal_receipt_classification", "legal_isds_evidence",
-            "legal_delivery_inbox",
-        )) {
-            refused("TRUNCATE $table CASCADE")
-        }
+        truncateRefusedIndividually()
         for (table in listOf(
             "legal_reply_attachment",
             "legal_reply_send_attempt",
@@ -75,6 +69,36 @@ class ReplyEvidenceImmutabilityTest {
         refused("DELETE FROM legal_worm_blob WHERE object_key = 'replies/b/request.xml'")
     }
 
+    /**
+     * Each evidence table on its own, without CASCADE. Foreign keys would refuse a TRUNCATE of a
+     * referenced table before any trigger runs, which would make this test pass with no trigger at
+     * all; so the keys are dropped inside a rolled-back transaction and only the trigger is left.
+     */
+    private fun truncateRefusedIndividually() = db.dataSource.connection.use { c ->
+        c.autoCommit = false
+        c.createStatement().use { st ->
+            st.execute(
+                """
+                DO $$ DECLARE k record; BEGIN
+                  FOR k IN SELECT conrelid::regclass AS t, conname FROM pg_constraint WHERE contype = 'f' LOOP
+                    EXECUTE format('ALTER TABLE %s DROP CONSTRAINT %I', k.t, k.conname);
+                  END LOOP;
+                END $$
+                """.trimIndent(),
+            )
+            for (table in EVIDENCE_TABLES) {
+                val savepoint = c.setSavepoint()
+                val failure = assertThrows<PSQLException>(table) { st.execute("TRUNCATE $table") }
+                assertTrue(failure.message!!.contains("cannot be truncated"), "$table: ${failure.message}")
+                c.rollback(savepoint)
+            }
+            // Control: with the trigger gone the same statement succeeds, so the refusal above is the trigger's.
+            st.execute("DROP TRIGGER legal_reply_audit_no_truncate ON legal_reply_audit")
+            st.execute("TRUNCATE legal_reply_audit")
+        }
+        c.rollback()
+    }
+
     private fun refused(sql: String) {
         assertThrows<PSQLException>(sql) {
             db.dataSource.connection.use { c -> c.createStatement().use { it.execute(sql) } }
@@ -85,4 +109,21 @@ class ReplyEvidenceImmutabilityTest {
         "SELECT count(*) FROM pg_trigger WHERE tgrelid = ?::regclass AND tgname LIKE '%append_only'",
         table,
     )!! > 0
+
+    private companion object {
+        val EVIDENCE_TABLES = listOf(
+            "legal_worm_blob",
+            "legal_worm_object",
+            "legal_reply",
+            "legal_reply_attachment",
+            "legal_reply_send_attempt",
+            "legal_reply_delivery_event",
+            "legal_reply_audit",
+            "legal_receipt_classification",
+            "legal_isds_evidence",
+            "legal_delivery_inbox",
+            "legal_inbox_audit",
+            "legal_inbox_access_audit",
+        )
+    }
 }
