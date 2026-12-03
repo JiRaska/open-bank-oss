@@ -385,6 +385,42 @@ class PaymentProposalApiIT {
             ), Claim(key = "azp", value = "openbank-edge"), Claim(key = "preferred_username", value = EDGE),
         ],
     )
+    fun `kill switch - a suspended client's proposal is not approvable until lifted`() {
+        val id = seedProposal()
+        val hash = hashOf(id)
+        fun setSuspension(state: String) = jdbc().use { c ->
+            c.prepareStatement(
+                "INSERT INTO mcp_client_suspensions " +
+                    "(client_id, state, revision, changed_by, reason_code, changed_at) " +
+                    "VALUES (?, ?, 1, 'it', 'SUSPECTED_ABUSE', now()) " +
+                    "ON CONFLICT (client_id) DO UPDATE SET state = EXCLUDED.state, " +
+                    "revision = mcp_client_suspensions.revision + 1",
+            ).use { s ->
+                s.setString(1, CLIENT)
+                s.setString(2, state)
+                s.executeUpdate()
+            }
+        }
+        setSuspension("SUSPENDED")
+        try {
+            decide(id, "approve", hash, party).statusCode(409).body("code", equalTo("CLIENT_SUSPENDED"))
+            assertThat(rowStatus(id)).isEqualTo("PENDING")
+        } finally {
+            setSuspension("ACTIVE")
+        }
+        decide(id, "approve", hash, party).statusCode(200).body("status", equalTo("APPROVED"))
+    }
+
+    @Test
+    @TestSecurity(user = EDGE, roles = ["ROLE_OPERATOR"])
+    @OidcSecurity(
+        claims = [
+            Claim(
+                key = "sub",
+                value = SUB,
+            ), Claim(key = "azp", value = "openbank-edge"), Claim(key = "preferred_username", value = EDGE),
+        ],
+    )
     fun `approve once with the exact hash, retry idempotent, approval after execution refused`() {
         val id = seedProposal()
         val hash = hashOf(id)

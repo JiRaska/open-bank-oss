@@ -42,6 +42,8 @@ While a client is suspended:
 
 Grants are untouched, so lifting the suspension restores exactly what existed.
 
+While a client is suspended, its payment proposals can be neither approved nor retried: `approve` answers 409 with code `CLIENT_SUSPENDED`, and the proposal is not changed. Proposals are not rejected when the suspension starts, so lifting it restores exactly the state they had. Recording the outcome of a payment that has already been initiated is not blocked, because it records a fact.
+
 A bulk revoke is not a suspension. It closes every current connection and grant of the client, and any connect ceremony still in flight, but the client stays allowed. A customer can reconnect afterwards with fresh consent. To keep a client out, use the kill switch.
 
 Every operator write commits its audit record, `McpOperatorActionRecorded` on `openbank.delegation.mcp-client-events`, in the same transaction as the change. A change cannot commit without its record. The party lookup is a read, and it is audited separately.

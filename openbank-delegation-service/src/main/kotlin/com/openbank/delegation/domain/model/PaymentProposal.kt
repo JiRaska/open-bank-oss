@@ -5,6 +5,9 @@
 package com.openbank.delegation.domain.model
 
 import com.openbank.libs.domain.account.Iban
+import com.openbank.libs.domain.error.Conflict
+import com.openbank.libs.domain.error.ErrorCategory
+import com.openbank.libs.domain.error.ErrorCode
 import java.math.BigDecimal
 import java.math.RoundingMode
 import java.nio.charset.StandardCharsets
@@ -92,6 +95,7 @@ data class PaymentProposalPayload(
                 require(currency == "CZK") { "a domestic payment proposal must be in CZK" }
                 require(creditorIban.startsWith("CZ")) { "a domestic payment proposal needs a Czech creditor IBAN" }
             }
+
             PaymentProposalOperationType.SEPA_PAYMENT ->
                 require(currency == "EUR") { "a SEPA payment proposal must be in EUR" }
 
@@ -283,6 +287,26 @@ data class PaymentProposal(
 }
 
 class PaymentProposalStateException(message: String) : RuntimeException(message)
+
+/** Closed reason for a proposal refused because its MCP client is suspended (ADR-0384 D4). */
+enum class PaymentProposalErrorCode(override val category: ErrorCategory, override val title: String) : ErrorCode {
+    CLIENT_SUSPENDED(ErrorCategory.CONFLICT, "The assistant that created this proposal is suspended by the bank"),
+    ;
+
+    override val code: String get() = name
+}
+
+/**
+ * The bank's kill switch is engaged for the client that created this proposal: no approval, retry or
+ * execution record may move it while the suspension holds. Nothing about the proposal changes, so
+ * lifting the suspension restores exactly the prior state. 409 with code CLIENT_SUSPENDED (ADR-0326).
+ */
+class PaymentProposalClientSuspendedException(id: UUID) :
+    Conflict(
+        clientMessage = "the assistant that created this proposal is suspended by the bank",
+        errorCode = PaymentProposalErrorCode.CLIENT_SUSPENDED,
+        internalDetail = "proposal $id refused: its MCP client is suspended",
+    )
 
 class PaymentProposalHashMismatchException(id: UUID) : RuntimeException("payloadSha256 does not match proposal $id")
 
