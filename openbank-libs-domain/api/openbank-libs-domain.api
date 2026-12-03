@@ -1035,6 +1035,11 @@ public final class com/openbank/libs/domain/account/CzechAccountNumber {
 	public final fun isValidPrefix (Ljava/lang/String;)Z
 }
 
+public final class com/openbank/libs/domain/account/CzechDomesticIban {
+	public static final field INSTANCE Lcom/openbank/libs/domain/account/CzechDomesticIban;
+	public final fun fromAccountNumber (Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;
+}
+
 public final class com/openbank/libs/domain/account/CzechPaymentSymbol : java/lang/Enum {
 	public static final field CONSTANT Lcom/openbank/libs/domain/account/CzechPaymentSymbol;
 	public static final field SPECIFIC Lcom/openbank/libs/domain/account/CzechPaymentSymbol;
@@ -3133,7 +3138,10 @@ public final class com/openbank/libs/observability/WorkflowLivenessMetrics {
 	public static final field EXPECTED_INTERVAL_SECONDS Ljava/lang/String;
 	public static final field INSTANCE Lcom/openbank/libs/observability/WorkflowLivenessMetrics;
 	public static final field LAST_SUCCESS_AGE_SECONDS Ljava/lang/String;
+	public static final field OUTCOME_TAG Ljava/lang/String;
+	public static final field REASON_TAG Ljava/lang/String;
 	public static final field SUCCESS_RECORDED Ljava/lang/String;
+	public static final field UNITS Ljava/lang/String;
 	public static final field WORKFLOW_TAG Ljava/lang/String;
 	public final fun getEXPECTED_INTERVAL_SERIES ()Ljava/lang/String;
 	public final fun getLAST_SUCCESS_AGE_SERIES ()Ljava/lang/String;
