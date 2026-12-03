@@ -48,6 +48,8 @@ import java.time.Duration
  * tool-call counters are mcp-specific, so adding them to the shared libs facade would force a
  * fleet-wide rebuild for a one-service concern.
  */
+// One recorder per McpMetricsPort operation; splitting the adapter would split the port.
+@Suppress("TooManyFunctions")
 @ApplicationScoped
 class McpMetricsAdapter(
     private val registry: MeterRegistry?,

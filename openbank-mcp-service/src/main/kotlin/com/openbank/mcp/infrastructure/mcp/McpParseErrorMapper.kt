@@ -21,6 +21,9 @@ import org.jboss.resteasy.reactive.server.ServerExceptionMapper
  */
 class McpParseErrorMapper {
 
+    // The parameter type is what binds this mapper to JsonProcessingException; its text is
+    // deliberately never read (it can quote the request body).
+    @Suppress("UnusedParameter")
     @ServerExceptionMapper
     fun parseError(exception: JsonProcessingException, uriInfo: UriInfo): Response? =
         if (McpOriginFilter.isMcpRoot("/" + uriInfo.path.trimStart('/'))) {
