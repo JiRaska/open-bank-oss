@@ -39,6 +39,19 @@ GET /api/v1/balances/{accountId}
 }
 ```
 
+### Účetní zápisy za kapsou (diagnostika)
+
+```http
+GET /api/v1/balances/{accountId}/{currency}/movements?from=2026-11-01&to=2026-11-30&limit=1000&offset=0
+```
+
+Vrací datované účetní zápisy jedné kapsy (znaménkový `delta`, `entryDate`, `journalEntryId`, `transactionId`). Není to zdroj položek výpisu: ty zůstávají v transaction-service (ADR-0035). Jediným strojovým konzumentem je kontrola statement-service na zápisy bez transakce (#17802).
+- OPA akci `balance.movements.read` má jen `service-account-openbank-statement` a lidský operátor/admin. Všechny ostatní strojové identity jsou zamítnuty.
+- Požadavek s `X-Customer-Party-Id` dostane 404.
+- `to` musí být před aktuálním účetním dnem. Jinak odpověď 400, protože stránkování přes offset nad dnem, do kterého ještě přibývají zápisy, může řádek přeskočit nebo zopakovat.
+
+Kapsa, která ještě nemá řádek zůstatku, odpoví na čtení zůstatku `404` s `code: BALANCE_ROW_ABSENT`; ten kód je stabilní kontrakt. Jiná 404 tento kód nenese.
+
 ### Vytvoř hold
 
 ```http
