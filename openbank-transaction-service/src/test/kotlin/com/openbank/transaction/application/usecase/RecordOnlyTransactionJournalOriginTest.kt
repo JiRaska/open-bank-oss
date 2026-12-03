@@ -40,29 +40,25 @@ class RecordOnlyTransactionJournalOriginTest {
     private val rows = mutableListOf<Transaction>()
     private val registry = SimpleMeterRegistry()
 
-    private fun service(
-        txId: UUID,
-        submitter: String?,
-        requireOrigin: Boolean,
-        failSave: Boolean = false,
-    ) = RecordOnlyTransactionService(
-        transactionRepository = Repo(rows, failSave),
-        ledgerJournals = object : LedgerJournalPort {
-            override suspend fun findJournal(journalId: UUID) = LedgerJournalView(
-                id = journalId,
-                transactionId = txId,
-                status = "POSTED",
-                entryDate = day,
-                valueDate = day,
-                lines = listOf(LedgerJournalLineView(pocket, "DEBIT", BigDecimal("9.00"), "CZK")),
-                originSubmitter = submitter,
-            )
-        },
-        eventPublisher = Payloads,
-        metrics = MicrometerRecordOnlyMetrics(registry),
-        clock = Clock.fixed(Instant.parse("2026-12-01T08:00:00Z"), ZoneOffset.UTC),
-        policy = { requireOrigin },
-    )
+    private fun service(txId: UUID, submitter: String?, requireOrigin: Boolean, failSave: Boolean = false) =
+        RecordOnlyTransactionService(
+            transactionRepository = Repo(rows, failSave),
+            ledgerJournals = object : LedgerJournalPort {
+                override suspend fun findJournal(journalId: UUID) = LedgerJournalView(
+                    id = journalId,
+                    transactionId = txId,
+                    status = "POSTED",
+                    entryDate = day,
+                    valueDate = day,
+                    lines = listOf(LedgerJournalLineView(pocket, "DEBIT", BigDecimal("9.00"), "CZK")),
+                    originSubmitter = submitter,
+                )
+            },
+            eventPublisher = Payloads,
+            metrics = MicrometerRecordOnlyMetrics(registry),
+            clock = Clock.fixed(Instant.parse("2026-12-01T08:00:00Z"), ZoneOffset.UTC),
+            policy = { requireOrigin },
+        )
 
     private fun billingFee(txId: UUID) = RecordOnlyTransactionCommand(
         producer = RecordOnlyProducer.BILLING, transactionId = txId, journalId = txId, accountId = pocket,
@@ -129,10 +125,8 @@ class RecordOnlyTransactionJournalOriginTest {
         assertThat(rows).isEmpty()
     }
 
-    private class Repo(
-        private val rows: MutableList<Transaction>,
-        private val failSave: Boolean = false,
-    ) : TransactionRepository {
+    private class Repo(private val rows: MutableList<Transaction>, private val failSave: Boolean = false) :
+        TransactionRepository {
         override suspend fun findById(id: UUID) = rows.firstOrNull { it.id == id }
         override suspend fun findByIdempotencyKey(key: String) = rows.firstOrNull { it.idempotencyKey == key }
         override suspend fun findByAccountId(accountId: UUID, limit: Int, afterId: UUID?) = rows.toList()
