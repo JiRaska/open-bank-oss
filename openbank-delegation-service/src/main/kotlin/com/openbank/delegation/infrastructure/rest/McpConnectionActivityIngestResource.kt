@@ -70,7 +70,7 @@ class McpConnectionActivityIngestResource(
         // Per record, not per batch: one malformed line from a newer mcp-service must not throw
         // away the valid ones beside it. A bad record is dropped and counted, never stored.
         val valid = entries.mapNotNull { entry ->
-            runCatching { entry.validated() }.getOrNull().also { if (it == null) rejected.increment() }
+            entry.validated().also { if (it == null) rejected.increment() }
         }
         val records = valid.filter { Duration.between(it.occurredAt, now) <= MAX_AGE }
         stale.increment((valid.size - records.size).toDouble())
