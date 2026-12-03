@@ -47,6 +47,10 @@ spec:
         - alert: MCPNodeClockDrift
           # Scoped to nodes that run mcp-service or mcp-valkey: node-exporter's instance is <host_ip>:9100
           # (host network), joined to kube_pod_info's host_ip. An unrelated node drifting stays silent.
+          # The instance format was verified live on 2026-12-02 (33 nodes) with
+          #   group by (instance) (node_timex_sync_status)
+          # which answered <node InternalIP>:9100 for every node. If that format ever changes, the join
+          # matches nothing and this alert goes silently inert: MCPNodeClockJoinInert below pages on that.
           expr: |
             (
               max by (host_ip) (label_replace(node_timex_maxerror_seconds, "host_ip", "$1", "instance", "([^:]+):.*")) > 2.5
@@ -97,6 +101,22 @@ spec:
           annotations:
             summary: "Node clock metrics are missing: MCPNodeClockDrift cannot fire"
             description: "node-exporter's timex collector is not reporting, so the replay epoch fence's clock assumption is unwatched. Check the node-exporter DaemonSet (the timex collector must not be disabled)."
+            runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/openbank-mcp-service/src/main/resources/docs/05-operations.en.md#customer-channel-valkey-mcp-valkey"
+        - alert: MCPNodeClockJoinInert
+          # Guard for the join above: a node hosting an mcp pod with no node_timex series under the same
+          # host_ip means MCPNodeClockDrift cannot see that node (instance format changed, or node-exporter
+          # missing there).
+          expr: |
+            max by (host_ip) (kube_pod_info{namespace="platform", pod=~"mcp-(service|valkey)-.*"})
+            unless on (host_ip)
+            max by (host_ip) (label_replace(node_timex_sync_status, "host_ip", "$1", "instance", "([^:]+):.*"))
+          for: 15m
+          labels:
+            severity: warning
+            team: platform
+          annotations:
+            summary: "A node running an MCP pod has no clock metrics under its host IP: MCPNodeClockDrift is blind there"
+            description: "kube_pod_info places an mcp-service or mcp-valkey pod on host {{ $labels.host_ip }}, but no node_timex series carries that host IP. Either node-exporter is not running there or its instance label no longer has the <host_ip>:9100 form, and the clock drift alert cannot fire for that node."
             runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/openbank-mcp-service/src/main/resources/docs/05-operations.en.md#customer-channel-valkey-mcp-valkey"
         - alert: MCPValkeyNoReplica
           # absent(): no exporter series at all must page too, not read as "no data, no alert".

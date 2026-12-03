@@ -238,3 +238,48 @@ tests:
               summary: "mcp-valkey has no attached replica: every customer MCP claim is refused"
               description: "No replica is attached to the mcp-valkey primary, so WAIT 1 cannot be satisfied and min-replicas-to-write refuses writes. The customer channel answers 503 replay_store_unavailable (fail closed) until a replica resyncs."
               runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/openbank-mcp-service/src/main/resources/docs/05-operations.en.md#customer-channel-valkey-mcp-valkey"
+
+  - interval: 1m
+    name: "clock join guard: every mcp host has timex series under its host IP, silent"
+    input_series:
+      - series: 'kube_pod_info{namespace="platform",pod="mcp-service-abc",host_ip="10.0.0.1",node="n1"}'
+        values: "1+0x30"
+      - series: 'kube_pod_info{namespace="platform",pod="mcp-valkey-0",host_ip="10.0.0.2",node="n2"}'
+        values: "1+0x30"
+      - series: 'node_timex_sync_status{instance="10.0.0.1:9100"}'
+        values: "1+0x30"
+      - series: 'node_timex_sync_status{instance="10.0.0.2:9100"}'
+        values: "1+0x30"
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: MCPNodeClockJoinInert
+        exp_alerts: []
+
+  - interval: 1m
+    name: "clock join guard: instance not in <host_ip>:9100 form fires for each mcp host"
+    input_series:
+      - series: 'kube_pod_info{namespace="platform",pod="mcp-service-abc",host_ip="10.0.0.1",node="n1"}'
+        values: "1+0x30"
+      - series: 'kube_pod_info{namespace="platform",pod="mcp-valkey-0",host_ip="10.0.0.2",node="n2"}'
+        values: "1+0x30"
+      - series: 'node_timex_sync_status{instance="n1"}'
+        values: "1+0x30"
+      - series: 'node_timex_sync_status{instance="n2"}'
+        values: "1+0x30"
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: MCPNodeClockJoinInert
+        exp_alerts: []
+      - eval_time: 20m
+        alertname: MCPNodeClockJoinInert
+        exp_alerts:
+          - exp_labels: {severity: warning, team: platform, host_ip: "10.0.0.1"}
+            exp_annotations:
+              summary: "A node running an MCP pod has no clock metrics under its host IP: MCPNodeClockDrift is blind there"
+              description: "kube_pod_info places an mcp-service or mcp-valkey pod on host 10.0.0.1, but no node_timex series carries that host IP. Either node-exporter is not running there or its instance label no longer has the <host_ip>:9100 form, and the clock drift alert cannot fire for that node."
+              runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/openbank-mcp-service/src/main/resources/docs/05-operations.en.md#customer-channel-valkey-mcp-valkey"
+          - exp_labels: {severity: warning, team: platform, host_ip: "10.0.0.2"}
+            exp_annotations:
+              summary: "A node running an MCP pod has no clock metrics under its host IP: MCPNodeClockDrift is blind there"
+              description: "kube_pod_info places an mcp-service or mcp-valkey pod on host 10.0.0.2, but no node_timex series carries that host IP. Either node-exporter is not running there or its instance label no longer has the <host_ip>:9100 form, and the clock drift alert cannot fire for that node."
+              runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/openbank-mcp-service/src/main/resources/docs/05-operations.en.md#customer-channel-valkey-mcp-valkey"

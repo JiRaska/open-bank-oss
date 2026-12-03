@@ -390,6 +390,28 @@ class ValkeyReplayFailoverIT {
                 .isEqualTo(ReplayClaim.FIRST_USE)
         }
 
+    @Test
+    fun `nonce - the expiry bound is the constant maximum margin, so a nonce one second past it is refused`(): Unit =
+        runBlocking {
+            seedAncientEpoch(primary)
+            failover()
+            // This pod runs the MINIMUM margin; the bound must still be TTL + the MAXIMUM margin + 1 s, so a
+            // rollout that changes the margin never makes pods refuse each other's nonces.
+            val pod = store(replica, NO_WAIT, margin = Duration.ofMillis(ValkeyDpopReplayStore.MIN_EPOCH_MARGIN_MS))
+            val now = Instant.ofEpochSecond(Instant.now().epochSecond)
+            val maxAhead = Duration.ofMillis(ValkeyDpopReplayStore.MAX_EPOCH_MARGIN_MS)
+            // expiry = now + TTL + MAX + 1 s: the last accepted second.
+            val edge = checkNotNull(pod.epochNonce(JKT, now.plus(maxAhead).plusSeconds(1)))
+            assertThat(pod.firstUse(JKT, newJti(), TTL, now, fence(now, edge)))
+                .`as`("a nonce expiring at now + TTL + max margin + 1 s is accepted")
+                .isEqualTo(ReplayClaim.FIRST_USE)
+            // expiry = now + TTL + MAX + 2 s: one second past the bound, refused like any invalid nonce.
+            val beyond = checkNotNull(pod.epochNonce(JKT, now.plus(maxAhead).plusSeconds(2)))
+            assertThat(pod.firstUse(JKT, newJti(), TTL, now, fence(now, beyond)))
+                .`as`("a nonce expiring one second past the bound is refused")
+                .isEqualTo(ReplayClaim.STALE_EPOCH)
+        }
+
     private companion object {
         const val PORT = 6379
         const val PASSWORD = "failover-it-test-only"

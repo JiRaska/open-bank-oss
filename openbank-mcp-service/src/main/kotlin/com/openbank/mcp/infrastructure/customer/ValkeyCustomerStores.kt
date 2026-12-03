@@ -350,9 +350,11 @@ class ValkeyDpopReplayStore internal constructor(
         val (eid, expiry, mac) = fields
         if (!EPOCH_ID_FORMAT.matches(eid)) return null
         val expires = expiry.toLongOrNull()?.takeIf { it.toString() == expiry } ?: return null
-        // The upper bound tolerates a minting pod whose clock runs up to the epoch margin ahead of this one;
-        // the MAC binds the expiry, so no client can stretch a nonce beyond what some pod minted.
-        val latest = now.epochSecond + NONCE_TTL_SECONDS + epochMargin.seconds + 1
+        // The upper bound tolerates a minting pod whose clock runs ahead of this one by up to the LARGEST
+        // margin any pod may be configured with (a constant, not this pod's margin), so a rollout that
+        // changes the margin never makes pods refuse each other's nonces. The MAC binds the expiry, so no
+        // client can stretch a nonce beyond what some pod minted.
+        val latest = now.epochSecond + NONCE_TTL_SECONDS + MAX_EPOCH_MARGIN_MS / MS_PER_SECOND + 1
         if (expires <= now.epochSecond || expires > latest) return null
         val expected = hasher.hash(NONCE_CONTEXT, jkt, eid, expiry)
         return eid.takeIf {
@@ -411,6 +413,7 @@ class ValkeyDpopReplayStore internal constructor(
 
         /** The fence's drift bound is enforced at boot: below this the clock alert cannot protect it. */
         const val MIN_EPOCH_MARGIN_MS = 2_500L
+        private const val MS_PER_SECOND = 1_000L
 
         /** Above this, every failover becomes a needless long refusal window for non-nonce clients. */
         const val MAX_EPOCH_MARGIN_MS = 30_000L

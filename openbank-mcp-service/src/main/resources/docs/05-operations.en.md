@@ -301,9 +301,14 @@ Valkey nodes (one primary, two replicas) with a Sentinel beside each (master nam
   Sentinel still names waits up to 60 s for a failover to a replica holding the data instead of
   wiping it. Only when no other node answers does it start as an empty primary. Losing all three
   nodes at once is that case:
-  - Replay stays closed. The empty primary has a new `master_replid` and no epoch key, so its first
-    claim starts a new epoch, and every earlier proof falls inside the fence. Proven by
-    `ValkeyReplayFailoverIT` "an emptied primary starts a new epoch".
+  - Replay stays closed, ON ONE PRECONDITION: the mcp-service pod clocks and the new primary's clock
+    agree within the epoch margin (5 s). The empty primary has a new `master_replid` and no epoch
+    key, so its first claim starts a new epoch, and every earlier proof falls inside the fence.
+    But the high-water key `mcp:customer:dpop-hw` is lost with the data, so the new epoch rests
+    only on the new primary's `TIME` and the clamped pod clock. A primary whose clock is behind by
+    more than the margin could start the epoch early enough to admit a proof from before the
+    loss. `MCPNodeClockDrift` and `MCPReplayClockOffset` watch exactly that. Proven (with agreeing
+    clocks) by `ValkeyReplayFailoverIT` "an emptied primary starts a new epoch".
   - Clients get one `use_dpop_nonce` round trip.
   - What is lost is the D5.3 budgets, which restart from zero.
 - **Which node is primary:**
@@ -335,7 +340,18 @@ Valkey nodes (one primary, two replicas) with a Sentinel beside each (master nam
   `MCPValkeyMemoryFull` (> 95% for 2m, critical), `MCPValkeyReplicaDegraded` (one replica attached
   for 10m, warning) and `MCPValkeyNoReplica` (none for 2m, critical: every claim is refused) from the
   redis_exporter sidecars.
-- **Rotation** (customer channel drained):
+- **Drain / undrain the customer channel** (every rotation below starts drained). Replica counts and
+  env changes go through a git commit: Argo CD `selfHeal` reverts a `kubectl scale` or `kubectl set
+  env` within minutes.
+  - Drain: commit the `MCP_CUSTOMER_ENABLED` env value `"false"` in `gitops/components/mcp/mcp-service.yaml`. The
+    pods roll, and with the channel off nothing under `/customer/*` is served and a customers-realm
+    token is refused.
+  - Verify drained: the Argo app `mcp` is Synced and Healthy on that commit, every running pod has
+    the new value
+    (`kubectl -n platform get pods -l app.kubernetes.io/name=mcp-service -o jsonpath='{range .items[*]}{.metadata.name}{" "}{.spec.containers[0].env[?(@.name=="MCP_CUSTOMER_ENABLED")].value}{"\n"}{end}'`
+    prints `false` for each), and a request to `/customer/mcp` answers 404.
+  - Undrain: revert that commit (`"true"`), then check the same command prints `true` for each pod.
+- **Rotation** (customer channel drained, as above):
   - Valkey password: delete Secret `platform/mcp-customer-store-valkey` (ESO regenerates it), then
     restart every `mcp-valkey` pod at once (`kubectl -n platform delete pod -l app.kubernetes.io/name=mcp-valkey`) and every mcp-service pod: replication and Sentinel share the one password, so a rolling change cannot work. This empties the store: live replay
     entries and budgets reset.
@@ -344,12 +360,13 @@ Valkey nodes (one primary, two replicas) with a Sentinel beside each (master nam
   - Key HMAC secret. Pods on the old and the new secret must NEVER serve together: each derives a
     different epoch key version, so they would keep replacing each other's epoch (epoch thrash), and
     clients would loop on `use_dpop_nonce`. The procedure:
-    1. Drain the customer channel.
-    2. Scale mcp-service to 0: remove the HPA if there is one (or set `minReplicas: 0`) and set `replicas: 0`.
+    1. Drain the customer channel (above).
+    2. Scale mcp-service to 0 by commit: `replicas: 0` in `gitops/components/mcp/mcp-service.yaml`.
+       Verify no pod remains (`kubectl -n platform get pods -l app.kubernetes.io/name=mcp-service`).
     3. Delete Secret `platform/mcp-customer-store-hmac` and wait for ESO to regenerate it.
     4. Delete the key `mcp:customer:dpop-epoch`; this forces a new replay epoch.
-    5. Scale back to N: restore `replicas`, and the HPA if there was one.
-    6. Undrain.
+    5. Scale back by commit: restore `replicas`, and wait until every pod is Ready.
+    6. Undrain (above).
     - What breaks: keys hashed with the old secret become unreachable. Replay claims live for
       `replayTtl` (365 s), the D5.3 budget windows for up to a day.
     - Why the replay window stays closed: the epoch is bound to a version derived from this secret,

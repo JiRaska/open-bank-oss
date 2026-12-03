@@ -94,6 +94,19 @@
       absent.
     - **Ops doc.** Losing all three nodes keeps replay closed: a new replid starts a new epoch. Only
       the budgets reset.
+  - *Review of b727085979.*
+    - **Nonce expiry bound is a constant.** It is TTL + the maximum configurable margin (30 s) + 1 s,
+      not this pod's margin, so a rollout that changes the margin never makes pods refuse each other's
+      nonces. IT: a nonce at the bound is accepted, one second past it is refused.
+    - **Clock join guard.** The `<host_ip>:9100` instance format the drift alert's join relies on was
+      verified live; `MCPNodeClockJoinInert` fires if a node hosting an MCP pod has no matching
+      clock series, so the join cannot go silently inert.
+    - **Total loss precondition.** Losing all three nodes keeps replay closed only while the pod
+      clocks and the new primary's clock agree within the margin: the high-water key is lost with the
+      data, so the new epoch rests on the clamped clocks alone.
+    - **Rotation runbook.** Replica and env changes go through git (Argo self-heal reverts
+      `kubectl scale`). Drain is `MCP_CUSTOMER_ENABLED=false` by commit, verified per pod; the
+      ExternalSecret header no longer suggests a rolling restart.
   - **Residuals (accepted 2026-12-02):**
     - *Transport.* Valkey and Sentinel traffic is in-cluster plaintext, password-authenticated and
       NetworkPolicy-restricted. TLS to the store is tracked in #18072.
@@ -107,7 +120,8 @@
     - *Hosted `private_key_jwt` assertions.* These carry no DPoP nonce, so they are refused for their
       5 s skew after an epoch change. The vendor retries its token request. Admitting them unfenced
       would reopen assertion replay across a failover.
-    - *Budgets.* They reset when all three nodes are lost at once.
+    - *Total loss.* When all three nodes are lost at once, the budgets reset, and replay stays closed
+      only if the pod and new-primary clocks agree within the margin (the high-water key is gone).
     - *Unverified pieces.* The Sentinel election, the client's master discovery and the start script
       are verified on the deployment (runbook), not in the IT.
   - Rollback: revert the commit. The single-pod Deployment returns and the store restarts empty.
