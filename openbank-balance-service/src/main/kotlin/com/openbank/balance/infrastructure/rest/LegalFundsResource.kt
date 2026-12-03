@@ -107,7 +107,7 @@ class LegalFundsResource(
      */
     @POST
     @Path("/disbursements/{transactionId}/void-requests")
-    @RolesAllowed(Roles.SUPERVISOR)
+    @RolesAllowed(LEGAL_SUPERVISOR)
     @Authorize(action = "balance.legal.release.request", resource = "#transactionId")
     @Operation(summary = "Request release of a permitted legal debit that never booked (maker)")
     suspend fun requestRelease(@PathParam("transactionId") transactionId: UUID): Response =
@@ -116,7 +116,7 @@ class LegalFundsResource(
     /** Checker: releases only when the ledger confirms the permit EXPIRED_UNCONSUMED. */
     @POST
     @Path("/disbursements/{transactionId}/void-approvals")
-    @RolesAllowed(Roles.SUPERVISOR)
+    @RolesAllowed(LEGAL_APPROVER)
     @Authorize(action = "balance.legal.release.approve", resource = "#transactionId")
     @Operation(summary = "Approve release of a permitted legal debit that never booked (checker)")
     suspend fun approveRelease(@PathParam("transactionId") transactionId: UUID): Response =
@@ -196,3 +196,7 @@ class LegalFundsResource(
         }
     }
 }
+
+/** ADR-0397 legal roles (realm roles shared with legal-process, #18064). */
+internal const val LEGAL_SUPERVISOR = "ROLE_LEGAL_SUPERVISOR"
+internal const val LEGAL_APPROVER = "ROLE_LEGAL_APPROVER"

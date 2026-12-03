@@ -33,8 +33,12 @@ enum class DisbursementKind { DEBTOR, REMITTANCE }
 
 enum class DisbursementStatus { RESERVING, HELD, PERMITTED, VOID }
 
-/** The ledger's answer about one transaction's forward-leg permit on one pocket. */
-enum class LedgerPermitStatus { NONE, OPEN, CONSUMED, EXPIRED_UNCONSUMED }
+/**
+ * The ledger's answer to revoking one transaction's forward-leg permit on one pocket: BOOKED (the
+ * journal shows the posting), REVOKED (expired, unconsumed, now unclaimable), OPEN (still
+ * claimable) or NONE (never issued and not booked).
+ */
+enum class LedgerPermitRevocation { BOOKED, REVOKED, OPEN, NONE }
 
 data class Disbursement(
     val transactionId: UUID,
@@ -115,10 +119,28 @@ interface LegalProceedingsRepository {
     ): ProceedingsOutcome
 
     suspend fun allowanceFor(accountId: UUID, currency: String): AllowanceCandidates?
+
+    /** Open allowances whose amount was derived provisionally: (allowanceId, parameterDate, amount). */
+    suspend fun openProvisional(): List<Triple<UUID, LocalDate, BigDecimal>>
+
+    /** Raises a provisional allowance to [amount] (never lowers) and clears the flag. */
+    suspend fun settleProvisional(allowanceId: UUID, amount: BigDecimal)
 }
 
 /** Outcome of the maker-checker release of a PERMITTED disbursement whose permit expired unused. */
 enum class VoidOutcome { REQUESTED, VOIDED, NOT_ELIGIBLE, SAME_OPERATOR }
+
+/** The maker-checker release of a PERMITTED disbursement (ADR-0397). */
+interface LegalReleaseRepository {
+    /** Maker: records [operator] on a PERMITTED disbursement whose permit window ended before [now]. */
+    suspend fun requestVoid(transactionId: UUID, operator: String, now: java.time.Instant): VoidOutcome
+
+    /** The maker of a pending release, if any. */
+    suspend fun voidRequester(transactionId: UUID): String?
+
+    /** Checker: PERMITTED -> VOID, only by an operator other than the maker. */
+    suspend fun approveVoid(transactionId: UUID, operator: String, now: java.time.Instant): VoidOutcome
+}
 
 interface LegalFundsRepository {
     /**
@@ -146,12 +168,6 @@ interface LegalFundsRepository {
     suspend fun overdueUnbooked(cutoff: java.time.Instant, permitTtlSeconds: Long): List<Disbursement>
 
     suspend fun find(transactionId: UUID): Disbursement?
-
-    /** Maker: records [operator] on a PERMITTED disbursement whose permit window ended before [now]. */
-    suspend fun requestVoid(transactionId: UUID, operator: String, now: java.time.Instant): VoidOutcome
-
-    /** Checker: PERMITTED -> VOID, only by an operator other than the maker. */
-    suspend fun approveVoid(transactionId: UUID, operator: String, now: java.time.Instant): VoidOutcome
 }
 
 /** Raised when a protected amount was derived from a provisional (unverified-date) parameter. */
@@ -178,7 +194,7 @@ interface LedgerPermitPort {
     /** The ledger's current restriction revision of [accountId]; null when the account is not enrolled. */
     suspend fun accountRevision(accountId: UUID): Long?
 
-    suspend fun permitStatus(accountId: UUID, currency: String, transactionId: UUID): LedgerPermitStatus
+    suspend fun revoke(accountId: UUID, currency: String, transactionId: UUID): LedgerPermitRevocation
 
     /** True when the ledger issued (or already holds) the identical permit. */
     suspend fun issue(request: PermitRequest): Boolean

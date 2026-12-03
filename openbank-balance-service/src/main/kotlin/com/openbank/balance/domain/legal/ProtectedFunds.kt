@@ -105,8 +105,12 @@ object SeizurePriority {
     fun entitlements(seizableNow: BigDecimal, claims: List<PocketClaim>): Map<UUID, BigDecimal> {
         val pool = seizableNow.max(BigDecimal.ZERO) + claims.fold(BigDecimal.ZERO) { acc, c -> acc + c.receivedHere }
         val gross = allocate(pool, claims.map { RankedClaim(it.proceedingsId, it.deliveredOn, it.claimOnPocket) })
+        // Never more than is seizable NOW: an entitlement earned against the gross pool can only be
+        // paid from what is still on the pocket (and outside the protected amount).
+        val now = seizableNow.max(BigDecimal.ZERO)
         return claims.associate { c ->
-            c.proceedingsId to ((gross[c.proceedingsId] ?: BigDecimal.ZERO) - c.receivedHere).max(BigDecimal.ZERO)
+            c.proceedingsId to
+                ((gross[c.proceedingsId] ?: BigDecimal.ZERO) - c.receivedHere).max(BigDecimal.ZERO).min(now)
         }
     }
 

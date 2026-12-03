@@ -26,7 +26,7 @@ data class RestrictionPermitResponse(val issued: Boolean)
 /** [revision] is null exactly when [enrolled] is false: the account's debits are not fenced. */
 data class RestrictionAccountResponse(val accountId: UUID, val enrolled: Boolean, val revision: Long?)
 
-/** What became of the forward-leg permit(s) of one transaction on one pocket. */
-enum class PermitStatus { NONE, OPEN, CONSUMED, EXPIRED_UNCONSUMED }
+/** Outcome of revoking one transaction's forward-leg permit on one pocket. */
+enum class PermitRevocation { BOOKED, REVOKED, OPEN, NONE }
 
-data class RestrictionPermitStatusResponse(val transactionId: UUID, val status: PermitStatus)
+data class RestrictionPermitRevocationResponse(val transactionId: UUID, val outcome: PermitRevocation)

@@ -1038,6 +1038,12 @@ transaction with a `RestrictionProjected` outbox row. `PanacheJournalRepository.
 
 ## 2026-12-03 — Balance-funded restriction permits over REST
 
+**Revocation (V52).** `POST /api/v1/ledger/restrictions/permits/{tx}/revocation`
+(`ledger.restriction.revoke`, no grant yet) answers BOOKED from the JOURNAL (any posting of the
+transaction on the pocket) before anything else, then under the account's restriction lock sets
+`revoked_at` on expired, unconsumed permits. Claim and revoke are mutually exclusive one-way
+transitions (CHECK + trigger), and the fence refuses a revoked permit.
+
 `GET /api/v1/ledger/restrictions/accounts/{accountId}` (action `ledger.restriction.inspect`)
 returns only an enrolled account's restriction revision; `POST /api/v1/ledger/restrictions/permits`
 (action `ledger.restriction.permit`) hands a Balance reservation to the existing in-process

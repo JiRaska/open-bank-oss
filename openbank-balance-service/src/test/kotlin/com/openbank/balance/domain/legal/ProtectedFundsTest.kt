@@ -121,6 +121,34 @@ class ProtectedFundsTest {
     }
 
     @Test
+    fun `an entitlement is never paid beyond what is seizable now`() {
+        val a = UUID.randomUUID()
+        val b = UUID.randomUUID()
+        val senior = UUID.randomUUID()
+        val day = LocalDate.parse("2026-03-01")
+        // A took the whole 100 before B (same day) was entered: nothing is left to give B.
+        assertThat(
+            SeizurePriority.entitlements(
+                BigDecimal.ZERO,
+                listOf(
+                    PocketClaim(a, day, BigDecimal("100"), BigDecimal("100")),
+                    PocketClaim(b, day, BigDecimal("100"), BigDecimal.ZERO),
+                ),
+            )[b],
+        ).isEqualByComparingTo("0")
+        // A senior order entered after a junior was paid gets only what is still on the pocket.
+        val shares = SeizurePriority.entitlements(
+            BigDecimal("30"),
+            listOf(
+                PocketClaim(senior, day.minusDays(1), BigDecimal("100"), BigDecimal.ZERO),
+                PocketClaim(a, day, BigDecimal("100"), BigDecimal("70")),
+            ),
+        )
+        assertThat(shares[senior]).isEqualByComparingTo("30")
+        assertThat(shares[a]).isEqualByComparingTo("0")
+    }
+
+    @Test
     fun `a pack value with an impossible scale fails at load, not per request`() {
         assertThatThrownBy {
             UnseizableAmountSchedule(

@@ -110,7 +110,7 @@ internal object RestrictionPostingFence {
         UPDATE ledger_restriction_permit p SET consumed_by = :journal
         WHERE p.account_id = :a AND p.currency = :c AND p.transaction_id = :payment
           AND p.account_revision = :rev AND p.intent = CAST(CAST(:intent AS text) AS jsonb)
-          AND p.consumed_by IS NULL AND p.valid_until > clock_timestamp()
+          AND p.consumed_by IS NULL AND p.revoked_at IS NULL AND p.valid_until > clock_timestamp()
           AND NOT EXISTS (
               SELECT 1 FROM ledger_restriction_permit used
               WHERE used.account_id = p.account_id AND used.currency = p.currency

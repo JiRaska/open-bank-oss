@@ -1,0 +1,132 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright (c) OpenBank contributors. Licensed under the Apache License, Version 2.0.
+// See LICENSE in the repository root or https://www.apache.org/licenses/LICENSE-2.0 for details.
+
+package com.openbank.ledger.integration
+
+import com.openbank.libs.testing.containers.PostgresTestResource
+import io.quarkus.test.common.QuarkusTestResource
+import io.quarkus.test.junit.QuarkusTest
+import io.quarkus.test.security.TestSecurity
+import io.restassured.RestAssured.given
+import io.restassured.http.ContentType
+import org.assertj.core.api.Assertions.assertThat
+import org.eclipse.microprofile.config.ConfigProvider
+import org.junit.jupiter.api.Test
+import java.sql.DriverManager
+import java.time.Instant
+import java.time.LocalDate
+import java.util.UUID
+
+@QuarkusTest
+@QuarkusTestResource(PostgresTestResource::class)
+@TestSecurity(user = "service-account-openbank-balance-it", roles = ["ROLE_API"])
+class LedgerPermitRevocationEnforcementOffIT {
+    private val pocket = UUID.randomUUID()
+    private val shop = UUID.randomUUID()
+
+    /**
+     * With legal enforcement OFF (the default) the fence consumes no permit, so a booked debit's
+     * permit still reads unconsumed. Revocation must answer from the journal, or Balance would
+     * release (and re-count) a debit that already left the account.
+     */
+    @Test
+    fun `with enforcement off a booked debit reads BOOKED, never revocable`() {
+        enroll()
+        val revision = given().get("/api/v1/ledger/restrictions/accounts/$pocket").then().statusCode(200)
+            .extract().jsonPath().getLong("revision")
+        val booked = posting("100.00", shop)
+        permit(booked, "100.00", revision).statusCode(200)
+        postJournal(booked).statusCode(201)
+        expire(booked)
+        assertThat(revoke(booked)).isEqualTo("BOOKED")
+        val unused = posting("50.00", shop)
+        permit(unused, "50.00", revision).statusCode(200)
+        expire(unused)
+        assertThat(revoke(unused)).isEqualTo("REVOKED")
+    }
+
+    private fun enroll() {
+        given().contentType(ContentType.JSON).body(
+            mapOf(
+                "schemaVersion" to 1,
+                "revision" to 1,
+                "source" to "LEGAL",
+                "scope" to mapOf("type" to "POCKET", "id" to pocket, "currency" to "CZK"),
+                "legalKind" to "ENFORCEMENT",
+                "disposition" to "HOLD",
+                "amount" to mapOf("type" to "LIMITED", "value" to "10000.00", "currency" to "CZK"),
+                "tippingOff" to "NONE",
+                "contentSha256" to "a".repeat(64),
+            ),
+        ).put("/api/v1/ledger/restrictions/${UUID.randomUUID()}").then().statusCode(200)
+    }
+
+    private fun posting(amount: String, to: UUID): Map<String, Any?> {
+        val tx = UUID.randomUUID()
+        val today = LocalDate.now().toString()
+        fun leg(side: String, sub: UUID) = mapOf(
+            "glAccountId" to GL,
+            "side" to side,
+            "amount" to amount,
+            "currencyCode" to "CZK",
+            "baseAmount" to amount,
+            "baseCurrencyCode" to "CZK",
+            "subAccountId" to sub.toString(),
+        )
+        return mapOf(
+            "idempotencyKey" to tx.toString(),
+            "transactionId" to tx.toString(),
+            "entryDate" to today,
+            "valueDate" to today,
+            "description" to "protected amount acceptance",
+            "createdBy" to UUID.randomUUID().toString(),
+            "lines" to listOf(leg("DEBIT", pocket), leg("CREDIT", to)),
+        )
+    }
+
+    private fun permit(posting: Map<String, Any?>, amount: String, revision: Long) =
+        given().contentType(ContentType.JSON).body(
+            mapOf(
+                "accountId" to pocket,
+                "currency" to "CZK",
+                "amount" to amount,
+                "transactionId" to posting["transactionId"],
+                "accountRevision" to revision,
+                "verificationRef" to UUID.randomUUID(),
+                "actorPartyId" to UUID.randomUUID(),
+                "reservationRef" to UUID.randomUUID(),
+                "expiresAt" to Instant.now().plusSeconds(300).toString(),
+                "posting" to posting,
+            ),
+        ).post("/api/v1/ledger/restrictions/permits").then()
+
+    private fun sql(vararg statements: String) {
+        val config = ConfigProvider.getConfig()
+        DriverManager.getConnection(
+            config.getValue("quarkus.datasource.jdbc.url", String::class.java),
+            config.getValue("quarkus.datasource.username", String::class.java),
+            config.getValue("quarkus.datasource.password", String::class.java),
+        ).use { db -> statements.forEach { stmt -> db.createStatement().use { it.execute(stmt) } } }
+    }
+
+    private fun revoke(posting: Map<String, Any?>): String = given().contentType(ContentType.JSON)
+        .post(
+            "/api/v1/ledger/restrictions/permits/${posting["transactionId"]}/revocation?accountId=$pocket&currency=CZK",
+        )
+        .then().statusCode(200).extract().jsonPath().getString("outcome")
+
+    private fun expire(posting: Map<String, Any?>) = sql(
+        "ALTER TABLE ledger_restriction_permit DISABLE TRIGGER ledger_restriction_permit_guard",
+        "UPDATE ledger_restriction_permit SET valid_until = now() - interval '1 day' " +
+            "WHERE transaction_id = '${posting["transactionId"]}'",
+        "ALTER TABLE ledger_restriction_permit ENABLE TRIGGER ledger_restriction_permit_guard",
+    )
+
+    private fun postJournal(posting: Map<String, Any?>) =
+        given().contentType(ContentType.JSON).body(posting).post("/api/v1/journals").then()
+
+    private companion object {
+        const val GL = "a0000000-0000-0000-0000-000000000002"
+    }
+}

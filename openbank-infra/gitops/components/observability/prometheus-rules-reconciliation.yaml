@@ -44,19 +44,20 @@ spec:
               (issue #860). Investigate the control-account ⇄ sub-ledger tie-out; do not dismiss
               as a snapshot artifact.
 
-    # ADR-0395: a legal protected amount (CZ o.s.r. s.304b(1)) was derived for a delivery date no
+    # ADR-0395: an OPEN protected allowance (CZ o.s.r. s.304b(1)) was derived for a delivery date no
     # VERIFIED jurisdiction-pack period covers, so balance-service applied the nearest verified
-    # value (the debtor keeps protection) and counted it. Someone must verify the regulation in
-    # force for that date and enter it in the pack and the service config. A counter: absent on a
-    # cold pod and only ever increasing, so `increase` cannot fire on a value nobody measured.
+    # value (the debtor keeps protection). It stays provisional until someone verifies the
+    # regulation in force and enters it; the 5-minute job then settles it (raised, never lowered).
+    # A gauge of what is still provisional, so the alert lasts exactly as long as the gap.
     - name: openbank.balance.legal
       rules:
         - alert: BalanceLegalParameterProvisional
-          expr: sum(increase(openbank_balance_legal_parameter_provisional_total[1h])) > 0
+          expr: max(openbank_balance_legal_allowances_provisional) > 0
+          for: 15m
           labels:
             severity: warning
           annotations:
-            summary: "A legal protected amount was applied from a provisional (unverified-date) parameter"
+            summary: "{{ $value }} protected allowance(s) still derived from a provisional (unverified-date) parameter"
             description: >-
               balance-service derived a protected amount for an order whose delivery date no
               verified subsistence-minimum period covers, and applied the last verified value.

@@ -86,6 +86,24 @@ class LegalFundsService(
         }
     }
 
+    /**
+     * Settles provisional allowances once the pack has a VERIFIED value for their date: raised to
+     * the verified amount, never lowered below what was already protected. Returns how many
+     * allowances are STILL provisional (the gauge the alert reads).
+     */
+    suspend fun settleProvisional(): Int {
+        var remaining = 0
+        proceedings.openProvisional().forEach { (id, date, current) ->
+            val resolved = schedule.amountOn(date)
+            if (resolved.provisional) {
+                remaining++
+            } else {
+                proceedings.settleProvisional(id, resolved.value.max(current))
+            }
+        }
+        return remaining
+    }
+
     suspend fun authorize(cmd: LegalDebitCommand): LegalDebitOutcome {
         require(cmd.amount.signum() > 0) { "amount must be positive" }
         val posting = LegalPosting.parse(cmd.posting, cmd.accountId, cmd.currency, cmd.amount, cmd.transactionId)

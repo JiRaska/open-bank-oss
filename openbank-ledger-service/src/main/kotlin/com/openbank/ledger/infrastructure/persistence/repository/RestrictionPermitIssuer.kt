@@ -50,25 +50,60 @@ class RestrictionPermitIssuer {
     }.awaitSuspending()
 
     /**
-     * NONE, OPEN, CONSUMED or EXPIRED_UNCONSUMED for the forward-leg permit(s) of [transactionId]
-     * on one pocket. EXPIRED_UNCONSUMED is final: a permit past valid_until can never be claimed.
+     * Revokes the expired, unconsumed forward-leg permit(s) of [transactionId] on one pocket, so
+     * Balance may release the debit it authorised. Answers from the JOURNAL first: any posting of
+     * that transaction on the pocket is BOOKED, whether or not legal enforcement consumed a permit
+     * (with the flag off nothing is ever consumed). Under the account's restriction lock, so an
+     * enrolled account's posting cannot slip between the journal check and the revocation.
+     * BOOKED, REVOKED (now or before), OPEN (still claimable, not revocable yet) or NONE.
      */
-    suspend fun permitStatus(accountId: UUID, currency: String, transactionId: UUID): String = Panache.withSession {
+    suspend fun revoke(accountId: UUID, currency: String, transactionId: UUID): String = Panache.withTransaction {
         Panache.getSession().flatMap { session ->
-            session.createNativeQuery<Any>(
-                """
-                SELECT CASE
-                    WHEN bool_or(consumed_by IS NOT NULL) THEN 'CONSUMED'
-                    WHEN bool_or(valid_until > clock_timestamp()) THEN 'OPEN'
-                    WHEN count(*) > 0 THEN 'EXPIRED_UNCONSUMED'
-                    ELSE 'NONE' END
-                FROM ledger_restriction_permit
-                WHERE account_id = :a AND currency = :c AND transaction_id = :t AND NOT is_reversal
-                """.trimIndent(),
-            ).setParameter("a", accountId).setParameter("c", currency).setParameter("t", transactionId)
-                .singleResult.map { it as String }
+            RestrictionRows.lock(session, accountId).flatMap {
+                session.createNativeQuery<Any>(
+                    """
+                    SELECT CASE
+                        WHEN EXISTS (SELECT 1 FROM journal_entries e JOIN journal_lines l ON l.journal_id = e.id
+                            WHERE e.transaction_id = :t AND l.sub_account_id = :a AND l.currency_code = :c) THEN 'BOOKED'
+                        WHEN EXISTS (SELECT 1 FROM ledger_restriction_permit WHERE account_id = :a AND currency = :c
+                            AND transaction_id = :t AND NOT is_reversal AND consumed_by IS NOT NULL) THEN 'BOOKED'
+                        ELSE 'CHECK' END
+                    """.trimIndent(),
+                ).setParameter("a", accountId).setParameter("c", currency).setParameter("t", transactionId)
+                    .singleResult.map { it as String }
+            }.flatMap { booked ->
+                if (booked == "BOOKED") {
+                    Uni.createFrom().item("BOOKED")
+                } else {
+                    session.createNativeQuery<Any>(
+                        """
+                        UPDATE ledger_restriction_permit SET revoked_at = clock_timestamp()
+                        WHERE account_id = :a AND currency = :c AND transaction_id = :t AND NOT is_reversal
+                          AND consumed_by IS NULL AND revoked_at IS NULL AND valid_until <= clock_timestamp()
+                        """.trimIndent(),
+                    ).setParameter("a", accountId).setParameter("c", currency).setParameter("t", transactionId)
+                        .executeUpdate().flatMap { revocationState(session, accountId, currency, transactionId) }
+                }
+            }
         }
     }.awaitSuspending()
+
+    private fun revocationState(
+        session: org.hibernate.reactive.mutiny.Mutiny.Session,
+        accountId: UUID,
+        currency: String,
+        transactionId: UUID,
+    ): Uni<String> = session.createNativeQuery<Any>(
+        """
+        SELECT CASE
+            WHEN bool_or(valid_until > clock_timestamp() AND revoked_at IS NULL) THEN 'OPEN'
+            WHEN bool_or(revoked_at IS NOT NULL) THEN 'REVOKED'
+            ELSE 'NONE' END
+        FROM ledger_restriction_permit
+        WHERE account_id = :a AND currency = :c AND transaction_id = :t AND NOT is_reversal
+        """.trimIndent(),
+    ).setParameter("a", accountId).setParameter("c", currency).setParameter("t", transactionId)
+        .singleResult.map { it as String }
 
     suspend fun issue(command: PostJournalCommand, reservation: VerifiedDebitReservation): Boolean {
         if (command.transactionId != reservation.transactionId) return false
@@ -176,6 +211,7 @@ class RestrictionPermitIssuer {
                 WHERE account_id = :a AND currency = :c AND transaction_id = :payment AND account_revision = :rev
                   AND intent = CAST(CAST(:intent AS text) AS jsonb) AND reservation_ref = :reservation
                   AND verification_ref = :verification AND verified_actor = :actor AND consumed_by IS NULL
+                  AND revoked_at IS NULL
                 """.trimIndent(),
             ).setParameter("a", r.accountId)
                 .setParameter("c", currency)

@@ -107,8 +107,15 @@ BEGIN
         RAISE EXCEPTION '% rows are evidence and cannot be deleted', TG_TABLE_NAME USING ERRCODE = '23514';
     END IF;
     IF TG_TABLE_NAME = 'balance_protected_allowance' THEN
-        IF OLD.account_id IS NOT NULL OR (to_jsonb(NEW) - 'account_id') IS DISTINCT FROM (to_jsonb(OLD) - 'account_id') THEN
-            RAISE EXCEPTION 'a protected allowance only gains its account once' USING ERRCODE = '23514';
+        -- Two one-way changes: the account is set once; a provisional amount is settled once, and
+        -- only upwards (protection already granted is never taken back).
+        IF (OLD.account_id IS NOT NULL AND NEW.account_id IS DISTINCT FROM OLD.account_id)
+            OR (NEW.amount <> OLD.amount AND NOT (OLD.parameter_provisional AND NEW.amount > OLD.amount))
+            OR (NEW.parameter_provisional AND NOT OLD.parameter_provisional)
+            OR (to_jsonb(NEW) - 'account_id' - 'amount' - 'parameter_provisional')
+                IS DISTINCT FROM (to_jsonb(OLD) - 'account_id' - 'amount' - 'parameter_provisional') THEN
+            RAISE EXCEPTION 'a protected allowance only gains its account once and settles a provisional amount upwards'
+                USING ERRCODE = '23514';
         END IF;
     ELSIF TG_TABLE_NAME = 'balance_legal_disbursement' THEN
         IF OLD.status = 'VOID' OR NEW.status = 'RESERVING'

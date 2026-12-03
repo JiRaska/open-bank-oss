@@ -14,6 +14,7 @@ import io.smallrye.mutiny.Uni
 import io.smallrye.mutiny.coroutines.awaitSuspending
 import jakarta.enterprise.context.ApplicationScoped
 import org.hibernate.reactive.mutiny.Mutiny
+import java.math.BigDecimal
 import java.time.LocalDate
 import java.util.UUID
 
@@ -154,6 +155,31 @@ class PanacheLegalProceedingsRepository : LegalProceedingsRepository {
                 AllowanceCandidates(allowance, rows.map { UUID.fromString(it as String) }.toSet())
             }
         }
+
+    override suspend fun openProvisional(): List<Triple<UUID, LocalDate, BigDecimal>> = Panache.withSession {
+        Panache.getSession().flatMap { s ->
+            s.createNativeQuery<Array<Any?>>(
+                "SELECT CAST(a.allowance_id AS text), CAST(a.parameter_date AS text), a.amount " +
+                    "FROM balance_protected_allowance a WHERE a.parameter_provisional AND EXISTS (" +
+                    "SELECT 1 FROM balance_legal_proceedings p WHERE p.allowance_id = a.allowance_id AND NOT p.ended)",
+            ).resultList.map { rows ->
+                rows.map {
+                    Triple(UUID.fromString(it[0] as String), LocalDate.parse(it[1] as String), it[2] as BigDecimal)
+                }
+            }
+        }
+    }.awaitSuspending()
+
+    override suspend fun settleProvisional(allowanceId: UUID, amount: BigDecimal) {
+        Panache.withTransaction {
+            Panache.getSession().flatMap { s ->
+                s.createNativeQuery<Any>(
+                    "UPDATE balance_protected_allowance SET amount = GREATEST(amount, :amount), " +
+                        "parameter_provisional = FALSE WHERE allowance_id = :id AND parameter_provisional",
+                ).setParameter("amount", amount).setParameter("id", allowanceId).executeUpdate()
+            }
+        }.awaitSuspending()
+    }
 
     private companion object {
         const val CONFLICT_DELIVERED = 3

@@ -55,19 +55,35 @@ class LedgerProtectedAmountPermitIT {
         permit(remittance, "5420.00", revision).statusCode(200)
         postJournal(remittance).statusCode(201)
         postJournal(remittance + ("idempotencyKey" to UUID.randomUUID().toString())).statusCode(409)
-        assertThat(status(remittance)).isEqualTo("CONSUMED")
-        assertThat(status(posting("1.00", shop))).isEqualTo("NONE")
+        assertThat(revoke(remittance)).isEqualTo("BOOKED")
+        assertThat(revoke(posting("1.00", shop))).isEqualTo("NONE")
         val unused = posting("10.00", shop)
         permit(unused, "10.00", revision).statusCode(200)
-        assertThat(status(unused)).isEqualTo("OPEN")
+        // Still claimable: not revocable yet.
+        assertThat(revoke(unused)).isEqualTo("OPEN")
+        expire(unused)
+        assertThat(revoke(unused)).isEqualTo("REVOKED")
+        assertThat(revoke(unused)).isEqualTo("REVOKED")
+        postJournal(unused).statusCode(409)
+    }
+
+    @Test
+    fun `a revoked permit can never be claimed, even before its expiry passes in the fence`() {
+        enroll()
+        val revision = given().get("/api/v1/ledger/restrictions/accounts/$pocket").then().statusCode(200)
+            .extract().jsonPath().getLong("revision")
+        val p = posting("10.00", shop)
+        permit(p, "10.00", revision).statusCode(200)
+        expire(p)
+        assertThat(revoke(p)).isEqualTo("REVOKED")
+        // Undo only the expiry: a revoked permit stays unclaimable while otherwise valid.
         sql(
             "ALTER TABLE ledger_restriction_permit DISABLE TRIGGER ledger_restriction_permit_guard",
-            "UPDATE ledger_restriction_permit SET valid_until = now() - interval '1 day' " +
-                "WHERE transaction_id = '${unused["transactionId"]}'",
+            "UPDATE ledger_restriction_permit SET valid_until = now() + interval '1 hour' " +
+                "WHERE transaction_id = '${p["transactionId"]}'",
             "ALTER TABLE ledger_restriction_permit ENABLE TRIGGER ledger_restriction_permit_guard",
         )
-        assertThat(status(unused)).isEqualTo("EXPIRED_UNCONSUMED")
-        postJournal(unused).statusCode(409)
+        postJournal(p).statusCode(409)
     }
 
     @Test
@@ -84,7 +100,10 @@ class LedgerProtectedAmountPermitIT {
     fun `unknown account reads as not enrolled and a request without its facts is 400`() {
         given().get("/api/v1/ledger/restrictions/accounts/${UUID.randomUUID()}").then().statusCode(200)
             .body("enrolled", equalTo(false))
-        given().get("/api/v1/ledger/restrictions/permits/${UUID.randomUUID()}?accountId=$pocket").then().statusCode(400)
+        given().contentType(
+            ContentType.JSON,
+        ).post("/api/v1/ledger/restrictions/permits/${UUID.randomUUID()}/revocation?accountId=$pocket")
+            .then().statusCode(400)
         given().contentType(ContentType.JSON).body(mapOf("accountId" to pocket))
             .post("/api/v1/ledger/restrictions/permits").then().statusCode(400)
     }
@@ -153,9 +172,18 @@ class LedgerProtectedAmountPermitIT {
         ).use { db -> statements.forEach { stmt -> db.createStatement().use { it.execute(stmt) } } }
     }
 
-    private fun status(posting: Map<String, Any?>): String = given()
-        .get("/api/v1/ledger/restrictions/permits/${posting["transactionId"]}?accountId=$pocket&currency=CZK")
-        .then().statusCode(200).extract().jsonPath().getString("status")
+    private fun revoke(posting: Map<String, Any?>): String = given().contentType(ContentType.JSON)
+        .post(
+            "/api/v1/ledger/restrictions/permits/${posting["transactionId"]}/revocation?accountId=$pocket&currency=CZK",
+        )
+        .then().statusCode(200).extract().jsonPath().getString("outcome")
+
+    private fun expire(posting: Map<String, Any?>) = sql(
+        "ALTER TABLE ledger_restriction_permit DISABLE TRIGGER ledger_restriction_permit_guard",
+        "UPDATE ledger_restriction_permit SET valid_until = now() - interval '1 day' " +
+            "WHERE transaction_id = '${posting["transactionId"]}'",
+        "ALTER TABLE ledger_restriction_permit ENABLE TRIGGER ledger_restriction_permit_guard",
+    )
 
     private fun postJournal(posting: Map<String, Any?>) =
         given().contentType(ContentType.JSON).body(posting).post("/api/v1/journals").then()

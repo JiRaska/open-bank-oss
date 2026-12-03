@@ -9,6 +9,7 @@ import com.openbank.balance.application.port.out.HoldRepository
 import com.openbank.balance.application.port.out.LedgerPermitPort
 import com.openbank.balance.application.port.out.LegalFundsRepository
 import com.openbank.balance.application.port.out.LegalProceedingsRepository
+import com.openbank.balance.application.port.out.LegalReleaseRepository
 import com.openbank.balance.application.port.out.ProvisionalParameterAlarm
 import com.openbank.balance.application.usecase.LegalDisbursementReleaseService
 import com.openbank.balance.application.usecase.LegalFundsService
@@ -100,11 +101,12 @@ class LegalFundsConfiguration {
     @ApplicationScoped
     fun legalDisbursementReleaseService(
         repo: LegalFundsRepository,
+        release: LegalReleaseRepository,
         holds: HoldRepository,
         balances: BalanceUseCase,
         ledger: LedgerPermitPort,
         clock: Clock,
-    ): LegalDisbursementReleaseService = LegalDisbursementReleaseService(repo, holds, balances, ledger, clock)
+    ): LegalDisbursementReleaseService = LegalDisbursementReleaseService(repo, release, holds, balances, ledger, clock)
 
     /**
      * A protected amount derived without a verified parameter for its date is still applied

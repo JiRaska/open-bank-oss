@@ -126,20 +126,20 @@ class RestrictionResource(
         return Response.ok(RestrictionAccountResponse(accountId, revision != null, revision)).build()
     }
 
-    @GET
-    @Path("/permits/{transactionId}")
+    @POST
+    @Path("/permits/{transactionId}/revocation")
     @RolesAllowed(Roles.API)
-    @Authorize(action = "ledger.restriction.inspect", resource = "#transactionId")
-    @Operation(summary = "What became of a transaction's forward-leg permit on one pocket")
-    suspend fun permitStatus(
+    @Authorize(action = "ledger.restriction.revoke", resource = "#transactionId")
+    @Operation(summary = "Revoke a transaction's expired, unconsumed permit unless the journal shows it booked")
+    suspend fun revokePermit(
         @PathParam("transactionId") transactionId: UUID,
         @QueryParam("accountId") accountId: UUID?,
         @QueryParam("currency") currency: String?,
     ): Response {
         val account = requireNotNull(accountId) { "query parameter 'accountId' is required" }
         val pocket = requireNotNull(currency) { "query parameter 'currency' is required" }
-        val status = PermitStatus.valueOf(issuer.permitStatus(account, pocket, transactionId))
-        return Response.ok(RestrictionPermitStatusResponse(transactionId, status)).build()
+        val outcome = PermitRevocation.valueOf(issuer.revoke(account, pocket, transactionId))
+        return Response.ok(RestrictionPermitRevocationResponse(transactionId, outcome)).build()
     }
 
     @POST

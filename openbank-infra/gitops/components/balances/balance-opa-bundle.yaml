@@ -9,7 +9,7 @@ metadata:
     app.kubernetes.io/name: balance-service
     app.kubernetes.io/part-of: balances
   annotations:
-    openbank.tech/policy-checksum: "95ee4350910c305f"
+    openbank.tech/policy-checksum: "36941ddc37dcef13"
 data:
   rest.rego: |
     # SPDX-License-Identifier: Apache-2.0
@@ -1092,6 +1092,15 @@ data:
     		"balance.overdraftLimit",
     		"balance.approval.decide",
     	}
+    }
+
+    # ADR-0397: releasing a legal debit that was permitted but never booked gives protected funds
+    # back to the debtor's allowance. Human legal staff only (rules.yaml role_action_matrix grants
+    # ROLE_LEGAL_SUPERVISOR the request and ROLE_LEGAL_APPROVER the approval); no machine principal
+    # may ever reach either, whatever roles a realm hands it.
+    prohibited if {
+    	principal_is_machine
+    	input.action in {"balance.legal.release.request", "balance.legal.release.approve"}
     }
   agents.rego: |
     # SPDX-License-Identifier: Apache-2.0
@@ -2543,6 +2552,15 @@ data:
         ROLE_SUPERVISOR:
           grant:
             - balance.overdraftLimit
+        # ADR-0397: maker-checker release of a legal debit the ledger permitted but never booked
+        # (balance-service LegalFundsResource). Human legal staff only; balance_rest_ext.rego vetoes
+        # every machine principal, and the service refuses an approver who was the requester.
+        ROLE_LEGAL_SUPERVISOR:
+          grant:
+            - balance.legal.release.request
+        ROLE_LEGAL_APPROVER:
+          grant:
+            - balance.legal.release.approve
         ROLE_LENDING_OFFICER:
           grant:
             - lending.create

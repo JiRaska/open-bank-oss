@@ -330,3 +330,43 @@ test_interest_renamed_client_cannot_borrow_the_rule if {
 	not rest.allow.allow with input as {"principal": object.union(interest_m2m, {"client_id": "another-client"}), "action": "balance.read"}
 		with data.rules as rules_mock
 }
+
+# --- ADR-0397: maker-checker release of a never-booked legal debit -----------------------------
+
+legal_rules_mock := object.union(rules_mock, {"authz": {"role_action_matrix": {
+	"ROLE_LEGAL_SUPERVISOR": {"grant": ["balance.legal.release.request"]},
+	"ROLE_LEGAL_APPROVER": {"grant": ["balance.legal.release.approve"]},
+}}})
+
+legal_supervisor := {"service_account": false, "type": "HUMAN", "id": "u-lsup", "roles": ["ROLE_LEGAL_SUPERVISOR"]}
+
+legal_approver := {"service_account": false, "type": "HUMAN", "id": "u-lapp", "roles": ["ROLE_LEGAL_APPROVER"]}
+
+legal_machine := {"service_account": true, "client_id": "openbank-services", "type": "HUMAN", "id": "service-account-openbank-services", "roles": ["ROLE_LEGAL_SUPERVISOR", "ROLE_LEGAL_APPROVER", "ROLE_API"]}
+
+test_legal_supervisor_may_request_release if {
+	rest.allow with input as {"principal": legal_supervisor, "action": "balance.legal.release.request"}
+		with data.rules as legal_rules_mock
+}
+
+test_legal_supervisor_may_not_approve_release if {
+	rest.allow == false with input as {"principal": legal_supervisor, "action": "balance.legal.release.approve"}
+		with data.rules as legal_rules_mock
+}
+
+test_legal_approver_may_approve_release if {
+	rest.allow with input as {"principal": legal_approver, "action": "balance.legal.release.approve"}
+		with data.rules as legal_rules_mock
+}
+
+test_generic_supervisor_may_not_release if {
+	rest.allow == false with input as {"principal": supervisor, "action": "balance.legal.release.request"}
+		with data.rules as legal_rules_mock
+}
+
+test_machine_holding_legal_roles_may_never_release if {
+	rest.allow == false with input as {"principal": legal_machine, "action": "balance.legal.release.request"}
+		with data.rules as legal_rules_mock
+	rest.allow == false with input as {"principal": legal_machine, "action": "balance.legal.release.approve"}
+		with data.rules as legal_rules_mock
+}

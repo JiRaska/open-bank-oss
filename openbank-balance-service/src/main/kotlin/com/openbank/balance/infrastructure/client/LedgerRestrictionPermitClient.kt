@@ -6,7 +6,7 @@ package com.openbank.balance.infrastructure.client
 
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties
 import com.openbank.balance.application.port.out.LedgerPermitPort
-import com.openbank.balance.application.port.out.LedgerPermitStatus
+import com.openbank.balance.application.port.out.LedgerPermitRevocation
 import com.openbank.balance.application.port.out.PermitRequest
 import com.openbank.libs.web.SyntheticTaintClientFilter
 import io.quarkus.oidc.client.reactive.filter.OidcClientRequestReactiveFilter
@@ -40,13 +40,13 @@ interface LedgerRestrictionPermitClient {
     @Path("/accounts/{accountId}")
     fun account(@PathParam("accountId") accountId: UUID): Uni<RestrictionAccountClientResponse>
 
-    @GET
-    @Path("/permits/{transactionId}")
-    fun permitStatus(
+    @POST
+    @Path("/permits/{transactionId}/revocation")
+    fun revoke(
         @PathParam("transactionId") transactionId: UUID,
         @QueryParam("accountId") accountId: UUID,
         @QueryParam("currency") currency: String,
-    ): Uni<PermitStatusClientResponse>
+    ): Uni<PermitRevocationClientResponse>
 
     @POST
     @Path("/permits")
@@ -61,7 +61,7 @@ data class RestrictionAccountClientResponse(
 )
 
 @JsonIgnoreProperties(ignoreUnknown = true)
-data class PermitStatusClientResponse(val status: String? = null)
+data class PermitRevocationClientResponse(val outcome: String? = null)
 
 data class PermitClientRequest(
     val accountId: UUID,
@@ -92,10 +92,10 @@ class LedgerRestrictionPermitAdapter(@RestClient private val client: LedgerRestr
         }
     }
 
-    override suspend fun permitStatus(accountId: UUID, currency: String, transactionId: UUID): LedgerPermitStatus =
-        LedgerPermitStatus.valueOf(
-            checkNotNull(client.permitStatus(transactionId, accountId, currency).awaitSuspending().status) {
-                "ledger permit status missing"
+    override suspend fun revoke(accountId: UUID, currency: String, transactionId: UUID): LedgerPermitRevocation =
+        LedgerPermitRevocation.valueOf(
+            checkNotNull(client.revoke(transactionId, accountId, currency).awaitSuspending().outcome) {
+                "ledger revocation outcome missing"
             },
         )
 

@@ -5,7 +5,7 @@
 package com.openbank.balance.it
 
 import com.openbank.balance.application.port.out.LedgerPermitPort
-import com.openbank.balance.application.port.out.LedgerPermitStatus
+import com.openbank.balance.application.port.out.LedgerPermitRevocation
 import com.openbank.balance.application.port.out.PermitRequest
 import jakarta.annotation.Priority
 import jakarta.enterprise.context.ApplicationScoped
@@ -27,13 +27,13 @@ class RecordingLedgerPermitPort : LedgerPermitPort {
     @Volatile
     var refuse = false
 
-    /** What the ledger answers about a permit; NONE unless a test says otherwise. */
-    val permitStatuses = java.util.concurrent.ConcurrentHashMap<UUID, LedgerPermitStatus>()
+    /** What the ledger answers to a revocation; OPEN (fail closed) unless a test says otherwise. */
+    val revocations = java.util.concurrent.ConcurrentHashMap<UUID, LedgerPermitRevocation>()
 
     override suspend fun accountRevision(accountId: UUID): Long = REVISION
 
-    override suspend fun permitStatus(accountId: UUID, currency: String, transactionId: UUID): LedgerPermitStatus =
-        permitStatuses[transactionId] ?: LedgerPermitStatus.NONE
+    override suspend fun revoke(accountId: UUID, currency: String, transactionId: UUID): LedgerPermitRevocation =
+        revocations[transactionId] ?: LedgerPermitRevocation.OPEN
 
     override suspend fun issue(request: PermitRequest): Boolean {
         if (refuse) return false

@@ -253,3 +253,12 @@ prohibited if {
 		"balance.approval.decide",
 	}
 }
+
+# ADR-0397: releasing a legal debit that was permitted but never booked gives protected funds
+# back to the debtor's allowance. Human legal staff only (rules.yaml role_action_matrix grants
+# ROLE_LEGAL_SUPERVISOR the request and ROLE_LEGAL_APPROVER the approval); no machine principal
+# may ever reach either, whatever roles a realm hands it.
+prohibited if {
+	principal_is_machine
+	input.action in {"balance.legal.release.request", "balance.legal.release.approve"}
+}

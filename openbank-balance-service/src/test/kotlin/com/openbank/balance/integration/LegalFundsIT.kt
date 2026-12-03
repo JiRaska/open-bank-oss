@@ -4,7 +4,7 @@
 
 package com.openbank.balance.integration
 
-import com.openbank.balance.application.port.out.LedgerPermitStatus
+import com.openbank.balance.application.port.out.LedgerPermitRevocation
 import com.openbank.balance.application.port.out.VoidOutcome
 import com.openbank.balance.application.usecase.LegalDisbursementReleaseService
 import com.openbank.balance.application.usecase.LegalFundsService
@@ -81,6 +81,48 @@ class LegalFundsIT {
     }
 
     @Test
+    fun `a debit whose hold the booking already released can never be released by operators`() {
+        seed(account, "20000")
+        proceedings(UUID.randomUUID(), listOf(account), claim = "10000")
+        val tx = UUID.randomUUID()
+        request(account, "14580", tx, posting(tx, account, "14580", null)).statusCode(200)
+        backdatePermit(tx)
+        assertThat(await { release.request(tx, "op-a") }).isEqualTo(VoidOutcome.REQUESTED)
+        // What the ledger projection does when the posting books: the hold is released.
+        sql("UPDATE balance_holds SET released_at = now() WHERE reference_id = '$tx'")
+        // Even a ledger that (wrongly) answered REVOKED cannot release a booked debit.
+        ledger.revocations[tx] = LedgerPermitRevocation.REVOKED
+        assertThat(await { release.approve(tx, "op-b") }).isEqualTo(VoidOutcome.NOT_ELIGIBLE)
+        assertThat(status(tx)).isEqualTo("PERMITTED")
+    }
+
+    @Test
+    fun `a provisional allowance is raised, never lowered, once a verified value exists`() {
+        seed(account, "20000")
+        proceedings(UUID.randomUUID(), listOf(account), claim = "10000", delivered = "2026-10-01")
+        // Simulate a pack correction for that date by marking the stored figure as below it.
+        sql(
+            "ALTER TABLE balance_protected_allowance DISABLE TRIGGER balance_protected_allowance_guard;" +
+                "UPDATE balance_protected_allowance SET amount = 10000, parameter_date = '2026-03-01' " +
+                "WHERE debtor_party_id = '$debtor';" +
+                "ALTER TABLE balance_protected_allowance ENABLE TRIGGER balance_protected_allowance_guard",
+        )
+        assertThat(await { service.settleProvisional() }).isGreaterThanOrEqualTo(0)
+        assertThat(
+            count(
+                "balance_protected_allowance WHERE debtor_party_id = '$debtor' AND NOT parameter_provisional AND amount = 14580",
+            ),
+        )
+            .isEqualTo(1)
+        // And never downwards: the storage refuses lowering a settled amount.
+        val error = runCatching {
+            sql("UPDATE balance_protected_allowance SET amount = 1 WHERE debtor_party_id = '$debtor'")
+        }
+            .exceptionOrNull()
+        assertThat(error).isNotNull()
+    }
+
+    @Test
     fun `two debtors attaching one pocket concurrently - exactly one succeeds`() {
         seed(account, "1000")
         repeat(5) {
@@ -151,15 +193,15 @@ class LegalFundsIT {
         assertThat(await { release.request(tx, "op-a") }).isEqualTo(VoidOutcome.NOT_ELIGIBLE)
         backdatePermit(tx)
         assertThat(await { release.request(tx, "op-a") }).isEqualTo(VoidOutcome.REQUESTED)
-        ledger.permitStatuses[tx] = LedgerPermitStatus.EXPIRED_UNCONSUMED
+        ledger.revocations[tx] = LedgerPermitRevocation.REVOKED
         assertThat(await { release.approve(tx, "op-a") }).isEqualTo(VoidOutcome.SAME_OPERATOR)
-        for (answer in listOf(LedgerPermitStatus.OPEN, LedgerPermitStatus.CONSUMED, LedgerPermitStatus.NONE)) {
-            ledger.permitStatuses[tx] = answer
+        for (answer in listOf(LedgerPermitRevocation.OPEN, LedgerPermitRevocation.BOOKED)) {
+            ledger.revocations[tx] = answer
             assertThat(await { release.approve(tx, "op-b") }).isEqualTo(VoidOutcome.NOT_ELIGIBLE)
         }
         assertThat(status(tx)).isEqualTo("PERMITTED")
         assertThat(reserved(account)).isEqualByComparingTo("14580")
-        ledger.permitStatuses[tx] = LedgerPermitStatus.EXPIRED_UNCONSUMED
+        ledger.revocations[tx] = LedgerPermitRevocation.REVOKED
         assertThat(await { release.approve(tx, "op-b") }).isEqualTo(VoidOutcome.VOIDED)
         assertThat(status(tx)).isEqualTo("VOID")
         assertThat(reserved(account)).isEqualByComparingTo("0")

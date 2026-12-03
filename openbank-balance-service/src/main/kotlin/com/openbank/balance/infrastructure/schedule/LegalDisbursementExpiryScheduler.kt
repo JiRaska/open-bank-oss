@@ -21,7 +21,7 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
 
 /**
- * Reports legal disbursements whose permit window ended without a booking releasing their hold.
+ * Settles provisional allowances once a verified pack value exists, and reports legal disbursements whose permit window ended without a booking releasing their hold.
  * Fail closed: it releases nothing; an operator pair releases through the maker-checker endpoints
  * once the ledger confirms EXPIRED_UNCONSUMED. The overdue COUNT is a gauge (one alert,
  * `BalanceLegalPermitOverdueUnbooked`); each transaction is logged once per pod, not every tick.
@@ -38,11 +38,13 @@ class LegalDisbursementExpiryScheduler(private val service: LegalFundsService, p
 
     private var liveness: WorkflowLivenessRecorder? = null
     private val overdue = AtomicInteger(0)
+    private val provisional = AtomicInteger(0)
     private val reported: MutableSet<UUID> = ConcurrentHashMap.newKeySet()
 
     fun registerLiveness(@Observes @Suppress("UNUSED_PARAMETER") event: StartupEvent) {
         liveness = domainMetrics.registerWorkflowLiveness(WORKFLOW_NAME, EXPECTED_INTERVAL)
         registry.gauge(OVERDUE_METRIC, overdue)
+        registry.gauge(PROVISIONAL_METRIC, provisional)
     }
 
     @Scheduled(
@@ -54,6 +56,7 @@ class LegalDisbursementExpiryScheduler(private val service: LegalFundsService, p
             // A scheduler tick must never die on one failure; the liveness gauge exposes a stuck job.
             @Suppress("TooGenericExceptionCaught")
             try {
+                provisional.set(service.settleProvisional())
                 val current = service.overdueUnbooked()
                 overdue.set(current.size)
                 reported.retainAll(current.map { it.transactionId }.toSet())
@@ -78,5 +81,8 @@ class LegalDisbursementExpiryScheduler(private val service: LegalFundsService, p
         const val WORKFLOW_NAME = "balance-legal-disbursement-expiry"
         val EXPECTED_INTERVAL: Duration = Duration.ofMinutes(5)
         const val OVERDUE_METRIC = "openbank.balance.legal.permit.overdue.unbooked"
+
+        /** Open allowances still derived without a verified pack value (alert: > 0). */
+        const val PROVISIONAL_METRIC = "openbank.balance.legal.allowances.provisional"
     }
 }

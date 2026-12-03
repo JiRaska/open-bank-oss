@@ -10,7 +10,6 @@ import com.openbank.balance.application.port.out.DisbursementStatus
 import com.openbank.balance.application.port.out.LegalFundsRepository
 import com.openbank.balance.application.port.out.PocketLegalState
 import com.openbank.balance.application.port.out.ReserveResult
-import com.openbank.balance.application.port.out.VoidOutcome
 import com.openbank.balance.domain.legal.ProtectedAccountSelection
 import com.openbank.balance.domain.legal.ProtectedAllowance
 import io.quarkus.hibernate.reactive.panache.Panache
@@ -203,40 +202,4 @@ class PanacheLegalFundsRepository : LegalFundsRepository {
     override suspend fun find(transactionId: UUID): Disbursement? = Panache.withSession {
         Panache.getSession().flatMap { LegalFundsSql.disbursement(it, transactionId) }
     }.awaitSuspending()
-
-    override suspend fun requestVoid(transactionId: UUID, operator: String, now: Instant): VoidOutcome =
-        Panache.withTransaction {
-            Panache.getSession().flatMap { s ->
-                s.createNativeQuery<Any>(
-                    "UPDATE balance_legal_disbursement SET void_requested_by = :op, updated_at = now() " +
-                        "WHERE transaction_id = :t AND status = 'PERMITTED' AND void_requested_by IS NULL AND " +
-                        "permit_expires_at < :now",
-                ).setParameter("op", operator).setParameter("t", transactionId)
-                    .setParameter("now", OffsetDateTime.ofInstant(now, ZoneOffset.UTC)).executeUpdate()
-                    .map { if (it == 1) VoidOutcome.REQUESTED else VoidOutcome.NOT_ELIGIBLE }
-            }
-        }.awaitSuspending()
-
-    override suspend fun approveVoid(transactionId: UUID, operator: String, now: Instant): VoidOutcome =
-        Panache.withTransaction {
-            Panache.getSession().flatMap { s ->
-                s.createNativeQuery<Any>(
-                    "SELECT void_requested_by FROM balance_legal_disbursement WHERE transaction_id = :t AND status = " +
-                        "'PERMITTED' " +
-                        "AND void_requested_by IS NOT NULL AND permit_expires_at < :now FOR UPDATE",
-                ).setParameter("t", transactionId).setParameter("now", OffsetDateTime.ofInstant(now, ZoneOffset.UTC))
-                    .resultList.flatMap { rows ->
-                        val maker = rows.firstOrNull() as? String
-                        when {
-                            maker == null -> Uni.createFrom().item(VoidOutcome.NOT_ELIGIBLE)
-                            maker == operator -> Uni.createFrom().item(VoidOutcome.SAME_OPERATOR)
-                            else -> s.createNativeQuery<Any>(
-                                "UPDATE balance_legal_disbursement SET status = 'VOID', void_approved_by = :op, " +
-                                    "updated_at = now() WHERE transaction_id = :t",
-                            ).setParameter("op", operator).setParameter("t", transactionId).executeUpdate()
-                                .replaceWith(VoidOutcome.VOIDED)
-                        }
-                    }
-            }
-        }.awaitSuspending()
 }

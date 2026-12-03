@@ -9,7 +9,7 @@ metadata:
     app.kubernetes.io/name: psd2-service
     app.kubernetes.io/part-of: psd2
   annotations:
-    openbank.tech/policy-checksum: "3f364beb37f43bd8"
+    openbank.tech/policy-checksum: "4834d77192032502"
 data:
   rest.rego: |
     # SPDX-License-Identifier: Apache-2.0
@@ -2420,6 +2420,15 @@ data:
         ROLE_SUPERVISOR:
           grant:
             - balance.overdraftLimit
+        # ADR-0397: maker-checker release of a legal debit the ledger permitted but never booked
+        # (balance-service LegalFundsResource). Human legal staff only; balance_rest_ext.rego vetoes
+        # every machine principal, and the service refuses an approver who was the requester.
+        ROLE_LEGAL_SUPERVISOR:
+          grant:
+            - balance.legal.release.request
+        ROLE_LEGAL_APPROVER:
+          grant:
+            - balance.legal.release.approve
         ROLE_LENDING_OFFICER:
           grant:
             - lending.create

@@ -21,7 +21,7 @@ info:
   # contra) that migration V35 maps for the posting-rule matrix classes.
   # 1.29.0 -> 1.30.0: additive raw journal snapshot reads and optional unverified caller-origin evidence.
   # 1.30.0 -> 1.31.0: additive immutable close evidence, monthly readiness and explicit participant mode.
-  # 1.38.0 -> 1.39.0: additive Balance-funded restriction permits (GET restriction account, GET permit status, POST permit).
+  # 1.38.0 -> 1.39.0: additive Balance-funded restriction permits (GET restriction account, POST permit, POST permit revocation).
   version: 1.39.0
   description: Double-entry journal ledger — query journal entries and transaction postings.
   license:
@@ -1280,15 +1280,18 @@ paths:
         '403':
           $ref: '#/components/responses/Forbidden'
 
-  /api/v1/ledger/restrictions/permits/{transactionId}:
-    get:
+  /api/v1/ledger/restrictions/permits/{transactionId}/revocation:
+    post:
       tags: [Restriction]
-      summary: What became of a transaction's forward-leg permit on one pocket
+      summary: Revoke a transaction's expired, unconsumed permit unless the journal shows it booked
       description: >
-        NONE (never issued), OPEN (issued, still claimable), CONSUMED (a posting used it) or
-        EXPIRED_UNCONSUMED (final: it can never be claimed). Balance requires EXPIRED_UNCONSUMED
-        before an operator may release an authorised-but-never-booked legal debit.
-      operationId: getRestrictionPermitStatus
+        Answers from the JOURNAL first: any posting of the transaction on the pocket is BOOKED,
+        whether or not legal enforcement consumed a permit. Otherwise revokes, under the account's
+        restriction lock, every expired and unconsumed forward-leg permit (REVOKED); a revoked
+        permit can never be claimed by the posting fence. OPEN when a permit is still claimable,
+        NONE when none was ever issued. Balance releases a legal debit only on REVOKED or NONE.
+        Not granted to any principal until Balance has its own machine identity.
+      operationId: revokeRestrictionPermit
       parameters:
         - name: transactionId
           in: path
@@ -1304,11 +1307,11 @@ paths:
           schema: { type: string, pattern: '^[A-Z]{3}$' }
       responses:
         '200':
-          description: The permit status
+          description: The revocation outcome
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/RestrictionPermitStatusResponse'
+                $ref: '#/components/schemas/RestrictionPermitRevocationResponse'
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
@@ -1936,12 +1939,12 @@ components:
         revision:
           type: [integer, 'null']
           format: int64
-    RestrictionPermitStatusResponse:
+    RestrictionPermitRevocationResponse:
       type: object
-      required: [transactionId, status]
+      required: [transactionId, outcome]
       properties:
         transactionId: { type: string, format: uuid }
-        status: { type: string, enum: [NONE, OPEN, CONSUMED, EXPIRED_UNCONSUMED] }
+        outcome: { type: string, enum: [BOOKED, REVOKED, OPEN, NONE] }
     RestrictionPermitRequest:
       type: object
       required: [accountId, currency, amount, transactionId, accountRevision, verificationRef, actorPartyId,
