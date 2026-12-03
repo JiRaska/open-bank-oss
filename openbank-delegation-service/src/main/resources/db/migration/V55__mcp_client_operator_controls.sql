@@ -10,10 +10,20 @@
 --   connection closed, for the lifecycle event and the admin view. No free text.
 --
 -- Rollback: DROP TABLE mcp_client_action_approvals, mcp_breakglass_reviews, mcp_client_suspensions;
---   DROP INDEX IF EXISTS idx_mcp_connect_requests_client_active;
---   ALTER TABLE mcp_connect_requests DROP COLUMN revoked_reason_code, DROP COLUMN revoked_by_kind.
+--   ALTER TABLE mcp_connect_requests DROP COLUMN revoked_reason_code, DROP COLUMN revoked_by_kind
+--   (the index on mcp_connect_requests is V60's; roll that back first).
+--   WARNING: mcp_client_action_approvals and mcp_breakglass_reviews are four-eyes and break-glass
+--   EVIDENCE (who proposed, who decided, who reviewed). Dropping them destroys it. Export both
+--   tables (e.g. COPY ... TO a retained location) before any drop, and prefer leaving them in
+--   place: older binaries ignore these tables.
 --   Dropping loses the suspension state: a client suspended at rollback time becomes reachable again,
 --   so lift or re-apply the stop through another control before rolling back.
+
+-- Lock posture: the CREATE TABLEs take no lock on existing data. The ALTER TABLE below takes an
+-- ACCESS EXCLUSIVE lock on mcp_connect_requests only for the catalog change (nullable columns with
+-- no default: no rewrite). lock_timeout bounds how long it may queue behind open transactions, so a
+-- busy table fails the migration fast instead of stalling every connect request behind it.
+SET LOCAL lock_timeout = '5s';
 
 CREATE TABLE mcp_client_suspensions (
     client_id VARCHAR(255) PRIMARY KEY,
@@ -66,17 +76,3 @@ CREATE INDEX idx_mcp_client_action_approvals_state ON mcp_client_action_approval
 ALTER TABLE mcp_connect_requests
     ADD COLUMN revoked_reason_code VARCHAR(40),
     ADD COLUMN revoked_by_kind VARCHAR(16) CHECK (revoked_by_kind IN ('CUSTOMER', 'OPERATOR', 'SYSTEM'));
-
--- Lock posture: plain CREATE INDEX, not CONCURRENTLY, following the repo's established pattern
--- (account-service V10, lending-service V28). Flyway runs this at boot, and a CONCURRENTLY build waits
--- for every open transaction on the table while the service's own pools connect. A plain build holds a
--- SHARE lock that blocks connect-request WRITES (not reads) for its duration. The table is small: the
--- customer MCP channel has not opened, so it holds test and synthetic ceremonies only. The ALTER above
--- adds nullable columns with no default, a catalog-only change.
---
--- OPERATIONS: if mcp_connect_requests is large when this deploys, build the index out of band BEFORE
--- the rollout; this migration is then a no-op thanks to IF NOT EXISTS:
---     CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_mcp_connect_requests_client_active
---         ON mcp_connect_requests (client_id) WHERE connection_id IS NOT NULL AND revoked_at IS NULL;
-CREATE INDEX IF NOT EXISTS idx_mcp_connect_requests_client_active ON mcp_connect_requests (client_id)
-    WHERE connection_id IS NOT NULL AND revoked_at IS NULL;

@@ -468,6 +468,15 @@ class PaymentProposalApiIT {
             setSuspension("ACTIVE")
         }
         decide(id, "approve", hash, party).statusCode(200).body("status", equalTo("APPROVED"))
+        // The retry of an APPROVED proposal (the step before a payment is initiated) is gated too.
+        setSuspension("SUSPENDED")
+        try {
+            decide(id, "approve", hash, party).statusCode(409).body("code", equalTo("CLIENT_SUSPENDED"))
+            assertThat(rowStatus(id)).isEqualTo("APPROVED")
+        } finally {
+            setSuspension("ACTIVE")
+        }
+        decide(id, "approve", hash, party).statusCode(200).body("status", equalTo("APPROVED"))
     }
 
     @Test

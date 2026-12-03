@@ -7,6 +7,9 @@ package com.openbank.delegation.infrastructure.persistence.repository
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.delegation.application.usecase.McpJktRefHasher
 import com.openbank.delegation.domain.event.McpClientGrantFacts
+import com.openbank.delegation.domain.event.McpClientSuspended
+import com.openbank.delegation.domain.event.McpClientUnsuspended
+import com.openbank.delegation.domain.event.McpOperatorActionRecorded
 import com.openbank.delegation.domain.model.DelegationCapability
 import com.openbank.delegation.domain.model.DelegationResourceType
 import com.openbank.libs.domain.event.DomainEvent
@@ -78,11 +81,20 @@ class McpLifecycleOutbox(private val objectMapper: ObjectMapper, private val jkt
                     .setParameter("eventType", event.eventType)
                     .setParameter("payload", objectMapper.writeValueAsString(event))
                     .setParameter("createdAt", event.occurredAt.atOffset(ZoneOffset.UTC))
+                    .setParameter("client", clientOf(event).orEmpty())
                     .executeUpdate()
                     .replaceWithVoid()
             }
         }
         return chain
+    }
+
+    /** The client a client-scoped event is about; null for grant-scoped events. */
+    private fun clientOf(event: DomainEvent): String? = when (event) {
+        is McpClientSuspended -> event.clientId
+        is McpClientUnsuspended -> event.clientId
+        is McpOperatorActionRecorded -> event.clientId
+        else -> null
     }
 
     private fun Row.facts(): McpClientGrantFacts = McpClientGrantFacts(
@@ -151,9 +163,16 @@ class McpLifecycleOutbox(private val objectMapper: ObjectMapper, private val jkt
         const val INSERT_HIBERNATE = """
             INSERT INTO delegation_outbox (id, event_id, aggregate_id, event_type, payload, created_at, synthetic)
             VALUES (nextval('delegation_outbox_seq'), :eventId, :aggregateId, :eventType, :payload, :createdAt,
-                    -- ADR-0252 taint: a grant selected by a synthetic customer stays synthetic downstream.
-                    coalesce((SELECT bool_or(a.synthetic) FROM mcp_connect_selected_accounts AS a
-                               WHERE a.grant_id = :aggregateId), FALSE))
+                    -- ADR-0252 taint. A grant-scoped event inherits its grant's selection; a client-scoped
+                    -- one (suspension, operator record) is synthetic when every selection the client
+                    -- has ever had was synthetic, i.e. it is a synthetic-only client.
+                    coalesce(
+                        (SELECT bool_or(a.synthetic) FROM mcp_connect_selected_accounts AS a
+                          WHERE a.grant_id = :aggregateId),
+                        (SELECT bool_and(a.synthetic) FROM mcp_connect_selected_accounts AS a
+                           JOIN mcp_connect_requests AS r ON r.request_ref = a.request_ref
+                          WHERE r.client_id = :client),
+                        FALSE))
         """
     }
 }

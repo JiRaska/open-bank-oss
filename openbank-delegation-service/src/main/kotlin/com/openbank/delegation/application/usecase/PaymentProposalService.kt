@@ -179,6 +179,8 @@ class PaymentProposalService(
             if (grants.findById(current.grantId)?.isActiveOn(now) != true) {
                 throw PaymentProposalStateException("proposal $id can no longer be retried: its grant is not active")
             }
+            // Authoritative check under the client lock suspend takes (no write on this branch).
+            proposals.requireClientActive(id)
             return current.confirmRetry(payloadSha256, now)
         }
         // The fast check above answers the common case without a lock; this is the authoritative one,

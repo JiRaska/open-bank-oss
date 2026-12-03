@@ -466,6 +466,10 @@ class McpConnectRequestStore(
             SELECT connection_id, activated_at, grant_valid_until FROM mcp_connect_requests
             WHERE party_id = $1 AND client_id = $2 AND par_jkt IS NOT DISTINCT FROM $3 AND refresh_family_ref = $4
               AND revoked_at IS NULL AND grant_valid_until > statement_timestamp()
+              -- ADR-0384 D4: the kill switch also stops live sessions: no family is active and no
+              -- refresh token rotates while the client is suspended.
+              AND NOT EXISTS (SELECT 1 FROM mcp_client_suspensions AS s
+                              WHERE s.client_id = mcp_connect_requests.client_id AND s.state = 'SUSPENDED')
         """
         const val ROTATE_HOSTED_REFRESH = """
             UPDATE mcp_connect_requests
@@ -473,6 +477,10 @@ class McpConnectRequestStore(
             WHERE party_id = $1 AND client_id = $2 AND par_jkt = $3 AND refresh_family_ref = $4
               AND hosted_refresh_subject = $5 AND hosted_refresh_sha256 = $6 AND $6 <> $7
               AND revoked_at IS NULL AND grant_valid_until > statement_timestamp()
+              -- ADR-0384 D4: the kill switch also stops live sessions: no family is active and no
+              -- refresh token rotates while the client is suspended.
+              AND NOT EXISTS (SELECT 1 FROM mcp_client_suspensions AS s
+                              WHERE s.client_id = mcp_connect_requests.client_id AND s.state = 'SUSPENDED')
             RETURNING connection_id, activated_at, grant_valid_until
         """
 

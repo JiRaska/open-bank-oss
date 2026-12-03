@@ -5,6 +5,7 @@ import com.openbank.delegation.application.port.out.McpOperatorAudit
 import com.openbank.delegation.application.port.out.McpOperatorStore
 import com.openbank.delegation.application.usecase.McpOperatorService
 import com.openbank.delegation.domain.event.McpRevocationReason
+import com.openbank.delegation.domain.model.BreakGlassReviewState
 import com.openbank.delegation.domain.model.McpClientActionOperation
 import com.openbank.delegation.domain.model.McpOperatorConflict
 import com.openbank.delegation.domain.model.McpOperatorReasonCode
@@ -223,6 +224,165 @@ class McpOperatorStoreIT {
         } finally {
             jdbc().use { c ->
                 c.createStatement().use { it.execute("DROP TRIGGER it_no_audit ON delegation_outbox") }
+            }
+        }
+    }
+
+    @Test
+    fun `a suspension stops the client's live refresh families until it is lifted`(): Unit = onEventLoop {
+        val client = "it-family-${UUID.randomUUID().toString().take(8)}"
+        val staged = stage(client)
+        val family = reference()
+        requireNotNull(requests.activate(staged, family, null))
+        assertThat(requests.activeFamily(staged.binding, family)).isNotNull()
+
+        service.suspendClient(client, "alice", McpOperatorReasonCode.SUSPECTED_ABUSE)
+        assertThat(requests.activeFamily(staged.binding, family)).isNull()
+
+        setSuspension(client, "ACTIVE")
+        assertThat(requests.activeFamily(staged.binding, family)).isNotNull()
+    }
+
+    @Test
+    fun `a bulk revoke racing an activation leaves the in-flight ceremony unable to activate`(): Unit = onEventLoop {
+        val client = "it-bulkrace-${UUID.randomUUID().toString().take(8)}"
+        val staged = stage(client)
+        // The bulk revoke's transaction, held open: client lock taken, pending ceremonies expired.
+        val jdbc = jdbc()
+        jdbc.autoCommit = false
+        jdbc.prepareStatement("SELECT pg_advisory_xact_lock(hashtextextended(?, 0))").use {
+            it.setString(1, "mcp-client:$client")
+            it.executeQuery().close()
+        }
+        jdbc.prepareStatement(
+            "UPDATE mcp_connect_requests SET expires_at = GREATEST(now(), staged_at + INTERVAL '1 microsecond') " +
+                "WHERE client_id = ? AND connection_id IS NULL",
+        ).use {
+            it.setString(1, client)
+            it.executeUpdate()
+        }
+        val activation = coroutineScope {
+            val pending = async { requests.activate(staged, reference(), null) }
+            delay(LOCK_HOLD_MILLIS)
+            jdbc.commit()
+            jdbc.close()
+            pending.await()
+        }
+
+        assertThat(activation).isNull()
+        assertThat(grantCount(client)).isZero()
+    }
+
+    @Test
+    fun `a synthetic-only client's suspension is tainted synthetic`(): Unit = onEventLoop {
+        val client = "it-synthclient-${UUID.randomUUID().toString().take(8)}"
+        requireNotNull(requests.activate(stage(client, synthetic = true), reference(), null))
+        service.suspendClient(client, "alice", McpOperatorReasonCode.SUSPECTED_ABUSE)
+        assertThat(outboxSynthetic("McpClientSuspended", client)).isTrue()
+        assertThat(outboxSynthetic("McpOperatorActionRecorded", client)).isTrue()
+    }
+
+    @Test
+    fun `a repeated suspension changes nothing but is still audited, as NOOP`(): Unit = onEventLoop {
+        val client = "it-noop-${UUID.randomUUID().toString().take(8)}"
+        assertThat(service.suspendClient(client, "alice", McpOperatorReasonCode.SUSPECTED_ABUSE).changed).isTrue()
+        assertThat(service.suspendClient(client, "bob", McpOperatorReasonCode.SUSPECTED_ABUSE).changed).isFalse()
+        assertThat(outboxCount("McpOperatorActionRecorded", "breakglass.mcpClientSuspend", client)).isEqualTo(2)
+        assertThat(outboxCount("McpOperatorActionRecorded", "NOOP", client)).isEqualTo(1)
+    }
+
+    @Test
+    fun `no operator write commits without its audit record`(): Unit = onEventLoop {
+        val client = "it-auditall-${UUID.randomUUID().toString().take(8)}"
+        val connection = requireNotNull(requests.activate(stage(client), reference(), null)).connectionId
+        val review =
+            requireNotNull(service.suspendClient(client, "alice", McpOperatorReasonCode.SUSPECTED_ABUSE).review)
+        val proposal = service.propose(
+            client,
+            McpClientActionOperation.UNSUSPEND,
+            McpOperatorReasonCode.INCIDENT_RESOLVED,
+            "alice",
+            "k-$client",
+        )
+        refuseAuditFor(client) {
+            assertThat(
+                runCatching {
+                    service.propose(
+                        client,
+                        McpClientActionOperation.BULK_REVOKE,
+                        McpOperatorReasonCode.CLIENT_COMPROMISED,
+                        "alice",
+                        "k2-$client",
+                    )
+                }.isFailure,
+            ).isTrue()
+            assertThat(store.findApprovalByRequestKey("alice", "k2-$client")).isNull()
+
+            assertThat(runCatching { service.decide(proposal.id, "bob", true, "ok") }.isFailure).isTrue()
+            assertThat(store.findApproval(proposal.id)!!.state).isEqualTo(ProposalState.PROPOSED)
+            assertThat(store.isSuspended(client)).isTrue()
+
+            assertThat(
+                runCatching {
+                    service.revokeConnection(connection, "bob", McpOperatorReasonCode.SUSPECTED_ABUSE)
+                }.isFailure,
+            )
+                .isTrue()
+            assertThat(connectionRevoked(connection)).isFalse()
+
+            assertThat(
+                runCatching { service.closeReview(review.id, "bob", BreakGlassReviewState.CONFIRMED) }.isFailure,
+            ).isTrue()
+            assertThat(store.listReviews(BreakGlassReviewState.OPEN, 200).any { it.id == review.id }).isTrue()
+        }
+    }
+
+    private suspend fun refuseAuditFor(client: String, block: suspend () -> Unit) {
+        jdbc().use { c ->
+            c.createStatement().use {
+                it.execute(
+                    """
+                    CREATE OR REPLACE FUNCTION it_no_audit_all() RETURNS trigger LANGUAGE plpgsql AS ${'$'}${'$'}
+                    BEGIN
+                        IF NEW.event_type = 'McpOperatorActionRecorded' AND NEW.payload LIKE '%$client%' THEN
+                            RAISE EXCEPTION 'audit store unavailable';
+                        END IF;
+                        RETURN NEW;
+                    END ${'$'}${'$'};
+                    CREATE TRIGGER it_no_audit_all BEFORE INSERT ON delegation_outbox
+                        FOR EACH ROW EXECUTE FUNCTION it_no_audit_all();
+                    """.trimIndent(),
+                )
+            }
+        }
+        try {
+            block()
+        } finally {
+            jdbc().use { c ->
+                c.createStatement().use { it.execute("DROP TRIGGER it_no_audit_all ON delegation_outbox") }
+            }
+        }
+    }
+
+    private fun setSuspension(client: String, state: String) = jdbc().use { c ->
+        c.prepareStatement(
+            "UPDATE mcp_client_suspensions SET state = ?, revision = revision + 1 WHERE client_id = ?",
+        ).use {
+            it.setString(1, state)
+            it.setString(2, client)
+            it.executeUpdate()
+        }
+    }
+
+    private fun outboxSynthetic(type: String, client: String): Boolean = jdbc().use { c ->
+        c.prepareStatement(
+            "SELECT bool_and(synthetic) FROM delegation_outbox WHERE event_type = ? AND payload LIKE ?",
+        ).use {
+            it.setString(1, type)
+            it.setString(2, "%$client%")
+            it.executeQuery().use { rs ->
+                rs.next()
+                rs.getBoolean(1)
             }
         }
     }

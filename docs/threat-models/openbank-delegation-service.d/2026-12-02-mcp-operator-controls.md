@@ -28,3 +28,8 @@
     - A bulk revoke also closes in-flight connect ceremonies. It does not suspend: reconnecting with fresh consent stays possible.
     - Every operator write commits `McpOperatorActionRecorded` in the same transaction as the change.
     - The jktRef key is required in %prod (at least 32 UTF-8 bytes, from an ExternalSecret), so a deployed service without it refuses to boot.
+  - *Delta review:*
+    - The kill switch also stops live sessions: while a client is suspended, no refresh family is active (`activeFamily`) and no hosted refresh token rotates.
+    - An already-approved proposal's retry is checked under the shared client lock.
+    - Client-scoped events carry the synthetic taint of a synthetic-only client.
+    - A repeated suspend is audited with outcome `NOOP`.

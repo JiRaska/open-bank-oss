@@ -59,9 +59,18 @@ interface PaymentProposalRepository {
      * lock in SHARED mode (suspend takes the same key EXCLUSIVE), re-check the client's suspension,
      * then lock and move the row. A suspension committed first is seen; one in flight waits for this
      * transition to commit. Throws PaymentProposalClientSuspendedException, changing nothing, when
-     * the client is suspended. Lock order: client lock, then proposal row (and #18040's grant lock
-     * after the client lock), the same order every client-gating path uses.
+     * the client is suspended. Lock order: client lock, then (#18040's grant lock, then) proposal row.
+     * Operator paths: suspend and activation take client lock then suspension row; decide takes the
+     * approval row, then client lock, then suspension row. No path takes a client lock after a
+     * proposal or suspension row, so these orders cannot cycle.
      */
+    /**
+     * The same kill-switch check without a write, for an APPROVED retry: in one transaction, take the
+     * proposal's client lock SHARED and throw PaymentProposalClientSuspendedException if the client is
+     * suspended. Lock order: client lock only (no proposal row is locked).
+     */
+    suspend fun requireClientActive(id: UUID)
+
     suspend fun transitionWhileClientActive(
         id: UUID,
         transition: (PaymentProposal) -> PaymentProposal,

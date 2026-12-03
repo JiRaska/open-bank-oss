@@ -79,8 +79,27 @@ class McpOperatorStoreImpl(
                     .flatMap { rows ->
                         val revision = rows.firstOrNull()?.let { (it as Number).toLong() }
                         if (revision == null) {
-                            readSuspension(session, clientId).map { current ->
-                                SuspendOutcome(requireNotNull(current) { "suspension row vanished" }, null, false)
+                            // Already suspended: nothing changes, but the attempt is still an operator
+                            // write and is audited (outcome NOOP), in the same transaction.
+                            readSuspension(session, clientId).flatMap { current ->
+                                lifecycle.persist(
+                                    session,
+                                    listOf(
+                                        McpOperatorActionRecorded(
+                                            operation = "breakglass.mcpClientSuspend",
+                                            actor = actor,
+                                            clientId = clientId,
+                                            connectionId = null,
+                                            approvalId = null,
+                                            reviewId = null,
+                                            reasonCode = reason.name,
+                                            outcome = "NOOP",
+                                            occurredAt = at,
+                                        ),
+                                    ),
+                                ).replaceWith(
+                                    SuspendOutcome(requireNotNull(current) { "suspension row vanished" }, null, false),
+                                )
                             }
                         } else {
                             val review = BreakGlassReview(
@@ -248,8 +267,9 @@ class McpOperatorStoreImpl(
                 if (approval == null) {
                     Uni.createFrom().nullItem<McpClientActionApproval>()
                 } else {
-                    // Lock order everywhere: client advisory lock, then the suspension row. Suspend and
-                    // activation take the same order, so no two of them can deadlock.
+                    // Lock order here: approval row (above), client advisory lock, suspension row.
+                    // Suspend and activation take the client lock then the suspension row and never
+                    // an approval row, so no lock cycle is possible.
                     lockClient(session, approval.action.clientId).flatMap {
                         readSuspension(session, approval.action.clientId, lock = true)
                     }.flatMap { suspension ->
@@ -462,9 +482,11 @@ class McpOperatorStoreImpl(
         "delegation.mcpClient${approval.action.operation.auditVerb()}.propose"
 
     /**
-     * Serialises every write that decides whether [clientId] may hold connections: the kill switch,
-     * a bulk revoke and connect activation all take this transaction-scoped advisory lock, so an
-     * activation can never commit on a client a concurrent suspension has just stopped.
+     * Serialises every write that decides whether [clientId] may hold connections or move money: the
+     * kill switch, a bulk revoke and connect activation take this transaction-scoped advisory lock
+     * EXCLUSIVE; proposal approval takes it SHARED. Lock order: (approval row, for decide) → client
+     * lock → suspension row; proposal paths: client lock → proposal row. Nothing takes the client lock
+     * after a suspension or proposal row, so no cycle is possible.
      */
     private fun lockClient(session: Mutiny.Session, clientId: String): Uni<Any> =
         session.createNativeQuery<Any>(LOCK_CLIENT).setParameter("key", McpClientLock.key(clientId)).singleResult
@@ -539,11 +561,12 @@ class McpOperatorStoreImpl(
 
         // A bulk revoke also closes the client's connect ceremonies still in flight: a request not
         // yet activated can then never activate. A fresh connect, with fresh consent, still can.
+        // Activation requires expires_at > now, so this closes the ceremony. GREATEST keeps the V40
+        // CHECK staged_at < expires_at true for a ceremony staged in this same instant.
         const val EXPIRE_PENDING_REQUESTS = """
             UPDATE mcp_connect_requests
-            SET expires_at = statement_timestamp()
+            SET expires_at = GREATEST(statement_timestamp(), staged_at + INTERVAL '1 microsecond')
             WHERE client_id = :client AND connection_id IS NULL AND expires_at > statement_timestamp()
-              AND (staged_at IS NULL OR staged_at < statement_timestamp())
         """
 
         const val IS_SUSPENDED = "SELECT 1 FROM mcp_client_suspensions WHERE client_id = $1 AND state = 'SUSPENDED'"

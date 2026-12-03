@@ -197,6 +197,31 @@ class PaymentProposalRepositoryImpl(
             }
         }.awaitSuspending()
 
+    override suspend fun requireClientActive(id: UUID) {
+        Panache.withTransaction {
+            Panache.getSession().flatMap { session ->
+                session.createNativeQuery<Any>(CLIENT_OF_SQL).setParameter("id", id).resultList.flatMap { clients ->
+                    val clientId = clients.firstOrNull() as? String ?: return@flatMap Uni.createFrom().voidItem()
+                    session.createNativeQuery<Any>(CLIENT_SHARED_LOCK_SQL)
+                        .setParameter("key", McpClientLock.key(clientId))
+                        .singleResult
+                        .flatMap {
+                            session.createNativeQuery<Any>(CLIENT_SUSPENDED_SQL)
+                                .setParameter("client", clientId)
+                                .resultList
+                        }
+                        .flatMap { suspended ->
+                            if (suspended.isNotEmpty()) {
+                                Uni.createFrom().failure(PaymentProposalClientSuspendedException(id))
+                            } else {
+                                Uni.createFrom().voidItem()
+                            }
+                        }
+                }
+            }
+        }.awaitSuspending()
+    }
+
     override suspend fun transitionWhileClientActive(
         id: UUID,
         transition: (PaymentProposal) -> PaymentProposal,
