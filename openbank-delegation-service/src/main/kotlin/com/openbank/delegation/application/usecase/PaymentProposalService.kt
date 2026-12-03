@@ -111,10 +111,6 @@ class PaymentProposalService(
     @Inject
     lateinit var suspensions: McpClientSuspensionQuery
 
-    private suspend fun requireClientNotSuspended(proposal: PaymentProposal) {
-        if (suspensions.isSuspended(proposal.mcpClientId)) throw PaymentProposalClientSuspendedException(proposal.id)
-    }
-
     init {
         require(!ttl.isNegative && !ttl.isZero && ttl <= MAX_TTL) { "proposal ttl must be within (0, $MAX_TTL]" }
     }
@@ -175,7 +171,7 @@ class PaymentProposalService(
         val current = get(id, partyId)
         // Before both branches: a first approval and an APPROVED retry are each a step towards money
         // moving, and neither may be taken for a suspended client.
-        requireClientNotSuspended(current)
+        suspensions.requireNotSuspended(current)
         val now = OffsetDateTime.now(clock)
         // APPROVED-but-unexecuted is the retry of a payment that failed after approval: no write.
         if (current.status == PaymentProposalStatus.APPROVED) {
@@ -279,3 +275,8 @@ private fun DelegationGrant.coversProposal(command: CreatePaymentProposalCommand
         hasCapability(DelegationCapability.ACCOUNT_PROPOSE_PAYMENT) &&
         resourceType == DelegationResourceType.ACCOUNT &&
         resourceId == command.payload.debtorAccountId
+
+/** Fast path of the proposal kill switch; [PaymentProposalRepository.transitionWhileClientActive] is authoritative. */
+private suspend fun McpClientSuspensionQuery.requireNotSuspended(proposal: PaymentProposal) {
+    if (isSuspended(proposal.mcpClientId)) throw PaymentProposalClientSuspendedException(proposal.id)
+}
