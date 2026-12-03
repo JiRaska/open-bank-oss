@@ -4,7 +4,7 @@
 
 package com.openbank.account.application.port.out
 
-import com.openbank.account.domain.model.Account
+import com.openbank.account.domain.model.AccountStatus
 import com.openbank.account.domain.model.protectedaccount.ProtectedAccountRequest
 import com.openbank.libs.domain.calendar.BusinessCalendar
 import com.openbank.libs.domain.event.DomainEvent
@@ -13,14 +13,20 @@ import java.util.UUID
 /** A state change and the outbox events it emits; `null` from a [ProtectedAccountTransition] means no-op. */
 data class ProtectedAccountChange(val request: ProtectedAccountRequest, val events: List<DomainEvent>)
 
+/** Minimal account facts the protected-account flow needs, read inside its transaction. */
+data class AccountSnapshot(val id: UUID, val partyId: UUID, val status: AccountStatus)
+
 /**
- * Runs inside the repository's transaction with the request row locked. `otherEstablishedAccountId`
- * is the account of another ESTABLISHED request of the same debtor, read under the per-debtor lock
- * (only when the caller asked for it) — so two concurrent establishments for one debtor cannot both
- * miss each other.
+ * What the repository read inside the transaction, under its locks. `otherEstablishedAccountId`
+ * is the account of another ESTABLISHED request of the same debtor (read under the per-debtor
+ * lock, only when asked); `proposedAccount` is the proposed account re-read `FOR SHARE` (only
+ * when asked; null if it no longer exists).
  */
+data class TransitionContext(val otherEstablishedAccountId: UUID?, val proposedAccount: AccountSnapshot?)
+
+/** Runs inside the repository's transaction with the request row locked. */
 fun interface ProtectedAccountTransition {
-    fun apply(current: ProtectedAccountRequest, otherEstablishedAccountId: UUID?): ProtectedAccountChange?
+    fun apply(current: ProtectedAccountRequest, context: TransitionContext): ProtectedAccountChange?
 }
 
 interface ProtectedAccountRequestRepository {
@@ -35,6 +41,7 @@ interface ProtectedAccountRequestRepository {
     suspend fun transition(
         id: UUID,
         serializeDebtor: Boolean,
+        loadProposedAccount: Boolean,
         transition: ProtectedAccountTransition,
     ): ProtectedAccountRequest
 
@@ -61,5 +68,5 @@ fun interface StatutoryCalendarPort {
  * court notice designates that very account.
  */
 fun interface EnforcementRestrictionPort {
-    suspend fun isUnderEnforcement(account: Account): Boolean
+    fun isUnderEnforcement(account: AccountSnapshot): Boolean
 }

@@ -19,6 +19,9 @@ CREATE TABLE protected_account_requests (
     court_notice_reference VARCHAR(128),
     court_notice_received_on DATE,
     court_notice_designated_account_id UUID,
+    court_notice_recorded_by VARCHAR(255),
+    court_notice_source_message_id VARCHAR(128),
+    enforcement_exception_applied BOOLEAN NOT NULL DEFAULT FALSE,
     account_id             UUID REFERENCES accounts (id),
     established_on         DATE,
     duplicate_of_account_id UUID,
@@ -33,7 +36,8 @@ CREATE TABLE protected_account_requests (
     CONSTRAINT chk_protected_account_status
         CHECK (status IN ('AWAITING_COURT_NOTICE', 'READY', 'PENDING_APPROVAL', 'ESTABLISHED')),
     CONSTRAINT chk_protected_account_notice_whole
-        CHECK (num_nonnulls(court_notice_reference, court_notice_received_on) IN (0, 2)),
+        CHECK (num_nonnulls(court_notice_reference, court_notice_received_on, court_notice_recorded_by,
+                            court_notice_source_message_id) IN (0, 4)),
     CONSTRAINT chk_protected_account_notice_for_status
         CHECK (status = 'AWAITING_COURT_NOTICE' OR court_notice_reference IS NOT NULL),
     CONSTRAINT chk_protected_account_established
@@ -44,7 +48,12 @@ CREATE TABLE protected_account_requests (
         CHECK (status NOT IN ('PENDING_APPROVAL', 'ESTABLISHED')
                OR (proposed_account_id IS NOT NULL AND proposed_by IS NOT NULL)),
     CONSTRAINT chk_protected_account_checker
-        CHECK (status <> 'ESTABLISHED' OR (approved_by IS NOT NULL AND approved_by <> proposed_by)),
+        CHECK (status <> 'ESTABLISHED' OR (approved_by IS NOT NULL AND approved_by <> proposed_by
+                                           AND approved_by <> court_notice_recorded_by)),
+    CONSTRAINT chk_protected_account_recorder_not_maker
+        CHECK (proposed_by IS NULL OR proposed_by <> court_notice_recorded_by),
+    CONSTRAINT chk_protected_account_exception_designated
+        CHECK (NOT enforcement_exception_applied OR court_notice_designated_account_id = account_id),
     CONSTRAINT chk_protected_account_escalation_whole
         CHECK (num_nonnulls(escalation_reason, escalated_at) IN (0, 2)),
     CONSTRAINT chk_protected_account_due

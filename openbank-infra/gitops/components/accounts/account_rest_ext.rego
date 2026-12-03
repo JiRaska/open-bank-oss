@@ -54,10 +54,12 @@ allowed_reasons contains "operator-account-write" if {
 protected_account_grants := {
 	"account.protected.request": {"ROLE_LEGAL_INTAKE", "ROLE_LEGAL_OFFICER"},
 	"account.protected.read": {
-		"ROLE_LEGAL_INTAKE", "ROLE_LEGAL_OFFICER", "ROLE_LEGAL_APPROVER",
+		"ROLE_LEGAL_INTAKE", "ROLE_LEGAL_OFFICER", "ROLE_LEGAL_APPROVER", "ROLE_LEGAL_COUNSEL",
 		"ROLE_COMPLIANCE", "ROLE_AUDITOR",
 	},
-	"account.protected.notice": {"ROLE_LEGAL_OFFICER"},
+	# The notice can unlock an enforcement exception, so it is recorded by intake or counsel,
+	# never by the officer who proposes (the service also refuses recorder == maker/checker).
+	"account.protected.notice": {"ROLE_LEGAL_INTAKE", "ROLE_LEGAL_COUNSEL"},
 	"account.protected.propose": {"ROLE_LEGAL_OFFICER"},
 	"account.protected.establish": {"ROLE_LEGAL_APPROVER"},
 }

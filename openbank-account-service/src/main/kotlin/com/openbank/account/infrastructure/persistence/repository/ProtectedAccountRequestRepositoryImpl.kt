@@ -7,10 +7,14 @@ package com.openbank.account.infrastructure.persistence.repository
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.account.application.port.out.AccountOutboxRepository
 import com.openbank.account.application.port.out.ProtectedAccountRequestRepository
+import com.openbank.account.application.port.out.AccountSnapshot
 import com.openbank.account.application.port.out.ProtectedAccountTransition
+import com.openbank.account.application.port.out.TransitionContext
+import com.openbank.account.domain.model.AccountStatus
 import com.openbank.account.application.usecase.ProtectedAccountRequestNotFoundException
 import com.openbank.account.domain.model.protectedaccount.ProtectedAccountRequest
 import com.openbank.account.domain.model.protectedaccount.ProtectedAccountRequestStatus
+import com.openbank.account.infrastructure.persistence.entity.AccountEntity
 import com.openbank.account.infrastructure.persistence.entity.ProtectedAccountRequestEntity
 import com.openbank.libs.domain.event.DomainEvent
 import com.openbank.libs.persistence.outbox.OutboxMessage
@@ -49,6 +53,7 @@ class ProtectedAccountRequestRepositoryImpl(
     override suspend fun transition(
         id: UUID,
         serializeDebtor: Boolean,
+        loadProposedAccount: Boolean,
         transition: ProtectedAccountTransition,
     ): ProtectedAccountRequest = Panache.withTransaction {
         Panache.getSession().flatMap { session ->
@@ -57,8 +62,10 @@ class ProtectedAccountRequestRepositoryImpl(
                 .flatMap { entity ->
                     val current = entity.toDomain()
                     val other = if (serializeDebtor) otherEstablished(session, current) else Uni.createFrom().nullItem()
-                    other.flatMap { otherAccount ->
-                        val change = transition.apply(current, otherAccount)
+                    val account = current.proposedAccountId?.takeIf { loadProposedAccount }
+                        ?.let { proposedAccount(session, it) } ?: Uni.createFrom().nullItem()
+                    other.flatMap { otherAccount -> account.map { TransitionContext(otherAccount, it) } }.flatMap { context ->
+                        val change = transition.apply(current, context)
                         if (change == null) {
                             Uni.createFrom().item(current)
                         } else {
@@ -88,6 +95,11 @@ class ProtectedAccountRequestRepositoryImpl(
                     .setMaxResults(1)
                     .singleResultOrNull
             }
+
+    /** Re-read the proposed account FOR SHARE, so it cannot change under the approving transaction. */
+    private fun proposedAccount(session: Session, accountId: UUID): Uni<AccountSnapshot?> =
+        session.find(AccountEntity::class.java, accountId, LockModeType.PESSIMISTIC_READ)
+            .map { e -> e?.let { AccountSnapshot(it.id, it.partyId, AccountStatus.valueOf(it.status)) } }
 
     override suspend fun findById(id: UUID): ProtectedAccountRequest? =
         Panache.withSession { find("id", id).firstResult<ProtectedAccountRequestEntity>() }
@@ -128,6 +140,9 @@ class ProtectedAccountRequestRepositoryImpl(
         entity.proposedAccountId = fresh.proposedAccountId
         entity.proposedBy = fresh.proposedBy
         entity.approvedBy = fresh.approvedBy
+        entity.enforcementExceptionApplied = fresh.enforcementExceptionApplied
+        entity.courtNoticeRecordedBy = fresh.courtNoticeRecordedBy
+        entity.courtNoticeSourceMessageId = fresh.courtNoticeSourceMessageId
     }
 
     private fun DomainEvent.toOutbox() = OutboxMessage(

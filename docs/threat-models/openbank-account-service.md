@@ -1275,9 +1275,11 @@ delaying one breaches the bank's statutory duty to the debtor.
 
 | Threat | Control |
 |---|---|
-| A single insider designates an account to shield funds from seizure | Maker-checker: `ROLE_LEGAL_OFFICER` proposes (`account.protected.propose`), `ROLE_LEGAL_APPROVER` approves (`account.protected.establish`); the service refuses approver == proposer (403 `FOUR_EYES_SAME_IDENTITY`) and V38's `chk_protected_account_checker` refuses it again at the database. Generic `ROLE_OPERATOR`/`ROLE_ADMIN` are excluded in `account_rest_ext.rego` (`operator-account-write` no longer covers `account.protected.*`) and by `@RolesAllowed`. |
+| A single insider designates an account to shield funds from seizure | Three identities — notice recorder, maker, checker. Maker-checker: `ROLE_LEGAL_OFFICER` proposes (`account.protected.propose`), `ROLE_LEGAL_APPROVER` approves (`account.protected.establish`); the service refuses approver == proposer (403 `FOUR_EYES_SAME_IDENTITY`) and V38's `chk_protected_account_checker` refuses it again at the database. Generic `ROLE_OPERATOR`/`ROLE_ADMIN` are excluded in `account_rest_ext.rego` (`operator-account-write` no longer covers `account.protected.*`) and by `@RolesAllowed`. |
 | A machine credential acts as a legal officer | Every write requires `ServiceAccountIdentity.isHumanStaff` (interactive admin-ui/ops-cli token); `account_rest_ext.rego` vetoes `account.protected.*` for any machine principal (`prohibited`), which also shuts the `matrix-allows` and `operator-read-any` paths. No `rules.yaml` matrix line grants these actions — a matrix line is a machine grant no policy vetoes. |
 | Designating an account already under enforcement to release seized funds | Refused (422) unless the court notice's `designatedAccountId` names that account. Interim reading of "under enforcement" is `status == FROZEN` (fail-closed over-approximation) until the shared restriction model (#18037) lands. |
+| Self-attested exception: the maker keys in a notice that designates its own proposed account | The notice is recorded only by `ROLE_LEGAL_INTAKE`/`ROLE_LEGAL_COUNSEL` (`account.protected.notice`, and an embedded notice on create needs the same roles), stores `recordedBy` + `sourceMessageId` (inbound data-box message), and the domain plus V38 constraints refuse recorder == maker and recorder == checker. |
+| Account state changes between propose and approve | Approval re-reads the account `FOR SHARE` inside the approving transaction and re-checks ownership, closure and the enforcement restriction vs designation; whether the exception applied is stored (`enforcement_exception_applied`, CHECKed against the designation), returned to the approver and carried on `ProtectedAccountEstablished` with all three identities. |
 | Two concurrent approvals for one debtor both miss each other and neither is reported to the courts | The transition reads the row `FOR UPDATE`, carries a JPA `@Version`, and the per-debtor duplicate read runs under `pg_advisory_xact_lock` in the same transaction as the write; `ProtectedAccountApiIT` drives two parallel approvals and requires exactly one `ProtectedAccountDuplicateDetected`. |
 | Establishing on the debtor's word alone (no court notice) | The request is held in `AWAITING_COURT_NOTICE`; propose is refused until the §304d(3) notice is recorded. |
 | Deadline silently missed | Statutory `dueBy` = request + 5 CZ working days (§304c(1)), never moved; `ProtectedAccountDeadlineSweep` escalates `COURT_NOTICE_MISSING` / `ESTABLISHMENT_OVERDUE` once (liveness gauge `account-protected-account-deadline`). |
@@ -1292,7 +1294,8 @@ statutory deadline (kept as breach evidence, `courtNoticeLate=true`); an interna
 `courtsNotifyBy = establishedOn + 7 calendar days`. Sending that notice to the courts is not
 implemented here (follow-up).
 
-**Residual.** Crediting rules (§304d — only court/payer-designated funds may be credited), fee
+**Residual.** `sourceMessageId` is recorded, not yet verified against the inbound data-box
+store — that link arrives with the legal-process intake service. Crediting rules (§304d — only court/payer-designated funds may be credited), fee
 exemption enforcement in billing, the restriction-scope exclusion on the enforcement side, the
 court-decision (§304e) closure path and the admin-ui workbench are follow-ups. The statutory
 calendar is CERTIS's Czech public-holiday set behind a port until #18068 names a dedicated one.

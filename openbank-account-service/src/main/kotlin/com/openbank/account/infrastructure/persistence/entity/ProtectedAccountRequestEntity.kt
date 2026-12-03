@@ -52,6 +52,15 @@ class ProtectedAccountRequestEntity {
     @Column(name = "court_notice_designated_account_id")
     var courtNoticeDesignatedAccountId: UUID? = null
 
+    @Column(name = "court_notice_recorded_by")
+    var courtNoticeRecordedBy: String? = null
+
+    @Column(name = "court_notice_source_message_id")
+    var courtNoticeSourceMessageId: String? = null
+
+    @Column(name = "enforcement_exception_applied", nullable = false)
+    var enforcementExceptionApplied: Boolean = false
+
     @Column(name = "account_id")
     var accountId: UUID? = null
 
@@ -95,7 +104,13 @@ class ProtectedAccountRequestEntity {
         operationalDueBy = operationalDueBy,
         status = status,
         courtNotice = courtNoticeReference?.let {
-            CourtNotice(it, checkNotNull(courtNoticeReceivedOn), courtNoticeDesignatedAccountId)
+            CourtNotice(
+                it,
+                checkNotNull(courtNoticeReceivedOn),
+                courtNoticeDesignatedAccountId,
+                checkNotNull(courtNoticeRecordedBy),
+                checkNotNull(courtNoticeSourceMessageId),
+            )
         },
         accountId = accountId,
         establishedOn = establishedOn,
@@ -106,6 +121,7 @@ class ProtectedAccountRequestEntity {
         proposedAccountId = proposedAccountId,
         proposedBy = proposedBy,
         approvedBy = approvedBy,
+        enforcementExceptionApplied = enforcementExceptionApplied,
         version = version,
     )
 
@@ -130,6 +146,9 @@ class ProtectedAccountRequestEntity {
             proposedAccountId = d.proposedAccountId
             proposedBy = d.proposedBy
             approvedBy = d.approvedBy
+            enforcementExceptionApplied = d.enforcementExceptionApplied
+            courtNoticeRecordedBy = d.courtNotice?.recordedBy
+            courtNoticeSourceMessageId = d.courtNotice?.sourceMessageId
             version = d.version
         }
     }

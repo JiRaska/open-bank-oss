@@ -4,8 +4,8 @@
 
 package com.openbank.account.infrastructure.calendar
 
+import com.openbank.account.application.port.out.AccountSnapshot
 import com.openbank.account.application.port.out.EnforcementRestrictionPort
-import com.openbank.account.domain.model.Account
 import com.openbank.account.domain.model.AccountStatus
 import jakarta.enterprise.context.ApplicationScoped
 
@@ -17,5 +17,5 @@ import jakarta.enterprise.context.ApplicationScoped
  */
 @ApplicationScoped
 class AccountStatusEnforcementRestrictionAdapter : EnforcementRestrictionPort {
-    override suspend fun isUnderEnforcement(account: Account): Boolean = account.status == AccountStatus.FROZEN
+    override fun isUnderEnforcement(account: AccountSnapshot): Boolean = account.status == AccountStatus.FROZEN
 }

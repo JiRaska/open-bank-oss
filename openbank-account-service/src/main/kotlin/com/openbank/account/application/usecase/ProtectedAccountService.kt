@@ -5,6 +5,7 @@
 package com.openbank.account.application.usecase
 
 import com.openbank.account.application.port.out.AccountRepository
+import com.openbank.account.application.port.out.AccountSnapshot
 import com.openbank.account.application.port.out.EnforcementRestrictionPort
 import com.openbank.account.application.port.out.ProtectedAccountChange
 import com.openbank.account.application.port.out.ProtectedAccountRequestRepository
@@ -16,6 +17,7 @@ import com.openbank.account.domain.event.ProtectedAccountEstablishedEvent
 import com.openbank.account.domain.event.ProtectedAccountRequestedEvent
 import com.openbank.account.domain.model.AccountStatus
 import com.openbank.account.domain.model.protectedaccount.CourtNotice
+import com.openbank.account.domain.model.protectedaccount.EstablishmentFacts
 import com.openbank.account.domain.model.protectedaccount.ProtectedAccountRequest
 import com.openbank.libs.domain.calendar.AccountingClock
 import com.openbank.libs.domain.error.ResourceNotFoundException
@@ -66,7 +68,7 @@ class ProtectedAccountService(
     suspend fun recordCourtNotice(id: UUID, notice: CourtNotice): ProtectedAccountRequest {
         require(!accountingClock.isFuture(notice.receivedOn)) { "receivedOn must not be in the future" }
         val calendar = calendars.czStatutory()
-        return requests.transition(id, serializeDebtor = false) { current, _ ->
+        return requests.transition(id, serializeDebtor = false, loadProposedAccount = false) { current, _ ->
             val updated = current.receiveCourtNotice(notice, calendar)
             ProtectedAccountChange(
                 updated,
@@ -76,6 +78,9 @@ class ProtectedAccountService(
                         version = EVENT_VERSION,
                         partyId = updated.partyId,
                         receivedOn = notice.receivedOn,
+                        recordedBy = notice.recordedBy,
+                        sourceMessageId = notice.sourceMessageId,
+                        designatedAccountId = notice.designatedAccountId,
                         dueBy = updated.dueBy,
                         operationalDueBy = updated.operationalDueBy,
                         late = updated.courtNoticeLate,
@@ -98,13 +103,14 @@ class ProtectedAccountService(
             throw AccountNotFoundException("Account not found: $accountId")
         }
         check(account.status != AccountStatus.CLOSED) { "a closed account cannot become a protected account" }
-        if (enforcement.isUnderEnforcement(account) && request.courtNotice?.designatedAccountId != accountId) {
+        val snapshot = AccountSnapshot(account.id, account.partyId, account.status)
+        if (enforcement.isUnderEnforcement(snapshot) && request.courtNotice?.designatedAccountId != accountId) {
             throw AccountUnderEnforcementException(accountId)
         }
         requests.findByAccountId(accountId)?.let { existing ->
             check(existing.id == id) { "account is already designated as a protected account" }
         }
-        return requests.transition(id, serializeDebtor = false) { current, _ ->
+        return requests.transition(id, serializeDebtor = false, loadProposedAccount = false) { current, _ ->
             ProtectedAccountChange(current.proposeEstablishment(accountId, maker), emptyList())
         }
     }
@@ -117,8 +123,16 @@ class ProtectedAccountService(
     suspend fun approveEstablishment(id: UUID, checker: String): ProtectedAccountRequest {
         val today = accountingClock.today()
         val now = clock.instant()
-        return requests.transition(id, serializeDebtor = true) { current, other ->
-            val established = current.approveEstablishment(checker, today, other)
+        return requests.transition(id, serializeDebtor = true, loadProposedAccount = true) { current, context ->
+            val other = context.otherEstablishedAccountId
+            val account = context.proposedAccount
+            val facts = EstablishmentFacts(
+                exists = account != null,
+                partyId = account?.partyId,
+                closed = account?.status == AccountStatus.CLOSED,
+                underEnforcement = account != null && enforcement.isUnderEnforcement(account),
+            )
+            val established = current.approveEstablishment(checker, today, other, facts)
             val accountId = checkNotNull(established.accountId)
             val events = buildList {
                 add(
@@ -130,6 +144,10 @@ class ProtectedAccountService(
                         establishedOn = today,
                         dueBy = established.dueBy,
                         establishedLate = established.establishedLate,
+                        enforcementExceptionApplied = established.enforcementExceptionApplied,
+                        approvedBy = checker,
+                        proposedBy = checkNotNull(established.proposedBy),
+                        courtNoticeRecordedBy = established.courtNotice?.recordedBy,
                         occurredAt = now,
                     ),
                 )
@@ -160,7 +178,7 @@ class ProtectedAccountService(
         val now = clock.instant()
         var escalated = 0
         for (id in requests.findOpenUnescalatedIds(limit)) {
-            requests.transition(id, serializeDebtor = false) { current, _ ->
+            requests.transition(id, serializeDebtor = false, loadProposedAccount = false) { current, _ ->
                 current.escalateIfOverdue(today, now)?.let { updated ->
                     escalated++
                     ProtectedAccountChange(

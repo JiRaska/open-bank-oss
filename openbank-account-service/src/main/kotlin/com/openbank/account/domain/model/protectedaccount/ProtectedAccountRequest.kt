@@ -47,6 +47,8 @@ data class ProtectedAccountRequest(
     val proposedAccountId: UUID? = null,
     val proposedBy: String? = null,
     val approvedBy: String? = null,
+    /** The account was under enforcement and the court notice's designation let it through. */
+    val enforcementExceptionApplied: Boolean = false,
     /** Optimistic-lock version, carried through so a stale write fails instead of overwriting. */
     val version: Long = 0,
 ) {
@@ -71,32 +73,51 @@ data class ProtectedAccountRequest(
         )
     }
 
-    /** Maker step: a legal officer proposes [accountId] as the protected account. */
+    /**
+     * Maker step: a legal officer proposes [accountId]. The officer cannot be the one who
+     * recorded the court notice — otherwise the maker could attest its own enforcement exception.
+     */
     fun proposeEstablishment(accountId: UUID, by: String): ProtectedAccountRequest {
         check(status == ProtectedAccountRequestStatus.READY) {
             "protected-account request $id cannot be proposed from $status"
         }
         require(by.isNotBlank()) { "maker identity is required" }
+        if (by == courtNotice?.recordedBy) throw SameMakerCheckerException(id, "the maker recorded the court notice")
         return copy(status = ProtectedAccountRequestStatus.PENDING_APPROVAL, proposedAccountId = accountId, proposedBy = by)
     }
 
     /**
-     * Checker step: a DIFFERENT officer approves and the account is established.
+     * Checker step: a DIFFERENT officer approves and the account is established. Every
+     * eligibility fact is re-checked here against [account] as read inside the approving
+     * transaction — anything may have changed since the proposal.
      * [otherProtectedAccountId] is another protected account the same debtor already holds at
      * this bank; it never blocks establishment.
      */
-    fun approveEstablishment(by: String, on: LocalDate, otherProtectedAccountId: UUID?): ProtectedAccountRequest {
+    fun approveEstablishment(
+        by: String,
+        on: LocalDate,
+        otherProtectedAccountId: UUID?,
+        account: EstablishmentFacts,
+    ): ProtectedAccountRequest {
         check(status == ProtectedAccountRequestStatus.PENDING_APPROVAL) {
             "protected-account request $id cannot be approved from $status"
         }
         val accountId = checkNotNull(proposedAccountId)
-        if (by == proposedBy) throw SameMakerCheckerException(id)
+        if (by == proposedBy) throw SameMakerCheckerException(id, "the approver proposed the account")
+        if (by == courtNotice?.recordedBy) throw SameMakerCheckerException(id, "the approver recorded the court notice")
+        if (!account.exists || account.partyId != partyId) throw ProposedAccountIneligibleException(id, "account not found")
+        if (account.closed) throw ProposedAccountIneligibleException(id, "account is closed")
+        val designated = courtNotice?.designatedAccountId == accountId
+        if (account.underEnforcement && !designated) {
+            throw ProposedAccountIneligibleException(id, "account is under an enforcement restriction the court notice does not lift")
+        }
         require(otherProtectedAccountId != accountId) { "account $accountId is already a protected account" }
         return copy(
             status = ProtectedAccountRequestStatus.ESTABLISHED,
             accountId = accountId,
             establishedOn = on,
             approvedBy = by,
+            enforcementExceptionApplied = account.underEnforcement && designated,
             duplicateOfAccountId = otherProtectedAccountId,
             courtsNotifyBy = otherProtectedAccountId?.let { on.plusDays(COURT_NOTIFICATION_DAYS) },
         )
@@ -164,9 +185,16 @@ data class ProtectedAccountRequest(
 
 enum class ProtectedAccountRequestStatus { AWAITING_COURT_NOTICE, READY, PENDING_APPROVAL, ESTABLISHED }
 
-/** The approver is the officer who proposed the account — four-eyes refused. */
-class SameMakerCheckerException(id: UUID) :
-    IllegalStateException("protected-account request $id: the approver must differ from the proposer")
+/** Four-eyes refused: the same identity holds two of recorder / maker / checker. */
+class SameMakerCheckerException(id: UUID, why: String) :
+    IllegalStateException("protected-account request $id: four-eyes refused, $why")
+
+/** The proposed account is no longer eligible at approval time. */
+class ProposedAccountIneligibleException(id: UUID, why: String) :
+    IllegalStateException("protected-account request $id: $why")
+
+/** Account facts read inside the approving transaction. */
+data class EstablishmentFacts(val exists: Boolean, val partyId: UUID?, val closed: Boolean, val underEnforcement: Boolean)
 
 enum class EscalationReason { COURT_NOTICE_MISSING, ESTABLISHMENT_OVERDUE }
 
@@ -181,9 +209,16 @@ data class CourtNotice(
      * while it is under an enforcement restriction (it is the account the court has decided on).
      */
     val designatedAccountId: UUID? = null,
+    /** Who keyed the notice in; never the proposing officer. */
+    val recordedBy: String,
+    /** The inbound message (e.g. data-box / ISDS message id) the notice was taken from. */
+    val sourceMessageId: String,
 ) {
     init {
         require(reference.isNotBlank()) { "court notice reference is required" }
+        require(recordedBy.isNotBlank()) { "court notice recorder is required" }
+        require(sourceMessageId.isNotBlank()) { "court notice source message id is required" }
+        require(sourceMessageId.length <= MAX_REFERENCE) { "source message id exceeds $MAX_REFERENCE characters" }
         require(reference.length <= MAX_REFERENCE) { "court notice reference exceeds $MAX_REFERENCE characters" }
     }
 

@@ -37,6 +37,9 @@ data class ProtectedAccountCourtNoticeReceivedEvent(
     override val version: Long,
     val partyId: UUID,
     val receivedOn: LocalDate,
+    val recordedBy: String,
+    val sourceMessageId: String,
+    val designatedAccountId: UUID?,
     val dueBy: LocalDate,
     val operationalDueBy: LocalDate,
     /** The notice arrived after the statutory deadline; [dueBy] is unchanged as evidence. */
@@ -56,6 +59,12 @@ data class ProtectedAccountEstablishedEvent(
     val establishedOn: LocalDate,
     val dueBy: LocalDate,
     val establishedLate: Boolean,
+    /** The account was under enforcement and passed only because the court notice designates it. */
+    val enforcementExceptionApplied: Boolean = false,
+    /** Four-eyes audit: who recorded the notice, who proposed, who approved — three identities. */
+    val courtNoticeRecordedBy: String? = null,
+    val proposedBy: String? = null,
+    val approvedBy: String? = null,
     /** §304c(1): establishment and maintenance carry no fee. */
     val feeExempt: Boolean = true,
     /**

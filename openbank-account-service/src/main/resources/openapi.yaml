@@ -270,6 +270,7 @@ paths:
       tags: [ProtectedAccounts]
       summary: Record the court's §304d(3) notice for a held request
       description: >
+        ROLE_LEGAL_INTAKE or ROLE_LEGAL_COUNSEL only; the recorder can never propose or approve.
         A notice received after the statutory deadline does not move dueBy; operationalDueBy
         becomes the next working day after receipt.
       operationId: recordProtectedAccountCourtNotice
@@ -338,7 +339,9 @@ paths:
       tags: [ProtectedAccounts]
       summary: "Checker: approve the proposal and establish the protected account"
       description: >
-        ROLE_LEGAL_APPROVER, interactive staff only, never the proposer (403). Another protected
+        ROLE_LEGAL_APPROVER, interactive staff only, never the proposer or notice recorder (403).
+        Ownership, closure and the enforcement restriction are re-checked against the account as
+        read in the approving transaction (422 when no longer eligible). Another protected
         account held by the same debtor never blocks establishment (§304c(1), §304e(1)): the
         response carries duplicateOfAccountId and courtsNotifyBy. Concurrent approvals for one
         debtor are serialised so exactly one of them sees the other.
@@ -1964,7 +1967,7 @@ components:
           $ref: '#/components/schemas/CourtNotice'
     CourtNotice:
       type: object
-      required: [reference, receivedOn]
+      required: [reference, receivedOn, sourceMessageId]
       properties:
         reference: { type: string, maxLength: 128 }
         receivedOn: { type: string, format: date }
@@ -1972,6 +1975,10 @@ components:
           type: string
           format: uuid
           description: The account the court's notice names; required to designate an account under enforcement.
+        sourceMessageId:
+          type: string
+          maxLength: 128
+          description: Id of the inbound message (data box) the notice was taken from.
     EstablishProtectedAccountRequest:
       type: object
       required: [accountId]
@@ -1979,7 +1986,8 @@ components:
         accountId: { type: string, format: uuid }
     ProtectedAccountRequest:
       type: object
-      required: [id, partyId, status, requestedOn, dueBy, operationalDueBy, courtNoticeLate, establishedLate]
+      required: [id, partyId, status, requestedOn, dueBy, operationalDueBy, courtNoticeLate, establishedLate,
+                 enforcementExceptionApplied]
       properties:
         id: { type: string, format: uuid }
         partyId: { type: string, format: uuid }
@@ -2000,6 +2008,12 @@ components:
         proposedAccountId: { type: [string, 'null'], format: uuid }
         proposedBy: { type: [string, 'null'] }
         approvedBy: { type: [string, 'null'] }
+        courtNoticeRecordedBy: { type: [string, 'null'] }
+        courtNoticeSourceMessageId: { type: [string, 'null'] }
+        courtNoticeDesignatedAccountId: { type: [string, 'null'], format: uuid }
+        enforcementExceptionApplied:
+          type: boolean
+          description: The account was under enforcement and passed only because the court notice designates it.
         escalationReason:
           type: [string, 'null']
           enum: [COURT_NOTICE_MISSING, ESTABLISHMENT_OVERDUE, null]

@@ -328,3 +328,11 @@ test_protected_machine_denied_even_with_legal_role if {
 	not rest.allow with input as {"principal": legal_machine, "action": "account.protected.establish", "resource": "r"}
 	not rest.allow with input as {"principal": legal_machine, "action": "account.protected.read", "resource": "r"}
 }
+
+legal_intake := {"service_account": false, "type": "HUMAN", "id": "u-li", "roles": ["ROLE_LEGAL_INTAKE"]}
+
+test_protected_notice_recorded_by_intake_never_officer if {
+	rest.allow with input as {"principal": legal_intake, "action": "account.protected.notice", "resource": "r"}
+	not rest.allow with input as {"principal": legal_officer, "action": "account.protected.notice", "resource": "r"}
+	not rest.allow with input as {"principal": legal_intake, "action": "account.protected.propose", "resource": "r"}
+}
