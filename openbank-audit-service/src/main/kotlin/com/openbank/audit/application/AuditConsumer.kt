@@ -13,11 +13,9 @@ import com.openbank.audit.domain.model.AuditEntry
 import com.openbank.audit.domain.model.OccurredAtSource
 import com.openbank.audit.infrastructure.persistence.AuditRepository
 import com.openbank.audit.infrastructure.persistence.PartyMergeIndexRepository
-import com.openbank.libs.persistence.outbox.OutboxKafkaHeaders
 import io.micrometer.core.instrument.MeterRegistry
 import io.smallrye.mutiny.Uni
 import io.smallrye.mutiny.coroutines.awaitSuspending
-import io.smallrye.reactive.messaging.kafka.api.IncomingKafkaRecordMetadata
 import jakarta.annotation.PostConstruct
 import jakarta.enterprise.context.ApplicationScoped
 import jakarta.inject.Inject
@@ -78,7 +76,7 @@ class AuditConsumer {
     @Suppress("TooGenericExceptionCaught") // Any parse/store failure must NACK at this transport boundary.
     suspend fun consume(message: Message<String>) {
         try {
-            persist(message.payload, addressOf(message))
+            persist(message.payload, EventAddress.from(message))
         } catch (cancelled: CancellationException) {
             // Shutdown/rebalance cancellation is not a poison record: never dead-letter it.
             throw cancelled
@@ -94,34 +92,6 @@ class AuditConsumer {
         // Keep ACK outside the persistence catch. A lost ACK must not turn a committed row into
         // a poison-record decision; broker redelivery is deduplicated by the immutable entry ID.
         Uni.createFrom().completionStage(message.ack()).awaitSuspending()
-    }
-
-    /** Lifts the broker metadata this consumer used to discard. Absent metadata is not an error. */
-    private fun addressOf(message: Message<String>): EventAddress {
-        val meta = message.getMetadata(IncomingKafkaRecordMetadata::class.java).orElse(null)
-            ?: return EventAddress.NONE
-
-        @Suppress("UNCHECKED_CAST")
-        val record = meta as IncomingKafkaRecordMetadata<Any?, String>
-        val ceType = record.headers
-            ?.lastHeader(OutboxKafkaHeaders.HEADER_EVENT_TYPE)
-            ?.value()
-            ?.toString(Charsets.UTF_8)
-            ?.takeIf { it.isNotBlank() }
-        val ceId = record.headers
-            ?.lastHeader(OutboxKafkaHeaders.HEADER_EVENT_ID)
-            ?.value()
-            ?.toString(Charsets.UTF_8)
-            ?.takeIf { it.isNotBlank() }
-        // A redelivery from a delayed-retry topic keeps its FIRST delivery's address (FailureRouting.kt).
-        val origin = originalCoordinates(record.topic, record.partition, record.offset, record.headers)
-        return EventAddress(
-            topic = origin.topic?.takeIf { it.isNotBlank() },
-            ceType = ceType,
-            ceId = ceId,
-            partition = origin.partition,
-            offset = origin.offset,
-        )
     }
 
     /**
@@ -466,7 +436,7 @@ private const val MAX_CHANNEL_CHARS = 32
  * correct for a producer neither of us has read the code of yet — an unrecognised topic still
  * gets its own disjoint namespace ("$topic:$raw"), it just isn't given a friendly name.
  *
- * The two known mappings exist only to keep the common rows short and readable within the
+ * The short namespaces exist only to keep the common rows short and readable within the
  * VARCHAR(32) column (V14) — "onboarding:MOBILE_APP" (22 chars) fits; a full topic name would
  * not ("openbank.party.events:MOBILE_APP" is 33). A top-level function, not a class member: it
  * needs no instance state, and `AuditConsumer` was already at detekt's TooManyFunctions threshold.
@@ -476,12 +446,7 @@ private fun resolveChannel(raw: String?, topic: String?): String? {
     val namespace = when (topic) {
         "openbank.party.events" -> "onboarding"
         "openbank.dispute.events" -> "complaint"
-        // Not "openbank.customer.audit" -> "ingress": that topic exists and is subscribed, but
-        // its one real publisher (EdgeAuditPublisher) sets no "channel" field today, and
-        // AuditChannel (ADR-0226's ui/mcp/api) has no live Kafka path at all yet — McpCallAuditor
-        // only reaches LoggingAuditEventPublisher. Naming a topic for a wiring that does not
-        // exist would be a guess about where it eventually lands, not a fact. The catch-all
-        // below already gives it a disjoint namespace the day it does.
+        "openbank.agent.audit.events" -> "ingress"
         else -> topic ?: "unscoped"
     }
     return "$namespace:$raw".take(MAX_CHANNEL_CHARS)

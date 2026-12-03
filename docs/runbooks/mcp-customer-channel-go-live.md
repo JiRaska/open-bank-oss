@@ -71,9 +71,10 @@ the sandbox. Check each against the code, not against this list.
       05-operations "Which node is primary"), then delete the primary pod and confirm the channel
       answers 503 for seconds, recovers, and a proof used before the delete is still refused.
 
-- [ ] `mcp-service` survives losing a pod: >= 2 replicas, a PodDisruptionBudget and a hostname
-      spread. Check the deployed workload against the `public-workload-ha` findings in
-      `.github/public-workload-ha-baseline.txt` and remove each exception when it is resolved.
+- [x] `mcp-service` survives losing a pod: 2 replicas, a PodDisruptionBudget and a hostname
+      spread in gitops; the `public-workload-ha` baseline lines are gone, so the enforced gate holds
+      it. Verify the deployed state: `kubectl -n platform get deploy,pdb mcp-service` shows 2/2 and
+      `ALLOWED DISRUPTIONS 1`, and the two pods sit on different nodes (`get pods -o wide`).
 
 ## Open decision — who can mint the pinned client SAN
 
@@ -136,8 +137,8 @@ that Secret) and the ref switched to `kind: ConfigMap`.
      behave exactly as without them (the forged values never reach the service).
    - A synthetic customer completes a read and a proposal, and the proposal appears in the app for
      SCA approval; it never executes from the MCP call.
-7. **Delete the three `mcp-service` lines** from `.github/public-workload-ha-baseline.txt` once the
-   availability box above is ticked.
+7. The three `mcp-service` lines in `.github/public-workload-ha-baseline.txt` are already deleted
+   (2026-12-02); confirm the deployed workload matches (Availability above).
 
 ## Rollback
 
