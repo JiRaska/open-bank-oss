@@ -54,8 +54,10 @@ owned per party, for persons and entities alike.
    shown; the add is confirmed by an SCA challenge dynamically linked to IBAN and name (ADR-0021).
    The contact starts as `SAVED`. An entity keeps the ADR-0312 N-of-M path: an approved
    `PAYEE_ADD` creates the contact directly as `TRUSTED` and `ACTIVE` (the N-of-M approval is the
-   control, so no cooling-off), and removal stays an approved `PAYEE_REMOVE`. Steps 3 and 5 below
-   apply to persons only.
+   control, so no cooling-off), and removal stays an approved `PAYEE_REMOVE`. VoP runs when the
+   `PAYEE_ADD` request is created and its outcome is part of the hashed payload every signer signs
+   over; it runs again at the final signature, and the contact is created only if the trust rule
+   below still holds. Steps 3 and 5 below apply to persons only.
 3. **Trusting.** Promotion to `TRUSTED` is a separate, explicit act with its own SCA. A
    `NO_MATCH` VoP outcome blocks promotion. A promoted contact is `COOLING_OFF` for a configurable
    period (default 24 h) and behaves as `SAVED` until it ends. The customer is notified on add and
@@ -73,12 +75,19 @@ owned per party, for persons and entities alike.
    channel never receives an SCA exemption, whatever the contact's level.
 7. **Fraud and admission.** Contact status, age, channel, VoP outcome and cooling-off state are
    fraud features (as keyed pseudonyms, ADR-0378) and an input to ADR-0374's payee-check step.
-8. **VoP** still runs on every outbound transfer to a contact on the rails ADR-0171 covers (not
+8. **Trust rule (persons and entities alike).** Trust is a bank risk decision about the payee's
+   identity, so it does not depend on how many people authorised it. `NO_MATCH` never yields
+   `TRUSTED` (a person's promotion and an entity's `PAYEE_ADD` are both refused); the payer can
+   still pay that IBAN with full SCA or full signatures, as ADR-0171 and the VoP regulation allow.
+   `CLOSE_MATCH` yields `TRUSTED` only if the contact adopts the name VoP returned. `NO_DATA`
+   (a rail or PSP without VoP) does not block, and the outcome stays visible on the contact.
+   A later `NO_MATCH` on a payment to a `TRUSTED` contact suspends it and notifies the owner.
+9. **VoP** still runs on every outbound transfer to a contact on the rails ADR-0171 covers (not
    domestic, where the admission chain leaves payee verification unbound); a stored outcome is
    for display only and never replaces that run.
-9. **Events.** `payment-contact.*` v1 events (added, trusted, activated, updated, removed,
+10. **Events.** `payment-contact.*` v1 events (added, trusted, activated, updated, removed,
    expired, suspended) carry no name and the IBAN only as a keyed pseudonym.
-10. **SCA exemption for trusted beneficiaries** (PSD2 RTS Article 13) is **not** part of this
+11. **SCA exemption for trusted beneficiaries** (PSD2 RTS Article 13) is **not** part of this
     decision. Using the directory for an exemption needs its own ADR with a loss-liability and
     fraud-reporting position.
 
