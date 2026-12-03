@@ -22,7 +22,9 @@ info:
   # 1.23 -> 1.24 (ADR-0341 D1, #668): additive — the Account response exposes the optional
   # productRevision pin (absent on accounts opened before it existed); open-account documents
   # 422 PRODUCT_REVISION_NOT_PUBLISHED and 503 PRODUCT_CATALOG_UNAVAILABLE (fail-closed on the pin).
-  version: 1.30.0
+  # 1.30 -> 1.31 (legal-process PR 7): additive — staff-only protected-account (o.s.ř. §304c–§304e)
+  # request, court-notice and establish operations under /api/v1/protected-account-requests.
+  version: 1.31.0
   description: BIAN-aligned account lifecycle management — open, query, freeze, close accounts.
   contact:
     name: OpenBank Platform
@@ -214,6 +216,121 @@ paths:
         '403':
           $ref: '#/components/responses/Forbidden'
 
+  /api/v1/protected-account-requests:
+    post:
+      tags: [ProtectedAccounts]
+      summary: Record a debtor's protected-account request
+      description: >
+        Staff only. Czech protected account (o.s.ř. §304c). The statutory deadline is five working
+        days from requestedOn. Without the court's §304d(3) notice the request is held
+        (AWAITING_COURT_NOTICE) and escalated when the deadline passes.
+      operationId: createProtectedAccountRequest
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateProtectedAccountRequest'
+      responses:
+        '201':
+          description: Request recorded
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProtectedAccountRequest'
+        '400':
+          description: Missing or invalid field, or a date in the future
+        '401':
+          description: Authentication required
+        '403':
+          description: Caller lacks the operator role
+  /api/v1/protected-account-requests/{id}:
+    get:
+      tags: [ProtectedAccounts]
+      summary: Read a protected-account request
+      operationId: getProtectedAccountRequest
+      parameters:
+        - $ref: '#/components/parameters/ProtectedAccountRequestId'
+      responses:
+        '200':
+          description: The request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProtectedAccountRequest'
+        '401':
+          description: Authentication required
+        '403':
+          description: Caller lacks a permitted role
+        '404':
+          description: Unknown request
+  /api/v1/protected-account-requests/{id}/court-notice:
+    post:
+      tags: [ProtectedAccounts]
+      summary: Record the court's §304d(3) notice for a held request
+      description: >
+        A notice received after the statutory deadline does not move dueBy; operationalDueBy
+        becomes the next working day after receipt.
+      operationId: recordProtectedAccountCourtNotice
+      parameters:
+        - $ref: '#/components/parameters/ProtectedAccountRequestId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CourtNotice'
+      responses:
+        '200':
+          description: Notice recorded; the request is READY
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProtectedAccountRequest'
+        '400':
+          description: Missing or invalid field
+        '401':
+          description: Authentication required
+        '403':
+          description: Caller lacks the operator role
+        '404':
+          description: Unknown request
+        '422':
+          description: A notice is already recorded
+  /api/v1/protected-account-requests/{id}/establish:
+    post:
+      tags: [ProtectedAccounts]
+      summary: Designate the debtor's account as the protected account
+      description: >
+        The account must belong to the debtor and not be closed; another debtor's account answers
+        404. Another protected account held by the same debtor never blocks establishment
+        (§304c(1), §304e(1)): the response carries duplicateOfAccountId and courtsNotifyBy.
+      operationId: establishProtectedAccount
+      parameters:
+        - $ref: '#/components/parameters/ProtectedAccountRequestId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EstablishProtectedAccountRequest'
+      responses:
+        '200':
+          description: Established
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProtectedAccountRequest'
+        '400':
+          description: Missing accountId
+        '401':
+          description: Authentication required
+        '403':
+          description: Caller lacks the operator role
+        '404':
+          description: Unknown request or account
+        '422':
+          description: Court notice outstanding, already established, account closed or already designated
   /api/v1/accounts/reporting/deposits:
     get:
       tags: [Accounts]
@@ -1183,6 +1300,13 @@ components:
       bearerFormat: JWT
 
   parameters:
+    ProtectedAccountRequestId:
+      name: id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
     accountId:
       name: accountId
       in: path
@@ -1801,6 +1925,48 @@ components:
         pagination:
           $ref: '#/components/schemas/CursorPagination'
 
+    CreateProtectedAccountRequest:
+      type: object
+      required: [partyId, requestedOn]
+      properties:
+        partyId: { type: string, format: uuid }
+        requestedOn: { type: string, format: date }
+        courtNotice:
+          $ref: '#/components/schemas/CourtNotice'
+    CourtNotice:
+      type: object
+      required: [reference, receivedOn]
+      properties:
+        reference: { type: string, maxLength: 128 }
+        receivedOn: { type: string, format: date }
+    EstablishProtectedAccountRequest:
+      type: object
+      required: [accountId]
+      properties:
+        accountId: { type: string, format: uuid }
+    ProtectedAccountRequest:
+      type: object
+      required: [id, partyId, status, requestedOn, dueBy, operationalDueBy, courtNoticeLate, establishedLate]
+      properties:
+        id: { type: string, format: uuid }
+        partyId: { type: string, format: uuid }
+        status:
+          type: string
+          enum: [AWAITING_COURT_NOTICE, READY, ESTABLISHED]
+        requestedOn: { type: string, format: date }
+        dueBy: { type: string, format: date }
+        operationalDueBy: { type: string, format: date }
+        courtNoticeReference: { type: [string, 'null'] }
+        courtNoticeReceivedOn: { type: [string, 'null'], format: date }
+        courtNoticeLate: { type: boolean }
+        accountId: { type: [string, 'null'], format: uuid }
+        establishedOn: { type: [string, 'null'], format: date }
+        establishedLate: { type: boolean }
+        duplicateOfAccountId: { type: [string, 'null'], format: uuid }
+        courtsNotifyBy: { type: [string, 'null'], format: date }
+        escalationReason:
+          type: [string, 'null']
+          enum: [COURT_NOTICE_MISSING, ESTABLISHMENT_OVERDUE, null]
     GsftDepositRosterPage:
       type: object
       required: [data, pagination]
