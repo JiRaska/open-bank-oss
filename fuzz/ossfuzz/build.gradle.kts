@@ -13,9 +13,7 @@ plugins {
     id("com.gradleup.shadow") version "8.3.5"
 }
 
-repositories {
-    mavenCentral()
-}
+// Repositories are declared in settings.gradle.kts (mirror-first, same order as the root build).
 
 dependencies {
     // The fuzzed code: libs-domain classes, compiled by the parent build and consumed
