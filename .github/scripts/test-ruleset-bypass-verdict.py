@@ -224,7 +224,8 @@ print(json.dumps(value))
                          "${{ !cancelled() && (success() || steps.current-evidence.outcome == 'failure') }}")
         self.assertNotIn('continue-on-error', json.dumps(rerun))
         self.assertEqual(workflow['jobs']['gates']['timeout-minutes'],
-                         "${{ matrix.slug == 'lint-supplychain-security' && 57 || 25 }}")
+                         "${{ matrix.slug == 'lint-supplychain-security' && 89 || 25 }}")
+        self.assertEqual(rerun['timeout-minutes'], 64)
         self.assertEqual(download['with']['artifact-ids'], '${{ steps.locate.outputs.artifact-id }}')
         self.assertEqual(download['with']['run-id'], '${{ steps.locate.outputs.run-id }}')
         harness = r'''
@@ -266,7 +267,11 @@ const github = {rest: {actions: {
   getWorkflow: async args => read('workflow', {id: 10}, args),
   listArtifactsForRepo: async args => read('artifacts', {
     artifacts: clock < (fixture.artifactAfter || 0) ? [] : [fixture.artifact]}, args),
-  getWorkflowRun: async args => read('producer', fixture.run, args)
+  getWorkflowRun: async args => read('producer', fixture.run, args),
+  getWorkflowRunAttempt: async args => read('attempt', {run_started_at: '2026-12-03T08:00:00Z'}, args),
+  // fixture.inflightUntil: a producer run stays queued until that clock value (ms).
+  listWorkflowRuns: async args => read('producers', {workflow_runs: clock < (fixture.inflightUntil || 0)
+    ? [{status: 'queued', path: '.github/workflows/ruleset-bypass-evidence.yml'}] : []}, args)
 }}};
 const mockRequire = name => {
   if (name !== 'fs') throw new Error('Unexpected import');
@@ -319,6 +324,19 @@ const execute = async override => {
              'expect': {'min_clock': 22 * 60 * 1000, 'max_reads': 40}}, False),
             ('collector-after-deadline', locate, {'artifactAfter': 30 * 60 * 1000 + 1,
              'expect': {'clock': 30 * 60 * 1000, 'max_reads': 40}}, True),
+            # 2026-12-03: hosted-runner saturation queued the ~10 s producer 35-46 min. While a
+            # producer is demonstrably unfinished the wait extends, up to the hard cap.
+            ('queued-producer-extends-wait', locate, {'artifactAfter': 45 * 60 * 1000,
+             'inflightUntil': 45 * 60 * 1000, 'expect': {'min_clock': 45 * 60 * 1000}}, False),
+            # NEGATIVE: an in-flight producer that never yields evidence still fails, at the cap.
+            ('queued-producer-never-delivers', locate, {'inflightUntil': 10 ** 9, 'artifactAfter': 10 ** 9,
+             'expect': {'clock': 62 * 60 * 1000}}, True),
+            # NEGATIVE: no unfinished producer => no extension; fails at the 30-minute deadline.
+            ('no-producer-in-flight-no-extension', locate, {'artifactAfter': 45 * 60 * 1000,
+             'expect': {'clock': 30 * 60 * 1000}}, True),
+            # NEGATIVE: the producer finished (e.g. failed) mid-extension; the wait ends there.
+            ('producer-finishes-without-evidence', locate, {'inflightUntil': 40 * 60 * 1000, 'artifactAfter': 10 ** 9,
+             'expect': {'max_clock': 46 * 60 * 1000}}, True),
             # A proven quota exhaustion waits for the hourly reset past the 30-minute
             # evidence window, up to the 62-minute hard cap (40851745901 failed 14 min short).
             ('quota-reset-after-deadline', locate, {'failures': {'workflow': [
@@ -441,6 +459,8 @@ const execute = async override => {
                 self.assertEqual(output['error'] is not None, fails, output)
                 if 'clock' in expected:
                     self.assertEqual(output['clock'], expected['clock'], output)
+                if 'max_clock' in expected:
+                    self.assertLessEqual(output['clock'], expected['max_clock'], output)
                 if 'min_clock' in expected:
                     self.assertGreaterEqual(output['clock'], expected['min_clock'], output)
                 artifact_reads = [c for c in output['calls'] if c['key'] == 'artifacts']

@@ -781,7 +781,7 @@ jobs:
     runs-on: ubuntu-latest
     # The lint shard may now wait on the trusted producer inside the job (the receiver's own
     # deadline is 30 min, the step below caps it at 32), so it gets that wait on top of the 25-minute traced gate budget.
-    timeout-minutes: ${{ matrix.slug == 'lint-supplychain-security' && 57 || 25 }}
+    timeout-minutes: ${{ matrix.slug == 'lint-supplychain-security' && 89 || 25 }}
     strategy:
       # Never fail-fast: one red shard must not hide the state of the other seven, or a PR
       # gets a one-gate-at-a-time debugging loop instead of the whole picture in one run.
@@ -1014,7 +1014,7 @@ jobs:
       - uses: ./.github/actions/receive-ruleset-evidence
         id: current-evidence
         if: matrix.slug == 'lint-supplychain-security'
-        timeout-minutes: 32
+        timeout-minutes: 64
 
       - name: Run gates
         if: ${{ !cancelled() && (success() || steps.current-evidence.outcome == 'failure') }}
