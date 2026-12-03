@@ -39,12 +39,22 @@ class RestClientVerbReflectionTest {
                     verbs.size != 1 -> "$key resolves to $verbs"
                     verbs.single() == HttpMethod.GET -> null
                     key in ALLOWED_WRITES && verbs.single() == HttpMethod.POST -> null
+                    "$key ${verbs.single()}" in INHERITED_BASELINE -> null
                     else -> "$key resolves to ${verbs.single()}"
                 }
             }
         }
 
         assertThat(violations).isEmpty()
+
+        // Ratchet: a baselined inherited write that no longer exists must be deleted from the list.
+        val present = clients.flatMap { c ->
+            c.methods.flatMap { m ->
+                m.annotations.mapNotNull { it.annotationClass.java.getAnnotation(HttpMethod::class.java)?.value }
+                    .map { "${c.simpleName}.${m.name} $it" }
+            }
+        }.toSet()
+        assertThat(INHERITED_BASELINE - present).`as`("stale INHERITED_BASELINE entries").isEmpty()
     }
 
     private fun restClients(): List<Class<*>> {
@@ -60,6 +70,30 @@ class RestClientVerbReflectionTest {
     }
 
     private companion object {
+        /**
+         * Mirrors INHERITED_BASELINE in the source gate: writes AccountServiceClient inherits from the
+         * generated AccountsApi and MCP never calls. #17983 narrows the client to a read-only API and
+         * must empty this list (the ratchet above fails until it does).
+         */
+        val INHERITED_BASELINE = setOf(
+            "AccountServiceClient.addCurrencyPocket POST",
+            "AccountServiceClient.cancelSavingsWithdrawalProposal DELETE",
+            "AccountServiceClient.clearSavingsGoal DELETE",
+            "AccountServiceClient.closeAccount POST",
+            "AccountServiceClient.closeCurrencyPocket DELETE",
+            "AccountServiceClient.decideApproval PATCH",
+            "AccountServiceClient.decideSavingsWithdrawalProposal POST",
+            "AccountServiceClient.freezeAccount POST",
+            "AccountServiceClient.grantAccountAuthorization POST",
+            "AccountServiceClient.openAccount POST",
+            "AccountServiceClient.proposeSavingsWithdrawal POST",
+            "AccountServiceClient.renameAccount PATCH",
+            "AccountServiceClient.revokeAccountAuthorization DELETE",
+            "AccountServiceClient.unfreezeAccount POST",
+            "AccountServiceClient.updateSavingsGoal PUT",
+            "AccountServiceClient.verifyAccountOwnership POST",
+        )
+
         const val ROOT = "com/openbank/mcp"
         const val MIN_CLIENTS = 10
 
