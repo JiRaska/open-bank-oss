@@ -16,7 +16,10 @@ asyncapi: 3.0.0
 
 info:
   title: OpenBank Delegation Service — events
-  version: 1.9.0
+  # Version history of open claims (concurrent PRs, 2026-12-03): 1.8.0 #17981, 1.9.0-1.12.0 other
+  # open PRs; 1.13.0 = delegationAudit channel (#18009); 1.14.0 = PaymentProposalReceiptSigned
+  # (#18015). Re-bumped from 1.8.0/1.9.0 after collisions; whoever lands later re-checks live main.
+  version: 1.14.0
   description: |
     Domain events emitted when a customer-to-party delegation grant changes state (ADR-0232).
 
