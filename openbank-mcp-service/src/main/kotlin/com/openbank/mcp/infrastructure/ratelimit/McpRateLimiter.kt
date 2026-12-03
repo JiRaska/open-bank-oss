@@ -139,7 +139,6 @@ class McpRateLimiter @Inject constructor(
      * constructor stays below detekt's parameter limit. Overridable by tests.
      */
     @field:ConfigProperty(name = "openbank.mcp.rate-limit.in-flight-max-hold-ms", defaultValue = "120000")
-    @JvmField
     var inFlightMaxHoldMs: Long = DEFAULT_MAX_HOLD_MS
 
     /**
