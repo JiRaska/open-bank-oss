@@ -16,6 +16,6 @@
 #     javap shows Arc builds that bean through the annotated full constructor; the Kotlin
 #     default-args constructor is ACC_SYNTHETIC and unannotated, so the @ConfigProperty applies.
 #     The OBO 'measured example' above predates that check; re-verify it live before relying on it.
-# Only the shape below remains: no @Inject constructor and every parameter defaulted, so Kotlin
-# emits a public no-arg constructor that Arc can choose.
-openbank-fraud-service/src/main/kotlin/com/openbank/fraud/infrastructure/ml/OnnxFraudModel.kt::requireSignature
+# The one true positive (fraud-service OnnxFraudModel.requireSignature: no @Inject constructor and
+# every parameter defaulted, so Kotlin emitted a public no-arg constructor Arc could choose) has
+# since been fixed on main, so the baseline is empty.
