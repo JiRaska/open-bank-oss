@@ -87,6 +87,10 @@ env:
   MERGE_TRAIN_RESERVATION_CEILING_S: "${{ vars.MERGE_TRAIN_RESERVATION_CEILING_S || '14400' }}"
   MERGE_TRAIN_API_RETRY_ATTEMPTS: "${{ vars.MERGE_TRAIN_API_RETRY_ATTEMPTS || '5' }}"
   MERGE_TRAIN_PREFETCH_BATCH: "${{ vars.MERGE_TRAIN_PREFETCH_BATCH || '8' }}"
+  # Fleet-wide members ride alone (ADR-0343 amendment 2026-12-03): a member touching a code-global build
+  # input (Services CI then builds all 88 modules) and scoped members never share a carrier; the younger
+  # class is deferred to the next train. "0" is the rollback: mixed carriers as before.
+  MERGE_TRAIN_FLEET_SPLIT: "${{ vars.MERGE_TRAIN_FLEET_SPLIT || '1' }}"
   # Speculative stacking (ADR-0343 amendment 2026-11-09): the train carrier may be published over a
   # running strict holder's up-to-date head instead of over main. "false" is the rollback: bounded deferral as before.
   # ROLLED BACK 2026-11-12 (#15772): a stacked carrier holds the holder PR's own commits between main
