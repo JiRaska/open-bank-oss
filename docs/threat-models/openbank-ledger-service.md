@@ -266,6 +266,7 @@ set) apply equally to the new `ledger.approval.decide` action.
 
 ## 8. Change log
 
+- **2026-12-01** — **Journal read exposes its authenticated origin (ADR-0392, #17821).** `GET /api/v1/journals/{journalId}` (and the other `JournalEntryResponse` reads) now return `origin {kind, submitter}` when stored. No new endpoint, role, OPA action or write path. STRIDE: *Spoofing* is the point — `submitter` is the principal the ledger itself stamped from the caller identity at posting time (V36 `origin_submitter`), never a wire value, so transaction-service can refuse to record a journal another producer posted. *Information disclosure*: the submitter is a service-account name, already readable by every `ledger.read` holder in audit trails; no customer data. Omitted when absent (`NON_NULL`), so no consumer contract changes.
 - **2026-11-11** — **Storage-enforced journal invariants (ADR-0372, #15718).** Migration V44 adds
   the second check for T1 and T3 inside PostgreSQL; no endpoint, role, event or OPA action changes.
   STRIDE: *Tampering* — a writer that never loads the domain model (a migration, a repair script, a
