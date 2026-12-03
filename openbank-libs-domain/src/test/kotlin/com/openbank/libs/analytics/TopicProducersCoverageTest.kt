@@ -62,7 +62,8 @@ class TopicProducersCoverageTest {
         assertTrue(f.isFile, "consumer config not found: ${f.absolutePath}")
         val line = f.readText().lineSequence()
             .map { it.trim() }
-            .firstOrNull { it.startsWith("topics:") && it.contains("openbank.") }
+            // `delayed-retry-topic.topics` lists are the connector's own retry topics, not subscriptions.
+            .firstOrNull { it.startsWith("topics:") && it.contains("openbank.") && !it.contains("openbank.retry.") }
         assertTrue(line != null, "no `topics:` line naming openbank topics in $path")
         return line!!.removePrefix("topics:").trim()
             .split(',').map { it.trim() }.filter { it.isNotEmpty() }.toSet()

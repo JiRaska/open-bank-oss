@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.1.0](https://github.com/JiRaska/open-bank-oss/compare/communication-service-v1.0.1...communication-service-v1.1.0) (2026-12-01)
+
+
+### Features
+
+* **communication:** migrate compatible errors to kernel ([#17712](https://github.com/JiRaska/open-bank-oss/issues/17712)) ([66cb4ca](https://github.com/JiRaska/open-bank-oss/commit/66cb4caf84dd64f170f6abf8e20c80406afc3ae8))
+
 ## [1.0.1](https://github.com/JiRaska/open-bank-oss/compare/communication-service-v1.0.0...communication-service-v1.0.1) (2026-10-14)
 
 

@@ -6,6 +6,13 @@
 # ClickHouse HTTP and the Kubernetes API server, nothing else. The API server's endpoints
 # are ENIs inside the VPC (`kubectl get endpointslices -l kubernetes.io/service-name=kubernetes`),
 # so the rule is the VPC CIDR (sandbox-substrate main.tf) on 443, not 0.0.0.0/0.
+#
+# The pod does not dial those ENIs, it dials the `kubernetes` Service ClusterIP (172.20.0.1).
+# AWS VPC CNI puts a Service ClusterIP into the PolicyEndpoint only when the egress peer's
+# podSelector matches that Service's own selector (#16556), and the `kubernetes` Service has
+# no selector, so the VPC-CIDR rule alone never admits 172.20.0.1. Measured 2026-12-01 with
+# `kubectl get policyendpoint`: the 443 entry was 10.80.0.0/16 only, and every run timed out in
+# urlopen() against the API server. The ClusterIP is therefore allowed explicitly as a /32.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -40,6 +47,12 @@ spec:
     - to:
         - ipBlock:
             cidr: 10.80.0.0/16
+      ports:
+        - protocol: TCP
+          port: 443
+    - to:
+        - ipBlock:
+            cidr: 172.20.0.1/32
       ports:
         - protocol: TCP
           port: 443
