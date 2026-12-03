@@ -447,6 +447,11 @@ The adapter independently verifies the RS256 access token against the approved p
 Keycloak owns the online refresh credential and validates it at refresh. The adapter stores it
 opaque in encrypted custody and takes its expiration from the authenticated token response.
 
+The adapter's call to the bank MCP resource attaches its response-body handlers before it writes
+the request. A fast resource can otherwise finish the whole response before those handlers are
+registered, and the adapter then fails with an internal error instead of a mapped gateway
+status. This mostly affects the `DPoP-Nonce` retry and empty responses.
+
 Hosted OAuth starts disabled. To activate it in the shared sandbox, configure the customer channel,
 its shared replay store and the approved projected site file. The site file selects explicit public
 key pins and references the OpenBao CA, service account token, dedicated bank client TLS pair,
