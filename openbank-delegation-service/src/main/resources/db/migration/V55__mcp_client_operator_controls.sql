@@ -10,8 +10,8 @@
 --   connection closed, for the lifecycle event and the admin view. No free text.
 --
 -- Rollback: DROP TABLE mcp_client_action_approvals, mcp_breakglass_reviews, mcp_client_suspensions;
---   ALTER TABLE mcp_connect_requests DROP COLUMN revoked_reason_code, DROP COLUMN revoked_by_kind
---   (the index on mcp_connect_requests is V60's; roll that back first).
+--   DROP INDEX IF EXISTS idx_mcp_connect_requests_client_active;
+--   ALTER TABLE mcp_connect_requests DROP COLUMN revoked_reason_code, DROP COLUMN revoked_by_kind.
 --   WARNING: mcp_client_action_approvals and mcp_breakglass_reviews are four-eyes and break-glass
 --   EVIDENCE (who proposed, who decided, who reviewed). Dropping them destroys it. Export both
 --   tables (e.g. COPY ... TO a retained location) before any drop, and prefer leaving them in
@@ -24,6 +24,16 @@
 -- no default: no rewrite). lock_timeout bounds how long it may queue behind open transactions, so a
 -- busy table fails the migration fast instead of stalling every connect request behind it.
 SET LOCAL lock_timeout = '5s';
+
+-- The per-client index on mcp_connect_requests (end of file) is a plain CREATE INDEX, not
+-- CONCURRENTLY, following the repo's pattern (account-service V10, lending-service V28): Flyway runs at
+-- boot and a CONCURRENTLY build waits for every open transaction while the service's own pools
+-- connect. A plain build holds a SHARE lock that blocks connect-request WRITES (not reads) for its
+-- duration; the table is small pre-launch (test and synthetic ceremonies only).
+-- OPERATIONS: if mcp_connect_requests is large when this deploys, pre-build the index out of band
+-- BEFORE the rollout; the CREATE INDEX IF NOT EXISTS below is then a no-op:
+--     CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_mcp_connect_requests_client_active
+--         ON mcp_connect_requests (client_id) WHERE connection_id IS NOT NULL AND revoked_at IS NULL;
 
 CREATE TABLE mcp_client_suspensions (
     client_id VARCHAR(255) PRIMARY KEY,
@@ -76,3 +86,6 @@ CREATE INDEX idx_mcp_client_action_approvals_state ON mcp_client_action_approval
 ALTER TABLE mcp_connect_requests
     ADD COLUMN revoked_reason_code VARCHAR(40),
     ADD COLUMN revoked_by_kind VARCHAR(16) CHECK (revoked_by_kind IN ('CUSTOMER', 'OPERATOR', 'SYSTEM'));
+
+CREATE INDEX IF NOT EXISTS idx_mcp_connect_requests_client_active ON mcp_connect_requests (client_id)
+    WHERE connection_id IS NOT NULL AND revoked_at IS NULL;
