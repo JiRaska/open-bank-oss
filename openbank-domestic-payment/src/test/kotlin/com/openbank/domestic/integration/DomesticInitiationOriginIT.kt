@@ -106,6 +106,8 @@ class DomesticInitiationOriginIT {
         assertThat(replay.header("X-Idempotency-Replayed")).isEqualTo("true")
     }
 
+    // Write-boundary half only: nothing is persisted for a non-edge caller. This caller is refused
+    // for other reasons too, so the gate itself is proven by DomesticPaymentOriginGateTest.
     @Test
     @TestSecurity(user = "service-account-openbank-transaction", roles = ["ROLE_OPERATOR", "ROLE_API"])
     @OidcSecurity(
@@ -115,8 +117,6 @@ class DomesticInitiationOriginIT {
             Claim(key = "preferred_username", value = "service-account-openbank-transaction"),
         ],
     )
-    // Write-boundary half only: nothing is persisted for a non-edge caller. This caller is refused
-    // for other reasons too, so the gate itself is proven by DomesticPaymentOriginGateTest.
     fun `only the customer edge may assert an origin`() {
         val key = "mcp-proposal-${UUID.randomUUID()}"
         assertThat(post(key, origin()).statusCode).isEqualTo(HTTP_FORBIDDEN)
