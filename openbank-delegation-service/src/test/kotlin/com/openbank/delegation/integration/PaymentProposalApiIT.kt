@@ -58,6 +58,8 @@ class PaymentProposalApiIT {
             "openbank.delegation.mcp-connect-enabled" to "true",
             "openbank.delegation.mcp-metric-clients" to CLIENT,
             "openbank.synthetic.trusted-principals" to EDGE,
+            // The scheduled receipt signer would race the tests that sign or back off by hand.
+            "openbank.delegation.receipt.signing-enabled" to "false",
         )
     }
 
@@ -414,6 +416,8 @@ class PaymentProposalApiIT {
         ],
     )
     fun `a failing receipt backs off on its own row and never blocks another`() {
+        // Only this test's two receipts may be due, so both are in the job's first lease batch.
+        jdbc().use { c -> c.createStatement().execute("delete from delegation_approval_receipts") }
         val bad = seedProposal()
         decide(bad, "approve", hashOf(bad), party).statusCode(200)
         val good = seedProposal()
