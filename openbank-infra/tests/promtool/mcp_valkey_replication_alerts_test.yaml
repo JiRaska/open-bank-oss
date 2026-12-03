@@ -79,14 +79,16 @@ tests:
               runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/openbank-mcp-service/src/main/resources/docs/05-operations.en.md#customer-channel-valkey-mcp-valkey"
 
   - interval: 1m
-    name: "clock: 8 ms max-error and synced is silent (today's measured value)"
+    name: "clock: 8 ms max-error and synced on mcp nodes is silent (today's measured value)"
     input_series:
-      - series: 'node_timex_maxerror_seconds{instance="a"}'
+      - series: 'kube_pod_info{namespace="platform",pod="mcp-service-abc",host_ip="10.0.0.1",node="n1"}'
+        values: "1+0x30"
+      - series: 'kube_pod_info{namespace="platform",pod="mcp-valkey-0",host_ip="10.0.0.2",node="n2"}'
+        values: "1+0x30"
+      - series: 'node_timex_maxerror_seconds{instance="10.0.0.1:9100"}'
         values: "0.008+0x20"
-      - series: 'node_timex_sync_status{instance="a"}'
+      - series: 'node_timex_sync_status{instance="10.0.0.1:9100"}'
         values: "1+0x20"
-      - series: 'node_timex_offset_seconds{instance="a"}'
-        values: "0+0x20"
     alert_rule_test:
       - eval_time: 15m
         alertname: MCPNodeClockDrift
@@ -96,15 +98,35 @@ tests:
         exp_alerts: []
 
   - interval: 1m
-    name: "clock: max-error 3 s on one node fires after 10m"
+    name: "clock: an UNRELATED node drifting (no mcp pod on it) stays silent"
     input_series:
-      - series: 'node_timex_maxerror_seconds{instance="a"}'
+      - series: 'kube_pod_info{namespace="platform",pod="mcp-service-abc",host_ip="10.0.0.1",node="n1"}'
+        values: "1+0x30"
+      - series: 'kube_pod_info{namespace="platform",pod="mcp-valkey-0",host_ip="10.0.0.2",node="n2"}'
+        values: "1+0x30"
+      - series: 'node_timex_maxerror_seconds{instance="10.0.0.1:9100"}'
         values: "0.008+0x20"
-      - series: 'node_timex_maxerror_seconds{instance="b"}'
-        values: "3+0x20"
-      - series: 'node_timex_sync_status{instance="a"}'
+      - series: 'node_timex_sync_status{instance="10.0.0.1:9100"}'
         values: "1+0x20"
-      - series: 'node_timex_sync_status{instance="b"}'
+      - series: 'node_timex_maxerror_seconds{instance="10.0.0.9:9100"}'
+        values: "9+0x20"
+      - series: 'node_timex_sync_status{instance="10.0.0.9:9100"}'
+        values: "0+0x20"
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: MCPNodeClockDrift
+        exp_alerts: []
+
+  - interval: 1m
+    name: "clock: max-error 3 s on the mcp-valkey node fires after 10m"
+    input_series:
+      - series: 'kube_pod_info{namespace="platform",pod="mcp-service-abc",host_ip="10.0.0.1",node="n1"}'
+        values: "1+0x30"
+      - series: 'kube_pod_info{namespace="platform",pod="mcp-valkey-0",host_ip="10.0.0.2",node="n2"}'
+        values: "1+0x30"
+      - series: 'node_timex_maxerror_seconds{instance="10.0.0.2:9100"}'
+        values: "3+0x20"
+      - series: 'node_timex_sync_status{instance="10.0.0.2:9100"}'
         values: "1+0x20"
     alert_rule_test:
       - eval_time: 5m
@@ -113,25 +135,32 @@ tests:
       - eval_time: 12m
         alertname: MCPNodeClockDrift
         exp_alerts:
-          - exp_labels: {severity: critical, team: platform}
-            exp_annotations: &drift
+          - exp_labels: {severity: critical, team: platform, host_ip: "10.0.0.2"}
+            exp_annotations:
               summary: "A node clock may be more than 2.5 s off: the MCP replay epoch margin (5 s) is at risk"
               description: "A node reports a kernel clock max-error above 2.5 s or an unsynchronised clock. The customer-channel replay epoch fence adds a 5 s margin for clock drift between pods and Valkey nodes; past half of it, a failover could start an epoch early enough to admit an old DPoP proof. Fix NTP (chrony) on the node, or cordon it, before raising the margin."
               runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/openbank-mcp-service/src/main/resources/docs/05-operations.en.md#customer-channel-valkey-mcp-valkey"
 
   - interval: 1m
-    name: "clock: an unsynchronised node fires even with a small max-error"
+    name: "clock: an unsynchronised mcp-service node fires even with a small max-error"
     input_series:
-      - series: 'node_timex_maxerror_seconds{instance="a"}'
+      - series: 'kube_pod_info{namespace="platform",pod="mcp-service-abc",host_ip="10.0.0.1",node="n1"}'
+        values: "1+0x30"
+      - series: 'kube_pod_info{namespace="platform",pod="mcp-valkey-0",host_ip="10.0.0.2",node="n2"}'
+        values: "1+0x30"
+      - series: 'node_timex_maxerror_seconds{instance="10.0.0.1:9100"}'
         values: "0.008+0x20"
-      - series: 'node_timex_sync_status{instance="a"}'
+      - series: 'node_timex_sync_status{instance="10.0.0.1:9100"}'
         values: "0+0x20"
     alert_rule_test:
       - eval_time: 12m
         alertname: MCPNodeClockDrift
         exp_alerts:
-          - exp_labels: {severity: critical, team: platform}
-            exp_annotations: *drift
+          - exp_labels: {severity: critical, team: platform, host_ip: "10.0.0.1"}
+            exp_annotations:
+              summary: "A node clock may be more than 2.5 s off: the MCP replay epoch margin (5 s) is at risk"
+              description: "A node reports a kernel clock max-error above 2.5 s or an unsynchronised clock. The customer-channel replay epoch fence adds a 5 s margin for clock drift between pods and Valkey nodes; past half of it, a failover could start an epoch early enough to admit an old DPoP proof. Fix NTP (chrony) on the node, or cordon it, before raising the margin."
+              runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/openbank-mcp-service/src/main/resources/docs/05-operations.en.md#customer-channel-valkey-mcp-valkey"
 
   - interval: 1m
     name: "clock: no timex metrics at all fires the missing-signal warning, not silence"
@@ -194,3 +223,18 @@ tests:
       - eval_time: 15m
         alertname: MCPReplayHighWaterAhead
         exp_alerts: []
+
+  - interval: 1m
+    name: "no replica metrics at all (exporters gone) pages instead of reading as no data"
+    input_series:
+      - series: 'up{job="other"}'
+        values: "1+0x10"
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: MCPValkeyNoReplica
+        exp_alerts:
+          - exp_labels: {severity: critical, team: platform, namespace: platform}
+            exp_annotations:
+              summary: "mcp-valkey has no attached replica: every customer MCP claim is refused"
+              description: "No replica is attached to the mcp-valkey primary, so WAIT 1 cannot be satisfied and min-replicas-to-write refuses writes. The customer channel answers 503 replay_store_unavailable (fail closed) until a replica resyncs."
+              runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/openbank-mcp-service/src/main/resources/docs/05-operations.en.md#customer-channel-valkey-mcp-valkey"

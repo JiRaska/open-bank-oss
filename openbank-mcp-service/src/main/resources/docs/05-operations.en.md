@@ -299,8 +299,13 @@ Valkey nodes (one primary, two replicas) with a Sentinel beside each (master nam
   admitted before can be admitted again.
 - **Still ephemeral (no persistence).** A node restarts empty and resyncs. A former primary that
   Sentinel still names waits up to 60 s for a failover to a replica holding the data instead of
-  wiping it; only when no other node answers does it start as an empty primary — then for up to 365 s
-  a used proof can be accepted once more and budgets restart. Losing all three nodes at once is that case.
+  wiping it. Only when no other node answers does it start as an empty primary. Losing all three
+  nodes at once is that case:
+  - Replay stays closed. The empty primary has a new `master_replid` and no epoch key, so its first
+    claim starts a new epoch, and every earlier proof falls inside the fence. Proven by
+    `ValkeyReplayFailoverIT` "an emptied primary starts a new epoch".
+  - Clients get one `use_dpop_nonce` round trip.
+  - What is lost is the D5.3 budgets, which restart from zero.
 - **Which node is primary:**
   `kubectl -n platform exec mcp-valkey-0 -c sentinel -- sh -c 'REDISCLI_AUTH=$(cat /secrets/valkey/valkey_password) valkey-cli -p 26379 SENTINEL get-master-addr-by-name mcp'`.
 - **Rolling it** (image bump, config): the StatefulSet rolls one pod at a time, highest ordinal first;
@@ -336,8 +341,15 @@ Valkey nodes (one primary, two replicas) with a Sentinel beside each (master nam
     entries and budgets reset.
   - Metrics password: delete Secret `platform/mcp-customer-store-metrics`, then restart `mcp-valkey`
     (same store-emptying effect).
-  - Key HMAC secret: delete Secret `platform/mcp-customer-store-hmac`, delete the key
-    `mcp:customer:dpop-epoch` (forces a new replay epoch), then restart every mcp-service pod.
+  - Key HMAC secret. Pods on the old and the new secret must NEVER serve together: each derives a
+    different epoch key version, so they would keep replacing each other's epoch (epoch thrash), and
+    clients would loop on `use_dpop_nonce`. The procedure:
+    1. Drain the customer channel.
+    2. Scale mcp-service to 0: remove the HPA if there is one (or set `minReplicas: 0`) and set `replicas: 0`.
+    3. Delete Secret `platform/mcp-customer-store-hmac` and wait for ESO to regenerate it.
+    4. Delete the key `mcp:customer:dpop-epoch`; this forces a new replay epoch.
+    5. Scale back to N: restore `replicas`, and the HPA if there was one.
+    6. Undrain.
     - What breaks: keys hashed with the old secret become unreachable. Replay claims live for
       `replayTtl` (365 s), the D5.3 budget windows for up to a day.
     - Why the replay window stays closed: the epoch is bound to a version derived from this secret,

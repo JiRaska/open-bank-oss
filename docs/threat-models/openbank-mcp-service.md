@@ -702,6 +702,16 @@ markers. Entries recorded before this section adopted fragments follow the block
       Sentinel connection through the client's connection manager, which sends `AUTH` with the URI
       password or the connect options' password (checked with javap; library internals, not this
       repo's code). The Sentinels run `requirepass` with the same password.
+  - *Review of 407028ab20.*
+    - **Nonce expiry.** The upper bound now tolerates a minting pod up to the epoch margin ahead. The
+      MAC binds the expiry, so this is no extension. IT: a nonce from a pod 2 s ahead is accepted.
+    - **Secret rotation.** It is a drain, scale-to-0 and scale-up procedure, because pods on the old
+      and the new secret derive different epoch versions and would thrash the epoch.
+    - **Clock alerts.** `MCPNodeClockDrift` is scoped to nodes that run mcp-service or mcp-valkey
+      (`kube_pod_info` host_ip join). `MCPValkeyNoReplica` also fires when the exporter series are
+      absent.
+    - **Ops doc.** Losing all three nodes keeps replay closed: a new replid starts a new epoch. Only
+      the budgets reset.
   - **Residuals (accepted 2026-12-02):**
     - *Transport.* Valkey and Sentinel traffic is in-cluster plaintext, password-authenticated and
       NetworkPolicy-restricted. TLS to the store is tracked in #18072.

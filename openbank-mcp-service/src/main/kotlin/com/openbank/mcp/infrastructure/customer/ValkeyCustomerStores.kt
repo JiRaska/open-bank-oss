@@ -350,7 +350,10 @@ class ValkeyDpopReplayStore internal constructor(
         val (eid, expiry, mac) = fields
         if (!EPOCH_ID_FORMAT.matches(eid)) return null
         val expires = expiry.toLongOrNull()?.takeIf { it.toString() == expiry } ?: return null
-        if (expires <= now.epochSecond || expires > now.epochSecond + NONCE_TTL_SECONDS) return null
+        // The upper bound tolerates a minting pod whose clock runs up to the epoch margin ahead of this one;
+        // the MAC binds the expiry, so no client can stretch a nonce beyond what some pod minted.
+        val latest = now.epochSecond + NONCE_TTL_SECONDS + epochMargin.seconds + 1
+        if (expires <= now.epochSecond || expires > latest) return null
         val expected = hasher.hash(NONCE_CONTEXT, jkt, eid, expiry)
         return eid.takeIf {
             MessageDigest.isEqual(expected.toByteArray(Charsets.US_ASCII), mac.toByteArray(Charsets.US_ASCII))

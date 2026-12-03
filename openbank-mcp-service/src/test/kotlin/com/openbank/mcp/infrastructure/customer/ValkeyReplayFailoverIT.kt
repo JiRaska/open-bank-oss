@@ -376,6 +376,20 @@ class ValkeyReplayFailoverIT {
             .isEqualTo(ReplayClaim.REPLAYED)
     }
 
+    @Test
+    fun `nonce - a nonce minted by a pod running ahead within the margin is accepted by another pod`(): Unit =
+        runBlocking {
+            seedAncientEpoch(primary)
+            failover()
+            // Two pods on the promoted store, production margin (5 s). The minting pod's clock is 2 s ahead.
+            val promoted = store(replica, NO_WAIT, margin = Duration.ofSeconds(5))
+            val nonce = checkNotNull(promoted.epochNonce(JKT, Instant.now().plusSeconds(2)))
+            // Fresh proof inside the new epoch's fence: admitted only because the nonce verifies.
+            assertThat(promoted.fenced(newJti(), fence(Instant.now(), nonce)))
+                .`as`("a nonce from a pod 2 s ahead must not be rejected as too far in the future")
+                .isEqualTo(ReplayClaim.FIRST_USE)
+        }
+
     private companion object {
         const val PORT = 6379
         const val PASSWORD = "failover-it-test-only"

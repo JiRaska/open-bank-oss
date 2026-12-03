@@ -45,7 +45,16 @@ spec:
         # the clock without the kernel PLL offset, so an alert on it could never fire. The kernel's
         # max-error bound (node_timex_maxerror_seconds, 8 ms today) and the sync flag carry the signal.
         - alert: MCPNodeClockDrift
-          expr: max(node_timex_maxerror_seconds) > 2.5 or min(node_timex_sync_status) < 1
+          # Scoped to nodes that run mcp-service or mcp-valkey: node-exporter's instance is <host_ip>:9100
+          # (host network), joined to kube_pod_info's host_ip. An unrelated node drifting stays silent.
+          expr: |
+            (
+              max by (host_ip) (label_replace(node_timex_maxerror_seconds, "host_ip", "$1", "instance", "([^:]+):.*")) > 2.5
+              or
+              min by (host_ip) (label_replace(node_timex_sync_status, "host_ip", "$1", "instance", "([^:]+):.*")) < 1
+            )
+            and on (host_ip)
+            max by (host_ip) (kube_pod_info{namespace="platform", pod=~"mcp-(service|valkey)-.*"})
           for: 10m
           labels:
             severity: critical
@@ -90,7 +99,10 @@ spec:
             description: "node-exporter's timex collector is not reporting, so the replay epoch fence's clock assumption is unwatched. Check the node-exporter DaemonSet (the timex collector must not be disabled)."
             runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/openbank-mcp-service/src/main/resources/docs/05-operations.en.md#customer-channel-valkey-mcp-valkey"
         - alert: MCPValkeyNoReplica
-          expr: sum(redis_connected_slaves{namespace="platform", pod=~"mcp-valkey-.*"}) < 1
+          # absent(): no exporter series at all must page too, not read as "no data, no alert".
+          expr: |
+            sum(redis_connected_slaves{namespace="platform", pod=~"mcp-valkey-.*"}) < 1
+            or absent(redis_connected_slaves{namespace="platform", pod=~"mcp-valkey-.*"})
           for: 2m
           labels:
             severity: critical
