@@ -136,6 +136,43 @@ describe('grant list', () => {
     expect(String(fetcher.mock.calls[2][0])).toContain('hostCountry=AT')
   })
 
+  it('removes the previous filter rows as soon as a new filter is applied', async () => {
+    let resolveNew!: (response: Response) => void
+    const fetcher = vi.fn()
+      .mockResolvedValueOnce(json({ items: [grant({ hostCountry: 'SK' })], nextCursor: null }))
+      .mockReturnValueOnce(new Promise<Response>(r => { resolveNew = r }))
+    vi.stubGlobal('fetch', fetcher)
+    mount(<PassportGrantList canPropose={false} canRevoke={false} />)
+    expect(await screen.findByRole('button', { name: 'Detail' })).toBeVisible()
+    fireEvent.change(screen.getByLabelText('Host country'), { target: { value: 'AT' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Filter' }))
+    await waitFor(() => expect(fetcher).toHaveBeenCalledTimes(2))
+    expect(screen.queryByRole('button', { name: 'Detail' })).toBeNull()
+    expect(screen.queryByText('SK')).toBeNull()
+    resolveNew(json({ items: [grant({ grantId: '018f4a3c-1b2d-7e00-9a11-0000000000c2', hostCountry: 'AT' })], nextCursor: null }))
+    expect(await screen.findByText('AT')).toBeVisible()
+    expect(screen.getAllByRole('button', { name: 'Detail' })).toHaveLength(1)
+  })
+
+  it('keeps loaded rows when Load more fails and retries the same cursor', async () => {
+    const SECOND = '018f4a3c-1b2d-7e00-9a11-000000000002'
+    const fetcher = vi.fn()
+      .mockResolvedValueOnce(json({ items: [grant()], nextCursor: 'cursor-1' }))
+      .mockRejectedValueOnce(new TypeError('network down'))
+      .mockResolvedValueOnce(json({ items: [grant({ grantId: SECOND, hostCountry: 'AT' })], nextCursor: null }))
+    vi.stubGlobal('fetch', fetcher)
+    mount(<PassportGrantList canPropose={false} canRevoke={false} />)
+    expect(await screen.findByRole('button', { name: 'Detail' })).toBeVisible()
+    fireEvent.click(screen.getByRole('button', { name: 'Load more grants' }))
+    expect((await screen.findByRole('alert')).textContent).toMatch('Could not load more grants.')
+    expect(screen.getAllByRole('button', { name: 'Detail' })).toHaveLength(1)
+    expect(screen.getByText('SK')).toBeVisible()
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+    await waitFor(() => expect(screen.getAllByRole('button', { name: 'Detail' })).toHaveLength(2))
+    expect(String(fetcher.mock.calls[2][0])).toContain('after=cursor-1')
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
   it('hides propose from a reader without the author permission', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(json({ items: [grant()], nextCursor: null })))
     mount(<PassportGrantList canPropose={false} canRevoke={false} />)

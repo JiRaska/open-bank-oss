@@ -30,6 +30,7 @@ export function PassportGrantList({ canPropose, canRevoke }: Props) {
   const [cursor, setCursor] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
   const [unavailable, setUnavailable] = useState<{ kind: UnavailableKind } | null>(null)
+  const [loadMoreFailed, setLoadMoreFailed] = useState(false)
   const [selected, setSelected] = useState<string | null>(null)
   const [proposing, setProposing] = useState(false)
   const problems = filterProblems(draft)
@@ -43,6 +44,10 @@ export function PassportGrantList({ canPropose, canRevoke }: Props) {
     const request = ++latestRequest.current
     const current = () => request === latestRequest.current
     setLoading(true)
+    setLoadMoreFailed(false)
+    // A first-page load starts a new result set: drop the previous filter's rows (and their Detail
+    // buttons) now rather than leaving them actionable until the new response arrives.
+    if (!after) { setItems([]); setCursor(null) }
     try {
       const page = await listPassportGrants(filters, after)
       if (!current()) return
@@ -50,7 +55,11 @@ export function PassportGrantList({ canPropose, canRevoke }: Props) {
       setItems(previous => after ? [...previous, ...page.items] : page.items)
       setCursor(page.nextCursor ?? null)
     } catch (error) {
-      if (current()) setUnavailable({ kind: failureKind(error) })
+      if (!current()) return
+      // A failed Load more keeps the rows already shown and offers a retry of the same cursor; only a
+      // first-page failure replaces the table with the error card.
+      if (after) setLoadMoreFailed(true)
+      else setUnavailable({ kind: failureKind(error) })
     } finally {
       if (current()) setLoading(false)
     }
@@ -146,6 +155,14 @@ export function PassportGrantList({ canPropose, canRevoke }: Props) {
           buttonLabel={t('Načíst další', 'Load more')} buttonAriaLabel={t('Načíst další granty', 'Load more grants')}
           controls="passport-grant-rows" onLoadMore={() => void load(cursor)}
         />
+      )}
+      {!unavailable && loadMoreFailed && (
+        <p role="alert" style={{ display: 'flex', gap: 8, alignItems: 'center', color: 'var(--warning)' }}>
+          {t('Další granty se nepodařilo načíst.', 'Could not load more grants.')}
+          <button type="button" className="btn btn-secondary" disabled={loading} onClick={() => void load(cursor)}>
+            {t('Zkusit znovu', 'Retry')}
+          </button>
+        </p>
       )}
       {selected && (
         <PassportGrantDetail
