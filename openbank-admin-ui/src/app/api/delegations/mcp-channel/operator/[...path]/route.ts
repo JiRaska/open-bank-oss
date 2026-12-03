@@ -67,8 +67,8 @@ async function forward(req: Request, ctx: Ctx, method: 'GET' | 'POST'): Promise<
     }
   }
 
-  // A read sent as POST (the party lookup) keeps the party id out of the browser's and this BFF's
-  // URLs and access logs. The BFF -> delegation-service hop still carries it in the query string:
+  // A read sent as POST (the party lookup) keeps the party id out of the browser URL and this BFF's
+  // inbound request log. The BFF -> delegation-service hop still carries it in the query string:
   // accepted, because that is the service's existing API and an in-cluster hop.
   const read = route.readViaPost
   const upstreamMethod = read ? 'GET' : method

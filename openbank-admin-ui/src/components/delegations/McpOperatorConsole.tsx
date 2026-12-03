@@ -64,19 +64,25 @@ async function loadPost<T>(url: string, body: unknown): Promise<Load<T>> {
 }
 
 /** One write. Returns null on success, or a calm message key (never a raw HTTP status). */
-async function act(url: string, body: unknown, requestKey?: string): Promise<'ok' | 'stale' | 'denied' | 'failed'> {
+type Outcome = 'ok' | 'stale' | 'denied' | 'refused' | 'unknown'
+
+/**
+ * One write. `unknown` (network error, timeout, any 5xx incl. the BFF's 502) means the server may or
+ * may not have committed it; every 4xx is a definitive refusal. The BFF relays only a fixed code per
+ * status, so a 403 is a missing permission or the server's own segregation-of-duties refusal.
+ */
+async function act(url: string, body: unknown, requestKey?: string): Promise<Outcome> {
   try {
     const headers: Record<string, string> = { 'content-type': 'application/json' }
     if (requestKey) headers['x-request-id'] = requestKey
     const res = await fetch(url, { method: 'POST', headers, body: JSON.stringify(body) })
     if (res.ok) return 'ok'
-    // The BFF relays only a fixed code per status; a 403 here is either a missing permission or the
-    // server's own segregation-of-duties refusal (the buttons are already hidden for the maker).
-    if (res.status === 403) return 'denied'
+    if (res.status >= 500) return 'unknown'
+    if (res.status === 401 || res.status === 403) return 'denied'
     if (res.status === 409) return 'stale'
-    return 'failed'
+    return 'refused'
   } catch {
-    return 'failed'
+    return 'unknown'
   }
 }
 
@@ -89,7 +95,11 @@ function useOutcomeText() {
       'Tuto akci nemůžete provést: chybí oprávnění, nebo jde o váš vlastní návrh (čtyři oči).',
       'You cannot take this action: a missing permission, or your own proposal (four eyes).',
     ),
-    failed: t('Akci se nepodařilo provést. Zkuste to znovu.', 'The action did not complete. Try again.'),
+    refused: t('Požadavek byl odmítnut. Zkontrolujte zadání.', 'The request was refused. Check what you entered.'),
+    unknown: t(
+      'Výsledek není známý — před opětovným odesláním zkontrolujte frontu schválení.',
+      'Outcome unknown — check the approvals queue before resubmitting.',
+    ),
   })[o]
 }
 
@@ -101,7 +111,12 @@ function ClientName({ name }: { name: string }) {
   return <span className="font-mono">{name}</span>
 }
 
-function ReasonSelect({ value, onChange, id }: { value: ReasonCode | ''; onChange: (v: ReasonCode | '') => void; id: string }) {
+function ReasonSelect({ value, onChange, id, disabled = false }: {
+  value: ReasonCode | ''
+  onChange: (v: ReasonCode | '') => void
+  id: string
+  disabled?: boolean
+}) {
   const { t } = useLanguage()
   const labels: Record<ReasonCode, string> = {
     SUSPECTED_ABUSE: t('Podezření na zneužití', 'Suspected abuse'),
@@ -113,7 +128,7 @@ function ReasonSelect({ value, onChange, id }: { value: ReasonCode | ''; onChang
     FALSE_POSITIVE: t('Planý poplach', 'False positive'),
   }
   return (
-    <select id={id} className="input" value={value} onChange={e => onChange(e.target.value as ReasonCode | '')}
+    <select id={id} className="input" value={value} disabled={disabled} onChange={e => onChange(e.target.value as ReasonCode | '')}
       aria-label={t('Důvod', 'Reason')}>
       <option value="">{t('Vyberte důvod…', 'Choose a reason…')}</option>
       {REASON_CODES.map(code => <option key={code} value={code}>{labels[code]}</option>)}
@@ -125,9 +140,14 @@ function ClientsView({ canOperate, onChanged }: { canOperate: boolean; onChanged
   const { t, language } = useLanguage()
   const outcomeText = useOutcomeText()
   const [rows, setRows] = useState<Load<{ clients: McpClientRow[] }>>({ state: 'loading' })
-  // The idempotency key is minted once, when the confirm form opens: a double click or a retry of
-  // the same confirmation replays one proposal instead of creating two.
-  const [pending, setPending] = useState<{ clientId: string; action: 'suspend' | 'unsuspend' | 'bulk'; requestKey: string } | null>(null)
+  const [pending, setPending] = useState<{ clientId: string; action: 'suspend' | 'unsuspend' | 'bulk' } | null>(null)
+  // Idempotency keys of proposals whose outcome is unknown, per client + action, for this page
+  // session. A key belongs to one payload, so while one is outstanding the reason is locked to it:
+  // resubmitting replays that proposal instead of creating a second one. A success or a definitive
+  // refusal drops it; Cancel does not.
+  const [outstanding, setOutstanding] = useState<Map<string, { reason: ReasonCode; key: string }>>(() => new Map())
+  const slot = (p: { clientId: string; action: string }) => `${p.clientId}|${p.action}`
+  const held = pending ? outstanding.get(slot(pending)) : undefined
   const [inFlight, setInFlight] = useState(false)
   const [reason, setReason] = useState<ReasonCode | ''>('')
   const [message, setMessage] = useState<string | null>(null)
@@ -153,25 +173,38 @@ function ClientsView({ canOperate, onChanged }: { canOperate: boolean; onChanged
     return s ? pick(s) : '0'
   }
 
+  function open(clientId: string, action: 'suspend' | 'unsuspend' | 'bulk') {
+    const target = { clientId, action }
+    setPending(target)
+    setReason(outstanding.get(slot(target))?.reason ?? '')
+  }
+
   async function submit(e: FormEvent) {
     e.preventDefault()
     if (!pending || !reason || inFlight) return
     setInFlight(true)
     const id = encodeURIComponent(pending.clientId)
-    const outcome = pending.action === 'suspend'
-      ? await act(`${BASE}/clients/${id}/suspend`, { reasonCode: reason })
-      : await act(
+    let outcome: Outcome
+    if (pending.action === 'suspend') {
+      // Suspending is idempotent on the server (an already-suspended client is unchanged): no key.
+      outcome = await act(`${BASE}/clients/${id}/suspend`, { reasonCode: reason })
+    } else {
+      const key = held?.reason === reason ? held.key : crypto.randomUUID()
+      outcome = await act(
         `${BASE}/clients/${id}/${pending.action === 'unsuspend' ? 'unsuspend-requests' : 'bulk-revoke-requests'}`,
         { reasonCode: reason },
-        pending.requestKey,
+        key,
       )
+      const next = new Map(outstanding)
+      if (outcome === 'unknown') next.set(slot(pending), { reason, key })
+      else next.delete(slot(pending))
+      setOutstanding(next)
+    }
     setMessage(outcome === 'ok' && pending.action !== 'suspend'
       ? t('Návrh čeká na rozhodnutí jiného operátora.', 'The proposal now waits for another operator to decide.')
       : outcomeText(outcome))
     setInFlight(false)
-    // A failed or timed-out request may still have been committed server-side: keep the form and
-    // its key, so confirming again replays the same proposal instead of creating a second one.
-    if (outcome === 'failed') return
+    if (outcome === 'unknown') return
     setPending(null)
     setReason('')
     refresh()
@@ -233,17 +266,17 @@ function ClientsView({ canOperate, onChanged }: { canOperate: boolean; onChanged
                 <td className="space-x-2">
                   {row.suspensionState === 'SUSPENDED' ? (
                     <button type="button" className="btn btn-secondary btn-sm"
-                      onClick={() => setPending({ clientId: row.clientId, action: 'unsuspend', requestKey: crypto.randomUUID() })}>
+                      onClick={() => open(row.clientId, 'unsuspend')}>
                       {t('Navrhnout obnovení', 'Propose lifting')}
                     </button>
                   ) : (
                     <button type="button" className="btn btn-danger btn-sm"
-                      onClick={() => setPending({ clientId: row.clientId, action: 'suspend', requestKey: crypto.randomUUID() })}>
+                      onClick={() => open(row.clientId, 'suspend')}>
                       {t('Nouzově pozastavit', 'Kill switch')}
                     </button>
                   )}
                   <button type="button" className="btn btn-secondary btn-sm"
-                    onClick={() => setPending({ clientId: row.clientId, action: 'bulk', requestKey: crypto.randomUUID() })}>
+                    onClick={() => open(row.clientId, 'bulk')}>
                     {t('Navrhnout hromadné odvolání', 'Propose bulk revoke')}
                   </button>
                 </td>
@@ -265,7 +298,7 @@ function ClientsView({ canOperate, onChanged }: { canOperate: boolean; onChanged
                 'This only creates a proposal. It takes effect once another operator approves it.',
               )}
           </p>
-          <ReasonSelect id="mcp-client-reason" value={reason} onChange={setReason} />
+          <ReasonSelect id="mcp-client-reason" value={reason} onChange={setReason} disabled={held !== undefined} />
           <div className="space-x-2">
             <button type="submit" className="btn btn-primary btn-sm" disabled={!reason || inFlight}>{t('Potvrdit', 'Confirm')}</button>
             <button type="button" className="btn btn-secondary btn-sm" onClick={() => setPending(null)}>{t('Zrušit', 'Cancel')}</button>

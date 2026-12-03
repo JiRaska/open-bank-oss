@@ -233,5 +233,72 @@ describe('McpOperatorConsole', () => {
     expect(keys).toHaveLength(2)
     expect(keys[0]).toBe(keys[1])
   })
+
+  async function proposeBulk(reason = 'CLIENT_COMPROMISED') {
+    fireEvent.click(await screen.findByRole('button', { name: /Propose bulk revoke|Navrhnout hromadné odvolání/ }))
+    const select = screen.getByRole('combobox')
+    if (!(select as HTMLSelectElement).disabled) fireEvent.change(select, { target: { value: reason } })
+    fireEvent.click(screen.getByRole('button', { name: /^(Confirm|Potvrdit)$/ }))
+    await screen.findByTestId('mcp-clients-message')
+  }
+
+  function keysOf(fetch: ReturnType<typeof vi.spyOn>): string[] {
+    return fetch.mock.calls.filter(([, i]: [unknown, RequestInit | undefined]) => i?.method === 'POST')
+      .map(([, i]: [unknown, RequestInit | undefined]) => (i?.headers as Record<string, string>)['x-request-id'])
+  }
+
+  it('drops the key after success, a 409 and a 400: each next proposal gets a new key', async () => {
+    const statuses = [202, 409, 400, 202]
+    const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async (_url, init) =>
+      init?.method === 'POST'
+        ? Response.json({ error: 'x' }, { status: statuses.shift() ?? 202 })
+        : Response.json({ clients: [CLIENT] }))
+    mount()
+    for (let i = 0; i < 4; i++) await proposeBulk()
+    const keys = keysOf(fetch)
+    expect(keys).toHaveLength(4)
+    expect(new Set(keys).size).toBe(4)
+  })
+
+  it('after an unknown outcome the reason is locked and the message says to check the queue', async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (_url, init) =>
+      init?.method === 'POST' ? Response.json({ error: 'upstream_error' }, { status: 502 }) : Response.json({ clients: [CLIENT] }))
+    mount()
+    await proposeBulk()
+    expect(screen.getByTestId('mcp-clients-message')).toHaveTextContent(/Outcome unknown|Výsledek není známý/)
+    expect(screen.getByRole('combobox')).toBeDisabled()
+  })
+
+  it('Cancel after an unknown outcome keeps the key for the same client, action and reason', async () => {
+    let first = true
+    const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async (_url, init) => {
+      if (init?.method === 'POST') {
+        if (first) {
+          first = false
+          throw new TypeError('timeout')
+        }
+        return Response.json({ state: 'PROPOSED' }, { status: 202 })
+      }
+      return Response.json({ clients: [CLIENT] })
+    })
+    mount()
+    await proposeBulk()
+    fireEvent.click(screen.getByRole('button', { name: /Cancel|Zrušit/ }))
+    await proposeBulk()
+    const keys = keysOf(fetch)
+    expect(keys).toHaveLength(2)
+    expect(keys[0]).toBe(keys[1])
+  })
+
+  it('suspend sends no idempotency key (the server treats a repeat as no change)', async () => {
+    const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async (_url, init) =>
+      init?.method === 'POST' ? Response.json({ state: 'SUSPENDED' }) : Response.json({ clients: [CLIENT] }))
+    mount()
+    fireEvent.click(await screen.findByRole('button', { name: /Kill switch|Nouzově pozastavit/ }))
+    fireEvent.change(screen.getByRole('combobox'), { target: { value: 'SUSPECTED_ABUSE' } })
+    fireEvent.click(screen.getByRole('button', { name: /^(Confirm|Potvrdit)$/ }))
+    await screen.findByTestId('mcp-clients-message')
+    expect(keysOf(fetch)).toEqual([undefined])
+  })
 })
 

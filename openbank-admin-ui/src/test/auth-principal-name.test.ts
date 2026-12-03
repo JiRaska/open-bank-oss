@@ -28,8 +28,11 @@ describe('principalNameFromToken', () => {
     expect(principalNameFromToken(token({ sub: 's' }))).toBe('s')
   })
 
-  it('trims, and skips a blank claim', () => {
-    expect(principalNameFromToken(token({ upn: '  ', preferred_username: ' alice ' }))).toBe('alice')
+  it('decodes non-ASCII upn and sub too, and returns values exactly as issued', () => {
+    expect(principalNameFromToken(token({ upn: 'žofie@bank.cz', preferred_username: 'p' }))).toBe('žofie@bank.cz')
+    expect(principalNameFromToken(token({ sub: 'účet-ř' }))).toBe('účet-ř')
+    expect(principalNameFromToken(token({ preferred_username: ' alice ' }))).toBe(' alice ')
+    expect(principalNameFromToken(token({ upn: '', preferred_username: 'p' }))).toBe('p')
   })
 
   it('a missing or malformed token is null', () => {
