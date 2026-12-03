@@ -11,3 +11,7 @@ Delivered rows (`status = 'SENT'`) are therefore deleted once their **`published
 - Runs nightly (`openbank.outbox.retention.cron`, default `0 17 3 * * ?`) in bounded batches; PENDING, FAILED, DISPATCHING and DEAD rows are never touched.
 - After a purge, `incentive_outbox` holds fewer rows than `incentive_audit_event` — expected; the 1:1 relation holds only at write time.
 - Signals: `openbank_outbox_purged_total{service="incentive",status="SENT"}`, `openbank_outbox_purge_failed_total`, workflow liveness `outbox-sent-retention`.
+
+## Schema management
+
+Hibernate never manages the schema: `quarkus.hibernate-orm.schema-management.strategy` is `none` and Flyway owns every DDL change. The key replaces `database.generation`, which Quarkus 4 removes (#17914).
