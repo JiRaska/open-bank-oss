@@ -4,6 +4,8 @@
 // See LICENSES/AGPL-3.0-only.txt or https://www.gnu.org/licenses/agpl-3.0.html for details.
 package com.openbank.mcp.infrastructure.mcp
 
+import com.openbank.libs.audit.AuditResult
+import com.openbank.libs.web.SyntheticTaintContext
 import com.openbank.mcp.application.McpCallAuditor
 import com.openbank.mcp.application.port.out.McpMetricsPort
 import com.openbank.mcp.infrastructure.customer.CustomerChannel
@@ -12,6 +14,7 @@ import com.openbank.mcp.infrastructure.customer.CustomerReadTools
 import com.openbank.mcp.infrastructure.ratelimit.McpRateLimiter
 import jakarta.enterprise.context.ApplicationScoped
 import jakarta.inject.Inject
+import java.time.Duration
 
 /**
  * Everything the customer-channel branch of `/mcp` ([McpCustomerBranch]) collaborates with, held in
@@ -51,4 +54,22 @@ class CustomerChannelDeps {
     /** The subject-less audit key (#16847). */
     @Inject
     lateinit var clientAddress: ClientAddressResolver
+
+    @Inject
+    lateinit var taint: SyntheticTaintContext
+
+    internal fun recordToolCall(tool: String, decision: McpCallAuditor.Decision, client: String, startedAt: Long) {
+        val result = when (decision) {
+            McpCallAuditor.Decision.ALLOW -> AuditResult.SUCCESS
+            McpCallAuditor.Decision.UNAVAILABLE -> AuditResult.FAILURE
+            McpCallAuditor.Decision.DENY -> AuditResult.DENIED
+        }
+        metrics.toolCallCompleted(
+            tool.takeIf { tools.capabilityOf(it) != null } ?: McpMetricsPort.UNMAPPED_TOOL,
+            decision,
+            result,
+            Duration.ofNanos(System.nanoTime() - startedAt),
+            McpMetricsPort.ChannelTags(McpMetricsPort.McpChannel.CUSTOMER, client, taint.tainted),
+        )
+    }
 }

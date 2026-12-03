@@ -1,0 +1,35 @@
+# SPDX-License-Identifier: Apache-2.0
+# Panel 4 of the Customer MCP dashboard evaluates the same query for each source.
+rule_files: []
+evaluation_interval: 1m
+tests:
+  - name: "customer draft decisions aggregate replicas and separate verified origins"
+    interval: 1m
+    input_series:
+      - series: 'openbank_mcp_customer_proposals_total{stage="created",client="adapter-a",synthetic="false",instance="first"}'
+        values: "0+1x60"
+      - series: 'openbank_mcp_customer_proposals_total{stage="created",client="adapter-b",synthetic="false",instance="second"}'
+        values: "0+2x60"
+      - series: 'openbank_mcp_customer_proposals_total{stage="approved",client="adapter-a",synthetic="false",instance="first"}'
+        values: "0+1x60"
+      - series: 'openbank_mcp_customer_proposals_total{stage="created",client="adapter-a",synthetic="true",instance="first"}'
+        values: "0+4x60"
+      - series: 'openbank_mcp_customer_proposals_total{stage="rejected",client="adapter-a",synthetic="true",instance="first"}'
+        values: "0+2x60"
+      - series: 'openbank_mcp_customer_proposals_unclassified_total{stage="created",instance="first"}'
+        values: "0+90x60"
+    promql_expr_test:
+      - expr: 'sum by (stage) (increase(openbank_mcp_customer_proposals_total{synthetic="false"}[1h]))'
+        eval_time: 1h
+        exp_samples:
+          - labels: '{stage="created"}'
+            value: 180
+          - labels: '{stage="approved"}'
+            value: 60
+      - expr: 'sum by (stage) (increase(openbank_mcp_customer_proposals_total{synthetic="true"}[1h]))'
+        eval_time: 1h
+        exp_samples:
+          - labels: '{stage="created"}'
+            value: 240
+          - labels: '{stage="rejected"}'
+            value: 120
