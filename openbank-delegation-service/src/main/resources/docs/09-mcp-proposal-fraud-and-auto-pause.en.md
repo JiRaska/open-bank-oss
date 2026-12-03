@@ -15,19 +15,20 @@ always proceeds. `ENFORCE` is refused at boot until enforcement exists.
 
 ## Anomaly auto-pause
 
-Flag `openbank.delegation.mcp-anomaly-pause.enabled`, default `false`. After a proposal is created
+Mode `openbank.delegation.mcp-anomaly-pause.mode`: `OFF` (no evaluation), `SHADOW` (default: record `would_pause`, never pause), `ENFORCE`. After a proposal is created
 or approved, `McpAnomalyPauseService` checks high-confidence patterns:
 
 | Pattern | Fires when |
 |---|---|
-| `NEW_PAYEE_PROPOSAL_BURST` | fraud-service returned `NEW_PAYEE_BURST` |
-| `FRAUD_SHADOW_DECLINE` | fraud-service's shadow verdict was `DECLINE` |
+| `NEW_PAYEE_PROPOSAL_BURST` | fraud-service returned `NEW_PAYEE_BURST` **and** `PROPOSAL_BURST` or `KEY_CHURN` also fired |
 | `PROPOSAL_BURST` | 10 or more proposals on one grant in an hour |
 | `KEY_CHURN` | 3 or more distinct DPoP keys for one party and client in 24 h |
 | `READ_SCRAPING` | reserved for mcp-service per-call events (no producer yet) |
 
-- Flag off: nothing changes; `openbank_delegation_mcp_anomaly_pause_total{decision="would_pause",pattern}` counts.
-- Flag on: every ACTIVE grant of the connection is SUSPENDED (`McpGrantPauseStore`) with reason
+- SHADOW: nothing changes; `openbank_delegation_mcp_anomaly_pause_total{decision="would_pause",pattern}` counts.
+- A fraud-service shadow verdict is never a pause signal, and a shadow reason code never pauses alone.
+- Evaluation failures count as `decision="pause_eval_failed"`; a failed pause returns `FAILED`.
+- ENFORCE: every ACTIVE grant of the connection is SUSPENDED (`McpGrantPauseStore`) with reason
   `mcp-anomaly-auto-pause:<PATTERNS>`; pending proposals are rejected in the same transaction.
   SUSPENDED refuses reads and proposals. The ordinary suspend path is not used: it refuses
   MCP_CLIENT grants (ADR-0383 D3 dormancy), and the PARTY lifecycle topic must not carry them.
@@ -51,7 +52,9 @@ reads as 404. The flag stays off until this resume and the customer notification
 ## Bank holds win
 
 Who paused a grant is stored apart from the reason (`pause_provenance`). Only `AUTO_ANOMALY` is
-customer-resumable. A bank decision on an auto-paused connection (`holdForBank`) moves it to
-`BANK` and bumps the revision; resume is then refused, and so is any connection with a revoked
-connection row or a grant suspended without auto-pause provenance. On the SCA side the device signs
-the connection and pause hash, and must be at least 72 h enrolled.
+customer-resumable; `BANK` (written by the operator surface that arrives with #17995) is not, and a
+database trigger forbids turning `BANK` back into `AUTO_ANOMALY`. Resume is refused when the
+connection is revoked or any of its grants is suspended without auto-pause provenance, and the
+compare-and-set re-checks revocation in the same statement. On the SCA side the device signs the
+connection and pause hash and must be at least 72 h enrolled. The challenge is spent before the
+compare-and-set, so a state change in between costs the customer one fresh approval.

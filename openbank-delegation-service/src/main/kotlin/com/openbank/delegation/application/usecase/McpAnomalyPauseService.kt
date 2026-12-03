@@ -21,14 +21,20 @@ import java.util.UUID
 import kotlin.coroutines.cancellation.CancellationException
 
 /** What [McpAnomalyPauseService.evaluate] did. */
-enum class McpPauseOutcome { NONE, WOULD_PAUSE, PAUSED, NOT_APPLICABLE }
+enum class McpPauseOutcome { NONE, WOULD_PAUSE, PAUSED, FAILED, NOT_APPLICABLE }
 
 /**
- * Anomaly auto-pause for an MCP_CLIENT grant. Flag `openbank.delegation.mcp-anomaly-pause.enabled`,
- * DEFAULT OFF:
- *  - OFF: a firing pattern is recorded as `would_pause` (metric + log, no party id) and nothing
- *    changes — the shadow baseline for the flag.
- *  - ON: every ACTIVE grant of the connection is SUSPENDED ([McpGrantPausePort]) with reason
+ * `openbank.delegation.mcp-anomaly-pause.mode`. Default [SHADOW]: nothing is ever paused, a firing
+ * pattern is recorded as `would_pause`. [OFF] skips evaluation entirely (no scans). [ENFORCE]
+ * pauses; keep it off until the customer resume and notification are live.
+ */
+enum class McpAnomalyPauseMode { OFF, SHADOW, ENFORCE }
+
+/**
+ * Anomaly auto-pause for an MCP_CLIENT grant ([McpAnomalyPauseMode], default SHADOW — never pauses):
+ *  - SHADOW: a firing pattern is recorded as `would_pause` (metric + log, no party id) and nothing
+ *    changes — the shadow baseline for the flag. OFF does not evaluate at all.
+ *  - ENFORCE: every ACTIVE grant of the connection is SUSPENDED ([McpGrantPausePort]) with reason
  *    `mcp-anomaly-auto-pause:<PATTERNS>`, and their pending proposals are rejected. No new state:
  *    SUSPENDED already refuses reads and proposals (`isActiveOn`). The customer resumes it with one
  *    SCA approval ([McpGrantResumeService]). No PARTY lifecycle event is written for an MCP grant
@@ -40,15 +46,15 @@ enum class McpPauseOutcome { NONE, WOULD_PAUSE, PAUSED, NOT_APPLICABLE }
 class McpAnomalyPauseService(
     private val pauses: McpGrantPausePort,
     private val registry: MeterRegistry?,
-    private val enabled: Boolean,
+    val mode: McpAnomalyPauseMode,
 ) {
     @Inject
     constructor(
         pauses: McpGrantPausePort,
         registry: Instance<MeterRegistry>,
-        @ConfigProperty(name = "openbank.delegation.mcp-anomaly-pause.enabled", defaultValue = "false")
-        enabled: Boolean,
-    ) : this(pauses, if (registry.isResolvable) registry.get() else null, enabled)
+        @ConfigProperty(name = "openbank.delegation.mcp-anomaly-pause.mode", defaultValue = "SHADOW")
+        mode: McpAnomalyPauseMode,
+    ) : this(pauses, if (registry.isResolvable) registry.get() else null, mode)
 
     suspend fun evaluate(
         grantId: UUID,
@@ -57,14 +63,17 @@ class McpAnomalyPauseService(
         status: DelegationStatus,
         signals: McpAnomalySignals,
     ): McpPauseOutcome {
-        if (granteeType != DelegationGranteeType.MCP_CLIENT || status != DelegationStatus.ACTIVE) {
+        if (mode == McpAnomalyPauseMode.OFF ||
+            granteeType != DelegationGranteeType.MCP_CLIENT ||
+            status != DelegationStatus.ACTIVE
+        ) {
             return McpPauseOutcome.NOT_APPLICABLE
         }
         val patterns = McpAnomalyPausePolicy.patterns(signals)
         if (patterns.isEmpty()) return McpPauseOutcome.NONE
-        if (!enabled) {
+        if (mode != McpAnomalyPauseMode.ENFORCE) {
             record("would_pause", patterns)
-            LOG.infof("mcp anomaly would pause grant %s: %s (flag off)", grantId, patterns)
+            LOG.infof("mcp anomaly would pause grant %s: %s (shadow)", grantId, patterns)
             return McpPauseOutcome.WOULD_PAUSE
         }
         return try {
@@ -76,7 +85,19 @@ class McpAnomalyPauseService(
         } catch (@Suppress("TooGenericExceptionCaught") e: Exception) {
             record("pause_failed", patterns)
             LOG.warnf("mcp anomaly pause of grant %s failed: %s", grantId, e.javaClass.simpleName)
-            McpPauseOutcome.WOULD_PAUSE
+            McpPauseOutcome.FAILED
+        }
+    }
+
+    /** The evaluation itself failed before any decision (closed label, no pattern). */
+    fun recordEvaluationFailed(cause: Throwable) {
+        LOG.warnf("mcp anomaly evaluation failed: %s", cause.javaClass.simpleName)
+        registry?.let {
+            Counter.builder("openbank.delegation.mcp.anomaly.pause")
+                .tag("decision", "pause_eval_failed")
+                .tag("pattern", "NONE")
+                .register(it)
+                .increment()
         }
     }
 

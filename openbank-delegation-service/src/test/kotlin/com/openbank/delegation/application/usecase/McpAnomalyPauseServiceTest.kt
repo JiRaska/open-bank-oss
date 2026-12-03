@@ -25,14 +25,15 @@ class McpAnomalyPauseServiceTest {
     private val lifecycle = mockk<McpGrantPausePort>()
     private val connection = UUID.randomUUID()
     private val registry = SimpleMeterRegistry()
-    private val burst = McpAnomalySignals(fraudReasons = listOf("NEW_PAYEE_BURST", "NEW_PAYEE"))
+    private val burst =
+        McpAnomalySignals(fraudReasons = listOf("NEW_PAYEE_BURST", "NEW_PAYEE"), proposalsByGrantLastHour = 10)
 
     private fun count(decision: String) =
         registry.find("openbank.delegation.mcp.anomaly.pause").tag("decision", decision).counters().sumOf { it.count() }
 
     @Test
-    fun `flag OFF - nothing is paused and would-pause is recorded`() = runBlocking<Unit> {
-        val outcome = McpAnomalyPauseService(lifecycle, registry, enabled = false)
+    fun `SHADOW (default) - nothing is paused and would-pause is recorded`() = runBlocking<Unit> {
+        val outcome = McpAnomalyPauseService(lifecycle, registry, McpAnomalyPauseMode.SHADOW)
             .evaluate(grantId, connection, DelegationGranteeType.MCP_CLIENT, DelegationStatus.ACTIVE, burst)
         assertThat(outcome).isEqualTo(McpPauseOutcome.WOULD_PAUSE)
         coVerify(exactly = 0) { lifecycle.pause(any(), any(), any()) }
@@ -41,42 +42,84 @@ class McpAnomalyPauseServiceTest {
     }
 
     @Test
-    fun `flag ON - the grant is suspended with a precise auto-pause reason`() = runBlocking<Unit> {
+    fun `ENFORCE - the connection is paused with a precise auto-pause reason`() = runBlocking<Unit> {
         coEvery { lifecycle.pause(any(), any(), any()) } returns 2
-        val outcome = McpAnomalyPauseService(lifecycle, registry, enabled = true)
+        val outcome = McpAnomalyPauseService(lifecycle, registry, McpAnomalyPauseMode.ENFORCE)
             .evaluate(grantId, connection, DelegationGranteeType.MCP_CLIENT, DelegationStatus.ACTIVE, burst)
         assertThat(outcome).isEqualTo(McpPauseOutcome.PAUSED)
         coVerify(exactly = 1) {
-            lifecycle.pause(grantId, connection, "mcp-anomaly-auto-pause:NEW_PAYEE_PROPOSAL_BURST")
+            lifecycle.pause(grantId, connection, "mcp-anomaly-auto-pause:NEW_PAYEE_PROPOSAL_BURST+PROPOSAL_BURST")
         }
         assertThat(count("paused")).isEqualTo(1.0)
     }
 
     @Test
-    fun `flag ON with no pattern pauses nothing`() = runBlocking<Unit> {
-        val outcome = McpAnomalyPauseService(lifecycle, registry, enabled = true).evaluate(
+    fun `ENFORCE with only weak signals pauses nothing`() = runBlocking<Unit> {
+        val outcome = McpAnomalyPauseService(lifecycle, registry, McpAnomalyPauseMode.ENFORCE).evaluate(
             grantId,
             connection,
             DelegationGranteeType.MCP_CLIENT,
             DelegationStatus.ACTIVE,
-            McpAnomalySignals(fraudReasons = listOf("NEW_PAYEE", "YOUNG_CONNECTION"), fraudVerdict = "REVIEW"),
+            McpAnomalySignals(fraudReasons = listOf("NEW_PAYEE", "YOUNG_CONNECTION")),
         )
         assertThat(outcome).isEqualTo(McpPauseOutcome.NONE)
         coVerify(exactly = 0) { lifecycle.pause(any(), any(), any()) }
     }
 
+    // Review fix 1: a shadow verdict is evidence, never a deny path — not even with ENFORCE on.
+    @Test
+    fun `a shadow DECLINE alone never pauses, even in ENFORCE`() = runBlocking<Unit> {
+        val outcome = McpAnomalyPauseService(lifecycle, registry, McpAnomalyPauseMode.ENFORCE).evaluate(
+            grantId,
+            connection,
+            DelegationGranteeType.MCP_CLIENT,
+            DelegationStatus.ACTIVE,
+            McpAnomalySignals(fraudReasons = listOf("NEW_PAYEE", "AMOUNT_BAND_HIGH", "YOUNG_CONNECTION", "NOVEL_KEY")),
+        )
+        assertThat(outcome).isEqualTo(McpPauseOutcome.NONE)
+        coVerify(exactly = 0) { lifecycle.pause(any(), any(), any()) }
+    }
+
+    // Review fix 2: the uncalibrated NEW_PAYEE_BURST shadow reason never pauses on its own.
+    @Test
+    fun `NEW_PAYEE_BURST alone never pauses, only with an independent channel signal`() = runBlocking<Unit> {
+        val svc = McpAnomalyPauseService(lifecycle, registry, McpAnomalyPauseMode.ENFORCE)
+        val alone = svc.evaluate(
+            grantId,
+            connection,
+            DelegationGranteeType.MCP_CLIENT,
+            DelegationStatus.ACTIVE,
+            McpAnomalySignals(fraudReasons = listOf("NEW_PAYEE_BURST"), proposalsByGrantLastHour = 9),
+        )
+        assertThat(alone).isEqualTo(McpPauseOutcome.NONE)
+        coVerify(exactly = 0) { lifecycle.pause(any(), any(), any()) }
+        assertThat(
+            McpAnomalyPausePolicy.patterns(
+                McpAnomalySignals(fraudReasons = listOf("NEW_PAYEE_BURST"), distinctKeysForClientLast24h = 3),
+            ),
+        ).contains(McpAnomalyPattern.NEW_PAYEE_PROPOSAL_BURST, McpAnomalyPattern.KEY_CHURN)
+    }
+
+    @Test
+    fun `OFF evaluates nothing`() = runBlocking<Unit> {
+        val outcome = McpAnomalyPauseService(lifecycle, registry, McpAnomalyPauseMode.OFF)
+            .evaluate(grantId, connection, DelegationGranteeType.MCP_CLIENT, DelegationStatus.ACTIVE, burst)
+        assertThat(outcome).isEqualTo(McpPauseOutcome.NOT_APPLICABLE)
+        assertThat(count("would_pause")).isZero()
+    }
+
     @Test
     fun `a pause failure never escapes`() = runBlocking<Unit> {
         coEvery { lifecycle.pause(any(), any(), any()) } throws IllegalStateException("db down")
-        val outcome = McpAnomalyPauseService(lifecycle, registry, enabled = true)
+        val outcome = McpAnomalyPauseService(lifecycle, registry, McpAnomalyPauseMode.ENFORCE)
             .evaluate(grantId, connection, DelegationGranteeType.MCP_CLIENT, DelegationStatus.ACTIVE, burst)
-        assertThat(outcome).isEqualTo(McpPauseOutcome.WOULD_PAUSE)
+        assertThat(outcome).isEqualTo(McpPauseOutcome.FAILED)
         assertThat(count("pause_failed")).isEqualTo(1.0)
     }
 
     @Test
     fun `only ACTIVE MCP_CLIENT grants are eligible`() = runBlocking<Unit> {
-        val svc = McpAnomalyPauseService(lifecycle, registry, enabled = true)
+        val svc = McpAnomalyPauseService(lifecycle, registry, McpAnomalyPauseMode.ENFORCE)
         assertThat(svc.evaluate(grantId, connection, DelegationGranteeType.PARTY, DelegationStatus.ACTIVE, burst))
             .isEqualTo(McpPauseOutcome.NOT_APPLICABLE)
         assertThat(

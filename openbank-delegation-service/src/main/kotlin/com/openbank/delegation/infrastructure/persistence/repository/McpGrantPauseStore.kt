@@ -69,12 +69,6 @@ class McpGrantPauseStore(private val proposals: PaymentProposalRepository) : Mcp
         }.onFailure(McpResumeRaceException::class.java).recoverWithItem(false).awaitSuspending()
     }
 
-    override suspend fun holdForBank(connectionId: UUID): Int = Panache.withTransaction {
-        Panache.getSession().flatMap { session ->
-            session.createNativeQuery<Any>(HOLD_FOR_BANK).setParameter("connection", connectionId).executeUpdate()
-        }
-    }.awaitSuspending()
-
     override suspend fun hasBankHold(partyId: UUID, connectionId: UUID): Boolean = Panache.withSession {
         Panache.getSession().flatMap { session ->
             session.createNativeQuery<Any>(BANK_HOLD)
@@ -105,15 +99,18 @@ class McpGrantPauseStore(private val proposals: PaymentProposalRepository) : Mcp
              WHERE id = :id AND grantor_party_id = :party AND grantee_type = 'MCP_CLIENT'
                AND status = 'SUSPENDED' AND lifecycle_revision = :revision AND closed_reason LIKE :prefix
                AND pause_provenance = 'AUTO_ANOMALY'
-        """
-        const val HOLD_FOR_BANK = """
-            UPDATE delegation_grants SET pause_provenance = 'BANK', updated_at = statement_timestamp()
-             WHERE mcp_connection_id = :connection AND status = 'SUSPENDED' AND pause_provenance = 'AUTO_ANOMALY'
+               -- Re-checked inside the CAS itself: a connection revoked after the service's
+               -- hold check but before this statement still wins.
+               AND NOT EXISTS (
+                   SELECT 1 FROM mcp_connect_requests r
+                    WHERE r.connection_id = delegation_grants.mcp_connection_id AND r.revoked_at IS NOT NULL
+               )
         """
 
         // Any hold the customer may not lift: a revoked connection, or a grant of the connection
         // suspended by the bank (BANK provenance, or SUSPENDED without auto-pause provenance). The
-        // client-level kill switch (#17995, mcp_client_suspensions) joins here when it lands.
+        // client-level kill switch and the operator takeover of an auto-pause (which sets BANK provenance)
+        // arrive with #17995's operator surface; this check already honours BANK.
         const val BANK_HOLD = """
             SELECT 1 FROM mcp_connect_requests r
              WHERE r.party_id = :party AND r.connection_id = :connection AND r.revoked_at IS NOT NULL

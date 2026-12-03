@@ -9,11 +9,12 @@ package com.openbank.delegation.domain.model
  * Closed set: the metric label and the suspension reason code are these names.
  */
 enum class McpAnomalyPattern {
-    /** fraud-service saw a burst of proposals to never-paid payees (its NEW_PAYEE_BURST reason). */
+    /**
+     * fraud-service reported a burst of proposals to never-paid payees (NEW_PAYEE_BURST) AND the
+     * channel itself shows an independent signal ([PROPOSAL_BURST] or [KEY_CHURN]). The fraud
+     * reason is an uncalibrated shadow measurement, so it never pauses on its own.
+     */
     NEW_PAYEE_PROPOSAL_BURST,
-
-    /** fraud-service's shadow verdict was DECLINE: several independent signals at once. */
-    FRAUD_SHADOW_DECLINE,
 
     /** One grant created [McpAnomalyPausePolicy.PROPOSAL_BURST_PER_HOUR] or more proposals in an hour. */
     PROPOSAL_BURST,
@@ -30,17 +31,22 @@ enum class McpAnomalyPattern {
 
 /** Signals the policy reads. Every count is already bounded and party-scoped by the caller. */
 data class McpAnomalySignals(
+    /** fraud-service shadow reason codes. Evidence only: read solely in combination (see policy). */
     val fraudReasons: List<String> = emptyList(),
-    val fraudVerdict: String? = null,
     val proposalsByGrantLastHour: Int = 0,
     val distinctKeysForClientLast24h: Int = 0,
     val readScrapingSuspected: Boolean = false,
 )
 
 /**
- * Pure decision: which patterns fire. Deliberately only HIGH-confidence patterns — pausing costs a
- * legitimate customer one SCA tap to resume, so a single weak signal (one new payee, one young
- * connection) never pauses.
+ * Pure decision: which patterns fire. Two rules keep it honest:
+ *  - A fraud-service SHADOW verdict is never a pause signal (shadow is evidence, not a deny path),
+ *    and a shadow reason code never pauses alone: NEW_PAYEE_BURST counts only together with an
+ *    independent channel-side signal.
+ *  - The channel-side signals that may pause alone are counts this service measures itself
+ *    ([PROPOSAL_BURST_PER_HOUR] proposals on one grant in an hour, [KEY_CHURN_PER_DAY] DPoP keys for
+ *    one party and client in a day), set well above normal use, so one new payee, one young
+ *    connection or one new key never pauses. Pausing costs a legitimate customer one SCA approval.
  */
 object McpAnomalyPausePolicy {
     const val PROPOSAL_BURST_PER_HOUR = 10
@@ -48,14 +54,17 @@ object McpAnomalyPausePolicy {
     const val REASON_PREFIX = "mcp-anomaly-auto-pause:"
 
     fun patterns(signals: McpAnomalySignals): Set<McpAnomalyPattern> = buildSet {
-        if ("NEW_PAYEE_BURST" in signals.fraudReasons) add(McpAnomalyPattern.NEW_PAYEE_PROPOSAL_BURST)
-        if (signals.fraudVerdict == "DECLINE") add(McpAnomalyPattern.FRAUD_SHADOW_DECLINE)
-        if (signals.proposalsByGrantLastHour >= PROPOSAL_BURST_PER_HOUR) add(McpAnomalyPattern.PROPOSAL_BURST)
-        if (signals.distinctKeysForClientLast24h >= KEY_CHURN_PER_DAY) add(McpAnomalyPattern.KEY_CHURN)
+        val proposalBurst = signals.proposalsByGrantLastHour >= PROPOSAL_BURST_PER_HOUR
+        val keyChurn = signals.distinctKeysForClientLast24h >= KEY_CHURN_PER_DAY
+        if (proposalBurst) add(McpAnomalyPattern.PROPOSAL_BURST)
+        if (keyChurn) add(McpAnomalyPattern.KEY_CHURN)
         if (signals.readScrapingSuspected) add(McpAnomalyPattern.READ_SCRAPING)
+        if ("NEW_PAYEE_BURST" in signals.fraudReasons && (proposalBurst || keyChurn)) {
+            add(McpAnomalyPattern.NEW_PAYEE_PROPOSAL_BURST)
+        }
     }
 
-    /** The suspension reason recorded on the grant and carried by `DelegationSuspended`. */
+    /** The suspension reason recorded on the grant. */
     fun reasonFor(patterns: Set<McpAnomalyPattern>): String =
         REASON_PREFIX + patterns.map { it.name }.sorted().joinToString("+")
 

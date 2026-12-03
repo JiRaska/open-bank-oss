@@ -21,6 +21,8 @@ ALTER TABLE delegation_payment_proposals
             AND fraud_unavailable_cause IS NOT NULL)
     );
 
+-- V56 has not been applied to any environment (branch-only at the time of writing), so editing it
+-- in place before merge is safe under the checksum rule.
 -- Anomaly auto-pause provenance (security review on #18031). Who paused a SUSPENDED MCP grant is
 -- kept apart from the free-text reason: AUTO_ANOMALY may be lifted by the customer with SCA, BANK
 -- may not. A bank decision on an auto-paused grant moves it to BANK and bumps the revision, so a
@@ -45,7 +47,10 @@ BEGIN
         AND NOT (OLD.status = 'ACTIVE' AND NEW.status = 'SUSPENDED') THEN
         RAISE EXCEPTION 'AUTO_ANOMALY provenance only on an ACTIVE -> SUSPENDED pause for %', OLD.id;
     END IF;
-    -- A bank takeover of an existing pause is one-way and is a lifecycle step of its own.
+    -- A bank takeover of an existing pause is one-way and is a lifecycle step of its own. Revision
+    -- arithmetic: a provenance-only UPDATE (SUSPENDED -> SUSPENDED) does not name `status` or
+    -- `lifecycle_revision`, so V8's trigger (BEFORE UPDATE OF status, lifecycle_revision) does not
+    -- fire; this trigger alone sets OLD + 1, exactly once. The writer is #17995's operator surface.
     IF NEW.pause_provenance = 'BANK' AND OLD.status = 'SUSPENDED' AND NEW.status = 'SUSPENDED' THEN
         NEW.lifecycle_revision := OLD.lifecycle_revision + 1;
         RETURN NEW;

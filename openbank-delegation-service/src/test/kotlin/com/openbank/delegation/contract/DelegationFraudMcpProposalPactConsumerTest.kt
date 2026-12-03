@@ -41,6 +41,12 @@ class DelegationFraudMcpProposalPactConsumerTest {
              "amount":120.00,"currency":"EUR","counterparty":{"scheme":"IBAN","value":"CZ6508000000192000145399"},
              "connectedAt":"2026-12-01T09:00:00Z","proposedAt":"2026-12-02T09:00:00Z","keyNovel":false,"synthetic":true}
         """
+        const val MALFORMED = """
+            {"proposalId":"7a1c0000-0000-4000-8000-000000000385","partyId":"7a1c0000-0000-4000-8000-000000000001",
+             "debtorAccountId":"7a1c0000-0000-4000-8000-000000000002","mcpClientId":"pact-mcp-client",
+             "amount":120.00,"currency":"EURO","connectedAt":"2026-12-01T09:00:00Z",
+             "proposedAt":"2026-12-02T09:00:00Z","synthetic":true}
+        """
     }
 
     @Pact(consumer = "openbank-delegation-service", provider = "openbank-fraud-service")
@@ -63,6 +69,34 @@ class DelegationFraudMcpProposalPactConsumerTest {
             }.build(),
         )
         .toPact()
+
+    /**
+     * Negative interaction: a request fraud-service refuses (here an invalid currency) is a 400,
+     * which ProposalFraudGate records as VERDICT_UNAVAILABLE (cause ERROR), never as a verdict.
+     */
+    @Pact(consumer = "openbank-delegation-service", provider = "openbank-fraud-service")
+    fun refusedAssessmentPact(builder: PactDslWithProvider): RequestResponsePact = builder
+        .given("the fraud scoring engine is available")
+        .uponReceiving("POST a malformed MCP proposal assessment")
+        .path("/api/v1/fraud/score/mcp-proposal")
+        .method("POST")
+        .headers(mapOf("Content-Type" to "application/json"))
+        .body(MALFORMED.trimIndent().replace("\n", ""))
+        .willRespondWith()
+        .status(400)
+        .toPact()
+
+    @Test
+    @PactTestFor(pactMethod = "refusedAssessmentPact")
+    fun `a malformed request is answered 400, not with a verdict`(mockServer: MockServer) {
+        given()
+            .baseUri(mockServer.getUrl())
+            .contentType(ContentType.JSON)
+            .body(MALFORMED.trimIndent().replace("\n", ""))
+            .post(ClientRoute.of(FraudServiceRestClient::class.java, "assessMcpProposal"))
+            .then()
+            .statusCode(400)
+    }
 
     @Test
     @PactTestFor(pactMethod = "assessMcpProposalPact")

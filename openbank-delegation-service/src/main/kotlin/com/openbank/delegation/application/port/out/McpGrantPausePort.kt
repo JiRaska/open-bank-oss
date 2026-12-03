@@ -26,13 +26,6 @@ interface McpGrantPausePort {
      */
     suspend fun resumeAutoPaused(partyId: UUID, expected: Map<UUID, Long>): Boolean
 
-    /**
-     * A bank decision (operator, kill switch, fraud/AML) on a connection whose grants are already
-     * auto-paused: provenance becomes BANK and the revision is bumped, so the customer can no
-     * longer resume them. Returns how many grants were taken over.
-     */
-    suspend fun holdForBank(connectionId: UUID): Int
-
     /** True when anything other than the auto-pause holds this connection, its client or its party. */
     suspend fun hasBankHold(partyId: UUID, connectionId: UUID): Boolean
 }

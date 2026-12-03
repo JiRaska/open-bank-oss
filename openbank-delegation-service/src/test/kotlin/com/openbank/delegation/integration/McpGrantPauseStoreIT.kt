@@ -82,33 +82,43 @@ class McpGrantPauseStoreIT {
     }
 
     @Test
-    fun `auto-pause then bank takeover - the customer resume is refused and the revision moved`() {
+    fun `a BANK provenance written by the operator surface is never customer-resumable`() {
         val g = seed(connection)
         onEventLoop { store.pause(g, connection, "mcp-anomaly-auto-pause:KEY_CHURN") }
-        assertThat(onEventLoop { store.hasBankHold(party, connection) }).isFalse()
-
-        assertThat(onEventLoop { store.holdForBank(connection) }).isEqualTo(1)
+        // The write #17995's operator surface performs (provenance-only takeover).
+        jdbc {
+            it.createStatement().executeUpdate("UPDATE delegation_grants SET pause_provenance = 'BANK' WHERE id = '$g'")
+        }
 
         assertThat(state(g)).isEqualTo(Triple("SUSPENDED", "mcp-anomaly-auto-pause:KEY_CHURN", 2L))
         assertThat(onEventLoop { store.hasBankHold(party, connection) }).isTrue()
         assertThat(onEventLoop { store.resumeAutoPaused(party, mapOf(g to 1L)) }).isFalse()
         assertThat(onEventLoop { store.resumeAutoPaused(party, mapOf(g to 2L)) }).isFalse()
-        assertThat(state(g).first).isEqualTo("SUSPENDED")
-    }
-
-    @Test
-    fun `a bank hold cannot be quietly turned back into an auto-pause`() {
-        val g = seed(connection)
-        onEventLoop { store.pause(g, connection, "mcp-anomaly-auto-pause:KEY_CHURN") }
-        onEventLoop { store.holdForBank(connection) }
-        val refused = runCatching {
+        val back = runCatching {
             jdbc {
                 it.createStatement().executeUpdate(
                     "UPDATE delegation_grants SET pause_provenance = 'AUTO_ANOMALY' WHERE id = '$g'",
                 )
             }
         }
-        assertThat(refused.isFailure).isTrue()
+        assertThat(back.isFailure).isTrue()
+        assertThat(state(g).first).isEqualTo("SUSPENDED")
+    }
+
+    @Test
+    fun `a connection revoked after the hold check still defeats the resume CAS`() {
+        val g = seed(connection)
+        onEventLoop { store.pause(g, connection, "mcp-anomaly-auto-pause:PROPOSAL_BURST") }
+        assertThat(onEventLoop { store.hasBankHold(party, connection) }).isFalse()
+        // The race window: revocation lands between the service's hold check and the CAS.
+        jdbc {
+            it.createStatement().executeUpdate(
+                "UPDATE mcp_connect_requests SET revoked_at = now() WHERE connection_id = '$connection'",
+            )
+        }
+
+        assertThat(onEventLoop { store.resumeAutoPaused(party, mapOf(g to 1L)) }).isFalse()
+        assertThat(state(g).first).isEqualTo("SUSPENDED")
     }
 
     private fun seed(conn: UUID): UUID {

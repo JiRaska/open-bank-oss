@@ -293,9 +293,9 @@ markers. Entries recorded before this section adopted fragments follow the block
   model version, bounded reason codes or unavailable cause) is written once, with the APPROVED
   transition, on the proposal row (V56, CHECK-constrained shape) and on `PaymentProposalApproved`
   (additive optional fields). **Elevation / tampering:** anomaly auto-pause
-  (`openbank.delegation.mcp-anomaly-pause.enabled`, default false) sets the connection's ACTIVE
+  (`openbank.delegation.mcp-anomaly-pause.mode`, default SHADOW (never pauses)) sets the connection's ACTIVE
   MCP grants to SUSPENDED with reason `mcp-anomaly-auto-pause:<PATTERNS>` in native SQL (the PARTY
-  suspend path refuses MCP grants by design); off, it only counts `would_pause`. It can only reduce
+  suspend path refuses MCP grants by design); SHADOW only counts `would_pause`, and a shadow fraud verdict is never a pause signal. It can only reduce
   access. **Spoofing / elevation on resume:** new edge-only action
   `delegation.mcp-connect.customer.resume` (rego refuses every other machine). Resume needs an
   `MCP_CLIENT_RESUME` SCA challenge of this party, dynamic-linked by sca-service to
@@ -310,9 +310,11 @@ markers. Entries recorded before this section adopted fragments follow the block
   V56: `AUTO_ANOMALY` | `BANK`), guarded by a trigger: only an ACTIVE -> SUSPENDED pause may set
   `AUTO_ANOMALY`, a bank takeover of an auto-paused grant sets `BANK` and bumps the lifecycle
   revision (so an approval bound to the earlier revision cannot match), and `BANK` is lifted only by
-  reinstatement. Resume requires `AUTO_ANOMALY` provenance in the compare-and-set and refuses when
+  reinstatement. The writer of `BANK` is the operator surface of #17995; this PR ships the guard and
+  the resume-side checks, not an operator takeover path. Resume requires `AUTO_ANOMALY` provenance in the compare-and-set and refuses when
   any bank hold exists on the connection (a revoked connection, or any grant SUSPENDED without
-  auto-pause provenance — a reason that merely looks like an auto-pause does not qualify). The
+  auto-pause provenance — a reason that merely looks like an auto-pause does not qualify); the CAS
+  re-checks revocation in the same statement. A shadow fraud verdict is never a pause signal. The
   client-level kill switch from #17995 joins that check when it lands. The SCA side is request-linked
   and device-age gated (sca-service threat model).
 

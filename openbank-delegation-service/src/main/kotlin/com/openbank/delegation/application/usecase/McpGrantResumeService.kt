@@ -39,6 +39,11 @@ data class McpResumeContext(
  * paused grant's lifecycle revision and reason: an approval for one pause cannot release a later
  * pause of the same connection, nor another connection. Reinstatement is a compare-and-set on the
  * exact (grant, revision) set the approval was bound to ([McpGrantPausePort.resumeAutoPaused]).
+ *
+ * Order matters and is deliberate: the SCA challenge is SPENT before the compare-and-set. If the
+ * state moved in between (re-pause, bank hold, revocation), the CAS refuses (409) and that approval
+ * is consumed — the customer starts again with a fresh one. The opposite order would let one
+ * approval be replayed against a later state.
  */
 @ApplicationScoped
 class McpGrantResumeService(

@@ -182,6 +182,9 @@ class PaymentProposalService(
             }
             return current.confirmRetry(payloadSha256, now)
         }
+        // Validate open + unexpired + hash FIRST (pure, no write): a refused approval never reaches
+        // fraud-service, so no payee IBAN leaves this service for an approval that cannot happen.
+        current.approve(payloadSha256, now)
         // Obtained BEFORE the row lock, outside the transaction: a slow fraud-service holds no
         // lock and no connection. Never throws for a fraud-side failure (verdict_unavailable).
         val evidence = fraudGate.evidenceFor(current.id) { fraudRequestFor(current, grants) }
@@ -284,7 +287,7 @@ private const val MCP_PROPOSAL_LIST_LIMIT = 50
  * Runs AFTER the proposal write committed and never fails it: a pause is a separate, reversible
  * act on the grant, not a condition of this request.
  */
-@Suppress("TooGenericExceptionCaught", "SwallowedException") // best-effort; the request already succeeded
+@Suppress("TooGenericExceptionCaught") // best-effort; the request already succeeded
 private suspend fun McpAnomalyPauseService.checkAfter(
     proposal: PaymentProposal,
     fraud: ProposalFraudEvidence.Assessed?,
@@ -292,6 +295,7 @@ private suspend fun McpAnomalyPauseService.checkAfter(
     proposals: PaymentProposalRepository,
     clock: Clock,
 ) {
+    if (mode == McpAnomalyPauseMode.OFF) return // no scans at all
     try {
         val now = OffsetDateTime.now(clock)
         val grant = grants.findById(proposal.grantId) ?: return
@@ -312,7 +316,6 @@ private suspend fun McpAnomalyPauseService.checkAfter(
             grant.status,
             McpAnomalySignals(
                 fraudReasons = fraud?.reasons.orEmpty(),
-                fraudVerdict = fraud?.verdict,
                 proposalsByGrantLastHour = byGrantLastHour,
                 distinctKeysForClientLast24h = keysLastDay,
             ),
@@ -320,7 +323,8 @@ private suspend fun McpAnomalyPauseService.checkAfter(
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
-        // Evaluation is best-effort; the request it follows has already succeeded.
+        // Best-effort: the request it follows has already succeeded. Counted and logged, never thrown.
+        recordEvaluationFailed(e)
     }
 }
 

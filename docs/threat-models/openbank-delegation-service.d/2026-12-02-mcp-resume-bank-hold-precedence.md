@@ -3,8 +3,10 @@
   V56: `AUTO_ANOMALY` | `BANK`), guarded by a trigger: only an ACTIVE -> SUSPENDED pause may set
   `AUTO_ANOMALY`, a bank takeover of an auto-paused grant sets `BANK` and bumps the lifecycle
   revision (so an approval bound to the earlier revision cannot match), and `BANK` is lifted only by
-  reinstatement. Resume requires `AUTO_ANOMALY` provenance in the compare-and-set and refuses when
+  reinstatement. The writer of `BANK` is the operator surface of #17995; this PR ships the guard and
+  the resume-side checks, not an operator takeover path. Resume requires `AUTO_ANOMALY` provenance in the compare-and-set and refuses when
   any bank hold exists on the connection (a revoked connection, or any grant SUSPENDED without
-  auto-pause provenance — a reason that merely looks like an auto-pause does not qualify). The
+  auto-pause provenance — a reason that merely looks like an auto-pause does not qualify); the CAS
+  re-checks revocation in the same statement. A shadow fraud verdict is never a pause signal. The
   client-level kill switch from #17995 joins that check when it lands. The SCA side is request-linked
   and device-age gated (sca-service threat model).
