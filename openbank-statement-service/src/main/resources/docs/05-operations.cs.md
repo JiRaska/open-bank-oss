@@ -57,6 +57,9 @@ _Toto jsou cílové návrhové SLO pro produkčně tvarované nasazení — v je
 
 ## Runbooky
 
+### Kapsa bez jediného zápisu se uzavře na nule (`openbank_statement_zero_balance_anchor_total`)
+balance-service zakládá řádek zůstatku až při prvním zápisu. AKTIVNÍ kapsa, na které se nic nepohnulo, proto odpoví `404` s `code: BALANCE_ROW_ABSENT`. Uzávěrka čte právě tento kód jako účetní zůstatek nula, zvýší `openbank_statement_zero_balance_anchor_total{currency}` a stále vyžaduje, aby se položky období vynulovaly. Kapsa s položkami a bez řádku tak skončí jako RECONCILIATION. Holá `404` (neexistující nebo přejmenovaná cesta, nesoulad vlastníka, proxy) i každý jiný status zůstávají chybou UPSTREAM (#17802).
+
 ### Uzávěrka období selže s 409 (nesoulad rekonciliace)
 Vypočtený koncový zůstatek (`opening ± zaúčtovaný čistý pohyb`) nesouhlasil s koncovým zůstatkem hlášeným balance-service. To je **záměrné** — žádný nekonzistentní výpis se nevydá. Vyšetři: (1) porovnej `delta` chyby uzávěrky; (2) zkontroluj nezaúčtované nebo opožděné transakce v transaction-service pro období; (3) ověř koncový zůstatek balance-service pro kapsu/datum; (4) jakmile zdrojová data souhlasí, spusť uzávěrku znovu (idempotentní). Selhání je zaznamenáno v `statement_close_failure` s `reason=RECONCILIATION`.
 
