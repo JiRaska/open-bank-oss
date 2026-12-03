@@ -5,6 +5,8 @@
 package com.openbank.account.application.usecase
 
 import com.openbank.account.application.port.out.AccountRepository
+import com.openbank.account.application.port.out.EnforcementRestrictionPort
+import com.openbank.account.application.port.out.ProtectedAccountChange
 import com.openbank.account.application.port.out.ProtectedAccountRequestRepository
 import com.openbank.account.application.port.out.StatutoryCalendarPort
 import com.openbank.account.domain.event.ProtectedAccountCourtNoticeReceivedEvent
@@ -24,7 +26,7 @@ import java.util.UUID
 
 /**
  * Czech protected account (chráněný účet, o.s.ř. §304c–§304e) — request intake, court-notice
- * gating, establishment on a debtor-owned account, duplicate detection and deadline escalation.
+ * gating, maker-checker establishment on a debtor-owned account, duplicate detection and deadline escalation.
  * Statutory rules live in [ProtectedAccountRequest]; this class only orchestrates and persists.
  */
 @ApplicationScoped
@@ -32,6 +34,7 @@ class ProtectedAccountService(
     private val requests: ProtectedAccountRequestRepository,
     private val accounts: AccountRepository,
     private val calendars: StatutoryCalendarPort,
+    private val enforcement: EnforcementRestrictionPort,
     private val clock: Clock,
 ) {
     private val accountingClock = AccountingClock.bank(clock)
@@ -57,73 +60,95 @@ class ProtectedAccountService(
             awaitingCourtNotice = courtNotice == null,
             occurredAt = now,
         )
-        return requests.save(request, listOf(event))
+        return requests.create(request, listOf(event))
     }
 
     suspend fun recordCourtNotice(id: UUID, notice: CourtNotice): ProtectedAccountRequest {
         require(!accountingClock.isFuture(notice.receivedOn)) { "receivedOn must not be in the future" }
-        val updated = get(id).receiveCourtNotice(notice, calendars.czStatutory())
-        val event = ProtectedAccountCourtNoticeReceivedEvent(
-            aggregateId = id,
-            version = EVENT_VERSION,
-            partyId = updated.partyId,
-            receivedOn = notice.receivedOn,
-            dueBy = updated.dueBy,
-            operationalDueBy = updated.operationalDueBy,
-            late = updated.courtNoticeLate,
-            occurredAt = clock.instant(),
-        )
-        return requests.save(updated, listOf(event))
+        val calendar = calendars.czStatutory()
+        return requests.transition(id, serializeDebtor = false) { current, _ ->
+            val updated = current.receiveCourtNotice(notice, calendar)
+            ProtectedAccountChange(
+                updated,
+                listOf(
+                    ProtectedAccountCourtNoticeReceivedEvent(
+                        aggregateId = id,
+                        version = EVENT_VERSION,
+                        partyId = updated.partyId,
+                        receivedOn = notice.receivedOn,
+                        dueBy = updated.dueBy,
+                        operationalDueBy = updated.operationalDueBy,
+                        late = updated.courtNoticeLate,
+                        occurredAt = clock.instant(),
+                    ),
+                ),
+            )
+        }
     }
 
     /**
-     * Designate [accountId] as the protected account. The account must be the debtor's own and
-     * not closed; an ownership mismatch answers exactly like a missing account (no oracle).
-     * Another protected account for the same debtor NEVER blocks this — §304c(1) makes the bank
-     * notify the courts, and §304e(1) leaves the choice to the court.
+     * Maker step. The account must be the debtor's own and not closed; an ownership mismatch
+     * answers exactly like a missing account (no oracle). An account under an enforcement
+     * restriction is refused unless the court notice designates that very account.
      */
-    suspend fun establish(id: UUID, accountId: UUID): ProtectedAccountRequest {
+    suspend fun proposeEstablishment(id: UUID, accountId: UUID, maker: String): ProtectedAccountRequest {
         val request = get(id)
         val account = accounts.findById(accountId)
         if (account == null || account.partyId != request.partyId) {
             throw AccountNotFoundException("Account not found: $accountId")
         }
         check(account.status != AccountStatus.CLOSED) { "a closed account cannot become a protected account" }
+        if (enforcement.isUnderEnforcement(account) && request.courtNotice?.designatedAccountId != accountId) {
+            throw AccountUnderEnforcementException(accountId)
+        }
         requests.findByAccountId(accountId)?.let { existing ->
             check(existing.id == id) { "account is already designated as a protected account" }
         }
-        val other = requests.findEstablishedByParty(request.partyId).firstOrNull { it.id != id }?.accountId
+        return requests.transition(id, serializeDebtor = false) { current, _ ->
+            ProtectedAccountChange(current.proposeEstablishment(accountId, maker), emptyList())
+        }
+    }
+
+    /**
+     * Checker step. Another protected account held by the same debtor NEVER blocks this —
+     * §304c(1) makes the bank notify the courts, §304e(1) leaves the choice to the court. The
+     * duplicate read happens under the per-debtor lock inside the same transaction as the write.
+     */
+    suspend fun approveEstablishment(id: UUID, checker: String): ProtectedAccountRequest {
         val today = accountingClock.today()
-        val established = request.establish(accountId, today, other)
         val now = clock.instant()
-        val events = buildList {
-            add(
-                ProtectedAccountEstablishedEvent(
-                    aggregateId = id,
-                    version = EVENT_VERSION,
-                    partyId = established.partyId,
-                    accountId = accountId,
-                    establishedOn = today,
-                    dueBy = established.dueBy,
-                    establishedLate = established.establishedLate,
-                    occurredAt = now,
-                ),
-            )
-            if (other != null) {
+        return requests.transition(id, serializeDebtor = true) { current, other ->
+            val established = current.approveEstablishment(checker, today, other)
+            val accountId = checkNotNull(established.accountId)
+            val events = buildList {
                 add(
-                    ProtectedAccountDuplicateDetectedEvent(
+                    ProtectedAccountEstablishedEvent(
                         aggregateId = id,
                         version = EVENT_VERSION,
                         partyId = established.partyId,
                         accountId = accountId,
-                        otherProtectedAccountId = other,
-                        courtsNotifyBy = checkNotNull(established.courtsNotifyBy),
+                        establishedOn = today,
+                        dueBy = established.dueBy,
+                        establishedLate = established.establishedLate,
                         occurredAt = now,
                     ),
                 )
+                if (other != null) {
+                    add(
+                        ProtectedAccountDuplicateDetectedEvent(
+                            aggregateId = id,
+                            version = EVENT_VERSION,
+                            partyId = established.partyId,
+                            accountId = accountId,
+                            otherProtectedAccountId = other,
+                            courtsNotifyBy = checkNotNull(established.courtsNotifyBy),
+                            occurredAt = now,
+                        ),
+                    )
+                }
             }
+            ProtectedAccountChange(established, events)
         }
-        return requests.save(established, events)
     }
 
     suspend fun get(id: UUID): ProtectedAccountRequest =
@@ -134,24 +159,26 @@ class ProtectedAccountService(
         val today = accountingClock.today()
         val now = clock.instant()
         var escalated = 0
-        for (request in requests.findOpenUnescalated(limit)) {
-            val updated = request.escalateIfOverdue(today, now) ?: continue
-            val escalation = checkNotNull(updated.escalation)
-            requests.save(
-                updated,
-                listOf(
-                    ProtectedAccountEscalatedEvent(
-                        aggregateId = updated.id,
-                        version = EVENT_VERSION,
-                        partyId = updated.partyId,
-                        reason = escalation.reason,
-                        dueBy = updated.dueBy,
-                        operationalDueBy = updated.operationalDueBy,
-                        occurredAt = now,
-                    ),
-                ),
-            )
-            escalated++
+        for (id in requests.findOpenUnescalatedIds(limit)) {
+            requests.transition(id, serializeDebtor = false) { current, _ ->
+                current.escalateIfOverdue(today, now)?.let { updated ->
+                    escalated++
+                    ProtectedAccountChange(
+                        updated,
+                        listOf(
+                            ProtectedAccountEscalatedEvent(
+                                aggregateId = id,
+                                version = EVENT_VERSION,
+                                partyId = updated.partyId,
+                                reason = checkNotNull(updated.escalation).reason,
+                                dueBy = updated.dueBy,
+                                operationalDueBy = updated.operationalDueBy,
+                                occurredAt = now,
+                            ),
+                        ),
+                    )
+                }
+            }
         }
         return escalated
     }
@@ -164,3 +191,7 @@ class ProtectedAccountService(
 
 class ProtectedAccountRequestNotFoundException(id: UUID) :
     ResourceNotFoundException("Protected-account request not found: $id", code = "PROTECTED_ACCOUNT_REQUEST_NOT_FOUND")
+
+/** The account is under an enforcement restriction and the court notice does not designate it. */
+class AccountUnderEnforcementException(accountId: UUID) :
+    IllegalStateException("account $accountId is under an enforcement restriction the court notice does not lift")

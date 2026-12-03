@@ -18,6 +18,7 @@ CREATE TABLE protected_account_requests (
     status                 VARCHAR(32) NOT NULL,
     court_notice_reference VARCHAR(128),
     court_notice_received_on DATE,
+    court_notice_designated_account_id UUID,
     account_id             UUID REFERENCES accounts (id),
     established_on         DATE,
     duplicate_of_account_id UUID,
@@ -25,14 +26,25 @@ CREATE TABLE protected_account_requests (
     escalation_reason      VARCHAR(32),
     escalated_at           TIMESTAMPTZ,
     created_at             TIMESTAMPTZ NOT NULL,
+    proposed_account_id    UUID REFERENCES accounts (id),
+    proposed_by            VARCHAR(255),
+    approved_by            VARCHAR(255),
+    version                BIGINT      NOT NULL DEFAULT 0,
     CONSTRAINT chk_protected_account_status
-        CHECK (status IN ('AWAITING_COURT_NOTICE', 'READY', 'ESTABLISHED')),
+        CHECK (status IN ('AWAITING_COURT_NOTICE', 'READY', 'PENDING_APPROVAL', 'ESTABLISHED')),
     CONSTRAINT chk_protected_account_notice_whole
         CHECK (num_nonnulls(court_notice_reference, court_notice_received_on) IN (0, 2)),
     CONSTRAINT chk_protected_account_notice_for_status
         CHECK (status = 'AWAITING_COURT_NOTICE' OR court_notice_reference IS NOT NULL),
     CONSTRAINT chk_protected_account_established
         CHECK ((status = 'ESTABLISHED') = (account_id IS NOT NULL AND established_on IS NOT NULL)),
+    -- Four-eyes, enforced again at the database: a pending or established designation names
+    -- its maker, an established one its checker, and they are never the same identity.
+    CONSTRAINT chk_protected_account_maker
+        CHECK (status NOT IN ('PENDING_APPROVAL', 'ESTABLISHED')
+               OR (proposed_account_id IS NOT NULL AND proposed_by IS NOT NULL)),
+    CONSTRAINT chk_protected_account_checker
+        CHECK (status <> 'ESTABLISHED' OR (approved_by IS NOT NULL AND approved_by <> proposed_by)),
     CONSTRAINT chk_protected_account_escalation_whole
         CHECK (num_nonnulls(escalation_reason, escalated_at) IN (0, 2)),
     CONSTRAINT chk_protected_account_due
@@ -41,6 +53,8 @@ CREATE TABLE protected_account_requests (
 
 CREATE UNIQUE INDEX uq_protected_account_requests_account ON protected_account_requests (account_id)
     WHERE account_id IS NOT NULL;
+CREATE UNIQUE INDEX uq_protected_account_requests_proposed ON protected_account_requests (proposed_account_id)
+    WHERE status = 'PENDING_APPROVAL';
 CREATE INDEX idx_protected_account_requests_party ON protected_account_requests (party_id, status);
 CREATE INDEX idx_protected_account_requests_open ON protected_account_requests (due_by)
     WHERE status <> 'ESTABLISHED' AND escalated_at IS NULL;

@@ -23,7 +23,8 @@ info:
   # productRevision pin (absent on accounts opened before it existed); open-account documents
   # 422 PRODUCT_REVISION_NOT_PUBLISHED and 503 PRODUCT_CATALOG_UNAVAILABLE (fail-closed on the pin).
   # 1.30 -> 1.31 (legal-process PR 7): additive — staff-only protected-account (o.s.ř. §304c–§304e)
-  # request, court-notice and establish operations under /api/v1/protected-account-requests.
+  # request, court-notice, maker-propose and checker-approve operations under
+  # /api/v1/protected-account-requests (ADR-0397 legal-operations roles, human staff only).
   version: 1.31.0
   description: BIAN-aligned account lifecycle management — open, query, freeze, close accounts.
   contact:
@@ -221,7 +222,7 @@ paths:
       tags: [ProtectedAccounts]
       summary: Record a debtor's protected-account request
       description: >
-        Staff only. Czech protected account (o.s.ř. §304c). The statutory deadline is five working
+        ROLE_LEGAL_INTAKE or ROLE_LEGAL_OFFICER, interactive staff token only. Czech protected account (o.s.ř. §304c). The statutory deadline is five working
         days from requestedOn. Without the court's §304d(3) notice the request is held
         (AWAITING_COURT_NOTICE) and escalated when the deadline passes.
       operationId: createProtectedAccountRequest
@@ -300,12 +301,13 @@ paths:
   /api/v1/protected-account-requests/{id}/establish:
     post:
       tags: [ProtectedAccounts]
-      summary: Designate the debtor's account as the protected account
+      summary: "Maker: propose the debtor's account as the protected account"
       description: >
-        The account must belong to the debtor and not be closed; another debtor's account answers
-        404. Another protected account held by the same debtor never blocks establishment
-        (§304c(1), §304e(1)): the response carries duplicateOfAccountId and courtsNotifyBy.
-      operationId: establishProtectedAccount
+        ROLE_LEGAL_OFFICER, interactive staff only. Moves a READY request to PENDING_APPROVAL. The
+        account must belong to the debtor and not be closed; another debtor's account answers 404.
+        An account under an enforcement restriction is refused (422) unless the court notice
+        designates it.
+      operationId: proposeProtectedAccount
       parameters:
         - $ref: '#/components/parameters/ProtectedAccountRequestId'
       requestBody:
@@ -330,7 +332,34 @@ paths:
         '404':
           description: Unknown request or account
         '422':
-          description: Court notice outstanding, already established, account closed or already designated
+          description: Court notice outstanding, wrong status, account closed, already designated or under enforcement
+  /api/v1/protected-account-requests/{id}/establish/approve:
+    post:
+      tags: [ProtectedAccounts]
+      summary: "Checker: approve the proposal and establish the protected account"
+      description: >
+        ROLE_LEGAL_APPROVER, interactive staff only, never the proposer (403). Another protected
+        account held by the same debtor never blocks establishment (§304c(1), §304e(1)): the
+        response carries duplicateOfAccountId and courtsNotifyBy. Concurrent approvals for one
+        debtor are serialised so exactly one of them sees the other.
+      operationId: approveProtectedAccount
+      parameters:
+        - $ref: '#/components/parameters/ProtectedAccountRequestId'
+      responses:
+        '200':
+          description: Established
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProtectedAccountRequest'
+        '401':
+          description: Authentication required
+        '403':
+          description: Caller lacks the approver role, is a machine, or proposed the account
+        '404':
+          description: Unknown request
+        '422':
+          description: No pending proposal
   /api/v1/accounts/reporting/deposits:
     get:
       tags: [Accounts]
@@ -1939,6 +1968,10 @@ components:
       properties:
         reference: { type: string, maxLength: 128 }
         receivedOn: { type: string, format: date }
+        designatedAccountId:
+          type: string
+          format: uuid
+          description: The account the court's notice names; required to designate an account under enforcement.
     EstablishProtectedAccountRequest:
       type: object
       required: [accountId]
@@ -1952,7 +1985,7 @@ components:
         partyId: { type: string, format: uuid }
         status:
           type: string
-          enum: [AWAITING_COURT_NOTICE, READY, ESTABLISHED]
+          enum: [AWAITING_COURT_NOTICE, READY, PENDING_APPROVAL, ESTABLISHED]
         requestedOn: { type: string, format: date }
         dueBy: { type: string, format: date }
         operationalDueBy: { type: string, format: date }
@@ -1964,6 +1997,9 @@ components:
         establishedLate: { type: boolean }
         duplicateOfAccountId: { type: [string, 'null'], format: uuid }
         courtsNotifyBy: { type: [string, 'null'], format: date }
+        proposedAccountId: { type: [string, 'null'], format: uuid }
+        proposedBy: { type: [string, 'null'] }
+        approvedBy: { type: [string, 'null'] }
         escalationReason:
           type: [string, 'null']
           enum: [COURT_NOTICE_MISSING, ESTABLISHMENT_OVERDUE, null]

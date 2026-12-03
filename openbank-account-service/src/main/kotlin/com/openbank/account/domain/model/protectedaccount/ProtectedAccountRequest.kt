@@ -26,6 +26,9 @@ import java.util.UUID
  * - **One per debtor (§304c(1), §304e(1))** — the bank never refuses because another protected
  *   account exists. It establishes, records the duplicate and must notify the courts within seven
  *   days ([courtsNotifyBy]); the court decides which account remains.
+ * - **Maker-checker** — designating an account removes its funds from general enforcement, so
+ *   one legal officer proposes the account ([proposeEstablishment]) and a DIFFERENT one approves
+ *   it ([approveEstablishment]). The same identity can never do both.
  */
 data class ProtectedAccountRequest(
     val id: UUID,
@@ -41,6 +44,11 @@ data class ProtectedAccountRequest(
     val courtsNotifyBy: LocalDate?,
     val escalation: ProtectedAccountEscalation?,
     val createdAt: Instant,
+    val proposedAccountId: UUID? = null,
+    val proposedBy: String? = null,
+    val approvedBy: String? = null,
+    /** Optimistic-lock version, carried through so a stale write fails instead of overwriting. */
+    val version: Long = 0,
 ) {
     /** True when the court notice reached the bank after the statutory deadline had run out. */
     val courtNoticeLate: Boolean get() = courtNotice != null && courtNotice.receivedOn.isAfter(dueBy)
@@ -63,19 +71,32 @@ data class ProtectedAccountRequest(
         )
     }
 
-    /**
-     * Establish the protected account on [accountId]. [otherProtectedAccountId] is another
-     * protected account the same debtor already holds at this bank; it never blocks establishment.
-     */
-    fun establish(accountId: UUID, on: LocalDate, otherProtectedAccountId: UUID?): ProtectedAccountRequest {
+    /** Maker step: a legal officer proposes [accountId] as the protected account. */
+    fun proposeEstablishment(accountId: UUID, by: String): ProtectedAccountRequest {
         check(status == ProtectedAccountRequestStatus.READY) {
-            "protected-account request $id cannot be established from $status"
+            "protected-account request $id cannot be proposed from $status"
         }
+        require(by.isNotBlank()) { "maker identity is required" }
+        return copy(status = ProtectedAccountRequestStatus.PENDING_APPROVAL, proposedAccountId = accountId, proposedBy = by)
+    }
+
+    /**
+     * Checker step: a DIFFERENT officer approves and the account is established.
+     * [otherProtectedAccountId] is another protected account the same debtor already holds at
+     * this bank; it never blocks establishment.
+     */
+    fun approveEstablishment(by: String, on: LocalDate, otherProtectedAccountId: UUID?): ProtectedAccountRequest {
+        check(status == ProtectedAccountRequestStatus.PENDING_APPROVAL) {
+            "protected-account request $id cannot be approved from $status"
+        }
+        val accountId = checkNotNull(proposedAccountId)
+        if (by == proposedBy) throw SameMakerCheckerException(id)
         require(otherProtectedAccountId != accountId) { "account $accountId is already a protected account" }
         return copy(
             status = ProtectedAccountRequestStatus.ESTABLISHED,
             accountId = accountId,
             establishedOn = on,
+            approvedBy = by,
             duplicateOfAccountId = otherProtectedAccountId,
             courtsNotifyBy = otherProtectedAccountId?.let { on.plusDays(COURT_NOTIFICATION_DAYS) },
         )
@@ -88,7 +109,7 @@ data class ProtectedAccountRequest(
             ProtectedAccountRequestStatus.ESTABLISHED -> return null
             ProtectedAccountRequestStatus.AWAITING_COURT_NOTICE ->
                 if (today.isAfter(dueBy)) EscalationReason.COURT_NOTICE_MISSING else return null
-            ProtectedAccountRequestStatus.READY ->
+            ProtectedAccountRequestStatus.READY, ProtectedAccountRequestStatus.PENDING_APPROVAL ->
                 if (today.isAfter(operationalDueBy)) EscalationReason.ESTABLISHMENT_OVERDUE else return null
         }
         return copy(escalation = ProtectedAccountEscalation(reason, at))
@@ -141,14 +162,26 @@ data class ProtectedAccountRequest(
     }
 }
 
-enum class ProtectedAccountRequestStatus { AWAITING_COURT_NOTICE, READY, ESTABLISHED }
+enum class ProtectedAccountRequestStatus { AWAITING_COURT_NOTICE, READY, PENDING_APPROVAL, ESTABLISHED }
+
+/** The approver is the officer who proposed the account — four-eyes refused. */
+class SameMakerCheckerException(id: UUID) :
+    IllegalStateException("protected-account request $id: the approver must differ from the proposer")
 
 enum class EscalationReason { COURT_NOTICE_MISSING, ESTABLISHMENT_OVERDUE }
 
 data class ProtectedAccountEscalation(val reason: EscalationReason, val at: Instant)
 
 /** The court's §304d(3) notice that makes the bank's duty arise. */
-data class CourtNotice(val reference: String, val receivedOn: LocalDate) {
+data class CourtNotice(
+    val reference: String,
+    val receivedOn: LocalDate,
+    /**
+     * The account the court's notice names, if any. Only a designated account may be established
+     * while it is under an enforcement restriction (it is the account the court has decided on).
+     */
+    val designatedAccountId: UUID? = null,
+) {
     init {
         require(reference.isNotBlank()) { "court notice reference is required" }
         require(reference.length <= MAX_REFERENCE) { "court notice reference exceeds $MAX_REFERENCE characters" }

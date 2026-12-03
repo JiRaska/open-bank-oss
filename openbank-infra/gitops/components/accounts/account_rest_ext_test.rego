@@ -298,3 +298,33 @@ test_other_service_cannot_read_gsft_roster if {
 	principal := object.union(tax_reporting_guard_identity, {"service_account": true, "client_id": "another-client"})
 	not rest.allow.allow with input as {"principal": principal, "action": "account.gsft.roster"}
 }
+
+# --- protected account (o.s.ř. §304c): legal duty split, operators and machines denied ---
+
+legal_officer := {"service_account": false, "type": "HUMAN", "id": "u-lo", "roles": ["ROLE_LEGAL_OFFICER"]}
+
+legal_approver := {"service_account": false, "type": "HUMAN", "id": "u-la", "roles": ["ROLE_LEGAL_APPROVER"]}
+
+legal_machine := {"service_account": true, "client_id": "openbank-services", "type": "HUMAN", "id": "service-account-openbank-services", "roles": ["ROLE_LEGAL_APPROVER", "ROLE_OPERATOR"]}
+
+test_protected_officer_proposes_but_cannot_establish if {
+	rest.allow with input as {"principal": legal_officer, "action": "account.protected.propose", "resource": "r"}
+	not rest.allow with input as {"principal": legal_officer, "action": "account.protected.establish", "resource": "r"}
+}
+
+test_protected_approver_establishes_but_cannot_propose if {
+	rest.allow with input as {"principal": legal_approver, "action": "account.protected.establish", "resource": "r"}
+	not rest.allow with input as {"principal": legal_approver, "action": "account.protected.propose", "resource": "r"}
+}
+
+test_protected_operator_and_admin_denied_writes if {
+	not rest.allow with input as {"principal": operator, "action": "account.protected.establish", "resource": "r"}
+	not rest.allow with input as {"principal": admin, "action": "account.protected.propose", "resource": "r"}
+	not rest.allow with input as {"principal": operator, "action": "account.protected.notice", "resource": "r"}
+		with data.rules as rules_mock
+}
+
+test_protected_machine_denied_even_with_legal_role if {
+	not rest.allow with input as {"principal": legal_machine, "action": "account.protected.establish", "resource": "r"}
+	not rest.allow with input as {"principal": legal_machine, "action": "account.protected.read", "resource": "r"}
+}

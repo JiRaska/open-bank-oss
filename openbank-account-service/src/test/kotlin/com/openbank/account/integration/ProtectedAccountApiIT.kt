@@ -9,6 +9,8 @@ import io.quarkus.test.junit.QuarkusTest
 import io.quarkus.test.junit.QuarkusTestProfile
 import io.quarkus.test.junit.TestProfile
 import io.quarkus.test.security.TestSecurity
+import io.quarkus.test.security.oidc.Claim
+import io.quarkus.test.security.oidc.OidcSecurity
 import io.restassured.RestAssured.given
 import io.restassured.http.ContentType
 import jakarta.inject.Inject
@@ -18,12 +20,17 @@ import java.math.BigInteger
 import java.time.LocalDate
 import java.time.ZoneId
 import java.util.UUID
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicLong
 import javax.sql.DataSource
 
 /**
  * Drives the protected-account flow through real HTTP (a reactive Panache repo needs the Vert.x
- * context only a request carries) and asserts the rows and outbox events with plain JDBC — the
- * only way to prove the status change and its events commit together.
+ * context only a request carries) and asserts rows and outbox events with plain JDBC — the only
+ * way to prove a status change and its events commit together, and that two concurrent
+ * establishments for one debtor cannot both miss each other.
  */
 @QuarkusTest
 @TestProfile(ProtectedAccountApiIT.IsolatedProfile::class)
@@ -45,93 +52,158 @@ class ProtectedAccountApiIT {
     private val today = LocalDate.now(ZoneId.of("Europe/Prague"))
 
     @Test
-    @TestSecurity(user = "00000000-0000-0000-0000-000000000099", roles = ["ROLE_OPERATOR"])
-    fun `held request, court notice, establish, then a second protected account is reported not refused`() {
+    @TestSecurity(user = "legal-dual", roles = [OFFICER, APPROVER])
+    @OidcSecurity(claims = [Claim(key = "azp", value = "openbank-admin-ui"), Claim(key = "preferred_username", value = "legal-dual"), Claim(key = "sub", value = "legal-dual")])
+    fun `held request, notice, maker proposes, same identity refused, different checker establishes`() {
         val party = UUID.randomUUID()
-        val first = seedAccount(party, 1)
-        val second = seedAccount(party, 2)
-
+        val account = seedAccount(party)
         val id = given().contentType(ContentType.JSON)
             .body(mapOf("partyId" to party, "requestedOn" to today.toString()))
             .post(PATH).then().statusCode(201)
             .extract().jsonPath().also { assertThat(it.getString("status")).isEqualTo("AWAITING_COURT_NOTICE") }
             .getString("id")
 
-        given().contentType(ContentType.JSON).body(mapOf("accountId" to first))
+        given().contentType(ContentType.JSON).body(mapOf("accountId" to account))
             .post("$PATH/$id/establish").then().statusCode(422)
-
         given().contentType(ContentType.JSON)
             .body(mapOf("reference" to "12 EXE 1/2026", "receivedOn" to today.toString()))
             .post("$PATH/$id/court-notice").then().statusCode(200)
-
-        given().contentType(ContentType.JSON).body(mapOf("accountId" to first))
+        given().contentType(ContentType.JSON).body(mapOf("accountId" to account))
             .post("$PATH/$id/establish").then().statusCode(200)
+            .extract().jsonPath().also { assertThat(it.getString("status")).isEqualTo("PENDING_APPROVAL") }
+
+        given().post("$PATH/$id/establish/approve").then().statusCode(403)
+        assertThat(status(id)).isEqualTo("PENDING_APPROVAL")
+
+        sql("UPDATE protected_account_requests SET proposed_by = 'legal-other' WHERE id = ?", UUID.fromString(id))
+        given().post("$PATH/$id/establish/approve").then().statusCode(200)
             .extract().jsonPath().also {
                 assertThat(it.getString("status")).isEqualTo("ESTABLISHED")
+                assertThat(it.getString("approvedBy")).isEqualTo("legal-dual")
                 assertThat(it.getString("duplicateOfAccountId")).isNull()
             }
-
-        val secondId = given().contentType(ContentType.JSON)
-            .body(
-                mapOf(
-                    "partyId" to party,
-                    "requestedOn" to today.toString(),
-                    "courtNotice" to mapOf("reference" to "34 EXE 2/2026", "receivedOn" to today.toString()),
-                ),
-            )
-            .post(PATH).then().statusCode(201).extract().jsonPath().getString("id")
-        val dup = given().contentType(ContentType.JSON).body(mapOf("accountId" to second))
-            .post("$PATH/$secondId/establish").then().statusCode(200).extract().jsonPath()
-        assertThat(dup.getString("duplicateOfAccountId")).isEqualTo(first.toString())
-        assertThat(dup.getString("courtsNotifyBy")).isEqualTo(today.plusDays(7).toString())
-
         assertThat(outboxTypes(UUID.fromString(id))).containsExactlyInAnyOrder(
             "ProtectedAccountRequested",
             "ProtectedAccountCourtNoticeReceived",
             "ProtectedAccountEstablished",
         )
-        assertThat(outboxTypes(UUID.fromString(secondId))).containsExactlyInAnyOrder(
-            "ProtectedAccountRequested",
-            "ProtectedAccountEstablished",
-            "ProtectedAccountDuplicateDetected",
-        )
     }
 
     @Test
-    @TestSecurity(user = "00000000-0000-0000-0000-000000000099", roles = ["ROLE_OPERATOR"])
-    fun `another debtor's account answers as not found and nothing is written`() {
+    @TestSecurity(user = "legal-approver", roles = [APPROVER])
+    @OidcSecurity(claims = [Claim(key = "azp", value = "openbank-admin-ui"), Claim(key = "preferred_username", value = "legal-approver"), Claim(key = "sub", value = "legal-approver")])
+    fun `two concurrent establishments for one debtor - both establish, exactly one is reported to the courts`() {
         val party = UUID.randomUUID()
-        val foreign = seedAccount(UUID.randomUUID(), 3)
-        val id = given().contentType(ContentType.JSON)
-            .body(
-                mapOf(
-                    "partyId" to party,
-                    "requestedOn" to today.toString(),
-                    "courtNotice" to mapOf("reference" to "ref", "receivedOn" to today.toString()),
-                ),
-            )
-            .post(PATH).then().statusCode(201).extract().jsonPath().getString("id")
-        given().contentType(ContentType.JSON).body(mapOf("accountId" to foreign))
-            .post("$PATH/$id/establish").then().statusCode(404)
-        assertThat(outboxTypes(UUID.fromString(id))).containsExactly("ProtectedAccountRequested")
+        val ids = (1..2).map { seedPending(party, seedAccount(party)) }
+        val pool = Executors.newFixedThreadPool(2)
+        val start = CountDownLatch(1)
+        val codes = ids.map { id ->
+            pool.submit<Int> {
+                start.await()
+                given().post("$PATH/$id/establish/approve").then().extract().statusCode()
+            }
+        }
+        start.countDown()
+        assertThat(codes.map { it.get(30, TimeUnit.SECONDS) }).containsOnly(200)
+        pool.shutdown()
+
+        ids.forEach { assertThat(status(it.toString())).isEqualTo("ESTABLISHED") }
+        val flagged = ids.count { query("SELECT duplicate_of_account_id FROM protected_account_requests WHERE id = ?", it) != null }
+        assertThat(flagged).isEqualTo(1)
+        assertThat(ids.sumOf { id -> outboxTypes(id).count { it == "ProtectedAccountDuplicateDetected" } }).isEqualTo(1)
     }
 
     @Test
-    @TestSecurity(user = "00000000-0000-0000-0000-000000000099", roles = ["ROLE_OPERATOR"])
-    fun `missing fields and a future request date are 400`() {
+    @TestSecurity(user = "legal-officer", roles = [OFFICER])
+    @OidcSecurity(claims = [Claim(key = "azp", value = "openbank-admin-ui"), Claim(key = "preferred_username", value = "legal-officer"), Claim(key = "sub", value = "legal-officer")])
+    fun `foreign account is not found, a frozen account needs the court to designate it`() {
+        val party = UUID.randomUUID()
+        val id = readyRequest(party, designated = null)
+        given().contentType(ContentType.JSON).body(mapOf("accountId" to seedAccount(UUID.randomUUID())))
+            .post("$PATH/$id/establish").then().statusCode(404)
+
+        val frozen = seedAccount(party, status = "FROZEN")
+        given().contentType(ContentType.JSON).body(mapOf("accountId" to frozen))
+            .post("$PATH/$id/establish").then().statusCode(422)
+        assertThat(status(id)).isEqualTo("READY")
+
+        val designatedId = readyRequest(party, designated = frozen)
+        given().contentType(ContentType.JSON).body(mapOf("accountId" to frozen))
+            .post("$PATH/$designatedId/establish").then().statusCode(200)
+        assertThat(outboxTypes(UUID.fromString(id))).isEmpty()
+    }
+
+    @Test
+    @TestSecurity(user = "legal-officer", roles = [OFFICER])
+    @OidcSecurity(claims = [Claim(key = "azp", value = "openbank-admin-ui"), Claim(key = "preferred_username", value = "legal-officer"), Claim(key = "sub", value = "legal-officer")])
+    fun `missing fields and a future request date are 400, an officer cannot approve`() {
         given().contentType(ContentType.JSON).body(mapOf("requestedOn" to today.toString()))
             .post(PATH).then().statusCode(400)
         given().contentType(ContentType.JSON)
             .body(mapOf("partyId" to UUID.randomUUID(), "requestedOn" to today.plusDays(3).toString()))
             .post(PATH).then().statusCode(400)
+        given().post("$PATH/${UUID.randomUUID()}/establish/approve").then().statusCode(403)
     }
 
     @Test
-    @TestSecurity(user = "00000000-0000-0000-0000-000000000099", roles = ["ROLE_VIEWER"])
-    fun `a viewer cannot record a request`() {
+    @TestSecurity(user = "operator", roles = ["ROLE_OPERATOR", "ROLE_ADMIN"])
+    @OidcSecurity(claims = [Claim(key = "azp", value = "openbank-admin-ui"), Claim(key = "preferred_username", value = "operator"), Claim(key = "sub", value = "operator")])
+    fun `a generic operator or admin cannot request, propose or approve`() {
         given().contentType(ContentType.JSON)
             .body(mapOf("partyId" to UUID.randomUUID(), "requestedOn" to today.toString()))
             .post(PATH).then().statusCode(403)
+        given().contentType(ContentType.JSON).body(mapOf("accountId" to UUID.randomUUID()))
+            .post("$PATH/${UUID.randomUUID()}/establish").then().statusCode(403)
+        given().post("$PATH/${UUID.randomUUID()}/establish/approve").then().statusCode(403)
+    }
+
+    @Test
+    @TestSecurity(user = "service-account-openbank-services", roles = [APPROVER])
+    @OidcSecurity(claims = [Claim(key = "azp", value = "openbank-services"), Claim(key = "preferred_username", value = "service-account-openbank-services"), Claim(key = "sub", value = "sa")])
+    fun `a machine principal holding the approver role is refused`() {
+        val id = UUID.randomUUID().let { p -> seedPending(p, seedAccount(p)) }
+        given().post("$PATH/$id/establish/approve").then().statusCode(403)
+        assertThat(status(id.toString())).isEqualTo("PENDING_APPROVAL")
+    }
+
+    private fun readyRequest(party: UUID, designated: UUID?): String = UUID.randomUUID().also { id ->
+        sql(
+            """
+            INSERT INTO protected_account_requests (id, party_id, requested_on, due_by, operational_due_by, status,
+                court_notice_reference, court_notice_received_on, court_notice_designated_account_id, created_at)
+            VALUES (?, ?, ?, ?, ?, 'READY', 'ref', ?, ?, now())
+            """.trimIndent(),
+            id, party, today, today.plusDays(9), today.plusDays(9), today, designated,
+        )
+    }.toString()
+
+    private fun seedPending(party: UUID, account: UUID): UUID = UUID.randomUUID().also { id ->
+        sql(
+            """
+            INSERT INTO protected_account_requests (id, party_id, requested_on, due_by, operational_due_by, status,
+                court_notice_reference, court_notice_received_on, proposed_account_id, proposed_by, created_at)
+            VALUES (?, ?, ?, ?, ?, 'PENDING_APPROVAL', 'ref', ?, ?, 'legal-maker', now())
+            """.trimIndent(),
+            id, party, today, today.plusDays(9), today.plusDays(9), today, account,
+        )
+    }
+
+    private fun status(id: String): String? = query("SELECT status FROM protected_account_requests WHERE id = ?", UUID.fromString(id))
+
+    private fun query(sqlText: String, id: UUID): String? = dataSource.connection.use { c ->
+        c.prepareStatement(sqlText).use { s ->
+            s.setObject(1, id)
+            s.executeQuery().use { rs -> if (rs.next()) rs.getString(1) else null }
+        }
+    }
+
+    private fun sql(sqlText: String, vararg args: Any?) {
+        dataSource.connection.use { c ->
+            c.prepareStatement(sqlText).use { s ->
+                args.forEachIndexed { i, a -> s.setObject(i + 1, a) }
+                s.executeUpdate()
+            }
+        }
     }
 
     private fun outboxTypes(aggregate: UUID): List<String> = dataSource.connection.use { c ->
@@ -141,29 +213,25 @@ class ProtectedAccountApiIT {
         }
     }
 
-    private fun seedAccount(party: UUID, n: Int): UUID {
+    private fun seedAccount(party: UUID, status: String = "ACTIVE"): UUID {
         val id = UUID.randomUUID()
-        val bban = "7777" + (System.nanoTime() % 1_000_000_000_000L).toString().padStart(15, '0') + n
+        val bban = "7777" + SEQ.incrementAndGet().toString().padStart(16, '0')
         val checksum = 98 - BigInteger("${bban}123500").mod(BigInteger.valueOf(97)).toInt()
-        dataSource.connection.use { c ->
-            c.prepareStatement(
-                """
-                INSERT INTO accounts (id, account_number, account_type, party_id, product_id, currency_code, status,
-                                      opened_at, terms_version)
-                VALUES (?, ?, 'CURRENT', ?, ?, 'CZK', 'ACTIVE', now(), 'protected-fixture')
-                """.trimIndent(),
-            ).use { s ->
-                s.setObject(1, id)
-                s.setString(2, "CZ${checksum.toString().padStart(2, '0')}${bban.take(20)}")
-                s.setObject(3, party)
-                s.setObject(4, UUID.randomUUID())
-                s.executeUpdate()
-            }
-        }
+        sql(
+            """
+            INSERT INTO accounts (id, account_number, account_type, party_id, product_id, currency_code, status,
+                                  opened_at, terms_version)
+            VALUES (?, ?, 'CURRENT', ?, ?, 'CZK', ?, now(), 'protected-fixture')
+            """.trimIndent(),
+            id, "CZ${checksum.toString().padStart(2, '0')}$bban", party, UUID.randomUUID(), status,
+        )
         return id
     }
 
     private companion object {
         const val PATH = "/api/v1/protected-account-requests"
+        const val OFFICER = "ROLE_LEGAL_OFFICER"
+        const val APPROVER = "ROLE_LEGAL_APPROVER"
+        val SEQ = AtomicLong(System.nanoTime() % 1_000_000_000L)
     }
 }

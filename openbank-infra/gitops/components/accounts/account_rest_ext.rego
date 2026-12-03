@@ -39,6 +39,39 @@ allowed_reasons contains "operator-account-write" if {
 	some role in {"ROLE_OPERATOR", "ROLE_ADMIN"}
 	role in input.principal.roles
 	startswith(input.action, "account.")
+
+	# Protected accounts (o.s.ř. §304c) have their own legal-operations duty split below; a
+	# generic operator must not designate funds out of enforcement.
+	not startswith(input.action, "account.protected.")
+}
+
+# Czech protected account (o.s.ř. §304c–§304e). Designation removes the account's funds from
+# general enforcement, so it is maker-checker across ADR-0397 legal roles: a legal officer
+# proposes (account.protected.propose), a legal approver establishes
+# (account.protected.establish); the service additionally refuses maker == checker. Human-only:
+# no machine has a reason here, and the veto below keeps the matrix path shut too.
+# Not in rules.yaml role_action_matrix on purpose — a matrix line is a machine grant no policy vetoes.
+protected_account_grants := {
+	"account.protected.request": {"ROLE_LEGAL_INTAKE", "ROLE_LEGAL_OFFICER"},
+	"account.protected.read": {
+		"ROLE_LEGAL_INTAKE", "ROLE_LEGAL_OFFICER", "ROLE_LEGAL_APPROVER",
+		"ROLE_COMPLIANCE", "ROLE_AUDITOR",
+	},
+	"account.protected.notice": {"ROLE_LEGAL_OFFICER"},
+	"account.protected.propose": {"ROLE_LEGAL_OFFICER"},
+	"account.protected.establish": {"ROLE_LEGAL_APPROVER"},
+}
+
+allowed_reasons contains "legal-protected-account" if {
+	input.principal.type == "HUMAN"
+	not principal_is_machine
+	some role in protected_account_grants[input.action]
+	role in input.principal.roles
+}
+
+prohibited if {
+	principal_is_machine
+	startswith(input.action, "account.protected.")
 }
 
 # M2M callers (verified in-repo, ADR-0034 Phase 5 caller audit).

@@ -39,7 +39,7 @@ class ProtectedAccountRequestTest {
     fun `a request without the court notice is held and cannot be established`() {
         val held = open("2026-11-30")
         assertThat(held.status).isEqualTo(ProtectedAccountRequestStatus.AWAITING_COURT_NOTICE)
-        assertThatThrownBy { held.establish(UUID.randomUUID(), LocalDate.parse("2026-12-01"), null) }
+        assertThatThrownBy { held.proposeEstablishment(UUID.randomUUID(), "officer-a") }
             .isInstanceOf(IllegalStateException::class.java)
     }
 
@@ -77,7 +77,8 @@ class ProtectedAccountRequestTest {
     fun `another protected account does not block establishment - courts are notified within seven days`() {
         val other = UUID.randomUUID()
         val account = UUID.randomUUID()
-        val done = open("2026-11-30", notice).establish(account, LocalDate.parse("2026-12-02"), other)
+        val done = open("2026-11-30", notice).proposeEstablishment(account, "officer-a")
+            .approveEstablishment("approver-b", LocalDate.parse("2026-12-02"), other)
         assertThat(done.status).isEqualTo(ProtectedAccountRequestStatus.ESTABLISHED)
         assertThat(done.duplicateOfAccountId).isEqualTo(other)
         assertThat(done.courtsNotifyBy).isEqualTo(LocalDate.parse("2026-12-09"))
@@ -86,10 +87,32 @@ class ProtectedAccountRequestTest {
 
     @Test
     fun `establishment after the deadline is flagged late`() {
-        val done = open("2026-11-30", notice).establish(UUID.randomUUID(), LocalDate.parse("2026-12-08"), null)
+        val done = open("2026-11-30", notice).proposeEstablishment(UUID.randomUUID(), "officer-a")
+            .approveEstablishment("approver-b", LocalDate.parse("2026-12-08"), null)
         assertThat(done.establishedLate).isTrue()
         assertThat(done.courtsNotifyBy).isNull()
         assertThat(done.escalateIfOverdue(LocalDate.parse("2026-12-30"), at)).isNull()
+    }
+
+    @Test
+    fun `the proposer can never approve their own designation`() {
+        val pending = open("2026-11-30", notice).proposeEstablishment(UUID.randomUUID(), "officer-a")
+        assertThat(pending.status).isEqualTo(ProtectedAccountRequestStatus.PENDING_APPROVAL)
+        assertThatThrownBy { pending.approveEstablishment("officer-a", LocalDate.parse("2026-12-02"), null) }
+            .isInstanceOf(SameMakerCheckerException::class.java)
+    }
+
+    @Test
+    fun `an unproposed request cannot be approved`() {
+        assertThatThrownBy { open("2026-11-30", notice).approveEstablishment("b", LocalDate.parse("2026-12-02"), null) }
+            .isInstanceOf(IllegalStateException::class.java)
+    }
+
+    @Test
+    fun `a pending approval past its due date escalates as establishment overdue`() {
+        val pending = open("2026-11-30", notice).proposeEstablishment(UUID.randomUUID(), "officer-a")
+        assertThat(pending.escalateIfOverdue(LocalDate.parse("2026-12-08"), at)?.escalation?.reason)
+            .isEqualTo(EscalationReason.ESTABLISHMENT_OVERDUE)
     }
 
     @Test

@@ -15,6 +15,7 @@ import jakarta.persistence.EnumType
 import jakarta.persistence.Enumerated
 import jakarta.persistence.Id
 import jakarta.persistence.Table
+import jakarta.persistence.Version
 import java.time.Instant
 import java.time.LocalDate
 import java.util.UUID
@@ -48,6 +49,9 @@ class ProtectedAccountRequestEntity {
     @Column(name = "court_notice_received_on")
     var courtNoticeReceivedOn: LocalDate? = null
 
+    @Column(name = "court_notice_designated_account_id")
+    var courtNoticeDesignatedAccountId: UUID? = null
+
     @Column(name = "account_id")
     var accountId: UUID? = null
 
@@ -70,6 +74,19 @@ class ProtectedAccountRequestEntity {
     @Column(name = "created_at", nullable = false)
     lateinit var createdAt: Instant
 
+    @Column(name = "proposed_account_id")
+    var proposedAccountId: UUID? = null
+
+    @Column(name = "proposed_by")
+    var proposedBy: String? = null
+
+    @Column(name = "approved_by")
+    var approvedBy: String? = null
+
+    @Version
+    @Column(name = "version", nullable = false)
+    var version: Long = 0
+
     fun toDomain(): ProtectedAccountRequest = ProtectedAccountRequest(
         id = id,
         partyId = partyId,
@@ -77,13 +94,19 @@ class ProtectedAccountRequestEntity {
         dueBy = dueBy,
         operationalDueBy = operationalDueBy,
         status = status,
-        courtNotice = courtNoticeReference?.let { CourtNotice(it, checkNotNull(courtNoticeReceivedOn)) },
+        courtNotice = courtNoticeReference?.let {
+            CourtNotice(it, checkNotNull(courtNoticeReceivedOn), courtNoticeDesignatedAccountId)
+        },
         accountId = accountId,
         establishedOn = establishedOn,
         duplicateOfAccountId = duplicateOfAccountId,
         courtsNotifyBy = courtsNotifyBy,
         escalation = escalationReason?.let { ProtectedAccountEscalation(it, checkNotNull(escalatedAt)) },
         createdAt = createdAt,
+        proposedAccountId = proposedAccountId,
+        proposedBy = proposedBy,
+        approvedBy = approvedBy,
+        version = version,
     )
 
     companion object {
@@ -103,6 +126,11 @@ class ProtectedAccountRequestEntity {
             escalationReason = d.escalation?.reason
             escalatedAt = d.escalation?.at
             createdAt = d.createdAt
+            courtNoticeDesignatedAccountId = d.courtNotice?.designatedAccountId
+            proposedAccountId = d.proposedAccountId
+            proposedBy = d.proposedBy
+            approvedBy = d.approvedBy
+            version = d.version
         }
     }
 }

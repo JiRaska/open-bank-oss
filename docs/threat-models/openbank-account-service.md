@@ -1261,3 +1261,38 @@ data class or endpoint. Residual risk: none new. Rollback: revert.
 ## 2026-12-01 — Resource server pins the Keycloak token signature algorithm (#17700)
 
 **Spoofing.** Quarkus OIDC selects the verification key by `kid` and, unless told otherwise, accepts any algorithm that key supports. While a realm still publishes its RSA key, an RS256 token therefore keeps verifying after the realm default moves to ES256 — so a party able to forge RSA signatures could still mint a token this service accepts. The deployment now sets `QUARKUS_OIDC_TOKEN_SIGNATURE_ALGORITHM=ES256`, and the verifier refuses every token not signed with ES256. No new endpoint, caller, privilege, credential or event. **Availability:** a pinned verifier rejects RS256 tokens outright, so this is deployed only after both realms issue ES256 (verified by the cutover procedure in #17700). Rollback: unset the variable on the deployment.
+
+## 2026-12-03 — Czech protected account (chráněný účet, o.s.ř. §304c–§304e)
+
+**Surface.** `/api/v1/protected-account-requests` (create, read, court-notice, establish = maker
+propose, establish/approve = checker), table `protected_account_requests` (V38), five new outbox
+event types on the existing account channel, and the `ProtectedAccountDeadlineSweep` scheduler.
+
+**Why it is money-path.** An established protected account is outside general enforcement
+blocking (`ProtectedAccountEstablishedEvent.enforcementScope = EXCLUDED_FROM_GENERAL_ENFORCEMENT`).
+Wrongly designating an account releases funds a creditor is entitled to; wrongly refusing or
+delaying one breaches the bank's statutory duty to the debtor.
+
+| Threat | Control |
+|---|---|
+| A single insider designates an account to shield funds from seizure | Maker-checker: `ROLE_LEGAL_OFFICER` proposes (`account.protected.propose`), `ROLE_LEGAL_APPROVER` approves (`account.protected.establish`); the service refuses approver == proposer (403 `FOUR_EYES_SAME_IDENTITY`) and V38's `chk_protected_account_checker` refuses it again at the database. Generic `ROLE_OPERATOR`/`ROLE_ADMIN` are excluded in `account_rest_ext.rego` (`operator-account-write` no longer covers `account.protected.*`) and by `@RolesAllowed`. |
+| A machine credential acts as a legal officer | Every write requires `ServiceAccountIdentity.isHumanStaff` (interactive admin-ui/ops-cli token); `account_rest_ext.rego` vetoes `account.protected.*` for any machine principal (`prohibited`), which also shuts the `matrix-allows` and `operator-read-any` paths. No `rules.yaml` matrix line grants these actions — a matrix line is a machine grant no policy vetoes. |
+| Designating an account already under enforcement to release seized funds | Refused (422) unless the court notice's `designatedAccountId` names that account. Interim reading of "under enforcement" is `status == FROZEN` (fail-closed over-approximation) until the shared restriction model (#18037) lands. |
+| Two concurrent approvals for one debtor both miss each other and neither is reported to the courts | The transition reads the row `FOR UPDATE`, carries a JPA `@Version`, and the per-debtor duplicate read runs under `pg_advisory_xact_lock` in the same transaction as the write; `ProtectedAccountApiIT` drives two parallel approvals and requires exactly one `ProtectedAccountDuplicateDetected`. |
+| Establishing on the debtor's word alone (no court notice) | The request is held in `AWAITING_COURT_NOTICE`; propose is refused until the §304d(3) notice is recorded. |
+| Deadline silently missed | Statutory `dueBy` = request + 5 CZ working days (§304c(1)), never moved; `ProtectedAccountDeadlineSweep` escalates `COURT_NOTICE_MISSING` / `ESTABLISHMENT_OVERDUE` once (liveness gauge `account-protected-account-deadline`). |
+| Existence oracle on another debtor's account | Ownership mismatch answers 404 exactly like a missing account. |
+
+**Documented choice — late court notice.** A notice received after `dueBy` does not reset the
+statutory deadline (kept as breach evidence, `courtNoticeLate=true`); an internal
+`operationalDueBy` of one working day after receipt drives escalation.
+
+**Documented choice — duplicates.** The bank never refuses a second protected account
+(§304c(1), §304e(1)); it establishes, records `duplicateOfAccountId`, and emits
+`courtsNotifyBy = establishedOn + 7 calendar days`. Sending that notice to the courts is not
+implemented here (follow-up).
+
+**Residual.** Crediting rules (§304d — only court/payer-designated funds may be credited), fee
+exemption enforcement in billing, the restriction-scope exclusion on the enforcement side, the
+court-decision (§304e) closure path and the admin-ui workbench are follow-ups. The statutory
+calendar is CERTIS's Czech public-holiday set behind a port until #18068 names a dedicated one.
