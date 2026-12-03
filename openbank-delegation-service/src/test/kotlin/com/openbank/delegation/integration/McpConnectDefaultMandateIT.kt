@@ -136,7 +136,8 @@ class McpConnectDefaultMandateIT {
             redirectHost = "client.test",
             resource = "https://mcp.test/customer/mcp",
             scopes = setOf("openid"),
-            expiresAt = OffsetDateTime.now().plusMinutes(2),
+            // Whole seconds: the store reads the row back and compares it to the request exactly.
+            expiresAt = OffsetDateTime.now().plusMinutes(2).withNano(0),
         )
         val owner = McpConnectRequestStore.Binding(party, CLIENT, JKT)
         val challenge = McpConnectRequestStore.Challenge(UUID.randomUUID(), reference())
