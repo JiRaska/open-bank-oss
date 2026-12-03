@@ -1,5 +1,5 @@
 - **2026-12-02: signed approval receipts (ADR-0401 D1 to D4).** An approval enqueues a `PENDING`
-  receipt in its own transaction (Flyway V54). A scheduled signer, leasing rows of that table (no outbox
+  receipt in its own transaction (Flyway V62). A scheduled signer, leasing rows of that table (no outbox
   table), signs it after commit with ES256 over a
   domain-separated JCS body that binds the instruction hash and the approval's audit-chain
   position.

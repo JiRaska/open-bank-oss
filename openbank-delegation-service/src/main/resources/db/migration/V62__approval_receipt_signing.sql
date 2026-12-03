@@ -1,4 +1,5 @@
 -- ADR-0401 D3: signed approval receipts. The approval transaction writes the receipt row PENDING
+-- PROVISIONAL version V62 (after V61): renumber to the next free versions above main just before arming.
 -- with the statement it will sign; a scheduled signer signs it AFTER commit. The table is its own
 -- work queue (lease + per-row backoff, claimed with FOR UPDATE SKIP LOCKED, the V25 business-
 -- signing shape), so there is no outbox table and no dispatcher cutover.
