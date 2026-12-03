@@ -83,11 +83,15 @@ class McpPiiMaskerDenyByDefaultTest {
     }
 
     @Test
-    fun `a dynamic map keeps only strictly shaped keys under its declared parent`() {
-        val out = mask("""{"activeByScope":{"MARKETING_COMMS_EMAIL":3,"Novak":1},"other":{"MARKETING_COMMS_SMS":2}}""")
+    fun `the one dynamic map keeps only consent-service's marketing scopes, and only at its root path`() {
+        val out = mask(
+            """{"activeByScope":{"MARKETING_COMMS_EMAIL":3,"JANA_NOVAKOVA":1,"Novak":1},""" +
+                """"data":{"activeByScope":{"MARKETING_COMMS_PUSH":2}}}""",
+        )
 
         assertEquals(3, out.path("activeByScope").path("MARKETING_COMMS_EMAIL").asInt())
-        assertTrue("Novak" !in out.toString() && "MARKETING_COMMS_SMS" !in out.toString(), "$out")
+        // An UPPER_SNAKE key outside the scope vocabulary, and the same field name at another path.
+        assertTrue(listOf("JANA_NOVAKOVA", "Novak", "MARKETING_COMMS_PUSH").none { it in out.toString() }, "$out")
     }
 
     @Test

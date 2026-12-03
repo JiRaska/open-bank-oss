@@ -55,13 +55,14 @@ import jakarta.enterprise.context.ApplicationScoped
 class McpPiiMasker(private val mapper: ObjectMapper) {
 
     /** Returns a masked deep copy of [node]; the input is never mutated. */
-    fun mask(node: JsonNode): JsonNode = maskNode(node, fieldName = null)
+    fun mask(node: JsonNode): JsonNode = maskNode(node, fieldName = null, path = "")
 
-    private fun maskNode(node: JsonNode, fieldName: String?): JsonNode = when {
-        node.isObject -> maskObject(node, normalise(fieldName))
+    /** [path] is the dot-joined normalised field path from the result root (array hops skipped). */
+    private fun maskNode(node: JsonNode, fieldName: String?, path: String): JsonNode = when {
+        node.isObject -> maskObject(node, path)
 
         node.isArray -> mapper.createArrayNode().apply {
-            node.forEach { add(maskNode(it, fieldName)) }
+            node.forEach { add(maskNode(it, fieldName, path)) }
         }
 
         node.isTextual -> maskText(node.asText(), Key(fieldName))
@@ -80,15 +81,19 @@ class McpPiiMasker(private val mapper: ObjectMapper) {
         else -> TextNode.valueOf(MASK)
     }
 
-    private fun maskObject(node: JsonNode, parent: String): ObjectNode = mapper.createObjectNode().apply {
+    private fun maskObject(node: JsonNode, path: String): ObjectNode = mapper.createObjectNode().apply {
         var redactedKeys = 0
         node.properties().forEach { (name, value) ->
-            if (isKnownKey(name, parent)) {
-                set<JsonNode>(name, maskNode(value, name))
+            if (isKnownKey(name, path)) {
+                val child = if (path.isEmpty()) normalise(name) else "$path.${normalise(name)}"
+                set<JsonNode>(name, maskNode(value, name, child))
             } else {
                 redactedKeys++
                 // The key itself was data (a name, an IBAN): drop it, and treat the value as unknown.
-                set<JsonNode>("$REDACTED_KEY_PREFIX$redactedKeys", maskNode(value, REDACTED_KEY_PREFIX))
+                set<JsonNode>(
+                    "$REDACTED_KEY_PREFIX$redactedKeys",
+                    maskNode(value, REDACTED_KEY_PREFIX, REDACTED_KEY_PREFIX),
+                )
             }
         }
     }
@@ -142,12 +147,12 @@ class McpPiiMasker(private val mapper: ObjectMapper) {
     }
 
     /**
-     * Keys are deny-by-default: kept only if the normalised name is a known schema key, or the parent
-     * field is one of the few dynamic maps ([DYNAMIC_KEY_PARENTS]) and the key has that map's strict
-     * shape. There is no generic "looks like an identifier" pass — a surname is identifier-shaped.
+     * Keys are deny-by-default: kept only if the normalised name is a known schema key, or the key
+     * sits at one of the few dynamic-map paths ([DYNAMIC_KEYS]) and is in that map's exact
+     * vocabulary. There is no generic "looks like an identifier" pass — a surname is identifier-shaped.
      */
-    private fun isKnownKey(name: String, parent: String): Boolean =
-        normalise(name) in KNOWN_KEYS || DYNAMIC_KEY_PARENTS[parent]?.matches(name) == true
+    private fun isKnownKey(name: String, path: String): Boolean =
+        normalise(name) in KNOWN_KEYS || DYNAMIC_KEYS[path]?.contains(name) == true
 
     internal companion object {
         const val MASK = "***"
@@ -196,10 +201,14 @@ class McpPiiMasker(private val mapper: ObjectMapper) {
 
         val TOKEN_SHAPES = setOf(CODE, SLUG, ENTRY_REF, CURSOR, TOOL_NAME)
 
-        /** Parents whose children are a dynamic map, with the only key shape allowed there. */
-        val DYNAMIC_KEY_PARENTS: Map<String, Regex> = mapOf(
-            // count_marketing_consents: activeByScope { MARKETING_COMMS_EMAIL: 0, ... }
-            "activebyscope" to CODE,
+        /**
+         * The only dynamic maps a tool emits, keyed by their exact path from the result ROOT, with the
+         * exact key vocabulary allowed there. `count_marketing_consents` returns `activeByScope` at the
+         * root, keyed by consent-service's marketing scopes (`ConsentScope.MARKETING_COMMS_*`, the
+         * source of truth). An `activeByScope` anywhere else, or any other key under it, is redacted.
+         */
+        val DYNAMIC_KEYS: Map<String, Set<String>> = mapOf(
+            "activebyscope" to setOf("MARKETING_COMMS_EMAIL", "MARKETING_COMMS_PUSH", "MARKETING_COMMS_INAPP"),
         )
 
         val CURRENCY_FIELDS = setOf("currency", "currencycode", "pocketcurrency")
@@ -236,7 +245,7 @@ class McpPiiMasker(private val mapper: ObjectMapper) {
             "limit", "totalcount", "size", "page", "version", "aggregaterevision", "legalsequencenumber",
             "electronicsequencenumber", "supersedessequence", "revisionnumber", "irversion", "frequencyperday",
             "goaltargetminorunits", "lat", "lon",
-            "marketingcommsemail", "marketingcommssms", "marketingcommspush",
+            "marketingcommsemail", "marketingcommspush", "marketingcommsinapp",
         )
 
         /** Exact (normalised) field names whose BOOLEAN may leave verbatim. */
