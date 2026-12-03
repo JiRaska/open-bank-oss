@@ -1996,7 +1996,7 @@ gates:
       db-backup-association-gate only inspects clusters that already declare a
       barmanObjectStore, so a database that never asked to be backed up is invisible to it.
       This covers that case: no recovery point at all, which is the worse one.
-    review_after: "2026-09-15"
+    review_after: "2027-03-01"
     verified: >-
       2026-08-16 — measured against the sandbox with two independent probes that agree:
       59 live CNPG clusters, 57 with a recovery point, 0 declared-but-unrecoverable, and 2
@@ -2006,6 +2006,11 @@ gates:
       of any gitops-scoped check. Self-test falsified in both directions — it fires on a
       cluster with no backup and on an empty exemption reason, and stays silent on a
       declared backup, a reasoned exemption and a non-CNPG kind: Cluster.
+      2026-12-01 — third rule: an annotation-exempt cluster must also have its
+      openbank:cnpg_backup_exempt record, because the annotation never reached
+      PostgresNoRecoveryPoint (mcp-synthetic-keycloak-db paged critical for 4 days with the
+      annotation present). Re-verified 2026-12-01: self-test passes with the new cases, the real tree is clean (76 subjects), and
+      run against origin/main's rules file the gate fails on exactly that cluster.
     min_subjects: 50
     selftest_inputs: ["openbank-infra/scripts/check-cnpg-backup-declared.py"]
     selftest: python3 openbank-infra/scripts/check-cnpg-backup-declared.py --self-test

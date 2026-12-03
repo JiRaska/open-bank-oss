@@ -2587,7 +2587,7 @@ perf_gate:
     - "weekly scheduled run reports into perf-reports-* artifact"
   gate: perf-gate
   enforced: advisory
-  target_enforce_date: "2027-03-01"   # ADR-0144; moved 2026-12-02: the 2026-12-01 review point passed with the gate still advisory and main red on the graduation guard; perf-gate stability not yet re-measured (#14442)
+  target_enforce_date: "2027-03-01"   # ADR-0144; moved 2026-12-02: the 2026-12-01 review point passed with the gate still advisory and main red on the graduation guard; perf-gate still unstable when re-measured: 4 of the last 10 runs failed (2026-11-11..11-30) (#14442)
   ci_producer: ".github/workflows/perf-gate.yml"
 
 
