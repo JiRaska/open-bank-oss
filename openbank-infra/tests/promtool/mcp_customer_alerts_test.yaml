@@ -368,4 +368,3 @@ tests:
               runbook_url: https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/mcp-customer-channel.md#mcpdownstreambreakeropen
               summary: "An MCP downstream read breaker keeps opening: com.openbank.mcp.infrastructure.customer.CustomerBalanceClient.getBalances"
               description: "The circuit breaker on com.openbank.mcp.infrastructure.customer.CustomerBalanceClient.getBalances has opened repeatedly for 5m: the downstream answers 5xx or does not answer. While it is open the tool fails fast as unavailable for EVERY customer and agent. Check the downstream service, not mcp-service."
-
