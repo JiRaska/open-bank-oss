@@ -31,6 +31,7 @@ import jakarta.ws.rs.PUT
 import jakarta.ws.rs.Path
 import jakarta.ws.rs.PathParam
 import jakarta.ws.rs.Produces
+import jakarta.ws.rs.QueryParam
 import jakarta.ws.rs.core.MediaType
 import jakarta.ws.rs.core.Response
 import org.eclipse.microprofile.openapi.annotations.Operation
@@ -118,10 +119,27 @@ class RestrictionResource(
     @Path("/accounts/{accountId}")
     @RolesAllowed(Roles.API)
     @Authorize(action = "ledger.restriction.inspect", resource = "#accountId")
-    @Operation(summary = "Current restriction revision of an enrolled account")
+    @Operation(summary = "Whether an account is enrolled in the fence, and its restriction revision")
     suspend fun account(@PathParam("accountId") accountId: UUID): Response {
-        val revision = issuer.accountRevision(accountId) ?: return Response.status(Response.Status.NOT_FOUND).build()
-        return Response.ok(RestrictionAccountResponse(accountId, revision)).build()
+        // 200 either way: a 404 would be indistinguishable from a wrong route or a missing service.
+        val revision = issuer.accountRevision(accountId)
+        return Response.ok(RestrictionAccountResponse(accountId, revision != null, revision)).build()
+    }
+
+    @GET
+    @Path("/permits/{transactionId}")
+    @RolesAllowed(Roles.API)
+    @Authorize(action = "ledger.restriction.inspect", resource = "#transactionId")
+    @Operation(summary = "What became of a transaction's forward-leg permit on one pocket")
+    suspend fun permitStatus(
+        @PathParam("transactionId") transactionId: UUID,
+        @QueryParam("accountId") accountId: UUID?,
+        @QueryParam("currency") currency: String?,
+    ): Response {
+        val account = requireNotNull(accountId) { "query parameter 'accountId' is required" }
+        val pocket = requireNotNull(currency) { "query parameter 'currency' is required" }
+        val status = PermitStatus.valueOf(issuer.permitStatus(account, pocket, transactionId))
+        return Response.ok(RestrictionPermitStatusResponse(transactionId, status)).build()
     }
 
     @POST

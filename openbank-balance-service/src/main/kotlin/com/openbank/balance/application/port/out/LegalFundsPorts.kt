@@ -33,6 +33,9 @@ enum class DisbursementKind { DEBTOR, REMITTANCE }
 
 enum class DisbursementStatus { RESERVING, HELD, PERMITTED, VOID }
 
+/** The ledger's answer about one transaction's forward-leg permit on one pocket. */
+enum class LedgerPermitStatus { NONE, OPEN, CONSUMED, EXPIRED_UNCONSUMED }
+
 data class Disbursement(
     val transactionId: UUID,
     val kind: DisbursementKind,
@@ -52,15 +55,28 @@ data class Disbursement(
     val actor: String,
 )
 
-/** One active proceedings attaching the pocket, with what it may still collect. */
+/**
+ * One active proceedings attaching the pocket. Remittance sums count every non-VOID remittance,
+ * booked or not (unbooked ones are still held on the pocket).
+ */
 data class AttachmentState(
     val proceedingsId: UUID,
     val deliveredOn: LocalDate,
     val claimDueOn: LocalDate?,
     val legalForceNoticeOn: LocalDate?,
-    val outstanding: BigDecimal,
+    val claim: BigDecimal,
+    /** Remitted for these proceedings from every pocket. */
+    val remittedTotal: BigDecimal,
+    /** Remitted for these proceedings from THIS pocket. */
+    val remittedHere: BigDecimal,
     val creditorAccountId: UUID?,
-)
+) {
+    /** What the proceedings may still collect anywhere. */
+    val outstanding: BigDecimal get() = (claim - remittedTotal).max(BigDecimal.ZERO)
+
+    /** The claim this pocket answers for: the claim less what OTHER pockets already paid. */
+    val claimOnPocket: BigDecimal get() = (claim - (remittedTotal - remittedHere)).max(BigDecimal.ZERO)
+}
 
 /** Everything a disbursement decision reads, loaded under the debtor's lock. */
 data class PocketLegalState(
@@ -87,12 +103,24 @@ sealed interface ReserveResult {
 /** The allowance a pocket's debtor may draw on and the accounts it may be paid from. */
 data class AllowanceCandidates(val allowance: ProtectedAllowance, val accounts: Set<UUID>)
 
-interface LegalFundsRepository {
-    /** [allowanceAmount] is called only when the debtor has no open allowance (s.304b(2)). */
-    suspend fun applyProceedings(snapshot: ProceedingsSnapshot, allowanceAmount: (LocalDate) -> BigDecimal): ProceedingsOutcome
+interface LegalProceedingsRepository {
+    /**
+     * [allowanceAmount] is called only when the debtor has no open allowance (s.304b(2)). CONFLICT
+     * when an attached pocket is already attached for ANOTHER debtor: joint accounts are not
+     * offered, and one debtor per pocket is what makes the per-debtor lock sufficient.
+     */
+    suspend fun applyProceedings(
+        snapshot: ProceedingsSnapshot,
+        allowanceAmount: (LocalDate) -> com.openbank.balance.domain.legal.ProtectedAmount,
+    ): ProceedingsOutcome
 
     suspend fun allowanceFor(accountId: UUID, currency: String): AllowanceCandidates?
+}
 
+/** Outcome of the maker-checker release of a PERMITTED disbursement whose permit expired unused. */
+enum class VoidOutcome { REQUESTED, VOIDED, NOT_ELIGIBLE, SAME_OPERATOR }
+
+interface LegalFundsRepository {
     /**
      * Under the debtor's lock: checks the balance row is still at [balanceVersion], selects the
      * allowance account from [selection] if none is chosen yet, loads the pocket state, and inserts
@@ -116,6 +144,19 @@ interface LegalFundsRepository {
      * [permitTtlSeconds]) ended before [cutoff] while their hold was never released by a booking.
      */
     suspend fun overdueUnbooked(cutoff: java.time.Instant, permitTtlSeconds: Long): List<Disbursement>
+
+    suspend fun find(transactionId: UUID): Disbursement?
+
+    /** Maker: records [operator] on a PERMITTED disbursement whose permit window ended before [now]. */
+    suspend fun requestVoid(transactionId: UUID, operator: String, now: java.time.Instant): VoidOutcome
+
+    /** Checker: PERMITTED -> VOID, only by an operator other than the maker. */
+    suspend fun approveVoid(transactionId: UUID, operator: String, now: java.time.Instant): VoidOutcome
+}
+
+/** Raised when a protected amount was derived from a provisional (unverified-date) parameter. */
+fun interface ProvisionalParameterAlarm {
+    fun raise(debtorPartyId: UUID, date: LocalDate, amount: BigDecimal)
 }
 
 /** What the ledger's restriction fence needs to admit one debit (ledger RestrictionPermitIssuer). */
@@ -136,6 +177,8 @@ data class PermitRequest(
 interface LedgerPermitPort {
     /** The ledger's current restriction revision of [accountId]; null when the account is not enrolled. */
     suspend fun accountRevision(accountId: UUID): Long?
+
+    suspend fun permitStatus(accountId: UUID, currency: String, transactionId: UUID): LedgerPermitStatus
 
     /** True when the ledger issued (or already holds) the identical permit. */
     suspend fun issue(request: PermitRequest): Boolean

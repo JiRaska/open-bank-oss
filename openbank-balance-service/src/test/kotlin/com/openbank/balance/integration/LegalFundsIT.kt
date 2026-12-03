@@ -4,6 +4,9 @@
 
 package com.openbank.balance.integration
 
+import com.openbank.balance.application.port.out.LedgerPermitStatus
+import com.openbank.balance.application.port.out.VoidOutcome
+import com.openbank.balance.application.usecase.LegalDisbursementReleaseService
 import com.openbank.balance.application.usecase.LegalFundsService
 import com.openbank.balance.it.RecordingLedgerPermitPort
 import io.quarkus.test.common.QuarkusTestResource
@@ -41,6 +44,9 @@ class LegalFundsIT {
     @Inject
     lateinit var service: LegalFundsService
 
+    @Inject
+    lateinit var release: LegalDisbursementReleaseService
+
     private val debtor = UUID.randomUUID()
     private val account = UUID.randomUUID()
     private val creditor = UUID.randomUUID()
@@ -48,6 +54,67 @@ class LegalFundsIT {
     @AfterEach
     fun reset() {
         ledger.refuse = false
+    }
+
+    @Test
+    fun `s309 same-day creditors split pro rata no matter who asks how often`() {
+        seed(account, "14680") // 14 580 protected + 100 seizable
+        val first = UUID.randomUUID()
+        val second = UUID.randomUUID()
+        proceedings(first, listOf(account), claim = "100", notice = "2026-03-10")
+        proceedings(second, listOf(account), claim = "100", notice = "2026-03-10")
+        // The first creditor asks twenty times for 5: only its half of the 100 can ever leave.
+        val granted = (1..20).count { debit(account, "5", proceedings = first).extract().statusCode() == 200 }
+        assertThat(granted).isEqualTo(10)
+        debit(account, "50", proceedings = second).statusCode(200)
+        debit(account, "0.01", proceedings = second).statusCode(409)
+    }
+
+    @Test
+    fun `a pocket already attached for another debtor refuses a second debtor's proceedings`() {
+        seed(account, "1000")
+        proceedings(UUID.randomUUID(), listOf(account), claim = "100")
+        val body =
+            proceedingsBody(listOf(account), "100", null, 1, "2026-03-01") + ("debtorPartyId" to UUID.randomUUID())
+        given().contentType(ContentType.JSON).body(body).put("/api/v1/balances/legal/proceedings/${UUID.randomUUID()}")
+            .then().statusCode(409)
+    }
+
+    @Test
+    fun `undeclared request fields are refused`() {
+        given().contentType(ContentType.JSON).body(
+            proceedingsBody(listOf(account), "100", null, 1, "2026-03-01") + ("reasonCode" to "X"),
+        )
+            .put("/api/v1/balances/legal/proceedings/${UUID.randomUUID()}").then().statusCode(400)
+    }
+
+    @Test
+    fun `a permitted debit that never booked is released only by two operators after the ledger confirms expiry`() {
+        seed(account, "20000")
+        proceedings(UUID.randomUUID(), listOf(account), claim = "10000")
+        val tx = UUID.randomUUID()
+        request(account, "14580", tx, posting(tx, account, "14580", null)).statusCode(200)
+        // The API identity of this class is not a supervisor.
+        given().contentType(
+            ContentType.JSON,
+        ).post("/api/v1/balances/legal/disbursements/$tx/void-requests").then().statusCode(403)
+        // Inside the permit window nothing can be requested.
+        assertThat(await { release.request(tx, "op-a") }).isEqualTo(VoidOutcome.NOT_ELIGIBLE)
+        backdatePermit(tx)
+        assertThat(await { release.request(tx, "op-a") }).isEqualTo(VoidOutcome.REQUESTED)
+        ledger.permitStatuses[tx] = LedgerPermitStatus.EXPIRED_UNCONSUMED
+        assertThat(await { release.approve(tx, "op-a") }).isEqualTo(VoidOutcome.SAME_OPERATOR)
+        for (answer in listOf(LedgerPermitStatus.OPEN, LedgerPermitStatus.CONSUMED, LedgerPermitStatus.NONE)) {
+            ledger.permitStatuses[tx] = answer
+            assertThat(await { release.approve(tx, "op-b") }).isEqualTo(VoidOutcome.NOT_ELIGIBLE)
+        }
+        assertThat(status(tx)).isEqualTo("PERMITTED")
+        assertThat(reserved(account)).isEqualByComparingTo("14580")
+        ledger.permitStatuses[tx] = LedgerPermitStatus.EXPIRED_UNCONSUMED
+        assertThat(await { release.approve(tx, "op-b") }).isEqualTo(VoidOutcome.VOIDED)
+        assertThat(status(tx)).isEqualTo("VOID")
+        assertThat(reserved(account)).isEqualByComparingTo("0")
+        debit(account, "14580").statusCode(200)
     }
 
     @Test
@@ -116,7 +183,11 @@ class LegalFundsIT {
         request(account, "100", tx, posting(tx, account, "100", null)).statusCode(200) // identical replay
         request(account, "100", tx, posting(tx, account, "100", UUID.randomUUID())).statusCode(409)
         request(second, "100", tx, posting(tx, second, "100", null)).statusCode(409)
-        assertThat(ledger.issued.filter { it.transactionId == tx }).allSatisfy({ assertThat(it.accountId).isEqualTo(account) })
+        assertThat(
+            ledger.issued.filter {
+                it.transactionId == tx
+            },
+        ).allSatisfy({ assertThat(it.accountId).isEqualTo(account) })
     }
 
     @Test
@@ -139,7 +210,8 @@ class LegalFundsIT {
         assertThat(await { service.overdueUnbooked() }.none { it.accountId == account }).isTrue()
         sql(
             "ALTER TABLE balance_legal_disbursement DISABLE TRIGGER balance_legal_disbursement_guard;" +
-                "UPDATE balance_legal_disbursement SET permit_expires_at = now() - interval '1 day' WHERE account_id = '$account';" +
+                "UPDATE balance_legal_disbursement SET permit_expires_at = now() - interval '1 day' " +
+                "WHERE account_id = '$account';" +
                 "ALTER TABLE balance_legal_disbursement ENABLE TRIGGER balance_legal_disbursement_guard",
         )
         assertThat(await { service.overdueUnbooked() }.filter { it.accountId == account }).hasSize(1)
@@ -176,9 +248,17 @@ class LegalFundsIT {
     }
 
     @Test
-    fun `an unverified pack period is refused, never applied`() {
-        given().contentType(ContentType.JSON).body(proceedingsBody(listOf(account), "1000", null, 1, "2026-10-01"))
-            .put("/api/v1/balances/legal/proceedings/${UUID.randomUUID()}").then().statusCode(409)
+    fun `an order delivered after the last verified period keeps protection, flagged provisional`() {
+        seed(account, "20000")
+        proceedings(UUID.randomUUID(), listOf(account), claim = "10000", delivered = "2026-10-01")
+        assertThat(
+            count(
+                "balance_protected_allowance WHERE debtor_party_id = '$debtor' AND parameter_provisional AND amount " +
+                    "= 14580",
+            ),
+        )
+            .isEqualTo(1)
+        debit(account, "14580").statusCode(200)
     }
 
     // --- fixtures ---------------------------------------------------------------------------------
@@ -195,7 +275,13 @@ class LegalFundsIT {
             .put("/api/v1/balances/legal/proceedings/$id").then().statusCode(200)
     }
 
-    private fun proceedingsBody(accounts: List<UUID>, claim: String, notice: String?, revision: Long, delivered: String) = mapOf(
+    private fun proceedingsBody(
+        accounts: List<UUID>,
+        claim: String,
+        notice: String?,
+        revision: Long,
+        delivered: String,
+    ) = mapOf(
         "revision" to revision,
         "debtorPartyId" to debtor,
         "currency" to "CZK",
@@ -206,8 +292,18 @@ class LegalFundsIT {
         "creditorAccountId" to creditor,
     )
 
-    private fun debit(from: UUID, amount: String, proceedings: UUID? = null, credit: UUID? = if (proceedings != null) creditor else null) =
-        UUID.randomUUID().let { tx -> request(from, amount, tx, posting(tx, from, amount, credit), proceedings) }
+    private fun debit(
+        from: UUID,
+        amount: String,
+        proceedings: UUID? = null,
+        credit: UUID? = if (proceedings !=
+            null
+        ) {
+            creditor
+        } else {
+            null
+        },
+    ) = UUID.randomUUID().let { tx -> request(from, amount, tx, posting(tx, from, amount, credit), proceedings) }
 
     private fun request(from: UUID, amount: String, tx: UUID, posting: Map<String, Any?>, proceedings: UUID? = null) =
         given().contentType(ContentType.JSON).body(
@@ -263,14 +359,29 @@ class LegalFundsIT {
         }
     }
 
+    private fun backdatePermit(tx: UUID) = sql(
+        "ALTER TABLE balance_legal_disbursement DISABLE TRIGGER balance_legal_disbursement_guard;" +
+            "UPDATE balance_legal_disbursement SET permit_expires_at = now() - interval '1 hour' WHERE " +
+            "transaction_id = '$tx';" +
+            "ALTER TABLE balance_legal_disbursement ENABLE TRIGGER balance_legal_disbursement_guard",
+    )
+
     private fun status(tx: UUID): String = dataSource.connection.use { conn ->
         conn.createStatement().use { st ->
-            st.executeQuery("SELECT status FROM balance_legal_disbursement WHERE transaction_id = '$tx'").use { rs -> rs.next(); rs.getString(1) }
+            st.executeQuery("SELECT status FROM balance_legal_disbursement WHERE transaction_id = '$tx'").use { rs ->
+                rs.next()
+                rs.getString(1)
+            }
         }
     }
 
     private fun count(from: String): Long = dataSource.connection.use { conn ->
-        conn.createStatement().use { st -> st.executeQuery("SELECT count(*) FROM $from").use { rs -> rs.next(); rs.getLong(1) } }
+        conn.createStatement().use { st ->
+            st.executeQuery("SELECT count(*) FROM $from").use { rs ->
+                rs.next()
+                rs.getLong(1)
+            }
+        }
     }
 
     private fun sql(statements: String) = dataSource.connection.use { conn ->

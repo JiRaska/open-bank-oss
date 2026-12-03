@@ -6,6 +6,7 @@ package com.openbank.balance.infrastructure.client
 
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties
 import com.openbank.balance.application.port.out.LedgerPermitPort
+import com.openbank.balance.application.port.out.LedgerPermitStatus
 import com.openbank.balance.application.port.out.PermitRequest
 import com.openbank.libs.web.SyntheticTaintClientFilter
 import io.quarkus.oidc.client.reactive.filter.OidcClientRequestReactiveFilter
@@ -18,6 +19,7 @@ import jakarta.ws.rs.POST
 import jakarta.ws.rs.Path
 import jakarta.ws.rs.PathParam
 import jakarta.ws.rs.Produces
+import jakarta.ws.rs.QueryParam
 import jakarta.ws.rs.WebApplicationException
 import jakarta.ws.rs.core.MediaType
 import org.eclipse.microprofile.rest.client.annotation.RegisterProvider
@@ -38,13 +40,28 @@ interface LedgerRestrictionPermitClient {
     @Path("/accounts/{accountId}")
     fun account(@PathParam("accountId") accountId: UUID): Uni<RestrictionAccountClientResponse>
 
+    @GET
+    @Path("/permits/{transactionId}")
+    fun permitStatus(
+        @PathParam("transactionId") transactionId: UUID,
+        @QueryParam("accountId") accountId: UUID,
+        @QueryParam("currency") currency: String,
+    ): Uni<PermitStatusClientResponse>
+
     @POST
     @Path("/permits")
     fun issue(body: PermitClientRequest): Uni<PermitClientResponse>
 }
 
 @JsonIgnoreProperties(ignoreUnknown = true)
-data class RestrictionAccountClientResponse(val accountId: UUID? = null, val revision: Long? = null)
+data class RestrictionAccountClientResponse(
+    val accountId: UUID? = null,
+    val enrolled: Boolean? = null,
+    val revision: Long? = null,
+)
+
+@JsonIgnoreProperties(ignoreUnknown = true)
+data class PermitStatusClientResponse(val status: String? = null)
 
 data class PermitClientRequest(
     val accountId: UUID,
@@ -63,14 +80,24 @@ data class PermitClientRequest(
 data class PermitClientResponse(val issued: Boolean? = null)
 
 @ApplicationScoped
-class LedgerRestrictionPermitAdapter(
-    @RestClient private val client: LedgerRestrictionPermitClient,
-) : LedgerPermitPort {
-    override suspend fun accountRevision(accountId: UUID): Long? = try {
-        client.account(accountId).awaitSuspending().revision
-    } catch (e: WebApplicationException) {
-        if (e.response.status == NOT_FOUND) null else throw e
+class LedgerRestrictionPermitAdapter(@RestClient private val client: LedgerRestrictionPermitClient) :
+    LedgerPermitPort {
+    /** 200 either way; an explicit enrolled=false is the only "not fenced" answer (a 404 is an error). */
+    override suspend fun accountRevision(accountId: UUID): Long? {
+        val response = client.account(accountId).awaitSuspending()
+        return when (response.enrolled) {
+            false -> null
+            true -> checkNotNull(response.revision) { "ledger reported an enrolled account without a revision" }
+            null -> error("ledger response carries no enrolled flag")
+        }
     }
+
+    override suspend fun permitStatus(accountId: UUID, currency: String, transactionId: UUID): LedgerPermitStatus =
+        LedgerPermitStatus.valueOf(
+            checkNotNull(client.permitStatus(transactionId, accountId, currency).awaitSuspending().status) {
+                "ledger permit status missing"
+            },
+        )
 
     override suspend fun issue(request: PermitRequest): Boolean = try {
         client.issue(
@@ -93,7 +120,6 @@ class LedgerRestrictionPermitAdapter(
     }
 
     private companion object {
-        const val NOT_FOUND = 404
         const val CONFLICT = 409
     }
 }

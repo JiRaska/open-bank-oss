@@ -11,7 +11,11 @@ import io.quarkus.test.junit.TestProfile
 import io.quarkus.test.security.TestSecurity
 import io.restassured.RestAssured.given
 import io.restassured.http.ContentType
+import org.assertj.core.api.Assertions.assertThat
+import org.eclipse.microprofile.config.ConfigProvider
+import org.hamcrest.Matchers.equalTo
 import org.junit.jupiter.api.Test
+import java.sql.DriverManager
 import java.time.Instant
 import java.time.LocalDate
 import java.util.UUID
@@ -51,6 +55,19 @@ class LedgerProtectedAmountPermitIT {
         permit(remittance, "5420.00", revision).statusCode(200)
         postJournal(remittance).statusCode(201)
         postJournal(remittance + ("idempotencyKey" to UUID.randomUUID().toString())).statusCode(409)
+        assertThat(status(remittance)).isEqualTo("CONSUMED")
+        assertThat(status(posting("1.00", shop))).isEqualTo("NONE")
+        val unused = posting("10.00", shop)
+        permit(unused, "10.00", revision).statusCode(200)
+        assertThat(status(unused)).isEqualTo("OPEN")
+        sql(
+            "ALTER TABLE ledger_restriction_permit DISABLE TRIGGER ledger_restriction_permit_guard",
+            "UPDATE ledger_restriction_permit SET valid_until = now() - interval '1 day' " +
+                "WHERE transaction_id = '${unused["transactionId"]}'",
+            "ALTER TABLE ledger_restriction_permit ENABLE TRIGGER ledger_restriction_permit_guard",
+        )
+        assertThat(status(unused)).isEqualTo("EXPIRED_UNCONSUMED")
+        postJournal(unused).statusCode(409)
     }
 
     @Test
@@ -64,8 +81,10 @@ class LedgerProtectedAmountPermitIT {
     }
 
     @Test
-    fun `unknown account is 404 and a permit without its facts is 400`() {
-        given().get("/api/v1/ledger/restrictions/accounts/${UUID.randomUUID()}").then().statusCode(404)
+    fun `unknown account reads as not enrolled and a request without its facts is 400`() {
+        given().get("/api/v1/ledger/restrictions/accounts/${UUID.randomUUID()}").then().statusCode(200)
+            .body("enrolled", equalTo(false))
+        given().get("/api/v1/ledger/restrictions/permits/${UUID.randomUUID()}?accountId=$pocket").then().statusCode(400)
         given().contentType(ContentType.JSON).body(mapOf("accountId" to pocket))
             .post("/api/v1/ledger/restrictions/permits").then().statusCode(400)
     }
@@ -124,6 +143,19 @@ class LedgerProtectedAmountPermitIT {
                 "posting" to posting,
             ),
         ).post("/api/v1/ledger/restrictions/permits").then()
+
+    private fun sql(vararg statements: String) {
+        val config = ConfigProvider.getConfig()
+        DriverManager.getConnection(
+            config.getValue("quarkus.datasource.jdbc.url", String::class.java),
+            config.getValue("quarkus.datasource.username", String::class.java),
+            config.getValue("quarkus.datasource.password", String::class.java),
+        ).use { db -> statements.forEach { stmt -> db.createStatement().use { it.execute(stmt) } } }
+    }
+
+    private fun status(posting: Map<String, Any?>): String = given()
+        .get("/api/v1/ledger/restrictions/permits/${posting["transactionId"]}?accountId=$pocket&currency=CZK")
+        .then().statusCode(200).extract().jsonPath().getString("status")
 
     private fun postJournal(posting: Map<String, Any?>) =
         given().contentType(ContentType.JSON).body(posting).post("/api/v1/journals").then()

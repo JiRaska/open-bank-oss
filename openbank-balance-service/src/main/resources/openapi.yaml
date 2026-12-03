@@ -14,7 +14,7 @@ info:
   # omitted). The endpoint agent-service's get_balance_holds MCP tool has called against a
   # POST-only path; endpoint and consumer pact ship together (#13071).
   # 1.17.0 -> 1.18.0: additive protected funds and creditor remittance under a legal order
-  # (PUT /legal/proceedings/{proceedingsId}, POST /legal/debits; ADR-0395, ADR-0397).
+  # (PUT /legal/proceedings/{proceedingsId}, POST /legal/debits, maker-checker release; ADR-0395, ADR-0397).
   version: 1.18.0
   description: >-
     Account balance management — holds, credits, debits, multi-currency. Per ADR-0039 (Phase A) a
@@ -42,8 +42,9 @@ paths:
         protected allowance (CZ o.s.r. s.304b(1): multiple x subsistence minimum, effective-dated
         pack parameters at the delivery day); overlapping proceedings share it (s.304b(2)).
         Idempotent: an older or equal revision answers 200 STALE and changes nothing; a changed
-        debtor, currency or delivery day is 409 CONFLICT. 409 also when no VERIFIED pack parameter
-        covers the delivery day. Not granted to any principal until the owner's machine identity
+        debtor, currency or delivery day is 409 CONFLICT. When no verified pack parameter covers the
+        delivery day the nearest verified value is applied and flagged provisional (never refused:
+        the debtor keeps protection). Not granted to any principal until the owner's machine identity
         exists.
       operationId: applyLegalProceedings
       parameters:
@@ -71,7 +72,68 @@ paths:
         '403':
           $ref: '#/components/responses/Forbidden'
         '409':
-          description: Conflicting snapshot, or no verified pack parameter
+          description: Conflicting snapshot
+  /api/v1/balances/legal/disbursements/{transactionId}/void-requests:
+    post:
+      tags: [Legal funds]
+      summary: Request release of a permitted legal debit that never booked (maker)
+      description: >
+        ROLE_SUPERVISOR. Allowed only for a PERMITTED disbursement whose permit window has ended.
+        Records the requesting operator; nothing is released until a different operator approves.
+      operationId: requestLegalDisbursementRelease
+      parameters:
+        - name: transactionId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: Requested
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LegalReleaseResponse'
+        '401':
+          description: Missing or invalid credentials
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          description: Not eligible (not PERMITTED, window not ended, or already requested)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LegalReleaseResponse'
+  /api/v1/balances/legal/disbursements/{transactionId}/void-approvals:
+    post:
+      tags: [Legal funds]
+      summary: Approve release of a permitted legal debit that never booked (checker)
+      description: >
+        ROLE_SUPERVISOR, a different operator from the requester (403 SAME_OPERATOR otherwise).
+        Releases the hold and voids the disbursement ONLY when the ledger answers
+        EXPIRED_UNCONSUMED for its permit; any other ledger answer is 409 and nothing moves.
+      operationId: approveLegalDisbursementRelease
+      parameters:
+        - name: transactionId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: Released
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LegalReleaseResponse'
+        '401':
+          description: Missing or invalid credentials
+        '403':
+          description: Same operator as the requester, or denied by policy
+        '409':
+          description: Not eligible
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LegalReleaseResponse'
   /api/v1/balances/legal/debits:
     post:
       tags: [Legal funds]
@@ -594,8 +656,14 @@ components:
             $ref: '#/components/schemas/ApiError'
 
   schemas:
+    LegalReleaseResponse:
+      type: object
+      required: [outcome]
+      properties:
+        outcome: { type: string, enum: [REQUESTED, VOIDED, NOT_ELIGIBLE, SAME_OPERATOR] }
     LegalProceedingsRequest:
       type: object
+      additionalProperties: false
       required: [revision, debtorPartyId, currency, deliveredOn, claimAmount, accountIds]
       properties:
         revision: { type: integer, format: int64, minimum: 1 }
@@ -622,6 +690,7 @@ components:
         outcome: { type: string, enum: [APPLIED, STALE, CONFLICT] }
     LegalDebitRequest:
       type: object
+      additionalProperties: false
       required: [accountId, currency, amount, transactionId, posting]
       properties:
         accountId: { type: string, format: uuid }
@@ -630,13 +699,41 @@ components:
         transactionId: { type: string, format: uuid }
         proceedingsId: { type: string, format: uuid }
         posting:
-          type: object
-          description: >-
+          $ref: '#/components/schemas/LegalPosting'
+    LegalPosting:
+      type: object
+      required: [idempotencyKey, transactionId, entryDate, valueDate, createdBy, lines]
+      properties:
+        idempotencyKey: { type: string }
+        transactionId: { type: string, format: uuid }
+        entryDate: { type: string, format: date }
+        valueDate: { type: string, format: date }
+        description: { type: string }
+        createdBy: { type: string, format: uuid }
+        lines:
+          type: array
+          minItems: 2
+          items:
+            $ref: '#/components/schemas/LegalPostingLine'
+      description: >-
             The exact ledger POST /api/v1/journals body the permit is bound to. 400 unless its
             transactionId equals the request's and it debits exactly amount from accountId and no
             other customer account; a remittance must credit exactly amount to the proceedings'
             recorded creditor account and nothing else. The actor is the authenticated caller.
-          additionalProperties: true
+    LegalPostingLine:
+      type: object
+      required: [side, amount, currencyCode, baseAmount, baseCurrencyCode]
+      properties:
+        glAccountId: { type: string, format: uuid }
+        accountingClass: { type: string }
+        accountingRole: { type: string }
+        side: { type: string, enum: [DEBIT, CREDIT] }
+        amount: { type: number, exclusiveMinimum: 0 }
+        currencyCode: { type: string, pattern: '^[A-Z]{3}$' }
+        fxRate: { type: number }
+        baseAmount: { type: number, exclusiveMinimum: 0 }
+        baseCurrencyCode: { type: string, pattern: '^[A-Z]{3}$' }
+        subAccountId: { type: string, format: uuid }
     LegalDebitResponse:
       type: object
       required: [permitted]

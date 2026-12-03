@@ -4,12 +4,15 @@
 
 package com.openbank.balance.infrastructure.rest
 
+import com.fasterxml.jackson.annotation.JsonAnySetter
+import com.fasterxml.jackson.annotation.JsonIgnore
 import com.openbank.balance.application.port.out.ProceedingsOutcome
 import com.openbank.balance.application.port.out.ProceedingsSnapshot
+import com.openbank.balance.application.port.out.VoidOutcome
 import com.openbank.balance.application.usecase.LegalDebitCommand
 import com.openbank.balance.application.usecase.LegalDebitOutcome
+import com.openbank.balance.application.usecase.LegalDisbursementReleaseService
 import com.openbank.balance.application.usecase.LegalFundsService
-import com.openbank.balance.domain.legal.UnverifiedLegalParameterException
 import com.openbank.libs.authz.Authorize
 import com.openbank.libs.domain.money.Money
 import com.openbank.libs.security.Roles
@@ -42,7 +45,16 @@ data class ProceedingsRequest(
     /** The internal account a remittance may credit; once recorded it never changes. */
     val creditorAccountId: UUID? = null,
     val accountIds: List<UUID?>? = null,
-)
+) {
+    /** Undeclared properties are refused, not dropped (the schema says additionalProperties: false). */
+    @get:JsonIgnore
+    val undeclared: MutableSet<String> = sortedSetOf()
+
+    @JsonAnySetter
+    fun undeclared(name: String, @Suppress("UNUSED_PARAMETER") value: Any?) {
+        undeclared += name
+    }
+}
 
 data class ProceedingsResponse(val proceedingsId: UUID, val outcome: String)
 
@@ -55,7 +67,16 @@ data class LegalDebitRequest(
     val proceedingsId: UUID? = null,
     /** The exact ledger posting (POST /api/v1/journals body) the permit will be bound to. */
     val posting: Map<String, Any?>? = null,
-)
+) {
+    /** Undeclared properties are refused, not dropped (the schema says additionalProperties: false). */
+    @get:JsonIgnore
+    val undeclared: MutableSet<String> = sortedSetOf()
+
+    @JsonAnySetter
+    fun undeclared(name: String, @Suppress("UNUSED_PARAMETER") value: Any?) {
+        undeclared += name
+    }
+}
 
 data class LegalDebitResponse(
     val permitted: Boolean,
@@ -75,7 +96,41 @@ data class LegalDebitResponse(
 @Produces(MediaType.APPLICATION_JSON)
 @Consumes(MediaType.APPLICATION_JSON)
 @Tag(name = "Legal funds", description = "Protected amounts and creditor remittance under a legal order")
-class LegalFundsResource(private val service: LegalFundsService, private val identity: SecurityIdentity) {
+class LegalFundsResource(
+    private val service: LegalFundsService,
+    private val release: LegalDisbursementReleaseService,
+    private val identity: SecurityIdentity,
+) {
+    /**
+     * Maker: an operator asks to release a PERMITTED legal debit whose permit window has ended
+     * without a booking. Nothing moves until a DIFFERENT operator approves.
+     */
+    @POST
+    @Path("/disbursements/{transactionId}/void-requests")
+    @RolesAllowed(Roles.SUPERVISOR)
+    @Authorize(action = "balance.legal.release.request", resource = "#transactionId")
+    @Operation(summary = "Request release of a permitted legal debit that never booked (maker)")
+    suspend fun requestRelease(@PathParam("transactionId") transactionId: UUID): Response =
+        voidResponse(release.request(transactionId, identity.principal.name))
+
+    /** Checker: releases only when the ledger confirms the permit EXPIRED_UNCONSUMED. */
+    @POST
+    @Path("/disbursements/{transactionId}/void-approvals")
+    @RolesAllowed(Roles.SUPERVISOR)
+    @Authorize(action = "balance.legal.release.approve", resource = "#transactionId")
+    @Operation(summary = "Approve release of a permitted legal debit that never booked (checker)")
+    suspend fun approveRelease(@PathParam("transactionId") transactionId: UUID): Response =
+        voidResponse(release.approve(transactionId, identity.principal.name))
+
+    private fun voidResponse(outcome: VoidOutcome): Response = when (outcome) {
+        VoidOutcome.REQUESTED, VoidOutcome.VOIDED -> Response.ok(mapOf("outcome" to outcome.name)).build()
+        VoidOutcome.SAME_OPERATOR -> Response.status(
+            Response.Status.FORBIDDEN,
+        ).entity(mapOf("outcome" to outcome.name)).build()
+        VoidOutcome.NOT_ELIGIBLE -> Response.status(
+            Response.Status.CONFLICT,
+        ).entity(mapOf("outcome" to outcome.name)).build()
+    }
 
     @PUT
     @Path("/proceedings/{proceedingsId}")
@@ -84,6 +139,7 @@ class LegalFundsResource(private val service: LegalFundsService, private val ide
     @Operation(summary = "Apply one revisioned proceedings snapshot")
     suspend fun applyProceedings(@PathParam("proceedingsId") proceedingsId: UUID, body: ProceedingsRequest?): Response {
         val b = requireNotNull(body) { "request body is required" }
+        require(b.undeclared.isEmpty()) { "unknown field(s) ${b.undeclared}" }
         val currency = requireNotNull(b.currency) { "currency is required" }
         val snapshot = ProceedingsSnapshot(
             proceedingsId = proceedingsId,
@@ -91,7 +147,13 @@ class LegalFundsResource(private val service: LegalFundsService, private val ide
             debtorPartyId = requireNotNull(b.debtorPartyId) { "debtorPartyId is required" },
             currency = currency,
             deliveredOn = requireNotNull(b.deliveredOn) { "deliveredOn is required" },
-            claimAmount = Money.parseInbound(requireNotNull(b.claimAmount) { "claimAmount is required" }, currency, "claimAmount").amount,
+            claimAmount = Money.parseInbound(
+                requireNotNull(b.claimAmount) {
+                    "claimAmount is required"
+                },
+                currency,
+                "claimAmount",
+            ).amount,
             claimDueOn = b.claimDueOn,
             legalForceNoticeOn = b.legalForceNoticeOn,
             ended = b.ended ?: false,
@@ -99,11 +161,7 @@ class LegalFundsResource(private val service: LegalFundsService, private val ide
             accountIds = requireNotNull(b.accountIds) { "accountIds is required" }
                 .mapIndexed { i, id -> requireNotNull(id) { "accountIds[$i] must not be null" } }.toSet(),
         )
-        val outcome = try {
-            service.applyProceedings(snapshot)
-        } catch (e: UnverifiedLegalParameterException) {
-            return Response.status(Response.Status.CONFLICT).entity(mapOf("reason" to e.message)).build()
-        }
+        val outcome = service.applyProceedings(snapshot)
         val status = if (outcome == ProceedingsOutcome.CONFLICT) Response.Status.CONFLICT else Response.Status.OK
         return Response.status(status).entity(ProceedingsResponse(proceedingsId, outcome.name)).build()
     }
@@ -115,6 +173,7 @@ class LegalFundsResource(private val service: LegalFundsService, private val ide
     @Operation(summary = "Authorise one debit from an attached pocket and obtain its ledger permit")
     suspend fun authorize(body: LegalDebitRequest?): Response {
         val b = requireNotNull(body) { "request body is required" }
+        require(b.undeclared.isEmpty()) { "unknown field(s) ${b.undeclared}" }
         val currency = requireNotNull(b.currency) { "currency is required" }
         val command = LegalDebitCommand(
             accountId = requireNotNull(b.accountId) { "accountId is required" },
@@ -131,7 +190,9 @@ class LegalFundsResource(private val service: LegalFundsService, private val ide
                 LegalDebitResponse(true, outcome.reservationRef, outcome.fromAllowance, outcome.expiresAt.toString()),
             ).build()
             is LegalDebitOutcome.Refused ->
-                Response.status(Response.Status.CONFLICT).entity(LegalDebitResponse(false, reason = outcome.reason)).build()
+                Response.status(
+                    Response.Status.CONFLICT,
+                ).entity(LegalDebitResponse(false, reason = outcome.reason)).build()
         }
     }
 }

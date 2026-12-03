@@ -23,6 +23,9 @@ CREATE TABLE balance_protected_allowance (
     account_id       UUID,
     -- The pack date the amount was read at (the delivery day of the first order).
     parameter_date   DATE           NOT NULL,
+    -- TRUE when no verified pack period covered parameter_date and the nearest verified value was
+    -- applied (the debtor keeps protection; an operator must verify the pack).
+    parameter_provisional BOOLEAN   NOT NULL DEFAULT FALSE,
     created_at       TIMESTAMPTZ    NOT NULL DEFAULT now()
 );
 
@@ -59,10 +62,10 @@ CREATE INDEX balance_legal_attached_pocket ON balance_legal_attached_account (ac
 
 -- One authorised debit from an attached pocket: a debtor withdrawal or a creditor remittance.
 -- RESERVING = authorised, hold not placed yet (counted explicitly); HELD = hold placed, no permit
--- yet; PERMITTED = the ledger issued the permit (final here: whether it booked is the ledger's
--- fact, and nothing in Balance ever releases a PERMITTED amount); VOID = the ledger definitively
--- refused the FIRST permit request of this disbursement, so no permit can exist. Fail closed:
--- an expired-unbooked permit is reported (LegalDisbursementExpiryScheduler), never released.
+-- yet; PERMITTED = the ledger issued the permit; VOID = the ledger definitively refused the
+-- FIRST permit request of this disbursement (so no permit can exist), or two different operators
+-- released a PERMITTED one after the ledger confirmed its permit EXPIRED_UNCONSUMED. Nothing else
+-- releases a PERMITTED amount: an expired-unbooked permit is reported, never auto-released.
 CREATE TABLE balance_legal_disbursement (
     transaction_id   UUID PRIMARY KEY,
     kind             VARCHAR(16)    NOT NULL CHECK (kind IN ('DEBTOR', 'REMITTANCE')),
@@ -81,6 +84,11 @@ CREATE TABLE balance_legal_disbursement (
     posting_canonical TEXT          NOT NULL,
     -- Set once, when the ledger issued the permit; the posting cannot book after it.
     permit_expires_at TIMESTAMPTZ,
+    -- Maker-checker release of a PERMITTED-but-never-booked debit (ledger confirmed the permit
+    -- EXPIRED_UNCONSUMED): two different operators, recorded for ever.
+    void_requested_by VARCHAR(255),
+    void_approved_by  VARCHAR(255),
+    CHECK (void_approved_by IS NULL OR (void_requested_by IS NOT NULL AND void_approved_by <> void_requested_by)),
     created_at       TIMESTAMPTZ    NOT NULL DEFAULT now(),
     updated_at       TIMESTAMPTZ    NOT NULL DEFAULT now(),
     CHECK ((kind = 'REMITTANCE') = (proceedings_id IS NOT NULL)),
@@ -92,7 +100,7 @@ CREATE INDEX balance_legal_disbursement_proceedings ON balance_legal_disbursemen
 CREATE INDEX balance_legal_disbursement_allowance ON balance_legal_disbursement (allowance_id) WHERE status <> 'VOID';
 
 -- Evidence: nothing is deleted, an allowance's account is set once, a disbursement only moves
--- RESERVING -> HELD -> PERMITTED, or RESERVING | HELD -> VOID; PERMITTED and VOID are final.
+-- RESERVING -> HELD -> PERMITTED, RESERVING | HELD -> VOID, PERMITTED -> VOID only by maker-checker; VOID is final.
 CREATE FUNCTION guard_balance_legal_rows() RETURNS TRIGGER LANGUAGE plpgsql AS $$
 BEGIN
     IF TG_OP = 'DELETE' THEN
@@ -103,11 +111,22 @@ BEGIN
             RAISE EXCEPTION 'a protected allowance only gains its account once' USING ERRCODE = '23514';
         END IF;
     ELSIF TG_TABLE_NAME = 'balance_legal_disbursement' THEN
-        IF OLD.status IN ('VOID', 'PERMITTED') OR NEW.status = 'RESERVING'
-            OR (NEW.status = 'VOID' AND OLD.status NOT IN ('RESERVING', 'HELD'))
-            OR (NEW.permit_expires_at IS NOT NULL) <> (NEW.status = 'PERMITTED')
-            OR (to_jsonb(NEW) - 'status' - 'updated_at' - 'permit_expires_at')
-                IS DISTINCT FROM (to_jsonb(OLD) - 'status' - 'updated_at' - 'permit_expires_at') THEN
+        IF OLD.status = 'VOID' OR NEW.status = 'RESERVING'
+            -- PERMITTED changes only by the maker (sets void_requested_by once) or the checker
+            -- (VOID with a different void_approved_by), after the permit window ended.
+            OR (OLD.status = 'PERMITTED' AND NOT (
+                (NEW.status = 'PERMITTED' AND OLD.void_requested_by IS NULL AND NEW.void_requested_by IS NOT NULL
+                    AND NEW.void_approved_by IS NULL)
+                OR (NEW.status = 'VOID' AND OLD.void_requested_by IS NOT NULL
+                    AND NEW.void_requested_by = OLD.void_requested_by AND NEW.void_approved_by IS NOT NULL)
+            ) OR (OLD.status = 'PERMITTED' AND OLD.permit_expires_at >= now()))
+            OR (OLD.status <> 'PERMITTED' AND (NEW.void_requested_by IS NOT NULL OR NEW.void_approved_by IS NOT NULL))
+            OR (NEW.status = 'VOID' AND OLD.status NOT IN ('RESERVING', 'HELD', 'PERMITTED'))
+            OR (NEW.status = 'PERMITTED' AND NEW.permit_expires_at IS NULL)
+            OR (OLD.permit_expires_at IS NOT NULL AND NEW.permit_expires_at IS DISTINCT FROM OLD.permit_expires_at)
+            OR (to_jsonb(NEW) - 'status' - 'updated_at' - 'permit_expires_at' - 'void_requested_by' - 'void_approved_by')
+                IS DISTINCT FROM (to_jsonb(OLD) - 'status' - 'updated_at' - 'permit_expires_at' - 'void_requested_by'
+                    - 'void_approved_by') THEN
             RAISE EXCEPTION 'a disbursement only advances its status' USING ERRCODE = '23514';
         END IF;
     ELSIF TG_TABLE_NAME = 'balance_legal_proceedings' THEN

@@ -49,6 +49,27 @@ class RestrictionPermitIssuer {
         Panache.getSession().flatMap { RestrictionRows.accountRevision(it, accountId) }
     }.awaitSuspending()
 
+    /**
+     * NONE, OPEN, CONSUMED or EXPIRED_UNCONSUMED for the forward-leg permit(s) of [transactionId]
+     * on one pocket. EXPIRED_UNCONSUMED is final: a permit past valid_until can never be claimed.
+     */
+    suspend fun permitStatus(accountId: UUID, currency: String, transactionId: UUID): String = Panache.withSession {
+        Panache.getSession().flatMap { session ->
+            session.createNativeQuery<Any>(
+                """
+                SELECT CASE
+                    WHEN bool_or(consumed_by IS NOT NULL) THEN 'CONSUMED'
+                    WHEN bool_or(valid_until > clock_timestamp()) THEN 'OPEN'
+                    WHEN count(*) > 0 THEN 'EXPIRED_UNCONSUMED'
+                    ELSE 'NONE' END
+                FROM ledger_restriction_permit
+                WHERE account_id = :a AND currency = :c AND transaction_id = :t AND NOT is_reversal
+                """.trimIndent(),
+            ).setParameter("a", accountId).setParameter("c", currency).setParameter("t", transactionId)
+                .singleResult.map { it as String }
+        }
+    }.awaitSuspending()
+
     suspend fun issue(command: PostJournalCommand, reservation: VerifiedDebitReservation): Boolean {
         if (command.transactionId != reservation.transactionId) return false
         val net =

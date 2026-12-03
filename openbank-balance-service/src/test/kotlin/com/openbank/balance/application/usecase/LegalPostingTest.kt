@@ -15,14 +15,19 @@ class LegalPostingTest {
     private val tx = UUID.randomUUID()
 
     private fun leg(side: String, amount: String, sub: UUID?, currency: String = "CZK") = mapOf(
-        "side" to side, "amount" to BigDecimal(amount), "baseAmount" to BigDecimal(amount), "currencyCode" to currency,
-        "baseCurrencyCode" to currency, "subAccountId" to sub?.toString(),
+        "side" to side,
+        "amount" to BigDecimal(amount),
+        "baseAmount" to BigDecimal(amount),
+        "currencyCode" to currency,
+        "baseCurrencyCode" to currency,
+        "subAccountId" to sub?.toString(),
     )
 
     private fun posting(vararg legs: Map<String, Any?>, transactionId: UUID = tx) =
         mapOf("transactionId" to transactionId.toString(), "lines" to legs.toList())
 
-    private fun parse(p: Map<String, Any?>, amount: String = "100") = LegalPosting.parse(p, account, "CZK", BigDecimal(amount), tx)
+    private fun parse(p: Map<String, Any?>, amount: String = "100") =
+        LegalPosting.parse(p, account, "CZK", BigDecimal(amount), tx)
 
     @Test
     fun `a posting debiting exactly the amount from the pocket is accepted with a stable digest`() {

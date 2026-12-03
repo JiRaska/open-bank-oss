@@ -21,7 +21,7 @@ info:
   # contra) that migration V35 maps for the posting-rule matrix classes.
   # 1.29.0 -> 1.30.0: additive raw journal snapshot reads and optional unverified caller-origin evidence.
   # 1.30.0 -> 1.31.0: additive immutable close evidence, monthly readiness and explicit participant mode.
-  # 1.38.0 -> 1.39.0: additive Balance-funded restriction permits (GET restriction account, POST permit).
+  # 1.38.0 -> 1.39.0: additive Balance-funded restriction permits (GET restriction account, GET permit status, POST permit).
   version: 1.39.0
   description: Double-entry journal ledger — query journal entries and transaction postings.
   license:
@@ -1255,11 +1255,11 @@ paths:
   /api/v1/ledger/restrictions/accounts/{accountId}:
     get:
       tags: [Restriction]
-      summary: Current restriction revision of an enrolled account
+      summary: Whether an account is enrolled in the fence, and its restriction revision
       description: >
-        The revision a Balance-funded permit must be bound to. 404 when the account is not enrolled
-        in the restriction fence (its debits are then not fenced at all). Reveals no restriction
-        terms or reasons.
+        The revision a Balance-funded permit must be bound to. Always 200: enrolled=false (and no
+        revision) when the account is not enrolled, so its debits are not fenced at all. Reveals no
+        restriction terms or reasons.
       operationId: getRestrictionAccount
       parameters:
         - name: accountId
@@ -1279,8 +1279,42 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
-        '404':
-          $ref: '#/components/responses/NotFound'
+
+  /api/v1/ledger/restrictions/permits/{transactionId}:
+    get:
+      tags: [Restriction]
+      summary: What became of a transaction's forward-leg permit on one pocket
+      description: >
+        NONE (never issued), OPEN (issued, still claimable), CONSUMED (a posting used it) or
+        EXPIRED_UNCONSUMED (final: it can never be claimed). Balance requires EXPIRED_UNCONSUMED
+        before an operator may release an authorised-but-never-booked legal debit.
+      operationId: getRestrictionPermitStatus
+      parameters:
+        - name: transactionId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - name: accountId
+          in: query
+          required: true
+          schema: { type: string, format: uuid }
+        - name: currency
+          in: query
+          required: true
+          schema: { type: string, pattern: '^[A-Z]{3}$' }
+      responses:
+        '200':
+          description: The permit status
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RestrictionPermitStatusResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
 
   /api/v1/ledger/restrictions/permits:
     post:
@@ -1892,14 +1926,22 @@ components:
           pattern: '^[A-Z]{3}$'
     RestrictionAccountResponse:
       type: object
-      required: [accountId, revision]
+      required: [accountId, enrolled]
       properties:
         accountId:
           type: string
           format: uuid
+        enrolled:
+          type: boolean
         revision:
-          type: integer
+          type: [integer, 'null']
           format: int64
+    RestrictionPermitStatusResponse:
+      type: object
+      required: [transactionId, status]
+      properties:
+        transactionId: { type: string, format: uuid }
+        status: { type: string, enum: [NONE, OPEN, CONSUMED, EXPIRED_UNCONSUMED] }
     RestrictionPermitRequest:
       type: object
       required: [accountId, currency, amount, transactionId, accountRevision, verificationRef, actorPartyId,

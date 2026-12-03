@@ -607,18 +607,40 @@ cannot be deleted; status only advances.
 
 **Denial of service / fail-closed drift.** A decision runs under a per-debtor advisory lock and
 re-checks the balance row version, so concurrent authorisations cannot both spend the same funds;
-amounts between decision and hold are counted as RESERVING. A definite ledger refusal (409) voids
-the record and releases its hold immediately; an outage leaves it HELD, and
-`LegalDisbursementExpiryScheduler` voids any HELD record whose permit window plus a grace
-(`expiry-grace-seconds`, default 1 h, for booking-event lag) passed without the booking releasing
-its hold, so an unused permit stops consuming the protected amount.
+amounts between decision and hold are counted as RESERVING. States: RESERVING -> HELD ->
+PERMITTED, or VOID. Only the call that reserved a record voids it, and only when the ledger
+refused that record's FIRST permit request (the ledger's issue is idempotent, so that 409 proves
+no permit exists); a replay never voids. PERMITTED is final except through the operator release:
+a ROLE_SUPERVISOR maker requests it once the permit window ended, a DIFFERENT ROLE_SUPERVISOR
+checker approves it, and the approval goes through only when the ledger answers
+EXPIRED_UNCONSUMED for that permit (CONSUMED, OPEN or NONE leave it held). The V18 trigger admits
+PERMITTED -> VOID only on that path. `LegalDisbursementExpiryScheduler` releases nothing: it sets
+the gauge `openbank_balance_legal_permit_overdue_unbooked` (alert
+`BalanceLegalPermitOverdueUnbooked`) and logs each overdue transaction once per pod.
+
+**Creditor priority (s.309(2)).** A remittance's share is computed over the pocket's gross pool:
+seizable now PLUS everything already remitted from it to the competing proceedings, allocated by
+delivery-day rank (same day pro rata on each proceedings' claim less what other pockets paid it),
+minus what each proceedings already received from this pocket. Re-asking cannot grow a share,
+because every remittance re-enters the pool it came from.
+
+**Spoofing (pockets).** Joint accounts are not offered: proceedings for a second debtor on a pocket
+already attached for another are refused (409), so the per-debtor lock covers every decision
+about a pocket.
 
 **Information disclosure.** No reason codes or creditor identities are stored; the proceedings row
 carries only ids, dates and amounts.
 
 **Residual risks / open legal questions.**
-- The successor subsistence-minimum period from 2026-10-01 is UNVERIFIED in the pack, so proceedings
-  delivered from that date are refused (409) until it is verified: fail-closed for the debtor too.
+- No regulation fixing the subsistence minimum from 2026-10-01 was found (361/2025 Coll. runs to
+  2026-09-30 after 57/2026 Coll., which changed only that date). A delivery date no verified period
+  covers therefore applies the nearest verified value (4 860 CZK -> 14 580 CZK), marks the allowance
+  `parameter_provisional`, increments `openbank_balance_legal_parameter_provisional_total` and fires
+  `BalanceLegalParameterProvisional`: the debtor is never left unprotected for a missing pack entry.
+  If the successor amount turns out higher, provisional allowances under-protect by the difference
+  until corrected; correcting them is an operator follow-up.
+- Operator release uses ROLE_SUPERVISOR (no dedicated legal-supervisor role exists yet); OPA grants
+  for `balance.legal.release.*` are pending with the other legal actions.
 - "Highest balance at request time" (§304b(1) sentence 2) is evaluated at the first authorisation
   touching the allowance (debtor withdrawal or remittance) and fixed thereafter; ties pick the
   lowest account id. Whether the statutory moment is the delivery of the order is open.

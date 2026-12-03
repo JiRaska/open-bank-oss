@@ -32,28 +32,45 @@ class LegalPosting private constructor(val transactionId: UUID, val legs: List<P
         private const val CREDIT = "CREDIT"
 
         /** @throws IllegalArgumentException when the posting does not debit exactly [amount] from the pocket. */
-        fun parse(posting: Map<String, Any?>, accountId: UUID, currency: String, amount: BigDecimal, transactionId: UUID): LegalPosting {
+        fun parse(
+            posting: Map<String, Any?>,
+            accountId: UUID,
+            currency: String,
+            amount: BigDecimal,
+            transactionId: UUID,
+        ): LegalPosting {
             val tx = runCatching { UUID.fromString(posting["transactionId"] as String) }.getOrNull()
             require(tx == transactionId) { "posting.transactionId must equal transactionId" }
-            val rawLines = posting["lines"] as? List<*> ?: throw IllegalArgumentException("posting.lines is required")
+            val rawLines = requireNotNull(posting["lines"] as? List<*>) { "posting.lines is required" }
             val legs = rawLines.mapIndexed { i, raw ->
-                val line = raw as? Map<*, *> ?: throw IllegalArgumentException("posting.lines[$i] must be an object")
+                val line = requireNotNull(raw as? Map<*, *>) { "posting.lines[$i] must be an object" }
                 val side = line["side"] as? String
                 require(side == DEBIT || side == CREDIT) { "posting.lines[$i].side must be DEBIT or CREDIT" }
                 val value = decimal(line["amount"], "posting.lines[$i].amount")
                 val base = decimal(line["baseAmount"], "posting.lines[$i].baseAmount")
-                val lineCurrency = line["currencyCode"] as? String ?: throw IllegalArgumentException("posting.lines[$i].currencyCode is required")
-                val sub = (line["subAccountId"] as? String)?.let { runCatching { UUID.fromString(it) }.getOrNull() ?: throw IllegalArgumentException("posting.lines[$i].subAccountId must be a UUID") }
+                val lineCurrency =
+                    requireNotNull(line["currencyCode"] as? String) { "posting.lines[$i].currencyCode is required" }
+                val sub = (line["subAccountId"] as? String)?.let {
+                    requireNotNull(
+                        runCatching {
+                            UUID.fromString(it)
+                        }.getOrNull(),
+                    ) { "posting.lines[$i].subAccountId must be a UUID" }
+                }
                 if (sub != null) {
                     // Balance reasons in pocket currency only; a converted customer leg is out of scope.
-                    require(lineCurrency == currency && line["baseCurrencyCode"] == currency && value.compareTo(base) == 0) {
+                    require(
+                        lineCurrency == currency && line["baseCurrencyCode"] == currency && value.compareTo(base) == 0,
+                    ) {
                         "posting.lines[$i] on a customer account must be in $currency with amount == baseAmount"
                     }
                 }
                 PostingLeg(side!!, value, lineCurrency, sub)
             }
             val parsed = LegalPosting(transactionId, legs, canonical(posting))
-            require(parsed.netDebitOn(accountId).compareTo(amount) == 0) { "posting must debit exactly amount from accountId" }
+            require(parsed.netDebitOn(accountId).compareTo(amount) == 0) {
+                "posting must debit exactly amount from accountId"
+            }
             require(legs.none { it.subAccountId != null && it.subAccountId != accountId && it.side == DEBIT }) {
                 "posting must not debit any other customer account"
             }
@@ -65,7 +82,7 @@ class LegalPosting private constructor(val transactionId: UUID, val legs: List<P
             is Number -> BigDecimal(value.toString())
             is String -> value.toBigDecimalOrNull()
             else -> null
-        }?.takeIf { it.signum() > 0 } ?: throw IllegalArgumentException("$field must be a positive number")
+        }?.takeIf { it.signum() > 0 }.let { requireNotNull(it) { "$field must be a positive number" } }
 
         /** Order-independent rendering: map keys sorted, numbers scale-free. */
         private fun canonical(value: Any?): String = when (value) {

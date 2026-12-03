@@ -14,7 +14,12 @@ import java.util.UUID
  * fixes is a dated parameter, never a literal). [verified] mirrors the pack's own verification
  * state: an unverified period is never used to move money.
  */
-data class EffectivePeriod(val validFrom: LocalDate, val validTo: LocalDate?, val value: BigDecimal, val verified: Boolean) {
+data class EffectivePeriod(
+    val validFrom: LocalDate,
+    val validTo: LocalDate?,
+    val value: BigDecimal,
+    val verified: Boolean,
+) {
     init {
         require(validTo == null || !validTo.isBefore(validFrom)) { "validTo precedes validFrom" }
     }
@@ -22,8 +27,15 @@ data class EffectivePeriod(val validFrom: LocalDate, val validTo: LocalDate?, va
     fun covers(date: LocalDate): Boolean = !date.isBefore(validFrom) && (validTo == null || !date.isAfter(validTo))
 }
 
-/** No verified parameter value covers the date: a person must decide, the system must not guess. */
+/** No verified value exists at all: a configuration defect, not a date gap. */
 class UnverifiedLegalParameterException(message: String) : RuntimeException(message)
+
+/**
+ * The protected amount and how it was derived. [provisional] is true when no VERIFIED period
+ * covers [date] and the nearest verified value was applied instead: the debtor stays protected,
+ * and the gap is flagged for a person to verify (it must never cost the debtor the protection).
+ */
+data class ProtectedAmount(val value: BigDecimal, val provisional: Boolean, val date: LocalDate)
 
 /**
  * CZ o.s.r. §304b(1): the one-off unseizable amount is a multiple of the individual subsistence
@@ -36,6 +48,13 @@ class UnseizableAmountSchedule(
     val currency: String,
 ) {
     init {
+        // Validated at load, so a malformed pack fails the boot instead of a request (500).
+        require(multiple.all { it.value.signum() > 0 && it.value.stripTrailingZeros().scale() <= 0 }) {
+            "the unseizable multiple must be a positive whole number"
+        }
+        require(subsistenceMinimum.all { it.value.signum() > 0 && it.value.stripTrailingZeros().scale() <= 2 }) {
+            "the subsistence minimum must be a positive amount with at most 2 decimals"
+        }
         listOf(multiple, subsistenceMinimum).forEach { periods ->
             periods.sortedBy { it.validFrom }.zipWithNext().forEach { (a, b) ->
                 require(a.validTo != null && a.validTo.isBefore(b.validFrom)) { "overlapping parameter periods" }
@@ -43,15 +62,22 @@ class UnseizableAmountSchedule(
         }
     }
 
-    fun amountOn(date: LocalDate): BigDecimal =
-        verified(multiple, "unseizable multiple", date).multiply(verified(subsistenceMinimum, "subsistence minimum", date))
-            .setScale(2, RoundingMode.UNNECESSARY)
+    fun amountOn(date: LocalDate): ProtectedAmount {
+        val (m, mProvisional) = resolve(multiple, "unseizable multiple", date)
+        val (s, sProvisional) = resolve(subsistenceMinimum, "subsistence minimum", date)
+        return ProtectedAmount(m.multiply(s).setScale(2, RoundingMode.HALF_UP), mProvisional || sProvisional, date)
+    }
 
-    private fun verified(periods: List<EffectivePeriod>, name: String, date: LocalDate): BigDecimal {
-        val period = periods.firstOrNull { it.covers(date) }
-            ?: throw UnverifiedLegalParameterException("no $name is configured for $date")
-        if (!period.verified) throw UnverifiedLegalParameterException("the $name for $date is not verified")
-        return period.value
+    /**
+     * The verified value covering [date]; otherwise the latest verified value that started before
+     * it (or the earliest one), flagged provisional. An unverified period is never applied.
+     */
+    private fun resolve(periods: List<EffectivePeriod>, name: String, date: LocalDate): Pair<BigDecimal, Boolean> {
+        val verified = periods.filter { it.verified }.sortedBy { it.validFrom }
+        if (verified.isEmpty()) throw UnverifiedLegalParameterException("no verified $name is configured")
+        verified.firstOrNull { it.covers(date) }?.let { return it.value to false }
+        val nearest = verified.lastOrNull { !it.validFrom.isAfter(date) } ?: verified.first()
+        return nearest.value to true
     }
 }
 
@@ -67,8 +93,23 @@ data class RankedClaim(
     val outstanding: BigDecimal,
 )
 
-/** CZ o.s.r. §309(2): earlier delivery day ranks first; orders delivered the same day share pro rata. */
+/**
+ * CZ o.s.r. §309(2): earlier delivery day ranks first; orders delivered the same day share pro rata.
+ *
+ * Shares must not depend on who asks first or how often. [entitlements] therefore allocates the
+ * pocket's GROSS pool (what is seizable now PLUS everything already remitted from it to these
+ * proceedings) over each proceedings' claim on the pocket, and subtracts what each already
+ * received. Re-asking cannot grow a share: every remittance re-enters the pool it came from.
+ */
 object SeizurePriority {
+    fun entitlements(seizableNow: BigDecimal, claims: List<PocketClaim>): Map<UUID, BigDecimal> {
+        val pool = seizableNow.max(BigDecimal.ZERO) + claims.fold(BigDecimal.ZERO) { acc, c -> acc + c.receivedHere }
+        val gross = allocate(pool, claims.map { RankedClaim(it.proceedingsId, it.deliveredOn, it.claimOnPocket) })
+        return claims.associate { c ->
+            c.proceedingsId to ((gross[c.proceedingsId] ?: BigDecimal.ZERO) - c.receivedHere).max(BigDecimal.ZERO)
+        }
+    }
+
     /**
      * Splits [seizable] over [attachments] of ONE pocket. Each pro rata share is rounded DOWN to
      * the cent, so the sum never exceeds [seizable]; an undistributed cent stays on the account.
@@ -77,7 +118,9 @@ object SeizurePriority {
         require(attachments.map { it.proceedingsId }.toSet().size == attachments.size) { "one row per proceedings" }
         var remaining = seizable.max(BigDecimal.ZERO)
         val result = linkedMapOf<UUID, BigDecimal>()
-        attachments.filter { it.outstanding.signum() > 0 }.groupBy { it.deliveredOn }.toSortedMap().values.forEach { rank ->
+        attachments.filter {
+            it.outstanding.signum() > 0
+        }.groupBy { it.deliveredOn }.toSortedMap().values.forEach { rank ->
             val claimed = rank.fold(BigDecimal.ZERO) { acc, a -> acc + a.outstanding }
             if (remaining >= claimed) {
                 rank.forEach { result[it.proceedingsId] = it.outstanding }
@@ -94,6 +137,14 @@ object SeizurePriority {
     }
 }
 
+/** One proceedings' claim on one pocket and what it already received from that pocket. */
+data class PocketClaim(
+    val proceedingsId: UUID,
+    val deliveredOn: LocalDate,
+    val claimOnPocket: BigDecimal,
+    val receivedHere: BigDecimal,
+)
+
 /** CZ o.s.r. §307(2): the bank remits the day after the notice of legal force arrives, or after maturity. */
 object RemittanceDate {
     fun earliest(legalForceNoticeOn: LocalDate?, claimDueOn: LocalDate?): LocalDate? =
@@ -108,7 +159,11 @@ object RemittanceDate {
 object ProtectedAccountSelection {
     fun select(balances: Map<UUID, BigDecimal>): UUID {
         require(balances.isNotEmpty()) { "no attached account to pay the protected amount from" }
-        return balances.entries.sortedWith(compareByDescending<Map.Entry<UUID, BigDecimal>> { it.value }.thenBy { it.key })
+        return balances.entries.sortedWith(
+            compareByDescending<Map.Entry<UUID, BigDecimal>> {
+                it.value
+            }.thenBy { it.key },
+        )
             .first().key
     }
 }

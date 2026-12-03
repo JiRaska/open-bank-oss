@@ -44,6 +44,41 @@ spec:
               (issue #860). Investigate the control-account ⇄ sub-ledger tie-out; do not dismiss
               as a snapshot artifact.
 
+    # ADR-0395: a legal protected amount (CZ o.s.r. s.304b(1)) was derived for a delivery date no
+    # VERIFIED jurisdiction-pack period covers, so balance-service applied the nearest verified
+    # value (the debtor keeps protection) and counted it. Someone must verify the regulation in
+    # force for that date and enter it in the pack and the service config. A counter: absent on a
+    # cold pod and only ever increasing, so `increase` cannot fire on a value nobody measured.
+    - name: openbank.balance.legal
+      rules:
+        - alert: BalanceLegalParameterProvisional
+          expr: sum(increase(openbank_balance_legal_parameter_provisional_total[1h])) > 0
+          labels:
+            severity: warning
+          annotations:
+            summary: "A legal protected amount was applied from a provisional (unverified-date) parameter"
+            description: >-
+              balance-service derived a protected amount for an order whose delivery date no
+              verified subsistence-minimum period covers, and applied the last verified value.
+              Verify the regulation in force for that date and update the CZ jurisdiction pack
+              and openbank.balance.legal.cz; affected allowances carry parameter_provisional.
+        # A legal debit was permitted at the ledger but neither booked nor released past its permit
+        # window. Balance holds it fail-closed (it may have booked with a late event); an operator
+        # pair releases it once the ledger confirms EXPIRED_UNCONSUMED. A gauge set by the 5-minute
+        # job, so `for: 15m` spans three ticks and a cold pod reads 0, never an alert.
+        - alert: BalanceLegalPermitOverdueUnbooked
+          expr: max(openbank_balance_legal_permit_overdue_unbooked) > 0
+          for: 15m
+          labels:
+            severity: warning
+          annotations:
+            summary: "Legal debit(s) permitted but unbooked past the permit window"
+            description: >-
+              {{ $value }} legal disbursement(s) stay held and keep consuming the debtor's protected
+              allowance. Check the ledger permit status; if EXPIRED_UNCONSUMED, release through the
+              maker-checker endpoints (/api/v1/balances/legal/disbursements/{id}/void-requests,
+              /void-approvals).
+
     # ADR-0315 D7: a nostro reconciliation break (an unmatched correspondent statement line or
     # ledger line on the nostro GL) older than openbank.treasury.nostro.break-alert-age-days
     # business days and over break-alert-min-amount. The gauge is published by treasury-service's
