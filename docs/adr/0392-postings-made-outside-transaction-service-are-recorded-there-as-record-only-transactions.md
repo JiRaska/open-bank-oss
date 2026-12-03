@@ -113,8 +113,8 @@ posts a customer-pocket journal itself to call it.
    enum; the metric `reason` labels above are unchanged by that.
 4. **Dated by the journal.** Booking and value date come from the journal entry, not the call,
    so a late record lands in the period the posting belongs to.
-5. **The producer owns the description.** Interest, billing and settlement know what the posting means to
-   the customer; they send type and description. transaction-service does not invent them.
+5. **The producer owns the description.** Interest and billing (and settlement once #17837 lands)
+   know what the posting means to the customer; they send type and description. transaction-service does not invent them.
 6. **At least once from the producer's outbox** (ADR-0003). The record-only call is an outbox
    command written in the same transaction as the producer's journal receipt, so a crash between
    posting and recording is retried rather than lost.
@@ -202,15 +202,15 @@ stays in place; whether a ledger-side control later replaces it is the follow-up
 ```
 # 1. The operation exists in transaction-service's contract (expect one match):
 grep -n 'record-only\|recordOnly' openbank-transaction-service/src/main/resources/openapi.yaml
-# 2. All three producers have the client class (expect one file in each module):
+# 2. Both producers have the client class (expect one file in each module;
+#    settlement is added to this check by #17837):
 git grep -lE '(class|interface) RecordOnlyTransactionClient\b' -- \
-  openbank-interest-service/src/main openbank-billing-service/src/main \
-  openbank-settlement-service/src/main
+  openbank-interest-service/src/main openbank-billing-service/src/main
 # 3. The static gate is registered (expect an entry):
 grep -n 'pocket-posting-record-only' .github/gates/gates.yaml
 ```
 
-4. **Runtime**, run no earlier than 36 h after the later of the interest, billing and settlement deployments
+4. **Runtime**, run no earlier than 36 h after the later of the interest and billing deployments
    (the sweep looks back 35 days, so read the change, not the level):
    `max_over_time(openbank_statement_unbacked_postings[24h]) - max_over_time(openbank_statement_unbacked_postings[24h] offset 7d) <= 0`
    for every `currency`, and `sum(increase(openbank_record_only_failures_total[7d])) == 0`.
@@ -247,15 +247,16 @@ grep -n 'pocket-posting-record-only' .github/gates/gates.yaml
    asserts that each leg's amount equals its journal line amount, that its currency equals the
    pocket currency, and that the sign is per pocket.
 
-10. **Journal ownership enforced.** After interest (#17822), billing (#17823) and settlement (#17837)
-    all post journals with `origin`, ledger #17855 is deployed, and `RecordOnlyJournalOriginMissing`
+10. **Journal ownership enforced.** After interest (#17822) and billing (#17823)
+    both post journals with `origin`, ledger #17855 is deployed, and `RecordOnlyJournalOriginMissing`
     has been quiet for 7 days, set `openbank.transaction.record-only.require-journal-origin=true`
     for transaction-service (gitops). Not delivered while
     `sum(increase(openbank_record_only_failures_total{reason="journal_origin_missing"}[7d])) > 0`.
     Historical backfill (#17825) cannot satisfy it (old journals carry no origin) and needs its own
     separately authorized path.
     **Precondition, not a suggestion:** the flag may be set to `true` only once (a) ledger #17855 is
-    *deployed*, not just merged, and (b) all three producers send `origin`. Against an older ledger
+    *deployed*, not just merged, and (b) interest and billing send `origin`. Settlement is refused today, so it cannot block
+    the flip; #17837 must send `origin` from its first record-only call. Against an older ledger
     every journal reads with a null submitter, so turning the flag on would refuse every record.
 
 Not delivered if any of 1–3 prints nothing, 4 is false, any of 5–9 fails or does not exist, or
@@ -272,10 +273,10 @@ Not delivered if any of 1–3 prints nothing, 4 is false, any of 5–9 fails or 
 - CNB: not applicable — no supervisory return changes.
 
 Money-path threat models to update with the implementation: transaction-service (a new write
-path that must not post and must refuse unverified journals), interest-service,
-billing-service and settlement-service (a new outbound call and its authorization) —
+path that must not post and must refuse unverified journals), interest-service and
+billing-service (a new outbound call and its authorization) —
 `docs/threat-models/openbank-transaction-service.md`, `openbank-interest-service.md`,
-`openbank-billing-service.md`, `openbank-settlement-service.md`.
+`openbank-billing-service.md`; `openbank-settlement-service.md` with #17837.
 
 ## References
 
