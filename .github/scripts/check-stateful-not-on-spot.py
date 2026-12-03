@@ -148,10 +148,16 @@ def derive() -> tuple[dict[str, str], dict[str, dict], list[str]]:
                             f"(<cluster>-rw.<ns>.svc) -- its database cannot be resolved")
         for k in owned:
             targets.setdefault(k, svc)
-    for k in EXTRA_TARGETS:
+    # rules.yaml: money_path_platform_databases -- platform databases every money-path call
+    # depends on (temporal-db, keycloak-db). Read from rules, not listed here, so a platform DB
+    # declared money-path there cannot stay on spot (keycloak-db did until 2026-12).
+    platform = [e.get("cluster") for e in rules.get("money_path_platform_databases") or [] if isinstance(e, dict)]
+    for k in dict.fromkeys([*EXTRA_TARGETS, *platform]):
+        if not k:
+            continue
         if k not in clusters:
             findings.append(f"{k}: listed as an on-demand target but no such CNPG Cluster exists in gitops")
-        targets.setdefault(k, "platform: temporal")
+        targets.setdefault(k, "platform: temporal" if k in EXTRA_TARGETS else "platform: money_path_platform_databases")
     return targets, clusters, findings
 
 
@@ -317,7 +323,7 @@ def check() -> tuple[list[str], int]:
             findings.append(f"{POLICY}: money-path database {k} ({targets[k]}) is NOT in `targets` -- it can "
                             f"land on spot; run check-stateful-not-on-spot.py --write")
         for k in sorted(listed - set(targets)):
-            findings.append(f"{POLICY}: {k} is in `targets` but is not a money-path database or temporal-db "
+            findings.append(f"{POLICY}: {k} is in `targets` but is not a money-path database or platform database "
                             f"-- it would be put on on-demand; run --write")
         body = variables.get("onDemand", "") + "\n" + "\n".join(
             ((mu.get("jsonPatch") or {}).get("expression") or "") for mu in spec.get("mutations") or [])

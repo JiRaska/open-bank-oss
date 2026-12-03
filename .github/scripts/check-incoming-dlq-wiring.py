@@ -84,11 +84,11 @@ KNOWN_UNWIRED = {
     # their Write ACLs are RETAINED so an existing backlog stays drainable, and the alert matches
     # both names for the length of the rollout (old and new pods run side by side under a Rollout).
     #
-    # card-issuance-service's `delegation-events-in` stays. It no longer COLLIDES — account-service
-    # was the other writer of `dead-letter-topic-delegation-events-in` and has moved off it — so what
-    # remains is a single service on an implicit, channel-derived name. Renaming it is still a live
-    # topic migration, and it is card-issuance's to make.
-    ("openbank-card-issuance-service", "delegation-events-in"): "pre-#5745 implicit DLQ name; sole writer since #5752 moved account-service off it, but the rename is still a live-topic migration",
+    # card-issuance-service's `delegation-events-in` is OFF this list as of #17779: it now names
+    # `openbank.dlq.card-issuance.delegation-events-in` (nested form) with a KafkaTopic CR and a
+    # Write ACL. The old implicit topic never had a KafkaTopic CR (topics are not auto-created), so
+    # nothing was parked there; its Write ACL is RETAINED anyway, as for account-service, in case a
+    # topic was created by hand.
     # openbank-fraud-service :: `transaction-signal` is OFF this list. It never was an implicit-name
     # case: the explicit topic (`openbank.transactions.transaction.initiated.fraud.dlq`) has been set
     # in components/fraud-service/fraud-service-msg-override.yaml since before #5745, with a matching
