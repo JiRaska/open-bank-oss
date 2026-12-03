@@ -31,7 +31,7 @@ enum class ProceedingsOutcome { APPLIED, STALE, CONFLICT }
 
 enum class DisbursementKind { DEBTOR, REMITTANCE }
 
-enum class DisbursementStatus { RESERVING, HELD, VOID }
+enum class DisbursementStatus { RESERVING, HELD, PERMITTED, VOID }
 
 data class Disbursement(
     val transactionId: UUID,
@@ -46,6 +46,8 @@ data class Disbursement(
     val status: DisbursementStatus,
     /** SHA-256 of the canonical posting the permit is bound to. */
     val postingSha256: String,
+    /** The canonical posting [postingSha256] is computed over. */
+    val postingCanonical: String,
     /** The authenticated principal that requested it. */
     val actor: String,
 )
@@ -106,10 +108,14 @@ interface LegalFundsRepository {
         refusal: (PocketLegalState) -> String,
     ): ReserveResult
 
-    suspend fun advance(transactionId: UUID, status: DisbursementStatus)
+    /** [permitExpiresAt] is required exactly for PERMITTED. Never moves PERMITTED or VOID. */
+    suspend fun advance(transactionId: UUID, status: DisbursementStatus, permitExpiresAt: java.time.Instant? = null)
 
-    /** HELD disbursements authorised before [cutoff] whose hold was never released by a booking. */
-    suspend fun unbookedHeldBefore(cutoff: java.time.Instant): List<Disbursement>
+    /**
+     * HELD/PERMITTED disbursements whose permit window (or, with no permit, its creation plus
+     * [permitTtlSeconds]) ended before [cutoff] while their hold was never released by a booking.
+     */
+    suspend fun overdueUnbooked(cutoff: java.time.Instant, permitTtlSeconds: Long): List<Disbursement>
 }
 
 /** What the ledger's restriction fence needs to admit one debit (ledger RestrictionPermitIssuer). */

@@ -58,9 +58,11 @@ CREATE TABLE balance_legal_attached_account (
 CREATE INDEX balance_legal_attached_pocket ON balance_legal_attached_account (account_id, currency);
 
 -- One authorised debit from an attached pocket: a debtor withdrawal or a creditor remittance.
--- RESERVING = authorised, hold not placed yet (counted explicitly); HELD = the balance hold
--- carries it until the ledger booking releases it; VOID = refused downstream or expired unbooked
--- (LegalDisbursementExpiryScheduler), never booked, and no longer counted against anything.
+-- RESERVING = authorised, hold not placed yet (counted explicitly); HELD = hold placed, no permit
+-- yet; PERMITTED = the ledger issued the permit (final here: whether it booked is the ledger's
+-- fact, and nothing in Balance ever releases a PERMITTED amount); VOID = the ledger definitively
+-- refused the FIRST permit request of this disbursement, so no permit can exist. Fail closed:
+-- an expired-unbooked permit is reported (LegalDisbursementExpiryScheduler), never released.
 CREATE TABLE balance_legal_disbursement (
     transaction_id   UUID PRIMARY KEY,
     kind             VARCHAR(16)    NOT NULL CHECK (kind IN ('DEBTOR', 'REMITTANCE')),
@@ -74,7 +76,11 @@ CREATE TABLE balance_legal_disbursement (
     -- A replay of the transactionId must match ALL of: pocket, amount, kind, proceedings, posting, actor.
     posting_sha256   CHAR(64)       NOT NULL CHECK (posting_sha256 ~ '^[0-9a-f]{64}$'),
     actor            VARCHAR(255)   NOT NULL,
-    status           VARCHAR(16)    NOT NULL CHECK (status IN ('RESERVING', 'HELD', 'VOID')),
+    status           VARCHAR(16)    NOT NULL CHECK (status IN ('RESERVING', 'HELD', 'PERMITTED', 'VOID')),
+    -- The canonical posting the digest is computed over (evidence; what the permit was bound to).
+    posting_canonical TEXT          NOT NULL,
+    -- Set once, when the ledger issued the permit; the posting cannot book after it.
+    permit_expires_at TIMESTAMPTZ,
     created_at       TIMESTAMPTZ    NOT NULL DEFAULT now(),
     updated_at       TIMESTAMPTZ    NOT NULL DEFAULT now(),
     CHECK ((kind = 'REMITTANCE') = (proceedings_id IS NOT NULL)),
@@ -86,7 +92,7 @@ CREATE INDEX balance_legal_disbursement_proceedings ON balance_legal_disbursemen
 CREATE INDEX balance_legal_disbursement_allowance ON balance_legal_disbursement (allowance_id) WHERE status <> 'VOID';
 
 -- Evidence: nothing is deleted, an allowance's account is set once, a disbursement only moves
--- RESERVING -> HELD | VOID (and HELD -> VOID when the ledger refused after the hold landed).
+-- RESERVING -> HELD -> PERMITTED, or RESERVING | HELD -> VOID; PERMITTED and VOID are final.
 CREATE FUNCTION guard_balance_legal_rows() RETURNS TRIGGER LANGUAGE plpgsql AS $$
 BEGIN
     IF TG_OP = 'DELETE' THEN
@@ -97,8 +103,11 @@ BEGIN
             RAISE EXCEPTION 'a protected allowance only gains its account once' USING ERRCODE = '23514';
         END IF;
     ELSIF TG_TABLE_NAME = 'balance_legal_disbursement' THEN
-        IF OLD.status = 'VOID' OR NEW.status = 'RESERVING'
-            OR (to_jsonb(NEW) - 'status' - 'updated_at') IS DISTINCT FROM (to_jsonb(OLD) - 'status' - 'updated_at') THEN
+        IF OLD.status IN ('VOID', 'PERMITTED') OR NEW.status = 'RESERVING'
+            OR (NEW.status = 'VOID' AND OLD.status NOT IN ('RESERVING', 'HELD'))
+            OR (NEW.permit_expires_at IS NOT NULL) <> (NEW.status = 'PERMITTED')
+            OR (to_jsonb(NEW) - 'status' - 'updated_at' - 'permit_expires_at')
+                IS DISTINCT FROM (to_jsonb(OLD) - 'status' - 'updated_at' - 'permit_expires_at') THEN
             RAISE EXCEPTION 'a disbursement only advances its status' USING ERRCODE = '23514';
         END IF;
     ELSIF TG_TABLE_NAME = 'balance_legal_proceedings' THEN

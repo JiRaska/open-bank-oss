@@ -17,8 +17,9 @@ import org.jboss.logging.Logger
 import java.time.Duration
 
 /**
- * Voids legal disbursements whose ledger permit expired unbooked, releasing their hold, so a
- * permit that was never used stops consuming the debtor's protected amount (fail-closed drift).
+ * Reports legal disbursements whose permit window ended without a booking releasing their hold.
+ * Fail closed: it releases nothing. Balance cannot distinguish an unused expired permit from a
+ * booked one whose event is late, so an operator reconciles against the ledger and decides.
  */
 @ApplicationScoped
 class LegalDisbursementExpiryScheduler(
@@ -40,8 +41,14 @@ class LegalDisbursementExpiryScheduler(
     suspend fun expire() {
         clusterLock.tryRunExclusively(JOB_NAME) {
             try {
-                val voided = service.expireUnbooked()
-                if (voided > 0) log.infof("Voided %d legal disbursement(s) whose permit expired unbooked", voided)
+                val overdue = service.overdueUnbooked()
+                overdue.forEach {
+                    log.errorf(
+                        "Legal disbursement %s (%s) on account %s is past its permit window and unbooked; " +
+                            "held fail-closed, reconcile against the ledger",
+                        it.transactionId, it.kind, it.accountId,
+                    )
+                }
                 liveness?.recordSuccess()
             } catch (ex: Exception) {
                 log.errorf(ex, "Legal disbursement expiry failed: %s", ex.message)

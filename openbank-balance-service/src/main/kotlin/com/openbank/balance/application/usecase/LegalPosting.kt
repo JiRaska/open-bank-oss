@@ -16,7 +16,9 @@ data class PostingLeg(val side: String, val amount: BigDecimal, val currency: St
  * is validated here (400 on failure) and its digest is stored, so a replay of the transactionId
  * with any other posting is refused.
  */
-class LegalPosting private constructor(val transactionId: UUID, val legs: List<PostingLeg>, val sha256: String) {
+class LegalPosting private constructor(val transactionId: UUID, val legs: List<PostingLeg>, val canonical: String) {
+    val sha256: String = sha256(canonical)
+
     /** Σ debit − Σ credit over the legs on [accountId]. */
     fun netDebitOn(accountId: UUID): BigDecimal = legs.filter { it.subAccountId == accountId }
         .fold(BigDecimal.ZERO) { acc, l -> if (l.side == DEBIT) acc + l.amount else acc - l.amount }
@@ -50,7 +52,7 @@ class LegalPosting private constructor(val transactionId: UUID, val legs: List<P
                 }
                 PostingLeg(side!!, value, lineCurrency, sub)
             }
-            val parsed = LegalPosting(transactionId, legs, sha256(canonical(posting)))
+            val parsed = LegalPosting(transactionId, legs, canonical(posting))
             require(parsed.netDebitOn(accountId).compareTo(amount) == 0) { "posting must debit exactly amount from accountId" }
             require(legs.none { it.subAccountId != null && it.subAccountId != accountId && it.side == DEBIT }) {
                 "posting must not debit any other customer account"
@@ -69,12 +71,26 @@ class LegalPosting private constructor(val transactionId: UUID, val legs: List<P
         private fun canonical(value: Any?): String = when (value) {
             null -> "null"
             is Map<*, *> -> value.entries.sortedBy { it.key.toString() }
-                .joinToString(",", "{", "}") { "\"${it.key}\":${canonical(it.value)}" }
+                .joinToString(",", "{", "}") { "${string(it.key.toString())}:${canonical(it.value)}" }
             is List<*> -> value.joinToString(",", "[", "]") { canonical(it) }
             is BigDecimal -> value.stripTrailingZeros().toPlainString()
             is Number -> BigDecimal(value.toString()).stripTrailingZeros().toPlainString()
-            is String -> "\"" + value.replace("\\", "\\\\").replace("\"", "\\\"") + "\""
+            is String -> string(value)
             else -> value.toString()
+        }
+
+        /** JSON string escaping (RFC 8259), identical for keys and values: no two inputs collide. */
+        private fun string(value: String): String = buildString {
+            append('"')
+            value.forEach { c ->
+                when {
+                    c == '"' -> append("\\\"")
+                    c == '\\' -> append("\\\\")
+                    c < ' ' -> append("\\u%04x".format(c.code))
+                    else -> append(c)
+                }
+            }
+            append('"')
         }
 
         private fun sha256(text: String): String =

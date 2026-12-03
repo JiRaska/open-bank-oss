@@ -125,25 +125,41 @@ class LegalFundsIT {
         proceedings(UUID.randomUUID(), listOf(account), claim = "10000")
         ledger.refuse = true
         debit(account, "14580").statusCode(409)
+        assertThat(reserved(account)).isEqualByComparingTo("0")
         ledger.refuse = false
         debit(account, "14580").statusCode(200)
         assertThat(reserved(account)).isEqualByComparingTo("14580")
     }
 
     @Test
-    fun `an unbooked permit past its window is voided and stops consuming the allowance`() {
+    fun `an unbooked permit past its window is reported and stays held, fail closed`() {
         seed(account, "20000")
         proceedings(UUID.randomUUID(), listOf(account), claim = "10000")
         debit(account, "14580").statusCode(200)
-        debit(account, "1").statusCode(409)
+        assertThat(await { service.overdueUnbooked() }.none { it.accountId == account }).isTrue()
         sql(
             "ALTER TABLE balance_legal_disbursement DISABLE TRIGGER balance_legal_disbursement_guard;" +
-                "UPDATE balance_legal_disbursement SET created_at = now() - interval '1 day' WHERE account_id = '$account';" +
+                "UPDATE balance_legal_disbursement SET permit_expires_at = now() - interval '1 day' WHERE account_id = '$account';" +
                 "ALTER TABLE balance_legal_disbursement ENABLE TRIGGER balance_legal_disbursement_guard",
         )
-        assertThat(await { service.expireUnbooked() }).isGreaterThanOrEqualTo(1)
-        assertThat(reserved(account)).isEqualByComparingTo("0")
-        debit(account, "14580").statusCode(200)
+        assertThat(await { service.overdueUnbooked() }.filter { it.accountId == account }).hasSize(1)
+        // Nothing was released: the protected amount is still consumed and the funds still held.
+        assertThat(reserved(account)).isEqualByComparingTo("14580")
+        debit(account, "1").statusCode(409)
+    }
+
+    @Test
+    fun `a ledger refusal on a replay of a permitted debit never releases it`() {
+        seed(account, "20000")
+        proceedings(UUID.randomUUID(), listOf(account), claim = "10000")
+        val tx = UUID.randomUUID()
+        request(account, "14580", tx, posting(tx, account, "14580", null)).statusCode(200)
+        ledger.refuse = true
+        request(account, "14580", tx, posting(tx, account, "14580", null)).statusCode(409)
+        ledger.refuse = false
+        assertThat(reserved(account)).isEqualByComparingTo("14580")
+        debit(account, "1").statusCode(409)
+        assertThat(status(tx)).isEqualTo("PERMITTED")
     }
 
     @Test
@@ -210,7 +226,7 @@ class LegalFundsIT {
         "transactionId" to tx.toString(),
         "entryDate" to "2026-12-03",
         "valueDate" to "2026-12-03",
-        "createdBy" to UUID.randomUUID().toString(),
+        "createdBy" to debtor.toString(),
         "lines" to listOf(leg("DEBIT", amount, from), leg("CREDIT", amount, credit)),
     )
 
@@ -244,6 +260,12 @@ class LegalFundsIT {
                 check(rs.next())
                 rs.getBigDecimal(1)
             }
+        }
+    }
+
+    private fun status(tx: UUID): String = dataSource.connection.use { conn ->
+        conn.createStatement().use { st ->
+            st.executeQuery("SELECT status FROM balance_legal_disbursement WHERE transaction_id = '$tx'").use { rs -> rs.next(); rs.getString(1) }
         }
     }
 

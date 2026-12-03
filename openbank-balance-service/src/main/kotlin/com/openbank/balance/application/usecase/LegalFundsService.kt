@@ -100,7 +100,11 @@ class LegalFundsService(
         if (disbursement.status == DisbursementStatus.VOID) {
             return LegalDebitOutcome.Refused("this transaction was refused before; use a new transactionId")
         }
-        return hold(disbursement)?.let { refused -> LegalDebitOutcome.Refused(refused) } ?: permit(disbursement, cmd.posting)
+        // Only a disbursement reserved by THIS call, whose first permit request the ledger
+        // definitively refused, may be voided: no permit can exist for it. A replay never voids.
+        val fresh = reserved is ReserveResult.Reserved
+        return hold(disbursement, fresh)?.let { refused -> LegalDebitOutcome.Refused(refused) }
+            ?: permit(disbursement, cmd.posting, fresh)
     }
 
     /** A replay must match EVERY stored fact, not only the amount: pocket, kind, posting, actor. */
@@ -111,16 +115,13 @@ class LegalFundsService(
             d.postingSha256 == posting.sha256 && d.actor == cmd.actor
 
     /**
-     * Voids every HELD disbursement whose permit window (plus a grace for the booking event to
-     * arrive) has passed without the ledger booking releasing its hold: the permit has expired at
-     * the fence, so the posting can no longer happen, and the amount must count again.
+     * Disbursements whose permit window (plus a grace for the booking event) ended while their
+     * hold was never released by a booking. Fail closed: they are REPORTED for an operator, never
+     * released here, because Balance cannot tell "expired unused" from "booked, event delayed"
+     * and releasing the latter would pay the protected amount twice.
      */
-    suspend fun expireUnbooked(): Int {
-        val cutoff = Instant.now(clock).minusSeconds(settings.permitTtlSeconds + settings.expiryGraceSeconds)
-        val stale = repo.unbookedHeldBefore(cutoff)
-        stale.forEach { void(it) }
-        return stale.size
-    }
+    suspend fun overdueUnbooked(): List<Disbursement> =
+        repo.overdueUnbooked(Instant.now(clock).minusSeconds(settings.expiryGraceSeconds), settings.permitTtlSeconds)
 
     private suspend fun void(d: Disbursement) {
         balances.listHolds(d.accountId).filter { it.referenceId == d.transactionId.toString() }
@@ -227,12 +228,13 @@ class LegalFundsService(
             reservationRef = UUID.randomUUID(),
             status = DisbursementStatus.RESERVING,
             postingSha256 = posting.sha256,
+            postingCanonical = posting.canonical,
             actor = cmd.actor,
         )
 
     /** Null on success; the refusal reason otherwise (the record is voided). */
-    private suspend fun hold(d: Disbursement): String? {
-        if (d.status == DisbursementStatus.HELD) return null
+    private suspend fun hold(d: Disbursement, fresh: Boolean): String? {
+        if (d.status != DisbursementStatus.RESERVING) return null
         return try {
             balances.placeHold(
                 PlaceHoldCommand(
@@ -246,16 +248,17 @@ class LegalFundsService(
             repo.advance(d.transactionId, DisbursementStatus.HELD)
             null
         } catch (e: InsufficientFundsException) {
-            repo.advance(d.transactionId, DisbursementStatus.VOID)
+            // No hold, so no permit was ever requested for it: safe to void, but only by its reserver.
+            if (fresh) repo.advance(d.transactionId, DisbursementStatus.VOID)
             e.message ?: "insufficient funds"
         }
     }
 
     /** Built ONLY from the stored disbursement; [posting] is the one whose digest it stores. */
-    private suspend fun permit(d: Disbursement, posting: Map<String, Any?>): LegalDebitOutcome {
+    private suspend fun permit(d: Disbursement, posting: Map<String, Any?>, fresh: Boolean): LegalDebitOutcome {
         val expiresAt = Instant.now(clock).plusSeconds(settings.permitTtlSeconds)
         val revision = ledger.accountRevision(d.accountId)
-            ?: return LegalDebitOutcome.Permitted(d.reservationRef, d.fromAllowance, expiresAt) // not enrolled: no fence
+            ?: return permitted(d, expiresAt) // not enrolled: no fence, the hold alone carries it
         val issued = ledger.issue(
             PermitRequest(
                 accountId = d.accountId,
@@ -271,12 +274,17 @@ class LegalFundsService(
             ),
         )
         if (!issued) {
-            // A 409 is a definite refusal (the ledger's issue is idempotent, so an identical permit
-            // would have answered 200): release the hold and stop counting the amount. An outage
-            // throws instead and leaves it HELD for expireUnbooked.
-            void(d)
+            // The ledger's issue is idempotent (an identical permit answers 200), so a 409 on the
+            // FIRST request of a disbursement this call reserved means no permit exists: release.
+            // Anything else (a replay, an already PERMITTED record) keeps its hold: fail closed.
+            if (fresh && d.status == DisbursementStatus.RESERVING) void(d)
             return LegalDebitOutcome.Refused("the ledger refused the permit; the restriction may have changed")
         }
+        return permitted(d, expiresAt)
+    }
+
+    private suspend fun permitted(d: Disbursement, expiresAt: Instant): LegalDebitOutcome {
+        if (d.status != DisbursementStatus.PERMITTED) repo.advance(d.transactionId, DisbursementStatus.PERMITTED, expiresAt)
         return LegalDebitOutcome.Permitted(d.reservationRef, d.fromAllowance, expiresAt)
     }
 

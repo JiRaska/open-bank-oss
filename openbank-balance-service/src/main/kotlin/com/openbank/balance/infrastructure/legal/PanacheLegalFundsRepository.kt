@@ -230,33 +230,38 @@ class PanacheLegalFundsRepository : LegalFundsRepository {
 
     private fun insert(s: Mutiny.Session, d: Disbursement): Uni<Int> = s.createNativeQuery<Any>(
         "INSERT INTO balance_legal_disbursement (transaction_id, kind, account_id, currency, amount, allowance_id, " +
-            "from_allowance, proceedings_id, reservation_ref, status, posting_sha256, actor) VALUES (:t, :k, :a, :c, :amount, " +
+            "from_allowance, proceedings_id, reservation_ref, status, posting_sha256, actor, posting_canonical) VALUES (:t, :k, :a, :c, :amount, " +
             "CAST(CAST(:allowance AS text) AS uuid), :fromAllowance, CAST(CAST(:proceedings AS text) AS uuid), :ref, " +
-            "'RESERVING', :sha, :actor)",
+            "'RESERVING', :sha, :actor, :canonical)",
     ).setParameter("t", d.transactionId).setParameter("k", d.kind.name).setParameter("a", d.accountId)
         .setParameter("c", d.currency).setParameter("amount", d.amount).setParameter("allowance", d.allowanceId?.toString())
         .setParameter("fromAllowance", d.fromAllowance).setParameter("proceedings", d.proceedingsId?.toString())
         .setParameter("ref", d.reservationRef).setParameter("sha", d.postingSha256).setParameter("actor", d.actor)
-        .executeUpdate()
+        .setParameter("canonical", d.postingCanonical).executeUpdate()
 
-    override suspend fun advance(transactionId: UUID, status: DisbursementStatus) {
+    override suspend fun advance(transactionId: UUID, status: DisbursementStatus, permitExpiresAt: java.time.Instant?) {
+        require((permitExpiresAt != null) == (status == DisbursementStatus.PERMITTED)) { "permit expiry iff PERMITTED" }
         Panache.withTransaction {
             Panache.getSession().flatMap { s ->
                 s.createNativeQuery<Any>(
-                    "UPDATE balance_legal_disbursement SET status = :s, updated_at = now() " +
-                        "WHERE transaction_id = :t AND status <> :s AND status <> 'VOID'",
-                ).setParameter("s", status.name).setParameter("t", transactionId).executeUpdate()
+                    "UPDATE balance_legal_disbursement SET status = :s, updated_at = now(), " +
+                        "permit_expires_at = CAST(CAST(:exp AS text) AS timestamptz) " +
+                        "WHERE transaction_id = :t AND status <> :s AND status NOT IN ('VOID', 'PERMITTED')",
+                ).setParameter("s", status.name).setParameter("t", transactionId)
+                    .setParameter("exp", permitExpiresAt?.toString()).executeUpdate()
             }
         }.awaitSuspending()
     }
 
-    override suspend fun unbookedHeldBefore(cutoff: java.time.Instant): List<Disbursement> = Panache.withSession {
+    override suspend fun overdueUnbooked(cutoff: java.time.Instant, permitTtlSeconds: Long): List<Disbursement> = Panache.withSession {
         Panache.getSession().flatMap { s ->
             s.createNativeQuery<Array<Any?>>(
-                "SELECT $COLUMNS FROM balance_legal_disbursement d WHERE d.status = 'HELD' AND d.created_at < :cut " +
+                "SELECT $COLUMNS FROM balance_legal_disbursement d WHERE d.status IN ('HELD', 'PERMITTED') " +
+                    "AND COALESCE(d.permit_expires_at, d.created_at + make_interval(secs => :ttl)) < :cut " +
                     "AND NOT EXISTS (SELECT 1 FROM balance_holds h WHERE h.reference_id = CAST(d.transaction_id AS text) " +
                     "AND h.account_id = d.account_id AND h.released_at IS NOT NULL)",
-            ).setParameter("cut", java.time.OffsetDateTime.ofInstant(cutoff, java.time.ZoneOffset.UTC)).resultList
+            ).setParameter("cut", java.time.OffsetDateTime.ofInstant(cutoff, java.time.ZoneOffset.UTC))
+                .setParameter("ttl", permitTtlSeconds.toDouble()).resultList
                 .map { rows -> rows.map(::toDisbursement) }
         }
     }.awaitSuspending()
@@ -279,6 +284,7 @@ class PanacheLegalFundsRepository : LegalFundsRepository {
                 status = DisbursementStatus.valueOf(it[8] as String),
                 postingSha256 = (it[10] as String).trim(),
                 actor = it[11] as String,
+                postingCanonical = it[12] as String,
             )
 
     private fun allowance(s: Mutiny.Session, id: UUID): Uni<ProtectedAllowance> = s.createNativeQuery<Array<Any?>>(
@@ -314,7 +320,7 @@ class PanacheLegalFundsRepository : LegalFundsRepository {
     private companion object {
         const val COLUMNS = "d.kind, CAST(d.account_id AS text), d.currency, d.amount, CAST(d.allowance_id AS text), " +
             "d.from_allowance, CAST(d.proceedings_id AS text), CAST(d.reservation_ref AS text), d.status, " +
-            "CAST(d.transaction_id AS text), d.posting_sha256, d.actor"
+            "CAST(d.transaction_id AS text), d.posting_sha256, d.actor, d.posting_canonical"
     }
 
     private fun lock(s: Mutiny.Session, debtor: UUID): Uni<Void> = s.createNativeQuery<Any>(

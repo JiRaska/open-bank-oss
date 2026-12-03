@@ -69,7 +69,7 @@ class ProtectedFundsTest {
         assertThat(shares[sameB]).isEqualByComparingTo("400.00")
         val odd = SeizurePriority.allocate(
             BigDecimal("100.00"),
-            listOf(RankedClaim(sameA, d1, BigDecimal("1")), RankedClaim(sameB, d1, BigDecimal("2"))),
+            listOf(RankedClaim(sameA, d1, BigDecimal("100")), RankedClaim(sameB, d1, BigDecimal("200"))),
         )
         assertThat(odd.values.fold(BigDecimal.ZERO, BigDecimal::add)).isLessThanOrEqualTo(BigDecimal("100.00"))
         assertThat(odd[sameA]).isEqualByComparingTo("33.33")

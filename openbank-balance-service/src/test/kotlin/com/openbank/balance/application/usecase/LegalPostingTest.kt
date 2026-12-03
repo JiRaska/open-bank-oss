@@ -15,7 +15,7 @@ class LegalPostingTest {
     private val tx = UUID.randomUUID()
 
     private fun leg(side: String, amount: String, sub: UUID?, currency: String = "CZK") = mapOf(
-        "side" to side, "amount" to amount, "baseAmount" to amount, "currencyCode" to currency,
+        "side" to side, "amount" to BigDecimal(amount), "baseAmount" to BigDecimal(amount), "currencyCode" to currency,
         "baseCurrencyCode" to currency, "subAccountId" to sub?.toString(),
     )
 
@@ -41,6 +41,15 @@ class LegalPostingTest {
             posting(leg("DEBIT", "100", account, "EUR"), leg("CREDIT", "100", null, "EUR")),
             mapOf("transactionId" to tx.toString()),
         ).forEach { p -> assertThatThrownBy { parse(p) }.isInstanceOf(IllegalArgumentException::class.java) }
+    }
+
+    @Test
+    fun `keys are escaped like values, so a crafted key cannot collide with another posting`() {
+        val legs = listOf(leg("DEBIT", "100", account), leg("CREDIT", "100", null))
+        val a = parse(mapOf("transactionId" to tx.toString(), "lines" to legs, "x" to "1\",\"y\":\"2"))
+        val b = parse(mapOf("transactionId" to tx.toString(), "lines" to legs, "x\":\"1\",\"y" to "2"))
+        assertThat(a.sha256).isNotEqualTo(b.sha256)
+        assertThat(a.canonical).contains("\"x\":\"1\\\",")
     }
 
     @Test
