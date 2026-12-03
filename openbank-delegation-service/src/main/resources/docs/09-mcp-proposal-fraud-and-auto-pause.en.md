@@ -20,14 +20,15 @@ or approved, `McpAnomalyPauseService` checks high-confidence patterns:
 
 | Pattern | Fires when |
 |---|---|
-| `NEW_PAYEE_PROPOSAL_BURST` | 3 or more proposals in 24 h to payees absent from the party's older proposals (delegation-service's own rows) **and** `PROPOSAL_BURST` or `KEY_CHURN` also fired |
+| `NEW_PAYEE_PROPOSAL_BURST` | 3 or more proposals in the last 24 h (the newest 200 at most) to a creditor this party never proposed to before that 24 h window — history checked exactly at any age, by index point lookup — **and** `PROPOSAL_BURST` or `KEY_CHURN` also fired |
 | `PROPOSAL_BURST` | 10 or more proposals on one grant in an hour |
 | `KEY_CHURN` | 3 or more distinct DPoP keys for one party and client in 24 h |
 | `READ_SCRAPING` | reserved for mcp-service per-call events (no producer yet) |
 
 - SHADOW: nothing changes; `openbank_delegation_mcp_anomaly_pause_total{decision="would_pause",pattern}` counts.
 - Nothing from fraud-service (verdict or reason codes) is an input: every signal is measured by delegation-service from its own rows.
-- A grant without a connection (non-hosted path) is never paused, because the customer could not resume it; it is recorded as `skipped_no_connection`.
+- A grant without a connection (non-hosted path) is never paused, because the customer could not resume it. In every mode — SHADOW included — it is recorded as `decision="skipped_no_connection"`, **not** `would_pause`, so read the shadow baseline as `would_pause + skipped_no_connection` for "patterns that fired".
+- Windows and bounds: proposals on the grant in the last 1 h (index range on `(grant_id, created_at)`); distinct DPoP keys on the party's grants for the client created in the last 24 h (the party's own grants); new-payee as in the table. No table scan.
 - Evaluation failures count as `decision="pause_eval_failed"`; a failed pause returns `FAILED`.
 - ENFORCE: every ACTIVE grant of the connection is SUSPENDED (`McpGrantPauseStore`) with reason
   `mcp-anomaly-auto-pause:<PATTERNS>`; pending proposals are rejected in the same transaction.

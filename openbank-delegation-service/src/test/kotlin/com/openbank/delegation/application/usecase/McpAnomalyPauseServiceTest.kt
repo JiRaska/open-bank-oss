@@ -70,11 +70,22 @@ class McpAnomalyPauseServiceTest {
         coVerify(exactly = 0) { lifecycle.pause(any(), any(), any()) }
     }
 
-    // Review fix 1 (delta): no fraud-service output is a pause input at all, structurally.
+    // The pause inputs are exactly this allow-list: adding any field (a fraud verdict or reason
+    // code included) fails here and forces a review of whether it may feed a pause.
     @Test
-    fun `the pause signals carry nothing from fraud-service`() {
-        val names = McpAnomalySignals::class.java.declaredFields.map { it.name.lowercase() }
-        assertThat(names).noneMatch { it.contains("fraud") || it.contains("verdict") || it.contains("reason") }
+    fun `the pause signal type has exactly the allow-listed inputs`() {
+        val fields = McpAnomalySignals::class.java.declaredFields
+            .filterNot { java.lang.reflect.Modifier.isStatic(it.modifiers) || it.isSynthetic }
+            .map { it.name }
+            .toSet()
+        assertThat(fields).isEqualTo(
+            setOf(
+                "proposalsByGrantLastHour",
+                "distinctKeysForClientLast24h",
+                "newPayeeProposalsLast24h",
+                "readScrapingSuspected",
+            ),
+        )
     }
 
     @Test

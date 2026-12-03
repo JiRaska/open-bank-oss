@@ -18,7 +18,6 @@ import com.openbank.delegation.domain.model.DelegationCapability
 import com.openbank.delegation.domain.model.DelegationGrant
 import com.openbank.delegation.domain.model.DelegationGranteeType
 import com.openbank.delegation.domain.model.DelegationResourceType
-import com.openbank.delegation.domain.model.McpAnomalySignals
 import com.openbank.delegation.domain.model.OwnAccountTransferProposalPayload
 import com.openbank.delegation.domain.model.PaymentProposal
 import com.openbank.delegation.domain.model.PaymentProposalInstruction
@@ -112,6 +111,9 @@ class PaymentProposalService(
     @Inject
     lateinit var anomalyPause: McpAnomalyPauseService
 
+    @Inject
+    lateinit var anomalySignals: McpAnomalySignalReader
+
     init {
         require(!ttl.isNegative && !ttl.isZero && ttl <= MAX_TTL) { "proposal ttl must be within (0, $MAX_TTL]" }
     }
@@ -133,7 +135,7 @@ class PaymentProposalService(
         )
         return when (val outcome = proposals.create(candidate, limits, now)) {
             is ProposalCreateOutcome.Created -> CreatedPaymentProposal(outcome.proposal, deduplicated = false)
-                .also { anomalyPause.checkAfter(it.proposal, grants, proposals, clock) }
+                .also { anomalyPause.checkAfter(it.proposal, anomalySignals) }
             is ProposalCreateOutcome.Deduplicated -> CreatedPaymentProposal(outcome.proposal, deduplicated = true)
 
             is ProposalCreateOutcome.LimitReached -> throw PaymentProposalLimitException(outcome.reason)
@@ -192,7 +194,7 @@ class PaymentProposalService(
         }
         return mutate(id) { it.approve(payloadSha256, now, evidence) }
             .also { funnel.record(Stage.APPROVED, it) }
-            .also { anomalyPause.checkAfter(it, grants, proposals, clock) }
+            .also { anomalyPause.checkAfter(it, anomalySignals) }
     }
 
     suspend fun reject(id: UUID, partyId: UUID): PaymentProposal {
@@ -248,7 +250,7 @@ class PaymentProposalService(
     }
 
     private companion object {
-        const val LIST_LIMIT = MCP_PROPOSAL_LIST_LIMIT
+        const val LIST_LIMIT = 50
         const val NO_PROPOSE_GRANT = "no active MCP_CLIENT grant permits proposing a payment from this account"
         val MAX_TTL: Duration = Duration.ofHours(24)
     }
@@ -280,45 +282,16 @@ private fun DelegationGrant.coversProposal(command: CreatePaymentProposalCommand
         resourceType == DelegationResourceType.ACCOUNT &&
         resourceId == command.payload.debtorAccountId
 
-private const val MCP_PROPOSAL_LIST_LIMIT = 50
-
 /**
  * Runs AFTER the proposal write committed and never fails it: a pause is a separate, reversible
  * act on the grant, not a condition of this request.
  */
 @Suppress("TooGenericExceptionCaught") // best-effort; the request already succeeded
-private suspend fun McpAnomalyPauseService.checkAfter(
-    proposal: PaymentProposal,
-    grants: DelegationRepository,
-    proposals: PaymentProposalRepository,
-    clock: Clock,
-) {
+private suspend fun McpAnomalyPauseService.checkAfter(proposal: PaymentProposal, reader: McpAnomalySignalReader) {
     if (mode == McpAnomalyPauseMode.OFF) return // no scans at all
     try {
-        val now = OffsetDateTime.now(clock)
-        val grant = grants.findById(proposal.grantId) ?: return
-        val recent = proposals.findByParty(proposal.partyId, MCP_PROPOSAL_LIST_LIMIT)
-        val byGrantLastHour = recent.count { it.grantId == grant.id && it.createdAt.isAfter(now.minusHours(1)) }
-        val newPayeeLastDay = newPayeeProposalsLast24h(recent, now)
-        val keysLastDay = grants.findByGrantorId(proposal.partyId)
-            .filter {
-                it.granteeType == DelegationGranteeType.MCP_CLIENT &&
-                    it.granteeClientId == proposal.mcpClientId &&
-                    it.createdAt.isAfter(now.minusDays(1))
-            }
-            .mapNotNull { it.granteeKeyThumbprint }
-            .toSet().size
-        evaluate(
-            grant.id,
-            grant.mcpConnectionId,
-            grant.granteeType,
-            grant.status,
-            McpAnomalySignals(
-                newPayeeProposalsLast24h = newPayeeLastDay,
-                proposalsByGrantLastHour = byGrantLastHour,
-                distinctKeysForClientLast24h = keysLastDay,
-            ),
-        )
+        val (grant, signals) = reader.read(proposal) ?: return
+        evaluate(grant.id, grant.mcpConnectionId, grant.granteeType, grant.status, signals)
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
@@ -355,18 +328,3 @@ private suspend fun fraudRequestFor(
         synthetic = proposal.synthetic == true,
     )
 }
-
-/**
- * New payee, from this service's own rows only (no fraud-service input): proposals in the last 24h
- * whose creditor is absent from the party's proposals older than 24h, within the same bounded
- * window. Own-account transfers have no payee and never count.
- */
-internal fun newPayeeProposalsLast24h(recent: List<PaymentProposal>, now: OffsetDateTime): Int {
-    val dayAgo = now.minusDays(1)
-    val olderPayees = recent.filter { !it.createdAt.isAfter(dayAgo) }.mapNotNull { it.payeeKey() }.toSet()
-    return recent.filter { it.createdAt.isAfter(dayAgo) }.mapNotNull { it.payeeKey() }.count { it !in olderPayees }
-}
-
-/** The external creditor, normalised; null for an own-account transfer (not a payee). */
-private fun PaymentProposal.payeeKey(): String? =
-    (payload as? PaymentProposalPayload)?.creditorIban?.filterNot { it.isWhitespace() }?.uppercase()
