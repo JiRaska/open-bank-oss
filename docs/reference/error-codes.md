@@ -34,7 +34,6 @@ published semantics. Owners name the modules and enums that currently declare ea
 | `RECORD_ONLY_JOURNAL_NOT_FOUND` | `UNAVAILABLE` | true | The journal is not visible in the ledger yet | openbank-transaction-service.RecordOnlyErrorCode |
 | `RECORD_ONLY_JOURNAL_NOT_OWNED` | `RULE_VIOLATION` | false | The journal was not posted by this producer | openbank-transaction-service.RecordOnlyErrorCode |
 | `RECORD_ONLY_JOURNAL_NOT_POSTED` | `UNAVAILABLE` | true | The journal is not posted yet | openbank-transaction-service.RecordOnlyErrorCode |
-| `RECORD_ONLY_JOURNAL_ORIGIN_MISSING` | `RULE_VIOLATION` | false | The journal carries no origin | openbank-transaction-service.RecordOnlyErrorCode |
 | `RECORD_ONLY_LEDGER_MISMATCH` | `RULE_VIOLATION` | false | The journal does not match the request | openbank-transaction-service.RecordOnlyErrorCode |
 | `RECORD_ONLY_LEDGER_UNAVAILABLE` | `UNAVAILABLE` | true | The ledger could not be read | openbank-transaction-service.RecordOnlyErrorCode |
 | `RECORD_ONLY_PRODUCER_CONFLICT` | `CONFLICT` | false | The transaction id belongs to another producer | openbank-transaction-service.RecordOnlyErrorCode |

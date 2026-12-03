@@ -118,6 +118,8 @@ class RecordOnlyTransactionService(
             version = 0L,
             recordOnlyProducer = command.producer,
             ledgerJournalId = command.journalId,
+            // Same derivation as TransactionService.initiate: a billing fee reversal is a reversal row.
+            isReversal = command.type == TransactionType.REVERSAL,
         )
         val saved = try {
             transactionRepository.save(
@@ -282,7 +284,7 @@ private val RETRY_AFTER: Duration = Duration.ofSeconds(RETRY_AFTER_SECONDS)
 class RecordOnlyRejectedException(val reason: RecordOnlyFailureReason, message: String, cause: Throwable? = null) :
     DomainException(
         category = reason.category,
-        errorCode = reason.errorCode,
+        errorCode = reason.refusalCode(),
         clientMessage = reason.title,
         retryAfter = RETRY_AFTER.takeIf { reason.retryable },
         internalDetail = message,

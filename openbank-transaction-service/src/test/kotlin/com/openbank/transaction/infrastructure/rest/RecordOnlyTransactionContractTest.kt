@@ -11,6 +11,7 @@ import com.openbank.transaction.application.port.`in`.RecordOnlyResult
 import com.openbank.transaction.application.port.`in`.RecordOnlyTransactionCommand
 import com.openbank.transaction.application.port.`in`.RecordOnlyTransactionUseCase
 import com.openbank.transaction.application.usecase.RecordOnlyRejectedException
+import com.openbank.transaction.domain.model.RecordOnlyErrorCode
 import com.openbank.transaction.domain.model.RecordOnlyFailureReason
 import com.openbank.transaction.domain.model.RecordOnlyProducer
 import com.openbank.transaction.infrastructure.observability.MicrometerRecordOnlyMetrics
@@ -118,7 +119,7 @@ class RecordOnlyTransactionContractTest {
     @Test
     fun `retryable refusals are 503 with Retry-After, mismatch 422, conflicts 409`() {
         val mapper = DomainExceptionMapper()
-        RecordOnlyFailureReason.entries.forEach { reason ->
+        RecordOnlyFailureReason.entries.filter { it.isRefusal }.forEach { reason ->
             val r = mapper.toResponse(RecordOnlyRejectedException(reason, "x"))
             val expected = when {
                 reason.retryable -> 503
@@ -131,8 +132,13 @@ class RecordOnlyTransactionContractTest {
                 r.getHeaderString("Retry-After") != null,
             ).describedAs("%s Retry-After", reason).isEqualTo(reason.retryable)
         }
-        assertThat(RecordOnlyFailureReason.entries.map { it.isWellFormedCode() }).containsOnly(true)
-        assertThat(RecordOnlyFailureReason.entries.filter { it.retryable }.map { it.label })
+        assertThat(RecordOnlyFailureReason.entries.filter { it.isRefusal }.map { it.isWellFormedCode() })
+            .containsOnly(true)
+        // journal_origin_missing is a metric label only: an accepted record, never a wire error code.
+        assertThat(RecordOnlyFailureReason.entries.filterNot { it.isRefusal })
+            .containsExactly(RecordOnlyFailureReason.JOURNAL_ORIGIN_MISSING)
+        assertThat(RecordOnlyErrorCode.entries.map { it.name }).noneMatch { it.contains("ORIGIN_MISSING") }
+        assertThat(RecordOnlyFailureReason.entries.filter { it.isRefusal && it.retryable }.map { it.label })
             .containsExactlyInAnyOrder("journal_not_found", "journal_not_posted", "ledger_unavailable")
     }
 
@@ -154,4 +160,4 @@ class RecordOnlyTransactionContractTest {
 private const val TX = "6f1d2c3b-0000-4000-8000-000000000001"
 
 private fun RecordOnlyFailureReason.isWellFormedCode() =
-    com.openbank.libs.domain.error.ErrorCode.isWellFormed(errorCode.code)
+    com.openbank.libs.domain.error.ErrorCode.isWellFormed(refusalCode().code)

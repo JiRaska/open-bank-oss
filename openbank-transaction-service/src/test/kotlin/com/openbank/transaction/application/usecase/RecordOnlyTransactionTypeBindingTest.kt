@@ -78,6 +78,7 @@ class RecordOnlyTransactionTypeBindingTest {
         val result = runBlocking { service(txId).record(command(producer, type, txId)) }
         assertThat(result.created).isTrue()
         assertThat(result.transaction.type).isEqualTo(type)
+        assertThat(result.transaction.isReversal).isEqualTo(type == TransactionType.REVERSAL)
     }
 
     @Test

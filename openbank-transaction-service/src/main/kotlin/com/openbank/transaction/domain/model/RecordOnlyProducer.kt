@@ -45,10 +45,11 @@ enum class RecordOnlyProducer(
 
 /**
  * Bounded `reason` label of `openbank_record_only_failures_total` (ADR-0392 3a). Each reason maps
- * to the typed error code the caller receives (ADR-0326), [RecordOnlyErrorCode]. Retryable reasons
+ * to the typed error code the caller receives (ADR-0326), [RecordOnlyErrorCode]; the one
+ * non-refusal reason (JOURNAL_ORIGIN_MISSING) has no error code because it is never thrown. Retryable reasons
  * are UNAVAILABLE (503 + Retry-After); mismatches are RULE_VIOLATION (422); conflicts CONFLICT (409).
  */
-enum class RecordOnlyFailureReason(val label: String, val errorCode: RecordOnlyErrorCode) {
+enum class RecordOnlyFailureReason(val label: String, val errorCode: RecordOnlyErrorCode?) {
     /** Ledger answered 404: the journal is not visible yet. Retryable. */
     JOURNAL_NOT_FOUND("journal_not_found", RecordOnlyErrorCode.RECORD_ONLY_JOURNAL_NOT_FOUND),
 
@@ -69,9 +70,9 @@ enum class RecordOnlyFailureReason(val label: String, val errorCode: RecordOnlyE
 
     /**
      * NOT a refusal: the journal carries no origin and origin is not yet required, so the record is
-     * accepted and only counted. Never thrown; its category is nominal.
+     * accepted and only counted. Never thrown, so it is a metric label only and no wire error code.
      */
-    JOURNAL_ORIGIN_MISSING("journal_origin_missing", RecordOnlyErrorCode.RECORD_ONLY_JOURNAL_ORIGIN_MISSING),
+    JOURNAL_ORIGIN_MISSING("journal_origin_missing", null),
 
     /** The producer asked for a transaction type it is not allowed to record. Terminal. */
     TYPE_NOT_ALLOWED("type_not_allowed", RecordOnlyErrorCode.RECORD_ONLY_TYPE_NOT_ALLOWED),
@@ -80,9 +81,13 @@ enum class RecordOnlyFailureReason(val label: String, val errorCode: RecordOnlyE
     FACT_MISMATCH("fact_mismatch", RecordOnlyErrorCode.RECORD_ONLY_FACT_MISMATCH),
     ;
 
-    val category: ErrorCategory get() = errorCode.category
-    val title: String get() = errorCode.title
-    val retryable: Boolean get() = errorCode.retryable
+    /** True for every reason that is answered as an error; false for the counted-only one. */
+    val isRefusal: Boolean get() = errorCode != null
+    val category: ErrorCategory get() = refusalCode().category
+    val title: String get() = refusalCode().title
+    val retryable: Boolean get() = refusalCode().retryable
+
+    fun refusalCode(): RecordOnlyErrorCode = checkNotNull(errorCode) { "$name is counted, never thrown" }
 }
 
 /** The fleet error-code catalogue entries for record-only refusals (ADR-0326): the wire code is the name. */
@@ -93,7 +98,6 @@ enum class RecordOnlyErrorCode(override val category: ErrorCategory, override va
     RECORD_ONLY_LEDGER_MISMATCH(ErrorCategory.RULE_VIOLATION, "The journal does not match the request"),
     RECORD_ONLY_PRODUCER_CONFLICT(ErrorCategory.CONFLICT, "The transaction id belongs to another producer"),
     RECORD_ONLY_JOURNAL_NOT_OWNED(ErrorCategory.RULE_VIOLATION, "The journal was not posted by this producer"),
-    RECORD_ONLY_JOURNAL_ORIGIN_MISSING(ErrorCategory.RULE_VIOLATION, "The journal carries no origin"),
     RECORD_ONLY_TYPE_NOT_ALLOWED(ErrorCategory.RULE_VIOLATION, "The producer may not record this transaction type"),
     RECORD_ONLY_FACT_MISMATCH(ErrorCategory.CONFLICT, "The transaction id is recorded with different facts"),
     ;

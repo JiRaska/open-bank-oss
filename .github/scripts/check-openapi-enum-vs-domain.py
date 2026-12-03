@@ -140,9 +140,9 @@ BASELINE: dict[str, str] = {
     # placement-scoped enum with the full Channel enum and cannot see the restriction.
     # NOT drift — a DELIBERATE SUBSET (ADR-0392, #17821). The record-only request `type` accepts
     # only the TransactionType values some producer may record (RecordOnlyProducer.allowedTypes);
-    # DEBIT, CREDIT and ADJUSTMENT are never recordable, and each producer is further bound to its
+    # DEBIT, CREDIT, TRANSFER and ADJUSTMENT are never recordable (settlement deferred, #17837), and each producer is further bound to its
     # own subset (422). The gate cannot see that restriction.
-    "openbank-transaction-service:FEE,INTEREST,REVERSAL,TRANSFER":
+    "openbank-transaction-service:FEE,INTEREST,REVERSAL":
         "ADR-0392 — record-only `type`: deliberate subset of TransactionType (RECORDABLE_TYPES); "
         "the other values are refused by the operation.",
     "openbank-campaign-service:BANNER,PUSH":
