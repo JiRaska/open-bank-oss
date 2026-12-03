@@ -7,6 +7,7 @@ package com.openbank.delegation.application.usecase
 import com.openbank.delegation.application.port.out.BusinessSigningRepository
 import com.openbank.delegation.application.port.out.DelegationRepository
 import com.openbank.delegation.application.port.out.GrantValidityRepository
+import com.openbank.delegation.application.port.out.McpSpendingMandateConflictException
 import com.openbank.delegation.application.port.out.McpSpendingMandateRepository
 import com.openbank.delegation.application.port.out.ScaChallengeClient
 import com.openbank.delegation.domain.event.McpGrantValidityShortened
