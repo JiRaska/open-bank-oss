@@ -103,7 +103,8 @@ class McpOperatorService(
             if (checker == approval.proposedBy) throw SelfApprovalNotAllowedException(approval.proposedBy)
             if (approval.state != ProposalState.PROPOSED) {
                 val expected = if (approve) ProposalState.EXECUTED else ProposalState.REJECTED
-                if (approval.state == expected && approval.decidedBy == checker &&
+                if (approval.state == expected &&
+                    approval.decidedBy == checker &&
                     approval.decisionReason == decisionReason
                 ) {
                     McpClientActionDecision.Replayed(approval)
@@ -173,7 +174,8 @@ private fun requireActor(actor: String) {
 
 private fun requireClientId(clientId: String) {
     require(
-        clientId.isNotBlank() && clientId.length <= DelegationGrant.CLIENT_ID_MAX_LENGTH &&
+        clientId.isNotBlank() &&
+            clientId.length <= DelegationGrant.CLIENT_ID_MAX_LENGTH &&
             CLIENT_ID.matches(clientId),
     ) {
         "invalid client id"
