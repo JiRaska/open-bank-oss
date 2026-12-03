@@ -15,6 +15,7 @@
     client method must carry exactly one direct HTTP verb (jakarta/javax.ws.rs only), GET unless
     allow-listed; every other annotation must be on a fixed list, imported only from its own package;
     local declarations or typealiases of an admitted name, backticked annotations, foreign wildcard
-    imports and duplicate import bindings are findings. `RestClientVerbReflectionTest` checks the
-    compiled interfaces through `@HttpMethod` meta-annotations, independent of source parsing.
+    imports and duplicate import bindings are findings. **`RestClientVerbReflectionTest` is the authoritative control**:
+    it checks the compiled interfaces (inherited methods included) through `@HttpMethod`
+    meta-annotations in the normal mcp-service test task on every PR; the source gate is a fast pre-check.
   - Rollback: revert the commit; the clients lose their breakers and the alert goes silent.

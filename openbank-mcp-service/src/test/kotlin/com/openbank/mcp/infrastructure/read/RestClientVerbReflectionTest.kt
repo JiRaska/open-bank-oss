@@ -10,7 +10,8 @@ import java.io.File
 import java.lang.reflect.Modifier
 
 /**
- * Bytecode truth behind the `mcp-customer-channel-propose-only` source gate (#18024 review): load
+ * AUTHORITATIVE control for ADR-0383 D6 (the source gate `mcp-customer-channel-propose-only` is only
+ * a fast pre-check). Bytecode truth (#18024 review): load
  * every compiled `@RegisterRestClient` interface in this service and ask the JVM which HTTP method
  * each abstract method resolves to — through ANY annotation meta-annotated with `@HttpMethod`, so a
  * renamed, aliased or locally declared verb is seen for what it is. Only GET is allowed, except the
@@ -22,6 +23,11 @@ class RestClientVerbReflectionTest {
     fun `every rest client method resolves to exactly one verb, GET unless allow-listed`() {
         val clients = restClients()
         assertThat(clients).`as`("scan found the clients").hasSizeGreaterThanOrEqualTo(MIN_CLIENTS)
+
+        // Class.getMethods on an interface includes every method inherited from its superinterfaces,
+        // so a write declared on a supertype (e.g. a generated API) is seen here too.
+        assertThat(clients.flatMap { c -> c.methods.filter { it.declaringClass != c } })
+            .`as`("inherited methods are walked").isNotEmpty
 
         val violations = clients.flatMap { client ->
             client.methods.filter { Modifier.isAbstract(it.modifiers) }.mapNotNull { method ->

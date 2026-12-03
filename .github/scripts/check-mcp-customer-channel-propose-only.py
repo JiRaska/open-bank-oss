@@ -130,6 +130,10 @@ KNOWN_METHOD_ANNOTATIONS = VERB_ANNOTATIONS | {
     "Override", "Suppress", "SuppressWarnings", "Blocking", "NonBlocking", "RunOnVirtualThread",
     "Valid", "ClientExceptionMapper", "ResilienceProfile",
 }
+# AUTHORITY: this script is a fast source pre-check. The authoritative control is
+# openbank-mcp-service RestClientVerbReflectionTest, which asks the compiled interfaces (inherited
+# methods included) which HTTP method each resolves to via @HttpMethod meta-annotations; it runs in
+# the normal mcp-service test task on every PR.
 # POSITIVE RULE (#18024 review). The gate does not try to resolve what an annotation means. Every
 # method of a client interface in repo source must carry exactly ONE HTTP-verb annotation, written
 # directly (unqualified, or qualified by jakarta.ws.rs / javax.ws.rs only), and that verb must be GET
@@ -460,12 +464,18 @@ def parse_file(file: pathlib.Path, text: str) -> tuple[list[Iface], int]:
     masked = mask_strings(clean)
     end = HEADER_END_RE.search(masked)
     header_only = masked[: end.start()] if end else masked
+    # Fail closed: every `import` statement in the header must fully match IMPORT_RE, one statement
+    # per `;`-separated segment, or it is a finding (a backticked or trailing-text import is unreadable).
+    for raw_line in header_only.split("\n"):
+        for seg in raw_line.split(";"):
+            if re.match(r"\s*import\b", seg) and not IMPORT_RE.fullmatch(seg.strip()):
+                file_problems.append(f"unparsable import `{seg.strip()[:80]}`")
     for m in IMPORT_RE.finditer(header_only):
         if m.group(1):
             continue
         if m.group(3):
             wildcards.append(m.group(2))
-            if REGISTER_RE.search(clean) and m.group(2) not in SAFE_WILDCARD_PACKAGES:
+            if m.group(2) not in SAFE_WILDCARD_PACKAGES and not m.group(2).startswith("com.openbank."):
                 file_problems.append(f"wildcard import {m.group(2)}.* in a REST-client file could supply an admitted name")
         else:
             alias = m.group(4) or m.group(2).rsplit(".", 1)[-1]
@@ -651,6 +661,14 @@ def _walk_client(root: pathlib.Path, rel: pathlib.Path, client: Iface, resolver:
             continue
         seen.add(cur.fqcn)
         findings += [f"{rel}: {client.name} via {cur.fqcn}: {p}" for p in cur.problems]
+        # Supertype files are held to the same shadow rule as client files (#18024 review).
+        if cur is not client:
+            text = mask_strings(strip_comments(cur.file.read_text(encoding="utf-8")))
+            findings += [
+                f"{rel}: {client.name} via {cur.fqcn}: {cur.file.relative_to(root)} declares `{m.group(1)}`, "
+                "the name of an annotation this gate admits by name"
+                for m in LOCAL_SHADOW_RE.finditer(text)
+            ]
         for meth in cur.methods:
             for verb in meth.verbs:
                 if verb in SAFE_VERBS:
@@ -1013,6 +1031,34 @@ interface A {
     fun go(): String
 }
 ''')}, True),
+    "positive_backticked_import": ({"kotlin/x/A.kt": _kt("x", '''
+import com.elsewhere.`Danger` as GET
+@RegisterRestClient(configKey = "x")
+interface A {
+    @GET
+    fun go(): String
+}
+''')}, True),
+    "positive_import_with_trailing_statement": ({"kotlin/x/A.kt": _kt("x", '''
+import jakarta.ws.rs.GET; import com.elsewhere.Danger as GET2 extra
+@RegisterRestClient(configKey = "x")
+interface A {
+    @GET
+    fun go(): String
+}
+''')}, True),
+    # The supertype lives in ANOTHER module, outside the all-files shadow scan of mcp-service.
+    "positive_shadow_in_supertype_file": ({
+        "../../../openbank-other-lib/src/main/kotlin/x/Base.kt": _kt("x", '''
+typealias ResilienceProfile = com.elsewhere.Danger
+interface Base {
+    @GET
+    @ResilienceProfile("x")
+    fun go(): String
+}
+'''),
+        "kotlin/x/A.kt": _kt("x", '@RegisterRestClient(configKey = "x")\ninterface A : Base\n'),
+    }, True),
     "positive_custom_httpmethod": ({"kotlin/x/A.kt": _kt("x", '''
 @RegisterRestClient(configKey = "x")
 interface A {
