@@ -64,3 +64,7 @@ se nový certifikát použije do hodiny, bez restartu. Gate `tls-certificate-rel
 ## Validace vstupů návrhů (#16748)
 
 `propose_payment` ověřuje IBAN příjemce přes `Iban.isValid` z libs-domain a měnu přes `CurrencyCode.isCanonical`. Chybějící měna znamená CZK; uvedená, ale neznámá nebo stažená měna je chyba a nikdy se nenahradí CZK. `propose_fx_conversion` používá stejnou kontrolu měny.
+
+## Příchozí OIDC bez client-id
+
+Příchozí blok `quarkus.oidc` neuvádí `client-id`. Client-id způsobí, že Quarkus introspekuje jako tento klient každý token, který nelze ověřit proti JWKS, a bez `credentials.secret` odpoví Keycloak `401 invalid_client`. Služba ověřuje podepsané JWT lokálně, identita klienta není potřeba (odchozí `oidc-client` je oddělený a beze změny). Kontrola: CI gate `oidc-inbound-introspection-secret`.
