@@ -61,9 +61,13 @@ posts a customer-pocket journal itself to call it.
    settlement uses `settlementId = nameUUIDFromBytes("settlement:" + idempotencyKey)`
    (`SettlementService`). Separation between producers is by key-prefix convention only.
    What makes a cross-producer collision harmless is transaction-service. The implementation
-   (#17821) is **stricter than a (producer, `transactionId`) key**: `transactionId` is the row's
-   primary key, so it is unique across every producer and across transaction-service's own
-   transactions. The producer is stored immutably next to it and is the **authenticated machine
+   (#17821) is **stricter than a (producer, `transactionId`) key**: migration V26
+   `record_only_transaction_ids` claims each record-only `transactionId` once, across every
+   producer and every partition, so a concurrent cross-producer race loses at the database. The
+   claim covers record-only rows only: the partitioned transaction table has a composite id
+   (`id`, `bookingDate`) and cannot carry a global unique index, so a record-only id is not
+   checked against transaction-service's own transactions. Producer ids are name-based UUIDs from
+   producer-prefixed keys, which keeps that overlap theoretical, not enforced. The producer is stored immutably next to it and is the **authenticated machine
    identity** of the caller, never a request field. A replay from the same producer with
    identical facts returns the existing row; the same producer with different account, currency,
    amount or direction is a 409 conflict counted with `reason="fact_mismatch"`; the same `transactionId` from a different producer is a
@@ -89,7 +93,9 @@ posts a customer-pocket journal itself to call it.
    **null** submitter (a journal posted before #17855, or by a producer that does not yet send
    `origin`) is tolerated only while `openbank.transaction.record-only.require-journal-origin=false`.
    It is then counted as `reason="journal_origin_missing"` and raises the warning alert
-   `RecordOnlyJournalOriginMissing`. Interest, billing and settlement must send `origin` when
+   `RecordOnlyJournalOriginMissing`. Once the flag is `true`, a null submitter is refused as a terminal 422
+   (`RECORD_ONLY_JOURNAL_ORIGIN_MISSING`, counted as `journal_not_owned`) — no retry, since
+   the journal will never gain an origin after the fact. Interest, billing and settlement must send `origin` when
    they post.
 3a. **Failure semantics, no infinite retry.** Ledger `404` or `5xx` (journal not yet visible, or
    ledger unavailable) is retryable: the producer's outbox retries with exponential backoff up to
