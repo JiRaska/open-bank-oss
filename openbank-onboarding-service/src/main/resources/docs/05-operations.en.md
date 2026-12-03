@@ -122,3 +122,7 @@ Every endpoint carries `@Authorize`, and the deployed pod runs an OPA sidecar re
 Onboarding inspection actions require a verified human staff principal in the advisory policy. Each action
 is scoped to an individual endpoint and carries no tenant target. This keeps the shared read and tenant
 grants from allowing service accounts that carry staff roles.
+
+## Schema management
+
+Hibernate never manages the schema: `quarkus.hibernate-orm.schema-management.strategy` is `none` and Flyway owns every DDL change. The key replaces `database.generation`, which Quarkus 4 removes (#17914).
