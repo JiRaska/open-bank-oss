@@ -28,7 +28,8 @@ import java.util.concurrent.atomic.AtomicLong
  * Daily sweep for postings that reached a customer pocket with no customer-facing transaction
  * (#17802). Exposes, per pocket currency, the count found by the LAST completed sweep:
  *  - `openbank_statement_unbacked_postings{currency}` (gauge; held between sweeps, reset on the next)
- *  - `openbank_statement_unbacked_check_pocket_errors` (gauge; pockets whose reads failed last sweep; absent until the first sweep after a start)
+ *  - `openbank_statement_unbacked_check_pocket_errors` (gauge; pockets whose reads failed last sweep;
+ *    absent until the first sweep after a start)
  *
  * Gauges, not counters: the condition is a standing state of the data ("these postings exist"), and
  * a counter over a window would forget an orphan that is still there. Per-pocket detail (account,
