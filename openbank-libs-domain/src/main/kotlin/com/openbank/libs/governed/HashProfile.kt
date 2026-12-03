@@ -18,7 +18,7 @@ fun interface GovernedPayload {
 }
 
 /**
- * A named, pure hashing rule (ADR-0394 D7 "Hash and signature"). The id is stored next to every
+ * A named, pure hashing rule. The id is stored next to every
  * hash so a verifier recomputes a hash with the SAME rule that produced it; an existing pack family
  * adopts the envelope by registering its own legacy profile, never by being rehashed with this one.
  */

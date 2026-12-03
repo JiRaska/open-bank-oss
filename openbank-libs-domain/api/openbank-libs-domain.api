@@ -2988,6 +2988,8 @@ public abstract interface class com/openbank/libs/governed/GovernedPayload {
 }
 
 public final class com/openbank/libs/governed/GovernedRefusal : java/lang/Enum {
+	public static final field APPROVAL_MISSING Lcom/openbank/libs/governed/GovernedRefusal;
+	public static final field APPROVAL_POLICY_MISMATCH Lcom/openbank/libs/governed/GovernedRefusal;
 	public static final field CONTENT_HASH_MISMATCH Lcom/openbank/libs/governed/GovernedRefusal;
 	public static final field ENVELOPE_HASH_MISMATCH Lcom/openbank/libs/governed/GovernedRefusal;
 	public static final field EXPIRED Lcom/openbank/libs/governed/GovernedRefusal;
@@ -3062,6 +3064,7 @@ public final class com/openbank/libs/governed/Jcs {
 public final class com/openbank/libs/governed/JcsLimit : java/lang/Enum {
 	public static final field DEPTH Lcom/openbank/libs/governed/JcsLimit;
 	public static final field INPUT_SIZE Lcom/openbank/libs/governed/JcsLimit;
+	public static final field INVALID_UTF8 Lcom/openbank/libs/governed/JcsLimit;
 	public final fun getCode ()Ljava/lang/String;
 	public static fun getEntries ()Lkotlin/enums/EnumEntries;
 	public static fun valueOf (Ljava/lang/String;)Lcom/openbank/libs/governed/JcsLimit;
@@ -3069,7 +3072,8 @@ public final class com/openbank/libs/governed/JcsLimit : java/lang/Enum {
 }
 
 public final class com/openbank/libs/governed/JcsLimitExceeded : java/lang/IllegalArgumentException {
-	public fun <init> (Lcom/openbank/libs/governed/JcsLimit;Ljava/lang/String;)V
+	public fun <init> (Lcom/openbank/libs/governed/JcsLimit;Ljava/lang/String;Ljava/lang/Throwable;)V
+	public synthetic fun <init> (Lcom/openbank/libs/governed/JcsLimit;Ljava/lang/String;Ljava/lang/Throwable;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun getLimit ()Lcom/openbank/libs/governed/JcsLimit;
 }
 

@@ -10,7 +10,7 @@ import java.time.Instant
 enum class SignatureVerdict { VALID, INVALID, UNKNOWN_KEY }
 
 /**
- * PORT for signature verification (ADR-0394 D7, ADR-0352 §4). The adapter (OpenBao transit or a
+ * PORT for signature verification (publish-path key as in ADR-0352 §4). The adapter (OpenBao transit or a
  * published public key) belongs in openbank-libs-runtime; this module holds no crypto keys.
  * [envelopeHash] is the signing input as lower-case hex; adapters verify over its UTF-8 bytes.
  */
@@ -25,6 +25,8 @@ enum class GovernedRefusal(val code: String) {
     PAYLOAD_LIMIT_EXCEEDED("governed.payload_limit_exceeded"),
     CONTENT_HASH_MISMATCH("governed.content_hash_mismatch"),
     ENVELOPE_HASH_MISMATCH("governed.envelope_hash_mismatch"),
+    APPROVAL_MISSING("governed.approval_missing"),
+    APPROVAL_POLICY_MISMATCH("governed.approval_policy_mismatch"),
     UNSIGNED("governed.unsigned"),
     UNSUPPORTED_SIGNING_INPUT("governed.unsupported_signing_input"),
     SIGNATURE_KEY_UNKNOWN("governed.signature_key_unknown"),
@@ -42,7 +44,8 @@ sealed interface GovernedVerification {
 /**
  * Verifies a [GovernedArtifact] at an explicit instant. Business refusals are RETURNED, never thrown.
  * Order: content hash with the artefact's own named profile (unknown profile = refuse), envelope
- * hash (against [expectedEnvelopeHash] when a pin is supplied), signature via the port, interval.
+ * hash (against [expectedEnvelopeHash] when a pin is supplied), approval against the declared
+ * `approvalPolicy`, signature via the port, interval.
  */
 object GovernedArtifactVerifier {
     fun verify(
@@ -62,6 +65,7 @@ object GovernedArtifactVerifier {
         if (expectedEnvelopeHash != null && expectedEnvelopeHash != envelopeHash) {
             return refuse(GovernedRefusal.ENVELOPE_HASH_MISMATCH, "envelope hashes to $envelopeHash")
         }
+        checkApproval(artifact)?.let { return it }
         val signature = artifact.signature ?: return refuse(GovernedRefusal.UNSIGNED, "artefact carries no signature")
         if (signature.signingInputProfile != ArtifactSignature.SIGNING_INPUT_ENVELOPE_HASH_V1) {
             return refuse(GovernedRefusal.UNSUPPORTED_SIGNING_INPUT, "signing input '${signature.signingInputProfile}'")
@@ -88,7 +92,12 @@ object GovernedArtifactVerifier {
         val recomputed = try {
             profile.hash(artifact.payload)
         } catch (e: JcsLimitExceeded) {
-            return refuse(GovernedRefusal.PAYLOAD_LIMIT_EXCEEDED, e.limit.code)
+            val reason = if (e.limit == JcsLimit.INVALID_UTF8) {
+                GovernedRefusal.PAYLOAD_NOT_CANONICALISABLE
+            } else {
+                GovernedRefusal.PAYLOAD_LIMIT_EXCEEDED
+            }
+            return refuse(reason, e.limit.code)
         } catch (e: IllegalArgumentException) {
             return refuse(GovernedRefusal.PAYLOAD_NOT_CANONICALISABLE, e.message ?: "payload outside the profile")
         }
@@ -96,6 +105,25 @@ object GovernedArtifactVerifier {
             null
         } else {
             refuse(GovernedRefusal.CONTENT_HASH_MISMATCH, "payload hashes to $recomputed")
+        }
+    }
+
+    /**
+     * A declared `approvalPolicy` must be satisfied by an approval recorded under that same policy.
+     * An artefact that declares no policy is not checked here (maker != checker is enforced on
+     * construction of [ArtifactApproval] regardless).
+     */
+    private fun checkApproval(artifact: GovernedArtifact<*>): GovernedVerification.Refused? {
+        val policy = artifact.approvalPolicy ?: return null
+        val approval = artifact.approval
+            ?: return refuse(GovernedRefusal.APPROVAL_MISSING, "approval policy '$policy' declared, no approval")
+        return if (approval.policyRef == policy) {
+            null
+        } else {
+            refuse(
+                GovernedRefusal.APPROVAL_POLICY_MISMATCH,
+                "approved under '${approval.policyRef}', declared '$policy'",
+            )
         }
     }
 

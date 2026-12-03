@@ -7,6 +7,9 @@ package com.openbank.libs.governed
 import java.math.BigDecimal
 import java.math.MathContext
 import java.math.RoundingMode
+import java.nio.ByteBuffer
+import java.nio.charset.CharacterCodingException
+import java.nio.charset.CodingErrorAction
 
 /**
  * RFC 8785 JSON Canonicalization Scheme (JCS), the canonical form behind [Rfc8785HashProfile].
@@ -14,7 +17,7 @@ import java.math.RoundingMode
  * Deliberately NOT [com.openbank.libs.audit.CanonicalJson] and NOT the product-IR canonicaliser:
  * those write numbers as `BigDecimal.toPlainString` (so `1E30` becomes thirty digits and `4.50`
  * stays `4.50`), and their hashes are already signed and pinned, so they can never be changed to
- * match RFC 8785 (ADR-0394 D7). This is a separate, fully specified form:
+ * match RFC 8785. This is a separate, fully specified form:
  *
  * - object members sorted by their names as UTF-16 code-unit sequences (RFC 8785 §3.2.3);
  * - strings escaped per §3.2.2.2: `"` and `\` escaped, U+0008/0009/000A/000C/000D as the short
@@ -61,7 +64,7 @@ object Jcs {
         if (json.size > MAX_INPUT_BYTES) {
             throw JcsLimitExceeded(JcsLimit.INPUT_SIZE, "input of ${json.size} bytes exceeds $MAX_INPUT_BYTES")
         }
-        return canonicalBytes(JcsParser.parse(String(json, Charsets.UTF_8)))
+        return canonicalBytes(JcsParser.parse(decodeUtf8Strict(json)))
     }
 
     internal fun checkDepth(depth: Int) {
@@ -370,11 +373,30 @@ object JcsParser {
     private fun Char.isAsciiHexDigit() = isAsciiDigit() || this in 'a'..'f' || this in 'A'..'F'
 }
 
-/** Which resource bound a document exceeded; [code] is stable. */
+/** Why a document was refused before canonicalisation; [code] is stable. */
 enum class JcsLimit(val code: String) {
     DEPTH("jcs.max_depth_exceeded"),
     INPUT_SIZE("jcs.max_input_size_exceeded"),
+    INVALID_UTF8("jcs.invalid_utf8"),
 }
 
-/** A canonicalisation input exceeded a resource bound ([Jcs.MAX_DEPTH], [Jcs.MAX_INPUT_BYTES]). */
-class JcsLimitExceeded(val limit: JcsLimit, detail: String) : IllegalArgumentException("${limit.code}: $detail")
+/**
+ * A canonicalisation input exceeded a resource bound ([Jcs.MAX_DEPTH], [Jcs.MAX_INPUT_BYTES]) or
+ * was not well-formed UTF-8.
+ */
+class JcsLimitExceeded(val limit: JcsLimit, detail: String, cause: Throwable? = null) :
+    IllegalArgumentException("${limit.code}: $detail", cause)
+
+/**
+ * Strict UTF-8 decode. `String(bytes, UTF_8)` silently replaces malformed sequences with U+FFFD,
+ * so two different byte strings would canonicalise to one hash; refuse them instead.
+ */
+private fun decodeUtf8Strict(json: ByteArray): String = try {
+    Charsets.UTF_8.newDecoder()
+        .onMalformedInput(CodingErrorAction.REPORT)
+        .onUnmappableCharacter(CodingErrorAction.REPORT)
+        .decode(ByteBuffer.wrap(json))
+        .toString()
+} catch (e: CharacterCodingException) {
+    throw JcsLimitExceeded(JcsLimit.INVALID_UTF8, "input is not well-formed UTF-8", e)
+}

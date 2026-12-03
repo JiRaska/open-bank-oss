@@ -19,7 +19,7 @@ private fun requireHash(value: String, name: String) =
 enum class EndSemantics { EXCLUSIVE, INCLUSIVE }
 
 /**
- * End of an artefact's effective interval, with its semantics always explicit (ADR-0394 D7).
+ * End of an artefact's effective interval, with its semantics always explicit.
  * A local date carries its zone; the interval never depends on the reader's default zone.
  */
 sealed interface EffectiveUntil {
@@ -114,7 +114,7 @@ data class ArtifactRef(
 }
 
 /**
- * The shared governed-artifact envelope (ADR-0394 D7 "Common envelope wraps, never rehashes").
+ * The shared governed-artifact envelope. It wraps an artefact's hash, it never rehashes it.
  *
  * Immutable and validated on construction; it reads no clock. `contentHash` is stored as given, so a
  * legacy family wraps its EXISTING hash under its own `hashProfile`; [GovernedArtifactVerifier]
