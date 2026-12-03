@@ -74,6 +74,9 @@ class McpPiiMasker(private val mapper: ObjectMapper) {
 
     /** Numbers and booleans: deny by default, exactly like strings. */
     private fun maskScalar(node: JsonNode, key: Key): JsonNode = when {
+        // An exact numeric allow-list entry wins over the word deny-list: `MARKETING_COMMS_EMAIL` is a
+        // count of consents, though one of its words is `email`.
+        node.isNumber && key.norm in NUMERIC_FIELDS -> node
         key.redacted -> TextNode.valueOf(MASK)
         key.iban -> TextNode.valueOf(tail(node.asText()))
         node.isNumber && (key.norm in NUMERIC_FIELDS || key.norm.endsWith("amount")) -> node

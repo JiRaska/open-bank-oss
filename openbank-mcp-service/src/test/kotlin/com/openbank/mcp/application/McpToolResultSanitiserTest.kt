@@ -120,9 +120,9 @@ class McpToolResultSanitiserTest {
     fun `the masker no longer masks an RF creditor reference as an IBAN`() {
         val out = McpPiiMasker(
             mapper,
-        ).mask(mapper.readTree("""{"referenceNumber":"RF18539007547034","x":"CZ6508000000192000145399"}"""))
+        ).mask(mapper.readTree("""{"referenceNumber":"RF18539007547034","reason":"CZ6508000000192000145399"}"""))
         assertEquals("RF18539007547034", out.path("referenceNumber").asText())
-        assertEquals("****5399", out.path("x").asText())
+        assertEquals("****5399", out.path("reason").asText())
     }
 
     @Test
