@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.18.4](https://github.com/JiRaska/open-bank-oss/compare/copilot-service-v0.18.3...copilot-service-v0.18.4) (2026-12-03)
+
+
+### Bug Fixes
+
+* **incentive:** drop inbound OIDC client-id that cannot introspect (incentive, tax-reporting, copilot, customer-edge) ([#17831](https://github.com/JiRaska/open-bank-oss/issues/17831)) ([8d33988](https://github.com/JiRaska/open-bank-oss/commit/8d33988df26edb18744d00c27a8f2d2fd7c86057))
+
 ## [0.18.3](https://github.com/JiRaska/open-bank-oss/compare/copilot-service-v0.18.2...copilot-service-v0.18.3) (2026-11-20)
 
 
