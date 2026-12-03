@@ -76,8 +76,10 @@ owned per party, for persons and entities alike.
    which then counts as neither trusted nor known. A contact suspended by a fraud verdict or an
    operator keeps its (owner, IBAN) slot, does not expire, and cannot be removed by the owner, so
    remove-then-re-add cannot shed it; the owner may only hide it from lists. A contact suspended
-   by a later `NO_MATCH` may be removed by the owner, because a re-add meets the same VoP and the
-   trust rule refuses it again. Reinstatement reactivates the existing row, never creates a new
+   by a later `NO_MATCH` may be removed by the owner: a re-add runs a fresh VoP and the trust rule
+   applies to its result, so it becomes trustable again only on a genuine match. The prior
+   suspension is not forgotten: the (owner, IBAN) suspension history is a fraud feature (step 7)
+   and is shown to the owner or signers on the re-add. Reinstatement reactivates the existing row, never creates a new
    one: it needs a fresh VoP that the trust rule accepts plus the owner's SCA (person) or an
    approved `PAYEE_ADD` targeting that existing row (entity, no new request kind), and it is
    available only for a suspension caused by a later `NO_MATCH`. A fraud-verdict or operator
