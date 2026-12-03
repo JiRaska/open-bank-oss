@@ -171,6 +171,16 @@ class McpEndpointTest {
             .groupBy { it.id.getTag("channel") }
             .mapValues { (_, c) -> c.sumOf { it.count() } }
         assertThat(byChannel).containsEntry("operator", 1.0).containsEntry("agent", 1.0)
+        listOf("openbank.mcp.requests", "openbank.mcp.caller_identity").forEach { meter ->
+            listOf("operator", "agent").forEach { channel ->
+                val counter = registry.get(meter)
+                    .tags("channel", channel, "client", "none", "synthetic", "false").counter()
+                assertThat(counter.count()).isEqualTo(1.0)
+            }
+        }
+        endpoint(allowAll(), jwt = staffOboJwt(), oboEnabled = true).handle(rpc("tools/list"))
+        val discoveries = registry.get("openbank.mcp.tools_list").tags("channel", "operator", "outcome", "ok").counter()
+        assertThat(discoveries.count()).isEqualTo(1.0)
     }
 
     @Test
