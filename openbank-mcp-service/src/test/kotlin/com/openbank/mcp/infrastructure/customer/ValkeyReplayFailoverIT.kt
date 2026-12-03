@@ -301,10 +301,10 @@ class ValkeyReplayFailoverIT {
     fun `fence - a proof the old primary admitted but never replicated is refused on the promoted replica`(): Unit =
         runBlocking {
             // The replica first receives the primary's epoch key, so it is NOT empty when promoted:
-            // only the master_replid binding can tell it that its memory is incomplete.
-            assertThat(store(primary).fenced(newJti(), fence(Instant.now().plusSeconds(5))))
-                .isEqualTo(ReplayClaim.FIRST_USE)
-            delay(SKEW.toMillis() + 2 * MARGIN.toMillis() + FRESH_MARGIN_MS)
+            // only the master_replid binding can tell it that its memory is incomplete. (A proof dated
+            // ahead of the store clock + margin + skew is refused outright, so a long-running epoch is
+            // seeded rather than escaped with a future iat.)
+            seedAncientEpoch(primary)
             val jti = newJti()
             val iat = Instant.now()
             // The replica is cut off BEFORE the claim, so it truly never receives it (no WAIT either).
@@ -327,13 +327,12 @@ class ValkeyReplayFailoverIT {
     @Test
     fun `fence - an emptied primary starts a new epoch and refuses every proof it could have admitted`(): Unit =
         runBlocking {
+            seedAncientEpoch(primary)
             val before = store(primary, NO_WAIT)
-            // Start the epoch, then admit proofs with iat up to the accepted future skew.
-            assertThat(before.fenced(newJti(), fence(Instant.now().plusSeconds(5))))
-                .isEqualTo(ReplayClaim.FIRST_USE)
+            // Admit proofs with iat up to the accepted future skew (store clock + margin + skew bounds it).
             val start = Instant.now()
             val admitted = (1..PROPERTY_PROOFS).map { i ->
-                val iat = start.plus(SKEW).plusMillis(FRESH_MARGIN_MS + i * STEP_MS)
+                val iat = start.plusMillis(i * STEP_MS)
                 val jti = newJti()
                 assertThat(before.fenced(jti, fence(iat))).isEqualTo(ReplayClaim.FIRST_USE)
                 jti to iat
