@@ -1305,16 +1305,17 @@ class PaymentProposalApiIT {
     private fun awaitGrantLockWait(): Boolean {
         val deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(LOCK_RELEASE_SECONDS)
         while (System.nanoTime() < deadline) {
-            val waiting = jdbc().use { observer ->
-                observer.prepareStatement(
-                    "select count(*) from pg_stat_activity where wait_event_type = 'Lock' " +
-                        "and pid <> pg_backend_pid() and query ilike '%delegation_grants%'",
-                ).use { s -> s.executeQuery().use { r -> r.next() && r.getInt(1) > 0 } }
-            }
-            if (waiting) return true
+            if (grantLockWaiters() > 0) return true
             Thread.sleep(LOCK_POLL_MS)
         }
         return false
+    }
+
+    private fun grantLockWaiters(): Int = jdbc().use { observer ->
+        observer.prepareStatement(
+            "select count(*) from pg_stat_activity where wait_event_type = 'Lock' " +
+                "and pid <> pg_backend_pid() and query ilike '%delegation_grants%'",
+        ).use { s -> s.executeQuery().use { r -> if (r.next()) r.getInt(1) else 0 } }
     }
 
     private fun grantLockAvailable(grant: UUID): Boolean = jdbc().use { c ->
