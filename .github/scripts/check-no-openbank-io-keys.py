@@ -46,6 +46,7 @@ ALLOWED_FILES = frozenset({
     "openbank-infra/gitops/components/ai-platform/langfuse-v3.yaml",
     "openbank-infra/gitops/components/ai-platform/langfuse-valkey.yaml",
     "openbank-infra/gitops/components/customer-edge/redis.yaml",
+    "openbank-infra/gitops/components/keycloak/keycloak.yaml",
     "openbank-infra/gitops/components/kyverno/stateful-on-demand-cel.yaml",
 })
 
