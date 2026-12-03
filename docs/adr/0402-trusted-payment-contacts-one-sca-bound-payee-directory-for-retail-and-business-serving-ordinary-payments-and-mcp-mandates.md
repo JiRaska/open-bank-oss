@@ -78,9 +78,10 @@ owned per party, for persons and entities alike.
    may only hide it from lists. Reinstatement reactivates the existing row, never creates a new
    one: it needs a fresh VoP that the trust rule accepts plus the owner's SCA (person) or an
    approved `PAYEE_ADD` targeting that existing row (entity, no new request kind), and it is
-   available only for a suspension the owner side may lift (fraud verdict, later `NO_MATCH`). An
-   operator suspension is lifted, or the contact released to `REMOVED`, only by an operator
-   approval; no owner request, SCA or N-of-M approval can do either.
+   available only for a suspension caused by a later `NO_MATCH`. A fraud-verdict or operator
+   suspension is a bank decision, which a coached customer must not be able to undo: it is
+   lifted, or the contact released to `REMOVED`, only by an operator approval; no owner request,
+   SCA or N-of-M approval can do either.
 6. **MCP.** The MCP channel stays as ADR-0383 D3/D4 fix it (`query.*.readonly` and
    `propose.payment` only); an assistant cannot add, promote or remove a contact. Letting an
    assistant propose a contact for in-app SCA approval is deferred: it needs its own amendment of
