@@ -52,8 +52,10 @@ merge train: a carrier runs full PR CI on a tree built on the CURRENT main, and 
 PR_DIFF_BASE to the merge-base as it is now. So a PR/carrier CAN see what main already holds, and
 the #5628 shape becomes decidable before the merge: every migration file the diff ADDS against
 that base must carry a version strictly greater than the highest version that service already
-has on the base tree, and the added ones must be strictly increasing among themselves. A lower
-or equal number fails, naming the file and the base max to renumber above. Exempt: repeatable
+has on the base tree, and the added ones must be strictly increasing in INTRODUCTION order — the
+order of the commits that first added them (`git log --reverse base..HEAD`), which in a carrier is
+member order, i.e. the order the squash merges will land on main. A version set like {51, 52}
+introduced as V52 then V51 fails, because main would receive V52 first. A lower or equal number fails, naming the file and the base max to renumber above. Exempt: repeatable
 `R__` migrations (no version), renames of a file already on the base (not a new migration; the
 db-migration-gate owns that), a path listed in KNOWN_VIOLATIONS, and a service that legitimately
 enables out-of-order (`quarkus.flyway.out-of-order: true` in its application.yaml, or
@@ -352,16 +354,40 @@ def _git(root: pathlib.Path, *args: str) -> str:
 
 
 def added_migrations(root: pathlib.Path, base: str) -> dict[str, list[str]]:
-    """{service: [repo-relative paths]} of versioned migrations ADDED by base..HEAD. A rename of
-    a file already on the base reports as R, not A, and is deliberately not returned."""
-    out: dict[str, list[str]] = {}
+    """{service: [repo-relative paths]} of versioned migrations ADDED by base..HEAD, in
+    INTRODUCTION ORDER — the order of the commits that first added them, oldest first (within one
+    commit, by version). A rename of a file already on the base reports as R, not A, and is
+    deliberately not returned.
+
+    The order is the point. In a merge-train carrier each member is its own commit and lands on
+    main as its own squash merge in that order, so "V52 then V51" across two members is the #5628
+    shape on main even though the SET {51, 52} looks fine; sorting by version would hide it.
+    """
+    pathspec = f"openbank-*/{MIGRATION_DIR}/*"
+    net_added: set[str] = set()
     diff = _git(root, "diff", "--name-status", "-M", "--diff-filter=AR", base, "HEAD", "--",
-                f"openbank-*/{MIGRATION_DIR}/*")
+                pathspec)
     for line in diff.splitlines():
         fields = line.split("\t")
-        if not fields or not fields[0].startswith("A"):
-            continue
-        rel = fields[-1]
+        if fields and fields[0].startswith("A"):
+            net_added.add(fields[-1])
+    # Introduction order: first commit (oldest first) that added each net-added path.
+    position: dict[str, int] = {}
+    log = _git(root, "log", "--reverse", "--diff-filter=A", "--name-only", "--format=format:commit",
+               f"{base}..HEAD", "--", pathspec)
+    commit_idx = -1
+    for line in log.splitlines():
+        if line == "commit":
+            commit_idx += 1
+        elif line and line in net_added and line not in position:
+            position[line] = commit_idx
+    out: dict[str, list[str]] = {}
+    ordered = sorted(net_added, key=lambda r: (
+        position.get(r, commit_idx + 1),
+        parse_version(pathlib.PurePosixPath(r).name) or (),
+        r,
+    ))
+    for rel in ordered:
         if parse_version(pathlib.PurePosixPath(rel).name) is None:
             continue  # R__ repeatables and anything unversioned
         out.setdefault(rel.split("/", 1)[0], []).append(rel)
@@ -446,15 +472,17 @@ def pre_merge_findings(
                            f"— Flyway out-of-order is enabled ({out_of_order[service]}).")
             continue
         floor = base_max.get(service)
+        # `paths` arrives in INTRODUCTION order (added_migrations); never re-sort it by version,
+        # or the strictly-increasing check below collapses to a duplicate check.
         parsed = ((parse_version(pathlib.PurePosixPath(p).name), p) for p in paths)
-        versioned = sorted(((v, p) for v, p in parsed if v is not None),
-                           key=lambda t: (t[0], t[1]))
-        prev: tuple[tuple[int, ...], str] | None = None
+        versioned = [(v, p) for v, p in parsed if v is not None]
+        prev: tuple[tuple[int, ...], str] | None = None  # highest version introduced so far
         for v, rel in versioned:
             name = pathlib.PurePosixPath(rel).name
             if rel in KNOWN_VIOLATIONS:
                 used.add(rel)
-                prev = (v, name)
+                if prev is None or v > prev[0]:
+                    prev = (v, name)
                 continue
             if floor is not None and v <= floor[0]:
                 findings.append(
@@ -465,13 +493,17 @@ def pre_merge_findings(
                     f"to boot ('Detected resolved migration not applied to database', #5628). "
                     f"Renumber it above main's max: V{floor[0][0] + 1}__... (re-read main's "
                     f"max after every rebase).")
-            elif prev is not None and v == prev[0]:
+            elif prev is not None and v <= prev[0]:
                 findings.append(
-                    f"::error file={rel}::{service}: {name} and {prev[1]} are both added by this "
-                    f"change with version {fmt_version(v)}. Added migrations must be strictly "
-                    f"increasing among themselves; renumber {name} above main's max and above "
-                    f"its siblings.")
-            prev = (v, name)
+                    f"::error file={rel}::{service}: {name} (version {fmt_version(v)}) is added "
+                    f"AFTER {prev[1]} (version {fmt_version(prev[0])}) in this change's commit "
+                    f"order but is not higher. In a merge-train carrier each member lands as its "
+                    f"own squash merge in this order, so main would apply them out of order "
+                    f"(#5628). Added migrations must be strictly increasing in introduction "
+                    f"order; renumber {name} above main's max and above every migration added "
+                    f"before it.")
+            if prev is None or v > prev[0]:
+                prev = (v, name)
     return findings, used, notices
 
 
@@ -538,7 +570,7 @@ def selftest_pre_merge() -> int:
         git("config", "commit.gpgsign", "false")
         svcs = ["openbank-lower", "openbank-equal", "openbank-higher", "openbank-ooo",
                 "openbank-ooo-gitops", "openbank-rep", "openbank-ren", "openbank-multi",
-                "openbank-dotted", "openbank-dupe", known_svc]
+                "openbank-dotted", "openbank-dupe", "openbank-order", known_svc]
         for svc in svcs:
             write(mig(svc, "V1__a.sql"), f"-- {svc} 1\n")
             write(mig(svc, "V50__b.sql"), f"-- {svc} 50 unique body {svc}\n" * 5)
@@ -569,6 +601,14 @@ def selftest_pre_merge() -> int:
         write(known, "-- baselined\n")
         git("add", "-A")
         git("commit", "-q", "-m", "head")
+        # Carrier member order: one commit adds V52, a LATER commit adds V51. The set is fine;
+        # the order is the #5628 shape once the squash merges land on main.
+        write(mig("openbank-order", "V52__first_member.sql"))
+        git("add", "-A")
+        git("commit", "-q", "-m", "member 1")
+        write(mig("openbank-order", "V51__second_member.sql"))
+        git("add", "-A")
+        git("commit", "-q", "-m", "member 2")
 
         added = added_migrations(root, base)
         base_max = base_max_versions(root, base)
@@ -576,15 +616,17 @@ def selftest_pre_merge() -> int:
         findings, used, _ = pre_merge_findings(added, base_max, ooo)
 
     def flagged(fname: str) -> bool:
-        return any(f"{fname} " in f or f"/{fname}::" in f for f in findings)
+        return any(f"/{fname}::" in f for f in findings)  # the culprit is the file= target
 
     expect_flag = {"V49__late.sql": "lower than base max", "V50__clash.sql": "equal to base max",
                    "V50_0__zz.sql": "dotted version equal to base max",
-                   "V51_0__q.sql": "two added migrations sharing one version"}
+                   "V51__p.sql": "second of two added migrations sharing version 51 (51.0 sorts first)",
+                   "V51__second_member.sql": "V51 introduced in a commit AFTER V52's"}
     expect_pass = {"V51__ok.sql": "higher than base max",
                    "V2__late_but_allowed.sql": "out-of-order via application.yaml",
                    "V3__late_but_allowed.sql": "out-of-order via gitops env",
                    "V51__x.sql": "first of an increasing pair", "V52__y.sql": "second of the pair",
+                   "V52__first_member.sql": "first-introduced member",
                    "V50_1__z.sql": "dotted version above base max"}
     bad = [f"NOT flagged: {n} ({why})" for n, why in expect_flag.items() if not flagged(n)]
     bad += [f"wrongly flagged: {n} ({why})" for n, why in expect_pass.items() if flagged(n)]
@@ -604,7 +646,7 @@ def selftest_pre_merge() -> int:
         print("selftest FAIL (pre-merge):\n  " + "\n  ".join(bad))
         return 1
     print("selftest OK (pre-merge): flags lower, equal, dotted-equal and sibling-equal added "
-          "versions; passes higher, dotted-higher, increasing pairs, out-of-order services "
+          "versions and a V51 introduced after V52; passes higher, dotted-higher, increasing pairs, out-of-order services "
           "(application.yaml and gitops), repeatables, renames and a KNOWN_VIOLATIONS path.")
     return 0
 
