@@ -3,6 +3,8 @@
 // See LICENSE in the repository root or https://www.apache.org/licenses/LICENSE-2.0 for details.
 package com.openbank.delegation.infrastructure.audit
 
+import com.openbank.libs.observability.DomainMetrics
+import com.openbank.libs.observability.WorkflowLivenessRecorder
 import io.micrometer.core.instrument.Gauge
 import io.micrometer.core.instrument.MeterRegistry
 import io.quarkus.hibernate.reactive.panache.Panache
@@ -11,6 +13,7 @@ import io.quarkus.scheduler.Scheduled
 import io.smallrye.mutiny.coroutines.awaitSuspending
 import jakarta.annotation.PostConstruct
 import jakarta.enterprise.context.ApplicationScoped
+import java.time.Duration
 import java.util.concurrent.atomic.AtomicLong
 
 /**
@@ -25,12 +28,14 @@ import java.util.concurrent.atomic.AtomicLong
  */
 @Startup
 @ApplicationScoped
-class DelegationAuditChainHealth(private val registry: MeterRegistry) {
+class DelegationAuditChainHealth(private val registry: MeterRegistry, private val domainMetrics: DomainMetrics) {
     private val deadLinks = AtomicLong()
+    private var liveness: WorkflowLivenessRecorder? = null
 
     @PostConstruct
     fun register() {
         Gauge.builder(METRIC, deadLinks) { it.get().toDouble() }.register(registry)
+        liveness = domainMetrics.registerWorkflowLiveness(WORKFLOW_NAME, EXPECTED_INTERVAL)
     }
 
     @Scheduled(
@@ -47,10 +52,13 @@ class DelegationAuditChainHealth(private val registry: MeterRegistry) {
             }
         }.awaitSuspending()
         deadLinks.set((count as Number).toLong())
+        liveness?.recordSuccess()
     }
 
     companion object {
         const val METRIC = "openbank.delegation.audit_chain.dead_links"
+        private const val WORKFLOW_NAME = "delegation-audit-chain-dead-links"
+        private val EXPECTED_INTERVAL: Duration = Duration.ofSeconds(30)
 
         // Every link of this producer's chain shares one aggregate id, so no event-type list can drift.
         private const val DEAD_SQL =
