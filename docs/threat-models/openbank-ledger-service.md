@@ -1015,7 +1015,13 @@ transaction with a `RestrictionProjected` outbox row. `PanacheJournalRepository.
   reconciliation and back-office consumers named in the topic's Kafka ACL consumer allowlist
   (`KafkaUser` read grants). Measured 2026-12-02: the grants are aml, audit, balance and context
   (the staff complaint lens, whose consumer drops every type but `JournalPosted`); none is
-  customer-facing and none consumes `RestrictionProjected`. No customer-facing service
+  customer-facing and none consumes `RestrictionProjected`. A further, staff-only reader: kafka-ui's mTLS
+  identity holds `Read` on the topic prefix `openbank.` (`kafka-ui-mtls.yaml`, message preview of
+  business topics), so an operator with kafka-ui access can see a `RestrictionProjected` record.
+  Accepted as staff-only residual risk: kafka-ui is cluster-internal (no Ingress), deliberately
+  unauthenticated at the app layer, and reachable only from the messaging namespace and server-side
+  from admin-ui (`kafka-ui.yaml` header). Access to it, or to admin-ui's Kafka view, must therefore
+  be treated as access to restriction state. No customer-facing service
   (customer-edge, engagement, notification, mobile BFFs) may be granted read on this topic. A new
   consumer of this event type needs a threat-model entry of its own. Residual: the
   topic is shared with journal events, so a future consumer granted it for postings also receives

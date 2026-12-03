@@ -4,6 +4,8 @@
 
 package com.openbank.ledger.infrastructure.rest
 
+import com.fasterxml.jackson.annotation.JsonAnySetter
+import com.fasterxml.jackson.annotation.JsonIgnore
 import com.openbank.ledger.application.port.`in`.RestrictionProjectionUseCase
 import com.openbank.libs.authz.Authorize
 import com.openbank.libs.domain.money.CurrencyCode
@@ -40,11 +42,21 @@ data class RestrictionSnapshotRequest(
     val disposition: String? = null,
     val amount: RestrictionAmountDto? = null,
     val protectedAmount: RestrictionAmountDto? = null,
-    /** Refused if present: the reason stays with the owner's audited lookup (the legal-orders ADR (#17943) need-to-know). */
-    val reasonCode: String? = null,
     val tippingOff: String? = null,
     val contentSha256: String? = null,
-)
+) {
+    /**
+     * Every property the schema does not declare, `reasonCode` included. The reason stays with the
+     * owner's audited lookup (need-to-know, #17943), so the ledger refuses it instead of dropping it.
+     */
+    @get:JsonIgnore
+    val undeclared: MutableSet<String> = sortedSetOf()
+
+    @JsonAnySetter
+    fun undeclared(name: String, @Suppress("UNUSED_PARAMETER") value: Any?) {
+        undeclared += name
+    }
+}
 
 data class RestrictionScopeDto(val type: String? = null, val id: UUID? = null, val currency: String? = null)
 
@@ -84,8 +96,8 @@ class RestrictionResource(private val useCase: RestrictionProjectionUseCase) {
 
     private fun toDomain(id: UUID, b: RestrictionSnapshotRequest): Restriction {
         require(b.schemaVersion == SCHEMA_VERSION) { "schemaVersion must be $SCHEMA_VERSION" }
-        require(b.reasonCode == null) {
-            "reasonCode is not accepted by the ledger; it stays with the restriction owner"
+        require(b.undeclared.isEmpty()) {
+            "unknown field(s) ${b.undeclared}; a reason code stays with the restriction owner"
         }
         val scope = requireNotNull(b.scope) { "scope is required" }
         val scopeId = requireNotNull(scope.id) { "scope.id is required" }

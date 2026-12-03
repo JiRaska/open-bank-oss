@@ -1759,6 +1759,7 @@ components:
   schemas:
     RestrictionSnapshotRequest:
       type: object
+      additionalProperties: false
       required: [schemaVersion, revision, source, scope, disposition, tippingOff, contentSha256]
       properties:
         schemaVersion:
@@ -1803,7 +1804,7 @@ components:
         tippingOff:
           type: string
           enum: [NONE, RESTRICTED]
-          description: AML and CRIMINAL_SEIZURE restrictions must be RESTRICTED. A reasonCode is refused (400).
+          description: AML and CRIMINAL_SEIZURE restrictions must be RESTRICTED. Any undeclared property, reasonCode included, is refused (400).
         contentSha256:
           type: string
           pattern: '^[0-9a-f]{64}$'
