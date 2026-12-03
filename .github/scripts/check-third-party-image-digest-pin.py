@@ -78,6 +78,13 @@ TOKEN = re.compile(
 KEYED = re.compile(r"^\s*(?:-\s*)?(?:image|imageName)\s*:\s*[\"']?(?P<ref>[^\s\"'#]+)")
 DYNAMIC = re.compile(r"[$]|\{\{|__[A-Z0-9_]+__|<[^>]+>")
 DIGEST = re.compile(r"@sha256:[0-9a-f]{64}")
+# A Docker-Hub ref with no registry host: first segment has no dot/port and is not localhost.
+# A dot in the first segment is a host or an expression (`image: variables.prefixes` in a CEL
+# policy), never a Docker Hub repository, so it is not judged here.
+HOSTLESS = re.compile(
+    r"^(?P<path>(?!localhost(?:/|:|$))[a-z0-9][a-z0-9_-]*(?:/[a-z0-9][a-z0-9._-]*)*)"
+    r"(?::(?P<tag>[A-Za-z0-9_][A-Za-z0-9_.-]*))?(?P<digest>@sha256:[0-9a-f]{64})?$"
+)
 
 
 ECR_HOST = re.compile(r"^[0-9]{12}\.dkr\.ecr\.[a-z0-9-]+\.amazonaws\.com$")
@@ -173,6 +180,14 @@ def scan_text(text: str, rel: str):
             else:
                 yield (f"{rel}|{tm.group('repo')}", False, "templated")
             continue
+        if keyed_ref and not DYNAMIC.search(keyed_ref) and not TOKEN.search(keyed_ref):
+            # Host-less ref under an explicit image key (`image: nginx:1.27`, `image: bitnami/x:7`).
+            # The runtime resolves it against Docker Hub, so it is a third-party image like any
+            # other; the dotted-host TOKEN regex cannot see it, so judge it here.
+            hm = HOSTLESS.match(keyed_ref)
+            if hm:
+                yield (f"{rel}|{hm.group('path')}", bool(hm.group("digest")), "hostless")
+            continue
         for m in TOKEN.finditer(line):
             host, path, tag, digest = m.group("host", "path", "tag", "digest")
             is_keyed = keyed_ref is not None and line[m.start():].startswith(keyed_ref.split("@")[0])
@@ -262,6 +277,14 @@ FIXTURE = {
             image: ghcr.io/openbank/foo:latest
           - name: pull
             image: 111111111111.dkr.ecr.eu-north-1.amazonaws.com/ghcr/cloudnative-pg/postgresql:18.6
+          - name: hub1
+            image: nginx:1.27
+          - name: hub2
+            image: bitnami/redis:7
+          - name: cel
+            image: variables.prefixes
+          - name: hub3
+            image: busybox:1.36@sha256:%s
           - name: tmpl
             image: docker.io/foo/${APP}:1
           - name: tmpl2
@@ -277,7 +300,7 @@ FIXTURE = {
               value: "ghcr.io/foo/envval:2"
         chart: oci://docker.io/envoyproxy/gateway-helm:v1
         url: https://example.com/a/b.json:80
-    ''' % ("a" * 64, "e" * 64),
+    ''' % ("a" * 64, "c" * 64, "e" * 64),
     "a/helm.yaml": '''
         values: |
           server:
@@ -311,6 +334,8 @@ FIXTURE_UNPINNED = {
     "a/values.yaml|docker.io/foo/${APP}": 1,
     "a/values.yaml|${REGISTRY}/foo/lit": 1,
     "a/values.yaml|foo/tagonly": 1,
+    "a/values.yaml|nginx": 1,
+    "a/values.yaml|bitnami/redis": 1,
     "a/values.yaml|foo/latest": 1,
     "a/values.yaml|foo/notag": 1,
     "a/values.yaml|ghcr/cloudnative-pg/postgresql": 1,
@@ -319,7 +344,7 @@ FIXTURE_UNPINNED = {
     "a/helm.yaml|helm:server.image": 1,
     "a/helm.yaml|kiwigrid/k8s-sidecar": 1,
 }
-FIXTURE_PINNED = {"a/values.yaml|foo/digested": 1, "a/helm.yaml|foo/pinned": 1}
+FIXTURE_PINNED = {"a/values.yaml|foo/digested": 1, "a/values.yaml|busybox": 1, "a/helm.yaml|foo/pinned": 1}
 
 
 def self_test() -> int:
