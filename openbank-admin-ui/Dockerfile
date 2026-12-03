@@ -227,6 +227,12 @@ RUN set -e; \
       test -s "$f" || { echo "ERROR: markets input $f missing from build context" >&2; exit 1; }; \
       mkdir -p "/markets-src/$(dirname "$f")"; cp "$f" "/markets-src/$f"; \
     done; \
+    for n in 0152 0337 0352 0380 0394 0399; do \
+      for f in docs/adr/$n-*.md; do \
+        [ -e "$f" ] || continue; mkdir -p /markets-src/docs/adr; cp "$f" "/markets-src/$f"; \
+      done; \
+    done; \
+    for n in 0152 0337 0352 0380; do ls /markets-src/docs/adr/$n-*.md >/dev/null || { echo "ERROR: ADR-$n missing (markets grounding)" >&2; exit 1; }; done; \
     find /markets-src -type f | sort
 
 FROM --platform=$BUILDPLATFORM node:26-alpine@sha256:6bd9ab43c0ec0190ca7b2d193906cb8b7edf6e7f4afa43ddeccd6452710bffb5 AS deps
@@ -354,6 +360,8 @@ COPY --from=build /app/card-capabilities.json ./card-capabilities.json
 COPY --from=build /app/regulatory-obligations.json ./regulatory-obligations.json
 # Baked by prebuild:image (generate-markets.mjs); read from cwd by src/lib/docs/marketsEvidence.ts.
 COPY --from=build /app/markets.json ./markets.json
+# Ask-the-guide corpus (generate-markets-grounding.mjs); read by src/lib/docs/marketsGroundingServer.ts.
+COPY --from=build /app/markets-grounding.json ./markets-grounding.json
 # OpenTelemetry preload. Both files sit at the package root rather than inside the standalone
 # bundle because Next.js only emits application code there; a --require preload is invisible to
 # its file tracing. See otel-bootstrap.cjs for why the SDK cannot be started from
