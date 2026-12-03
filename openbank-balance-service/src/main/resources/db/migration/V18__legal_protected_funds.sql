@@ -149,5 +149,24 @@ CREATE TRIGGER balance_legal_attached_account_guard BEFORE UPDATE OR DELETE ON b
 CREATE TRIGGER balance_legal_disbursement_guard BEFORE UPDATE OR DELETE ON balance_legal_disbursement
     FOR EACH ROW EXECUTE FUNCTION guard_balance_legal_rows();
 
+-- One active debtor per attached pocket (joint accounts are not offered). The application
+-- serialises attachments per pocket; this trigger is the storage backstop.
+CREATE FUNCTION guard_balance_legal_one_debtor() RETURNS TRIGGER LANGUAGE plpgsql AS $$
+BEGIN
+    IF EXISTS (
+        SELECT 1 FROM balance_legal_attached_account a
+        JOIN balance_legal_proceedings p ON p.proceedings_id = a.proceedings_id
+        JOIN balance_legal_proceedings mine ON mine.proceedings_id = NEW.proceedings_id
+        WHERE a.account_id = NEW.account_id AND a.currency = NEW.currency AND NOT p.ended
+          AND p.debtor_party_id <> mine.debtor_party_id) THEN
+        RAISE EXCEPTION 'pocket % is attached for another debtor', NEW.account_id USING ERRCODE = '23514';
+    END IF;
+    RETURN NEW;
+END;
+$$;
+
+CREATE TRIGGER balance_legal_attached_one_debtor BEFORE INSERT ON balance_legal_attached_account
+    FOR EACH ROW EXECUTE FUNCTION guard_balance_legal_one_debtor();
+
 GRANT ALL ON balance_protected_allowance, balance_legal_proceedings, balance_legal_attached_account,
     balance_legal_disbursement TO openbank;

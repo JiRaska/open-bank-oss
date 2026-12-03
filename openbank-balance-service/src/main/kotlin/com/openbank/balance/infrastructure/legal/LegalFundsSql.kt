@@ -24,6 +24,20 @@ internal object LegalFundsSql {
         "SELECT CAST(pg_advisory_xact_lock(hashtextextended('balance-legal:' || CAST(:d AS text), 0)) AS text)",
     ).setParameter("d", debtor.toString()).singleResult.replaceWithVoid()
 
+    /**
+     * Serialises every attachment of one pocket. Taken (sorted) BEFORE the debtor lock by
+     * proceedings writers, so two debtors attaching the same pocket cannot both pass the
+     * one-debtor check; decisions take only the debtor lock, so there is no lock-order cycle.
+     */
+    fun lockPockets(s: Mutiny.Session, accountIds: Collection<UUID>, currency: String): Uni<Void> =
+        accountIds.sorted().fold(Uni.createFrom().voidItem()) { chain, account ->
+            chain.flatMap {
+                s.createNativeQuery<Any>(
+                    "SELECT CAST(pg_advisory_xact_lock(hashtextextended('balance-legal-pocket:' || :p, 0)) AS text)",
+                ).setParameter("p", "$account:$currency").singleResult.replaceWithVoid()
+            }
+        }
+
     /** The debtor's allowance still covering an unended proceedings (s.304b(2)), if any. */
     fun openAllowance(s: Mutiny.Session, debtor: UUID, currency: String): Uni<UUID?> = s.createNativeQuery<Any>(
         "SELECT CAST(a.allowance_id AS text) FROM balance_protected_allowance a WHERE a.debtor_party_id = :d " +

@@ -26,7 +26,8 @@ class PanacheLegalProceedingsRepository : LegalProceedingsRepository {
         allowanceAmount: (LocalDate) -> ProtectedAmount,
     ): ProceedingsOutcome = Panache.withTransaction {
         Panache.getSession().flatMap { s ->
-            LegalFundsSql.lock(s, snapshot.debtorPartyId)
+            LegalFundsSql.lockPockets(s, snapshot.accountIds, snapshot.currency)
+                .flatMap { LegalFundsSql.lock(s, snapshot.debtorPartyId) }
                 .flatMap { otherDebtorAttached(s, snapshot) }
                 .flatMap { conflict ->
                     if (conflict) {

@@ -81,6 +81,55 @@ class LegalFundsIT {
     }
 
     @Test
+    fun `two debtors attaching one pocket concurrently - exactly one succeeds`() {
+        seed(account, "1000")
+        repeat(5) {
+            val pocket = UUID.randomUUID()
+            seed(pocket, "1000")
+            val bodies = (1..2).map {
+                proceedingsBody(listOf(pocket), "100", null, 1, "2026-03-01") + ("debtorPartyId" to UUID.randomUUID())
+            }
+            val start = java.util.concurrent.CountDownLatch(1)
+            val statuses = java.util.concurrent.Executors.newFixedThreadPool(2).use { pool ->
+                bodies.map { body ->
+                    pool.submit<Int> {
+                        start.await()
+                        given().contentType(ContentType.JSON).body(body)
+                            .put(
+                                "/api/v1/balances/legal/proceedings/${UUID.randomUUID()}",
+                            ).then().extract().statusCode()
+                    }
+                }.also { start.countDown() }.map { it.get() }
+            }
+            // The loser is a 409 (application check) or a 500 only if it reached the storage backstop.
+            assertThat(statuses.count { it == 200 }).isEqualTo(1)
+            assertThat(count("balance_legal_attached_account WHERE account_id = '$pocket'")).isEqualTo(1)
+        }
+    }
+
+    @Test
+    fun `the storage refuses a second active debtor on a pocket even without the application check`() {
+        seed(account, "1000")
+        proceedings(UUID.randomUUID(), listOf(account), claim = "100")
+        val other = UUID.randomUUID()
+        val allowance = UUID.randomUUID()
+        val p = UUID.randomUUID()
+        val error = runCatching {
+            sql(
+                "INSERT INTO balance_protected_allowance (allowance_id, debtor_party_id, currency, amount, " +
+                    "parameter_date) " +
+                    "VALUES ('$allowance', '$other', 'CZK', 14580, '2026-03-01');" +
+                    "INSERT INTO balance_legal_proceedings (proceedings_id, debtor_party_id, currency, delivered_on, " +
+                    "claim_amount, allowance_id, revision) VALUES ('$p', '$other', 'CZK', '2026-03-01', 100, " +
+                    "'$allowance', 1);" +
+                    "INSERT INTO balance_legal_attached_account (proceedings_id, account_id, currency) " +
+                    "VALUES ('$p', '$account', 'CZK')",
+            )
+        }.exceptionOrNull()
+        assertThat(error).hasMessageContaining("attached for another debtor")
+    }
+
+    @Test
     fun `undeclared request fields are refused`() {
         given().contentType(ContentType.JSON).body(
             proceedingsBody(listOf(account), "100", null, 1, "2026-03-01") + ("reasonCode" to "X"),
