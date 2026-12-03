@@ -32,6 +32,7 @@ import io.smallrye.mutiny.coroutines.awaitSuspending
 import io.vertx.core.Vertx
 import jakarta.annotation.PostConstruct
 import jakarta.enterprise.context.ApplicationScoped
+import jakarta.enterprise.inject.Typed
 import jakarta.persistence.Entity
 import jakarta.persistence.Table
 import kotlinx.coroutines.future.await
@@ -44,6 +45,7 @@ import java.time.Instant
 import java.time.OffsetDateTime
 import java.time.ZoneOffset
 import java.util.UUID
+import java.util.concurrent.Callable
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicLong
 
@@ -117,6 +119,8 @@ class ApprovalReceiptWriter {
  * write resumes on the Vert.x context; the SIGNED update and its lifecycle event commit together.
  */
 @ApplicationScoped
+// Typed to itself: the lifecycle dispatcher injects OutboxEventPublisher by interface.
+@Typed(ReceiptSigningPublisher::class)
 class ReceiptSigningPublisher(
     private val signer: ReceiptSigner,
     private val lifecycle: DelegationOutboxRepository,
@@ -175,7 +179,7 @@ class ReceiptSigningPublisher(
 
     private suspend fun <T> offEventLoop(block: () -> T): T {
         val context = Vertx.currentContext() ?: return block()
-        return context.executeBlocking<T>({ block() }, false).toCompletionStage().await()
+        return context.executeBlocking(Callable { block() }, false).toCompletionStage().await()
     }
 
     @Suppress("MagicNumber") // column positions of LOAD_PENDING_SQL
