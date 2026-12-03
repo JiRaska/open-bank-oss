@@ -64,12 +64,14 @@ class McpConnectCustomerConnectionResource(
     suspend fun activity(
         @HeaderParam(DelegationResource.CUSTOMER_PARTY_HEADER) customerPartyId: UUID?,
         @PathParam("connectionId") connectionId: UUID,
-        @QueryParam("limit") limit: Int?,
+        @QueryParam("limit") limit: String?,
         @QueryParam("cursor") cursor: String?,
     ): ActivityPage {
         val party = customerAccess.requireCustomer(customerPartyId)
-        val size = limit ?: DEFAULT_ACTIVITY_LIMIT
-        require(size in 1..MAX_ACTIVITY_LIMIT) { "limit must be between 1 and $MAX_ACTIVITY_LIMIT" }
+        // A String, not Int?: JAX-RS answers a non-numeric Int query parameter with its own 404,
+        // which would contradict the documented 400 and read like an unknown connection.
+        val size = if (limit == null) DEFAULT_ACTIVITY_LIMIT else limit.toIntOrNull() ?: 0
+        require(size in 1..MAX_ACTIVITY_LIMIT) { "limit must be an integer between 1 and $MAX_ACTIVITY_LIMIT" }
         val position = cursor?.let(McpConnectionActivityStore.Cursor::decode)
         val page = activity.page(party, connectionId, size, position) ?: throw NotFoundException()
         return ActivityPage(

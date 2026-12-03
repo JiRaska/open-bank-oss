@@ -4,6 +4,7 @@
 
 package com.openbank.delegation.infrastructure.persistence.repository
 
+import io.quarkus.runtime.Startup
 import jakarta.enterprise.context.ApplicationScoped
 import org.eclipse.microprofile.config.inject.ConfigProperty
 import java.util.Optional
@@ -15,9 +16,10 @@ import java.util.Optional
  * default, so an unnamed client shows `clientName: null` and the app falls back to the client id.
  *
  * Captured, not looked up at read time: a later rename must not relabel a connection the customer
- * already approved under the old name. A malformed entry fails the first use loudly rather than
- * silently dropping a name.
+ * already approved under the old name. `@Startup` because the parse is a BOOT gate: a lazy bean would
+ * only fail at the first activation, long after the deploy went green.
  */
+@Startup
 @ApplicationScoped
 class McpClientDisplayNames(
     @ConfigProperty(name = "openbank.delegation.mcp-client-display-names") configured: Optional<List<String>>,

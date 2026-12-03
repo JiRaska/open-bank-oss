@@ -20,9 +20,23 @@ class McpConnectionActivityUnitTest {
 
     @Test
     fun `anything the store did not mint is rejected`() {
+        val enc = { t: String -> java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(t.toByteArray()) }
+        listOf(enc("v1:-9223372036854775808:1"), enc("v1:9223372036854775807:1"), enc("v1:-1:1")).forEach {
+            assertThatThrownBy { Cursor.decode(it) }.isInstanceOf(IllegalArgumentException::class.java)
+        }
         listOf("", "x", "djI6MTox", "djE6YWJjOjE", "djE6MTow", "a".repeat(65)).forEach {
             assertThatThrownBy { Cursor.decode(it) }.isInstanceOf(IllegalArgumentException::class.java)
         }
+    }
+
+    @Test
+    fun `display names are a boot gate, not a lazy bean`() {
+        // Without @Startup a malformed list would only fail the first activation, after a green deploy.
+        assertThat(
+            McpClientDisplayNames::class.java.isAnnotationPresent(io.quarkus.runtime.Startup::class.java),
+        ).isTrue()
+        assertThatThrownBy { McpClientDisplayNames(Optional.of(listOf("broken"))) }
+            .isInstanceOf(IllegalArgumentException::class.java)
     }
 
     @Test

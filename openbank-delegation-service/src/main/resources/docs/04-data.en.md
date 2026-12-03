@@ -219,3 +219,8 @@ Retention: 90 days, purged every 15 minutes by `mcp-connection-activity-retentio
 Erasure: `PARTY_ERASED` on `openbank.party.events` (channel `party-events-in`, DLQ
 `openbank.dlq.delegation.party-events-in`) deletes the party's activity and clears `last_used_at`.
 The channel exists only while `OPENBANK_DELEGATION_PARTY_ERASURE_CONSUMER_ENABLED=true`.
+
+Erasure also writes `mcp_connection_activity_erased_parties` (party id and time), and ingest
+refuses every later record for that party. Malformed ingest records are dropped one by one and
+counted in `openbank_delegation_mcp_activity_rejected_total{reason="malformed"|"stale"}`. To roll
+back, revert the image first, then drop the V53 objects: the running image writes `client_name`.

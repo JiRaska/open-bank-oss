@@ -74,6 +74,6 @@ delegation-service every `mcp.customer.activity.flush-interval-ms` (default 2000
 or fail the tool call.
 
 Metric `openbank_mcp_customer_connection_activity_total{result}` with `result` in
-`queued | dropped | delivered | failed` — no party, client, connection or key tags. A sustained
+`queued | dropped | accepted | failed` (`accepted` = delegation answered 2xx for the batch) — no party, client, connection or key tags. A sustained
 `dropped` or `failed` rate means customers see a thinner activity history in the app; the audit
 trail is unaffected.

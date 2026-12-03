@@ -91,7 +91,7 @@ class ConnectionActivityRecorderTest {
         repeat(250) { r.record(activity()) }
         assertThat(r.flush()).isEqualTo(ConnectionActivityRecorder.MAX_BATCH)
         assertThat(sent.single().entries).hasSize(ConnectionActivityRecorder.MAX_BATCH)
-        assertThat(count("delivered")).isEqualTo(100.0)
+        assertThat(count("accepted")).isEqualTo(100.0)
     }
 
     // ---- the hook on the tool path ----

@@ -36,6 +36,9 @@ import org.junit.jupiter.api.extension.ExtendWith
  * The broker twin is [DelegationProposalPactBrokerProviderVerificationTest] (the customer-edge
  * broker class), which serves the same states.
  *
+ * With no matching interaction committed it verifies nothing and stays green (`@IgnoreNoPactsToVerify`);
+ * [McpConnectionPactCoverageTest] then reports a SKIP so the JUnit counts never present that as evidence.
+ *
  * The refusals (wrong caller 403, bad limit/cursor 400) are asserted in [McpConnectionActivityIT].
  */
 @QuarkusTest

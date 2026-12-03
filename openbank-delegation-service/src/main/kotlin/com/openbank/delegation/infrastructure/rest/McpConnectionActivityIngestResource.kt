@@ -39,7 +39,14 @@ import java.util.UUID
 @Path("/api/v1/delegations/mcp-client/activity")
 @Produces(MediaType.APPLICATION_JSON)
 @Consumes(MediaType.APPLICATION_JSON)
-class McpConnectionActivityIngestResource(private val store: McpConnectionActivityStore) {
+class McpConnectionActivityIngestResource(
+    private val store: McpConnectionActivityStore,
+    meters: io.micrometer.core.instrument.MeterRegistry,
+) {
+    /** Bounded: one series per reason class, no party, client or connection label. */
+    private val rejected = meters.counter(REJECTED_METRIC, "reason", "malformed")
+    private val stale = meters.counter(REJECTED_METRIC, "reason", "stale")
+
     @Inject
     lateinit var identity: SecurityIdentity
 
@@ -60,8 +67,18 @@ class McpConnectionActivityIngestResource(private val store: McpConnectionActivi
         val entries = requireNotNull(request?.entries) { "entries is required" }
         require(entries.size in 1..MAX_BATCH) { "entries must hold 1..$MAX_BATCH records" }
         val now = Instant.now()
-        val records = entries.map { it.validated() }.filter { Duration.between(it.occurredAt, now) <= MAX_AGE }
-        return RecordActivityResponse(received = entries.size, stored = store.record(batchKey, records))
+        // Per record, not per batch: one malformed line from a newer mcp-service must not throw
+        // away the valid ones beside it. A bad record is dropped and counted, never stored.
+        val valid = entries.mapNotNull { entry ->
+            runCatching { entry.validated() }.getOrNull().also { if (it == null) rejected.increment() }
+        }
+        val records = valid.filter { Duration.between(it.occurredAt, now) <= MAX_AGE }
+        stale.increment((valid.size - records.size).toDouble())
+        return RecordActivityResponse(
+            received = entries.size,
+            stored = store.record(batchKey, records),
+            rejected = entries.size - valid.size,
+        )
     }
 
     data class RecordActivityRequest(val entries: List<ActivityRecord>? = null)
@@ -90,10 +107,11 @@ class McpConnectionActivityIngestResource(private val store: McpConnectionActivi
         }
     }
 
-    data class RecordActivityResponse(val received: Int, val stored: Int)
+    data class RecordActivityResponse(val received: Int, val stored: Int, val rejected: Int = 0)
 
     private companion object {
         const val MCP_SERVICE_CLIENT = "openbank-mcp"
+        const val REJECTED_METRIC = "openbank.delegation.mcp.activity.rejected"
         const val MAX_BATCH = 100
 
         /** A record older than this is stale telemetry, dropped rather than back-dated into the view. */

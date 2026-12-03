@@ -70,7 +70,8 @@ data class ConnectionActivity(
  *
  * This is telemetry for the customer, not evidence: the durable, hash-linked record of every call is
  * the audit trail. Losing an activity line under load is accepted and visible
- * (`openbank_mcp_customer_connection_activity_total{result="dropped"|"failed"}`); slowing or failing
+ * (`openbank_mcp_customer_connection_activity_total{result="dropped"|"failed"}`; `accepted` means
+ * delegation answered 2xx for the batch, not that every record was stored); slowing or failing
  * a tool call because the activity sink is down is not. Metric tags are bounded — no party,
  * connection, client or key labels.
  */
@@ -86,7 +87,7 @@ class ConnectionActivityRecorder @Inject constructor(
     private val queue = ArrayBlockingQueue<ConnectionActivity>(capacity)
     private val queued: Counter = meters.counter(METRIC, TAG, "queued")
     private val dropped: Counter = meters.counter(METRIC, TAG, "dropped")
-    private val delivered: Counter = meters.counter(METRIC, TAG, "delivered")
+    private val accepted: Counter = meters.counter(METRIC, TAG, "accepted")
     private val failed: Counter = meters.counter(METRIC, TAG, "failed")
 
     @Volatile
@@ -106,7 +107,7 @@ class ConnectionActivityRecorder @Inject constructor(
         if (batch.isEmpty()) return 0
         try {
             client.record(Ids.randomId().toString(), ConnectionActivityBatch(batch))
-            delivered.increment(batch.size.toDouble())
+            accepted.increment(batch.size.toDouble())
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {

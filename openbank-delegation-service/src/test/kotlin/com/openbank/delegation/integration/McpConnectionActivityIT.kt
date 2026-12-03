@@ -101,8 +101,14 @@ class McpConnectionActivityIT {
             .header("Idempotency-Key", UUID.randomUUID().toString())
             .body(batch(record(party, connection = connection)))
             .post(INGEST).then().statusCode(403)
-        ingest(record(party, connection = connection, tool = "Get Balance; drop")).statusCode(400)
-        ingest(record(party, connection = connection, outcome = "MAYBE")).statusCode(400)
+        // A malformed RECORD is dropped and counted; its valid neighbours are still stored.
+        ingest(
+            record(party, connection = connection, tool = "Get Balance; drop"),
+            record(party, connection = connection, outcome = "MAYBE"),
+            record(party, connection = connection),
+        ).statusCode(200).body("stored", equalTo(1)).body("rejected", equalTo(2))
+        assertThat(activityRows(connection)).isEqualTo(1)
+        clearActivity(connection)
         given().contentType(ContentType.JSON).header("Idempotency-Key", UUID.randomUUID().toString())
             .body("""{"entries":[]}""").post(INGEST).then().statusCode(400)
         ingest(record(party, connection = connection), key = null).statusCode(400)
@@ -194,6 +200,11 @@ class McpConnectionActivityIT {
         read(party, connection, limit = 0).statusCode(400)
         read(party, connection, limit = 101).statusCode(400)
         read(party, connection, cursor = "not-a-cursor").statusCode(400)
+        read(party, connection, rawLimit = "abc").statusCode(400)
+        // In-format but out of Postgres' timestamptz range: must be a 400, never a 22008 -> 500.
+        val hostile = java.util.Base64.getUrlEncoder().withoutPadding()
+            .encodeToString("v1:-9223372036854775808:1".toByteArray())
+        read(party, connection, cursor = hostile).statusCode(400)
         read(party, connection).statusCode(200).body("entries", hasSize<Any>(1))
     }
 
@@ -282,18 +293,51 @@ class McpConnectionActivityIT {
         assertThat(activityRows(theirs)).isEqualTo(1)
     }
 
+    @Test
+    @TestSecurity(user = MCP, roles = ["ROLE_API"])
+    @OidcSecurity(
+        claims = [
+            Claim(key = "sub", value = "5f0c2a8e-7d1b-4c3e-9a6f-2b8d4e1c7a90"),
+            Claim(key = "azp", value = "openbank-mcp"),
+            Claim(key = "preferred_username", value = MCP),
+        ],
+    )
+    fun `an erased party's still-active connection records nothing afterwards`() {
+        val connection = seedConnection(party)
+        ingest(record(party, connection = connection)).statusCode(200).body("stored", equalTo(1))
+        runBlocking {
+            erasure.consume("""{"eventType":"PARTY_ERASED","partyId":"$party","erasedAt":"2026-12-02T00:00:00Z"}""")
+        }
+        assertThat(activityRows(connection)).isZero()
+        ingest(record(party, connection = connection)).statusCode(200).body("stored", equalTo(0))
+        assertThat(activityRows(connection)).isZero()
+        assertThat(lastUsed(connection)).isNull()
+    }
+
     // ---- helpers ----
+
+    private fun clearActivity(connection: UUID) = jdbc().use { c ->
+        c.prepareStatement("delete from mcp_connection_activity where connection_id = ?").use { st ->
+            st.setObject(1, connection)
+            st.executeUpdate()
+        }
+    }
 
     private fun ingest(vararg records: String, key: String? = UUID.randomUUID().toString()) =
         given().contentType(ContentType.JSON)
             .apply { key?.let { header("Idempotency-Key", it) } }
             .body(batch(*records)).post(INGEST).then()
 
-    private fun read(owner: UUID, connection: UUID, limit: Int? = null, cursor: String? = null) =
-        given().header(HDR, owner.toString())
-            .apply { limit?.let { queryParam("limit", it) } }
-            .apply { cursor?.let { queryParam("cursor", it) } }
-            .get("$LIST/$connection/activity").then()
+    private fun read(
+        owner: UUID,
+        connection: UUID,
+        limit: Int? = null,
+        cursor: String? = null,
+        rawLimit: String? = null,
+    ) = given().header(HDR, owner.toString())
+        .apply { (rawLimit ?: limit?.toString())?.let { queryParam("limit", it) } }
+        .apply { cursor?.let { queryParam("cursor", it) } }
+        .get("$LIST/$connection/activity").then()
 
     private fun batch(vararg records: String) = """{"entries":[${records.joinToString(",")}]}"""
 

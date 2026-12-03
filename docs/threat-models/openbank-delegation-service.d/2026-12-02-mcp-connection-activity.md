@@ -12,6 +12,15 @@
   and records older than one hour are dropped, so injected timestamps cannot reorder the view.
   **DoS:** batches are capped at 100, `last_used_at` is coalesced to one write per connection per 5
   minutes, retention purges past 90 days in bounded chunks. **Erasure (ADR-0118):** a new
-  `PARTY_ERASED` consumer deletes the party's activity and last-use stamp; it is gated OFF
-  (`openbank.delegation.party-erasure-consumer.enabled`) until its KafkaUser ACLs and DLQ topic are
-  applied. Residual: until that switch is on, erasure of activity relies on the 90-day retention.
+  `PARTY_ERASED` consumer deletes the party's activity and last-use stamp and writes a tombstone
+  (`mcp_connection_activity_erased_parties`) that makes ingest refuse every later record for that
+  party, so a grant left ACTIVE cannot re-create erased history. Delegation had no erasure consumer
+  before this; grants are authority records and are deliberately not revoked by erasure here. The
+  consumer ships gated **OFF** (`openbank.delegation.party-erasure-consumer.enabled`, default false)
+  until its KafkaUser ACLs and DLQ topic are applied. **Residual risk while it is off:** erasure of
+  activity relies only on the 90-day retention purge, and no tombstone is written, so an erased
+  party's still-active connection keeps recording until retention or revocation. Owner action:
+  enable the switch once the `kafka` application has synced. Ingest validates per record (a
+  malformed one is dropped and counted in `openbank_delegation_mcp_activity_rejected_total{reason}`).
+  The activity cursor is unsigned and is not a guard; every page query is re-scoped by party and
+  connection, and an out-of-range cursor is a 400.

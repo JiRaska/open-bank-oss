@@ -1623,15 +1623,15 @@ paths:
         - name: cursor
           in: query
           required: false
-          description: Opaque `nextCursor` of the previous page.
-          schema: { type: string, maxLength: 64 }
+          description: Opaque `nextCursor` of the previous page. Unsigned; the server re-scopes it by party and connection.
+          schema: { type: string, pattern: '^[A-Za-z0-9_-]{1,64}$' }
       responses:
         '200':
           description: One page of the connection's activity
           content:
             application/json:
               schema: { $ref: '#/components/schemas/McpConnectionActivityPage' }
-        '400': { description: limit out of range or malformed cursor }
+        '400': { description: limit not an integer in 1..100, or malformed cursor }
         '403': { description: Caller is not the customer edge }
         '404': { description: Connect is disabled, or the connection is unknown or not this customer's }
   /api/v1/delegations/mcp-connect/customer/connections/{connectionId}/revoke:
@@ -1801,11 +1801,12 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [received, stored]
+                required: [received, stored, rejected]
                 properties:
                   received: { type: integer, format: int32 }
                   stored: { type: integer, format: int32 }
-        '400': { description: Malformed batch or record }
+                  rejected: { type: integer, format: int32, description: Malformed records dropped individually }
+        '400': { description: Malformed batch (missing key or entries, or more than 100); a malformed RECORD is dropped and counted instead }
         '401': { description: No token }
         '403': { description: Caller is not mcp-service }
   /api/v1/delegations/mcp-client/resolve:

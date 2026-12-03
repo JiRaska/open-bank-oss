@@ -47,7 +47,12 @@ class McpConnectionActivityStore(private val pool: Pool) {
 
     data class Page(val entries: List<Entry>, val nextCursor: String?)
 
-    /** Keyset position: the last entry of the previous page. */
+    /**
+     * Keyset position: the last entry of the previous page. The cursor is UNSIGNED and is not a
+     * guard: a caller may forge any position, and that is harmless because [page] re-scopes every
+     * query by the owning party and the connection in SQL. Decoding only has to keep a forged value
+     * inside what Postgres accepts, so a hostile cursor is a 400, never a 500.
+     */
     data class Cursor(val occurredAt: Instant, val id: Long) {
         fun encode(): String = Base64.getUrlEncoder().withoutPadding()
             .encodeToString("v1:${micros(occurredAt)}:$id".toByteArray(StandardCharsets.US_ASCII))
@@ -64,12 +69,17 @@ class McpConnectionActivityStore(private val pool: Pool) {
                 val at = parts[1].toLongOrNull()
                 val id = parts[2].toLongOrNull()
                 require(at != null && id != null && id > 0) { "cursor is malformed" }
+                require(at in MIN_MICROS..MAX_MICROS) { "cursor is malformed" }
                 return Cursor(Instant.EPOCH.plus(at, ChronoUnit.MICROS), id)
             }
 
             private fun micros(at: Instant) = ChronoUnit.MICROS.between(Instant.EPOCH, at)
             private const val MAX_CURSOR = 64
             private const val CURSOR_PARTS = 3
+
+            /** 1970-01-01 .. 9999-12-31, inside Postgres' timestamptz range. */
+            private const val MIN_MICROS = 0L
+            private const val MAX_MICROS = 253_402_300_799_999_999L
         }
     }
 
@@ -145,9 +155,15 @@ class McpConnectionActivityStore(private val pool: Pool) {
         return pool.preparedQuery(PURGE).execute(Tuple.of(limit)).awaitSuspending().rowCount()
     }
 
-    /** GDPR Art. 17: every activity row of the party's connections, and the last-use stamp. Idempotent. */
+    /**
+     * GDPR Art. 17: every activity row of the party's connections and the last-use stamp, plus a
+     * tombstone that makes [record] refuse the party from now on — a grant left ACTIVE must not
+     * re-create the history that was just erased. Idempotent.
+     */
     suspend fun eraseParty(partyId: UUID): Int = pool.withTransaction { connection ->
-        connection.preparedQuery(ERASE).execute(Tuple.of(partyId)).flatMap { deleted ->
+        connection.preparedQuery(TOMBSTONE).execute(Tuple.of(partyId)).flatMap {
+            connection.preparedQuery(ERASE).execute(Tuple.of(partyId))
+        }.flatMap { deleted ->
             connection.preparedQuery(FORGET_LAST_USE).execute(Tuple.of(partyId)).map { deleted.rowCount() }
         }
     }.awaitSuspending()
@@ -163,6 +179,7 @@ class McpConnectionActivityStore(private val pool: Pool) {
             WITH target AS (
                 SELECT r.connection_id FROM mcp_connect_requests AS r
                 WHERE r.party_id = $1 AND r.client_id = $2 AND r.connection_id IS NOT NULL
+                  AND NOT EXISTS (SELECT 1 FROM mcp_connection_activity_erased_parties AS e WHERE e.party_id = $1)
                   AND (r.connection_id = $3 OR ($3::uuid IS NULL AND EXISTS (
                         SELECT 1 FROM delegation_grants AS g
                         WHERE g.id = $4 AND g.mcp_connection_id = r.connection_id AND g.grantor_party_id = $1)))
@@ -215,6 +232,9 @@ class McpConnectionActivityStore(private val pool: Pool) {
             DELETE FROM mcp_connection_activity WHERE connection_id IN (
                 SELECT connection_id FROM mcp_connect_requests WHERE party_id = $1 AND connection_id IS NOT NULL
             )
+        """
+        const val TOMBSTONE = """
+            INSERT INTO mcp_connection_activity_erased_parties (party_id) VALUES ($1) ON CONFLICT DO NOTHING
         """
         const val FORGET_LAST_USE = """
             UPDATE mcp_connect_requests SET last_used_at = NULL WHERE party_id = $1 AND last_used_at IS NOT NULL

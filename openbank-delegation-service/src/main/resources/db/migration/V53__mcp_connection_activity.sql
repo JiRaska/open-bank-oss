@@ -13,8 +13,13 @@
 -- mcp_connection_activity_batches holds each ingest batch's Idempotency-Key for one day, so a
 -- replayed batch is stored once.
 --
--- Rollback: drop both tables and the two columns. Nothing else reads them; the connection list
--- simply returns null for both optional fields again.
+-- mcp_connection_activity_erased_parties is the erasure tombstone: once PARTY_ERASED has been applied,
+-- RECORD refuses every later record for that party, so a still-ACTIVE grant cannot re-create history.
+--
+-- Rollback, in this order: (1) revert the delegation-service image — ACTIVATE writes client_name and
+-- the connection list selects client_name and last_used_at, so dropping a column under the running
+-- image breaks activation and the list; (2) then drop the three tables and the two columns. The
+-- previous image reads none of them.
 ALTER TABLE mcp_connect_requests
     ADD COLUMN client_name VARCHAR(80),
     ADD COLUMN last_used_at TIMESTAMPTZ;
@@ -38,3 +43,8 @@ CREATE TABLE mcp_connection_activity_batches (
     received_at TIMESTAMPTZ NOT NULL DEFAULT statement_timestamp()
 );
 CREATE INDEX idx_mcp_connection_activity_batches_received ON mcp_connection_activity_batches (received_at);
+
+CREATE TABLE mcp_connection_activity_erased_parties (
+    party_id UUID PRIMARY KEY,
+    erased_at TIMESTAMPTZ NOT NULL DEFAULT statement_timestamp()
+);
