@@ -45,6 +45,9 @@ class HostedBankMcpHttpUpstreamTest {
                 bankTls.trustOptions(),
                 mapper,
                 proof,
+                // A shared CI runner can take seconds over the first mutual TLS handshake; the production
+                // 5 s budget then turns a correct exchange into a 502/504. Nothing here tests the timeout.
+                FIXTURE_TIMEOUT_MS,
             )
             val tools = mapper.readTree("""{"jsonrpc":"2.0","id":1,"method":"tools/list"}""")
             val notification = mapper.readTree("""{"jsonrpc":"2.0","method":"notifications/initialized"}""")
@@ -106,5 +109,6 @@ class HostedBankMcpHttpUpstreamTest {
 
     private companion object {
         const val PROTOCOL = "2025-03-26"
+        const val FIXTURE_TIMEOUT_MS = 60_000L
     }
 }

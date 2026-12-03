@@ -33,6 +33,7 @@ import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import java.util.UUID
 import java.util.concurrent.CopyOnWriteArrayList
+import javax.sql.DataSource
 
 /**
  * ADR-0383 D3/D4 over real HTTP through the real CDI graph: the customer's tools are exactly what
@@ -58,6 +59,7 @@ class McpCustomerDelegationIT {
             Grants::class.java,
             Exchange::class.java,
             Downstream::class.java,
+            DurableRecordingAuditEventPublisher::class.java,
         )
     }
 
@@ -69,6 +71,9 @@ class McpCustomerDelegationIT {
 
     private val key = DpopTestProofs.newKey()
     private val account: UUID = UUID.randomUUID()
+
+    @Inject
+    lateinit var db: DataSource
 
     /** A distinct party and subject per test: the grant cache and the throttle windows are shared. */
     private val party: UUID = UUID.randomUUID()
@@ -199,6 +204,22 @@ class McpCustomerDelegationIT {
         val audit = recorder.events.last()
         assertThat(audit.result).isEqualTo(AuditResult.SUCCESS)
         assertThat(audit.payload["consent_id"]).isEqualTo("delegation:$GRANT")
+        db.connection.use { connection ->
+            connection.prepareStatement("SELECT payload FROM mcp_audit_outbox WHERE event_id = ?").use { query ->
+                query.setObject(1, audit.eventId)
+                query.executeQuery().use { rows ->
+                    assertThat(rows.next()).isTrue()
+                    assertThat(rows.getString(1)).contains("get_balance", "consent_ref")
+                        .doesNotContain(
+                            subject,
+                            party.toString(),
+                            account.toString(),
+                            GRANT.toString(),
+                            "argument_keys",
+                        )
+                }
+            }
+        }
     }
 
     @Test

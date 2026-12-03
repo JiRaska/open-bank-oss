@@ -70,3 +70,7 @@ After a renewal the new certificate is in use within an hour, with no restart. T
 ## Proposal input validation (#16748)
 
 `propose_payment` checks the payee IBAN with libs-domain `Iban.isValid` and the currency with `CurrencyCode.isCanonical`. An absent currency defaults to CZK; a present but unknown or withdrawn one is an error and is never replaced with CZK. `propose_fx_conversion` applies the same currency check.
+
+## Schema management
+
+Hibernate never manages the schema: `quarkus.hibernate-orm.schema-management.strategy` is `none` and Flyway owns every DDL change. The key replaces `database.generation`, which Quarkus 4 removes (#17914).

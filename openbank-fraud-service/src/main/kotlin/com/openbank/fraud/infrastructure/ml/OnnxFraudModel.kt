@@ -13,6 +13,7 @@ import com.openbank.libs.domain.feature.VELOCITY_TXN_COUNT_H1
 import com.openbank.libs.domain.feature.VELOCITY_TXN_COUNT_H24
 import jakarta.annotation.PreDestroy
 import jakarta.enterprise.context.ApplicationScoped
+import jakarta.inject.Inject
 import org.eclipse.microprofile.config.inject.ConfigProperty
 import org.jboss.logging.Logger
 import java.nio.FloatBuffer
@@ -43,9 +44,12 @@ import java.security.MessageDigest
  * construct takes all of them down with it.
  */
 @ApplicationScoped
-class OnnxFraudModel(
+class OnnxFraudModel @Inject constructor(
+    // No Kotlin default and an explicit @Inject constructor: with a defaulted sole parameter
+    // Kotlin also emits a public no-arg constructor, and the container may build the bean through
+    // it, so the configured value would never arrive (check-configproperty-kotlin-defaults.py).
     @ConfigProperty(name = "openbank.ml.require-signature", defaultValue = "false")
-    private val requireSignature: Boolean = false,
+    internal val requireSignature: Boolean,
 ) : MlModelPort {
 
     private val environment: OrtEnvironment? = loadEnvironment()

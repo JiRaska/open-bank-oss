@@ -44,12 +44,23 @@ interface DelegationRepository {
     ): List<DelegationGrant>
 
     fun findExpiredActive(threshold: OffsetDateTime): Uni<List<DelegationGrant>>
+
+    /** [event] is null for a grant class with no published lifecycle topic (MCP_CLIENT, ADR-0383 D3). */
     fun markExpired(
         id: UUID,
         expectedLifecycleRevision: Long,
         expiredAt: OffsetDateTime,
-        event: DomainEvent,
+        event: DomainEvent?,
     ): Uni<Boolean>
+}
+
+/** Read-only health of the expiry sweep, kept off [DelegationRepository] (one concern per port). */
+interface DelegationExpiryWatch {
+    /**
+     * PARTY grants still ACTIVE although `validTo` passed before [before] — what the expiry sweep
+     * should have closed. Nonzero means projections still enforce access that ended.
+     */
+    fun countOverdueActivePartyGrants(before: OffsetDateTime): Uni<Long>
 }
 
 interface DelegationRecertificationRepository {
