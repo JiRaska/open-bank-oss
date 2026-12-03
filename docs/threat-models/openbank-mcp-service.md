@@ -655,15 +655,32 @@ markers. Entries recorded before this section adopted fragments follow the block
     - **Breaker clock.** The breaker runs on monotonic `nanoTime`. IT, with a test clock: exactly the
       first 3 calls wait; of 4 concurrent callers past the window exactly one probes; a failed probe
       re-opens; a successful one closes.
-    - **Acquire failure.** On a store failure the acquire returns its slot asynchronously, off the
-      request path (one failure counted, no second synchronous call). A definite "cap reached" releases
-      nothing.
+    - **Acquire failure.** On a store failure the acquire returns its slot off the request path (no
+      second synchronous call; how that release is batched and why it never counts is in the next
+      review). A definite "cap reached" releases nothing.
     - **Max hold.** A slot is renewed for at most `openbank.mcp.rate-limit.in-flight-max-hold-ms`
       (120 s), then released, so a stuck call cannot pin a caller's cap. IT covers it.
     - **Customer-path metering.** A customer-path refusal caused by a store failure is no longer
       metered as throttled (IT).
     - **Rollback.** The procedure is now explicit: Argo prunes the HPA, the owner runs a manual
       `kubectl scale` to 1, and only then is the store switched to memory.
+  - *Review of fe0985a088.*
+    - **Renewal tick cannot die.** Each stage of a tick (max-hold expiry, releases, renewals) is guarded,
+      and the whole tick again: an exception out of a scheduled task would cancel every later run and
+      let every held slot lapse. IT: a release that throws a non-store `RuntimeException` does not stop
+      the renewals of other held slots.
+    - **Batched, bounded releases.** Off-request-path releases are queued (bounded at 1024, oldest dropped
+      and metered as `slot_release_dropped`) and returned in one Lua call per tick on the renewal thread.
+    - **Releases never count toward the breaker,** and are refused fast while it is open, so one failed
+      acquire is one count. IT: after two failed releases the breaker still opens after exactly three
+      failed acquires.
+    - **Re-open owner.** A failed half-open probe needs no re-set: the probe's CAS already pushed the
+      window out. The failure path only opens a closed breaker.
+    - **Max hold rationale.** Every tool call is bounded by downstream timeouts (seconds), so a call
+      holding a slot past 120 s is stuck by definition. The max-hold IT asserts the slot is not freed
+      before the max hold.
+    - **Metering by outcome.** The customer path meters a local-limiter refusal by its `Outcome`, not its
+      text. IT positive control: one over-budget refusal moves the throttled counter by exactly one.
   - **Residuals:**
     - The staff path depends on `mcp-valkey` for availability (refusal, not bypass).
     - A dead holder's slot frees after one lease (30 s).

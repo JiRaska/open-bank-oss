@@ -19,7 +19,7 @@ import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 
 /** The shared limiter-store operation that failed: a closed enum, safe as a metric tag. */
-enum class RateLimitStoreOperation { WINDOW, SLOT_ACQUIRE, SLOT_RENEW, SLOT_RELEASE }
+enum class RateLimitStoreOperation { WINDOW, SLOT_ACQUIRE, SLOT_RENEW, SLOT_RELEASE, SLOT_RELEASE_DROPPED }
 
 /** The shared limiter store could not answer; [McpRateLimiter] refuses the call (fail closed). */
 class RateLimitStoreUnavailableException(message: String, cause: Throwable? = null) : RuntimeException(message, cause)
@@ -50,6 +50,9 @@ interface SharedRateLimitWindows {
 
     /** Returns the slot [token]; idempotent. */
     fun release(key: String, token: String)
+
+    /** Returns every slot in [held] (key to token) in one round trip; idempotent. */
+    fun releaseAll(held: List<Pair<String, String>>) = held.forEach { (key, token) -> release(key, token) }
 }
 
 /**
@@ -87,26 +90,38 @@ class ValkeyRateLimitWindows(
     }
 
     override fun release(key: String, token: String) {
-        eval(RELEASE, listOf("f:" + hasher.hash(key)), listOf(token))
+        eval(RELEASE, listOf("f:" + hasher.hash(key)), listOf(token), counted = false)
+    }
+
+    override fun releaseAll(held: List<Pair<String, String>>) {
+        if (held.isEmpty()) return
+        eval(RELEASE_ALL, held.map { "f:" + hasher.hash(it.first) }, held.map { it.second }, counted = false)
     }
 
     /** True while the breaker refuses calls without touching the store. */
     internal val breakerOpen: Boolean get() = openUntil.get().let { it != CLOSED && clock() - it < 0 }
 
-    /** Open: refuse fast. Half-open: exactly one caller wins the CAS and probes the store. */
-    private fun admitThroughBreaker() {
+    /**
+     * Open: refuse fast. Half-open: exactly one caller wins the CAS and probes the store. An uncounted
+     * call (a release) is refused while the breaker is open and never probes: it must not decide the
+     * breaker's state, so a brownout is judged on caller-facing calls alone.
+     */
+    private fun admitThroughBreaker(counted: Boolean) {
         val now = clock()
         val until = openUntil.get()
-        // Open: refuse fast. Past the pause, exactly one caller wins the CAS (pushing the window out again)
-        // and probes the store: half-open. nanoTime values are compared by difference, never by sign.
-        if (until != CLOSED && (now - until < 0 || !openUntil.compareAndSet(until, now + BREAKER_OPEN_NS))) {
-            throw RateLimitStoreUnavailableException("rate-limit store breaker open")
+        val open = until != CLOSED && now - until < 0
+        // An uncounted call is refused while open and never takes the half-open probe.
+        val refuse = if (counted) {
+            until != CLOSED && (open || !openUntil.compareAndSet(until, now + BREAKER_OPEN_NS))
+        } else {
+            open
         }
+        if (refuse) throw RateLimitStoreUnavailableException("rate-limit store breaker open")
     }
 
     @Suppress("TooGenericExceptionCaught", "SpreadOperator") // any client or parse failure must fail closed
-    private fun eval(script: String, keys: List<String>, args: List<String>): Long {
-        admitThroughBreaker()
+    private fun eval(script: String, keys: List<String>, args: List<String>, counted: Boolean = true): Long {
+        admitThroughBreaker(counted)
         var cause: Exception? = null
         val reply = try {
             // Both callers are blocking JAX-RS resources on worker threads (McpEndpoint, CustomerMcpEndpoint;
@@ -120,14 +135,18 @@ class ValkeyRateLimitWindows(
             null
         }
         if (reply == null) {
-            // A failed half-open probe re-opens at once (the count is already past the threshold).
-            if (consecutiveFailures.incrementAndGet() >= BREAKER_THRESHOLD) {
-                openUntil.set(clock() + BREAKER_OPEN_NS)
+            // Releases never count: one caller-facing failure is one count, whatever cleanup follows it.
+            // Closed -> open at the threshold. A failed half-open probe needs nothing here: its CAS already
+            // pushed the window out, so the breaker is open again for a full pause from the probe.
+            if (counted && consecutiveFailures.incrementAndGet() >= BREAKER_THRESHOLD) {
+                openUntil.compareAndSet(CLOSED, clock() + BREAKER_OPEN_NS)
             }
             throw RateLimitStoreUnavailableException("rate-limit store unavailable", cause)
         }
-        consecutiveFailures.set(0)
-        openUntil.set(CLOSED)
+        if (counted) {
+            consecutiveFailures.set(0)
+            openUntil.set(CLOSED)
+        }
         return reply
     }
 
@@ -187,6 +206,10 @@ class ValkeyRateLimitWindows(
 
         /** KEYS[1] the slot set; ARGV[1] token. */
         const val RELEASE = "return redis.call('ZREM', KEYS[1], ARGV[1])"
+
+        /** KEYS[i] slot sets; ARGV[i] the token to return from KEYS[i]. Returns how many were held. */
+        const val RELEASE_ALL =
+            "local n = 0 for i = 1, #KEYS do n = n + redis.call('ZREM', KEYS[i], ARGV[i]) end return n"
     }
 }
 

@@ -99,41 +99,22 @@ internal class McpCustomerBranch(
     private val throttles = object : CustomerChannelAdmission.Throttles {
         // With a shared store configured the local limiter is never consulted, not even as a fallback:
         // a shared-store failure throws (503), it does not degrade to per-pod budgets.
-        override suspend fun proofKey(thumbprint: String) = metered(
-            if (shared != null) {
-                shared.proofKey(thumbprint)
-            } else {
-                reason(deps.limiter.check(CustomerChannelAdmission.proofKeyThrottleKey(thumbprint)))
-            },
-        )
+        override suspend fun proofKey(thumbprint: String) = if (shared != null) {
+            deps.metrics.meteredRefusal(shared.proofKey(thumbprint))
+        } else {
+            deps.metrics.metered(deps.limiter.check(CustomerChannelAdmission.proofKeyThrottleKey(thumbprint)))
+        }
 
-        override suspend fun client(clientId: String) = metered(
-            if (shared != null) {
-                shared.client(clientId)
-            } else {
-                reason(deps.limiter.checkShared(CustomerChannelAdmission.clientThrottleKey(clientId)))
-            },
-        )
+        override suspend fun client(clientId: String) = if (shared != null) {
+            deps.metrics.meteredRefusal(shared.client(clientId))
+        } else {
+            deps.metrics.metered(deps.limiter.checkShared(CustomerChannelAdmission.clientThrottleKey(clientId)))
+        }
 
-        override suspend fun subject(subject: String, clientId: String) = metered(
-            if (shared != null) {
-                shared.subject(subject, clientId)
-            } else {
-                reason(deps.limiter.check(CustomerChannelAdmission.throttleKey(subject, clientId)))
-            },
-        )
-    }
-
-    /**
-     * Meters a budget refusal as throttled. A shared-store failure is NOT a caller over budget: the
-     * limiter meters it as `rate_limit_store_unavailable`, the same split as McpThrottleSupport.
-     */
-    private fun metered(reason: String?): String? = reason?.also {
-        if (it != McpRateLimiter.Outcome.UNAVAILABLE.reason) {
-            deps.metrics.requestThrottled(
-                McpMetricsPort.ThrottleSurface.TOOLS_CALL,
-                McpMetricsPort.ThrottleCaller.AUTHENTICATED,
-            )
+        override suspend fun subject(subject: String, clientId: String) = if (shared != null) {
+            deps.metrics.meteredRefusal(shared.subject(subject, clientId))
+        } else {
+            deps.metrics.metered(deps.limiter.check(CustomerChannelAdmission.throttleKey(subject, clientId)))
         }
     }
 
@@ -398,3 +379,23 @@ private fun sessionOf(jwt: JsonWebToken): String? {
     }
     return session?.takeIf(SESSION_SHAPE::matches)
 }
+
+/**
+ * Meters a local-limiter refusal by its [McpRateLimiter.Outcome], never by its text: a shared-store
+ * failure ([McpRateLimiter.Outcome.UNAVAILABLE]) is NOT a caller over budget; the limiter meters it as
+ * `rate_limit_store_unavailable`, the same split as McpThrottleSupport.
+ */
+private fun McpMetricsPort.metered(outcome: McpRateLimiter.Outcome): String? {
+    if (outcome != McpRateLimiter.Outcome.ALLOWED && outcome != McpRateLimiter.Outcome.UNAVAILABLE) {
+        meterThrottled()
+    }
+    return reason(outcome)
+}
+
+/** The customer shared store's refusals are always over budget: its failures throw (503) instead. */
+private fun McpMetricsPort.meteredRefusal(reason: String?): String? = reason?.also { meterThrottled() }
+
+private fun McpMetricsPort.meterThrottled() = requestThrottled(
+    McpMetricsPort.ThrottleSurface.TOOLS_CALL,
+    McpMetricsPort.ThrottleCaller.AUTHENTICATED,
+)

@@ -5,6 +5,7 @@
 package com.openbank.mcp.infrastructure.ratelimit
 
 import com.openbank.libs.domain.identifiers.Ids
+import java.util.concurrent.ArrayBlockingQueue
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 import java.util.concurrent.ScheduledExecutorService
@@ -25,10 +26,18 @@ class InFlightSlots internal constructor(
     private val onStoreFailure: (RateLimitStoreOperation, Exception) -> Unit,
     /**
      * The longest a slot is renewed. Past it the renewer releases the slot, even if its call has not
-     * ended. So a call stuck forever (no downstream timeout reached) cannot pin a caller's cap.
+     * ended. Every tool call is bounded by its downstream timeouts (seconds), so a call still holding a
+     * slot after 120 s is stuck by definition; releasing it cannot cut a live call short in practice.
      */
     private val maxHoldMs: () -> Long = { DEFAULT_MAX_HOLD_MS },
 ) {
+    /**
+     * Slots to return on the next renewal tick (key to token), released in one batched call. BOUNDED:
+     * when full, the oldest entry is dropped and metered (`slot_release_dropped`); a dropped slot is
+     * not lost, it expires with its lease because nothing renews it.
+     */
+    private val pendingReleases = ArrayBlockingQueue<Pair<String, String>>(MAX_PENDING_RELEASES)
+
     private val inFlight = ConcurrentHashMap<String, Int>()
 
     /** Every shared slot this pod holds: token to (slot-set key, acquired at, monotonic ns). */
@@ -68,10 +77,11 @@ class InFlightSlots internal constructor(
             store.acquire(key, token, max(), leaseMs())
         } catch (e: RateLimitStoreUnavailableException) {
             onStoreFailure(RateLimitStoreOperation.SLOT_ACQUIRE, e)
-            // The server may have taken the slot before the reply was lost. Return it OFF the request path
-            // (no second synchronous store call, no second breaker count). If that fails too, the lease
-            // expires on its own: nothing renews this token.
-            RENEWER.execute { releaseQuietly(store, key, token) }
+            // The server may have taken the slot before the reply was lost. Return it OFF the request path,
+            // batched into the next renewal tick (no second synchronous store call; releases never count
+            // toward the breaker). If that fails too, the lease expires on its own: nothing renews it.
+            queueRelease(key, token)
+            startRenewer(store)
             return Acquisition(null, storeUnavailable = true)
         }
         // A definite "cap reached" wrote nothing: there is nothing to release.
@@ -104,26 +114,55 @@ class InFlightSlots internal constructor(
     private fun startRenewer(store: SharedRateLimitWindows) {
         if (!renewerStarted.compareAndSet(false, true)) return
         val period = leaseMs() / RENEWALS_PER_LEASE
-        RENEWER.scheduleWithFixedDelay({ renewAll(store) }, period, period, TimeUnit.MILLISECONDS)
+        RENEWER.scheduleWithFixedDelay({ tick(store) }, period, period, TimeUnit.MILLISECONDS)
     }
 
-    /** One batched store call per [RENEW_BATCH] slots; a failure is metered, never silent. */
+    /**
+     * One renewal tick. NOTHING may escape it: an exception out of a scheduled task cancels every later
+     * run, and then every held slot lapses. Each stage is guarded on its own, so a failing release never
+     * stops the renewals, and the whole body is guarded again against anything unforeseen.
+     */
     @Suppress("TooGenericExceptionCaught") // a renewal tick must never kill the scheduled task
-    private fun renewAll(store: SharedRateLimitWindows) {
-        val now = System.nanoTime()
-        val maxHoldNs = maxHoldMs() * NANOS_PER_MS
-        // Past the max hold: stop renewing and release, so a stuck call cannot pin the cap forever.
-        held.entries.filter { now - it.value.second > maxHoldNs }.forEach { (token, slot) ->
-            if (held.remove(token) != null) releaseQuietly(store, slot.first, token)
+    private fun tick(store: SharedRateLimitWindows) {
+        try {
+            // Past the max hold: stop renewing and queue the release, so a stuck call cannot pin the cap.
+            val now = System.nanoTime()
+            val maxHoldNs = maxHoldMs() * NANOS_PER_MS
+            held.entries.filter { now - it.value.second > maxHoldNs }.forEach { (token, slot) ->
+                if (held.remove(token) != null) queueRelease(slot.first, token)
+            }
+            guarded(RateLimitStoreOperation.SLOT_RELEASE) {
+                val batch = ArrayList<Pair<String, String>>()
+                pendingReleases.drainTo(batch)
+                batch.chunked(RENEW_BATCH).forEach { store.releaseAll(it) }
+            }
+            // One batched store call per RENEW_BATCH slots.
+            guarded(RateLimitStoreOperation.SLOT_RENEW) {
+                held.entries.map { it.value.first to it.key }
+                    .chunked(RENEW_BATCH)
+                    .forEach { store.renewAll(it, leaseMs()) }
+            }
+        } catch (e: RuntimeException) {
+            onStoreFailure(RateLimitStoreOperation.SLOT_RENEW, e)
         }
-        val snapshot = held.entries.map { it.value.first to it.key }
-        snapshot.chunked(RENEW_BATCH).forEach { batch ->
-            try {
-                store.renewAll(batch, leaseMs())
-            } catch (e: RateLimitStoreUnavailableException) {
-                onStoreFailure(RateLimitStoreOperation.SLOT_RENEW, e)
-            } catch (e: RuntimeException) {
-                onStoreFailure(RateLimitStoreOperation.SLOT_RENEW, e)
+    }
+
+    @Suppress("TooGenericExceptionCaught") // one stage failing must not skip the next
+    private inline fun guarded(operation: RateLimitStoreOperation, block: () -> Unit) {
+        try {
+            block()
+        } catch (e: RuntimeException) {
+            onStoreFailure(operation, e)
+        }
+    }
+
+    private fun queueRelease(key: String, token: String) {
+        while (!pendingReleases.offer(key to token)) {
+            if (pendingReleases.poll() != null) {
+                onStoreFailure(
+                    RateLimitStoreOperation.SLOT_RELEASE_DROPPED,
+                    RateLimitStoreUnavailableException("pending slot releases full; oldest dropped, its lease expires"),
+                )
             }
         }
     }
@@ -146,10 +185,11 @@ class InFlightSlots internal constructor(
         inFlight.computeIfPresent(agentId) { _, count -> if (count <= 1) null else count - 1 }
     }
 
+    @Suppress("TooGenericExceptionCaught") // release() promises never to throw
     private fun releaseQuietly(store: SharedRateLimitWindows, key: String, token: String) {
         try {
             store.release(key, token)
-        } catch (e: RateLimitStoreUnavailableException) {
+        } catch (e: RuntimeException) {
             onStoreFailure(RateLimitStoreOperation.SLOT_RELEASE, e)
         }
     }
@@ -158,6 +198,9 @@ class InFlightSlots internal constructor(
         const val RENEWALS_PER_LEASE = 3L
         const val DEFAULT_MAX_HOLD_MS = 120_000L
         const val NANOS_PER_MS = 1_000_000L
+
+        /** Pending releases held between ticks; past it the oldest is dropped (its lease still expires). */
+        const val MAX_PENDING_RELEASES = 1_024
 
         /** Slots per renewal round trip: bounds one Lua call's size, not the number of calls per tick. */
         const val RENEW_BATCH = 500

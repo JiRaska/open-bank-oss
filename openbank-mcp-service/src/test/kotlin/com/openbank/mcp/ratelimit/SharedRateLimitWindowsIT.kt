@@ -83,6 +83,18 @@ class SharedRateLimitWindowsIT {
         }
     }
 
+    /** Every release throws a non-store RuntimeException (e.g. a hasher failure). */
+    private class ThrowingRelease(private val real: SharedRateLimitWindows) : SharedRateLimitWindows by real {
+        override fun acquire(key: String, token: String, max: Int, leaseMs: Long): Boolean {
+            if (key.endsWith("agent:boom")) throw RateLimitStoreUnavailableException("simulated acquire failure")
+            return real.acquire(key, token, max, leaseMs)
+        }
+
+        override fun release(key: String, token: String): Unit = error("simulated hasher failure")
+
+        override fun releaseAll(held: List<Pair<String, String>>): Unit = error("simulated hasher failure")
+    }
+
     @BeforeEach
     fun flush() {
         val url = "redis://${valkey.host}:${valkey.firstMappedPort}"
@@ -153,7 +165,7 @@ class SharedRateLimitWindowsIT {
         val healthy = pod(real)
         val started = System.nanoTime()
         var slots = emptyList<InFlightSlots.Slot?>()
-        while (elapsedMs(started) < LEASE_MS / 2) {
+        while (elapsedMs(started) < LEASE_MS * 2 / 3) {
             slots = (1..IN_FLIGHT).map { healthy.acquire("agent:lost").slot }
             if (slots.all { it != null }) break
             slots.filterNotNull().forEach { healthy.release(it) }
@@ -214,7 +226,8 @@ class SharedRateLimitWindowsIT {
                 assertThat(probes.map { it.first }).containsOnly(Outcome.UNAVAILABLE)
                 assertThat(probes.count { it.second >= SLOW_MS }).`as`("half-open probes").isEqualTo(1)
 
-                // The failed probe re-opened the breaker: refused fast again.
+                // The failed probe re-opened the breaker: refused fast again. The probe's own CAS owns this
+                // (it pushed the window out before probing); the failure path never re-sets an open breaker.
                 val reopened = (1..5).map { timed { limiter.check("agent:b") } }
                 assertThat(reopened.maxOf { it.second }).isLessThan(SLOW_MS)
             } finally {
@@ -231,8 +244,9 @@ class SharedRateLimitWindowsIT {
                 }
             }
             assertThat(closed).`as`("a successful probe closes the breaker").isEqualTo(Outcome.ALLOWED)
-            // Closed: the rest of this key's minute budget (the probe used one) is served normally.
-            assertThat((2..PER_MINUTE).map { limiter.check("agent:c") }).containsOnly(Outcome.ALLOWED)
+            // Closed: a fresh key's whole minute budget is served normally (a fresh key, so no INCR queued
+            // during the pause can land late in this window).
+            assertThat((1..PER_MINUTE).map { limiter.check("agent:d") }).containsOnly(Outcome.ALLOWED)
         } finally {
             slow.stop()
         }
@@ -241,17 +255,58 @@ class SharedRateLimitWindowsIT {
     @Test
     fun `a slot held past the max hold is released even though its call never ended`() {
         val holder = pod().also { it.inFlightMaxHoldMs = MAX_HOLD_MS }
+        val acquiredAt = System.nanoTime()
         repeat(IN_FLIGHT) { checkNotNull(holder.acquire("agent:stuck").slot) } // never released
         // Still inside the max hold: held and renewed, so the cap is full.
         Thread.sleep(LEASE_MS / 2)
-        assertThat(pod().acquire("agent:stuck").slot).isNull()
-        val started = System.nanoTime()
+        val probe = pod()
+        assertThat(probe.acquire("agent:stuck").slot).isNull()
         var freed: InFlightSlots.Slot? = null
-        while (freed == null && elapsedMs(started) < MAX_HOLD_MS + LEASE_MS * 3) {
-            freed = pod().acquire("agent:stuck").slot
+        while (freed == null && elapsedMs(acquiredAt) < MAX_HOLD_MS + LEASE_MS * 3) {
+            freed = probe.acquire("agent:stuck").slot
             if (freed == null) Thread.sleep(POLL_MS)
         }
         assertThat(freed).`as`("a stuck call must not pin the cap past the max hold").isNotNull()
+        // Not before the max hold: the renewer kept it until then (slack: one renewal tick + one poll).
+        assertThat(elapsedMs(acquiredAt)).isGreaterThanOrEqualTo(MAX_HOLD_MS - LEASE_MS / 3 - POLL_MS)
+    }
+
+    @Test
+    fun `a renewal tick whose release throws keeps renewing every other held slot`() {
+        val real = windows()
+        val holder = pod(ThrowingRelease(real))
+        // A failed acquire queues its release for the next tick; that release throws a RuntimeException.
+        assertThat(holder.acquire("agent:boom").storeUnavailable).isTrue()
+        val kept = (1..IN_FLIGHT).map { checkNotNull(holder.acquire("agent:keep").slot) }
+        // Two leases later the kept slots must still be held: the throwing release did not stop the renewer.
+        Thread.sleep(LEASE_MS * 2)
+        assertThat(pod(real).acquire("agent:keep").slot).`as`("renewals continue after a throwing release").isNull()
+        kept.forEach { holder.slots.abandon(it) }
+    }
+
+    @Test
+    fun `releases never count toward the breaker - it opens after exactly 3 failed acquires`() {
+        val slow = GenericContainer(DockerImageName.parse("valkey/valkey:9.1.3-alpine")).withExposedPorts(6379)
+        slow.start()
+        val docker = DockerClientFactory.instance().client()
+        try {
+            // A long lease: no renewal tick (a counted call) runs during the test.
+            val limiter = pod(windows("redis://${slow.host}:${slow.firstMappedPort}"), leaseMs = LONG_LEASE_MS)
+            val slots = (1..IN_FLIGHT).map { checkNotNull(limiter.acquire("agent:r").slot) }
+            docker.pauseContainerCmd(slow.containerId).exec()
+            try {
+                // Two failed releases first: if they counted, the breaker would open on the first acquire.
+                slots.forEach { limiter.release(it) }
+                val acquires = (1..6).map { timed { limiter.acquire("agent:s") } }
+                assertThat(acquires.map { it.first.storeUnavailable }).containsOnly(true)
+                assertThat(acquires.take(3).all { it.second >= SLOW_MS }).`as`("first 3 acquires wait").isTrue()
+                assertThat(acquires.drop(3).maxOf { it.second }).`as`("then open: fast").isLessThan(SLOW_MS)
+            } finally {
+                docker.unpauseContainerCmd(slow.containerId).exec()
+            }
+        } finally {
+            slow.stop()
+        }
     }
 
     @Test
@@ -288,6 +343,7 @@ class SharedRateLimitWindowsIT {
         const val RECOVERY_ATTEMPTS = 25
         const val SLOW_MS = 250L
         const val MAX_HOLD_MS = 4_000L
+        const val LONG_LEASE_MS = 60_000L
         val TIMEOUT: Duration = Duration.ofMillis(500)
         val HASHER = ValkeyKeyHasher("0123456789abcdef0123456789abcdef-test-only")
     }

@@ -281,6 +281,14 @@ without multiplying anyone's budget.
   at most 30 s later, regardless of other traffic on the same caller. If a renewal fails while the
   store is down, a long call's slot can lapse, so the concurrency cap is briefly loose (never the rate
   windows).
+- **Max hold** (`openbank.mcp.rate-limit.in-flight-max-hold-ms`, 120 s): past it a slot is no longer
+  renewed and is released, even if its call has not returned. Every tool call is bounded by its
+  downstream timeouts (seconds), so a call still holding a slot after 120 s is stuck by definition;
+  the max hold only stops such a call from pinning its caller's cap.
+- **Releases off the request path** (a lost acquire reply, a max-hold expiry) are queued and returned
+  in one batched call on the next renewal tick. The queue is bounded (1024): past it the oldest is
+  dropped and metered as `slot_release_dropped`; the slot is not leaked, it expires with its lease.
+  A renewal tick never stops: each stage is guarded, so a failing release cannot cancel renewals.
 - **Same Valkey client as the customer channel** (`quarkus.redis.*`, Sentinel once #17992 lands). The
   limiter keys carry no replay epoch fence, deliberately. A failover can forget a window or a slot,
   which loosens a rate limit for at most one window; it never admits a replayed credential.
@@ -296,12 +304,14 @@ without multiplying anyone's budget.
   Reverting the whole commit instead takes the same order: the HPA has to be gone and the Deployment at one pod before the memory store serves.
 - **Store failures** are refused (fail closed) and metered as
   `openbank_mcp_rate_limit_store_unavailable_total{operation}` (window, slot_acquire, slot_renew,
-  slot_release), not as `openbank_mcp_throttled`. Alerts: `McpRateLimitStoreUnavailable` (critical,
+  slot_release, slot_release_dropped), not as `openbank_mcp_throttled`. Alerts: `McpRateLimitStoreUnavailable` (critical,
   window/acquire failures for 5m) and `McpRateLimitLeaseRenewalFailing` (warning, 10m). The WARN log
   is at most once a minute per operation.
-- **Brownout breaker:** after 3 consecutive failures the store is not called for 5 s, and every call
-  is refused at once, so a slow Valkey cannot hold JAX-RS workers for the 250 ms timeout each. One
-  call probes after the pause; a success closes the breaker.
+- **Brownout breaker:** after 3 consecutive failures of caller-facing calls (window, acquire, renew)
+  the store is not called for 5 s, and every call is refused at once, so a slow Valkey cannot hold
+  JAX-RS workers for the 250 ms timeout each. Releases never count toward it (one failed call is one
+  count, whatever cleanup follows) and are refused fast while it is open. One call probes after the
+  pause; a success closes the breaker.
 - **Windows use the store's clock** (server TIME inside the script), never a pod clock.
 - **Lease renewal is batched:** one Lua call per 500 held slots per tick (every 10 s), on one daemon
   thread with a fixed delay.

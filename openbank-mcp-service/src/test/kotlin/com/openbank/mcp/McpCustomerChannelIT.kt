@@ -309,6 +309,7 @@ class McpCustomerChannelIT {
 
     private companion object {
         const val CUSTOMER = "c0ffee00-0000-0000-0000-000000000001"
+        const val BURST_LIMIT = 50
         const val CONSENT = "11111111-1111-1111-1111-111111111111"
         const val LIST = """{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}"""
         val CALL = """{"jsonrpc":"2.0","id":1,"method":"tools/call",""" +
@@ -345,6 +346,22 @@ class McpCustomerChannelIT {
         override fun renewAll(held: List<Pair<String, String>>, leaseMs: Long) = down()
 
         override fun release(key: String, token: String) = down()
+    }
+
+    @Test
+    fun `a caller over budget on the customer path is metered as throttled - exactly once per refusal`() {
+        // Positive control for the store-down test below: the same counter MUST move for a real refusal.
+        CustomerTokenSource.claims = customerClaims(sub = "metered-burst-0000-0000-000000000005")
+        val throttled = { meters.find("openbank.mcp.throttled").tag("surface", "tools_call").counter()?.count() ?: 0.0 }
+        val before = throttled()
+        var status = 200
+        var calls = 0
+        while (status != 429 && calls < BURST_LIMIT) {
+            status = post(LIST).extract().statusCode()
+            calls++
+        }
+        assertThat(status).`as`("the burst reaches a refusal").isEqualTo(429)
+        assertThat(throttled() - before).`as`("one refusal, one throttled count").isEqualTo(1.0)
     }
 
     @Test
