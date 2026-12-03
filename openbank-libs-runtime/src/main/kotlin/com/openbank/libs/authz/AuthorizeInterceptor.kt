@@ -255,7 +255,7 @@ class AuthorizeInterceptor {
                 decision.reason ?: "unspecified",
             )
             m2mDecisionLine(annotation.action, query.principal.id, "deny", decision.reason)?.let(log::info)
-            throw PolicyDeniedException(decision.reason ?: "policy denied")
+            throw PolicyDeniedException(decision.reason ?: "policy denied", decision.attributes)
         }
         record(annotation.action, "allow", query.principal.type, decision.reason ?: "unspecified")
         m2mDecisionLine(annotation.action, query.principal.id, "allow", decision.reason)?.let(log::info)

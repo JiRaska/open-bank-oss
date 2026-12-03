@@ -9,7 +9,7 @@ metadata:
     app.kubernetes.io/name: tpp-registry-service
     app.kubernetes.io/part-of: tpp-registry
   annotations:
-    openbank.tech/policy-checksum: "336c47b1c1fa5970"
+    openbank.tech/policy-checksum: "b446224bee71ebc1"
 data:
   rest.rego: |
     # SPDX-License-Identifier: Apache-2.0
@@ -151,7 +151,13 @@ data:
     	"allow": false,
     	"reason": "step_up_required",
     	"policy_version": policy_version,
-    	"attributes": {"step_up_violation": step_up_violation_reason},
+    	# step_up_acr / step_up_max_age feed the RFC 9470 challenge libs-runtime sends with this deny,
+    	# so the client is told the values this decision used and no second copy exists in Kotlin.
+    	"attributes": {
+    		"step_up_violation": step_up_violation_reason,
+    		"step_up_acr": data.rules.step_up.acr,
+    		"step_up_max_age": data.rules.step_up.max_age_seconds,
+    	},
     } if step_up_denied
 
     # policy_version is audit METADATA, never a gate. Resolve it via a defaulted rule so

@@ -2245,6 +2245,10 @@ test_step_up_enforced_denies_missing_acr if {
 	decision.allow == false
 	decision.reason == "step_up_required"
 	decision.attributes.step_up_violation == "acr_mismatch"
+
+	# The challenge values come from the rules data, never a Kotlin copy.
+	decision.attributes.step_up_acr == "passkey-stepup"
+	decision.attributes.step_up_max_age == 300
 }
 
 test_step_up_enforced_denies_password_acr if {

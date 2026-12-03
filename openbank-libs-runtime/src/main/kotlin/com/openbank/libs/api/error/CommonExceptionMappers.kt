@@ -338,6 +338,13 @@ class WebApplicationExceptionMapper : ExceptionMapper<WebApplicationException> {
             409 -> ErrorCode.CONFLICT.code
             else -> "HTTP_$status"
         }
+        // ADR-0399: the ONE deny reason a caller is told. `step_up_required` is not a judgement about
+        // who the caller is or what they may do (that stays anonymous below); it is an instruction
+        // the client must act on — re-authenticate with a passkey and retry — and it cannot do so
+        // without knowing. So it gets its own code and the RFC 9470 challenge, nothing else.
+        if (exception is PolicyDeniedException && exception.reason == STEP_UP_REQUIRED_REASON) {
+            return stepUpRequiredResponse(exception.attributes)
+        }
         // A policy deny's reason is for the log and the trace, never the caller (PolicyDecisionPoint
         // KDoc), so that subtype gets a constant message. Every other exception keeps its own.
         val message = if (exception is PolicyDeniedException) "Forbidden" else exception.message ?: "Request failed"
@@ -345,6 +352,36 @@ class WebApplicationExceptionMapper : ExceptionMapper<WebApplicationException> {
             .entity(apiError(status, code, message))
             .build()
     }
+}
+
+internal const val STEP_UP_REQUIRED_REASON = "step_up_required"
+internal const val STEP_UP_REQUIRED_CODE = "STEP_UP_REQUIRED"
+private val ACR_TOKEN = Regex("^[A-Za-z0-9._:-]{1,64}$")
+
+/**
+ * 403 + RFC 9470 `WWW-Authenticate: Bearer error="insufficient_user_authentication", acr_values=..,
+ * max_age=..`. `acr_values` and `max_age` come from the deny decision's own attributes, which
+ * rest.rego fills from `data.rules.step_up` — so there is no second copy here to drift. A value that
+ * is absent or not a plain token/integer is omitted rather than echoed (header injection guard);
+ * the error code alone still tells the client to step up.
+ */
+private fun stepUpRequiredResponse(attributes: Map<String, Any?>): Response {
+    val acr = (attributes["step_up_acr"] as? String)?.takeIf { ACR_TOKEN.matches(it) }
+    val maxAge = when (val raw = attributes["step_up_max_age"]) {
+        is Number -> raw.toLong()
+        is String -> raw.toLongOrNull()
+        else -> null
+    }?.takeIf { it >= 0 }
+    val challenge = buildString {
+        append("Bearer error=\"insufficient_user_authentication\"")
+        acr?.let { append(", acr_values=\"").append(it).append('"') }
+        maxAge?.let { append(", max_age=").append(it) }
+    }
+    val status = ErrorCode.FORBIDDEN.httpStatus
+    return Response.status(status)
+        .header("WWW-Authenticate", challenge)
+        .entity(apiError(status, STEP_UP_REQUIRED_CODE, "Step-up authentication required"))
+        .build()
 }
 
 /**
