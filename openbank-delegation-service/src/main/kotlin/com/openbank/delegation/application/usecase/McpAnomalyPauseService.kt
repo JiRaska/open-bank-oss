@@ -22,7 +22,7 @@ import java.util.UUID
 import kotlin.coroutines.cancellation.CancellationException
 
 /** What [McpAnomalyPauseService.evaluate] did. */
-enum class McpPauseOutcome { NONE, WOULD_PAUSE, PAUSED, FAILED, NOT_APPLICABLE }
+enum class McpPauseOutcome { NONE, WOULD_PAUSE, PAUSED, FAILED, SKIPPED_NO_CONNECTION, NOT_APPLICABLE }
 
 /**
  * `openbank.delegation.mcp-anomaly-pause.mode`. Default [SHADOW]: nothing is ever paused, a firing
@@ -86,6 +86,12 @@ class McpAnomalyPauseService(
         }
         val patterns = McpAnomalyPausePolicy.patterns(signals)
         if (patterns.isEmpty()) return McpPauseOutcome.NONE
+        // A grant with no connection (the non-hosted path) could not be resumed by the customer
+        // (resume is per connection), so it is never paused: recorded, not acted on.
+        if (connectionId == null) {
+            record("skipped_no_connection", patterns)
+            return McpPauseOutcome.SKIPPED_NO_CONNECTION
+        }
         if (mode != McpAnomalyPauseMode.ENFORCE) {
             record("would_pause", patterns)
             LOG.infof("mcp anomaly would pause grant %s: %s (shadow)", grantId, patterns)

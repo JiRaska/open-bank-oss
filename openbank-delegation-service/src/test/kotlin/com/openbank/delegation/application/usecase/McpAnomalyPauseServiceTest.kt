@@ -28,7 +28,7 @@ class McpAnomalyPauseServiceTest {
     private val connection = UUID.randomUUID()
     private val registry = SimpleMeterRegistry()
     private val burst =
-        McpAnomalySignals(fraudReasons = listOf("NEW_PAYEE_BURST", "NEW_PAYEE"), proposalsByGrantLastHour = 10)
+        McpAnomalySignals(newPayeeProposalsLast24h = 3, proposalsByGrantLastHour = 10)
 
     private fun count(decision: String) =
         registry.find("openbank.delegation.mcp.anomaly.pause").tag("decision", decision).counters().sumOf { it.count() }
@@ -64,42 +64,57 @@ class McpAnomalyPauseServiceTest {
             connection,
             DelegationGranteeType.MCP_CLIENT,
             DelegationStatus.ACTIVE,
-            McpAnomalySignals(fraudReasons = listOf("NEW_PAYEE", "YOUNG_CONNECTION")),
+            McpAnomalySignals(newPayeeProposalsLast24h = 1, proposalsByGrantLastHour = 2),
         )
         assertThat(outcome).isEqualTo(McpPauseOutcome.NONE)
         coVerify(exactly = 0) { lifecycle.pause(any(), any(), any()) }
     }
 
-    // Review fix 1: a shadow verdict is evidence, never a deny path — not even with ENFORCE on.
+    // Review fix 1 (delta): no fraud-service output is a pause input at all, structurally.
     @Test
-    fun `a shadow DECLINE alone never pauses, even in ENFORCE`() = runBlocking<Unit> {
+    fun `the pause signals carry nothing from fraud-service`() {
+        val names = McpAnomalySignals::class.java.declaredFields.map { it.name.lowercase() }
+        assertThat(names).noneMatch { it.contains("fraud") || it.contains("verdict") || it.contains("reason") }
+    }
+
+    @Test
+    fun `a new-payee burst alone never pauses, even in ENFORCE`() = runBlocking<Unit> {
         val outcome = McpAnomalyPauseService(lifecycle, registry, McpAnomalyPauseMode.ENFORCE).evaluate(
             grantId,
             connection,
             DelegationGranteeType.MCP_CLIENT,
             DelegationStatus.ACTIVE,
-            McpAnomalySignals(fraudReasons = listOf("NEW_PAYEE", "AMOUNT_BAND_HIGH", "YOUNG_CONNECTION", "NOVEL_KEY")),
+            McpAnomalySignals(newPayeeProposalsLast24h = 5),
         )
         assertThat(outcome).isEqualTo(McpPauseOutcome.NONE)
         coVerify(exactly = 0) { lifecycle.pause(any(), any(), any()) }
     }
 
-    // Review fix 2: the uncalibrated NEW_PAYEE_BURST shadow reason never pauses on its own.
+    // Review fix 2 (delta): a connection-less grant could not be resumed, so it is never paused.
     @Test
-    fun `NEW_PAYEE_BURST alone never pauses, only with an independent channel signal`() = runBlocking<Unit> {
+    fun `a grant without a connection is skipped and recorded, never paused`() = runBlocking<Unit> {
+        val outcome = McpAnomalyPauseService(lifecycle, registry, McpAnomalyPauseMode.ENFORCE)
+            .evaluate(grantId, null, DelegationGranteeType.MCP_CLIENT, DelegationStatus.ACTIVE, burst)
+        assertThat(outcome).isEqualTo(McpPauseOutcome.SKIPPED_NO_CONNECTION)
+        coVerify(exactly = 0) { lifecycle.pause(any(), any(), any()) }
+        assertThat(count("skipped_no_connection")).isEqualTo(2.0)
+    }
+
+    @Test
+    fun `new-payee burst counts only with an independent channel signal`() = runBlocking<Unit> {
         val svc = McpAnomalyPauseService(lifecycle, registry, McpAnomalyPauseMode.ENFORCE)
         val alone = svc.evaluate(
             grantId,
             connection,
             DelegationGranteeType.MCP_CLIENT,
             DelegationStatus.ACTIVE,
-            McpAnomalySignals(fraudReasons = listOf("NEW_PAYEE_BURST"), proposalsByGrantLastHour = 9),
+            McpAnomalySignals(newPayeeProposalsLast24h = 3, proposalsByGrantLastHour = 9),
         )
         assertThat(alone).isEqualTo(McpPauseOutcome.NONE)
         coVerify(exactly = 0) { lifecycle.pause(any(), any(), any()) }
         assertThat(
             McpAnomalyPausePolicy.patterns(
-                McpAnomalySignals(fraudReasons = listOf("NEW_PAYEE_BURST"), distinctKeysForClientLast24h = 3),
+                McpAnomalySignals(newPayeeProposalsLast24h = 3, distinctKeysForClientLast24h = 3),
             ),
         ).contains(McpAnomalyPattern.NEW_PAYEE_PROPOSAL_BURST, McpAnomalyPattern.KEY_CHURN)
     }
@@ -150,7 +165,7 @@ class McpAnomalyPauseServiceTest {
     @Test
     fun `policy thresholds - each high-confidence pattern fires alone, weak signals never do`() {
         val p = McpAnomalyPausePolicy
-        assertThat(p.patterns(McpAnomalySignals(fraudReasons = listOf("NEW_PAYEE_BURST")))).isEmpty()
+        assertThat(p.patterns(McpAnomalySignals(newPayeeProposalsLast24h = 3))).isEmpty()
         assertThat(
             p.patterns(McpAnomalySignals(proposalsByGrantLastHour = 10)),
         ).containsExactly(McpAnomalyPattern.PROPOSAL_BURST)

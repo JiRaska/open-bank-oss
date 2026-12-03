@@ -7,6 +7,7 @@
   the resume-side checks, not an operator takeover path. Resume requires `AUTO_ANOMALY` provenance in the compare-and-set and refuses when
   any bank hold exists on the connection (a revoked connection, or any grant SUSPENDED without
   auto-pause provenance — a reason that merely looks like an auto-pause does not qualify); the CAS
-  re-checks revocation in the same statement. A shadow fraud verdict is never a pause signal. The
+  re-checks revocation in the same statement. No fraud-service output (verdict or
+  reason code) is a pause input; every signal is delegation-measured. The
   client-level kill switch from #17995 joins that check when it lands. The SCA side is request-linked
   and device-age gated (sca-service threat model).

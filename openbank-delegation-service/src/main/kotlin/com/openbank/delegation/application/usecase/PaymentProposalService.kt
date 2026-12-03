@@ -28,7 +28,6 @@ import com.openbank.delegation.domain.model.PaymentProposalNotPermittedException
 import com.openbank.delegation.domain.model.PaymentProposalPayload
 import com.openbank.delegation.domain.model.PaymentProposalStateException
 import com.openbank.delegation.domain.model.PaymentProposalStatus
-import com.openbank.delegation.domain.model.ProposalFraudEvidence
 import com.openbank.libs.domain.identifiers.Ids
 import jakarta.enterprise.context.ApplicationScoped
 import jakarta.inject.Inject
@@ -134,7 +133,7 @@ class PaymentProposalService(
         )
         return when (val outcome = proposals.create(candidate, limits, now)) {
             is ProposalCreateOutcome.Created -> CreatedPaymentProposal(outcome.proposal, deduplicated = false)
-                .also { anomalyPause.checkAfter(it.proposal, null, grants, proposals, clock) }
+                .also { anomalyPause.checkAfter(it.proposal, grants, proposals, clock) }
             is ProposalCreateOutcome.Deduplicated -> CreatedPaymentProposal(outcome.proposal, deduplicated = true)
 
             is ProposalCreateOutcome.LimitReached -> throw PaymentProposalLimitException(outcome.reason)
@@ -193,7 +192,7 @@ class PaymentProposalService(
         }
         return mutate(id) { it.approve(payloadSha256, now, evidence) }
             .also { funnel.record(Stage.APPROVED, it) }
-            .also { anomalyPause.checkAfter(it, evidence as? ProposalFraudEvidence.Assessed, grants, proposals, clock) }
+            .also { anomalyPause.checkAfter(it, grants, proposals, clock) }
     }
 
     suspend fun reject(id: UUID, partyId: UUID): PaymentProposal {
@@ -290,7 +289,6 @@ private const val MCP_PROPOSAL_LIST_LIMIT = 50
 @Suppress("TooGenericExceptionCaught") // best-effort; the request already succeeded
 private suspend fun McpAnomalyPauseService.checkAfter(
     proposal: PaymentProposal,
-    fraud: ProposalFraudEvidence.Assessed?,
     grants: DelegationRepository,
     proposals: PaymentProposalRepository,
     clock: Clock,
@@ -299,8 +297,9 @@ private suspend fun McpAnomalyPauseService.checkAfter(
     try {
         val now = OffsetDateTime.now(clock)
         val grant = grants.findById(proposal.grantId) ?: return
-        val byGrantLastHour = proposals.findByParty(proposal.partyId, MCP_PROPOSAL_LIST_LIMIT)
-            .count { it.grantId == grant.id && it.createdAt.isAfter(now.minusHours(1)) }
+        val recent = proposals.findByParty(proposal.partyId, MCP_PROPOSAL_LIST_LIMIT)
+        val byGrantLastHour = recent.count { it.grantId == grant.id && it.createdAt.isAfter(now.minusHours(1)) }
+        val newPayeeLastDay = newPayeeProposalsLast24h(recent, now)
         val keysLastDay = grants.findByGrantorId(proposal.partyId)
             .filter {
                 it.granteeType == DelegationGranteeType.MCP_CLIENT &&
@@ -315,7 +314,7 @@ private suspend fun McpAnomalyPauseService.checkAfter(
             grant.granteeType,
             grant.status,
             McpAnomalySignals(
-                fraudReasons = fraud?.reasons.orEmpty(),
+                newPayeeProposalsLast24h = newPayeeLastDay,
                 proposalsByGrantLastHour = byGrantLastHour,
                 distinctKeysForClientLast24h = keysLastDay,
             ),
@@ -356,3 +355,18 @@ private suspend fun fraudRequestFor(
         synthetic = proposal.synthetic == true,
     )
 }
+
+/**
+ * New payee, from this service's own rows only (no fraud-service input): proposals in the last 24h
+ * whose creditor is absent from the party's proposals older than 24h, within the same bounded
+ * window. Own-account transfers have no payee and never count.
+ */
+internal fun newPayeeProposalsLast24h(recent: List<PaymentProposal>, now: OffsetDateTime): Int {
+    val dayAgo = now.minusDays(1)
+    val olderPayees = recent.filter { !it.createdAt.isAfter(dayAgo) }.mapNotNull { it.payeeKey() }.toSet()
+    return recent.filter { it.createdAt.isAfter(dayAgo) }.mapNotNull { it.payeeKey() }.count { it !in olderPayees }
+}
+
+/** The external creditor, normalised; null for an own-account transfer (not a payee). */
+private fun PaymentProposal.payeeKey(): String? =
+    (payload as? PaymentProposalPayload)?.creditorIban?.filterNot { it.isWhitespace() }?.uppercase()

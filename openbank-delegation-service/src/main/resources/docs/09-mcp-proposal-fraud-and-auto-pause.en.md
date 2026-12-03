@@ -20,13 +20,14 @@ or approved, `McpAnomalyPauseService` checks high-confidence patterns:
 
 | Pattern | Fires when |
 |---|---|
-| `NEW_PAYEE_PROPOSAL_BURST` | fraud-service returned `NEW_PAYEE_BURST` **and** `PROPOSAL_BURST` or `KEY_CHURN` also fired |
+| `NEW_PAYEE_PROPOSAL_BURST` | 3 or more proposals in 24 h to payees absent from the party's older proposals (delegation-service's own rows) **and** `PROPOSAL_BURST` or `KEY_CHURN` also fired |
 | `PROPOSAL_BURST` | 10 or more proposals on one grant in an hour |
 | `KEY_CHURN` | 3 or more distinct DPoP keys for one party and client in 24 h |
 | `READ_SCRAPING` | reserved for mcp-service per-call events (no producer yet) |
 
 - SHADOW: nothing changes; `openbank_delegation_mcp_anomaly_pause_total{decision="would_pause",pattern}` counts.
-- A fraud-service shadow verdict is never a pause signal, and a shadow reason code never pauses alone.
+- Nothing from fraud-service (verdict or reason codes) is an input: every signal is measured by delegation-service from its own rows.
+- A grant without a connection (non-hosted path) is never paused, because the customer could not resume it; it is recorded as `skipped_no_connection`.
 - Evaluation failures count as `decision="pause_eval_failed"`; a failed pause returns `FAILED`.
 - ENFORCE: every ACTIVE grant of the connection is SUSPENDED (`McpGrantPauseStore`) with reason
   `mcp-anomaly-auto-pause:<PATTERNS>`; pending proposals are rejected in the same transaction.

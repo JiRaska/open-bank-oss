@@ -14,7 +14,9 @@
   (additive optional fields). **Elevation / tampering:** anomaly auto-pause
   (`openbank.delegation.mcp-anomaly-pause.mode`, default SHADOW (never pauses)) sets the connection's ACTIVE
   MCP grants to SUSPENDED with reason `mcp-anomaly-auto-pause:<PATTERNS>` in native SQL (the PARTY
-  suspend path refuses MCP grants by design); SHADOW only counts `would_pause`, and a shadow fraud verdict is never a pause signal. It can only reduce
+  suspend path refuses MCP grants by design); SHADOW only counts `would_pause`, and no fraud-service output (verdict or
+  reason code) is a pause input — every signal is measured from delegation's own rows; a grant
+  without a connection is never paused (unresumable), only recorded. It can only reduce
   access. **Spoofing / elevation on resume:** new edge-only action
   `delegation.mcp-connect.customer.resume` (rego refuses every other machine). Resume needs an
   `MCP_CLIENT_RESUME` SCA challenge of this party, dynamic-linked by sca-service to
