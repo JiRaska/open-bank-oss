@@ -336,3 +336,10 @@ test_protected_notice_recorded_by_intake_never_officer if {
 	not rest.allow with input as {"principal": legal_officer, "action": "account.protected.notice", "resource": "r"}
 	not rest.allow with input as {"principal": legal_intake, "action": "account.protected.propose", "resource": "r"}
 }
+
+test_protected_withdraw_by_officer_not_approver if {
+	rest.allow with input as {"principal": legal_officer, "action": "account.protected.withdraw", "resource": "r"}
+	not rest.allow with input as {"principal": legal_approver, "action": "account.protected.withdraw", "resource": "r"}
+	not rest.allow with input as {"principal": operator, "action": "account.protected.withdraw", "resource": "r"}
+		with data.rules as rules_mock
+}

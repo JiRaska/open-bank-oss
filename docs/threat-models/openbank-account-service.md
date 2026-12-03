@@ -1264,38 +1264,43 @@ data class or endpoint. Residual risk: none new. Rollback: revert.
 
 ## 2026-12-03 — Czech protected account (chráněný účet, o.s.ř. §304c–§304e)
 
-**Surface.** `/api/v1/protected-account-requests` (create, read, court-notice, establish = maker
-propose, establish/approve = checker), table `protected_account_requests` (V38), five new outbox
-event types on the existing account channel, and the `ProtectedAccountDeadlineSweep` scheduler.
+**Surface.** `/api/v1/protected-account-requests` (create, read, court-notice, proposal,
+proposal/approve, proposal/reject, withdraw), table `protected_account_requests` (V39), seven new
+outbox event types on the existing account channel, and `ProtectedAccountDeadlineSweep`.
 
-**Why it is money-path.** An established protected account is outside general enforcement
-blocking (`ProtectedAccountEstablishedEvent.enforcementScope = EXCLUDED_FROM_GENERAL_ENFORCEMENT`).
-Wrongly designating an account releases funds a creditor is entitled to; wrongly refusing or
-delaying one breaches the bank's statutory duty to the debtor.
+**Model.** The bank OPENS a new, dedicated, fee-free CZK account by contract (§304c(1)) under the
+configured `openbank.protected-account.product-id`, through the ordinary opening use case
+(sanctions screening, product pin, idempotency key `protected-account-<request id>`). No existing
+account is ever re-labelled and nobody designates one, so no account already under enforcement
+can be shielded. The court's §304d(3) notice records the payer's account and the debtor's
+enforced account — the inputs the follow-up funds-routing step needs.
+
+**Why it is money-path.** The opened account is outside general enforcement blocking
+(`ProtectedAccountEstablishedEvent.enforcementScope = EXCLUDED_FROM_GENERAL_ENFORCEMENT`). Opening
+one without a genuine court notice lets a debtor route money past creditors; refusing or delaying
+one breaches the bank's duty to the debtor.
 
 | Threat | Control |
 |---|---|
-| A single insider designates an account to shield funds from seizure | Three identities — notice recorder, maker, checker. Maker-checker: `ROLE_LEGAL_OFFICER` proposes (`account.protected.propose`), `ROLE_LEGAL_APPROVER` approves (`account.protected.establish`); the service refuses approver == proposer (403 `FOUR_EYES_SAME_IDENTITY`) and V38's `chk_protected_account_checker` refuses it again at the database. Generic `ROLE_OPERATOR`/`ROLE_ADMIN` are excluded in `account_rest_ext.rego` (`operator-account-write` no longer covers `account.protected.*`) and by `@RolesAllowed`. |
-| A machine credential acts as a legal officer | Every write requires `ServiceAccountIdentity.isHumanStaff` (interactive admin-ui/ops-cli token); `account_rest_ext.rego` vetoes `account.protected.*` for any machine principal (`prohibited`), which also shuts the `matrix-allows` and `operator-read-any` paths. No `rules.yaml` matrix line grants these actions — a matrix line is a machine grant no policy vetoes. |
-| Designating an account already under enforcement to release seized funds | Refused (422) unless the court notice's `designatedAccountId` names that account. Interim reading of "under enforcement" is `status == FROZEN` (fail-closed over-approximation) until the shared restriction model (#18037) lands. |
-| Self-attested exception: the maker keys in a notice that designates its own proposed account | The notice is recorded only by `ROLE_LEGAL_INTAKE`/`ROLE_LEGAL_COUNSEL` (`account.protected.notice`, and an embedded notice on create needs the same roles), stores `recordedBy` + `sourceMessageId` (inbound data-box message), and the domain plus V38 constraints refuse recorder == maker and recorder == checker. |
-| Account state changes between propose and approve | Approval re-reads the account `FOR SHARE` inside the approving transaction and re-checks ownership, closure and the enforcement restriction vs designation; whether the exception applied is stored (`enforcement_exception_applied`, CHECKed against the designation), returned to the approver and carried on `ProtectedAccountEstablished` with all three identities. |
-| Two concurrent approvals for one debtor both miss each other and neither is reported to the courts | The transition reads the row `FOR UPDATE`, carries a JPA `@Version`, and the per-debtor duplicate read runs under `pg_advisory_xact_lock` in the same transaction as the write; `ProtectedAccountApiIT` drives two parallel approvals and requires exactly one `ProtectedAccountDuplicateDetected`. |
-| Establishing on the debtor's word alone (no court notice) | The request is held in `AWAITING_COURT_NOTICE`; propose is refused until the §304d(3) notice is recorded. |
-| Deadline silently missed | Statutory `dueBy` = request + 5 CZ working days (§304c(1)), never moved; `ProtectedAccountDeadlineSweep` escalates `COURT_NOTICE_MISSING` / `ESTABLISHMENT_OVERDUE` once (liveness gauge `account-protected-account-deadline`). |
-| Existence oracle on another debtor's account | Ownership mismatch answers 404 exactly like a missing account. |
+| One insider opens a protected account alone | Three identities: `ROLE_LEGAL_INTAKE`/`ROLE_LEGAL_COUNSEL` records the notice, `ROLE_LEGAL_OFFICER` proposes (`account.protected.propose`), `ROLE_LEGAL_APPROVER` approves or rejects (`account.protected.establish`). The domain refuses any identity holding two of these (403 `FOUR_EYES_SAME_IDENTITY`) and V39's CHECKs refuse it again. Generic `ROLE_OPERATOR`/`ROLE_ADMIN` are excluded in `account_rest_ext.rego` (`operator-account-write` no longer covers `account.protected.*`) and by `@RolesAllowed`. |
+| A machine credential acts as legal staff | Every write requires `ServiceAccountIdentity.isHumanStaff`; `account_rest_ext.rego` vetoes `account.protected.*` for any machine (`prohibited`), shutting the `matrix-allows` and `operator-read-any` paths too. No `rules.yaml` matrix line grants these actions — a matrix line is a machine grant no policy vetoes. |
+| Self-attested court notice | The notice stores `recordedBy` and `sourceMessageId` and is checked through `CourtNoticeVerificationPort` (VERIFIED/UNVERIFIED). Approval requires VERIFIED when `openbank.protected-account.require-verified-notice` is true — the default, and the deployed value. Until the inbound data-box store is reachable (#18064) the adapter answers UNVERIFIED, so production cannot open anything: fail closed. |
+| State changes between proposal and approval | Approval re-validates under the row lock (`FOR UPDATE` + `@Version`): status, four-eyes, notice verification. Debtor eligibility beyond that is re-checked by the opening use case itself (sanctions screening of the debtor's legal name). |
+| Two concurrent openings for one debtor miss each other | Completion reads the debtor's other established protected account under `pg_advisory_xact_lock` in the same transaction as the write; `ProtectedAccountApiIT` drives two parallel approvals and requires exactly one `ProtectedAccountDuplicateDetected`. |
+| Crash between opening the account and recording it | The opening is idempotent per request; the request stays OPENING and the approver repeating the call resumes with the same account; the sweep escalates an OPENING request past its date. |
+| Dead ends hide a statutory breach | Reject returns the request to READY for a new proposal; withdrawal is possible until OPENING; every unfinished state past its date is escalated once. |
+| Deadline silently missed | Statutory `dueBy` = request + 5 CZ working days (§304c(1)), never moved; the sweep selects only requests past their date, isolates each one (per-item failure counted on `openbank.protected_account.escalation.failures`), and records liveness only when every item succeeded. |
 
 **Documented choice — late court notice.** A notice received after `dueBy` does not reset the
-statutory deadline (kept as breach evidence, `courtNoticeLate=true`); an internal
-`operationalDueBy` of one working day after receipt drives escalation.
+statutory deadline (kept as breach evidence, `courtNoticeLate=true`); `operationalDueBy` = next
+working day after receipt drives escalation.
 
 **Documented choice — duplicates.** The bank never refuses a second protected account
-(§304c(1), §304e(1)); it establishes, records `duplicateOfAccountId`, and emits
-`courtsNotifyBy = establishedOn + 7 calendar days`. Sending that notice to the courts is not
-implemented here (follow-up).
+(§304c(1), §304e(1)); it opens, records `duplicateOfAccountId` with `duplicateDiscoveredAt`, and
+sets `courtsNotifyBy = discovery + 7 calendar days`.
 
-**Residual.** `sourceMessageId` is recorded, not yet verified against the inbound data-box
-store — that link arrives with the legal-process intake service. Crediting rules (§304d — only court/payer-designated funds may be credited), fee
-exemption enforcement in billing, the restriction-scope exclusion on the enforcement side, the
-court-decision (§304e) closure path and the admin-ui workbench are follow-ups. The statutory
-calendar is CERTIS's Czech public-holiday set behind a port until #18068 names a dedicated one.
+**Residual / follow-ups.** Moving funds that arrive for the debtor into the protected account by
+end of that working day (§304c(3)/(4)) using the notice's payer and enforced accounts; the §304d
+crediting rule; fee exemption in billing; the enforcement-side exclusion in libs-restriction
+(#18037); sending the court notification; the §304e court decision path; the real
+`CourtNoticeVerificationPort` adapter (#18064); a named statutory calendar (#18068); admin-ui.

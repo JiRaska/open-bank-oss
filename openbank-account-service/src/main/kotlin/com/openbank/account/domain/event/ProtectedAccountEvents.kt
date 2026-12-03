@@ -5,6 +5,7 @@
 package com.openbank.account.domain.event
 
 import com.openbank.account.domain.model.protectedaccount.EscalationReason
+import com.openbank.account.domain.model.protectedaccount.NoticeVerification
 import com.openbank.libs.domain.event.DomainEvent
 import java.time.Instant
 import java.time.LocalDate
@@ -13,8 +14,8 @@ import java.util.UUID
 /*
  * Protected-account (o.s.ř. §304c–§304e) lifecycle events. All are NEW event types published on
  * the existing account outbox channel; no existing payload changes shape. The aggregate is the
- * protected-account REQUEST, not the account, so consumers key on `aggregateId` = request id and
- * read `accountId` once established.
+ * protected-account REQUEST, so consumers key on `aggregateId` = request id and read `accountId`
+ * (the newly opened account) once established.
  */
 
 data class ProtectedAccountRequestedEvent(
@@ -25,6 +26,7 @@ data class ProtectedAccountRequestedEvent(
     val dueBy: LocalDate,
     /** True when the court's §304d(3) notice is still outstanding — the request is held. */
     val awaitingCourtNotice: Boolean,
+    val declaredNoOtherProtectedAccount: Boolean,
     override val occurredAt: Instant,
     val sourceService: String = SOURCE_SERVICE,
 ) : DomainEvent(occurredAt) {
@@ -32,14 +34,18 @@ data class ProtectedAccountRequestedEvent(
     override val eventType = "ProtectedAccountRequested"
 }
 
+/** Carries the payer and enforced accounts: the inputs the follow-up funds-routing consumer needs. */
 data class ProtectedAccountCourtNoticeReceivedEvent(
     override val aggregateId: UUID,
     override val version: Long,
     val partyId: UUID,
+    val courtReference: String,
     val receivedOn: LocalDate,
+    val payerAccount: String,
+    val enforcedAccount: String,
     val recordedBy: String,
     val sourceMessageId: String,
-    val designatedAccountId: UUID?,
+    val verification: NoticeVerification,
     val dueBy: LocalDate,
     val operationalDueBy: LocalDate,
     /** The notice arrived after the statutory deadline; [dueBy] is unchanged as evidence. */
@@ -51,25 +57,50 @@ data class ProtectedAccountCourtNoticeReceivedEvent(
     override val eventType = "ProtectedAccountCourtNoticeReceived"
 }
 
+data class ProtectedAccountProposalRejectedEvent(
+    override val aggregateId: UUID,
+    override val version: Long,
+    val partyId: UUID,
+    val rejectedBy: String,
+    val reason: String,
+    override val occurredAt: Instant,
+    val sourceService: String = SOURCE_SERVICE,
+) : DomainEvent(occurredAt) {
+    override val aggregateType = AGGREGATE_TYPE
+    override val eventType = "ProtectedAccountProposalRejected"
+}
+
+data class ProtectedAccountRequestWithdrawnEvent(
+    override val aggregateId: UUID,
+    override val version: Long,
+    val partyId: UUID,
+    val withdrawnBy: String,
+    val reason: String,
+    override val occurredAt: Instant,
+    val sourceService: String = SOURCE_SERVICE,
+) : DomainEvent(occurredAt) {
+    override val aggregateType = AGGREGATE_TYPE
+    override val eventType = "ProtectedAccountRequestWithdrawn"
+}
+
 data class ProtectedAccountEstablishedEvent(
     override val aggregateId: UUID,
     override val version: Long,
     val partyId: UUID,
+    /** The NEW account opened for this purpose. */
     val accountId: UUID,
     val establishedOn: LocalDate,
     val dueBy: LocalDate,
     val establishedLate: Boolean,
-    /** The account was under enforcement and passed only because the court notice designates it. */
-    val enforcementExceptionApplied: Boolean = false,
-    /** Four-eyes audit: who recorded the notice, who proposed, who approved — three identities. */
-    val courtNoticeRecordedBy: String? = null,
-    val proposedBy: String? = null,
-    val approvedBy: String? = null,
-    /** §304c(1): establishment and maintenance carry no fee. */
+    /** Four-eyes audit: three distinct identities. */
+    val courtNoticeRecordedBy: String,
+    val proposedBy: String,
+    val approvedBy: String,
+    /** §304c(1): opening and maintenance carry no fee. */
     val feeExempt: Boolean = true,
     /**
-     * The account is outside general enforcement blocking (exekuční blokace) — only the rules of
-     * §304d apply to it. Consumers that impose enforcement restrictions must exclude it.
+     * The account is outside general enforcement blocking (exekuční blokace) — only §304d applies.
+     * Consumers that impose enforcement restrictions must exclude it.
      */
     val enforcementScope: String = ENFORCEMENT_SCOPE_EXCLUDED,
     override val occurredAt: Instant,
@@ -86,6 +117,7 @@ data class ProtectedAccountDuplicateDetectedEvent(
     val partyId: UUID,
     val accountId: UUID,
     val otherProtectedAccountId: UUID,
+    val discoveredAt: Instant,
     val courtsNotifyBy: LocalDate,
     override val occurredAt: Instant,
     val sourceService: String = SOURCE_SERVICE,

@@ -45,10 +45,11 @@ allowed_reasons contains "operator-account-write" if {
 	not startswith(input.action, "account.protected.")
 }
 
-# Czech protected account (o.s.ř. §304c–§304e). Designation removes the account's funds from
-# general enforcement, so it is maker-checker across ADR-0397 legal roles: a legal officer
-# proposes (account.protected.propose), a legal approver establishes
-# (account.protected.establish); the service additionally refuses maker == checker. Human-only:
+# Czech protected account (o.s.ř. §304c–§304e). Opening one creates an account outside general
+# enforcement, so it is maker-checker across ADR-0397 legal roles: intake/counsel records the
+# court notice, a legal officer proposes the opening (account.protected.propose), a legal approver
+# approves or rejects it (account.protected.establish); the service additionally refuses any
+# identity holding two of those duties. Human-only:
 # no machine has a reason here, and the veto below keeps the matrix path shut too.
 # Not in rules.yaml role_action_matrix on purpose — a matrix line is a machine grant no policy vetoes.
 protected_account_grants := {
@@ -61,7 +62,10 @@ protected_account_grants := {
 	# never by the officer who proposes (the service also refuses recorder == maker/checker).
 	"account.protected.notice": {"ROLE_LEGAL_INTAKE", "ROLE_LEGAL_COUNSEL"},
 	"account.protected.propose": {"ROLE_LEGAL_OFFICER"},
+	# approve AND reject: both are the checker's decision on a proposal.
 	"account.protected.establish": {"ROLE_LEGAL_APPROVER"},
+	# the debtor's withdrawal, keyed in by intake or the officer handling the request.
+	"account.protected.withdraw": {"ROLE_LEGAL_INTAKE", "ROLE_LEGAL_OFFICER"},
 }
 
 allowed_reasons contains "legal-protected-account" if {

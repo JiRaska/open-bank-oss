@@ -4,29 +4,24 @@
 
 package com.openbank.account.application.port.out
 
-import com.openbank.account.domain.model.AccountStatus
+import com.openbank.account.domain.model.protectedaccount.NoticeVerification
 import com.openbank.account.domain.model.protectedaccount.ProtectedAccountRequest
 import com.openbank.libs.domain.calendar.BusinessCalendar
 import com.openbank.libs.domain.event.DomainEvent
+import java.time.LocalDate
 import java.util.UUID
 
 /** A state change and the outbox events it emits; `null` from a [ProtectedAccountTransition] means no-op. */
 data class ProtectedAccountChange(val request: ProtectedAccountRequest, val events: List<DomainEvent>)
 
-/** Minimal account facts the protected-account flow needs, read inside its transaction. */
-data class AccountSnapshot(val id: UUID, val partyId: UUID, val status: AccountStatus)
-
 /**
- * What the repository read inside the transaction, under its locks. `otherEstablishedAccountId`
- * is the account of another ESTABLISHED request of the same debtor (read under the per-debtor
- * lock, only when asked); `proposedAccount` is the proposed account re-read `FOR SHARE` (only
- * when asked; null if it no longer exists).
+ * Runs inside the repository's transaction with the request row locked `FOR UPDATE`.
+ * `otherEstablishedAccountId` is the account of another ESTABLISHED request of the same debtor,
+ * read under the per-debtor advisory lock (only when the caller asked for it) — so two
+ * concurrent openings for one debtor cannot both miss each other.
  */
-data class TransitionContext(val otherEstablishedAccountId: UUID?, val proposedAccount: AccountSnapshot?)
-
-/** Runs inside the repository's transaction with the request row locked. */
 fun interface ProtectedAccountTransition {
-    fun apply(current: ProtectedAccountRequest, context: TransitionContext): ProtectedAccountChange?
+    fun apply(current: ProtectedAccountRequest, otherEstablishedAccountId: UUID?): ProtectedAccountChange?
 }
 
 interface ProtectedAccountRequestRepository {
@@ -41,16 +36,17 @@ interface ProtectedAccountRequestRepository {
     suspend fun transition(
         id: UUID,
         serializeDebtor: Boolean,
-        loadProposedAccount: Boolean,
         transition: ProtectedAccountTransition,
     ): ProtectedAccountRequest
 
     suspend fun findById(id: UUID): ProtectedAccountRequest?
 
-    suspend fun findByAccountId(accountId: UUID): ProtectedAccountRequest?
-
-    /** Ids of not-yet-established, not-yet-escalated requests, oldest due date first. */
-    suspend fun findOpenUnescalatedIds(limit: Int): List<UUID>
+    /**
+     * Ids of unescalated, unfinished requests already past their due date on [today]: held ones
+     * past `dueBy`, the rest past `operationalDueBy`. Only those — the sweep never loads the
+     * whole open book.
+     */
+    suspend fun findOverdueIds(today: LocalDate, limit: Int): List<UUID>
 }
 
 /**
@@ -63,10 +59,9 @@ fun interface StatutoryCalendarPort {
 }
 
 /**
- * Is [account] currently under an enforcement restriction (exekuční blokace)? Establishing a
- * protected account on such an account would release seized funds, so it is allowed only when the
- * court notice designates that very account.
+ * Was this court notice really received? Matches the recorder's `sourceMessageId` against the
+ * inbound data-box store, so the notice is not merely self-attested by whoever keyed it in.
  */
-fun interface EnforcementRestrictionPort {
-    fun isUnderEnforcement(account: AccountSnapshot): Boolean
+fun interface CourtNoticeVerificationPort {
+    suspend fun verify(sourceMessageId: String, courtReference: String): NoticeVerification
 }

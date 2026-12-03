@@ -6,9 +6,12 @@ package com.openbank.account.infrastructure.persistence.entity
 
 import com.openbank.account.domain.model.protectedaccount.CourtNotice
 import com.openbank.account.domain.model.protectedaccount.EscalationReason
+import com.openbank.account.domain.model.protectedaccount.NoticeVerification
 import com.openbank.account.domain.model.protectedaccount.ProtectedAccountEscalation
 import com.openbank.account.domain.model.protectedaccount.ProtectedAccountRequest
 import com.openbank.account.domain.model.protectedaccount.ProtectedAccountRequestStatus
+import com.openbank.account.domain.model.protectedaccount.Rejection
+import com.openbank.account.domain.model.protectedaccount.Withdrawal
 import jakarta.persistence.Column
 import jakarta.persistence.Entity
 import jakarta.persistence.EnumType
@@ -30,6 +33,12 @@ class ProtectedAccountRequestEntity {
     @Column(name = "party_id", nullable = false)
     lateinit var partyId: UUID
 
+    @Column(name = "debtor_legal_name", nullable = false)
+    lateinit var debtorLegalName: String
+
+    @Column(name = "declared_no_other_protected_account", nullable = false)
+    var declaredNoOtherProtectedAccount: Boolean = false
+
     @Column(name = "requested_on", nullable = false)
     lateinit var requestedOn: LocalDate
 
@@ -44,22 +53,50 @@ class ProtectedAccountRequestEntity {
     lateinit var status: ProtectedAccountRequestStatus
 
     @Column(name = "court_notice_reference")
-    var courtNoticeReference: String? = null
+    var noticeReference: String? = null
 
     @Column(name = "court_notice_received_on")
-    var courtNoticeReceivedOn: LocalDate? = null
+    var noticeReceivedOn: LocalDate? = null
 
-    @Column(name = "court_notice_designated_account_id")
-    var courtNoticeDesignatedAccountId: UUID? = null
+    @Column(name = "court_notice_payer_account")
+    var noticePayerAccount: String? = null
+
+    @Column(name = "court_notice_enforced_account")
+    var noticeEnforcedAccount: String? = null
 
     @Column(name = "court_notice_recorded_by")
-    var courtNoticeRecordedBy: String? = null
+    var noticeRecordedBy: String? = null
 
     @Column(name = "court_notice_source_message_id")
-    var courtNoticeSourceMessageId: String? = null
+    var noticeSourceMessageId: String? = null
 
-    @Column(name = "enforcement_exception_applied", nullable = false)
-    var enforcementExceptionApplied: Boolean = false
+    @Enumerated(EnumType.STRING)
+    @Column(name = "court_notice_verification")
+    var noticeVerification: NoticeVerification? = null
+
+    @Column(name = "proposed_by")
+    var proposedBy: String? = null
+
+    @Column(name = "approved_by")
+    var approvedBy: String? = null
+
+    @Column(name = "rejected_by")
+    var rejectedBy: String? = null
+
+    @Column(name = "rejection_reason")
+    var rejectionReason: String? = null
+
+    @Column(name = "rejected_at")
+    var rejectedAt: Instant? = null
+
+    @Column(name = "withdrawn_by")
+    var withdrawnBy: String? = null
+
+    @Column(name = "withdrawal_reason")
+    var withdrawalReason: String? = null
+
+    @Column(name = "withdrawn_at")
+    var withdrawnAt: Instant? = null
 
     @Column(name = "account_id")
     var accountId: UUID? = null
@@ -69,6 +106,9 @@ class ProtectedAccountRequestEntity {
 
     @Column(name = "duplicate_of_account_id")
     var duplicateOfAccountId: UUID? = null
+
+    @Column(name = "duplicate_discovered_at")
+    var duplicateDiscoveredAt: Instant? = null
 
     @Column(name = "courts_notify_by")
     var courtsNotifyBy: LocalDate? = null
@@ -83,15 +123,6 @@ class ProtectedAccountRequestEntity {
     @Column(name = "created_at", nullable = false)
     lateinit var createdAt: Instant
 
-    @Column(name = "proposed_account_id")
-    var proposedAccountId: UUID? = null
-
-    @Column(name = "proposed_by")
-    var proposedBy: String? = null
-
-    @Column(name = "approved_by")
-    var approvedBy: String? = null
-
     @Version
     @Column(name = "version", nullable = false)
     var version: Long = 0
@@ -99,57 +130,75 @@ class ProtectedAccountRequestEntity {
     fun toDomain(): ProtectedAccountRequest = ProtectedAccountRequest(
         id = id,
         partyId = partyId,
+        debtorLegalName = debtorLegalName,
+        declaredNoOtherProtectedAccount = declaredNoOtherProtectedAccount,
         requestedOn = requestedOn,
         dueBy = dueBy,
         operationalDueBy = operationalDueBy,
         status = status,
-        courtNotice = courtNoticeReference?.let {
+        courtNotice = noticeReference?.let {
             CourtNotice(
-                it,
-                checkNotNull(courtNoticeReceivedOn),
-                courtNoticeDesignatedAccountId,
-                checkNotNull(courtNoticeRecordedBy),
-                checkNotNull(courtNoticeSourceMessageId),
+                reference = it,
+                receivedOn = checkNotNull(noticeReceivedOn),
+                payerAccount = checkNotNull(noticePayerAccount),
+                enforcedAccount = checkNotNull(noticeEnforcedAccount),
+                recordedBy = checkNotNull(noticeRecordedBy),
+                sourceMessageId = checkNotNull(noticeSourceMessageId),
+                verification = checkNotNull(noticeVerification),
             )
         },
+        createdAt = createdAt,
+        proposedBy = proposedBy,
+        approvedBy = approvedBy,
+        lastRejection = rejectedBy?.let { Rejection(it, checkNotNull(rejectionReason), checkNotNull(rejectedAt)) },
+        withdrawal = withdrawnBy?.let { Withdrawal(it, checkNotNull(withdrawalReason), checkNotNull(withdrawnAt)) },
         accountId = accountId,
         establishedOn = establishedOn,
         duplicateOfAccountId = duplicateOfAccountId,
+        duplicateDiscoveredAt = duplicateDiscoveredAt,
         courtsNotifyBy = courtsNotifyBy,
         escalation = escalationReason?.let { ProtectedAccountEscalation(it, checkNotNull(escalatedAt)) },
-        createdAt = createdAt,
-        proposedAccountId = proposedAccountId,
-        proposedBy = proposedBy,
-        approvedBy = approvedBy,
-        enforcementExceptionApplied = enforcementExceptionApplied,
         version = version,
     )
+
+    /** Copy every mutable fact of [d] onto this (possibly managed) entity; the version is untouched. */
+    fun copyFrom(d: ProtectedAccountRequest): ProtectedAccountRequestEntity = apply {
+        operationalDueBy = d.operationalDueBy
+        status = d.status
+        noticeReference = d.courtNotice?.reference
+        noticeReceivedOn = d.courtNotice?.receivedOn
+        noticePayerAccount = d.courtNotice?.payerAccount
+        noticeEnforcedAccount = d.courtNotice?.enforcedAccount
+        noticeRecordedBy = d.courtNotice?.recordedBy
+        noticeSourceMessageId = d.courtNotice?.sourceMessageId
+        noticeVerification = d.courtNotice?.verification
+        proposedBy = d.proposedBy
+        approvedBy = d.approvedBy
+        rejectedBy = d.lastRejection?.by
+        rejectionReason = d.lastRejection?.reason
+        rejectedAt = d.lastRejection?.at
+        withdrawnBy = d.withdrawal?.by
+        withdrawalReason = d.withdrawal?.reason
+        withdrawnAt = d.withdrawal?.at
+        accountId = d.accountId
+        establishedOn = d.establishedOn
+        duplicateOfAccountId = d.duplicateOfAccountId
+        duplicateDiscoveredAt = d.duplicateDiscoveredAt
+        courtsNotifyBy = d.courtsNotifyBy
+        escalationReason = d.escalation?.reason
+        escalatedAt = d.escalation?.at
+    }
 
     companion object {
         fun from(d: ProtectedAccountRequest) = ProtectedAccountRequestEntity().apply {
             id = d.id
             partyId = d.partyId
+            debtorLegalName = d.debtorLegalName
+            declaredNoOtherProtectedAccount = d.declaredNoOtherProtectedAccount
             requestedOn = d.requestedOn
             dueBy = d.dueBy
-            operationalDueBy = d.operationalDueBy
-            status = d.status
-            courtNoticeReference = d.courtNotice?.reference
-            courtNoticeReceivedOn = d.courtNotice?.receivedOn
-            accountId = d.accountId
-            establishedOn = d.establishedOn
-            duplicateOfAccountId = d.duplicateOfAccountId
-            courtsNotifyBy = d.courtsNotifyBy
-            escalationReason = d.escalation?.reason
-            escalatedAt = d.escalation?.at
             createdAt = d.createdAt
-            courtNoticeDesignatedAccountId = d.courtNotice?.designatedAccountId
-            proposedAccountId = d.proposedAccountId
-            proposedBy = d.proposedBy
-            approvedBy = d.approvedBy
-            enforcementExceptionApplied = d.enforcementExceptionApplied
-            courtNoticeRecordedBy = d.courtNotice?.recordedBy
-            courtNoticeSourceMessageId = d.courtNotice?.sourceMessageId
-            version = d.version
+            copyFrom(d)
         }
     }
 }

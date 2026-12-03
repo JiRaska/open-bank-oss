@@ -322,6 +322,12 @@ openbank:
     commit: "${GIT_COMMIT:unknown}"
   outbox:
     dispatch-enabled: true
+  # o.s.ř. §304c protected accounts. product-id (the fee-free product a protected account is
+  # opened under) has no default and is read as Optional: unset, approval fails closed.
+  # require-verified-notice stays true in every deployed environment: until the inbound data-box
+  # store is reachable (#18064) every notice is UNVERIFIED, so nothing can be opened.
+  protected-account:
+    require-verified-notice: ${OPENBANK_PROTECTED_ACCOUNT_REQUIRE_VERIFIED_NOTICE:true}
 
 # OPA sidecar (ADR-0034). Advisory mode by default.
 opa:

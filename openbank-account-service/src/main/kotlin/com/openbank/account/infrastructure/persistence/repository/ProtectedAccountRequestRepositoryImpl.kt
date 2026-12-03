@@ -6,15 +6,11 @@ package com.openbank.account.infrastructure.persistence.repository
 
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.account.application.port.out.AccountOutboxRepository
-import com.openbank.account.application.port.out.AccountSnapshot
 import com.openbank.account.application.port.out.ProtectedAccountRequestRepository
 import com.openbank.account.application.port.out.ProtectedAccountTransition
-import com.openbank.account.application.port.out.TransitionContext
 import com.openbank.account.application.usecase.ProtectedAccountRequestNotFoundException
-import com.openbank.account.domain.model.AccountStatus
 import com.openbank.account.domain.model.protectedaccount.ProtectedAccountRequest
 import com.openbank.account.domain.model.protectedaccount.ProtectedAccountRequestStatus
-import com.openbank.account.infrastructure.persistence.entity.AccountEntity
 import com.openbank.account.infrastructure.persistence.entity.ProtectedAccountRequestEntity
 import com.openbank.libs.domain.event.DomainEvent
 import com.openbank.libs.persistence.outbox.OutboxMessage
@@ -25,6 +21,7 @@ import io.smallrye.mutiny.coroutines.awaitSuspending
 import jakarta.enterprise.context.ApplicationScoped
 import jakarta.persistence.LockModeType
 import org.hibernate.reactive.mutiny.Mutiny.Session
+import java.time.LocalDate
 import java.util.UUID
 
 /**
@@ -53,7 +50,6 @@ class ProtectedAccountRequestRepositoryImpl(
     override suspend fun transition(
         id: UUID,
         serializeDebtor: Boolean,
-        loadProposedAccount: Boolean,
         transition: ProtectedAccountTransition,
     ): ProtectedAccountRequest = Panache.withTransaction {
         Panache.getSession().flatMap { session ->
@@ -62,17 +58,13 @@ class ProtectedAccountRequestRepositoryImpl(
                 .flatMap { entity ->
                     val current = entity.toDomain()
                     val other = if (serializeDebtor) otherEstablished(session, current) else Uni.createFrom().nullItem()
-                    val account = current.proposedAccountId?.takeIf { loadProposedAccount }
-                        ?.let { proposedAccount(session, it) } ?: Uni.createFrom().nullItem()
                     other.flatMap { otherAccount ->
-                        account.map { TransitionContext(otherAccount, it) }
-                    }.flatMap { context ->
-                        val change = transition.apply(current, context)
+                        val change = transition.apply(current, otherAccount)
                         if (change == null) {
                             Uni.createFrom().item(current)
                         } else {
                             check(change.request.id == id) { "a transition cannot change the request id" }
-                            copyInto(entity, change.request)
+                            entity.copyFrom(change.request)
                             session.flush()
                                 .call { _ -> writeEvents(change.events) }
                                 .map { entity.toDomain() }
@@ -98,23 +90,18 @@ class ProtectedAccountRequestRepositoryImpl(
                     .singleResultOrNull
             }
 
-    /** Re-read the proposed account FOR SHARE, so it cannot change under the approving transaction. */
-    private fun proposedAccount(session: Session, accountId: UUID): Uni<AccountSnapshot?> =
-        session.find(AccountEntity::class.java, accountId, LockModeType.PESSIMISTIC_READ)
-            .map { e -> e?.let { AccountSnapshot(it.id, it.partyId, AccountStatus.valueOf(it.status)) } }
-
     override suspend fun findById(id: UUID): ProtectedAccountRequest? =
         Panache.withSession { find("id", id).firstResult<ProtectedAccountRequestEntity>() }
             .awaitSuspending()?.toDomain()
 
-    override suspend fun findByAccountId(accountId: UUID): ProtectedAccountRequest? = Panache.withSession {
-        find("accountId = ?1 or proposedAccountId = ?1", accountId).firstResult<ProtectedAccountRequestEntity>()
-    }.awaitSuspending()?.toDomain()
-
-    override suspend fun findOpenUnescalatedIds(limit: Int): List<UUID> = Panache.withSession {
+    override suspend fun findOverdueIds(today: LocalDate, limit: Int): List<UUID> = Panache.withSession {
         find(
-            "status <> ?1 and escalatedAt is null order by dueBy asc",
-            ProtectedAccountRequestStatus.ESTABLISHED,
+            "escalatedAt is null and status not in ?1 and " +
+                "((status = ?2 and dueBy < ?3) or (status <> ?2 and operationalDueBy < ?3)) " +
+                "order by operationalDueBy asc",
+            listOf(ProtectedAccountRequestStatus.ESTABLISHED, ProtectedAccountRequestStatus.WITHDRAWN),
+            ProtectedAccountRequestStatus.AWAITING_COURT_NOTICE,
+            today,
         ).page<ProtectedAccountRequestEntity>(0, limit).list<ProtectedAccountRequestEntity>()
     }.awaitSuspending().map { it.id }
 
@@ -122,28 +109,6 @@ class ProtectedAccountRequestRepositoryImpl(
         events.fold(Uni.createFrom().voidItem()) { chain, event ->
             chain.flatMap { outboxRepository.persistInTransaction(event.toOutbox()) }
         }
-
-    /** Copy domain state onto the MANAGED entity, keeping its version so `@Version` checks it. */
-    private fun copyInto(entity: ProtectedAccountRequestEntity, d: ProtectedAccountRequest) {
-        val fresh = ProtectedAccountRequestEntity.from(d)
-        entity.status = fresh.status
-        entity.operationalDueBy = fresh.operationalDueBy
-        entity.courtNoticeReference = fresh.courtNoticeReference
-        entity.courtNoticeReceivedOn = fresh.courtNoticeReceivedOn
-        entity.courtNoticeDesignatedAccountId = fresh.courtNoticeDesignatedAccountId
-        entity.accountId = fresh.accountId
-        entity.establishedOn = fresh.establishedOn
-        entity.duplicateOfAccountId = fresh.duplicateOfAccountId
-        entity.courtsNotifyBy = fresh.courtsNotifyBy
-        entity.escalationReason = fresh.escalationReason
-        entity.escalatedAt = fresh.escalatedAt
-        entity.proposedAccountId = fresh.proposedAccountId
-        entity.proposedBy = fresh.proposedBy
-        entity.approvedBy = fresh.approvedBy
-        entity.enforcementExceptionApplied = fresh.enforcementExceptionApplied
-        entity.courtNoticeRecordedBy = fresh.courtNoticeRecordedBy
-        entity.courtNoticeSourceMessageId = fresh.courtNoticeSourceMessageId
-    }
 
     private fun DomainEvent.toOutbox() = OutboxMessage(
         aggregateId = aggregateId,

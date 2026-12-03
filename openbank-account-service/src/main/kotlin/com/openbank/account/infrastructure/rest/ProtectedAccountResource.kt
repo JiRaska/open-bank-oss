@@ -4,8 +4,10 @@
 
 package com.openbank.account.infrastructure.rest
 
+import com.openbank.account.application.usecase.CourtNoticeInput
 import com.openbank.account.application.usecase.ProtectedAccountService
-import com.openbank.account.domain.model.protectedaccount.CourtNotice
+import com.openbank.account.domain.model.protectedaccount.CourtNoticeUnverifiedException
+import com.openbank.account.domain.model.protectedaccount.DebtorRequestForm
 import com.openbank.account.domain.model.protectedaccount.ProtectedAccountRequest
 import com.openbank.account.domain.model.protectedaccount.SameMakerCheckerException
 import com.openbank.libs.authz.Authorize
@@ -26,6 +28,7 @@ import jakarta.ws.rs.ext.ExceptionMapper
 import jakarta.ws.rs.ext.Provider
 import org.eclipse.microprofile.openapi.annotations.Operation
 import org.jboss.resteasy.reactive.RestResponse
+import java.time.Instant
 import java.time.LocalDate
 import java.util.UUID
 
@@ -34,10 +37,9 @@ import java.util.UUID
  * the debtor's request and the court's notice reach the bank through branch / data-box channels
  * and are keyed in by legal operations; no customer-edge route and no machine caller exists.
  *
- * Designation exempts the account's funds from general enforcement, so it is maker-checker:
- * a legal officer PROPOSES the account and a legal approver — never the same identity — APPROVES
- * it, and the court notice that may unlock an enforcement exception is recorded by intake or
- * counsel, never by either of them. Roles follow ADR-0397's legal-operations vocabulary. Generic operator roles are not enough.
+ * Opening a protected account is maker-checker across ADR-0397 legal roles: intake or counsel
+ * records the court notice, a legal officer proposes the opening, a legal approver — a third
+ * identity — approves or rejects it. Generic operator roles are not enough.
  */
 @Path("/api/v1/protected-account-requests")
 @Produces(MediaType.APPLICATION_JSON)
@@ -51,17 +53,22 @@ class ProtectedAccountResource(private val service: ProtectedAccountService, pri
     suspend fun create(body: CreateProtectedAccountRequest?): RestResponse<ProtectedAccountRequestResponse> {
         val actor = humanActor()
         val req = requireNotNull(body) { "request body is required" }
-        val partyId = requireNotNull(req.partyId) { "partyId is required" }
-        val requestedOn = parseDate(req.requestedOn, "requestedOn")
+        val form = DebtorRequestForm(
+            partyId = requireNotNull(req.partyId) { "partyId is required" },
+            debtorLegalName = requireNotNull(req.debtorLegalName) { "debtorLegalName is required" },
+            declaredNoOtherProtectedAccount = requireNotNull(req.declaredNoOtherProtectedAccount) {
+                "declaredNoOtherProtectedAccount is required"
+            },
+            requestedOn = parseDate(req.requestedOn, "requestedOn"),
+        )
         if (req.courtNotice != null) requireNoticeRecorder()
-        val notice = req.courtNotice?.toDomain(actor)
-        val created = service.request(partyId, requestedOn, notice)
+        val created = service.request(form, req.courtNotice?.toInput(), actor)
         return RestResponse.status(RestResponse.Status.CREATED, created.toResponse())
     }
 
     @GET
     @Path("/{id}")
-    @RolesAllowed(LEGAL_INTAKE, LEGAL_OFFICER, LEGAL_APPROVER, Roles.COMPLIANCE, Roles.AUDITOR)
+    @RolesAllowed(LEGAL_INTAKE, LEGAL_OFFICER, LEGAL_APPROVER, LEGAL_COUNSEL, Roles.COMPLIANCE, Roles.AUDITOR)
     @Authorize(action = "account.protected.read", resource = "#id")
     @Operation(summary = "Read a protected-account request")
     suspend fun get(@PathParam("id") id: UUID): ProtectedAccountRequestResponse = service.get(id).toResponse()
@@ -75,37 +82,51 @@ class ProtectedAccountResource(private val service: ProtectedAccountService, pri
     suspend fun courtNotice(@PathParam("id") id: UUID, body: CourtNoticeDto?): ProtectedAccountRequestResponse {
         val actor = humanActor()
         requireNoticeRecorder()
-        val notice = requireNotNull(body) { "request body is required" }.toDomain(actor)
-        return service.recordCourtNotice(id, notice).toResponse()
+        val input = requireNotNull(body) { "request body is required" }.toInput()
+        return service.recordCourtNotice(id, input, actor).toResponse()
     }
 
     @POST
-    @Path("/{id}/establish")
+    @Path("/{id}/proposal")
     @RolesAllowed(LEGAL_OFFICER)
     @Authorize(action = "account.protected.propose", resource = "#id")
+    @Operation(summary = "Maker: propose opening the protected account")
+    suspend fun propose(@PathParam("id") id: UUID): ProtectedAccountRequestResponse =
+        service.proposeOpening(id, humanActor()).toResponse()
+
+    @POST
+    @Path("/{id}/proposal/approve")
+    @RolesAllowed(LEGAL_APPROVER)
+    @Authorize(action = "account.protected.establish", resource = "#id")
+    @Operation(summary = "Checker: approve the proposal and open the protected account")
+    suspend fun approve(@PathParam("id") id: UUID): ProtectedAccountRequestResponse =
+        service.approveOpening(id, humanActor()).toResponse()
+
+    @POST
+    @Path("/{id}/proposal/reject")
+    @RolesAllowed(LEGAL_APPROVER)
+    @Authorize(action = "account.protected.establish", resource = "#id")
     @Consumes(MediaType.APPLICATION_JSON)
-    @Operation(summary = "Maker: propose the debtor's account as the protected account")
-    suspend fun propose(
-        @PathParam("id") id: UUID,
-        body: EstablishProtectedAccountRequest?,
-    ): ProtectedAccountRequestResponse {
-        val maker = humanActor()
-        val accountId = requireNotNull(body?.accountId) { "accountId is required" }
-        return service.proposeEstablishment(id, accountId, maker).toResponse()
+    @Operation(summary = "Checker: reject the proposal with a reason; the request returns to READY")
+    suspend fun reject(@PathParam("id") id: UUID, body: ReasonDto?): ProtectedAccountRequestResponse {
+        val reason = requireNotNull(body?.reason) { "reason is required" }
+        return service.reject(id, humanActor(), reason).toResponse()
     }
 
     @POST
-    @Path("/{id}/establish/approve")
-    @RolesAllowed(LEGAL_APPROVER)
-    @Authorize(action = "account.protected.establish", resource = "#id")
-    @Operation(summary = "Checker: approve the proposed account and establish the protected account")
-    suspend fun approve(@PathParam("id") id: UUID): ProtectedAccountRequestResponse =
-        service.approveEstablishment(id, humanActor()).toResponse()
+    @Path("/{id}/withdraw")
+    @RolesAllowed(LEGAL_INTAKE, LEGAL_OFFICER)
+    @Authorize(action = "account.protected.withdraw", resource = "#id")
+    @Consumes(MediaType.APPLICATION_JSON)
+    @Operation(summary = "Record the debtor's withdrawal of the request")
+    suspend fun withdraw(@PathParam("id") id: UUID, body: ReasonDto?): ProtectedAccountRequestResponse {
+        val reason = requireNotNull(body?.reason) { "reason is required" }
+        return service.withdraw(id, humanActor(), reason).toResponse()
+    }
 
     /**
-     * The court notice (and any account it designates) is the evidence that unlocks an enforcement
-     * exception, so only intake or counsel may record it — never the officer who will propose.
-     * The domain additionally refuses a maker or checker who is the recorder.
+     * The court notice is the evidence that makes the bank's duty arise, so only intake or counsel
+     * record it — never the officer who proposes. The domain also refuses recorder == maker/checker.
      */
     private fun requireNoticeRecorder() {
         if (!identity.hasRole(LEGAL_INTAKE) && !identity.hasRole(LEGAL_COUNSEL)) {
@@ -144,8 +165,25 @@ class SameMakerCheckerExceptionMapper : ExceptionMapper<SameMakerCheckerExceptio
         .build()
 }
 
+/** The court notice is not matched to a genuine inbound message: 409, not a client syntax error. */
+@Provider
+class CourtNoticeUnverifiedExceptionMapper : ExceptionMapper<CourtNoticeUnverifiedException> {
+    override fun toResponse(exception: CourtNoticeUnverifiedException): Response =
+        Response.status(Response.Status.CONFLICT)
+            .entity(
+                mapOf(
+                    "code" to "COURT_NOTICE_UNVERIFIED",
+                    "message" to "court notice is not verified against the inbound message store",
+                ),
+            )
+            .type(MediaType.APPLICATION_JSON)
+            .build()
+}
+
 data class CreateProtectedAccountRequest(
     val partyId: UUID? = null,
+    val debtorLegalName: String? = null,
+    val declaredNoOtherProtectedAccount: Boolean? = null,
     val requestedOn: String? = null,
     val courtNotice: CourtNoticeDto? = null,
 )
@@ -153,43 +191,50 @@ data class CreateProtectedAccountRequest(
 data class CourtNoticeDto(
     val reference: String? = null,
     val receivedOn: String? = null,
-    val designatedAccountId: UUID? = null,
+    val payerAccount: String? = null,
+    val enforcedAccount: String? = null,
     val sourceMessageId: String? = null,
 ) {
-    fun toDomain(recordedBy: String) = CourtNotice(
+    fun toInput() = CourtNoticeInput(
         reference = requireNotNull(reference) { "courtNotice.reference is required" },
         receivedOn = parseDate(receivedOn, "courtNotice.receivedOn"),
-        designatedAccountId = designatedAccountId,
-        recordedBy = recordedBy,
+        payerAccount = requireNotNull(payerAccount) { "courtNotice.payerAccount is required" },
+        enforcedAccount = requireNotNull(enforcedAccount) { "courtNotice.enforcedAccount is required" },
         sourceMessageId = requireNotNull(sourceMessageId) { "courtNotice.sourceMessageId is required" },
     )
 }
 
-data class EstablishProtectedAccountRequest(val accountId: UUID? = null)
+data class ReasonDto(val reason: String? = null)
 
 data class ProtectedAccountRequestResponse(
     val id: UUID,
     val partyId: UUID,
     val status: String,
+    val declaredNoOtherProtectedAccount: Boolean,
     val requestedOn: LocalDate,
     val dueBy: LocalDate,
     val operationalDueBy: LocalDate,
     val courtNoticeReference: String?,
     val courtNoticeReceivedOn: LocalDate?,
+    val courtNoticePayerAccount: String?,
+    val courtNoticeEnforcedAccount: String?,
+    val courtNoticeRecordedBy: String?,
+    val courtNoticeSourceMessageId: String?,
+    val courtNoticeVerification: String?,
     val courtNoticeLate: Boolean,
+    val proposedBy: String?,
+    val approvedBy: String?,
+    val lastRejectionBy: String?,
+    val lastRejectionReason: String?,
+    val withdrawnBy: String?,
+    val withdrawalReason: String?,
     val accountId: UUID?,
     val establishedOn: LocalDate?,
     val establishedLate: Boolean,
     val duplicateOfAccountId: UUID?,
+    val duplicateDiscoveredAt: Instant?,
     val courtsNotifyBy: LocalDate?,
     val escalationReason: String?,
-    val proposedAccountId: UUID?,
-    val proposedBy: String?,
-    val approvedBy: String?,
-    val courtNoticeRecordedBy: String?,
-    val courtNoticeSourceMessageId: String?,
-    val courtNoticeDesignatedAccountId: UUID?,
-    val enforcementExceptionApplied: Boolean,
 )
 
 private fun parseDate(value: String?, field: String): LocalDate {
@@ -201,23 +246,29 @@ private fun ProtectedAccountRequest.toResponse() = ProtectedAccountRequestRespon
     id = id,
     partyId = partyId,
     status = status.name,
+    declaredNoOtherProtectedAccount = declaredNoOtherProtectedAccount,
     requestedOn = requestedOn,
     dueBy = dueBy,
     operationalDueBy = operationalDueBy,
     courtNoticeReference = courtNotice?.reference,
     courtNoticeReceivedOn = courtNotice?.receivedOn,
+    courtNoticePayerAccount = courtNotice?.payerAccount,
+    courtNoticeEnforcedAccount = courtNotice?.enforcedAccount,
+    courtNoticeRecordedBy = courtNotice?.recordedBy,
+    courtNoticeSourceMessageId = courtNotice?.sourceMessageId,
+    courtNoticeVerification = courtNotice?.verification?.name,
     courtNoticeLate = courtNoticeLate,
+    proposedBy = proposedBy,
+    approvedBy = approvedBy,
+    lastRejectionBy = lastRejection?.by,
+    lastRejectionReason = lastRejection?.reason,
+    withdrawnBy = withdrawal?.by,
+    withdrawalReason = withdrawal?.reason,
     accountId = accountId,
     establishedOn = establishedOn,
     establishedLate = establishedLate,
     duplicateOfAccountId = duplicateOfAccountId,
+    duplicateDiscoveredAt = duplicateDiscoveredAt,
     courtsNotifyBy = courtsNotifyBy,
     escalationReason = escalation?.reason?.name,
-    proposedAccountId = proposedAccountId,
-    proposedBy = proposedBy,
-    approvedBy = approvedBy,
-    courtNoticeRecordedBy = courtNotice?.recordedBy,
-    courtNoticeSourceMessageId = courtNotice?.sourceMessageId,
-    courtNoticeDesignatedAccountId = courtNotice?.designatedAccountId,
-    enforcementExceptionApplied = enforcementExceptionApplied,
 )

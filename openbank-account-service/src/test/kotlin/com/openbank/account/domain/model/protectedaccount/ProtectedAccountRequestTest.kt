@@ -16,17 +16,34 @@ class ProtectedAccountRequestTest {
     private val cz = BusinessCalendar.certis()
     private val party = UUID.randomUUID()
     private val at = Instant.parse("2026-12-01T09:00:00Z")
-    private val notice = CourtNotice("12 EXE 345/2026", LocalDate.parse("2026-12-01"), null, "intake-c", "msg-1")
-    private val eligible = EstablishmentFacts(exists = true, partyId = party, closed = false, underEnforcement = false)
 
-    private fun open(on: String, courtNotice: CourtNotice? = null) =
-        ProtectedAccountRequest.open(UUID.randomUUID(), party, LocalDate.parse(on), courtNotice, cz, at)
+    private fun notice(
+        received: String = "2026-12-01",
+        verification: NoticeVerification = NoticeVerification.VERIFIED,
+    ) = CourtNotice(
+        "12 EXE 345/2026",
+        LocalDate.parse(received),
+        "123/0100",
+        "456/0300",
+        "intake-c",
+        "dm-1",
+        verification,
+    )
+
+    private fun open(on: String, courtNotice: CourtNotice? = null) = ProtectedAccountRequest.open(
+        UUID.randomUUID(),
+        DebtorRequestForm(party, "Jan Dlužník", true, LocalDate.parse(on)),
+        courtNotice,
+        cz,
+        at,
+    )
+
+    private fun pending() = open("2026-11-30", notice()).proposeOpening("officer-a")
 
     @Test
     fun `deadline is five working days from the request and skips Czech public holidays`() {
         // Tue 2026-12-22 + 5 working days: 23, 28, 29, 30, 31 (24-26 Dec are holidays, 27 Sunday).
         assertThat(open("2026-12-22").dueBy).isEqualTo(LocalDate.parse("2026-12-31"))
-        // A plain week: Mon 2026-11-30 -> Mon 2026-12-07.
         assertThat(open("2026-11-30").dueBy).isEqualTo(LocalDate.parse("2026-12-07"))
     }
 
@@ -37,11 +54,16 @@ class ProtectedAccountRequestTest {
     }
 
     @Test
-    fun `a request without the court notice is held and cannot be established`() {
+    fun `the debtor's declaration of no other protected account is required`() {
+        assertThatThrownBy { DebtorRequestForm(party, "Jan", false, LocalDate.parse("2026-12-01")) }
+            .isInstanceOf(IllegalArgumentException::class.java)
+    }
+
+    @Test
+    fun `a request without the court notice is held and cannot be proposed`() {
         val held = open("2026-11-30")
         assertThat(held.status).isEqualTo(ProtectedAccountRequestStatus.AWAITING_COURT_NOTICE)
-        assertThatThrownBy { held.proposeEstablishment(UUID.randomUUID(), "officer-a") }
-            .isInstanceOf(IllegalStateException::class.java)
+        assertThatThrownBy { held.proposeOpening("officer-a") }.isInstanceOf(IllegalStateException::class.java)
     }
 
     @Test
@@ -56,10 +78,7 @@ class ProtectedAccountRequestTest {
     @Test
     fun `a late court notice keeps the statutory deadline and sets a next-working-day operational one`() {
         val held = open("2026-11-30").escalateIfOverdue(LocalDate.parse("2026-12-08"), at)!!
-        val ready = held.receiveCourtNotice(
-            CourtNotice("ref", LocalDate.parse("2026-12-11"), null, "intake-c", "msg-2"),
-            cz,
-        )
+        val ready = held.receiveCourtNotice(notice("2026-12-11"), cz)
         assertThat(ready.dueBy).isEqualTo(LocalDate.parse("2026-12-07"))
         assertThat(ready.operationalDueBy).isEqualTo(LocalDate.parse("2026-12-14"))
         assertThat(ready.courtNoticeLate).isTrue()
@@ -70,119 +89,89 @@ class ProtectedAccountRequestTest {
     }
 
     @Test
-    fun `an on-time notice leaves the operational deadline at the statutory one`() {
-        val ready = open("2026-11-30", notice)
-        assertThat(ready.status).isEqualTo(ProtectedAccountRequestStatus.READY)
-        assertThat(ready.operationalDueBy).isEqualTo(ready.dueBy)
-        assertThat(ready.courtNoticeLate).isFalse()
+    fun `three identities - the recorder cannot propose, the maker or recorder cannot approve or reject`() {
+        assertThatThrownBy { open("2026-11-30", notice()).proposeOpening("intake-c") }
+            .isInstanceOf(SameMakerCheckerException::class.java)
+        listOf("officer-a", "intake-c").forEach { who ->
+            assertThatThrownBy { pending().approveOpening(who, requireVerifiedNotice = false) }
+                .isInstanceOf(SameMakerCheckerException::class.java)
+            assertThatThrownBy { pending().reject(who, "no", at) }.isInstanceOf(SameMakerCheckerException::class.java)
+        }
     }
 
     @Test
-    fun `another protected account does not block establishment - courts are notified within seven days`() {
+    fun `an unverified notice cannot be approved when verification is required`() {
+        val unverified = open(
+            "2026-11-30",
+            notice(verification = NoticeVerification.UNVERIFIED),
+        ).proposeOpening("officer-a")
+        assertThatThrownBy { unverified.approveOpening("approver-b", requireVerifiedNotice = true) }
+            .isInstanceOf(CourtNoticeUnverifiedException::class.java)
+        assertThat(unverified.approveOpening("approver-b", requireVerifiedNotice = false).status)
+            .isEqualTo(ProtectedAccountRequestStatus.OPENING)
+        assertThat(pending().approveOpening("approver-b", requireVerifiedNotice = true).status)
+            .isEqualTo(ProtectedAccountRequestStatus.OPENING)
+    }
+
+    @Test
+    fun `a rejected proposal returns to READY and can be proposed again`() {
+        val rejected = pending().reject("approver-b", "debtor identity unclear", at)
+        assertThat(rejected.status).isEqualTo(ProtectedAccountRequestStatus.READY)
+        assertThat(rejected.proposedBy).isNull()
+        assertThat(rejected.lastRejection?.reason).isEqualTo("debtor identity unclear")
+        assertThat(
+            rejected.proposeOpening("officer-d").status,
+        ).isEqualTo(ProtectedAccountRequestStatus.PENDING_APPROVAL)
+        assertThatThrownBy {
+            pending().reject("approver-b", " ", at)
+        }.isInstanceOf(IllegalArgumentException::class.java)
+    }
+
+    @Test
+    fun `withdrawal is possible until the account is being opened, never after`() {
+        assertThat(open("2026-11-30").withdraw("officer-a", "debtor withdrew", at).status)
+            .isEqualTo(ProtectedAccountRequestStatus.WITHDRAWN)
+        assertThat(pending().withdraw("officer-a", "debtor withdrew", at).status)
+            .isEqualTo(ProtectedAccountRequestStatus.WITHDRAWN)
+        val opening = pending().approveOpening("approver-b", requireVerifiedNotice = true)
+        assertThatThrownBy { opening.withdraw("officer-a", "late", at) }.isInstanceOf(IllegalStateException::class.java)
+        assertThat(
+            open("2026-11-30").withdraw("o", "r", at).escalateIfOverdue(LocalDate.parse("2027-01-30"), at),
+        ).isNull()
+    }
+
+    @Test
+    fun `another protected account never blocks - courts are told within seven days of discovery`() {
         val other = UUID.randomUUID()
         val account = UUID.randomUUID()
-        val done = open("2026-11-30", notice).proposeEstablishment(account, "officer-a")
-            .approveEstablishment("approver-b", LocalDate.parse("2026-12-02"), other, eligible)
+        val discovered = Instant.parse("2026-12-02T10:00:00Z")
+        val done = pending().approveOpening("approver-b", true)
+            .completeOpening(account, LocalDate.parse("2026-12-02"), other, discovered)
         assertThat(done.status).isEqualTo(ProtectedAccountRequestStatus.ESTABLISHED)
+        assertThat(done.accountId).isEqualTo(account)
         assertThat(done.duplicateOfAccountId).isEqualTo(other)
+        assertThat(done.duplicateDiscoveredAt).isEqualTo(discovered)
         assertThat(done.courtsNotifyBy).isEqualTo(LocalDate.parse("2026-12-09"))
         assertThat(done.establishedLate).isFalse()
     }
 
     @Test
-    fun `establishment after the deadline is flagged late`() {
-        val done = open("2026-11-30", notice).proposeEstablishment(UUID.randomUUID(), "officer-a")
-            .approveEstablishment("approver-b", LocalDate.parse("2026-12-08"), null, eligible)
+    fun `opening after the deadline is flagged late, and only an approved request can complete`() {
+        val done = pending().approveOpening("approver-b", true)
+            .completeOpening(UUID.randomUUID(), LocalDate.parse("2026-12-08"), null, at)
         assertThat(done.establishedLate).isTrue()
         assertThat(done.courtsNotifyBy).isNull()
-        assertThat(done.escalateIfOverdue(LocalDate.parse("2026-12-30"), at)).isNull()
-    }
-
-    @Test
-    fun `the proposer can never approve their own designation`() {
-        val pending = open("2026-11-30", notice).proposeEstablishment(UUID.randomUUID(), "officer-a")
-        assertThat(pending.status).isEqualTo(ProtectedAccountRequestStatus.PENDING_APPROVAL)
-        assertThatThrownBy { pending.approveEstablishment("officer-a", LocalDate.parse("2026-12-02"), null, eligible) }
-            .isInstanceOf(SameMakerCheckerException::class.java)
-    }
-
-    @Test
-    fun `an unproposed request cannot be approved`() {
-        assertThatThrownBy {
-            open("2026-11-30", notice).approveEstablishment("b", LocalDate.parse("2026-12-02"), null, eligible)
-        }
+        assertThatThrownBy { pending().completeOpening(UUID.randomUUID(), LocalDate.parse("2026-12-02"), null, at) }
             .isInstanceOf(IllegalStateException::class.java)
     }
 
     @Test
-    fun `a pending approval past its due date escalates as establishment overdue`() {
-        val pending = open("2026-11-30", notice).proposeEstablishment(UUID.randomUUID(), "officer-a")
-        assertThat(pending.escalateIfOverdue(LocalDate.parse("2026-12-08"), at)?.escalation?.reason)
-            .isEqualTo(EscalationReason.ESTABLISHMENT_OVERDUE)
-    }
-
-    @Test
-    fun `the officer who recorded the court notice can neither propose nor approve`() {
-        assertThatThrownBy { open("2026-11-30", notice).proposeEstablishment(UUID.randomUUID(), "intake-c") }
-            .isInstanceOf(SameMakerCheckerException::class.java)
-        val pending = open("2026-11-30", notice).proposeEstablishment(UUID.randomUUID(), "officer-a")
-        assertThatThrownBy { pending.approveEstablishment("intake-c", LocalDate.parse("2026-12-02"), null, eligible) }
-            .isInstanceOf(SameMakerCheckerException::class.java)
-    }
-
-    @Test
-    fun `approval re-checks the account - enforcement after the proposal refuses unless designated`() {
-        val account = UUID.randomUUID()
-        val restricted = eligible.copy(underEnforcement = true)
-        val pending = open("2026-11-30", notice).proposeEstablishment(account, "officer-a")
+    fun `a court notice needs its payer, enforced account, recorder and source message`() {
         assertThatThrownBy {
-            pending.approveEstablishment("approver-b", LocalDate.parse("2026-12-02"), null, restricted)
-        }
-            .isInstanceOf(ProposedAccountIneligibleException::class.java)
+            CourtNotice("r", LocalDate.parse("2026-12-01"), " ", "e", "i", "m", NoticeVerification.VERIFIED)
+        }.isInstanceOf(IllegalArgumentException::class.java)
         assertThatThrownBy {
-            pending.approveEstablishment(
-                "approver-b",
-                LocalDate.parse("2026-12-02"),
-                null,
-                eligible.copy(closed = true),
-            )
-        }.isInstanceOf(ProposedAccountIneligibleException::class.java)
-        assertThatThrownBy {
-            pending.approveEstablishment(
-                "approver-b",
-                LocalDate.parse("2026-12-02"),
-                null,
-                eligible.copy(partyId = UUID.randomUUID()),
-            )
-        }.isInstanceOf(ProposedAccountIneligibleException::class.java)
-
-        val designated = open(
-            "2026-11-30",
-            notice.copy(designatedAccountId = account),
-        ).proposeEstablishment(account, "officer-a")
-        val done = designated.approveEstablishment("approver-b", LocalDate.parse("2026-12-02"), null, restricted)
-        assertThat(done.enforcementExceptionApplied).isTrue()
-        assertThat(
-            designated.approveEstablishment(
-                "approver-b",
-                LocalDate.parse("2026-12-02"),
-                null,
-                eligible,
-            ).enforcementExceptionApplied,
-        ).isFalse()
-    }
-
-    @Test
-    fun `a court notice without its source message or recorder is rejected`() {
-        assertThatThrownBy { CourtNotice("r", LocalDate.parse("2026-12-01"), null, "intake-c", " ") }
-            .isInstanceOf(IllegalArgumentException::class.java)
-        assertThatThrownBy { CourtNotice("r", LocalDate.parse("2026-12-01"), null, "", "m") }
-            .isInstanceOf(IllegalArgumentException::class.java)
-    }
-
-    @Test
-    fun `a blank court reference is rejected`() {
-        assertThatThrownBy { CourtNotice(" ", LocalDate.parse("2026-12-01"), null, "intake-c", "msg-3") }
-            .isInstanceOf(IllegalArgumentException::class.java)
+            CourtNotice("r", LocalDate.parse("2026-12-01"), "p", "e", "i", "", NoticeVerification.VERIFIED)
+        }.isInstanceOf(IllegalArgumentException::class.java)
     }
 }

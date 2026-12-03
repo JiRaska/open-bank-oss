@@ -14,48 +14,50 @@ import java.util.UUID
  *
  * Pure domain: the statutory rules live here so they are testable without a database.
  *
- * - **Deadline (§304c(1))** — the bank establishes the account within five working days counted
- *   FROM THE REQUEST, never from the court notice. [dueBy] is that statutory anchor and never moves.
- * - **The duty needs the court notice (§304d(3))** — a request that arrives without it is held in
- *   [ProtectedAccountRequestStatus.AWAITING_COURT_NOTICE] and escalated once [dueBy] passes; the
- *   bank does not establish on the debtor's word alone.
- * - **Late notice (design choice, documented in the threat model)** — a notice received after
- *   [dueBy] does NOT reset the statutory deadline. [dueBy] keeps recording the breach-relevant date
- *   as evidence, and an internal [operationalDueBy] of one working day after receipt drives the
- *   escalation sweep, so the account is established as soon as the bank is able to.
- * - **One per debtor (§304c(1), §304e(1))** — the bank never refuses because another protected
- *   account exists. It establishes, records the duplicate and must notify the courts within seven
- *   days ([courtsNotifyBy]); the court decides which account remains.
- * - **Maker-checker** — designating an account removes its funds from general enforcement, so
- *   one legal officer proposes the account ([proposeEstablishment]) and a DIFFERENT one approves
- *   it ([approveEstablishment]). The same identity can never do both.
+ * - **What is established (§304c(1))** — the bank OPENS a new, dedicated, fee-free account by
+ *   contract. It never re-labels an existing account: no account under enforcement can be
+ *   shielded this way, and neither the debtor nor the court designates one.
+ * - **Deadline (§304c(1))** — five working days counted FROM THE REQUEST. [dueBy] never moves.
+ * - **The duty needs the court notice (§304d(3))** — without it the request is held in
+ *   [ProtectedAccountRequestStatus.AWAITING_COURT_NOTICE] and escalated once [dueBy] passes. The
+ *   notice names the PAYER's account and the debtor's ENFORCED account.
+ * - **Late notice (documented choice)** — a notice received after [dueBy] does not reset it
+ *   (kept as breach evidence); [operationalDueBy] = next working day after receipt drives escalation.
+ * - **One per debtor (§304c(1), §304e(1))** — the debtor declares having no other protected
+ *   account; the bank never refuses because one exists. It records the duplicate when it
+ *   DISCOVERS it and must notify the courts within seven days of that discovery.
+ * - **Three identities** — intake/counsel records the notice, an officer proposes the opening, a
+ *   different approver approves it. No identity holds two of those roles on one request.
+ * - **No dead ends** — an approver may reject a proposal (back to READY for a new proposal); the
+ *   request may be withdrawn at any point before the account is being opened.
  */
 data class ProtectedAccountRequest(
     val id: UUID,
     val partyId: UUID,
+    val debtorLegalName: String,
+    /** The debtor's §304c(1) declaration that no other protected account exists. */
+    val declaredNoOtherProtectedAccount: Boolean,
     val requestedOn: LocalDate,
     val dueBy: LocalDate,
     val operationalDueBy: LocalDate,
     val status: ProtectedAccountRequestStatus,
     val courtNotice: CourtNotice?,
-    val accountId: UUID?,
-    val establishedOn: LocalDate?,
-    val duplicateOfAccountId: UUID?,
-    val courtsNotifyBy: LocalDate?,
-    val escalation: ProtectedAccountEscalation?,
     val createdAt: Instant,
-    val proposedAccountId: UUID? = null,
     val proposedBy: String? = null,
     val approvedBy: String? = null,
-    /** The account was under enforcement and the court notice's designation let it through. */
-    val enforcementExceptionApplied: Boolean = false,
+    val lastRejection: Rejection? = null,
+    val withdrawal: Withdrawal? = null,
+    val accountId: UUID? = null,
+    val establishedOn: LocalDate? = null,
+    val duplicateOfAccountId: UUID? = null,
+    val duplicateDiscoveredAt: Instant? = null,
+    val courtsNotifyBy: LocalDate? = null,
+    val escalation: ProtectedAccountEscalation? = null,
     /** Optimistic-lock version, carried through so a stale write fails instead of overwriting. */
     val version: Long = 0,
 ) {
-    /** True when the court notice reached the bank after the statutory deadline had run out. */
     val courtNoticeLate: Boolean get() = courtNotice != null && courtNotice.receivedOn.isAfter(dueBy)
 
-    /** True when the account was established after the statutory deadline. */
     val establishedLate: Boolean get() = establishedOn != null && establishedOn.isAfter(dueBy)
 
     fun receiveCourtNotice(notice: CourtNotice, calendar: BusinessCalendar): ProtectedAccountRequest {
@@ -66,86 +68,102 @@ data class ProtectedAccountRequest(
             status = ProtectedAccountRequestStatus.READY,
             courtNotice = notice,
             operationalDueBy = operationalDueBy(dueBy, notice, calendar),
-            // A COURT_NOTICE_MISSING escalation is resolved by the notice; clearing it lets the
-            // sweep escalate again if establishment itself then runs late. The escalation event
+            // A COURT_NOTICE_MISSING escalation is resolved by the notice; the escalation event
             // already in the outbox remains the record that it happened.
             escalation = null,
         )
     }
 
-    /**
-     * Maker step: a legal officer proposes [accountId]. The officer cannot be the one who
-     * recorded the court notice — otherwise the maker could attest its own enforcement exception.
-     */
-    fun proposeEstablishment(accountId: UUID, by: String): ProtectedAccountRequest {
+    /** Maker: propose opening the protected account. Never the officer who recorded the notice. */
+    fun proposeOpening(by: String): ProtectedAccountRequest {
         check(status == ProtectedAccountRequestStatus.READY) {
             "protected-account request $id cannot be proposed from $status"
         }
         require(by.isNotBlank()) { "maker identity is required" }
         if (by == courtNotice?.recordedBy) throw SameMakerCheckerException(id, "the maker recorded the court notice")
+        return copy(status = ProtectedAccountRequestStatus.PENDING_APPROVAL, proposedBy = by)
+    }
+
+    /** Checker: refuse the proposal with a reason; the request returns to READY for a new proposal. */
+    fun reject(by: String, reason: String, at: Instant): ProtectedAccountRequest {
+        check(status == ProtectedAccountRequestStatus.PENDING_APPROVAL) {
+            "protected-account request $id cannot be rejected from $status"
+        }
+        require(reason.isNotBlank()) { "rejection reason is required" }
+        fourEyesViolation(by)?.let { throw SameMakerCheckerException(id, it) }
         return copy(
-            status = ProtectedAccountRequestStatus.PENDING_APPROVAL,
-            proposedAccountId = accountId,
-            proposedBy = by,
+            status = ProtectedAccountRequestStatus.READY,
+            proposedBy = null,
+            lastRejection = Rejection(by, reason, at),
         )
     }
 
     /**
-     * Checker step: a DIFFERENT officer approves and the account is established. Every
-     * eligibility fact is re-checked here against [account] as read inside the approving
-     * transaction — anything may have changed since the proposal.
-     * [otherProtectedAccountId] is another protected account the same debtor already holds at
-     * this bank; it never blocks establishment.
+     * Checker: approve the opening. Re-validates everything that can have changed since the
+     * proposal: four-eyes, and — when [requireVerifiedNotice] — that the court notice was matched
+     * to a genuine inbound data-box message. Moves to OPENING; the account is opened next.
      */
-    fun approveEstablishment(
-        by: String,
-        on: LocalDate,
-        otherProtectedAccountId: UUID?,
-        account: EstablishmentFacts,
-    ): ProtectedAccountRequest {
+    fun approveOpening(by: String, requireVerifiedNotice: Boolean): ProtectedAccountRequest {
         check(status == ProtectedAccountRequestStatus.PENDING_APPROVAL) {
             "protected-account request $id cannot be approved from $status"
         }
-        val accountId = checkNotNull(proposedAccountId)
         fourEyesViolation(by)?.let { throw SameMakerCheckerException(id, it) }
-        ineligibility(accountId, account)?.let { throw ProposedAccountIneligibleException(id, it) }
-        require(otherProtectedAccountId != accountId) { "account $accountId is already a protected account" }
+        val notice = checkNotNull(courtNotice)
+        if (requireVerifiedNotice && notice.verification != NoticeVerification.VERIFIED) {
+            throw CourtNoticeUnverifiedException(id)
+        }
+        return copy(status = ProtectedAccountRequestStatus.OPENING, approvedBy = by)
+    }
+
+    /**
+     * The new account is open. [otherProtectedAccountId] is another protected account the debtor
+     * already holds here — it never blocks; the duplicate is recorded with its discovery time.
+     */
+    fun completeOpening(
+        accountId: UUID,
+        on: LocalDate,
+        otherProtectedAccountId: UUID?,
+        at: Instant,
+    ): ProtectedAccountRequest {
+        check(status == ProtectedAccountRequestStatus.OPENING) {
+            "protected-account request $id cannot complete opening from $status"
+        }
         return copy(
             status = ProtectedAccountRequestStatus.ESTABLISHED,
             accountId = accountId,
             establishedOn = on,
-            approvedBy = by,
-            enforcementExceptionApplied = account.underEnforcement && courtNotice?.designatedAccountId == accountId,
             duplicateOfAccountId = otherProtectedAccountId,
+            duplicateDiscoveredAt = otherProtectedAccountId?.let { at },
             courtsNotifyBy = otherProtectedAccountId?.let { on.plusDays(COURT_NOTIFICATION_DAYS) },
         )
     }
 
-    private fun fourEyesViolation(by: String): String? = when (by) {
-        proposedBy -> "the approver proposed the account"
-        courtNotice?.recordedBy -> "the approver recorded the court notice"
-        else -> null
+    /** The debtor withdraws (keyed in by an officer). Not once the account is being opened. */
+    fun withdraw(by: String, reason: String, at: Instant): ProtectedAccountRequest {
+        check(status in WITHDRAWABLE) { "protected-account request $id cannot be withdrawn from $status" }
+        require(reason.isNotBlank()) { "withdrawal reason is required" }
+        return copy(status = ProtectedAccountRequestStatus.WITHDRAWN, withdrawal = Withdrawal(by, reason, at))
     }
 
-    private fun ineligibility(accountId: UUID, account: EstablishmentFacts): String? = when {
-        !account.exists || account.partyId != partyId -> "account not found"
-        account.closed -> "account is closed"
-        account.underEnforcement && courtNotice?.designatedAccountId != accountId ->
-            "account is under an enforcement restriction the court notice does not lift"
-        else -> null
-    }
-
-    /** Escalate once when the request is past its due date and still not established. */
+    /** Escalate once when past the relevant due date and still not established. */
     fun escalateIfOverdue(today: LocalDate, at: Instant): ProtectedAccountRequest? {
         if (escalation != null) return null
         val reason = when (status) {
-            ProtectedAccountRequestStatus.ESTABLISHED -> return null
+            ProtectedAccountRequestStatus.ESTABLISHED, ProtectedAccountRequestStatus.WITHDRAWN -> return null
             ProtectedAccountRequestStatus.AWAITING_COURT_NOTICE ->
                 if (today.isAfter(dueBy)) EscalationReason.COURT_NOTICE_MISSING else return null
-            ProtectedAccountRequestStatus.READY, ProtectedAccountRequestStatus.PENDING_APPROVAL ->
-                if (today.isAfter(operationalDueBy)) EscalationReason.ESTABLISHMENT_OVERDUE else return null
+            ProtectedAccountRequestStatus.READY,
+            ProtectedAccountRequestStatus.PENDING_APPROVAL,
+            ProtectedAccountRequestStatus.OPENING,
+            -> if (today.isAfter(operationalDueBy)) EscalationReason.ESTABLISHMENT_OVERDUE else return null
         }
         return copy(escalation = ProtectedAccountEscalation(reason, at))
+    }
+
+    private fun fourEyesViolation(by: String): String? = when (by) {
+        proposedBy -> "the approver proposed the opening"
+        courtNotice?.recordedBy -> "the approver recorded the court notice"
+        else -> null
     }
 
     companion object {
@@ -155,22 +173,29 @@ data class ProtectedAccountRequest(
         /** §304c(1): courts are notified of another protected account within seven days. */
         const val COURT_NOTIFICATION_DAYS = 7L
 
+        private val WITHDRAWABLE = setOf(
+            ProtectedAccountRequestStatus.AWAITING_COURT_NOTICE,
+            ProtectedAccountRequestStatus.READY,
+            ProtectedAccountRequestStatus.PENDING_APPROVAL,
+        )
+
         fun dueBy(requestedOn: LocalDate, calendar: BusinessCalendar): LocalDate =
             calendar.addBusinessDays(requestedOn, ESTABLISHMENT_WORKING_DAYS)
 
         fun open(
             id: UUID,
-            partyId: UUID,
-            requestedOn: LocalDate,
+            form: DebtorRequestForm,
             courtNotice: CourtNotice?,
             calendar: BusinessCalendar,
             at: Instant,
         ): ProtectedAccountRequest {
-            val due = dueBy(requestedOn, calendar)
+            val due = dueBy(form.requestedOn, calendar)
             return ProtectedAccountRequest(
                 id = id,
-                partyId = partyId,
-                requestedOn = requestedOn,
+                partyId = form.partyId,
+                debtorLegalName = form.debtorLegalName,
+                declaredNoOtherProtectedAccount = form.declaredNoOtherProtectedAccount,
+                requestedOn = form.requestedOn,
                 dueBy = due,
                 operationalDueBy = courtNotice?.let { operationalDueBy(due, it, calendar) } ?: due,
                 status = if (courtNotice == null) {
@@ -179,11 +204,6 @@ data class ProtectedAccountRequest(
                     ProtectedAccountRequestStatus.READY
                 },
                 courtNotice = courtNotice,
-                accountId = null,
-                establishedOn = null,
-                duplicateOfAccountId = null,
-                courtsNotifyBy = null,
-                escalation = null,
                 createdAt = at,
             )
         }
@@ -195,51 +215,75 @@ data class ProtectedAccountRequest(
     }
 }
 
-enum class ProtectedAccountRequestStatus { AWAITING_COURT_NOTICE, READY, PENDING_APPROVAL, ESTABLISHED }
+enum class ProtectedAccountRequestStatus { AWAITING_COURT_NOTICE, READY, PENDING_APPROVAL, OPENING, ESTABLISHED, WITHDRAWN }
+
+/** The debtor's §304c(1) request as keyed in from the signed form. */
+data class DebtorRequestForm(
+    val partyId: UUID,
+    val debtorLegalName: String,
+    /** The debtor's declaration that no other protected account exists at any bank. */
+    val declaredNoOtherProtectedAccount: Boolean,
+    val requestedOn: LocalDate,
+) {
+    init {
+        require(debtorLegalName.isNotBlank()) { "debtorLegalName is required" }
+        require(declaredNoOtherProtectedAccount) {
+            "the debtor's declaration of no other protected account is required (§304c(1))"
+        }
+    }
+}
+
+enum class EscalationReason { COURT_NOTICE_MISSING, ESTABLISHMENT_OVERDUE }
+
+enum class NoticeVerification { VERIFIED, UNVERIFIED }
+
+data class ProtectedAccountEscalation(val reason: EscalationReason, val at: Instant)
+
+data class Rejection(val by: String, val reason: String, val at: Instant)
+
+data class Withdrawal(val by: String, val reason: String, val at: Instant)
 
 /** Four-eyes refused: the same identity holds two of recorder / maker / checker. */
 class SameMakerCheckerException(id: UUID, why: String) :
     IllegalStateException("protected-account request $id: four-eyes refused, $why")
 
-/** The proposed account is no longer eligible at approval time. */
-class ProposedAccountIneligibleException(id: UUID, why: String) :
-    IllegalStateException("protected-account request $id: $why")
+/** The court notice has not been matched to a genuine inbound message; opening is refused. */
+class CourtNoticeUnverifiedException(id: UUID) :
+    IllegalStateException(
+        "protected-account request $id: court notice is not verified against the inbound message store",
+    )
 
-/** Account facts read inside the approving transaction. */
-data class EstablishmentFacts(
-    val exists: Boolean,
-    val partyId: UUID?,
-    val closed: Boolean,
-    val underEnforcement: Boolean,
-)
-
-enum class EscalationReason { COURT_NOTICE_MISSING, ESTABLISHMENT_OVERDUE }
-
-data class ProtectedAccountEscalation(val reason: EscalationReason, val at: Instant)
-
-/** The court's §304d(3) notice that makes the bank's duty arise. */
+/**
+ * The court's §304d(3) notice that makes the bank's duty arise. It tells the bank the payer's
+ * account and the debtor's enforced account; it designates no protected account.
+ */
 data class CourtNotice(
     val reference: String,
     val receivedOn: LocalDate,
-    /**
-     * The account the court's notice names, if any. Only a designated account may be established
-     * while it is under an enforcement restriction (it is the account the court has decided on).
-     */
-    val designatedAccountId: UUID? = null,
-    /** Who keyed the notice in; never the proposing officer. */
+    /** The payer's account (IBAN or Czech account number) named in the notice. */
+    val payerAccount: String,
+    /** The debtor's account under enforcement named in the notice (may be at another bank). */
+    val enforcedAccount: String,
+    /** Who keyed the notice in; never the proposing officer or the approver. */
     val recordedBy: String,
-    /** The inbound message (e.g. data-box / ISDS message id) the notice was taken from. */
+    /** The inbound data-box message the notice was taken from. */
     val sourceMessageId: String,
+    val verification: NoticeVerification,
 ) {
     init {
-        require(reference.isNotBlank()) { "court notice reference is required" }
-        require(recordedBy.isNotBlank()) { "court notice recorder is required" }
-        require(sourceMessageId.isNotBlank()) { "court notice source message id is required" }
-        require(sourceMessageId.length <= MAX_REFERENCE) { "source message id exceeds $MAX_REFERENCE characters" }
-        require(reference.length <= MAX_REFERENCE) { "court notice reference exceeds $MAX_REFERENCE characters" }
+        listOf(
+            "reference" to reference,
+            "payerAccount" to payerAccount,
+            "enforcedAccount" to enforcedAccount,
+            "recordedBy" to recordedBy,
+            "sourceMessageId" to sourceMessageId,
+        ).forEach { (field, value) ->
+            require(value.isNotBlank()) { "court notice $field is required" }
+            require(value.length <= MAX_FIELD) { "court notice $field exceeds $MAX_FIELD characters" }
+        }
     }
 
     private companion object {
-        const val MAX_REFERENCE = 128
+        const val MAX_FIELD = 128
     }
 }
