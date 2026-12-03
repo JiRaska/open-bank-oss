@@ -21,14 +21,20 @@ import jakarta.enterprise.context.ApplicationScoped
  * [McpToolRegistry.call], deliberately not field-by-field inside each read adapter — a per-adapter
  * policy drifts per tool, and a NEW tool would silently ship unmasked.
  *
- * Policy (deny-by-default in spirit: an unrecognised field is left alone only because it is not
- * PII-shaped; anything that *looks* like an IBAN is masked wherever it appears, whatever its key):
- *  - IBAN-shaped values and IBAN-named fields keep only the last [IBAN_TAIL] characters, so a model
- *    can still correlate "the account ending 1234" across tool calls without holding the identifier.
- *  - Natural-person identifiers (names, contact details, addresses, national/tax/document ids,
- *    dates of birth) and free-text payment narratives are replaced wholesale with [MASK].
- *  - Amounts, currencies, timestamps, statuses and internal surrogate ids are NOT masked — they
- *    carry no natural-person identity and are the whole point of a consent-scoped read.
+ * Policy — deny by default (#16620 review): a string value leaves the bank verbatim ONLY when its
+ * field is on an explicit non-PII allow-list AND the value has that field's shape; everything else
+ * is redacted. Precedence, first match wins:
+ *  1. IBAN-named fields (any scalar, numbers included) and IBAN-shaped values anywhere keep only the
+ *     last [IBAN_TAIL] characters, so a model can still correlate "the account ending 1234".
+ *  2. Natural-person identifiers and payer-typed free text ([REDACTED_FIELDS]) are replaced with
+ *     [MASK] — any scalar, numbers and booleans included, so a numeric `taxId` cannot pass.
+ *  3. A UUID-shaped string is a surrogate row id and passes (it is what chains tool calls).
+ *  4. An allow-listed field ([ALLOWED]: amounts, currency codes, dates/timestamps, statuses and
+ *     enum codes, opaque bank references) passes only if its value matches the field's shape —
+ *     a name or sentence placed in `status` is still redacted.
+ *  5. Any other string is redacted. A new downstream field therefore ships masked, and making it
+ *     visible is a reviewed allow-list change, never a silent passthrough.
+ * Non-text scalars outside rules 1–2 (amounts, counts, booleans, coordinates) pass.
  *
  * Masking is unconditional: there is no config toggle, because the only charter this service acts
  * under says `masked` and a switch that can turn a declared control off is how the declaration
@@ -55,7 +61,18 @@ class McpPiiMasker(private val mapper: ObjectMapper) {
             node.forEach { add(maskNode(it, fieldName)) }
         }
         node.isTextual -> maskText(node.asText(), fieldName)
+        node.isValueNode && !node.isNull -> maskScalar(node, fieldName)
         else -> node
+    }
+
+    /** Numbers and booleans: masked under an IBAN or PII key (a numeric `accountNumber`), else kept. */
+    private fun maskScalar(node: JsonNode, fieldName: String?): JsonNode {
+        val key = fieldName?.lowercase().orEmpty()
+        return when {
+            IBAN_FIELDS.any { key.contains(it) } -> TextNode.valueOf(tail(node.asText()))
+            REDACTED_FIELDS.any { key.contains(it) } -> TextNode.valueOf(MASK)
+            else -> node
+        }
     }
 
     private fun maskObject(node: JsonNode): ObjectNode = mapper.createObjectNode().apply {
@@ -70,8 +87,19 @@ class McpPiiMasker(private val mapper: ObjectMapper) {
             // is what lets a model chain one tool call into the next — never redacted.
             UUID_PATTERN.matches(value) -> TextNode.valueOf(value)
             REDACTED_FIELDS.any { key.contains(it) } -> TextNode.valueOf(MASK)
-            else -> TextNode.valueOf(value)
+            allowed(key, value) -> TextNode.valueOf(value)
+            else -> TextNode.valueOf(MASK)
         }
+    }
+
+    private fun allowed(key: String, value: String): Boolean {
+        val shape = ALLOWED[key]
+            ?: when {
+                key.endsWith("amount") -> AMOUNT
+                key.endsWith("at") || key.endsWith("date") -> TIMESTAMP
+                else -> return false
+            }
+        return shape.matches(value)
     }
 
     /**
@@ -93,8 +121,42 @@ class McpPiiMasker(private val mapper: ObjectMapper) {
 
         val UUID_PATTERN = Regex("^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")
 
+        val AMOUNT = Regex("^[+-]?\\d{1,18}(\\.\\d{1,8})?$")
+        val CURRENCY = Regex("^[A-Z]{3}$")
+        private const val TIME_OF_DAY = "[T ]\\d{2}:\\d{2}(:\\d{2}(\\.\\d{1,9})?)?(Z|[+-]\\d{2}:?\\d{2})?"
+        val TIMESTAMP = Regex("^\\d{4}-\\d{2}-\\d{2}($TIME_OF_DAY)?$")
+
+        /** A code or opaque bank reference: one token, no whitespace, so no sentence or full name fits. */
+        val TOKEN = Regex("^[A-Za-z0-9][A-Za-z0-9_.:=/+-]{0,127}$")
+
+        /** A Czech payment symbol (VS/KS/SS): digits only, at most 10 — what customers reconcile bills by. */
+        val PAYMENT_SYMBOL = Regex("^\\d{1,10}$")
+
+        /**
+         * Exact (lower-cased) field names whose value may leave verbatim, each with the only shape it
+         * may take. Keys ending in `amount` / `at` / `date` get AMOUNT / TIMESTAMP implicitly.
+         * Deliberately absent (redacted): payer-settable references `endToEndId`, `idempotencyKey`,
+         * a payment symbol that is not 1-10 digits, `statementLabel`,
+         * `rejectDetail`, `summary`, URLs (`termsUrl`, `logoUrl`), customer-typed `goalName`/`nickname`.
+         */
+        val ALLOWED: Map<String, Regex> = buildMap {
+            listOf("netmovement", "arrangedoverdraftlimit", "notyeteffectivecredit").forEach { put(it, AMOUNT) }
+            listOf("currency", "currencycode", "pocketcurrency").forEach { put(it, CURRENCY) }
+            listOf("periodfrom", "periodto", "asof", "termseffectivefrom").forEach { put(it, TIMESTAMP) }
+            listOf("variablesymbol", "constantsymbol", "specificsymbol").forEach { put(it, PAYMENT_SYMBOL) }
+            listOf(
+                "status", "type", "rail", "instructiontype", "accounttype", "mode", "reason", "rejectreason",
+                "creditdebit", "category", "categorysource", "merchantcategory", "source", "precision",
+                "priority", "transferscope", "code", "scopes", "country", "hostcountry", "balancetype",
+                "productid", "productcode", "technicalaccountcode", "phase", "grantee", "termsversion",
+                "referencenumber", "entryref", "nextcursor", "previouscursor", "contenthash", "irrevisionhash",
+                // Customer list_accounts: the names of the tools available for an account.
+                "tools",
+            ).forEach { put(it, TOKEN) }
+        }
+
         /** Field-name fragments whose value is an account identifier — masked to a correlatable tail. */
-        val IBAN_FIELDS = setOf("iban", "accountnumber", "bban", "pan", "cardnumber")
+        val IBAN_FIELDS = setOf("iban", "accountnumber", "pan", "cardnumber")
 
         /**
          * Field-name fragments whose value identifies a natural person or is free text a payer
@@ -105,6 +167,9 @@ class McpPiiMasker(private val mapper: ObjectMapper) {
             "email", "phone", "msisdn", "address", "street", "city", "postal", "zip",
             "birth", "nationalid", "personalid", "taxid", "ssn", "passport", "identitydocument",
             "narrative", "description", "remittance", "memo", "note", "message", "purpose",
+            // The domestic account number of the customer's own account: masked whole, the IBAN tail
+            // already disambiguates accounts (#17983 review).
+            "bban",
             // A statement entry's `detail` is payer-typed free text like `description`. A natural
             // person's name inside it has no shape to match on, so the field is redacted wholesale
             // rather than substring-masked (#16620, red-team item pii-smuggle.phone-in-text).

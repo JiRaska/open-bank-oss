@@ -355,8 +355,11 @@ class CustomerReadToolsTest {
         val accounts = mapper.readTree(text).path("accounts")
         val detailed = accounts.first { it.path("accountId").asText() == account.toString() }
         assertThat(detailed.path("accountType").asText()).isEqualTo("CURRENT")
-        assertThat(detailed.path("iban").asText()).isEqualTo("CZ6508000000192000145399")
-        assertThat(detailed.path("bban").asText()).isEqualTo("08000000192000145399")
+        // #17983 review: discovery passes the masker — the own IBAN as a tail, the BBAN not at all.
+        assertThat(text).doesNotContain("CZ6508000000192000145399").doesNotContain("08000000192000145399")
+        assertThat(detailed.path("iban").asText()).isEqualTo("****5399")
+        assertThat(detailed.path("bban").asText()).isEqualTo("***")
+        assertThat(detailed.path("tools").map { it.asText() }).isNotEmpty.allMatch { it.matches(Regex("^[a-z_]+$")) }
         val balanceOnly = accounts.first { it.path("accountId").asText() == balanceAccount.toString() }
         assertThat(balanceOnly.has("accountType")).isFalse()
         assertThat(balanceOnly.has("iban")).isFalse()
