@@ -427,6 +427,35 @@ policy is available. The synthetic per-party policy has precedence. The new site
 default off independently of the original synthetic setting. Disable the Edge site switch to
 revert immediately after its pods restart, then disable Party and Admin UI.
 
+## Business domestic approval recovery
+
+Before SCA or dispatch, Edge binds a new company domestic key to the same human, company, debit
+account, active grant, and frozen payload in Delegation. The claim stores a key digest and a
+separate domain-separated authority correlation. The raw key stays in the client header and the
+existing direct rail header. A missing or unreadable claim stops dispatch. A held command cannot
+fall through to direct dispatch when current signing policy relaxes or enforcement is disabled.
+The approval policy uses the canonical IBAN of the resolved destination. The initiator's SCA
+still validates the original signed destination representation, including a NearbyPay mask.
+
+Lookup verifies the current authority and sends both digests to the named approval endpoint. A
+receipt exposes only the approval ID, lifecycle status and a proven rail ID. After an ambiguous
+mode-bound rail response, Edge retains the one-shot claim and leaves the result unreported.
+Customer reads keep the approval `APPROVED` until release evidence exists. Original-key lookup
+accepts a recorded rail ID or a rail instruction that matches the approval ID as its transport key,
+the verified debit account and authority, and the stored original-key digest. The rail must echo the
+matched digest. A missing or unqualified result leaves the approval unchanged. Lookup does not
+create or release an instruction, consume SCA, or record a release result.
+
+Activate the new Edge writer after the Delegation migrations and routes are available, and drain
+old company domestic writers before accepting bound commands. Older commands without original-key
+evidence have no backfilled approval receipt. Clients keep the pending warning if both lookups
+return `UNKNOWN`.
+
+For a mode-bound domestic release, Edge uses the dedicated Delegation claim and forwards the
+original key digest to the dedicated rail writer. The rail's uniqueness constraint covers
+historical direct keys. The frozen body and approval-ID idempotency key are preserved. Activate
+this writer after the release-capable Delegation and rail endpoints are available.
+
 ## 2026-12-02 — Customer resume of an auto-paused assistant connection (ADR-0384 D5 follow-up, #16605)
 
 **Elevation.** Two routes under the existing first-party app-session boundary (`customer.mcp-native-connect.connections.read` and new `.resume`, both refused by rego for any non-app token or acting-for session): read the resume context, and resume with an `MCP_CLIENT_RESUME` challenge id. The edge passes only the authenticated party and the challenge id; delegation-service and sca-service enforce ownership, the auto-pause-only rule and dynamic linking. Idempotency-Key is the connection id, as for revoke. Rollback: revert.
