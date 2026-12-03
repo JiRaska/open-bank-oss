@@ -23,19 +23,30 @@ import javax.crypto.spec.SecretKeySpec
  * any holder of the raw `jkt` (the client, mcp-service logs) could recompute and join on. Keyed,
  * only this service can link a `jktRef` back to a key. With no key configured the ref is `null` —
  * never a fallback digest — and the gap is announced once at boot (`@Startup`, so it is not deferred
- * to the first connection).
+ * to the first connection). Where `openbank.delegation.mcp-jkt-ref-key-required` is set (%prod), a
+ * missing or short key (counted in UTF-8 bytes) stops the service from starting.
  */
 @Startup
 @ApplicationScoped
-class McpJktRefHasher(@ConfigProperty(name = "openbank.delegation.mcp-jkt-ref-key") key: Optional<String>) {
-    private val keySpec: SecretKeySpec? = key.filter { it.length >= MIN_KEY_LENGTH }
-        .map { SecretKeySpec(it.toByteArray(StandardCharsets.UTF_8), ALGORITHM) }
+class McpJktRefHasher(
+    @ConfigProperty(name = "openbank.delegation.mcp-jkt-ref-key") key: Optional<String>,
+    @ConfigProperty(name = "openbank.delegation.mcp-jkt-ref-key-required", defaultValue = "false") required: Boolean,
+) {
+    private val keySpec: SecretKeySpec? = key
+        .map { it.toByteArray(StandardCharsets.UTF_8) }
+        .filter { it.size >= MIN_KEY_BYTES }
+        .map { SecretKeySpec(it, ALGORITHM) }
         .orElse(null)
 
     init {
         if (keySpec == null) {
+            // %prod sets `required`: a deployed service without the key refuses to boot rather than
+            // publish lifecycle events whose jktRef nobody can ever correlate.
+            check(!required) {
+                "openbank.delegation.mcp-jkt-ref-key is unset or shorter than $MIN_KEY_BYTES bytes (ADR-0384 D2)"
+            }
             Log.warn(
-                "openbank.delegation.mcp-jkt-ref-key is unset or shorter than $MIN_KEY_LENGTH characters: " +
+                "openbank.delegation.mcp-jkt-ref-key is unset or shorter than $MIN_KEY_BYTES bytes: " +
                     "MCP lifecycle events carry jktRef=null (ADR-0384 D2)",
             )
         }
@@ -63,6 +74,6 @@ class McpJktRefHasher(@ConfigProperty(name = "openbank.delegation.mcp-jkt-ref-ke
 
     companion object {
         const val ALGORITHM = "HmacSHA256"
-        const val MIN_KEY_LENGTH = 32
+        const val MIN_KEY_BYTES = 32
     }
 }

@@ -16,7 +16,7 @@ import java.util.UUID
 /*
  * ADR-0384 D4 operator controls over the customer MCP channel, governed by direction (ADR-0047
  * point 6): tightening is single-actor break-glass with a post-hoc review by someone else;
- * loosening (lifting a suspension) and the permanent bulk revoke are four-eyes before effect.
+ * loosening (lifting a suspension) and the bulk revoke are four-eyes before effect.
  */
 
 /** Closed operator reason set. No free text reaches an event, a metric or a log. */
@@ -78,7 +78,22 @@ data class BreakGlassReview(
     }
 }
 
-enum class McpClientActionOperation { UNSUSPEND, BULK_REVOKE }
+enum class McpClientActionOperation {
+    UNSUSPEND,
+    BULK_REVOKE,
+    ;
+
+    /** The action name segment used in audit operations, e.g. `delegation.mcpClientUnsuspend`. */
+    fun auditVerb(): String = when (this) {
+        UNSUSPEND -> "Unsuspend"
+        BULK_REVOKE -> "BulkRevoke"
+    }
+}
+
+/** The advisory-lock key every client-gating write takes (suspend, bulk revoke, connect activation). */
+object McpClientLock {
+    fun key(clientId: String): String = "mcp-client:$clientId"
+}
 
 data class McpClientAction(
     val clientId: String,

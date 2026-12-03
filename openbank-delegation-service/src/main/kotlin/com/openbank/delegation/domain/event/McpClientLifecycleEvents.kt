@@ -62,6 +62,7 @@ object McpClientLifecycleEvents {
         McpClientGrantReinstated.EVENT_TYPE,
         McpClientSuspended.EVENT_TYPE,
         McpClientUnsuspended.EVENT_TYPE,
+        McpOperatorActionRecorded.EVENT_TYPE,
     )
 
     /** Stable aggregate id for client-scoped facts, so they partition together. */
@@ -236,5 +237,33 @@ data class McpClientUnsuspended(
 
     companion object {
         const val EVENT_TYPE = "McpClientUnsuspended"
+    }
+}
+
+/**
+ * ADR-0384 D4: the audit record of one operator action, written to the outbox IN THE SAME
+ * TRANSACTION as the change it describes, so a change without its record cannot commit. audit-service
+ * reads it from this topic. [actor] is the staff principal name; no customer data and no free text.
+ */
+data class McpOperatorActionRecorded(
+    val operation: String,
+    val actor: String,
+    val clientId: String?,
+    val connectionId: UUID?,
+    val approvalId: UUID?,
+    val reviewId: UUID?,
+    val reasonCode: String?,
+    val outcome: String,
+    override val occurredAt: Instant,
+) : DomainEvent(occurredAt) {
+    override val aggregateId: UUID =
+        clientId?.let { McpClientLifecycleEvents.clientAggregateId(it) }
+            ?: requireNotNull(connectionId) { "an operator action names a client or a connection" }
+    override val aggregateType = "McpOperatorAction"
+    override val eventType = EVENT_TYPE
+    override val version = McpClientLifecycleEvents.SCHEMA_VERSION
+
+    companion object {
+        const val EVENT_TYPE = "McpOperatorActionRecorded"
     }
 }

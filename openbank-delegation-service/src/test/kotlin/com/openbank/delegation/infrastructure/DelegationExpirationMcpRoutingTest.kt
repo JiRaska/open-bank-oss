@@ -15,6 +15,7 @@ import io.mockk.every
 import io.mockk.mockk
 import io.smallrye.mutiny.Uni
 import org.assertj.core.api.Assertions.assertThat
+import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
 import java.time.Clock
 import java.time.Instant
@@ -34,7 +35,7 @@ class DelegationExpirationMcpRoutingTest {
     private val job = DelegationExpirationJob().also {
         it.delegationRepo = repository
         it.clock = Clock.fixed(threshold.toInstant(), ZoneOffset.UTC)
-        it.jktRefs = McpJktRefHasher(Optional.of("k".repeat(McpJktRefHasher.MIN_KEY_LENGTH)))
+        it.jktRefs = McpJktRefHasher(Optional.of("k".repeat(McpJktRefHasher.MIN_KEY_BYTES)), false)
     }
     private val jkt = "NzbLsXh8uDCcd-6MNwXF4W_7noWXFZAfHkxZsRGC9Xs"
 
@@ -81,8 +82,22 @@ class DelegationExpirationMcpRoutingTest {
 
     @Test
     fun `no key configured - jktRef is absent, never an unkeyed digest`() {
-        val unkeyed = McpJktRefHasher(Optional.empty())
+        val unkeyed = McpJktRefHasher(Optional.empty(), false)
         assertThat(unkeyed.refOf(jkt)).isNull()
-        assertThat(McpJktRefHasher(Optional.of("short")).refOf(jkt)).isNull()
+        assertThat(McpJktRefHasher(Optional.of("short"), false).refOf(jkt)).isNull()
+    }
+
+    @Test
+    fun `a required key that is missing or short stops the service from starting`() {
+        assertThatThrownBy { McpJktRefHasher(Optional.empty(), true) }.isInstanceOf(IllegalStateException::class.java)
+        assertThatThrownBy { McpJktRefHasher(Optional.of("x".repeat(31)), true) }
+            .isInstanceOf(IllegalStateException::class.java)
+    }
+
+    @Test
+    fun `the key length is counted in UTF-8 bytes, not characters`() {
+        // 16 characters, 32 bytes: long enough. 31 ASCII characters: not.
+        assertThat(McpJktRefHasher(Optional.of("ř".repeat(16)), true).refOf(jkt)).matches("[0-9a-f]{64}")
+        assertThat(McpJktRefHasher(Optional.of("ř".repeat(15)), false).refOf(jkt)).isNull()
     }
 }

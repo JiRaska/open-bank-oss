@@ -52,8 +52,8 @@ class DelegationExpirationJob {
     lateinit var domainMetrics: DomainMetrics
 
     /** ADR-0384 D2: keys the `jktRef` of an MCP grant's expiry event; nullable for hand-built jobs. */
-    @field:Inject
-    var jktRefs: McpJktRefHasher? = null
+    @Inject
+    lateinit var jktRefs: McpJktRefHasher
 
     /** Nullable so a hand-built job (unit tests) runs without it; the gauge then stays NaN. */
     @field:Inject
@@ -171,7 +171,7 @@ class DelegationExpirationJob {
     internal fun expiryEvent(grant: DelegationGrant, threshold: OffsetDateTime): DomainEvent? =
         if (grant.granteeType == DelegationGranteeType.MCP_CLIENT) {
             McpClientGrantExpired(
-                (jktRefs ?: McpJktRefHasher(java.util.Optional.empty())).factsOf(grant),
+                jktRefs.factsOf(grant),
                 threshold.toInstant(),
             )
         } else if (grant.granteeType != DelegationGranteeType.PARTY) {

@@ -92,7 +92,7 @@ spec:
     cleanup.policy: delete
 ---
 # ADR-0384 D2: MCP_CLIENT connection lifecycle + client kill-switch facts. Producer: delegation-service
-# (mcp-client-events-out). Consumers: notification-service, analytics-sink, fraud-service.
+# (mcp-client-events-out). Consumers with a Read ACL: audit-service, notification-service.
 apiVersion: kafka.strimzi.io/v1
 kind: KafkaTopic
 metadata:

@@ -10,6 +10,7 @@
 --   connection closed, for the lifecycle event and the admin view. No free text.
 --
 -- Rollback: DROP TABLE mcp_client_action_approvals, mcp_breakglass_reviews, mcp_client_suspensions;
+--   DROP INDEX IF EXISTS idx_mcp_connect_requests_client_active;
 --   ALTER TABLE mcp_connect_requests DROP COLUMN revoked_reason_code, DROP COLUMN revoked_by_kind.
 --   Dropping loses the suspension state: a client suspended at rollback time becomes reachable again,
 --   so lift or re-apply the stop through another control before rolling back.
@@ -46,7 +47,7 @@ CREATE TABLE mcp_client_action_approvals (
     client_id VARCHAR(255) NOT NULL,
     operation VARCHAR(16) NOT NULL CHECK (operation IN ('UNSUSPEND', 'BULK_REVOKE')),
     reason_code VARCHAR(40) NOT NULL,
-    request_key VARCHAR(200) NOT NULL UNIQUE,
+    request_key VARCHAR(200) NOT NULL,
     proposed_by VARCHAR(200) NOT NULL,
     proposed_at TIMESTAMPTZ NOT NULL,
     expected_suspension_revision BIGINT,
@@ -55,7 +56,9 @@ CREATE TABLE mcp_client_action_approvals (
     decided_at TIMESTAMPTZ,
     decision_reason VARCHAR(500),
     executed_at TIMESTAMPTZ,
-    CONSTRAINT mcp_client_action_checker_differs CHECK (decided_by IS NULL OR decided_by <> proposed_by)
+    CONSTRAINT mcp_client_action_checker_differs CHECK (decided_by IS NULL OR decided_by <> proposed_by),
+    -- X-Request-ID is scoped to its maker: one operator's key never replays another's proposal.
+    CONSTRAINT uq_mcp_client_action_request UNIQUE (proposed_by, request_key)
 );
 
 CREATE INDEX idx_mcp_client_action_approvals_state ON mcp_client_action_approvals (state, proposed_at);
@@ -64,5 +67,16 @@ ALTER TABLE mcp_connect_requests
     ADD COLUMN revoked_reason_code VARCHAR(40),
     ADD COLUMN revoked_by_kind VARCHAR(16) CHECK (revoked_by_kind IN ('CUSTOMER', 'OPERATOR', 'SYSTEM'));
 
-CREATE INDEX idx_mcp_connect_requests_client_active ON mcp_connect_requests (client_id)
+-- Lock posture: plain CREATE INDEX, not CONCURRENTLY, following the repo's established pattern
+-- (account-service V10, lending-service V28). Flyway runs this at boot, and a CONCURRENTLY build waits
+-- for every open transaction on the table while the service's own pools connect. A plain build holds a
+-- SHARE lock that blocks connect-request WRITES (not reads) for its duration. The table is small: the
+-- customer MCP channel has not opened, so it holds test and synthetic ceremonies only. The ALTER above
+-- adds nullable columns with no default, a catalog-only change.
+--
+-- OPERATIONS: if mcp_connect_requests is large when this deploys, build the index out of band BEFORE
+-- the rollout; this migration is then a no-op thanks to IF NOT EXISTS:
+--     CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_mcp_connect_requests_client_active
+--         ON mcp_connect_requests (client_id) WHERE connection_id IS NOT NULL AND revoked_at IS NULL;
+CREATE INDEX IF NOT EXISTS idx_mcp_connect_requests_client_active ON mcp_connect_requests (client_id)
     WHERE connection_id IS NOT NULL AND revoked_at IS NULL;

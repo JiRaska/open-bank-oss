@@ -7,6 +7,7 @@ package com.openbank.delegation.infrastructure.persistence.repository
 import com.openbank.delegation.application.port.out.McpClientActionCreateOutcome
 import com.openbank.delegation.application.port.out.McpClientActionDecision
 import com.openbank.delegation.application.port.out.McpClientAggregate
+import com.openbank.delegation.application.port.out.McpOperatorAudit
 import com.openbank.delegation.application.port.out.McpOperatorConnectionView
 import com.openbank.delegation.application.port.out.McpOperatorGrantView
 import com.openbank.delegation.application.port.out.McpOperatorReadModel
@@ -15,12 +16,14 @@ import com.openbank.delegation.application.port.out.SuspendOutcome
 import com.openbank.delegation.application.usecase.McpJktRefHasher
 import com.openbank.delegation.domain.event.McpClientSuspended
 import com.openbank.delegation.domain.event.McpClientUnsuspended
+import com.openbank.delegation.domain.event.McpOperatorActionRecorded
 import com.openbank.delegation.domain.event.McpRevocationReason
 import com.openbank.delegation.domain.model.BreakGlassReview
 import com.openbank.delegation.domain.model.BreakGlassReviewState
 import com.openbank.delegation.domain.model.McpClientAction
 import com.openbank.delegation.domain.model.McpClientActionApproval
 import com.openbank.delegation.domain.model.McpClientActionOperation
+import com.openbank.delegation.domain.model.McpClientLock
 import com.openbank.delegation.domain.model.McpClientSuspension
 import com.openbank.delegation.domain.model.McpClientSuspensionState
 import com.openbank.delegation.domain.model.McpOperatorConflict
@@ -66,65 +69,96 @@ class McpOperatorStoreImpl(
         at: Instant,
     ): SuspendOutcome = Panache.withTransaction {
         Panache.getSession().flatMap { session ->
-            session.createNativeQuery<Any>(SUSPEND)
-                .setParameter("client", clientId)
-                .setParameter("actor", actor)
-                .setParameter("reason", reason.name)
-                .setParameter("at", at)
-                .resultList
-                .flatMap { rows ->
-                    val revision = rows.firstOrNull()?.let { (it as Number).toLong() }
-                    if (revision == null) {
-                        readSuspension(session, clientId).map { current ->
-                            SuspendOutcome(requireNotNull(current) { "suspension row vanished" }, null, false)
+            lockClient(session, clientId).flatMap {
+                session.createNativeQuery<Any>(SUSPEND)
+                    .setParameter("client", clientId)
+                    .setParameter("actor", actor)
+                    .setParameter("reason", reason.name)
+                    .setParameter("at", at)
+                    .resultList
+                    .flatMap { rows ->
+                        val revision = rows.firstOrNull()?.let { (it as Number).toLong() }
+                        if (revision == null) {
+                            readSuspension(session, clientId).map { current ->
+                                SuspendOutcome(requireNotNull(current) { "suspension row vanished" }, null, false)
+                            }
+                        } else {
+                            val review = BreakGlassReview(
+                                id = Ids.newId(),
+                                clientId = clientId,
+                                suspensionRevision = revision,
+                                openedBy = actor,
+                                openedAt = at,
+                                dueAt = at.plus(BreakGlassReview.DUE_AFTER),
+                            )
+                            val suspension = McpClientSuspension(
+                                clientId,
+                                McpClientSuspensionState.SUSPENDED,
+                                revision,
+                                actor,
+                                reason,
+                                at,
+                            )
+                            insertReview(session, review)
+                                .flatMap {
+                                    lifecycle.persist(
+                                        session,
+                                        listOf(
+                                            McpClientSuspended(clientId, revision, reason.name, at),
+                                            McpOperatorActionRecorded(
+                                                operation = "breakglass.mcpClientSuspend",
+                                                actor = actor,
+                                                clientId = clientId,
+                                                connectionId = null,
+                                                approvalId = null,
+                                                reviewId = review.id,
+                                                reasonCode = reason.name,
+                                                outcome = "SUSPENDED",
+                                                occurredAt = at,
+                                            ),
+                                        ),
+                                    )
+                                }
+                                .replaceWith(SuspendOutcome(suspension, review, true))
                         }
+                    }
+            }
+        }
+    }.awaitSuspending()
+
+    override suspend fun revokeConnection(
+        connectionId: UUID,
+        reason: McpRevocationReason,
+        audit: McpOperatorAudit,
+    ): Int? = Panache.withTransaction {
+        Panache.getSession().flatMap { session ->
+            session.createNativeQuery<Any>(CONNECTION_CLIENT).setParameter("connection", connectionId).resultList
+                .flatMap { clients ->
+                    val clientId = clients.firstOrNull() as? String
+                    if (clientId == null) {
+                        Uni.createFrom().nullItem<Int>()
                     } else {
-                        val review = BreakGlassReview(
-                            id = Ids.newId(),
-                            clientId = clientId,
-                            suspensionRevision = revision,
-                            openedBy = actor,
-                            openedAt = at,
-                            dueAt = at.plus(BreakGlassReview.DUE_AFTER),
-                        )
-                        val suspension = McpClientSuspension(
-                            clientId,
-                            McpClientSuspensionState.SUSPENDED,
-                            revision,
-                            actor,
-                            reason,
-                            at,
-                        )
-                        insertReview(session, review)
-                            .flatMap {
+                        session.createNativeQuery<Array<Any?>>(OPERATOR_REVOKE)
+                            .setParameter("connection", connectionId)
+                            .setParameter("reason", reason.wire)
+                            .resultList
+                            .flatMap { rows -> closeRevoked(session, rows, reason) }
+                            .flatMap { revoked ->
                                 lifecycle.persist(
                                     session,
-                                    listOf(McpClientSuspended(clientId, revision, reason.name, at)),
-                                )
+                                    listOf(
+                                        audit.record(
+                                            clientId,
+                                            connectionId = connectionId,
+                                            outcome = "REVOKED_$revoked",
+                                        ),
+                                    ),
+                                ).replaceWith(revoked)
                             }
-                            .replaceWith(SuspendOutcome(suspension, review, true))
                     }
                 }
         }
     }.awaitSuspending()
-
-    override suspend fun revokeConnection(connectionId: UUID, reason: McpRevocationReason): Int? =
-        Panache.withTransaction {
-            Panache.getSession().flatMap { session ->
-                session.createNativeQuery<Any>(CONNECTION_EXISTS).setParameter("connection", connectionId).resultList
-                    .flatMap { exists ->
-                        if (exists.isEmpty()) {
-                            Uni.createFrom().nullItem<Int>()
-                        } else {
-                            session.createNativeQuery<Array<Any?>>(OPERATOR_REVOKE)
-                                .setParameter("connection", connectionId)
-                                .setParameter("reason", reason.wire)
-                                .resultList
-                                .flatMap { rows -> closeRevoked(session, rows, reason) }
-                        }
-                    }
-            }
-        }.awaitSuspending()
 
     private fun closeRevoked(session: Mutiny.Session, rows: List<Array<Any?>>, reason: McpRevocationReason): Uni<Int> =
         connections.rejectPending(rows)
@@ -145,12 +179,29 @@ class McpOperatorStoreImpl(
                     .setParameter("expectedRevision", candidate.expectedSuspensionRevision)
                     .executeUpdate()
                     .flatMap { inserted ->
-                        approvalBy(session, "request_key = :key", "key", candidate.requestKey, lock = false).map {
+                        approvalByKey(session, candidate.proposedBy, candidate.requestKey).flatMap {
                             val approval = requireNotNull(it) { "approval insert/replay produced no row" }
                             if (inserted == 1) {
-                                McpClientActionCreateOutcome.Created(approval)
+                                lifecycle.persist(
+                                    session,
+                                    listOf(
+                                        McpOperatorActionRecorded(
+                                            operation = proposeOperation(approval),
+                                            actor = approval.proposedBy,
+                                            clientId = approval.action.clientId,
+                                            connectionId = null,
+                                            approvalId = approval.id,
+                                            reviewId = null,
+                                            reasonCode = approval.action.reasonCode.name,
+                                            outcome = "PROPOSED",
+                                            occurredAt = approval.proposedAt,
+                                        ),
+                                    ),
+                                ).replaceWith(
+                                    McpClientActionCreateOutcome.Created(approval) as McpClientActionCreateOutcome,
+                                )
                             } else {
-                                McpClientActionCreateOutcome.Replayed(approval)
+                                Uni.createFrom().item(McpClientActionCreateOutcome.Replayed(approval))
                             }
                         }
                     }
@@ -161,9 +212,20 @@ class McpOperatorStoreImpl(
         Panache.getSession().flatMap { approvalBy(it, "id = :id", "id", id, lock = false) }
     }.awaitSuspending()
 
-    override suspend fun findApprovalByRequestKey(requestKey: String): McpClientActionApproval? = Panache.withSession {
-        Panache.getSession().flatMap { approvalBy(it, "request_key = :key", "key", requestKey, lock = false) }
-    }.awaitSuspending()
+    override suspend fun findApprovalByRequestKey(actor: String, requestKey: String): McpClientActionApproval? =
+        Panache.withSession { Panache.getSession().flatMap { approvalByKey(it, actor, requestKey) } }.awaitSuspending()
+
+    /** X-Request-ID is scoped to its maker: another operator's key never replays (or blocks) this one. */
+    private fun approvalByKey(
+        session: Mutiny.Session,
+        actor: String,
+        requestKey: String,
+    ): Uni<McpClientActionApproval?> =
+        session.createNativeQuery<Array<Any?>>("$SELECT_APPROVAL WHERE proposed_by = :actor AND request_key = :key")
+            .setParameter("actor", actor)
+            .setParameter("key", requestKey)
+            .resultList
+            .map { rows -> rows.firstOrNull()?.let { approvalOf(it) } }
 
     override suspend fun listApprovals(state: ProposalState?, limit: Int): List<McpClientActionApproval> =
         Panache.withSession {
@@ -186,8 +248,34 @@ class McpOperatorStoreImpl(
                 if (approval == null) {
                     Uni.createFrom().nullItem<McpClientActionApproval>()
                 } else {
-                    readSuspension(session, approval.action.clientId, lock = true).flatMap { suspension ->
-                        persistDecision(session, decide(approval, suspension))
+                    // Lock order everywhere: client advisory lock, then the suspension row. Suspend and
+                    // activation take the same order, so no two of them can deadlock.
+                    lockClient(session, approval.action.clientId).flatMap {
+                        readSuspension(session, approval.action.clientId, lock = true)
+                    }.flatMap { suspension ->
+                        val decision = decide(approval, suspension)
+                        persistDecision(session, decision).flatMap { decided ->
+                            if (decision is McpClientActionDecision.Replayed) {
+                                Uni.createFrom().item(decided)
+                            } else {
+                                lifecycle.persist(
+                                    session,
+                                    listOf(
+                                        McpOperatorActionRecorded(
+                                            operation = "delegation.mcpClientAction.decide",
+                                            actor = requireNotNull(decided.decidedBy),
+                                            clientId = decided.action.clientId,
+                                            connectionId = null,
+                                            approvalId = decided.id,
+                                            reviewId = null,
+                                            reasonCode = decided.action.reasonCode.name,
+                                            outcome = "${decided.action.operation.name}_${decided.state.name}",
+                                            occurredAt = requireNotNull(decided.decidedAt),
+                                        ),
+                                    ),
+                                ).replaceWith(decided)
+                            }
+                        }
                     }
                 }
             }
@@ -207,10 +295,13 @@ class McpOperatorStoreImpl(
 
         is McpClientActionDecision.ExecuteBulkRevoke -> {
             val client = decision.approval.action.clientId
-            session.createNativeQuery<Array<Any?>>(BULK_REVOKE)
-                .setParameter("client", client)
-                .setParameter("reason", McpRevocationReason.CLIENT_BULK_REVOKE.wire)
-                .resultList
+            session.createNativeQuery<Any>(EXPIRE_PENDING_REQUESTS).setParameter("client", client).executeUpdate()
+                .flatMap {
+                    session.createNativeQuery<Array<Any?>>(BULK_REVOKE)
+                        .setParameter("client", client)
+                        .setParameter("reason", McpRevocationReason.CLIENT_BULK_REVOKE.wire)
+                        .resultList
+                }
                 .flatMap { rows -> closeRevoked(session, rows, McpRevocationReason.CLIENT_BULK_REVOKE) }
                 .flatMap { writeDecision(session, decision.approval) }
         }
@@ -280,6 +371,24 @@ class McpOperatorStoreImpl(
                             .setParameter("closedBy", closed.closedBy)
                             .setParameter("closedAt", closed.closedAt)
                             .executeUpdate()
+                            .flatMap {
+                                lifecycle.persist(
+                                    session,
+                                    listOf(
+                                        McpOperatorActionRecorded(
+                                            operation = "delegation.mcpBreakglassReview.close",
+                                            actor = requireNotNull(closed.closedBy),
+                                            clientId = closed.clientId,
+                                            connectionId = null,
+                                            approvalId = null,
+                                            reviewId = closed.id,
+                                            reasonCode = null,
+                                            outcome = closed.state.name,
+                                            occurredAt = requireNotNull(closed.closedAt),
+                                        ),
+                                    ),
+                                )
+                            }
                             .replaceWith(closed)
                     }
             }
@@ -349,6 +458,17 @@ class McpOperatorStoreImpl(
         }
     }
 
+    private fun proposeOperation(approval: McpClientActionApproval): String =
+        "delegation.mcpClient${approval.action.operation.auditVerb()}.propose"
+
+    /**
+     * Serialises every write that decides whether [clientId] may hold connections: the kill switch,
+     * a bulk revoke and connect activation all take this transaction-scoped advisory lock, so an
+     * activation can never commit on a client a concurrent suspension has just stopped.
+     */
+    private fun lockClient(session: Mutiny.Session, clientId: String): Uni<Any> =
+        session.createNativeQuery<Any>(LOCK_CLIENT).setParameter("key", McpClientLock.key(clientId)).singleResult
+
     private fun insertReview(session: Mutiny.Session, review: BreakGlassReview): Uni<Int> =
         session.createNativeQuery<Any>(INSERT_REVIEW)
             .setParameter("id", review.id)
@@ -415,6 +535,17 @@ class McpOperatorStoreImpl(
     private companion object {
         fun ts(column: String) = "to_char($column AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"')"
 
+        const val LOCK_CLIENT = "SELECT 1 FROM (SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))) AS l"
+
+        // A bulk revoke also closes the client's connect ceremonies still in flight: a request not
+        // yet activated can then never activate. A fresh connect, with fresh consent, still can.
+        const val EXPIRE_PENDING_REQUESTS = """
+            UPDATE mcp_connect_requests
+            SET expires_at = statement_timestamp()
+            WHERE client_id = :client AND connection_id IS NULL AND expires_at > statement_timestamp()
+              AND (staged_at IS NULL OR staged_at < statement_timestamp())
+        """
+
         const val IS_SUSPENDED = "SELECT 1 FROM mcp_client_suspensions WHERE client_id = $1 AND state = 'SUSPENDED'"
         const val FIND_SUSPENSION = "SELECT * FROM mcp_client_suspensions WHERE client_id = $1"
 
@@ -446,7 +577,7 @@ class McpOperatorStoreImpl(
         val SELECT_REVIEW = "SELECT id, client_id, suspension_revision, opened_by, ${ts("opened_at")}, " +
             "${ts("due_at")}, state, closed_by, ${ts("closed_at")} FROM mcp_breakglass_reviews"
 
-        const val CONNECTION_EXISTS = "SELECT 1 FROM mcp_connect_requests WHERE connection_id = :connection"
+        const val CONNECTION_CLIENT = "SELECT client_id FROM mcp_connect_requests WHERE connection_id = :connection"
         const val OPERATOR_REVOKE = """
             WITH revoked AS (
                 UPDATE mcp_connect_requests
@@ -496,7 +627,7 @@ class McpOperatorStoreImpl(
                  expected_suspension_revision, state)
             VALUES (:id, :client, :operation, :reason, :requestKey, :proposedBy, :proposedAt,
                     :expectedRevision, 'PROPOSED')
-            ON CONFLICT (request_key) DO NOTHING
+            ON CONFLICT (proposed_by, request_key) DO NOTHING
         """
         val SELECT_APPROVAL = "SELECT id, client_id, operation, reason_code, request_key, proposed_by, " +
             "${ts("proposed_at")}, expected_suspension_revision, state, decided_by, ${ts("decided_at")}, " +

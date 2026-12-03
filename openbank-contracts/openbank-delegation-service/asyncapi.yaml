@@ -191,6 +191,8 @@ channels:
         $ref: '#/components/messages/McpClientSuspended'
       McpClientUnsuspended:
         $ref: '#/components/messages/McpClientUnsuspended'
+      McpOperatorActionRecorded:
+        $ref: '#/components/messages/McpOperatorActionRecorded'
 
 operations:
   publishDelegationEvents:
@@ -297,6 +299,7 @@ operations:
       - $ref: '#/channels/mcpClientEvents/messages/McpClientGrantReinstated'
       - $ref: '#/channels/mcpClientEvents/messages/McpClientSuspended'
       - $ref: '#/channels/mcpClientEvents/messages/McpClientUnsuspended'
+      - $ref: '#/channels/mcpClientEvents/messages/McpOperatorActionRecorded'
 
 components:
   messageTraits:
@@ -362,6 +365,25 @@ components:
         reasonCode:
           type: string
           enum: [customer, operator, client_kill_switch, client_bulk_revoke, expiry, family_revoked_reported]
+        occurredAt: { type: string, format: date-time }
+    # ADR-0384 D4: the audit record of one operator action, committed with the change it describes.
+    mcpOperatorActionRecorded:
+      type: object
+      required: [eventId, eventType, aggregateType, version, aggregateId, operation, actor, outcome, occurredAt]
+      properties:
+        eventId: { type: string, format: uuid }
+        eventType: { type: string, const: McpOperatorActionRecorded }
+        aggregateType: { type: string, const: McpOperatorAction }
+        version: { type: integer, const: 1 }
+        aggregateId: { type: string, format: uuid }
+        operation: { type: string }
+        actor: { type: string, description: Staff principal name of the operator }
+        clientId: { type: [string, 'null'] }
+        connectionId: { type: [string, 'null'], format: uuid }
+        approvalId: { type: [string, 'null'], format: uuid }
+        reviewId: { type: [string, 'null'], format: uuid }
+        reasonCode: { type: [string, 'null'] }
+        outcome: { type: string }
         occurredAt: { type: string, format: date-time }
     mcpClientSuspensionEvent:
       type: object
@@ -892,6 +914,15 @@ components:
         - $ref: '#/components/messageTraits/outboxHeaders'
       payload:
         $ref: '#/components/schemas/mcpClientSuspensionEvent'
+
+    McpOperatorActionRecorded:
+      name: McpOperatorActionRecorded
+      title: MCP client lifecycle (McpOperatorActionRecorded)
+      contentType: application/json
+      traits:
+        - $ref: '#/components/messageTraits/outboxHeaders'
+      payload:
+        $ref: '#/components/schemas/mcpOperatorActionRecorded'
 
     McpClientUnsuspended:
       name: McpClientUnsuspended

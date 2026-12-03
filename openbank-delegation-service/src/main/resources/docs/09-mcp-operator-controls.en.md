@@ -42,6 +42,14 @@ While a client is suspended:
 
 Grants are untouched, so lifting the suspension restores exactly what existed.
 
+A bulk revoke is not a suspension. It closes every current connection and grant of the client, and any connect ceremony still in flight, but the client stays allowed. A customer can reconnect afterwards with fresh consent. To keep a client out, use the kill switch.
+
+Every operator write commits its audit record, `McpOperatorActionRecorded` on `openbank.delegation.mcp-client-events`, in the same transaction as the change. A change cannot commit without its record. The party lookup is a read, and it is audited separately.
+
+Suspension, bulk revoke and connect activation all take the same per-client advisory lock (`pg_advisory_xact_lock`). An activation can therefore never commit for a client a concurrent suspension has just stopped.
+
+`delegation.check` answers for PARTY grantees only. It is keyed by grantee, so it can never answer an MCP question, and MCP access is resolved only by the (party, client, key) resolver that enforces the kill switch.
+
 Every action writes an audit event with a closed reason code. The suspension is recorded as
 `breakglass.mcpClientSuspend`.
 

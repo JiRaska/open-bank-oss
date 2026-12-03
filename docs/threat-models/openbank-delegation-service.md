@@ -315,6 +315,12 @@ markers. Entries recorded before this section adopted fragments follow the block
   - *Defect fixed:* the expiry sweep built `DelegationExpired` for an expiring MCP grant. That
     event's dormancy guard throws, so the first expiring MCP grant failed the whole hourly batch and
     left party grants active past `validTo`. MCP grants now expire onto their own topic.
+  - *Review hardening:*
+    - `delegation.check` answers for PARTY grantees only. It is keyed by grantee, and every customer of a client shares that client's grantee id, so it could otherwise answer "covered" for a suspended client's grant and bypass the kill switch.
+    - Suspend, bulk revoke and connect activation take one per-client advisory lock, so an activation cannot commit after a concurrent suspension.
+    - A bulk revoke also closes in-flight connect ceremonies. It does not suspend: reconnecting with fresh consent stays possible.
+    - Every operator write commits `McpOperatorActionRecorded` in the same transaction as the change.
+    - The jktRef key is required in %prod (at least 32 UTF-8 bytes, from an ExternalSecret), so a deployed service without it refuses to boot.
 
 <!-- changelog-fragments:end -->
 

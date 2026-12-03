@@ -2,6 +2,7 @@
 package com.openbank.delegation.infrastructure
 
 import com.openbank.delegation.application.port.out.DelegationRepository
+import com.openbank.delegation.application.usecase.McpJktRefHasher
 import com.openbank.delegation.domain.event.DelegationExpired
 import com.openbank.delegation.domain.event.McpClientGrantExpired
 import com.openbank.delegation.domain.model.DelegationCapability
@@ -23,6 +24,7 @@ import org.junit.jupiter.api.Test
 import java.time.Clock
 import java.time.OffsetDateTime
 import java.time.ZoneOffset
+import java.util.Optional
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicInteger
 
@@ -37,6 +39,7 @@ class DelegationExpirationBatchIsolationTest {
     private val job = DelegationExpirationJob().also {
         it.delegationRepo = repository
         it.clock = Clock.fixed(now.toInstant(), ZoneOffset.UTC)
+        it.jktRefs = McpJktRefHasher(Optional.empty(), false)
     }
 
     private fun grant(type: DelegationGranteeType) = DelegationGrant(

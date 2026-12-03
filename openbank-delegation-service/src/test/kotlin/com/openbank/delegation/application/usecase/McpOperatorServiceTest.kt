@@ -4,6 +4,7 @@ package com.openbank.delegation.application.usecase
 import com.openbank.delegation.application.port.out.McpClientActionCreateOutcome
 import com.openbank.delegation.application.port.out.McpClientActionDecision
 import com.openbank.delegation.application.port.out.McpClientAggregate
+import com.openbank.delegation.application.port.out.McpOperatorAudit
 import com.openbank.delegation.application.port.out.McpOperatorConnectionView
 import com.openbank.delegation.application.port.out.McpOperatorReadModel
 import com.openbank.delegation.application.port.out.McpOperatorStore
@@ -208,20 +209,28 @@ class McpOperatorServiceTest {
             return SuspendOutcome(next, review, true)
         }
 
-        override suspend fun revokeConnection(connectionId: UUID, reason: McpRevocationReason): Int? = 0
+        override suspend fun revokeConnection(
+            connectionId: UUID,
+            reason: McpRevocationReason,
+            audit: McpOperatorAudit,
+        ): Int? = 0
 
         override suspend fun createApproval(candidate: McpClientActionApproval): McpClientActionCreateOutcome {
-            approvals.values.firstOrNull { it.requestKey == candidate.requestKey }
+            approvals.values.firstOrNull {
+                it.proposedBy == candidate.proposedBy &&
+                    it.requestKey == candidate.requestKey
+            }
                 ?.let { return McpClientActionCreateOutcome.Replayed(it) }
             approvals[candidate.id] = candidate
             return McpClientActionCreateOutcome.Created(candidate)
         }
 
         override suspend fun findApproval(id: UUID) = approvals[id]
-        override suspend fun findApprovalByRequestKey(requestKey: String) = approvals.values.firstOrNull {
-            it.requestKey ==
-                requestKey
-        }
+        override suspend fun findApprovalByRequestKey(actor: String, requestKey: String) =
+            approvals.values.firstOrNull {
+                it.requestKey ==
+                    requestKey
+            }
         override suspend fun listApprovals(state: ProposalState?, limit: Int) = approvals.values.toList()
 
         override suspend fun decideAtomically(

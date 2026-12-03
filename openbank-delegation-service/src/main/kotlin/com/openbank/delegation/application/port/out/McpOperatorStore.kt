@@ -4,6 +4,7 @@
 
 package com.openbank.delegation.application.port.out
 
+import com.openbank.delegation.domain.event.McpOperatorActionRecorded
 import com.openbank.delegation.domain.event.McpRevocationReason
 import com.openbank.delegation.domain.model.BreakGlassReview
 import com.openbank.delegation.domain.model.BreakGlassReviewState
@@ -73,6 +74,12 @@ sealed interface McpClientActionDecision {
     data class ExecuteBulkRevoke(override val approval: McpClientActionApproval) : McpClientActionDecision
 }
 
+/** Who did what, recorded with the change in one transaction (McpOperatorActionRecorded). */
+data class McpOperatorAudit(val operation: String, val actor: String, val reasonCode: String?, val at: Instant) {
+    fun record(clientId: String?, connectionId: UUID? = null, outcome: String): McpOperatorActionRecorded =
+        McpOperatorActionRecorded(operation, actor, clientId, connectionId, null, null, reasonCode, outcome, at)
+}
+
 data class SuspendOutcome(val suspension: McpClientSuspension, val review: BreakGlassReview?, val changed: Boolean)
 
 interface McpOperatorStore : McpClientSuspensionQuery {
@@ -86,11 +93,11 @@ interface McpOperatorStore : McpClientSuspensionQuery {
      * one McpClientGrantRevoked per newly revoked grant. Null when the connection does not exist.
      * Returns the number of grants that transitioned (0 for an already-closed connection).
      */
-    suspend fun revokeConnection(connectionId: UUID, reason: McpRevocationReason): Int?
+    suspend fun revokeConnection(connectionId: UUID, reason: McpRevocationReason, audit: McpOperatorAudit): Int?
 
     suspend fun createApproval(candidate: McpClientActionApproval): McpClientActionCreateOutcome
     suspend fun findApproval(id: UUID): McpClientActionApproval?
-    suspend fun findApprovalByRequestKey(requestKey: String): McpClientActionApproval?
+    suspend fun findApprovalByRequestKey(actor: String, requestKey: String): McpClientActionApproval?
     suspend fun listApprovals(state: ProposalState?, limit: Int): List<McpClientActionApproval>
 
     /** Locks the approval and the client's suspension row, applies [decide], persists in one transaction. */

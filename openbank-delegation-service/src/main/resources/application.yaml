@@ -310,6 +310,11 @@ mp:
         tls-configuration-name: party-authority
       document-service:
         tls-configuration-name: disclosure
+  # ADR-0384 D2: a deployed service must hold the jktRef key (OPENBANK_DELEGATION_MCP_JKT_REF_KEY, from
+  # the delegation-service-mcp-jkt-ref ExternalSecret) or it refuses to boot. Dev and test run without.
+  openbank:
+    delegation:
+      mcp-jkt-ref-key-required: true
 
 "%test":
   quarkus:

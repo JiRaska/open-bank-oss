@@ -126,11 +126,16 @@ class DelegationRepositoryImpl(
         resourceType: DelegationResourceType,
         resourceId: UUID,
     ): List<DelegationGrant> = Panache.withSession {
+        // PARTY grantees only. `delegation.check` is keyed by grantee, and every customer of one MCP
+        // client shares that client's derived grantee id (ADR-0383 Context 1), so it can never answer
+        // an MCP question correctly; and it would bypass the per-client kill switch (ADR-0384 D4),
+        // which only the (party, client, key) resolver enforces. MCP access is resolved there alone.
         find(
-            "granteePartyId = ?1 and resourceType = ?2 and resourceId = ?3 and status = 'ACTIVE'",
+            "granteePartyId = ?1 and resourceType = ?2 and resourceId = ?3 and status = 'ACTIVE' and granteeType = ?4",
             granteePartyId,
             resourceType,
             resourceId,
+            DelegationGranteeType.PARTY,
         ).list<DelegationGrantEntity>()
     }.awaitSuspending().map { it.toDomain() }
 

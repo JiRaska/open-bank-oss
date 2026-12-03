@@ -201,6 +201,14 @@ spec:
                   name: delegation-service-m2m-oidc
                   key: OIDC_M2M_CLIENT_SECRET
                   optional: false
+            # ADR-0384 D2: HMAC key for the jktRef on MCP lifecycle events. Required in %prod: the
+            # service refuses to boot without it. Provisioned by the owner into Vault (never in git).
+            - name: OPENBANK_DELEGATION_MCP_JKT_REF_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: delegation-service-mcp-jkt-ref
+                  key: MCP_JKT_REF_KEY
+                  optional: false
             # Idempotency store (libs' Redis-backed IdempotencyStore). A hard boot
             # dependency: without it the ReactiveRedisDataSource bean is inactive and the
             # app dies with InactiveBeanException.

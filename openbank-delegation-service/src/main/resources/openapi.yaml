@@ -2452,6 +2452,10 @@ paths:
     post:
       tags: [MCP channel operator]
       summary: Propose revoking every grant of a client (four-eyes before effect)
+      description: >-
+        Closes every current connection, grant and in-flight connect ceremony of the client. It does
+        not suspend the client: a customer may reconnect afterwards with fresh consent. The kill
+        switch (suspend) is what keeps a client out.
       parameters:
         - { name: clientId, in: path, required: true, schema: { type: string, maxLength: 255 } }
         - { name: X-Request-ID, in: header, required: true, schema: { type: string, minLength: 1, maxLength: 200 } }

@@ -9,6 +9,7 @@ import com.openbank.delegation.domain.event.McpClientGrantActivated
 import com.openbank.delegation.domain.event.McpClientGrantRevoked
 import com.openbank.delegation.domain.event.McpRevocationReason
 import com.openbank.delegation.domain.model.DelegationGrant
+import com.openbank.delegation.domain.model.McpClientLock
 import io.quarkus.hibernate.reactive.panache.Panache
 import io.smallrye.mutiny.Uni
 import io.smallrye.mutiny.coroutines.awaitSuspending
@@ -119,9 +120,13 @@ class McpConnectRequestStore(
     ): ActivationReceipt? = pool.withTransaction { connection ->
         val args = stage.parameters().addString(refreshFamilyRef)
         val grantee = DelegationGrant.mcpClientGranteeId(stage.binding.clientId)
-        connection.preparedQuery(
-            ACTIVATE,
-        ).execute(args.addUUID(grantee).addString(hosted?.subject).addString(hosted?.digest))
+        // The same transaction-scoped lock the kill switch and bulk revoke take: once a suspension is
+        // committed no activation can pass the NOT EXISTS check below, and one in flight finishes first.
+        connection.preparedQuery(LOCK_CLIENT).execute(Tuple.of(McpClientLock.key(stage.binding.clientId)))
+            .flatMap {
+                connection.preparedQuery(ACTIVATE)
+                    .execute(args.addUUID(grantee).addString(hosted?.subject).addString(hosted?.digest))
+            }
             .flatMap {
                 connection.preparedQuery(ACTIVATION_RECEIPT)
                     .execute(
@@ -492,6 +497,7 @@ class McpConnectRequestStore(
             FROM revoked AS r
             LEFT JOIN grants AS g ON TRUE
         """
+        const val LOCK_CLIENT = "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))"
         const val REQUEST_SYNTHETIC = """
             SELECT coalesce(bool_or(a.synthetic), FALSE) AS synthetic
             FROM mcp_connect_selected_accounts AS a WHERE a.request_ref = $1

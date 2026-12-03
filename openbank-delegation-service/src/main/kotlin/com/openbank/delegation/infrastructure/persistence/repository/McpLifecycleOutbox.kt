@@ -149,8 +149,11 @@ class McpLifecycleOutbox(private val objectMapper: ObjectMapper, private val jkt
             VALUES (nextval('delegation_outbox_seq'), $1, $2, $3, $4, $5, $6)
         """
         const val INSERT_HIBERNATE = """
-            INSERT INTO delegation_outbox (id, event_id, aggregate_id, event_type, payload, created_at)
-            VALUES (nextval('delegation_outbox_seq'), :eventId, :aggregateId, :eventType, :payload, :createdAt)
+            INSERT INTO delegation_outbox (id, event_id, aggregate_id, event_type, payload, created_at, synthetic)
+            VALUES (nextval('delegation_outbox_seq'), :eventId, :aggregateId, :eventType, :payload, :createdAt,
+                    -- ADR-0252 taint: a grant selected by a synthetic customer stays synthetic downstream.
+                    coalesce((SELECT bool_or(a.synthetic) FROM mcp_connect_selected_accounts AS a
+                               WHERE a.grant_id = :aggregateId), FALSE))
         """
     }
 }

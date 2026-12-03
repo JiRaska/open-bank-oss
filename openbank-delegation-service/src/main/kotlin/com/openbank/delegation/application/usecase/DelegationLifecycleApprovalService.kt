@@ -63,7 +63,7 @@ class DelegationLifecycleApprovalService(
 
     /** ADR-0384 D2: an MCP_CLIENT grant's lifecycle is published on its own topic, never the shared one. */
     @Inject
-    var jktRefs: McpJktRefHasher = McpJktRefHasher(java.util.Optional.empty())
+    lateinit var jktRefs: McpJktRefHasher
 
     override suspend fun propose(command: ProposeDelegationLifecycleCommand): DelegationLifecycleApproval {
         val actor = command.proposedBy.trim()

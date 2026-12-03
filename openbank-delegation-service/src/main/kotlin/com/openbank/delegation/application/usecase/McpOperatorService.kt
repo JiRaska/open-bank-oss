@@ -7,6 +7,7 @@ package com.openbank.delegation.application.usecase
 import com.openbank.delegation.application.port.out.McpClientActionCreateOutcome
 import com.openbank.delegation.application.port.out.McpClientActionDecision
 import com.openbank.delegation.application.port.out.McpClientAggregate
+import com.openbank.delegation.application.port.out.McpOperatorAudit
 import com.openbank.delegation.application.port.out.McpOperatorConnectionView
 import com.openbank.delegation.application.port.out.McpOperatorReadModel
 import com.openbank.delegation.application.port.out.McpOperatorStore
@@ -31,7 +32,7 @@ import java.util.UUID
 
 /**
  * ADR-0384 D4 operator controls. Tightening is single-actor and immediate (ADR-0047 point 6);
- * loosening and the permanent bulk revoke are four-eyes before effect, on the shared `Proposal`
+ * loosening and the bulk revoke are four-eyes before effect, on the shared `Proposal`
  * state machine the lifecycle approvals already use — maker != checker is checked here AND by
  * a database CHECK on the approval row, so neither layer alone carries segregation of duties.
  */
@@ -49,9 +50,10 @@ class McpOperatorService(
     suspend fun connections(partyId: UUID): List<McpOperatorConnectionView> = reads.connectionsForParty(partyId)
 
     /** Single actor, effective immediately: it only reduces access. */
-    suspend fun revokeConnection(connectionId: UUID, actor: String): Int {
+    suspend fun revokeConnection(connectionId: UUID, actor: String, reason: McpOperatorReasonCode): Int {
         requireActor(actor)
-        return store.revokeConnection(connectionId, McpRevocationReason.OPERATOR)
+        val audit = McpOperatorAudit("delegation.operatorRevoke", actor, reason.name, clock.instant())
+        return store.revokeConnection(connectionId, McpRevocationReason.OPERATOR, audit)
             ?: throw McpOperatorNotFound("MCP connection $connectionId not found")
     }
 
@@ -72,7 +74,7 @@ class McpOperatorService(
         requireClientId(clientId)
         requireActor(actor)
         val action = McpClientAction(clientId, operation, reason)
-        store.findApprovalByRequestKey(requestKey.trim())?.let { return requireSameProposal(it, action, actor) }
+        store.findApprovalByRequestKey(actor, requestKey.trim())?.let { return requireSameProposal(it, action, actor) }
         val suspension = store.findSuspension(clientId)
         if (operation == McpClientActionOperation.UNSUSPEND && suspension?.suspended != true) {
             throw McpOperatorConflict("client $clientId is not suspended")

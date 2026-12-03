@@ -18,6 +18,7 @@ import com.openbank.libs.audit.AuditEvent
 import com.openbank.libs.audit.AuditEventPublisher
 import com.openbank.libs.audit.AuditResult
 import com.openbank.libs.authz.Authorize
+import com.openbank.libs.authz.ServiceAccountIdentity
 import com.openbank.libs.governance.ProposalState
 import io.quarkus.security.identity.SecurityIdentity
 import jakarta.annotation.security.RolesAllowed
@@ -48,7 +49,8 @@ import java.util.UUID
  *
  * The party search is by party id only: the BFF resolves a person to a party through the governed
  * party search, so no name, e-mail or IBAN ever reaches this service, a log line or an audit payload.
- * Every action writes an audit event with a closed reason code and no free text.
+ * Every write is audited by `McpOperatorActionRecorded`, committed in the same transaction as the
+ * change (a change cannot commit without its record). The party lookup, a read, is audited here.
  */
 @Tag(name = "MCP channel operator")
 @Path("/api/v1/delegations/mcp-operator")
@@ -97,14 +99,7 @@ class McpOperatorResource(private val operator: McpOperatorService, private val 
     ): McpRevokeResponse {
         val actor = requireHumanOperator()
         val reason = requireReason(request)
-        val revoked = operator.revokeConnection(connectionId, actor)
-        record(
-            actor,
-            "delegation.operatorRevoke",
-            "mcpConnection",
-            connectionId.toString(),
-            mapOf("reasonCode" to reason.name, "grants" to revoked),
-        )
+        val revoked = operator.revokeConnection(connectionId, actor, reason)
         return McpRevokeResponse(connectionId, revoked)
     }
 
@@ -119,14 +114,6 @@ class McpOperatorResource(private val operator: McpOperatorService, private val 
         val actor = requireHumanOperator()
         val reason = requireReason(request)
         val outcome = operator.suspendClient(clientId, actor, reason)
-        // ADR-0047: a break-glass act is a DORA-reportable operational event; its own operation name.
-        record(
-            actor,
-            "breakglass.mcpClientSuspend",
-            "mcpClient",
-            clientId,
-            mapOf("reasonCode" to reason.name, "changed" to outcome.changed, "revision" to outcome.suspension.revision),
-        )
         return McpSuspendResponse(
             clientId = clientId,
             state = outcome.suspension.state.name,
@@ -145,8 +132,7 @@ class McpOperatorResource(private val operator: McpOperatorService, private val 
         @PathParam("clientId") clientId: String,
         request: McpOperatorReasonRequest?,
         @HeaderParam("X-Request-ID") requestId: String?,
-    ): Response =
-        propose(clientId, McpClientActionOperation.UNSUSPEND, request, requestId, "delegation.mcpClientUnsuspend")
+    ): Response = propose(clientId, McpClientActionOperation.UNSUSPEND, request, requestId)
 
     @POST
     @Path("/clients/{clientId}/bulk-revoke-requests")
@@ -156,8 +142,7 @@ class McpOperatorResource(private val operator: McpOperatorService, private val 
         @PathParam("clientId") clientId: String,
         request: McpOperatorReasonRequest?,
         @HeaderParam("X-Request-ID") requestId: String?,
-    ): Response =
-        propose(clientId, McpClientActionOperation.BULK_REVOKE, request, requestId, "delegation.mcpClientBulkRevoke")
+    ): Response = propose(clientId, McpClientActionOperation.BULK_REVOKE, request, requestId)
 
     @GET
     @Path("/action-approvals")
@@ -183,17 +168,6 @@ class McpOperatorResource(private val operator: McpOperatorService, private val 
         val body = requireNotNull(request) { "request body is required" }
         val approve = requireNotNull(body.approve) { "approve is required" }
         val decided = operator.decide(approvalId, actor, approve, body.reason.orEmpty())
-        record(
-            actor,
-            "delegation.mcpClientAction.decide",
-            "mcpClient",
-            decided.action.clientId,
-            mapOf(
-                "approvalId" to approvalId.toString(),
-                "operation" to decided.action.operation.name,
-                "state" to decided.state.name,
-            ),
-        )
         return McpClientActionApprovalResponse.from(decided)
     }
 
@@ -217,13 +191,6 @@ class McpOperatorResource(private val operator: McpOperatorService, private val 
         val actor = requireHumanOperator()
         val outcome = requireNotNull(request?.outcome) { "outcome is required" }
         val closed = operator.closeReview(reviewId, actor, outcome.state)
-        record(
-            actor,
-            "delegation.mcpBreakglassReview.close",
-            "mcpClient",
-            closed.clientId,
-            mapOf("reviewId" to reviewId.toString(), "outcome" to outcome.name),
-        )
         return closed
     }
 
@@ -232,32 +199,29 @@ class McpOperatorResource(private val operator: McpOperatorService, private val 
         operation: McpClientActionOperation,
         request: McpOperatorReasonRequest?,
         requestId: String?,
-        auditOperation: String,
     ): Response {
         val actor = requireHumanOperator()
         val reason = requireReason(request)
         val key =
             requestId?.takeIf { it.isNotBlank() } ?: throw IllegalArgumentException("X-Request-ID header is required")
         val approval = operator.propose(clientId, operation, reason, actor, key)
-        record(
-            actor,
-            "$auditOperation.propose",
-            "mcpClient",
-            clientId,
-            mapOf(
-                "approvalId" to approval.id.toString(),
-                "reasonCode" to reason.name,
-            ),
-        )
         return Response.status(Response.Status.ACCEPTED).entity(McpClientActionApprovalResponse.from(approval)).build()
     }
 
     private fun requireReason(request: McpOperatorReasonRequest?): McpOperatorReasonCode =
         requireNotNull(request?.reasonCode) { "reasonCode is required" }
 
+    /**
+     * The same machine classification OPA sees as `input.principal.service_account`
+     * ([ServiceAccountIdentity.isVerifiedPerson], fail-closed on anything but a verified person JWT),
+     * plus the Keycloak `service-account-` name prefix as a second, independent check.
+     */
     private fun requireHumanOperator(): String {
         val actor = identity.principal?.name?.trim().orEmpty()
-        if (actor.isBlank() || actor.startsWith("service-account-")) {
+        if (actor.isBlank() ||
+            actor.startsWith("service-account-") ||
+            !ServiceAccountIdentity.isVerifiedPerson(identity)
+        ) {
             throw ForbiddenException("a human operator session is required")
         }
         return actor

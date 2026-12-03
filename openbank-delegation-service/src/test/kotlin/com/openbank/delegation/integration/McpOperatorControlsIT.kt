@@ -9,6 +9,8 @@ import io.quarkus.test.junit.QuarkusTest
 import io.quarkus.test.junit.QuarkusTestProfile
 import io.quarkus.test.junit.TestProfile
 import io.quarkus.test.security.TestSecurity
+import io.quarkus.test.security.oidc.Claim
+import io.quarkus.test.security.oidc.OidcSecurity
 import io.restassured.RestAssured.given
 import io.restassured.http.ContentType
 import io.smallrye.reactive.messaging.memory.InMemoryConnector
@@ -134,6 +136,7 @@ class McpOperatorControlsIT {
     @Test
     @Order(1)
     @TestSecurity(user = "alice", roles = ["ROLE_OPERATOR"])
+    @OidcSecurity(claims = [Claim(key = "preferred_username", value = "alice")])
     fun `operator revoke closes one connection and emits a minimised lifecycle event`() {
         seeded = listOf(seed(1, PARTY_A, CLIENT), seed(2, PARTY_B, CLIENT))
         val (connection, grant) = seeded[0]
@@ -160,6 +163,7 @@ class McpOperatorControlsIT {
     @Test
     @Order(2)
     @TestSecurity(user = "alice", roles = ["ROLE_OPERATOR"])
+    @OidcSecurity(claims = [Claim(key = "preferred_username", value = "alice")])
     fun `alice pulls the kill switch alone and proposes the lift`() {
         given().contentType(ContentType.JSON).body("""{"reasonCode":"SUSPECTED_ABUSE"}""")
             .post("/api/v1/delegations/mcp-operator/clients/$CLIENT/suspend")
@@ -187,6 +191,7 @@ class McpOperatorControlsIT {
     @Test
     @Order(3)
     @TestSecurity(user = "bob", roles = ["ROLE_OPERATOR"])
+    @OidcSecurity(claims = [Claim(key = "preferred_username", value = "bob")])
     fun `bob reviews the stop, lifts it, and proposes a bulk revoke`() {
         given().contentType(ContentType.JSON).body("""{"outcome":"CONFIRMED"}""")
             .post("/api/v1/delegations/mcp-operator/breakglass-reviews/$reviewId/close")
@@ -206,6 +211,7 @@ class McpOperatorControlsIT {
     @Test
     @Order(4)
     @TestSecurity(user = "alice", roles = ["ROLE_OPERATOR"])
+    @OidcSecurity(claims = [Claim(key = "preferred_username", value = "alice")])
     fun `alice approves the bulk revoke and every remaining grant of the client closes`() {
         given().contentType(ContentType.JSON).body("""{"approve":true,"reason":"confirmed compromise"}""")
             .post("/api/v1/delegations/mcp-operator/action-approvals/$approvalId/decision")
@@ -220,13 +226,75 @@ class McpOperatorControlsIT {
     @Test
     @Order(5)
     @TestSecurity(user = "service-account-openbank-services", roles = ["ROLE_OPERATOR"])
+    @OidcSecurity(claims = [Claim(key = "preferred_username", value = "service-account-openbank-services")])
     fun `a service account is refused in code even with an advisory policy`() {
         given().contentType(ContentType.JSON).body("""{"reasonCode":"SUSPECTED_ABUSE"}""")
             .post("/api/v1/delegations/mcp-operator/clients/$CLIENT/suspend")
             .then().statusCode(403)
     }
 
+    @Test
+    @Order(6)
+    @TestSecurity(user = "alice", roles = ["ROLE_OPERATOR"])
+    @OidcSecurity(claims = [Claim(key = "preferred_username", value = "alice")])
+    fun `every operator write committed its audit record in the same transaction`() {
+        val operations = outbox("McpOperatorActionRecorded")
+            .map { Regex("\"operation\":\"([^\"]+)\"").find(it)!!.groupValues[1] }
+        assertThat(operations).contains(
+            "delegation.operatorRevoke",
+            "breakglass.mcpClientSuspend",
+            "delegation.mcpClientUnsuspend.propose",
+            "delegation.mcpBreakglassReview.close",
+            "delegation.mcpClientAction.decide",
+            "delegation.mcpClientBulkRevoke.propose",
+        )
+    }
+
+    @Test
+    @Order(7)
+    @TestSecurity(user = "alice", roles = ["ROLE_OPERATOR"])
+    @OidcSecurity(claims = [Claim(key = "preferred_username", value = "alice")])
+    fun `delegation check never answers for an MCP grant, so it cannot bypass the kill switch`() {
+        val (_, grant) = seed(3, PARTY_C, CHECK_CLIENT)
+        val resource = jdbc().use { c ->
+            c.prepareStatement("SELECT resource_id FROM delegation_grants WHERE id = ?").use { s ->
+                s.setObject(1, grant)
+                s.executeQuery().use { rs ->
+                    rs.next()
+                    rs.getObject(1, UUID::class.java)
+                }
+            }
+        }
+        given().contentType(ContentType.JSON).body("""{"reasonCode":"SUSPECTED_ABUSE"}""")
+            .post("/api/v1/delegations/mcp-operator/clients/$CHECK_CLIENT/suspend").then().statusCode(200)
+        fun check(grantee: UUID) = given().contentType(ContentType.JSON).body(
+            mapOf(
+                "granteePartyId" to grantee.toString(),
+                "resourceType" to "ACCOUNT",
+                "resourceId" to resource.toString(),
+                "capability" to "ACCOUNT_READ_BALANCES",
+            ),
+        ).post("/api/v1/delegations/check").then().statusCode(200)
+        check(DelegationGrant.mcpClientGranteeId(CHECK_CLIENT)).body("granted", equalTo(false))
+        // Must-allow control: the same row as a PARTY grant IS covered, so the refusal above is the
+        // MCP exclusion and not a query that answers "no" to everything.
+        jdbc().use { c ->
+            c.prepareStatement(
+                "UPDATE delegation_grants SET grantee_type = 'PARTY', grantee_client_id = NULL, " +
+                    "grantee_key_thumbprint = NULL, mcp_connection_id = NULL, grantee_party_id = ? WHERE id = ?",
+            ).use { s ->
+                s.setObject(1, PARTY_GRANTEE)
+                s.setObject(2, grant)
+                s.executeUpdate()
+            }
+        }
+        check(PARTY_GRANTEE).body("granted", equalTo(true))
+    }
+
     companion object {
+        const val CHECK_CLIENT = "mcp-it-check-client"
+        val PARTY_C: UUID = UUID.fromString("c4c4c4c4-0000-4000-8000-00000000000c")
+        val PARTY_GRANTEE: UUID = UUID.fromString("c4c4c4c4-0000-4000-8000-0000000000ee")
         const val CLIENT = "mcp-it-client"
         val JKT = "J".repeat(43)
         val PARTY_A: UUID = UUID.fromString("c4c4c4c4-0000-4000-8000-00000000000a")
