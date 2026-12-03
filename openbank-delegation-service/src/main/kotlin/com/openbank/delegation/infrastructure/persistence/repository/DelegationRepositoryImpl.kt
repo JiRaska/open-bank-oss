@@ -6,6 +6,7 @@ package com.openbank.delegation.infrastructure.persistence.repository
 
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.delegation.application.port.out.DelegationConcurrentTransitionException
+import com.openbank.delegation.application.port.out.DelegationExpiryWatch
 import com.openbank.delegation.application.port.out.DelegationOutboxRepository
 import com.openbank.delegation.application.port.out.DelegationRepository
 import com.openbank.delegation.application.port.out.GrantValidityRepository
@@ -32,6 +33,7 @@ class DelegationRepositoryImpl(
     private val outboxRepository: DelegationOutboxRepository,
     private val objectMapper: ObjectMapper,
 ) : DelegationRepository,
+    DelegationExpiryWatch,
     GrantValidityRepository,
     PanacheRepository<DelegationGrantEntity> {
 
@@ -66,12 +68,6 @@ class DelegationRepositoryImpl(
         session.persist(DelegationGrantEntity.fromDomain(grant)).replaceWith(grant)
     }
 
-    /**
-     * Compare-and-set only the lifecycle-owned mutable fields. Capabilities, parties and resource
-     * are immutable after offer, so there is no reason to merge a detached full row. The V8 trigger
-     * independently enforces the state graph and revision increment, including for an older writer
-     * that is still rolling out and does not know this column.
-     */
     override suspend fun shortenValidity(
         grant: DelegationGrant,
         previousValidTo: java.time.OffsetDateTime?,
@@ -104,6 +100,12 @@ class DelegationRepositoryImpl(
             }
     }.awaitSuspending()
 
+    /**
+     * Compare-and-set only the lifecycle-owned mutable fields. Capabilities, parties and resource
+     * are immutable after offer, so there is no reason to merge a detached full row. The V8 trigger
+     * independently enforces the state graph and revision increment, including for an older writer
+     * that is still rolling out and does not know this column.
+     */
     private fun updateLifecycle(grant: DelegationGrant): Uni<Int> {
         val expectedRevision = grant.lifecycleRevision - 1
         if (expectedRevision < INITIAL_LIFECYCLE_REVISION) {
@@ -214,7 +216,7 @@ class DelegationRepositoryImpl(
         id: UUID,
         expectedLifecycleRevision: Long,
         expiredAt: OffsetDateTime,
-        event: DomainEvent,
+        event: DomainEvent?,
     ): Uni<Boolean> = Panache.withTransaction {
         update(
             "status = 'EXPIRED', lifecycleRevision = lifecycleRevision + 1, " +
@@ -225,13 +227,23 @@ class DelegationRepositoryImpl(
             expectedLifecycleRevision,
         ).flatMap { count ->
             if (count > 0) {
-                outboxRepository.persistInTransaction(outboxMessage(event))
+                val enqueued = event?.let { outboxRepository.persistInTransaction(outboxMessage(it)) }
+                    ?: Uni.createFrom().voidItem()
+                enqueued
                     .flatMap { paymentProposals.rejectPendingForGrant(id, expiredAt) }
                     .replaceWith(true)
             } else {
                 Uni.createFrom().item(false)
             }
         }
+    }
+
+    override fun countOverdueActivePartyGrants(before: OffsetDateTime): Uni<Long> = Panache.withSession {
+        count(
+            "status = 'ACTIVE' and granteeType = ?1 and validTo is not null and validTo < ?2",
+            DelegationGranteeType.PARTY,
+            before,
+        )
     }
 
     private companion object {
