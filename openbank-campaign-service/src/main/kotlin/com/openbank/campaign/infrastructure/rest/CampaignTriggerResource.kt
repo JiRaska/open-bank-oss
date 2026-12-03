@@ -6,6 +6,7 @@ package com.openbank.campaign.infrastructure.rest
 
 import com.openbank.campaign.domain.model.TriggerCatalog
 import com.openbank.libs.authz.Authorize
+import jakarta.annotation.security.RolesAllowed
 import jakarta.enterprise.context.ApplicationScoped
 import jakarta.ws.rs.GET
 import jakarta.ws.rs.Path
@@ -22,6 +23,7 @@ import jakarta.ws.rs.core.Response
  */
 @Path("/api/v1/campaigns/triggers")
 @ApplicationScoped
+@RolesAllowed("ROLE_OPERATOR", "ROLE_ADMIN", "ROLE_AUDITOR")
 class CampaignTriggerResource {
 
     @GET

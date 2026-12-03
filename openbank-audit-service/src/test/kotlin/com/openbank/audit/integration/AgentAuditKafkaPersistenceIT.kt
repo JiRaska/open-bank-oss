@@ -9,6 +9,9 @@ import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.audit.it.AgentAuditKafkaTestResource
 import com.openbank.audit.it.AgentAuditKafkaTestResource.Companion.AGENT_DLQ_TOPIC
 import com.openbank.audit.it.AgentAuditKafkaTestResource.Companion.AGENT_TOPIC
+import com.openbank.libs.audit.AuditChain
+import com.openbank.libs.audit.AuditChannel
+import com.openbank.libs.audit.AuditEvent
 import io.quarkus.test.junit.QuarkusTest
 import io.quarkus.test.junit.QuarkusTestProfile
 import io.quarkus.test.junit.TestProfile
@@ -107,30 +110,20 @@ class AgentAuditKafkaPersistenceIT {
         val eventId = UUID.randomUUID()
         val actorId = "agent:kafka-${UUID.randomUUID()}"
 
-        KafkaProducer<String, String>(
-            mapOf(
-                "bootstrap.servers" to config("kafka.bootstrap.servers"),
-                "key.serializer" to "org.apache.kafka.common.serialization.StringSerializer",
-                "value.serializer" to "org.apache.kafka.common.serialization.StringSerializer",
-                "acks" to "all",
-            ),
-        ).use { producer ->
-            producer.send(ProducerRecord(AGENT_TOPIC, actorId, agentAttributionEnvelope(eventId, actorId)))
-                .get(15, TimeUnit.SECONDS)
-        }
-
+        publish(actorId, agentAttributionEnvelope(eventId, actorId))
         awaitRow(eventId)
 
         jdbc().use { c ->
             c.prepareStatement(
                 """
-                select actor_type, source_service, aggregate_id, payload
+                select actor_type, source_service, aggregate_id, payload, channel
                   from audit_entries where entry_id = ?
                 """.trimIndent(),
             ).use { st ->
                 st.setObject(1, eventId)
                 st.executeQuery().use { rs ->
                     assertThat(rs.next()).describedAs("a row for the published agent event must exist").isTrue()
+                    assertThat(rs.getString("channel")).isEqualTo("ingress:mcp")
                     assertThat(rs.getString("actor_type")).isEqualTo("AI_AGENT")
                     assertThat(rs.getString("source_service")).isEqualTo("agent-service")
                     assertThat(rs.getString("aggregate_id")).isEqualTo("acc-42")
@@ -209,6 +202,49 @@ class AgentAuditKafkaPersistenceIT {
                 producer.send(ProducerRecord(AGENT_TOPIC, "agent-probe", rejectedPayload)).get(15, TimeUnit.SECONDS)
                 awaitRow(rejected)
             }
+        }
+    }
+
+    @Test
+    fun `customer MCP preserves producer identity and hash under the ingress channel`() {
+        val event = AuditEvent(
+            actorId = "synthetic-audit-actor",
+            actorType = "MCP_CLIENT",
+            operation = "get_balance",
+            resourceType = "mcp.tool",
+            resourceId = null,
+            channel = AuditChannel.MCP,
+        )
+        val envelope = AuditChain.link(event, "mcp-service", null)
+        publish(event.actorId, envelope.canonicalJson)
+        awaitRow(event.eventId)
+        jdbc().use { connection ->
+            connection.prepareStatement(
+                "SELECT channel, source_service, payload FROM audit_entries WHERE entry_id = ?",
+            ).use { query ->
+                query.setObject(1, event.eventId)
+                query.executeQuery().use { rows ->
+                    assertThat(rows.next()).isTrue()
+                    assertThat(rows.getString("channel")).isEqualTo("ingress:mcp")
+                    assertThat(rows.getString("source_service")).isEqualTo("mcp-service")
+                    assertThat(objectMapper.readTree(rows.getString("payload")))
+                        .isEqualTo(objectMapper.readTree(envelope.canonicalJson))
+                }
+            }
+        }
+    }
+
+    private fun publish(key: String, payload: String) {
+        KafkaProducer<String, String>(
+            mapOf(
+                "bootstrap.servers" to config("kafka.bootstrap.servers"),
+                "key.serializer" to "org.apache.kafka.common.serialization.StringSerializer",
+                "value.serializer" to "org.apache.kafka.common.serialization.StringSerializer",
+                "acks" to "all",
+            ),
+        ).use { producer ->
+            producer.send(ProducerRecord(AGENT_TOPIC, key, payload))
+                .get(15, TimeUnit.SECONDS)
         }
     }
 

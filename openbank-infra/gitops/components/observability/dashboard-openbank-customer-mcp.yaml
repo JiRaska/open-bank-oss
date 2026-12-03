@@ -12,7 +12,7 @@ data:
       "uid": "openbank-customer-mcp",
       "title": "OpenBank — Customer MCP traffic",
       "schemaVersion": 39,
-      "version": 1,
+      "version": 2,
       "refresh": "1m",
       "time": { "from": "now-24h", "to": "now" },
       "templating": { "list": [
@@ -52,6 +52,16 @@ data:
           "fieldConfig": { "defaults": { "unit": "short", "min": 0 } },
           "targets": [
             { "refId": "A", "expr": "sum by (layer) (increase(openbank_mcp_customer_rejected_total{synthetic=\"$synthetic\"}[1h]))", "legendFormat": "{{layer}}" }
+          ]
+        },
+        {
+          "id": 4, "type": "timeseries", "title": "Payment drafts and customer decisions",
+          "description": "Hourly counts of drafts, customer approvals and rejections in OpenBank, duplicate requests, limit refusals and recorded expiries. Only drafts with verified account-selection provenance appear in these series. The runbook gives the separate count for legacy drafts of unknown origin. An expiry is counted when the bank processes the same customer's next proposal request. Approval records the customer's decision. The payment service reports execution separately.",
+          "datasource": { "type": "prometheus", "uid": "${datasource}" },
+          "gridPos": { "h": 8, "w": 24, "x": 0, "y": 16 },
+          "fieldConfig": { "defaults": { "unit": "short", "min": 0 } },
+          "targets": [
+            { "refId": "A", "expr": "sum by (stage) (increase(openbank_mcp_customer_proposals_total{synthetic=\"$synthetic\"}[1h]))", "legendFormat": "{{stage}}" }
           ]
         }
       ]

@@ -51,6 +51,25 @@ object WorkflowLivenessMetrics {
     /** Tag carrying the workflow's stable low-cardinality name, e.g. `standing-order-execution`. */
     const val WORKFLOW_TAG: String = "workflow"
 
+    /**
+     * Meter name (Micrometer, dotted) of the per-run UNIT outcome counter recorded by
+     * `WorkflowLivenessRecorder.recordRun`: one increment per unit of work (account, pair, file)
+     * with `outcome` = `succeeded` | `failed` and, for failures, a low-cardinality `reason`.
+     *
+     * Exists because a run whose every unit failed or was skipped used to be indistinguishable
+     * from a healthy one: the run itself completed, so it recorded liveness success, and the
+     * per-unit failure lived only in a WARN line (interest accrual wrote 0 of 106 accruals for 12
+     * days while reporting success). The counter makes the skip ratio queryable; `recordRun`
+     * refuses the liveness success that hid it.
+     */
+    const val UNITS: String = "openbank.workflow.units"
+
+    /** Tag on [UNITS]: `succeeded` or `failed`. */
+    const val OUTCOME_TAG: String = "outcome"
+
+    /** Tag on [UNITS]: the failure reason (`none` for successes). Keep it a closed, small set. */
+    const val REASON_TAG: String = "reason"
+
     /** PromQL series name of [LAST_SUCCESS_AGE_SECONDS] — what a Prometheus query must ask for. */
     val LAST_SUCCESS_AGE_SERIES: String = promSeriesName(LAST_SUCCESS_AGE_SECONDS)
 

@@ -19,8 +19,8 @@ import com.openbank.libs.security.EgressResponse
 import java.io.IOException
 
 /**
- * JS renderer for hosts a charter marks `render: js` (ADR-0387 D3): Cloudflare Browser Run Quick
- * Actions over REST with `browser=kitesurf` — never CDP. [baseUrl] is the account's
+ * JS renderer for hosts a charter marks `render: js` (ADR-0387 D3): the hosted browser renderer's stateless
+ * REST API — never CDP. [baseUrl] is the account's
  * browser-rendering endpoint, [apiToken] the `browser-run-api-token` secret; both come from config
  * and neither is in the repo. Unconfigured or failing ⇒ NOT_RENDERABLE, never an empty success.
  */

@@ -17,6 +17,7 @@ import com.openbank.mcp.infrastructure.customer.DpopTestProofs
 import com.openbank.mcp.infrastructure.customer.GrantKey
 import com.openbank.mcp.infrastructure.customer.GrantLookupUnavailable
 import com.openbank.mcp.infrastructure.customer.TokenExchangeRefused
+import io.micrometer.core.instrument.MeterRegistry
 import io.quarkus.test.common.QuarkusTestResource
 import io.quarkus.test.common.ResourceArg
 import io.quarkus.test.junit.QuarkusTest
@@ -32,6 +33,7 @@ import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import java.util.UUID
 import java.util.concurrent.CopyOnWriteArrayList
+import javax.sql.DataSource
 
 /**
  * ADR-0383 D3/D4 over real HTTP through the real CDI graph: the customer's tools are exactly what
@@ -47,7 +49,8 @@ class McpCustomerDelegationIT {
 
     /** The customer channel ON, with the three ports replaced by the doubles below. */
     class DataPlaneDoubles : QuarkusTestProfile {
-        override fun getConfigOverrides(): Map<String, String> = McpCustomerChannelIT.CustomerOn().configOverrides
+        override fun getConfigOverrides(): Map<String, String> = McpCustomerChannelIT.CustomerOn().configOverrides +
+            ("mcp.customer.client-allowlist" to "mcp-local-test")
 
         override fun testResources() = GatewayTls.resources
 
@@ -56,14 +59,21 @@ class McpCustomerDelegationIT {
             Grants::class.java,
             Exchange::class.java,
             Downstream::class.java,
+            DurableRecordingAuditEventPublisher::class.java,
         )
     }
 
     @Inject
     lateinit var recorder: RecordingAuditEventPublisher
 
+    @Inject
+    lateinit var meters: MeterRegistry
+
     private val key = DpopTestProofs.newKey()
     private val account: UUID = UUID.randomUUID()
+
+    @Inject
+    lateinit var db: DataSource
 
     /** A distinct party and subject per test: the grant cache and the throttle windows are shared. */
     private val party: UUID = UUID.randomUUID()
@@ -176,7 +186,12 @@ class McpCustomerDelegationIT {
     @Test
     fun `an active balance grant offers get_balance and reads on an exchanged customer token`() {
         grants.answer = grant(CustomerCapabilities.READ_BALANCES)
+        fun discoveries() = meters.find("openbank.mcp.tools_list")
+            .tags("channel", "customer", "client", "mcp-local-test", "synthetic", "false", "outcome", "ok")
+            .counter()?.count() ?: 0.0
+        val before = discoveries()
         assertThat(toolNames()).containsExactly("get_balance")
+        assertThat(discoveries() - before).isEqualTo(1.0)
         call("get_balance").body("result.isError", equalTo(false))
         // The grant was looked up by the TOKEN's party, client and key — never by an argument.
         assertThat(grants.asked).allMatch {
@@ -189,6 +204,22 @@ class McpCustomerDelegationIT {
         val audit = recorder.events.last()
         assertThat(audit.result).isEqualTo(AuditResult.SUCCESS)
         assertThat(audit.payload["consent_id"]).isEqualTo("delegation:$GRANT")
+        db.connection.use { connection ->
+            connection.prepareStatement("SELECT payload FROM mcp_audit_outbox WHERE event_id = ?").use { query ->
+                query.setObject(1, audit.eventId)
+                query.executeQuery().use { rows ->
+                    assertThat(rows.next()).isTrue()
+                    assertThat(rows.getString(1)).contains("get_balance", "consent_ref")
+                        .doesNotContain(
+                            subject,
+                            party.toString(),
+                            account.toString(),
+                            GRANT.toString(),
+                            "argument_keys",
+                        )
+                }
+            }
+        }
     }
 
     @Test
