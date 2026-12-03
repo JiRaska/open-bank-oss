@@ -1,0 +1,90 @@
+{
+  "consumer": {
+    "name": "openbank-delegation-service"
+  },
+  "interactions": [
+    {
+      "description": "POST a shadow assessment of a customer-approved MCP proposal",
+      "providerStates": [
+        {
+          "name": "the fraud scoring engine is available"
+        }
+      ],
+      "request": {
+        "body": {
+          "amount": 120.00,
+          "connectedAt": "2026-12-01T09:00:00Z",
+          "counterparty": {
+            "scheme": "IBAN",
+            "value": "CZ6508000000192000145399"
+          },
+          "currency": "EUR",
+          "debtorAccountId": "7a1c0000-0000-4000-8000-000000000002",
+          "keyNovel": false,
+          "mcpClientId": "pact-mcp-client",
+          "partyId": "7a1c0000-0000-4000-8000-000000000001",
+          "proposalId": "7a1c0000-0000-4000-8000-000000000384",
+          "proposedAt": "2026-12-02T09:00:00Z",
+          "synthetic": true
+        },
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "method": "POST",
+        "path": "/api/v1/fraud/score/mcp-proposal"
+      },
+      "response": {
+        "body": {
+          "mode": "SHADOW",
+          "modelVersion": "mcp-channel-rules-v1",
+          "score": 0,
+          "verdict": "ALLOW"
+        },
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "matchingRules": {
+          "body": {
+            "$.modelVersion": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            },
+            "$.score": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "integer"
+                }
+              ]
+            },
+            "$.verdict": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "regex",
+                  "regex": "^(ALLOW|CHALLENGE|REVIEW|DECLINE)$"
+                }
+              ]
+            }
+          }
+        },
+        "status": 200
+      }
+    }
+  ],
+  "metadata": {
+    "pact-jvm": {
+      "version": "4.7.7"
+    },
+    "pactSpecification": {
+      "version": "3.0.0"
+    }
+  },
+  "provider": {
+    "name": "openbank-fraud-service"
+  }
+}
