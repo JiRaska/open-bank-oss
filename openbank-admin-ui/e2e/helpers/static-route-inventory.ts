@@ -101,6 +101,8 @@ export const STATIC_ROUTE_INVENTORY: Record<string, { disposition: StaticRouteDi
   "/lending/risk": { disposition: "sidebar-navigation-smoke", path: "/lending/risk" },
   "/loyalty/game": { disposition: "sidebar-navigation-smoke", path: "/loyalty/game" },
   "/loyalty": { disposition: "sidebar-navigation-smoke", path: "/loyalty" },
+  "/markets/grants/new": { disposition: "sidebar-navigation-smoke", path: "/markets/grants/new" },
+  "/markets/grants": { disposition: "sidebar-navigation-smoke", path: "/markets/grants" },
   "/merchants": { disposition: "sidebar-navigation-smoke", path: "/merchants" },
   "/notifications": { disposition: "sidebar-navigation-smoke", path: "/notifications" },
   "/observability": { disposition: "sidebar-navigation-smoke", path: "/observability" },
