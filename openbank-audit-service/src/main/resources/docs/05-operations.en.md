@@ -136,3 +136,7 @@ kafka-console-producer.sh --bootstrap-server "$BROKER" --producer.config client.
 ```
 
 This is safe for `openbank.agent.audit.events` because audit-service is its only consumer (agent-service and flaky-test-hunter only produce to it). Do NOT replay `openbank.dlq.audit.audit-events-in` the same way: the legacy channel subscribes to shared domain topics (ledger, payments, …), and republishing onto them re-triggers every other consumer of those topics. Legacy DLQ records need a targeted replay that reaches audit-service only, which does not exist yet (#17809). Records that land in the DLQ again after a replay are genuine poison.
+
+## Schema management
+
+Hibernate never manages the schema: `quarkus.hibernate-orm.schema-management.strategy` is `none` and Flyway owns every DDL change. The key replaces `database.generation`, which Quarkus 4 removes (#17914).

@@ -28,9 +28,13 @@ class AgentAuditConsumerTest {
     private val auditConsumer = mockk<AuditConsumer>()
     private val consumer = AgentAuditConsumer().also { it.auditConsumer = auditConsumer }
 
+    private fun messageWithoutMetadata(): Message<String> = mockk<Message<String>>().also {
+        every { it.getMetadata(IncomingKafkaRecordMetadata::class.java) } returns Optional.empty()
+    }
+
     @Test
     fun `acknowledges only after durable persistence`(): Unit = runBlocking {
-        val message = mockk<Message<String>>()
+        val message = messageWithoutMetadata()
         val payload = "{\"eventId\":\"4d8b95a8-5cf9-4b56-96a1-3eaef222e714\"}"
         every { message.payload } returns payload
         coEvery { auditConsumer.persist(any(), any()) } returns Unit
@@ -42,13 +46,13 @@ class AgentAuditConsumerTest {
 
         consumer.consume(message)
 
-        coVerify { auditConsumer.persist(any(), any()) }
+        coVerify { auditConsumer.persist(payload, EventAddress.NONE) }
         verify { message.ack() }
     }
 
     @Test
     fun `nacks a failed audit-store write without acknowledging`(): Unit = runBlocking {
-        val message = mockk<Message<String>>()
+        val message = messageWithoutMetadata()
         val failure = IllegalStateException("store unavailable")
         every { message.payload } returns "broken"
         every { message.getMetadata(IncomingKafkaRecordMetadata::class.java) } returns Optional.empty()
@@ -113,7 +117,7 @@ class AgentAuditConsumerTest {
 
     @Test
     fun `rethrows coroutine cancellation instead of nacking it`(): Unit = runBlocking {
-        val message = mockk<Message<String>>()
+        val message = messageWithoutMetadata()
         val cancelled = CancellationException("shutdown")
         every { message.payload } returns "{}"
         coEvery { auditConsumer.persist(any(), any()) } throws cancelled

@@ -20,8 +20,8 @@ quarkus:
     jdbc:
       url: ${JDBC_URL:jdbc:postgresql://localhost:5432/openbank_referral}
   hibernate-orm:
-    database:
-      generation: none
+    schema-management:
+      strategy: none
     physical-naming-strategy: org.hibernate.boot.model.naming.CamelCaseToUnderscoresNamingStrategy
   flyway:
     migrate-at-start: true

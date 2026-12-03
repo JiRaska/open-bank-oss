@@ -70,6 +70,7 @@ spec:
           'delegation/delegation-db',
           'fraud/fraud-db',
           'fx/fx-db',
+          'iam/keycloak-db',
           'interest/interest-db',
           'ledger-pension-co/ledger-pension-co-db',
           'ledger/ledger-db',
