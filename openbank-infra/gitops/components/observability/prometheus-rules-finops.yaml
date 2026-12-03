@@ -214,7 +214,9 @@ spec:
               and on() (hour() >= 7 and hour() < 20)
           for: 5m
           labels:
-            severity: critical
+            # Was critical: 32 onsets/7d (2026-12-01) for a cost signal nobody can act on at
+            # night. Critical means page-worthy; churn is a ticket for the finops agent.
+            severity: warning
             detector: D3
             team: platform
             route: finops-agent
@@ -270,9 +272,29 @@ spec:
             runbook: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/0004-ebs-stuck-finalizer.md"
 
         # D4b: PVC stuck in Pending/Lost phase for >5 minutes.
+        #
+        # A Pending PVC on a WaitForFirstConsumer class (gp3, gp2 here) is not stuck while NO pod
+        # references it: binding is deliberately deferred until a consumer is scheduled, and
+        # nothing is provisioned or billed meanwhile. The private MCP synthetic runner's counter
+        # PVC sat in exactly that state for 6 days because its CronJob is suspended, and paged
+        # on every evaluation. The exemption is narrow on purpose: only phase=Pending, only a
+        # WaitForFirstConsumer class, only while no pod mounts the claim. Once a pod references it
+        # and it still cannot bind, the alert fires as before; Lost is never exempt.
         - alert: FinOpsPvcStuck
           expr: |
-            kube_persistentvolumeclaim_status_phase{phase=~"Pending|Lost"} == 1
+            kube_persistentvolumeclaim_status_phase{phase="Lost"} == 1
+            or
+            (
+              kube_persistentvolumeclaim_status_phase{phase="Pending"} == 1
+              unless on (namespace, persistentvolumeclaim) (
+                (
+                  kube_persistentvolumeclaim_info
+                  * on (storageclass) group_left ()
+                  max by (storageclass) (kube_storageclass_info{volume_binding_mode="WaitForFirstConsumer"})
+                )
+                unless on (namespace, persistentvolumeclaim) kube_pod_spec_volumes_persistentvolumeclaims_info
+              )
+            )
           for: 5m
           labels:
             severity: warning

@@ -572,6 +572,7 @@ rules:
       - pension-service
       # ADR-0031 D5: durable AI-audit producer, ns flaky-test-hunter (first ESO client there).
       - flaky-test-hunter
+      - mcp-service                     # Customer MCP's producer-side audit chain (ADR-0384 D0).
       - openbank-cluster-cluster-ca-cert
 ---
 apiVersion: rbac.authorization.k8s.io/v1
