@@ -160,6 +160,8 @@ REGEN_INVENTORY = ".github/scripts/regen-derived.sh"
 # declaration, which is what lets the context be REQUIRED although no pull_request job emits it.
 STATUS_CONTEXT = "merge-train"
 RECORD_CONTEXT = "merge-train/record"          # publish's record of the tree it pushed
+MAIN_DRIFT_CONTEXT = "merge-train/main-drift"  # build saw main ALONE regenerate dirty (#18097 review)
+MAIN_DRIFT_FILE = "main-drift.txt"             # build -> publish hint for MAIN_DRIFT_CONTEXT
 BOT_LOGIN = "openbank-gitops-bot[bot]"          # the only creator whose statuses/PRs are trusted
 # The App merge-train.yml hands update-branch (UPDATE_BRANCH_TOKEN). Measured on #16719's branch
 # (68c7fffab4, c96091eef2): author openbank-branch-updater[bot], committer web-flow, verified (#16947).
@@ -681,10 +683,13 @@ STALE_CULPRIT_MESSAGE = ("merge-train: a train over main isolated this PR as the
 # members merged was followed by main red on the ADR registry and a hand/autoheal regeneration PR
 # (#17590 -> #17588, #17751 -> #17750, #18056 -> #18065, #18090 -> #18094). Such a carrier is never
 # landed: one member is named (its derived files disagree with main + its change), several are halved.
+# A member is named only when main ALONE regenerates clean: build checks that (TrainBuilder.base_drift) and
+# publish records the opposite as MAIN_DRIFT_CONTEXT, which settle reads as "no verdict" (#18097 review).
 REGEN_UNLANDABLE_DESC = CULPRIT_PREFIX + "derived files stale vs main; the train cannot land a regeneration commit"
-REGEN_UNLANDABLE_MESSAGE = ("merge-train: a train containing only this PR needed a regeneration commit — this "
-                            "PR's committed derived files (for example `docs/adr/README.md`, `DIGEST.md`, "
-                            "`CURRENT.md`, `index.json`) disagree with main plus this change. The train merges "
+REGEN_UNLANDABLE_MESSAGE = ("merge-train: a train containing only this PR needed a regeneration commit, and main "
+                            "alone regenerates clean, so the drift comes with this change: its committed derived "
+                            "files (for example `docs/adr/README.md`, `DIGEST.md`, `CURRENT.md`, `index.json`) "
+                            "disagree with main plus this change. The train merges "
                             "each PR by its own head, so it cannot land a regeneration on the PR's behalf. "
                             "Update the branch to main, run `bash .github/scripts/regen-derived.sh`, commit the "
                             "result and push; the next train clears this status.")
@@ -2731,13 +2736,41 @@ class TrainBuilder:
         self.sizes: dict[int, int | None] = {}   # live `bisect size N` per candidate (batch_cap)
         self.default_size: int | None = None      # batch size; None = no cap (direct builds in tests)
         self.attempted: list[int] = []       # members _build tried (applied or dropped), in order
+        self.main_drift: list[str] = []      # paths main ALONE regenerates dirty (base_drift), for this train
 
     def git(self, *args: str, check: bool = True) -> subprocess.CompletedProcess:
         return sh(["git", "-c", "core.hooksPath=/dev/null", *args], cwd=self.workdir, check=check, env=self.env)
 
+    def base_drift(self, base: str) -> list[str]:
+        """Paths main's own generators change on main ALONE (#18097 review). Non-empty means main itself is
+        stale, so a regeneration commit would carry main's drift and settle could blame an innocent member."""
+        self.git("checkout", "-q", "--detach", "-f", base)
+        self.git("clean", "-qfdx")
+        try:
+            for cmd in self.regen_commands:
+                r = subprocess.run(shlex.split(cmd), cwd=self.workdir, text=True, capture_output=True, env=self.env)
+                if r.returncode != 0:
+                    log(f"::warning::regen command failed on main alone ({cmd}): {r.stderr.strip()[-300:]}")
+            return zpaths(self.git("ls-files", "-z", "-m", "-o", "--exclude-standard").stdout)
+        finally:
+            self.git("checkout", "-q", "--detach", "-f", base)
+            self.git("clean", "-qfdx")
+
     def build(self, base: str, members: list[Member]) -> tuple[str, list[int], list[int]]:
         """(tip, applied, dropped); self.deferred lists members held back for the next train."""
         self.deferred = []
+        self.main_drift = []
+        tip, applied, dropped = self._build_split(base, members)
+        if applied and self.git("log", "-1", "--format=%s", tip).stdout.strip() == REGEN_COMMIT_SUBJECT:
+            # The train still goes (its other verdicts stand); the drift is handed to publish as a hint that can
+            # only DOWNGRADE settle's regeneration verdict to no-verdict, never name anyone (MAIN_DRIFT_CONTEXT).
+            self.main_drift = self.base_drift(base)
+            if self.main_drift:
+                log(f"::warning::main drift: main's own generators change {self.main_drift[:5]} on main alone — "
+                    f"no member is named for this train's regeneration (derived-artefact-autoheal repairs main)")
+        return tip, applied, dropped
+
+    def _build_split(self, base: str, members: list[Member]) -> tuple[str, list[int], list[int]]:
         tip, applied, dropped, regen, gate = self._build(base, members)
         if not (self.separate_gate_code and regen and gate):
             return tip, applied, dropped
@@ -4615,6 +4648,8 @@ def mode_build(gh, git, builder: TrainBuilder, repo: str, out_dir: str, batch_si
                        [m for m in batch if m.number in tried and m.number not in builder.deferred])
         git("update-ref", BUNDLE_REF, tip)
         git("bundle", "create", os.path.join(out_dir, BUNDLE_FILE), BUNDLE_REF, f"^{base}")
+        if getattr(builder, "main_drift", None):
+            pathlib.Path(out_dir, MAIN_DRIFT_FILE).write_text("main alone regenerates dirty\n")
     return applied
 
 
@@ -4884,6 +4919,11 @@ def mode_publish(gh, git, repo: str, bundle_dir: str, run_id: str, attempt: str,
         return "rejected"
     Pusher(git, branch, gh.remote).push(v.tip)
     gh.post_status(v.tip, "success", f"tree={v.tree}", context=RECORD_CONTEXT)
+    if os.path.exists(os.path.join(bundle_dir, MAIN_DRIFT_FILE)):
+        # Untrusted build's hint; it can only turn a regeneration verdict into no verdict (settle), so it is
+        # recorded as given. Content is ignored: presence is the whole signal.
+        gh.post_status(v.tip, "success", "main alone regenerates dirty: nobody is named for the regeneration",
+                       context=MAIN_DRIFT_CONTEXT)
     if expedite is not None:
         # Marked BEFORE the carrier exists: settle identifies an expedite carrier by this status alone.
         gh.post_status(v.tip, "success", f"expedite lane: #{expedite} alone over {base[:12]}", context=EXPEDITE_CONTEXT)
@@ -5248,9 +5288,12 @@ def mode_settle(gh, git, repo: str, shadow: bool, run_id: str = "", attempt: str
             # Green, but on a tree the members' own squash-merges cannot reach (REGEN_UNLANDABLE_DESC):
             # landing them would leave main exactly the regeneration commit short of what CI verified.
             members = chain[1]
-            if main_red:
-                # Main itself may be the stale side; that names no member. Autoheal repairs main first.
-                log(f"::warning::carrier #{carrier}: carries a regeneration commit while main is red — "
+            drift = gh.app_statuses(sha).get(MAIN_DRIFT_CONTEXT, ("", ""))[0] == "success"
+            if main_red or drift:
+                # Main itself is (or may be) the stale side: main is red, or build regenerated main ALONE dirty.
+                # That names no member. Autoheal repairs main first; nothing merges meanwhile.
+                log(f"::warning::carrier #{carrier}: carries a regeneration commit while "
+                    f"{'main is red' if main_red else 'main alone regenerates dirty'} — "
                     f"closed with no verdict, nothing merged, nobody blamed")
                 summary["inconclusive"].append(carrier)
             elif len(members) == 1:
@@ -8874,6 +8917,8 @@ JOB_MUST = {
               ("build regenerates with opa", "openpolicyagent.org/downloads/"),
               ("build hands over a bundle", "actions/upload-artifact@"),
               ("build hands over its drops (data, for publish's notices)", "merge-train-bundle/drops.txt"),
+              ("build hands over its main-drift hint (data: downgrades a regeneration verdict only)",
+               "merge-train-bundle/main-drift.txt"),
               ("build reports drops", "has_drops: ${{ steps.build.outputs.has_drops }}")],
     "publish": [(f"publish: {a}", b) for a, b in _ISOLATION] + [("publish takes the bundle", "actions/download-artifact@"),
                                                               ("publish runs publish", "\" publish"),
@@ -9965,7 +10010,7 @@ SELF_TEST_SPAWN_CEILING = 25500
 # each scenario exactly as the full run does. Ownership is a pure function of the index, so
 # the shards partition the scenarios by construction; self_test_shard_plan() asserts it, and
 # every run asserts it saw exactly the scenarios 0..SELF_TEST_SCENARIOS-1, each once, in order.
-SELF_TEST_SCENARIOS = 152
+SELF_TEST_SCENARIOS = 153
 SELF_TEST_SHARDS = 4   # gates.yaml: merge-train-declaration runs 0/4, merge-train-selftest-shard-{1,2,3}
 
 
@@ -16492,6 +16537,25 @@ def self_test(shard: tuple[int, int] | None = None) -> int:
                     else:
                         os.environ["GITOPS_APP_ID"] = saved_http[2]
                     _GET_MEMO.clear()
+            _sc = _scenario(152)
+            if _sc:
+                # #18097 review: MAIN is stale on a generator no gate reads (main stays green), and the member
+                # is fresh at its tip. The regeneration is main's drift alone: nobody is named or dropped,
+                # nothing merges; autoheal (a train needing no regeneration) repairs main.
+                gh.g("checkout", "-q", "-f", "main")
+                pathlib.Path(origin, "services", "x.txt").write_text("x\n")
+                pathlib.Path(origin, "count.txt").write_text("2\n")
+                gh.g("add", "services/x.txt", "count.txt")
+                gh.g("commit", "-q", "-m", "main drifts: a source changes, its derived file is not regenerated")
+                gh.main_override = {"derived": "success"}
+                open_only("p1")
+                drain()
+                gh.main_override = {}
+                st = gh.app_statuses(gh.prs[1]["head"]["sha"]).get(STATUS_CONTEXT, ("", ""))
+                check("#18097: regeneration from main drift alone -> no culprit, nothing named, nothing merged",
+                      gh.merged == [] and st[0] != "failure" and not gh.comments,
+                      f"{gh.merged} {st} {gh.comments}")
+                reset()
     finally:
         for k, v in saved.items():
             if v is None:
