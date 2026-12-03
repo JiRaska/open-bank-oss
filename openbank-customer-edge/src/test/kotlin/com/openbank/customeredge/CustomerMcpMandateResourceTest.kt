@@ -33,10 +33,11 @@ class CustomerMcpMandateResourceTest {
         act: Boolean = false,
         actingFor: String? = null,
         enabled: Boolean = true,
+        partyClaim: String? = caller.toString(),
     ) = CustomerMcpMandateResource(upstream, mockk { every { resolve(any()) } answers { firstArg() } }, ObjectMapper())
         .apply {
             jwt = mockk(relaxed = true) {
-                every { getClaim<String>("party_id") } returns caller.toString()
+                every { getClaim<String>("party_id") } returns partyClaim
                 every { subject } returns caller.toString()
                 every { getClaim<Any?>("azp") } returns azp
                 every { containsClaim("act") } returns act
@@ -81,6 +82,15 @@ class CustomerMcpMandateResourceTest {
             resource(upstream, actingFor = UUID.randomUUID().toString()),
         ).forEach { assertThat(it.getMandate(grant).status).isEqualTo(403) }
         assertThat(resource(upstream, enabled = false).getMandate(grant).status).isEqualTo(404)
+        verify(exactly = 0) { upstream.get(any(), any()) }
+    }
+
+    @Test
+    fun `a token without a party_id claim is refused even when its subject is a uuid`() {
+        val upstream = mockk<UpstreamClient>()
+        listOf(null, "", "not-a-uuid").forEach { claim ->
+            assertThat(resource(upstream, partyClaim = claim).getMandate(grant).status).isEqualTo(403)
+        }
         verify(exactly = 0) { upstream.get(any(), any()) }
     }
 

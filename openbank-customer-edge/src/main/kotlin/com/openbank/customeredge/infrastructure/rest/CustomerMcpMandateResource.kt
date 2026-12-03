@@ -147,9 +147,13 @@ class CustomerMcpMandateResource(
             jwt.audience?.contains(EDGE_AUDIENCE) == true
     }
 
+    /**
+     * The party is the explicit `party_id` claim only. `sub` is the identity provider's user id,
+     * and nothing guarantees it equals the party id, so a token without the claim is refused
+     * (fail closed) rather than resolved through the subject fallback other routes use.
+     */
     private fun tokenParty(): UUID? {
-        val claimed = CustomerEdgeResource.resolvePartyIdClaim(jwt.getClaim<String>("party_id"), jwt.subject)
-            ?: return null
+        val claimed = jwt.getClaim<String>("party_id")?.takeIf { it.isNotBlank() } ?: return null
         val human = runCatching { UUID.fromString(claimed) }.getOrNull() ?: return null
         return partyMergeResolver.resolve(human)
     }
