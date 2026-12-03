@@ -71,7 +71,6 @@ DEFAULT_TENANT_SEGMENTS = {
 
 # service dir -> issue. Measured 2026-12-01 (see gates.yaml rationale).
 BASELINE = {
-    "openbank-campaign-service": "#17780",  # fixed by #17781; remove this entry there
     "openbank-copilot-service": "#17800",
     "openbank-customer-edge": "#17800",
     "openbank-incentive-service": "#17800",  # no OIDC secret env mounted at all
