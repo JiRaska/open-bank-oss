@@ -1311,11 +1311,15 @@ class PaymentProposalApiIT {
         return false
     }
 
-    private fun grantLockWaiters(): Int = jdbc().use { observer ->
-        observer.prepareStatement(
-            "select count(*) from pg_stat_activity where wait_event_type = 'Lock' " +
-                "and pid <> pg_backend_pid() and query ilike '%delegation_grants%'",
-        ).use { s -> s.executeQuery().use { r -> if (r.next()) r.getInt(1) else 0 } }
+    /** Closing the connection closes its statement and result set; kept flat for detekt. */
+    private fun grantLockWaiters(): Int {
+        val observer = jdbc()
+        try {
+            val rows = observer.prepareStatement(LOCK_WAITERS_SQL).executeQuery()
+            return if (rows.next()) rows.getInt(1) else 0
+        } finally {
+            observer.close()
+        }
     }
 
     private fun grantLockAvailable(grant: UUID): Boolean = jdbc().use { c ->
@@ -1515,6 +1519,9 @@ class PaymentProposalApiIT {
         const val SUB = "5f0c2a8e-7d1b-4c3e-9a6f-2b8d4e1c7a90"
         const val HDR = "X-Customer-Party-Id"
         const val LOCK_POLL_MS = 50L
+        const val LOCK_WAITERS_SQL =
+            "select count(*) from pg_stat_activity where wait_event_type = 'Lock' " +
+                "and pid <> pg_backend_pid() and query ilike '%delegation_grants%'"
         const val LOCK_RELEASE_SECONDS = 10L
         const val CLIENT = "mcp-hosted-reference"
         const val JKT = "NzbLsXh8uDCcd-6MNwXF4W_7noWXFZAfHkxZsRGC9Xs"
