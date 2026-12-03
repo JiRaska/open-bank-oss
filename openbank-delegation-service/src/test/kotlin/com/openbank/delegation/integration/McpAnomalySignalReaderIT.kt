@@ -43,27 +43,39 @@ class McpAnomalySignalReaderIT {
     private val connection = UUID.randomUUID()
 
     @Test
-    fun `a saturated day of proposals to a known payee counts no new payees, real new ones do`() {
+    fun `a busy day to a known payee counts no new payees, real new ones do, own-account never`() {
         val grant = seed(connection)
         val known = "CZ6508000000192000145399"
-        proposal(grant, known, hoursAgo = 72)
-        repeat(60) { proposal(grant, known, hoursAgo = 2) }
-        proposal(grant, "DE89370400440532013000", hoursAgo = 1)
-        proposal(grant, "FR1420041010050500013M02606", hoursAgo = 0)
+        proposal(grant, known, minutesAgo = 72 * 60)
+        repeat(60) { proposal(grant, known, minutesAgo = 120) }
+        proposal(grant, "DE89370400440532013000", minutesAgo = 90)
+        proposal(grant, "FR1420041010050500013M02606", minutesAgo = 30)
+        ownAccountTransfer(grant, minutesAgo = 10)
 
         val (_, signals) = requireNotNull(onEventLoop { reader.read(domainProposal(grant)) })
 
+        // DE and FR are new; the 60 rows to a payee first used 72 h ago are not; the own-account
+        // transfer has no payee and never counts.
         assertThat(signals.newPayeeProposalsLast24h).isEqualTo(2)
-        assertThat(signals.proposalsByGrantLastHour).isEqualTo(1)
+        // Last hour on this grant: FR (30 min) and the transfer (10 min); DE at 90 min is outside.
+        assertThat(signals.proposalsByGrantLastHour).isEqualTo(2)
     }
 
     @Test
     fun `history older than the window is what makes a payee known, at any age`() {
         val grant = seed(connection)
-        proposal(grant, "DE89370400440532013000", hoursAgo = 24 * 400)
-        proposal(grant, "DE89370400440532013000", hoursAgo = 3)
+        proposal(grant, "DE89370400440532013000", minutesAgo = 400L * 24 * 60)
+        proposal(grant, "DE89370400440532013000", minutesAgo = 180)
         val (_, signals) = requireNotNull(onEventLoop { reader.read(domainProposal(grant)) })
         assertThat(signals.newPayeeProposalsLast24h).isZero()
+    }
+
+    @Test
+    fun `the recent set is capped at MAX_RECENT rows`() {
+        val grant = seed(connection)
+        repeat(McpAnomalySignalReader.MAX_RECENT + 50) { i -> proposal(grant, "XX%030d".format(i), minutesAgo = 200) }
+        val (_, signals) = requireNotNull(onEventLoop { reader.read(domainProposal(grant)) })
+        assertThat(signals.newPayeeProposalsLast24h).isEqualTo(McpAnomalySignalReader.MAX_RECENT)
     }
 
     private fun domainProposal(grant: UUID): PaymentProposal {
@@ -83,22 +95,42 @@ class McpAnomalySignalReaderIT {
         )
     }
 
-    private fun proposal(grant: UUID, iban: String, hoursAgo: Long) = jdbc { c ->
+    private fun ownAccountTransfer(grant: UUID, minutesAgo: Long) = jdbc { c ->
+        c.prepareStatement(
+            """
+            INSERT INTO delegation_payment_proposals
+                (id, party_id, grant_id, mcp_client_id, operation_type, debtor_account_id, destination_account_id,
+                 amount, currency, payload_sha256, status, revision, created_at, expires_at)
+            VALUES (gen_random_uuid(), ?, ?, 'client-a', 'OWN_ACCOUNT_TRANSFER', gen_random_uuid(), gen_random_uuid(),
+                    1.00, 'EUR', ?, 'PENDING', 0, now() - make_interval(mins => ?),
+                    now() - make_interval(mins => ?) + interval '1 day')
+            """.trimIndent(),
+        ).use { s ->
+            s.setObject(1, party)
+            s.setObject(2, grant)
+            s.setString(3, "b".repeat(64))
+            s.setInt(4, minutesAgo.toInt())
+            s.setInt(5, minutesAgo.toInt())
+            s.executeUpdate()
+        }
+    }
+
+    private fun proposal(grant: UUID, iban: String, minutesAgo: Long) = jdbc { c ->
         c.prepareStatement(
             """
             INSERT INTO delegation_payment_proposals
                 (id, party_id, grant_id, mcp_client_id, operation_type, debtor_account_id, creditor_iban,
                  creditor_name, amount, currency, payload_sha256, status, revision, created_at, expires_at)
             VALUES (gen_random_uuid(), ?, ?, 'client-a', 'SEPA_PAYMENT', gen_random_uuid(), ?, 'Payee', 1.00, 'EUR',
-                    ?, 'PENDING', 0, now() - make_interval(hours => ?), now() - make_interval(hours => ?) + interval '1 day')
+                    ?, 'PENDING', 0, now() - make_interval(mins => ?), now() - make_interval(mins => ?) + interval '1 day')
             """.trimIndent(),
         ).use { s ->
             s.setObject(1, party)
             s.setObject(2, grant)
             s.setString(3, iban)
             s.setString(4, "a".repeat(64))
-            s.setInt(5, hoursAgo.toInt())
-            s.setInt(6, hoursAgo.toInt())
+            s.setInt(5, minutesAgo.toInt())
+            s.setInt(6, minutesAgo.toInt())
             s.executeUpdate()
         }
     }

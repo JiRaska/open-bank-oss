@@ -22,4 +22,7 @@ interface McpProposalActivityPort {
      * side is exact (any age), not a row window, so a busy day cannot make an old payee look new.
      */
     suspend fun newPayeeProposalsSince(partyId: UUID, since: OffsetDateTime, maxRecent: Int): Int
+
+    /** Distinct DPoP key thumbprints on the party's MCP grants for [clientId] created at or after [since]. */
+    suspend fun distinctKeysForClientSince(partyId: UUID, clientId: String, since: OffsetDateTime): Int
 }

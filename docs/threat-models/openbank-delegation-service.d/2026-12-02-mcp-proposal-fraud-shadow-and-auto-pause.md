@@ -18,7 +18,10 @@
   reason code) is a pause input — every signal is measured from delegation's own rows (1 h per-grant count; 24 h key churn;
   new payees = last-24 h proposals, newest 200 at most, to a creditor never proposed to before the
   window, history exact at any age by index lookup); a grant without a connection is never paused
-  (unresumable) and is recorded as `skipped_no_connection`, not `would_pause`, in SHADOW too. It can only reduce
+  (unresumable) and is recorded as `skipped_no_connection`, not `would_pause`, in SHADOW too —
+  the shadow baseline for "patterns that fired" is `would_pause + skipped_no_connection`. The read
+  indexes ship in V59 (plain build, out-of-band CONCURRENTLY recipe and `indisvalid` check in its
+  header). It can only reduce
   access. **Spoofing / elevation on resume:** new edge-only action
   `delegation.mcp-connect.customer.resume` (rego refuses every other machine). Resume needs an
   `MCP_CLIENT_RESUME` SCA challenge of this party, dynamic-linked by sca-service to

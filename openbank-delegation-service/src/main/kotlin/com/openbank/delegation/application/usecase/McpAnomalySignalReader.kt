@@ -7,7 +7,6 @@ package com.openbank.delegation.application.usecase
 import com.openbank.delegation.application.port.out.DelegationRepository
 import com.openbank.delegation.application.port.out.McpProposalActivityPort
 import com.openbank.delegation.domain.model.DelegationGrant
-import com.openbank.delegation.domain.model.DelegationGranteeType
 import com.openbank.delegation.domain.model.McpAnomalySignals
 import com.openbank.delegation.domain.model.PaymentProposal
 import jakarta.enterprise.context.ApplicationScoped
@@ -18,7 +17,8 @@ import java.time.OffsetDateTime
  * Gathers the anomaly signals for one proposal from delegation-service's OWN rows only.
  * Windows and bounds (stated in docs/09-mcp-proposal-fraud-and-auto-pause.en.md):
  *  - proposals on this grant in the last hour (index range);
- *  - distinct DPoP keys on this party's grants for this client created in the last 24 h;
+ *  - distinct DPoP keys on this party's MCP grants for this client created in the last 24 h (one
+ *    COUNT(DISTINCT) over an index range, no grant is loaded);
  *  - proposals in the last 24 h (newest [MAX_RECENT] at most) to a creditor this party never
  *    proposed to before the 24 h window — history probe exact at any age (index point lookup).
  */
@@ -31,18 +31,12 @@ class McpAnomalySignalReader(
     suspend fun read(proposal: PaymentProposal): Pair<DelegationGrant, McpAnomalySignals>? {
         val now = OffsetDateTime.now(clock)
         val grant = grants.findById(proposal.grantId) ?: return null
-        val keysLastDay = grants.findByGrantorId(proposal.partyId)
-            .filter {
-                it.granteeType == DelegationGranteeType.MCP_CLIENT &&
-                    it.granteeClientId == proposal.mcpClientId &&
-                    it.createdAt.isAfter(now.minusDays(1))
-            }
-            .mapNotNull { it.granteeKeyThumbprint }
-            .toSet().size
+        val dayAgo = now.minusDays(1)
+        val keys = activity.distinctKeysForClientSince(proposal.partyId, proposal.mcpClientId, dayAgo)
         return grant to McpAnomalySignals(
             proposalsByGrantLastHour = activity.countForGrantSince(grant.id, now.minusHours(1)),
-            distinctKeysForClientLast24h = keysLastDay,
-            newPayeeProposalsLast24h = activity.newPayeeProposalsSince(proposal.partyId, now.minusDays(1), MAX_RECENT),
+            distinctKeysForClientLast24h = keys,
+            newPayeeProposalsLast24h = activity.newPayeeProposalsSince(proposal.partyId, dayAgo, MAX_RECENT),
         )
     }
 

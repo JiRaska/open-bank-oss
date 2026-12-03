@@ -70,11 +70,3 @@ CREATE TRIGGER trg_delegation_pause_provenance
     EXECUTE FUNCTION delegation_guard_pause_provenance();
 -- Rollback (provenance): drop the trigger and function, then the column, only after the resume
 -- code is reverted; without the column every auto-pause becomes bank-only (fail closed).
-
--- Anomaly auto-pause reads (McpProposalActivityStore): "has this party proposed to this creditor
--- before the window" is a point lookup, and the per-grant hourly count is a range scan. Neither
--- reads a whole party history or table.
-CREATE INDEX idx_payment_proposals_party_creditor
-    ON delegation_payment_proposals (party_id, creditor_iban, created_at);
-CREATE INDEX idx_payment_proposals_grant_created
-    ON delegation_payment_proposals (grant_id, created_at);
