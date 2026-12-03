@@ -49,6 +49,7 @@ import java.util.UUID
 internal object RestrictionPostingFence {
     const val DENIED = "Account restriction: a legal restriction requires a current posting permit for this debit"
     const val REFUSED = "Account restriction: the account is blocked for debits"
+    const val REVOKED = "Account restriction: this transaction's debit was released by legal review and cannot book"
 
     fun check(session: Mutiny.Session, entry: JournalEntry, legalEnforcement: Boolean): Uni<Void> {
         val debits = entry.bookedDeltas().filter { it.delta.signum() < 0 }
@@ -78,9 +79,30 @@ internal object RestrictionPostingFence {
         .flatMap { revision -> RestrictionRows.active(session, account).map { checkNotNull(revision) to it } }
         .flatMap { (revision, active) ->
             debits.fold(Uni.createFrom().voidItem()) { chain, debit ->
-                chain.flatMap { pocket(session, entry, debit, revision, active, legalEnforcement) }
+                chain.flatMap { notRevoked(session, entry, debit) }
+                    .flatMap { pocket(session, entry, debit, revision, active, legalEnforcement) }
             }
         }
+
+    /**
+     * Flag-independent: once Balance released a legal debit (its permit REVOKED), no posting of that
+     * transaction may debit the pocket, whether or not legal enforcement is on. Otherwise a release
+     * under enforcement OFF could be followed by the very posting it released.
+     */
+    private fun notRevoked(session: Mutiny.Session, entry: JournalEntry, debit: AccountBookedDelta): Uni<Void> =
+        session.createNativeQuery<Any>(
+            "SELECT count(*) FROM ledger_restriction_permit WHERE account_id = :a AND currency = :c " +
+                "AND transaction_id = :t AND NOT is_reversal AND revoked_at IS NOT NULL",
+        ).setParameter("a", debit.accountId).setParameter("c", debit.currency)
+            .setParameter("t", entry.transactionId).singleResult
+            .invoke { n ->
+                if ((n as Number).toLong() > 0 &&
+                    entry.reversalOf == null
+                ) {
+                    throw LedgerConflictException(REVOKED)
+                }
+            }
+            .replaceWithVoid()
 
     private fun pocket(
         session: Mutiny.Session,

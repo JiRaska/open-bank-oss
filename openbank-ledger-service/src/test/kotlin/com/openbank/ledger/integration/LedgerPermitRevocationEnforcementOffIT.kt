@@ -44,6 +44,28 @@ class LedgerPermitRevocationEnforcementOffIT {
         permit(unused, "50.00", revision).statusCode(200)
         expire(unused)
         assertThat(revoke(unused)).isEqualTo("REVOKED")
+        // Flag-independent: the released transaction can never book afterwards.
+        postJournal(unused).statusCode(409)
+        // An unrelated transaction still books freely with enforcement off.
+        postJournal(posting("1.00", shop)).statusCode(201)
+    }
+
+    @Test
+    fun `a booked debit whose line currency differs from its base currency still reads BOOKED`() {
+        enroll()
+        val revision = given().get("/api/v1/ledger/restrictions/accounts/$pocket").then().statusCode(200)
+            .extract().jsonPath().getLong("revision")
+        val fx = posting("100.00", shop).let { p ->
+            @Suppress("UNCHECKED_CAST")
+            val lines = (p["lines"] as List<Map<String, Any?>>).map {
+                it + mapOf("amount" to "4.00", "currencyCode" to "EUR", "fxRate" to "25")
+            }
+            p + ("lines" to lines)
+        }
+        permit(fx, "100.00", revision).statusCode(200)
+        postJournal(fx).statusCode(201)
+        expire(fx)
+        assertThat(revoke(fx)).isEqualTo("BOOKED")
     }
 
     private fun enroll() {

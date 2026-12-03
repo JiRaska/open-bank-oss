@@ -138,6 +138,7 @@ class RestrictionResource(
     ): Response {
         val account = requireNotNull(accountId) { "query parameter 'accountId' is required" }
         val pocket = requireNotNull(currency) { "query parameter 'currency' is required" }
+        require(CURRENCY.matches(pocket)) { "currency must be a three-letter ISO 4217 code" }
         val outcome = PermitRevocation.valueOf(issuer.revoke(account, pocket, transactionId))
         return Response.ok(RestrictionPermitRevocationResponse(transactionId, outcome)).build()
     }
@@ -235,6 +236,7 @@ class RestrictionResource(
 
     companion object {
         const val SCHEMA_VERSION = 1
+        private val CURRENCY = Regex("^[A-Z]{3}$")
         private const val MAX_SCALE = 4
     }
 }

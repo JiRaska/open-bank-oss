@@ -52,7 +52,8 @@ class RestrictionPermitIssuer {
     /**
      * Revokes the expired, unconsumed forward-leg permit(s) of [transactionId] on one pocket, so
      * Balance may release the debit it authorised. Answers from the JOURNAL first: any posting of
-     * that transaction on the pocket is BOOKED, whether or not legal enforcement consumed a permit
+     * that transaction on the pocket (matched on the base currency the permit is keyed by, or the
+     * line currency) is BOOKED, whether or not legal enforcement consumed a permit
      * (with the flag off nothing is ever consumed). Under the account's restriction lock, so an
      * enrolled account's posting cannot slip between the journal check and the revocation.
      * BOOKED, REVOKED (now or before), OPEN (still claimable, not revocable yet) or NONE.
@@ -64,7 +65,8 @@ class RestrictionPermitIssuer {
                     """
                     SELECT CASE
                         WHEN EXISTS (SELECT 1 FROM journal_entries e JOIN journal_lines l ON l.journal_id = e.id
-                            WHERE e.transaction_id = :t AND l.sub_account_id = :a AND l.currency_code = :c) THEN 'BOOKED'
+                            WHERE e.transaction_id = :t AND l.sub_account_id = :a
+                              AND (l.base_currency = :c OR l.currency_code = :c)) THEN 'BOOKED'
                         WHEN EXISTS (SELECT 1 FROM ledger_restriction_permit WHERE account_id = :a AND currency = :c
                             AND transaction_id = :t AND NOT is_reversal AND consumed_by IS NOT NULL) THEN 'BOOKED'
                         ELSE 'CHECK' END
