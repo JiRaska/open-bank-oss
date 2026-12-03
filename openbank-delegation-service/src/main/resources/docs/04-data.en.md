@@ -197,6 +197,10 @@ window and any linked connection must still be active.
 Admin UI shows a measured zero after a successful count. An unavailable or stale
 `mcp-grant-projection` workflow leaves both figures unavailable.
 
+## Schema management
+
+Hibernate never manages the schema: `quarkus.hibernate-orm.schema-management.strategy` is `none` and Flyway owns every DDL change. The key replaces `database.generation`, which Quarkus 4 removes (#17914).
+
 ## Customer spending mandates (ADR-0400)
 
 `mcp_spending_mandates` holds at most one customer-set mandate per propose-capable `MCP_CLIENT` grant:
