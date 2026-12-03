@@ -67,7 +67,7 @@ posts a customer-pocket journal itself to call it.
    claim covers record-only rows only: the partitioned transaction table has a composite id
    (`id`, `bookingDate`) and cannot carry a global unique index, so a record-only id is not
    checked against transaction-service's own transactions. Producer ids are name-based UUIDs from
-   producer-prefixed keys, which keeps that overlap theoretical, not enforced. The producer is stored immutably next to it and is the **authenticated machine
+   producer-prefixed keys, which keeps that overlap theoretical, not enforced. The producer is stored immutably on the record-only row and is the **authenticated machine
    identity** of the caller, never a request field. A replay from the same producer with
    identical facts returns the existing row; the same producer with different account, currency,
    amount or direction is a 409 conflict counted with `reason="fact_mismatch"`; the same `transactionId` from a different producer is a
@@ -86,7 +86,7 @@ posts a customer-pocket journal itself to call it.
    currency sent. A record-only call can therefore never create a transaction for money that did
    not move.
    **The journal must also belong to the caller.** Ledger exposes `origin {kind, submitter}` on
-   `JournalEntryResponse` (#17855, migration V36 `origin_submitter`). `submitter` is the
+   `JournalEntryResponse` (#17855, reading the existing `origin_submitter` column). `submitter` is the
    authenticated principal that ledger stamps itself at POST time; it is not the body-supplied
    `createdBy`. Record-only requires `submitter == service-account-openbank-<producer>` for the
    authenticated producer, and otherwise refuses with 422 `journal_not_owned`, always. A
@@ -94,7 +94,7 @@ posts a customer-pocket journal itself to call it.
    `origin`) is tolerated only while `openbank.transaction.record-only.require-journal-origin=false`.
    It is then counted as `reason="journal_origin_missing"` and raises the warning alert
    `RecordOnlyJournalOriginMissing`. Once the flag is `true`, a null submitter is refused as a terminal 422
-   (`RECORD_ONLY_JOURNAL_ORIGIN_MISSING`, counted as `journal_not_owned`) — no retry, since
+   (`RECORD_ONLY_JOURNAL_NOT_OWNED`, counted as `reason="journal_not_owned"`) — no retry, since
    the journal will never gain an origin after the fact. Interest, billing and settlement must send `origin` when
    they post.
 3a. **Failure semantics, no infinite retry.** Ledger `404` or `5xx` (journal not yet visible, or
