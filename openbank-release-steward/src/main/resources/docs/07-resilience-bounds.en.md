@@ -32,3 +32,7 @@ Configured values:
 - `max-size: 20`
 
 
+
+## Schema management
+
+Hibernate never manages the schema: `quarkus.hibernate-orm.schema-management.strategy` is `none` and Flyway owns every DDL change. The key replaces `database.generation`, which Quarkus 4 removes (#17914).

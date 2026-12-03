@@ -247,3 +247,7 @@ If the monitor cannot read the ledger's account map, it retains the last reporte
 2. If the ledger confirms the shortfall, book the covering borrowing through the normal deal
    lifecycle or reverse the offending deal before the next settlement.
 3. A monitor that stopped running is a separate alert (workflow liveness, ADR-0237), not this one.
+
+## Schema management
+
+Hibernate never manages the schema: `quarkus.hibernate-orm.schema-management.strategy` is `none` and Flyway owns every DDL change. The key replaces `database.generation`, which Quarkus 4 removes (#17914).

@@ -92,12 +92,12 @@ V37 adds the atomic history-capture receipt after V36 creates its referenced sna
 
 ## Historical booking attribution
 
-Migration V49 adds optional company, approved context version, operating mode and
+Migration V51 adds optional company, approved context version, operating mode and
 branch attribution to journal entries. Existing entries retain explicit unknown
 attribution. New attributed entries carry the complete shape; BRANCH requires a
 branch identifier. Attribution is persisted and preserved when reversing a journal.
 
 The attribution migration follows V45 outbox v2 on the current main branch. Apply
-V49 before deploying the new writer. Application rollback preserves these evidence
+V51 before deploying the new writer. Application rollback preserves these evidence
 columns. An accounting-source owner must reconcile the approved perimeter and
 unknown historical entries before publishing a scoped reporting export.

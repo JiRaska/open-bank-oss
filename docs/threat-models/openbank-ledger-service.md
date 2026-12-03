@@ -983,7 +983,7 @@ revert the change.
 A forged or incorrect company, approved context version, operating mode or branch on a
 journal can produce a balanced report for the wrong accounting perimeter. The new
 attribution shape is all-or-none, requires a branch identifier exactly for BRANCH,
-and is retained on reversal and through journal persistence. V49 expands existing
+and is retained on reversal and through journal persistence. V51 expands existing
 rows with unknown attribution and preserves the posted-row immutability guard.
 
 The initial rollout keeps attributed posting disabled. Source authorization and the
