@@ -1261,3 +1261,58 @@ data class or endpoint. Residual risk: none new. Rollback: revert.
 ## 2026-12-01 — Resource server pins the Keycloak token signature algorithm (#17700)
 
 **Spoofing.** Quarkus OIDC selects the verification key by `kid` and, unless told otherwise, accepts any algorithm that key supports. While a realm still publishes its RSA key, an RS256 token therefore keeps verifying after the realm default moves to ES256 — so a party able to forge RSA signatures could still mint a token this service accepts. The deployment now sets `QUARKUS_OIDC_TOKEN_SIGNATURE_ALGORITHM=ES256`, and the verifier refuses every token not signed with ES256. No new endpoint, caller, privilege, credential or event. **Availability:** a pinned verifier rejects RS256 tokens outright, so this is deployed only after both realms issue ES256 (verified by the cutover procedure in #17700). Rollback: unset the variable on the deployment.
+
+## 2026-12-03 — Czech protected account (chráněný účet, o.s.ř. §304c–§304e)
+
+**Surface.** `/api/v1/protected-account-requests` (create, read, court-notice, proposal,
+proposal/approve, proposal/reject, withdrawal, withdrawal/confirm, withdrawal/decline), table `protected_account_requests` (V39), seven new
+outbox event types on the existing account channel, and `ProtectedAccountDeadlineSweep`.
+
+**Model.** The bank OPENS a new, dedicated, fee-free CZK account by contract (§304c(1)) under the
+configured `openbank.protected-account.product-id`, through the ordinary opening use case
+(sanctions screening, product pin, idempotency key `protected-account-<request id>`). No existing
+account is ever re-labelled and nobody designates one, so no account already under enforcement
+can be shielded. The court's §304d(3) notice records the payer's account and the debtor's
+enforced account — the inputs the follow-up funds-routing step needs.
+
+**Why it is money-path.** The opened account is outside general enforcement blocking
+(`ProtectedAccountEstablishedEvent.enforcementScope = EXCLUDED_FROM_GENERAL_ENFORCEMENT`). Opening
+one without a genuine court notice lets a debtor route money past creditors; refusing or delaying
+one breaches the bank's duty to the debtor.
+
+| Threat | Control |
+|---|---|
+| One insider opens a protected account alone | Three identities: `ROLE_LEGAL_INTAKE`/`ROLE_LEGAL_COUNSEL` records the notice, `ROLE_LEGAL_OFFICER` proposes (`account.protected.propose`), `ROLE_LEGAL_APPROVER` approves or rejects (`account.protected.establish`). The domain refuses any identity holding two of these (403 `FOUR_EYES_SAME_IDENTITY`) and V39's CHECKs refuse it again. Generic `ROLE_OPERATOR`/`ROLE_ADMIN` are excluded in `account_rest_ext.rego` (`operator-account-write` no longer covers `account.protected.*`) and by `@RolesAllowed`. |
+| A machine credential acts as legal staff | Every write requires `ServiceAccountIdentity.isHumanStaff`; `account_rest_ext.rego` vetoes `account.protected.*` for any machine (`prohibited`), shutting the `matrix-allows` and `operator-read-any` paths too. No `rules.yaml` matrix line grants these actions — a matrix line is a machine grant no policy vetoes. |
+| Self-attested court notice | The notice stores `recordedBy` and `sourceMessageId` and is checked through `CourtNoticeVerificationPort` (VERIFIED/UNVERIFIED). Approval requires VERIFIED when `openbank.protected-account.require-verified-notice` is true — the default, and the deployed value. Until the inbound data-box store is reachable (#18064) the adapter answers UNVERIFIED, so production cannot open anything: fail closed. |
+| State changes between proposal and approval | Approval re-validates under the row lock (`FOR UPDATE` + `@Version`): status, four-eyes, notice verification. Debtor eligibility beyond that is re-checked by the opening use case itself (sanctions screening of the debtor's legal name). |
+| Two concurrent openings for one debtor miss each other | Completion reads the debtor's other established protected account under `pg_advisory_xact_lock` in the same transaction as the write; `ProtectedAccountApiIT` drives two parallel approvals and requires exactly one `ProtectedAccountDuplicateDetected`. |
+| Account substitution through the global idempotency namespace | The opening key is bound to a fingerprint of (request, debtor, product) — the opening use case refuses a key reused with another fingerprint — and the returned account must belong to the debtor and carry the configured product, or nothing is recorded (`ProtectedAccountApiIT` pre-seeds the key with another party's account and requires 422). The returned id is persisted (`opened_account_id`) before completion; completion and resumption use only the stored id, and a CHECK ties `account_id` to it. |
+| A public caller pre-occupies the opening key | Openings use the reserved `protected-account:` key namespace; the public `POST /api/v1/accounts` refuses any Idempotency-Key with that prefix (400). |
+| Shielding the wrong source account (§304c(4)) | The debtor-named enforced account must be the debtor's own account at this bank (another party's answers 404); a debtor with several open accounts here must name one (400). Re-designation within 14 days is follow-up #18098. |
+| Screening a name the requester typed | The debtor is looked up in the party directory and must match the keyed name; screening runs on the directory's legal name. |
+| Replaying one court message onto another debtor | The verification port must confirm the message names this debtor; a unique index binds one inbound message to one request (422 on reuse). |
+| Unilateral withdrawal to kill a request | Withdrawal needs the debtor's signed document reference, is recorded by one identity and confirmed or declined by another, neither the proposer nor the notice recorder (domain + V39 CHECK); while pending the request cannot progress and is still escalated. |
+| Crash between opening the account and recording it | The request stays OPENING; the approver repeating the call resumes — from the stored account if it was recorded, otherwise through the fingerprinted idempotent opening and the same ownership/product verification. The sweep escalates an OPENING request past its date. |
+| Dead ends hide a statutory breach | Reject returns the request to READY for a new proposal; withdrawal is possible until OPENING; every unfinished state past its date is escalated once. |
+| Deadline silently missed | Statutory `dueBy` = request + 5 CZ working days (§304c(1)), never moved; the sweep selects only requests past their date, isolates each one (per-item failure counted on `openbank.protected_account.escalation.failures`), and records liveness only when every item succeeded. |
+
+**Documented choice — late court notice.** A notice received after `dueBy` does not reset the
+statutory deadline (kept as breach evidence, `courtNoticeLate=true`); `operationalDueBy` = next
+working day after receipt drives escalation.
+
+**Documented choice — duplicates.** The bank never refuses a second protected account
+(§304c(1), §304e(1)); it opens, records `duplicateOfAccountId` with `duplicateDiscoveredAt`, and
+sets `courtsNotifyBy = discovery + 7 calendar days`.
+
+**Out of scope — court notifications.** This service does not SEND the statutory notices (that a
+protected account was established, and the 7-day duplicate notice of §304c(1)); it records the
+obligation (`ProtectedAccountEstablished`, `ProtectedAccountDuplicateDetected` with
+`courtsNotifyBy`) for the legal-process outbound consumer, tracked in #18099. Until that lands a
+human must act on the events.
+
+**Residual / follow-ups.** Moving funds that arrive for the debtor into the protected account by
+end of that working day (§304c(3)/(4)) using the notice's payer and enforced accounts; the §304d
+crediting rule; fee exemption in billing; the enforcement-side exclusion in libs-restriction
+(#18037); sending the court notifications (#18099); the §304c(4) 14-day re-designation (#18098); the §304e court decision path; the real
+`CourtNoticeVerificationPort` adapter (#18064); a named statutory calendar (#18068); admin-ui.
