@@ -18,7 +18,17 @@ import org.hibernate.reactive.mutiny.Mutiny
 import java.math.BigDecimal
 import java.util.UUID
 
-/** SQL shared by the projection writer, the posting fence and the permit issuer. */
+/**
+ * SQL shared by the projection writer, the posting fence and the permit issuer.
+ *
+ * Advisory-lock order (every transaction takes them in this order, so no cycle exists):
+ * 1. journal watermark writer lock, SHARED (`JournalReadWatermark.lockWriter`; postings only);
+ * 2. revocation key per account, sorted by account id: SHARED for postings, EXCLUSIVE for a
+ *    revocation ([lockRevocationShared], [lockRevocation]);
+ * 3. restriction-id lock ([lockRestriction]; projection writer only);
+ * 4. restriction account lock, sorted by account id, EXCLUSIVE ([lock]).
+ * A revocation takes 2 then 4 for ONE account and never 1; the watermark capture takes only 1.
+ */
 internal object RestrictionRows {
     private const val COLUMNS = "CAST(restriction_id AS text), CAST(account_id AS text), CAST(currency AS text), " +
         "source, legal_kind, revision, disposition, full_hold, limited_amount, protected_amount, " +

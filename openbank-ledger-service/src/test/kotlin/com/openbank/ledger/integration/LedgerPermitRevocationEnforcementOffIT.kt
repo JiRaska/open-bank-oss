@@ -11,12 +11,16 @@ import io.quarkus.test.security.TestSecurity
 import io.restassured.RestAssured.given
 import io.restassured.http.ContentType
 import org.assertj.core.api.Assertions.assertThat
+import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.eclipse.microprofile.config.ConfigProvider
 import org.junit.jupiter.api.Test
 import java.sql.DriverManager
 import java.time.Instant
 import java.time.LocalDate
 import java.util.UUID
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
 
 @QuarkusTest
 @QuarkusTestResource(PostgresTestResource::class)
@@ -60,6 +64,36 @@ class LedgerPermitRevocationEnforcementOffIT {
         // The account stays unrestricted for everything else.
         postJournal(posting("25.00", shop)).statusCode(201)
         explainTombstoneLookup()
+    }
+
+    @Test
+    fun `a revocation waits for an in-flight debit of the account before reading the journal`() {
+        val released = posting("5.00", shop)
+        connection().use { debit ->
+            debit.autoCommit = false
+            // What the fence holds for the whole life of a posting transaction on this account.
+            debit.prepareStatement(
+                "SELECT pg_advisory_xact_lock_shared(hashtextextended('ledger-revocation:' || ?, 381))",
+            ).use {
+                it.setString(1, pocket.toString())
+                it.execute()
+            }
+            Executors.newSingleThreadExecutor().use { ex ->
+                val pending = ex.submit<String> { revoke(released) }
+                // Blocked behind the in-flight debit: it must not read the journal before that commits.
+                assertThatThrownBy { pending.get(3, TimeUnit.SECONDS) }.isInstanceOf(TimeoutException::class.java)
+                debit.commit()
+                assertThat(pending.get(30, TimeUnit.SECONDS)).isEqualTo("NONE")
+            }
+        }
+    }
+
+    private fun connection() = ConfigProvider.getConfig().let { config ->
+        DriverManager.getConnection(
+            config.getValue("quarkus.datasource.jdbc.url", String::class.java),
+            config.getValue("quarkus.datasource.username", String::class.java),
+            config.getValue("quarkus.datasource.password", String::class.java),
+        )
     }
 
     private fun explainTombstoneLookup() {

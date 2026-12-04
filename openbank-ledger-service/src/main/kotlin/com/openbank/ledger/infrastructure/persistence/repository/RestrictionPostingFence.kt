@@ -64,7 +64,8 @@ internal object RestrictionPostingFence {
         val revocations = accounts.fold(Uni.createFrom().voidItem()) { chain, account ->
             chain.flatMap { RestrictionRows.lockRevocationShared(session, account) }
         }.flatMap {
-            debits.fold(Uni.createFrom().voidItem()) { chain, debit ->
+            // bookedDeltas is one row per (account, currency); distinctBy keeps it one lookup each.
+            debits.distinctBy { it.accountId to it.currency }.fold(Uni.createFrom().voidItem()) { chain, debit ->
                 chain.flatMap {
                     session.createNativeQuery<Any>(
                         "SELECT count(*) FROM ledger_restriction_revocation " +
