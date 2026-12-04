@@ -71,6 +71,9 @@ ghcr-publish.yml|job:publish|attestations
 ghcr-publish.yml|job:publish|id-token
 ghcr-publish.yml|job:publish|packages
 governance-horizon-watch.yml|job:watch|issues
+# ADR-0144 amendment 2026-12-02: opens NEEDS DECISION date-move PRs via the contents API; never arms them.
+governance-horizon-watch.yml|job:propose|contents
+governance-horizon-watch.yml|job:propose|pull-requests
 image-rescan.yml|job:escalate|issues
 # Adds/removes only the needs-kind label (rules.yaml: issues.kinds).
 issue-kind.yml|job:kind|issues
