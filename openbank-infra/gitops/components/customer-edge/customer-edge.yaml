@@ -201,8 +201,6 @@ spec:
               value: http://keycloak.iam.svc:8080/realms/openbank-customers
             - name: QUARKUS_OIDC_TOKEN_SIGNATURE_ALGORITHM
               value: ES256
-            - name: OIDC_CLIENT_ID
-              value: openbank-edge
             # Declare these callers for derived NetworkPolicies; defaults alone are invisible to the generator.
             - name: AUDIT_SERVICE_URL
               value: https://audit-service.audit.svc:8443
