@@ -16,8 +16,9 @@ asyncapi: 3.0.0
 
 info:
   title: OpenBank Delegation Service — events
-  # Version history: 1.8.0 = #17981; 1.9.0 unused allocation; 1.10.0 = #18040 (connect default incl.
-  # the CONNECT_DEFAULT reason, validity shortening); 1.11.0 = description-only (consumer audit of reason).
+  # Version history: 1.8.0 = #17981; 1.9.0 unused allocation; 1.10.0 = #18040 (CONNECT_DEFAULT reason
+  # value, McpGrantValidityShortened). 1.11.0 changes no schema: only the reason field's description,
+  # which now names the topic this event is published on and the services that consume it.
   version: 1.11.0
   description: |
     Domain events emitted when a customer-to-party delegation grant changes state (ADR-0232).
