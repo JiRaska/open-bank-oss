@@ -901,23 +901,22 @@ class PaymentProposalApiIT {
     /** Waits until [count] transactions are queued on the test client's advisory lock. */
     private fun awaitLockWaiters(count: Int) {
         val deadline = System.nanoTime() + RACE_TIMEOUT_SECONDS * 1_000_000_000L
-        while (true) {
-            val waiting = jdbc().use { c ->
-                c.prepareStatement(
-                    "SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND NOT granted " +
-                        "AND ((classid::bigint << 32) | objid::bigint) = hashtextextended(?, 0)",
-                ).use {
-                    it.setString(1, "mcp-client:$CLIENT")
-                    it.executeQuery().use { rs ->
-                        rs.next()
-                        rs.getInt(1)
-                    }
-                }
-            }
-            if (waiting >= count) return
+        while (lockWaiters() < count) {
             check(System.nanoTime() < deadline) { "fewer than $count waiters queued on the client lock" }
             Thread.sleep(RACE_POLL_MILLIS)
         }
+    }
+
+    private fun lockWaiters(): Int = jdbc().use { c ->
+        // Closing the connection closes the statement and result set.
+        val query = c.prepareStatement(
+            "SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND NOT granted " +
+                "AND ((classid::bigint << 32) | objid::bigint) = hashtextextended(?, 0)",
+        )
+        query.setString(1, "mcp-client:$CLIENT")
+        val rows = query.executeQuery()
+        rows.next()
+        rows.getInt(1)
     }
 
     private fun jdbc(): Connection = DriverManager.getConnection(

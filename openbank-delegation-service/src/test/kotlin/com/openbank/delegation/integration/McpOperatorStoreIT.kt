@@ -434,10 +434,13 @@ class McpOperatorStoreIT {
     }
 
     private fun hostedDigest(family: String): String? = jdbc().use { c ->
-        c.prepareStatement("SELECT hosted_refresh_sha256 FROM mcp_connect_requests WHERE refresh_family_ref = ?").use {
-            it.setString(1, family)
-            it.executeQuery().use { rs -> if (rs.next()) rs.getString(1) else null }
-        }
+        // Closing the connection closes the statement and result set.
+        val query = c.prepareStatement(
+            "SELECT hosted_refresh_sha256 FROM mcp_connect_requests WHERE refresh_family_ref = ?",
+        )
+        query.setString(1, family)
+        val rows = query.executeQuery()
+        if (rows.next()) rows.getString(1) else null
     }
 
     private fun setSuspension(client: String, state: String) = jdbc().use { c ->
