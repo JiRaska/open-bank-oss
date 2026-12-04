@@ -23,10 +23,10 @@ ARG SOURCE_COMMIT
 ENV SOURCE_COMMIT=${SOURCE_COMMIT}
 RUN chmod +x gradlew && \
     ./gradlew :${SERVICE_DIR}:quarkusBuild \
-      -Dquarkus.package.jar.type=uber-jar \
+      -Dquarkus.package.jar.type=fast-jar \
       --no-daemon \
       --console=plain && \
-    cp /workspace/${SERVICE_DIR}/build/*-runner.jar /workspace/quarkus-run.jar
+    cp -r /workspace/${SERVICE_DIR}/build/quarkus-app /workspace/quarkus-app
 
 # RUNTIME BASE — keep this digest byte-identical to the FROM in
 # .github/workflows/Dockerfile.deploy, which is the ONE runtime recipe the deploy path uses
@@ -55,7 +55,12 @@ RUN groupadd --system --gid 101 openbank \
  && useradd --system --uid 100 --gid 101 --no-create-home --shell /usr/sbin/nologin openbank
 USER openbank
 
-COPY --from=build /workspace/quarkus-run.jar /app/quarkus-run.jar
+# fast-jar layout, same COPY order as .github/workflows/Dockerfile.deploy (libs first, so the
+# dependency layer caches across app-only changes). An uber-jar leaves quarkus-app/ empty.
+COPY --from=build /workspace/quarkus-app/lib/ /app/lib/
+COPY --from=build /workspace/quarkus-app/*.jar /app/
+COPY --from=build /workspace/quarkus-app/app/ /app/app/
+COPY --from=build /workspace/quarkus-app/quarkus/ /app/quarkus/
 
 # -XX:+UseZGC: generational ZGC is default in JDK 25 and gives sub-10ms GC pauses
 # for the latency-sensitive payment / ledger services (see scénář B krok E).

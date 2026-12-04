@@ -13,8 +13,15 @@ quarkus:
     console:
       json: true
   otel:
+    # Pinned to today's effective value (#17914): Quarkus 4 changes the default.
+    traces:
+      sampler:
+        ~: parentbased_traceidratio
+        arg: ${OTEL_TRACES_SAMPLER_ARG:0.1}
     exporter:
       otlp:
+        # Pinned to today's effective value (#17914): Quarkus 4 changes the default.
+        protocol: grpc
         endpoint: http://localhost:4317
   swagger-ui:
     always-include: true
@@ -67,8 +74,8 @@ quarkus:
     # and needs no file edits.
     out-of-order: true
   hibernate-orm:
-    database:
-      generation: none
+    schema-management:
+      strategy: none
   # quarkus-oidc was already a build dependency but never configured — every REST endpoint
   # was reachable with no authentication at all (issue found alongside the AmlCaseResource /
   # StandingOrderResource / TppRegistryResource unauthenticated-endpoint sweep).

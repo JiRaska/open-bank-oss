@@ -1,0 +1,147 @@
+{
+  "productCode": "SAVINGS-FIXED",
+  "irVersion": 1,
+  "interest": {
+    "accrualCadence": "DAILY",
+    "accrualRounding": "INTEREST_ACCRUAL",
+    "bonus": {
+      "predicate": {
+        "operands": [
+          {
+            "kind": "WITHDRAWAL",
+            "type": "noEvents",
+            "window": {
+              "days": 30
+            }
+          },
+          {
+            "amount": "1000.0000",
+            "operator": "GTE",
+            "type": "balanceMin",
+            "window": {
+              "days": 30
+            }
+          }
+        ],
+        "type": "and"
+      },
+      "rate": "0.01",
+      "ruleId": "interest.loyalty-bonus"
+    },
+    "capitalisationCadence": "MONTHLY",
+    "dayCount": "ACT_365_FIXED",
+    "postingRounding": "LEDGER_POSTING",
+    "rate": "0.025",
+    "rateType": "FIXED",
+    "ruleId": "interest.base"
+  },
+  "hooks": {
+    "onOpen": [
+      {
+        "action": {
+          "cadence": "DAILY",
+          "hook": "scheduled",
+          "tag": "ACCRUAL",
+          "type": "SCHEDULE"
+        },
+        "ruleId": "open.schedule-accrual"
+      },
+      {
+        "action": {
+          "cadence": "MONTHLY",
+          "hook": "scheduled",
+          "tag": "CAPITALISATION",
+          "type": "SCHEDULE"
+        },
+        "ruleId": "open.schedule-capitalisation"
+      },
+      {
+        "action": {
+          "cadence": "MONTHLY",
+          "hook": "scheduled",
+          "tag": "FEE_MAINT",
+          "type": "SCHEDULE"
+        },
+        "ruleId": "open.schedule-fee"
+      },
+      {
+        "action": {
+          "templateId": "savings-welcome",
+          "type": "NOTIFY",
+          "variables": {
+            "productCode": "SAVINGS-FIXED"
+          }
+        },
+        "ruleId": "open.welcome"
+      }
+    ],
+    "onParameterChange": [
+      {
+        "action": {
+          "templateId": "rate-changed",
+          "type": "NOTIFY",
+          "variables": {
+            "productCode": "SAVINGS-FIXED"
+          }
+        },
+        "ruleId": "reprice.notify"
+      }
+    ],
+    "prePosting": [
+      {
+        "action": {
+          "reasonCode": "INSUFFICIENT_FUNDS",
+          "type": "REJECT"
+        },
+        "ruleId": "posting.no-overdraft",
+        "when": {
+          "attribute": "PROJECTED_BALANCE",
+          "operator": "LT",
+          "threshold": "0.0000",
+          "type": "postingComparison"
+        }
+      }
+    ],
+    "scheduled": [
+      {
+        "action": {
+          "type": "ACCRUE_INTEREST"
+        },
+        "ruleId": "scheduled.accrue",
+        "trigger": "ACCRUAL"
+      },
+      {
+        "action": {
+          "type": "CAPITALISE_INTEREST"
+        },
+        "ruleId": "scheduled.capitalise",
+        "trigger": "CAPITALISATION"
+      },
+      {
+        "action": {
+          "feeRuleId": "fee.maintenance",
+          "type": "CHARGE_FEE"
+        },
+        "ruleId": "scheduled.fee",
+        "trigger": "FEE_MAINT"
+      }
+    ]
+  },
+  "fees": [
+    {
+      "accountingClass": "FEE_INCOME",
+      "amount": "2.00",
+      "cadence": "MONTHLY",
+      "feeCode": "MAINT",
+      "ruleId": "fee.maintenance",
+      "waiver": {
+        "attribute": "BALANCE",
+        "currency": "EUR",
+        "operator": "GTE",
+        "threshold": "5000.0000",
+        "type": "comparison"
+      }
+    }
+  ],
+  "currency": "EUR"
+}
