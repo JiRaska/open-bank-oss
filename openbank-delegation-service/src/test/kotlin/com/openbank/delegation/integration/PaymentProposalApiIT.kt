@@ -614,6 +614,9 @@ class PaymentProposalApiIT {
     @Inject
     lateinit var proposalService: PaymentProposalService
 
+    @Inject
+    lateinit var mandateStore: com.openbank.delegation.application.port.out.McpSpendingMandateRepository
+
     private fun <T> onEventLoop(block: suspend () -> T): T = io.quarkus.vertx.VertxContextSupport.subscribeAndAwait {
         io.smallrye.mutiny.coroutines.uni(
             kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Unconfined),
@@ -804,6 +807,610 @@ class PaymentProposalApiIT {
         "openbank_secret",
     )
 
+    @Test
+    @TestSecurity(user = MCP, roles = ["ROLE_API"])
+    @OidcSecurity(
+        claims = [
+            Claim(key = "sub", value = SUB),
+            Claim(key = "azp", value = "openbank-mcp"),
+            Claim(key = "preferred_username", value = MCP),
+        ],
+    )
+    fun `ADR-0400 the spending mandate refuses at create with the rule and no numbers`() {
+        val grant = seedGrant()
+        seedMandate(grant, perPayment = "1000.00")
+        val body = create().statusCode(422)
+            .body("code", equalTo("PROPOSAL_MANDATE_REFUSED"))
+            .body("violations[0].code", equalTo("PER_PAYMENT_LIMIT"))
+            .extract().asString()
+        assertThat(body).doesNotContain("1000.00").doesNotContain(IBAN)
+        assertThat(proposalCount()).isZero()
+    }
+
+    @Test
+    @TestSecurity(user = MCP, roles = ["ROLE_API"])
+    @OidcSecurity(
+        claims = [
+            Claim(key = "sub", value = SUB),
+            Claim(key = "azp", value = "openbank-mcp"),
+            Claim(key = "preferred_username", value = MCP),
+        ],
+    )
+    fun `ADR-0400 the create precheck uses the binding period total - approved only`() {
+        val grant = seedGrant()
+        seedMandate(grant, perPeriod = "2000.00")
+        seedProposal(grant = grant) // PENDING: never counted
+        create(name = "Another beneficiary").statusCode(201)
+        seedProposal(grant = grant, status = "APPROVED")
+        create(name = "Third beneficiary").statusCode(422).body("violations[0].code", equalTo("PERIOD_LIMIT"))
+    }
+
+    @Test
+    @TestSecurity(user = EDGE, roles = ["ROLE_OPERATOR"])
+    @OidcSecurity(
+        claims = [
+            Claim(key = "sub", value = SUB),
+            Claim(key = "azp", value = "openbank-edge"),
+            Claim(key = "preferred_username", value = EDGE),
+        ],
+    )
+    fun `ADR-0400 a mandate lowered after creation refuses the approval and leaves it PENDING`() {
+        val grant = seedGrant()
+        val id = seedProposal(grant = grant)
+        seedMandate(grant, perPayment = "1000.00")
+        decide(id, "approve", hashOf(id), party).statusCode(422)
+            .body("violations[0].code", equalTo("PER_PAYMENT_LIMIT"))
+        assertThat(rowStatus(id)).isEqualTo("PENDING")
+        assertThat(outboxCount(id, "PaymentProposalApproved")).isZero()
+    }
+
+    @Test
+    @TestSecurity(user = EDGE, roles = ["ROLE_OPERATOR"])
+    @OidcSecurity(
+        claims = [
+            Claim(key = "sub", value = SUB),
+            Claim(key = "azp", value = "openbank-edge"),
+            Claim(key = "preferred_username", value = EDGE),
+        ],
+    )
+    fun `ADR-0400 approvals of one grant cannot together pass the rolling total`() {
+        val grant = seedGrant()
+        val first = seedProposal(grant = grant)
+        val second = seedProposal(grant = grant)
+        seedMandate(grant, perPeriod = "2000.00")
+        decide(first, "approve", hashOf(first), party).statusCode(200).body("status", equalTo("APPROVED"))
+        decide(second, "approve", hashOf(second), party).statusCode(422)
+            .body("violations[0].code", equalTo("PERIOD_LIMIT"))
+        assertThat(rowStatus(second)).isEqualTo("PENDING")
+    }
+
+    @Test
+    @TestSecurity(user = MCP, roles = ["ROLE_API"])
+    @OidcSecurity(
+        claims = [
+            Claim(key = "sub", value = SUB),
+            Claim(key = "azp", value = "openbank-mcp"),
+            Claim(key = "preferred_username", value = MCP),
+        ],
+    )
+    fun `ADR-0400 KNOWN payees are read at create - an untrusted payee is refused`() {
+        val grant = seedGrant()
+        seedMandate(grant, policy = "KNOWN_PAYEES")
+        create().statusCode(422).body("violations[0].code", equalTo("PAYEE_NOT_ALLOWED"))
+        seedTrustedPayee(IBAN)
+        create().statusCode(201)
+    }
+
+    @Test
+    @TestSecurity(user = EDGE, roles = ["ROLE_OPERATOR"])
+    @OidcSecurity(
+        claims = [
+            Claim(key = "sub", value = SUB), Claim(key = "azp", value = "openbank-edge"),
+            Claim(key = "preferred_username", value = EDGE),
+        ],
+    )
+    fun `ADR-0400 approval re-reads KNOWN payees - a payee no longer trusted is refused`() {
+        val grant = seedGrant()
+        val id = seedProposal(grant = grant)
+        seedMandate(grant, policy = "KNOWN_PAYEES")
+        decide(id, "approve", hashOf(id), party).statusCode(422)
+            .body("violations[0].code", equalTo("PAYEE_NOT_ALLOWED"))
+        seedTrustedPayee(IBAN)
+        decide(id, "approve", hashOf(id), party).statusCode(200).body("status", equalTo("APPROVED"))
+            // ADR-0400 D7: the approve answer names the mandate it was checked against.
+            .body("mandateId", org.hamcrest.Matchers.notNullValue())
+            .body("mandateRevision", equalTo(0))
+    }
+
+    @Test
+    @TestSecurity(user = EDGE, roles = ["ROLE_OPERATOR"])
+    @OidcSecurity(
+        claims = [
+            Claim(key = "sub", value = SUB), Claim(key = "azp", value = "openbank-edge"),
+            Claim(key = "preferred_username", value = EDGE),
+        ],
+    )
+    fun `ADR-0400 shortening a grant clamps its mandate expiry and publishes one clamp event`() {
+        val grant = seedGrant()
+        val id = seedProposal(grant = grant)
+        seedMandate(grant, perPayment = "5000.00")
+        jdbc().use { c ->
+            c.createStatement().executeUpdate(
+                "update delegation_grants set valid_to = now() + interval '1 hour' where id = '$grant'",
+            )
+            c.createStatement().executeQuery(
+                "select m.expires_at = g.valid_to from mcp_spending_mandates m join delegation_grants g " +
+                    "on g.id = m.grant_id where m.grant_id = '$grant'",
+            ).use {
+                it.next()
+                assertThat(it.getBoolean(1)).isTrue()
+            }
+            // D8: the clamp is a mandate change, so it publishes exactly one event saying why.
+            c.createStatement().executeQuery(
+                "select count(*), min(payload::jsonb ->> 'reason'), min(payload::jsonb ->> 'mandateId') " +
+                    "from delegation_outbox where aggregate_id = '$grant' and event_type = 'McpSpendingMandateChanged'",
+            ).use {
+                it.next()
+                assertThat(it.getInt(1)).isEqualTo(1)
+                assertThat(it.getString(2)).isEqualTo("GRANT_EXPIRY_CLAMP")
+                assertThat(it.getString(3)).isNotBlank()
+            }
+        }
+        decide(id, "approve", hashOf(id), party).statusCode(200)
+    }
+
+    @Test
+    @TestSecurity(user = MCP, roles = ["ROLE_API"])
+    @OidcSecurity(
+        claims = [
+            Claim(key = "sub", value = SUB),
+            Claim(key = "azp", value = "openbank-mcp"),
+            Claim(key = "preferred_username", value = MCP),
+        ],
+    )
+    fun `ADR-0400 an unreadable trusted-payee set at create admits nothing and answers a stable 503`() {
+        val grant = seedGrant()
+        seedMandate(grant, policy = "KNOWN_PAYEES")
+        seedTrustedPayee(IBAN)
+        withTrustedPayeesUnreadable {
+            create().statusCode(503).body("code", equalTo("MANDATE_CHECK_UNAVAILABLE"))
+        }
+        assertThat(proposalCount()).isZero()
+    }
+
+    @Test
+    @TestSecurity(user = EDGE, roles = ["ROLE_OPERATOR"])
+    @OidcSecurity(
+        claims = [
+            Claim(key = "sub", value = SUB), Claim(key = "azp", value = "openbank-edge"),
+            Claim(key = "preferred_username", value = EDGE),
+        ],
+    )
+    fun `ADR-0400 an unreadable trusted-payee set at approval leaves the proposal PENDING with a stable 503`() {
+        val grant = seedGrant()
+        val id = seedProposal(grant = grant)
+        seedMandate(grant, policy = "KNOWN_PAYEES")
+        seedTrustedPayee(IBAN)
+        withTrustedPayeesUnreadable {
+            decide(id, "approve", hashOf(id), party).statusCode(503).body("code", equalTo("MANDATE_CHECK_UNAVAILABLE"))
+        }
+        assertThat(rowStatus(id)).isEqualTo("PENDING")
+        assertThat(outboxCount(id, "PaymentProposalApproved")).isZero()
+    }
+
+    @Test
+    fun `ADR-0400 the mandate expiry clamp trigger exists after migration`() {
+        jdbc().use { c ->
+            c.createStatement().executeQuery(
+                "select count(*) from pg_trigger t join pg_class r on r.oid = t.tgrelid " +
+                    "where t.tgname = 'trg_mcp_spending_mandate_clamp_to_grant' and r.relname = 'delegation_grants' " +
+                    "and not t.tgisinternal and t.tgenabled <> 'D'",
+            ).use {
+                it.next()
+                assertThat(it.getInt(1)).isEqualTo(1)
+            }
+        }
+    }
+
+    /** Fault injection: the trusted-payee table is unreachable for the duration of [block]. */
+    private fun withTrustedPayeesUnreadable(block: () -> Unit) {
+        jdbc().use { it.createStatement().executeUpdate("alter table trusted_payees rename to trusted_payees_fault") }
+        try {
+            block()
+        } finally {
+            jdbc().use {
+                it.createStatement().executeUpdate("alter table trusted_payees_fault rename to trusted_payees")
+            }
+        }
+    }
+
+    @Test
+    @TestSecurity(user = EDGE, roles = ["ROLE_OPERATOR"])
+    @OidcSecurity(
+        claims = [
+            Claim(key = "sub", value = SUB), Claim(key = "azp", value = "openbank-edge"),
+            Claim(key = "preferred_username", value = EDGE),
+        ],
+    )
+    fun `ADR-0400 the first mandate needs SCA even while mandates are not required`() {
+        val grant = seedGrant()
+        given().contentType(ContentType.JSON).header(HDR, party)
+            .body(mapOf("currency" to "CZK", "maxPerPayment" to 100, "payeePolicy" to "KNOWN_PAYEES"))
+            .put("/api/v1/delegations/mcp/grants/$grant/spending-mandate")
+            .then().statusCode(403).body("code", equalTo("MANDATE_WIDENING_REQUIRES_SCA"))
+        jdbc().use { c ->
+            c.createStatement().executeQuery("select count(*) from mcp_spending_mandates where grant_id = '$grant'")
+                .use {
+                    it.next()
+                    assertThat(it.getInt(1)).isZero()
+                }
+        }
+    }
+
+    @Test
+    @TestSecurity(user = EDGE, roles = ["ROLE_OPERATOR"])
+    @OidcSecurity(
+        claims = [
+            Claim(key = "sub", value = SUB), Claim(key = "azp", value = "openbank-edge"),
+            Claim(key = "preferred_username", value = EDGE),
+        ],
+    )
+    fun `ADR-0400 a payee trusted at create and removed before approval is refused at approval`() {
+        val grant = seedGrant()
+        seedMandate(grant, policy = "KNOWN_PAYEES")
+        seedTrustedPayee(IBAN)
+        val id = seedProposal(grant = grant) // admitted while the payee was trusted
+        jdbc().use {
+            it.createStatement().executeUpdate(
+                "update trusted_payees set status = 'REMOVED', removed_at = now() where entity_party_id = '$party'",
+            )
+        }
+        decide(id, "approve", hashOf(id), party).statusCode(422)
+            .body("violations[0].code", equalTo("PAYEE_NOT_ALLOWED"))
+        assertThat(rowStatus(id)).isEqualTo("PENDING")
+        assertThat(outboxCount(id, "PaymentProposalApproved")).isZero()
+    }
+
+    @Test
+    @TestSecurity(user = EDGE, roles = ["ROLE_OPERATOR"])
+    @OidcSecurity(
+        claims = [
+            Claim(key = "sub", value = SUB), Claim(key = "azp", value = "openbank-edge"),
+            Claim(key = "preferred_username", value = EDGE),
+        ],
+    )
+    fun `ADR-0400 the customer ends one account's scope earlier - mandate clamped, both events, never later`() {
+        val grant = seedGrant()
+        seedMandate(grant, perPayment = "5000.00")
+        val end = java.time.OffsetDateTime.now().plusHours(2).withNano(0)
+        given().contentType(ContentType.JSON).header(HDR, party)
+            .body(mapOf("validTo" to end.toString()))
+            .put("/api/v1/delegations/mcp/grants/$grant/validity")
+            .then().statusCode(200).body("grantId", equalTo(grant.toString()))
+        assertThat(outboxCount(grant, "McpGrantValidityShortened")).isEqualTo(1)
+        assertThat(outboxCount(grant, "McpSpendingMandateChanged")).isEqualTo(1)
+        // Later than the current end is a new connect, never a customer-session edit.
+        given().contentType(ContentType.JSON).header(HDR, party)
+            .body(mapOf("validTo" to end.plusDays(1).toString()))
+            .put("/api/v1/delegations/mcp/grants/$grant/validity")
+            .then().statusCode(400)
+        assertThat(outboxCount(grant, "McpGrantValidityShortened")).isEqualTo(1)
+    }
+
+    @Test
+    @TestSecurity(user = EDGE, roles = ["ROLE_OPERATOR"])
+    @OidcSecurity(
+        claims = [
+            Claim(key = "sub", value = SUB), Claim(key = "azp", value = "openbank-edge"),
+            Claim(key = "preferred_username", value = EDGE),
+        ],
+    )
+    fun `ADR-0400 another customer cannot shorten a grant - 404 and nothing changes`() {
+        val grant = seedGrant()
+        given().contentType(ContentType.JSON).header(HDR, UUID.randomUUID())
+            .body(mapOf("validTo" to java.time.OffsetDateTime.now().plusHours(2).withNano(0).toString()))
+            .put("/api/v1/delegations/mcp/grants/$grant/validity")
+            .then().statusCode(404)
+        assertThat(outboxCount(grant, "McpGrantValidityShortened")).isZero()
+    }
+
+    @Test
+    fun `ADR-0400 the approve answer carries the revision it was checked against, not a later edit`() {
+        val grant = seedGrant()
+        val id = seedProposal(grant = grant)
+        seedMandate(grant, perPayment = "5000.00")
+        // A mandate edit committed by another session WHILE the approval's transaction is open, after
+        // the enforcer has checked revision 0. A read of the mandate after the approval (the bug this
+        // pins) would see revision 1 and stamp it as the approval's evidence.
+        val approved = onEventLoop {
+            proposalRepository.approveWithinMandate(id, mandateRequired = false) { current ->
+                jdbc().use { c ->
+                    c.prepareStatement("update mcp_spending_mandates set revision = 1 where grant_id = ?").use {
+                        it.setObject(1, grant)
+                        it.executeUpdate()
+                    }
+                }
+                current.approve(hashOf(id), java.time.OffsetDateTime.now())
+            }
+        }
+        assertThat(approved?.proposal?.status?.name).isEqualTo("APPROVED")
+        assertThat(approved?.checkedMandateRevision).isEqualTo(0L)
+        assertThat(mandateRevision(grant)).isEqualTo(1L)
+    }
+
+    @Test
+    fun `ADR-0400 the approval holds the grant lock while it checks the mandate`() {
+        val grant = seedGrant()
+        val id = seedProposal(grant = grant)
+        seedMandate(grant, perPayment = "5000.00")
+        var lockFree: Boolean? = null
+        onEventLoop {
+            proposalRepository.approveWithinMandate(id, mandateRequired = false) { current ->
+                // Another session asks for the grant row the way every mandate writer does. While the
+                // approval is open it must not get it, or an edit could commit between check and commit.
+                lockFree = grantLockAvailable(grant)
+                current.approve(hashOf(id), java.time.OffsetDateTime.now())
+            }
+        }
+        assertThat(lockFree).isFalse()
+        assertThat(grantLockAvailable(grant)).isTrue()
+    }
+
+    @Test
+    fun `ADR-0400 a mandate write waits for the grant lock an approval holds`() {
+        val grant = seedGrant()
+        seedMandate(grant, perPayment = "5000.00")
+        jdbc().use { holder ->
+            holder.autoCommit = false
+            holder.prepareStatement("select id from delegation_grants where id = ? for update").use {
+                it.setObject(1, grant)
+                it.executeQuery().close()
+            }
+            val write = java.util.concurrent.CompletableFuture.supplyAsync {
+                onEventLoop {
+                    mandateStore.write(0L, grant, null) { stored ->
+                        com.openbank.delegation.domain.event.McpSpendingMandateChanged(
+                            aggregateId = grant,
+                            mandateId = stored?.id,
+                            partyId = party,
+                            mcpClientId = CLIENT,
+                            revision = -1,
+                            payeePolicy = null,
+                            removed = true,
+                            widened = true,
+                            scaConsumed = false,
+                            occurredAt = java.time.Instant.now(),
+                        )
+                    }
+                }
+            }
+            // Proven, not timed: the write's session is observed WAITING on a lock on the grant row.
+            assertThat(awaitBlockedBy(holder))
+                .describedAs { "the write must wait for the grant lock; write done=${write.isDone}" }
+                .isTrue()
+            assertThat(write.isDone).isFalse()
+            holder.commit()
+            write.get(LOCK_RELEASE_SECONDS, java.util.concurrent.TimeUnit.SECONDS)
+        }
+        val left = jdbc().use { c ->
+            c.prepareStatement("select count(*) from mcp_spending_mandates where grant_id = ?").use {
+                it.setObject(1, grant)
+                it.executeQuery().use { r ->
+                    r.next()
+                    r.getInt(1)
+                }
+            }
+        }
+        assertThat(left).isZero()
+    }
+
+    @Test
+    @TestSecurity(user = EDGE, roles = ["ROLE_OPERATOR"])
+    @OidcSecurity(
+        claims = [
+            Claim(key = "sub", value = SUB), Claim(key = "azp", value = "openbank-edge"),
+            Claim(key = "preferred_username", value = EDGE),
+        ],
+    )
+    fun `ADR-0400 a retried approval answers with the mandate revision of the first approval`() {
+        val grant = seedGrant()
+        val id = seedProposal(grant = grant)
+        seedMandate(grant, perPayment = "5000.00")
+        val first = decide(id, "approve", hashOf(id), party).statusCode(200).extract().jsonPath()
+        // The mandate moves on after the approval; the retry must still report what bound it.
+        jdbc().use { c ->
+            c.prepareStatement("update mcp_spending_mandates set revision = 7 where grant_id = ?").use {
+                it.setObject(1, grant)
+                it.executeUpdate()
+            }
+        }
+        val retry = decide(id, "approve", hashOf(id), party).statusCode(200).extract().jsonPath()
+        assertThat(first.getString("mandateId")).isNotNull()
+        assertThat(retry.getString("mandateId")).isEqualTo(first.getString("mandateId"))
+        assertThat(first.getLong("mandateRevision")).isZero()
+        assertThat(retry.getLong("mandateRevision")).isEqualTo(first.getLong("mandateRevision"))
+    }
+
+    @Test
+    @TestSecurity(user = EDGE, roles = ["ROLE_OPERATOR"])
+    @OidcSecurity(
+        claims = [
+            Claim(key = "sub", value = SUB), Claim(key = "azp", value = "openbank-edge"),
+            Claim(key = "preferred_username", value = EDGE),
+        ],
+    )
+    fun `ADR-0400 the checked mandate is write-once - a later update cannot rewrite the evidence`() {
+        val grant = seedGrant()
+        val id = seedProposal(grant = grant)
+        seedMandate(grant, perPayment = "5000.00")
+        decide(id, "approve", hashOf(id), party).statusCode(200).body("mandateRevision", equalTo(0))
+        // An otherwise legal transition (APPROVED -> EXECUTION_FAILED, revision + 1) that also rewrites the
+        // evidence: only the write-once guard can refuse it.
+        val refused = jdbc().use { c ->
+            runCatching {
+                c.prepareStatement(
+                    "update delegation_payment_proposals set status = 'EXECUTION_FAILED', revision = revision + 1, " +
+                        "checked_mandate_revision = 99 where id = ?",
+                ).use {
+                    it.setObject(1, id)
+                    it.executeUpdate()
+                }
+            }.exceptionOrNull()
+        }
+        assertThat(refused).isNotNull().hasMessageContaining("write-once")
+        assertThat(rowStatus(id)).isEqualTo("APPROVED")
+    }
+
+    @Test
+    @TestSecurity(user = EDGE, roles = ["ROLE_OPERATOR"])
+    @OidcSecurity(
+        claims = [
+            Claim(key = "sub", value = SUB), Claim(key = "azp", value = "openbank-edge"),
+            Claim(key = "preferred_username", value = EDGE),
+        ],
+    )
+    fun `ADR-0400 a validity shortening that loses its compare-and-set answers 409 MANDATE_CHANGED`() {
+        val grant = seedGrant()
+        val end = java.time.OffsetDateTime.now().plusHours(2).withNano(0)
+        jdbc().use { holder ->
+            holder.autoCommit = false
+            // Another writer moves the grant's end and holds the row: the PUT reads the old end, then
+            // its compare-and-set waits behind this lock and re-checks against the committed value.
+            holder.prepareStatement("update delegation_grants set valid_to = now() + interval '3 hours' where id = ?")
+                .use {
+                    it.setObject(1, grant)
+                    it.executeUpdate()
+                }
+            // The release runs off the test thread; the HTTP call stays ON it (RestAssured's object
+            // mapping needs the test classloader).
+            val released = onTestClassLoaderThread {
+                try {
+                    awaitBlockedBy(holder)
+                } finally {
+                    holder.commit()
+                }
+            }
+            val answer = given().contentType(ContentType.JSON).header(HDR, party)
+                .body(mapOf("validTo" to end.toString()))
+                .put("/api/v1/delegations/mcp/grants/$grant/validity")
+                .then().extract()
+            assertThat(released.get(LOCK_RELEASE_SECONDS, java.util.concurrent.TimeUnit.SECONDS))
+                .describedAs("the PUT must have waited at its compare-and-set").isTrue()
+            assertThat(answer.statusCode()).describedAs(answer.asString()).isEqualTo(409)
+            assertThat(answer.asString()).contains("MANDATE_CHANGED")
+        }
+        assertThat(outboxCount(grant, "McpGrantValidityShortened")).isZero()
+    }
+
+    /**
+     * Bounded poll: is some session BLOCKED BY [holder]? The blocker relation comes from
+     * pg_blocking_pids (the lock manager), so no query text is matched; the candidate sessions are
+     * still enumerated from pg_stat_activity, which lists every backend's pid to any role (the app
+     * and this test also connect as the same role). Each poll uses a FRESH autocommit connection,
+     * because pg_stat_activity is snapshotted once per transaction.
+     */
+    private fun awaitBlockedBy(holder: Connection): Boolean {
+        val holderPid = backendPid(holder)
+        val deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(LOCK_RELEASE_SECONDS)
+        while (System.nanoTime() < deadline) {
+            if (sessionsBlockedBy(holderPid) > 0) return true
+            Thread.sleep(LOCK_POLL_MS)
+        }
+        return false
+    }
+
+    /** Off the test thread but WITH its context classloader (JDBC driver lookup needs it). */
+    private fun <T> onTestClassLoaderThread(block: () -> T): java.util.concurrent.CompletableFuture<T> {
+        val loader = Thread.currentThread().contextClassLoader
+        val result = java.util.concurrent.CompletableFuture<T>()
+        Thread {
+            Thread.currentThread().contextClassLoader = loader
+            runCatching(block).fold(result::complete, result::completeExceptionally)
+        }.start()
+        return result
+    }
+
+    private fun backendPid(c: Connection): Int {
+        val rows = c.prepareStatement("select pg_backend_pid()").executeQuery()
+        check(rows.next())
+        return rows.getInt(1)
+    }
+
+    /** Closing the connection closes its statement and result set; kept flat for detekt. */
+    private fun sessionsBlockedBy(holderPid: Int): Int {
+        val observer = jdbc()
+        try {
+            val query = observer.prepareStatement(BLOCKED_BY_SQL)
+            query.setInt(1, holderPid)
+            val rows = query.executeQuery()
+            return if (rows.next()) rows.getInt(1) else 0
+        } finally {
+            observer.close()
+        }
+    }
+
+    private fun grantLockAvailable(grant: UUID): Boolean = jdbc().use { c ->
+        c.autoCommit = false
+        try {
+            c.prepareStatement("select id from delegation_grants where id = ? for update nowait").use {
+                it.setObject(1, grant)
+                it.executeQuery().close()
+            }
+            true
+        } catch (e: java.sql.SQLException) {
+            check(e.sqlState == "55P03") { "unexpected ${e.sqlState}: ${e.message}" }
+            false
+        } finally {
+            c.rollback()
+        }
+    }
+
+    private fun mandateRevision(grant: UUID): Long = jdbc().use { c ->
+        c.prepareStatement("select revision from mcp_spending_mandates where grant_id = ?").use { s ->
+            s.setObject(1, grant)
+            s.executeQuery().use { r ->
+                check(r.next())
+                r.getLong(1)
+            }
+        }
+    }
+
+    private fun seedTrustedPayee(iban: String) = jdbc().use { c ->
+        c.prepareStatement(
+            "insert into trusted_payees (id, entity_party_id, iban, name, status, added_at, added_by_approval_id) " +
+                "values (?, ?, ?, 'Payee', 'ACTIVE', now(), ?)",
+        ).use { s ->
+            s.setObject(1, UUID.randomUUID())
+            s.setObject(2, party)
+            s.setString(3, iban)
+            s.setObject(4, UUID.randomUUID())
+            s.executeUpdate()
+        }
+    }
+
+    private fun seedMandate(
+        grant: UUID,
+        perPayment: String? = null,
+        perPeriod: String? = null,
+        policy: String = "ANY_PAYEE",
+    ) = jdbc().use { c ->
+        c.prepareStatement(
+            """
+            insert into mcp_spending_mandates (id, grant_id, currency, max_per_payment, max_per_period,
+                period_seconds, payee_policy, expires_at, revision, updated_at)
+            values (?, ?, 'CZK', ?, ?, ?, ?, null, 0, now())
+            """.trimIndent(),
+        ).use { s ->
+            s.setObject(1, UUID.randomUUID())
+            s.setObject(2, grant)
+            s.setBigDecimal(3, perPayment?.let { BigDecimal(it) })
+            s.setBigDecimal(4, perPeriod?.let { BigDecimal(it) })
+            if (perPeriod == null) s.setNull(5, java.sql.Types.BIGINT) else s.setLong(5, SEVEN_DAYS)
+            s.setString(6, policy)
+            s.executeUpdate()
+        }
+    }
+
     private fun seedGrant(
         connectionId: UUID? = null,
         thumbprint: String? = JKT,
@@ -876,6 +1483,7 @@ class PaymentProposalApiIT {
         grant: UUID = seedGrant(),
         hashOverride: String? = null,
         synthetic: Boolean = false,
+        status: String = "PENDING",
     ): UUID {
         val id = UUID.randomUUID()
         jdbc().use { c ->
@@ -883,8 +1491,9 @@ class PaymentProposalApiIT {
                 """
                 insert into delegation_payment_proposals
                     (id, party_id, grant_id, mcp_client_id, operation_type, debtor_account_id, creditor_iban,
-                     creditor_name, amount, currency, payload_sha256, status, created_at, expires_at, synthetic)
-                values (?, ?, ?, ?, 'DOMESTIC_PAYMENT', ?, ?, ?, 1250.50, 'CZK', ?, 'PENDING', ?, ?, ?)
+                     creditor_name, amount, currency, payload_sha256, status, created_at, expires_at, synthetic,
+                     decided_at)
+                values (?, ?, ?, ?, 'DOMESTIC_PAYMENT', ?, ?, ?, 1250.50, 'CZK', ?, ?, ?, ?, ?, ?)
                 """.trimIndent(),
             ).use { s ->
                 s.setObject(1, id)
@@ -895,9 +1504,11 @@ class PaymentProposalApiIT {
                 s.setString(6, IBAN)
                 s.setString(7, "Elektrárna Praha a.s.")
                 s.setString(8, hashOverride ?: hashOf(id))
-                s.setTimestamp(9, Timestamp.from(createdAt))
-                s.setTimestamp(10, Timestamp.from(createdAt.plus(24, ChronoUnit.HOURS)))
-                s.setBoolean(11, synthetic)
+                s.setString(9, status)
+                s.setTimestamp(10, Timestamp.from(createdAt))
+                s.setTimestamp(11, Timestamp.from(createdAt.plus(24, ChronoUnit.HOURS)))
+                s.setBoolean(12, synthetic)
+                s.setTimestamp(13, if (status == "PENDING") null else Timestamp.from(Instant.now()))
                 s.executeUpdate()
             }
         }
@@ -934,8 +1545,12 @@ class PaymentProposalApiIT {
         const val EDGE = "service-account-openbank-edge"
         const val SUB = "5f0c2a8e-7d1b-4c3e-9a6f-2b8d4e1c7a90"
         const val HDR = "X-Customer-Party-Id"
+        const val LOCK_POLL_MS = 50L
+        const val BLOCKED_BY_SQL = "select count(*) from pg_stat_activity where ? = any(pg_blocking_pids(pid))"
+        const val LOCK_RELEASE_SECONDS = 10L
         const val CLIENT = "mcp-hosted-reference"
         const val JKT = "NzbLsXh8uDCcd-6MNwXF4W_7noWXFZAfHkxZsRGC9Xs"
         const val IBAN = "CZ6508000000192000145399"
+        const val SEVEN_DAYS = 604_800L
     }
 }

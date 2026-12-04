@@ -19,7 +19,12 @@ sealed interface ProposalCreateOutcome {
     data class LimitReached(val reason: String) : ProposalCreateOutcome
 }
 
-data class ProposalLimits(val maxOpenPerParty: Int, val maxCreatedPerPartyPerDay: Int)
+data class ProposalLimits(
+    val maxOpenPerParty: Int,
+    val maxCreatedPerPartyPerDay: Int,
+    /** ADR-0400 D6: refuse a proposal whose grant carries no spending mandate. */
+    val mandateRequired: Boolean = false,
+)
 
 data class PaymentProposalStatusProjection(
     val grantId: UUID,
@@ -29,9 +34,20 @@ data class PaymentProposalStatusProjection(
 )
 
 /**
+ * ADR-0400 D7: an approval and the mandate it was checked against, read in the same transaction
+ * and stored on the proposal row with it. Both mandate fields are null when no mandate bound it.
+ */
+data class MandateCheckedApproval(
+    val proposal: PaymentProposal,
+    val checkedMandateId: UUID? = null,
+    val checkedMandateRevision: Long? = null,
+)
+
+/**
  * Every write commits its lifecycle outbox event in the same transaction. Every transition is a
  * compare-and-set under a row lock: two concurrent approvals of one proposal produce one APPROVED.
  */
+@Suppress("TooManyFunctions") // the one port of the proposal aggregate; each write keeps its outbox row with it
 interface PaymentProposalRepository {
     /**
      * Under a per-party transaction lock: expire this party's stale PENDING rows, return an
@@ -50,6 +66,22 @@ interface PaymentProposalRepository {
     ): PaymentProposalStatusProjection?
 
     suspend fun findByParty(partyId: UUID, limit: Int): List<PaymentProposal>
+
+    /**
+     * ADR-0400 D2: lock the proposal's GRANT for update (serialising every approval of that grant),
+     * re-evaluate its spending mandate against what is already approved in the period, then apply
+     * [transition] like [transition]. Refuses with MandateRefusedException; null when absent.
+     * The answer carries the mandate revision the enforcer CHECKED inside that transaction, never a
+     * later read, so a concurrent mandate edit cannot be stamped as the approval's evidence (D7).
+     */
+    suspend fun approveWithinMandate(
+        id: UUID,
+        mandateRequired: Boolean,
+        transition: (PaymentProposal) -> PaymentProposal,
+    ): MandateCheckedApproval?
+
+    /** ADR-0400 D7: the mandate id + revision stored by [approveWithinMandate]; null when the row is absent. */
+    suspend fun checkedMandate(id: UUID): MandateCheckedApproval?
 
     /** Lock the row, apply [transition], persist + outbox. Null when the row does not exist. */
     suspend fun transition(id: UUID, transition: (PaymentProposal) -> PaymentProposal): PaymentProposal?

@@ -9,6 +9,7 @@ import com.openbank.delegation.application.port.out.DelegationConcurrentTransiti
 import com.openbank.delegation.application.port.out.DelegationExpiryWatch
 import com.openbank.delegation.application.port.out.DelegationOutboxRepository
 import com.openbank.delegation.application.port.out.DelegationRepository
+import com.openbank.delegation.application.port.out.GrantValidityRepository
 import com.openbank.delegation.application.port.out.PaymentProposalRepository
 import com.openbank.delegation.domain.model.DelegationGrant
 import com.openbank.delegation.domain.model.DelegationGranteeType
@@ -33,6 +34,7 @@ class DelegationRepositoryImpl(
     private val objectMapper: ObjectMapper,
 ) : DelegationRepository,
     DelegationExpiryWatch,
+    GrantValidityRepository,
     PanacheRepository<DelegationGrantEntity> {
 
     override suspend fun save(grant: DelegationGrant, event: DomainEvent): DelegationGrant = Panache.withTransaction {
@@ -65,6 +67,38 @@ class DelegationRepositoryImpl(
     private fun persistNew(grant: DelegationGrant): Uni<DelegationGrant> = Panache.getSession().flatMap { session ->
         session.persist(DelegationGrantEntity.fromDomain(grant)).replaceWith(grant)
     }
+
+    override suspend fun shortenValidity(
+        grant: DelegationGrant,
+        previousValidTo: java.time.OffsetDateTime?,
+        event: DomainEvent,
+    ): Boolean = Panache.withTransaction {
+        // The V54 trigger on valid_to clamps the grant's spending mandate in this same transaction.
+        val written = if (previousValidTo == null) {
+            update(
+                "validTo = ?1, updatedAt = ?2 where id = ?3 and status = 'ACTIVE' and validTo is null",
+                grant.validTo,
+                grant.updatedAt,
+                grant.id,
+            )
+        } else {
+            update(
+                "validTo = ?1, updatedAt = ?2 where id = ?3 and status = 'ACTIVE' and validTo = ?4",
+                grant.validTo,
+                grant.updatedAt,
+                grant.id,
+                previousValidTo,
+            )
+        }
+        written
+            .flatMap { count ->
+                if (count != 1) {
+                    Uni.createFrom().item(false)
+                } else {
+                    outboxRepository.persistInTransaction(outboxMessage(event)).replaceWith(true)
+                }
+            }
+    }.awaitSuspending()
 
     /**
      * Compare-and-set only the lifecycle-owned mutable fields. Capabilities, parties and resource
