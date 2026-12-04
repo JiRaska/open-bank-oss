@@ -338,12 +338,21 @@ class SharedRateLimitWindowsIT {
         slow.start()
         val docker = DockerClientFactory.instance().client()
         try {
+            val registry = io.micrometer.core.instrument.simple.SimpleMeterRegistry()
             val limiter = pod(windows("redis://${slow.host}:${slow.firstMappedPort}"))
+            limiter.meterRegistry = registry
+            val renewFailures = {
+                registry.find("openbank.mcp.rate_limit_store_unavailable").tag("operation", "slot_renew")
+                    .counter()?.count() ?: 0.0
+            }
             repeat(IN_FLIGHT) { checkNotNull(limiter.acquire("agent:renew").slot) }
             docker.pauseContainerCmd(slow.containerId).exec()
             try {
-                // At least two renewal ticks fail while paused; if they counted, the breaker would open early.
-                Thread.sleep(LEASE_MS * 5 / 6)
+                // Positive control: at least two renewal ticks really fail while paused. Had they counted,
+                // the breaker would now be open before any caller-facing call.
+                val started = System.nanoTime()
+                while (renewFailures() < 2 && elapsedMs(started) < LEASE_MS * 3) Thread.sleep(POLL_MS)
+                assertThat(renewFailures()).`as`("renewal failures during the pause").isGreaterThanOrEqualTo(2.0)
                 val acquires = (1..5).map { timed { limiter.check("agent:t") } }
                 assertThat(acquires.map { it.first }).containsOnly(Outcome.UNAVAILABLE)
                 assertThat(acquires.take(3).all { it.second >= SLOW_MS }).`as`("first 3 calls wait").isTrue()
@@ -353,6 +362,34 @@ class SharedRateLimitWindowsIT {
         } finally {
             slow.stop()
         }
+    }
+
+    @Test
+    fun `any acquire re-arms a stopped renewer - a cap-full acquire included`() {
+        val store = windows()
+        val holder = pod(store)
+        repeat(IN_FLIGHT) { checkNotNull(holder.acquire("agent:rearm").slot) }
+        checkNotNull(holder.slots.renewer).cancel(false) // the renewal task died
+        // Cap full: refused, but it must still re-arm the renewer before refusing.
+        assertThat(holder.acquire("agent:rearm").slot).isNull()
+        Thread.sleep(LEASE_MS * 2)
+        assertThat(pod(store).acquire("agent:rearm").slot).`as`("held slots renewed again").isNull()
+    }
+
+    @Test
+    fun `an Error thrown by the max-hold stage does not stop renewals`() {
+        val store = windows()
+        val slots = InFlightSlots(
+            enabled = { true },
+            max = { IN_FLIGHT },
+            leaseMs = { LEASE_MS },
+            shared = { store },
+            onStoreFailure = { _, _ -> },
+            maxHoldMs = { throw AssertionError("simulated Error in the max-hold stage") },
+        )
+        repeat(IN_FLIGHT) { checkNotNull(slots.acquire("agent:mh").slot) }
+        Thread.sleep(LEASE_MS * 2)
+        assertThat(pod(store).acquire("agent:mh").slot).`as`("renewed despite the max-hold Error").isNull()
     }
 
     @Test

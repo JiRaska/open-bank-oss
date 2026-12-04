@@ -43,9 +43,9 @@ class InFlightSlots internal constructor(
     /** Every shared slot this pod holds: token to (slot-set key, acquired at, monotonic ns). */
     private val held = ConcurrentHashMap<String, Pair<String, Long>>()
 
-    /** The scheduled renewal task; re-armed by [startRenewer] if it ever stops. */
+    /** The scheduled renewal task; re-armed by [startRenewer] if it ever stops. Internal: tests stop it. */
     @Volatile
-    private var renewer: ScheduledFuture<*>? = null
+    internal var renewer: ScheduledFuture<*>? = null
 
     /** One held in-flight slot. [token] names it in the shared semaphore. */
     class Slot internal constructor(val agentId: String, internal val token: String)
@@ -74,6 +74,9 @@ class InFlightSlots internal constructor(
         if (!enabled()) return Acquisition(Slot(agentId, ""))
         val store = shared()
             ?: return Acquisition(if (tryAcquireLocal(agentId)) Slot(agentId, "") else null)
+        // First, before any refusal: every acquire re-arms a renewer that has stopped, so held slots
+        // never silently lapse (a cap-full or breaker-refused acquire included).
+        startRenewer(store)
         val key = "i:$agentId"
         val token = Ids.randomId().toString()
         val acquired = try {
@@ -88,13 +91,11 @@ class InFlightSlots internal constructor(
             // batched into the next renewal tick (no second synchronous store call; releases never count
             // toward the breaker). If that fails too, the lease expires on its own: nothing renews it.
             queueRelease(key, token)
-            startRenewer(store)
             return Acquisition(null, storeUnavailable = true)
         }
         // A definite "cap reached" wrote nothing: there is nothing to release.
         if (!acquired) return Acquisition(null)
         held[token] = key to System.nanoTime()
-        startRenewer(store)
         return Acquisition(Slot(agentId, token))
     }
 
@@ -159,18 +160,23 @@ class InFlightSlots internal constructor(
                     .chunked(RENEW_BATCH)
                     .forEach { store.renewAll(it, leaseMs()) }
             }
+        } catch (e: VirtualMachineError) {
+            throw e // OOM / stack overflow: the JVM is unhealthy, do not pretend otherwise
         } catch (e: Throwable) {
-            // Anything at all (an Error included): meter it and keep the task alive.
+            // Anything else (an Error included): meter it and keep the task alive.
             onStoreFailure(RateLimitStoreOperation.SLOT_RENEW, e as? Exception ?: IllegalStateException(e))
         }
     }
 
+    /** One stage of a tick: anything it throws (but a [VirtualMachineError]) is metered, never skips the next. */
     @Suppress("TooGenericExceptionCaught") // one stage failing must not skip the next
     private inline fun guarded(operation: RateLimitStoreOperation, block: () -> Unit) {
         try {
             block()
-        } catch (e: RuntimeException) {
-            onStoreFailure(operation, e)
+        } catch (e: VirtualMachineError) {
+            throw e
+        } catch (e: Throwable) {
+            onStoreFailure(operation, e as? Exception ?: IllegalStateException(e))
         }
     }
 

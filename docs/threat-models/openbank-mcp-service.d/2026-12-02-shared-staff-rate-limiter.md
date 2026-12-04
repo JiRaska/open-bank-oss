@@ -76,6 +76,15 @@
     - **Customer store outage is `503` with `Retry-After`,** never a `429`, so a client cannot mistake
       it for being over budget. IT: store down, 503 with `Retry-After: 5`, throttled counter unchanged.
     - **Max-hold IT** asserts the slot is never freed before the max hold, with one shared client.
+  - *Review of 20ba23ea3e.*
+    - **Re-arm on every acquire.** Every acquire, refused or not, re-arms a stopped renewer before any
+      check. IT: with the renewal task stopped, a cap-full acquire re-arms it and the held slots stay
+      held.
+    - **Per-stage `Throwable` guard.** Each tick stage and the tick itself catch everything but a
+      `VirtualMachineError` (out of memory, stack overflow), which is rethrown. IT: an `Error` in the
+      max-hold stage does not stop renewals.
+    - **Positive control.** The "renewals never count" IT first asserts that at least two renewal
+      failures were recorded during the pause.
   - **Residuals:**
     - The staff path depends on `mcp-valkey` for availability (refusal, not bypass).
     - A dead holder's slot frees after one lease (30 s).
