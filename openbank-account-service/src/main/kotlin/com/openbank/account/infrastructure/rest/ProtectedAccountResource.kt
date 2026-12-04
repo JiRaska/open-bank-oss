@@ -38,7 +38,7 @@ import java.util.UUID
  * the debtor's request and the court's notice reach the bank through branch / data-box channels
  * and are keyed in by legal operations; no customer-edge route and no machine caller exists.
  *
- * Opening a protected account is maker-checker across the legal-operations roles proposed in PR #17943: intake or counsel
+ * Opening a protected account is maker-checker across the ADR-0397 legal-operations roles: intake or counsel
  * records the court notice, a legal officer proposes the opening, a legal approver — a third
  * identity — approves or rejects it. Generic operator roles are not enough.
  */
@@ -148,7 +148,7 @@ class ProtectedAccountResource(
         withdrawals.decideWithdrawal(id, identity.humanActor(), confirm = false).toResponse()
 
     companion object {
-        // Legal-operations roles proposed in PR #17943 (staff realms only).
+        // ADR-0397 legal-operations roles (staff realms only).
         const val LEGAL_INTAKE = "ROLE_LEGAL_INTAKE"
         const val LEGAL_OFFICER = "ROLE_LEGAL_OFFICER"
         const val LEGAL_APPROVER = "ROLE_LEGAL_APPROVER"

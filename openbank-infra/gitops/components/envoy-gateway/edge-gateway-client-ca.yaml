@@ -1,0 +1,74 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright (c) OpenBank contributors. Licensed under the Apache License, Version 2.0.
+#
+# A dedicated, NAMESPACED CA for exactly one certificate: the edge gateway's client identity
+# (edge-backend-client-tls.yaml), which mcp-service pins on its :8443 mTLS listener
+# (MCP_EDGE_GATEWAY_IDENTITY, ADR-0383 D5 / #16847). Owner decision 2026-12-02.
+#
+# Why not openbank-ca: it is a ClusterIssuer with no approver policy, so ANY namespace that may create
+# a cert-manager Certificate could mint the pinned DNS SAN and be honoured as the edge. A namespaced
+# `Issuer` is usable only by Certificates in envoy-gateway-system, and mcp-service trusts ONLY this CA
+# on :8443, so a SAN minted anywhere else fails the TLS handshake before the SAN pin is even read.
+#
+# Bootstrap (the fleet's pattern, cf. mcp-synthetic-sandbox/private-issuer.yaml): a namespaced
+# selfSigned Issuer signs the CA certificate, whose key cert-manager generates IN-CLUSTER. No key
+# material is in git or OpenBao, and NO identity outside cert-manager is granted read on any Secret
+# here: the CA's PUBLIC certificate reaches mcp-service as reviewed git content (a ConfigMap in
+# platform), published once by the owner after this CA exists (runbook "Gateway identity CA",
+# step 2). RBAC cannot restrict a grant to `ca.crt`, so a projection identity reading the leaf or CA
+# Secret would also read a private key (gate rbac-certificate-keys).
+#
+# PHASE 1 (this file): the CA and its Issuer exist; edge-backend-client-tls still comes from
+# openbank-ca and mcp-service still trusts openbank-ca, so nothing changes on the wire yet.
+#
+# Rotation: the leaf renews every 75 days (90 d, renewBefore 15 d) under the same CA. The CA re-signs
+# its SAME key on renewal (rotationPolicy: Never), so the trust anchor mcp-service holds stays valid
+# across CA renewals. Rotating the CA KEY is a deliberate operation, see
+# docs/runbooks/mcp-customer-channel-go-live.md "Gateway identity CA".
+apiVersion: cert-manager.io/v1
+kind: Issuer
+metadata:
+  name: edge-gateway-client-ca-bootstrap
+  namespace: envoy-gateway-system
+  annotations:
+    argocd.argoproj.io/sync-wave: "-3"
+spec:
+  selfSigned: {}
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: edge-gateway-client-ca
+  namespace: envoy-gateway-system
+  annotations:
+    argocd.argoproj.io/sync-wave: "-3"
+    # Deleting this Secret re-keys the CA and breaks the edge hop until mcp-service re-syncs its trust.
+    argocd.argoproj.io/sync-options: Prune=confirm,Delete=confirm
+spec:
+  isCA: true
+  commonName: OpenBank Edge Gateway Client Identity CA
+  secretName: edge-gateway-client-ca
+  duration: 8760h
+  renewBefore: 720h
+  privateKey:
+    algorithm: ECDSA
+    size: 256
+    rotationPolicy: Never
+  usages:
+    - cert sign
+    - crl sign
+  issuerRef:
+    group: cert-manager.io
+    kind: Issuer
+    name: edge-gateway-client-ca-bootstrap
+---
+apiVersion: cert-manager.io/v1
+kind: Issuer
+metadata:
+  name: edge-gateway-client-ca
+  namespace: envoy-gateway-system
+  annotations:
+    argocd.argoproj.io/sync-wave: "-2"
+spec:
+  ca:
+    secretName: edge-gateway-client-ca

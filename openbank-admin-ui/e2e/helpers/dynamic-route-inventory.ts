@@ -43,6 +43,7 @@ export const DYNAMIC_ROUTE_FIXTURES: Record<string, DynamicRouteFixture> = {
   '/iaops/agents/[agentId]': { path: '/iaops/agents/compliance-officer', kind: 'known-fixture-id', evidence: 'agent-charter-semantics.spec.ts', existingPopulatedSpec: true },
   '/iaops/cases/[caseId]': { path: '/iaops/cases/case-17', kind: 'known-fixture-id', evidence: 'src/test/iaops-case-thread-page.test.tsx (component fixture; render only)', existingPopulatedSpec: false },
   '/iaops/flaky-test-hunter/[id]': { path: '/iaops/flaky-test-hunter/f-200-detail', kind: 'known-fixture-id', evidence: 'flaky-test-hunter-evidence.spec.ts', existingPopulatedSpec: true },
+  '/markets/grants/[grantId]': { path: '/markets/grants/3f2b6c1e-8a4d-4e2f-9b1a-7c6d5e4f3a2b', kind: 'known-fixture-id', evidence: 'src/test/market-grants.test.tsx (component fixture; render only, revoke POSTs only on submit)', existingPopulatedSpec: false },
   '/lending/applications/[id]': { path: '/lending/applications/019fb939-3e0a-7716-a1ed-7854754c8786', kind: 'known-fixture-id', evidence: 'src/test/origination-flow.test.tsx (component fixture; render only)', existingPopulatedSpec: false },
   '/parties/[id]': { path: '/parties/05a02ef1-381c-40e7-b73f-d6855eead42e', kind: 'known-fixture-id', evidence: 'party-related-accounts-recovery.spec.ts', existingPopulatedSpec: true },
   '/payments/[id]': { path: '/payments/123e4567-e89b-42d3-a456-426614174000?type=SEPA', kind: 'known-fixture-id', evidence: 'payment-detail-evidence.spec.ts', existingPopulatedSpec: true },

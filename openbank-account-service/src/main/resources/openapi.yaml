@@ -24,7 +24,7 @@ info:
   # 422 PRODUCT_REVISION_NOT_PUBLISHED and 503 PRODUCT_CATALOG_UNAVAILABLE (fail-closed on the pin).
   # 1.30 -> 1.31 (legal-process PR 7): additive — staff-only protected-account (o.s.ř. §304c–§304e)
   # request, court-notice, propose / approve / reject and withdraw operations under
-  # /api/v1/protected-account-requests (legal-operations roles of PR #17943, human staff only).
+  # /api/v1/protected-account-requests (ADR-0397 legal-operations roles, human staff only).
   version: 1.31.0
   description: BIAN-aligned account lifecycle management — open, query, freeze, close accounts.
   contact:

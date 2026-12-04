@@ -9,7 +9,7 @@ metadata:
     app.kubernetes.io/name: account-service
     app.kubernetes.io/part-of: accounts
   annotations:
-    openbank.tech/policy-checksum: "b5c66aa38b86c927"
+    openbank.tech/policy-checksum: "5e0fa88f1e0ecf2e"
 data:
   rest.rego: |
     # SPDX-License-Identifier: Apache-2.0
@@ -886,7 +886,7 @@ data:
     }
 
     # Czech protected account (o.s.ř. §304c–§304e). Opening one creates an account outside general
-    # enforcement, so it is maker-checker across the legal roles of PR #17943: intake/counsel records the
+    # enforcement, so it is maker-checker across the ADR-0397 legal roles: intake/counsel records the
     # court notice, a legal officer proposes the opening (account.protected.propose), a legal approver
     # approves or rejects it (account.protected.establish); the service additionally refuses any
     # identity holding two of those duties. Human-only:
