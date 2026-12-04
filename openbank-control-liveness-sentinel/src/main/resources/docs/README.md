@@ -24,7 +24,11 @@ The fleet `WorkflowClientOptions` (built by `TemporalClientProducer` in `openban
 
 ## Scheduler heartbeat
 
-The daily check scheduler registers the workflow-liveness heartbeat `liveness-sentinel-check` at startup and records a success only after a check was actually dispatched; a fire skipped because Temporal is disabled does not count. The sentinel cannot watch itself, so `LivenessSentinelHeartbeatAbsent` (in `prometheus-rules-workflow-liveness.yaml`) alerts when that series is missing for 30 minutes.
+The scheduler registers the workflow-liveness heartbeat `liveness-sentinel-check` at startup. The success is recorded at the END of a check run, by the `RecordRunOutcomeActivity`, and only when the run is conclusive (`CLEAN` or `FINDINGS`); a fire skipped because Temporal is disabled, or a run that could not read its signals, does not count. The sentinel cannot watch itself, so `LivenessSentinelHeartbeatAbsent` (in `prometheus-rules-workflow-liveness.yaml`) alerts when that series is missing for 30 minutes.
+
+## Query failures are inconclusive, never clean
+
+A Prometheus query that fails is a `Failed` result, not an empty answer: "no signals" and "could not look" are different facts. Collection of a mechanism is retried 3 times; when it still fails, the mechanism is listed in the report's `inconclusiveMechanisms` and the run outcome is `INCONCLUSIVE`. The failure is logged with its exception class and stack. Two counters are registered at 0 at startup: `openbank_sentinel_query_failures_total{query}` (tag = bare series name or `other`, for diagnosis) and `openbank_sentinel_run_outcome_total{outcome=clean|findings|inconclusive}`. `LivenessSentinelBlind` pages on an inconclusive run within 2 days; see the runbook section "LivenessSentinelBlind / INCONCLUSIVE runs".
 
 ## Shared build dependencies
 
