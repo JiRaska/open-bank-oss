@@ -20,7 +20,13 @@ package openbank.rest
 
 import rego.v1
 
-catalog_read_actions := {"catalog.read", "catalog.list"}
+# Passport-grant reads (GET list, GET by id, POST simulate) carry their own actions so a caller can
+# be granted them without the whole catalog read surface (least privilege for mcp-service). Every
+# existing grant on catalog.read / catalog.list extends to its passport counterpart, so no current
+# caller loses access (catalog_read_equiv in rest.rego does the same for the exact-match grants).
+catalog_read_actions := {"catalog.read", "catalog.list", "catalog.passportGrant.read", "catalog.passportGrant.list"}
+
+passport_grant_read_actions := {"catalog.passportGrant.list", "catalog.passportGrant.read"}
 
 catalog_author_actions := {"catalog.create", "catalog.update", "catalog.author"}
 
@@ -61,7 +67,7 @@ allowed_reasons contains "service-pension-fund-catalog-read" if {
 	input.principal.service_account == true
 	machine_named("service-account-openbank-pension-fund")
 	"CATALOG_SCOPE_READ" in input.principal.roles
-	input.action == "catalog.read"
+	input.action in catalog_read_equiv
 }
 
 # Authoring and publishing are staff actions. A service-account that happens to carry
@@ -115,15 +121,16 @@ catalog_named_service_readers := {
 # ADR-0383 U7 markets.* MCP read tools. mcp-service reads passport grants (list, get) and dry-runs
 # admission (POST /api/v2/passport-grants/simulate, action catalog.read; it writes nothing) as its
 # OWN m2m client openbank-mcp, over the catalog's mTLS 8443 listener. Named by identity, never by
-# principal type; it needs both ROLE_API and the catalog:read scope, and gets catalog.list and
-# catalog.read only. Every author, publish and approval action stays closed to it.
+# principal type; it needs both ROLE_API and the catalog:read scope, and gets the passport-grant
+# read actions only - never catalog.read / catalog.list, so products, fees, offerings and revisions
+# stay closed to it, as does every author, publish and approval action.
 allowed_reasons contains "service-mcp-catalog-read" if {
 	input.principal.type == "HUMAN"
 	input.principal.service_account == true
 	machine_named("service-account-openbank-mcp")
 	"ROLE_API" in input.principal.roles
 	"CATALOG_SCOPE_READ" in input.principal.roles
-	input.action in {"catalog.list", "catalog.read"}
+	input.action in passport_grant_read_actions
 }
 
 allowed_reasons contains "service-named-catalog-read" if {
@@ -133,5 +140,5 @@ allowed_reasons contains "service-named-catalog-read" if {
 	machine_named(name)
 	"ROLE_API" in input.principal.roles
 	"CATALOG_SCOPE_READ" in input.principal.roles
-	input.action == "catalog.read"
+	input.action in catalog_read_equiv
 }

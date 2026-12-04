@@ -23,9 +23,9 @@ import org.eclipse.microprofile.rest.client.inject.RestClient
 
 /**
  * product-catalog's passport-grant read surface. All three operations are reads downstream:
- * `GET /api/v2/passport-grants` (`catalog.list`), `GET /api/v2/passport-grants/{grantId}` (`catalog.read`,
- * resource=#grantId) and `POST /api/v2/passport-grants/simulate` (`catalog.read`; a pure evaluation that
- * persists nothing). There is no write operation on this interface, and none may be added.
+ * `GET /api/v2/passport-grants` (`catalog.passportGrant.list`), `GET /api/v2/passport-grants/{grantId}`
+ * (`catalog.passportGrant.read`, resource=#grantId) and `POST /api/v2/passport-grants/simulate`
+ * (`catalog.passportGrant.read`; a pure evaluation that persists nothing). There is no write operation on this interface, and none may be added.
  */
 @RegisterRestClient(configKey = "product-catalog")
 @RegisterProvider(SyntheticTaintClientFilter::class)

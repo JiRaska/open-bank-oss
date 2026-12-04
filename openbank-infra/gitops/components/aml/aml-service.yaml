@@ -35,7 +35,7 @@ spec:
       annotations:
         # Rolls the pod when the OPA bundle changes (subPath mounts do not hot-reload).
         # Kept in sync by gen-aml-opa-bundle.sh (do not hand-edit).
-        openbank.tech/policy-checksum: "3fd9a09b1d56381d"
+        openbank.tech/policy-checksum: "bec06d600abab4fe"
     spec:
       securityContext:
         runAsNonRoot: true

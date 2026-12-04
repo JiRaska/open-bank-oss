@@ -239,32 +239,75 @@ test_pension_fund_scope_does_not_grant_other_clients if {
 
 mcp_catalog := machine("service-account-openbank-mcp", ["ROLE_API", "CATALOG_SCOPE_READ"])
 
-test_mcp_lists_and_reads_catalog if {
-	every a in ["catalog.list", "catalog.read"] {
+test_mcp_lists_and_reads_passport_grants if {
+	every a in ["catalog.passportGrant.list", "catalog.passportGrant.read"] {
 		decision := decide(mcp_catalog, a)
 		decision.allow
 		decision.reason == "service-mcp-catalog-read"
 	}
 }
 
+# Least privilege: the passport-grant actions do not open the rest of the catalog read surface.
+test_mcp_denied_general_catalog_reads if {
+	every a in ["catalog.list", "catalog.read", "catalog.revisionApproval.read"] {
+		not decide(mcp_catalog, a).allow
+	}
+}
+
 test_mcp_cannot_write_or_approve_catalog if {
 	every a in ["catalog.create", "catalog.update", "catalog.author", "catalog.publish", "catalog.approve"] {
-		not "service-mcp-catalog-read" in rest.allowed_reasons with input as {"principal": mcp_catalog, "action": a, "resource": {"id": "p1"}}
+		not decide(mcp_catalog, a).allow
 	}
 }
 
 test_mcp_without_catalog_scope_denied if {
 	p := machine("service-account-openbank-mcp", ["ROLE_API"])
-	not "service-mcp-catalog-read" in rest.allowed_reasons with input as {"principal": p, "action": "catalog.read", "resource": {"id": "p1"}}
+	not decide(p, "catalog.passportGrant.read").allow
 }
 
 test_mcp_grant_is_identity_bound if {
 	every id in ["service-account-openbank-services", "service-account-openbank-mcp-obo", "service-account-openbank-mcpx"] {
-		not "service-mcp-catalog-read" in rest.allowed_reasons with input as {"principal": machine(id, ["ROLE_API", "CATALOG_SCOPE_READ"]), "action": "catalog.list", "resource": {"id": "p1"}}
+		not "service-mcp-catalog-read" in rest.allowed_reasons with input as {"principal": machine(id, ["ROLE_API", "CATALOG_SCOPE_READ"]), "action": "catalog.passportGrant.list", "resource": {"id": "p1"}}
 	}
 }
 
 test_mcp_grant_needs_service_account_marker if {
 	p := object.union(mcp_catalog, {"service_account": false})
-	not "service-mcp-catalog-read" in rest.allowed_reasons with input as {"principal": p, "action": "catalog.read", "resource": {"id": "p1"}}
+	not "service-mcp-catalog-read" in rest.allowed_reasons with input as {"principal": p, "action": "catalog.passportGrant.read", "resource": {"id": "p1"}}
+}
+
+# allow as a plain boolean: an undefined decision (no reason fired) reads as false, so two denials
+# compare equal instead of both being undefined.
+allows(principal, action) := true if {
+	decide(principal, action).allow
+} else := false
+
+# Splitting the passport-grant actions out takes access from no existing caller: whoever may
+# catalog.read / catalog.list may still read / list passport grants.
+test_existing_catalog_readers_keep_passport_reads if {
+	every pair in [
+		[human("staff-viewer", ["ROLE_VIEWER"]), "catalog.list", "catalog.passportGrant.list"],
+		[human("staff-viewer", ["ROLE_VIEWER"]), "catalog.read", "catalog.passportGrant.read"],
+		[machine("service-account-openbank-lending", ["ROLE_API", "CATALOG_SCOPE_READ"]), "catalog.read", "catalog.passportGrant.read"],
+		[machine("service-account-openbank-pension-fund", ["CATALOG_SCOPE_READ"]), "catalog.read", "catalog.passportGrant.read"],
+		[machine("service-account-openbank-account", ["ROLE_API", "CATALOG_SCOPE_READ"]), "catalog.read", "catalog.passportGrant.read"],
+		[machine("service-account-openbank-pension", ["CATALOG_SCOPE_READ"]), "catalog.read", "catalog.passportGrant.read"],
+		[human("operator", ["ROLE_OPERATOR"]), "catalog.read", "catalog.passportGrant.read"],
+		[human("admin", ["ROLE_ADMIN"]), "catalog.list", "catalog.passportGrant.list"],
+	] {
+		allows(pair[0], pair[1]) == allows(pair[0], pair[2])
+	}
+}
+
+# And the split grants nothing new to a caller who could not read the catalog before.
+test_passport_reads_stay_closed_to_non_readers if {
+	every p in [
+		machine("service-account-openbank-services", ["ROLE_API", "ROLE_OPERATOR"]),
+		human("customer-1", ["ROLE_CUSTOMER"]),
+		machine("service-account-openbank-finrep", ["ROLE_API"]),
+	] {
+		every pair in [["catalog.list", "catalog.passportGrant.list"], ["catalog.read", "catalog.passportGrant.read"]] {
+			allows(p, pair[0]) == allows(p, pair[1])
+		}
+	}
 }
