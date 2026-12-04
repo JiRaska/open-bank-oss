@@ -192,10 +192,20 @@ object PaymentProposalAudit {
             payloadSha256 = proposal.payloadSha256,
             revision = proposal.revision,
             status = proposal.status,
-            at = proposal.decidedAt ?: now,
+            at = occurredAt(proposal, now),
         ),
         actor,
     )
+
+    /**
+     * When THIS change happened. `decidedAt` is the decision time and stays on the row after it, so
+     * it is right only for the decision itself (APPROVED / REJECTED); an execution outcome or an
+     * expiry recorded later must carry its own transition time, never the approval's.
+     */
+    internal fun occurredAt(proposal: PaymentProposal, now: OffsetDateTime): OffsetDateTime = when (proposal.status) {
+        PaymentProposalStatus.APPROVED, PaymentProposalStatus.REJECTED -> proposal.decidedAt ?: now
+        else -> now
+    }
 
     /** The fields an audit record needs — also all a set-based write's RETURNING row supplies. */
     data class Change(

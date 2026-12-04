@@ -62,6 +62,40 @@ class ApprovalReceiptsTest {
         assertThat(verifies(ApprovalReceipts.signingInput(body + ("payloadSha256" to "c".repeat(64))))).isFalse()
     }
 
+    /**
+     * ADR-0401's committed test vector, the one the offline verifier (verify-approval-receipt.py) is
+     * pinned to: this module must canonicalise it to the SAME signing input and accept its signature
+     * through its own r||s -> DER conversion, so a receipt it signs is one that tool verifies.
+     */
+    @Test
+    fun `the ADR-0401 test vector canonicalises to the committed signing input and verifies`() {
+        val dir = java.io.File("../openbank-contracts/openbank-delegation-service/receipt-test-vector")
+        val mapper = com.fasterxml.jackson.databind.ObjectMapper()
+
+        @Suppress("UNCHECKED_CAST")
+        val receipt = mapper.readValue(java.io.File(dir, "receipt.json"), Map::class.java) as Map<String, Any>
+        val body = receipt - "signature"
+        val input = ApprovalReceipts.signingInput(body)
+        assertThat(java.util.HexFormat.of().formatHex(input))
+            .isEqualTo(java.io.File(dir, "signing-input.txt").readText().trim())
+
+        val jwk = mapper.readTree(java.io.File(dir, "receipt-keys.json")).get("keys").single()
+        val dec = java.util.Base64.getUrlDecoder()
+        val point = java.security.spec.ECPoint(
+            java.math.BigInteger(1, dec.decode(jwk.get("x").asText())),
+            java.math.BigInteger(1, dec.decode(jwk.get("y").asText())),
+        )
+        val params = (LocalReceiptSigner.generate().public as java.security.interfaces.ECPublicKey).params
+        val key = java.security.KeyFactory.getInstance("EC")
+            .generatePublic(java.security.spec.ECPublicKeySpec(point, params))
+        val verifies = Signature.getInstance("SHA256withECDSA").run {
+            initVerify(key)
+            update(input)
+            verify(ApprovalReceipts.joseToDer(receipt["signature"] as String))
+        }
+        assertThat(verifies).isTrue()
+    }
+
     @Test
     fun `DER and JOSE round-trip for short and full-width coordinates`() {
         repeat(50) {

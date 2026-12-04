@@ -5,13 +5,17 @@ package com.openbank.delegation.infrastructure.receipt
 
 import com.openbank.delegation.application.port.out.ReceiptSigner
 import com.openbank.delegation.application.port.out.ReceiptSignerUnavailableException
+import io.quarkus.runtime.LaunchMode
 import jakarta.enterprise.inject.Produces
 import jakarta.inject.Singleton
 import org.eclipse.microprofile.config.inject.ConfigProperty
 import software.amazon.awssdk.core.SdkBytes
 import software.amazon.awssdk.core.exception.SdkException
 import software.amazon.awssdk.services.kms.KmsClient
+import software.amazon.awssdk.services.kms.model.DescribeKeyRequest
 import software.amazon.awssdk.services.kms.model.GetPublicKeyRequest
+import software.amazon.awssdk.services.kms.model.KeySpec
+import software.amazon.awssdk.services.kms.model.KeyUsageType
 import software.amazon.awssdk.services.kms.model.MessageType
 import software.amazon.awssdk.services.kms.model.SignRequest
 import software.amazon.awssdk.services.kms.model.SigningAlgorithmSpec
@@ -20,6 +24,7 @@ import java.security.KeyPairGenerator
 import java.security.MessageDigest
 import java.security.Signature
 import java.security.spec.ECGenParameterSpec
+import java.time.Duration
 import java.util.HexFormat
 import java.util.Optional
 
@@ -29,9 +34,7 @@ import java.util.Optional
  * is exactly the evidential weight a dev key should have. Never selected outside dev/test.
  */
 class LocalReceiptSigner(private val keyPair: KeyPair = generate()) : ReceiptSigner {
-    override val kid: String = "local-" + HexFormat.of().formatHex(
-        MessageDigest.getInstance("SHA-256").digest(keyPair.public.encoded),
-    ).take(KID_HEX)
+    override val kid: String = kidOf("local", keyPair.public.encoded)
 
     override fun signDer(input: ByteArray): ByteArray = Signature.getInstance(ALG).run {
         initSign(keyPair.private)
@@ -43,7 +46,6 @@ class LocalReceiptSigner(private val keyPair: KeyPair = generate()) : ReceiptSig
 
     companion object {
         private const val ALG = "SHA256withECDSA"
-        private const val KID_HEX = 16
 
         fun generate(): KeyPair = KeyPairGenerator.getInstance("EC")
             .apply { initialize(ECGenParameterSpec("secp256r1")) }
@@ -56,8 +58,14 @@ class LocalReceiptSigner(private val keyPair: KeyPair = generate()) : ReceiptSig
  * RAW and hashed there with ECDSA_SHA_256. [kid] is the configured key identifier, which the
  * published key set maps to this key's public half.
  */
-class KmsReceiptSigner(private val kms: KmsClient, private val keyId: String, override val kid: String) :
-    ReceiptSigner {
+class KmsReceiptSigner(private val kms: KmsClient, private val keyId: String) : ReceiptSigner {
+    private val spki: ByteArray by lazy {
+        kms.getPublicKey(GetPublicKeyRequest.builder().keyId(keyId).build()).publicKey().asByteArray()
+    }
+
+    /** Derived from the key itself, so a kid can never be pointed at another key by configuration. */
+    override val kid: String get() = kidOf("kms", spki)
+
     override fun signDer(input: ByteArray): ByteArray = try {
         kms.sign(
             SignRequest.builder()
@@ -72,9 +80,22 @@ class KmsReceiptSigner(private val kms: KmsClient, private val keyId: String, ov
         throw ReceiptSignerUnavailableException("signer_unavailable: ${e.javaClass.simpleName}", e)
     }
 
-    override fun publicKeyDer(): ByteArray =
-        kms.getPublicKey(GetPublicKeyRequest.builder().keyId(keyId).build()).publicKey().asByteArray()
+    override fun publicKeyDer(): ByteArray = spki.copyOf()
+
+    /** Boot-time check: the configured key must be an enabled P-256 sign/verify key. */
+    fun validate() {
+        val meta = kms.describeKey(DescribeKeyRequest.builder().keyId(keyId).build()).keyMetadata()
+        require(meta.keySpec() == KeySpec.ECC_NIST_P256) { "receipt key must be ECC_NIST_P256" }
+        require(meta.keyUsage() == KeyUsageType.SIGN_VERIFY) { "receipt key must be SIGN_VERIFY" }
+        require(meta.enabled()) { "receipt key is disabled" }
+    }
 }
+
+/** `<prefix>-` + the first 16 hex digits of SHA-256 over the SubjectPublicKeyInfo. */
+internal fun kidOf(prefix: String, spki: ByteArray): String =
+    prefix + "-" + HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(spki)).take(KID_HEX)
+
+private const val KID_HEX = 16
 
 /**
  * The signer of a deployment with no managed key configured yet. It signs nothing: every receipt
@@ -94,29 +115,37 @@ object UnconfiguredReceiptSigner : ReceiptSigner {
 /** Selects the dev/test software signer or the managed-key signer. Fails at boot on a half config. */
 @Singleton
 class ReceiptSignerProducer {
+    private companion object {
+        /** Well under the per-row work in one lease (ReceiptSigningJob.LEASE / BATCH). */
+        val KMS_CALL_TIMEOUT: Duration = Duration.ofSeconds(3)
+    }
+
     @Produces
     @Singleton
     fun signer(
         @ConfigProperty(name = "openbank.delegation.receipt.signer", defaultValue = "local") signer: String,
         // Optional<String>: application.yaml binds ${…:} placeholders, which SmallRye reads as no value.
         @ConfigProperty(name = "openbank.delegation.receipt.kms-key-id") keyId: Optional<String>,
-        @ConfigProperty(name = "openbank.delegation.receipt.kid") kid: Optional<String>,
-    ): ReceiptSigner = select(signer, keyId, kid) { KmsClient.builder().build() }
+    ): ReceiptSigner = select(signer, keyId, LaunchMode.current()) {
+        KmsClient.builder().overrideConfiguration { it.apiCallTimeout(KMS_CALL_TIMEOUT) }.build()
+    }
 
     internal fun select(
         signer: String,
         keyId: Optional<String>,
-        kid: Optional<String>,
+        launchMode: LaunchMode,
         client: () -> KmsClient,
     ): ReceiptSigner = when (signer.trim().lowercase()) {
-        "local" -> LocalReceiptSigner()
+        "local" -> {
+            // A throwaway key in production would mint receipts nobody can verify: refuse to boot.
+            check(launchMode != LaunchMode.NORMAL) { "openbank.delegation.receipt.signer=local is dev/test only" }
+            LocalReceiptSigner()
+        }
         "none" -> UnconfiguredReceiptSigner
         "kms" -> {
             val key = keyId.orElse("").trim()
-            val id = kid.orElse("").trim()
             require(key.isNotEmpty()) { "openbank.delegation.receipt.kms-key-id is required when signer=kms" }
-            require(id.isNotEmpty()) { "openbank.delegation.receipt.kid is required when signer=kms" }
-            KmsReceiptSigner(client(), key, id)
+            KmsReceiptSigner(client(), key).also { it.validate() }
         }
         else -> error("Unsupported openbank.delegation.receipt.signer '$signer' (use local, none or kms)")
     }

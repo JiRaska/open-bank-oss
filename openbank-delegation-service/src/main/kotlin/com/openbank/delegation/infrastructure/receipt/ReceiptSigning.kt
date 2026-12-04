@@ -6,6 +6,7 @@ package com.openbank.delegation.infrastructure.receipt
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.delegation.application.port.out.DelegationOutboxRepository
 import com.openbank.delegation.application.port.out.ReceiptSigner
+import com.openbank.delegation.application.port.out.ReceiptSignerUnavailableException
 import com.openbank.delegation.domain.event.PaymentProposalReceiptSigned
 import com.openbank.delegation.domain.model.ApprovalReceiptStatement
 import com.openbank.delegation.domain.model.ApprovalReceipts
@@ -31,6 +32,9 @@ import kotlinx.coroutines.future.await
 import org.eclipse.microprofile.config.inject.ConfigProperty
 import org.hibernate.reactive.mutiny.Mutiny
 import org.jboss.logging.Logger
+import java.security.KeyFactory
+import java.security.Signature
+import java.security.spec.X509EncodedKeySpec
 import java.time.Duration
 import java.time.Instant
 import java.time.OffsetDateTime
@@ -100,7 +104,13 @@ class ReceiptSigningService(
         val synthetic = pending[SYNTHETIC_COLUMN] == true
         val kid = signer.kid
         val body = statement.body(kid)
-        val der = offEventLoop { signer.signDer(ApprovalReceipts.signingInput(body)) }
+        val input = ApprovalReceipts.signingInput(body)
+        val der = offEventLoop { signer.signDer(input) }
+        // Never publish a signature the published key would not verify (a wrong key behind the alias,
+        // a signer fault): the row stays PENDING under its own stuck reason instead.
+        if (!verifies(input, der)) {
+            throw ReceiptSignerUnavailableException("signature_mismatch: the signature does not verify under the key")
+        }
         val signature = ApprovalReceipts.derToJose(der)
         val now = Instant.now()
         return Panache.withTransaction {
@@ -110,7 +120,6 @@ class ReceiptSigningService(
                     // The exact signed bytes (JCS, signature excluded), so a reader can re-verify them.
                     .setParameter("body", Jcs.canonicalize(body))
                     .setParameter("signature", signature)
-                    .setParameter("signedAt", now.atOffset(ZoneOffset.UTC))
                     .setParameter("proposal", proposalId)
                     .executeUpdate()
                     .flatMap { updated ->
@@ -142,6 +151,12 @@ class ReceiptSigningService(
             )
         }
 
+    private fun verifies(input: ByteArray, der: ByteArray): Boolean = Signature.getInstance(VERIFY_ALG).run {
+        initVerify(KeyFactory.getInstance("EC").generatePublic(X509EncodedKeySpec(signer.publicKeyDer())))
+        update(input)
+        verify(der)
+    }
+
     private suspend fun <T> offEventLoop(block: () -> T): T {
         val context = Vertx.currentContext() ?: return block()
         return context.executeBlocking(Callable { block() }, false).toCompletionStage().await()
@@ -170,14 +185,21 @@ class ReceiptSigningService(
 
     private companion object {
         const val SYNTHETIC_COLUMN = 8
+
+        // Only a receipt whose proposal WAS approved can be signed (approved, then possibly
+        // executed): a receipt row for a proposal in any other state is never signed.
         const val LOAD_PENDING_SQL = """
-            SELECT receipt_id, payload_sha256, mcp_client_id, grant_id, approved_at, audit_producer,
-                   audit_seq, audit_hash, synthetic
-            FROM delegation_approval_receipts WHERE proposal_id = :proposal AND status = 'PENDING'
+            SELECT r.receipt_id, r.payload_sha256, r.mcp_client_id, r.grant_id, r.approved_at, r.audit_producer,
+                   r.audit_seq, r.audit_hash, r.synthetic
+            FROM delegation_approval_receipts r
+            JOIN delegation_payment_proposals p ON p.id = r.proposal_id
+            WHERE r.proposal_id = :proposal AND r.status = 'PENDING'
+              AND p.status IN ('APPROVED', 'EXECUTED', 'EXECUTION_FAILED')
         """
+        const val VERIFY_ALG = "SHA256withECDSA"
         const val MARK_SIGNED_SQL = """
             UPDATE delegation_approval_receipts
-            SET status = 'SIGNED', kid = :kid, signed_body = :body, signature = :signature, signed_at = :signedAt,
+            SET status = 'SIGNED', kid = :kid, signed_body = :body, signature = :signature, signed_at = now(),
                 lease_owner = NULL, lease_until = NULL, last_error = NULL
             WHERE proposal_id = :proposal AND status = 'PENDING'
         """
@@ -201,7 +223,8 @@ class ReceiptSigningJob(
     private var liveness: WorkflowLivenessRecorder? = null
 
     fun registerLiveness(@Observes @Suppress("UNUSED_PARAMETER") event: StartupEvent) {
-        liveness = domainMetrics.registerWorkflowLiveness(SIGNER_WORKFLOW, SIGNER_INTERVAL)
+        // Disabled reports no heartbeat at all (the fleet convention): no series, so no stale alert.
+        if (enabled) liveness = domainMetrics.registerWorkflowLiveness(SIGNER_WORKFLOW, SIGNER_INTERVAL)
     }
 
     @Scheduled(
@@ -252,8 +275,10 @@ class ReceiptSigningJob(
     internal companion object {
         private val log = Logger.getLogger(ReceiptSigningJob::class.java)
         val LEASE: Duration = Duration.ofSeconds(60)
-        const val BATCH = 20
-        val STUCK_REASONS = setOf("signer_unavailable", "signer_unconfigured")
+
+        // LEASE (60 s) must outlast a whole batch of signer calls: 10 rows x 3 s timeout = 30 s.
+        const val BATCH = 10
+        val STUCK_REASONS = setOf("signer_unavailable", "signer_unconfigured", "signature_mismatch")
         const val SIGNER_WORKFLOW = "delegation-receipt-signer"
         val SIGNER_INTERVAL: Duration = Duration.ofSeconds(2)
         private const val LEASE_SQL = """
@@ -327,13 +352,14 @@ class ReceiptLagGauges(private val registry: MeterRegistry, private val domainMe
         const val STUCK_AFTER = 5
         private const val LAG_WORKFLOW = "delegation-receipt-lag"
         private val LAG_INTERVAL: Duration = Duration.ofSeconds(30)
-        val REASONS = listOf("signer_unavailable", "signer_unconfigured", "other")
+        val REASONS = listOf("signer_unavailable", "signer_unconfigured", "signature_mismatch", "other")
         private const val OLDEST_SQL = """
             SELECT COALESCE(EXTRACT(EPOCH FROM now() - min(created_at)), 0)::bigint
             FROM delegation_approval_receipts WHERE status = 'PENDING'
         """
         private const val STUCK_SQL = """
-            SELECT CASE WHEN last_error IN ('signer_unavailable', 'signer_unconfigured') THEN last_error
+            SELECT CASE WHEN last_error IN ('signer_unavailable', 'signer_unconfigured', 'signature_mismatch')
+                        THEN last_error
                         ELSE 'other' END AS reason, count(*)
             FROM delegation_approval_receipts
             WHERE status = 'PENDING' AND attempt_count >= $STUCK_AFTER

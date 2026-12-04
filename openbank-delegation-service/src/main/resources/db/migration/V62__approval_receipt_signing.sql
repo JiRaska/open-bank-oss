@@ -6,8 +6,10 @@
 -- Rollback: stop the signer (openbank.delegation.receipt.signing-enabled=false); receipts are
 -- evidence, so retain the table.
 CREATE TABLE delegation_approval_receipts (
-    -- No foreign key: delegation_payment_proposals is append-only by trigger, and a referencing key
-    -- would change how that table refuses TRUNCATE. The approval transaction writes both rows.
+    -- No foreign key, deliberately: the only writer is the approval transaction, which inserts this
+    -- row for the proposal it has just locked and updated, and proposals are never deleted (the
+    -- table refuses DELETE and TRUNCATE by trigger). The signer only signs a receipt whose proposal
+    -- was approved (it joins on the proposal's status), so an orphan could never be signed.
     proposal_id UUID PRIMARY KEY,
     receipt_id UUID NOT NULL UNIQUE,
     payload_sha256 CHAR(64) NOT NULL,
@@ -21,6 +23,8 @@ CREATE TABLE delegation_approval_receipts (
     kid TEXT,
     signed_body TEXT,
     signature TEXT,
+    -- When the row was marked SIGNED, from the database clock. Operational metadata, NOT evidence:
+    -- it is not part of the signed body, which carries approvedAt.
     signed_at TIMESTAMPTZ,
     -- Work-queue state, meaningful only while PENDING.
     attempt_count INTEGER NOT NULL DEFAULT 0,

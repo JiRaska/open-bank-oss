@@ -51,7 +51,10 @@ why.
   together with the key id and `kid`.
 - `signer_unavailable`: the managed key refused the request or could not be reached. Check the
   workload identity and the key policy.
-- `canonicalisation_error` or `other`: a code defect. Escalate it. Do not edit the row.
+- `signature_mismatch`: the signature did not verify under the key's own public key, which points
+  at a wrong key behind the alias or a signer fault. Nothing is stored. Check the alias target, and
+  escalate.
+- `other`: a code defect. Escalate it. Do not edit the row.
 
 ## DelegationAuditChainLinkDead
 
@@ -98,3 +101,15 @@ event is never published.
 3. Fix the row's cause through a reviewed forward migration or code change. Never edit the row by
    hand: the table is append-only evidence, and the guard trigger refuses most edits anyway.
 4. The gauge clears within an hour of the fix, when the parked row is retried and expires.
+
+## DelegationAuditChainIngestLag
+
+**Meaning.** For 30 minutes, delegation-service's audit chain head
+(`openbank_delegation_audit_chain_head_seq`) has been ahead of the highest link audit-service
+stored (`openbank_audit_chain_ingested_seq{producer="delegation-service"}`). The consumer
+`delegation-audit-chain-in` is stuck or slow. A link that never left the producer is a different
+alert, `DelegationAuditChainLinkDead`.
+
+**Check.** Look at the consumer lag of group `audit-service-delegation-audit-chain`, the retry
+topics `openbank.retry.audit.delegation-audit-chain-in_retry_*`, and the DLQ
+`openbank.dlq.audit.delegation-audit-chain-in`.

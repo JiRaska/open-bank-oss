@@ -185,7 +185,9 @@ ani přepnutí dispečera.
 
 - **Formát.** Podpis je ES256 nad `openbank.mcp.proposal.receipt.v1`, bajtem `0x00` a tvarem
   těla podle RFC 8785 JCS. Ukládá se jako JOSE `r || s`. Řádek uchovává přesně podepsané tělo a
-  podepisovatel vydá událost `PaymentProposalReceiptSigned`.
+  podepisovatel vydá událost `PaymentProposalReceiptSigned`. Před uložením podepisovatel nový
+  podpis ověří zveřejněným klíčem. Podepsat lze jen doklad návrhu, který byl schválen. `signed_at`
+  pochází z hodin databáze a je provozní údaj, ne důkaz: není součástí podepsaného těla.
 - **Selhání.** Selhání podpisu nikdy neovlivní schválení. Zpoždění ukazují
   `openbank_delegation_receipt_oldest_pending_age_seconds` a
   `openbank_delegation_receipt_stuck{reason}`.

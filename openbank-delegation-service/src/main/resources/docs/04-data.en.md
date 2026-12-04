@@ -243,7 +243,10 @@ has its own backoff, so there is no outbox table and no dispatcher cutover.
 
 - **Format.** The signature is ES256 over `openbank.mcp.proposal.receipt.v1`, a `0x00` byte, and
   the RFC 8785 JCS form of the body. It is stored as JOSE `r || s`. The row stores the exact
-  signed body, and the signer emits `PaymentProposalReceiptSigned`.
+  signed body, and the signer emits `PaymentProposalReceiptSigned`. Before storing, the signer
+  verifies the new signature under the published key. Only a receipt whose proposal was approved
+  is ever signed. `signed_at` comes from the database clock and is operational metadata, not
+  evidence: it is not in the signed body.
 - **Failure.** A signing failure never affects the approval. Lag shows on
   `openbank_delegation_receipt_oldest_pending_age_seconds` and
   `openbank_delegation_receipt_stuck{reason}`.

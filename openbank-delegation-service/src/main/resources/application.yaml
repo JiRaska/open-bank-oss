@@ -319,7 +319,6 @@ mp:
       receipt:
         signer: ${DELEGATION_RECEIPT_SIGNER:none}
         kms-key-id: ${DELEGATION_RECEIPT_KMS_KEY_ID:}
-        kid: ${DELEGATION_RECEIPT_KID:}
 
 "%test":
   quarkus:
