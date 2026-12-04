@@ -298,3 +298,16 @@ spec:
             namespace: observability
             cluster: glitchtip-pg
             reason: disposable-crash-events-1444
+        # mcp-synthetic-keycloak-db: the private MCP synthetic sandbox's Keycloak store. The
+        # realm is imported from OpenBao on cold start and the synthetic customer's passkey/SCA
+        # fixture is re-enrolled from OpenBao, so the database holds nothing that cannot be
+        # rebuilt, and a backup would need its own bucket and pod-identity role for a canary.
+        # The same exemption is declared on the Cluster itself
+        # (open-bank.tech/backup-exempt-reason) - check-cnpg-backup-declared.py requires BOTH,
+        # because the annotation satisfies only the CI gate and never reached this alert.
+        - record: openbank:cnpg_backup_exempt
+          expr: vector(1)
+          labels:
+            namespace: mcp-synthetic-sandbox
+            cluster: mcp-synthetic-keycloak-db
+            reason: disposable-synthetic-sandbox-keycloak
