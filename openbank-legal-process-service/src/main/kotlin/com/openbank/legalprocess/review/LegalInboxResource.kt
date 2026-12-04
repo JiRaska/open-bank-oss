@@ -26,7 +26,7 @@ import org.eclipse.microprofile.config.inject.ConfigProperty
 import java.util.Optional
 import java.util.UUID
 
-// legal staff roles (legal-orders operating model, PR #17943, D5). No ADMIN/AUDITOR access here: D5 grants the legal inbox to legal
+// ADR-0397 D5 legal staff roles. No ADMIN/AUDITOR access here: D5 grants the legal inbox to legal
 // roles only, and the auditor's read-only view is the separate Customer 360 panel (D6).
 internal const val LEGAL_INTAKE = "ROLE_LEGAL_INTAKE"
 internal const val LEGAL_OFFICER = "ROLE_LEGAL_OFFICER"
@@ -54,7 +54,7 @@ internal class LegalInboxResource(
     private val poll: PostgresIsdsPoll,
     private val identity: SecurityIdentity,
     /**
-     * Mailbox scoping. the legal-orders operating model (PR #17943) has no per-mailbox role, so the ISDS mailboxes the legal team may
+     * Mailbox scoping. ADR-0397 has no per-mailbox role, so the ISDS mailboxes the legal team may
      * see are a deployment setting (comma-separated keys). Empty ⇒ every request is 403.
      */
     @ConfigProperty(name = "legal.inbox.mailboxes") private val mailboxKeys: Optional<List<String>>,

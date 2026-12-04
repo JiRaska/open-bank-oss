@@ -41,7 +41,7 @@ quarkus:
     always-include: true
     path: /api/docs
 
-# Mailboxes the legal staff roles (PR #17943, D5) may see in the review queue: comma-separated ISDS
+# Mailboxes the ADR-0397 D5 legal staff roles may see in the review queue: comma-separated ISDS
 # mailbox keys, set by the deployment (LEGAL_INBOX_MAILBOXES). Unset ⇒ every inbox request is 403.
 # ISDS (Czech data-box) intake. OFF by default. Every secret below is supplied by the deployment
 # environment only (LEGAL_ISDS_AUTH_BASIC, LEGAL_ISDS_AUTH_KEYSTORE_PASSWORD, ...); none is
