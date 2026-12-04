@@ -18,7 +18,7 @@ tests:
         values: '5x700'
       - series: 'kafka_topic_partition_oldest_offset{topic="openbank.dlq.audit.audit-events-in",partition="0"}'
         values: '0x700'
-      - series: 'kafka_consumergroup_lag{topic="openbank.dlq.audit.audit-events-in",partition="0",consumergroup="dlq-replay"}'
+      - series: 'kafka_consumergroup_lag{topic="openbank.dlq.audit.audit-events-in",partition="0",consumergroup="dlq-replay-audit"}'
         values: '0x700'
       # Negative: empty DLQ (retention expired everything).
       - series: 'kafka_topic_partition_current_offset{topic="openbank.dlq.ledger.x-in",partition="0"}'
@@ -48,7 +48,7 @@ tests:
               subject_period: continuous
               absence: "covered-by:KafkaExporterSeriesAbsent"
               summary: "Dead-letter topic openbank.dlq.analytics.events-in holds 3 unreplayed record(s)"
-              description: "openbank.dlq.analytics.events-in has retained 3 record(s) for over a day with no new arrivals and no consumer group drained to the head. Nobody has replayed or reconciled them. Replay them with a committed consumer group, or reconcile and record the decision. Retention deletes them after 30 days."
+              description: "openbank.dlq.analytics.events-in has retained 3 record(s) for over a day with no new arrivals and no dlq-replay group drained to the head. Nobody has replayed or reconciled them. Replay them under the dlq-replay-<service> group, or reconcile and record the decision. Retention deletes them after 30 days."
               runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/dlq-undrained.md"
       - eval_time: 25h
         alertname: KafkaExporterSeriesAbsent
@@ -71,6 +71,53 @@ tests:
           - exp_labels:
               severity: warning
               team: platform
+            exp_annotations:
+              summary: "Kafka exporter series absent: DLQ and lag alerts are blind"
+              description: "No kafka_topic_partition_current_offset or kafka_consumergroup_lag series for 15m. Every dead-letter and consumer-lag alert now evaluates to nothing. Check the Kafka exporter pod and its scrape target."
+              runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/dlq-undrained.md"
+  - interval: 5m
+    input_series:
+      # Positive: an unrelated group sits at lag 0 on the DLQ -- must NOT hide it.
+      - series: 'kafka_topic_partition_current_offset{topic="openbank.dlq.analytics.events-in",partition="0"}'
+        values: '4x700'
+      - series: 'kafka_topic_partition_oldest_offset{topic="openbank.dlq.analytics.events-in",partition="0"}'
+        values: '0x700'
+      - series: 'kafka_consumergroup_lag{topic="openbank.dlq.analytics.events-in",partition="0",consumergroup="analytics-debug"}'
+        values: '0x700'
+    alert_rule_test:
+      - eval_time: 25h
+        alertname: DeadLetterTopicUndrained
+        exp_alerts:
+          - exp_labels: {severity: warning, team: platform, topic: openbank.dlq.analytics.events-in}
+            exp_annotations:
+              subject_period: continuous
+              absence: "covered-by:KafkaExporterSeriesAbsent"
+              summary: "Dead-letter topic openbank.dlq.analytics.events-in holds 4 unreplayed record(s)"
+              description: "openbank.dlq.analytics.events-in has retained 4 record(s) for over a day with no new arrivals and no dlq-replay group drained to the head. Nobody has replayed or reconciled them. Replay them under the dlq-replay-<service> group, or reconcile and record the decision. Retention deletes them after 30 days."
+              runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/dlq-undrained.md"
+  - interval: 5m
+    input_series:
+      # Positive: NO kafka_consumergroup_lag series at all -- Undrained fires (and the
+      # absence alert fires too; documented overlap).
+      - series: 'kafka_topic_partition_current_offset{topic="openbank.dlq.analytics.events-in",partition="0"}'
+        values: '2x700'
+      - series: 'kafka_topic_partition_oldest_offset{topic="openbank.dlq.analytics.events-in",partition="0"}'
+        values: '0x700'
+    alert_rule_test:
+      - eval_time: 25h
+        alertname: DeadLetterTopicUndrained
+        exp_alerts:
+          - exp_labels: {severity: warning, team: platform, topic: openbank.dlq.analytics.events-in}
+            exp_annotations:
+              subject_period: continuous
+              absence: "covered-by:KafkaExporterSeriesAbsent"
+              summary: "Dead-letter topic openbank.dlq.analytics.events-in holds 2 unreplayed record(s)"
+              description: "openbank.dlq.analytics.events-in has retained 2 record(s) for over a day with no new arrivals and no dlq-replay group drained to the head. Nobody has replayed or reconciled them. Replay them under the dlq-replay-<service> group, or reconcile and record the decision. Retention deletes them after 30 days."
+              runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/dlq-undrained.md"
+      - eval_time: 25h
+        alertname: KafkaExporterSeriesAbsent
+        exp_alerts:
+          - exp_labels: {severity: warning, team: platform}
             exp_annotations:
               summary: "Kafka exporter series absent: DLQ and lag alerts are blind"
               description: "No kafka_topic_partition_current_offset or kafka_consumergroup_lag series for 15m. Every dead-letter and consumer-lag alert now evaluates to nothing. Check the Kafka exporter pod and its scrape target."

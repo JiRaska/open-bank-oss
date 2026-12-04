@@ -25,12 +25,21 @@ the records and the events they carried are lost without a trace.
    replay until the defect that dead-lettered the records is fixed and deployed. Otherwise the
    replay dead-letters them again.
 3. **Choose one outcome per record:**
-   - *Replay.* Re-publish the record to the original topic. The consumers are idempotent by
-     event id. Then consume the DLQ to its head with the committed group `dlq-replay-<service>`.
-     That group's lag of 0 is what clears the alert, and it records that the backlog was handled.
-   - *Reconcile and discard.* When the record is malformed or superseded, record the decision
-     on the incident or issue. Then advance the `dlq-replay-<service>` group to the head
-     (`--reset-offsets --to-latest --execute`). Never delete records from the topic.
+   - *Replay.* Before re-publishing, confirm that the consumer of the original topic is
+     idempotent for this event type. Read its code: do not assume it. A consumer that is not
+     idempotent can double-apply a replayed record that had partly succeeded. Re-publish with
+     the original record **key and headers** preserved, since partitioning and dedup depend on
+     them. For a **money-path** topic (`rules.yaml: money_path_services`), the owning team must
+     sign off on the incident or issue before anything is re-published. Then consume the DLQ to
+     its head under the committed group `dlq-replay-<service>`. Only a `dlq-replay-*` group
+     clears the alert. Lag 0 in any other group does not count.
+   - *Reconcile and discard.* Use this when the record is malformed or superseded. Record the
+     decision on the incident or issue first. Then advance the replay group for **this DLQ
+     only**. One group may read several DLQs, so always name the topic:
+     `kafka-consumer-groups --group dlq-replay-<service> --topic <dlq-topic> --reset-offsets --to-latest --execute`.
+     Never delete records from the topic. Once a record is discarded, retention deletes it
+     30 days after it was written, and nothing can recover it after that. Copy whatever
+     the reconciliation needs into the issue before that point.
 4. **Verify.** `kafka_consumergroup_lag{topic="<dlq>",consumergroup="dlq-replay-<service>"}` is 0
    and the alert resolves on the next evaluation.
 
@@ -43,7 +52,9 @@ can fill without alerting.
 
 ## Known limits
 
-- A replay without a committed consumer group does not clear the alert. Step 3 asks for one
+- A replay without a committed `dlq-replay-*` group does not clear the alert. Step 3 asks for one
   for that reason.
+- When no lag series exist for a DLQ (no group has ever read it), the alert fires. If lag
+  series are missing fleet-wide, `KafkaExporterSeriesAbsent` fires as well.
 - The alert stays quiet while records keep arriving. That case belongs to
   `DeadLetterTopicGrowing`.
