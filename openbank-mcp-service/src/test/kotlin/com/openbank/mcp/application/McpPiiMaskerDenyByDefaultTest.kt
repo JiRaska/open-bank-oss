@@ -141,6 +141,47 @@ class McpPiiMaskerDenyByDefaultTest {
     }
 
     @Test
+    fun `a key with a non-ASCII character is unknown even if case mapping makes it look known`() {
+        // U+0130 lower-cases to `i` + a combining mark; U+212A (KELVIN SIGN) lower-cases to ASCII `k`.
+        val out = mask(
+            """{"\u0130d":"7a2e3f40-5b6c-4d7e-8f90-0a1b2c3d4e5f","\u0130ban":"CZ6508000000192000145399",""" +
+                """"ban\u212AId":{"amount":"1.00"}}""",
+        )
+
+        assertEquals(setOf("redacted-1", "redacted-2", "redacted-3"), out.fieldNames().asSequence().toSet())
+        assertEquals("***", out.path("redacted-1").asText(), "the UUID under an unknown key is masked: $out")
+        assertEquals("***", out.path("redacted-2").asText())
+        assertEquals("***", out.path("redacted-3").path("redacted-1").asText())
+    }
+
+    @Test
+    fun `an RF reference passes only with a digit body`() {
+        assertEquals(
+            "RF18539007547034",
+            mask("""{"referenceNumber":"RF18539007547034"}""").path("referenceNumber").asText(),
+        )
+        assertEquals("***", mask("""{"referenceNumber":"RF00JanaTestova"}""").path("referenceNumber").asText())
+    }
+
+    @Test
+    fun `inside the dynamic map only its vocabulary is a key, not a schema key`() {
+        val out = mask("""{"activeByScope":{"iban":1,"MARKETING_COMMS_EMAIL":2}}""")
+        val map = out.path("activeByScope")
+
+        assertEquals(setOf("redacted-1", "MARKETING_COMMS_EMAIL"), map.fieldNames().asSequence().toSet())
+        assertEquals("***", map.path("redacted-1").asText())
+    }
+
+    @Test
+    fun `a 9-plus digit integer under a numeric field is masked`() {
+        val out = mask("""{"version":4111111111111111,"limit":5,"amount":123.45}""")
+
+        assertEquals("***", out.path("version").asText())
+        assertEquals(5, out.path("limit").asInt())
+        assertEquals(123.45, out.path("amount").asDouble())
+    }
+
+    @Test
     fun `a company field is not an account number and leaks no tail`() {
         val out = mask("""{"company":"Acme Holdings"}""")
 

@@ -10,6 +10,7 @@ import com.fasterxml.jackson.databind.node.ObjectNode
 import com.fasterxml.jackson.databind.node.TextNode
 import com.openbank.libs.domain.money.CurrencyCode
 import jakarta.enterprise.context.ApplicationScoped
+import java.util.Locale
 
 /**
  * Enforces the `mcp-anonymous` charter's `data_scope.pii: masked`
@@ -85,7 +86,9 @@ class McpPiiMasker(private val mapper: ObjectMapper) {
     private fun maskScalar(node: JsonNode, key: Key): JsonNode = when {
         // An exact numeric allow-list entry wins over the word deny-list: `MARKETING_COMMS_EMAIL` is a
         // count of consents, though one of its words is `email`.
-        node.isNumber && key.norm in NUMERIC_FIELDS -> node
+        // A 9+ digit integer under a numeric field looks like a card, phone or account number: masked,
+        // the same guard the string token shapes apply.
+        isAllowedNumber(node, key.norm) -> node
 
         key.redacted -> TextNode.valueOf(MASK)
 
@@ -182,9 +185,12 @@ class McpPiiMasker(private val mapper: ObjectMapper) {
      */
 
     private fun isKnownKey(name: String, path: String): Boolean {
+        // Inside a dynamic map ONLY its vocabulary is accepted — no schema key, no other name.
+        DYNAMIC_KEYS[path]?.let { return name in it }
+        // A key with any non-ASCII character is unknown, whatever it would normalise to.
+        if (!ASCII_KEY.matches(name)) return false
         val key = normalise(name)
-        val rootDynamicMap = path.isEmpty() && key in DYNAMIC_KEYS
-        return key in KNOWN_KEYS || rootDynamicMap || DYNAMIC_KEYS[path]?.contains(name) == true
+        return key in KNOWN_KEYS || (path.isEmpty() && key in DYNAMIC_KEYS)
     }
 
     internal companion object {
@@ -200,12 +206,27 @@ class McpPiiMasker(private val mapper: ObjectMapper) {
         fun canonicalKey(name: String, path: String): String =
             KNOWN_KEYS[normalise(name)] ?: DYNAMIC_PARENT_NAMES[normalise(name)]?.takeIf { path.isEmpty() } ?: name
 
+        /** A number on [NUMERIC_FIELDS] that is not a 9+ digit integer. */
+        fun isAllowedNumber(node: JsonNode, norm: String): Boolean {
+            val personalLooking = node.isIntegralNumber && PII_LIKE[0].containsMatchIn(node.asText())
+            return node.isNumber && norm in NUMERIC_FIELDS && !personalLooking
+        }
+
         /** The dot-joined normalised path of [name] under [path]. */
         fun childPath(path: String, name: String): String =
             if (path.isEmpty()) normalise(name) else "$path.${normalise(name)}"
 
         /** Lower-case and drop `_`/`-`, so `account_number` and `accountNumber` are one key. */
-        fun normalise(fieldName: String?): String = fieldName.orEmpty().lowercase().filter { it.isLetterOrDigit() }
+
+        /**
+         * ASCII letters and digits only, filtered BEFORE lower-casing: Unicode case mapping can turn a
+         * non-ASCII key into an ASCII one (`İ` -> `i` + combining mark, KELVIN SIGN -> `k`).
+         */
+        fun normalise(fieldName: String?): String =
+            fieldName.orEmpty().filter { it in 'A'..'Z' || it in 'a'..'z' || it in '0'..'9' }.lowercase(Locale.ROOT)
+
+        /** A key that can be a schema key at all: ASCII letters, digits, `_` and `-` only. */
+        private val ASCII_KEY = Regex("^[A-Za-z0-9_-]+$")
 
         /** Word match on camelCase/snake words: `company` is not `pan`, `creditorIban` is `creditor`. */
         fun words(key: String): List<String> = key.split(Regex("(?<=[a-z0-9])(?=[A-Z])|[_\\-]")).map { it.lowercase() }
@@ -231,7 +252,9 @@ class McpPiiMasker(private val mapper: ObjectMapper) {
         val HASH = Regex("^[0-9a-f]{64}$")
 
         /** RF creditor reference (ISO 11649) or a Czech variable symbol. */
-        val REFERENCE_NUMBER = Regex("^(RF\\d{2}[A-Za-z0-9]{1,21}|\\d{1,10})$")
+        // RF body restricted to digits (#17983 review): ISO 11649 permits alphanumerics, but an
+        // alphanumeric body would carry a name (`RF00JanaTestova`) verbatim; a lettered RF is masked.
+        val REFERENCE_NUMBER = Regex("^(RF\\d{2}\\d{1,21}|\\d{1,10})$")
 
         /** `service:purpose` grantee as the consent service names it, e.g. `party-service:marketing-comms`. */
         val GRANTEE = Regex("^[a-z][a-z0-9-]{0,62}:[a-z0-9-]{1,63}$")

@@ -23,7 +23,8 @@ class McpPiiMaskerKnownKeysTest {
 
     private val mapper: ObjectMapper = jacksonObjectMapper().findAndRegisterModules()
 
-    private fun normalise(name: String) = name.lowercase().filter { it.isLetterOrDigit() }
+    /** The PRODUCTION normalisation — a copy here could not catch a defect in it. */
+    private fun normalise(name: String) = McpPiiMasker.normalise(name)
 
     /** Every Jackson property name of [root] and of the bean types nested in it. */
     private fun propertyNames(root: Class<*>): Set<String> {
