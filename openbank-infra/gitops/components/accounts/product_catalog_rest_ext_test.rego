@@ -234,3 +234,37 @@ test_pension_fund_scope_does_not_grant_other_clients if {
 		"resource": {"id": "p1"},
 	}
 }
+
+# --- service-mcp-catalog-read: mcp-service's markets.* reads (ADR-0383 U7) ---
+
+mcp_catalog := machine("service-account-openbank-mcp", ["ROLE_API", "CATALOG_SCOPE_READ"])
+
+test_mcp_lists_and_reads_catalog if {
+	every a in ["catalog.list", "catalog.read"] {
+		decision := decide(mcp_catalog, a)
+		decision.allow
+		decision.reason == "service-mcp-catalog-read"
+	}
+}
+
+test_mcp_cannot_write_or_approve_catalog if {
+	every a in ["catalog.create", "catalog.update", "catalog.author", "catalog.publish", "catalog.approve"] {
+		not "service-mcp-catalog-read" in rest.allowed_reasons with input as {"principal": mcp_catalog, "action": a, "resource": {"id": "p1"}}
+	}
+}
+
+test_mcp_without_catalog_scope_denied if {
+	p := machine("service-account-openbank-mcp", ["ROLE_API"])
+	not "service-mcp-catalog-read" in rest.allowed_reasons with input as {"principal": p, "action": "catalog.read", "resource": {"id": "p1"}}
+}
+
+test_mcp_grant_is_identity_bound if {
+	every id in ["service-account-openbank-services", "service-account-openbank-mcp-obo", "service-account-openbank-mcpx"] {
+		not "service-mcp-catalog-read" in rest.allowed_reasons with input as {"principal": machine(id, ["ROLE_API", "CATALOG_SCOPE_READ"]), "action": "catalog.list", "resource": {"id": "p1"}}
+	}
+}
+
+test_mcp_grant_needs_service_account_marker if {
+	p := object.union(mcp_catalog, {"service_account": false})
+	not "service-mcp-catalog-read" in rest.allowed_reasons with input as {"principal": p, "action": "catalog.read", "resource": {"id": "p1"}}
+}

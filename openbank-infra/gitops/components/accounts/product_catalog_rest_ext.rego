@@ -112,6 +112,20 @@ catalog_named_service_readers := {
 	"service-account-openbank-lending",
 }
 
+# ADR-0383 U7 markets.* MCP read tools. mcp-service reads passport grants (list, get) and dry-runs
+# admission (POST /api/v2/passport-grants/simulate, action catalog.read; it writes nothing) as its
+# OWN m2m client openbank-mcp, over the catalog's mTLS 8443 listener. Named by identity, never by
+# principal type; it needs both ROLE_API and the catalog:read scope, and gets catalog.list and
+# catalog.read only. Every author, publish and approval action stays closed to it.
+allowed_reasons contains "service-mcp-catalog-read" if {
+	input.principal.type == "HUMAN"
+	input.principal.service_account == true
+	machine_named("service-account-openbank-mcp")
+	"ROLE_API" in input.principal.roles
+	"CATALOG_SCOPE_READ" in input.principal.roles
+	input.action in {"catalog.list", "catalog.read"}
+}
+
 allowed_reasons contains "service-named-catalog-read" if {
 	input.principal.type == "HUMAN"
 	input.principal.service_account == true
