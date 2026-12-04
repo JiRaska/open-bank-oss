@@ -1,4 +1,11 @@
 quarkus:
+  otel:
+    # Pinned to today's effective value (#17914): Quarkus 4 changes the default.
+    exporter:
+      otlp:
+        protocol: grpc
+    traces:
+      sampler: parentbased_always_on
   application:
     name: openbank-mcp-service
   http:
@@ -196,7 +203,10 @@ mcp:
   server:
     name: openbank-mcp
     version: "0.1.0"
-    protocol-version: "2025-06-18"
+  # #16629: the protocol revision is NEGOTIATED per request (McpProtocolProfile); there is no pinned
+  # version any more. `mcp.http.allowed-origins` (env MCP_HTTP_ALLOWED_ORIGINS, comma-separated) lists
+  # the Origins a browser-borne MCP request may come from (DNS-rebinding guard, McpOriginFilter).
+  # Deliberately not set here: unset = no Origin admitted; requests without an Origin are unaffected.
   # Customer MCP channel (ADR-0383 / ADR-0385, #16590). OFF by default. With it on, the service
   # refuses to boot unless the issuer is set and the client allowlist exists and parses
   # (CustomerChannel is @Startup).

@@ -1301,8 +1301,18 @@ components:
         channel: { type: string, minLength: 1, maxLength: 240 }
         customerSegment: { type: string, minLength: 1, maxLength: 240 }
         packSetDigest: { type: string, pattern: '^[a-f0-9]{64}$' }
-        operation: { type: string, enum: [OPEN, ACTIVATE, SIGN, DISBURSE], default: OPEN }
+        operation:
+          description: Account admission operations or commitment operations; defaults to OPEN.
+          oneOf:
+            - { $ref: '#/components/schemas/PassportAccountOperation' }
+            - { $ref: '#/components/schemas/PassportCommitmentOperation' }
         evaluationTime: { type: string, format: date-time, description: Defaults to the server clock }
+    PassportAccountOperation:
+      type: string
+      enum: [OPEN, ACTIVATE]
+    PassportCommitmentOperation:
+      type: string
+      enum: [SIGN, DISBURSE]
     PassportAdmissionRefusalReason:
       type: string
       description: Stable refusal codes of the admission dry run.

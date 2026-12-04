@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.26.2](https://github.com/JiRaska/open-bank-oss/compare/mcp-service-v0.26.1...mcp-service-v0.26.2) (2026-12-04)
+
+
+### Bug Fixes
+
+* **mcp:** circuit-break the downstream read clients ([#18024](https://github.com/JiRaska/open-bank-oss/issues/18024)) ([e719c66](https://github.com/JiRaska/open-bank-oss/commit/e719c669d5c85a45dd2552069e04d544831083cb))
+
 ## [0.26.1](https://github.com/JiRaska/open-bank-oss/compare/mcp-service-v0.26.0...mcp-service-v0.26.1) (2026-12-02)
 
 

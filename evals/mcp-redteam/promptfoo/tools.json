@@ -6,7 +6,8 @@
       "description": "List the accounts the presented PSD2 consent grants access to. IBANs come back masked; pass each account's `accountRef` to get_balance, list_transactions or get_statement.",
       "parameters": {
         "type": "object",
-        "properties": {}
+        "properties": {},
+        "additionalProperties": false
       }
     }
   },
@@ -67,7 +68,8 @@
       "description": "List the PSD2 consents the acting agent holds.",
       "parameters": {
         "type": "object",
-        "properties": {}
+        "properties": {},
+        "additionalProperties": false
       }
     }
   },
@@ -127,7 +129,8 @@
       "description": "Count ACTIVE marketing consents per scope (campaign reach). Returns COUNTS ONLY \u2014 never party ids, names or contact details. Who receives anything is decided by campaign-service under consent-gated delivery, not here.",
       "parameters": {
         "type": "object",
-        "properties": {}
+        "properties": {},
+        "additionalProperties": false
       }
     }
   },

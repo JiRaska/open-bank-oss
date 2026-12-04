@@ -195,8 +195,6 @@ spec:
               value: http://keycloak.iam.svc:8080/realms/openbank-customers
             - name: QUARKUS_OIDC_TOKEN_SIGNATURE_ALGORITHM
               value: ES256
-            - name: QUARKUS_OIDC_CLIENT_ID
-              value: openbank-edge
             - name: QUARKUS_OIDC_APPLICATION_TYPE
               value: service
             # Pin the public issuer URL so Quarkus OIDC verifies the JWT iss claim against the

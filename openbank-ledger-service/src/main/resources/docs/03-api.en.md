@@ -38,6 +38,8 @@ the same date range. PostgreSQL limits each page before the service loads its jo
 
 `404` (ApiError) if not found.
 
+Since API 1.36.0 the body carries `origin {kind, submitter}` when the poster sent an origin (ADR-0392). `submitter` is the authenticated principal the ledger stamped at posting time, never a request value; the field is omitted (not `null`) when there is no origin, so older bodies are unchanged. transaction-service's record-only check reads it to confirm which producer posted a journal.
+
 ### `GET /api/v1/journals/transaction/{transactionId}` — entries for a transaction
 
 Returns an array of `JournalEntryResponse` (a transaction may have multiple postings, e.g. original + reversal).
