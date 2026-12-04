@@ -33,3 +33,42 @@ spec:
             subject_period: continuous
             summary: "Dead-letter topic {{ $labels.topic }} received records"
             description: "{{ $labels.topic }} gained {{ $value }} record(s) in the last hour. A consumer nacked them after retries. Inspect the records and the owning service's logs. This is the fleet-wide catch-all; a dedicated per-topic alert may fire as well."
+        - alert: DeadLetterTopicUndrained
+          # Records retained on a DLQ for a day with no arrivals in the last 6h (so the Growing
+          # rule has already cleared) and no consumer group caught up to the head. Kafka keeps
+          # records after they are read, so retained alone says nothing. A replay with a
+          # committed consumer group brings that group's lag to 0, and that is what clears this
+          # alert. Records otherwise sit until retention (30d) deletes them unseen.
+          expr: |
+            (
+              sum by (topic) (
+                kafka_topic_partition_current_offset{topic=~"openbank\\.dlq\\..+|dead-letter-topic-.+"}
+                - kafka_topic_partition_oldest_offset{topic=~"openbank\\.dlq\\..+|dead-letter-topic-.+"}
+              ) > 0
+            )
+            unless on (topic)
+              (sum by (topic) (increase(kafka_topic_partition_current_offset{topic=~"openbank\\.dlq\\..+|dead-letter-topic-.+"}[6h])) > 0)
+            unless on (topic)
+              (min by (topic) (sum by (topic, consumergroup) (kafka_consumergroup_lag{topic=~"openbank\\.dlq\\..+|dead-letter-topic-.+"})) == 0)
+          for: 24h
+          labels:
+            severity: warning
+            team: platform
+          annotations:
+            subject_period: continuous
+            absence: "covered-by:KafkaExporterSeriesAbsent"
+            summary: "Dead-letter topic {{ $labels.topic }} holds {{ $value }} unreplayed record(s)"
+            description: "{{ $labels.topic }} has retained {{ $value }} record(s) for over a day with no new arrivals and no consumer group drained to the head. Nobody has replayed or reconciled them. Replay them with a committed consumer group, or reconcile and record the decision. Retention deletes them after 30 days."
+            runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/dlq-undrained.md"
+        - alert: KafkaExporterSeriesAbsent
+          # Every DLQ, lag and topic alert reads the Strimzi Kafka Exporter. If its series vanish
+          # (exporter pod gone, scrape broken) those alerts evaluate empty, which is no alert.
+          expr: absent(kafka_topic_partition_current_offset) or absent(kafka_consumergroup_lag)
+          for: 15m
+          labels:
+            severity: warning
+            team: platform
+          annotations:
+            summary: "Kafka exporter series absent: DLQ and lag alerts are blind"
+            description: "No kafka_topic_partition_current_offset or kafka_consumergroup_lag series for 15m. Every dead-letter and consumer-lag alert now evaluates to nothing. Check the Kafka exporter pod and its scrape target."
+            runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/dlq-undrained.md"
