@@ -36,7 +36,6 @@
 1 openbank-infra/gitops/components/anacredit/anacredit-db.yaml|cloudnative-pg/postgresql
 1 openbank-infra/gitops/components/anacredit/anacredit-service.yaml|openpolicyagent/opa
 1 openbank-infra/gitops/components/analytics/ci-gate-runs-schema-apply-job.yaml|curlimages/curl
-1 openbank-infra/gitops/components/analytics/clickhouse.yaml|clickhouse/clickhouse-server
 1 openbank-infra/gitops/components/analytics/cronjob-deploy-event-puller.yaml|library/python
 2 openbank-infra/gitops/components/analytics/cronjob-gate-health-puller.yaml|library/python
 1 openbank-infra/gitops/components/ap2/ap2-service.yaml|openpolicyagent/opa

@@ -6,11 +6,14 @@ package com.openbank.statement.infrastructure.client
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.libs.domain.money.CurrencyCode
 import com.openbank.statement.application.port.out.AccountInfoPort
+import com.openbank.statement.application.port.out.BackingTransactionPort
 import com.openbank.statement.application.port.out.BalancePort
 import com.openbank.statement.application.port.out.BookedEntryPort
 import com.openbank.statement.application.port.out.DocumentServiceException
 import com.openbank.statement.application.port.out.DocumentTemplatePort
 import com.openbank.statement.application.port.out.PocketAccountInfo
+import com.openbank.statement.application.port.out.PocketPosting
+import com.openbank.statement.application.port.out.PostingReadPort
 import com.openbank.statement.application.port.out.RenderedDocument
 import com.openbank.statement.application.usecase.NotViableAccountException
 import com.openbank.statement.domain.model.BalanceAnchor
@@ -105,6 +108,103 @@ class BookedEntryRestAdapter @Inject constructor(@RestClient private val client:
             description = description ?: (type ?: ""),
             counterparty = null,
         )
+    }
+}
+
+/**
+ * Reads a pocket's ledger postings through balance-service's diagnostic read, page by page, and
+ * fails CLOSED: a page beyond [MAX_POSTINGS] or a posting missing any field fails the whole read.
+ * A missing entry date is never defaulted (no `LocalDate.EPOCH`): a posting moved to 1970 would
+ * fall outside every window and vanish from the check that exists to find it.
+ */
+@ApplicationScoped
+class PostingRestAdapter @Inject constructor(@RestClient private val client: BalanceMovementRestClient) :
+    PostingReadPort {
+
+    override fun postings(accountId: UUID, currency: String, from: LocalDate, to: LocalDate): Uni<List<PocketPosting>> =
+        page(accountId, currency, from.toString(), to.toString(), 0, emptyList()).map { dtos ->
+            dtos.map { it.toPosting(accountId, currency) }
+        }
+
+    private fun page(
+        accountId: UUID,
+        currency: String,
+        from: String,
+        to: String,
+        offset: Int,
+        acc: List<BalanceMovementDto>,
+    ): Uni<List<BalanceMovementDto>> = client.movements(accountId, currency, from, to, PAGE_SIZE, offset).flatMap {
+        val all = acc + it.movements
+        when {
+            it.movements.size < PAGE_SIZE -> Uni.createFrom().item(all)
+            all.size >= MAX_POSTINGS -> Uni.createFrom().failure(
+                IllegalStateException("posting read exceeded $MAX_POSTINGS for $accountId/$currency ($from..$to)"),
+            )
+            else -> page(accountId, currency, from, to, offset + PAGE_SIZE, all)
+        }
+    }
+
+    private fun BalanceMovementDto.toPosting(accountId: UUID, currency: String): PocketPosting {
+        val what = "posting ${journalEntryId ?: "?"} of $accountId/$currency"
+        return PocketPosting(
+            journalEntryId = checkNotNull(journalEntryId) { "$what has no journalEntryId" },
+            transactionId = checkNotNull(transactionId) { "$what has no transactionId" },
+            entryDate = LocalDate.parse(checkNotNull(entryDate) { "$what has no entryDate" }),
+            delta = checkNotNull(delta) { "$what has no delta" },
+        )
+    }
+
+    private companion object {
+        /** balance-service coerces `limit` into 1..1000. */
+        const val PAGE_SIZE = 1000
+        const val MAX_POSTINGS = 20_000
+    }
+}
+
+/**
+ * The COMPLETED transactions that back a pocket's postings: transaction-service search by account
+ * (paged, no currency filter upstream), kept only where the transaction's own currency is the
+ * pocket's and whose own status says `COMPLETED`. A transaction with no currency or no status is
+ * treated as NOT backing: the `status=COMPLETED` query parameter is not trusted as the only filter,
+ * and the check must not be silenced by a missing field.
+ */
+@ApplicationScoped
+class BackingTransactionRestAdapter @Inject constructor(@RestClient private val client: TransactionRestClient) :
+    BackingTransactionPort {
+
+    override fun completedTransactionIds(
+        accountId: UUID,
+        currency: String,
+        from: LocalDate,
+        to: LocalDate,
+    ): Uni<Set<String>> = page(accountId, from.toString(), to.toString(), 0, emptyList()).map { dtos ->
+        dtos.filter { it.status == "COMPLETED" }
+            .filter { it.currencyCode == currency }
+            .mapNotNull { it.id }
+            .toSet()
+    }
+
+    private fun page(
+        accountId: UUID,
+        from: String,
+        to: String,
+        offset: Int,
+        acc: List<TransactionDto>,
+    ): Uni<List<TransactionDto>> =
+        client.searchByAccount(accountId, from, to, "COMPLETED", PAGE_SIZE, offset).flatMap { resp ->
+            val all = acc + resp.data
+            when {
+                resp.data.size < PAGE_SIZE -> Uni.createFrom().item(all)
+                all.size >= MAX_ENTRIES -> Uni.createFrom().failure(
+                    IllegalStateException("transaction read exceeded $MAX_ENTRIES for $accountId ($from..$to)"),
+                )
+                else -> page(accountId, from, to, offset + PAGE_SIZE, all)
+            }
+        }
+
+    private companion object {
+        const val PAGE_SIZE = 200
+        const val MAX_ENTRIES = 20_000
     }
 }
 
