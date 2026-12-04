@@ -140,8 +140,10 @@ AUTHENTICATOR_MAX = 36
 MCP_SCOPED_M2M_CLIENTS = {"openbank-keycloak-mcp", "openbank-mcp-read-issuer", "openbank-balance-mcp-reader"}
 # Least privilege for the staff MCP service: every staff MCP tool is an OPERATOR/ADMIN action
 # (McpSessionResource @RolesAllowed, McpToolRegistry query.*.readonly), so a token minted for it must
-# never carry the demo or the read-only viewer persona. All OTHER realm roles stay mapped (R11).
-SCOPE_EXCLUDED_ROLES = {"openbank-mcp-service": {"ROLE_DEMO", "ROLE_VIEWER"}}
+# never carry the demo or the read-only viewer persona. Nor the legal-process roles (ADR-0397): an
+# AI/MCP token able to read legal cases is a tipping-off risk. All OTHER realm roles stay mapped (R11).
+LEGAL_ROLES = {"ROLE_LEGAL_INTAKE", "ROLE_LEGAL_OFFICER", "ROLE_LEGAL_APPROVER", "ROLE_LEGAL_COUNSEL", "ROLE_LEGAL_SUPERVISOR"}
+SCOPE_EXCLUDED_ROLES = {"openbank-mcp-service": {"ROLE_DEMO", "ROLE_VIEWER"} | LEGAL_ROLES}
 
 
 class DuplicateKey(ValueError):
@@ -608,6 +610,11 @@ def self_test():
     f, _ = check_realm("openbank", ex)
     cases.append(("R11 openbank-mcp-service mapped to ROLE_DEMO flagged",
                   any("ROLE_DEMO" in x and "least privilege" in x for x in f), f))
+    ex["scopeMappings"][0]["roles"] = ["A", "B", "ROLE_LEGAL_COUNSEL"]
+    ex["roles"]["realm"] += [{"name": r} for r in sorted(LEGAL_ROLES)]
+    f, _ = check_realm("openbank", ex)
+    cases.append(("R11 openbank-mcp-service mapped to a legal role flagged (ADR-0397)",
+                  any("ROLE_LEGAL_COUNSEL" in x and "least privilege" in x for x in f), f))
     for cid in sorted(MCP_SCOPED_M2M_CLIENTS):
         staff = copy.deepcopy(sm)
         staff["realm"] = "openbank"
