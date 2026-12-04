@@ -2202,3 +2202,152 @@ test_allow_mcp_client_token_other_customer_action if {
 		with data.openbank.bundle as bundle
 	d.allow == true
 }
+
+# ---------------------------------------------------------------------------------------
+# Staff step-up (ADR-0399, rules.yaml: step_up). catalog.publish-ir is the listed action. With
+# enforce=true each must-DENY case (no acr, stale auth_time, machine principal) is refused, and a
+# fresh passkey-stepup human operator is allowed. With enforce=false (shadow) the SAME inputs are
+# allowed exactly as today and carry attributes.step_up_shadow_violation. Note: an enforced deny
+# is an OBJECT {"allow": false, ...}, so these tests assert `decision.allow == false`, never
+# `not rest.allow`.
+# ---------------------------------------------------------------------------------------
+step_up_rules(enforce) := {
+	"enforce": enforce,
+	"max_age_seconds": 300,
+	"acr": "passkey-stepup",
+	"actions": ["catalog.publish-ir"],
+}
+
+step_up_now := time.now_ns() / 1000000000
+
+step_up_human(attrs) := {
+	"principal": {"service_account": false, "id": "user-7", "type": "HUMAN", "roles": ["ROLE_OPERATOR"]},
+	"action": "catalog.publish-ir",
+	"resource": {"type": "catalog", "id": "offering-1"},
+	"attributes": attrs,
+}
+
+step_up_fresh := {"token_acr": "passkey-stepup", "token_auth_time": step_up_now - 10}
+
+test_step_up_enforced_allows_fresh_passkey_human if {
+	decision := rest.allow with input as step_up_human(step_up_fresh)
+		with data.rules as rules_real
+		with data.rules.step_up as step_up_rules(true)
+	decision.allow == true
+	decision.reason == "catalog-publish-ir"
+	not decision.attributes.step_up_shadow_violation
+}
+
+test_step_up_enforced_denies_missing_acr if {
+	decision := rest.allow with input as step_up_human({"token_auth_time": step_up_now - 10})
+		with data.rules as rules_real
+		with data.rules.step_up as step_up_rules(true)
+	decision.allow == false
+	decision.reason == "step_up_required"
+	decision.attributes.step_up_violation == "acr_mismatch"
+
+	# The challenge values come from the rules data, never a Kotlin copy.
+	decision.attributes.step_up_acr == "passkey-stepup"
+	decision.attributes.step_up_max_age == 300
+}
+
+test_step_up_enforced_denies_password_acr if {
+	decision := rest.allow with input as step_up_human({"token_acr": "1", "token_auth_time": step_up_now - 10})
+		with data.rules as rules_real
+		with data.rules.step_up as step_up_rules(true)
+	decision.allow == false
+	decision.reason == "step_up_required"
+}
+
+test_step_up_enforced_denies_stale_auth_time if {
+	decision := rest.allow with input as step_up_human({"token_acr": "passkey-stepup", "token_auth_time": step_up_now - 301})
+		with data.rules as rules_real
+		with data.rules.step_up as step_up_rules(true)
+	decision.allow == false
+	decision.reason == "step_up_required"
+	decision.attributes.step_up_violation == "auth_time_stale"
+}
+
+test_step_up_enforced_denies_missing_auth_time if {
+	decision := rest.allow with input as step_up_human({"token_acr": "passkey-stepup"})
+		with data.rules as rules_real
+		with data.rules.step_up as step_up_rules(true)
+	decision.allow == false
+	decision.reason == "step_up_required"
+}
+
+# A machine principal never satisfies step-up, even with a perfect acr. catalog-publish-ir already
+# excludes machines, so no reason admits it and default deny (bare false) answers, the stronger
+# outcome; the violation set still names it.
+test_step_up_enforced_denies_machine_principal if {
+	inp := {
+		"principal": {
+			"service_account": true, "client_id": "openbank-services",
+			"id": "service-account-openbank-services", "type": "HUMAN",
+			"roles": ["ROLE_OPERATOR", "ROLE_ADMIN"],
+		},
+		"action": "catalog.publish-ir",
+		"resource": {"type": "catalog", "id": "offering-1"},
+		"attributes": step_up_fresh,
+	}
+	not rest.allow.allow with input as inp
+		with data.rules as rules_real
+		with data.rules.step_up as step_up_rules(true)
+	"machine_principal" in rest.step_up_violations with input as inp
+		with data.rules as rules_real
+		with data.rules.step_up as step_up_rules(true)
+}
+
+test_step_up_shadow_allows_missing_acr_and_records_violation if {
+	decision := rest.allow with input as step_up_human({"token_auth_time": step_up_now - 10})
+		with data.rules as rules_real
+		with data.rules.step_up as step_up_rules(false)
+	decision.allow == true
+	decision.reason == "catalog-publish-ir"
+	decision.attributes.step_up_shadow_violation == "acr_mismatch"
+}
+
+test_step_up_shadow_allows_stale_auth_time_and_records_violation if {
+	decision := rest.allow with input as step_up_human({"token_acr": "passkey-stepup", "token_auth_time": step_up_now - 301})
+		with data.rules as rules_real
+		with data.rules.step_up as step_up_rules(false)
+	decision.allow == true
+	decision.attributes.step_up_shadow_violation == "auth_time_stale"
+}
+
+test_step_up_shadow_allows_no_token_attributes_and_records_both if {
+	decision := rest.allow with input as step_up_human({})
+		with data.rules as rules_real
+		with data.rules.step_up as step_up_rules(false)
+	decision.allow == true
+	decision.attributes.step_up_shadow_violation == "acr_mismatch,auth_time_stale"
+}
+
+test_step_up_shadow_fresh_passkey_carries_no_violation if {
+	decision := rest.allow with input as step_up_human(step_up_fresh)
+		with data.rules as rules_real
+		with data.rules.step_up as step_up_rules(false)
+	decision.allow == true
+	not decision.attributes.step_up_shadow_violation
+}
+
+# Unlisted actions are untouched in either mode.
+test_step_up_enforced_ignores_unlisted_action if {
+	decision := rest.allow with input as {
+		"principal": {"service_account": false, "id": "user-7", "type": "HUMAN", "roles": ["ROLE_OPERATOR"]},
+		"action": "commstemplate.read",
+		"attributes": {},
+	}
+		with data.rules as rules_real
+		with data.rules.step_up as step_up_rules(true)
+	decision.allow == true
+	not decision.attributes.step_up_shadow_violation
+}
+
+# A bundle whose rules.yaml predates the key changes nothing.
+test_step_up_absent_rules_key_changes_nothing if {
+	decision := rest.allow with input as step_up_human({})
+		with data.rules as rules_real
+	decision.allow == true
+	not decision.attributes.step_up_shadow_violation
+}
