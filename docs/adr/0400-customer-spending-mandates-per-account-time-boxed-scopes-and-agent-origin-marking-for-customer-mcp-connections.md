@@ -23,7 +23,7 @@ ADR-0383 decided that a customer MCP client is an `MCP_CLIENT` delegation grante
 customer approves it in the bank app with full SCA. It bounds the channel with platform-wide
 numbers (10 open proposals, 20 created per day, 24 h expiry, a 1 000 000 hard amount cap). This ADR
 is needed because none of those numbers is the **customer's**: a customer cannot say "this
-assistant may propose at most 2 000 CZK per payment, 10 000 CZK a week, only to my saved payees,
+assistant may propose at most 2 000 CZK per payment, 10 000 CZK a week, only to my trusted contacts,
 until the end of the month", and nothing after execution says which assistant a payment came from.
 
 Adjacent decisions and why they do not cover it:
@@ -65,12 +65,12 @@ they are execution ceilings with ADR-0249 semantics, and an MCP grant has no exe
 the sum of the grant's APPROVED and EXECUTED proposals decided within the rolling `period` ending
 now. The **binding** check runs at **approve**, under a `FOR UPDATE` lock on the grant row. It
 re-reads and re-evaluates the **full** mandate: expiry, currency, payee policy, per-payment limit,
-and the period total plus this amount. KNOWN payees are dynamic, so a payee that is no longer an
-active trusted payee is refused at approval. Create runs the **same rule as an advisory precheck**,
+and the period total plus this amount. KNOWN payees are dynamic, so a payee that is no longer a TRUSTED and ACTIVE
+payment contact (ADR-0402) is refused at approval. Create runs the **same rule as an advisory precheck**,
 inside the existing per-party and grant locks, so the assistant hears early what approval would
 refuse. PENDING proposals never count. `REJECTED`, `EXPIRED` and `EXECUTION_FAILED` never count.
 A fact the decision needs but cannot read fails closed with a **stable, non-decision error**: a
-failed trusted-payee lookup at create or at approval answers `503 MANDATE_CHECK_UNAVAILABLE` and
+failed payment-contact lookup at create or at approval answers `503 MANDATE_CHECK_UNAVAILABLE` and
 writes nothing. At create, no proposal row and no event are written. At approve, the proposal stays
 PENDING and no Approved event is written. No error path admits or approves a proposal.
 
@@ -151,7 +151,7 @@ only (no party, client or grant labels).
   server-side where the model cannot reach.
 - Disputes, fraud and complaints see which assistant, connection, mandate revision and proposal led
   to an executed payment, from the payment record alone.
-- No new lifecycle mechanism: grants, expiry, outbox, trusted payees and SCA challenges are reused.
+- No new lifecycle mechanism: grants, expiry, outbox, payment contacts (ADR-0402) and SCA challenges are reused.
 
 **Negative**
 - Two more reads under the proposal-create lock (mandate row, period total), and a grant-row lock at
@@ -181,11 +181,11 @@ only (no party, client or grant labels).
 - Negative case, binding check: removing the mandate evaluation from the APPROVE path alone turns
   red the IT where create admits and a later-lowered mandate makes approval refuse
   (`PER_PAYMENT_LIMIT`, proposal stays PENDING, no Approved event).
-- Negative case, lookup failure: with the trusted-payee table unreadable, create answers
+- Negative case, lookup failure: with the payment-contact directory unreadable, create answers
   `503 MANDATE_CHECK_UNAVAILABLE` and writes no proposal; approval answers the same and leaves the
   proposal PENDING with no Approved event (`PaymentProposalApiIT`, fault-injected). Treating the
   failure as an empty set turns both red.
-- A payee that is an active trusted payee when the proposal is created, and is removed before
+- A payee that is a TRUSTED and ACTIVE payment contact when the proposal is created, and is removed before
   approval, is refused at approval with `PAYEE_NOT_ALLOWED`; the proposal stays PENDING with no
   Approved event (`PaymentProposalApiIT`).
 - Shortening a grant's `valid_to` sets its mandate's `expires_at` to the same instant
