@@ -1,5 +1,20 @@
 # Changelog
 
+## [4.32.0](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v4.31.0...admin-ui-v4.32.0) (2026-12-03)
+
+
+### Features
+
+* **admin-ui:** add grounded "Ask the guide" to the markets guide ([#17967](https://github.com/JiRaska/open-bank-oss/issues/17967)) ([e4c30a2](https://github.com/JiRaska/open-bank-oss/commit/e4c30a21d02a1a0d8b88da6632b36fc35ceb39ac))
+* **admin-ui:** add Markets and distribution guide derived from the passport contract ([#17947](https://github.com/JiRaska/open-bank-oss/issues/17947)) ([5fede18](https://github.com/JiRaska/open-bank-oss/commit/5fede18c5679ca01cbde2cefc49923ccf1f07889))
+* **admin-ui:** customer MCP channel operator console ([#17996](https://github.com/JiRaska/open-bank-oss/issues/17996)) ([2241136](https://github.com/JiRaska/open-bank-oss/commit/2241136d866bb85daa2bf96efb4f8f2f500023ae))
+* **admin-ui:** explain passport admission simulation results in plain language ([#18044](https://github.com/JiRaska/open-bank-oss/issues/18044)) ([986991b](https://github.com/JiRaska/open-bank-oss/commit/986991b2fe6d1cb6f6619948a934aa1fe9c49148))
+
+
+### Security
+
+* **admin-ui:** passkey step-up re-authentication for step_up_required (ADR-0399 D3) ([#17999](https://github.com/JiRaska/open-bank-oss/issues/17999)) ([1fd95c8](https://github.com/JiRaska/open-bank-oss/commit/1fd95c82e92cb7a6bec343ddadde71259c7f70f6)), closes [#16327](https://github.com/JiRaska/open-bank-oss/issues/16327)
+
 ## [4.31.0](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v4.30.0...admin-ui-v4.31.0) (2026-12-02)
 
 
