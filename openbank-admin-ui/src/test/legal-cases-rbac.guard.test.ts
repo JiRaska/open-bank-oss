@@ -20,7 +20,7 @@ describe('legal cases access (#16324)', () => {
     // The retired single role from the first draft must not open anything.
     expect(pathAllowedByRoles('/legal-process/inbox', ['ROLE_LEGAL_INBOX_VIEW'])).toBe(false)
   })
-  it('gives ADMIN nothing in the legal area (legal operating model D5, #17943)', () => {
+  it('gives ADMIN nothing in the legal area (ADR-0397 D5)', () => {
     const legal = Object.keys(PERMISSIONS).filter(p => p.startsWith('legal:')) as (keyof typeof PERMISSIONS)[]
     for (const p of legal) expect(hasPermission([ROLES.ADMIN], p), p).toBe(false)
   })
@@ -28,7 +28,7 @@ describe('legal cases access (#16324)', () => {
     expect(LEGAL.filter(r => hasPermission([r], 'legal:evidence'))).toEqual([ROLES.LEGAL_INTAKE, ROLES.LEGAL_OFFICER, ROLES.LEGAL_COUNSEL, ROLES.LEGAL_SUPERVISOR])
     expect(LEGAL.filter(r => hasPermission([r], 'legal:intake'))).toEqual([ROLES.LEGAL_INTAKE, ROLES.LEGAL_SUPERVISOR])
   })
-  // Declared for the legal operating model ADR (#17943) operating model, gating no screen yet. A permission leaves this set
+  // Declared for the ADR-0397 operating model, gating no screen yet. A permission leaves this set
   // in the PR that first uses it; one that is neither used nor listed fails below.
   const PENDING_LEGAL_PERMISSIONS = new Set(['legal:act', 'legal:approve', 'legal:restricted', 'legal:admin-packs-view'])
   it('uses every declared legal permission in a gate, or lists it as pending', () => {

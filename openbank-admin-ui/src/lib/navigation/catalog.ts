@@ -158,6 +158,7 @@ const customerNav: NavItem[] = [
 const paymentsNav: NavItem[] = [
   { nameCs: 'Katalog produktů',  nameEn: 'Product Catalog',  href: '/product-catalog',   icon: Package,   permission: 'payments:view', owner: 'product-catalog' },
   { nameCs: 'Produktové studio', nameEn: 'Product Studio',   href: '/product-studio',    icon: Boxes,     permission: 'catalog:read', owner: 'product-catalog' },
+  { nameCs: 'Pasportní granty',  nameEn: 'Passport Grants',  href: '/product-studio/passport-grants', icon: Globe, permission: 'catalog:read', owner: 'product-catalog' },
   { nameCs: 'Lípa (věrnost)',    nameEn: 'Lípa (Loyalty)',   href: '/loyalty',           icon: Leaf,      permission: 'loyalty:view', owner: 'loyalty' },
   { nameCs: 'Lví stezka — správa hry', nameEn: 'Lion Quest — game management', href: '/loyalty/game', icon: Gamepad2, permission: 'game:view', owner: 'loyalty' },
   { nameCs: 'Platby',            nameEn: 'Payments',         href: '/payments',          icon: Banknote,  permission: 'payments:view', owner: 'sepa-payment' },
@@ -172,6 +173,13 @@ const paymentsNav: NavItem[] = [
   { nameCs: 'Úroky',             nameEn: 'Interest',         href: '/interest',          icon: TrendingUp,permission: 'interest:view', owner: 'interest' },
   { nameCs: 'Šablony dokumentů', nameEn: 'Document Templates', href: '/document-templates', icon: FileSignature, permission: 'templates:view', owner: 'document' },
 
+]
+
+// #16327 U4: market passport grants (product-catalog). Propose for catalogue authors, revoke for
+// publishers. There is no approve entry: approval waits for step-up (ADR-0399) and #17931.
+export const marketsNav: NavItem[] = [
+  { nameCs: 'Navrhnout grant trhu', nameEn: 'Propose market grant', href: '/markets/grants/new', icon: FilePlus, permission: 'markets:grant:propose', owner: 'product-catalog' },
+  { nameCs: 'Odvolat grant trhu',   nameEn: 'Revoke market grant',  href: '/markets/grants',     icon: Globe,    permission: 'markets:grant:revoke',  owner: 'product-catalog' },
 ]
 
 export const complianceNav: NavItem[] = [
@@ -225,6 +233,7 @@ export const docsNav: NavItem[] = [
   { nameCs: 'QRlessPay',      nameEn: 'QRlessPay',          href: '/docs/qrlesspay',   icon: Bluetooth,  permission: 'docs:view' },
   { nameCs: 'QR fotoaparátem', nameEn: 'Camera QR',        href: '/docs/spayd-uri',   icon: QrCode,     permission: 'docs:view' },
   { nameCs: 'Kanál MCP pro zákazníky', nameEn: 'Customer MCP channel', href: '/docs/mcp-channel', icon: Bot, permission: 'docs:view' },
+  { nameCs: 'Trhy a distribuce', nameEn: 'Markets and distribution', href: '/docs/markets', icon: Globe, permission: 'docs:view' },
   { nameCs: 'Senzory',        nameEn: 'Sensors',            href: '/docs/sensors',     icon: Radar,      permission: 'docs:view' },
   { nameCs: 'Správa dokumentů', nameEn: 'Document Management', href: '/docs/document-management', icon: FileSignature, permission: 'docs:view' },
   { nameCs: 'Cloud architektura', nameEn: 'Cloud Architecture', href: '/docs/cloud-architecture', icon: Cloud, permission: 'docs:view' },
@@ -280,7 +289,7 @@ export const sysNav: NavItem[] = [
 ]
 
 export const ALL_NAV: NavItem[] = [
-  ...coreNav, ...revenueNav, ...balanceSheetNav, ...treasuryNav, ...pensionNav, ...customerNav, ...paymentsNav,
+  ...coreNav, ...revenueNav, ...balanceSheetNav, ...treasuryNav, ...pensionNav, ...customerNav, ...paymentsNav, ...marketsNav,
   ...complianceNav, ...legalNav, ...opsNav, ...docsNav, ...platformNav, ...toolsNav, ...sysNav,
 ]
 

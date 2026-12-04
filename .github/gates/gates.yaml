@@ -1128,6 +1128,36 @@ gates:
         --baseline .github/single-replica-rollout-strategy-baseline.txt \
         --canary-baseline .github/canary-rollout-realisable-baseline.txt
 
+  - id: rbac-certificate-keys
+    name: "no gitops RBAC grant may read a Secret holding a cert-manager private key (enforced)"
+    group: gitops
+    mode: enforced
+    budget_seconds: 20
+    rationale: >-
+      RBAC cannot narrow a grant to one field, so anything that may get a Certificate's Secret to copy
+      its public ca.crt also reads tls.key. The first draft of the edge gateway's dedicated
+      client-identity CA (#16847) granted exactly that to a trust-projection identity, which would
+      have let it impersonate the gateway. Scope is derived from every cert-manager Certificate;
+      Roles, ClusterRoles reached through a RoleBinding, a ClusterRoleBinding or an aggregate-to label,
+      and aggregated ClusterRoles (reported as uncheckable) are all judged, and an unparseable
+      non-template YAML file is a finding rather than a skip.
+    review_after: "2027-06-01"
+    verified: >-
+      2026-12-02 -- 84 Certificate secrets in gitops, 0 findings and no baseline. The draft commit's
+      eso-edge-gateway-trust-reader Role (resourceNames [edge-backend-client-tls]) fails the gate with
+      exactly that one finding. The self-test (19 cases) covers Role and ClusterRole with
+      ClusterRoleBinding, RoleBinding to a ClusterRole in and outside the key's namespace, verbs
+      get/list/watch/*, resources *, apiGroups * and a foreign group, aggregate-to labels, an
+      aggregated ClusterRole bound and unbound, and an unparseable file vs a Helm template. Each of
+      nine sabotages (drop ClusterRoles, ClusterRoleBinding, RoleBinding, resources *, list/watch/*,
+      the apiGroups check, aggregate-to, aggregationRule, unparseable reporting) turns it red.
+    min_subjects: 50   # 84 Certificate secrets today (2026-12-02)
+    selftest: python3 .github/scripts/check-no-rbac-read-of-certificate-keys.py --self-test
+    selftest_expect: pass
+    selftest_inputs: [".github/scripts/check-no-rbac-read-of-certificate-keys.py"]
+    run: |
+      python3 .github/scripts/check-no-rbac-read-of-certificate-keys.py
+
   - id: public-workload-ha
     name: "publicly routed workloads run >= 2 replicas, a PDB and a node spread (enforced, baseline-ratcheted)"
     group: gitops
@@ -1853,6 +1883,29 @@ gates:
     run: |
       python3 .github/scripts/check-oidc-client-secret-wiring.py --enforce
 
+  # The INBOUND sibling: a `quarkus.oidc` block naming a client-id introspects as that client
+  # whenever a token cannot be verified locally, and without a secret Keycloak answers 401
+  # invalid_client (campaign-service, 2026-12-01). Silent until the first such token arrives.
+  - id: oidc-inbound-introspection-secret
+    name: "inbound OIDC client-id carries its secret for token introspection (issue #17800, enforced, baseline-ratcheted)"
+    group: gitops
+    mode: enforced
+    rationale: >-
+      Measured 2026-12-01 over every application[-profile].y(a)ml, flattened (nested, dotted and
+      "%profile" forms) and including named tenants: 70 services with inbound OIDC config, 7 with
+      a client-id block and no secret. One (campaign) was failing live with 401 invalid_client;
+      none of the others logged an introspection call in 7 days. Engagement is fixed with the
+      gate; the other six are baselined. Fail-closed: an unparseable file, an unparsed OIDC
+      shape, an empty walk and a stale baseline entry are all errors.
+    review_after: '2027-06-01'
+    min_subjects: 35   # 70 measured 2026-12-01; half
+    budget_seconds: 30
+    selftest: python3 .github/scripts/check-oidc-inbound-introspection-secret.py --self-test
+    selftest_expect: pass
+    selftest_inputs: [".github/scripts/check-oidc-inbound-introspection-secret.py"]
+    run: |
+      python3 .github/scripts/check-oidc-inbound-introspection-secret.py --enforce
+
   # A GitOps config that DECLARES a messaging channel must not deploy ahead of an image
   # that can SERVE it. openbank-card-issuance-service died at boot for an hour on
   # 2026-08-02 — money-path — with SRMSG00071, because the msg-override ConfigMap carried
@@ -1996,7 +2049,7 @@ gates:
       db-backup-association-gate only inspects clusters that already declare a
       barmanObjectStore, so a database that never asked to be backed up is invisible to it.
       This covers that case: no recovery point at all, which is the worse one.
-    review_after: "2026-09-15"
+    review_after: "2027-03-01"
     verified: >-
       2026-08-16 — measured against the sandbox with two independent probes that agree:
       59 live CNPG clusters, 57 with a recovery point, 0 declared-but-unrecoverable, and 2
@@ -2006,6 +2059,11 @@ gates:
       of any gitops-scoped check. Self-test falsified in both directions — it fires on a
       cluster with no backup and on an empty exemption reason, and stays silent on a
       declared backup, a reasoned exemption and a non-CNPG kind: Cluster.
+      2026-12-01 — third rule: an annotation-exempt cluster must also have its
+      openbank:cnpg_backup_exempt record, because the annotation never reached
+      PostgresNoRecoveryPoint (mcp-synthetic-keycloak-db paged critical for 4 days with the
+      annotation present). Re-verified 2026-12-01: self-test passes with the new cases, the real tree is clean (76 subjects), and
+      run against origin/main's rules file the gate fails on exactly that cluster.
     min_subjects: 50
     selftest_inputs: ["openbank-infra/scripts/check-cnpg-backup-declared.py"]
     selftest: python3 openbank-infra/scripts/check-cnpg-backup-declared.py --self-test
@@ -4720,6 +4778,27 @@ gates:
     run: |
       python3 .github/scripts/check-nonnull-jaxrs-params.py --root .
 
+  # third-party-image-digest-pin: a floating tag is a pointer its owner can move. The analytics
+  # ClickHouse tag moved, a restart pulled the new image and an auth regression arrived with no
+  # commit to blame (#17797). 222 unpinned references (193 baselined keys) at introduction; the
+  # ratchet only tightens, and a baselined reference that gets pinned fails as STALE until its line
+  # is removed. In-house openbank-* images are governed by deploy pins and are out of scope.
+  - id: third-party-image-digest-pin
+    name: "third-party images under gitops are digest-pinned, baseline-ratcheted (issue #17797, enforced)"
+    group: gitops
+    mode: enforced
+    rationale: "A tag-only third-party image can change under a running service on any pod restart, with no repo diff; a digest cannot move, and the unpinned set is fully decidable from the manifests."
+    budget_seconds: 20   # ~2s locally via run-gates.py --only; generous first setting
+    review_after: "2027-06-01"
+    selftest: python3 .github/scripts/check-third-party-image-digest-pin.py --self-test
+    selftest_expect: pass
+    selftest_inputs: [".github/scripts/check-third-party-image-digest-pin.py"]
+    # Templated refs (${REG}/x:1) with a literal tag count as unpinned (0 in the tree today); a
+    # templated tag/digest, or a ref with a space inside a template, is not judged (see script docstring).
+    min_subjects: 120   # 249 references scanned 2026-12-01; roughly half, so pinning can shrink it
+    run: |
+      python3 .github/scripts/check-third-party-image-digest-pin.py --root .
+
   # Every JAXP XML factory comes from com.openbank.libs.xml.SecureXml (openbank-libs-domain),
   # which closes every external-entity vector in one place. A parse site that builds its own
   # factory has to remember half a dozen settings, and the one it forgets is an XXE — so ANY raw
@@ -6134,6 +6213,26 @@ gates:
     run: |
       python3 .github/scripts/check-kafka-acl-coverage.py --enforce
 
+  # The HEAD scan above is consistent by construction when one commit removes a consumer AND its
+  # ACL; the cluster is not, if a deploy hold keeps the old image (#17778: transaction-service's
+  # held image consumed payment.scheme-accepted after its ACL was gone, lag 0, no alert). This
+  # evaluates each service's channel config at its gitops image pin. Advisory: a finding here is
+  # usually an owner-gated image roll-forward, which no PR can fix.
+  - id: kafka-acl-coverage-deployed
+    name: "Kafka ACL coverage of the DEPLOYED image config (issue #17778, advisory)"
+    group: data
+    mode: advisory
+    rationale: "A deploy hold or stuck pin leaves an image whose channels need grants that a later commit removed from gitops; the HEAD scan is consistent by construction and cannot see it, the consumer reads nothing with lag 0, and nothing alerts (#17778)."
+    review_after: "2027-06-01"
+    verified: "2026-12-01 — 5 findings on the deployed pins: 4 = held transaction-service image (#17778, confirmed in live logs and KafkaUser), 1 = card-issuance implicit DLQ without KafkaTopic CR (#17779)"
+    min_subjects: 40   # 51 deployed services with Kafka channels and a KafkaUser on 2026-12-01
+    budget_seconds: 120   # ~70 pins, one git show (and at most one shallow fetch) each
+    selftest_inputs: [".github/scripts/check-kafka-acl-coverage-deployed.py", ".github/scripts/check-kafka-acl-coverage.py"]
+    selftest: |
+      python3 .github/scripts/check-kafka-acl-coverage-deployed.py --selftest
+    run: |
+      python3 .github/scripts/check-kafka-acl-coverage-deployed.py
+
   # billing-service's outbox producer read KAFKA_BOOTSTRAP_SERVERS from its own
   # application.yaml since ADR-0248 shipped it, and its Deployment never supplied it — no env
   # var, no KafkaUser, no cert Secret at all. SmallRye's connector fell through to its bare
@@ -7209,6 +7308,25 @@ gates:
     selftest_inputs: [".github/scripts/check-oidc-tls-verification-profile.py"]
     run: |
       python3 .github/scripts/check-oidc-tls-verification-profile.py
+  # Quarkus OIDC checks `aud` on a bearer token only when `token.audience` is set; the tenant's
+  # client-id is never the expected audience. A tenant without it accepts every token its realm
+  # signs, whoever it was minted for (issue #17835). Only 2 of 72 tenants set it, and the `openbank`
+  # realm has no per-service audience mapper, so this is a RATCHET: the fleet is baselined, new
+  # tenants must declare an audience, a baselined tenant that gains one must leave the list.
+  - id: oidc-inbound-token-audience
+    name: "inbound OIDC tenant declares token.audience (issue #17835, enforced, baseline-ratcheted)"
+    group: security
+    budget_seconds: 20
+    mode: enforced
+    rationale: "Without `token.audience` an inbound tenant accepts any validly signed token of its realm - the issuer binds the token to the realm, nothing binds it to this service. Setting the key before the realm issues the audience turns every call into a 401, so the existing 70 tenants are baselined and only new ones are gated; fail-closed on unparseable YAML, unparsed OIDC shapes, an empty walk and a stale baseline entry."
+    review_after: "2027-06-01"
+    verified: "2026-12-01 -- real tree: PASS with 70 baselined tenants; removing fetch-broker's `token.audience` turns it red with a finding naming the tenant. Self-test falsifies: a missing audience (default, dotted, named, profile-file, %prod-only, public-key, hybrid, blank-value), a stale baseline entry (compliant or gone), a new tenant next to baselined ones, an unparseable file, an unparsed shape and an empty walk, against compliant controls (audience set, list, expression, tenant-enabled false, enabled false, web-app, %dev/%test-only, env entry vs a comment mention). Sabotaging the audience check or the offender collection makes the self-test fail."
+    min_subjects: 35   # 70 services with inbound oidc config measured 2026-12-01; half
+    selftest: python3 .github/scripts/check-oidc-inbound-token-audience.py --self-test
+    selftest_expect: pass
+    selftest_inputs: [".github/scripts/check-oidc-inbound-token-audience.py"]
+    run: |
+      python3 .github/scripts/check-oidc-inbound-token-audience.py --enforce
   - id: pr-build-cloud-credentials
     name: "reusable PR build lane carries no cloud credentials (enforced)"
     group: security

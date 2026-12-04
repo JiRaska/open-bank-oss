@@ -17,6 +17,7 @@ import { PageHeader } from '@/components/ui/PageHeader'
 import { DataUnavailable } from '@/components/feedback/DataUnavailable'
 import { McpChannelHealth, isMcpChannelPayload, type McpChannelPayload } from '@/components/delegations/McpChannelHealth'
 import { McpReadVerification } from '@/components/delegations/McpReadVerification'
+import { McpOperatorConsole } from '@/components/delegations/McpOperatorConsole'
 
 export default function McpChannelPage() {
   const { t, language } = useLanguage()
@@ -94,6 +95,7 @@ export default function McpChannelPage() {
         <p className="text-sm text-muted-foreground">{t('Načítám…', 'Loading…')}</p>
       )}
       <McpTrafficInsights />
+      {hasPermission('delegations:view') && <McpOperatorConsole />}
     </div>
   )
 }

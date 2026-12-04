@@ -25,8 +25,8 @@ quarkus:
     connect-retries: 10
     connect-retries-interval: 2S
   hibernate-orm:
-    database:
-      generation: none
+    schema-management:
+      strategy: none
   # Four-eyes ApprovalStore backing store (ADR-0155). party-service has no other Redis
   # usage. The cluster value comes from QUARKUS_REDIS_HOSTS on the Deployment, pointing at
   # gitops/components/party/redis.yaml — without a reachable Redis the RedisApprovalStoreProducer bean
@@ -116,8 +116,13 @@ quarkus:
     console:
       json: true
   otel:
+    # Pinned to today's effective value (#17914): Quarkus 4 changes the default.
+    traces:
+      sampler: parentbased_always_on
     exporter:
       otlp:
+        # Pinned to today's effective value (#17914): Quarkus 4 changes the default.
+        protocol: grpc
         endpoint: http://localhost:4317
     resource:
       attributes:

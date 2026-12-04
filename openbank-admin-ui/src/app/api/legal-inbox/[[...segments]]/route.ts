@@ -42,7 +42,7 @@ async function forward(req: NextRequest, { params }: Context) {
   const detail = !post && validId && segments.length === 1
   const action = post && validId && segments.length === 2 && (operation === 'extract' || operation === 'assignment')
   if (!(list || history || detail || original || action)) return NextResponse.json({ error: 'not_found' }, { status: 404 })
-  // Fail closed before any upstream call, mirroring LegalInboxResource (legal operating model D5, #17943): originals and
+  // Fail closed before any upstream call, mirroring LegalInboxResource (ADR-0397 D5): originals and
   // extraction need evidence access, assignment needs intake. The service still decides; this only
   // stops a request the service would refuse from ever leaving the console.
   const needed = operation === 'assignment' ? 'legal:intake' : (original || operation === 'extract') ? 'legal:evidence' : null
