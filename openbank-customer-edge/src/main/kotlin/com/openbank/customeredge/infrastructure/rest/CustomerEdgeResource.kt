@@ -3821,10 +3821,6 @@ class CustomerEdgeResource(
     }
 
     /**
-     * Require the customer's own app session for MCP connect and proposal actions. Excludes
-     * delegated (`act`) tokens, other clients and business acting-for contexts.
-     */
-    /**
      * ADR-0400 D7 — the agent-origin reference for an approved proposal: identifiers only. The
      * mandate id and revision come from the store's approve answer (the mandate the approval was
      * checked against) and are omitted when that answer carries none.
@@ -3851,6 +3847,10 @@ class CustomerEdgeResource(
         return objectMapper.writeValueAsString(node)
     }
 
+    /**
+     * Require the customer's own app session for MCP connect and proposal actions. Excludes
+     * delegated (`act`) tokens, other clients and business acting-for contexts.
+     */
     private fun mcpProposalCustomer(): CustomerIdentity? {
         appSessionCustomer()?.let { return it }
         if (!mcpNativeConnectEnabled) return null
