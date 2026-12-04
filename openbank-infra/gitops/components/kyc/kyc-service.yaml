@@ -60,7 +60,7 @@ spec:
       terminationGracePeriodSeconds: 45
       containers:
         - name: kyc-service
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-kyc-service:sandbox-4bc0e4cc@sha256:18a7496a7c46d5b7fbcdaf53cccd406b4bbd07222b1c84c08bd464c15fb9c324
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-kyc-service:sandbox-e9f02974@sha256:dad451788cf12bcdf97ab9f747695e807b00d531bf5b2621f1c3fb7cf4881491
           imagePullPolicy: IfNotPresent
           ports:
             - name: http

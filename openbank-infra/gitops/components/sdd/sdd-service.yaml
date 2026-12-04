@@ -45,7 +45,7 @@ spec:
       terminationGracePeriodSeconds: 45
       containers:
         - name: sdd-service
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-sdd-service:sandbox-4bc0e4cc@sha256:2a6cb3164ce3d2ce1400393d8e1d7d39929bc72a806ca219398ffc41b95900d1
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-sdd-service:sandbox-e9f02974@sha256:9250d2ba435bd6b2eb1d197e250bf5eb6f90591adf2c21468a22f6cf5a52ad16
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
