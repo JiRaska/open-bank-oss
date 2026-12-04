@@ -36,6 +36,32 @@ interface AccountInfoPort {
     fun pocketAccount(accountId: UUID): Uni<PocketAccountInfo>
 }
 
+/**
+ * One ledger posting that moved a pocket's booked balance (balance-service, diagnostic read).
+ * Not a statement entry: ADR-0035 keeps entries on transaction-service. Used only to find postings
+ * that reached a pocket with no customer-facing transaction (#17802).
+ */
+data class PocketPosting(
+    val journalEntryId: String,
+    val transactionId: String,
+    val entryDate: LocalDate,
+    val delta: BigDecimal,
+)
+
+/** Reads the ledger postings of one pocket with `from <= entryDate <= to`, completely or not at all. */
+interface PostingReadPort {
+    fun postings(accountId: UUID, currency: String, from: LocalDate, to: LocalDate): Uni<List<PocketPosting>>
+}
+
+/**
+ * The ids of the COMPLETED transaction-service transactions that touch the account IN THIS
+ * CURRENCY and are booked in `from..to`. A transaction in another currency does not back a posting
+ * to this pocket (the CZK leg of an EUR exchange is exactly that case).
+ */
+interface BackingTransactionPort {
+    fun completedTransactionIds(accountId: UUID, currency: String, from: LocalDate, to: LocalDate): Uni<Set<String>>
+}
+
 /** Persists and queries the retained period-close records (the only stored artefact, ADR-0035 §F). */
 interface StatementPeriodRepository {
     fun nextLegalSequence(accountId: UUID, currency: String): Uni<Long>
