@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.27.0](https://github.com/JiRaska/open-bank-oss/compare/mcp-service-v0.26.2...mcp-service-v0.27.0) (2026-12-04)
+
+
+### Features
+
+* **mcp:** serve MCP revisions 2025-06-18 and 2026-07-28 side by side ([#17989](https://github.com/JiRaska/open-bank-oss/issues/17989)) ([5454960](https://github.com/JiRaska/open-bank-oss/commit/54549608ee6016884b7861476415ce02eed8aa52))
+
 ## [0.26.2](https://github.com/JiRaska/open-bank-oss/compare/mcp-service-v0.26.1...mcp-service-v0.26.2) (2026-12-04)
 
 

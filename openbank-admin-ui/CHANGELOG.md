@@ -1,5 +1,12 @@
 # Changelog
 
+## [4.32.1](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v4.32.0...admin-ui-v4.32.1) (2026-12-04)
+
+
+### Bug Fixes
+
+* **admin-ui:** read SLO and alert inputs from Micrometer HTTP metrics, not span-metrics ([#17936](https://github.com/JiRaska/open-bank-oss/issues/17936)) ([9260488](https://github.com/JiRaska/open-bank-oss/commit/9260488988c69485c88fe1c979420b21e23482e7)), closes [#17923](https://github.com/JiRaska/open-bank-oss/issues/17923)
+
 ## [4.32.0](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v4.31.0...admin-ui-v4.32.0) (2026-12-03)
 
 
