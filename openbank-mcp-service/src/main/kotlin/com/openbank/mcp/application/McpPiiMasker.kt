@@ -10,6 +10,7 @@ import com.fasterxml.jackson.databind.node.ObjectNode
 import com.fasterxml.jackson.databind.node.TextNode
 import com.openbank.libs.domain.money.CurrencyCode
 import jakarta.enterprise.context.ApplicationScoped
+import java.math.RoundingMode
 import java.util.Locale
 
 /**
@@ -206,11 +207,20 @@ class McpPiiMasker(private val mapper: ObjectMapper) {
         fun canonicalKey(name: String, path: String): String =
             KNOWN_KEYS[normalise(name)] ?: DYNAMIC_PARENT_NAMES[normalise(name)]?.takeIf { path.isEmpty() } ?: name
 
-        /** A number on [NUMERIC_FIELDS] that is not a 9+ digit integer. */
+        /**
+         * A number on [NUMERIC_FIELDS] whose INTEGER PART has fewer than 9 digits, whatever its JSON
+         * form (`4.111e15`, `4111111111111111.0`, a negative decimal, a BigInteger): a 9+ digit integer
+         * part looks like a card, phone or account number and is masked. Deliberate trade-off: a money
+         * amount of 100 000 000 or more is over-masked too.
+         */
         fun isAllowedNumber(node: JsonNode, norm: String): Boolean {
-            val personalLooking = node.isIntegralNumber && PII_LIKE[0].containsMatchIn(node.asText())
-            return node.isNumber && norm in NUMERIC_FIELDS && !personalLooking
+            if (!node.isNumber || norm !in NUMERIC_FIELDS) return false
+            val integerDigits = node.decimalValue().setScale(0, RoundingMode.DOWN).abs().toPlainString()
+            return integerDigits.length < PHONE_LENGTH_DIGITS
         }
+
+        /** The shortest digit run treated as personal-looking (a phone number). */
+        private const val PHONE_LENGTH_DIGITS = 9
 
         /** The dot-joined normalised path of [name] under [path]. */
         fun childPath(path: String, name: String): String =

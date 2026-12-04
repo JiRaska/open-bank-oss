@@ -173,6 +173,15 @@ class McpPiiMaskerDenyByDefaultTest {
     }
 
     @Test
+    fun `a 9-plus digit integer part is masked in every JSON number form`() {
+        listOf("4.111e15", "4111111111111111.0", "-4111111111111111.5", "-4111111111111111", "92233720368547758070")
+            .forEach {
+                assertEquals("***", mask("""{"version":$it}""").path("version").asText(), "version=$it passed")
+            }
+        assertEquals(12345678.9, mask("""{"amount":12345678.9}""").path("amount").asDouble(), "8 integer digits pass")
+    }
+
+    @Test
     fun `a 9-plus digit integer under a numeric field is masked`() {
         val out = mask("""{"version":4111111111111111,"limit":5,"amount":123.45}""")
 
