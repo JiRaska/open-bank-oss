@@ -596,6 +596,28 @@ markers. Entries recorded before this section adopted fragments follow the block
 
 <!-- changelog-fragments:begin (generated from openbank-mcp-service.d/ — do not edit between markers) -->
 
+- **2026-12-03 — Circuit breakers on the downstream read clients (#18024).** Every MCP read client
+  method (balances, transactions, statements, payment confirmations, proposal status, delegation
+  grants) carries the fleet `read` breaker and bulkhead with no retry, so a downstream outage fails
+  fast instead of holding each tool call for the full read timeout.
+  - *What counts.* Only a 5xx (`McpDownstreamFault`) or a transport failure. Every 4xx (400, 403,
+    404, 409, 422, 429) is the downstream's deliberate answer to the caller's input and never counts,
+    so one customer cannot trip a breaker by sending bad arguments or naming a foreign account
+    (`McpDownstreamCircuitBreakerIT`, all six statuses).
+  - **Accepted residual — shared blast radius.** Breakers are per client METHOD and shared by every
+    customer and agent: while one is open, that tool answers "unavailable" for everyone. This is
+    intended — the breaker is a downstream-health signal, not a per-caller control — and it fails
+    closed (no data, never a wrong answer). `McpDownstreamBreakerOpen` (warning) fires when an mcp
+    breaker keeps opening for 5m; runbook `docs/runbooks/mcp-customer-channel.md`.
+  - *Gate.* The ADR-0383 D6 propose-only gate no longer admits annotations by resolving names. Every
+    client method must carry exactly one direct HTTP verb (jakarta/javax.ws.rs only), GET unless
+    allow-listed; every other annotation must be on a fixed list, imported only from its own package;
+    local declarations or typealiases of an admitted name, backticked annotations, foreign wildcard
+    imports and duplicate import bindings are findings. **`RestClientVerbReflectionTest` is the authoritative control**:
+    it checks the compiled interfaces (inherited methods included) through `@HttpMethod`
+    meta-annotations in the normal mcp-service test task on every PR; the source gate is a fast pre-check.
+  - Rollback: revert the commit; the clients lose their breakers and the alert goes silent.
+
 - **2026-12-02 (ADR-0383 go-live, C-D3)** — mcp-service runs two replicas. Gitops only; no code change.
   - *Availability.* `replicas: 2`, a `PodDisruptionBudget` (`maxUnavailable: 1`), a hard
     `kubernetes.io/hostname` spread and a best-effort zone spread (the customer-edge shape). The three
@@ -633,6 +655,8 @@ markers. Entries recorded before this section adopted fragments follow the block
   - **Residual:** anyone who may create Certificates or read Secrets in `envoy-gateway-system`
     (cluster admins, ArgoCD, cert-manager) can still obtain the identity.
   - Rollback: revert the commit. Nothing consumes the CA yet.
+
+- **2026-12-02 — MCP protocol revisions 2025-06-18 and 2026-07-28 served side by side (#16629).** The revision is negotiated per request (`McpProtocolProfile`); a header naming an unsupported revision is refused with 400, never downgraded, and only AFTER authentication (an unsupported version cannot turn a 401 challenge or a staff-root refusal into a 400). The body is parsed inside the endpoint, not by a service-local exception mapper, so the libs-runtime ApiError envelope is unchanged for every other endpoint (#526); a rejected request id is answered as null, never echoed. A present but blank `Origin` is refused, and blank allow-list entries are ignored. Accepted cost of authenticating first: on the customer root that admission is real, so a request with a bad version consumes its DPoP proof's `jti` and counts against the subject's budget, and a retry with the same proof is refused as replayed (asserted in `McpCustomerChannelIT`); a bad version is a client error and the client sends a fresh proof. On the staff root anonymous is a legitimate principal, so an unauthenticated bad-version request gets the version 400 by design. Under both revisions an id that is not a string, number or null is Invalid Request and is answered as null; a UTF-8 BOM is tolerated and a UTF-16 body is a -32700 parse error. New transport controls under both revisions: an `Origin` not in `mcp.http.allowed-origins` is refused with 403 before authentication (DNS-rebinding guard; requests without `Origin` are unaffected), and a non-JSON body is a -32700 parse error that echoes no parser text. Under 2026-07-28 an unknown tool is a -32602 protocol error, decided only after caller resolution and audit so an unauthenticated caller still cannot distinguish an unknown tool from a denied one (ADR-0225). Requests per revision are metered with a bounded tag; the legacy revision is deprecated after 2027-06-30.
 
 - **2026-12-02 — Read-only account client; the PII masker becomes deny-by-default (#16600, #16620).** `AccountServiceClient` now extends the hand-written `AccountReadApi` (two GETs, bound to the generated operations by `AccountReadApiContractTest`) instead of the generated `AccountsApi`, so the M2M-authenticated client no longer declares the 16 inherited write operations; the `mcp-customer-channel-propose-only` baseline is empty and re-extending `AccountsApi` fails that gate (sabotage: exit 1, 16 findings).
   - *Masker, deny-by-default (two review rounds).* Field names are normalised and matched as whole camelCase/snake words (no substrings: `company` is not `pan`); person/payer words are checked first, so `debtorAccountNumber` or `creditorIban` is redacted whole. A string leaves verbatim only on an explicit allow-list AND in that field's exact shape (amounts, dates, upper-case codes, RF references or variable symbols, slugs, cursors, hashes, 1-10 digit payment symbols; currencies via libs-domain `CurrencyCode`); token shapes also refuse 9+ digit runs and the birth-number shape. Numbers and booleans are equally deny-by-default (explicit numeric/boolean allow-lists), and object KEYS are deny-by-default too: a key is kept only if it is in `KNOWN_KEYS`, enumerated from the tool output schemas (`McpPiiMaskerKnownKeysTest` holds the generated account DTO and the red-team base records to it), or is one of consent-service's three marketing scopes (`ConsentScope.MARKETING_COMMS_EMAIL/PUSH/INAPP`) under the marketing tool's root-level `activeByScope` (the only dynamic map; tied to that path, not the field name); anything else is replaced by `redacted-N` and its value masked. There is no generic identifier-shaped pass, so a surname used as a key is redacted. A new downstream field therefore ships masked.

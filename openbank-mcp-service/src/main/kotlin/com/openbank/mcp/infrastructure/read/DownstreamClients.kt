@@ -6,6 +6,8 @@ package com.openbank.mcp.infrastructure.read
 
 import com.fasterxml.jackson.databind.JsonNode
 import com.openbank.clients.account.read.AccountReadApi
+import com.openbank.libs.resilience.ResilienceProfile
+import com.openbank.libs.resilience.ResilienceProfiles
 import com.openbank.libs.web.SyntheticTaintClientFilter
 import io.quarkus.oidc.client.filter.OidcClientFilter
 import io.quarkus.oidc.client.reactive.filter.OidcClientRequestReactiveFilter
@@ -14,9 +16,12 @@ import jakarta.ws.rs.DefaultValue
 import jakarta.ws.rs.GET
 import jakarta.ws.rs.Path
 import jakarta.ws.rs.PathParam
+import jakarta.ws.rs.ProcessingException
 import jakarta.ws.rs.Produces
 import jakarta.ws.rs.QueryParam
 import jakarta.ws.rs.core.MediaType
+import org.eclipse.microprofile.faulttolerance.Bulkhead
+import org.eclipse.microprofile.faulttolerance.CircuitBreaker
 import org.eclipse.microprofile.rest.client.annotation.RegisterProvider
 import org.eclipse.microprofile.rest.client.inject.RegisterRestClient
 import java.util.UUID
@@ -74,6 +79,7 @@ interface TransactionServiceClient {
 }
 
 @RegisterRestClient(configKey = "statement-service")
+@RegisterProvider(McpDownstreamFaultMapper::class)
 @RegisterProvider(SyntheticTaintClientFilter::class)
 // #10486 batch 8: minted by the NAMED oidc-client `m2m` - Keycloak client `openbank-mcp` (ROLE_API only).
 // statement-service grants it nothing: no charter holds query.statement.readonly, so get_statement is
@@ -84,6 +90,15 @@ interface TransactionServiceClient {
 @Consumes(MediaType.APPLICATION_JSON)
 interface StatementServiceClient {
     /** `GET /api/v1/statements/{accountId}` — `@Authorize(statement.list, resource=#accountId)`. */
+    @ResilienceProfile(ResilienceProfiles.CUSTOM, reason = "read breaker+bulkhead, no retry: McpDownstreamResilience")
+    @CircuitBreaker(
+        requestVolumeThreshold = ResilienceProfiles.Read.CB_REQUEST_VOLUME_THRESHOLD,
+        failureRatio = ResilienceProfiles.Read.CB_FAILURE_RATIO,
+        delay = ResilienceProfiles.Read.CB_DELAY_MS,
+        successThreshold = ResilienceProfiles.Read.CB_SUCCESS_THRESHOLD,
+        failOn = [McpDownstreamFault::class, ProcessingException::class],
+    )
+    @Bulkhead(ResilienceProfiles.Read.BULKHEAD)
     @GET
     @Path("/{accountId}")
     fun listStatements(@PathParam("accountId") accountId: UUID): JsonNode
@@ -94,6 +109,15 @@ interface StatementServiceClient {
      * camt.053/MT940/PDF `render` endpoint, added by this PR (statement-service `StatementResource`)
      * because none of those three formats is something a calling model can reason over directly.
      */
+    @ResilienceProfile(ResilienceProfiles.CUSTOM, reason = "read breaker+bulkhead, no retry: McpDownstreamResilience")
+    @CircuitBreaker(
+        requestVolumeThreshold = ResilienceProfiles.Read.CB_REQUEST_VOLUME_THRESHOLD,
+        failureRatio = ResilienceProfiles.Read.CB_FAILURE_RATIO,
+        delay = ResilienceProfiles.Read.CB_DELAY_MS,
+        successThreshold = ResilienceProfiles.Read.CB_SUCCESS_THRESHOLD,
+        failOn = [McpDownstreamFault::class, ProcessingException::class],
+    )
+    @Bulkhead(ResilienceProfiles.Read.BULKHEAD)
     @GET
     @Path("/{accountId}/{currency}/{legalSequence}/summary")
     fun statementSummary(
@@ -104,6 +128,7 @@ interface StatementServiceClient {
 }
 
 @RegisterRestClient(configKey = "sepa-payment-service")
+@RegisterProvider(McpDownstreamFaultMapper::class)
 @RegisterProvider(SyntheticTaintClientFilter::class)
 // #10486 batch 7: minted by the NAMED oidc-client `m2m` - Keycloak client `openbank-mcp` (ROLE_API
 // only). sepa-payment grants it NOTHING: no charter holds query.payment_confirmation.readonly, so
@@ -114,12 +139,22 @@ interface StatementServiceClient {
 @Consumes(MediaType.APPLICATION_JSON)
 interface SepaPaymentServiceClient {
     /** `GET /api/v1/sepa-payments/{paymentId}` — `@Authorize(sepaPayment.read, resource=#paymentId)`. */
+    @ResilienceProfile(ResilienceProfiles.CUSTOM, reason = "read breaker+bulkhead, no retry: McpDownstreamResilience")
+    @CircuitBreaker(
+        requestVolumeThreshold = ResilienceProfiles.Read.CB_REQUEST_VOLUME_THRESHOLD,
+        failureRatio = ResilienceProfiles.Read.CB_FAILURE_RATIO,
+        delay = ResilienceProfiles.Read.CB_DELAY_MS,
+        successThreshold = ResilienceProfiles.Read.CB_SUCCESS_THRESHOLD,
+        failOn = [McpDownstreamFault::class, ProcessingException::class],
+    )
+    @Bulkhead(ResilienceProfiles.Read.BULKHEAD)
     @GET
     @Path("/{paymentId}")
     fun getPayment(@PathParam("paymentId") paymentId: UUID): JsonNode
 }
 
 @RegisterRestClient(configKey = "domestic-payment-service")
+@RegisterProvider(McpDownstreamFaultMapper::class)
 @RegisterProvider(SyntheticTaintClientFilter::class)
 // #10486 batch 7: minted by the NAMED oidc-client `m2m` - Keycloak client `openbank-mcp` (ROLE_API
 // only). domestic-payment grants it NOTHING, for the same reason as SepaPaymentServiceClient.
@@ -132,6 +167,15 @@ interface DomesticPaymentServiceClient {
      * `GET /api/v1/domestic-payments/{paymentId}` —
      * `@Authorize(domestic-payment.read, resource=#paymentId)`.
      */
+    @ResilienceProfile(ResilienceProfiles.CUSTOM, reason = "read breaker+bulkhead, no retry: McpDownstreamResilience")
+    @CircuitBreaker(
+        requestVolumeThreshold = ResilienceProfiles.Read.CB_REQUEST_VOLUME_THRESHOLD,
+        failureRatio = ResilienceProfiles.Read.CB_FAILURE_RATIO,
+        delay = ResilienceProfiles.Read.CB_DELAY_MS,
+        successThreshold = ResilienceProfiles.Read.CB_SUCCESS_THRESHOLD,
+        failOn = [McpDownstreamFault::class, ProcessingException::class],
+    )
+    @Bulkhead(ResilienceProfiles.Read.BULKHEAD)
     @GET
     @Path("/{paymentId}")
     fun getPayment(@PathParam("paymentId") paymentId: UUID): JsonNode

@@ -1,0 +1,93 @@
+# SPDX-License-Identifier: Apache-2.0
+#
+# #17923: tier-1 error/latency alerts read the Micrometer HTTP RED recording layer instead of
+# Tempo span-metrics. Each case pairs a known positive with the shape that must stay silent,
+# and the probe-exclusion case proves `/q/*` health traffic cannot page.
+rule_files:
+  - prometheus-rules-http-red.yaml
+  - prometheus-rules-tier1.yaml
+
+evaluation_interval: 30s
+
+tests:
+  - interval: 30s
+    name: "20% 5xx at 1 err/s fires HighErrorRate, under the normalised service name"
+    input_series:
+      # 5 rps total, 1 rps of it 500.
+      - series: 'http_server_requests_seconds_count{job="observability/openbank-services",service="ledger-service",namespace="ledger",pod="p1",uri="/api/v1/journal",method="POST",outcome="SUCCESS",status="200"}'
+        values: "0+120x40"
+      - series: 'http_server_requests_seconds_count{job="observability/openbank-services",service="ledger-service",namespace="ledger",pod="p1",uri="/api/v1/journal",method="POST",outcome="SERVER_ERROR",status="500"}'
+        values: "0+30x40"
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: HighErrorRate
+        exp_alerts:
+          - exp_labels:
+              service: openbank-ledger-service
+              severity: critical
+            exp_annotations:
+              summary: "High error rate on openbank-ledger-service"
+              description: ">10% of HTTP requests on openbank-ledger-service are answering 5xx at >0.5 err/s (5m window)."
+
+  - interval: 30s
+    name: "a high error RATIO below the absolute floor does not fire"
+    input_series:
+      # 0.2 rps, half of it 500: 50% ratio but 0.1 err/s.
+      - series: 'http_server_requests_seconds_count{job="observability/openbank-services",service="ledger-service",namespace="ledger",pod="p1",uri="/api/v1/journal",status="200"}'
+        values: "0+3x40"
+      - series: 'http_server_requests_seconds_count{job="observability/openbank-services",service="ledger-service",namespace="ledger",pod="p1",uri="/api/v1/journal",status="500"}'
+        values: "0+3x40"
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: HighErrorRate
+        exp_alerts: []
+
+  - interval: 30s
+    name: "5xx on management/probe paths is not customer traffic and cannot page"
+    input_series:
+      - series: 'http_server_requests_seconds_count{job="observability/openbank-services",service="ledger-service",namespace="ledger",pod="p1",uri="/q/health/ready",status="503"}'
+        values: "0+300x40"
+      - series: 'http_server_requests_seconds_count{job="observability/openbank-services",service="ledger-service",namespace="ledger",pod="p1",uri="/",status="500"}'
+        values: "0+300x40"
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: HighErrorRate
+        exp_alerts: []
+
+  - interval: 30s
+    name: "p99 above 2s with >= 30 requests per 5m fires HighLatencyP99"
+    input_series:
+      # 1 rps, every request between 2.147s and 2.505s (Micrometer default boundaries).
+      - series: 'http_server_requests_seconds_bucket{job="observability/openbank-services",service="sepa-payment",namespace="payments",pod="p1",uri="/api/v1/payments",status="200",le="2.147483647"}'
+        values: "0+0x60"
+      - series: 'http_server_requests_seconds_bucket{job="observability/openbank-services",service="sepa-payment",namespace="payments",pod="p1",uri="/api/v1/payments",status="200",le="2.505397588"}'
+        values: "0+30x60"
+      - series: 'http_server_requests_seconds_bucket{job="observability/openbank-services",service="sepa-payment",namespace="payments",pod="p1",uri="/api/v1/payments",status="200",le="+Inf"}'
+        values: "0+30x60"
+      - series: 'http_server_requests_seconds_count{job="observability/openbank-services",service="sepa-payment",namespace="payments",pod="p1",uri="/api/v1/payments",status="200"}'
+        values: "0+30x60"
+    alert_rule_test:
+      - eval_time: 25m
+        alertname: HighLatencyP99
+        exp_alerts:
+          - exp_labels:
+              service: openbank-sepa-payment
+              severity: warning
+            exp_annotations:
+              summary: "P99 latency >2s on openbank-sepa-payment"
+              description: "openbank-sepa-payment p99 HTTP latency above 2s for >10m, over a 5m window holding at least 30 requests. Subjects below that density are excluded on purpose (#6054): a p99 of ~15 samples is the maximum, not a percentile."
+
+  - interval: 30s
+    name: "a slow but sparse service (< 30 requests per 5m) does not fire"
+    input_series:
+      # 0.05 rps = 15 per 5m, all slow.
+      - series: 'http_server_requests_seconds_bucket{job="observability/openbank-services",service="sepa-payment",namespace="payments",pod="p1",uri="/api/v1/payments",status="200",le="2.147483647"}'
+        values: "0+0x60"
+      - series: 'http_server_requests_seconds_bucket{job="observability/openbank-services",service="sepa-payment",namespace="payments",pod="p1",uri="/api/v1/payments",status="200",le="+Inf"}'
+        values: "0+1.5x60"
+      - series: 'http_server_requests_seconds_count{job="observability/openbank-services",service="sepa-payment",namespace="payments",pod="p1",uri="/api/v1/payments",status="200"}'
+        values: "0+1.5x60"
+    alert_rule_test:
+      - eval_time: 25m
+        alertname: HighLatencyP99
+        exp_alerts: []
