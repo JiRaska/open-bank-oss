@@ -1,0 +1,126 @@
+# SPDX-License-Identifier: Apache-2.0
+#
+# Falco kernel-drop tiers over the scap counters:
+#   FalcoKernelEventDropsBurst    >5% of a pod's events lost in 5m  (for 1m)  -- short floods
+#   FalcoKernelEventDropsMaterial >1% lost over 6h                  (for 5m)  -- chronic loss
+# Both directions are asserted for each tier, near the threshold, plus an idle pod (no events,
+# so 0/0 must not fire) and the two burst shapes the tiers exist for.
+rule_files:
+  - prometheus-rules-runtime-security.yaml
+
+evaluation_interval: 1m
+
+tests:
+  - interval: 1m
+    name: "chronic: 1.5% over 6h fires, 0.5% does not, an idle pod does not"
+    input_series:
+      - series: 'falcosecurity_scap_n_evts_total{pod="falco-hi"}'
+        values: "0+1000x500"
+      - series: 'falcosecurity_scap_n_drops_total{pod="falco-hi"}'
+        values: "0+15x500"
+      - series: 'falcosecurity_scap_n_evts_total{pod="falco-lo"}'
+        values: "0+1000x500"
+      - series: 'falcosecurity_scap_n_drops_total{pod="falco-lo"}'
+        values: "0+5x500"
+      - series: 'falcosecurity_scap_n_evts_total{pod="falco-idle"}'
+        values: "0+0x500"
+      - series: 'falcosecurity_scap_n_drops_total{pod="falco-idle"}'
+        values: "0+0x500"
+    alert_rule_test:
+      - eval_time: 7h
+        alertname: FalcoKernelEventDropsMaterial
+        exp_alerts:
+          - exp_labels:
+              pod: falco-hi
+              severity: warning
+              team: platform
+            exp_annotations:
+              subject_period: continuous
+              runbook_url: https://github.com/JiRaska/open-bank-oss/blob/main/openbank-infra/gitops/apps/falco.yaml
+              summary: "Falco on falco-hi did not see 1.5% of its node's syscalls in 6h"
+              description: >-
+                Over the last 6 hours Falco on `falco-hi` lost more than 1% of the syscall
+                events its node produced (kernel ring-buffer overflow or other kernel-side drops),
+                even if no single burst lasted long enough for the sustained alerts. Detections in
+                those gaps are silently missing. Check: whether the node ran a short event storm
+                (CI, batch job), then driver.modernEbpf.bufSizePreset and the resource limits in
+                gitops/apps/falco.yaml. Compare falcosecurity_scap_n_drops_buffer_total (ring full)
+                with the total to see whether the buffer is still the cause.
+      - eval_time: 7h
+        alertname: FalcoKernelEventDropsBurst
+        exp_alerts: []
+
+  - interval: 1m
+    name: "burst: 10 min at 6% fires the burst tier and stays under the chronic tier"
+    input_series:
+      - series: 'falcosecurity_scap_n_evts_total{pod="falco-b"}'
+        values: "0+1000x400"
+      # flat, then +60/min for 10 samples (6%), then flat
+      - series: 'falcosecurity_scap_n_drops_total{pod="falco-b"}'
+        values: "0x100 60+60x9 600x290"
+    alert_rule_test:
+      - eval_time: 107m
+        alertname: FalcoKernelEventDropsBurst
+        exp_alerts:
+          - exp_labels:
+              pod: falco-b
+              severity: warning
+              team: platform
+            exp_annotations:
+              subject_period: continuous
+              runbook_url: https://github.com/JiRaska/open-bank-oss/blob/main/openbank-infra/gitops/apps/falco.yaml
+              summary: "Falco on falco-b lost 6% of its node's syscalls in 5m"
+              description: >-
+                Falco on `falco-b` did not see more than 5% of the syscall events its node
+                produced in the last 5 minutes. Detections in that window are silently missing, and
+                a short syscall flood is also how a sensor is blinded on purpose. Check what ran on
+                the node (CI, batch job, or something unexpected), then
+                driver.modernEbpf.bufSizePreset and the resource limits in gitops/apps/falco.yaml.
+      - eval_time: 6h
+        alertname: FalcoKernelEventDropsMaterial
+        exp_alerts: []
+
+  - interval: 1m
+    name: "flood: 60s at 50% fires the burst tier, not the chronic one"
+    input_series:
+      - series: 'falcosecurity_scap_n_evts_total{pod="falco-f"}'
+        values: "0+1000x400"
+      - series: 'falcosecurity_scap_n_drops_total{pod="falco-f"}'
+        values: "0x100 500x300"
+    alert_rule_test:
+      - eval_time: 103m
+        alertname: FalcoKernelEventDropsBurst
+        exp_alerts:
+          - exp_labels:
+              pod: falco-f
+              severity: warning
+              team: platform
+            exp_annotations:
+              subject_period: continuous
+              runbook_url: https://github.com/JiRaska/open-bank-oss/blob/main/openbank-infra/gitops/apps/falco.yaml
+              summary: "Falco on falco-f lost 10% of its node's syscalls in 5m"
+              description: >-
+                Falco on `falco-f` did not see more than 5% of the syscall events its node
+                produced in the last 5 minutes. Detections in that window are silently missing, and
+                a short syscall flood is also how a sensor is blinded on purpose. Check what ran on
+                the node (CI, batch job, or something unexpected), then
+                driver.modernEbpf.bufSizePreset and the resource limits in gitops/apps/falco.yaml.
+      - eval_time: 6h
+        alertname: FalcoKernelEventDropsMaterial
+        exp_alerts: []
+
+  - interval: 1m
+    name: "burst tier quiet near its threshold: 4% of 5m and an idle pod do not fire"
+    input_series:
+      - series: 'falcosecurity_scap_n_evts_total{pod="falco-n"}'
+        values: "0+1000x200"
+      - series: 'falcosecurity_scap_n_drops_total{pod="falco-n"}'
+        values: "0+40x200"
+      - series: 'falcosecurity_scap_n_evts_total{pod="falco-idle"}'
+        values: "0+0x200"
+      - series: 'falcosecurity_scap_n_drops_total{pod="falco-idle"}'
+        values: "0+0x200"
+    alert_rule_test:
+      - eval_time: 120m
+        alertname: FalcoKernelEventDropsBurst
+        exp_alerts: []
