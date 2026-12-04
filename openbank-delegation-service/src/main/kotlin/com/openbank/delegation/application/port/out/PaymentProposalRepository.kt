@@ -86,11 +86,43 @@ interface PaymentProposalRepository {
     suspend fun transition(id: UUID, transition: (PaymentProposal) -> PaymentProposal): PaymentProposal?
 
     /**
+     * Parties holding at least one PENDING proposal whose expiry has passed at [now], the party
+     * with the longest-overdue proposal first, at most [limit]. Proposals in [skip] are ignored, so
+     * a row that cannot be expired never keeps its party at the head of every sweep. A read.
+     */
+    suspend fun findPartiesWithDueExpiry(now: OffsetDateTime, limit: Int, skip: Set<UUID>): List<UUID>
+
+    /** Ids of [partyId]'s PENDING proposals past expiry at [now], oldest first, at most [limit]; [skip] ignored. */
+    suspend fun findDueIdsForParty(partyId: UUID, now: OffsetDateTime, limit: Int, skip: Set<UUID>): List<UUID>
+
+    /**
+     * Persist EXPIRED for ONE proposal, with its `PaymentProposalExpired` outbox row, in its own
+     * transaction, so a row that fails (a malformed legacy row, a guard trigger) rolls back alone
+     * and never takes its party's other rows with it. Lock order is the one [create] uses: the
+     * per-party lock first, TRIED and never waited for ([ExpireOneOutcome.PartyBusy] when another
+     * transaction holds it), then the row `FOR UPDATE SKIP LOCKED`. Idempotent: only a PENDING row
+     * still past expiry moves ([ExpireOneOutcome.NotDue] otherwise, or when another transaction
+     * holds the row). Throws when the row cannot be expired; nothing is written then.
+     */
+    suspend fun expireOne(partyId: UUID, id: UUID, now: OffsetDateTime): ExpireOneOutcome
+
+    /**
      * REJECT every PENDING proposal made under [grantId], with events, inside the CALLER's open
      * transaction (the grant's revoke/suspend write), so a grant can never leave ACTIVE while a
      * proposal made under it stays approvable.
      */
     fun rejectPendingForGrant(grantId: UUID, now: OffsetDateTime): io.smallrye.mutiny.Uni<Void>
+}
+
+/** What [PaymentProposalRepository.expireOne] did. */
+sealed interface ExpireOneOutcome {
+    data class Expired(val proposal: PaymentProposal) : ExpireOneOutcome
+
+    /** Another transaction (a create, another replica's sweep) holds the party lock. */
+    data object PartyBusy : ExpireOneOutcome
+
+    /** No longer PENDING and due, or locked by another transaction this instant. */
+    data object NotDue : ExpireOneOutcome
 }
 
 /** A deduplication probe shared by the repository and its tests. */
