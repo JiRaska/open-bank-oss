@@ -24,6 +24,8 @@ kotlin.sourceSets.named("consumerPactTest") {
 
 dependencies {
     implementation(libs.quarkus.rest.client.reactive)
+    // ADR-0401 D2: receipts are signed by a managed, non-exportable P-256 key (signer=kms).
+    implementation(libs.aws.sdk.kms)
     implementation(libs.quarkus.rest.client.reactive.jackson)
     implementation(libs.quarkus.hibernate.reactive.panache)
     implementation(libs.quarkus.hibernate.reactive.panache.base)

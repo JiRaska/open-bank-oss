@@ -48,4 +48,26 @@ class AgentAuditConsumer {
         // a poison-record decision; broker redelivery is deduplicated by the immutable entry ID.
         Uni.createFrom().completionStage(message.ack()).awaitSuspending()
     }
+
+    /**
+     * ADR-0323 / ADR-0401 D5: delegation-service's hash-linked audit envelopes, on their own topic.
+     * The envelope names its producer (`sourceService`), so attribution never depends on the topic;
+     * the topic still has its producer row so the money-path subscription gate can see it.
+     */
+    @Incoming("delegation-audit-chain-in")
+    @Suppress("TooGenericExceptionCaught") // Any parse/store failure must NACK at this transport boundary.
+    suspend fun consumeDelegationChain(message: Message<String>) {
+        try {
+            auditConsumer.persist(message.payload, EventAddress.from(message))
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            nackRouted(message, failure, DELEGATION_AUDIT_DLQ_TOPIC)
+            return
+        }
+        Uni.createFrom().completionStage(message.ack()).awaitSuspending()
+    }
 }
+
+/** Dead-letter topic of `delegation-audit-chain-in` (application.yaml, kafka-dlq-topics.yaml). */
+internal const val DELEGATION_AUDIT_DLQ_TOPIC = "openbank.dlq.audit.delegation-audit-chain-in"

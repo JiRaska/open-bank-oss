@@ -197,6 +197,61 @@ window and any linked connection must still be active.
 Admin UI shows a measured zero after a successful count. An unavailable or stale
 `mcp-grant-projection` workflow leaves both figures unavailable.
 
+## Hash-linked audit of proposal decisions
+
+Every payment-proposal state change also writes a hash-linked audit record in the same
+transaction as the change and its lifecycle event (ADR-0323, ADR-0401 D5). All paths go through
+one repository function, so none can skip it.
+
+- **Creation** is attributed to the MCP client (`AI_AGENT`).
+- **Approval and rejection** are attributed to the customer (`HUMAN`).
+- **Expiry, grant-driven rejection and recorded execution outcomes** are attributed to
+  `delegation-service` (`SYSTEM`). A grant-driven rejection is `payment-proposal.system_rejected`,
+  never the customer's `payment-proposal.rejected`.
+
+If the audit row is not written, the whole transaction fails. A decision that rolls back leaves no
+record, and a committed decision always has one.
+
+- **Chain.** The producer `delegation-service` keeps one chain. Its head lives in
+  `delegation_audit_chain_head` and survives the purge of sent rows.
+- **Delivery.** Each link is an ordinary row of the existing `delegation_outbox`, written in the
+  same transaction. The lifecycle dispatcher routes it by event type to
+  `openbank.delegation.audit-chain`, sending the canonical JSON unchanged. audit-service stores it
+  and deduplicates on the event id. Delivery order is not relied on: a verifier sorts the links by
+  `seq`, and a link that ends DEAD after the dispatcher's bounded retries stays in the outbox and
+  shows as a missing `seq`. That hole is counted on `openbank_delegation_audit_chain_dead_links`,
+  alerted critical (`DelegationAuditChainLinkDead`) and redriven per the runbook.
+- **Content.** Each record holds the proposal id, the instruction hash (`payloadSha256`), the
+  MCP client id, the grant id, the revision and the status. It never holds the payee, IBAN,
+  amount or reference, because the hash already binds them.
+- **Use.** A record's chain position (`producer`, `seq`, `hash`) is what an ADR-0401 approval
+  receipt signs.
+
+## Signed approval receipts
+
+An approval also writes a `PENDING` row in `delegation_approval_receipts`, in the same
+transaction (Flyway V62, ADR-0401 D3). The row holds the statement to sign:
+
+- receipt id, proposal id and instruction hash
+- MCP client id and grant id
+- approval time
+- the approval's own audit-chain position (`audit_producer`, `audit_seq`, `audit_hash`)
+
+A scheduled signer signs each receipt after the approval commits and moves it to `SIGNED`. The
+receipts table is its own work queue: rows are leased with `FOR UPDATE SKIP LOCKED`, and each row
+has its own backoff, so there is no outbox table and no dispatcher cutover.
+
+- **Format.** The signature is ES256 over `openbank.mcp.proposal.receipt.v1`, a `0x00` byte, and
+  the RFC 8785 JCS form of the body. It is stored as JOSE `r || s`. The row stores the exact
+  signed body, and the signer emits `PaymentProposalReceiptSigned`.
+- **Failure.** A signing failure never affects the approval. Lag shows on
+  `openbank_delegation_receipt_oldest_pending_age_seconds` and
+  `openbank_delegation_receipt_stuck{reason}`.
+- **Signer.** `openbank.delegation.receipt.signer` selects it. `local` is a throwaway key for dev
+  and test only. `kms` is the managed key and needs `kms-key-id` and `kid`. `none`, the
+  production default until a key is configured, signs nothing, so receipts stay `PENDING` under
+  reason `signer_unconfigured`.
+
 ## Schema management
 
 Hibernate never manages the schema: `quarkus.hibernate-orm.schema-management.strategy` is `none` and Flyway owns every DDL change. The key replaces `database.generation`, which Quarkus 4 removes (#17914).
