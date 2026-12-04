@@ -508,7 +508,7 @@ class McpOperatorStoreIT {
             it.setString(2, "%$client%")
             it.executeQuery().use { rs ->
                 rs.next()
-                rs.getObject(1) as Boolean?
+                rs.getObject(1) as? Boolean
             }
         }
     }

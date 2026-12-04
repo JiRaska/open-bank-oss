@@ -46,12 +46,17 @@ class HostedProposalStatusResource(
         val client = requireNotNull(mcpClientId) { "mcpClientId is required" }
         require(client.isNotBlank() && client.length <= CLIENT_ID_MAX) { "invalid mcpClientId" }
         val connection = requireNotNull(connectionId) { "connectionId is required" }
+        requireHostedAccess(party, client, connection)
+        return proposals.get(id, party, client, connection)
+    }
+
+    /** 409 CLIENT_SUSPENDED for a suspended client's connection; 404 for any other connection that may not read. */
+    private suspend fun requireHostedAccess(party: UUID, client: String, connection: UUID) {
         when (connectRequests.hostedPaymentProposalAccess(party, client, connection)) {
             HostedProposalAccess.ALLOWED -> Unit
             HostedProposalAccess.CLIENT_SUSPENDED -> throw HostedConnectionClientSuspendedException(connection)
             HostedProposalAccess.DENIED -> throw PaymentProposalNotFoundException()
         }
-        return proposals.get(id, party, client, connection)
     }
 
     private companion object {
