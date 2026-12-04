@@ -70,20 +70,23 @@ families:
   - id: product-ir-revision
     module: openbank-libs-domain
     hash_class: com.openbank.libs.product.ir.ProductIrCanonical
-    test_class: null
-    goldens: []
+    test_class: openbank-products/src/test/kotlin/com/openbank/products/ProductIrRevisionHashGoldenTest.kt
+    goldens:
+      - {kind: inline, path: openbank-products/src/test/kotlin/com/openbank/products/ProductIrRevisionHashGoldenTest.kt}
 
   - id: catalog-revision-content
     module: openbank-product-catalog
     hash_class: com.openbank.productcatalog.infrastructure.catalog.CatalogJson
-    test_class: null
-    goldens: []
+    test_class: openbank-product-catalog/src/test/kotlin/com/openbank/productcatalog/infrastructure/catalog/CatalogRevisionHashGoldenTest.kt
+    goldens:
+      - {kind: inline, path: openbank-product-catalog/src/test/kotlin/com/openbank/productcatalog/infrastructure/catalog/CatalogRevisionHashGoldenTest.kt}
 
   - id: credit-compliance-pack
     module: openbank-libs-lending
     hash_class: com.openbank.libs.lending.compliance.CompliancePackCompiler
-    test_class: null
-    goldens: []
+    test_class: openbank-libs-lending/src/test/kotlin/com/openbank/libs/lending/compliance/CompliancePackContentHashGoldenTest.kt
+    goldens:
+      - {kind: inline, path: openbank-libs-lending/src/test/kotlin/com/openbank/libs/lending/compliance/CompliancePackContentHashGoldenTest.kt}
 
   - id: aml-monitoring-pack
     module: openbank-aml-service
@@ -99,9 +102,6 @@ families:
 
 missing_golden:
   # Measured 2026-12-02 on origin/main: none of these has a committed expected hash value.
-  product-ir-revision: "golden scenarios (product-golden/*.json) pin BEHAVIOUR; revisionHash is recomputed and compared with itself (GoldenDeterminismTest), never against a pinned value"
-  catalog-revision-content: "no 64-hex literal or golden file in openbank-product-catalog/src/test pins CatalogJson.sha256 / content_hash"
-  credit-compliance-pack: "no 64-hex literal or golden file in openbank-libs-lending/src/test pins CompliancePackCompiler.contentHash (HexOutputGoldenVectorTest pins the hex encoder only)"
   aml-monitoring-pack: "no 64-hex literal or golden file in openbank-aml-service/src/test pins the feature-reference hash"
   cashflow-schedule: "no 64-hex literal or golden file in openbank-libs-finance/src/test pins ScheduleHash (ADR-0344 D4)"
 
