@@ -86,7 +86,7 @@ test_connection_activity_admits_first_party_app_sessions if {
 test_connection_activity_denies_staff_service_accounts_and_assistants if {
 	every candidate in [
 		{"action": activity_action, "principal": {"type": "HUMAN", "roles": ["ROLE_OPERATOR"]}, "attributes": {"token_azp": "openbank-admin-ui", "token_act": false}},
-		{"action": activity_action, "principal": {"type": "HUMAN", "id": "service-account-openbank-edge", "roles": ["ROLE_OPERATOR"]}, "attributes": {"azp": "openbank-edge", "preferred_username": "service-account-openbank-edge"}},
+		{"action": activity_action, "principal": {"type": "HUMAN", "id": "service-account-openbank-edge", "roles": ["ROLE_OPERATOR"]}, "attributes": {"token_azp": "openbank-edge", "token_act": false}},
 		{"action": activity_action, "principal": {"type": "HUMAN", "id": "service-account-openbank-mcp", "roles": ["ROLE_API"]}, "attributes": {"token_azp": "openbank-mcp", "token_act": false}},
 		{"action": activity_action, "principal": {"type": "AI_AGENT", "roles": []}, "attributes": {"token_azp": "openbank-app", "token_act": false}},
 		connect_input(activity_action, {"token_azp": "mcp-hosted-reference", "token_act": false}),

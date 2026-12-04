@@ -18,8 +18,6 @@ duplicate openbank-control-liveness-sentinel FindingStatus  # #13441
 duplicate openbank-control-liveness-sentinel RunTrigger  # #13441
 duplicate openbank-copilot-service ChatRole  # #13441
 duplicate openbank-copilot-service StopReason  # #13441
-duplicate openbank-customer-edge CustomerMcpConnectionActivityOutcome  # #16650
-duplicate openbank-delegation-service Outcome  # #16650
 duplicate openbank-delegation-service PaymentProposalStatus  # #16590
 duplicate openbank-devops-agent FindingStatus  # #13441
 duplicate openbank-devops-agent RunTrigger  # #13441

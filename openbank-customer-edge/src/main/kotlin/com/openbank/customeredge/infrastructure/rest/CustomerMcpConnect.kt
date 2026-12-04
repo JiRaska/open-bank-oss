@@ -95,21 +95,22 @@ data class CustomerMcpConnectionActivityEntry(
     val occurredAt: String,
     val tool: String,
     val capability: String,
-    val outcome: CustomerMcpConnectionActivityOutcome,
+    val outcome: String,
 ) {
     internal fun isWellFormed(): Boolean = TOOL.matches(tool) &&
         CAPABILITY.matches(capability) &&
+        outcome in OUTCOMES &&
         runCatching { OffsetDateTime.parse(occurredAt) }.isSuccess
 
     private companion object {
         val TOOL = Regex("^[a-z][a-z0-9_]{0,63}$")
         val CAPABILITY = Regex("^[A-Z][A-Z0-9_]{0,63}$")
-    }
-}
 
-enum class CustomerMcpConnectionActivityOutcome {
-    ALLOWED,
-    DENIED,
-    FAILED,
-    PROPOSED,
+        /**
+         * delegation-service's closed outcome vocabulary, checked for membership only. The edge
+         * never branches on it, so it carries a validated String rather than a second copy of the
+         * owning service's enum (rules.yaml: enum_reference_data).
+         */
+        val OUTCOMES = setOf("ALLOWED", "DENIED", "FAILED", "PROPOSED")
+    }
 }

@@ -428,8 +428,10 @@ class McpConnectProxyTest {
             Response.ok("{}").build(),
             Response.ok(activityJson(tool = "Get Balance; DROP")).build(),
             Response.ok(activityJson(cursor = "not a cursor")).build(),
+            // An outcome outside delegation's closed vocabulary is unrecognisable, not passed on.
+            Response.ok(activityJson().replace("\"ALLOWED\"", "\"MAYBE\"")).build(),
         )
-        repeat(6) {
+        repeat(7) {
             assertThat(edge(upstream).listMcpConnectionActivity(connectionId, null, null).status)
                 .describedAs("upstream answer #$it").isEqualTo(503)
         }

@@ -17,7 +17,6 @@ import au.com.dius.pact.core.model.annotations.Pact
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
 import com.openbank.customeredge.infrastructure.rest.CustomerEdgeResource
-import com.openbank.customeredge.infrastructure.rest.CustomerMcpConnectionActivityOutcome
 import com.openbank.customeredge.infrastructure.rest.CustomerMcpConnectionActivityPage
 import com.openbank.customeredge.infrastructure.rest.CustomerMcpConnections
 import com.openbank.customeredge.infrastructure.rest.CustomerMcpProposal
@@ -384,7 +383,7 @@ class CustomerEdgeDelegationProposalPactConsumerTest {
         assertThat(resp.status).isEqualTo(200)
         val entry = (resp.entity as CustomerMcpConnectionActivityPage).entries.single()
         assertThat(entry.tool).isEqualTo(MCP_TOOL)
-        assertThat(entry.outcome).isEqualTo(CustomerMcpConnectionActivityOutcome.ALLOWED)
+        assertThat(entry.outcome).isEqualTo("ALLOWED")
     }
 
     @Pact(consumer = "openbank-customer-edge", provider = "openbank-delegation-service")
