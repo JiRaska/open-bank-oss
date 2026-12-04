@@ -78,7 +78,7 @@ ALLOWLIST: dict[tuple[str, str, str, str], str] = {
         "The issuer verifies the original DPoP evidence and requires a committed read permit.",
     ("com.openbank.mcp.infrastructure.read.PassportGrantClient", "simulate", "POST", "/api/v2/passport-grants/simulate"):
         "U7 markets.simulate_admission: a POST that READS. product-catalog evaluates an admission "
-        "question behind catalog.read and persists nothing; POST carries the structured question "
+        "question behind catalog.passportGrant.read and persists nothing; POST carries the structured question "
         "as a body. The client has no approve, activate or revoke operation.",
     ("com.openbank.mcp.infrastructure.customer.CustomerTokenEndpointClient", "exchange", "POST", "/protocol/openid-connect/token"):
         "ADR-0383 D4 RFC 8693 token exchange at the customers realm: the token endpoint is POST by "

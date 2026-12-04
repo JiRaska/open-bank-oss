@@ -120,6 +120,12 @@ class RestClientVerbReflectionTest {
             "CustomerTokenEndpointClient.exchange" to "POST /protocol/openid-connect/token",
             "PaymentProposalStoreClient.create" to "POST /api/v1/payment-proposals",
             "PaymentProposalStoreClient.createHosted" to "POST /api/v1/payment-proposals/hosted",
+            // markets.simulate_admission: a read-only dry run that persists nothing. product-catalog's
+            // own openapi.yaml documents the endpoint as "Pure read ... Writes no permit, refusal, outbox
+            // or audit row", and PassportGrantReadResource reads only through the SELECT-only
+            // PassportGrantReadRepository (action catalog.passportGrant.read). POST only carries the
+            // structured admission question as a body.
+            "PassportGrantClient.simulate" to "POST /api/v2/passport-grants/simulate",
         )
     }
 }
