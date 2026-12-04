@@ -79,7 +79,7 @@ class McpPiiMaskerKnownKeysTest {
         val missing = sources.flatMap { (path, classes) ->
             val text = File(path).readText()
             classes.flatMap { cls ->
-                val names = constructorProperties(text, cls)
+                val names = serialisedProperties(text, cls)
                 assertThat(names).`as`("parsed $cls in $path").isNotEmpty
                 names.map(::normalise).filterNot { it in McpPiiMasker.KNOWN_KEYS }.map { "$cls.$it" }
             }
@@ -95,29 +95,71 @@ class McpPiiMaskerKnownKeysTest {
         val consent = File(
             "../openbank-consent-service/src/main/kotlin/com/openbank/consent/domain/model/Consent.kt",
         ).readText()
-        val scopes = Regex("""\bMARKETING_COMMS_[A-Z]+\b""").findAll(consent.substringAfter("enum class ConsentScope"))
-            .map { it.value }.toSet()
+        // The enum BODY only (bounded braces), so a MARKETING_COMMS_* mentioned elsewhere cannot count.
+        val enumStart = consent.indexOf("enum class ConsentScope")
+        val body = balanced(consent, consent.indexOf('{', enumStart))
+        val scopes = Regex("""\bMARKETING_COMMS_[A-Z]+\b""").findAll(body).map { it.value }.toSet()
 
         assertThat(scopes).`as`("parsed ConsentScope").isNotEmpty
         assertThat(McpPiiMasker.DYNAMIC_KEYS.getValue("activebyscope")).isEqualTo(scopes)
     }
 
-    /** `val`/`var` names of [cls]'s primary constructor, honouring an explicit @JsonProperty name. */
-    private fun constructorProperties(text: String, cls: String): List<String> {
-        val start = Regex("""class\s+$cls\s*\(""").find(text) ?: return emptyList()
+    /** The text between the brace/paren at [open] and its matching close. */
+    private fun balanced(text: String, open: Int): String {
+        val (o, c) = if (text[open] == '(') '(' to ')' else '{' to '}'
         var depth = 0
-        var end = start.range.last
-        for (i in start.range.last until text.length) {
-            if (text[i] == '(') depth++
-            if (text[i] == ')') depth--
-            if (depth == 0) {
-                end = i
-                break
-            }
+        for (i in open until text.length) {
+            if (text[i] == o) depth++
+            if (text[i] == c) depth--
+            if (depth == 0) return text.substring(open + 1, i)
         }
-        val params = text.substring(start.range.last + 1, end)
-        return Regex("""(?:@(?:field:|get:|param:)?JsonProperty\("([^"]+)"\)\s*)?(?:val|var)\s+(\w+)""")
-            .findAll(params).map { it.groupValues[1].ifEmpty { it.groupValues[2] } }.toList()
+        return text.substring(open + 1)
+    }
+
+    /**
+     * Only a class body's OWN members: anything inside a nested block (a function body, a nested
+     * class) is a local or someone else's property.
+     */
+    private fun topLevelMembers(body: String): String = buildString {
+        var depth = 0
+        for (ch in body) {
+            if (ch == '{') depth++
+            if (depth == 0) append(ch)
+            if (ch == '}') depth--
+        }
+    }
+
+    /**
+     * The serialised property names of [cls]: primary-constructor AND class-body `val`/`var`s that
+     * are not private and not `@JsonIgnore`d, honouring `@JsonProperty("x")` / `@JsonProperty(value = "x")`
+     * among stacked annotations.
+     */
+    private fun serialisedProperties(source: String, cls: String): List<String> {
+        // Comments are prose, not declarations ("... val spendable ..." in a KDoc is not a property).
+        val text = source.replace(Regex("""(?s)/\*.*?\*/"""), " ").replace(Regex("""//[^\n]*"""), " ")
+        val start = Regex("""class\s+$cls\b""").find(text) ?: return emptyList()
+        val parenAt = text.indexOf('(', start.range.last)
+        val ctor = if (parenAt >= 0 && text.substring(start.range.last + 1, parenAt).isBlank()) {
+            balanced(text, parenAt)
+        } else {
+            ""
+        }
+        val afterCtor = if (ctor.isEmpty()) start.range.last + 1 else parenAt + ctor.length + 2
+        val braceAt = text.indexOf('{', afterCtor)
+        val nextDecl = Regex("""\n(?:data |internal |private |public )?(?:class|object|interface|fun)\b""")
+            .find(text, afterCtor)?.range?.first ?: text.length
+        val body = if (braceAt in afterCtor until nextDecl) balanced(text, braceAt) else ""
+        val annotations = """((?:@[\w:.]+(?:\([^)]*\))?\s*)*)"""
+        val declaration = Regex("""$annotations((?:private|protected|internal|override|open)\s+)*(?:val|var)\s+(\w+)""")
+        val jsonName = Regex("""JsonProperty\(\s*(?:value\s*=\s*)?"([^"]+)"""")
+        return (declaration.findAll(ctor) + declaration.findAll(topLevelMembers(body))).mapNotNull { m ->
+            val annot = m.groupValues[1]
+            val modifiers = m.groupValues[2]
+            when {
+                "private" in modifiers || "JsonIgnore" in annot -> null
+                else -> jsonName.find(annot)?.groupValues?.get(1) ?: m.groupValues[3]
+            }
+        }.toList()
     }
 
     @Test
@@ -146,6 +188,8 @@ class McpPiiMaskerKnownKeysTest {
         val handBuilt = listOf(
             "accounts", "accountId", "accountType", "iban", "bban", "tools", "proposalId", "status", "expiresAt",
             "deduplicated", "amount", "currency", "creditorIban", "destinationAccountId", "summary",
+            // StubMarketingReachPort (count_marketing_consents); activeByScope is a dynamic-map parent.
+            "phase", "note", "grantee", "asOf",
         )
 
         assertThat(handBuilt.map(::normalise).filterNot { it in McpPiiMasker.KNOWN_KEYS }).isEmpty()

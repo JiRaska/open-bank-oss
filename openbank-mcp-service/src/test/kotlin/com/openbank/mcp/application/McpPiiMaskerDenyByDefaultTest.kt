@@ -46,7 +46,11 @@ class McpPiiMaskerDenyByDefaultTest {
         )
 
         assertEquals(listOf("***", "***", "***", "***"), redactedValues(out))
-        assertEquals("****4539", out.path("account_number").asText(), "a snake_case known key still matches")
+        assertEquals(
+            "****4539",
+            out.path("accountNumber").asText(),
+            "a snake_case known key matches, emitted canonically",
+        )
         assertTrue(listOf("Petr", "8001011234", "contactHint", "personalNumber").none { it in out.toString() }, "$out")
     }
 
@@ -126,6 +130,14 @@ class McpPiiMaskerDenyByDefaultTest {
             "RF18539007547034",
             mask("""{"referenceNumber":"RF18539007547034"}""").path("referenceNumber").asText(),
         )
+    }
+
+    @Test
+    fun `a kept key is emitted in its canonical spelling, never the caller's`() {
+        val out = mask("""{"Booking_Date":"2026-11-02","STATUS":"BOOKED","activebyscope":{"MARKETING_COMMS_PUSH":1}}""")
+
+        assertEquals(setOf("bookingDate", "status", "activeByScope"), out.fieldNames().asSequence().toSet())
+        assertEquals("2026-11-02", out.path("bookingDate").asText())
     }
 
     @Test

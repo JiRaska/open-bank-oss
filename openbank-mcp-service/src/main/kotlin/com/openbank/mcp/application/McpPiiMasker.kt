@@ -22,13 +22,15 @@ import jakarta.enterprise.context.ApplicationScoped
  * [McpToolRegistry.call], deliberately not field-by-field inside each read adapter — a per-adapter
  * policy drifts per tool, and a NEW tool would silently ship unmasked.
  *
- * Policy — deny by default (#16620 review, two rounds): nothing leaves verbatim unless its field
- * is on an explicit allow-list AND the value has that field's exact shape. Keys are normalised
- * (lower-cased, `_`/`-` removed) and matched as whole words, never as substrings. First match wins:
+ * Policy — deny by default (#16620 review): nothing leaves verbatim unless its field is on an
+ * explicit allow-list AND the value has that field's exact shape. A field name is used two ways:
+ * NORMALISED (lower-cased, `_`/`-` removed) for exact allow-list lookups, and split into its
+ * camelCase/snake WORDS for the deny-lists — never substring-matched. For a value under a known
+ * key, first match wins:
  *  1. A natural-person / payer-typed field ([REDACTED_FIELDS], word match) is replaced with [MASK]
  *     whatever its JSON type — checked FIRST, so a `debtorAccountNumber` is fully redacted.
- *  2. An account-number field ([IBAN_FIELDS]) or an IBAN-shaped value anywhere keeps only its last
- *     [IBAN_TAIL] characters, so a model can still say "the account ending 1234".
+ *  2. An account-number field ([IBAN_FIELDS]) or an IBAN-shaped value (under a known key; under an
+ *     unknown key everything is masked whole) keeps only its last [IBAN_TAIL] characters, so a model can still say "the account ending 1234".
  *  3. A UUID-shaped string is a surrogate row id and passes.
  *  4. A string on [ALLOWED] passes only in that field's shape; a currency is checked by libs-domain
  *     `CurrencyCode`. Code shapes reject digit runs of 9+ and the birth-number shape.
@@ -99,9 +101,11 @@ class McpPiiMasker(private val mapper: ObjectMapper) {
         node.properties().forEach { (name, value) ->
             val known = isKnownKey(name, path)
             if (!known) redactedKeys++
-            // An unknown key was data itself (a name, an IBAN): it is dropped, its value treated as unknown.
+            // An unknown key may itself be data (a name, an IBAN): it is renamed and its subtree masked whole.
             val masked = if (known) maskNode(value, name, childPath(path, name)) else maskUnknown(value)
-            set<JsonNode>(if (known) name else "$REDACTED_KEY_PREFIX$redactedKeys", masked)
+            // A kept key is emitted in its CANONICAL spelling, never the raw one: `Booking_Date` or
+            // `BOOKINGDATE` must not carry attacker-chosen spelling into the model context.
+            set<JsonNode>(if (known) canonicalKey(name, path) else "$REDACTED_KEY_PREFIX$redactedKeys", masked)
         }
     }
 
@@ -176,6 +180,7 @@ class McpPiiMasker(private val mapper: ObjectMapper) {
      * sits at one of the few dynamic-map paths ([DYNAMIC_KEYS]) and is in that map's exact
      * vocabulary. There is no generic "looks like an identifier" pass — a surname is identifier-shaped.
      */
+
     private fun isKnownKey(name: String, path: String): Boolean {
         val key = normalise(name)
         val rootDynamicMap = path.isEmpty() && key in DYNAMIC_KEYS
@@ -190,6 +195,10 @@ class McpPiiMasker(private val mapper: ObjectMapper) {
 
         /** `identity`+`document`+`number`-style three-word field names. */
         const val WORD_TRIPLE = 3
+
+        /** The canonical spelling of a known key; a dynamic-map key is already exact-matched. */
+        fun canonicalKey(name: String, path: String): String =
+            KNOWN_KEYS[normalise(name)] ?: DYNAMIC_PARENT_NAMES[normalise(name)]?.takeIf { path.isEmpty() } ?: name
 
         /** The dot-joined normalised path of [name] under [path]. */
         fun childPath(path: String, name: String): String =
@@ -234,8 +243,9 @@ class McpPiiMasker(private val mapper: ObjectMapper) {
          *  run, or a Czech birth number (`YYMMDD/XXXX`). */
         val PII_LIKE = listOf(Regex("\\d{9,}"), Regex("\\d{6}/\\d{3,4}"))
 
-        // REFERENCE_NUMBER: only its variable-symbol (all-digit) branch can carry a phone-length run; an
-        // RF reference's long digit run is its check-digit body, so the check applies to digits only.
+        // REFERENCE_NUMBER: the personal-data check applies to its all-digit (variable-symbol) branch only.
+        // An RF reference (ISO 11649) is `RF` + 2 check digits + the creditor's own reference, which
+        // legitimately carries long digit runs (invoice numbers); it passes whole — a documented residual.
         val TOKEN_SHAPES = setOf(CODE, SLUG, ENTRY_REF, CURSOR, TOOL_NAME, GRANTEE)
 
         /**
@@ -247,6 +257,9 @@ class McpPiiMasker(private val mapper: ObjectMapper) {
         val DYNAMIC_KEYS: Map<String, Set<String>> = mapOf(
             "activebyscope" to setOf("MARKETING_COMMS_EMAIL", "MARKETING_COMMS_PUSH", "MARKETING_COMMS_INAPP"),
         )
+
+        /** Canonical spelling of each root-level dynamic-map field. */
+        val DYNAMIC_PARENT_NAMES: Map<String, String> = mapOf("activebyscope" to "activeByScope")
 
         val CURRENCY_FIELDS = setOf("currency", "currencycode", "pocketcurrency")
 
@@ -282,7 +295,7 @@ class McpPiiMasker(private val mapper: ObjectMapper) {
             "limit", "totalcount", "size", "page", "version", "aggregaterevision", "legalsequencenumber",
             "electronicsequencenumber", "supersedessequence", "revisionnumber", "irversion", "frequencyperday",
             "goaltargetminorunits", "lat", "lon", "amount", "bookedamount", "availableamount", "reservedamount",
-            "pendingamount",
+            "pendingamount", "effectiveavailableamount",
             "marketingcommsemail", "marketingcommspush", "marketingcommsinapp",
         )
 
@@ -319,40 +332,44 @@ class McpPiiMasker(private val mapper: ObjectMapper) {
          * `redacted-N`; `McpPiiMaskerKnownKeysTest` holds the generated client DTOs and the red-team
          * base records to it, so a new field is a reviewed addition, never a silent leak.
          */
-        val KNOWN_KEYS: Set<String> = setOf(
+        val CANONICAL_KEYS: List<String> = listOf(
             // structure
-            "accounts", "balances", "data", "entries", "pagination", "merchant", "geo", "bookingcontext",
-            "productrevision", "standing", "grantedaccounts",
+            "accounts", "balances", "data", "entries", "pagination", "merchant", "geo", "bookingContext",
+            "productRevision", "standing", "grantedAccounts",
             // ids and references
-            "id", "accountid", "partyid", "productid", "sourceaccountid", "targetaccountid", "debtoraccountid",
-            "destinationaccountid", "proposalid", "paymentid", "bankid", "establishmentid", "offeringid",
-            "revisionid", "consentid", "referencenumber", "entryref", "endtoendid", "idempotencykey",
-            "nextcursor", "previouscursor", "contenthash", "irrevisionhash",
+            "id", "accountId", "partyId", "productId", "sourceAccountId", "targetAccountId", "debtorAccountId",
+            "destinationAccountId", "proposalId", "paymentId", "bankId", "establishmentId", "offeringId",
+            "revisionId", "consentId", "referenceNumber", "entryRef", "endToEndId", "idempotencyKey",
+            "nextCursor", "previousCursor", "contentHash", "irRevisionHash",
             // account identifiers (values tail-masked or redacted)
-            "iban", "bban", "accountnumber", "debtoriban", "creditoriban", "debtoraccountnumber",
-            "creditoraccountnumber", "debtorbankcode", "creditorbankcode", "creditorbic",
+            "iban", "bban", "accountNumber", "debtorIban", "creditorIban", "debtorAccountNumber",
+            "creditorAccountNumber", "debtorBankCode", "creditorBankCode", "creditorBic",
             // people and free text (values redacted)
-            "holdername", "debtorname", "creditorname", "counterparty", "counterpartyname", "counterpartyiban",
-            "description", "detail", "cleanname",
-            "city", "remittanceinfo", "messageforpayee", "statementlabel", "rejectdetail", "summary", "note",
-            "goalname", "nickname", "termsurl", "logourl",
+            "holderName", "debtorName", "creditorName", "counterparty", "counterpartyName", "counterpartyIban",
+            "description", "detail", "cleanName",
+            "city", "remittanceInfo", "messageForPayee", "statementLabel", "rejectDetail", "summary", "note",
+            "goalName", "nickname", "termsUrl", "logoUrl",
             // codes
-            "status", "type", "rail", "instructiontype", "accounttype", "mode", "reason", "rejectreason",
-            "creditdebit", "category", "categorysource", "merchantcategory", "source", "precision", "priority",
-            "transferscope", "technicalaccountcode", "code", "scopes", "country", "hostcountry", "productcode",
-            "termsversion", "phase", "grantee", "tools",
+            "status", "type", "rail", "instructionType", "accountType", "mode", "reason", "rejectReason",
+            "creditDebit", "category", "categorySource", "merchantCategory", "source", "precision", "priority",
+            "transferScope", "technicalAccountCode", "code", "scopes", "country", "hostCountry", "productCode",
+            "termsVersion", "phase", "grantee", "tools",
             // money, counts, flags
-            "amount", "currency", "currencycode", "pocketcurrency", "bookedamount", "availableamount",
-            "reservedamount", "pendingamount", "arrangedoverdraftlimit", "notyeteffectivecredit", "openingbalance",
-            "closingbalance", "netmovement", "goaltargetminorunits", "variablesymbol", "specificsymbol",
-            "constantsymbol", "limit", "totalcount", "hasnextpage", "version", "aggregaterevision",
-            "legalsequencenumber", "electronicsequencenumber", "supersedessequence", "revisionnumber", "irversion",
-            "frequencyperday", "valid", "maydebit", "maycredit", "deduplicated", "lat", "lon",
+            "amount", "currency", "currencyCode", "pocketCurrency", "bookedAmount", "availableAmount",
+            "reservedAmount", "pendingAmount", "effectiveAvailableAmount",
+            "arrangedOverdraftLimit", "notYetEffectiveCredit", "openingBalance",
+            "closingBalance", "netMovement", "goalTargetMinorUnits", "variableSymbol", "specificSymbol",
+            "constantSymbol", "limit", "totalCount", "hasNextPage", "version", "aggregateRevision",
+            "legalSequenceNumber", "electronicSequenceNumber", "supersedesSequence", "revisionNumber", "irVersion",
+            "frequencyPerDay", "valid", "mayDebit", "mayCredit", "deduplicated", "lat", "lon",
             // dates
-            "openedat", "closedat", "goaltargetdate", "termseffectivefrom", "pinnedat", "updatedat", "valuedate",
-            "bookingdate", "initiatedat", "completedat", "periodfrom", "periodto", "date", "submittedat",
-            "createdat", "settledat", "expiresat", "asof",
+            "openedAt", "closedAt", "goalTargetDate", "termsEffectiveFrom", "pinnedAt", "updatedAt", "valueDate",
+            "bookingDate", "initiatedAt", "completedAt", "periodFrom", "periodTo", "date", "submittedAt",
+            "createdAt", "settledAt", "expiresAt", "asOf",
         )
+
+        /** Normalised name -> the one canonical spelling a kept key is emitted with. */
+        val KNOWN_KEYS: Map<String, String> = CANONICAL_KEYS.associateBy { normalise(it) }
 
         /** The key's camelCase/snake words, plus joined adjacent pairs (`account`+`number`). */
         fun keyWords(raw: String): Set<String> {
