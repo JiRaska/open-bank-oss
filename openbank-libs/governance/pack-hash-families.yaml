@@ -1,0 +1,110 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright (c) OpenBank contributors. Licensed under the Apache License, Version 2.0.
+#
+# GOVERNED PACK-HASH FAMILIES — ADR-0394 D7.
+#
+# Every versioned artefact family whose content hash is signed, pinned on a contract or carried in
+# an evidence chain. Each family computes its hash with its OWN canonical form; this file does not
+# describe that algorithm and the gate does not reimplement it (a second implementation would drift
+# from the first). Instead each family names a GOLDEN: a committed expected value that the module's
+# own test suite asserts against the Kotlin implementation. The gate
+# (.github/scripts/check-pack-hash-stability.py, gates.yaml id `pack-hash-stability`) then holds
+# those goldens append-only: a refactor that changes an algorithm turns the module test red, and
+# "fixing" the test by editing the golden is what the gate reports.
+#
+# Why a separate file and not a rules.yaml key: rules.yaml is embedded into the OPA bundles only
+# through the keys a .rego reads (gen-rules-opa-data.py), so a new key would not restamp anything —
+# but this list will grow with every D7 pack layer, and keeping it out of the highest-collision
+# governance file costs nothing. rules.yaml carries only the gate's advisory registration
+# (`pack_hash_stability`), which points here.
+#
+# Golden kinds:
+#   file    a committed file whose bytes ARE the pinned value (a .sha256, or a canonical-bytes
+#           fixture). Append-only: may not be modified or deleted once on main.
+#   inline  a test source file holding the expected hash as a 64-hex literal. Append-only per
+#           literal: every 64-hex literal present on main must still be present; the file around it
+#           may change freely.
+#
+# missing_golden is a RATCHET baseline of families with no pinned value today. A family may leave it
+# (add a golden + test, delete the entry); it may never re-enter, and a baseline entry whose family
+# now declares goldens is reported as stale.
+
+families:
+  - id: fincrime-count-pack
+    module: openbank-libs-fincrime
+    hash_class: com.openbank.libs.fincrime.pack.CountPackCanonical
+    test_class: openbank-libs-fincrime/src/test/kotlin/com/openbank/libs/fincrime/pack/CountPackJsonTest.kt
+    goldens:
+      - {kind: file, path: openbank-libs-fincrime/src/test/resources/fincrime/fraud-count-pack.sha256}
+      - {kind: file, path: openbank-libs-fincrime/src/test/resources/fincrime/fraud-count-pack.canonical.json}
+
+  - id: fincrime-vocabulary
+    module: openbank-libs-fincrime
+    hash_class: com.openbank.libs.fincrime.vocabulary.FincrimeVocabulary
+    test_class: openbank-libs-fincrime/src/test/kotlin/com/openbank/libs/fincrime/vocabulary/FincrimeVocabularyTest.kt
+    goldens:
+      - {kind: file, path: openbank-libs-fincrime/src/test/resources/fincrime/aml-vocabulary.canonical.json}
+      - {kind: inline, path: openbank-libs-fincrime/src/test/kotlin/com/openbank/libs/fincrime/vocabulary/FincrimeVocabularyTest.kt}
+
+  - id: fraud-threshold-set
+    module: openbank-fraud-service
+    hash_class: com.openbank.fraud.domain.rules.FraudThresholdSet
+    test_class: openbank-fraud-service/src/test/kotlin/com/openbank/fraud/domain/rules/FraudThresholdSetTest.kt
+    goldens:
+      - {kind: inline, path: openbank-fraud-service/src/test/kotlin/com/openbank/fraud/domain/rules/FraudThresholdFixtures.kt}
+
+  - id: statutory-return
+    module: openbank-tax-reporting-service
+    hash_class: com.openbank.tax.domain.returns.StatutoryReturn
+    test_class: openbank-tax-reporting-service/src/test/kotlin/com/openbank/tax/domain/returns/StatutoryReturnTest.kt
+    goldens:
+      - {kind: inline, path: openbank-tax-reporting-service/src/test/kotlin/com/openbank/tax/domain/returns/StatutoryReturnTest.kt}
+
+  - id: ledger-fiscal-year-close
+    module: openbank-ledger-service
+    hash_class: com.openbank.ledger.domain.model.YearClose
+    test_class: openbank-ledger-service/src/test/kotlin/com/openbank/ledger/domain/model/FiscalYearHashStabilityTest.kt
+    goldens:
+      - {kind: inline, path: openbank-ledger-service/src/test/kotlin/com/openbank/ledger/domain/model/FiscalYearHashStabilityTest.kt}
+
+  - id: product-ir-revision
+    module: openbank-libs-domain
+    hash_class: com.openbank.libs.product.ir.ProductIrCanonical
+    test_class: null
+    goldens: []
+
+  - id: catalog-revision-content
+    module: openbank-product-catalog
+    hash_class: com.openbank.productcatalog.infrastructure.catalog.CatalogJson
+    test_class: null
+    goldens: []
+
+  - id: credit-compliance-pack
+    module: openbank-libs-lending
+    hash_class: com.openbank.libs.lending.compliance.CompliancePackCompiler
+    test_class: null
+    goldens: []
+
+  - id: aml-monitoring-pack
+    module: openbank-aml-service
+    hash_class: com.openbank.aml.application.monitoring.MonitoringPack
+    test_class: null
+    goldens: []
+
+  - id: cashflow-schedule
+    module: openbank-libs-finance
+    hash_class: com.openbank.libs.finance.cashflow.ScheduleHash
+    test_class: null
+    goldens: []
+
+missing_golden:
+  # Measured 2026-12-02 on origin/main: none of these has a committed expected hash value.
+  product-ir-revision: "golden scenarios (product-golden/*.json) pin BEHAVIOUR; revisionHash is recomputed and compared with itself (GoldenDeterminismTest), never against a pinned value"
+  catalog-revision-content: "no 64-hex literal or golden file in openbank-product-catalog/src/test pins CatalogJson.sha256 / content_hash"
+  credit-compliance-pack: "no 64-hex literal or golden file in openbank-libs-lending/src/test pins CompliancePackCompiler.contentHash (HexOutputGoldenVectorTest pins the hex encoder only)"
+  aml-monitoring-pack: "no 64-hex literal or golden file in openbank-aml-service/src/test pins the feature-reference hash"
+  cashflow-schedule: "no 64-hex literal or golden file in openbank-libs-finance/src/test pins ScheduleHash (ADR-0344 D4)"
+
+# Files under src/test that look like goldens (*.sha256, *.canonical.json) but belong to no family
+# above, each with a reason. Discovery reports any other such file as unregistered.
+not_a_pack_golden: {}

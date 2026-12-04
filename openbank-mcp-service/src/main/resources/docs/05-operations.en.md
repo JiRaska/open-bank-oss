@@ -12,6 +12,10 @@ The read ports call account-service through the client generated from its `opena
 
 `application.yaml` has a `%test` section that turns off the OIDC resource server (`quarkus.oidc.tenant-enabled`) and the outbound `oidc-client`, because `@QuarkusTest` classes run without Keycloak. It applies only under the test profile and does not change deployed behaviour.
 
+## Test task forks
+
+The `test` task runs on two forks (`maxParallelForks = 2` in `build.gradle.kts`). Each `@QuarkusTest` profile boots its own application and dev services, and on a four-vCPU CI runner those boots were serial. Every Quarkus test port is ephemeral and each fork owns its containers, so the forks do not share state. The one file the tests used to share, the RSA key pair `OidcItKeys` writes under `build/customer-tenant-it-keys`, is now kept per Gradle test worker: with one shared directory, two forks overwrote each other's keys and a fork signed tokens its own configuration did not trust. Forks can also log `409 a prune operation is already running` as they exit. That comes from a Testcontainers shutdown hook cleaning up while the other fork is doing the same, and it does not change any test's result. This changes how long the build takes, not what any test asserts or what the service does when deployed.
+
 ## Business ownership advertised by tools/list
 
 The tool `service` identity is unchanged. Its `domain` is the canonical English display
@@ -141,9 +145,48 @@ The test JVM heap is set to 2g in the module build because the corpus sends 1 Mi
 11 MiB bodies; the default worker heap runs out of memory inside the HTTP test client. This
 affects test execution only, not the service image.
 
-Known deviations from the specification are kept as named disabled tests rather than fixed
-here. Input hardening (NUL handling, reflected input, argument bounds) is tracked in #16628;
-specification revision 2026-07-28 and the HTTP authorization behaviour are tracked in #16629.
+Input hardening (NUL handling, reflected input, argument bounds) is tracked in #16628.
+
+## Protocol revisions: 2025-06-18 and 2026-07-28 (#16629)
+
+The server speaks both revisions. `McpProtocolProfile` holds every behaviour that differs, so
+the endpoint only dispatches. A request's revision is taken from the `MCP-Protocol-Version`
+header, else from `params._meta.protocolVersion`, else, for `initialize` only, from
+negotiation on the proposed version. If none of these is present, the request is treated as
+2025-06-18. A header naming any other revision gets HTTP 400 and is never silently downgraded.
+The 400 is decided after authentication. The legacy profile is not byte-for-byte frozen: it also
+gains the empty `resources/list`, tool `annotations`, `additionalProperties: false` on parameterless
+tools, and the -32700 parse error — all additive.
+
+`initialize` echoes a supported proposal. For any other proposal it answers the newest
+supported revision that is not newer than the proposal. If no supported revision is that old,
+or the proposal is not a date, it answers the newest supported revision.
+
+| Behaviour | 2025-06-18 (legacy) | 2026-07-28 |
+|---|---|---|
+| Notification | 204 | 202; any request without an `id` is a notification and is not answered |
+| Envelope (`jsonrpc`, string `method`, non-null `id`) | not validated | -32600 Invalid Request |
+| `ping` | `{"pong":true}` | `{}` |
+| Unknown method | HTTP 200 + -32601 | HTTP 404 + -32601 |
+| Unknown tool / `tools/call` without a string `name` | `isError` result | -32602 (an unknown tool is decided after caller resolution and audit, so it does not let an unauthenticated caller tell an unknown tool from a denied one) |
+| Invalid tool arguments | -32602 | `isError` result the model can correct |
+
+Both revisions get: `resources/list` (empty, which backs the advertised capability), tool
+`annotations` (`readOnlyHint`; `propose_payment` is not read-only and not destructive),
+`additionalProperties: false` on parameterless tools, JSON-RPC -32700 in a 400 for a body
+that is not JSON, and the `Origin` guard. The guard refuses a request that carries an `Origin`
+not listed in `mcp.http.allowed-origins` (env `MCP_HTTP_ALLOWED_ORIGINS`) with 403. A request
+without an `Origin` is not affected, and server-side clients do not send one.
+
+**Deprecation.** 2025-06-18 may be removed after **2027-06-30**
+(`McpProtocolProfile.LEGACY_DEPRECATED_AFTER`).
+`openbank_mcp_protocol_requests_total{protocol_version}` counts requests by revision. The tag
+is a supported revision string or `unsupported`, never a value the caller sent. Remove the
+legacy profile only once that series has read zero for `2025-06-18` long enough to be sure.
+
+The staff root's unauthenticated posture (200 with an empty tool list) is deliberate. The
+RFC 9728 401 challenge and metadata document belong to the customer root (ADR-0383 D1), so
+`McpHttpConformanceIT` keeps H1/H2 disabled on `/mcp`.
 
 ## Token audience on /mcp
 
@@ -218,27 +261,46 @@ when the channel supplies an admission policy. Direct endpoint tests leave the c
 injected customer dependencies or an HTTP request. Client-address lookup remains deferred until a
 subject-less refusal needs an audit key.
 
-## Customer reads: grant lookup and token exchange (ADR-0383 D3/D4)
+## Customer accounts, balances and payment drafts (ADR-0383)
 
-- **Connection binding.** `mcp.customer.connection-binding.enabled`
-  (`MCP_CUSTOMER_CONNECTION_BINDING_ENABLED`, default false) requires a canonical UUID in the
-  verified customer token's `openbank_mcp_connection_id` claim. Admission refuses tokens without
-  that claim before spending a budget. With the switch off, a token carrying the connection claim
-  is refused to prevent fallback to the legacy grant scope. Grant resolution includes the
-  connection along with the party, client and key. The certificate-bound balance call passes it to the issuer and requires
-  the same claim in the returned token. Enable only with a realm issuing the claim and a
-  delegation-service enforcing connection scope. This switch is independent of the bound-balance
-  switch. With connection binding on, `list_accounts` uses only the resolved grants and
-  `get_balance` is available when certificate-bound balance is enabled. Transaction reads and
-  payment proposals stay unavailable for these connections until their downstream grant checks
-  enforce the same connection scope.
+A customer chooses which accounts and permissions to share when connecting an assistant in OpenBank.
+The hosted endpoint exposes tools for that connection:
 
-With the customer channel on, an admitted customer sees only the read tools its active `MCP_CLIENT` grants allow: `list_accounts` (accounts shared with this client), `get_balance` (`ACCOUNT_READ_BALANCES`) and `list_transactions` (`ACCOUNT_READ_TRANSACTIONS`). There are no write tools on this channel.
+| Tool | What the customer can do | Access required |
+| --- | --- | --- |
+| `list_accounts` | Find shared accounts before checking a balance or drafting a transfer. Account-details permission adds the account type and verified IBAN/BBAN when available. | An active details grant, or an active balance grant for a limited account selector. |
+| `get_balance` | Read the balance of a shared account. | Hosted OAuth scope `mcp:balance:read`, balance reads enabled, and `ACCOUNT_READ_BALANCES` on that account. |
+| `propose_payment` | Draft a payment or a transfer between the customer's own accounts. | Hosted OAuth scope `mcp:payment:propose` in addition to the read scope, proposals enabled, and `ACCOUNT_PROPOSE_PAYMENT` on the source account. |
 
-- **Grant lookup.** On every `tools/list` and `tools/call`, mcp-service asks delegation-service `POST /api/v1/delegations/mcp-client/resolve` for the grants of the triple (the token's `party_id`, its `azp`, its `cnf.jkt`), on its own `m2m` identity. Keep `mcp.customer.grant-cache-ttl` (`MCP_CUSTOMER_GRANT_CACHE_TTL`) at its default `PT0S` so the next call sees a committed revocation. A nonzero TTL (up to `PT30S`) is for isolated diagnostics and can delay revocation by that duration. A lookup failure refuses the call with `Authorization unavailable`.
-- **Token exchange.** Each read exchanges the customer's own token at the customers realm (RFC 8693) for a token with one audience (`openbank-balance-service` or `openbank-transaction-service`) and one read scope, living at most 60 s. The requester client is `mcp.customer.exchange.client-id` (default `openbank-mcp-service`); its secret is read only from `MCP_CUSTOMER_EXCHANGE_CLIENT_SECRET` (OpenBao `keycloak/mcp-service-customer-exchange`). With no secret set, every customer read is refused. The realm side (requester, audience clients, scopes) is derived from the allowlist's `exchange:` block by `gen-mcp-realm-clients.py` and held to it by the `mcp-client-realm-parity` gate.
-- **Audit.** Every customer call is audited under the customer's subject. An allowed read records `consent_id = delegation:<grantId>`. A downstream 401/403 invalidates any diagnostic cache entry.
-- **Not yet working end to end:** the downstream services accept only the staff realm today, so exchanged customer tokens are refused there until ADR-0383 P5 lands. Every failure on this path is a refusal.
+A draft remains pending until the customer reviews the amount and destination and signs it with
+strong customer authentication in the OpenBank app. Granting access to create proposals does
+not sign a payment. ChatGPT can show the proposal tool to offer a scope upgrade. A customer
+with a read-only connection must explicitly approve the additional access before a draft can be created.
+The bank-side tool contract is shared across hosted assistants. Each host's login, tool discovery
+and mobile approval journey needs separate verification. The ChatGPT sandbox exercise provides
+evidence for ChatGPT only.
+
+### Bank-side grant checks
+
+- **Connection-bound customers.** With `mcp.customer.connection-binding.enabled`, the verified
+  token must carry the bank-issued `openbank_mcp_connection_id`. Each grant lookup includes that
+  connection, party, client and proof key. A balance read requires the certificate-bound balance
+  feature. Drafts require `mcp.customer.connection-binding.propose-enabled` and the proposal
+  store checks the same connection. Enable connection binding only when the realm issues the
+  claim and the grant store enforces it. The legacy profile refuses a token that carries a
+  connection ID. Transaction history is outside the connection-bound profile.
+- **Legacy direct customer clients.** A session without connection binding can additionally offer
+  `list_transactions` for `ACCOUNT_READ_TRANSACTIONS`. Its balance and transaction calls exchange
+  the customer's token for a token lasting at most 60 seconds with a single downstream audience
+  and matching read scope. The requester is configured by `mcp.customer.exchange.client-id`
+  and `MCP_CUSTOMER_EXCHANGE_CLIENT_SECRET`. The `exchange:` block of the client allowlist
+  configures the realm audience clients and scopes. An exchange failure refuses the requested read.
+- **Revocation.** The bank service calls delegation-service's
+  `POST /api/v1/delegations/mcp-client/resolve` on discovery and invocation. Keep
+  `mcp.customer.grant-cache-ttl` at its default `PT0S` so the next call sees a committed
+  revocation. A downstream 401 or 403 invalidates any diagnostic cache entry.
+- **Audit.** The durable record uses separate keyed references for the customer and the grant. An
+  allowed account read includes the grant's consent reference.
 
 ## Customer-channel Valkey (`mcp-valkey`)
 
@@ -443,6 +505,11 @@ The adapter independently verifies the RS256 access token against the approved p
 Keycloak owns the online refresh credential and validates it at refresh. The adapter stores it
 opaque in encrypted custody and takes its expiration from the authenticated token response.
 
+The adapter's call to the bank MCP resource attaches its response-body handlers before it writes
+the request. A fast resource can otherwise finish the whole response before those handlers are
+registered, and the adapter then fails with an internal error instead of a mapped gateway
+status. This mostly affects the `DPoP-Nonce` retry and empty responses.
+
 Hosted OAuth starts disabled. To activate it in the shared sandbox, configure the customer channel,
 its shared replay store and the approved projected site file. The site file selects explicit public
 key pins and references the OpenBao CA, service account token, dedicated bank client TLS pair,
@@ -515,6 +582,28 @@ To draft a transfer between the customer's own accounts, pass the source and des
 
 Account discovery returns the bank's account type only for accounts the customer shared with account details permission. A balance-only share still returns the selector and its allowed balance tool. A verified IBAN and its BBAN are included only in account discovery under that same explicit consent.
 
+### Durable audit for MCP tool calls
+
+For each audited tool call or discovery request, MCP commits a hash-linked event before returning
+the response. A single transaction advances the producer head and enqueues the event. While Kafka is
+unavailable, the ordered relay retains the pending head and retries with backoff. The
+`openbank_outbox_oldest_age_seconds{service="mcp"}` gauge tracks its age. The central audit
+consumer deduplicates a redelivery using the event ID. The source relay requires its own Kafka mTLS
+identity with write and describe access to the existing AI audit topic.
+
+For the first deployment, roll out `OPENBANK_OUTBOX_DISPATCH_ENABLED=false` to every MCP pod
+before applying Flyway V9. Keep delivery paused during the application rollout. Once every pod
+is ready on V9, check the chain head, outbox, claim indexes and Kafka credentials. Enable delivery
+through GitOps and confirm that a new audited request reaches central audit with the same event ID
+and chain hash. A pause stops delivery while the writer continues to commit records.
+
+The envelope identifies the tool, decision and outcome. Actor, delegation and session references
+use a keyed digest in an audit-specific domain. Discovery can include counts. Tool arguments,
+results, device or network identifiers and free-text refusal reasons are excluded. Configure the
+shared account reference key for stable pseudonyms across replicas and restarts. A verified
+synthetic request carries its classification from the outbox row to the Kafka header. The same
+audit controls and delivery path apply to synthetic and ordinary requests.
+
 ### Independent hosted balance consent
 
 The optional balance-only lifecycle records one 90-day deadline on activation after
@@ -527,3 +616,11 @@ mobile consent disclosure have been verified. Existing connections retain the li
 they were issued with. A new mobile approval is needed to obtain the independent
 lifetime. For rollback, revoke independent grant families through the existing
 connection revocation path before restoring older service code.
+
+## Schema management
+
+Hibernate never manages the schema: `quarkus.hibernate-orm.schema-management.strategy` is `none` and Flyway owns every DDL change. The key replaces `database.generation`, which Quarkus 4 removes (#17914).
+
+## Telemetry export settings
+
+The OTLP exporter protocol (`grpc`) and the trace sampler are pinned in `application.yaml` to the values this service ran with before the pin, so the Quarkus 4 default changes (http/protobuf, 10% sampler) cannot alter them silently (#17914). The sampler ratio itself is tracked in #17923.

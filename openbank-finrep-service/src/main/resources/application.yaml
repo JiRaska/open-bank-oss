@@ -1,4 +1,11 @@
 quarkus:
+  otel:
+    # Pinned to today's effective value (#17914): Quarkus 4 changes the default.
+    exporter:
+      otlp:
+        protocol: grpc
+    traces:
+      sampler: parentbased_always_on
   application:
     name: openbank-finrep-service
   http:
@@ -69,8 +76,8 @@ quarkus:
     jdbc:
       url: jdbc:postgresql://localhost:5432/openbank_finrep
   hibernate-orm:
-    database:
-      generation: none
+    schema-management:
+      strategy: none
   flyway:
     # Committing migrations does not run them — this key defaults to FALSE (#3350).
     migrate-at-start: true
