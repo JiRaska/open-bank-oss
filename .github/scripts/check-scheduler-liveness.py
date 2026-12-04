@@ -53,8 +53,12 @@ OUTBOX_INFRA_RE = re.compile(
 # Explicit exemptions, one reason each — an exemption without a reason is exactly
 # the unowned-control class this gate exists to prevent.
 ALLOWLIST = {
-    # Empty: audit-service's chain gauge and the sentinel's scheduler both register a
-    # heartbeat now. The sentinel is watched from OUTSIDE by LivenessSentinelHeartbeatAbsent.
+    # The sentinel's scheduler only DISPATCHES the check workflow; dispatch is not a check.
+    # Its heartbeat (`liveness-sentinel-check`) is registered at boot and recorded at the END
+    # of a conclusive run by RecordRunOutcomeActivityImpl (#18155), so a run whose queries all
+    # failed cannot read as a pass. Watched from OUTSIDE by LivenessSentinelHeartbeatAbsent.
+    "openbank-control-liveness-sentinel/src/main/kotlin/com/openbank/liveness/infrastructure/schedule/LivenessCheckScheduler.kt":
+        "heartbeat registered and recorded in RecordRunOutcomeActivityImpl, after a conclusive run",
 }
 
 # Today's non-compliant set (first scan 2026-08-03, 37 files; 27 at the 2026-08-07

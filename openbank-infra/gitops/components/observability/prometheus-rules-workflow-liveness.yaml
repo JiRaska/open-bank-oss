@@ -171,7 +171,7 @@ spec:
             summary: "The control-liveness-sentinel could not read its signals"
             subject_period: 1d
             absence: "not-applicable:counters are pre-registered at 0 at boot; sentinel absence is watched by LivenessSentinelHeartbeatAbsent"
-            runbook_url: https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/svc-control-liveness-sentinel.md#livenesssentinelblind--inconclusive-runs
+            runbook_url: https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/liveness-sentinel-blind.md
             description: >-
               In the last two days a sentinel run ended INCONCLUSIVE: signal queries failed
               even after retries, so its findings table says nothing about stale controls.
