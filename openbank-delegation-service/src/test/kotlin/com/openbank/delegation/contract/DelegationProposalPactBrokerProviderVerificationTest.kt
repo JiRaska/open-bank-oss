@@ -12,7 +12,6 @@ import au.com.dius.pact.provider.junitsupport.IgnoreNoPactsToVerify
 import au.com.dius.pact.provider.junitsupport.Provider
 import au.com.dius.pact.provider.junitsupport.State
 import au.com.dius.pact.provider.junitsupport.loader.PactBroker
-import com.openbank.delegation.integration.McpConnectionActivityIT
 import com.openbank.delegation.integration.PaymentProposalApiIT
 import com.openbank.delegation.it.PostgresTestResource
 import io.quarkus.test.common.QuarkusTestResource
@@ -33,7 +32,7 @@ import java.util.UUID
 /** Verifies the Customer Edge payment-proposal Pact using the HTTP and PostgreSQL fixture. */
 @QuarkusTest
 // The MCP connection routes answer 404 unless connect is enabled; proposal routes ignore the switch.
-@TestProfile(McpConnectionActivityIT.ConnectProfile::class)
+@TestProfile(PaymentProposalApiIT.ConnectProfile::class)
 @QuarkusTestResource(PaymentProposalApiIT.InMemoryKafka::class)
 @QuarkusTestResource(PostgresTestResource::class)
 @TestSecurity(user = DelegationProposalProviderFixture.EDGE, roles = ["ROLE_OPERATOR"])

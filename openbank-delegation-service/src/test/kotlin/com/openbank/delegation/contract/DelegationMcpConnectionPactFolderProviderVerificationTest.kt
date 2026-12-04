@@ -12,7 +12,6 @@ import au.com.dius.pact.provider.junitsupport.Provider
 import au.com.dius.pact.provider.junitsupport.State
 import au.com.dius.pact.provider.junitsupport.loader.PactFilter
 import au.com.dius.pact.provider.junitsupport.loader.PactFolder
-import com.openbank.delegation.integration.McpConnectionActivityIT
 import com.openbank.delegation.integration.PaymentProposalApiIT
 import com.openbank.delegation.it.PostgresTestResource
 import io.quarkus.test.common.QuarkusTestResource
@@ -42,7 +41,7 @@ import org.junit.jupiter.api.extension.ExtendWith
  * The refusals (wrong caller 403, bad limit/cursor 400) are asserted in [McpConnectionActivityIT].
  */
 @QuarkusTest
-@TestProfile(McpConnectionActivityIT.ConnectProfile::class)
+@TestProfile(PaymentProposalApiIT.ConnectProfile::class)
 @QuarkusTestResource(PaymentProposalApiIT.InMemoryKafka::class)
 @QuarkusTestResource(PostgresTestResource::class)
 @TestSecurity(user = DelegationMcpConnectionPactFolderProviderVerificationTest.EDGE, roles = ["ROLE_OPERATOR"])

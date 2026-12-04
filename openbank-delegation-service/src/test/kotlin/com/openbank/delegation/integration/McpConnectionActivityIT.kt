@@ -10,7 +10,6 @@ import com.openbank.delegation.infrastructure.persistence.repository.McpConnecti
 import com.openbank.delegation.it.PostgresTestResource
 import io.quarkus.test.common.QuarkusTestResource
 import io.quarkus.test.junit.QuarkusTest
-import io.quarkus.test.junit.QuarkusTestProfile
 import io.quarkus.test.junit.TestProfile
 import io.quarkus.test.security.TestSecurity
 import io.quarkus.test.security.oidc.Claim
@@ -37,17 +36,11 @@ import java.util.UUID
  * display name captured at activation, and erasure.
  */
 @QuarkusTest
-@TestProfile(McpConnectionActivityIT.ConnectProfile::class)
+// Same profile and resources as PaymentProposalApiIT: one Quarkus boot shared by both (#16650).
+@TestProfile(PaymentProposalApiIT.ConnectProfile::class)
 @QuarkusTestResource(PaymentProposalApiIT.InMemoryKafka::class)
 @QuarkusTestResource(PostgresTestResource::class)
 class McpConnectionActivityIT {
-
-    class ConnectProfile : QuarkusTestProfile {
-        override fun getConfigOverrides(): Map<String, String> = mapOf(
-            "openbank.delegation.mcp-connect-enabled" to "true",
-            "openbank.delegation.mcp-client-display-names" to "$CLIENT=Reference Assistant",
-        )
-    }
 
     @Inject
     lateinit var store: McpConnectRequestStore

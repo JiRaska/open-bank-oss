@@ -6,7 +6,6 @@ package com.openbank.delegation.integration
 import com.openbank.delegation.it.PostgresTestResource
 import io.quarkus.test.common.QuarkusTestResource
 import io.quarkus.test.junit.QuarkusTest
-import io.quarkus.test.junit.QuarkusTestProfile
 import io.quarkus.test.junit.TestProfile
 import org.assertj.core.api.Assertions.assertThat
 import org.eclipse.microprofile.config.ConfigProvider
@@ -19,17 +18,11 @@ import java.util.UUID
  * scheduler does not — the #2148 trap): a 91-day-old row disappears, an 89-day-old one stays.
  */
 @QuarkusTest
-@QuarkusTestResource(PaymentProposalApiIT.InMemoryKafka::class)
+@QuarkusTestResource(PaymentProposalExpirySweepIT.InMemoryKafka::class)
 @QuarkusTestResource(PostgresTestResource::class)
-@TestProfile(McpConnectionActivityRetentionIT.FastRetentionProfile::class)
+// Reuses the expiry sweep's scheduler-enabled profile and resources: one Quarkus boot, not two.
+@TestProfile(PaymentProposalExpirySweepIT.FastSweepProfile::class)
 class McpConnectionActivityRetentionIT {
-
-    class FastRetentionProfile : QuarkusTestProfile {
-        override fun getConfigOverrides(): Map<String, String> = mapOf(
-            "quarkus.scheduler.enabled" to "true",
-            "openbank.delegation.mcp-activity-retention.every" to "2s",
-        )
-    }
 
     private fun connect() = DriverManager.getConnection(
         ConfigProvider.getConfig().getValue("quarkus.datasource.jdbc.url", String::class.java),
