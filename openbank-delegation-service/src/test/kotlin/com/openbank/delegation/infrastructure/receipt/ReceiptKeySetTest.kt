@@ -15,19 +15,10 @@ import java.util.Optional
 class ReceiptKeySetTest {
     private val signer = LocalReceiptSigner()
 
-    private fun keySet(
-        kind: String = "local",
-        from: String? = null,
-        to: String? = null,
-        retired: String? = null,
-    ) = ReceiptKeySet(
-        signer,
-        ObjectMapper(),
-        kind,
-        Optional.ofNullable(from),
-        Optional.ofNullable(to),
-        Optional.ofNullable(retired),
-    )
+    private fun keySet(kind: String = "local", from: String? = null, to: String? = null, retired: String? = null) =
+        ReceiptKeySet(signer, ObjectMapper(), kind, opt(from), opt(to), opt(retired))
+
+    private fun opt(value: String?): Optional<String> = Optional.ofNullable(value)
 
     @Test
     fun `the local signer gets a window around boot and publishes its key with it`() {

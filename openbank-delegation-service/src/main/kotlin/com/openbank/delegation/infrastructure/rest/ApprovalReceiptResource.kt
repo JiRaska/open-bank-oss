@@ -77,9 +77,14 @@ class ApprovalReceiptResource(
                 s.createNativeQuery<Array<Any?>>(RECEIPT_SQL).setParameter("proposal", proposalId).resultList
             }
         }.awaitSuspending().singleOrNull() ?: throw PaymentProposalNotFoundException()
-        val status = row[0] as String
-        val receipt = if (status == SIGNED) published(row[2] as String, row[3] as String) else null
-        return ReceiptView(proposalId = proposalId, receiptId = row[1] as UUID, status = status, receipt = receipt)
+        val status = row[COL_STATUS] as String
+        val receipt = if (status == SIGNED) published(row[COL_BODY] as String, row[COL_SIGNATURE] as String) else null
+        return ReceiptView(
+            proposalId = proposalId,
+            receiptId = row[COL_RECEIPT] as UUID,
+            status = status,
+            receipt = receipt,
+        )
     }
 
     private fun published(signedBody: String, signature: String): JsonNode =
@@ -96,6 +101,10 @@ class ApprovalReceiptResource(
 
     private companion object {
         const val SIGNED = "SIGNED"
+        const val COL_STATUS = 0
+        const val COL_RECEIPT = 1
+        const val COL_BODY = 2
+        const val COL_SIGNATURE = 3
         const val RECEIPT_SQL = """
             SELECT status, receipt_id, signed_body, signature
             FROM delegation_approval_receipts WHERE proposal_id = :proposal
