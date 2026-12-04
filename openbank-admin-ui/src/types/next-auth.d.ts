@@ -15,6 +15,10 @@ declare module "next-auth" {
       roles: string[]
       accessToken: string
       error?: string
+      /** ADR-0399: token `acr` — UI hint only, never authorization. */
+      acr?: string
+      /** ADR-0399: token `auth_time`, epoch seconds — UI hint only. */
+      authTime?: number
     }
   }
 }
@@ -26,5 +30,7 @@ declare module "next-auth/jwt" {
     accessTokenExpires?: number
     roles?: string[]
     error?: string
+    acr?: string
+    authTime?: number
   }
 }

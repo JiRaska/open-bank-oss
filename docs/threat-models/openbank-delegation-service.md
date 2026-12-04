@@ -279,6 +279,31 @@ markers. Entries recorded before this section adopted fragments follow the block
 
 <!-- changelog-fragments:begin (generated from openbank-delegation-service.d/ — do not edit between markers) -->
 
+- **2026-12-02** — **Expiry sweep: an MCP grant no longer stops party grants from expiring**
+  - *Defect (authorization):* the hourly sweep built `DelegationExpired` for an expiring
+    `MCP_CLIENT` grant. That event's dormancy guard throws for a non-PARTY grantee, and the exception
+    aborted the batch. Every PARTY grant processed after it stayed `ACTIVE` past `validTo`, so product
+    projections kept enforcing delegated access that had ended. The only signal was one ERROR line
+    per hour.
+  - *Fix:* MCP grants expire with no event on the shared topic. Every grant is expired in isolation,
+    with a failure counter, and a run with any failed grant records no liveness success.
+  - *Detection:* the gauge `openbank_delegation_expiration_overdue_active_party` counts PARTY grants
+    still ACTIVE more than an hour past `validTo`. Owners can run the same count read-only in the
+    database to check whether live data was affected.
+
+- **2026-12-02** — Payment-proposal expiry sweep (ADR-0383 D6). A scheduled job now persists
+  PENDING → EXPIRED for proposals past `expires_at`, with `PaymentProposalExpired` in the same
+  transaction, through the aggregate's `expire` and the existing revision compare-and-set. Before
+  it, an unread proposal stayed PENDING in storage (it was refused on read, so never approvable),
+  and its expiry was never announced. No new trust boundary, input or principal: the job takes no
+  external input, writes only rows already past expiry, and the V38 trigger still forbids any
+  transition but PENDING → EXPIRED for them. Concurrency: party advisory lock TRIED (same key as
+  create), rows `FOR UPDATE SKIP LOCKED`, so an approval racing the sweep either wins the row
+  (and is refused as expired by the aggregate) or finds it EXPIRED. Each row is expired in its own
+  transaction, so a row that cannot be expired rolls back alone and is parked (per pod, capped,
+  one-hour TTL); a parked row is visible as a gauge with an alert rather than silently retried. Logs
+  carry counts, proposal ids and exception class names only.
+
 <!-- changelog-fragments:end -->
 
 - **2026-11-23** — **Customer MCP consent, bound balance-read permit and proposal revocation**
