@@ -10,7 +10,7 @@ import com.fasterxml.jackson.databind.node.ObjectNode
 import com.fasterxml.jackson.databind.node.TextNode
 import com.openbank.libs.domain.money.CurrencyCode
 import jakarta.enterprise.context.ApplicationScoped
-import java.math.RoundingMode
+import java.math.BigDecimal
 import java.util.Locale
 
 /**
@@ -36,7 +36,7 @@ import java.util.Locale
  *  3. A UUID-shaped string is a surrogate row id and passes.
  *  4. A string on [ALLOWED] passes only in that field's shape; a currency is checked by libs-domain
  *     `CurrencyCode`. Code shapes reject digit runs of 9+ and the birth-number shape.
- *  5. A number or boolean passes only on [NUMERIC_FIELDS] / [BOOLEAN_FIELDS].
+ *  5. A number passes only on [NUMERIC_FIELDS] / [MONEY_FIELDS] (see [isAllowedNumber]), a boolean only on [BOOLEAN_FIELDS].
  *  6. Everything else is redacted — a new downstream field ships masked until reviewed in.
  * Object KEYS are data too (a map keyed by a name or an IBAN): a key is kept only if it is in
  * [KNOWN_KEYS] (enumerated from the tool output schemas), or it sits at one of the [DYNAMIC_KEYS]
@@ -208,16 +208,29 @@ class McpPiiMasker(private val mapper: ObjectMapper) {
             KNOWN_KEYS[normalise(name)] ?: DYNAMIC_PARENT_NAMES[normalise(name)]?.takeIf { path.isEmpty() } ?: name
 
         /**
-         * A number on [NUMERIC_FIELDS] whose INTEGER PART has fewer than 9 digits, whatever its JSON
-         * form (`4.111e15`, `4111111111111111.0`, a negative decimal, a BigInteger): a 9+ digit integer
-         * part looks like a card, phone or account number and is masked. Deliberate trade-off: a money
-         * amount of 100 000 000 or more is over-masked too.
+         * A number on [NUMERIC_FIELDS] or [MONEY_FIELDS] that cannot carry a phone/card/account-length
+         * digit run. Judged WITHOUT expanding the number (no `toPlainString`/`setScale`, so `1e400000`
+         * costs nothing). Masked when:
+         *  (a) it is a non-finite float (`1e400` parses as Infinity);
+         *  (c) its integer part has 9+ digits (`4.111e15`, only 4 significant);
+         *  and then, by field kind —
+         *  (b) a plain number with 9+ SIGNIFICANT digits anywhere, fraction included (`0.4111111111111111`);
+         *  (s) a money field whose fraction, trailing zeros stripped, has more than [MONEY_MAX_SCALE]
+         *      digits — so a money tail cannot carry a digit run, while 1 234 567.89 passes.
+         * Deliberate trade-off: a money amount of 100 000 000 or more is over-masked.
          */
         fun isAllowedNumber(node: JsonNode, norm: String): Boolean {
-            if (!node.isNumber || norm !in NUMERIC_FIELDS) return false
-            val integerDigits = node.decimalValue().setScale(0, RoundingMode.DOWN).abs().toPlainString()
-            return integerDigits.length < PHONE_LENGTH_DIGITS
+            val money = norm in MONEY_FIELDS
+            if (!node.isNumber || !(money || norm in NUMERIC_FIELDS)) return false
+            if (node.isFloatingPointNumber && !node.doubleValue().isFinite()) return false
+            val bd = if (node.isBigInteger) BigDecimal(node.bigIntegerValue()) else node.decimalValue()
+            if (bd.precision() - bd.scale() >= PHONE_LENGTH_DIGITS) return false
+            val stripped = bd.stripTrailingZeros()
+            return if (money) stripped.scale() <= MONEY_MAX_SCALE else stripped.precision() < PHONE_LENGTH_DIGITS
         }
+
+        /** The most fraction digits a money amount may carry (4 covers sub-cent FX rates' precision). */
+        private const val MONEY_MAX_SCALE = 4
 
         /** The shortest digit run treated as personal-looking (a phone number). */
         private const val PHONE_LENGTH_DIGITS = 9
@@ -324,12 +337,20 @@ class McpPiiMasker(private val mapper: ObjectMapper) {
 
         /** Exact (normalised) field names whose NUMBER may leave verbatim. No suffix rule. */
         val NUMERIC_FIELDS = setOf(
-            "netmovement", "arrangedoverdraftlimit", "notyeteffectivecredit", "openingbalance", "closingbalance",
             "limit", "totalcount", "size", "page", "version", "aggregaterevision", "legalsequencenumber",
             "electronicsequencenumber", "supersedessequence", "revisionnumber", "irversion", "frequencyperday",
-            "goaltargetminorunits", "lat", "lon", "amount", "bookedamount", "availableamount", "reservedamount",
-            "pendingamount", "effectiveavailableamount",
+            "goaltargetminorunits", "lat", "lon",
             "marketingcommsemail", "marketingcommspush", "marketingcommsinapp",
+        )
+
+        /**
+         * Money fields (a subset of the numbers allowed out): judged by integer digits and fraction
+         * SCALE, not significant digits, so an ordinary balance like 1 234 567.89 still reaches the model.
+         */
+        val MONEY_FIELDS = setOf(
+            "amount", "bookedamount", "availableamount", "reservedamount", "pendingamount",
+            "effectiveavailableamount", "netmovement", "arrangedoverdraftlimit", "notyeteffectivecredit",
+            "openingbalance", "closingbalance",
         )
 
         /** Exact (normalised) field names whose BOOLEAN may leave verbatim. */

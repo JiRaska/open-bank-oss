@@ -173,12 +173,27 @@ class McpPiiMaskerDenyByDefaultTest {
     }
 
     @Test
-    fun `a 9-plus digit integer part is masked in every JSON number form`() {
-        listOf("4.111e15", "4111111111111111.0", "-4111111111111111.5", "-4111111111111111", "92233720368547758070")
-            .forEach {
-                assertEquals("***", mask("""{"version":$it}""").path("version").asText(), "version=$it passed")
-            }
-        assertEquals(12345678.9, mask("""{"amount":12345678.9}""").path("amount").asDouble(), "8 integer digits pass")
+    fun `a number with 9-plus significant or integer digits is masked in every JSON form`() {
+        listOf(
+            "4.111e15", "4111111111111111.0", "-4111111111111111.5", "-4111111111111111", "92233720368547758070",
+            // fraction digits, a fraction written as an exponent, and non-finite floats
+            "0.4111111111111111", "4111111111111111e-16", "1e400", "-1e400",
+        ).forEach {
+            assertEquals("***", mask("""{"version":$it}""").path("version").asText(), "version=$it passed")
+        }
+        assertEquals("***", mask("""{"version":12345678.9}""").path("version").asText(), "9 significant digits")
+        val ordinary = mask("""{"lat":50.08804,"amount":123.45,"limit":5}""")
+        assertEquals(50.08804, ordinary.path("lat").asDouble())
+        assertEquals(123.45, ordinary.path("amount").asDouble())
+        assertEquals(5, ordinary.path("limit").asInt())
+    }
+
+    @Test
+    fun `a money field keeps an ordinary balance but refuses a long fraction tail`() {
+        assertEquals(1234567.89, mask("""{"amount":1234567.89}""").path("amount").asDouble())
+        assertEquals(1234567.89, mask("""{"bookedAmount":1234567.8900}""").path("bookedAmount").asDouble())
+        assertEquals("***", mask("""{"amount":0.4111111111111111}""").path("amount").asText())
+        assertEquals("***", mask("""{"amount":411111111}""").path("amount").asText(), "9+ integer digits")
     }
 
     @Test
