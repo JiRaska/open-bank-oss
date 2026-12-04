@@ -1,0 +1,51 @@
+# SPDX-License-Identifier: Apache-2.0
+# Behavioural tests for openbank-delegation-proposal-expiry-alerts (ADR-0383 D6). A must-FIRE case,
+# a must-NOT-fire control (a row parked briefly, then retried and expired) and a cold-pod case
+# (the gauge registered at 0).
+rule_files:
+  - prometheus-rules-delegation-proposal-expiry.yaml
+
+evaluation_interval: 1m
+
+tests:
+  - interval: 1m
+    name: "a row parked for 30m fires DelegationProposalExpiryRowsParked"
+    input_series:
+      - series: 'openbank_delegation_payment_proposal_expiry_parked{pod="d1"}'
+        values: "0 0 1+0x45"
+    alert_rule_test:
+      - eval_time: 40m
+        alertname: DelegationProposalExpiryRowsParked
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              team: delegation
+            exp_annotations:
+              summary: "delegation-service cannot expire some payment proposals"
+              description: "1 payment proposal(s) are parked by the expiry sweep on at least one pod: each failed to load or to transition to EXPIRED. They remain PENDING in storage (refused on read) and their expiry is never announced."
+              runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/delegation-alerts.md#delegationproposalexpiryrowsparked"
+
+  - interval: 1m
+    name: "a row parked for less than 30m does NOT fire"
+    input_series:
+      - series: 'openbank_delegation_payment_proposal_expiry_parked{pod="d1"}'
+        values: "0 1+0x20 0+0x20"
+    alert_rule_test:
+      # WHILE parked (19m < 30m): the case that separates `for: 30m` from a shorter `for:`.
+      - eval_time: 20m
+        alertname: DelegationProposalExpiryRowsParked
+        exp_alerts: []
+      # After the retry expired it.
+      - eval_time: 40m
+        alertname: DelegationProposalExpiryRowsParked
+        exp_alerts: []
+
+  - interval: 1m
+    name: "cold pod: the gauge registered at 0 does NOT fire"
+    input_series:
+      - series: 'openbank_delegation_payment_proposal_expiry_parked{pod="d1"}'
+        values: "0+0x60"
+    alert_rule_test:
+      - eval_time: 55m
+        alertname: DelegationProposalExpiryRowsParked
+        exp_alerts: []

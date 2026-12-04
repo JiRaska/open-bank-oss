@@ -33,14 +33,21 @@ quarkus:
   # call, and then as a dedicated client (rules.yaml: oidc_secret_convention).
   oidc:
     auth-server-url: http://localhost:8080/realms/openbank
-    client-id: openbank-tax-reporting-service
+    # No client-id on purpose (issue #17800): a client-id makes Quarkus introspect any token it
+    # cannot verify against the JWKS as that client, and without credentials.secret Keycloak
+    # answers 401 invalid_client. This service validates signed JWTs locally, so it names none.
   # Health and metrics on the fleet-common management port, scraped by the fleet PodMonitor
   # (port name `management`) and probed by the kubelet.
   smallrye-health:
     root-path: /q/health
   otel:
+    # Pinned to today's effective value (#17914): Quarkus 4 changes the default.
+    traces:
+      sampler: parentbased_always_on
     exporter:
       otlp:
+        # Pinned to today's effective value (#17914): Quarkus 4 changes the default.
+        protocol: grpc
         endpoint: http://localhost:4317
     resource:
       attributes:

@@ -24,6 +24,7 @@ import java.util.UUID
 // per-account from source/target (no `direction` field), and the currency field is `currencyCode`.
 @JsonIgnoreProperties(ignoreUnknown = true)
 data class TransactionDto(
+    val id: String? = null,
     val referenceNumber: String? = null,
     val amount: BigDecimal? = null,
     val currencyCode: String? = null,
@@ -77,6 +78,42 @@ data class BalanceDto(
     val bookedAmount: BigDecimal? = null,
     val availableAmount: BigDecimal? = null,
 )
+
+/**
+ * balance-service's DIAGNOSTIC posting read (#17802), consumed only by the unbacked-posting check.
+ * A separate interface on the same `balance-api` config key, so the close path's [BalanceRestClient]
+ * contract (and every fake of it) is untouched. Minted by the NAMED oidc-client `m2m` (Keycloak
+ * client `openbank-statement`): balance-service's OPA grants `balance.movements.read` to that
+ * identity alone among machines, never to the shared `openbank-services` client.
+ */
+@OidcClientFilter("m2m")
+@RegisterRestClient(configKey = "balance-api")
+@RegisterProvider(SyntheticTaintClientFilter::class)
+@Produces(MediaType.APPLICATION_JSON)
+interface BalanceMovementRestClient {
+    @GET
+    @Path("/api/v1/balances/{accountId}/{currency}/movements")
+    fun movements(
+        @PathParam("accountId") accountId: UUID,
+        @PathParam("currency") currency: String,
+        @QueryParam("from") from: String,
+        @QueryParam("to") to: String,
+        @QueryParam("limit") limit: Int,
+        @QueryParam("offset") offset: Int,
+    ): Uni<BalanceMovementsResponse>
+}
+
+/** One ledger posting of a pocket; every field is nullable so a malformed row fails closed, never defaults. */
+@JsonIgnoreProperties(ignoreUnknown = true)
+data class BalanceMovementDto(
+    val journalEntryId: String? = null,
+    val transactionId: String? = null,
+    val entryDate: String? = null,
+    val delta: BigDecimal? = null,
+)
+
+@JsonIgnoreProperties(ignoreUnknown = true)
+data class BalanceMovementsResponse(val movements: List<BalanceMovementDto> = emptyList())
 
 @RegisterProvider(OidcClientRequestReactiveFilter::class)
 @RegisterRestClient(configKey = "balance-api")
