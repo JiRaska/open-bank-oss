@@ -659,3 +659,15 @@ Hibernate never manages the schema: `quarkus.hibernate-orm.schema-management.str
 ## Telemetry export settings
 
 The OTLP exporter protocol (`grpc`) and the trace sampler are pinned in `application.yaml` to the values this service ran with before the pin, so the Quarkus 4 default changes (http/protobuf, 10% sampler) cannot alter them silently (#17914). The sampler ratio itself is tracked in #17923.
+
+## Spending-mandate refusals (ADR-0400)
+
+When delegation-service refuses a `propose_payment` with `422 PROPOSAL_MANDATE_REFUSED`, the tool
+returns one fixed sentence per closed reason (`PER_PAYMENT_LIMIT`, `PERIOD_LIMIT`,
+`CURRENCY_NOT_ALLOWED`, `PAYEE_NOT_ALLOWED`, `MANDATE_EXPIRED`, `MANDATE_REQUIRED`). A reason outside
+that set is dropped and the generic sentence is used. The model never receives the limit, the
+remaining room, the period total or any payee; the cached grant is kept, because the grant is
+still valid — only this payment is outside the customer's mandate.
+A `503 MANDATE_CHECK_UNAVAILABLE` (the store could not read a fact the mandate needs; nothing was
+created) is relayed as "The bank could not check this payment against your limits right now; try
+again later." Every other 5xx from the store remains a transport failure.

@@ -126,6 +126,8 @@ class RestClientVerbReflectionTest {
             // PassportGrantReadRepository (action catalog.passportGrant.read). POST only carries the
             // structured admission question as a body.
             "PassportGrantClient.simulate" to "POST /api/v2/passport-grants/simulate",
+            // #16650: activity telemetry to delegation-service, no customer money/data mutation.
+            "ConnectionActivityClient.record" to "POST /api/v1/delegations/mcp-client/activity",
         )
     }
 }
