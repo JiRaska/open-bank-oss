@@ -481,6 +481,12 @@ class PolicyEvidenceTests(unittest.TestCase):
     def test_reviewed_16c5ae4c_source_preserves_bounded_policy_chain(self):
         self.assert_reviewed_source_chain('16c5ae4cbe08159d03829b41e5a1b43d34bf3127')
 
+    def test_reviewed_478d7443_source_preserves_bounded_policy_chain(self):
+        self.assert_reviewed_source_chain('478d74439ff688260bb8151195103232b5c0ab07')
+
+    def test_reviewed_c55e8cc7_source_preserves_bounded_policy_chain(self):
+        self.assert_reviewed_source_chain('c55e8cc7c8da6f0d192155e562c9641a2456763b')
+
     def test_branch_spoofing_rejected(self):
         github = PolicyGitHub()
         pull = copy.deepcopy(github.pull)

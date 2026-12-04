@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.36.1](https://github.com/JiRaska/open-bank-oss/compare/delegation-service-v0.36.0...delegation-service-v0.36.1) (2026-12-04)
+
+
+### Bug Fixes
+
+* **delegation:** persist EXPIRED for unread payment proposals with a scheduled sweep ([#17975](https://github.com/JiRaska/open-bank-oss/issues/17975)) ([10ef3dd](https://github.com/JiRaska/open-bank-oss/commit/10ef3dd04ff90a90383de223f355718d3d01dd06))
+
 ## [0.36.0](https://github.com/JiRaska/open-bank-oss/compare/delegation-service-v0.35.0...delegation-service-v0.36.0) (2026-12-02)
 
 
