@@ -1,0 +1,8 @@
+{
+  "_comment": "Golden governed-envelope-v1 fixture. Expected values computed independently in ECMAScript (node: sorted keys + JSON.stringify, i.e. RFC 8785 for this value set) and SHA-256; GovernedEnvelopeGoldenTest rebuilds the same artefact in Kotlin and must reproduce them byte for byte. Never regenerate to make a failing test pass: a change here is a change to every signed envelope.",
+  "payloadCanonical": "{\"currency\":\"CZK\",\"note\":\"Sazba € é\\u0001\",\"rates\":{\"bonus\":\"0.0125\",\"standard\":\"0.0350\"},\"tiers\":[1,250000]}",
+  "contentHash": "f9af466172313ceffe442ca2af0e5ac9f94d0a4b5be860607b9655b8005d6876",
+  "dependencyContentHash": "99c4c82687690e59b077d3e320324d9860bd1a3b18a5c8ca83d827c849e66a09",
+  "envelopeCanonical": "{\"approval\":{\"checker\":\"checker-1\",\"decidedAt\":\"2026-12-01T09:30:00Z\",\"maker\":\"maker-1\",\"policyRef\":\"four-eyes/v1\"},\"approvalPolicy\":\"four-eyes/v1\",\"artifactType\":\"market-manifest\",\"contentHash\":\"f9af466172313ceffe442ca2af0e5ac9f94d0a4b5be860607b9655b8005d6876\",\"dependencies\":[{\"artifactType\":\"product-ir\",\"contentHash\":\"99c4c82687690e59b077d3e320324d9860bd1a3b18a5c8ca83d827c849e66a09\",\"hashProfile\":\"product-ir-canonical-v1\",\"id\":\"current-account\",\"version\":2}],\"effectiveFrom\":\"2027-01-01T00:00:00Z\",\"effectiveUntil\":{\"date\":\"2027-12-31\",\"kind\":\"localDate\",\"semantics\":\"INCLUSIVE\",\"zone\":\"Europe/Prague\"},\"envelopeFormat\":\"governed-envelope-v1\",\"hashProfile\":\"governed-rfc8785-v1\",\"id\":\"cz-retail\",\"legalSources\":[\"example-decree-2026-01\"],\"owner\":\"team-products\",\"schemaRef\":\"governed/market-manifest/v1\",\"version\":3}",
+  "envelopeHash": "5a0933cf71b1e8c12375e00d55df86b6f8a2c0465bb2ea9c114593cae1a613c1"
+}
