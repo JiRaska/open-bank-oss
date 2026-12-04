@@ -127,6 +127,10 @@ data:
           # only and there is no Loki rule test harness. The short-burst blind spot is covered
           # by FalcoKernelEventDropsBurst (prometheus-rules-runtime-security), which IS
           # promtool-tested, and chronic loss by FalcoKernelEventDropsMaterial.
+          # RESIDUAL BLIND SPOT, stated on purpose: losses under ~5% of a 5-minute window (e.g. a
+          # 20-30 s flood producing 1-2 Falco >10% messages) are deliberately not paged; the 6h
+          # chronic tier only sees them if they recur. The >=3-messages rule assumes Falco emits
+          # its drop alarm at most once per 30 s (chart default, not measured here).
           - alert: FalcoSyscallEventDrops
             expr: |
               sum by (hostname) (

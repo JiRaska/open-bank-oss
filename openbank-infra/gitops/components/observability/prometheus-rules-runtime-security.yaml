@@ -185,6 +185,11 @@ spec:
         # >2% had 22 onsets. A deliberate 60s flood at 50% is 10% of a 5m window, so it fires;
         # the same flood in a 15m window would be only 3.3% and would not. Expect about one
         # onset a day BEFORE the ring-buffer fix in apps/falco.yaml and fewer after.
+        # RESIDUAL BLIND SPOT, stated on purpose: losses under ~5% of a 5-minute window (e.g. a
+        # 20-30 s flood producing 1-2 Falco >10% messages) are deliberately not paged; the 6h
+        # chronic tier only sees them if they recur. The Loki FalcoSyscallEventDrops rule's
+        # >=3-messages condition assumes Falco emits its drop alarm at most once per 30 s (chart
+        # default, not measured here).
         - alert: FalcoKernelEventDropsBurst
           expr: |
             (
