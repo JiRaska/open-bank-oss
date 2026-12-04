@@ -177,6 +177,12 @@ export const PERMISSIONS = {
   // Keyed by the role code a pack approval policy declares (#13429); product-catalog enforces.
   "catalog:revision-approve:LEGAL_COUNSEL": [ROLES.PENSION_LEGAL_APPROVER],
   "catalog:revision-approve:PRODUCT_OWNER": [ROLES.PENSION_PRODUCT_OWNER],
+  // Market passport grants (PassportGrantResource, #16327 U4). The backend admits ONLY the scope-derived
+  // catalogue roles (CatalogRoles.AUTHOR proposes, CatalogRoles.PUBLISH revokes) and additionally
+  // requires a personal staff identity with MFA, so ADMIN/OPERATOR are deliberately NOT granted here.
+  // Approval is intentionally absent: it waits for step-up (ADR-0399) and the grant lifecycle (#17931).
+  "markets:grant:propose": [ROLES.CATALOG_AUTHOR],
+  "markets:grant:revoke":  [ROLES.CATALOG_PUBLISH],
   // Parties / KYC / Onboarding — party-service's list/search/detail GETs accept
   // VIEWER/OPERATOR/ADMIN/KYC only (PartyResource.kt). Compliance and the
   // split KYC opener/reviewer roles use their own case endpoints and must not
@@ -237,6 +243,13 @@ export const PERMISSIONS = {
   // src/test/delegations-no-mutation.guard.test.ts. Adding the permission before the
   // action exists would be a role matrix that lies about what the UI can do.
   "delegations:view":     [ROLES.ADMIN, ROLES.OPERATOR],
+  // ADR-0384 D4: the customer MCP channel's operator actions — revoke one connection, the client
+  // kill switch, and the maker/checker steps of unsuspend and bulk revoke. Unlike the generic
+  // grant mutations above, these DO have a governed home: single-actor break-glass with an
+  // independent review for tightening, delegation-service's four-eyes store for loosening. The
+  // service enforces maker != checker and refuses every service account; this permission is the
+  // console's UX gate on the BFF routes that forward them (operator/[...path]/route.ts).
+  "delegations:mcp-operate": [ROLES.ADMIN, ROLES.OPERATOR],
   // Audit
   "audit:view":           [ROLES.ADMIN, ROLES.AUDITOR, ROLES.COMPLIANCE, ROLES.SUPERVISOR],
   // Compliance / Regulatory
@@ -389,6 +402,12 @@ const ROUTE_PREFIXES: ReadonlyArray<readonly [Permission | readonly Permission[]
   ['dashboard:view', ['/dashboard']],
   ['system:config', ['/system/config']],
   ['catalog:read', ['/product-studio']],
+  // Longest prefix wins: /markets/grants/new is the author's form; the rest (lookup, revoke) the publisher's.
+  // Each BFF action has its own API path so the proxy checks the permission that action needs:
+  // a propose-only author must reach /api/markets/grants/propose and never /api/markets/grants/revoke.
+  // The bare /api/markets/grants prefix stays on the stricter permission for anything unlisted.
+  ['markets:grant:revoke', ['/markets/grants', '/api/markets/grants', '/api/markets/grants/revoke']],
+  ['markets:grant:propose', ['/markets/grants/new', '/api/markets/grants/propose']],
   ['templates:view', ['/document-templates']],
   ['delegations:view', ['/delegations']],
   ['feedback:view', ['/feedback']],
@@ -465,7 +484,8 @@ const ROUTE_PREFIXES: ReadonlyArray<readonly [Permission | readonly Permission[]
   [['communication:style:propose', 'communication:style:decide'], ['/communication/edit']],
   ['communication:templates:view', ['/communication/notification-templates']],
   ['communication:view', ['/communication']],
-  ['docs:view', ['/docs', '/services']],
+  // /api/markets: the markets guide's grounded assistant (#16327) carries the guide's audience.
+  ['docs:view', ['/docs', '/services', '/api/markets']],
   ['settings:view', ['/settings']],
 ]
 
