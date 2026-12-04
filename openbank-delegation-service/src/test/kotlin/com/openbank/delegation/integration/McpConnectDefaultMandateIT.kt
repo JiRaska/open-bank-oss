@@ -8,7 +8,6 @@ import com.openbank.delegation.infrastructure.persistence.repository.McpConnectR
 import com.openbank.delegation.it.PostgresTestResource
 import io.quarkus.test.common.QuarkusTestResource
 import io.quarkus.test.junit.QuarkusTest
-import io.quarkus.test.junit.QuarkusTestProfile
 import io.quarkus.test.junit.TestProfile
 import io.quarkus.vertx.VertxContextSupport
 import io.smallrye.mutiny.coroutines.awaitSuspending
@@ -32,16 +31,12 @@ import java.util.UUID
  * a replayed activation creates nothing.
  */
 @QuarkusTest
-@TestProfile(McpConnectDefaultMandateIT.RequiredProfile::class)
+// Shares McpSpendingMandateRequiredIT's profile (mandates required, connect enabled): every extra
+// QuarkusTestProfile is one more application boot in the module's test JVM.
+@TestProfile(McpSpendingMandateRequiredIT.RequiredProfile::class)
 @QuarkusTestResource(PaymentProposalApiIT.InMemoryKafka::class)
 @QuarkusTestResource(PostgresTestResource::class)
 class McpConnectDefaultMandateIT {
-
-    class RequiredProfile : QuarkusTestProfile {
-        override fun getConfigOverrides(): Map<String, String> = mapOf(
-            "openbank.delegation.mcp-mandate.required" to "true",
-        )
-    }
 
     @Inject
     lateinit var requests: McpConnectRequestStore
