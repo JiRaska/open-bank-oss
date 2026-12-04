@@ -36,6 +36,12 @@ describe('Pyrra evidence summary route', () => {
     }))
     expect(fetchMock).toHaveBeenCalledTimes(2)
     expect(fetchMock.mock.calls.every(([url]) => String(url).startsWith('https://prometheus.test/api/v1/query'))).toBe(true)
+    // #17923: the evidence must come from the sampling-independent Micrometer HTTP counter that
+    // the availability SLOs read, never from Tempo span-metrics (scaled by the trace sampler).
+    const queries = fetchMock.mock.calls.map(([url]) => new URL(String(url)).searchParams.get('query') ?? '')
+    expect(queries.every(q => q.includes('openbank:http_server_requests:increase30d{'))).toBe(true)
+    expect(queries.some(q => q.includes('traces_spanmetrics'))).toBe(false)
+    expect(queries[1]).toContain('status=~"5.."')
   })
 
   it('treats absent error series as zero but does not call zero traffic healthy', async () => {

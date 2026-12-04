@@ -185,6 +185,41 @@ def recorded_names() -> set[str]:
 
 
 
+def pyrra_increase_name(metric: str, window: str) -> str:
+    """The recording Pyrra writes for an SLO indicator: `<base>:increase<window>`, where the base
+    is the selector-free metric name with ONE of `_total`/`_count`/`_bucket` trimmed (Pyrra's own
+    increaseName). `traces_spanmetrics_calls_total` -> `traces_spanmetrics_calls:increase30d`."""
+    base = metric.split("{", 1)[0].strip()
+    for suffix in ("_total", "_count", "_bucket"):
+        if base.endswith(suffix):
+            base = base[: -len(suffix)]
+            break
+    return f"{base}:increase{window}"
+
+
+def pyrra_derived_names() -> set[str]:
+    """Metric names Pyrra records from the ServiceLevelObjectives in the manifest corpus. An
+    alert over `openbank:http_server_requests:increase30d` (#17923) exists only because some SLO
+    indicator reads `openbank:http_server_requests_total`; derived here from the SLOs themselves,
+    so renaming the indicator without its readers is a finding, not a silent no-op."""
+    out = set()
+    for path in gatelib.rglob(GITOPS, "*.yaml"):
+        try:
+            docs = gatelib.load_yaml_all(path)
+        except (yaml.YAMLError, UnicodeDecodeError):
+            continue
+        for doc in docs:
+            if not isinstance(doc, dict) or doc.get("kind") != "ServiceLevelObjective":
+                continue
+            spec = doc.get("spec") or {}
+            window = str(spec.get("window", ""))
+            for indicator in (spec.get("indicator") or {}).values():
+                for part in (indicator or {}).values() if isinstance(indicator, dict) else ():
+                    if isinstance(part, dict) and part.get("metric") and window:
+                        out.add(pyrra_increase_name(str(part["metric"]), window))
+    return out
+
+
 def evaluate(rules: list[dict], emitted: set[str], recorded: set[str],
              known_dead: dict[str, str] | None = None) -> tuple[list[dict], set[str], set[str]]:
     """Returns (violations, used_exemptions, used_baseline)."""
@@ -254,6 +289,23 @@ def selftest() -> int:
         print("selftest FAIL: baseline wrongly excused a DIFFERENT alert on the same metric.")
         return 1
 
+    # Pyrra-derived recordings (#17923): the derivation must trim exactly Pyrra's suffixes, and an
+    # alert over an increase series NO indicator produces must still be a finding.
+    if pyrra_increase_name('openbank:http_server_requests_total{service="x"}', "30d") \
+            != "openbank:http_server_requests:increase30d":
+        print("selftest FAIL: pyrra_increase_name does not mirror Pyrra's increaseName.")
+        return 1
+    derived = pyrra_derived_names()
+    if "openbank:http_server_requests:increase30d" not in derived:
+        print("selftest FAIL: the money-path availability SLOs no longer yield the HTTP increase "
+              "series the volume floor and admin-ui read -- the scan or the manifest is broken.")
+        return 1
+    orphan = [{"file": "t", "group": "g", "alert": "A", "severity": "",
+               "expr": "sum(openbank:http_server_requests_typo:increase30d) < 1"}]
+    if len(evaluate(orphan, emitted, recorded | derived, known_dead={})[0]) != 1:
+        print("selftest FAIL: an increase series no SLO produces was accepted.")
+        return 1
+
     # The corpus scan itself must not be silently empty.
     if not alert_rules():
         print("selftest FAIL: found no PrometheusRule alert rules -- the scan is broken.")
@@ -274,7 +326,7 @@ def main() -> int:
 
     rules = alert_rules()
     emitted = metricsrc.emitted_names()
-    recorded = recorded_names()
+    recorded = recorded_names() | pyrra_derived_names()
     violations, used, used_dead = evaluate(rules, emitted, recorded)
 
     findings = []
