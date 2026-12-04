@@ -17,20 +17,15 @@ metadata:
     app.kubernetes.io/name: mcp-service
     app.kubernetes.io/part-of: platform
 spec:
-  # Two replicas (ADR-0383 go-live, check-public-workload-ha): the customer channel is publicly
-  # routed (mcp-customer-route), and at one replica every rollout, eviction and Karpenter move is a
-  # customer-visible outage. What made this single-replica before is resolved for the PUBLIC path:
-  # DPoP replay claims and the D5.3 budgets live in mcp-valkey (mcp.customer.shared-store=valkey;
-  # CustomerChannel refuses to boot in prod on anything per-pod), hosted-OAuth transactions and
-  # grants are in Postgres, and account handles use the shared mcp-service-account-ref key
-  # (McpAccountRefEphemeralKey alerts if a pod falls back to a per-process one).
-  # What is STILL per pod is McpRateLimiter, used only by the in-cluster staff/agent path: with N
-  # replicas its windows are N x the configured value, so the MCP_RATE_LIMIT_* env below sets each
-  # pod to 1/N of the intended total. That division is why this is a FIXED count and not an HPA:
-  # change replicas and those four values together, or move McpRateLimiter onto the shared store.
+  # The HorizontalPodAutoscaler mcp-service (hpa.yaml here) owns the count (2-4). `replicas: 2` stays,
+  # equal to the HPA floor, and apps/mcp.yaml ignores .spec.replicas (fleet pattern: interest,
+  # product-catalog). Dropping the field instead would let ServerSideApply release it, and the
+  # Deployment would default to 1 for a moment.
   replicas: 2
-  # Terminate-first stays (#3545): it needs no headroom on a full cluster, and with two replicas
-  # maxUnavailable 1 still leaves one pod serving throughout the roll.
+  # Every per-pod budget is gone: DPoP claims and customer budgets in Valkey (shared-store=valkey),
+  # and McpRateLimiter's windows and in-flight slots too (MCP_RATE_LIMIT_STORE=valkey), so the
+  # configured limits are totals at any replica count.
+  # Terminate-first (#3545): needs no headroom on a full cluster; with >= 2 replicas one keeps serving.
   strategy:
     type: RollingUpdate
     rollingUpdate:
@@ -127,19 +122,10 @@ spec:
               value: "false"
             - name: MCP_BOUND_TLS_CONFIGURATION
               value: mcp-bound-read
-            # Per-pod share of the in-process McpRateLimiter budgets (staff/agent path only; the
-            # customer channel uses the shared Valkey windows). Intended totals are the code defaults
-            # 60/min, 1000/day (mcp-anonymous runs_per_day), 10/min anonymous, 4 in flight, divided by
-            # `replicas: 2` above. Uneven load-balancing can refuse a caller below the total, never
-            # admit one above it - the fail-closed direction.
-            - name: MCP_RATE_LIMIT_PER_MINUTE
-              value: "30"
-            - name: MCP_RATE_LIMIT_PER_DAY
-              value: "500"
-            - name: MCP_RATE_LIMIT_ANON_PER_MINUTE
-              value: "5"
-            - name: MCP_RATE_LIMIT_MAX_IN_FLIGHT
-              value: "2"
+            # McpRateLimiter (staff/agent path) counts in mcp-valkey, not per pod (RateLimitStoreSelection
+            # refuses to boot without the host, password and key secret). A store outage refuses the call.
+            - name: MCP_RATE_LIMIT_STORE
+              value: valkey
             - name: MCP_READ_NONCE_KEY
               valueFrom:
                 secretKeyRef:

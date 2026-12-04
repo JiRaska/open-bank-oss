@@ -192,6 +192,13 @@ class CustomerChannelAdmissionTest {
     }
 
     @Test
+    fun `an unlisted client id mints no budget key - the client bucket is keyed only by allowlisted ids`() {
+        val throttles = LimiterThrottles()
+        repeat(3) { i -> refused(admit(jwt = token(azp = "mcp-attacker-$i"), throttles = throttles)) }
+        assertThat(throttles.spent).`as`("no limiter key for a client id the allowlist does not admit").isEmpty()
+    }
+
+    @Test
     fun `an unknown or disabled client is refused`() {
         assertThat(refused(admit(jwt = token(azp = "mcp-not-declared"))).reason).isEqualTo("client is not admitted")
         assertThat(refused(admit(jwt = token(azp = "mcp-disabled-test"))).reason).isEqualTo("client is not admitted")

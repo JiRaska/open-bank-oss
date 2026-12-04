@@ -263,6 +263,69 @@ evidence for ChatGPT only.
 - **Audit.** The durable record uses separate keyed references for the customer and the grant. An
   allowed account read includes the grant's consent reference.
 
+## Staff/agent rate limiter on Valkey (scaling)
+
+`McpRateLimiter` (per-caller minute/day windows, the anonymous bucket and the in-flight cap on the
+staff `/mcp` path) counts in `mcp-valkey` when `MCP_RATE_LIMIT_STORE=valkey` (gitops). Keys are
+HMAC'd with the customer-store key secret (`mcp:staff:rl:*`). The configured limits are therefore
+totals at any replica count, which is what lets the `mcp-service` HPA (2-4 replicas, CPU 70%) scale
+without multiplying anyone's budget.
+
+- **Store outage:** staff tool calls are refused ("rate limit store unavailable") rather than
+  admitted unthrottled. Same fail-closed rule as the customer channel. `McpCustomerReplayStoreDown`
+  fires for the same Valkey.
+- **In-flight slots are leases:** a sorted set per caller, scored by expiry (`mcp:staff:rl:f:*`). Each
+  slot is a token generated before the store call. It is renewed every 10 s while the call runs
+  (`openbank.mcp.rate-limit.in-flight-lease-ms`, 30 s), and released by token in `finally`, also when
+  the store's reply was lost after it acquired. A slot whose holder died stops being renewed and frees
+  at most 30 s later, regardless of other traffic on the same caller. If a renewal fails while the
+  store is down, a long call's slot can lapse, so the concurrency cap is briefly loose (never the rate
+  windows).
+- **Max hold** (`openbank.mcp.rate-limit.in-flight-max-hold-ms`, 120 s): past it a slot is no longer
+  renewed and is released, even if its call has not returned. Every tool call is bounded by its
+  downstream timeouts (seconds), so a call still holding a slot after 120 s is stuck by definition;
+  the max hold only stops such a call from pinning its caller's cap.
+- **Releases off the request path** (a lost acquire reply, a max-hold expiry) are queued and returned
+  in one batched call on the next renewal tick. The queue is bounded (1024): past it the oldest is
+  dropped and metered as `slot_release_dropped`; the slot is not leaked, it expires with its lease.
+  A renewal tick never stops: each stage is guarded, so a failing release cannot cancel renewals.
+- **Same Valkey client as the customer channel** (`quarkus.redis.*`, Sentinel once #17992 lands). The
+  limiter keys carry no replay epoch fence, deliberately. A failover can forget a window or a slot,
+  which loosens a rate limit for at most one window; it never admits a replayed credential.
+- **Bounded keys:** customer budgets are keyed by allowlisted client ids only (admission refuses an
+  unlisted `azp` before any budget), staff keys by the resolved agent id, all HMAC'd.
+- **`memory`** remains for tests, dev and a single replica. A production launch on it logs a WARN.
+  **Rollback to the per-pod (`memory`) store.** Order matters: `apps/mcp.yaml` ignores `.spec.replicas`, so a `replicas:` edit in git does nothing to a live Deployment, and the HPA (even at `minReplicas: 1`) can scale to 4 on a store that is no longer shared.
+  1. Remove `components/mcp/hpa.yaml` in git and let Argo prune it. Confirm the object is gone: `kubectl -n platform get hpa mcp-service` answers NotFound.
+  2. MANUAL LIVE STEP (owner): `kubectl -n platform scale deploy/mcp-service --replicas=1`.
+  3. Verify exactly one pod: `kubectl -n platform get pods -l app.kubernetes.io/name=mcp-service`.
+  4. Only then set `MCP_RATE_LIMIT_STORE=memory` in git.
+
+  Reverting the whole commit instead takes the same order: the HPA has to be gone and the Deployment at one pod before the memory store serves.
+- **Store failures** are refused (fail closed). On the staff path the refusal is a throttled tool
+  error; on the customer path it is `503` with `Retry-After: 5` (one breaker pause), never a `429`, so
+  a client does not read a store outage as "over budget". They are metered as
+  `openbank_mcp_rate_limit_store_unavailable_total{operation}` (window, slot_acquire, slot_renew,
+  slot_release, slot_release_dropped), not as `openbank_mcp_throttled`. Alerts: `McpRateLimitStoreUnavailable` (critical,
+  window/acquire failures for 5m) and `McpRateLimitLeaseRenewalFailing` (warning, 10m). The WARN log
+  is at most once a minute per operation.
+- **Brownout breaker:** after 3 consecutive failures of caller-facing calls (window, acquire) the
+  store is not called for 5 s, and every call is refused at once, so a slow Valkey cannot hold
+  JAX-RS workers for the 250 ms timeout each. Background work (releases, renewals) never counts toward
+  it and never takes the half-open probe; it is refused fast while the breaker is open. A release
+  refused that way leaves its slot held for at most one lease (30 s), after which it expires. An
+  acquire refused by the open breaker never touched the store, so it queues no release. One call
+  probes after the pause; a success closes the breaker (only the state that call observed).
+- **Windows use the store's clock** (server TIME inside the script), never a pod clock.
+- **Lease renewal is batched:** one Lua call per 500 held slots per tick (every 10 s), on one daemon
+  thread with a fixed delay.
+- **Keyspace sizing** (`mcp:staff:rl:*`). Each active staff/agent caller has up to 2 window counters
+  (minute, day) and one in-flight sorted set (at most `max-in-flight` members). The anonymous bucket
+  and each refusing subject's audit window add one short-lived counter (70 s). At roughly 150 B per
+  key, 10 000 active callers come to about 30 000 keys, around 5 MB against `maxmemory 128mb`.
+  The customer channel's own budgets were already in Valkey (`mcp:customer:rl:*`, #16791). This
+  limiter adds only the refusal audit-window counters on that path.
+
 ## Customer-channel Valkey (`mcp-valkey`)
 
 The customer MCP channel's shared DPoP replay store and D5.3 budgets live in `mcp-valkey`
