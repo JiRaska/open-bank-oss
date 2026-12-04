@@ -445,6 +445,13 @@ class McpSpecConformanceTest {
     }
 
     @Test
+    fun `under LEGACY an object id is an Invalid Request and is never echoed`() {
+        val body = raw("""{"jsonrpc":"2.0","id":{"x":"Jana Testova"},"method":"ping"}""")
+        assertThat(body.path("error").path("code").asInt()).isEqualTo(-32600)
+        assertThat(body.path("id").isNull).`as`(body.toString()).isTrue()
+    }
+
+    @Test
     fun `a rejected request id is never echoed back`() {
         // #16629 review: an id that is itself invalid (an object here) is answered with a null id.
         val body = rawStateless("""{"jsonrpc":"2.0","id":{"x":"Jana Testova"},"method":"ping"}""")

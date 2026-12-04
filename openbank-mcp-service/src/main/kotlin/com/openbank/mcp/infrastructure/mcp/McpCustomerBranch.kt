@@ -63,6 +63,9 @@ internal class McpCustomerBranch(
      * [dispatch] false it is admission ONLY — the same refusals (401 challenge, non-customer token,
      * DPoP and budget refusals) and null once admitted, never a tool call. That is how a request with
      * an unsupported protocol version is authenticated before its 400 (#16629 review).
+     * Accepted cost: that admission is real, so it consumes the DPoP proof's `jti` and the subject's
+     * budget; a retry with the same proof is then refused as REPLAYED. A bad version is a client
+     * error and the client must send a fresh proof, exactly as after any other refused request.
      */
     @Suppress("ReturnCount")
     fun handle(

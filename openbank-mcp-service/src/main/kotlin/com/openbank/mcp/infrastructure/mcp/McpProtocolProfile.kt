@@ -14,6 +14,9 @@ private const val HTTP_ACCEPTED = 202
 private const val HTTP_NO_CONTENT = 204
 private const val HTTP_NOT_FOUND = 404
 
+/** JSON-RPC 2.0 §4: an id is a string, a number or null. File-level: enum entries read it. */
+internal fun isValidJsonRpcIdType(id: JsonNode): Boolean = id.isTextual || id.isNumber || id.isNull
+
 /**
  * The MCP protocol revisions this server speaks, and every behaviour that differs between them
  * (#16629). [McpEndpoint] asks the profile instead of branching on a version string, so a revision
@@ -39,7 +42,15 @@ enum class McpProtocolProfile(val version: String) {
 
     /** The initialize-handshake revision this server shipped with; see the class KDoc for what changed under it. */
     LEGACY("2025-06-18") {
-        override fun envelopeRejection(body: JsonNode): Int? = null
+        // Only the id TYPE is checked under LEGACY (JSON-RPC 2.0 allows string, number or null): an
+        // object/array/boolean id is Invalid Request and is never echoed (#16629 review). The rest of
+        // the envelope stays as lenient as it shipped.
+        override fun envelopeRejection(body: JsonNode): Int? =
+            if (body.isObject && body.has("id") && !isValidJsonRpcIdType(body.get("id"))) {
+                McpErrorCode.INVALID_REQUEST
+            } else {
+                null
+            }
         override fun isIgnoredNotification(body: JsonNode): Boolean = false
         override val notificationStatus = HTTP_NO_CONTENT
         override fun pingResult(): Any = mapOf("pong" to true)

@@ -26,7 +26,7 @@ class McpHttpEnvelopeIT {
     /** Literals only: a profile loads in a different classloader from the test class. */
     class AllowedOrigin : QuarkusTestProfile {
         override fun getConfigOverrides(): Map<String, String> =
-            mapOf("mcp.http.allowed-origins" to "https://app.test.example, ")
+            mapOf("mcp.http.allowed-origins" to "https://app.test.example")
     }
 
     private val ping = """{"jsonrpc":"2.0","id":1,"method":"ping"}"""
@@ -46,9 +46,15 @@ class McpHttpEnvelopeIT {
     }
 
     @Test
-    fun `a blank Origin is refused even with a blank allow-list entry configured`() {
-        given().contentType(ContentType.JSON).header("Origin", " ")
-            .body(ping).post("/mcp").then().statusCode(403)
+    fun `a body with a leading UTF-8 byte-order mark is parsed`() {
+        given().contentType(ContentType.JSON).body("\uFEFF" + ping).post("/mcp").then().statusCode(200)
+    }
+
+    @Test
+    fun `a UTF-16 body is a JSON-RPC parse error, not a 415`() {
+        given().contentType("application/json").body(ping.toByteArray(Charsets.UTF_16)).post("/mcp").then()
+            .statusCode(400)
+            .body("error.code", equalTo(-32700))
     }
 
     @Test

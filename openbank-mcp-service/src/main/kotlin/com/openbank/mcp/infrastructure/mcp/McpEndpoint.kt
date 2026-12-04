@@ -241,7 +241,9 @@ class McpEndpoint(
     }
 
     /**
-     * The staff root's HTTP entry. The body is read as text and parsed HERE, so a body that is not
+     * The staff root's HTTP entry. Anonymous is a legitimate principal on `/mcp` (it gets the empty
+     * tool list), so an unauthenticated request with an unsupported protocol version is answered with
+     * the version 400 — intended, not an authentication bypass: there is nothing to authenticate. The body is read as text and parsed HERE, so a body that is not
      * JSON is a JSON-RPC -32700 in a 400 (#16629, deviation H4) without any service-local exception
      * mapper — those would shadow libs-runtime's mapper for every other endpoint (#526).
      */
@@ -254,13 +256,19 @@ class McpEndpoint(
     /** The JSON tree of [body], or null when it is absent, blank or not JSON. */
     internal fun parseBody(body: String?): JsonNode? {
         if (body.isNullOrBlank()) return null
+        // A leading UTF-8 BOM is tolerated. Bodies are decoded as UTF-8 (the JSON content type's
+        // charset); a UTF-16 body therefore decodes to non-JSON and is a -32700 Parse error, decided
+        // here rather than by a 415, so a JSON-RPC client still gets a JSON-RPC answer.
         return try {
-            mapper.readTree(body)
+            mapper.readTree(body.removePrefix(bom.toString()))
         } catch (_: JsonProcessingException) {
             // The parser's message can quote the body, so it is never logged or echoed.
             null
         }
     }
+
+    /** UTF-8 byte-order mark; some clients prepend it. */
+    private val bom = '\uFEFF'
 
     /** JSON-RPC Parse error with a null id (no id can be read from an unparsable body). */
     internal fun parseError(): Response = Response.status(Response.Status.BAD_REQUEST)
@@ -307,7 +315,8 @@ class McpEndpoint(
         resolution: McpProtocolProfile.Resolution,
     ): Response {
         val method = observation.method
-        val id = body.path("id").let { if (it.isMissingNode) NullNode.instance else it }
+        // Never echo an id of a type JSON-RPC does not allow (object/array/boolean), on any path.
+        val id = body.path("id").let { if (it.isMissingNode || !isValidJsonRpcIdType(it)) NullNode.instance else it }
         val params = body.path("params")
 
         // Fleet NUL rule (#5913, #16628): refused before the audience check and the customer branch, so

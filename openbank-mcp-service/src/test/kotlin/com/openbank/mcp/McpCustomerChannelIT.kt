@@ -284,6 +284,25 @@ class McpCustomerChannelIT {
     }
 
     @Test
+    fun `an authenticated customer with a bad version gets the version 400, runs no tool, and spends the proof`() {
+        CustomerTokenSource.claims = customerClaims()
+        val proof = DpopTestProofs.proof(key)
+        val badVersion = {
+            GatewayTls.spec().contentType(ContentType.JSON)
+                .header("Host", "mcp.test.example")
+                .header("Authorization", "DPoP ${DpopTestProofs.ACCESS_TOKEN}")
+                .header("DPoP", proof)
+                .header("MCP-Protocol-Version", "1999-01-01")
+                .body(CALL).post("/customer/mcp").then()
+        }
+        badVersion().statusCode(400).body("error.code", equalTo(-32600))
+        // Admission ran (authentication first) but nothing was dispatched: no tool-call audit.
+        assertThat(recorder.events).isEmpty()
+        // Documented cost (McpCustomerBranch.handle KDoc): the admission consumed the proof's jti.
+        post(LIST, proof = proof).statusCode(401).header("WWW-Authenticate", containsString("invalid_dpop_proof"))
+    }
+
+    @Test
     fun `a replayed proof is refused`() {
         CustomerTokenSource.claims = customerClaims()
         val proof = DpopTestProofs.proof(key)

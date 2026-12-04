@@ -56,6 +56,26 @@ class McpProtocolProfileTest {
     }
 
     @Test
+    fun `LEGACY refuses only an id of a type JSON-RPC does not allow`() {
+        listOf(
+            """{"id":{"x":1},"method":"ping"}""",
+            """{"id":[1],"method":"ping"}""",
+            """{"id":true,"method":"ping"}""",
+        )
+            .forEach { assertThat(LEGACY.envelopeRejection(body(it))).`as`(it).isEqualTo(-32600) }
+        listOf("""{"id":"a","method":"ping"}""", """{"id":7,"method":"ping"}""", """{"id":null,"method":"ping"}""")
+            .forEach { assertThat(LEGACY.envelopeRejection(body(it))).`as`(it).isNull() }
+    }
+
+    @Test
+    fun `a blank allow-list entry never admits a blank Origin`() {
+        val withBlank = McpOriginFilter(Optional.of(listOf("https://app.test.example", "", "  ")))
+        assertThat(withBlank.refuses("/mcp", "")).isTrue()
+        assertThat(withBlank.refuses("/mcp", " ")).isTrue()
+        assertThat(withBlank.refuses("/mcp", "https://app.test.example")).isFalse()
+    }
+
+    @Test
     fun `the Origin guard refuses a present non-allow-listed Origin on MCP roots only`() {
         val none = McpOriginFilter(Optional.empty())
         assertThat(none.refuses("/mcp", "https://evil.example")).isTrue()
