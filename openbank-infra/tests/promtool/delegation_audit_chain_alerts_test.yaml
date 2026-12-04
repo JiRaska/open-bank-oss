@@ -40,3 +40,39 @@ tests:
       - eval_time: 25m
         alertname: DelegationAuditChainLinkDead
         exp_alerts: []
+
+  - interval: 1m
+    name: "consumer switched off: no ingested series, the producer head alone never fires the lag alert"
+    input_series:
+      - series: 'openbank_delegation_audit_chain_head_seq{job="delegation-service",instance="a"}'
+        values: "5+1x60"
+    alert_rule_test:
+      - eval_time: 55m
+        alertname: DelegationAuditChainIngestLag
+        exp_alerts: []
+
+  - interval: 1m
+    name: "ingest stuck behind the producer for 30m fires; catching up clears"
+    input_series:
+      - series: 'openbank_delegation_audit_chain_head_seq{job="delegation-service",instance="a"}'
+        values: "10x80"
+      - series: 'openbank_audit_chain_ingested_seq{job="audit-service",instance="b",producer="delegation-service"}'
+        values: "7x50 10x30"
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: DelegationAuditChainIngestLag
+        exp_alerts: []
+      - eval_time: 45m
+        alertname: DelegationAuditChainIngestLag
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              team: platform
+            exp_annotations:
+              runbook_url: https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/delegation-alerts.md#delegationauditchainingestlag
+              summary: "audit-service is behind delegation-service's audit chain"
+              description: "The producer's chain head is 3 link(s) ahead of what audit-service has ingested for 30 minutes."
+      - eval_time: 70m
+        alertname: DelegationAuditChainIngestLag
+        exp_alerts: []
+

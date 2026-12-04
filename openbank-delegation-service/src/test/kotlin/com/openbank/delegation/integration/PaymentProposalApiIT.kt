@@ -128,8 +128,10 @@ class PaymentProposalApiIT {
         val provenSynthetic = count("created", synthetic = true)
         val expired = count("expired", synthetic = true)
         seedProposal(createdAt = Instant.now().minus(25, ChronoUnit.HOURS), grant = grant, synthetic = true)
+        val createFrom = Instant.now()
         val first = create(synthetic = true).statusCode(201).body("status", equalTo("PENDING"))
             .extract().path<String>("proposalId")
+        val createTo = Instant.now()
         create(synthetic = true).statusCode(200).body("deduplicated", equalTo(true)).body("proposalId", equalTo(first))
         assertThat(unknown("created")).isEqualTo(created + 1)
         assertThat(unknown("deduplicated")).isEqualTo(duplicate + 1)
@@ -140,6 +142,7 @@ class PaymentProposalApiIT {
         assertThat(outboxCount(UUID.fromString(first), "PaymentProposalCreated")).isEqualTo(1)
         // Created by the MCP client, never attributed to the customer or the bank.
         assertActor(UUID.fromString(first), "payment-proposal.created", "AI_AGENT", CLIENT)
+        assertOccurredBetween(UUID.fromString(first), "payment-proposal.created", createFrom, createTo)
     }
 
     @Test
@@ -388,11 +391,64 @@ class PaymentProposalApiIT {
             ), Claim(key = "azp", value = "openbank-edge"), Claim(key = "preferred_username", value = EDGE),
         ],
     )
+    fun `the chain-head lock under contention - concurrent approvals during a bulk revoke`() {
+        // #18009 review: every proposal write takes the producer's chain-head lock last in its
+        // transaction. Measure what that costs when decisions race a set-based revoke.
+        val approvals = List(CONTENDED_WRITES) { seedProposal() }
+        val revokedGrant = grantOf(seedProposal())
+        repeat(CONTENDED_WRITES - 1) { seedProposal(grant = revokedGrant) }
+        val before = chainHeadSeq()
+        val pool = java.util.concurrent.Executors.newFixedThreadPool(CONTENDED_WRITES + 1)
+        val (approveMs, revokeMs) = try {
+            val revoke = pool.submit<Long> {
+                timedMs {
+                    val revoked = onEventLoop { grants.findById(revokedGrant) }!!
+                        .revoke(party, "contention probe", java.time.OffsetDateTime.now())
+                    onEventLoop { grants.save(revoked, TestGrantEvent(revokedGrant)) }
+                }
+            }
+            val decisions = approvals.map { id ->
+                pool.submit<Long> { timedMs { decide(id, "approve", hashOf(id), party).statusCode(200) } }
+            }
+            decisions.map { it.get(CONTENTION_TIMEOUT_S, java.util.concurrent.TimeUnit.SECONDS) } to
+                revoke.get(CONTENTION_TIMEOUT_S, java.util.concurrent.TimeUnit.SECONDS)
+        } finally {
+            pool.shutdownNow()
+        }
+        val sorted = approveMs.sorted()
+        println(
+            "AUDIT-HEAD-LOCK writes=${CONTENDED_WRITES * 2} approve_p50_ms=${sorted[sorted.size / 2]} " +
+                "approve_max_ms=${sorted.last()} bulk_revoke_ms=$revokeMs",
+        )
+        // Correctness under contention: one link per change, the head never runs ahead or forks.
+        assertThat(chainHeadSeq() - before).isEqualTo((CONTENDED_WRITES * 2).toLong())
+        assertThat(chainHeadSeq()).isEqualTo(auditEnvelopes().size.toLong())
+        assertThat(com.openbank.libs.audit.AuditChain.verify(auditEnvelopes()).intact).isTrue()
+    }
+
+    private fun timedMs(block: () -> Unit): Long {
+        val start = System.nanoTime()
+        block()
+        return (System.nanoTime() - start) / NANOS_PER_MS
+    }
+
+    @Test
+    @TestSecurity(user = EDGE, roles = ["ROLE_OPERATOR"])
+    @OidcSecurity(
+        claims = [
+            Claim(
+                key = "sub",
+                value = SUB,
+            ), Claim(key = "azp", value = "openbank-edge"), Claim(key = "preferred_username", value = EDGE),
+        ],
+    )
     fun `an approval commits exactly one hash-linked audit envelope that binds the instruction and nothing else`() {
         val id = seedProposal()
         val hash = hashOf(id)
         val before = auditEnvelopes()
+        val approveFrom = Instant.now()
         decide(id, "approve", hash, party).statusCode(200).body("status", equalTo("APPROVED"))
+        val approveTo = Instant.now()
         decide(id, "approve", hash, party).statusCode(200) // the idempotent retry writes no second record
 
         val all = auditEnvelopes()
@@ -410,7 +466,14 @@ class PaymentProposalApiIT {
         listOf(IBAN, "Elektrárna", "1250.50").forEach { assertThat(raw).doesNotContain(it) }
         assertActor(id, "payment-proposal.approved", "HUMAN", party.toString())
 
+        Thread.sleep(OCCURRED_AT_GAP_MS) // so an execution stamped with the approval time is distinguishable
+        val executeFrom = Instant.now()
         decide(id, "execution", hash, party, UUID.randomUUID()).statusCode(200)
+        val executeTo = Instant.now()
+        // Each record carries the time of ITS OWN transition (#18009 review): the execution outcome
+        // must not inherit the approval's decidedAt.
+        assertOccurredBetween(id, "payment-proposal.approved", approveFrom, approveTo)
+        assertOccurredBetween(id, "payment-proposal.executed", executeFrom, executeTo)
         // The recorded execution outcome is the bank's, not the customer's.
         assertActor(id, "payment-proposal.executed", "SYSTEM", "delegation-service")
         // Every link of the chain has exactly one persisted record: the head never runs ahead.
@@ -423,6 +486,14 @@ class PaymentProposalApiIT {
         }
         assertThat(records).describedAs("$operation for $proposal").hasSize(1)
         assertThat(records.single()).containsEntry("actorType", actorType).containsEntry("actorId", actorId)
+    }
+
+    private fun assertOccurredBetween(proposal: UUID, operation: String, from: Instant, to: Instant) {
+        val record = auditEnvelopes().single { it["resourceId"] == proposal.toString() && it["operation"] == operation }
+        // The envelope keeps microseconds; the window bounds are taken around the HTTP call.
+        assertThat(Instant.parse(record["occurredAt"] as String))
+            .describedAs("%s occurredAt", operation)
+            .isBetween(from.minusMillis(1), to.plusMillis(1))
     }
 
     private fun chainHeadSeq(): Long = jdbc().use { c ->
@@ -1014,5 +1085,9 @@ class PaymentProposalApiIT {
         const val CLIENT = "mcp-hosted-reference"
         const val JKT = "NzbLsXh8uDCcd-6MNwXF4W_7noWXFZAfHkxZsRGC9Xs"
         const val IBAN = "CZ6508000000192000145399"
+        const val OCCURRED_AT_GAP_MS = 50L
+        const val CONTENDED_WRITES = 20
+        const val CONTENTION_TIMEOUT_S = 60L
+        const val NANOS_PER_MS = 1_000_000L
     }
 }

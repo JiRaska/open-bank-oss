@@ -30,11 +30,14 @@ import java.util.concurrent.atomic.AtomicLong
 @ApplicationScoped
 class DelegationAuditChainHealth(private val registry: MeterRegistry, private val domainMetrics: DomainMetrics) {
     private val deadLinks = AtomicLong()
+    private val headSeq = AtomicLong()
     private var liveness: WorkflowLivenessRecorder? = null
 
     @PostConstruct
     fun register() {
         Gauge.builder(METRIC, deadLinks) { it.get().toDouble() }.register(registry)
+        // The producer's chain position; audit-service exports what it ingested, and the lag alert compares them.
+        Gauge.builder(HEAD_METRIC, headSeq) { it.get().toDouble() }.register(registry)
         liveness = domainMetrics.registerWorkflowLiveness(WORKFLOW_NAME, EXPECTED_INTERVAL)
     }
 
@@ -44,24 +47,33 @@ class DelegationAuditChainHealth(private val registry: MeterRegistry, private va
         identity = "delegation-audit-chain-dead-links",
     )
     suspend fun refresh() {
-        val count = Panache.withSession {
+        val (count, head) = Panache.withSession {
             Panache.getSession().flatMap { s ->
                 s.createNativeQuery<Any>(DEAD_SQL)
                     .setParameter("chain", DelegationAuditChainWriter.AGGREGATE_ID)
                     .singleResult
+                    .flatMap { dead ->
+                        s.createNativeQuery<Any>(HEAD_SQL)
+                            .setParameter("producer", DelegationAuditChainWriter.PRODUCER)
+                            .resultList
+                            .map { rows -> dead to rows.firstOrNull() }
+                    }
             }
         }.awaitSuspending()
         deadLinks.set((count as Number).toLong())
+        headSeq.set((head as? Number)?.toLong() ?: 0L)
         liveness?.recordSuccess()
     }
 
     companion object {
         const val METRIC = "openbank.delegation.audit_chain.dead_links"
+        const val HEAD_METRIC = "openbank.delegation.audit_chain.head_seq"
         private const val WORKFLOW_NAME = "delegation-audit-chain-dead-links"
         private val EXPECTED_INTERVAL: Duration = Duration.ofSeconds(30)
 
         // Every link of this producer's chain shares one aggregate id, so no event-type list can drift.
         private const val DEAD_SQL =
             "SELECT count(*) FROM delegation_outbox WHERE aggregate_id = :chain AND status = 'DEAD'"
+        private const val HEAD_SQL = "SELECT seq FROM delegation_audit_chain_head WHERE producer = :producer"
     }
 }

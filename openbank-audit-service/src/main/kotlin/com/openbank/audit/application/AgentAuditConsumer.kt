@@ -4,6 +4,8 @@
 
 package com.openbank.audit.application
 
+import io.micrometer.core.instrument.Gauge
+import io.micrometer.core.instrument.MeterRegistry
 import io.smallrye.mutiny.Uni
 import io.smallrye.mutiny.coroutines.awaitSuspending
 import jakarta.enterprise.context.ApplicationScoped
@@ -11,6 +13,7 @@ import jakarta.inject.Inject
 import kotlinx.coroutines.CancellationException
 import org.eclipse.microprofile.reactive.messaging.Incoming
 import org.eclipse.microprofile.reactive.messaging.Message
+import java.util.concurrent.atomic.AtomicLong
 
 /**
  * Dedicated D5 provenance stream. This handler ACKs only after the append-only audit store
@@ -65,7 +68,42 @@ class AgentAuditConsumer {
             nackRouted(message, failure, DELEGATION_AUDIT_DLQ_TOPIC)
             return
         }
+        recordIngestedSeq(message.payload)
         Uni.createFrom().completionStage(message.ack()).awaitSuspending()
+    }
+
+    /** Optional so a hand-built consumer (unit tests) still works; CDI always supplies it. */
+    @Inject
+    var registry: MeterRegistry? = null
+
+    private val delegationIngestedSeq = AtomicLong()
+
+    @Volatile
+    private var delegationGaugeRegistered = false
+
+    /**
+     * `openbank_audit_chain_ingested_seq{producer="delegation-service"}`: the highest chain seq
+     * persisted. Registered on the FIRST ingested envelope, so a disabled consumer exports nothing
+     * and the producer-vs-ingest lag alert cannot fire before the channel is switched on.
+     */
+    private fun recordIngestedSeq(payload: String) {
+        val seq = runCatching { SEQ.find(payload)?.groupValues?.get(1)?.toLong() }.getOrNull() ?: return
+        delegationIngestedSeq.accumulateAndGet(seq, ::maxOf)
+        if (!delegationGaugeRegistered) {
+            registry?.let { reg ->
+                Gauge.builder(INGESTED_SEQ_METRIC, delegationIngestedSeq) { it.get().toDouble() }
+                    .tag("producer", DELEGATION_PRODUCER).register(reg)
+                delegationGaugeRegistered = true
+            }
+        }
+    }
+
+    private companion object {
+        const val INGESTED_SEQ_METRIC = "openbank.audit.chain.ingested_seq"
+        const val DELEGATION_PRODUCER = "delegation-service"
+
+        // The canonical envelope is flat JSON with an integer "seq" field; no full parse needed.
+        val SEQ = Regex("\"seq\"\\s*:\\s*(\\d+)")
     }
 }
 
