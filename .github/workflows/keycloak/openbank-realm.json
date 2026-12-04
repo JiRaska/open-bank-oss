@@ -56,12 +56,7 @@
       { "name": "ROLE_OPERATOR" },
       { "name": "ROLE_COMPLIANCE" },
       { "name": "ROLE_ADMIN" },
-      { "name": "ROLE_MERGE_RECORDER" },
-      { "name": "ROLE_LEGAL_INTAKE", "description": "Legal intake: receives and routes incoming official legal documents (#16324)." },
-      { "name": "ROLE_LEGAL_OFFICER", "description": "Legal officer: works assigned legal cases and proposes actions (#16324)." },
-      { "name": "ROLE_LEGAL_APPROVER", "description": "Legal approver: checker for another officer's proposal, never their own; enforced by the backend (#16324)." },
-      { "name": "ROLE_LEGAL_COUNSEL", "description": "Legal counsel: contested and restricted matters, including criminal and AML cases (#16324)." },
-      { "name": "ROLE_LEGAL_SUPERVISOR", "description": "Legal supervisor: oversight of the legal case queue and intake (#16324)." }
+      { "name": "ROLE_MERGE_RECORDER" }
     ]
   }
 }
