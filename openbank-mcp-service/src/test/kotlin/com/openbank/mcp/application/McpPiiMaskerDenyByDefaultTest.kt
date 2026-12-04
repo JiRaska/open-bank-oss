@@ -95,6 +95,40 @@ class McpPiiMaskerDenyByDefaultTest {
     }
 
     @Test
+    fun `everything under an unknown key is masked, known-looking children and UUIDs included`() {
+        val out = mask(
+            """{"zz":{"amount":"12.00","id":"7a2e3f40-5b6c-4d7e-8f90-0a1b2c3d4e5f","n":[1,{"status":"BOOKED"}]}}""",
+        )
+
+        assertEquals(
+            """{"redacted-1":{"redacted-1":"***","redacted-2":"***","redacted-3":["***",{"redacted-1":"***"}]}}""",
+            out.toString(),
+        )
+    }
+
+    @Test
+    fun `a number passes only on an exact numeric field name`() {
+        val out = mask("""{"bookedAmount":10.5,"amount":3,"shadowAmount":777000111}""")
+
+        assertEquals(10.5, out.path("bookedAmount").asDouble())
+        assertEquals(3, out.path("amount").asInt())
+        assertEquals(listOf("***"), redactedValues(out), "a *Amount suffix is not an allow-list entry: $out")
+    }
+
+    @Test
+    fun `the digit branch of a reference number and a grantee refuse phone-length runs`() {
+        val out = mask("""{"referenceNumber":"777000111","grantee":"party777000111:marketing"}""")
+
+        assertEquals("***", out.path("referenceNumber").asText())
+        assertEquals("***", out.path("grantee").asText())
+        assertEquals("1102", mask("""{"referenceNumber":"1102"}""").path("referenceNumber").asText())
+        assertEquals(
+            "RF18539007547034",
+            mask("""{"referenceNumber":"RF18539007547034"}""").path("referenceNumber").asText(),
+        )
+    }
+
+    @Test
     fun `a company field is not an account number and leaks no tail`() {
         val out = mask("""{"company":"Acme Holdings"}""")
 

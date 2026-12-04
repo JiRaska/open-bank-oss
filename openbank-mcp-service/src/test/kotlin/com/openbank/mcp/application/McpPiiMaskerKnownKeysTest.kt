@@ -7,8 +7,11 @@ import com.fasterxml.jackson.databind.JsonNode
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
 import com.openbank.clients.account.model.AccountResponse
+import com.openbank.libs.api.pagination.PageInfo
+import com.openbank.mcp.infrastructure.read.ConsentValidationResponse
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
+import java.io.File
 
 /**
  * The masker's object keys are deny-by-default (#17983 review): a field name outside
@@ -50,6 +53,71 @@ class McpPiiMaskerKnownKeysTest {
         assertThat(names).`as`("introspection found the DTO's properties").hasSizeGreaterThan(10)
         assertThat(names.map(::normalise).filterNot { it in McpPiiMasker.KNOWN_KEYS })
             .`as`("AccountResponse fields missing from KNOWN_KEYS (they would be redacted)").isEmpty()
+    }
+
+    /**
+     * The tools also serialise DTOs of OTHER services (passed through as JSON, so not on this
+     * classpath). Their primary-constructor property names are read from the source of truth in the
+     * monorepo, so a field added there fails here instead of silently being redacted downstream.
+     */
+    @Test
+    fun `every property of the downstream DTOs the tools pass through is a known key`() {
+        val sources = mapOf(
+            "../openbank-balance-service/src/main/kotlin/com/openbank/balance/domain/model/Balance.kt" to
+                listOf("Balance"),
+            "../openbank-transaction-service/" +
+                "src/main/kotlin/com/openbank/transaction/infrastructure/rest/TransactionResource.kt" to
+                listOf("TransactionResponse", "MerchantResponse", "MerchantGeoResponse"),
+            "../openbank-statement-service/src/main/kotlin/com/openbank/statement/domain/model/StatementModel.kt" to
+                listOf("StatementModel", "StatementEntry"),
+            "../openbank-sepa-payment/src/main/kotlin/com/openbank/sepa/infrastructure/rest/dto/SepaPaymentDtos.kt" to
+                listOf("SepaPaymentResponse"),
+            "../openbank-domestic-payment/" +
+                "src/main/kotlin/com/openbank/domestic/infrastructure/rest/dto/DomesticPaymentDtos.kt" to
+                listOf("DomesticPaymentResponse"),
+        )
+        val missing = sources.flatMap { (path, classes) ->
+            val text = File(path).readText()
+            classes.flatMap { cls ->
+                val names = constructorProperties(text, cls)
+                assertThat(names).`as`("parsed $cls in $path").isNotEmpty
+                names.map(::normalise).filterNot { it in McpPiiMasker.KNOWN_KEYS }.map { "$cls.$it" }
+            }
+        } + listOf(PageInfo::class.java, ConsentValidationResponse::class.java).flatMap { c ->
+            propertyNames(c).map(::normalise).filterNot { it in McpPiiMasker.KNOWN_KEYS }.map { "${c.simpleName}.$it" }
+        }
+
+        assertThat(missing).`as`("downstream DTO fields missing from KNOWN_KEYS").isEmpty()
+    }
+
+    @Test
+    fun `the marketing map's key vocabulary is exactly consent-service's marketing scopes`() {
+        val consent = File(
+            "../openbank-consent-service/src/main/kotlin/com/openbank/consent/domain/model/Consent.kt",
+        ).readText()
+        val scopes = Regex("""\bMARKETING_COMMS_[A-Z]+\b""").findAll(consent.substringAfter("enum class ConsentScope"))
+            .map { it.value }.toSet()
+
+        assertThat(scopes).`as`("parsed ConsentScope").isNotEmpty
+        assertThat(McpPiiMasker.DYNAMIC_KEYS.getValue("activebyscope")).isEqualTo(scopes)
+    }
+
+    /** `val`/`var` names of [cls]'s primary constructor, honouring an explicit @JsonProperty name. */
+    private fun constructorProperties(text: String, cls: String): List<String> {
+        val start = Regex("""class\s+$cls\s*\(""").find(text) ?: return emptyList()
+        var depth = 0
+        var end = start.range.last
+        for (i in start.range.last until text.length) {
+            if (text[i] == '(') depth++
+            if (text[i] == ')') depth--
+            if (depth == 0) {
+                end = i
+                break
+            }
+        }
+        val params = text.substring(start.range.last + 1, end)
+        return Regex("""(?:@(?:field:|get:|param:)?JsonProperty\("([^"]+)"\)\s*)?(?:val|var)\s+(\w+)""")
+            .findAll(params).map { it.groupValues[1].ifEmpty { it.groupValues[2] } }.toList()
     }
 
     @Test

@@ -126,6 +126,12 @@ class McpToolResultSanitiserTest {
     }
 
     @Test
+    fun `an IBAN under an unknown key is masked whole, not tail-masked`() {
+        val out = McpPiiMasker(mapper).mask(mapper.readTree("""{"x":"CZ6508000000192000145399"}"""))
+        assertEquals("***", out.path("redacted-1").asText())
+    }
+
+    @Test
     fun `only allow-listed system ids with a UUID value and plain amounts skip identifier masking`() {
         assertTrue(McpToolResultSanitiser.isExemptValue("accountId", UUID))
         assertTrue(McpToolResultSanitiser.isExemptValue("amount", "-412.50"))

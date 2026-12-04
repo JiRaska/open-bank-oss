@@ -94,6 +94,14 @@ class McpPiiMaskingTest {
         assertEquals("****5399", masked.path("scopes").path(0).asText())
     }
 
+    @Test
+    fun `an IBAN under an unknown key loses the key and the value`() {
+        val masked = masker.mask(mapper.readTree("""{"somethingElse":"GB33BUKB20201555555555"}"""))
+
+        assertEquals("***", masked.path("redacted-1").asText())
+        assertFalse(masked.toString().contains("GB33") || masked.toString().contains("5555"), "$masked")
+    }
+
     /**
      * Guards the object-recursion path itself: masking walks an object's properties and rebuilds
      * it, so a nested object must be descended into and every sibling key preserved. A recursion

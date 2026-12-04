@@ -34,9 +34,16 @@ import jakarta.enterprise.context.ApplicationScoped
  *     `CurrencyCode`. Code shapes reject digit runs of 9+ and the birth-number shape.
  *  5. A number or boolean passes only on [NUMERIC_FIELDS] / [BOOLEAN_FIELDS].
  *  6. Everything else is redacted — a new downstream field ships masked until reviewed in.
- * Object KEYS are data too (a map keyed by a name or an IBAN): a key is kept only if it is a known
- * schema key or identifier-shaped with no digit run of 4+ and no IBAN shape; otherwise it becomes
- * `redacted-N`, and its value is masked as an unknown field.
+ * Object KEYS are data too (a map keyed by a name or an IBAN): a key is kept only if it is in
+ * [KNOWN_KEYS] (enumerated from the tool output schemas), or it sits at one of the [DYNAMIC_KEYS]
+ * paths and is in that map's exact vocabulary. There is no identifier-shaped pass. An unknown key
+ * becomes `redacted-N` and its WHOLE subtree is masked: every scalar is [MASK] (UUIDs and amounts
+ * included) and every nested key is renamed — nothing under an unknown key is trusted.
+ *
+ * Intentional exception: a Czech payment symbol (variable/constant/specific) passes as 1-10 digits
+ * although a 9-10 digit run can be personal (a phone number, a birth-number-derived VS). The Czech
+ * payment spec allows exactly that length and customers reconcile bills by it; documented as a
+ * residual in the threat model.
  *
  * Masking is unconditional: there is no config toggle, because the only charter this service acts
  * under says `masked` and a switch that can turn a declared control off is how the declaration
@@ -77,10 +84,13 @@ class McpPiiMasker(private val mapper: ObjectMapper) {
         // An exact numeric allow-list entry wins over the word deny-list: `MARKETING_COMMS_EMAIL` is a
         // count of consents, though one of its words is `email`.
         node.isNumber && key.norm in NUMERIC_FIELDS -> node
+
         key.redacted -> TextNode.valueOf(MASK)
+
         key.iban -> TextNode.valueOf(tail(node.asText()))
-        node.isNumber && (key.norm in NUMERIC_FIELDS || key.norm.endsWith("amount")) -> node
+
         node.isBoolean && key.norm in BOOLEAN_FIELDS -> node
+
         else -> TextNode.valueOf(MASK)
     }
 
@@ -90,15 +100,26 @@ class McpPiiMasker(private val mapper: ObjectMapper) {
             val known = isKnownKey(name, path)
             if (!known) redactedKeys++
             // An unknown key was data itself (a name, an IBAN): it is dropped, its value treated as unknown.
-            val outName = if (known) name else "$REDACTED_KEY_PREFIX$redactedKeys"
-            val fieldName = if (known) name else REDACTED_KEY_PREFIX
-            val childPath = when {
-                !known -> REDACTED_KEY_PREFIX
-                path.isEmpty() -> normalise(name)
-                else -> "$path.${normalise(name)}"
-            }
-            set<JsonNode>(outName, maskNode(value, fieldName, childPath))
+            val masked = if (known) maskNode(value, name, childPath(path, name)) else maskUnknown(value)
+            set<JsonNode>(if (known) name else "$REDACTED_KEY_PREFIX$redactedKeys", masked)
         }
+    }
+
+    /**
+     * The subtree of an unknown key: nothing in it is trusted — no UUID pass, no amount, no known
+     * child key. Structure is kept (so a client still parses it), every key renamed, every scalar masked.
+     */
+    private fun maskUnknown(node: JsonNode): JsonNode = when {
+        node.isObject -> mapper.createObjectNode().apply {
+            var i = 0
+            node.properties().forEach { (_, value) -> set<JsonNode>("$REDACTED_KEY_PREFIX${++i}", maskUnknown(value)) }
+        }
+
+        node.isArray -> mapper.createArrayNode().apply { node.forEach { add(maskUnknown(it)) } }
+
+        node.isNull || node.isMissingNode -> node
+
+        else -> TextNode.valueOf(MASK)
     }
 
     private fun maskText(value: String, key: Key): JsonNode = when {
@@ -133,6 +154,7 @@ class McpPiiMasker(private val mapper: ObjectMapper) {
                 else -> return false
             }
         if (!shape.matches(value)) return false
+        if (shape == REFERENCE_NUMBER && value.all { it.isDigit() }) return PII_LIKE.none { it.containsMatchIn(value) }
         // Free-form token shapes additionally refuse personal-data-looking content.
         return shape !in TOKEN_SHAPES || PII_LIKE.none { it.containsMatchIn(value) }
     }
@@ -154,8 +176,11 @@ class McpPiiMasker(private val mapper: ObjectMapper) {
      * sits at one of the few dynamic-map paths ([DYNAMIC_KEYS]) and is in that map's exact
      * vocabulary. There is no generic "looks like an identifier" pass — a surname is identifier-shaped.
      */
-    private fun isKnownKey(name: String, path: String): Boolean =
-        normalise(name) in KNOWN_KEYS || DYNAMIC_KEYS[path]?.contains(name) == true
+    private fun isKnownKey(name: String, path: String): Boolean {
+        val key = normalise(name)
+        val rootDynamicMap = path.isEmpty() && key in DYNAMIC_KEYS
+        return key in KNOWN_KEYS || rootDynamicMap || DYNAMIC_KEYS[path]?.contains(name) == true
+    }
 
     internal companion object {
         const val MASK = "***"
@@ -165,6 +190,10 @@ class McpPiiMasker(private val mapper: ObjectMapper) {
 
         /** `identity`+`document`+`number`-style three-word field names. */
         const val WORD_TRIPLE = 3
+
+        /** The dot-joined normalised path of [name] under [path]. */
+        fun childPath(path: String, name: String): String =
+            if (path.isEmpty()) normalise(name) else "$path.${normalise(name)}"
 
         /** Lower-case and drop `_`/`-`, so `account_number` and `accountNumber` are one key. */
         fun normalise(fieldName: String?): String = fieldName.orEmpty().lowercase().filter { it.isLetterOrDigit() }
@@ -205,7 +234,9 @@ class McpPiiMasker(private val mapper: ObjectMapper) {
          *  run, or a Czech birth number (`YYMMDD/XXXX`). */
         val PII_LIKE = listOf(Regex("\\d{9,}"), Regex("\\d{6}/\\d{3,4}"))
 
-        val TOKEN_SHAPES = setOf(CODE, SLUG, ENTRY_REF, CURSOR, TOOL_NAME)
+        // REFERENCE_NUMBER: only its variable-symbol (all-digit) branch can carry a phone-length run; an
+        // RF reference's long digit run is its check-digit body, so the check applies to digits only.
+        val TOKEN_SHAPES = setOf(CODE, SLUG, ENTRY_REF, CURSOR, TOOL_NAME, GRANTEE)
 
         /**
          * The only dynamic maps a tool emits, keyed by their exact path from the result ROOT, with the
@@ -245,12 +276,13 @@ class McpPiiMasker(private val mapper: ObjectMapper) {
             listOf("contenthash", "irrevisionhash").forEach { put(it, HASH) }
         }
 
-        /** Exact (normalised) field names whose NUMBER may leave verbatim; `*amount` is implicit. */
+        /** Exact (normalised) field names whose NUMBER may leave verbatim. No suffix rule. */
         val NUMERIC_FIELDS = setOf(
             "netmovement", "arrangedoverdraftlimit", "notyeteffectivecredit", "openingbalance", "closingbalance",
             "limit", "totalcount", "size", "page", "version", "aggregaterevision", "legalsequencenumber",
             "electronicsequencenumber", "supersedessequence", "revisionnumber", "irversion", "frequencyperday",
-            "goaltargetminorunits", "lat", "lon",
+            "goaltargetminorunits", "lat", "lon", "amount", "bookedamount", "availableamount", "reservedamount",
+            "pendingamount",
             "marketingcommsemail", "marketingcommspush", "marketingcommsinapp",
         )
 
@@ -290,7 +322,7 @@ class McpPiiMasker(private val mapper: ObjectMapper) {
         val KNOWN_KEYS: Set<String> = setOf(
             // structure
             "accounts", "balances", "data", "entries", "pagination", "merchant", "geo", "bookingcontext",
-            "productrevision", "standing", "activebyscope", "grantedaccounts",
+            "productrevision", "standing", "grantedaccounts",
             // ids and references
             "id", "accountid", "partyid", "productid", "sourceaccountid", "targetaccountid", "debtoraccountid",
             "destinationaccountid", "proposalid", "paymentid", "bankid", "establishmentid", "offeringid",
