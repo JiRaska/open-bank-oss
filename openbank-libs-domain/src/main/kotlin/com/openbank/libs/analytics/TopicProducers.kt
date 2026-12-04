@@ -94,6 +94,7 @@ object TopicProducers {
         "openbank.delegation.approval-group-revisions" to "delegation-service",
         // ADR-0383 D6 customer MCP payment-proposal lifecycle (#16590).
         "openbank.delegation.payment-proposal-events" to "delegation-service",
+        "openbank.delegation.mcp-client-events" to "delegation-service",
         // Issue #6035: four more money-path producers were absent from all three places at once
         // (this table, application.yaml's topics list, and the audit KafkaUser's Read ACLs) --
         // found by .github/scripts/check-audit-money-path-subscription.py, which derives the set

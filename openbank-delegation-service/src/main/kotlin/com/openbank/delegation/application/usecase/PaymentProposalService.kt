@@ -6,6 +6,7 @@ package com.openbank.delegation.application.usecase
 
 import com.openbank.delegation.application.port.`in`.ResolveMcpClientGrantUseCase
 import com.openbank.delegation.application.port.out.DelegationRepository
+import com.openbank.delegation.application.port.out.McpClientSuspensionQuery
 import com.openbank.delegation.application.port.out.OwnershipVerdict
 import com.openbank.delegation.application.port.out.PaymentProposalFunnel
 import com.openbank.delegation.application.port.out.PaymentProposalFunnel.Stage
@@ -19,6 +20,7 @@ import com.openbank.delegation.domain.model.DelegationGranteeType
 import com.openbank.delegation.domain.model.DelegationResourceType
 import com.openbank.delegation.domain.model.OwnAccountTransferProposalPayload
 import com.openbank.delegation.domain.model.PaymentProposal
+import com.openbank.delegation.domain.model.PaymentProposalClientSuspendedException
 import com.openbank.delegation.domain.model.PaymentProposalInstruction
 import com.openbank.delegation.domain.model.PaymentProposalLimitException
 import com.openbank.delegation.domain.model.PaymentProposalNotFoundException
@@ -100,6 +102,15 @@ class PaymentProposalService(
         ProposalLimits(maxOpen, maxPerDay),
     )
 
+    /**
+     * ADR-0384 D4 kill switch for money movement: while a proposal's MCP client is suspended, nothing
+     * approves, retries or records its execution. Refused with no state change, so lifting the
+     * suspension restores exactly what existed. Field-injected so the constructors (and every test
+     * that builds this class by hand) are unchanged; an unset field fails loudly, never "not suspended".
+     */
+    @Inject
+    lateinit var suspensions: McpClientSuspensionQuery
+
     init {
         require(!ttl.isNegative && !ttl.isZero && ttl <= MAX_TTL) { "proposal ttl must be within (0, $MAX_TTL]" }
     }
@@ -158,6 +169,9 @@ class PaymentProposalService(
 
     suspend fun approve(id: UUID, partyId: UUID, payloadSha256: String): PaymentProposal {
         val current = get(id, partyId)
+        // Before both branches: a first approval and an APPROVED retry are each a step towards money
+        // moving, and neither may be taken for a suspended client.
+        suspensions.requireNotSuspended(current)
         val now = OffsetDateTime.now(clock)
         // APPROVED-but-unexecuted is the retry of a payment that failed after approval: no write.
         if (current.status == PaymentProposalStatus.APPROVED) {
@@ -165,9 +179,16 @@ class PaymentProposalService(
             if (grants.findById(current.grantId)?.isActiveOn(now) != true) {
                 throw PaymentProposalStateException("proposal $id can no longer be retried: its grant is not active")
             }
+            // Authoritative check under the client lock suspend takes (no write on this branch).
+            proposals.requireClientActive(id)
             return current.confirmRetry(payloadSha256, now)
         }
-        return mutate(id) { it.approve(payloadSha256, now) }.also { funnel.record(Stage.APPROVED, it) }
+        // The fast check above answers the common case without a lock; this is the authoritative one,
+        // under the client lock suspend takes, so a suspension committing concurrently cannot slip past.
+        val approved = proposals.transitionWhileClientActive(id) { proposal ->
+            proposal.approve(payloadSha256, now)
+        } ?: throw PaymentProposalNotFoundException()
+        return approved.also { funnel.record(Stage.APPROVED, it) }
     }
 
     suspend fun reject(id: UUID, partyId: UUID): PaymentProposal {
@@ -177,6 +198,10 @@ class PaymentProposalService(
     }
 
     suspend fun recordExecution(id: UUID, partyId: UUID, payloadSha256: String, paymentId: UUID?): PaymentProposal {
+        // Deliberately NOT gated on the kill switch: this records what already happened to a payment
+        // the customer initiated after an approval. Refusing it would hide an executed payment; the
+        // gate that stops money moving is approve(), including its retry branch, which customer-edge
+        // calls before it initiates the payment.
         get(id, partyId)
         val now = OffsetDateTime.now(clock)
         return mutate(id) {
@@ -252,3 +277,8 @@ private fun DelegationGrant.coversProposal(command: CreatePaymentProposalCommand
         hasCapability(DelegationCapability.ACCOUNT_PROPOSE_PAYMENT) &&
         resourceType == DelegationResourceType.ACCOUNT &&
         resourceId == command.payload.debtorAccountId
+
+/** Fast path of the proposal kill switch; [PaymentProposalRepository.transitionWhileClientActive] is authoritative. */
+private suspend fun McpClientSuspensionQuery.requireNotSuspended(proposal: PaymentProposal) {
+    if (isSuspended(proposal.mcpClientId)) throw PaymentProposalClientSuspendedException(proposal.id)
+}

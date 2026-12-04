@@ -17,7 +17,9 @@ import com.openbank.delegation.application.port.out.openDuplicateOf
 import com.openbank.delegation.domain.event.PaymentProposalEvents
 import com.openbank.delegation.domain.model.DelegationCapability
 import com.openbank.delegation.domain.model.DelegationStatus
+import com.openbank.delegation.domain.model.McpClientLock
 import com.openbank.delegation.domain.model.PaymentProposal
+import com.openbank.delegation.domain.model.PaymentProposalClientSuspendedException
 import com.openbank.delegation.domain.model.PaymentProposalNotPermittedException
 import com.openbank.delegation.domain.model.PaymentProposalOperationType
 import com.openbank.delegation.domain.model.PaymentProposalStatus
@@ -195,6 +197,66 @@ class PaymentProposalRepositoryImpl(
                     }
             }
         }.awaitSuspending()
+
+    override suspend fun requireClientActive(id: UUID) {
+        Panache.withTransaction {
+            Panache.getSession().flatMap { session ->
+                session.createNativeQuery<Any>(CLIENT_OF_SQL).setParameter("id", id).resultList.flatMap { clients ->
+                    val clientId = clients.firstOrNull() as? String ?: return@flatMap Uni.createFrom().voidItem()
+                    session.createNativeQuery<Any>(CLIENT_SHARED_LOCK_SQL)
+                        .setParameter("key", McpClientLock.key(clientId))
+                        .singleResult
+                        .flatMap {
+                            session.createNativeQuery<Any>(CLIENT_SUSPENDED_SQL)
+                                .setParameter("client", clientId)
+                                .resultList
+                        }
+                        .flatMap { suspended ->
+                            if (suspended.isNotEmpty()) {
+                                Uni.createFrom().failure(PaymentProposalClientSuspendedException(id))
+                            } else {
+                                Uni.createFrom().voidItem()
+                            }
+                        }
+                }
+            }
+        }.awaitSuspending()
+    }
+
+    override suspend fun transitionWhileClientActive(
+        id: UUID,
+        transition: (PaymentProposal) -> PaymentProposal,
+    ): PaymentProposal? = Panache.withTransaction {
+        Panache.getSession().flatMap { session ->
+            // mcp_client_id is immutable, so reading it unlocked is safe; it names the lock to take.
+            session.createNativeQuery<Any>(CLIENT_OF_SQL).setParameter("id", id).resultList.flatMap { clients ->
+                val clientId = clients.firstOrNull() as? String ?: return@flatMap Uni.createFrom().nullItem()
+                session.createNativeQuery<Any>(CLIENT_SHARED_LOCK_SQL)
+                    .setParameter("key", McpClientLock.key(clientId))
+                    .singleResult
+                    .flatMap {
+                        session.createNativeQuery<Any>(CLIENT_SUSPENDED_SQL)
+                            .setParameter("client", clientId)
+                            .resultList
+                    }
+                    .flatMap { suspended ->
+                        if (suspended.isNotEmpty()) {
+                            Uni.createFrom().failure(PaymentProposalClientSuspendedException(id))
+                        } else {
+                            session.createNativeQuery(LOCK_BY_ID_SQL, PaymentProposalEntity::class.java)
+                                .setParameter("id", id)
+                                .resultList
+                                .flatMap { rows ->
+                                    val current = rows.firstOrNull()?.toDomain()
+                                        ?: return@flatMap Uni.createFrom().nullItem<PaymentProposal>()
+                                    val next = transition(current)
+                                    write(session, current, next, OffsetDateTime.now()).replaceWith(next)
+                                }
+                        }
+                    }
+            }
+        }
+    }.awaitSuspending()
 
     override suspend fun findPartiesWithDueExpiry(now: OffsetDateTime, limit: Int, skip: Set<UUID>): List<UUID> =
         Panache.withSession {
@@ -423,6 +485,11 @@ class PaymentProposalRepositoryImpl(
         """
         const val FIND_BY_ID_SQL = "select * from delegation_payment_proposals where id = :id"
         const val LOCK_BY_ID_SQL = "$FIND_BY_ID_SQL for update"
+        const val CLIENT_OF_SQL = "select mcp_client_id from delegation_payment_proposals where id = :id"
+        const val CLIENT_SHARED_LOCK_SQL =
+            "select 1 from (select pg_advisory_xact_lock_shared(hashtextextended(:key, 0))) as l"
+        const val CLIENT_SUSPENDED_SQL =
+            "select 1 from mcp_client_suspensions where client_id = :client and state = 'SUSPENDED'"
         const val REJECT_BY_GRANT_SQL = """
             update delegation_payment_proposals
                set status = 'REJECTED', revision = revision + 1, decided_at = :now

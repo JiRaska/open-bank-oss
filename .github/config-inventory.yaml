@@ -300,6 +300,11 @@ openbao:
       issue: 16667
       review_by: 2027-01-31
     - kind: openbao
+      names: [delegation/mcp-jkt-ref]
+      reason: "HMAC key for jktRef on openbank.delegation.mcp-client-events (ADR-0384 D2); at least 32 random bytes, written by the owner. delegation-service refuses to boot in %prod until it exists, so deploying #17995 waits on this."
+      issue: 16605
+      review_by: 2027-01-31
+    - kind: openbao
       names: [mcp-synthetic/runner]
       reason: "The suspended runner needs the independently enrolled synthetic account, passkey and SCA fixture before enablement."
       issue: 16617
