@@ -2346,6 +2346,19 @@ components:
         entryDate:
           type: string
           format: date
+        origin:
+          type: object
+          nullable: true
+          description: >-
+            ADR-0392: who posted this journal. Present only when the poster sent an origin;
+            `submitter` is the authenticated principal the ledger stamped at posting time, never a
+            value taken from the request. Consumers verifying a journal's producer read it here.
+          properties:
+            kind:
+              type: string
+              enum: [PAYMENT_TRANSACTION, BILLING_FEE, INTEREST_CAPITALIZATION, OTHER]
+            submitter:
+              type: string
         valueDate:
           type: string
           format: date
