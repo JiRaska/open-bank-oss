@@ -347,7 +347,7 @@ class McpToolRegistry @Inject constructor(
             override fun listGrants(filter: Map<String, String>) = unwired()
             override fun getGrant(grantId: String) = unwired()
             override fun simulateAdmission(request: JsonNode) = unwired()
-            private fun unwired(): Nothing = throw IllegalStateException("markets read port is not wired")
+            private fun unwired(): Nothing = error("markets read port is not wired")
         }
     }
 }
