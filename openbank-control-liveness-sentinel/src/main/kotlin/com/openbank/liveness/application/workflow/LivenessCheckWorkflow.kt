@@ -8,6 +8,7 @@ package com.openbank.liveness.application.workflow
 import com.openbank.liveness.domain.model.ControlMechanism
 import com.openbank.liveness.domain.model.LivenessFinding
 import com.openbank.liveness.domain.model.LivenessRunReport
+import com.openbank.liveness.domain.model.RunOutcome
 import com.openbank.liveness.domain.model.RunTrigger
 import io.temporal.activity.ActivityInterface
 import io.temporal.activity.ActivityMethod
@@ -48,4 +49,11 @@ interface DiagnoseAndProposeActivity {
 
     @ActivityMethod
     fun propose(finding: LivenessFinding): LivenessFinding
+}
+
+@ActivityInterface
+interface RecordRunOutcomeActivity {
+    /** Advances the sentinel's own liveness heartbeat -- only for a conclusive run. */
+    @ActivityMethod
+    fun recordOutcome(outcome: RunOutcome)
 }
