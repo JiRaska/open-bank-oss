@@ -32,7 +32,7 @@ data class PaymentProposalStatusProjection(
  * Every write commits its lifecycle outbox event in the same transaction. Every transition is a
  * compare-and-set under a row lock: two concurrent approvals of one proposal produce one APPROVED.
  */
-interface PaymentProposalRepository {
+interface PaymentProposalRepository : PaymentProposalKillSwitch {
     /**
      * Under a per-party transaction lock: expire this party's stale PENDING rows, return an
      * identical open proposal if one exists, enforce [limits], otherwise insert [candidate].
@@ -53,31 +53,6 @@ interface PaymentProposalRepository {
 
     /** Lock the row, apply [transition], persist + outbox. Null when the row does not exist. */
     suspend fun transition(id: UUID, transition: (PaymentProposal) -> PaymentProposal): PaymentProposal?
-
-    /**
-     * The same kill-switch check without a write, for an APPROVED retry: in one transaction, take the
-     * proposal's client lock SHARED and throw PaymentProposalClientSuspendedException if the client is
-     * suspended. Lock order: client lock only (no proposal row is locked).
-     */
-    suspend fun requireClientActive(id: UUID)
-
-    /**
-     * ADR-0384 D4: [transition] under the kill switch. In one transaction: take the proposal's client
-     * lock in SHARED mode (suspend takes the same key EXCLUSIVE), re-check the client's suspension,
-     * then lock and move the row. A suspension committed first is seen; one in flight waits for this
-     * transition to commit. Throws PaymentProposalClientSuspendedException, changing nothing, when
-     * the client is suspended. Lock order today: client lock, then proposal row. When #18040 lands,
-     * its grant lock goes between the two (client lock, grant lock, proposal row).
-     * Operator paths: suspend takes the client lock, then the suspension row. Activation takes the
-     * client lock, then the connect-request row; it reads the suspension in its NOT EXISTS predicate
-     * without locking that row. Decide takes the approval row, then the client lock, then the
-     * suspension row. No path takes a client lock after a proposal or suspension row, so these
-     * orders cannot cycle.
-     */
-    suspend fun transitionWhileClientActive(
-        id: UUID,
-        transition: (PaymentProposal) -> PaymentProposal,
-    ): PaymentProposal?
 
     /**
      * Parties holding at least one PENDING proposal whose expiry has passed at [now], the party
@@ -128,3 +103,31 @@ fun List<PaymentProposal>.openDuplicateOf(candidate: PaymentProposal, now: Offse
             it.grantId == candidate.grantId &&
             it.payload.sameInstructionAs(candidate.payload)
     }
+
+/** ADR-0384 D4: the kill-switch half of the proposal port, split out to keep each interface small. */
+interface PaymentProposalKillSwitch {
+    /**
+     * The same kill-switch check without a write, for an APPROVED retry: in one transaction, take the
+     * proposal's client lock SHARED and throw PaymentProposalClientSuspendedException if the client is
+     * suspended. Lock order: client lock only (no proposal row is locked).
+     */
+    suspend fun requireClientActive(id: UUID)
+
+    /**
+     * ADR-0384 D4: [transition] under the kill switch. In one transaction: take the proposal's client
+     * lock in SHARED mode (suspend takes the same key EXCLUSIVE), re-check the client's suspension,
+     * then lock and move the row. A suspension committed first is seen; one in flight waits for this
+     * transition to commit. Throws PaymentProposalClientSuspendedException, changing nothing, when
+     * the client is suspended. Lock order today: client lock, then proposal row. When #18040 lands,
+     * its grant lock goes between the two (client lock, grant lock, proposal row).
+     * Operator paths: suspend takes the client lock, then the suspension row. Activation takes the
+     * client lock, then the connect-request row; it reads the suspension in its NOT EXISTS predicate
+     * without locking that row. Decide takes the approval row, then the client lock, then the
+     * suspension row. No path takes a client lock after a proposal or suspension row, so these
+     * orders cannot cycle.
+     */
+    suspend fun transitionWhileClientActive(
+        id: UUID,
+        transition: (PaymentProposal) -> PaymentProposal,
+    ): PaymentProposal?
+}
