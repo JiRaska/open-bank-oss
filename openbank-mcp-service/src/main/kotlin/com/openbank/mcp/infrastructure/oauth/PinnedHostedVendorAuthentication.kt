@@ -65,11 +65,15 @@ internal class PinnedHostedVendorAuthentication(
         val now = clock.instant()
         val jti = verifiedJti(verified, now, credentials.clientId) ?: return null
         val replayKey = if (credentials.clientId == Vendor.CHATGPT.clientId) jti else "${credentials.clientId}:$jti"
+        val issued = epoch(verified, "iat") ?: return null
+        // Fenced like the DPoP claim: an assertion the store could have admitted before a failover or an
+        // empty restart is refused rather than admitted twice (assertion skew is CLOCK_SKEW).
         val replay = replayStore.firstUse(
             "hosted-oauth:chatgpt",
             HostedOAuthStart.digest(replayKey),
             REPLAY_LIFETIME,
             now,
+            DpopReplayStore.EpochFence(Instant.ofEpochSecond(issued), Duration.ofSeconds(CLOCK_SKEW)),
         )
         return Vendor.CHATGPT.takeIf { replay == ReplayClaim.FIRST_USE }
     }
