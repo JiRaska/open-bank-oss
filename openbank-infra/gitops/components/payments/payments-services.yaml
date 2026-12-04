@@ -2258,7 +2258,7 @@ spec:
       terminationGracePeriodSeconds: 45
       containers:
         - name: card-issuance-service
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-card-issuance-service:sandbox-a96f2cae@sha256:61db0f1da222609364480f23900077c1a175746f0a95556f6f8898a7ec30b11c
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-card-issuance-service:sandbox-f28b70ea@sha256:68c8b25deacba1a74bc6ea49ca3dc79cdf98d622066a43b5bbbe03c2951ba69f
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
