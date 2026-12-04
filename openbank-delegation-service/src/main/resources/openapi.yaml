@@ -25,9 +25,8 @@ info:
   # 1.48 -> 1.49 (#10247, #15681): accept a verified human actor from customer-edge and report
   # unavailable signer evidence.
   # 1.49 -> 1.50 (#15732): additive domestic submission claim, receipt lookup and release claim.
-  # 1.53 -> 1.58 (#17981): additive spending-mandate routes and refusal codes (ADR-0400). 1.54-1.57
-  # are held by open PRs #17995, #18031, #18040/#18043 and #17723.
-  version: 1.58.0
+  # 1.53 -> 1.54 (#17981): additive spending-mandate routes and refusal codes (ADR-0400).
+  version: 1.54.0
 servers:
   - url: http://localhost:8126
 tags:
