@@ -89,6 +89,11 @@ ALLOWLIST: dict[tuple[str, str, str, str], str] = {
         "ADR-0383 D6: separate hosted MCP path creates only a PENDING proposal under exact active "
         "connection, explicit account permission and persisted proposal scope. Its verified MCP "
         "service identity cannot approve or execute; the customer's bank-app SCA remains required.",
+    ("com.openbank.mcp.infrastructure.customer.ConnectionActivityClient", "record", "POST", "/api/v1/delegations/mcp-client/activity"):
+        "#16650 activity telemetry, no customer money/data mutation: appends {tool name, "
+        "capability, outcome, time} to delegation-service's per-connection activity view; "
+        "delegation_rest_ext.rego admits only service-account-openbank-mcp for "
+        "delegation.mcp-client.activity.record.",
 }
 
 # Non-GET operations a client INHERITS from a generated openbank-client-* API.
