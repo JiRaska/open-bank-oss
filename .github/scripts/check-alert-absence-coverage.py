@@ -10,8 +10,8 @@ alerts go silent exactly when the thing they watch is most broken.
 Scope: alert rules (never recording rules) with severity critical or warning in a gitops
 PrometheusRule. A rule is COVERED when one of these holds, all decidable from the rule text:
 
-  self       its expr contains absent( / absent_over_time( -- it alerts on absence itself.
-  defaulted  its expr contains `or vector(` / `or on() vector(` -- it cannot evaluate empty.
+  self       `or absent(m)` / `or absent_over_time(m[..])` over a metric m the rest reads.
+  defaulted  every metric it reads is inside a group defaulted by `or vector(...)`.
   covered-by annotation `absence: "covered-by:<AlertName>"`, where <AlertName> is an alert in
              the scan whose expr contains absent(/absent_over_time( AND names at least one
              metric the subject's expr reads. A pointer to an alert that does not watch the
@@ -71,6 +71,59 @@ def metrics(expr: str) -> set[str]:
     return out
 
 
+def _close(expr: str, open_idx: int) -> int:
+    depth = 0
+    for i in range(open_idx, len(expr)):
+        depth += {"(": 1, ")": -1}.get(expr[i], 0)
+        if depth == 0:
+            return i
+    return len(expr) - 1
+
+
+OR_BEFORE = re.compile(r"\bor\s*(on\s*\([^)]*\)\s*)?\(*\s*$")
+
+
+def self_covered(expr: str) -> bool:
+    """absent()/absent_over_time() joined by `or`, over a metric the rest of the expr reads.
+
+    `foo == 0 or absent(unrelated)` and `foo unless absent(foo)` are NOT coverage."""
+    spans, watched = [], set()
+    for m in ABSENT.finditer(expr):
+        end = _close(expr, m.end() - 1)
+        prefix = expr[:m.start()]
+        if not prefix.strip(" \n\t("):
+            return True   # leading absent(): the rule IS an absence alert (any `and` is a gate on it)
+        if not OR_BEFORE.search(prefix):
+            continue
+        spans.append((m.start(), end + 1))
+        watched |= metrics(expr[m.end():end])
+    if not spans:
+        return False
+    rest = expr
+    for s, e in reversed(spans):
+        rest = rest[:s] + rest[e:]
+    subject = metrics(rest)
+    return bool(watched & subject) or (not subject and bool(watched))
+
+
+def defaulted(expr: str) -> bool:
+    """Every metric the expr reads sits inside a group defaulted by `or vector(...)`.
+
+    `(sum(z) or vector(0)) < 1` is defaulted; `q > 1 and (sum(z) or vector(0)) > 0` is not --
+    q can still vanish and empty the whole expression."""
+    covered: set[str] = set()
+    for m in DEFAULTED.finditer(expr):
+        depth, start = 0, 0
+        for i in range(m.start() - 1, -1, -1):
+            depth += {")": 1, "(": -1}.get(expr[i], 0)
+            if depth < 0:
+                start = i
+                break
+        covered |= metrics(expr[start:m.start()])
+    subject = metrics(expr)
+    return bool(covered) and subject <= covered
+
+
 def iter_alerts(root: pathlib.Path):
     for f in sorted(root.glob(RULE_GLOB)):
         try:
@@ -89,14 +142,21 @@ def iter_alerts(root: pathlib.Path):
 def findings(root: pathlib.Path) -> tuple[set[str], list[str], int]:
     """(uncovered alert names, invalid-declaration messages, subjects in scope)."""
     rules = list(iter_alerts(root))
+    seen: dict[str, int] = {}
+    for r in rules:
+        seen[r["alert"]] = seen.get(r["alert"], 0) + 1
     absence_watchers: dict[str, set[str]] = {}
     for r in rules:
         e = str(r.get("expr", ""))
-        if ABSENT.search(e):
+        if self_covered(e):
             absence_watchers.setdefault(r["alert"], set()).update(metrics(e))
     uncovered: set[str] = set()
     invalid: list[str] = []
     n = 0
+    for a, k in sorted(seen.items()):
+        if k > 1:
+            invalid.append(f"{a}: alert name used by {k} rules -- the baseline and covered-by "
+                           f"pointers key on the name, so it must be unique")
     for r in rules:
         sev = str((r.get("labels") or {}).get("severity", "")).lower()
         if sev not in SEVERITIES:
@@ -121,7 +181,7 @@ def findings(root: pathlib.Path) -> tuple[set[str], list[str], int]:
             invalid.append(f"{name}: absence annotation {decl!r} is neither "
                            f"'covered-by:<AlertName>' nor 'not-applicable:<reason >= 10 chars>'")
             continue
-        if ABSENT.search(e) or DEFAULTED.search(e):
+        if self_covered(e) or defaulted(e):
             continue
         uncovered.add(name)
     return uncovered, invalid, n
@@ -137,8 +197,8 @@ def write_baseline(path: pathlib.Path, v: set[str]) -> None:
     head = ("# DERIVED by .github/scripts/check-alert-absence-coverage.py --write-baseline.\n"
             "# Critical/warning alerts that predate the absence-coverage ratchet and fall silent\n"
             "# when their series disappear. Shrink-only: covering one and not removing it here\n"
-            "# fails the gate, exactly like adding a new uncovered alert. Tracked in the issue\n"
-            "# linked from the gates.yaml entry.\n")
+            "# fails the gate, exactly like adding a new uncovered alert. Burn-down is tracked in\n"
+            "# #18145 (critical / money-path first).\n")
     path.write_text(head + yaml.safe_dump({"baseline": sorted(v)}, sort_keys=True))
 
 
@@ -172,6 +232,7 @@ def self_test() -> int:
     good = head + "".join([
         rule("Watcher", "absent(kafka_topic_partition_current_offset)"),
         rule("SelfCovered", "foo_up == 0 or absent(foo_up)"),
+        rule("GatedAbsence", 'absent(gauge_x) and on() count(up{namespace="n"} == 1) > 0'),
         rule("Defaulted", "(sum(rate(bar_total[5m])) or vector(0)) < 1"),
         rule("Pointed", 'sum by (topic) (kafka_topic_partition_current_offset{topic="x"}) > 0',
              absence="covered-by:Watcher"),
@@ -184,7 +245,11 @@ def self_test() -> int:
         rule("WrongPointer", "ledger_lag_seconds > 60", absence="covered-by:Watcher"),
         rule("DanglingPointer", "x_total > 0", sev="warning", absence="covered-by:NoSuchAlert"),
         rule("LazyNA", "y > 0", absence="not-applicable:n/a"),
+        rule("AbsentUnrelated", "foo_up == 0 or absent(other_metric)"),
+        rule("UnlessAbsent", "foo_up == 0 unless absent(foo_up)"),
+        rule("DefaultUnrelated", "sum(rate(q_total[5m])) < 1 and (sum(z) or vector(0)) > 0"),
     ])
+    dup = head + rule("Watcher", "absent(kafka_topic_partition_current_offset)", sev="warning")
     fails = 0
     with tempfile.TemporaryDirectory() as d:
         root = pathlib.Path(d)
@@ -196,12 +261,16 @@ def self_test() -> int:
             print("FAIL: covered rules rejected"); fails += 1
         (p / "bad.yaml").write_text(bad)
         v, invalid, _ = findings(root)
-        if v != {"Silent"}:
-            print(f"FAIL: uncovered {sorted(v)} != ['Silent']"); fails += 1
+        if v != {"Silent", "AbsentUnrelated", "UnlessAbsent", "DefaultUnrelated"}:
+            print(f"FAIL: uncovered {sorted(v)}"); fails += 1
         if {m.split(":")[0] for m in invalid} != {"WrongPointer", "DanglingPointer", "LazyNA"}:
             print(f"FAIL: invalid declarations {invalid}"); fails += 1
         if check(root, base) != 1:
             print("FAIL: an uncovered alert was accepted"); fails += 1
+        (p / "bad.yaml").write_text(dup)
+        _, invalid, _ = findings(root)
+        if not any(m.startswith("Watcher: alert name used by 2") for m in invalid):
+            print(f"FAIL: duplicate alert name not reported: {invalid}"); fails += 1
         (p / "bad.yaml").write_text(head + rule("Silent", "payments_pending > 10"))
         write_baseline(base, {"Silent"})
         if check(root, base) != 0:

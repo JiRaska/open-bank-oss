@@ -1,8 +1,8 @@
 # DERIVED by .github/scripts/check-alert-absence-coverage.py --write-baseline.
 # Critical/warning alerts that predate the absence-coverage ratchet and fall silent
 # when their series disappear. Shrink-only: covering one and not removing it here
-# fails the gate, exactly like adding a new uncovered alert. Tracked in the issue
-# linked from the gates.yaml entry.
+# fails the gate, exactly like adding a new uncovered alert. Burn-down is tracked in
+# #18145 (critical / money-path first).
 baseline:
 - AccountingDayStuckInCutoff
 - AiCallErrorRateHigh

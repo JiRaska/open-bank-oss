@@ -1659,7 +1659,9 @@ gates:
   # evaluates to an empty vector, which is "no alert" -- silent exactly when the subject is most
   # broken. New critical/warning alerts must cover absence themselves (absent(), or `or vector()`)
   # or declare `absence: covered-by:<Alert>` (validated against that alert's absent() metrics) or
-  # `absence: not-applicable:<reason>`. The 286 pre-existing gaps are baselined shrink-only. ENFORCED.
+  # `absence: not-applicable:<reason>`. The 286 pre-existing gaps are baselined shrink-only;
+  # #18145 tracks burning that baseline down (critical / money-path first). Alert names must be
+  # unique, because the baseline and covered-by pointers key on them. ENFORCED.
   - id: alert-absence-coverage
     name: "critical/warning alerts declare what happens when their series vanish (#18145, enforced)"
     group: gitops
