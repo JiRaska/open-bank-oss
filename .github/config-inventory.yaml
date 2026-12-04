@@ -96,9 +96,9 @@ github:
       review_by: 2027-02-21
     - kind: variable
       names: [PR_RUNNER_POOL, PR_RUNNER_SERVICES]
-      reason: "opt-in PR build pool trial; both must be set (an allowlisted label AND a JSON array of services); either unset is the kill switch (every PR build hosted)"
+      reason: "opt-in PR build pool, deliberately left unset: the 2026-12-02 trial was ended by the owner (no measured speed-up, jobs ran slower than hosted and stranded on a label with no hosted fallback), so the kill switch stays engaged and every PR build runs hosted; re-provision only on a new owner decision"
       issue: 16006
-      review_by: 2026-12-03
+      review_by: 2027-03-01
     - kind: secret
       names: [SECURITY_KPI_DEPENDABOT_READ_TOKEN]
       reason: "repository-scoped Dependabot alerts read access awaits owner provisioning; only CVE Remediation degrades until then"
