@@ -61,6 +61,11 @@ escalating a consent is a direct path to unauthorized data access or payment ini
 
 ## 6. Change log
 
+- **2026-12-02** — `/validate` request schema corrected to the served DTO (#16877). The spec
+  published a `scopes` array the endpoint never read; it now documents `granteeId`,
+  `requiredScope` and the optional `accountIban`, including that a consent without an explicit
+  account list covers no account. Spec-only: the served behaviour is unchanged. A contract test
+  pins the schema to `ValidateConsentRequest` and the `ConsentScope` enum in both directions.
 - **2026-10-11** — Suppression REST authentication is enforced independently of the OPA advisory
   setting (#12544). The existing `@Authorize` checks alone allowed an anonymous principal to
   reach the PDP; in advisory mode that could expose the active suppression list or allow writes.

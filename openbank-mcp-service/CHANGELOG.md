@@ -1,5 +1,26 @@
 # Changelog
 
+## [0.27.0](https://github.com/JiRaska/open-bank-oss/compare/mcp-service-v0.26.2...mcp-service-v0.27.0) (2026-12-04)
+
+
+### Features
+
+* **mcp:** serve MCP revisions 2025-06-18 and 2026-07-28 side by side ([#17989](https://github.com/JiRaska/open-bank-oss/issues/17989)) ([5454960](https://github.com/JiRaska/open-bank-oss/commit/54549608ee6016884b7861476415ce02eed8aa52))
+
+## [0.26.2](https://github.com/JiRaska/open-bank-oss/compare/mcp-service-v0.26.1...mcp-service-v0.26.2) (2026-12-04)
+
+
+### Bug Fixes
+
+* **mcp:** circuit-break the downstream read clients ([#18024](https://github.com/JiRaska/open-bank-oss/issues/18024)) ([e719c66](https://github.com/JiRaska/open-bank-oss/commit/e719c669d5c85a45dd2552069e04d544831083cb))
+
+## [0.26.1](https://github.com/JiRaska/open-bank-oss/compare/mcp-service-v0.26.0...mcp-service-v0.26.1) (2026-12-02)
+
+
+### Bug Fixes
+
+* **mcp-service:** measure customer discovery and read objectives ([#17704](https://github.com/JiRaska/open-bank-oss/issues/17704)) ([0b67a66](https://github.com/JiRaska/open-bank-oss/commit/0b67a6679d8859ddee2572100762d569a7f7cb68))
+
 ## [0.26.0](https://github.com/JiRaska/open-bank-oss/compare/mcp-service-v0.25.1...mcp-service-v0.26.0) (2026-12-01)
 
 
