@@ -4,12 +4,15 @@
 
 package com.openbank.delegation.infrastructure.rest
 
+import com.openbank.delegation.application.usecase.McpGrantResumeService
+import com.openbank.delegation.application.usecase.McpResumeContext
 import com.openbank.delegation.infrastructure.persistence.repository.McpConnectRequestStore
 import com.openbank.libs.authz.Authorize
 import com.openbank.libs.authz.ServiceAccountIdentity
 import io.quarkus.security.identity.SecurityIdentity
 import jakarta.annotation.security.RolesAllowed
 import jakarta.enterprise.context.ApplicationScoped
+import jakarta.ws.rs.Consumes
 import jakarta.ws.rs.ForbiddenException
 import jakarta.ws.rs.GET
 import jakarta.ws.rs.HeaderParam
@@ -29,6 +32,7 @@ import java.util.UUID
 class McpConnectCustomerConnectionResource(
     private val customerAccess: McpConnectCustomerAccess,
     private val store: McpConnectRequestStore,
+    private val resumes: McpGrantResumeService,
 ) {
     @GET
     @Authorize(action = "delegation.mcp-connect.customer.read")
@@ -49,6 +53,39 @@ class McpConnectCustomerConnectionResource(
         if (!store.revoke(party, connectionId)) throw NotFoundException()
         return Response.noContent().build()
     }
+
+    /**
+     * What the app must have the device sign to resume a connection the anomaly policy paused
+     * (purpose MCP_CLIENT_RESUME, approvalRequestId + payloadSha256). 404 unless this customer's
+     * connection is auto-paused; an operator or kill-switch suspension is never offered here.
+     */
+    @GET
+    @Path("/{connectionId}/resume-context")
+    @Authorize(action = "delegation.mcp-connect.customer.read")
+    suspend fun resumeContext(
+        @HeaderParam(DelegationResource.CUSTOMER_PARTY_HEADER) customerPartyId: UUID?,
+        @PathParam("connectionId") connectionId: UUID,
+    ): McpResumeContext = resumes.context(customerAccess.requireCustomer(customerPartyId), connectionId)
+
+    /** Resume an auto-paused connection with the customer's spent MCP_CLIENT_RESUME challenge. */
+    @POST
+    @Path("/{connectionId}/resume")
+    @Consumes(MediaType.APPLICATION_JSON)
+    @Authorize(action = "delegation.mcp-connect.customer.resume")
+    suspend fun resume(
+        @HeaderParam(DelegationResource.CUSTOMER_PARTY_HEADER) customerPartyId: UUID?,
+        @PathParam("connectionId") connectionId: UUID,
+        @HeaderParam("Idempotency-Key") idempotencyKey: String?,
+        request: ResumeRequest?,
+    ): Response {
+        val party = customerAccess.requireCustomer(customerPartyId)
+        requireMcpConnectIdempotencyKey(idempotencyKey, connectionId.toString())
+        val challengeId = requireNotNull(request?.scaChallengeId) { "scaChallengeId is required" }
+        resumes.resume(party, connectionId, challengeId)
+        return Response.noContent().build()
+    }
+
+    data class ResumeRequest(val scaChallengeId: UUID? = null)
 
     data class Connections(val connections: List<McpConnectRequestStore.Connection>)
 }

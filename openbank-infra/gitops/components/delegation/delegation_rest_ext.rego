@@ -232,6 +232,8 @@ mcp_connect_customer_action if {
         "delegation.mcp-connect.customer.read",
         "delegation.mcp-connect.customer.select",
         "delegation.mcp-connect.customer.revoke",
+        # Customer resume of an anomaly auto-pause; the SCA challenge is checked in the service.
+        "delegation.mcp-connect.customer.resume",
     }
 }
 

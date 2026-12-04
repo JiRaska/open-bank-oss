@@ -294,6 +294,17 @@ components:
         expiresAt: { type: string, format: date-time }
         executedPaymentId: { type: [string, 'null'], format: uuid }
         occurredAt: { type: string, format: date-time }
+        # ADR-0384 D5, additive and optional (ADR-0260): fraud evidence recorded at approval.
+        # Present only on PaymentProposalApproved; SHADOW today (evidence, never a decision).
+        fraudEvidenceStatus: { type: [string, 'null'], enum: [ASSESSED, VERDICT_UNAVAILABLE, null] }
+        fraudMode: { type: [string, 'null'], enum: [SHADOW, ENFORCE, null] }
+        fraudVerdict: { type: [string, 'null'], enum: [ALLOW, CHALLENGE, REVIEW, DECLINE, null] }
+        fraudModelVersion: { type: [string, 'null'], maxLength: 64 }
+        fraudReasons:
+          type: [array, 'null']
+          maxItems: 16
+          items: { type: string, pattern: '^[A-Z][A-Z_]{1,47}$' }
+        fraudUnavailableCause: { type: [string, 'null'], enum: [TIMEOUT, ERROR, MALFORMED_RESPONSE, DISABLED, null] }
     # ADR-0312. Every approval event type carries this ONE shape (schema version 1), mirroring
     # the data classes in ApprovalEvents.kt; check-event-contract-code-agreement.py compares both
     # directions. A breaking change ships as version 2, never an in-place edit.

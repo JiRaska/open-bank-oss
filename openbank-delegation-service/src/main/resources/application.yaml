@@ -117,6 +117,13 @@ quarkus:
         service.name: openbank-delegation-service
 
   rest-client:
+    # ADR-0384 D5: shadow fraud evidence at MCP proposal approval. The approval waits at most
+    # openbank.delegation.payment-proposals.fraud.timeout; an unset URL only ever yields
+    # verdict_unavailable (shadow never blocks).
+    fraud-service:
+      url: ${FRAUD_SERVICE_URL:http://localhost:8133}
+      connect-timeout: 500
+      read-timeout: 800
     sca-service:
       url: ${SCA_SERVICE_URL:http://localhost:8110}
       connect-timeout: 2000

@@ -208,6 +208,7 @@ class ScaService(
         if (method in UNDELIVERABLE_METHODS) throw ScaMethodNotDeliverableException(method)
         requireApprovalLinking(command)
         requireMcpConnectLinking(command)
+        requireMcpResumeLinking(command)
         // After the shape checks: a malformed request is a 400 whoever sends it.
         requireInitiateScope(command)
         val ttlSeconds = 300L
@@ -424,7 +425,9 @@ class ScaService(
         if (device.partyId != challenge.partyId) throw DeviceOwnershipMismatchException(command.credentialId)
         // ADR-0385 D2.3: refused BEFORE the signature is checked or anything is recorded, so the
         // challenge stays PENDING for an older device. A denial from any device is still accepted.
-        if (challenge.purpose == ScaPurpose.MCP_CLIENT_CONNECT &&
+        // The same rule guards MCP_CLIENT_RESUME: a freshly enrolled device must not lift an
+        // anomaly pause any more than it may connect a client (account-takeover shape).
+        if (challenge.purpose in DEVICE_AGE_GATED_PURPOSES &&
             command.decision == DeviceDecisionType.APPROVED &&
             device.createdAt.isAfter(now.minus(MCP_CONNECT_MIN_DEVICE_AGE))
         ) {
@@ -597,6 +600,30 @@ class ScaService(
     }
 
     /**
+     * An MCP_CLIENT_RESUME challenge must name the one paused grant (`mcp-resume:<grant id>`) and
+     * the SHA-256 of what is being resumed; no other purpose may sign itself into that namespace,
+     * so a challenge raised for anything else can never be spent as a resume.
+     */
+    private fun requireMcpResumeLinking(command: InitiateScaCommand) {
+        val dl = command.dynamicLinkingData
+        if (command.purpose != ScaPurpose.MCP_CLIENT_RESUME) {
+            require(dl?.approvalRequestId?.startsWith(MCP_RESUME_PREFIX) != true) {
+                "approvalRequestId prefix $MCP_RESUME_PREFIX is reserved to MCP_CLIENT_RESUME"
+            }
+            return
+        }
+        val approvalRequestId = dl?.approvalRequestId
+        val payloadSha256 = dl?.payloadSha256
+        require(approvalRequestId != null && MCP_RESUME_ID.matches(approvalRequestId) && payloadSha256 != null) {
+            "MCP_CLIENT_RESUME challenge requires approvalRequestId mcp-resume:<grant uuid> and payloadSha256"
+        }
+        require(SHA256_HEX.matches(payloadSha256)) { "payloadSha256 must be 64 hex characters" }
+        require(dl.amount == null && dl.documentSha256 == null && dl.cardId == null) {
+            "MCP_CLIENT_RESUME signs no payment, document or card"
+        }
+    }
+
+    /**
      * ADR-0385 D3: an MCP_CLIENT_CONNECT challenge must be bound to ONE authorization request — its
      * PAR request id in the reserved `mcp-connect:` namespace — and to the SHA-256 of that request's
      * canonical context, or an approval for one connect could release another. It signs no payment,
@@ -707,7 +734,15 @@ private fun Throwable.causedByUniqueViolation(): Boolean {
 }
 
 /** Purposes whose push text carries no dynamic-linking data. */
+internal const val MCP_RESUME_PREFIX = "mcp-resume:"
+
+/** Purposes an approving device must be at least [MCP_CONNECT_MIN_DEVICE_AGE] old to approve. */
+internal val DEVICE_AGE_GATED_PURPOSES: Set<ScaPurpose> =
+    setOf(ScaPurpose.MCP_CLIENT_CONNECT, ScaPurpose.MCP_CLIENT_RESUME)
+private val MCP_RESUME_ID = Regex("^mcp-resume:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
+
 internal val STATIC_PUSH_MESSAGES: Map<ScaPurpose, String> = mapOf(
+    ScaPurpose.MCP_CLIENT_RESUME to "Potvrďte obnovení přístupu připojeného asistenta",
     ScaPurpose.CONSENT_GRANT to "Potvrďte udělení přístupu k vašemu účtu",
     ScaPurpose.LOGIN to "Potvrďte přihlášení do OpenBank",
     ScaPurpose.AGENT_ACTION to "Potvrďte akci bankovního agenta",

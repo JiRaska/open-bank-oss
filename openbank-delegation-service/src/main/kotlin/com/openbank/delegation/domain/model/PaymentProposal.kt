@@ -157,6 +157,8 @@ data class PaymentProposal(
     val decidedAt: OffsetDateTime? = null,
     val executedPaymentId: UUID? = null,
     val synthetic: Boolean? = null,
+    /** ADR-0384 D5: fraud evidence recorded at approval; null before approval and on legacy rows. */
+    val fraudEvidence: ProposalFraudEvidence? = null,
 ) {
     init {
         require(expiresAt.isAfter(createdAt)) { "proposal expiry must be after creation" }
@@ -176,10 +178,14 @@ data class PaymentProposal(
      * bytes the customer saw. Refused unless still PENDING and unexpired — a second approval, or a
      * replay of the first, finds APPROVED (or later) and is refused.
      */
-    fun approve(suppliedSha256: String, now: OffsetDateTime): PaymentProposal {
+    fun approve(
+        suppliedSha256: String,
+        now: OffsetDateTime,
+        fraudEvidence: ProposalFraudEvidence? = null,
+    ): PaymentProposal {
         requireHash(suppliedSha256)
         requireOpen(now)
-        return transition(PaymentProposalStatus.APPROVED, now)
+        return transition(PaymentProposalStatus.APPROVED, now).copy(fraudEvidence = fraudEvidence)
     }
 
     /**

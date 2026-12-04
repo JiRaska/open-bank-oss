@@ -20,7 +20,10 @@ info:
   # approvalRequestId `mcp-connect:<PAR request id>` + payloadSha256), a 403 on decision for a
   # device enrolled < 72 h approving it, and its reserved-namespace consume refusal.
   # 1.19.0 -> 1.20.0 (ADR-0385 D3): delegation-only receipt of consumed MCP connect approval.
-  version: 1.20.0
+  # 1.21.0 -> 1.22.0 (ADR-0384 D5 follow-up): additive — MCP_CLIENT_RESUME purpose (initiate
+  # requires approvalRequestId `mcp-resume:<grant id>` + payloadSha256; the prefix is reserved to it).
+  # 1.21.0 is claimed by an open PR (#15682); this takes the next number.
+  version: 1.22.0
   description: >-
     Strong Customer Authentication — initiate and verify SCA challenges (OTP, TOTP, push,
     biometric). Decoupled device approval per ADR-0021: enrol a device credential and record a
@@ -595,7 +598,8 @@ components:
           # valid values; the drift this comment used to describe is corrected as of #5962.
           enum: [PAYMENT_INITIATION, CONSENT_GRANT, LOGIN, AGENT_ACTION, SENSITIVE_DATA_ACCESS,
                  DOCUMENT_SIGNING, CARD_MANAGEMENT, DELEGATION_GRANT, DELEGATION_ACCEPT,
-                 DELEGATION_APPROVAL_GROUP, SAVINGS_WITHDRAW_APPROVAL, APPROVAL, MCP_CLIENT_CONNECT]
+                 DELEGATION_APPROVAL_GROUP, SAVINGS_WITHDRAW_APPROVAL, APPROVAL, MCP_CLIENT_CONNECT,
+                 MCP_CLIENT_RESUME]
         preferredMethod:
           type: string
         dynamicLinkingData:
@@ -620,6 +624,8 @@ components:
         payloadSha256; a payment approval also carries amount, currency and creditorIban.
         MCP_CLIENT_CONNECT (ADR-0385 D3) requires approvalRequestId `mcp-connect:<PAR request id>`
         and payloadSha256 over the canonical connect context, and carries nothing else.
+        MCP_CLIENT_RESUME requires approvalRequestId `mcp-resume:<grant id>` and payloadSha256
+        over the grant id and its pause reason, and carries no payment, document or card.
       properties:
         amount: { type: string, nullable: true }
         currency: { type: string, nullable: true }

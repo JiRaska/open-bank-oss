@@ -25,7 +25,9 @@ info:
   # 1.48 -> 1.49 (#10247, #15681): accept a verified human actor from customer-edge and report
   # unavailable signer evidence.
   # 1.49 -> 1.50 (#15732): additive domestic submission claim, receipt lookup and release claim.
-  version: 1.50.0
+  # 1.54.0 -> 1.55.0 (ADR-0384 D5 follow-up): additive customer resume of an anomaly auto-paused
+  # MCP connection (resume-context, resume). 1.51-1.54 are claimed by open PRs from parallel streams.
+  version: 1.55.0
 servers:
   - url: http://localhost:8126
 tags:
@@ -1619,6 +1621,56 @@ paths:
         '400': { description: Missing or mismatched Idempotency-Key }
         '403': { description: Caller is not the customer edge }
         '404': { description: Connection unavailable to this customer }
+  /api/v1/delegations/mcp-connect/customer/connections/{connectionId}/resume-context:
+    parameters:
+      - { name: connectionId, in: path, required: true, schema: { type: string, format: uuid } }
+    get:
+      tags: [Delegations]
+      summary: Dynamic-linking values for resuming an anomaly auto-paused connection
+      description: >-
+        Only grants SUSPENDED with reason prefix `mcp-anomaly-auto-pause:` are resumable; an
+        operator or kill-switch suspension reads as 404.
+      responses:
+        '200':
+          description: approvalRequestId and payloadSha256 for an MCP_CLIENT_RESUME challenge
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [connectionId, approvalRequestId, payloadSha256, patterns]
+                properties:
+                  connectionId: { type: string, format: uuid }
+                  approvalRequestId: { type: string }
+                  payloadSha256: { type: string, pattern: '^[0-9a-f]{64}$' }
+                  patterns: { type: array, items: { type: string } }
+        '403': { description: Caller is not the customer edge }
+        '404': { description: No auto-paused connection of this customer }
+  /api/v1/delegations/mcp-connect/customer/connections/{connectionId}/resume:
+    parameters:
+      - { name: connectionId, in: path, required: true, schema: { type: string, format: uuid } }
+    post:
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: Must equal the canonical connectionId of this operation.
+          schema: { type: string, format: uuid }
+      tags: [Delegations]
+      summary: Resume an anomaly auto-paused connection with the customer's MCP_CLIENT_RESUME challenge
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [scaChallengeId]
+              properties:
+                scaChallengeId: { type: string, format: uuid }
+      responses:
+        '204': { description: Auto-paused grants reinstated }
+        '400': { description: Missing challenge or Idempotency-Key, or the challenge does not match }
+        '403': { description: Caller is not the customer edge }
+        '404': { description: No auto-paused connection of this customer }
   /api/v1/delegations/mcp-connect/customer/requests:
     get:
       tags: [Delegations]

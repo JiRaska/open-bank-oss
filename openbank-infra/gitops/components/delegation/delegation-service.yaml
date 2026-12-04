@@ -42,7 +42,7 @@ spec:
       annotations:
         # Rolls the pod when the OPA bundle changes — subPath mounts do NOT hot-reload.
         # Kept in sync by gen-delegation-opa-bundle.sh (do not hand-edit).
-        openbank.tech/policy-checksum: "ede7a907d054acfc"
+        openbank.tech/policy-checksum: "78174955a2a53f3b"
       labels:
         app.kubernetes.io/name: delegation-service
         app.kubernetes.io/part-of: delegation
@@ -140,6 +140,10 @@ spec:
             # grantee's own DELEGATION_ACCEPT one are both minted and spent here.
             - name: SCA_SERVICE_URL
               value: http://sca-service.sca.svc:8110
+            # ADR-0384 D5: shadow fraud evidence at MCP proposal approval. Shadow never blocks;
+            # an unreachable fraud-service is recorded as VERDICT_UNAVAILABLE.
+            - name: FRAUD_SERVICE_URL
+              value: http://fraud-service.fraud.svc:8133
             # Connect receipt uses SCA's private mTLS listener and the mounted Delegation certificate.
             # ADR-0384: expose only registered short IDs as metric labels. URL and retired
             # clients share one unlisted bucket. Changes are checked against the admission list.

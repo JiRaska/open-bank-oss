@@ -3,7 +3,7 @@
 openapi: 3.1.0
 info:
   title: Fraud Service API
-  version: 1.4.0
+  version: 1.5.0
   description: >-
     Real-time transaction fraud scoring (ADR-0084). Returns a verdict
     (ALLOW/CHALLENGE/REVIEW/DECLINE) for a payment intent. Phase 1 is a deterministic, versioned
@@ -59,6 +59,66 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ScoreFraudResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /api/v1/fraud/score/mcp-proposal:
+    post:
+      tags: [Fraud]
+      summary: Shadow-score a customer-approved MCP proposal (ADR-0384 D5)
+      description: >-
+        Called by delegation-service when a customer approves a payment proposal an MCP client
+        created. SHADOW only: the verdict is recorded and returned as evidence and no surface
+        honours it. Idempotent per proposalId: a repeat returns the first decision. Action
+        fraud.score.
+      operationId: scoreMcpProposal
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/McpProposalAssessmentRequest'
+      responses:
+        '200':
+          description: Shadow verdict of record for the proposal
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/McpProposalAssessmentResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /api/v1/fraud/mcp-proposals/shadow-summary:
+    get:
+      tags: [Fraud]
+      operationId: mcpShadowSummary
+      summary: Distribution of MCP shadow verdicts and reason codes (operator panel)
+      description: >-
+        Bounded aggregate over a trailing window, synthetic traffic excluded. Staff only
+        (ROLE_COMPLIANCE, ROLE_OPERATOR or ROLE_ADMIN; machine principals vetoed). Action
+        fraud.review.read.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: windowHours
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 2160, default: 24 }
+      responses:
+        '200':
+          description: Counts by verdict, reason code and model version
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/McpShadowSummary'
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
@@ -214,6 +274,51 @@ components:
             $ref: '#/components/schemas/ApiError'
 
   schemas:
+    McpProposalAssessmentRequest:
+      type: object
+      required: [proposalId, partyId, debtorAccountId, mcpClientId, amount, currency, connectedAt, proposedAt]
+      properties:
+        proposalId: { type: string, format: uuid }
+        partyId: { type: string, format: uuid }
+        debtorAccountId: { type: string, format: uuid }
+        mcpClientId: { type: string, maxLength: 128 }
+        amount: { type: number, exclusiveMinimum: 0 }
+        currency: { type: string, pattern: '^[A-Z]{3}$' }
+        counterparty:
+          type: object
+          description: The payee account; keyed by fraud-service on arrival, never stored raw.
+          properties:
+            scheme: { type: string, enum: [IBAN, DOMESTIC_ACCOUNT] }
+            value: { type: string, maxLength: 64 }
+        connectedAt: { type: string, format: date-time }
+        proposedAt: { type: string, format: date-time }
+        keyNovel: { type: boolean, default: false }
+        synthetic: { type: boolean, default: false }
+    McpProposalAssessmentResponse:
+      type: object
+      required: [proposalId, mode, verdict, score, reasons, amountBand, modelVersion, assessedAt]
+      properties:
+        proposalId: { type: string, format: uuid }
+        mode: { type: string, enum: [SHADOW] }
+        verdict: { type: string, enum: [ALLOW, CHALLENGE, REVIEW, DECLINE] }
+        score: { type: integer, minimum: 0, maximum: 100 }
+        reasons:
+          type: array
+          items:
+            type: string
+            enum: [NEW_PAYEE, AMOUNT_BAND_HIGH, YOUNG_CONNECTION, NOVEL_KEY, HASTY_APPROVAL, PROPOSAL_BURST, NEW_PAYEE_BURST, PAYEE_UNKNOWN]
+        amountBand: { type: string, enum: [LOW, MEDIUM, HIGH] }
+        modelVersion: { type: string }
+        assessedAt: { type: string, format: date-time }
+    McpShadowSummary:
+      type: object
+      required: [since, total, byVerdict, byReason, byModelVersion]
+      properties:
+        since: { type: string, format: date-time }
+        total: { type: integer, format: int64 }
+        byVerdict: { type: object, additionalProperties: { type: integer, format: int64 } }
+        byReason: { type: object, additionalProperties: { type: integer, format: int64 } }
+        byModelVersion: { type: object, additionalProperties: { type: integer, format: int64 } }
     ScoreFraudRequest:
       type: object
       required: [amount, currency, rail]

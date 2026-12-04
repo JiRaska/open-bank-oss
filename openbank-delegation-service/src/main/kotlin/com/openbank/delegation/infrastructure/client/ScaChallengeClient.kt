@@ -31,7 +31,12 @@ data class ScaChallengeClientResponse(val id: UUID, val partyId: UUID, val purpo
 /** Mirrors sca-service's ConsumeScaRequest. Only the party is stated: a delegation challenge
  *  carries no dynamic-linking data, and sca-service authorises an unlinked challenge exactly
  *  when the consume states no operation. */
-data class ConsumeScaChallengeRequest(val partyId: UUID, val reference: String? = null)
+data class ConsumeScaChallengeRequest(
+    val partyId: UUID,
+    val reference: String? = null,
+    val approvalRequestId: String? = null,
+    val payloadSha256: String? = null,
+)
 
 @Path("/api/v1/sca/challenges")
 /**
@@ -79,8 +84,12 @@ class ResilientScaChallengeClient @Inject constructor(@RestClient private val cl
         challengeId: UUID,
         expectedPartyId: UUID,
         reference: String?,
-    ): ScaChallengeSnapshot =
-        client.consumeChallenge(challengeId, ConsumeScaChallengeRequest(expectedPartyId, reference)).toSnapshot()
+        approvalRequestId: String?,
+        payloadSha256: String?,
+    ): ScaChallengeSnapshot = client.consumeChallenge(
+        challengeId,
+        ConsumeScaChallengeRequest(expectedPartyId, reference, approvalRequestId, payloadSha256),
+    ).toSnapshot()
 
     private fun ScaChallengeClientResponse.toSnapshot() = ScaChallengeSnapshot(
         id = id,

@@ -71,7 +71,10 @@ info:
   # 1.98.0 -> 1.99.0 (#16650): additive app-only MCP connection list and customer revocation.
   # 1.102.0 -> 1.103.0 (#15681): document the accepting human for organization delegation acceptance.
   # 1.104.0 -> 1.105.0 (#15737): additive company domestic approval lookup route (1.104.0 claimed by #15682).
-  version: 1.105.0
+  # 1.106.0 -> 1.107.0 (ADR-0384 D5 follow-up): additive customer resume of an anomaly
+  # auto-paused assistant connection (resume-context + resume with an MCP_CLIENT_RESUME challenge).
+  # 1.104.0 and 1.106.0 are claimed by open PRs #15682 and #18013 (1.105.0 shipped with #15737); this takes the next number.
+  version: 1.107.0
   description: >-
     Customer-facing edge proxy (ADR-0065). Single internet-facing entry point for the
     retail customer app. Validates JWTs from the openbank-customers Keycloak realm,
@@ -3719,6 +3722,64 @@ paths:
         '403': { description: An eligible personal app session is required }
         '404': { description: The connection is unavailable to this customer or MCP connect is disabled }
         '503': { description: Revocation could not be confirmed }
+  /mcp/connections/{connectionId}/resume-context:
+    get:
+      tags: [Delegation]
+      summary: What to approve to resume an assistant connection the bank paused
+      description: >-
+        Only for a connection the bank paused automatically on an unusual-activity pattern. The
+        app raises an SCA challenge with purpose MCP_CLIENT_RESUME carrying approvalRequestId and
+        payloadSha256 from this response. A pause by bank staff is never offered here.
+      security: [{customerOidc: []}]
+      parameters:
+        - name: connectionId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: The values the device signs
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [connectionId, approvalRequestId, payloadSha256, patterns]
+                properties:
+                  connectionId: { type: string, format: uuid }
+                  approvalRequestId: { type: string, pattern: '^mcp-resume:' }
+                  payloadSha256: { type: string, pattern: '^[0-9a-f]{64}$' }
+                  patterns: { type: array, items: { type: string } }
+        '403': { description: An eligible personal app session is required }
+        '404': { description: No auto-paused connection of this customer, or MCP connect is disabled }
+        '503': { description: The context could not be read }
+  /mcp/connections/{connectionId}/resume:
+    post:
+      tags: [Delegation]
+      summary: Resume an assistant connection the bank paused, with SCA
+      description: >-
+        Spends the customer's approved MCP_CLIENT_RESUME challenge, which must be bound to this
+        connection and its current pause. Reinstates only grants paused automatically.
+      security: [{customerOidc: []}]
+      parameters:
+        - name: connectionId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [scaChallengeId]
+              properties:
+                scaChallengeId: { type: string, format: uuid }
+      responses:
+        '204': { description: The connection is active again }
+        '400': { description: Missing challenge, or the approval does not match this connection and pause }
+        '403': { description: An eligible personal app session is required }
+        '404': { description: No auto-paused connection of this customer, or MCP connect is disabled }
+        '503': { description: The resume could not be confirmed }
   /mcp/connect-requests:
     get:
       tags: [Delegation]

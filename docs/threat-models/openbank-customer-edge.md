@@ -455,3 +455,7 @@ For a mode-bound domestic release, Edge uses the dedicated Delegation claim and 
 original key digest to the dedicated rail writer. The rail's uniqueness constraint covers
 historical direct keys. The frozen body and approval-ID idempotency key are preserved. Activate
 this writer after the release-capable Delegation and rail endpoints are available.
+
+## 2026-12-02 — Customer resume of an auto-paused assistant connection (ADR-0384 D5 follow-up, #16605)
+
+**Elevation.** Two routes under the existing first-party app-session boundary (`customer.mcp-native-connect.connections.read` and new `.resume`, both refused by rego for any non-app token or acting-for session): read the resume context, and resume with an `MCP_CLIENT_RESUME` challenge id. The edge passes only the authenticated party and the challenge id; delegation-service and sca-service enforce ownership, the auto-pause-only rule and dynamic linking. Idempotency-Key is the connection id, as for revoke. Rollback: revert.
