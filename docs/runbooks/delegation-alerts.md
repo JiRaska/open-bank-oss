@@ -85,3 +85,25 @@ alert, `DelegationAuditChainLinkDead`.
 **Check.** Look at the consumer lag of group `audit-service-delegation-audit-chain`, the retry
 topics `openbank.retry.audit.delegation-audit-chain-in_retry_*`, and the DLQ
 `openbank.dlq.audit.delegation-audit-chain-in`.
+
+## Arming the delegation audit-chain consumer (post-merge, one-time)
+
+The channel `delegation-audit-chain-in` ships disabled. GitOps cannot name it before an
+audit-service image declares it: `msg-channel-image-parity` would refuse the change, and
+SmallRye would refuse to boot. Arm it in this order:
+
+1. Deploy an audit-service image built from a commit that contains `delegation-audit-chain-in`.
+2. In `audit-service-msg-override.yaml`, add
+   `mp.messaging.incoming.delegation-audit-chain-in.group.id=audit-service-delegation-audit-chain`
+   and `mp.messaging.incoming.delegation-audit-chain-in.auto.offset.reset=earliest`. The group's
+   Read ACL is already in place.
+3. In `audit-service.yaml`, set `AUDIT_DELEGATION_AUDIT_KAFKA_ENABLED=true`.
+4. Confirm the result. `openbank_audit_chain_ingested_seq{producer="delegation-service"}` appears
+   and reaches `openbank_delegation_audit_chain_head_seq`. `DelegationAuditChainIngestLag` does
+   not fire, or clears. The offline chain verification over the stored envelopes reports no gap.
+
+**How late arming can be.** Until the consumer is armed, links wait on the topic, which keeps them
+for 30 days. In the producer's outbox, SENT rows are purged after 7 days. A replay from the
+producer is therefore possible for 7 days, and a replay from the topic with `earliest` for 30
+days. Arm well inside 30 days of the first proposal decision. After that, links older than the
+topic retention exist only in the producer database: a gap, and a manual export.
