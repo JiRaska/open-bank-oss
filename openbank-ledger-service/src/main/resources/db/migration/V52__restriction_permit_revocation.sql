@@ -5,11 +5,33 @@
 -- legal debit that never booked). A revoked permit can never be claimed by the posting fence, and
 -- a claimed one can never be revoked: the two transitions are mutually exclusive and one-way.
 --
--- Rollback note: the column is evidence; to roll back, stop calling the revocation endpoint and
--- keep the column. Dropping it would make revoked permits claimable again, so it must not be
--- dropped while any row carries revoked_at.
+-- Rollback note: the column and the tombstone table are evidence; to roll back, stop calling the
+-- revocation endpoint and keep both. Dropping either would let a released debit book again, so
+-- neither may be dropped while it holds rows.
+
+CREATE FUNCTION guard_ledger_restriction_revocation() RETURNS TRIGGER LANGUAGE plpgsql AS $$
+BEGIN
+    RAISE EXCEPTION 'ledger_restriction_revocation rows are evidence and cannot change' USING ERRCODE = '23514';
+END;
+$$;
 
 ALTER TABLE ledger_restriction_permit ADD COLUMN revoked_at TIMESTAMPTZ;
+
+-- Tombstone of every released legal debit, enrolled account or not: the fence refuses any later
+-- posting of the transaction on the pocket (one primary-key lookup per debited pocket). No FK to
+-- ledger_restriction_account on purpose: a never-enrolled account has no row there.
+CREATE TABLE ledger_restriction_revocation (
+    account_id     UUID        NOT NULL,
+    currency       CHAR(3)     NOT NULL CHECK (currency ~ '^[A-Z]{3}$'),
+    transaction_id UUID        NOT NULL,
+    outcome        VARCHAR(16) NOT NULL CHECK (outcome IN ('REVOKED', 'NONE')),
+    revoked_at     TIMESTAMPTZ NOT NULL DEFAULT now(),
+    PRIMARY KEY (account_id, currency, transaction_id)
+);
+
+CREATE TRIGGER ledger_restriction_revocation_guard
+    BEFORE UPDATE OR DELETE ON ledger_restriction_revocation
+    FOR EACH ROW EXECUTE FUNCTION guard_ledger_restriction_revocation();
 ALTER TABLE ledger_restriction_permit
     ADD CONSTRAINT ledger_restriction_permit_claim_xor_revoke CHECK (consumed_by IS NULL OR revoked_at IS NULL);
 

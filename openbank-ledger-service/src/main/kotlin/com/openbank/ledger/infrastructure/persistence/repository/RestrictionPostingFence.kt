@@ -33,7 +33,9 @@ import java.util.UUID
  * The ledger does no amount arithmetic.
  *
  * Cost model: a journal with no customer debit returns without SQL. A debit on an account that is
- * not enrolled costs ONE primary-key lookup and takes NO lock. That lock-free path is safe: the
+ * not enrolled costs TWO primary-key lookups (revocation tombstone, enrolment) and one SHARED
+ * advisory lock on the revocation key (memory only; it waits only while a legal release of that
+ * account is mid-transaction), and takes NO restriction lock. That lock-free path is safe: the
  * enrolment transaction reads nothing the debit writes, so a debit that misses a concurrent
  * enrolment is equivalent to the debit committing first. An enrolled account takes its
  * restriction lock (shared with the projection writer and the permit issuer, held to commit) and
@@ -54,16 +56,49 @@ internal object RestrictionPostingFence {
     fun check(session: Mutiny.Session, entry: JournalEntry, legalEnforcement: Boolean): Uni<Void> {
         val debits = entry.bookedDeltas().filter { it.delta.signum() < 0 }
         if (debits.isEmpty()) return Uni.createFrom().voidItem()
-        val accounts = debits.map { it.accountId }.distinct()
-        return session.createNativeQuery<Any>(
-            "SELECT CAST(account_id AS text) FROM ledger_restriction_account WHERE account_id IN (:ids)",
-        ).setParameter("ids", accounts).resultList.flatMap { rows ->
-            // Sorted: every multi-account writer takes the locks in the same order.
-            val enrolled = rows.map { UUID.fromString(it as String) }.sorted()
-            enrolled.fold(Uni.createFrom().voidItem()) { chain, account ->
+        val accounts = debits.map { it.accountId }.distinct().sorted()
+        // Flag- and enrolment-independent, for every debited account: once Balance released a legal
+        // debit, its revocation tombstone forbids any later posting of that transaction on the pocket
+        // (one primary-key lookup). Otherwise a release under enforcement OFF, or on a never-enrolled
+        // account whose debits are not fenced, could be followed by the very posting it released.
+        val revocations = accounts.fold(Uni.createFrom().voidItem()) { chain, account ->
+            chain.flatMap { RestrictionRows.lockRevocationShared(session, account) }
+        }.flatMap {
+            debits.fold(Uni.createFrom().voidItem()) { chain, debit ->
                 chain.flatMap {
-                    enforce(session, entry, account, debits.filter { it.accountId == account }, legalEnforcement)
+                    session.createNativeQuery<Any>(
+                        "SELECT count(*) FROM ledger_restriction_revocation " +
+                            "WHERE account_id = :a AND currency = :c AND transaction_id = :t",
+                    ).setParameter("a", debit.accountId).setParameter("c", debit.currency)
+                        .setParameter("t", entry.transactionId).singleResult
+                        .invoke { n ->
+                            if ((n as Number).toLong() > 0 &&
+                                entry.reversalOf == null
+                            ) {
+                                throw LedgerConflictException(REVOKED)
+                            }
+                        }
+                        .replaceWithVoid()
                 }
+            }
+        }
+        return revocations.flatMap { enrolment(session, entry, debits, accounts, legalEnforcement) }
+    }
+
+    private fun enrolment(
+        session: Mutiny.Session,
+        entry: JournalEntry,
+        debits: List<AccountBookedDelta>,
+        accounts: List<UUID>,
+        legalEnforcement: Boolean,
+    ): Uni<Void> = session.createNativeQuery<Any>(
+        "SELECT CAST(account_id AS text) FROM ledger_restriction_account WHERE account_id IN (:ids)",
+    ).setParameter("ids", accounts).resultList.flatMap { rows ->
+        // Sorted: every multi-account writer takes the locks in the same order.
+        val enrolled = rows.map { UUID.fromString(it as String) }.sorted()
+        enrolled.fold(Uni.createFrom().voidItem()) { chain, account ->
+            chain.flatMap {
+                enforce(session, entry, account, debits.filter { it.accountId == account }, legalEnforcement)
             }
         }
     }
@@ -79,30 +114,9 @@ internal object RestrictionPostingFence {
         .flatMap { revision -> RestrictionRows.active(session, account).map { checkNotNull(revision) to it } }
         .flatMap { (revision, active) ->
             debits.fold(Uni.createFrom().voidItem()) { chain, debit ->
-                chain.flatMap { notRevoked(session, entry, debit) }
-                    .flatMap { pocket(session, entry, debit, revision, active, legalEnforcement) }
+                chain.flatMap { pocket(session, entry, debit, revision, active, legalEnforcement) }
             }
         }
-
-    /**
-     * Flag-independent: once Balance released a legal debit (its permit REVOKED), no posting of that
-     * transaction may debit the pocket, whether or not legal enforcement is on. Otherwise a release
-     * under enforcement OFF could be followed by the very posting it released.
-     */
-    private fun notRevoked(session: Mutiny.Session, entry: JournalEntry, debit: AccountBookedDelta): Uni<Void> =
-        session.createNativeQuery<Any>(
-            "SELECT count(*) FROM ledger_restriction_permit WHERE account_id = :a AND currency = :c " +
-                "AND transaction_id = :t AND NOT is_reversal AND revoked_at IS NOT NULL",
-        ).setParameter("a", debit.accountId).setParameter("c", debit.currency)
-            .setParameter("t", entry.transactionId).singleResult
-            .invoke { n ->
-                if ((n as Number).toLong() > 0 &&
-                    entry.reversalOf == null
-                ) {
-                    throw LedgerConflictException(REVOKED)
-                }
-            }
-            .replaceWithVoid()
 
     private fun pocket(
         session: Mutiny.Session,

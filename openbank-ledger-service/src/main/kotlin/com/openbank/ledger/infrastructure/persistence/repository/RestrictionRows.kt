@@ -29,6 +29,21 @@ internal object RestrictionRows {
         session.createNativeQuery<Any>("SELECT CAST(pg_advisory_xact_lock(ledger_restriction_lock_key(:a)) AS text)")
             .setParameter("a", accountId).singleResult.replaceWithVoid()
 
+    /**
+     * Revocation key, separate from the restriction lock so an unenrolled account's debit still
+     * never waits on the restriction lock. The fence takes it SHARED for every debited account
+     * (memory only, no row); a revocation takes it EXCLUSIVE, so it waits for in-flight debits to
+     * commit before reading the journal, and every later debit sees its tombstone. Order: always
+     * BEFORE the restriction lock.
+     */
+    fun lockRevocationShared(session: Mutiny.Session, accountId: UUID): Uni<Void> = session.createNativeQuery<Any>(
+        "SELECT CAST(pg_advisory_xact_lock_shared(hashtextextended('ledger-revocation:' || CAST(:a AS text), 381)) AS text)",
+    ).setParameter("a", accountId.toString()).singleResult.replaceWithVoid()
+
+    fun lockRevocation(session: Mutiny.Session, accountId: UUID): Uni<Void> = session.createNativeQuery<Any>(
+        "SELECT CAST(pg_advisory_xact_lock(hashtextextended('ledger-revocation:' || CAST(:a AS text), 381)) AS text)",
+    ).setParameter("a", accountId.toString()).singleResult.replaceWithVoid()
+
     /** Serialises writers of one restriction id. Always taken BEFORE the account lock. */
     fun lockRestriction(session: Mutiny.Session, restrictionId: UUID): Uni<Void> = session.createNativeQuery<Any>(
         "SELECT CAST(pg_advisory_xact_lock(hashtextextended('ledger-restriction-id:' || CAST(:id AS text), 381)) AS text)",

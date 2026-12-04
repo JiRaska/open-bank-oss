@@ -51,6 +51,37 @@ class LedgerPermitRevocationEnforcementOffIT {
     }
 
     @Test
+    fun `a release on a never-enrolled account binds - the same transaction can never book afterwards`() {
+        // No enroll(): the fence has no restriction state for this account at all.
+        val released = posting("25.00", shop)
+        assertThat(revoke(released)).isEqualTo("NONE")
+        postJournal(released).statusCode(409)
+        assertThat(revoke(released)).isEqualTo("NONE")
+        // The account stays unrestricted for everything else.
+        postJournal(posting("25.00", shop)).statusCode(201)
+        explainTombstoneLookup()
+    }
+
+    private fun explainTombstoneLookup() {
+        val config = ConfigProvider.getConfig()
+        DriverManager.getConnection(
+            config.getValue("quarkus.datasource.jdbc.url", String::class.java),
+            config.getValue("quarkus.datasource.username", String::class.java),
+            config.getValue("quarkus.datasource.password", String::class.java),
+        ).use { db ->
+            db.prepareStatement(
+                "EXPLAIN SELECT count(*) FROM ledger_restriction_revocation " +
+                    "WHERE account_id = ? AND currency = 'CZK' AND transaction_id = ?",
+            ).use { sql ->
+                sql.setObject(1, pocket)
+                sql.setObject(2, UUID.randomUUID())
+                val plan = sql.executeQuery().use { rs -> buildList { while (rs.next()) add(rs.getString(1)) } }
+                assertThat(plan.joinToString("\n")).containsIgnoringCase("Index")
+            }
+        }
+    }
+
+    @Test
     fun `a booked debit whose line currency differs from its base currency still reads BOOKED`() {
         enroll()
         val revision = given().get("/api/v1/ledger/restrictions/accounts/$pocket").then().statusCode(200)

@@ -60,7 +60,9 @@ class RestrictionPermitIssuer {
      */
     suspend fun revoke(accountId: UUID, currency: String, transactionId: UUID): String = Panache.withTransaction {
         Panache.getSession().flatMap { session ->
-            RestrictionRows.lock(session, accountId).flatMap {
+            RestrictionRows.lockRevocation(session, accountId).flatMap {
+                RestrictionRows.lock(session, accountId)
+            }.flatMap {
                 session.createNativeQuery<Any>(
                     """
                     SELECT CASE
@@ -85,10 +87,35 @@ class RestrictionPermitIssuer {
                         """.trimIndent(),
                     ).setParameter("a", accountId).setParameter("c", currency).setParameter("t", transactionId)
                         .executeUpdate().flatMap { revocationState(session, accountId, currency, transactionId) }
+                        .flatMap { state ->
+                            if (state ==
+                                "OPEN"
+                            ) {
+                                Uni.createFrom().item(state)
+                            } else {
+                                tombstone(session, accountId, currency, transactionId, state)
+                            }
+                        }
                 }
             }
         }
     }.awaitSuspending()
+
+    /**
+     * REVOKED or NONE: write the tombstone the fence checks for EVERY debited account, so the
+     * release binds even where no permit exists (never-enrolled account) or none is consumed.
+     */
+    private fun tombstone(
+        session: org.hibernate.reactive.mutiny.Mutiny.Session,
+        accountId: UUID,
+        currency: String,
+        transactionId: UUID,
+        state: String,
+    ): Uni<String> = session.createNativeQuery<Any>(
+        "INSERT INTO ledger_restriction_revocation (account_id, currency, transaction_id, outcome) " +
+            "VALUES (:a, :c, :t, :o) ON CONFLICT DO NOTHING",
+    ).setParameter("a", accountId).setParameter("c", currency).setParameter("t", transactionId)
+        .setParameter("o", state).executeUpdate().replaceWith(state)
 
     private fun revocationState(
         session: org.hibernate.reactive.mutiny.Mutiny.Session,
