@@ -574,7 +574,7 @@ test_close_inspect_grant_reaches_no_write if {
 	}
 }
 
-# --- ledger.restriction.apply: restriction projection (legal-orders ADR, #17943) ---
+# --- ledger.restriction.apply: restriction projection (ADR-0397) ---
 # No principal is granted the action until the restriction owner's Keycloak client exists.
 
 legal_process_m2m := {"service_account": true, "client_id": "openbank-legal-process", "type": "HUMAN", "id": "service-account-openbank-legal-process", "roles": ["ROLE_API"]}

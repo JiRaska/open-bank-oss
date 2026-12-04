@@ -1211,7 +1211,7 @@ paths:
   /api/v1/ledger/restrictions/{restrictionId}:
     put:
       tags: [Restriction]
-      summary: Apply one revisioned account-restriction snapshot to the posting fence (the legal-orders ADR (#17943) D2)
+      summary: Apply one revisioned account-restriction snapshot to the posting fence (ADR-0397 D2)
       description: >
         The only path that enrolls an account into the ledger restriction fence. A complete
         snapshot per restriction, versioned by a producer-assigned monotonic revision. A LEGAL

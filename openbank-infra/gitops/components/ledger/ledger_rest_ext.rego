@@ -252,7 +252,7 @@ allowed_reasons contains "service-close-participation" if {
 	input.resource.id == participant
 }
 
-# ── ledger.restriction.apply: shared account-restriction projection (legal-orders ADR, #17943) ──
+# ── ledger.restriction.apply: shared account-restriction projection (ADR-0397) ──
 # PUT /api/v1/ledger/restrictions/{restrictionId} enrolls an account into the posting fence.
 # Its own action, never ledger.create, and DELIBERATELY NO allow reason yet: the only intended
 # caller is the restriction owner's machine identity (service-account-openbank-legal-process,

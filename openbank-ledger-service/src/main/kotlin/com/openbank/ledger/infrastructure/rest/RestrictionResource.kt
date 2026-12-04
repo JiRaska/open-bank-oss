@@ -47,7 +47,7 @@ data class RestrictionSnapshotRequest(
 ) {
     /**
      * Every property the schema does not declare, `reasonCode` included. The reason stays with the
-     * owner's audited lookup (need-to-know, #17943), so the ledger refuses it instead of dropping it.
+     * owner's audited lookup (need-to-know, ADR-0397), so the ledger refuses it instead of dropping it.
      */
     @get:JsonIgnore
     val undeclared: MutableSet<String> = sortedSetOf()

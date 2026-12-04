@@ -1,5 +1,5 @@
 
-## Restriction fence (the legal-orders ADR (#17943) D2)
+## Restriction fence (ADR-0397 D2)
 - `RestrictionPostingFence` runs inside `save`/`saveReversal`. A new journal write path that skips
   those two methods skips the fence too, so route it through them.
 - A permit's intent is built from scale-free amounts (`stripTrailingZeros`): the command and the

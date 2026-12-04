@@ -22,7 +22,7 @@ import java.util.UUID
 
 /**
  * Enforcement point for account restrictions at the ledger write boundary, inside the journal's
- * own transaction (the legal-orders ADR (#17943) D2, "Readers: Ledger"):
+ * own transaction (ADR-0397 D2, "Readers: Ledger"):
  * - a LEGAL restriction on the pocket ⇒ the the legal-process ADR (#17949) posting permit IS the fence: every debit
  *   needs a permit bound to the current account revision and to this exact posting. Protected
  *   (unseizable) funds stay payable ONLY through Balance-funded permits (PR 5); until that issuer
@@ -41,7 +41,7 @@ import java.util.UUID
  *
  * LEGAL enforcement is switched by `openbank.ledger.restriction.legal-enforcement-enabled`
  * (default OFF). Until Balance-funded permit issuance exists, enforcing it would stop protected,
- * unseizable funds too (the legal-orders ADR (#17943): protected amounts stay payable), so the flag stays off.
+ * unseizable funds too (ADR-0397: protected amounts stay payable), so the flag stays off.
  *
  * Scoped fail-closed: only an enrolled account can be blocked. There is no read of a remote
  * projection here, so an outage can never freeze unrestricted customers.

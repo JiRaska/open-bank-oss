@@ -2,7 +2,7 @@
 # Account restriction fence
 
 The ledger refuses or gates debits on accounts that carry an account restriction (shared model:
-`openbank-libs-restriction`; legal-orders ADR, #17943). It is the enforcement point inside the
+`openbank-libs-restriction`; ADR-0397). It is the enforcement point inside the
 journal's own transaction: `PanacheJournalRepository.save` and `saveReversal` both call
 `RestrictionPostingFence` before any row is written. A journal written any other way would skip
 the fence, so there is no other way.
