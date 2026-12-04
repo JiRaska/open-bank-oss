@@ -458,7 +458,7 @@ spec:
         - name: sepa-payment
 
 
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-sepa-payment:sandbox-707871bc@sha256:7882f0f965f1d31ffed003bb9397d931254a2cc3b31d779bc72e8a979f637ddc
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-sepa-payment:sandbox-34a41ddc@sha256:a2d2f98a73ea9b1c41484d05ca35d528210282758b7fdc19c3ca23b5d549bd54
 
           imagePullPolicy: IfNotPresent
           ports:
@@ -1260,7 +1260,7 @@ spec:
         - name: sepa-instant
 
 
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-sepa-instant:sandbox-ef1068f4@sha256:d429e12e70c17cc82857a82bb37967ea7dce96696bf9b84c1e64d4f23e2a6658
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-sepa-instant:sandbox-34a41ddc@sha256:3c222224f3bd86adb7cd91a89d87f6f0e91d9380a6f8147db5675565d5ed332c
 
           imagePullPolicy: IfNotPresent
           ports:
@@ -1936,7 +1936,7 @@ spec:
       terminationGracePeriodSeconds: 45
       containers:
         - name: standing-order-service
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-standing-order-service:sandbox-724cb1a8@sha256:cdaf586d4beb56063de81869b021c0847df8a1e744d3d611a6f3beaa9e44e931
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-standing-order-service:sandbox-34a41ddc@sha256:ac77d4130c217683acaf4bee733eee2c76cf88442764cddbb0aab11fdf77b6c1
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
