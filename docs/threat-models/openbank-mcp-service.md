@@ -638,6 +638,18 @@ markers. Entries recorded before this section adopted fragments follow the block
     Store HA is a separate change (no fleet Valkey HA pattern exists yet).
   - Rollback: revert the commit; ArgoCD scales back to one pod and the baseline lines return.
 
+- **2026-12-02 — Connection activity side path (#16650).** After every customer-channel `tools/call`
+  mcp-service offers {party, client, connection or grant, registered tool, capability, outcome, time}
+  to a bounded in-memory queue (`ConnectionActivityRecorder`) and a daemon thread posts batches to
+  delegation-service on mcp-service's own `m2m` identity. **DoS / availability:** the offer never
+  blocks and never throws; a full queue drops and counts (`openbank_mcp_customer_connection_activity_total
+  {result="dropped"}`), a failed POST counts `failed` and drops the batch — a down or slow
+  delegation-service cannot slow or fail a tool call (proven by `ConnectionActivityRecorderTest`).
+  **Information disclosure:** no arguments, results, IBANs or key thumbprints leave the process;
+  unregistered tool names and synthetic traffic are never recorded; metric tags carry no party,
+  client, connection or key. **Repudiation:** this is customer-facing telemetry and is lossy by
+  design; the durable record of each call remains the audit trail.
+
 - **2026-12-02 (ADR-0383 D5, #16847; C-S4 go-live blocker, phase 1)** — Dedicated CA for the edge gateway's client identity. Gitops only.
   - *Spoofing.* The `MCP_EDGE_GATEWAY_IDENTITY` SAN comes from the `openbank-ca` ClusterIssuer, so any
     namespace able to create a `Certificate` can mint it. A namespaced selfSigned → CA `Issuer` now
@@ -655,6 +667,16 @@ markers. Entries recorded before this section adopted fragments follow the block
   - **Residual:** anyone who may create Certificates or read Secrets in `envoy-gateway-system`
     (cluster admins, ArgoCD, cert-manager) can still obtain the identity.
   - Rollback: revert the commit. Nothing consumes the CA yet.
+
+- **2026-12-02 — ADR-0400 spending-mandate refusals.** `propose_payment` now distinguishes a
+  refusal by the customer's spending mandate (`422 PROPOSAL_MANDATE_REFUSED`) from the other store
+  refusals. *Information disclosure:* the model receives one fixed sentence per closed reason code;
+  a `reason` outside the vocabulary is dropped by `RestPaymentProposalStore`, so store prose, limits,
+  totals and payees never reach the model. *Elevation:* the mandate is enforced in
+  delegation-service, not here — mcp-service only relays the outcome, so a compromised tool layer
+  cannot raise it. The cached grant is kept on a mandate refusal (the grant is still valid). A
+  `503 MANDATE_CHECK_UNAVAILABLE` (the store could not evaluate the mandate and created nothing) gets
+  its own fixed sentence; every other 5xx stays a transport failure.
 
 - **2026-12-02 — MCP protocol revisions 2025-06-18 and 2026-07-28 served side by side (#16629).** The revision is negotiated per request (`McpProtocolProfile`); a header naming an unsupported revision is refused with 400, never downgraded, and only AFTER authentication (an unsupported version cannot turn a 401 challenge or a staff-root refusal into a 400). The body is parsed inside the endpoint, not by a service-local exception mapper, so the libs-runtime ApiError envelope is unchanged for every other endpoint (#526); a rejected request id is answered as null, never echoed. A present but blank `Origin` is refused, and blank allow-list entries are ignored. Accepted cost of authenticating first: on the customer root that admission is real, so a request with a bad version consumes its DPoP proof's `jti` and counts against the subject's budget, and a retry with the same proof is refused as replayed (asserted in `McpCustomerChannelIT`); a bad version is a client error and the client sends a fresh proof. On the staff root anonymous is a legitimate principal, so an unauthenticated bad-version request gets the version 400 by design. Under both revisions an id that is not a string, number or null is Invalid Request and is answered as null; a UTF-8 BOM is tolerated and a UTF-16 body is a -32700 parse error. New transport controls under both revisions: an `Origin` not in `mcp.http.allowed-origins` is refused with 403 before authentication (DNS-rebinding guard; requests without `Origin` are unaffected), and a non-JSON body is a -32700 parse error that echoes no parser text. Under 2026-07-28 an unknown tool is a -32602 protocol error, decided only after caller resolution and audit so an unauthenticated caller still cannot distinguish an unknown tool from a denied one (ADR-0225). Requests per revision are metered with a bounded tag; the legacy revision is deprecated after 2027-06-30.
 
