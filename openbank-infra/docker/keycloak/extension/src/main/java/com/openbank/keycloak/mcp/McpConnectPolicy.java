@@ -106,11 +106,27 @@ public final class McpConnectPolicy {
         return requested != null && mcpTargets != null && requested.stream().anyMatch(mcpTargets::contains);
     }
 
-    /** The requested RFC 8707 resource: absent, or exactly the one the client is bound to. */
+    /**
+     * The requested RFC 8707 resource must be PRESENT and exactly the one the client is bound to
+     * (ADR-0385 D7.4, #16665). An absent resource is refused too: the MCP authorization spec makes
+     * it mandatory for the client, and accepting its absence would let a token be requested without
+     * the client ever naming the audience it is for.
+     */
     public static boolean resourceAllowed(java.util.List<String> requested, String bound) {
-        if (requested == null || requested.isEmpty()) {
-            return true;
+        if (requested == null || requested.isEmpty() || bound == null || bound.isBlank()) {
+            return false;
         }
-        return bound != null && requested.stream().allMatch(bound::equals);
+        return requested.stream().allMatch(bound::equals);
+    }
+
+    /**
+     * True when an OIDC {@code prompt} asks for account creation (OIDC Initiating User Registration,
+     * {@code prompt=create}). MCP clients may never reach registration (ADR-0385 D2, #16665).
+     */
+    public static boolean promptRequestsRegistration(String prompt) {
+        if (prompt == null || prompt.isBlank()) {
+            return false;
+        }
+        return java.util.Arrays.stream(prompt.trim().split("\\s+")).anyMatch("create"::equalsIgnoreCase);
     }
 }
