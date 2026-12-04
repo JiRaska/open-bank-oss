@@ -1128,6 +1128,36 @@ gates:
         --baseline .github/single-replica-rollout-strategy-baseline.txt \
         --canary-baseline .github/canary-rollout-realisable-baseline.txt
 
+  - id: rbac-certificate-keys
+    name: "no gitops RBAC grant may read a Secret holding a cert-manager private key (enforced)"
+    group: gitops
+    mode: enforced
+    budget_seconds: 20
+    rationale: >-
+      RBAC cannot narrow a grant to one field, so anything that may get a Certificate's Secret to copy
+      its public ca.crt also reads tls.key. The first draft of the edge gateway's dedicated
+      client-identity CA (#16847) granted exactly that to a trust-projection identity, which would
+      have let it impersonate the gateway. Scope is derived from every cert-manager Certificate;
+      Roles, ClusterRoles reached through a RoleBinding, a ClusterRoleBinding or an aggregate-to label,
+      and aggregated ClusterRoles (reported as uncheckable) are all judged, and an unparseable
+      non-template YAML file is a finding rather than a skip.
+    review_after: "2027-06-01"
+    verified: >-
+      2026-12-02 -- 84 Certificate secrets in gitops, 0 findings and no baseline. The draft commit's
+      eso-edge-gateway-trust-reader Role (resourceNames [edge-backend-client-tls]) fails the gate with
+      exactly that one finding. The self-test (19 cases) covers Role and ClusterRole with
+      ClusterRoleBinding, RoleBinding to a ClusterRole in and outside the key's namespace, verbs
+      get/list/watch/*, resources *, apiGroups * and a foreign group, aggregate-to labels, an
+      aggregated ClusterRole bound and unbound, and an unparseable file vs a Helm template. Each of
+      nine sabotages (drop ClusterRoles, ClusterRoleBinding, RoleBinding, resources *, list/watch/*,
+      the apiGroups check, aggregate-to, aggregationRule, unparseable reporting) turns it red.
+    min_subjects: 50   # 84 Certificate secrets today (2026-12-02)
+    selftest: python3 .github/scripts/check-no-rbac-read-of-certificate-keys.py --self-test
+    selftest_expect: pass
+    selftest_inputs: [".github/scripts/check-no-rbac-read-of-certificate-keys.py"]
+    run: |
+      python3 .github/scripts/check-no-rbac-read-of-certificate-keys.py
+
   - id: public-workload-ha
     name: "publicly routed workloads run >= 2 replicas, a PDB and a node spread (enforced, baseline-ratcheted)"
     group: gitops
@@ -1852,6 +1882,29 @@ gates:
       python3 .github/scripts/check-oidc-client-secret-wiring.py --selftest
     run: |
       python3 .github/scripts/check-oidc-client-secret-wiring.py --enforce
+
+  # The INBOUND sibling: a `quarkus.oidc` block naming a client-id introspects as that client
+  # whenever a token cannot be verified locally, and without a secret Keycloak answers 401
+  # invalid_client (campaign-service, 2026-12-01). Silent until the first such token arrives.
+  - id: oidc-inbound-introspection-secret
+    name: "inbound OIDC client-id carries its secret for token introspection (issue #17800, enforced, baseline-ratcheted)"
+    group: gitops
+    mode: enforced
+    rationale: >-
+      Measured 2026-12-01 over every application[-profile].y(a)ml, flattened (nested, dotted and
+      "%profile" forms) and including named tenants: 70 services with inbound OIDC config, 7 with
+      a client-id block and no secret. One (campaign) was failing live with 401 invalid_client;
+      none of the others logged an introspection call in 7 days. Engagement is fixed with the
+      gate; the other six are baselined. Fail-closed: an unparseable file, an unparsed OIDC
+      shape, an empty walk and a stale baseline entry are all errors.
+    review_after: '2027-06-01'
+    min_subjects: 35   # 70 measured 2026-12-01; half
+    budget_seconds: 30
+    selftest: python3 .github/scripts/check-oidc-inbound-introspection-secret.py --self-test
+    selftest_expect: pass
+    selftest_inputs: [".github/scripts/check-oidc-inbound-introspection-secret.py"]
+    run: |
+      python3 .github/scripts/check-oidc-inbound-introspection-secret.py --enforce
 
   # A GitOps config that DECLARES a messaging channel must not deploy ahead of an image
   # that can SERVE it. openbank-card-issuance-service died at boot for an hour on
@@ -4725,6 +4778,27 @@ gates:
     run: |
       python3 .github/scripts/check-nonnull-jaxrs-params.py --root .
 
+  # third-party-image-digest-pin: a floating tag is a pointer its owner can move. The analytics
+  # ClickHouse tag moved, a restart pulled the new image and an auth regression arrived with no
+  # commit to blame (#17797). 222 unpinned references (193 baselined keys) at introduction; the
+  # ratchet only tightens, and a baselined reference that gets pinned fails as STALE until its line
+  # is removed. In-house openbank-* images are governed by deploy pins and are out of scope.
+  - id: third-party-image-digest-pin
+    name: "third-party images under gitops are digest-pinned, baseline-ratcheted (issue #17797, enforced)"
+    group: gitops
+    mode: enforced
+    rationale: "A tag-only third-party image can change under a running service on any pod restart, with no repo diff; a digest cannot move, and the unpinned set is fully decidable from the manifests."
+    budget_seconds: 20   # ~2s locally via run-gates.py --only; generous first setting
+    review_after: "2027-06-01"
+    selftest: python3 .github/scripts/check-third-party-image-digest-pin.py --self-test
+    selftest_expect: pass
+    selftest_inputs: [".github/scripts/check-third-party-image-digest-pin.py"]
+    # Templated refs (${REG}/x:1) with a literal tag count as unpinned (0 in the tree today); a
+    # templated tag/digest, or a ref with a space inside a template, is not judged (see script docstring).
+    min_subjects: 120   # 249 references scanned 2026-12-01; roughly half, so pinning can shrink it
+    run: |
+      python3 .github/scripts/check-third-party-image-digest-pin.py --root .
+
   # Every JAXP XML factory comes from com.openbank.libs.xml.SecureXml (openbank-libs-domain),
   # which closes every external-entity vector in one place. A parse site that builds its own
   # factory has to remember half a dozen settings, and the one it forgets is an XXE — so ANY raw
@@ -7234,6 +7308,25 @@ gates:
     selftest_inputs: [".github/scripts/check-oidc-tls-verification-profile.py"]
     run: |
       python3 .github/scripts/check-oidc-tls-verification-profile.py
+  # Quarkus OIDC checks `aud` on a bearer token only when `token.audience` is set; the tenant's
+  # client-id is never the expected audience. A tenant without it accepts every token its realm
+  # signs, whoever it was minted for (issue #17835). Only 2 of 72 tenants set it, and the `openbank`
+  # realm has no per-service audience mapper, so this is a RATCHET: the fleet is baselined, new
+  # tenants must declare an audience, a baselined tenant that gains one must leave the list.
+  - id: oidc-inbound-token-audience
+    name: "inbound OIDC tenant declares token.audience (issue #17835, enforced, baseline-ratcheted)"
+    group: security
+    budget_seconds: 20
+    mode: enforced
+    rationale: "Without `token.audience` an inbound tenant accepts any validly signed token of its realm - the issuer binds the token to the realm, nothing binds it to this service. Setting the key before the realm issues the audience turns every call into a 401, so the existing 70 tenants are baselined and only new ones are gated; fail-closed on unparseable YAML, unparsed OIDC shapes, an empty walk and a stale baseline entry."
+    review_after: "2027-06-01"
+    verified: "2026-12-01 -- real tree: PASS with 70 baselined tenants; removing fetch-broker's `token.audience` turns it red with a finding naming the tenant. Self-test falsifies: a missing audience (default, dotted, named, profile-file, %prod-only, public-key, hybrid, blank-value), a stale baseline entry (compliant or gone), a new tenant next to baselined ones, an unparseable file, an unparsed shape and an empty walk, against compliant controls (audience set, list, expression, tenant-enabled false, enabled false, web-app, %dev/%test-only, env entry vs a comment mention). Sabotaging the audience check or the offender collection makes the self-test fail."
+    min_subjects: 35   # 70 services with inbound oidc config measured 2026-12-01; half
+    selftest: python3 .github/scripts/check-oidc-inbound-token-audience.py --self-test
+    selftest_expect: pass
+    selftest_inputs: [".github/scripts/check-oidc-inbound-token-audience.py"]
+    run: |
+      python3 .github/scripts/check-oidc-inbound-token-audience.py --enforce
   - id: pr-build-cloud-credentials
     name: "reusable PR build lane carries no cloud credentials (enforced)"
     group: security
@@ -8682,6 +8775,27 @@ gates:
     run: |
       python3 .github/scripts/check-product-revision-pinned.py --root .
 
+
+  # ADR-0394 D7 - governed pack hashes (fincrime packs, fraud thresholds, filed returns, ledger year
+  # close, and the baselined product IR / catalog / compliance / AML / schedule families) are signed or
+  # pinned on live contracts; a refactor that changes one breaks them silently. Families + goldens are
+  # declared in openbank-libs/governance/pack-hash-families.yaml; each module's own test asserts
+  # input -> hash, this gate keeps the goldens declared and append-only.
+  - id: pack-hash-stability
+    name: "governed pack-hash goldens are declared, present and append-only (ADR-0394 D7, advisory)"
+    group: kotlin
+    mode: advisory
+    rationale: "A pinned or signed content hash breaks every contract carrying it when its canonical form changes; the module test catches the change only until someone rewrites the golden to match, which is the edit this gate reports."
+    review_after: "2027-03-31"
+    verified: "2026-12-02 - 10 families, 5 with goldens and 5 baselined missing_golden, 0 findings on the real tree. --self-test 12 cases (modified/deleted file golden, changed inline literal, undeclared golden, stale and re-entering baseline, unreadable base); disabling the file-golden comparison turns the self-test red; modifying fraud-count-pack.sha256 in a scratch commit on the real tree is red (--enforce exit 1)"
+    budget_seconds: 10
+    min_subjects: 5   # 10 declared families at introduction (2026-12-02)
+    needs_base: optional
+    selftest: python3 .github/scripts/check-pack-hash-stability.py --self-test
+    selftest_expect: pass
+    selftest_inputs: [".github/scripts/check-pack-hash-stability.py"]
+    run: |
+      python3 .github/scripts/check-pack-hash-stability.py --root . --base "${PR_DIFF_BASE:-}"
 
   - id: dr-restore-orchestration
     name: "DR restore transport, result validation and owned cleanup"

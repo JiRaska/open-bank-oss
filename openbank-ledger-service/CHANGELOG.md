@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.48.0](https://github.com/JiRaska/open-bank-oss/compare/ledger-service-v1.47.1...ledger-service-v1.48.0) (2026-12-03)
+
+
+### Features
+
+* **ledger:** expose a journal's authenticated origin on the journal read ([#17855](https://github.com/JiRaska/open-bank-oss/issues/17855)) ([22eec8c](https://github.com/JiRaska/open-bank-oss/commit/22eec8c61a84954f8e6d809722ec473d8e7c2dea))
+
 ## [1.47.1](https://github.com/JiRaska/open-bank-oss/compare/ledger-service-v1.47.0...ledger-service-v1.47.1) (2026-11-22)
 
 

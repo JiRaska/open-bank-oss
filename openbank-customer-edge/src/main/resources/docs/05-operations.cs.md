@@ -35,7 +35,6 @@ Pozor na **oddělený management port 8085** (`quarkus.management.port`), aby pr
 | `quarkus.http.port` | `8128` | app port |
 | `quarkus.management.port` | `8085` | health/metrics port |
 | `QUARKUS_OIDC_AUTH_SERVER_URL` | `http://keycloak.iam.svc:8080/realms/openbank-customers` | validace příchozího JWT (fetch JWKS) |
-| `OIDC_CLIENT_ID` | `openbank-edge` | příchozí OIDC client id |
 | `QUARKUS_OIDC_TOKEN_ISSUER` | `https://kc.open-bank.tech/realms/openbank-customers` | **připnutý veřejný issuer** zákaznických tokenů |
 | `openbank.upstream.token-url` | `http://keycloak.iam.svc:8080/realms/openbank` | token endpoint operátorského realmu (M2M) |
 | `openbank.upstream.client-id` | `openbank-edge` | M2M client id |
@@ -189,3 +188,7 @@ kontrola stáří zařízení pro SCA zůstávají povinné.
 Customer Edge načte pravidlo z Party pro aktivní fyzickou osobu. Platné individuální pravidlo pro syntetický profil má přednost. Pokud služba odmítne běžného zákazníka u syntetické výjimky a sdílené pravidlo je zapnuté, Edge ověří jeho způsobilost samostatně podle sdíleného pravidla. Nedostupné, neplatné, vypršené nebo odvolané pravidlo ponechá výchozí hodnotu. Výchozí doba je 72 hodin a minimální nastavitelná doba je jedna minuta. Ověření podpisu WebAuthn a samostatná pravidla SCA zůstávají v platnosti.
 
 `EDGE_SANDBOX_MCP_NATIVE_AGE_POLICY` zapínejte pouze ve sdíleném sandboxu. Výchozí hodnota je false.
+
+## Příchozí OIDC bez client-id
+
+Příchozí blok `quarkus.oidc` (JWT zákazníků z realmu zákazníků) neuvádí `client-id`. Client-id způsobí, že Quarkus introspekuje jako tento klient každý token, který nelze ověřit proti JWKS, a bez `credentials.secret` odpoví Keycloak `401 invalid_client`. Tokeny zákazníků jsou podepsané JWT ověřované lokálně proti JWKS a připnutému issueru, identita klienta není potřeba. Proměnná `OIDC_CLIENT_ID` už neexistuje. Kontrola: CI gate `oidc-inbound-introspection-secret`.

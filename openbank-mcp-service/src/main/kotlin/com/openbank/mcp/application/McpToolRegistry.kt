@@ -12,6 +12,7 @@ import com.openbank.mcp.application.port.out.MarketingReachPort
 import com.openbank.mcp.application.port.out.PaymentConfirmationReadPort
 import com.openbank.mcp.application.port.out.ProposalPort
 import com.openbank.mcp.application.port.out.StatementReadPort
+import com.openbank.mcp.application.protocol.ToolAnnotations
 import com.openbank.mcp.application.protocol.ToolCallResult
 import com.openbank.mcp.application.protocol.ToolContent
 import com.openbank.mcp.application.protocol.ToolDefinition
@@ -171,6 +172,14 @@ class McpToolRegistry @Inject constructor(
         ),
     ).map { tool ->
         tool.copy(
+            // D11 (#16629): behavioural hints. Every tool but propose_payment only reads; the proposal
+            // writes a pending draft (never money movement, ADR-0383 D6), so it is not read-only but
+            // also not destructive. Hints are advisory to the client, never a control here.
+            annotations = if (tool.name == "propose_payment") {
+                ToolAnnotations(readOnlyHint = false, destructiveHint = false, idempotentHint = false)
+            } else {
+                ToolAnnotations(readOnlyHint = true)
+            },
             domain = when (val service = tool.service) {
                 null -> if (tool.name == "get_payment_confirmation") {
                     BusinessDomainCatalog.forServices("openbank-sepa-payment", "openbank-domestic-payment")
@@ -286,5 +295,8 @@ class McpToolRegistry @Inject constructor(
         put("type", "object")
         put("properties", props)
         if (required.isNotEmpty()) put("required", required)
+        // D12 (#16629): a parameterless tool declares that it takes nothing, so a model cannot be
+        // steered into smuggling arguments a client then forwards.
+        if (props.isEmpty()) put("additionalProperties", false)
     }
 }

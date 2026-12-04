@@ -13,7 +13,7 @@ summary: "Each propose-capable MCP grant carries a customer spending mandate (pe
 # ADR-0400 — Customer spending mandates, per-account time-boxed scopes and agent-origin marking for customer MCP connections
 
 Amends: ADR-0383 (D3 grant shape, D6 proposal store). Relates: ADR-0249 (D3 spend reservations),
-ADR-0312 (trusted payees), ADR-0086 (single-use SCA challenge), ADR-0374 (admission chain),
+ADR-0312 (trusted payees), ADR-0402 (trusted payment contacts), ADR-0086 (single-use SCA challenge), ADR-0374 (admission chain),
 ADR-0384 (channel observability), ADR-0233 (agent grantees).
 
 ## Context
@@ -23,7 +23,7 @@ ADR-0383 decided that a customer MCP client is an `MCP_CLIENT` delegation grante
 customer approves it in the bank app with full SCA. It bounds the channel with platform-wide
 numbers (10 open proposals, 20 created per day, 24 h expiry, a 1 000 000 hard amount cap). This ADR
 is needed because none of those numbers is the **customer's**: a customer cannot say "this
-assistant may propose at most 2 000 CZK per payment, 10 000 CZK a week, only to my saved payees,
+assistant may propose at most 2 000 CZK per payment, 10 000 CZK a week, only to my trusted contacts,
 until the end of the month", and nothing after execution says which assistant a payment came from.
 
 Adjacent decisions and why they do not cover it:
@@ -38,8 +38,8 @@ Adjacent decisions and why they do not cover it:
   already exists: the proposal store.
 - **ADR-0233** (`proposed/planned`) gives bank-chartered agents execution within ceilings. A
   third-party client is not a chartered agent; the constraint shape is shared, the authority is not.
-- **ADR-0312** owns trusted payees per party. This ADR reads that list; it does not create a second
-  one.
+- **ADR-0402** owns the payment-contact directory per party (persons and entities; it generalises
+  the ADR-0312 trusted-payee store). This ADR reads that directory; it does not create a second one.
 
 What already exists and is reused, measured on `main` 2026-12-02:
 `McpConnectCustomerResource.select` creates one `MCP_CLIENT` grant **per selected account**, each
@@ -56,20 +56,21 @@ customer's ability to *shorten* one account's scope without disconnecting the as
 `currency` (the rail currency, CZK or EUR), `maxPerPayment`, `maxPerPeriod` with a rolling
 `period` (1–31 days), a payee policy `ANY_PAYEE | LISTED_PAYEES | KNOWN_PAYEES`, up to 20 listed
 payee IBANs for `LISTED_PAYEES`, an `expiresAt` no later than the grant's `validTo`, and a
-`revision`. `KNOWN_PAYEES` means the party's ACTIVE trusted payees in the ADR-0312 store, read at
-decision time. The grant's own `perTransactionLimit`/`dailyLimit`/`monthlyLimit` are not reused:
+`revision`. `KNOWN_PAYEES` means the party's payment contacts that are `TRUSTED` and `ACTIVE` (cooling-off
+ended) in the ADR-0402 directory, read at decision time. Until ADR-0402 is delivered that set is the
+ADR-0312 store, which holds entities only, so for a retail party it is empty. The grant's own `perTransactionLimit`/`dailyLimit`/`monthlyLimit` are not reused:
 they are execution ceilings with ADR-0249 semantics, and an MCP grant has no execution.
 
 **D2 — One period total; the binding check is at approval.** The period total is defined once:
 the sum of the grant's APPROVED and EXECUTED proposals decided within the rolling `period` ending
 now. The **binding** check runs at **approve**, under a `FOR UPDATE` lock on the grant row. It
 re-reads and re-evaluates the **full** mandate: expiry, currency, payee policy, per-payment limit,
-and the period total plus this amount. KNOWN payees are dynamic, so a payee that is no longer an
-active trusted payee is refused at approval. Create runs the **same rule as an advisory precheck**,
+and the period total plus this amount. KNOWN payees are dynamic, so a payee that is no longer a TRUSTED and ACTIVE
+payment contact (ADR-0402) is refused at approval. Create runs the **same rule as an advisory precheck**,
 inside the existing per-party and grant locks, so the assistant hears early what approval would
 refuse. PENDING proposals never count. `REJECTED`, `EXPIRED` and `EXECUTION_FAILED` never count.
 A fact the decision needs but cannot read fails closed with a **stable, non-decision error**: a
-failed trusted-payee lookup at create or at approval answers `503 MANDATE_CHECK_UNAVAILABLE` and
+failed payment-contact lookup at create or at approval answers `503 MANDATE_CHECK_UNAVAILABLE` and
 writes nothing. At create, no proposal row and no event are written. At approve, the proposal stays
 PENDING and no Approved event is written. No error path admits or approves a proposal.
 
@@ -89,9 +90,9 @@ and period total not above the old value (a missing limit is unlimited, so value
 none → value narrows); **period unchanged**, because the same total over a shorter window is more
 spend per day and windows are not comparable; expiry not later; and the allowed **payee set**
 provably inside the old one. Payee policies are sets, not an order. ANY is every payee, KNOWN is
-the party's active trusted payees, which change over time, and LISTED is the list. So ANY → any
+the party's TRUSTED and ACTIVE payment contacts (ADR-0402), which change over time, and LISTED is the list. So ANY → any
 policy qualifies, KNOWN → KNOWN qualifies, and LISTED → LISTED qualifies only as a subset.
-KNOWN → LISTED qualifies only if every listed IBAN is an active trusted payee at edit time; a
+KNOWN → LISTED qualifies only if every listed IBAN is a TRUSTED and ACTIVE payment contact at edit time; a
 failed lookup requires SCA. LISTED → KNOWN and anything → ANY always need SCA. IBANs are compared
 normalised on both sides. Any other change, including a dimension added later, needs a consumed
 single-use SCA challenge (ADR-0086) whose dynamic linking covers the canonical hash of the new
@@ -150,13 +151,13 @@ only (no party, client or grant labels).
   server-side where the model cannot reach.
 - Disputes, fraud and complaints see which assistant, connection, mandate revision and proposal led
   to an executed payment, from the payment record alone.
-- No new lifecycle mechanism: grants, expiry, outbox, trusted payees and SCA challenges are reused.
+- No new lifecycle mechanism: grants, expiry, outbox, payment contacts (ADR-0402) and SCA challenges are reused.
 
 **Negative**
 - Two more reads under the proposal-create lock (mandate row, period total), and a grant-row lock at
   approval that serialises approvals of one grant.
-- `KNOWN_PAYEES` depends on the trusted-payee store being populated for retail parties; an empty
-  list refuses every proposal, which is correct but may surprise a customer.
+- `KNOWN_PAYEES` is useful to a retail party only once ADR-0402 ships; until then the list is empty
+  and refuses every proposal, which is correct but may surprise a customer.
 - Payment origin propagation touches money-path rails (domestic, SEPA) and their event schemas.
 
 **Neutral**
@@ -180,11 +181,11 @@ only (no party, client or grant labels).
 - Negative case, binding check: removing the mandate evaluation from the APPROVE path alone turns
   red the IT where create admits and a later-lowered mandate makes approval refuse
   (`PER_PAYMENT_LIMIT`, proposal stays PENDING, no Approved event).
-- Negative case, lookup failure: with the trusted-payee table unreadable, create answers
+- Negative case, lookup failure: with the payment-contact directory unreadable, create answers
   `503 MANDATE_CHECK_UNAVAILABLE` and writes no proposal; approval answers the same and leaves the
   proposal PENDING with no Approved event (`PaymentProposalApiIT`, fault-injected). Treating the
   failure as an empty set turns both red.
-- A payee that is an active trusted payee when the proposal is created, and is removed before
+- A payee that is a TRUSTED and ACTIVE payment contact when the proposal is created, and is removed before
   approval, is refused at approval with `PAYEE_NOT_ALLOWED`; the proposal stays PENDING with no
   Approved event (`PaymentProposalApiIT`).
 - Shortening a grant's `valid_to` sets its mandate's `expires_at` to the same instant

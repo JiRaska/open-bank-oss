@@ -151,6 +151,8 @@ REVIEWED_POLICY_BLOBS = frozenset({
     '614439da045ea794cf452e830012ae41e6347aa4',
     # merge-train.py of the bisect-size expiry (BISECT_TTL_S), reviewed with that PR.
     '15e88cadd58d7e0e5007ce04e202651fe5ccace8',
+    # merge-train.py of the fleet-wide/scoped carrier split (MERGE_TRAIN_FLEET_SPLIT, #18087), reviewed with #18088.
+    '9b2a56f57dcc82227a2b0a39de1f31f2761cafd2',
     # merge-train.py of #17123 (real-tree receiver case expects `ui-e2e` in validate's needs) merged over main's #17108 bot-move hold (#17112), reviewed with #17123.
     'dedc258eebfb37b502915e468a7f1cd144bfeda2',
     # merge-train.py of #17115's failed-only retry planner merged with #17123's `ui-e2e` receiver needs (validate keeps both), reviewed with #17115.
