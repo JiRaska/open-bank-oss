@@ -1303,8 +1303,10 @@ class PaymentProposalApiIT {
     }
 
     /**
-     * Bounded poll: is some session BLOCKED BY [holder] (pg_blocking_pids, read from the lock manager,
-     * so it needs no query text and no stats visibility)? Each poll uses a FRESH autocommit connection,
+     * Bounded poll: is some session BLOCKED BY [holder]? The blocker relation comes from
+     * pg_blocking_pids (the lock manager), so no query text is matched; the candidate sessions are
+     * still enumerated from pg_stat_activity, which lists every backend's pid to any role (the app
+     * and this test also connect as the same role). Each poll uses a FRESH autocommit connection,
      * because pg_stat_activity is snapshotted once per transaction.
      */
     private fun awaitBlockedBy(holder: Connection): Boolean {
