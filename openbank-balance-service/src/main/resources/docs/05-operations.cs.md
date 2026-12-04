@@ -102,3 +102,7 @@ Soubor `application.yaml` této služby nedeklaruje bezpečnostní hlavičky HTT
 ## Sdílené závislosti sestavení
 
 Soubor `build.gradle.kts` této služby neuvádí závislosti, které sdílí každá Quarkus služba: Quarkus BOM, quarkus-kotlin, RESTEasy Reactive s Jacksonem, SmallRye Health a OpenAPI, OIDC, registr Micrometer Prometheus a config-yaml a testovací knihovny quarkus-junit5, AssertJ a REST Assured. Deklaruje je konvenční plugin `openbank.quarkus-service` v `build-logic`. Výsledná classpath je beze změny. `build.gradle.kts` uvádí jen to, co služba přidává navíc.
+
+## MCP tenant zákazníků bez client-id
+
+Pojmenovaný OIDC tenant `mcp-customer` (JWT zákazníků pro `/api/v1/mcp-balances/*`, aktivní jen při `BALANCE_MCP_ENABLED`) neuvádí `client-id`. Client-id způsobí, že Quarkus introspekuje jako tento klient každý token, který nelze ověřit proti JWKS, a bez `credentials.secret` odpoví Keycloak `401 invalid_client`. Tokeny se ověřují lokálně proti JWKS a připnutému issueru a `token.audience: openbank-balance-service` token stále váže na tuto službu. Kontrola: CI gate `oidc-inbound-introspection-secret`.

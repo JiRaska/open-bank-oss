@@ -29,6 +29,9 @@ const selected = new Set([
   'SchemaViolation', 'ValidateCatalogRequest', 'ValidateCatalogResponse', 'CatalogValidationProblem',
   'CatalogEvent', 'CatalogEventPage',
   'RevisionApprovalRequest', 'RevisionApprovalResponse', 'RevisionApprovalPolicy', 'RevisionApprovalRole',
+  // Passport grants read/simulate (ADR-0380 D2, admin-UI U2–U4).
+  'PassportGrantState', 'PassportGrantMode', 'PassportGrant', 'PassportGrantPage', 'PassportGrantProposal',
+  'PassportAdmissionSimulationRequest', 'PassportAdmissionSimulation', 'PassportAdmissionRefusalReason',
   // Deprecated alias operations (#13429); drop with them from openapi.yaml.
   'PensionApprovalRequest', 'PensionApprovalResponse',
 ])

@@ -11,6 +11,7 @@ import Link from 'next/link'
 import { Globe } from 'lucide-react'
 import { useLanguage } from '@/lib/i18n/LanguageContext'
 import { DocsPageHeader } from '@/components/docs/DocsPageHeader'
+import { MarketsAsk } from '@/components/docs/MarketsAsk'
 import { Mermaid } from '@/components/docs/Mermaid'
 import { bi, type Bilingual } from '@/lib/i18n/bilingual'
 import { deliveryPhase, type DeliveryPhase, type MarketsFacts } from '@/lib/docs/marketsFacts'
@@ -50,6 +51,8 @@ export function MarketsGuide({ facts }: { facts: MarketsFacts | null }) {
         )}
         icon={<Globe aria-hidden="true" size={18} style={{ color: 'var(--accent)' }} />}
       />
+
+      <MarketsAsk />
 
       <Delivery facts={facts} t={t} />
 

@@ -61,7 +61,6 @@ class McpStaffRootCredentialParsingTest {
             mapper = mapper,
             serverName = "openbank-mcp",
             serverVersion = "0.1.0",
-            protocolVersion = "2025-06-18",
         ).apply {
             request?.let { httpRequest = it }
             metrics = McpMetricsAdapter(SimpleMeterRegistry())

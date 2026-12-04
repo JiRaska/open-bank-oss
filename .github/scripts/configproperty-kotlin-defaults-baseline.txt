@@ -9,59 +9,13 @@
 #
 # Removing an entry is the fix. Adding one needs a reason.
 # Tracked by the sweep issue; see the script header for the full diagnosis.
-openbank-agent-service/src/main/kotlin/com/openbank/agent/application/KillSwitchService.kt::globalEnabled
-openbank-agent-service/src/main/kotlin/com/openbank/agent/application/OversightService.kt::enabled
-openbank-agent-service/src/main/kotlin/com/openbank/agent/infrastructure/mcp/McpEndpoint.kt::svidEnforced
-openbank-agent-service/src/main/kotlin/com/openbank/agent/infrastructure/messaging/OversightEventConsumer.kt::enabled
-openbank-aml-service/src/main/kotlin/com/openbank/aml/infrastructure/scheduler/PartyResolutionScheduler.kt::batchLimit
-openbank-aml-service/src/main/kotlin/com/openbank/aml/infrastructure/scheduler/PartyResolutionScheduler.kt::enabled
-openbank-analytics-sink/src/main/kotlin/com/openbank/analytics/application/SchemaGovernance.kt::strict
-openbank-analytics-sink/src/main/kotlin/com/openbank/analytics/infrastructure/DataResidencyValidator.kt::enforce
-openbank-analytics-sink/src/main/kotlin/com/openbank/analytics/infrastructure/health/IngestHealthCheck.kt::maxDeadLetters
-openbank-analytics-sink/src/main/kotlin/com/openbank/analytics/infrastructure/health/IngestHealthCheck.kt::maxLagSeconds
-openbank-analytics-sink/src/main/kotlin/com/openbank/analytics/infrastructure/worm/S3WormArchive.kt::retentionYears
-openbank-audit-service/src/main/kotlin/com/openbank/audit/infrastructure/observability/AuditChainIntegrityGauge.kt::enabled
-openbank-billing-service/src/main/kotlin/com/openbank/billing/infrastructure/scheduler/BillingCycleScheduler.kt::discoveryEnabled
-openbank-billing-service/src/main/kotlin/com/openbank/billing/infrastructure/scheduler/BillingCycleScheduler.kt::discoveryPageSize
-openbank-billing-service/src/main/kotlin/com/openbank/billing/infrastructure/scheduler/BillingCycleScheduler.kt::enabled
-openbank-customer-edge/src/main/kotlin/com/openbank/customeredge/infrastructure/ratelimit/RateLimitFilter.kt::limitPerMinute
-openbank-customer-edge/src/main/kotlin/com/openbank/customeredge/infrastructure/rest/CustomerEdgeResource.kt::identityResolutionEnabled
-openbank-customer-edge/src/main/kotlin/com/openbank/customeredge/infrastructure/rest/CustomerEdgeResource.kt::identityResumeEnabled
-openbank-customer-edge/src/main/kotlin/com/openbank/customeredge/infrastructure/rest/FeedbackResource.kt::submissionsPerHour
-openbank-customer-edge/src/main/kotlin/com/openbank/customeredge/infrastructure/rest/KeycloakAdminClient.kt::adminClientId
-openbank-customer-edge/src/main/kotlin/com/openbank/customeredge/infrastructure/rest/KeycloakAdminClient.kt::adminClientSecret
-openbank-customer-edge/src/main/kotlin/com/openbank/customeredge/infrastructure/rest/KeycloakAdminClient.kt::adminRealm
-openbank-customer-edge/src/main/kotlin/com/openbank/customeredge/infrastructure/rest/KeycloakAdminClient.kt::adminUrl
-openbank-customer-edge/src/main/kotlin/com/openbank/customeredge/infrastructure/rest/UpstreamClient.kt::clientId
-openbank-customer-edge/src/main/kotlin/com/openbank/customeredge/infrastructure/rest/UpstreamClient.kt::clientSecret
-openbank-customer-edge/src/main/kotlin/com/openbank/customeredge/infrastructure/rest/UpstreamClient.kt::connectTimeoutMs
-openbank-customer-edge/src/main/kotlin/com/openbank/customeredge/infrastructure/rest/UpstreamClient.kt::requestTimeoutMs
-openbank-customer-edge/src/main/kotlin/com/openbank/customeredge/infrastructure/rest/UpstreamClient.kt::tokenEndpointBase
-openbank-customer-edge/src/main/kotlin/com/openbank/customeredge/infrastructure/webauthn/WebAuthnKeycloakClient.kt::adminUrl
-openbank-customer-edge/src/main/kotlin/com/openbank/customeredge/infrastructure/webauthn/WebAuthnKeycloakClient.kt::clientId
-openbank-customer-edge/src/main/kotlin/com/openbank/customeredge/infrastructure/webauthn/WebAuthnKeycloakClient.kt::clientSecret
-openbank-customer-edge/src/main/kotlin/com/openbank/customeredge/infrastructure/webauthn/WebAuthnKeycloakClient.kt::realm
-openbank-delegation-service/src/main/kotlin/com/openbank/delegation/infrastructure/authz/AuthzModeAnnouncer.kt::enforce
-openbank-delegation-service/src/main/kotlin/com/openbank/delegation/infrastructure/authz/AuthzModeAnnouncer.kt::fourEyesEnforce
-openbank-domestic-payment/src/main/kotlin/com/openbank/domestic/infrastructure/scheduler/ScreeningRedriveScheduler.kt::batchLimit
-openbank-domestic-payment/src/main/kotlin/com/openbank/domestic/infrastructure/scheduler/ScreeningRedriveScheduler.kt::enabled
-openbank-domestic-payment/src/main/kotlin/com/openbank/domestic/infrastructure/scheduler/ScreeningRedriveScheduler.kt::maxAttempts
-openbank-domestic-payment/src/main/kotlin/com/openbank/domestic/infrastructure/scheduler/ScreeningRedriveScheduler.kt::minAgeMinutes
-openbank-libs-runtime/src/main/kotlin/com/openbank/libs/authz/AuthorizeInterceptor.kt::enforce
-openbank-libs-runtime/src/main/kotlin/com/openbank/libs/authz/AuthorizeInterceptor.kt::fourEyesEnforce
-openbank-mcp-service/src/main/kotlin/com/openbank/mcp/infrastructure/mcp/CallerContextResolver.kt::oboEnabled
-openbank-notification-service/src/main/kotlin/com/openbank/notification/infrastructure/push/ApnsPushSender.kt::bundleId
-openbank-notification-service/src/main/kotlin/com/openbank/notification/infrastructure/push/ApnsPushSender.kt::enabled
-openbank-notification-service/src/main/kotlin/com/openbank/notification/infrastructure/push/ApnsPushSender.kt::keyId
-openbank-notification-service/src/main/kotlin/com/openbank/notification/infrastructure/push/ApnsPushSender.kt::privateKeyPem
-openbank-notification-service/src/main/kotlin/com/openbank/notification/infrastructure/push/ApnsPushSender.kt::sandbox
-openbank-notification-service/src/main/kotlin/com/openbank/notification/infrastructure/push/ApnsPushSender.kt::teamId
-openbank-notification-service/src/main/kotlin/com/openbank/notification/infrastructure/push/FcmPushSender.kt::enabled
-openbank-notification-service/src/main/kotlin/com/openbank/notification/infrastructure/push/FcmPushSender.kt::projectIdOverride
-openbank-notification-service/src/main/kotlin/com/openbank/notification/infrastructure/push/FcmPushSender.kt::serviceAccountJson
-openbank-notification-service/src/main/kotlin/com/openbank/notification/infrastructure/webhook/SlackOversightWebhookPublisher.kt::enabled
-openbank-notification-service/src/main/kotlin/com/openbank/notification/infrastructure/webhook/SlackOversightWebhookPublisher.kt::url
-openbank-party-service/src/main/kotlin/com/openbank/party/infrastructure/flags/FlagdProducer.kt::flagsTimeoutMs
-openbank-standing-order-service/src/main/kotlin/com/openbank/standingorder/infrastructure/scheduler/StandingOrderExecutionScheduler.kt::enabled
-openbank-vop-service/src/main/kotlin/com/openbank/vop/infrastructure/ratelimit/VopRateLimitFilter.kt::enabled
-openbank-vop-service/src/main/kotlin/com/openbank/vop/infrastructure/ratelimit/VopRateLimitFilter.kt::limitPerMinute
+#
+# 2026-12-02 (tokenizer + javap): of the 57 entries frozen on 2026-08-03, 56 were false positives.
+#   - 55 were class-body FIELDS: field injection, applied after construction.
+#   - 1 (mcp-service CallerContextResolver.oboEnabled) is a parameter of an `@Inject constructor(`.
+#     javap shows Arc builds that bean through the annotated full constructor; the Kotlin
+#     default-args constructor is ACC_SYNTHETIC and unannotated, so the @ConfigProperty applies.
+#     The OBO 'measured example' above predates that check; re-verify it live before relying on it.
+# The one true positive (fraud-service OnnxFraudModel.requireSignature: no @Inject constructor and
+# every parameter defaulted, so Kotlin emitted a public no-arg constructor Arc could choose) has
+# since been fixed on main, so the baseline is empty.

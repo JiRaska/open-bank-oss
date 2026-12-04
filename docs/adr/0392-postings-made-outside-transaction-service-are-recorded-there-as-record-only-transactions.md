@@ -50,8 +50,9 @@ posts a customer-pocket journal itself to call it.
 
 1. **Record-only, never posting.** transaction-service creates a COMPLETED transaction for a
    journal that already exists. It calls no posting path; a test asserts zero journal POSTs.
-2. **Unique on (producer, `transactionId`); producers keep their id derivation.** The new row
-   takes the journal's `transactionId`. Producers do **not** change how they derive it: a
+2. **`transactionId` unique across all producers; producers keep their id derivation.** The new row
+   takes the journal's `transactionId`. Interest and billing do **not** change how they derive it
+   (settlement's single-journal id needs the per-leg scheme of #17837, below): a
    renumbering would give the same idempotency key a different id across a deploy boundary, the
    ledger's `transactionId` idempotency would not recognise a replay spanning that boundary, and
    the journal could post twice. Stated honestly, those ids are name-based v3 (MD5) hashes of
@@ -60,8 +61,20 @@ posts a customer-pocket journal itself to call it.
    billing hashes its fee key (`BillingJournalFactory`; reversals use `fee-reversal-...`), and
    settlement uses `settlementId = nameUUIDFromBytes("settlement:" + idempotencyKey)`
    (`SettlementService`). Separation between producers is by key-prefix convention only.
-   What makes a cross-producer collision harmless is transaction-service: uniqueness is enforced
-   on the composite (producer, `transactionId`), and the producer is the **authenticated machine
+   A settlement journal carries **two** customer pockets (payer DEBIT, payee CREDIT) under one
+   `transactionId`, which a single globally unique record-only id cannot hold. Settlement is
+   therefore not an allowed record-only producer until #17837 defines a per-leg id scheme; the
+   first implementation admits interest and billing only.
+   What makes a cross-producer collision harmless is transaction-service. The implementation
+   (#17821) is **stricter than a (producer, `transactionId`) key**: migration V26
+   `record_only_transaction_ids` claims each record-only `transactionId` once, across every
+   producer and every partition, so a concurrent cross-producer race loses at the database. The
+   claim covers record-only rows only: the partitioned transaction table has a composite id
+   (`id`, `bookingDate`) and cannot carry a global unique index. Overlap with transaction-service's
+   own transactions is refused in the application instead (a lookup by id; an ordinary row found
+   there is a 409 `fact_mismatch`), which the database does not enforce against a concurrent
+   insert. Producer ids are name-based UUIDs from producer-prefixed keys, which keeps that race
+   theoretical. The producer is stored immutably on the record-only row and is the **authenticated machine
    identity** of the caller, never a request field. A replay from the same producer with
    identical facts returns the existing row; the same producer with different account, currency,
    amount or direction is a 409 conflict counted with `reason="fact_mismatch"`; the same `transactionId` from a different producer is a
@@ -79,21 +92,37 @@ posts a customer-pocket journal itself to call it.
    direction sent, and whose `amount` in `currencyCode` (not `baseAmount`) equals the amount and
    currency sent. A record-only call can therefore never create a transaction for money that did
    not move.
+   **The journal must also belong to the caller.** Ledger exposes `origin {kind, submitter}` on
+   `JournalEntryResponse` (#17855, reading the existing `origin_submitter` column). `submitter` is the
+   authenticated principal that ledger stamps itself at POST time; it is not the body-supplied
+   `createdBy`. Record-only requires `submitter == service-account-openbank-<producer>` for the
+   authenticated producer, and otherwise refuses with 422 `journal_not_owned`, always. A
+   **null** submitter (a journal posted before #17855, or by a producer that does not yet send
+   `origin`) is tolerated only while `openbank.transaction.record-only.require-journal-origin=false`.
+   It is then counted as `reason="journal_origin_missing"` and raises the warning alert
+   `RecordOnlyJournalOriginMissing`. Once the flag is `true`, a null submitter is refused as a terminal 422
+   (`RECORD_ONLY_JOURNAL_NOT_OWNED`, counted as `reason="journal_not_owned"`) — no retry, since
+   the journal will never gain an origin after the fact. Interest and billing must send `origin` when
+   they post; settlement will under #17837.
 3a. **Failure semantics, no infinite retry.** Ledger `404` or `5xx` (journal not yet visible, or
    ledger unavailable) is retryable: the producer's outbox retries with exponential backoff up to
    a capped attempt count, then dead-letters. A **ledger mismatch** (journal found, facts differ:
    422, `reason="ledger_mismatch"`) or a 409 conflict is terminal at once: dead-letter, no retry. Both paths increment
-   `openbank_record_only_failures_total{producer,reason}` and alert on any increase; the
-   unrecorded posting also stays visible to the #17819 sweep.
+   `openbank_record_only_failures_total{producer,reason}`; terminal reasons alert on any
+   increase, retryable ones (`journal_not_found`, `journal_not_posted`, `ledger_unavailable`) only
+   when they persist; the
+   unrecorded posting also stays visible to the #17819 sweep. `journal_not_owned` and `type_not_allowed` (a producer recording a
+   type it is not bound to) are terminal in the same way. API error codes are `RECORD_ONLY_*` values in a separate `RecordOnlyErrorCode`
+   enum; the metric `reason` labels above are unchanged by that.
 4. **Dated by the journal.** Booking and value date come from the journal entry, not the call,
    so a late record lands in the period the posting belongs to.
-5. **The producer owns the description.** Interest, billing and settlement know what the posting means to
-   the customer; they send type and description. transaction-service does not invent them.
+5. **The producer owns the description.** Interest and billing (and settlement once #17837 lands)
+   know what the posting means to the customer; they send type and description. transaction-service does not invent them.
 6. **At least once from the producer's outbox** (ADR-0003). The record-only call is an outbox
    command written in the same transaction as the producer's journal receipt, so a crash between
    posting and recording is retried rather than lost.
 7. **Authorization.** The operation has its own action, granted to the named producer service
-   accounts only (interest, billing and settlement) — not to the shared M2M client (ADR-0223's matrix-grant caution applies).
+   accounts only (interest and billing; settlement joins when #17837 lands) — not to the shared M2M client (ADR-0223's matrix-grant caution applies).
 8. **FX is a representation fix, not a record.** A cross-currency exchange already has a
    transaction; transaction-service makes it listable from both pockets with each pocket's leg
    amount (#17824). No record-only call for FX legs. Invariant: each leg's amount is taken from
@@ -146,7 +175,7 @@ the independent control.
 ## Consequences
 
 **Positive**
-- Every customer-pocket posting has a transaction, so period close reconciles without weakening
+- Every customer-pocket posting has a transaction (interest and billing now, settlement with #17837), so period close reconciles without weakening
   the control.
 - Missing pairings surface within a day (#17819), not as an unexplained delta at month end.
 
@@ -170,21 +199,26 @@ module's journal factories for customer-pocket ledger account types (the deposit
 accounts) and fails on a hit; and the runtime alert is routed to on-call by **2027-01-31**,
 tracked in #17826 as a release condition of the gate graduating. The static gate (#17826; #17834 is a duplicate)
 stays in place; whether a ledger-side control later replaces it is the follow-up ADR's decision.
+Until #17837 lands, settlement-service is a declared gate exception tracked to #17837 (it posts
+customer pockets but has no record-only path yet); the #17819 sweep and its alert cover its
+postings in the meantime, so "every customer-pocket posting has a transaction" holds for interest
+and billing first and for settlement only with #17837.
 
 ### Delivery check
 
 ```
-# 1. The operation exists in transaction-service's contract (expect one match):
-grep -n 'record-only\|recordOnly' openbank-transaction-service/src/main/resources/openapi.yaml
-# 2. All three producers have the client class (expect one file in each module):
-git grep -lE '(class|interface) RecordOnlyTransactionClient\b' -- \
-  openbank-interest-service/src/main openbank-billing-service/src/main \
-  openbank-settlement-service/src/main
+# 1. The operation exists in transaction-service's contract (expect exactly one match):
+grep -n '^  /api/v1/transactions/record-only:' openbank-transaction-service/src/main/resources/openapi.yaml
+# 2. Both producers have the client class (expect one file in each module;
+#    settlement is added to this check by #17837):
+#    ([^A-Za-z0-9_]|$) instead of \b: BSD git grep -E matches nothing with \b)
+git grep -lE '(class|interface) RecordOnlyTransactionClient([^A-Za-z0-9_]|$)' -- \
+  openbank-interest-service/src/main openbank-billing-service/src/main
 # 3. The static gate is registered (expect an entry):
 grep -n 'pocket-posting-record-only' .github/gates/gates.yaml
 ```
 
-4. **Runtime**, run no earlier than 36 h after the later of the interest, billing and settlement deployments
+4. **Runtime**, run no earlier than 36 h after the later of the interest and billing deployments
    (the sweep looks back 35 days, so read the change, not the level):
    `max_over_time(openbank_statement_unbacked_postings[24h]) - max_over_time(openbank_statement_unbacked_postings[24h] offset 7d) <= 0`
    for every `currency`, and `sum(increase(openbank_record_only_failures_total[7d])) == 0`.
@@ -207,13 +241,14 @@ grep -n 'pocket-posting-record-only' .github/gates/gates.yaml
 
 8. **Item 7, authorization:** against the transaction-service bundle
    (`openbank-infra/gitops/components/payments/transaction-opa-bundle.yaml`), materialised into the
-   sidecar's directory layout (`rules-data.yaml` becomes `rules/data.yaml`), with the action named in
-   #17821:
+   sidecar's directory layout (`rules-data.yaml` becomes `rules/data.yaml`), with the action
+   `transaction.record`:
    ```
    opa eval -d <bundle-dir> -i <input.json> 'data.openbank.rest.allow'
    ```
-   It must return `false` for `service-account-openbank-services` (the shared M2M client) and for the
-   customer-edge service account, and `true` for `service-account-openbank-interest`. Every run
+   It must return `false` for `service-account-openbank-services` (the shared M2M client), for the
+   customer-edge service account and for `service-account-openbank-settlement` (not granted until
+   #17837), and `true` for `service-account-openbank-interest` and `service-account-openbank-billing`. Every run
    includes both a must-DENY and a must-ALLOW case.
 
 9. **FX invariant (#17824):**
@@ -221,7 +256,27 @@ grep -n 'pocket-posting-record-only' .github/gates/gates.yaml
    asserts that each leg's amount equals its journal line amount, that its currency equals the
    pocket currency, and that the sign is per pocket.
 
-Not delivered if any of 1–3 prints nothing, 4 is false, or any of 5–9 fails or does not exist.
+10. **Journal ownership enforced.** After interest (#17822) and billing (#17823)
+    both post journals with `origin`, ledger #17855 is deployed, and `RecordOnlyJournalOriginMissing`
+    has been quiet for 7 days, set `openbank.transaction.record-only.require-journal-origin=true`
+    for transaction-service (gitops). The metric cannot prove this by itself — it is incremented
+    only while the flag is `false`, so zero is also what no traffic or an unflipped flag shows. Check
+    by effect: (a) the deployed transaction-service config carries
+    `openbank.transaction.record-only.require-journal-origin=true` (gitops value, and the running
+    pod's resolved config); (b)
+    `./gradlew :openbank-transaction-service:test --tests '*RecordOnlyTransactionJournalOriginTest'`
+    passes, asserting that with the flag on a null origin is a terminal 422 `journal_not_owned` and
+    a foreign submitter is refused whatever the flag. Not delivered while (a) is false, or while
+    `sum(increase(openbank_record_only_failures_total{reason="journal_origin_missing"}[7d])) > 0`.
+    Historical backfill (#17825) cannot satisfy it (old journals carry no origin) and needs its own
+    separately authorized path.
+    **Precondition, not a suggestion:** the flag may be set to `true` only once (a) ledger #17855 is
+    *deployed*, not just merged, and (b) interest and billing send `origin`. Settlement is refused today, so it cannot block
+    the flip; #17837 must send `origin` from its first record-only call. Against an older ledger
+    every journal reads with a null submitter, so turning the flag on would refuse every record.
+
+Not delivered if any of 1–3 prints nothing, 4 is false, any of 5–9 fails or does not exist, or
+10 does not hold.
 
 ## Compliance impact
 
@@ -234,10 +289,10 @@ Not delivered if any of 1–3 prints nothing, 4 is false, or any of 5–9 fails 
 - CNB: not applicable — no supervisory return changes.
 
 Money-path threat models to update with the implementation: transaction-service (a new write
-path that must not post and must refuse unverified journals), interest-service,
-billing-service and settlement-service (a new outbound call and its authorization) —
+path that must not post and must refuse unverified journals), interest-service and
+billing-service (a new outbound call and its authorization) —
 `docs/threat-models/openbank-transaction-service.md`, `openbank-interest-service.md`,
-`openbank-billing-service.md`, `openbank-settlement-service.md`.
+`openbank-billing-service.md`; `openbank-settlement-service.md` with #17837.
 
 ## References
 
