@@ -2678,6 +2678,27 @@ gates:
     run: |
       python3 .github/scripts/verify-audit-anchors.py --self-test
 
+  # Offline approval-receipt verifier self-test (ADR-0401 D1/D2). Like the anchor verifier above,
+  # this is the tool a THIRD PARTY runs on their own machine — a customer, a proposing MCP client or
+  # a dispute handler deciding whether the bank really approved a given instruction — so its
+  # rejection paths can only be exercised here. Standard library only (P-256 ECDSA, RFC 8785 JCS),
+  # pinned to the committed ADR-0401 test vector: the vector must verify, its tampered twin must be
+  # rejected, and the vector's own signing input must equal the committed bytes. The rest are built
+  # from a throwaway key: changed field, foreign key, missing domain prefix, DER instead of JOSE
+  # r||s, approvedAt outside the key window, wrong type — and two cases that must land on their
+  # own outcome rather than success (unknown kid, missing signature).
+  - id: approval-receipt-offline-verifier
+    selftest_exempt: "is-a-test-suite — the run: IS the verifier's own --self-test"
+    name: "offline approval-receipt verifier self-test (ADR-0401)"
+    group: security
+    mode: enforced
+    min_subjects: 12   # 3 acceptances/equalities + 7 rejections + 2 distinct UNVERIFIABLE outcomes
+    budget_seconds: 30
+    rationale: "A signed receipt is only evidence if a party who does not trust the bank can check it, and the only check that party runs is this script; its rejection paths would otherwise be code that has never run, so a verifier whose only observed behaviour is VERIFIED would read as proof while proving nothing — and the person misled is the customer or the dispute handler."
+    review_after: "2027-06-04"
+    run: |
+      python3 -I .github/scripts/verify-approval-receipt.py --self-test
+
   # can-i-deploy block classifier unit test (issue #2549). The reconcile probe above
   # decides WHICH stranded services to re-drive; this one decides whether a block that
   # survives the re-drive is a build-queue lag (self-clearing) or a contract regression
