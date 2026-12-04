@@ -6276,6 +6276,27 @@ gates:
     run: |
       python3 .github/scripts/check-flyway-version-commit-order.py --enforce
 
+  # Pre-merge half of flyway-version-commit-order. Every PR and merge-train carrier is judged
+  # against PR_DIFF_BASE, the merge-base ci.yml resolves NOW (for a carrier: current main), so
+  # a migration numbered at or below what main already holds, or added after a higher one in
+  # the carrier's member order, fails before it lands instead of crash-looping the service (#5628). The history-based gate above stays as the backstop.
+  - id: flyway-version-above-base
+    name: "Added Flyway migration version must exceed the base's max for its service (issue #5628, enforced)"
+    group: data
+    mode: enforced
+    when: pull_request
+    needs_base: required
+    budget_seconds: 20   # self-test builds one small git repo (<1 s); the gate is one diff + one ls-tree
+    min_subjects: 40     # 66 services with versioned migrations on main (2026-12-03)
+    rationale: "Two PRs racing for Flyway versions in one service each pass CI against their own base; the lower-numbered one then lands after the higher one and validateOnMigrate refuses to boot (#5628, security-scanner 4h+ CrashLoopBackOff). The merge train runs every carrier on current main, so it is decidable pre-merge: every added migration must be above the base's max AND strictly increasing in introduction order (git log --reverse base..HEAD, i.e. carrier member order, the order the squash merges land), so V52-then-V51 across two members is refused even though the set looks fine. Names the file; out-of-order services and KNOWN_VIOLATIONS are exempt."
+    review_after: "2027-06-03"
+    selftest_inputs: [".github/scripts/check-flyway-version-commit-order.py"]
+    selftest: |
+      python3 .github/scripts/check-flyway-version-commit-order.py --selftest
+    selftest_expect: pass
+    run: |
+      python3 .github/scripts/check-flyway-version-commit-order.py --base "${PR_DIFF_BASE}" --enforce
+
   # Guard the silent SmallRye Config / SnakeYAML footgun: a duplicate mapping
   # key is NOT merged — the last occurrence wins and earlier ones are silently
   # dropped to library defaults, so a boot smoke-test never catches it. Flags
