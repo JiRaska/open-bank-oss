@@ -1,20 +1,20 @@
 # SPDX-License-Identifier: Apache-2.0
-# LivenessSentinelBlind fires when the sentinel's daily run could not read its signals: a failed
-# Prometheus query or an INCONCLUSIVE run. It stays silent while every counter sits at its
-# pre-registered 0.
+# LivenessSentinelBlind fires when a sentinel run ended INCONCLUSIVE. It does NOT fire on a query
+# failure alone: a query that failed and then succeeded on retry yields a CLEAN run, which must not
+# page.
 rule_files:
   - prometheus-rules-workflow-liveness.yaml
 
 evaluation_interval: 5m
 
 tests:
-  # Positive: one query failure on a counter pre-registered at 0.
+  # Positive: an inconclusive run.
   - interval: 5m
     input_series:
       - series: 'openbank_sentinel_query_failures_total{query="openbank_lineage_audit_unverified_edge"}'
-        values: '0x12 1+0x24'
+        values: '0x12 3+0x24'
       - series: 'openbank_sentinel_run_outcome_total{outcome="inconclusive"}'
-        values: '0x36'
+        values: '0x12 1+0x24'
     alert_rule_test:
       - eval_time: 50m
         alertname: LivenessSentinelBlind
@@ -28,36 +28,29 @@ tests:
             exp_annotations:
               summary: "The control-liveness-sentinel could not read its signals"
               subject_period: "1d"
-              runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/svc-control-liveness-sentinel.md"
-              description: "In the last two days the sentinel had a failed Prometheus query or an INCONCLUSIVE run. Its findings table therefore says nothing about stale controls. Check the sentinel pod log for \"Prometheus vector query failed\" (it logs the exception class and stack) and openbank_sentinel_query_failures_total by query."
-  # Positive: an inconclusive run, with no query failure counted.
+              absence: "not-applicable:counters are pre-registered at 0 at boot; sentinel absence is watched by LivenessSentinelHeartbeatAbsent"
+              runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/svc-control-liveness-sentinel.md#livenesssentinelblind--inconclusive-runs"
+              description: "In the last two days a sentinel run ended INCONCLUSIVE: signal queries failed even after retries, so its findings table says nothing about stale controls. Check the sentinel pod log for \"Prometheus vector query failed\" (it logs the exception class and stack) and openbank_sentinel_query_failures_total by query."
+  # Negative: a transient query failure that succeeded on retry. The run is CLEAN, so no page.
   - interval: 5m
     input_series:
       - series: 'openbank_sentinel_query_failures_total{query="openbank_lineage_audit_unverified_edge"}'
-        values: '0x36'
-      - series: 'openbank_sentinel_run_outcome_total{outcome="inconclusive"}'
         values: '0x12 1+0x24'
-    alert_rule_test:
-      - eval_time: 120m
-        alertname: LivenessSentinelBlind
-        exp_alerts:
-          - exp_labels:
-              severity: warning
-              team: platform
-            exp_annotations:
-              summary: "The control-liveness-sentinel could not read its signals"
-              subject_period: "1d"
-              runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/svc-control-liveness-sentinel.md"
-              description: "In the last two days the sentinel had a failed Prometheus query or an INCONCLUSIVE run. Its findings table therefore says nothing about stale controls. Check the sentinel pod log for \"Prometheus vector query failed\" (it logs the exception class and stack) and openbank_sentinel_query_failures_total by query."
-  # Negative: clean runs only; every failure counter stays at 0.
-  - interval: 5m
-    input_series:
-      - series: 'openbank_sentinel_query_failures_total{query="openbank_lineage_audit_unverified_edge"}'
-        values: '0x36'
       - series: 'openbank_sentinel_run_outcome_total{outcome="inconclusive"}'
         values: '0x36'
       - series: 'openbank_sentinel_run_outcome_total{outcome="clean"}'
         values: '0x12 1+0x24'
+    alert_rule_test:
+      - eval_time: 120m
+        alertname: LivenessSentinelBlind
+        exp_alerts: []
+  # Negative: clean runs only, every counter at its pre-registered 0.
+  - interval: 5m
+    input_series:
+      - series: 'openbank_sentinel_query_failures_total{query="openbank_lineage_audit_unverified_edge"}'
+        values: '0x36'
+      - series: 'openbank_sentinel_run_outcome_total{outcome="inconclusive"}'
+        values: '0x36'
     alert_rule_test:
       - eval_time: 120m
         alertname: LivenessSentinelBlind
