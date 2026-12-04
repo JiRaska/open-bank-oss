@@ -302,16 +302,20 @@ without multiplying anyone's budget.
   4. Only then set `MCP_RATE_LIMIT_STORE=memory` in git.
 
   Reverting the whole commit instead takes the same order: the HPA has to be gone and the Deployment at one pod before the memory store serves.
-- **Store failures** are refused (fail closed) and metered as
+- **Store failures** are refused (fail closed). On the staff path the refusal is a throttled tool
+  error; on the customer path it is `503` with `Retry-After: 5` (one breaker pause), never a `429`, so
+  a client does not read a store outage as "over budget". They are metered as
   `openbank_mcp_rate_limit_store_unavailable_total{operation}` (window, slot_acquire, slot_renew,
   slot_release, slot_release_dropped), not as `openbank_mcp_throttled`. Alerts: `McpRateLimitStoreUnavailable` (critical,
   window/acquire failures for 5m) and `McpRateLimitLeaseRenewalFailing` (warning, 10m). The WARN log
   is at most once a minute per operation.
-- **Brownout breaker:** after 3 consecutive failures of caller-facing calls (window, acquire, renew)
-  the store is not called for 5 s, and every call is refused at once, so a slow Valkey cannot hold
-  JAX-RS workers for the 250 ms timeout each. Releases never count toward it (one failed call is one
-  count, whatever cleanup follows) and are refused fast while it is open. One call probes after the
-  pause; a success closes the breaker.
+- **Brownout breaker:** after 3 consecutive failures of caller-facing calls (window, acquire) the
+  store is not called for 5 s, and every call is refused at once, so a slow Valkey cannot hold
+  JAX-RS workers for the 250 ms timeout each. Background work (releases, renewals) never counts toward
+  it and never takes the half-open probe; it is refused fast while the breaker is open. A release
+  refused that way leaves its slot held for at most one lease (30 s), after which it expires. An
+  acquire refused by the open breaker never touched the store, so it queues no release. One call
+  probes after the pause; a success closes the breaker (only the state that call observed).
 - **Windows use the store's clock** (server TIME inside the script), never a pod clock.
 - **Lease renewal is batched:** one Lua call per 500 held slots per tick (every 10 s), on one daemon
   thread with a fixed delay.

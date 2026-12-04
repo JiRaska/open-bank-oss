@@ -9,8 +9,8 @@ import java.util.concurrent.ArrayBlockingQueue
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 import java.util.concurrent.ScheduledExecutorService
+import java.util.concurrent.ScheduledFuture
 import java.util.concurrent.TimeUnit
-import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * The per-caller in-flight cap of [McpRateLimiter]: this pod's own counters, or per-slot leases in the
@@ -42,7 +42,10 @@ class InFlightSlots internal constructor(
 
     /** Every shared slot this pod holds: token to (slot-set key, acquired at, monotonic ns). */
     private val held = ConcurrentHashMap<String, Pair<String, Long>>()
-    private val renewerStarted = AtomicBoolean(false)
+
+    /** The scheduled renewal task; re-armed by [startRenewer] if it ever stops. */
+    @Volatile
+    private var renewer: ScheduledFuture<*>? = null
 
     /** One held in-flight slot. [token] names it in the shared semaphore. */
     class Slot internal constructor(val agentId: String, internal val token: String)
@@ -75,6 +78,10 @@ class InFlightSlots internal constructor(
         val token = Ids.randomId().toString()
         val acquired = try {
             store.acquire(key, token, max(), leaseMs())
+        } catch (e: RateLimitBreakerOpenException) {
+            // Refused by the open breaker: the store was never called, so there is nothing to return.
+            onStoreFailure(RateLimitStoreOperation.SLOT_ACQUIRE, e)
+            return Acquisition(null, storeUnavailable = true)
         } catch (e: RateLimitStoreUnavailableException) {
             onStoreFailure(RateLimitStoreOperation.SLOT_ACQUIRE, e)
             // The server may have taken the slot before the reply was lost. Return it OFF the request path,
@@ -108,13 +115,21 @@ class InFlightSlots internal constructor(
         held.remove(slot.token)
     }
 
+    /** Releases waiting for the next tick; for tests. */
+    internal val pendingReleaseCount: Int get() = pendingReleases.size
+
     /** Slots this pod renews; for tests and the renewal metric. */
     internal val heldCount: Int get() = held.size
 
+    /** Starts the renewal task, or RE-ARMS it if it ever stopped, so held slots never silently lapse. */
     private fun startRenewer(store: SharedRateLimitWindows) {
-        if (!renewerStarted.compareAndSet(false, true)) return
-        val period = leaseMs() / RENEWALS_PER_LEASE
-        RENEWER.scheduleWithFixedDelay({ tick(store) }, period, period, TimeUnit.MILLISECONDS)
+        if (renewer?.isDone == false) return
+        synchronized(this) {
+            if (renewer?.isDone != false) {
+                val period = leaseMs() / RENEWALS_PER_LEASE
+                renewer = RENEWER.scheduleWithFixedDelay({ tick(store) }, period, period, TimeUnit.MILLISECONDS)
+            }
+        }
     }
 
     /**
@@ -126,10 +141,12 @@ class InFlightSlots internal constructor(
     private fun tick(store: SharedRateLimitWindows) {
         try {
             // Past the max hold: stop renewing and queue the release, so a stuck call cannot pin the cap.
-            val now = System.nanoTime()
-            val maxHoldNs = maxHoldMs() * NANOS_PER_MS
-            held.entries.filter { now - it.value.second > maxHoldNs }.forEach { (token, slot) ->
-                if (held.remove(token) != null) queueRelease(slot.first, token)
+            guarded(RateLimitStoreOperation.SLOT_RELEASE) {
+                val now = System.nanoTime()
+                val maxHoldNs = maxHoldMs() * NANOS_PER_MS
+                held.entries.filter { now - it.value.second > maxHoldNs }.forEach { (token, slot) ->
+                    if (held.remove(token) != null) queueRelease(slot.first, token)
+                }
             }
             guarded(RateLimitStoreOperation.SLOT_RELEASE) {
                 val batch = ArrayList<Pair<String, String>>()
@@ -142,8 +159,9 @@ class InFlightSlots internal constructor(
                     .chunked(RENEW_BATCH)
                     .forEach { store.renewAll(it, leaseMs()) }
             }
-        } catch (e: RuntimeException) {
-            onStoreFailure(RateLimitStoreOperation.SLOT_RENEW, e)
+        } catch (e: Throwable) {
+            // Anything at all (an Error included): meter it and keep the task alive.
+            onStoreFailure(RateLimitStoreOperation.SLOT_RENEW, e as? Exception ?: IllegalStateException(e))
         }
     }
 

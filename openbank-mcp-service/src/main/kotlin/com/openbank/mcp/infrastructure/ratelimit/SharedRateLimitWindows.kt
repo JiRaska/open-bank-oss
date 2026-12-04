@@ -22,7 +22,11 @@ import java.util.concurrent.atomic.AtomicLong
 enum class RateLimitStoreOperation { WINDOW, SLOT_ACQUIRE, SLOT_RENEW, SLOT_RELEASE, SLOT_RELEASE_DROPPED }
 
 /** The shared limiter store could not answer; [McpRateLimiter] refuses the call (fail closed). */
-class RateLimitStoreUnavailableException(message: String, cause: Throwable? = null) : RuntimeException(message, cause)
+open class RateLimitStoreUnavailableException(message: String, cause: Throwable? = null) :
+    RuntimeException(message, cause)
+
+/** Refused by the open brownout breaker: the store was NOT called, so nothing needs undoing. */
+class RateLimitBreakerOpenException : RateLimitStoreUnavailableException("rate-limit store breaker open")
 
 /**
  * Where [McpRateLimiter] keeps its windows and in-flight slots when they must hold across replicas.
@@ -86,7 +90,8 @@ class ValkeyRateLimitWindows(
     override fun renewAll(held: List<Pair<String, String>>, leaseMs: Long) {
         if (held.isEmpty()) return
         val keys = held.map { "f:" + hasher.hash(it.first) }
-        eval(RENEW_ALL, keys, listOf(leaseMs.toString()) + held.map { it.second })
+        // Renewals are background work: they must neither open the breaker nor take its half-open probe.
+        eval(RENEW_ALL, keys, listOf(leaseMs.toString()) + held.map { it.second }, counted = false)
     }
 
     override fun release(key: String, token: String) {
@@ -103,25 +108,23 @@ class ValkeyRateLimitWindows(
 
     /**
      * Open: refuse fast. Half-open: exactly one caller wins the CAS and probes the store. An uncounted
-     * call (a release) is refused while the breaker is open and never probes: it must not decide the
-     * breaker's state, so a brownout is judged on caller-facing calls alone.
+     * call (a release or a renewal: background work) is refused while the breaker is open and never
+     * probes: it must not decide the breaker's state, so a brownout is judged on caller-facing calls
+     * alone. Returns the breaker state this call observed (or set, for the probe).
      */
-    private fun admitThroughBreaker(counted: Boolean) {
+    private fun admitThroughBreaker(counted: Boolean): Long {
         val now = clock()
         val until = openUntil.get()
         val open = until != CLOSED && now - until < 0
-        // An uncounted call is refused while open and never takes the half-open probe.
-        val refuse = if (counted) {
-            until != CLOSED && (open || !openUntil.compareAndSet(until, now + BREAKER_OPEN_NS))
-        } else {
-            open
-        }
-        if (refuse) throw RateLimitStoreUnavailableException("rate-limit store breaker open")
+        val probe = counted && until != CLOSED && !open
+        val probing = now + BREAKER_OPEN_NS
+        if (open || (probe && !openUntil.compareAndSet(until, probing))) throw RateLimitBreakerOpenException()
+        return if (probe) probing else until
     }
 
     @Suppress("TooGenericExceptionCaught", "SpreadOperator") // any client or parse failure must fail closed
     private fun eval(script: String, keys: List<String>, args: List<String>, counted: Boolean = true): Long {
-        admitThroughBreaker(counted)
+        val observed = admitThroughBreaker(counted)
         var cause: Exception? = null
         val reply = try {
             // Both callers are blocking JAX-RS resources on worker threads (McpEndpoint, CustomerMcpEndpoint;
@@ -135,7 +138,7 @@ class ValkeyRateLimitWindows(
             null
         }
         if (reply == null) {
-            // Releases never count: one caller-facing failure is one count, whatever cleanup follows it.
+            // Only caller-facing calls count: one failed call is one count, whatever cleanup follows it.
             // Closed -> open at the threshold. A failed half-open probe needs nothing here: its CAS already
             // pushed the window out, so the breaker is open again for a full pause from the probe.
             if (counted && consecutiveFailures.incrementAndGet() >= BREAKER_THRESHOLD) {
@@ -145,7 +148,8 @@ class ValkeyRateLimitWindows(
         }
         if (counted) {
             consecutiveFailures.set(0)
-            openUntil.set(CLOSED)
+            // Close only the state this call observed: a concurrent re-open is never overwritten.
+            if (observed != CLOSED) openUntil.compareAndSet(observed, CLOSED)
         }
         return reply
     }

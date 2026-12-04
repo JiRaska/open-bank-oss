@@ -42,8 +42,8 @@
       review). A definite "cap reached" releases nothing.
     - **Max hold.** A slot is renewed for at most `openbank.mcp.rate-limit.in-flight-max-hold-ms`
       (120 s), then released, so a stuck call cannot pin a caller's cap. IT covers it.
-    - **Customer-path metering.** A customer-path refusal caused by a store failure is no longer
-      metered as throttled (IT).
+    - **Customer-path metering.** A customer-path refusal caused by a store failure is not metered as
+      throttled (IT; since 0b69629d06 it is a 503, see below).
     - **Rollback.** The procedure is now explicit: Argo prunes the HPA, the owner runs a manual
       `kubectl scale` to 1, and only then is the store switched to memory.
   - *Review of fe0985a088.*
@@ -63,6 +63,19 @@
       before the max hold.
     - **Metering by outcome.** The customer path meters a local-limiter refusal by its `Outcome`, not its
       text. IT positive control: one over-budget refusal moves the throttled counter by exactly one.
+  - *Review of 0b69629d06.*
+    - **Merge repair.** The C-D2 and C-D3 rows the main merge had reverted to their pre-PR text are
+      restored.
+    - **Renewal task.** The tick catches `Throwable` (an `Error` included), meters it and continues;
+      if the task ever stops anyway, the next acquire re-arms it. The max-hold stage has its own guard.
+      IT: an `Error` thrown by the renewal stage does not stop later renewals.
+    - **Background work outside the breaker.** Renewals, like releases, neither count nor probe. IT:
+      renewals failing during a pause do not open the breaker early. An acquire refused by the open
+      breaker queues no release (the store was never called); a success closes only the breaker state
+      it observed.
+    - **Customer store outage is `503` with `Retry-After`,** never a `429`, so a client cannot mistake
+      it for being over budget. IT: store down, 503 with `Retry-After: 5`, throttled counter unchanged.
+    - **Max-hold IT** asserts the slot is never freed before the max hold, with one shared client.
   - **Residuals:**
     - The staff path depends on `mcp-valkey` for availability (refusal, not bypass).
     - A dead holder's slot frees after one lease (30 s).

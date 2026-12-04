@@ -430,8 +430,8 @@ step 1 starts. "Open PR" means not on `main`; the PR number is the only claim ma
 | C-I2 | Information disclosure | A customer reads another party's accounts | Reads only under an active `MCP_CLIENT` grant for (party, client, key) | Open PR #16800; **blocks go-live** |
 | C-I3 | Information disclosure | Hostile free text in tool results steers the client's model | Sanitisation of free text in results | Open PR #16637 |
 | C-D1 | Denial of service | Volume before any token is parsed | Edge per-IP local rate limit 10/s, request buffer 64Ki, 30 s timeout (`BackendTrafficPolicy` `mcp-customer`), listener connection limit 500; service `quarkus.http.limits.max-body-size` 64K | Edge: in this route (off). Service cap: LIVE |
-| C-D2 | Denial of service | One subject or client exhausts the service | `McpRateLimiter` (per caller, anonymous shared bucket, in-flight cap) and the per-proof-key / per-client / per-(subject, client) buckets in `CustomerChannelAdmission` | LIVE, per pod; shared budgets are open PR #16791 |
-| C-D3 | Denial of service | One pod rotation is a customer-visible outage | `replicas: 2`, PDB `maxUnavailable: 1`, hard hostname spread + best-effort zone spread; gate `public-workload-ha` enforced with the mcp-service baseline lines removed. Shared state that made it single-replica is in Valkey/Postgres; the in-process `McpRateLimiter` (staff/agent path only) runs at 1/N per pod | LIVE in gitops. Residual: `mcp-valkey` itself is still one pod — its loss is a fail-closed 503 for the customer channel and empties the replay keyspace (C-S2) |
+| C-D2 | Denial of service | One subject or client exhausts the service | `McpRateLimiter` (per caller, anonymous shared bucket, in-flight cap) and the per-proof-key / per-client / per-(subject, client) buckets in `CustomerChannelAdmission` | LIVE and shared: the customer budgets in Valkey (#16791), and `McpRateLimiter`'s windows and in-flight leases in Valkey too, so the configured limits are totals at any replica count (#17993). A store failure refuses the call |
+| C-D3 | Denial of service | One pod rotation is a customer-visible outage | `replicas: 2`, PDB `maxUnavailable: 1`, hard hostname spread + best-effort zone spread; gate `public-workload-ha` enforced with the mcp-service baseline lines removed. Shared state that made it single-replica is in Valkey/Postgres, and `McpRateLimiter` (staff/agent path) counts in Valkey too (#17993), so the HPA (2-4) cannot multiply a budget | LIVE in gitops. Residual: `mcp-valkey` itself is still one pod — its loss is a fail-closed 503 for the customer channel and empties the replay keyspace (C-S2) |
 | C-E1 | Elevation of privilege | A customers-realm token reaches a staff charter's tools | `CallerContextResolver` returns null for a customer token before the agent or OBO path; a staff-realm token is never admitted as a customer | LIVE |
 | C-E2 | Elevation of privilege | The edge reaches management or other ports | NetworkPolicy `mcp-service-ingress-allow-list` (generated): `envoy-gateway-system` admitted on `:8443` (mTLS, client auth required) only; route matches only `/customer/mcp` and its two RFC 9728 metadata paths | Policy: in this PR; route off |
 | C-E3 | Elevation of privilege | Abuse is invisible, so none of the above is noticed in time | ADR-0384: three alerts on main (`prometheus-rules-mcp-customer.yaml`), `McpMetricsAdapter` series, admin health page; the rest of #16605 (lifecycle events, proposal funnel, SLOs, kill switch, warehouse, fraud signals) is missing | **OPEN — blocks go-live** |
@@ -678,8 +678,8 @@ markers. Entries recorded before this section adopted fragments follow the block
       review). A definite "cap reached" releases nothing.
     - **Max hold.** A slot is renewed for at most `openbank.mcp.rate-limit.in-flight-max-hold-ms`
       (120 s), then released, so a stuck call cannot pin a caller's cap. IT covers it.
-    - **Customer-path metering.** A customer-path refusal caused by a store failure is no longer
-      metered as throttled (IT).
+    - **Customer-path metering.** A customer-path refusal caused by a store failure is not metered as
+      throttled (IT; since 0b69629d06 it is a 503, see below).
     - **Rollback.** The procedure is now explicit: Argo prunes the HPA, the owner runs a manual
       `kubectl scale` to 1, and only then is the store switched to memory.
   - *Review of fe0985a088.*
@@ -699,6 +699,19 @@ markers. Entries recorded before this section adopted fragments follow the block
       before the max hold.
     - **Metering by outcome.** The customer path meters a local-limiter refusal by its `Outcome`, not its
       text. IT positive control: one over-budget refusal moves the throttled counter by exactly one.
+  - *Review of 0b69629d06.*
+    - **Merge repair.** The C-D2 and C-D3 rows the main merge had reverted to their pre-PR text are
+      restored.
+    - **Renewal task.** The tick catches `Throwable` (an `Error` included), meters it and continues;
+      if the task ever stops anyway, the next acquire re-arms it. The max-hold stage has its own guard.
+      IT: an `Error` thrown by the renewal stage does not stop later renewals.
+    - **Background work outside the breaker.** Renewals, like releases, neither count nor probe. IT:
+      renewals failing during a pause do not open the breaker early. An acquire refused by the open
+      breaker queues no release (the store was never called); a success closes only the breaker state
+      it observed.
+    - **Customer store outage is `503` with `Retry-After`,** never a `429`, so a client cannot mistake
+      it for being over budget. IT: store down, 503 with `Retry-After: 5`, throttled counter unchanged.
+    - **Max-hold IT** asserts the slot is never freed before the max hold, with one shared client.
   - **Residuals:**
     - The staff path depends on `mcp-valkey` for availability (refusal, not bypass).
     - A dead holder's slot frees after one lease (30 s).

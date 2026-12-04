@@ -83,6 +83,16 @@ class SharedRateLimitWindowsIT {
         }
     }
 
+    /** The first renewal throws an Error (not a RuntimeException), so only the tick's outer catch sees it. */
+    private class ErrorOnceRenew(private val real: SharedRateLimitWindows) : SharedRateLimitWindows by real {
+        private val thrown = java.util.concurrent.atomic.AtomicBoolean(false)
+
+        override fun renewAll(held: List<Pair<String, String>>, leaseMs: Long) {
+            if (thrown.compareAndSet(false, true)) throw AssertionError("simulated Error in the renewal stage")
+            real.renewAll(held, leaseMs)
+        }
+    }
+
     /** Every release throws a non-store RuntimeException (e.g. a hasher failure). */
     private class ThrowingRelease(private val real: SharedRateLimitWindows) : SharedRateLimitWindows by real {
         override fun acquire(key: String, token: String, max: Int, leaseMs: Long): Boolean {
@@ -254,12 +264,13 @@ class SharedRateLimitWindowsIT {
 
     @Test
     fun `a slot held past the max hold is released even though its call never ended`() {
-        val holder = pod().also { it.inFlightMaxHoldMs = MAX_HOLD_MS }
+        val store = windows()
+        val holder = pod(store).also { it.inFlightMaxHoldMs = MAX_HOLD_MS }
+        val probe = pod(store)
         val acquiredAt = System.nanoTime()
         repeat(IN_FLIGHT) { checkNotNull(holder.acquire("agent:stuck").slot) } // never released
         // Still inside the max hold: held and renewed, so the cap is full.
         Thread.sleep(LEASE_MS / 2)
-        val probe = pod()
         assertThat(probe.acquire("agent:stuck").slot).isNull()
         var freed: InFlightSlots.Slot? = null
         while (freed == null && elapsedMs(acquiredAt) < MAX_HOLD_MS + LEASE_MS * 3) {
@@ -267,8 +278,8 @@ class SharedRateLimitWindowsIT {
             if (freed == null) Thread.sleep(POLL_MS)
         }
         assertThat(freed).`as`("a stuck call must not pin the cap past the max hold").isNotNull()
-        // Not before the max hold: the renewer kept it until then (slack: one renewal tick + one poll).
-        assertThat(elapsedMs(acquiredAt)).isGreaterThanOrEqualTo(MAX_HOLD_MS - LEASE_MS / 3 - POLL_MS)
+        // Never before the max hold: the renewer kept the slots until then.
+        assertThat(elapsedMs(acquiredAt)).isGreaterThanOrEqualTo(MAX_HOLD_MS)
     }
 
     @Test
@@ -301,6 +312,41 @@ class SharedRateLimitWindowsIT {
                 assertThat(acquires.map { it.first.storeUnavailable }).containsOnly(true)
                 assertThat(acquires.take(3).all { it.second >= SLOW_MS }).`as`("first 3 acquires wait").isTrue()
                 assertThat(acquires.drop(3).maxOf { it.second }).`as`("then open: fast").isLessThan(SLOW_MS)
+                // Only the 3 acquires that reached the store queue a release; breaker refusals touch nothing.
+                assertThat(limiter.slots.pendingReleaseCount).isEqualTo(3)
+            } finally {
+                docker.unpauseContainerCmd(slow.containerId).exec()
+            }
+        } finally {
+            slow.stop()
+        }
+    }
+
+    @Test
+    fun `an Error thrown by the renewal stage does not stop the renewer`() {
+        val real = windows()
+        val holder = pod(ErrorOnceRenew(real))
+        repeat(IN_FLIGHT) { checkNotNull(holder.acquire("agent:err").slot) }
+        // The first tick's renewal throws an Error (past the stage guard); later ticks must still renew.
+        Thread.sleep(LEASE_MS * 2)
+        assertThat(pod(real).acquire("agent:err").slot).`as`("renewed after the Error").isNull()
+    }
+
+    @Test
+    fun `renewals never count toward the breaker`() {
+        val slow = GenericContainer(DockerImageName.parse("valkey/valkey:9.1.3-alpine")).withExposedPorts(6379)
+        slow.start()
+        val docker = DockerClientFactory.instance().client()
+        try {
+            val limiter = pod(windows("redis://${slow.host}:${slow.firstMappedPort}"))
+            repeat(IN_FLIGHT) { checkNotNull(limiter.acquire("agent:renew").slot) }
+            docker.pauseContainerCmd(slow.containerId).exec()
+            try {
+                // At least two renewal ticks fail while paused; if they counted, the breaker would open early.
+                Thread.sleep(LEASE_MS * 5 / 6)
+                val acquires = (1..5).map { timed { limiter.check("agent:t") } }
+                assertThat(acquires.map { it.first }).containsOnly(Outcome.UNAVAILABLE)
+                assertThat(acquires.take(3).all { it.second >= SLOW_MS }).`as`("first 3 calls wait").isTrue()
             } finally {
                 docker.unpauseContainerCmd(slow.containerId).exec()
             }

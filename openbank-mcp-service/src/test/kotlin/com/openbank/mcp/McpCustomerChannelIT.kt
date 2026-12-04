@@ -365,13 +365,16 @@ class McpCustomerChannelIT {
     }
 
     @Test
-    fun `a limiter-store failure on the customer path is refused but not metered as a throttled caller`() {
+    fun `a limiter-store failure on the customer path is a 503 with Retry-After, not a throttled caller`() {
         CustomerTokenSource.claims = customerClaims(sub = "store-down-0000-0000-0000-000000000004")
         val throttled = { meters.find("openbank.mcp.throttled").tag("surface", "tools_call").counter()?.count() ?: 0.0 }
         val before = throttled()
         limiter.shared = DownStore
         try {
-            repeat(3) { assertThat(post(LIST).extract().statusCode()).isEqualTo(429) }
+            repeat(3) {
+                // Not 429: a client must not read a store outage as "you are over budget".
+                post(LIST).statusCode(503).header("Retry-After", "5")
+            }
         } finally {
             limiter.shared = null
         }
