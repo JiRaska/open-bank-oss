@@ -420,7 +420,7 @@ step 1 starts. "Open PR" means not on `main`; the PR number is the only claim ma
 | C-S1 | Spoofing | A stolen access token is replayed from another device | DPoP: `CustomerChannelAdmission` requires `cnf.jkt` and the `DPoP` scheme, and `DpopProofVerifier` checks signature, `htm`, `htu` against the allowlist's published resource, `iat`, `ath`, proof key = `cnf.jkt` | LIVE (channel off by default) |
 | C-S2 | Spoofing | A captured proof is replayed within its `iat` window | `jti` replay claim; today `InMemoryDpopReplayStore`, bounded and per pod, accepted only while `mcp-service` is single-replica (ADR-0383 P4) | PARTIAL — shared fail-closed store is open PR #16791; **blocks go-live** together with the HA row C-D3 |
 | C-S3 | Spoofing | An unlisted or disabled MCP client obtains a customer token | `azp` must be declared AND enabled in `McpClientAllowlist`; tier is read from the allowlist, never the token; `CustomerChannel` refuses to boot on a missing or malformed list | LIVE; realm-side admission tiers are open PRs #16664, #16672 |
-| C-S4 | Spoofing | A client forges `X-Forwarded-Host`/`-Proto` to satisfy `htu`, or a client address to choose its audit key | Service: no `quarkus.http.proxy.*` forwarding at all (`ProxyForwardingGuard` refuses it); `htu` is checked by quarkus-oidc against the request's absolute URI on the `:8443` listener with the external Host passed through. The edge client-address header is honoured only from a verified client certificate whose DNS SAN equals `MCP_EDGE_GATEWAY_IDENTITY`. Edge: the route removes `X-Forwarded-For`, `Forwarded`, `X-Forwarded-Proto/-Host/-Port/-Prefix/-Server`, `X-Real-IP`; `ClientTrafficPolicy` `mcp-edge` trusts zero XFF hops; `BackendTLSPolicy` `mcp-customer-backend` validates the server certificate | Edge: in this route (off). Service mTLS identity pin: open PR #17004. Who may mint the pinned SAN (`openbank-ca` has no approver policy): **OPEN, blocks go-live** |
+| C-S4 | Spoofing | A client forges `X-Forwarded-Host`/`-Proto` to satisfy `htu`, or a client address to choose its audit key | Service: no `quarkus.http.proxy.*` forwarding at all (`ProxyForwardingGuard` refuses it); `htu` is checked by quarkus-oidc against the request's absolute URI on the `:8443` listener with the external Host passed through. The edge client-address header is honoured only from a verified client certificate whose DNS SAN equals `MCP_EDGE_GATEWAY_IDENTITY`. Edge: the route removes `X-Forwarded-For`, `Forwarded`, `X-Forwarded-Proto/-Host/-Port/-Prefix/-Server`, `X-Real-IP`; `ClientTrafficPolicy` `mcp-edge` trusts zero XFF hops; `BackendTLSPolicy` `mcp-customer-backend` validates the server certificate | Edge: in this route (off). Who may mint the pinned SAN: a dedicated namespaced CA in `envoy-gateway-system` exists (2026-12-02). Switching the leaf to it and trusting only its git-published anchor on `:8443` is runbook step 2: **OPEN, blocks go-live** until then |
 | C-T1 | Tampering | An MCP client turns a proposal into an executed payment | Propose-only: `ProposedOnly` whitelists `PROPOSED` on every `status`; `UnwiredProposalPort` refuses while no store exists; gate `mcp-customer-channel-propose-only` (enforced) forbids any non-GET REST client in `openbank-mcp-service/src/main` unless allow-listed | LIVE |
 | C-T2 | Tampering | The proposal is approved with a token the MCP client holds | PDP veto: `rest.rego` `customer_app_session` — every `customer.mcp-proposals.*` action is prohibited unless `token_azp` is the bank app and the token is not exchanged (#16915) | LIVE |
 | C-T3 | Tampering | The customer approves something other than what was proposed | Full SCA with dynamic linking over the proposal hash in the app, no exemptions, expiry, no bulk approval | Open PRs #16853 (store), #16845 (app approval), #16864 (MCP write path); **blocks go-live** |
@@ -430,8 +430,8 @@ step 1 starts. "Open PR" means not on `main`; the PR number is the only claim ma
 | C-I2 | Information disclosure | A customer reads another party's accounts | Reads only under an active `MCP_CLIENT` grant for (party, client, key) | Open PR #16800; **blocks go-live** |
 | C-I3 | Information disclosure | Hostile free text in tool results steers the client's model | Sanitisation of free text in results | Open PR #16637 |
 | C-D1 | Denial of service | Volume before any token is parsed | Edge per-IP local rate limit 10/s, request buffer 64Ki, 30 s timeout (`BackendTrafficPolicy` `mcp-customer`), listener connection limit 500; service `quarkus.http.limits.max-body-size` 64K | Edge: in this route (off). Service cap: LIVE |
-| C-D2 | Denial of service | One subject or client exhausts the service | `McpRateLimiter` (per caller, anonymous shared bucket, in-flight cap) and the per-proof-key / per-client / per-(subject, client) buckets in `CustomerChannelAdmission` | LIVE and shared: the customer budgets in Valkey (#16791), and `McpRateLimiter`'s windows and in-flight leases in Valkey too, so the configured limits are totals at any replica count (#17993). A store failure refuses the call |
-| C-D3 | Denial of service | One pod rotation is a customer-visible outage | `replicas: 2`, PDB `maxUnavailable: 1`, hard hostname spread + best-effort zone spread; gate `public-workload-ha` enforced with the mcp-service baseline lines removed. Shared state that made it single-replica is in Valkey/Postgres, and `McpRateLimiter` (staff/agent path) counts in Valkey too (#17993), so the HPA (2-4) cannot multiply a budget | LIVE in gitops. Residual: `mcp-valkey` itself is still one pod — its loss is a fail-closed 503 for the customer channel and empties the replay keyspace (C-S2) |
+| C-D2 | Denial of service | One subject or client exhausts the service | `McpRateLimiter` (per caller, anonymous shared bucket, in-flight cap) and the per-proof-key / per-client / per-(subject, client) buckets in `CustomerChannelAdmission` | LIVE, per pod; shared budgets are open PR #16791 |
+| C-D3 | Denial of service | One pod rotation is a customer-visible outage | `replicas: 2`, PDB `maxUnavailable: 1`, hard hostname spread + best-effort zone spread; gate `public-workload-ha` enforced with the mcp-service baseline lines removed. Shared state that made it single-replica is in Valkey/Postgres; the in-process `McpRateLimiter` (staff/agent path only) runs at 1/N per pod | LIVE in gitops. Residual: `mcp-valkey` itself is still one pod — its loss is a fail-closed 503 for the customer channel and empties the replay keyspace (C-S2) |
 | C-E1 | Elevation of privilege | A customers-realm token reaches a staff charter's tools | `CallerContextResolver` returns null for a customer token before the agent or OBO path; a staff-realm token is never admitted as a customer | LIVE |
 | C-E2 | Elevation of privilege | The edge reaches management or other ports | NetworkPolicy `mcp-service-ingress-allow-list` (generated): `envoy-gateway-system` admitted on `:8443` (mTLS, client auth required) only; route matches only `/customer/mcp` and its two RFC 9728 metadata paths | Policy: in this PR; route off |
 | C-E3 | Elevation of privilege | Abuse is invisible, so none of the above is noticed in time | ADR-0384: three alerts on main (`prometheus-rules-mcp-customer.yaml`), `McpMetricsAdapter` series, admin health page; the rest of #16605 (lifecycle events, proposal funnel, SLOs, kill switch, warehouse, fraud signals) is missing | **OPEN — blocks go-live** |
@@ -547,12 +547,12 @@ container hardening.
    answering `PROPOSED` to a caller that will relay it to a person as a submitted proposal.
 5. **The MCP protocol version is pinned** (`2025-06-18`) and the server advertises no capabilities
    beyond tools — no resources, prompts, or sampling, which keeps the surface small. Worth keeping.
-6. **The pinned gateway SAN can be minted by any namespace — accepted until go-live (#16847).**
-   `openbank-ca` is a ClusterIssuer and the repo carries no cert-manager approver policy, so whoever
-   can create a `Certificate` can obtain the `mcp.edge.gateway-identity` SAN and set the edge
-   client-address header. Bounded impact: that header only feeds the subject-less audit / throttle
-   window key, never authentication, authorization or DPoP. **Go-live blocker:** constrain issuance
-   of that SAN (approver policy or a dedicated issuer) before the customer route is enabled.
+6. **The pinned gateway SAN can be minted by any namespace. Being closed, go-live blocker.**
+   `openbank-ca` is a ClusterIssuer with no approver policy. A dedicated namespaced CA now exists
+   in `envoy-gateway-system`. The go-live runbook ("Gateway identity CA", step 2) moves the leaf to
+   it and makes `:8443` trust only its anchor, published to git as public material. No identity is
+   granted read on a key-holding Secret (gate `rbac-certificate-keys`). Impact remains bounded to
+   the subject-less audit / throttle window key.
 7. **The AGPL carve-out (ADR-0136)** applies to this service's own code; the shared Apache-2.0 libs
    it consumes are unaffected. No security consequence, noted for completeness.
 
@@ -615,6 +615,24 @@ markers. Entries recorded before this section adopted fragments follow the block
     channel), and a restart empties the keyspace, reopening replay for proofs inside their window.
     Store HA is a separate change (no fleet Valkey HA pattern exists yet).
   - Rollback: revert the commit; ArgoCD scales back to one pod and the baseline lines return.
+
+- **2026-12-02 (ADR-0383 D5, #16847; C-S4 go-live blocker, phase 1)** — Dedicated CA for the edge gateway's client identity. Gitops only.
+  - *Spoofing.* The `MCP_EDGE_GATEWAY_IDENTITY` SAN comes from the `openbank-ca` ClusterIssuer, so any
+    namespace able to create a `Certificate` can mint it. A namespaced selfSigned → CA `Issuer` now
+    exists in `envoy-gateway-system`. Its key is generated in-cluster and is in neither git nor OpenBao.
+    Phase 2 (owner-run, go-live runbook) publishes the PUBLIC CA certificate to git and switches the
+    leaf and the `:8443` trust store to it. Until then nothing changes on the wire.
+  - *Trust distribution without key exposure.* RBAC cannot narrow a grant to `ca.crt`, so no identity
+    is given read on the leaf or the CA Secret (both hold a private key). A first draft did grant one
+    and was caught in review. Gate `rbac-certificate-keys` (enforced) now fails any gitops Role that
+    may read a cert-manager Certificate's Secret, or every Secret in such a namespace. It is proven
+    red on that draft.
+  - *Rotation.* Leaf automatic under the same CA. A CA renewal reuses the key (`rotationPolicy: Never`)
+    but moves notAfter, so the anchor is re-published within the 30-day window. Key rotation overlaps
+    both certificates in the published bundle.
+  - **Residual:** anyone who may create Certificates or read Secrets in `envoy-gateway-system`
+    (cluster admins, ArgoCD, cert-manager) can still obtain the identity.
+  - Rollback: revert the commit. Nothing consumes the CA yet.
 
 - **2026-12-02 (ADR-0383 D5, C-D2)** — `McpRateLimiter` counts in Valkey, and mcp-service scales with an HPA.
   - *Denial of service / amplification.* With N replicas, per-pod counters gave a staff or agent

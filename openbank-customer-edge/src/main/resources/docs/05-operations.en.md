@@ -35,7 +35,6 @@ Note the **separate management port 8085** (`quarkus.management.port`), so probe
 | `quarkus.http.port` | `8128` | app port |
 | `quarkus.management.port` | `8085` | health/metrics port |
 | `QUARKUS_OIDC_AUTH_SERVER_URL` | `http://keycloak.iam.svc:8080/realms/openbank-customers` | inbound JWT validation (JWKS fetch) |
-| `OIDC_CLIENT_ID` | `openbank-edge` | inbound OIDC client id |
 | `QUARKUS_OIDC_TOKEN_ISSUER` | `https://kc.open-bank.tech/realms/openbank-customers` | **pinned public issuer** of customer tokens |
 | `openbank.upstream.token-url` | `http://keycloak.iam.svc:8080/realms/openbank` | operator-realm token endpoint (M2M) |
 | `openbank.upstream.client-id` | `openbank-edge` | M2M client id |
@@ -207,3 +206,7 @@ cryptographic verification and the separate SCA device-age control still apply.
 Customer Edge checks the rule for an active individual through Party. A valid per-party synthetic rule takes precedence. If the synthetic endpoint refuses a regular customer and the shared rule is enabled, Edge checks that customer independently with the shared endpoint. An unavailable, invalid, expired or revoked rule leaves the default in place. The default is 72 hours and the configurable floor is one minute. WebAuthn signature verification and the independent SCA policy still apply.
 
 Enable `EDGE_SANDBOX_MCP_NATIVE_AGE_POLICY` only in the shared sandbox. It defaults to false.
+
+## Inbound OIDC has no client-id
+
+The inbound `quarkus.oidc` block (customer JWTs from the customers realm) names no `client-id`. A client-id makes Quarkus introspect any token it cannot verify against the JWKS as that client, and without a `credentials.secret` Keycloak answers `401 invalid_client`. Customer tokens are signed JWTs validated locally against the JWKS and the pinned issuer, so no client identity is needed. The `OIDC_CLIENT_ID` variable no longer exists. Guard: CI gate `oidc-inbound-introspection-secret`.
