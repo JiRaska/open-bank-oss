@@ -47,6 +47,7 @@ data class MandateCheckedApproval(
  * Every write commits its lifecycle outbox event in the same transaction. Every transition is a
  * compare-and-set under a row lock: two concurrent approvals of one proposal produce one APPROVED.
  */
+@Suppress("TooManyFunctions") // the one port of the proposal aggregate; each write keeps its outbox row with it
 interface PaymentProposalRepository {
     /**
      * Under a per-party transaction lock: expire this party's stale PENDING rows, return an
