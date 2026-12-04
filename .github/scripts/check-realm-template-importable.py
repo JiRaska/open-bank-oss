@@ -143,7 +143,10 @@ MCP_SCOPED_M2M_CLIENTS = {"openbank-keycloak-mcp", "openbank-mcp-read-issuer", "
 # never carry the demo or the read-only viewer persona. Nor the legal-process roles (ADR-0397): an
 # AI/MCP token able to read legal cases is a tipping-off risk. All OTHER realm roles stay mapped (R11).
 LEGAL_ROLES = {"ROLE_LEGAL_INTAKE", "ROLE_LEGAL_OFFICER", "ROLE_LEGAL_APPROVER", "ROLE_LEGAL_COUNSEL", "ROLE_LEGAL_SUPERVISOR"}
-SCOPE_EXCLUDED_ROLES = {"openbank-mcp-service": {"ROLE_DEMO", "ROLE_VIEWER"} | LEGAL_ROLES}
+# Every AI/agent client is barred from the legal roles for the same reason, not only the staff MCP service.
+AI_AGENT_CLIENTS = ("openbank-mcp-service", "openbank-mcp", "openbank-agent", "openbank-copilot")
+SCOPE_EXCLUDED_ROLES = {cid: set(LEGAL_ROLES) for cid in AI_AGENT_CLIENTS}
+SCOPE_EXCLUDED_ROLES["openbank-mcp-service"] |= {"ROLE_DEMO", "ROLE_VIEWER"}
 
 
 class DuplicateKey(ValueError):
@@ -615,6 +618,18 @@ def self_test():
     f, _ = check_realm("openbank", ex)
     cases.append(("R11 openbank-mcp-service mapped to a legal role flagged (ADR-0397)",
                   any("ROLE_LEGAL_COUNSEL" in x and "least privilege" in x for x in f), f))
+    for cid in AI_AGENT_CLIENTS:
+        ai = copy.deepcopy(sm)
+        ai["realm"] = "openbank"
+        ai["clients"][1]["clientId"] = cid
+        ai["roles"]["realm"] += [{"name": r} for r in sorted(LEGAL_ROLES | SCOPE_EXCLUDED_ROLES[cid])]
+        ai["scopeMappings"] = [{"client": cid, "roles": ["A", "B"]}]
+        f, _ = check_realm("openbank", ai)
+        cases.append((f"R11 {cid} without legal roles passes", f == [], f))
+        ai["scopeMappings"][0]["roles"].append("ROLE_LEGAL_OFFICER")
+        f, _ = check_realm("openbank", ai)
+        cases.append((f"R11 {cid} mapped to a legal role flagged (ADR-0397)",
+                      any(cid in x and "ROLE_LEGAL_OFFICER" in x and "least privilege" in x for x in f), f))
     for cid in sorted(MCP_SCOPED_M2M_CLIENTS):
         staff = copy.deepcopy(sm)
         staff["realm"] = "openbank"
