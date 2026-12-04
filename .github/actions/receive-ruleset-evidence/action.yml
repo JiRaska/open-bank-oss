@@ -48,6 +48,25 @@ runs:
             }
             throw exhausted();
           };
+          let attemptStart;
+          // Over-approximates "our" producer (any unfinished collector run created since this
+          // attempt started), which can only lengthen the wait, bounded by the hard cap.
+          const producerInFlight = async () => {
+            if (!attemptStart) {
+              const {data: attempt} = await read(timeout => github.rest.actions.getWorkflowRunAttempt({
+                ...context.repo, run_id: Number(process.env.GITHUB_RUN_ID),
+                attempt_number: Number(process.env.GITHUB_RUN_ATTEMPT), request: {timeout}
+              }));
+              attemptStart = attempt?.run_started_at;
+              if (typeof attemptStart !== 'string' || !attemptStart) return false;
+            }
+            const {data} = await read(timeout => github.rest.actions.listWorkflowRuns({
+              ...context.repo, workflow_id: workflow.id, event: 'workflow_run',
+              created: `>=${attemptStart}`, per_page: 100, request: {timeout}
+            }));
+            return Array.isArray(data?.workflow_runs) &&
+              data.workflow_runs.some(run => run.status !== 'completed' && run.path === path);
+          };
           let workflow;
           let artifactCache;
           let poll = 0;
@@ -100,7 +119,17 @@ runs:
               core.setOutput('run-attempt', String(run.run_attempt));
               return;
             }
-            await pause([5000, 10000, 20000, 30000][poll++] || 60000);
+            const delay = [5000, 10000, 20000, 30000][poll++] || 60000;
+            // The producer needs a GitHub-hosted runner, and under pool saturation it has
+            // queued 35-46 min for a ~10 s job (2026-12-03), so a fixed 30-minute window
+            // failed attempts whose evidence was merely late. Extend in 5-minute steps ONLY
+            // while a producer run created since this attempt started is still unfinished,
+            // never past the hard cap. A finished, failed or absent producer gets no extension,
+            // and nothing here can produce an output: only a verified artifact does.
+            if (Date.now() + delay >= deadline && deadline < hardCap && await producerInFlight()) {
+              deadline = Math.min(hardCap, Math.max(deadline, Date.now() + 5 * 60 * 1000));
+            }
+            await pause(delay);
           }
           throw exhausted();
     - name: Download data from the verified collector run

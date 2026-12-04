@@ -108,7 +108,7 @@ class McpConnectCustomerResourceTest {
         val connectionId = UUID.randomUUID()
         coEvery { store.revoke(party, connectionId) } returns true
         coEvery { store.revoke(OTHER_PARTY, connectionId) } returns false
-        val resource = McpConnectCustomerConnectionResource(access(), store)
+        val resource = McpConnectCustomerConnectionResource(access(), store, mockk())
         assertThat(runBlocking { resource.revoke(party, connectionId, connectionId.toString()).status }).isEqualTo(204)
         assertThatThrownBy { runBlocking { resource.revoke(OTHER_PARTY, connectionId, connectionId.toString()) } }
             .isInstanceOf(NotFoundException::class.java)
@@ -136,7 +136,7 @@ class McpConnectCustomerResourceTest {
     @Test
     fun `missing and mismatched revocation keys stop before changing state`() {
         val connectionId = UUID.randomUUID()
-        val resource = McpConnectCustomerConnectionResource(access(), store)
+        val resource = McpConnectCustomerConnectionResource(access(), store, mockk())
         for (key in listOf(null, UUID.randomUUID().toString())) {
             assertThatThrownBy { runBlocking { resource.revoke(party, connectionId, key) } }
                 .isInstanceOf(IllegalArgumentException::class.java)
