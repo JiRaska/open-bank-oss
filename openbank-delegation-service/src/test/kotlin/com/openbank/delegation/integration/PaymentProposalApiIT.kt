@@ -58,6 +58,9 @@ class PaymentProposalApiIT {
             "openbank.delegation.mcp-connect-enabled" to "true",
             "openbank.delegation.mcp-metric-clients" to CLIENT,
             "openbank.synthetic.trusted-principals" to EDGE,
+            // Shared with McpConnectionActivityIT and the MCP connection pact replay (#16650): one
+            // profile, one Quarkus boot, instead of a near-identical second profile.
+            "openbank.delegation.mcp-client-display-names" to "mcp-hosted-reference=Reference Assistant",
         )
     }
 
