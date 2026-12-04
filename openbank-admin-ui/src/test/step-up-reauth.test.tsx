@@ -23,6 +23,7 @@ import {
   readStepUpRequired,
   resumePendingStepUp,
   startStepUp,
+  safeReturnPath,
   savePendingStepUp,
   PENDING_STEP_UP_KEY,
   PENDING_STEP_UP_TTL_MS,
@@ -89,6 +90,56 @@ describe('starting the step-up', () => {
     await expect(startStepUp({ actionId: 'a', request: { ...REQ, url: 'https://evil.example/x' }, demand: { acrValues: 'passkey-stepup', maxAge: 300 }, returnTo: '/', signIn })).rejects.toThrow()
     await startStepUp({ actionId: 'a', request: REQ, demand: { acrValues: 'passkey-stepup', maxAge: 300 }, returnTo: '//evil.example', signIn })
     expect(signIn.mock.calls[0][1]).toEqual({ callbackUrl: '/' })
+  })
+})
+
+describe('step-up return URL validation', () => {
+  const REJECTED: [string, string][] = [
+    ['empty', ''],
+    ['relative without slash', 'product-studio'],
+    ['protocol-relative', '//evil.example'],
+    ['slash-backslash', '/\\evil.example'],
+    ['backslash-slash', '/\\/evil.example'],
+    ['backslash later in path', '/a\\b'],
+    ['leading backslash', '\\evil.example'],
+    ['absolute https', 'https://evil.example/x'],
+    ['absolute javascript', 'javascript:alert(1)'],
+    ['tab', '/\tevil'],
+    ['newline', '/a\nb'],
+    ['carriage return', '/a\rb'],
+    ['NUL', '/a\u0000b'],
+    ['DEL', '/a\u007fb'],
+    ['space', '/a b'],
+    ['leading space', ' /a'],
+    ['encoded double slash', '/%2f%2fevil.example'],
+    ['encoded double slash upper', '/%2F%2Fevil.example'],
+    ['encoded backslash', '/%5cevil.example'],
+    ['encoded backslash upper', '/%5Cevil.example'],
+    ['encoded tab', '/%09/evil.example'],
+    ['encoded newline', '/a%0ab'],
+    ['encoded space', '/a%20b'],
+  ]
+  it.each(REJECTED)('rejects %s', (_name, value) => {
+    expect(safeReturnPath(value)).toBe('/')
+  })
+
+  const ACCEPTED = ['/', '/product-studio', '/product-studio?r=1&tab=draft', '/product-studio#section', '/a/b?q=x#h', '/a?next=%41']
+  it.each(ACCEPTED)('accepts %s', value => {
+    expect(safeReturnPath(value)).toBe(value)
+  })
+
+  it('rejects a non-string', () => {
+    expect(safeReturnPath(undefined)).toBe('/')
+  })
+
+  it('falls back to / for a slash-backslash return URL passed to startStepUp', async () => {
+    const signIn = vi.fn()
+    await startStepUp({ actionId: 'a', request: REQ, demand: { acrValues: 'passkey-stepup', maxAge: 300 }, returnTo: '/\\evil.example', signIn })
+    expect(signIn.mock.calls[0][1]).toEqual({ callbackUrl: '/' })
+  })
+
+  it('refuses a slash-backslash retry target', async () => {
+    await expect(startStepUp({ actionId: 'a', request: { ...REQ, url: '/\\evil.example/x' }, demand: { acrValues: 'passkey-stepup', maxAge: 300 }, returnTo: '/', signIn: vi.fn() })).rejects.toThrow()
   })
 })
 
