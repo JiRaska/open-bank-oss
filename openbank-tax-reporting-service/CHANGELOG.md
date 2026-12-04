@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.54.4](https://github.com/JiRaska/open-bank-oss/compare/tax-reporting-service-v0.54.3...tax-reporting-service-v0.54.4) (2026-12-04)
+
+
+### Bug Fixes
+
+* **tax-reporting:** drop inbound OIDC client-id that names no realm client ([#18103](https://github.com/JiRaska/open-bank-oss/issues/18103)) ([ce3c552](https://github.com/JiRaska/open-bank-oss/commit/ce3c55211e04e605f16b1c359b68fd9161db926c))
+
 ## [0.54.3](https://github.com/JiRaska/open-bank-oss/compare/tax-reporting-service-v0.54.2...tax-reporting-service-v0.54.3) (2026-11-16)
 
 

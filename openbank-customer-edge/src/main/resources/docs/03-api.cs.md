@@ -221,6 +221,18 @@ původní částku v CZK jako `amount`.
 upozornění na neověřený stav a nezadávejte novou platbu. Dohledání nespotřebovává SCA
 a nevytváří platební příkaz.
 
+U firemní platby čekající na další podpis použijte `POST /customer/v1/domestic-payments/submissions/approval-lookup`
+se stejným klíčem, účtem, firemním profilem a původní částkou. Dohledání vrátí ID schválení a jeho
+aktuální stav, pokud existuje uložený záznam. Dokud výsledek odeslání nelze doložit, schválení
+zůstává `APPROVED`. Stav `RELEASED` obsahuje uložené ID platby nebo ID dohledané u platební služby
+podle stejného oprávnění k účtu, ID schválení a původního klíče. Stav potvrzuje přijetí příkazu
+platební službou. Vypořádání má vlastní stav platby.
+
+U nového firemního příkazu se před SCA trvale uloží vazba klíče na oprávnění k účtu,
+obsah příkazu a způsob zpracování. Přesná desetinná částka ze vstupního JSON se zachová až do
+schválení a odeslání. Změněný obsah, jiné oprávnění nebo pravidlo podpisů,
+které už původní způsob nepovoluje, vede k odpovědi `409`. Po timeoutu použijte dohledání.
+
 ## Platební symboly (#16748)
 
 `variableSymbol` a `specificSymbol` musí mít 1-10 číslic ASCII a `constantSymbol` 1-4 (`CzechPaymentSymbol` z libs-domain; KS odpovídá sloupci v domestic-payment); prázdná hodnota znamená, že symbol chybí. Cokoli jiného je odmítnuto s 400 dřív, než požadavek pokračuje.

@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.29.1](https://github.com/JiRaska/open-bank-oss/compare/card-issuance-service-v0.29.0...card-issuance-service-v0.29.1) (2026-12-03)
+
+
+### Bug Fixes
+
+* **card-issuance:** dead-letter delegation-events-in into an explicit service-scoped topic ([#17833](https://github.com/JiRaska/open-bank-oss/issues/17833)) ([74469fc](https://github.com/JiRaska/open-bank-oss/commit/74469fc53521798a1fe59ea11713b233e23783e1))
+
 ## [0.29.0](https://github.com/JiRaska/open-bank-oss/compare/card-issuance-service-v0.28.7...card-issuance-service-v0.29.0) (2026-11-12)
 
 

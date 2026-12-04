@@ -145,9 +145,48 @@ The test JVM heap is set to 2g in the module build because the corpus sends 1 Mi
 11 MiB bodies; the default worker heap runs out of memory inside the HTTP test client. This
 affects test execution only, not the service image.
 
-Known deviations from the specification are kept as named disabled tests rather than fixed
-here. Input hardening (NUL handling, reflected input, argument bounds) is tracked in #16628;
-specification revision 2026-07-28 and the HTTP authorization behaviour are tracked in #16629.
+Input hardening (NUL handling, reflected input, argument bounds) is tracked in #16628.
+
+## Protocol revisions: 2025-06-18 and 2026-07-28 (#16629)
+
+The server speaks both revisions. `McpProtocolProfile` holds every behaviour that differs, so
+the endpoint only dispatches. A request's revision is taken from the `MCP-Protocol-Version`
+header, else from `params._meta.protocolVersion`, else, for `initialize` only, from
+negotiation on the proposed version. If none of these is present, the request is treated as
+2025-06-18. A header naming any other revision gets HTTP 400 and is never silently downgraded.
+The 400 is decided after authentication. The legacy profile is not byte-for-byte frozen: it also
+gains the empty `resources/list`, tool `annotations`, `additionalProperties: false` on parameterless
+tools, and the -32700 parse error — all additive.
+
+`initialize` echoes a supported proposal. For any other proposal it answers the newest
+supported revision that is not newer than the proposal. If no supported revision is that old,
+or the proposal is not a date, it answers the newest supported revision.
+
+| Behaviour | 2025-06-18 (legacy) | 2026-07-28 |
+|---|---|---|
+| Notification | 204 | 202; any request without an `id` is a notification and is not answered |
+| Envelope (`jsonrpc`, string `method`, non-null `id`) | not validated | -32600 Invalid Request |
+| `ping` | `{"pong":true}` | `{}` |
+| Unknown method | HTTP 200 + -32601 | HTTP 404 + -32601 |
+| Unknown tool / `tools/call` without a string `name` | `isError` result | -32602 (an unknown tool is decided after caller resolution and audit, so it does not let an unauthenticated caller tell an unknown tool from a denied one) |
+| Invalid tool arguments | -32602 | `isError` result the model can correct |
+
+Both revisions get: `resources/list` (empty, which backs the advertised capability), tool
+`annotations` (`readOnlyHint`; `propose_payment` is not read-only and not destructive),
+`additionalProperties: false` on parameterless tools, JSON-RPC -32700 in a 400 for a body
+that is not JSON, and the `Origin` guard. The guard refuses a request that carries an `Origin`
+not listed in `mcp.http.allowed-origins` (env `MCP_HTTP_ALLOWED_ORIGINS`) with 403. A request
+without an `Origin` is not affected, and server-side clients do not send one.
+
+**Deprecation.** 2025-06-18 may be removed after **2027-06-30**
+(`McpProtocolProfile.LEGACY_DEPRECATED_AFTER`).
+`openbank_mcp_protocol_requests_total{protocol_version}` counts requests by revision. The tag
+is a supported revision string or `unsupported`, never a value the caller sent. Remove the
+legacy profile only once that series has read zero for `2025-06-18` long enough to be sure.
+
+The staff root's unauthenticated posture (200 with an empty tool list) is deliberate. The
+RFC 9728 401 challenge and metadata document belong to the customer root (ADR-0383 D1), so
+`McpHttpConformanceIT` keeps H1/H2 disabled on `/mcp`.
 
 ## Token audience on /mcp
 
@@ -581,6 +620,10 @@ connection revocation path before restoring older service code.
 ## Schema management
 
 Hibernate never manages the schema: `quarkus.hibernate-orm.schema-management.strategy` is `none` and Flyway owns every DDL change. The key replaces `database.generation`, which Quarkus 4 removes (#17914).
+
+## Telemetry export settings
+
+The OTLP exporter protocol (`grpc`) and the trace sampler are pinned in `application.yaml` to the values this service ran with before the pin, so the Quarkus 4 default changes (http/protobuf, 10% sampler) cannot alter them silently (#17914). The sampler ratio itself is tracked in #17923.
 
 ## Spending-mandate refusals (ADR-0400)
 

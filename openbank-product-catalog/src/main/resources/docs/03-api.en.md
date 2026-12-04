@@ -231,6 +231,24 @@ Account-service can check an already-consumed permit with
 `POST /api/v2/internal/passport-account-admissions/receipt`. The same bound request used for
 admission returns 204 for an exact receipt and 404 otherwise. The lookup never creates a permit.
 
+### Passport grant reads and admission dry run
+
+`GET /api/v2/passport-grants` lists grants by grant id, filtered by `hostCountry`, `mode`,
+`offeringId` and derived `state` (`PROPOSED`, `APPROVED`, `REVOKED`, `EXPIRED`), with `after` and
+`limit` paging. `GET /api/v2/passport-grants/{grantId}` reads one grant. The state is computed from
+the stored columns at the returned `stateEvaluatedAt`. Catalogue readers see the grant's scope and
+window, and `decisionEvidenceIncluded` is false. Proposer, approver and revoker ids, both reasons
+and the evidence reference are returned only to a strongly authenticated Admin UI staff member
+holding catalogue PUBLISH or an approval authority.
+
+`POST /api/v2/passport-grants/simulate` is a dry run of admission for a bank, establishment, host
+country, mode, product revision, channel, segment and operation (OPEN or ACTIVATE for accounts, SIGN
+or DISBURSE for commitments). It reads only grants, the offering market and the revision. It issues
+no permit and writes no row. It takes no party and never reads subject evidence, so the best
+answer is `ADMIT_IF_SUBJECT_EVIDENCE`. A refusal carries a stable `reasonCode` and lists each
+check as passed, failed or not evaluated. A contract test runs the real admission functions
+alongside the dry run and requires the same outcome.
+
 ### Consumed account booking context (ADR-0380 B2)
 
 POST `/api/v2/internal/passport-account-admissions/context` is restricted to the named account-service principal.

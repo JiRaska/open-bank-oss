@@ -7,6 +7,8 @@ package com.openbank.liveness.application.workflow
 
 import com.openbank.libs.observability.WorkflowLivenessMetrics
 import com.openbank.liveness.application.port.out.PrometheusQueryPort
+import com.openbank.liveness.application.port.out.SignalSeries
+import com.openbank.liveness.application.port.out.VectorQueryResult
 import io.quarkus.vertx.VertxContextSupport
 import io.smallrye.mutiny.coroutines.asUni
 import jakarta.enterprise.context.ApplicationScoped
@@ -41,9 +43,9 @@ open class CollectSignalsActivityImpl(private val prometheusQuery: PrometheusQue
         // queried `openbank_workflow_liveness_*` while the producer emits `openbank_workflow_*`,
         // so both queries returned an empty vector and mechanism 3 reported "no stale heartbeats"
         // unconditionally — the exact vacuous-green shape the mechanism exists to catch.
-        val ages = prometheusQuery.queryVector(WorkflowLivenessMetrics.LAST_SUCCESS_AGE_SERIES)
-        val intervals = prometheusQuery.queryVector(WorkflowLivenessMetrics.EXPECTED_INTERVAL_SERIES)
-        val succeeded = prometheusQuery.queryVector(WorkflowLivenessMetrics.SUCCESS_RECORDED_SERIES)
+        val ages = vector(WorkflowLivenessMetrics.LAST_SUCCESS_AGE_SERIES)
+        val intervals = vector(WorkflowLivenessMetrics.EXPECTED_INTERVAL_SERIES)
+        val succeeded = vector(WorkflowLivenessMetrics.SUCCESS_RECORDED_SERIES)
         ages.mapNotNull { (job, age) ->
             val interval = intervals[job] ?: return@mapNotNull null
             val everSucceeded = succeeded[job] ?: 1.0
@@ -55,24 +57,37 @@ open class CollectSignalsActivityImpl(private val prometheusQuery: PrometheusQue
     // topic found in the fleet's mp.messaging declarations (1 = producer with zero consumers).
     override fun collectEventConsumerReport(): Map<String, Double> = runOnVertxContext {
         log.debug("Collecting event-consumer-liveness report")
-        prometheusQuery.queryVector("openbank_event_consumer_liveness_producer_only")
+        vector(SignalSeries.EVENT_CONSUMER_PRODUCER_ONLY)
     }
 
     // ADR-0160 mechanism 2: the lineage-vs-code audit publishes a gauge per governance.yaml
     // lineage edge it could not verify against code (1 = unverified edge).
     override fun collectLineageAuditReport(): Map<String, Double> = runOnVertxContext {
         log.debug("Collecting lineage-vs-code audit report")
-        prometheusQuery.queryVector("openbank_lineage_audit_unverified_edge")
+        vector(SignalSeries.LINEAGE_UNVERIFIED_EDGE)
     }
 
     // ADR-0160 mechanism 4: consecutive drift-window counter per reconciliation control.
     override fun collectReconciliationDriftWindows(): Map<String, Double> = runOnVertxContext {
         log.debug("Collecting reconciliation drift-SLA windows")
-        prometheusQuery.queryVector("openbank_reconciliation_consecutive_drift_runs")
+        vector(SignalSeries.RECONCILIATION_DRIFT_RUNS)
     }
+
+    // A failed query THROWS out of the activity rather than becoming an empty signal map. The
+    // workflow turns that failure into an INCONCLUSIVE mechanism; an empty map would read as "no
+    // stale controls", the exact vacuous green this agent exists to catch in other services.
+    private suspend fun vector(promql: String): Map<String, Double> =
+        when (val result = prometheusQuery.queryVector(promql)) {
+            is VectorQueryResult.Ok -> result.values
+            is VectorQueryResult.Failed -> throw SignalQueryFailedException(promql, result.cause)
+        }
 
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     protected open fun <T> runOnVertxContext(block: suspend () -> T): T = VertxContextSupport.subscribeAndAwait {
         CoroutineScope(Dispatchers.Unconfined).async { block() }.asUni()
     }
 }
+
+/** A signal query that produced no answer. Never caught inside the activity: see [vector]. */
+class SignalQueryFailedException(promql: String, cause: Throwable) :
+    RuntimeException("Prometheus query '$promql' failed: ${cause.javaClass.name}", cause)
