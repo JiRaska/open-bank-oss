@@ -324,8 +324,10 @@ markers. Entries recorded before this section adopted fragments follow the block
   - *Delta review:*
     - The kill switch also stops live sessions: while a client is suspended, no refresh family is active (`activeFamily`) and no hosted refresh token rotates.
     - An already-approved proposal's retry is checked under the shared client lock.
-    - Client-scoped events carry the synthetic taint of a synthetic-only client.
+    - Client-scoped events are tainted synthetic only when every selection the client ever had was synthetic; one real selection makes them real.
+    - A suspended client's hosted connection admits no new payment proposal and no hosted status read.
     - A repeated suspend is audited with outcome `NOOP`.
+
 - **2026-12-02** — Payment-proposal expiry sweep (ADR-0383 D6). A scheduled job now persists
   PENDING → EXPIRED for proposals past `expires_at`, with `PaymentProposalExpired` in the same
   transaction, through the aggregate's `expire` and the existing revision compare-and-set. Before
