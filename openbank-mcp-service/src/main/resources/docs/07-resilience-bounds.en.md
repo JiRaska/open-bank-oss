@@ -62,3 +62,12 @@ DPoP replay store and D5.3 budgets. A timeout, a refused connection or an unexpe
 **503** on that request and never admits it; the store is never bypassed for the per-pod fallback. The
 Valkey client has no readiness check (`quarkus.redis.health.enabled: false`), so a store outage takes
 the customer channel down without making the staff path unready.
+
+## Downstream circuit breakers (stream-I chaos finding)
+
+The downstream read clients each carry a SmallRye `@CircuitBreaker` and `@Bulkhead`, using the fleet `read` profile values (ADR-0321): 10-call window, 50 % failure ratio, 5 s open, 2 successes to close, 50 concurrent. This covers the customer balance and transaction reads, the delegation grant resolve, the hosted proposal status, statements, and SEPA and domestic payment confirmations.
+- **What trips it.** Only outages count: a 5xx (mapped to `McpDownstreamFault`) or a transport failure. A 4xx is the downstream's answer and never opens the breaker.
+- **Open breaker.** The call fails at once with `CircuitBreakerOpenException`. Callers already turn that into an UNAVAILABLE refusal, never a policy denial.
+- **No retry and no FT timeout.** The configured read timeout stays as it is, and a retry would multiply the wait during the outage. The sites therefore declare `ResilienceProfiles.CUSTOM`.
+- **Metrics.** SmallRye FT exports `ft_circuitbreaker_state_current{method,state}` and `ft_circuitbreaker_opened_total{method}`.
+- **Not covered yet.** The account-service client inherits its operations from a generated interface, so it gets its breaker once #17983's read-only `AccountReadApi` lands.
