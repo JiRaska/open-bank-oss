@@ -8,9 +8,22 @@ package com.openbank.liveness.application.port.out
 import com.openbank.liveness.domain.model.LivenessFinding
 import java.time.Instant
 
+/**
+ * The outcome of one vector query. A failed query is its OWN value, never an empty map: an empty
+ * vector is a legitimate answer ("no series match", i.e. nothing stale) and a failure is the
+ * absence of any answer. Sharing one representation made a sentinel that could not reach
+ * Prometheus report every run as clean -- the control that exists to find dead controls was
+ * itself dead and reading as healthy.
+ */
+sealed interface VectorQueryResult {
+    data class Ok(val values: Map<String, Double>) : VectorQueryResult
+
+    data class Failed(val promql: String, val cause: Throwable) : VectorQueryResult
+}
+
 interface PrometheusQueryPort {
     suspend fun queryInstant(promql: String): Double?
-    suspend fun queryVector(promql: String): Map<String, Double>
+    suspend fun queryVector(promql: String): VectorQueryResult
     suspend fun queryRange(promql: String, start: Instant, end: Instant, step: String): List<Pair<Instant, Double>>
 }
 

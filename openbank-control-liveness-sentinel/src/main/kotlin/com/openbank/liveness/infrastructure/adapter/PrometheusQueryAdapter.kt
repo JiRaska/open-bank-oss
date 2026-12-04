@@ -6,7 +6,10 @@
 package com.openbank.liveness.infrastructure.adapter
 
 import com.openbank.liveness.application.port.out.PrometheusQueryPort
+import com.openbank.liveness.application.port.out.VectorQueryResult
 import com.openbank.liveness.infrastructure.config.LivenessSentinelConfig
+import io.micrometer.core.instrument.Counter
+import io.micrometer.core.instrument.MeterRegistry
 import jakarta.enterprise.context.ApplicationScoped
 import jakarta.ws.rs.GET
 import jakarta.ws.rs.Path
@@ -48,18 +51,39 @@ data class PrometheusRangeData(val resultType: String, val result: List<Promethe
 data class PrometheusMatrixResult(val metric: Map<String, String>, val values: List<List<Any>>)
 
 @ApplicationScoped
-class PrometheusQueryAdapter(private val config: LivenessSentinelConfig) : PrometheusQueryPort {
+class PrometheusQueryAdapter(private val config: LivenessSentinelConfig, private val registry: MeterRegistry) :
+    PrometheusQueryPort {
 
     private val log = Logger.getLogger(PrometheusQueryAdapter::class.java)
 
     companion object {
         private const val MILLIS_PER_SECOND = 1000L
+
+        /** Exported as `openbank_sentinel_query_failures_total{query=...}`. */
+        const val QUERY_FAILURES = "openbank.sentinel.query.failures"
+        const val QUERY_TAG = "query"
     }
 
-    private val client: PrometheusRestClient by lazy {
+    /** Test seam: replaces the real REST client so the failure mapping is testable without Quarkus. */
+    internal var clientOverride: PrometheusRestClient? = null
+
+    private val realClient: PrometheusRestClient by lazy {
         RestClientBuilder.newBuilder()
             .baseUri(URI.create(config.prometheusUrl()))
             .build(PrometheusRestClient::class.java)
+    }
+
+    private val client: PrometheusRestClient get() = clientOverride ?: realClient
+
+    // Logs the exception OBJECT, so the class and stack reach the log. The previous form logged
+    // `ex.message`, which was `null` for the live failure -- leaving no way to tell what broke.
+    private fun recordFailure(kind: String, promql: String, ex: Throwable) {
+        log.warnf(ex, "Prometheus %s query failed for '%s' (%s)", kind, promql, ex.javaClass.name)
+        Counter.builder(QUERY_FAILURES)
+            .description("Prometheus queries the control-liveness sentinel could not complete")
+            .tag(QUERY_TAG, promql)
+            .register(registry)
+            .increment()
     }
 
     @Suppress("TooGenericExceptionCaught")
@@ -68,26 +92,31 @@ class PrometheusQueryAdapter(private val config: LivenessSentinelConfig) : Prome
         result.data.result.firstOrNull()
             ?.value?.getOrNull(1)?.toString()?.toDoubleOrNull()
     } catch (ex: Exception) {
-        log.warnf("Prometheus query failed for '%s': %s", promql, ex.message)
+        recordFailure("instant", promql, ex)
         null
     }
 
     // Every series is keyed by its most specific label (falls back to __name__) so a multi-series
     // vector — e.g. one WorkflowLivenessWatchdog gauge per job — becomes a label -> value map the
     // detector activities can iterate without a second Prometheus round-trip.
+    //
+    // A failure is returned as VectorQueryResult.Failed, never as an empty map: an empty vector
+    // means "nothing matched", which the detectors read as "nothing stale".
     @Suppress("TooGenericExceptionCaught")
-    override suspend fun queryVector(promql: String): Map<String, Double> = try {
+    override suspend fun queryVector(promql: String): VectorQueryResult = try {
         val result = client.queryInstant(promql).await()
-        result.data.result.mapNotNull { series ->
-            val label = series.metric.entries.firstOrNull { it.key != "__name__" }?.value
-                ?: series.metric["__name__"]
-                ?: return@mapNotNull null
-            val value = series.value.getOrNull(1)?.toString()?.toDoubleOrNull() ?: return@mapNotNull null
-            label to value
-        }.toMap()
+        VectorQueryResult.Ok(
+            result.data.result.mapNotNull { series ->
+                val label = series.metric.entries.firstOrNull { it.key != "__name__" }?.value
+                    ?: series.metric["__name__"]
+                    ?: return@mapNotNull null
+                val value = series.value.getOrNull(1)?.toString()?.toDoubleOrNull() ?: return@mapNotNull null
+                label to value
+            }.toMap(),
+        )
     } catch (ex: Exception) {
-        log.warnf("Prometheus vector query failed for '%s': %s", promql, ex.message)
-        emptyMap()
+        recordFailure("vector", promql, ex)
+        VectorQueryResult.Failed(promql, ex)
     }
 
     @Suppress("TooGenericExceptionCaught")
@@ -108,7 +137,7 @@ class PrometheusQueryAdapter(private val config: LivenessSentinelConfig) : Prome
             }
         }
     } catch (ex: Exception) {
-        log.warnf("Prometheus range query failed for '%s': %s", promql, ex.message)
+        recordFailure("range", promql, ex)
         emptyList()
     }
 }
