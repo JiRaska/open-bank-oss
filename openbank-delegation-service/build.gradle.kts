@@ -15,6 +15,14 @@ tasks.test {
     // making the interactions misleadingly appear as missing. Keep this service aligned with the
     // account/lending money-path suites, which carry the same measured 2 GiB override.
     maxHeapSize = "2g"
+    // The @PactFolder provider replays read ../pacts at test time, but Gradle did not know it:
+    // a PR that changed ONLY a committed pact got this task FROM-CACHE with main's results, so
+    // the new interactions were never replayed (#16650, measured on #18013). Declaring the
+    // pacts this service PROVIDES as an input makes a changed contract re-run the replay.
+    val providedPacts = fileTree(rootProject.layout.projectDirectory.dir("pacts")) {
+        include("*-openbank-delegation-service.json")
+    }
+    inputs.files(providedPacts).withPathSensitivity(PathSensitivity.RELATIVE).withPropertyName("providedPacts")
 }
 
 // Consumer contracts share this test helper without compiling the full test suite.
