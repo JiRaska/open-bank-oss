@@ -72,8 +72,9 @@ spec:
             # cause: cfs-throttled periods were under 2% on every pod, ~0 on the worst droppers,
             # and the other scap drop counters (auxmap, scratch map, thread table) were all zero.
             # So the lever is the buffer, not the CPU limit. 4x headroom absorbs a burst the
-            # consumer thread cannot drain instantly, at ncpu/2 x 32 MiB (64 MiB on a 4 vCPU node,
-            # 128 MiB on the largest 8 vCPU node here); BPF map memory is charged to the pod's
+            # consumer thread cannot drain instantly, at ncpu/2 x 32 MiB (64 MiB on a 4 vCPU node;
+            # the largest NodePool instance size is 16 vCPU, so 8 buffers x 32 MiB = 256 MiB);
+            # BPF map memory is charged to the pod's
             # cgroup on kernels >= 5.11, hence the memory limit below.
             bufSizePreset: 6
 
@@ -490,7 +491,7 @@ spec:
             memory: 256Mi
           limits:
             cpu: 500m
-            # 768Mi: observed peak ~125Mi + up to 128Mi of ring buffers at preset 6 (see driver).
+            # 768Mi: observed peak ~125Mi + up to 256Mi of ring buffers at preset 6 on a 16 vCPU node (see driver).
             memory: 768Mi
 
         tolerations:

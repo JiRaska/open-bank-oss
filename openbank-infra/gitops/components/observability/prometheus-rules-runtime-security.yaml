@@ -174,16 +174,42 @@ spec:
               are silently incomplete. Fires BEFORE FalcoSyscallEventDrops, which waits for Falco's
               own 10% threshold. Zero across all pods when written.
               Check: node CPU pressure, and the Falco resource limits in gitops/apps/falco.yaml.
-        # The cumulative view. FalcoKernelEventDrops above needs 30 sustained minutes and the
-        # Loki FalcoSyscallEventDrops needs 15, and measured drops are 5-10 minute bursts
-        # (2026-12-03, 7d: FalcoKernelEventDrops went `pending` for 36 pods and never fired once).
-        # So both are blind to repeated short gaps, which is most of the real loss. This one asks
-        # how much of a node's traffic Falco did not see over six hours, and fires when the
-        # answer is material. Calibrated by backtest over 7d of recorded history (6h windows,
-        # per pod): >0.1% would have held 142 half-hour points across 36 pods, >1% held 20
-        # points across 9 pods -- a few onsets a week before the ring-buffer fix, which is a
-        # real gap worth a warning, and not a daily flap. Re-measure after the preset change; if
-        # it is silent for a month, the 0.1% tier is the next one to try.
+        # Two tiers over the kernel drop counters, because loss comes in two shapes and one
+        # ratio cannot serve both. Measured 2026-12-03 over 7d: drops are 5-10 minute bursts on
+        # single nodes, FalcoKernelEventDrops (30m sustained) went `pending` for 36 pods and
+        # never fired, and a 6h ratio dilutes a burst (a 10 min burst at 6% is ~0.17% of 6h).
+        #
+        # BURST tier: a sensor blinded by a short syscall flood must page, because a flood is
+        # exactly how an attacker would blind it. 5m window, >5% lost, `for: 1m`. Backtest
+        # over 7d (step 1m, per pod): >5% had 7 onsets on 7 pods, 14 true minutes in total;
+        # >2% had 22 onsets. A deliberate 60s flood at 50% is 10% of a 5m window, so it fires;
+        # the same flood in a 15m window would be only 3.3% and would not. Expect about one
+        # onset a day BEFORE the ring-buffer fix in apps/falco.yaml and fewer after.
+        - alert: FalcoKernelEventDropsBurst
+          expr: |
+            (
+              sum by (pod) (increase(falcosecurity_scap_n_drops_total[5m]))
+              /
+              sum by (pod) (increase(falcosecurity_scap_n_evts_total[5m]))
+            ) > 0.05
+          for: 1m
+          labels:
+            severity: warning
+            team: platform
+          annotations:
+            subject_period: continuous
+            runbook_url: https://github.com/JiRaska/open-bank-oss/blob/main/openbank-infra/gitops/apps/falco.yaml
+            summary: "Falco on {{ $labels.pod }} lost {{ $value | humanizePercentage }} of its node's syscalls in 5m"
+            description: >-
+              Falco on `{{ $labels.pod }}` did not see more than 5% of the syscall events its node
+              produced in the last 5 minutes. Detections in that window are silently missing, and
+              a short syscall flood is also how a sensor is blinded on purpose. Check what ran on
+              the node (CI, batch job, or something unexpected), then
+              driver.modernEbpf.bufSizePreset and the resource limits in gitops/apps/falco.yaml.
+        # CHRONIC tier: how much a node's traffic Falco did not see over six hours. Backtest
+        # over 7d (6h windows, per pod): >0.1% held 142 half-hour points across 36 pods, >1% held
+        # 20 points across 9 pods. Re-measure after the preset change; if silent for a month,
+        # the 0.1% tier is the next one to try.
         - alert: FalcoKernelEventDropsMaterial
           expr: |
             (

@@ -116,16 +116,17 @@ data:
           # alert above because the responder action is buffer/limits/driver, not incident
           # response.
           #
-          # SUSTAINED, NOT ANY-DROP. This used to be `count_over_time([1h]) > 0`, i.e. fire on a
+          # REPEATED, NOT ANY-DROP. This used to be `count_over_time([1h]) > 0`, i.e. fire on a
           # single internal message and stay firing for the hour. Measured 2026-12-03 (7d, live
-          # Prometheus): kernel drops occur in short bursts, 5-10 minutes, on one node at a time,
-          # on 36 of 169 hours -- so an any-drop alert is a daily page for a condition that has
-          # already ended, which is how it got ignored. Falco rate-limits the message to one per
-          # 30s while the loss ratio is above 10%, so a message in each of the last 15m, held for
-          # 15m, means that node was losing >10% of its events for at least a quarter of an hour.
-          # Blips are NOT hidden: FalcoKernelEventDropsMaterial (prometheus-rules-runtime-security)
-          # counts the share of events lost over 6h and fires on a material cumulative gap, and
-          # the ring-buffer size in apps/falco.yaml is what removes the cause.
+          # Prometheus): kernel drops occur in short bursts on one node at a time, on 36 of 169
+          # hours, so an any-drop alert was a daily page for a condition that had already ended.
+          # Falco emits this message at most once per 30s while its own loss ratio is above 10%.
+          # So `>= 3` messages in the trailing 10m means at least ~60s of >10% loss, and
+          # `for: 5m` keeps it true across five evaluations. A lone message is deliberately
+          # dropped. THIS RULE IS UNTESTED: the repo's promtool harness covers Prometheus rules
+          # only and there is no Loki rule test harness. The short-burst blind spot is covered
+          # by FalcoKernelEventDropsBurst (prometheus-rules-runtime-security), which IS
+          # promtool-tested, and chronic loss by FalcoKernelEventDropsMaterial.
           - alert: FalcoSyscallEventDrops
             expr: |
               sum by (hostname) (
@@ -134,21 +135,22 @@ data:
                     | json
                     | __error__=""
                     | rule="Falco internal: syscall event drop"
-                  [15m]
+                  [10m]
                 )
-              ) > 0
-            for: 15m
+              ) >= 3
+            for: 5m
             labels:
               severity: warning
               team: platform
             annotations:
-              summary: "Falco has been dropping syscall events for 15m on {{ $labels.hostname }}"
+              summary: "Falco reported >10% syscall loss at least 3 times in 10m on {{ $labels.hostname }}"
               description: >-
-                Falco's ring buffer has been overflowing on this node for a sustained 15 minutes,
+                Falco's own >10%-loss alarm fired at least 3 times in 10 minutes on this node
+                (it is rate-limited to one per 30s), i.e. roughly a minute or more of heavy loss,
                 so it did not see every syscall in that window -- a gap in the runtime-security
                 control that no detection alert can reveal, because the evidence is what went
-                missing. Check whether it correlates with a workload burst on the node, then the
-                ring-buffer preset (driver.modernEbpf.bufSizePreset) and resource limits in
+                missing. Check whether it correlates with a workload burst, then the ring-buffer
+                preset (driver.modernEbpf.bufSizePreset) and resource limits in
                 gitops/apps/falco.yaml. CPU throttling was measured as NOT the cause fleet-wide.
 
           # FalcoAgentSilent USED TO LIVE HERE, and was removed on 2026-08-21 rather than
