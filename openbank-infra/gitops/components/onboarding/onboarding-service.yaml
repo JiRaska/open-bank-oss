@@ -60,7 +60,7 @@ spec:
       terminationGracePeriodSeconds: 45
       containers:
         - name: onboarding-service
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-onboarding-service:sandbox-4bc0e4cc@sha256:446206987f65a898eb0f93e63cf0c1fdd428c50355dbfb939c39a1729a35ac60
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-onboarding-service:sandbox-4aec12bb@sha256:86e19de8fabd30339fdf67eb024af213409b662bdb144c7f5dc31ee620d81c57
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
