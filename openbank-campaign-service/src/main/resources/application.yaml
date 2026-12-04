@@ -1,5 +1,12 @@
 # SPDX-License-Identifier: Apache-2.0
 quarkus:
+  otel:
+    # Pinned to today's effective value (#17914): Quarkus 4 changes the default.
+    exporter:
+      otlp:
+        protocol: grpc
+    traces:
+      sampler: parentbased_always_on
   application:
     name: openbank-campaign-service
   http:
