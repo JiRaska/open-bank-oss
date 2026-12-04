@@ -61,7 +61,7 @@ spec:
         - name: kyb-service
           # First build lands via auto-deploy on the merge that adds openbank-kyb-service to
           # ALL_SERVICES; the auto-deploy gitops PR rewrites this pin to the built sha.
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-kyb-service:sandbox-e9f02974@sha256:9e9cc38c763e94f7050094c4a421c8f1d1e1afc2b3c91c9e0ca74ac602771752
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-kyb-service:sandbox-78f2ed0c@sha256:194c9bf5b021f3698486728e7cf084089a7e90d10fa915d9645feaf999d4fb30
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
