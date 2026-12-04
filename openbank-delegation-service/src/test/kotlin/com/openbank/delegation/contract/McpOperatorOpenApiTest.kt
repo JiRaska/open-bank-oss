@@ -53,4 +53,13 @@ class McpOperatorOpenApiTest {
         val connections = spec["paths"]["/api/v1/delegations/mcp-operator/connections"]["get"]
         assertThat(connections["parameters"].single()["schema"]["format"].asText()).isEqualTo("uuid")
     }
+
+    @Test
+    fun `hosted create and status publish the kill switch as 409 CLIENT_SUSPENDED`() {
+        val create = spec["paths"]["/api/v1/payment-proposals/hosted"]["post"]
+        val status = spec["paths"]["/api/v1/payment-proposals/hosted/{id}/status"]["get"]
+        listOf(create, status).forEach { operation ->
+            assertThat(operation["responses"]["409"]["description"].asText()).contains("CLIENT_SUSPENDED")
+        }
+    }
 }

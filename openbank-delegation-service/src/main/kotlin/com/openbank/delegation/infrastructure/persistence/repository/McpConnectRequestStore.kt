@@ -159,25 +159,38 @@ class McpConnectRequestStore(
         family: String,
         current: HostedRefreshBinding,
         nextDigest: String,
-    ): ActivationReceipt? = pool.preparedQuery(ROTATE_HOSTED_REFRESH)
-        .execute(
-            Tuple.of(
-                binding.partyId,
-                binding.clientId,
-                binding.parJkt,
-                family,
-                current.subject,
-                current.digest,
-            ).addString(nextDigest),
-        )
-        .map { rows -> rows.firstOrNull()?.activationReceipt() }
-        .awaitSuspending()
+    ): ActivationReceipt? = underClientShared(binding.clientId) { connection ->
+        connection.preparedQuery(ROTATE_HOSTED_REFRESH)
+            .execute(
+                Tuple.of(
+                    binding.partyId,
+                    binding.clientId,
+                    binding.parJkt,
+                    family,
+                    current.subject,
+                    current.digest,
+                ).addString(nextDigest),
+            )
+            .map { rows -> rows.firstOrNull()?.activationReceipt() }
+    }.awaitSuspending()
 
     suspend fun activeFamily(binding: Binding, refreshFamilyRef: String): ActivationReceipt? =
-        pool.preparedQuery(ACTIVE_FAMILY)
-            .execute(Tuple.of(binding.partyId, binding.clientId, binding.parJkt, refreshFamilyRef))
-            .map { rows -> rows.firstOrNull()?.activationReceipt() }
-            .awaitSuspending()
+        underClientShared(binding.clientId) { connection ->
+            connection.preparedQuery(ACTIVE_FAMILY)
+                .execute(Tuple.of(binding.partyId, binding.clientId, binding.parJkt, refreshFamilyRef))
+                .map { rows -> rows.firstOrNull()?.activationReceipt() }
+        }.awaitSuspending()
+
+    /**
+     * ADR-0384 D4: runs [block] in one transaction that first takes [clientId]'s advisory lock SHARED.
+     * suspendClient takes the same key EXCLUSIVE, so a read or rotation either finishes before a
+     * suspension commits or waits and then sees it. None of them can land after suspendClient returns.
+     */
+    private fun <T> underClientShared(clientId: String, block: (SqlConnection) -> Uni<T>): Uni<T> =
+        pool.withTransaction { connection ->
+            connection.preparedQuery(LOCK_CLIENT_SHARED).execute(Tuple.of(McpClientLock.key(clientId)))
+                .flatMap { block(connection) }
+        }
 
     suspend fun revoke(partyId: UUID, connectionId: UUID): Boolean = Panache.withTransaction {
         Panache.getSession().flatMap { session ->
@@ -242,10 +255,27 @@ class McpConnectRequestStore(
         val accounts: List<AccountSelection>,
     )
 
-    suspend fun allowsHostedPaymentProposal(party: UUID, client: String, connection: UUID): Boolean =
-        pool.preparedQuery(HOSTED_PAYMENT_PROPOSAL_CONNECTION)
-            .execute(Tuple.of(party, client, connection, HOSTED_PAYMENT_PROPOSAL_SCOPE))
-            .awaitSuspending().rowCount() == 1
+    /** What a hosted connection may do with payment proposals right now. */
+    enum class HostedProposalAccess { ALLOWED, DENIED, CLIENT_SUSPENDED }
+
+    /**
+     * DENIED unless [connection] is [party]'s live hosted connection for [client] holding the proposal
+     * scope. A matching connection of a suspended client is CLIENT_SUSPENDED (ADR-0384 D4), so callers
+     * can answer it distinctly from a missing scope. Read under the shared client lock.
+     */
+    suspend fun hostedPaymentProposalAccess(party: UUID, client: String, connection: UUID): HostedProposalAccess =
+        underClientShared(client) { sql ->
+            sql.preparedQuery(HOSTED_PAYMENT_PROPOSAL_CONNECTION)
+                .execute(Tuple.of(party, client, connection, HOSTED_PAYMENT_PROPOSAL_SCOPE))
+                .map { rows ->
+                    val row = rows.firstOrNull()
+                    when {
+                        row == null -> HostedProposalAccess.DENIED
+                        row.getBoolean("suspended") -> HostedProposalAccess.CLIENT_SUSPENDED
+                        else -> HostedProposalAccess.ALLOWED
+                    }
+                }
+        }.awaitSuspending()
 
     suspend fun listConnections(partyId: UUID): List<Connection> = pool.preparedQuery(LIST_CONNECTIONS)
         .execute(Tuple.of(partyId))
@@ -506,18 +536,20 @@ class McpConnectRequestStore(
             LEFT JOIN grants AS g ON TRUE
         """
         const val LOCK_CLIENT = "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))"
+        const val LOCK_CLIENT_SHARED = "SELECT pg_advisory_xact_lock_shared(hashtextextended($1, 0))"
         const val REQUEST_SYNTHETIC = """
             SELECT coalesce(bool_or(a.synthetic), FALSE) AS synthetic
             FROM mcp_connect_selected_accounts AS a WHERE a.request_ref = $1
         """
         const val HOSTED_PAYMENT_PROPOSAL_CONNECTION = """
-            SELECT 1 FROM mcp_connect_requests
+            -- ADR-0384 D4: a suspended client's hosted connection admits no new payment proposal;
+            -- the caller turns suspended = true into CLIENT_SUSPENDED.
+            SELECT EXISTS (SELECT 1 FROM mcp_client_suspensions AS s
+                           WHERE s.client_id = mcp_connect_requests.client_id AND s.state = 'SUSPENDED') AS suspended
+            FROM mcp_connect_requests
             WHERE party_id = $1 AND client_id = $2 AND connection_id = $3 AND par_jkt IS NULL
               AND activated_at IS NOT NULL AND revoked_at IS NULL AND grant_valid_until > statement_timestamp()
               AND $4 = ANY(scopes)
-              -- ADR-0384 D4: a suspended client's hosted connection admits no new payment proposal.
-              AND NOT EXISTS (SELECT 1 FROM mcp_client_suspensions AS s
-                              WHERE s.client_id = mcp_connect_requests.client_id AND s.state = 'SUSPENDED')
         """
         const val LIST_CONNECTIONS = """
             SELECT r.connection_id, r.client_id, r.resource, r.grant_valid_until, a.account_id, a.capabilities,

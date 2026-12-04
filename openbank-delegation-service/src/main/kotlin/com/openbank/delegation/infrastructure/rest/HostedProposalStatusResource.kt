@@ -6,8 +6,10 @@ package com.openbank.delegation.infrastructure.rest
 
 import com.openbank.delegation.application.usecase.HostedProposalStatus
 import com.openbank.delegation.application.usecase.HostedProposalStatusService
+import com.openbank.delegation.domain.model.HostedConnectionClientSuspendedException
 import com.openbank.delegation.domain.model.PaymentProposalNotFoundException
 import com.openbank.delegation.infrastructure.persistence.repository.McpConnectRequestStore
+import com.openbank.delegation.infrastructure.persistence.repository.McpConnectRequestStore.HostedProposalAccess
 import com.openbank.libs.authz.Authorize
 import com.openbank.libs.authz.ServiceAccountIdentity
 import io.quarkus.security.identity.SecurityIdentity
@@ -44,8 +46,10 @@ class HostedProposalStatusResource(
         val client = requireNotNull(mcpClientId) { "mcpClientId is required" }
         require(client.isNotBlank() && client.length <= CLIENT_ID_MAX) { "invalid mcpClientId" }
         val connection = requireNotNull(connectionId) { "connectionId is required" }
-        if (!connectRequests.allowsHostedPaymentProposal(party, client, connection)) {
-            throw PaymentProposalNotFoundException()
+        when (connectRequests.hostedPaymentProposalAccess(party, client, connection)) {
+            HostedProposalAccess.ALLOWED -> Unit
+            HostedProposalAccess.CLIENT_SUSPENDED -> throw HostedConnectionClientSuspendedException(connection)
+            HostedProposalAccess.DENIED -> throw PaymentProposalNotFoundException()
         }
         return proposals.get(id, party, client, connection)
     }

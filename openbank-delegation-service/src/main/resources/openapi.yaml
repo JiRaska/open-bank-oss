@@ -101,7 +101,10 @@ paths:
               schema: { $ref: '#/components/schemas/McpProposalReceipt' }
         '400': { description: Invalid instruction }
         '403': { description: Caller is not mcp-service, or no active grant permits it }
-        '409': { description: Idempotency-Key reused for a different request, or in progress }
+        '409':
+          description: >-
+            Idempotency-Key reused for a different request, or in progress; or the bank has
+            suspended this MCP client (error code CLIENT_SUSPENDED, ADR-0384 D4)
         '429': { description: Per-customer proposal limit reached }
   /api/v1/payment-proposals/hosted/{id}/status:
     get:
@@ -126,6 +129,7 @@ paths:
         '400': { description: Missing required query parameters or invalid MCP client identifier }
         '403': { description: Caller is not mcp-service }
         '404': { description: Proposal is unavailable for this connection or a UUID parameter is malformed }
+        '409': { description: The bank has suspended this MCP client (error code CLIENT_SUSPENDED, ADR-0384 D4) }
   /api/v1/payment-proposals:
     post:
       tags: [Payment proposals]

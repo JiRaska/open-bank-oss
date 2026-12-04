@@ -4912,6 +4912,7 @@ security_sensitive_paths:
       - "src/main/kotlin/com/openbank/delegation/application/port/out/PaymentProposalRepository.kt"
       - "src/main/kotlin/com/openbank/delegation/application/port/out/McpOperatorStore.kt"
       - "src/main/kotlin/com/openbank/delegation/domain/model/McpClientOperatorControls.kt"
+      - "src/main/kotlin/com/openbank/delegation/infrastructure/PaymentProposalExpirySweepJob.kt"
       - "src/main/kotlin/com/openbank/delegation/infrastructure/persistence/repository/DelegationRepositoryImpl.kt"
       - "src/main/resources/db/migration/V55__mcp_client_operator_controls.sql"
       - "src/main/kotlin/com/openbank/delegation/application/usecase/DelegationService.kt"

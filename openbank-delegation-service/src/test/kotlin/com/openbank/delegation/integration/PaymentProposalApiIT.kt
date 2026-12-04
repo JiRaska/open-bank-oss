@@ -301,6 +301,37 @@ class PaymentProposalApiIT {
             Claim(key = "preferred_username", value = MCP),
         ],
     )
+    fun `a suspended client's hosted create and status answer 409 CLIENT_SUSPENDED, distinct from a missing scope`() {
+        val connection = seedConnection(thumbprint = null, proposalScope = true)
+        val grant = seedGrant(connection, thumbprint = null)
+        val id = seedProposal(grant = grant, hashOverride = "0".repeat(64))
+        val noScope = seedConnection(thumbprint = null)
+        seedGrant(noScope, thumbprint = null)
+        val before = proposalCount()
+
+        upsertClientSuspension("SUSPENDED")
+        try {
+            createHosted(connection, UUID.randomUUID().toString()).statusCode(409)
+                .body("code", equalTo("CLIENT_SUSPENDED"))
+            hostedStatus(id, connection).statusCode(409).body("code", equalTo("CLIENT_SUSPENDED"))
+            // A connection without the proposal scope is still refused as before, not as suspended.
+            createHosted(noScope, UUID.randomUUID().toString()).statusCode(403)
+            assertThat(proposalCount()).isEqualTo(before)
+        } finally {
+            upsertClientSuspension("ACTIVE")
+        }
+        hostedStatus(id, connection).statusCode(200).body("status", equalTo("PENDING"))
+    }
+
+    @Test
+    @TestSecurity(user = MCP, roles = ["ROLE_API"])
+    @OidcSecurity(
+        claims = [
+            Claim(key = "sub", value = SUB),
+            Claim(key = "azp", value = "openbank-mcp"),
+            Claim(key = "preferred_username", value = MCP),
+        ],
+    )
     fun `hosted status projects only lifecycle metadata after checking the original grant`() {
         val connection = seedConnection(thumbprint = null, proposalScope = true)
         val grant = seedGrant(connection, thumbprint = null)
@@ -897,6 +928,19 @@ class PaymentProposalApiIT {
     )
 
     private fun hashOf(id: UUID) = PaymentProposal.canonicalSha256(id, party, payload())
+
+    private fun upsertClientSuspension(state: String) = jdbc().use { c ->
+        c.prepareStatement(
+            "INSERT INTO mcp_client_suspensions (client_id, state, revision, changed_by, reason_code, changed_at) " +
+                "VALUES (?, ?, 1, 'it', 'SUSPECTED_ABUSE', now()) " +
+                "ON CONFLICT (client_id) DO UPDATE SET state = EXCLUDED.state, " +
+                "revision = mcp_client_suspensions.revision + 1",
+        ).use {
+            it.setString(1, CLIENT)
+            it.setString(2, state)
+            it.executeUpdate()
+        }
+    }
 
     /** Waits until [count] transactions are queued on the test client's advisory lock. */
     private fun awaitLockWaiters(count: Int) {

@@ -296,6 +296,14 @@ enum class PaymentProposalErrorCode(override val category: ErrorCategory, overri
     override val code: String get() = name
 }
 
+/** ADR-0384 D4: a hosted create or status read on a suspended client's connection. */
+class HostedConnectionClientSuspendedException(connection: UUID) :
+    Conflict(
+        clientMessage = "this assistant is suspended by the bank",
+        errorCode = PaymentProposalErrorCode.CLIENT_SUSPENDED,
+        internalDetail = "hosted connection $connection refused: its MCP client is suspended",
+    )
+
 /**
  * The bank's kill switch is engaged for the client that created this proposal: no approval, retry or
  * execution record may move it while the suspension holds. Nothing about the proposal changes, so

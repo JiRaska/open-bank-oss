@@ -32,5 +32,6 @@
     - The kill switch also stops live sessions: while a client is suspended, no refresh family is active (`activeFamily`) and no hosted refresh token rotates.
     - An already-approved proposal's retry is checked under the shared client lock.
     - Client-scoped events are tainted synthetic only when every selection the client ever had was synthetic; one real selection makes them real.
-    - A suspended client's hosted connection admits no new payment proposal and no hosted status read.
+    - A suspended client's hosted connection admits no new payment proposal and no hosted status read. Both answer 409 `CLIENT_SUSPENDED`, which is distinct from the 403/404 for a connection without the proposal scope.
+    - Hosted refresh rotation, the active-family read and the hosted proposal check take the client lock SHARED, the same key suspend takes EXCLUSIVE. None of them can land after `suspendClient` returns.
     - A repeated suspend is audited with outcome `NOOP`.

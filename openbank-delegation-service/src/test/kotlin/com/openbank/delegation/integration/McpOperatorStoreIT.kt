@@ -73,15 +73,19 @@ class McpOperatorStoreIT {
         // A plain JDBC transaction holds the client lock with nothing else in it. The SHIPPED suspend
         // path queues on that lock first and the activation queues behind it; releasing the holder
         // lets Postgres grant them in queue order, so the suspension commits before activation decides.
-        val holder = holdClientLock(client)
-        val suspension = CompletableFuture.supplyAsync {
-            onEventLoop { service.suspendClient(client, "alice", McpOperatorReasonCode.SUSPECTED_ABUSE) }
+        // use {} closes (and so rolls back) the holder even when a wait below fails.
+        val (suspension, activation) = holdClientLock(client).use { holder ->
+            val suspending = CompletableFuture.supplyAsync {
+                onEventLoop { service.suspendClient(client, "alice", McpOperatorReasonCode.SUSPECTED_ABUSE) }
+            }
+            awaitLockWaiters(client, 1)
+            val activating = CompletableFuture.supplyAsync {
+                onEventLoop { requests.activate(staged, reference(), null) }
+            }
+            awaitLockWaiters(client, 2)
+            holder.commit()
+            suspending to activating
         }
-        awaitLockWaiters(client, 1)
-        val activation = CompletableFuture.supplyAsync { onEventLoop { requests.activate(staged, reference(), null) } }
-        awaitLockWaiters(client, 2)
-        holder.commit()
-        holder.close()
 
         assertThat(suspension.get(DECIDE_TIMEOUT_SECONDS, TimeUnit.SECONDS).changed).isTrue()
         assertThat(activation.get(DECIDE_TIMEOUT_SECONDS, TimeUnit.SECONDS)).isNull()
@@ -249,15 +253,19 @@ class McpOperatorStoreIT {
         }
         // The SHIPPED decide path executes the bulk revoke; it queues on the held client lock first and
         // the activation queues behind it.
-        val holder = holdClientLock(client)
-        val decision = CompletableFuture.supplyAsync {
-            onEventLoop { service.decide(proposal.id, "bob", true, "confirmed") }
+        // use {} closes (and so rolls back) the holder even when a wait below fails.
+        val (decision, activation) = holdClientLock(client).use { holder ->
+            val deciding = CompletableFuture.supplyAsync {
+                onEventLoop { service.decide(proposal.id, "bob", true, "confirmed") }
+            }
+            awaitLockWaiters(client, 1)
+            val activating = CompletableFuture.supplyAsync {
+                onEventLoop { requests.activate(staged, reference(), null) }
+            }
+            awaitLockWaiters(client, 2)
+            holder.commit()
+            deciding to activating
         }
-        awaitLockWaiters(client, 1)
-        val activation = CompletableFuture.supplyAsync { onEventLoop { requests.activate(staged, reference(), null) } }
-        awaitLockWaiters(client, 2)
-        holder.commit()
-        holder.close()
 
         decision.get(DECIDE_TIMEOUT_SECONDS, TimeUnit.SECONDS)
         assertThat(activation.get(DECIDE_TIMEOUT_SECONDS, TimeUnit.SECONDS)).isNull()
@@ -270,8 +278,8 @@ class McpOperatorStoreIT {
         val client = "it-synthclient-${UUID.randomUUID().toString().take(8)}"
         requireNotNull(requests.activate(stage(client, synthetic = true), reference(), null))
         service.suspendClient(client, "alice", McpOperatorReasonCode.SUSPECTED_ABUSE)
-        assertThat(outboxSynthetic("McpClientSuspended", client)).isTrue()
-        assertThat(outboxSynthetic("McpOperatorActionRecorded", client)).isTrue()
+        assertThat(outboxSynthetic("McpClientSuspended", client)).isNotNull().isTrue()
+        assertThat(outboxSynthetic("McpOperatorActionRecorded", client)).isNotNull().isTrue()
     }
 
     @Test
@@ -335,8 +343,8 @@ class McpOperatorStoreIT {
         requireNotNull(requests.activate(stage(client, synthetic = true), reference(), null))
         requireNotNull(requests.activate(stage(client, synthetic = false), reference(), null))
         service.suspendClient(client, "alice", McpOperatorReasonCode.SUSPECTED_ABUSE)
-        assertThat(outboxSynthetic("McpClientSuspended", client)).isFalse()
-        assertThat(outboxSynthetic("McpOperatorActionRecorded", client)).isFalse()
+        assertThat(outboxSynthetic("McpClientSuspended", client)).isNotNull().isFalse()
+        assertThat(outboxSynthetic("McpOperatorActionRecorded", client)).isNotNull().isFalse()
     }
 
     @Test
@@ -345,13 +353,16 @@ class McpOperatorStoreIT {
         val staged = stage(client, key = null, scopes = setOf("openid", HOSTED_PAYMENT_PROPOSAL_SCOPE))
         val connection = requireNotNull(requests.activate(staged, reference(), null)).connectionId
         val party = staged.binding.partyId
-        assertThat(requests.allowsHostedPaymentProposal(party, client, connection)).isTrue()
+        assertThat(requests.hostedPaymentProposalAccess(party, client, connection))
+            .isEqualTo(McpConnectRequestStore.HostedProposalAccess.ALLOWED)
 
         service.suspendClient(client, "alice", McpOperatorReasonCode.SUSPECTED_ABUSE)
-        assertThat(requests.allowsHostedPaymentProposal(party, client, connection)).isFalse()
+        assertThat(requests.hostedPaymentProposalAccess(party, client, connection))
+            .isEqualTo(McpConnectRequestStore.HostedProposalAccess.CLIENT_SUSPENDED)
 
         setSuspension(client, "ACTIVE")
-        assertThat(requests.allowsHostedPaymentProposal(party, client, connection)).isTrue()
+        assertThat(requests.hostedPaymentProposalAccess(party, client, connection))
+            .isEqualTo(McpConnectRequestStore.HostedProposalAccess.ALLOWED)
     }
 
     @Test
@@ -371,6 +382,41 @@ class McpOperatorStoreIT {
             if (stopped) setSuspension(client, "ACTIVE")
         }
         assertThat(requests.rotateHostedRefresh(staged.binding, family, initial, reference())).isNotNull()
+    }
+
+    @Test
+    fun `a hosted refresh rotation racing a suspension never lands after the stop`() {
+        val client = "mcp-bank-hosted-chatgpt"
+        val family = reference()
+        val initial = McpConnectRequestStore.HostedRefreshBinding(UUID.randomUUID().toString(), reference())
+        val staged = onEventLoop {
+            stage(client, key = "R".repeat(43), scopes = setOf("openid", "mcp:hosted:read:90d")).also {
+                requireNotNull(requests.activate(it, family, initial))
+            }
+        }
+        try {
+            // The SHIPPED suspend path queues on the held client lock first; the rotation's SHARED
+            // request queues behind it. Without the shared lock the rotation would not wait at all and
+            // would rotate before the suspension commits, so the wait below also accepts "finished".
+            val (suspension, rotation) = holdClientLock(client).use { holder ->
+                val suspending = CompletableFuture.supplyAsync {
+                    onEventLoop { service.suspendClient(client, "alice", McpOperatorReasonCode.SUSPECTED_ABUSE) }
+                }
+                awaitLockWaiters(client, 1)
+                val rotating = CompletableFuture.supplyAsync {
+                    onEventLoop { requests.rotateHostedRefresh(staged.binding, family, initial, reference()) }
+                }
+                awaitLockWaiters(client, 2, rotating)
+                holder.commit()
+                suspending to rotating
+            }
+
+            assertThat(suspension.get(DECIDE_TIMEOUT_SECONDS, TimeUnit.SECONDS).changed).isTrue()
+            assertThat(rotation.get(DECIDE_TIMEOUT_SECONDS, TimeUnit.SECONDS)).isNull()
+            assertThat(hostedDigest(family)).isEqualTo(initial.digest)
+        } finally {
+            setSuspension(client, "ACTIVE")
+        }
     }
 
     private suspend fun refuseAuditFor(client: String, block: suspend () -> Unit) {
@@ -411,10 +457,10 @@ class McpOperatorStoreIT {
         return c
     }
 
-    /** Waits until [count] transactions are queued on [client]'s advisory lock. */
-    private fun awaitLockWaiters(client: String, count: Int) {
+    /** Waits until [count] transactions are queued on [client]'s advisory lock, or [unless] has finished. */
+    private fun awaitLockWaiters(client: String, count: Int, unless: CompletableFuture<*>? = null) {
         val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(DECIDE_TIMEOUT_SECONDS)
-        while (lockWaiters(client) < count) {
+        while (lockWaiters(client) < count && unless?.isDone != true) {
             check(System.nanoTime() < deadline) { "fewer than $count waiters queued on the client lock" }
             Thread.sleep(WAITER_POLL_MILLIS)
         }
@@ -453,7 +499,8 @@ class McpOperatorStoreIT {
         }
     }
 
-    private fun outboxSynthetic(type: String, client: String): Boolean = jdbc().use { c ->
+    /** bool_and over the matching outbox rows: null when there are none, so a missing event is not "real". */
+    private fun outboxSynthetic(type: String, client: String): Boolean? = jdbc().use { c ->
         c.prepareStatement(
             "SELECT bool_and(synthetic) FROM delegation_outbox WHERE event_type = ? AND payload LIKE ?",
         ).use {
@@ -461,7 +508,7 @@ class McpOperatorStoreIT {
             it.setString(2, "%$client%")
             it.executeQuery().use { rs ->
                 rs.next()
-                rs.getBoolean(1)
+                rs.getObject(1) as Boolean?
             }
         }
     }
