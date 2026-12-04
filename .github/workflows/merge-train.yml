@@ -206,7 +206,18 @@ jobs:
     name: build one train (no secrets)
     needs: settle
     if: needs.settle.outputs.in_flight != 'true'
-    runs-on: ubuntu-latest
+    # MERGE_TRAIN_BUILD_RUNNER (#17960): opt-in relief from the hosted queue, which held this job
+    # 12 min on 2026-12-02 while ubuntu-latest was saturated. When the variable names an ALLOWLISTED
+    # credential-less self-hosted label, build runs there instead. The allowlist is HARD-CODED
+    # (`openbank-pr` only, the PR build pool: one single-use JIT runner in one sysbox container per
+    # job, no GitHub credential on the host, cloud metadata blocked), so editing a repo variable can
+    # never put this job, which executes untrusted merged trees, onto a privileged label
+    # (MERGE_TRAIN_RUNNER's host carries the App keys). Widening the list is a reviewed code change.
+    # Build's output stays untrusted on either pool: publish re-derives every member with
+    # merge-tree and admits the bundle only on a match. Unset or not allowlisted = ubuntu-latest
+    # (the kill switch). A self-hosted label never overflows to hosted, so unset the variable
+    # whenever the pool is down. Held by .github/scripts/tests/test_merge_train_build_runner.py.
+    runs-on: ${{ contains(fromJSON('["openbank-pr"]'), vars.MERGE_TRAIN_BUILD_RUNNER) && vars.MERGE_TRAIN_BUILD_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 45
     permissions:
       contents: read
