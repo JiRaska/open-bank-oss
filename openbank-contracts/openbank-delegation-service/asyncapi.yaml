@@ -16,7 +16,7 @@ asyncapi: 3.0.0
 
 info:
   title: OpenBank Delegation Service — events
-  version: 1.7.0
+  version: 1.10.0
   description: |
     Domain events emitted when a customer-to-party delegation grant changes state (ADR-0232).
 
@@ -161,6 +161,10 @@ channels:
         $ref: '#/components/messages/PaymentProposalExecuted'
       PaymentProposalExecutionFailed:
         $ref: '#/components/messages/PaymentProposalExecutionFailed'
+      McpSpendingMandateChanged:
+        $ref: '#/components/messages/McpSpendingMandateChanged'
+      McpGrantValidityShortened:
+        $ref: '#/components/messages/McpGrantValidityShortened'
 
 operations:
   publishDelegationEvents:
@@ -249,6 +253,8 @@ operations:
       - $ref: '#/channels/paymentProposalEvents/messages/PaymentProposalExpired'
       - $ref: '#/channels/paymentProposalEvents/messages/PaymentProposalExecuted'
       - $ref: '#/channels/paymentProposalEvents/messages/PaymentProposalExecutionFailed'
+      - $ref: '#/channels/paymentProposalEvents/messages/McpSpendingMandateChanged'
+      - $ref: '#/channels/paymentProposalEvents/messages/McpGrantValidityShortened'
 
 components:
   messageTraits:
@@ -293,6 +299,41 @@ components:
         payloadSha256: { type: string, pattern: '^[0-9a-f]{64}$' }
         expiresAt: { type: string, format: date-time }
         executedPaymentId: { type: [string, 'null'], format: uuid }
+        occurredAt: { type: string, format: date-time }
+    # ADR-0400 D8. Keyed by the grant id (aggregateId). Data-minimised: no amounts, no IBANs.
+    mcpSpendingMandateChanged:
+      type: object
+      required: [aggregateId, partyId, mcpClientId, revision, removed, widened, scaConsumed, occurredAt, eventType, aggregateType, version, eventId]
+      properties:
+        eventId: { type: string, format: uuid }
+        eventType: { type: string, const: McpSpendingMandateChanged }
+        aggregateType: { type: string, const: McpSpendingMandate }
+        version: { type: integer, const: 1 }
+        aggregateId: { type: string, format: uuid, description: The MCP grant id }
+        mandateId: { type: [string, 'null'], format: uuid }
+        partyId: { type: string, format: uuid }
+        mcpClientId: { type: string }
+        revision: { type: integer, minimum: -1, description: -1 when removed }
+        payeePolicy: { type: [string, 'null'], enum: [LISTED_PAYEES, KNOWN_PAYEES, ANY_PAYEE, null] }
+        removed: { type: boolean }
+        widened: { type: boolean }
+        scaConsumed: { type: boolean }
+        reason: { type: string, enum: [CUSTOMER_EDIT, GRANT_EXPIRY_CLAMP, CONNECT_DEFAULT], description: GRANT_EXPIRY_CLAMP is written by the V54 trigger when a grant's valid_to shortens; CONNECT_DEFAULT by connect activation }
+        occurredAt: { type: string, format: date-time }
+    # ADR-0400 D5. Keyed by the grant id. Identifiers and instants only.
+    mcpGrantValidityShortened:
+      type: object
+      required: [aggregateId, partyId, mcpClientId, validTo, occurredAt, eventType, aggregateType, version, eventId]
+      properties:
+        eventId: { type: string, format: uuid }
+        eventType: { type: string, const: McpGrantValidityShortened }
+        aggregateType: { type: string, const: DelegationGrant }
+        version: { type: integer, const: 1 }
+        aggregateId: { type: string, format: uuid, description: The MCP grant id }
+        partyId: { type: string, format: uuid }
+        mcpClientId: { type: string }
+        previousValidTo: { type: [string, 'null'], format: date-time }
+        validTo: { type: string, format: date-time }
         occurredAt: { type: string, format: date-time }
     # ADR-0312. Every approval event type carries this ONE shape (schema version 1), mirroring
     # the data classes in ApprovalEvents.kt; check-event-contract-code-agreement.py compares both
@@ -787,6 +828,24 @@ components:
         - $ref: '#/components/messageTraits/outboxHeaders'
       payload:
         $ref: '#/components/schemas/paymentProposalEvent'
+
+    McpSpendingMandateChanged:
+      name: McpSpendingMandateChanged
+      title: A customer changed an MCP grant's spending mandate (ADR-0400 D8)
+      contentType: application/json
+      traits:
+        - $ref: '#/components/messageTraits/outboxHeaders'
+      payload:
+        $ref: '#/components/schemas/mcpSpendingMandateChanged'
+
+    McpGrantValidityShortened:
+      name: McpGrantValidityShortened
+      title: A customer ended one account's MCP scope earlier (ADR-0400 D5)
+      contentType: application/json
+      traits:
+        - $ref: '#/components/messageTraits/outboxHeaders'
+      payload:
+        $ref: '#/components/schemas/mcpGrantValidityShortened'
 
     APPROVAL_REQUESTED:
       name: APPROVAL_REQUESTED

@@ -144,6 +144,29 @@ class McpProposalApprovalTest {
     }
 
     @Test
+    fun `ADR-0400 the payment carries the agent-origin reference from the approve answer`() {
+        val up = upstream()
+        val mandate = UUID.randomUUID()
+        every { up.post(match { it.endsWith("/approve") }, any(), any(), any()) } returns
+            Response.ok("""{"mandateId":"$mandate","mandateRevision":2}""").build()
+        val rail = slot<String>()
+        every { up.post(match { it.contains("/domestic-payments") }, any(), capture(rail), any()) } returns
+            Response.status(201).entity("""{"id":"$PAYMENT","status":"RECEIVED"}""").build()
+
+        assertThat(resource(up).approveMcpProposal(id, body(), SCA).status).isEqualTo(201)
+
+        val origin = ObjectMapper().readTree(rail.captured).get("initiationOrigin")
+        assertThat(origin.get("channel").asText()).isEqualTo("MCP_PROPOSAL")
+        assertThat(origin.get("proposalId").asText()).isEqualTo(id.toString())
+        assertThat(origin.get("mcpClientId").asText()).isNotBlank()
+        assertThat(origin.get("mandateId").asText()).isEqualTo(mandate.toString())
+        assertThat(origin.get("mandateRevision").asLong()).isEqualTo(2)
+        // Identifiers only: the origin repeats no payee, amount or reference.
+        assertThat(origin.fieldNames().asSequence().toSet())
+            .containsExactlyInAnyOrder("channel", "proposalId", "mcpClientId", "mandateId", "mandateRevision")
+    }
+
+    @Test
     fun `a store outage on the read is 503, not proposal-not-found`() {
         val up = upstream()
         every { up.get(proposalUrl, any()) } returns Response.status(502).build()

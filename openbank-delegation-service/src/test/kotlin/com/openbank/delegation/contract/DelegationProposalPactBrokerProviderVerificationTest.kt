@@ -17,6 +17,7 @@ import com.openbank.delegation.it.PostgresTestResource
 import io.quarkus.test.common.QuarkusTestResource
 import io.quarkus.test.common.http.TestHTTPResource
 import io.quarkus.test.junit.QuarkusTest
+import io.quarkus.test.junit.TestProfile
 import io.quarkus.test.security.TestSecurity
 import io.quarkus.test.security.oidc.Claim
 import io.quarkus.test.security.oidc.OidcSecurity
@@ -30,6 +31,8 @@ import java.util.UUID
 
 /** Verifies the Customer Edge payment-proposal Pact using the HTTP and PostgreSQL fixture. */
 @QuarkusTest
+// Same profile as the @PactFolder twin: the ADR-0400 mandate routes sit behind the connect switch.
+@TestProfile(PaymentProposalApiIT.ConnectProfile::class)
 @QuarkusTestResource(PaymentProposalApiIT.InMemoryKafka::class)
 @QuarkusTestResource(PostgresTestResource::class)
 @TestSecurity(user = DelegationProposalProviderFixture.EDGE, roles = ["ROLE_OPERATOR"])
@@ -73,4 +76,11 @@ class DelegationProposalPactBrokerProviderVerificationTest : DelegationProposalP
 
     @State("an APPROVED payment proposal exists for the customer")
     fun approvedProposal() = seed("APPROVED")
+
+    // ADR-0400 — same states as the @PactFolder twin (pact-twin-state-parity, #9752).
+    @State("an MCP grant allowed to make a payment proposal has a spending mandate")
+    fun grantWithMandate() = seedMandateGrant(withMandate = true)
+
+    @State("an MCP grant allowed to make a payment proposal exists for the customer")
+    fun grantWithoutMandate() = seedMandateGrant(withMandate = false)
 }

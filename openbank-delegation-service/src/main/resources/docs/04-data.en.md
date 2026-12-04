@@ -204,3 +204,33 @@ Hibernate never manages the schema: `quarkus.hibernate-orm.schema-management.str
 ## Telemetry export settings
 
 The OTLP exporter protocol (`grpc`) and the trace sampler are pinned in `application.yaml` to the values this service ran with before the pin, so the Quarkus 4 default changes (http/protobuf, 10% sampler) cannot alter them silently (#17914). The sampler ratio itself is tracked in #17923.
+
+## Customer spending mandates (ADR-0400)
+
+`mcp_spending_mandates` holds at most one customer-set mandate per propose-capable `MCP_CLIENT` grant:
+currency, per-payment limit, a rolling-period total (`period_seconds`, 1–31 days), payee policy
+(`LISTED_PAYEES`, `KNOWN_PAYEES` = the party's active `trusted_payees`, `ANY_PAYEE`), optional expiry
+and a revision. Listed payees live in `mcp_spending_mandate_payees` only; the
+`McpSpendingMandateChanged` event carries the policy kind, never IBANs or amounts.
+
+The proposal store evaluates the FULL mandate (payee policy included; KNOWN payees re-read) with one
+period definition: APPROVED and EXECUTED proposals of the grant decided in the rolling period ending
+now. The binding check runs at approval under a `FOR UPDATE` lock on the grant; create runs the same
+rule as an advisory precheck. The mandate expiry is capped by the grant's `valid_to` (a trigger clamps
+it when the grant shortens). A refusal answers `422 PROPOSAL_MANDATE_REFUSED` (fleet problem body, ADR-0326) whose single
+violation on field `mandate` carries the closed reason as its `code`, and no numbers. An unreadable
+trusted-payee set answers `503 MANDATE_CHECK_UNAVAILABLE` and writes nothing. Creating the first mandate needs SCA, as does every change that is not a provable
+narrowing. `openbank.delegation.mcp-mandate.required` (default `false`) refuses grants without a mandate.
+
+### Default mandate at connect, and shortening one account's scope (ADR-0400 D4–D6)
+
+With `openbank.delegation.mcp-mandate.required=true` (production), connect activation inserts a
+default mandate for every propose-capable grant it creates, in the activation transaction under the
+connect ceremony's SCA: `openbank.delegation.mcp-mandate.default.*` (CZK, 5 000 per payment, 20 000
+per 7 rolling days, KNOWN payees only, expiry = the grant's own end). Each insert publishes
+`McpSpendingMandateChanged` with reason `CONNECT_DEFAULT`. Grants activated before the switch carry
+no mandate and are refused with `MANDATE_REQUIRED` until the customer sets one in the app.
+
+`PUT /api/v1/delegations/mcp/grants/{grantId}/validity` moves one grant's `valid_to` earlier (never
+later, never into the past). The V54 trigger clamps the mandate in the same transaction, and
+`McpGrantValidityShortened` is published.

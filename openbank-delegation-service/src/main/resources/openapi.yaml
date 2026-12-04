@@ -25,7 +25,7 @@ info:
   # 1.48 -> 1.49 (#10247, #15681): accept a verified human actor from customer-edge and report
   # unavailable signer evidence.
   # 1.49 -> 1.50 (#15732): additive domestic submission claim, receipt lookup and release claim.
-  version: 1.50.0
+  version: 1.56.0
 servers:
   - url: http://localhost:8126
 tags:
@@ -102,7 +102,9 @@ paths:
         '400': { description: Invalid instruction }
         '403': { description: Caller is not mcp-service, or no active grant permits it }
         '409': { description: Idempotency-Key reused for a different request, or in progress }
+        '422': { description: Refused by the customer's spending mandate (closed reason code, ADR-0400 D3) }
         '429': { description: Per-customer proposal limit reached }
+        '503': { description: "MANDATE_CHECK_UNAVAILABLE: the spending mandate could not be evaluated; nothing was admitted (ADR-0400 D2)" }
   /api/v1/payment-proposals/hosted/{id}/status:
     get:
       operationId: getHostedPaymentProposalStatus
@@ -156,6 +158,7 @@ paths:
         '403': { description: Caller is not mcp-service, or no active grant permits it }
         '409': { description: Idempotency-Key reused for a different request, or in progress }
         '429': { description: Per-customer proposal limit reached }
+        '503': { description: "MANDATE_CHECK_UNAVAILABLE: the spending mandate could not be evaluated; nothing was admitted (ADR-0400 D2)" }
     get:
       tags: [Payment proposals]
       summary: List the customer's open proposals (customer-edge only)
@@ -209,6 +212,8 @@ paths:
         '403': { description: Not the customer edge, or party mismatch }
         '404': { description: No such proposal for this customer }
         '409': { description: Hash mismatch, or not PENDING (expired, replayed, rejected, grant inactive) }
+        '422': { description: Refused by the customer's spending mandate re-checked at approval (ADR-0400 D2) }
+        '503': { description: "MANDATE_CHECK_UNAVAILABLE: the spending mandate could not be evaluated; the proposal stays PENDING (ADR-0400 D2)" }
   /api/v1/payment-proposals/{id}/reject:
     post:
       tags: [Payment proposals]
@@ -1584,6 +1589,87 @@ paths:
         '400': { description: Invalid binding }
         '403': { description: Caller or authenticated evidence refused }
         '404': { description: Inactive, spent or unavailable hosted credential }
+  /api/v1/delegations/mcp/grants/{grantId}/validity:
+    parameters:
+      - { name: grantId, in: path, required: true, schema: { type: string, format: uuid } }
+    put:
+      tags: [Delegations]
+      summary: End one account's MCP scope earlier (ADR-0400 D5)
+      description: >-
+        Moves the grant's validTo earlier; never later and never into the past. A narrowing, so the
+        customer session suffices. The grant's spending mandate expiry is clamped to the new end in
+        the same transaction (McpSpendingMandateChanged, reason GRANT_EXPIRY_CLAMP) and
+        McpGrantValidityShortened is published.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [validTo]
+              properties:
+                validTo: { type: string, format: date-time }
+      responses:
+        '200':
+          description: The new end of the grant
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [grantId, validTo]
+                properties:
+                  grantId: { type: string, format: uuid }
+                  validTo: { type: string, format: date-time }
+        '400': { description: The new end is not in the future or not earlier than the current one }
+        '403': { description: Caller is not the customer edge }
+        '404': { description: No active propose-capable MCP grant of this customer }
+  /api/v1/delegations/mcp/grants/{grantId}/spending-mandate:
+    parameters:
+      - { name: grantId, in: path, required: true, schema: { type: string, format: uuid } }
+    get:
+      tags: [Delegations]
+      summary: Read the customer's spending mandate for one propose-capable MCP grant (ADR-0400)
+      responses:
+        '200':
+          description: The mandate
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/McpSpendingMandate' }
+        '403': { description: Caller is not the customer edge }
+        '404': { description: No mandate, or no active propose-capable MCP grant of this customer }
+    put:
+      tags: [Delegations]
+      summary: Create or replace the mandate; creation and any non-narrowing change need SCA (ADR-0400 D4)
+      description: >-
+        Only a provable narrowing of an EXISTING mandate (same or stricter on every dimension, the
+        period unchanged, the allowed payee set provably a subset) needs only the customer's session.
+        Creating the first mandate and every other change require scaChallengeId, which this service
+        consumes with reference `mcp-mandate:` + the new mandate's mandateSha256.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/McpSpendingMandateRequest' }
+      responses:
+        '200':
+          description: The stored mandate
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/McpSpendingMandate' }
+        '400': { description: Invalid mandate }
+        '403': { description: Caller is not the customer edge, or a widening without SCA }
+        '404': { description: No active propose-capable MCP grant of this customer }
+        '409': { description: The mandate changed concurrently }
+    delete:
+      tags: [Delegations]
+      summary: Remove the mandate (always a widening, so always SCA)
+      parameters:
+        - { name: X-SCA-Challenge-Id, in: header, required: false, schema: { type: string, format: uuid } }
+      responses:
+        '204': { description: Removed, or there was none }
+        '403': { description: Caller is not the customer edge, or no SCA }
+        '404': { description: No active propose-capable MCP grant of this customer }
+        '409': { description: The mandate changed concurrently }
   /api/v1/delegations/mcp-connect/customer/connections:
     get:
       tags: [Delegations]
@@ -2470,6 +2556,32 @@ components:
               message: { type: string }
               timestamp: { type: string, format: date-time }
   schemas:
+    McpSpendingMandateRequest:
+      type: object
+      required: [currency, payeePolicy]
+      properties:
+        currency: { type: string, enum: [CZK, EUR] }
+        maxPerPayment: { type: number, exclusiveMinimum: 0 }
+        maxPerPeriod: { type: number, exclusiveMinimum: 0 }
+        periodDays: { type: integer, minimum: 1, maximum: 31 }
+        payeePolicy: { type: string, enum: [LISTED_PAYEES, KNOWN_PAYEES, ANY_PAYEE] }
+        listedPayeeIbans: { type: array, maxItems: 20, items: { type: string } }
+        expiresAt: { type: string, format: date-time }
+        scaChallengeId: { type: string, format: uuid }
+    McpSpendingMandate:
+      type: object
+      required: [grantId, currency, payeePolicy, listedPayeeIbans, revision, mandateSha256]
+      properties:
+        grantId: { type: string, format: uuid }
+        currency: { type: string, enum: [CZK, EUR] }
+        maxPerPayment: { type: [number, 'null'] }
+        maxPerPeriod: { type: [number, 'null'] }
+        periodDays: { type: [integer, 'null'] }
+        payeePolicy: { type: string, enum: [LISTED_PAYEES, KNOWN_PAYEES, ANY_PAYEE] }
+        listedPayeeIbans: { type: array, items: { type: string } }
+        expiresAt: { type: [string, 'null'], format: date-time }
+        revision: { type: integer, format: int64 }
+        mandateSha256: { type: string, pattern: '^[0-9a-f]{64}$' }
     McpNativeHandoffBinding:
       type: object
       required:
@@ -3032,6 +3144,8 @@ components:
         expiresAt: { type: string, format: date-time }
         decidedAt: { type: [string, 'null'], format: date-time }
         executedPaymentId: { type: [string, 'null'], format: uuid }
+        mandateId: { type: string, format: uuid, description: "Approve answer only (ADR-0400 D7): the grant's spending mandate the approval was checked against" }
+        mandateRevision: { type: integer, format: int64, description: Approve answer only (ADR-0400 D7) }
     NativePaymentProposalView:
       type: object
       required: [id, status, mcpClientId, operationType, debtorAccountId, creditorIban, creditorName, amount, currency, payloadSha256, approvalRequestId, createdAt, expiresAt]
@@ -3060,6 +3174,8 @@ components:
         expiresAt: { type: string, format: date-time }
         decidedAt: { type: [string, 'null'], format: date-time }
         executedPaymentId: { type: [string, 'null'], format: uuid }
+        mandateId: { type: string, format: uuid, description: "Approve answer only (ADR-0400 D7): the grant's spending mandate the approval was checked against" }
+        mandateRevision: { type: integer, format: int64, description: Approve answer only (ADR-0400 D7) }
     ExternalDisclosureOtpRequest:
       type: object
       additionalProperties: false

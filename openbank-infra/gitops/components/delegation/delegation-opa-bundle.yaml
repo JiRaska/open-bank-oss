@@ -9,7 +9,7 @@ metadata:
     app.kubernetes.io/name: delegation-service
     app.kubernetes.io/part-of: delegation
   annotations:
-    openbank.tech/policy-checksum: "ede7a907d054acfc"
+    openbank.tech/policy-checksum: "43812650c80a41e3"
 data:
   rest.rego: |
     # SPDX-License-Identifier: Apache-2.0
@@ -1072,6 +1072,9 @@ data:
             "delegation.mcp-connect.customer.read",
             "delegation.mcp-connect.customer.select",
             "delegation.mcp-connect.customer.revoke",
+            # ADR-0400 D4: the spending mandate is the customer's, reached only through the verified edge.
+            "delegation.mcp-mandate.customer.read",
+            "delegation.mcp-mandate.customer.write",
         }
     }
 

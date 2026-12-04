@@ -71,3 +71,16 @@ test_customer_mcp_proposal_denies_external_clients_and_actor_tokens if {
 		}
 	}
 }
+
+test_mcp_mandate_routes_require_the_first_party_app_session if {
+	every action in {"customer.mcp-connect.mandate.read", "customer.mcp-connect.mandate.write"} {
+		rest.allow with input as connect_input(action, {"token_azp": "openbank-app", "token_act": false})
+		every attrs in [
+			{"token_azp": "third-party-assistant", "token_act": false},
+			{"token_azp": "openbank-app", "token_act": true},
+			{},
+		] {
+			not rest.allow with input as connect_input(action, attrs)
+		}
+	}
+}
