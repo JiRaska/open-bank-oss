@@ -174,6 +174,39 @@ spec:
               are silently incomplete. Fires BEFORE FalcoSyscallEventDrops, which waits for Falco's
               own 10% threshold. Zero across all pods when written.
               Check: node CPU pressure, and the Falco resource limits in gitops/apps/falco.yaml.
+        # The cumulative view. FalcoKernelEventDrops above needs 30 sustained minutes and the
+        # Loki FalcoSyscallEventDrops needs 15, and measured drops are 5-10 minute bursts
+        # (2026-12-03, 7d: FalcoKernelEventDrops went `pending` for 36 pods and never fired once).
+        # So both are blind to repeated short gaps, which is most of the real loss. This one asks
+        # how much of a node's traffic Falco did not see over six hours, and fires when the
+        # answer is material. Calibrated by backtest over 7d of recorded history (6h windows,
+        # per pod): >0.1% would have held 142 half-hour points across 36 pods, >1% held 20
+        # points across 9 pods -- a few onsets a week before the ring-buffer fix, which is a
+        # real gap worth a warning, and not a daily flap. Re-measure after the preset change; if
+        # it is silent for a month, the 0.1% tier is the next one to try.
+        - alert: FalcoKernelEventDropsMaterial
+          expr: |
+            (
+              sum by (pod) (increase(falcosecurity_scap_n_drops_total[6h]))
+              /
+              sum by (pod) (increase(falcosecurity_scap_n_evts_total[6h]))
+            ) > 0.01
+          for: 5m
+          labels:
+            severity: warning
+            team: platform
+          annotations:
+            subject_period: continuous
+            runbook_url: https://github.com/JiRaska/open-bank-oss/blob/main/openbank-infra/gitops/apps/falco.yaml
+            summary: "Falco on {{ $labels.pod }} did not see {{ $value | humanizePercentage }} of its node's syscalls in 6h"
+            description: >-
+              Over the last 6 hours Falco on `{{ $labels.pod }}` lost more than 1% of the syscall
+              events its node produced (kernel ring-buffer overflow or other kernel-side drops),
+              even if no single burst lasted long enough for the sustained alerts. Detections in
+              those gaps are silently missing. Check: whether the node ran a short event storm
+              (CI, batch job), then driver.modernEbpf.bufSizePreset and the resource limits in
+              gitops/apps/falco.yaml. Compare falcosecurity_scap_n_drops_buffer_total (ring full)
+              with the total to see whether the buffer is still the cause.
         # The absence companion for this whole group, which none of the rules above can provide:
         # every one is a `> 0` comparison, and a comparison over an absent series matches nothing.
         # FalcoDaemonSetAbsent does not cover it either — that reads kube-state-metrics, so it stays

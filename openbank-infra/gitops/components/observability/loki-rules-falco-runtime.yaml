@@ -112,11 +112,20 @@ data:
                 `apk add jq curl`, already excepted there.
 
           # Falco reporting that IT dropped syscall events: for that window the agent was
-          # partially blind, so the absence of a detection proves nothing. Rate-limited by
-          # Falco itself to one message per 30s (chart default syscall_event_drops:
-          # threshold .1, rate .03333), so 5/day is a genuinely small number of windows and
-          # not a suppressed flood. Separate from the alert above because the responder
-          # action is resource limits / driver, not incident response.
+          # partially blind, so the absence of a detection proves nothing. Separate from the
+          # alert above because the responder action is buffer/limits/driver, not incident
+          # response.
+          #
+          # SUSTAINED, NOT ANY-DROP. This used to be `count_over_time([1h]) > 0`, i.e. fire on a
+          # single internal message and stay firing for the hour. Measured 2026-12-03 (7d, live
+          # Prometheus): kernel drops occur in short bursts, 5-10 minutes, on one node at a time,
+          # on 36 of 169 hours -- so an any-drop alert is a daily page for a condition that has
+          # already ended, which is how it got ignored. Falco rate-limits the message to one per
+          # 30s while the loss ratio is above 10%, so a message in each of the last 15m, held for
+          # 15m, means that node was losing >10% of its events for at least a quarter of an hour.
+          # Blips are NOT hidden: FalcoKernelEventDropsMaterial (prometheus-rules-runtime-security)
+          # counts the share of events lost over 6h and fires on a material cumulative gap, and
+          # the ring-buffer size in apps/falco.yaml is what removes the cause.
           - alert: FalcoSyscallEventDrops
             expr: |
               sum by (hostname) (
@@ -125,21 +134,22 @@ data:
                     | json
                     | __error__=""
                     | rule="Falco internal: syscall event drop"
-                  [1h]
+                  [15m]
                 )
               ) > 0
-            for: 5m
+            for: 15m
             labels:
               severity: warning
               team: platform
             annotations:
-              summary: "Falco dropped syscall events on {{ $labels.hostname }}"
+              summary: "Falco has been dropping syscall events for 15m on {{ $labels.hostname }}"
               description: >-
-                Falco's ring buffer overflowed on this node, so it did not see every syscall in
-                that window — a gap in the runtime-security control that no detection alert can
-                reveal, because the evidence is what went missing. Usually the CPU limit
-                (gitops/apps/falco.yaml sets 500m) under an event storm, or a busy node. Check
-                whether it correlates with a workload burst before raising the limit.
+                Falco's ring buffer has been overflowing on this node for a sustained 15 minutes,
+                so it did not see every syscall in that window -- a gap in the runtime-security
+                control that no detection alert can reveal, because the evidence is what went
+                missing. Check whether it correlates with a workload burst on the node, then the
+                ring-buffer preset (driver.modernEbpf.bufSizePreset) and resource limits in
+                gitops/apps/falco.yaml. CPU throttling was measured as NOT the cause fleet-wide.
 
           # FalcoAgentSilent USED TO LIVE HERE, and was removed on 2026-08-21 rather than
           # retuned. It fired on `absent_over_time({namespace="falco"}[30m])`, resting on a
