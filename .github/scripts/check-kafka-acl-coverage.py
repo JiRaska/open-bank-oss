@@ -77,9 +77,6 @@ KNOWN_GAPS: dict[str, str] = {
     # until its activation PR; its connector-default group needs a group Read ACL before it is enabled.
     "openbank-domestic-payment#group:openbank-domestic-payment#Read":
         "dormant delegated-spend consumer; activation PR must add the group ACL",
-    # Surfaced when the check learned DLQ topics (2026-12-01): implicit, channel-derived DLQ name
-    # with a Write ACL but no KafkaTopic CR, so the DLQ send fails on the first bad record.
-    "openbank-card-issuance-service#dlq:dead-letter-topic-delegation-events-in#KafkaTopic": "#17779",
 }
 # Was EMPTY after #3271's follow-up, and that is the point. All twelve original entries were granted in #3271's follow-up.
 #
