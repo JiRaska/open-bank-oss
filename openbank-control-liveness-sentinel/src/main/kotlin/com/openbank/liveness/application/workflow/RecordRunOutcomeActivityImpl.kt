@@ -8,6 +8,8 @@ package com.openbank.liveness.application.workflow
 import com.openbank.libs.observability.DomainMetrics
 import com.openbank.libs.observability.WorkflowLivenessRecorder
 import com.openbank.liveness.domain.model.RunOutcome
+import io.micrometer.core.instrument.Counter
+import io.micrometer.core.instrument.MeterRegistry
 import io.quarkus.runtime.Startup
 import jakarta.annotation.PostConstruct
 import jakarta.enterprise.context.ApplicationScoped
@@ -32,7 +34,11 @@ class RecordRunOutcomeActivityImpl : RecordRunOutcomeActivity {
     @Inject
     lateinit var metrics: DomainMetrics
 
+    @Inject
+    lateinit var registry: MeterRegistry
+
     private var liveness: WorkflowLivenessRecorder? = null
+    private var outcomes: Map<RunOutcome, Counter> = emptyMap()
 
     private val log = Logger.getLogger(RecordRunOutcomeActivityImpl::class.java)
 
@@ -41,9 +47,18 @@ class RecordRunOutcomeActivityImpl : RecordRunOutcomeActivity {
         // Registered at boot so the series LivenessSentinelHeartbeatAbsent needs exists before the
         // first run. Daily cadence.
         liveness = metrics.registerWorkflowLiveness(HEARTBEAT_WORKFLOW, Duration.ofDays(1))
+        // Every outcome pre-registered at 0, so an alert on increase(...{outcome="inconclusive"})
+        // sees the FIRST inconclusive run rather than only the second.
+        outcomes = RunOutcome.entries.associateWith { outcome ->
+            Counter.builder(RUN_OUTCOME)
+                .description("Completed control-liveness sentinel runs, by outcome")
+                .tag(OUTCOME_TAG, outcome.name.lowercase())
+                .register(registry)
+        }
     }
 
     override fun recordOutcome(outcome: RunOutcome) {
+        outcomes[outcome]?.increment()
         if (outcome.conclusive) {
             liveness?.recordSuccess()
         } else {
@@ -53,5 +68,9 @@ class RecordRunOutcomeActivityImpl : RecordRunOutcomeActivity {
 
     companion object {
         const val HEARTBEAT_WORKFLOW = "liveness-sentinel-check"
+
+        /** Exported as `openbank_sentinel_run_outcome_total{outcome=clean|findings|inconclusive}`. */
+        const val RUN_OUTCOME = "openbank.sentinel.run.outcome"
+        const val OUTCOME_TAG = "outcome"
     }
 }

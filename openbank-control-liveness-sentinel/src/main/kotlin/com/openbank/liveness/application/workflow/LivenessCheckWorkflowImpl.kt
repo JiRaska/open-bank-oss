@@ -86,7 +86,17 @@ class LivenessCheckWorkflowImpl : LivenessCheckWorkflow {
             trigger = trigger,
             inconclusiveMechanisms = inconclusive,
         )
-        outcomeRecorder.recordOutcome(report.outcome())
+        // Versioned so a run whose history predates this activity replays deterministically
+        // (pre-deploy histories never scheduled it). Accepted risk: during a rolling deploy an OLD
+        // worker can pick up a NEW-version run and fail to find the activity; Temporal retries the
+        // task until a new worker takes it, so the cost is a delayed heartbeat, not a wrong one.
+        if (Workflow.getVersion(RECORD_OUTCOME_CHANGE, Workflow.DEFAULT_VERSION, 1) == 1) {
+            outcomeRecorder.recordOutcome(report.outcome())
+        }
         return report
+    }
+
+    private companion object {
+        const val RECORD_OUTCOME_CHANGE = "record-run-outcome"
     }
 }

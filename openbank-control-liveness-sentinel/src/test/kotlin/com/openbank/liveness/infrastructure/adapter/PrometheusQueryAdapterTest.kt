@@ -5,6 +5,7 @@
 
 package com.openbank.liveness.infrastructure.adapter
 
+import com.openbank.liveness.application.port.out.SignalSeries
 import com.openbank.liveness.application.port.out.VectorQueryResult
 import com.openbank.liveness.infrastructure.config.LivenessSentinelConfig
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry
@@ -71,5 +72,32 @@ class PrometheusQueryAdapterTest {
         val result = adapter(answeringClient(series), SimpleMeterRegistry()).queryVector(promql)
 
         assertThat(result).isEqualTo(VectorQueryResult.Ok(mapOf("a" to 42.0)))
+    }
+
+    @Test
+    fun `every known series has a failure counter at zero from startup`() {
+        val registry = SimpleMeterRegistry()
+        adapter(failingClient(), registry).registerFailureCounters()
+
+        SignalSeries.ALL.forEach { series ->
+            val counter = registry.find(PrometheusQueryAdapter.QUERY_FAILURES)
+                .tag(PrometheusQueryAdapter.QUERY_TAG, series).counter()
+            assertThat(counter).describedAs(series).isNotNull
+            assertThat(counter!!.count()).isEqualTo(0.0)
+        }
+    }
+
+    @Test
+    fun `a non-bare query is tagged other, never with its raw PromQL`(): Unit = runBlocking {
+        val registry = SimpleMeterRegistry()
+
+        adapter(failingClient(), registry).queryVector("sum by (job) (rate(x[5m]))")
+
+        assertThat(
+            registry.find(PrometheusQueryAdapter.QUERY_FAILURES)
+                .tag(PrometheusQueryAdapter.QUERY_TAG, PrometheusQueryAdapter.OTHER_QUERY).counter()!!.count(),
+        ).isEqualTo(1.0)
+        assertThat(registry.find(PrometheusQueryAdapter.QUERY_FAILURES).counters().map { it.id.getTag("query") })
+            .containsOnly(PrometheusQueryAdapter.OTHER_QUERY)
     }
 }

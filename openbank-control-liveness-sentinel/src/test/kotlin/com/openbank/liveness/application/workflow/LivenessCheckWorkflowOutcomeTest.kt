@@ -63,6 +63,7 @@ class LivenessCheckWorkflowOutcomeTest {
         every { instance.get() } returns registry
         return RecordRunOutcomeActivityImpl().also {
             it.metrics = DomainMetrics().apply { registryInstance = instance }
+            it.registry = registry
             it.registerHeartbeat()
         }
     }
@@ -70,6 +71,10 @@ class LivenessCheckWorkflowOutcomeTest {
     private fun gauge(registry: MeterRegistry, name: String): Double = registry.find(name)
         .tag(WorkflowLivenessMetrics.WORKFLOW_TAG, RecordRunOutcomeActivityImpl.HEARTBEAT_WORKFLOW)
         .gauge()!!.value()
+
+    private fun outcomeCount(registry: MeterRegistry, outcome: String): Double =
+        registry.find(RecordRunOutcomeActivityImpl.RUN_OUTCOME)
+            .tag(RecordRunOutcomeActivityImpl.OUTCOME_TAG, outcome).counter()!!.count()
 
     private fun run(collect: CollectSignalsActivity, registry: MeterRegistry): LivenessRunReport {
         val config = mockk<TemporalConfig>()
@@ -108,6 +113,8 @@ class LivenessCheckWorkflowOutcomeTest {
         // Retried, but bounded: a dead Prometheus must still let the run finish and report.
         assertThat(collect.watchdogAttempts.get()).isEqualTo(3)
         assertThat(gauge(registry, WorkflowLivenessMetrics.SUCCESS_RECORDED)).isEqualTo(0.0)
+        assertThat(outcomeCount(registry, "inconclusive")).isEqualTo(1.0)
+        assertThat(outcomeCount(registry, "clean")).isEqualTo(0.0)
     }
 
     @Test
@@ -121,5 +128,7 @@ class LivenessCheckWorkflowOutcomeTest {
         assertThat(gauge(registry, WorkflowLivenessMetrics.SUCCESS_RECORDED)).isEqualTo(1.0)
         // Recency, not presence: the age gauge must read "just now".
         assertThat(gauge(registry, WorkflowLivenessMetrics.LAST_SUCCESS_AGE_SECONDS)).isBetween(0.0, 60.0)
+        assertThat(outcomeCount(registry, "clean")).isEqualTo(1.0)
+        assertThat(outcomeCount(registry, "inconclusive")).isEqualTo(0.0)
     }
 }

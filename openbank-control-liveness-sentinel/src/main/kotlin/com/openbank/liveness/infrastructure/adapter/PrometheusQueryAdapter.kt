@@ -6,10 +6,13 @@
 package com.openbank.liveness.infrastructure.adapter
 
 import com.openbank.liveness.application.port.out.PrometheusQueryPort
+import com.openbank.liveness.application.port.out.SignalSeries
 import com.openbank.liveness.application.port.out.VectorQueryResult
 import com.openbank.liveness.infrastructure.config.LivenessSentinelConfig
 import io.micrometer.core.instrument.Counter
 import io.micrometer.core.instrument.MeterRegistry
+import io.quarkus.runtime.Startup
+import jakarta.annotation.PostConstruct
 import jakarta.enterprise.context.ApplicationScoped
 import jakarta.ws.rs.GET
 import jakarta.ws.rs.Path
@@ -50,6 +53,7 @@ data class PrometheusRangeData(val resultType: String, val result: List<Promethe
 
 data class PrometheusMatrixResult(val metric: Map<String, String>, val values: List<List<Any>>)
 
+@Startup
 @ApplicationScoped
 class PrometheusQueryAdapter(private val config: LivenessSentinelConfig, private val registry: MeterRegistry) :
     PrometheusQueryPort {
@@ -62,7 +66,26 @@ class PrometheusQueryAdapter(private val config: LivenessSentinelConfig, private
         /** Exported as `openbank_sentinel_query_failures_total{query=...}`. */
         const val QUERY_FAILURES = "openbank.sentinel.query.failures"
         const val QUERY_TAG = "query"
+
+        /** Tag value for a query that is not a bare series name; keeps the label set bounded. */
+        const val OTHER_QUERY = "other"
+        private val BARE_SERIES = Regex("[a-zA-Z_:][a-zA-Z0-9_:]*")
+
+        /** A SHORT, stable tag: the series name when the query is one, never the raw PromQL. */
+        fun queryTag(promql: String): String = promql.trim().takeIf { BARE_SERIES.matches(it) } ?: OTHER_QUERY
     }
+
+    // Pre-registered at 0 so `increase(...)` has a baseline: a counter born at 1 on its first
+    // failure is invisible to increase() until the second one.
+    @PostConstruct
+    fun registerFailureCounters() {
+        (SignalSeries.ALL + OTHER_QUERY).forEach { failureCounter(it) }
+    }
+
+    private fun failureCounter(tag: String): Counter = Counter.builder(QUERY_FAILURES)
+        .description("Prometheus queries the control-liveness sentinel could not complete")
+        .tag(QUERY_TAG, tag)
+        .register(registry)
 
     /** Test seam: replaces the real REST client so the failure mapping is testable without Quarkus. */
     internal var clientOverride: PrometheusRestClient? = null
@@ -79,11 +102,7 @@ class PrometheusQueryAdapter(private val config: LivenessSentinelConfig, private
     // `ex.message`, which was `null` for the live failure -- leaving no way to tell what broke.
     private fun recordFailure(kind: String, promql: String, ex: Throwable) {
         log.warnf(ex, "Prometheus %s query failed for '%s' (%s)", kind, promql, ex.javaClass.name)
-        Counter.builder(QUERY_FAILURES)
-            .description("Prometheus queries the control-liveness sentinel could not complete")
-            .tag(QUERY_TAG, promql)
-            .register(registry)
-            .increment()
+        failureCounter(queryTag(promql)).increment()
     }
 
     @Suppress("TooGenericExceptionCaught")
