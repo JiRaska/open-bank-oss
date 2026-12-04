@@ -98,3 +98,22 @@ event is never published.
 3. Fix the row's cause through a reviewed forward migration or code change. Never edit the row by
    hand: the table is append-only evidence, and the guard trigger refuses most edits anyway.
 4. The gauge clears within an hour of the fix, when the parked row is retried and expires.
+
+## Rotating the approval-receipt key (ADR-0401 D2)
+
+Rotate every 12 months, and immediately on any suspected compromise. Receipts are evidence for 10
+years (ADR-0118), so a retired public key is never removed.
+
+1. Create the new managed P-256 signing key in infrastructure-as-code. Note its key id, then pick
+   a new `kid` and a window of 12 months, starting now.
+2. Add the current key to `DELEGATION_RECEIPT_RETIRED_KEYS` as a JWK. Take it from
+   `GET /api/v1/payment-proposal-receipts/keys` and set its `notAfter` to the rotation instant.
+3. Set `DELEGATION_RECEIPT_KMS_KEY_ID`, `DELEGATION_RECEIPT_KID`,
+   `DELEGATION_RECEIPT_KEY_NOT_BEFORE` and `DELEGATION_RECEIPT_KEY_NOT_AFTER` to the new key, and
+   roll out.
+4. Check the result: the key set lists the new key and the retired one, and a receipt signed
+   after the rollout passes the offline verifier against that key set
+   (`python3 .github/scripts/verify-approval-receipt.py receipt.json --keys keys.json`).
+
+If the window is missing or has passed, nothing is signed. Receipts then stay `PENDING` and
+`DelegationReceiptStuck{reason="signer_unconfigured"}` fires.

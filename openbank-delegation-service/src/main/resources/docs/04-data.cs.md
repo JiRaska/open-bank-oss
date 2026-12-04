@@ -193,3 +193,16 @@ ani přepnutí dispečera.
   jen pro vývoj a testy. `kms` je spravovaný klíč a vyžaduje `kms-key-id` a `kid`. `none`,
   výchozí hodnota pro produkci, dokud klíč není nastaven, nepodepisuje nic, takže doklady zůstanou
   `PENDING` s důvodem `signer_unconfigured`.
+
+### Čtení dokladu a sady klíčů
+
+Zákaznický edge čte dvě cesty, obě s existujícím oprávněním ke čtení návrhů:
+
+- `GET /api/v1/payment-proposal-receipts/{proposalId}` vrací vlastní doklad zákazníka: `PENDING`,
+  dokud není podepsán, pak `SIGNED` s přesně tím objektem, který ověřovatel kontroluje. Návrh jiné
+  strany nebo návrh bez dokladu vrací 404.
+- `GET /api/v1/payment-proposal-receipts/keys` zveřejňuje sadu klíčů: aktuální klíč a všechny
+  vyřazené klíče, každý s `notBefore`/`notAfter`.
+
+Mimo platnost aktuálního klíče se nic nepodepisuje, takže každý zveřejněný doklad se ověří proti
+zveřejněné sadě. Rotace je popsána v runbooku alertů delegation-service.

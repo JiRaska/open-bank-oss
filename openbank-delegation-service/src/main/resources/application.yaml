@@ -320,6 +320,11 @@ mp:
         signer: ${DELEGATION_RECEIPT_SIGNER:none}
         kms-key-id: ${DELEGATION_RECEIPT_KMS_KEY_ID:}
         kid: ${DELEGATION_RECEIPT_KID:}
+        # ADR-0401 D2: the current key's validity window, and every retired key (JSON array of
+        # JWKs with their own notBefore/notAfter). Without a window the managed key signs nothing.
+        not-before: ${DELEGATION_RECEIPT_KEY_NOT_BEFORE:}
+        not-after: ${DELEGATION_RECEIPT_KEY_NOT_AFTER:}
+        retired-keys: ${DELEGATION_RECEIPT_RETIRED_KEYS:}
 
 "%test":
   quarkus:

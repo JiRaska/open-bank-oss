@@ -255,3 +255,16 @@ has its own backoff, so there is no outbox table and no dispatcher cutover.
 ## Schema management
 
 Hibernate never manages the schema: `quarkus.hibernate-orm.schema-management.strategy` is `none` and Flyway owns every DDL change. The key replaces `database.generation`, which Quarkus 4 removes (#17914).
+
+### Reading a receipt and the key set
+
+The customer edge reads two routes, both under the existing proposal-read permission:
+
+- `GET /api/v1/payment-proposal-receipts/{proposalId}` returns the customer's own receipt: `PENDING`
+  until it is signed, then `SIGNED` with the exact object a verifier checks. Another party's
+  proposal, or one without a receipt, is a 404.
+- `GET /api/v1/payment-proposal-receipts/keys` publishes the key set: the current key and every
+  retired key, each with `notBefore`/`notAfter`.
+
+Nothing is signed outside the current key's window, so every published receipt verifies against
+the published set. Rotation is in the delegation alerts runbook.

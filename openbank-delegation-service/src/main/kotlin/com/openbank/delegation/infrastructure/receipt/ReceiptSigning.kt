@@ -86,6 +86,7 @@ class ApprovalReceiptWriter {
 @ApplicationScoped
 class ReceiptSigningService(
     private val signer: ReceiptSigner,
+    private val keySet: ReceiptKeySet,
     private val lifecycle: DelegationOutboxRepository,
     private val mapper: ObjectMapper,
 ) {
@@ -98,6 +99,8 @@ class ReceiptSigningService(
         }.awaitSuspending().singleOrNull() ?: return false
         val statement = toStatement(proposalId, pending)
         val synthetic = pending[SYNTHETIC_COLUMN] == true
+        // Never sign what the published key would not vouch for (verifiers check the key window).
+        keySet.requireSigningWindow(statement.approvedAt)
         val kid = signer.kid
         val body = statement.body(kid)
         val der = offEventLoop { signer.signDer(ApprovalReceipts.signingInput(body)) }

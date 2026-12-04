@@ -390,6 +390,71 @@ class PaymentProposalApiIT {
             ), Claim(key = "azp", value = "openbank-edge"), Claim(key = "preferred_username", value = EDGE),
         ],
     )
+    fun `the customer reads its own receipt, PENDING then SIGNED, and it verifies against the published key set`() {
+        val id = seedProposal()
+        decide(id, "approve", hashOf(id), party).statusCode(200)
+        val path = "/api/v1/payment-proposal-receipts/$id?partyId=$party"
+        given().header(HDR, party).get(path).then().statusCode(200)
+            .body("status", equalTo("PENDING")).body("receipt", org.hamcrest.Matchers.nullValue())
+
+        assertThat(onEventLoop { receiptSigning.sign(id) }).isTrue()
+        val receipt = given().header(HDR, party).get(path).then().statusCode(200)
+            .body("status", equalTo("SIGNED")).extract().path<Map<String, Any?>>("receipt")
+        assertThat(receipt).containsEntry("proposalId", id.toString()).containsEntry("payloadSha256", hashOf(id))
+        listOf(IBAN, "Elektrárna", "1250.50").forEach { assertThat(receipt.toString()).doesNotContain(it) }
+
+        // Verify with ONLY the published key set: the JWK x/y of the receipt's kid.
+        val keys = given().get("/api/v1/payment-proposal-receipts/keys").then().statusCode(200)
+            .extract().path<List<Map<String, String>>>("keys")
+        val jwk = keys.single { it["kid"] == receipt["kid"] }
+        assertThat(jwk["notBefore"]!! <= receipt["approvedAt"] as String).isTrue()
+        assertThat((receipt["approvedAt"] as String) < jwk["notAfter"]!!).isTrue()
+        val spec = java.security.spec.ECPublicKeySpec(
+            java.security.spec.ECPoint(coordinate(jwk.getValue("x")), coordinate(jwk.getValue("y"))),
+            p256Params(),
+        )
+        val body = receipt.filterKeys { it != "signature" }
+        val canonical = com.openbank.delegation.domain.model.Jcs.canonicalize(body)
+        val verifier = java.security.Signature.getInstance("SHA256withECDSA").apply {
+            initVerify(java.security.KeyFactory.getInstance("EC").generatePublic(spec))
+            update("openbank.mcp.proposal.receipt.v1".toByteArray() + byteArrayOf(0) + canonical.toByteArray())
+        }
+        val der = com.openbank.delegation.domain.model.ApprovalReceipts.joseToDer(receipt["signature"] as String)
+        assertThat(verifier.verify(der)).isTrue()
+    }
+
+    @Test
+    @TestSecurity(user = EDGE, roles = ["ROLE_OPERATOR"])
+    @OidcSecurity(
+        claims = [
+            Claim(
+                key = "sub",
+                value = SUB,
+            ), Claim(key = "azp", value = "openbank-edge"), Claim(key = "preferred_username", value = EDGE),
+        ],
+    )
+    fun `another party's receipt is a 404, and a mismatched party header a 403`() {
+        val id = seedProposal()
+        decide(id, "approve", hashOf(id), party).statusCode(200)
+        val other = UUID.randomUUID()
+        given().header(HDR, other).get("/api/v1/payment-proposal-receipts/$id?partyId=$other").then().statusCode(404)
+        given().header(HDR, other).get("/api/v1/payment-proposal-receipts/$id?partyId=$party").then().statusCode(403)
+        // A proposal that was never approved has no receipt: 404, not an empty PENDING.
+        val unapproved = seedProposal()
+        given().header(HDR, party).get("/api/v1/payment-proposal-receipts/$unapproved?partyId=$party").then()
+            .statusCode(404)
+    }
+
+    @Test
+    @TestSecurity(user = EDGE, roles = ["ROLE_OPERATOR"])
+    @OidcSecurity(
+        claims = [
+            Claim(
+                key = "sub",
+                value = SUB,
+            ), Claim(key = "azp", value = "openbank-edge"), Claim(key = "preferred_username", value = EDGE),
+        ],
+    )
     fun `two concurrent signers produce exactly one signature and one event`() {
         val id = seedProposal()
         decide(id, "approve", hashOf(id), party).statusCode(200)
@@ -480,6 +545,14 @@ class PaymentProposalApiIT {
         assertThat(onEventLoop { receiptSigning.sign(id) }).isFalse()
         assertThat(receiptColumn(id, "signature")).isEqualTo(signature)
         assertThat(outboxCount(id, "PaymentProposalReceiptSigned")).isEqualTo(1)
+    }
+
+    private fun coordinate(b64u: String) = java.math.BigInteger(1, java.util.Base64.getUrlDecoder().decode(b64u))
+
+    private fun p256Params(): java.security.spec.ECParameterSpec {
+        val generator = java.security.KeyPairGenerator.getInstance("EC")
+        generator.initialize(java.security.spec.ECGenParameterSpec("secp256r1"))
+        return (generator.generateKeyPair().public as java.security.interfaces.ECPublicKey).params
     }
 
     @Inject

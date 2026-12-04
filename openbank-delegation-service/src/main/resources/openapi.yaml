@@ -25,7 +25,9 @@ info:
   # 1.48 -> 1.49 (#10247, #15681): accept a verified human actor from customer-edge and report
   # unavailable signer evidence.
   # 1.49 -> 1.50 (#15732): additive domestic submission claim, receipt lookup and release claim.
-  version: 1.50.0
+  # 1.50 -> 1.51 (PROVISIONAL, ADR-0401): additive approval-receipt read and receipt key set.
+  # Re-checked against live main just before arming.
+  version: 1.51.0
 servers:
   - url: http://localhost:8126
 tags:
@@ -171,6 +173,41 @@ paths:
                 type: array
                 items: { $ref: '#/components/schemas/PaymentProposalView' }
         '403': { description: Not the customer edge, or party mismatch }
+  /api/v1/payment-proposal-receipts/keys:
+    get:
+      tags: [Payment proposals]
+      summary: The published approval-receipt key set (ADR-0401 D2), customer-edge only
+      description: |
+        Every key an approval receipt may name: the current key and every retired one, each with
+        its validity window. A verifier rejects a receipt whose approvedAt is outside its key's
+        window. Public material, read only; retired keys are never removed.
+      responses:
+        '200':
+          description: The key set
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ApprovalReceiptKeySet' }
+        '403': { description: Not the customer edge }
+  /api/v1/payment-proposal-receipts/{proposalId}:
+    get:
+      tags: [Payment proposals]
+      summary: Read the customer's own signed approval receipt (ADR-0401), customer-edge only
+      description: |
+        PENDING until the receipt is signed after the approval commits, then SIGNED with the exact
+        object a verifier checks. Another party's proposal, or one without a receipt, is a 404.
+        The receipt binds the instruction by hash only; it carries no payee, IBAN or amount.
+      parameters:
+        - { name: proposalId, in: path, required: true, schema: { type: string, format: uuid } }
+        - $ref: '#/components/parameters/CustomerPartyId'
+        - $ref: '#/components/parameters/ProposalPartyId'
+      responses:
+        '200':
+          description: The receipt state
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ApprovalReceiptView' }
+        '403': { description: Not the customer edge, or party mismatch }
+        '404': { description: No such proposal or receipt for this customer }
   /api/v1/payment-proposals/{id}:
     get:
       tags: [Payment proposals]
@@ -2470,6 +2507,59 @@ components:
               message: { type: string }
               timestamp: { type: string, format: date-time }
   schemas:
+    ApprovalReceiptView:
+      type: object
+      required: [proposalId, receiptId, status]
+      properties:
+        proposalId: { type: string, format: uuid }
+        receiptId: { type: string, format: uuid }
+        status: { type: string, enum: [PENDING, SIGNED] }
+        receipt:
+          description: Null while PENDING; when SIGNED the signed body plus its JOSE ES256 signature.
+          oneOf:
+            - { type: 'null' }
+            - $ref: '#/components/schemas/ApprovalReceipt'
+    ApprovalReceipt:
+      type: object
+      required: [type, v, receiptId, proposalId, payloadSha256, mcpClientId, grantId, approvedAt, auditRef, kid, alg, signature]
+      properties:
+        type: { type: string, enum: [openbank.mcp.proposal.receipt] }
+        v: { type: integer, enum: [1] }
+        receiptId: { type: string, format: uuid }
+        proposalId: { type: string, format: uuid }
+        payloadSha256: { type: string, pattern: '^[a-f0-9]{64}$' }
+        mcpClientId: { type: string }
+        grantId: { type: string, format: uuid }
+        approvedAt: { type: string, format: date-time }
+        auditRef:
+          type: object
+          required: [producer, seq, hash]
+          properties:
+            producer: { type: string }
+            seq: { type: integer, minimum: 1 }
+            hash: { type: string, pattern: '^[a-f0-9]{64}$' }
+        kid: { type: string }
+        alg: { type: string, enum: [ES256] }
+        signature: { type: string, description: 'base64url, unpadded, of the 64-byte r||s' }
+    ApprovalReceiptKeySet:
+      type: object
+      required: [keys]
+      properties:
+        keys:
+          type: array
+          items:
+            type: object
+            required: [kty, crv, kid, x, y, notBefore, notAfter]
+            properties:
+              kty: { type: string, enum: [EC] }
+              crv: { type: string, enum: [P-256] }
+              kid: { type: string }
+              alg: { type: string, enum: [ES256] }
+              use: { type: string, enum: [sig] }
+              x: { type: string }
+              y: { type: string }
+              notBefore: { type: string, format: date-time }
+              notAfter: { type: string, format: date-time }
     McpNativeHandoffBinding:
       type: object
       required:
