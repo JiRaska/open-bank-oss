@@ -35,7 +35,6 @@ Note the **separate management port 8085** (`quarkus.management.port`), so probe
 | `quarkus.http.port` | `8128` | app port |
 | `quarkus.management.port` | `8085` | health/metrics port |
 | `QUARKUS_OIDC_AUTH_SERVER_URL` | `http://keycloak.iam.svc:8080/realms/openbank-customers` | inbound JWT validation (JWKS fetch) |
-| `OIDC_CLIENT_ID` | `openbank-edge` | inbound OIDC client id |
 | `QUARKUS_OIDC_TOKEN_ISSUER` | `https://kc.open-bank.tech/realms/openbank-customers` | **pinned public issuer** of customer tokens |
 | `openbank.upstream.token-url` | `http://keycloak.iam.svc:8080/realms/openbank` | operator-realm token endpoint (M2M) |
 | `openbank.upstream.client-id` | `openbank-edge` | M2M client id |
@@ -211,3 +210,7 @@ Enable `EDGE_SANDBOX_MCP_NATIVE_AGE_POLICY` only in the shared sandbox. It defau
 ## Telemetry export settings
 
 The OTLP exporter protocol (`grpc`) and the trace sampler are pinned in `application.yaml` to the values this service ran with before the pin, so the Quarkus 4 default changes (http/protobuf, 10% sampler) cannot alter them silently (#17914). The sampler ratio itself is tracked in #17923.
+
+## Inbound OIDC has no client-id
+
+The inbound `quarkus.oidc` block (customer JWTs from the customers realm) names no `client-id`. A client-id makes Quarkus introspect any token it cannot verify against the JWKS as that client, and without a `credentials.secret` Keycloak answers `401 invalid_client`. Customer tokens are signed JWTs validated locally against the JWKS and the pinned issuer, so no client identity is needed. The `OIDC_CLIENT_ID` variable no longer exists. Guard: CI gate `oidc-inbound-introspection-secret`.
