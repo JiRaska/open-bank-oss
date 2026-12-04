@@ -11,6 +11,10 @@ import { NextResponse } from 'next/server'
 export const dynamic = 'force-dynamic'
 
 const TARGET = 0.999
+// The availability SLOs count Micrometer HTTP requests (openbank:http_server_requests_total,
+// #17923), not Tempo span-metrics, so the request count does not shrink with trace sampling.
+// Pyrra derives this 30-day increase from the indicator; errors are HTTP 5xx.
+const INCREASE_30D = 'openbank:http_server_requests:increase30d'
 const CUSTOMER_JOURNEY_SLOS = [
   'openbank-transaction-availability',
   'openbank-ledger-availability',
@@ -55,8 +59,8 @@ export async function GET() {
 
   try {
     const [totals, errors] = await Promise.all([
-      queryVector(`sum by (slo) (traces_spanmetrics_calls:increase30d{slo=~"${selector}"})`, controller.signal),
-      queryVector(`sum by (slo) (traces_spanmetrics_calls:increase30d{slo=~"${selector}",status_code="STATUS_CODE_ERROR"})`, controller.signal),
+      queryVector(`sum by (slo) (${INCREASE_30D}{slo=~"${selector}"})`, controller.signal),
+      queryVector(`sum by (slo) (${INCREASE_30D}{slo=~"${selector}",status=~"5.."})`, controller.signal),
     ])
 
     const objectives = CUSTOMER_JOURNEY_SLOS.map(name => {
