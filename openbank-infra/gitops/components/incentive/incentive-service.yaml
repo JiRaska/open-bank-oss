@@ -37,7 +37,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: incentive-service
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-incentive-service:sandbox-56db815b@sha256:f255c524103eaa64c731871722ec712fdf23b54a48c2ce800f50627a5c4b7a65
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-incentive-service:sandbox-f28b70ea@sha256:753316a6ecb426094a68b76829d907faf57c765650ad6c9a6f4c65587c06b8f5
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
