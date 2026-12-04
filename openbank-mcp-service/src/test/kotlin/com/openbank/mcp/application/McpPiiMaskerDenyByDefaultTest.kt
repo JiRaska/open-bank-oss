@@ -194,6 +194,11 @@ class McpPiiMaskerDenyByDefaultTest {
         assertEquals(1234567.89, mask("""{"bookedAmount":1234567.8900}""").path("bookedAmount").asDouble())
         assertEquals("***", mask("""{"amount":0.4111111111111111}""").path("amount").asText())
         assertEquals("***", mask("""{"amount":411111111}""").path("amount").asText(), "9+ integer digits")
+        // The string form — money's main wire form — runs the same rule.
+        assertEquals("***", mask("""{"amount":"4111111111111111"}""").path("amount").asText())
+        assertEquals("***", mask("""{"amount":"411111111"}""").path("amount").asText())
+        assertEquals("***", mask("""{"availableAmount":"0.4111111111111111"}""").path("availableAmount").asText())
+        assertEquals("1234567.89", mask("""{"amount":"1234567.89"}""").path("amount").asText())
     }
 
     @Test

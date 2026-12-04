@@ -162,6 +162,8 @@ class McpPiiMasker(private val mapper: ObjectMapper) {
                 else -> return false
             }
         if (!shape.matches(value)) return false
+        // A money/amount STRING (the main wire form) runs the SAME rule as a money number.
+        if (shape == AMOUNT) return isSafeDecimal(BigDecimal(value), money = true)
         if (shape == REFERENCE_NUMBER && value.all { it.isDigit() }) return PII_LIKE.none { it.containsMatchIn(value) }
         // Free-form token shapes additionally refuse personal-data-looking content.
         return shape !in TOKEN_SHAPES || PII_LIKE.none { it.containsMatchIn(value) }
@@ -216,7 +218,9 @@ class McpPiiMasker(private val mapper: ObjectMapper) {
          *  and then, by field kind —
          *  (b) a plain number with 9+ SIGNIFICANT digits anywhere, fraction included (`0.4111111111111111`);
          *  (s) a money field whose fraction, trailing zeros stripped, has more than [MONEY_MAX_SCALE]
-         *      digits — so a money tail cannot carry a digit run, while 1 234 567.89 passes.
+         *      digits — so a money fraction cannot carry a LONG digit run, while 1 234 567.89 passes.
+         * The same rule applies to a money/amount STRING ([isSafeDecimal]). Accepted residual: up to 8
+         * integer + 4 fraction digits pass, so `12345678.9` is a 9-digit run (a phone number's length).
          * Deliberate trade-off: a money amount of 100 000 000 or more is over-masked.
          */
         fun isAllowedNumber(node: JsonNode, norm: String): Boolean {
@@ -224,6 +228,11 @@ class McpPiiMasker(private val mapper: ObjectMapper) {
             if (!node.isNumber || !(money || norm in NUMERIC_FIELDS)) return false
             if (node.isFloatingPointNumber && !node.doubleValue().isFinite()) return false
             val bd = if (node.isBigInteger) BigDecimal(node.bigIntegerValue()) else node.decimalValue()
+            return isSafeDecimal(bd, money)
+        }
+
+        /** The one rule for a number, whatever its wire form (JSON number or numeric string). */
+        fun isSafeDecimal(bd: BigDecimal, money: Boolean): Boolean {
             if (bd.precision() - bd.scale() >= PHONE_LENGTH_DIGITS) return false
             val stripped = bd.stripTrailingZeros()
             return if (money) stripped.scale() <= MONEY_MAX_SCALE else stripped.precision() < PHONE_LENGTH_DIGITS
@@ -256,7 +265,8 @@ class McpPiiMasker(private val mapper: ObjectMapper) {
 
         val UUID_PATTERN = Regex("^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")
 
-        val AMOUNT = Regex("^[+-]?\\d{1,18}(\\.\\d{1,8})?$")
+        // At most 8 integer and 4 fraction digits; the money rule below would mask anything longer.
+        val AMOUNT = Regex("^[+-]?\\d{1,8}(\\.\\d{1,4})?$")
         private const val TIME_OF_DAY = "[T ]\\d{2}:\\d{2}(:\\d{2}(\\.\\d{1,9})?)?(Z|[+-]\\d{2}:?\\d{2})?"
         val TIMESTAMP = Regex("^\\d{4}-\\d{2}-\\d{2}($TIME_OF_DAY)?$")
 
