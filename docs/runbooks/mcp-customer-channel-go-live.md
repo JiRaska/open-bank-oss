@@ -46,7 +46,7 @@ the sandbox. Check each against the code, not against this list.
       Certificate `mcp-service-internal-tls`), `MCP_EDGE_GATEWAY_IDENTITY` pinned to the SAN of
       `envoy-gateway/edge-backend-client-tls.yaml`, and `EnvoyProxy/edge spec.backendTLS.clientCertificateRef`
       in `envoy-gateway/gateway.yaml`. Both Certificates `Ready=True` in the cluster.
-- [ ] Issuance of the pinned SAN constrained (see "Open decision" below).
+- [ ] Issuance of the pinned SAN constrained: dedicated CA merged; anchor published and trust switched ("Gateway identity CA" step 2).
 
 ### Observability (#16605, ADR-0384) — no route opens until abuse can be seen
 
@@ -65,20 +65,56 @@ the sandbox. Check each against the code, not against this list.
 
 ### Availability
 
-- [ ] `mcp-service` survives losing a pod: >= 2 replicas, a PodDisruptionBudget and a hostname
-      spread. Check the deployed workload against the `public-workload-ha` findings in
-      `.github/public-workload-ha-baseline.txt` and remove each exception when it is resolved.
+- [x] `mcp-valkey` survives losing a node: 3-node Sentinel set, PDB, hostname spread; replay claims
+      wait for one replica (`WAIT 1`) and fail closed otherwise. Verify on the deployment:
+      `kubectl -n platform get sts,pdb mcp-valkey` shows 3/3, Sentinel names a primary (see
+      05-operations "Which node is primary"), then delete the primary pod and confirm the channel
+      answers 503 for seconds, recovers, and a proof used before the delete is still refused.
 
-## Open decision — who can mint the pinned client SAN
+- [x] `mcp-service` survives losing a pod: 2 replicas, a PodDisruptionBudget and a hostname
+      spread in gitops; the `public-workload-ha` baseline lines are gone, so the enforced gate holds
+      it. Verify the deployed state: `kubectl -n platform get deploy,pdb mcp-service` shows 2/2 and
+      `ALLOWED DISRUPTIONS 1`, and the two pods sit on different nodes (`get pods -o wide`).
+
+## Gateway identity CA — who can mint the pinned client SAN (decided 2026-12-02)
 
 The edge hop is trusted by IDENTITY, not by IP (owner decision 2026-11-21, #16847, #17004): no
 `quarkus.http.proxy.*` forwarding and no trusted-proxy list exist, and the edge client-address
 header is honoured only from a client certificate whose DNS SAN equals `MCP_EDGE_GATEWAY_IDENTITY`.
-`openbank-ca` is a ClusterIssuer and the repo carries no cert-manager approver policy, so any
-namespace that can create a `Certificate` can obtain that SAN. The header only feeds the
-subject-less audit / throttle window key, never authentication, but constrain issuance (an
-approver policy, or a dedicated issuer for the edge client certificate) and record it in the
-threat model (row C-S4) before step 3.
+
+Owner decision 2026-12-02: a **dedicated namespaced CA** issues that one certificate, and
+mcp-service trusts **only** that CA for client certificates on `:8443`. The public CA certificate
+is distributed as **reviewed git content**, never by granting an identity read on a Secret: RBAC
+cannot narrow a grant to `ca.crt`, and both the leaf and the CA Secret hold a private key (gate
+`rbac-certificate-keys`). trust-manager would automate this, but it is a new cluster-wide
+component for one certificate with a yearly lifetime; a pinned anchor in git is reviewable, and
+it is the stronger control.
+
+1. **CA (merged).** `envoy-gateway/edge-gateway-client-ca.yaml`: namespaced selfSigned `Issuer` →
+   CA `Certificate` `edge-gateway-client-ca` (key generated in-cluster, `rotationPolicy: Never`) →
+   namespaced CA `Issuer` `edge-gateway-client-ca`. Only Certificates in `envoy-gateway-system` can
+   use it. Nothing changes on the wire yet.
+2. **Publish the anchor (owner, read-only on the cluster).** Once the CA is `Ready=True`:
+   `kubectl -n envoy-gateway-system get secret edge-gateway-client-ca -o jsonpath='{.data.tls\.crt}' | base64 -d`
+   prints the PUBLIC certificate (`tls.crt`, never `tls.key`). Check it is a CA with
+   `openssl x509 -noout -subject -ext basicConstraints`. Then one PR does all three:
+   - adds ConfigMap `mcp-edge-gateway-client-ca` (namespace `platform`, key `ca.crt`) holding it;
+   - switches `edge-backend-client-tls` to `issuerRef: {kind: Issuer, name: edge-gateway-client-ca}`;
+   - points `QUARKUS_HTTP_SSL_CERTIFICATE_TRUST_STORE_FILES` at that ConfigMap, mounted as a
+     required volume (a pod with no anchor must not start), with a pod-roll annotation for the
+     ConfigMap.
+3. **Cut-over check.** Between the leaf re-issue and the mcp-service roll, the edge hop fails closed
+   (TLS error, 503 at the edge). Afterwards check `kubectl -n envoy-gateway-system get certificate`
+   shows the leaf `Ready=True` with issuer `edge-gateway-client-ca`, and make one `/customer/mcp`
+   request through the edge. Mark C-S4 CLOSED in the threat model in that PR.
+
+**Rotation.**
+- Leaf: automatic (90 d, renewed 15 d early). It stays under the same CA, so the anchor does not change.
+- CA renewal (yearly, 30 d early): re-signs the SAME key. The anchor's notAfter moves, so re-publish
+  `ca.crt` (step 2, ConfigMap only) inside the 30-day window. Quarkus enforces the anchor's validity.
+- CA key rotation (compromise or policy): put both certificates in `ca.crt` (overlap), re-issue the
+  leaf from the new CA, verify, then drop the old one. Never delete `edge-gateway-client-ca` in
+  place (`Prune=confirm,Delete=confirm`).
 
 ### CA bundle for the BackendTLSPolicy
 
@@ -130,8 +166,8 @@ that Secret) and the ref switched to `kind: ConfigMap`.
      behave exactly as without them (the forged values never reach the service).
    - A synthetic customer completes a read and a proposal, and the proposal appears in the app for
      SCA approval; it never executes from the MCP call.
-7. **Delete the three `mcp-service` lines** from `.github/public-workload-ha-baseline.txt` once the
-   availability box above is ticked.
+7. The three `mcp-service` lines in `.github/public-workload-ha-baseline.txt` are already deleted
+   (2026-12-02); confirm the deployed workload matches (Availability above).
 
 ## Rollback
 

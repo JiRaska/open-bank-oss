@@ -1,5 +1,24 @@
 # Changelog
 
+## [1.19.0](https://github.com/JiRaska/open-bank-oss/compare/customer-edge-v1.18.2...customer-edge-v1.19.0) (2026-12-03)
+
+
+### Features
+
+* **customer-edge:** recover co-signed domestic payments after a timeout ([#15737](https://github.com/JiRaska/open-bank-oss/issues/15737)) ([ce12e49](https://github.com/JiRaska/open-bank-oss/commit/ce12e493c8fbf8377f56d6ef5130dda07660ed1d))
+
+
+### Bug Fixes
+
+* **incentive:** drop inbound OIDC client-id that cannot introspect (incentive, tax-reporting, copilot, customer-edge) ([#17831](https://github.com/JiRaska/open-bank-oss/issues/17831)) ([8d33988](https://github.com/JiRaska/open-bank-oss/commit/8d33988df26edb18744d00c27a8f2d2fd7c86057))
+
+## [1.18.2](https://github.com/JiRaska/open-bank-oss/compare/customer-edge-v1.18.1...customer-edge-v1.18.2) (2026-12-02)
+
+
+### Bug Fixes
+
+* **delegation:** bind acceptance to statutory signer evidence ([#15681](https://github.com/JiRaska/open-bank-oss/issues/15681)) ([3245c68](https://github.com/JiRaska/open-bank-oss/commit/3245c68174801c94d20510190678d27739e9bf9f))
+
 ## [1.18.1](https://github.com/JiRaska/open-bank-oss/compare/customer-edge-v1.18.0...customer-edge-v1.18.1) (2026-11-30)
 
 

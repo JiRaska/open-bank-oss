@@ -53,9 +53,30 @@ OUTBOX_INFRA_RE = re.compile(
 # Explicit exemptions, one reason each — an exemption without a reason is exactly
 # the unowned-control class this gate exists to prevent.
 ALLOWLIST = {
-    # Empty: audit-service's chain gauge and the sentinel's scheduler both register a
-    # heartbeat now. The sentinel is watched from OUTSIDE by LivenessSentinelHeartbeatAbsent.
+    # Empty: every domain scheduler either registers its own heartbeat or names a
+    # DELEGATE below that does.
 }
+
+# A scheduler whose heartbeat is registered by ANOTHER class of the same module, because
+# the scheduler only dispatches work and the success must be recorded where the work
+# finishes. Not an exemption: the delegate must exist, must call registerWorkflowLiveness
+# and must register at boot (@PostConstruct or @Startup) -- otherwise the scheduler is a
+# violation again. A stale pointer therefore fails instead of hiding a missing heartbeat.
+DELEGATES = {
+    # The sentinel's scheduler only dispatches the check workflow; dispatch is not a check.
+    # Its heartbeat is recorded at the end of a CONCLUSIVE run (#18155).
+    "openbank-control-liveness-sentinel/src/main/kotlin/com/openbank/liveness/infrastructure/schedule/LivenessCheckScheduler.kt":
+        "openbank-control-liveness-sentinel/src/main/kotlin/com/openbank/liveness/application/workflow/RecordRunOutcomeActivityImpl.kt",
+}
+BOOT_RE = re.compile(r"@PostConstruct|@Startup")
+
+
+def delegate_registers(root: pathlib.Path, delegate: str) -> bool:
+    try:
+        text = (root / delegate).read_text(encoding="utf-8")
+    except OSError:
+        return False
+    return bool(LIVENESS_RE.search(text) and BOOT_RE.search(text))
 
 # Today's non-compliant set (first scan 2026-08-03, 37 files; 27 at the 2026-08-07
 # re-derivation; 16 here). Each entry disappears in its adoption PR; the gate fails
@@ -79,11 +100,14 @@ def find_scheduled_files(root: pathlib.Path):
             yield kt.relative_to(root).as_posix(), text
 
 
-def classify(root: pathlib.Path):
+def classify(root: pathlib.Path, delegates: dict | None = None):
+    delegates = DELEGATES if delegates is None else delegates
     compliant, violations, exempt = [], [], []
     for rel, text in find_scheduled_files(root):
         if rel in ALLOWLIST or OUTBOX_INFRA_RE.search(text):
             exempt.append(rel)
+        elif rel in delegates:
+            (compliant if delegate_registers(root, delegates[rel]) else violations).append(rel)
         elif LIVENESS_RE.search(text):
             compliant.append(rel)
         else:
@@ -133,6 +157,23 @@ def self_test() -> int:
                           "openbank-demo-service/src/main/kotlin/com/openbank/demo/HandRolledOutboxDispatcher.kt"])
         expect("@Scheduled in a KDoc comment is not a job",
                not any("PortsMentioningScheduled" in v for v in violations + compliant))
+
+        base = "openbank-demo-service/src/main/kotlin/com/openbank/demo/"
+        (svc / "DispatchOnly.kt").write_text(
+            "class DispatchOnly {\n  @Scheduled(cron = \"0 0 * * * ?\")\n  fun fire() {}\n}\n",
+            encoding="utf-8")
+        (svc / "RecordsAtEnd.kt").write_text(
+            "class RecordsAtEnd {\n  @PostConstruct fun reg() { m.registerWorkflowLiveness(\"d\", d) }\n}\n",
+            encoding="utf-8")
+        (svc / "RecordsNothing.kt").write_text("class RecordsNothing {\n  @PostConstruct fun reg() {}\n}\n",
+                                                encoding="utf-8")
+        ok = {base + "DispatchOnly.kt": base + "RecordsAtEnd.kt"}
+        c, v, _ = classify(root, ok)
+        expect("scheduler with a registering delegate is compliant", base + "DispatchOnly.kt" in c)
+        for label, target in (("delegate without registerWorkflowLiveness", "RecordsNothing.kt"),
+                              ("delegate that does not exist (stale pointer)", "Gone.kt")):
+            c, v, _ = classify(root, {base + "DispatchOnly.kt": base + target})
+            expect(f"{label} leaves the scheduler a violation", base + "DispatchOnly.kt" in v)
 
     expect("baseline contains only real files checked both ways", isinstance(BASELINE, list))
     if failures:

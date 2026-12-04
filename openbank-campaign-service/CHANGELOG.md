@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.42.5](https://github.com/JiRaska/open-bank-oss/compare/campaign-service-v0.42.4...campaign-service-v0.42.5) (2026-12-03)
+
+
+### Bug Fixes
+
+* **campaign:** authenticate token introspection with the client secret ([#17781](https://github.com/JiRaska/open-bank-oss/issues/17781)) ([94cd7d0](https://github.com/JiRaska/open-bank-oss/commit/94cd7d07096766976aff8fd0dd53b41c5dad79c2))
+
+## [0.42.4](https://github.com/JiRaska/open-bank-oss/compare/campaign-service-v0.42.3...campaign-service-v0.42.4) (2026-12-02)
+
+
+### Security
+
+* **campaign:** require authentication on the campaign REST surface ([#17768](https://github.com/JiRaska/open-bank-oss/issues/17768)) ([11e485f](https://github.com/JiRaska/open-bank-oss/commit/11e485f344e5a61fe49b12883a581be1810f0fc2))
+
 ## [0.42.3](https://github.com/JiRaska/open-bank-oss/compare/campaign-service-v0.42.2...campaign-service-v0.42.3) (2026-11-12)
 
 

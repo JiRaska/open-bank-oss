@@ -257,3 +257,11 @@ Sizing: the sweep covers `batch-size` subjects per minute, so a full cycle over 
 ### Delta backlog growing
 
 `delta_pending` rising means list changes arrive faster than they are matched. Above `delta.max-pending` the service drops the queue and re-sweeps everyone (`outcome="resweep_requested"`), which is correct and slower. Raising `delta.max-entries-per-run` spends more database time per tick.
+
+## Schema management
+
+Hibernate never manages the schema: `quarkus.hibernate-orm.schema-management.strategy` is `none` and Flyway owns every DDL change. The key replaces `database.generation`, which Quarkus 4 removes (#17914).
+
+## Telemetry export settings
+
+The OTLP exporter protocol (`grpc`) and the trace sampler are pinned in `application.yaml` to the values this service ran with before the pin, so the Quarkus 4 default changes (http/protobuf, 10% sampler) cannot alter them silently (#17914). The sampler ratio itself is tracked in #17923.
