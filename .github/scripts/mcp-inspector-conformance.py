@@ -49,10 +49,8 @@ LEAK_MARKERS = ("\tat ", "Exception", "java.lang", "com.openbank", "kotlin.", "j
 WELL_KNOWN_SUFFIX = "/.well-known/oauth-protected-resource/customer/mcp"
 
 # id -> (inspector method, expected exit code, substring that must appear in the error message).
-KNOWN_DEVIATIONS = {
-    # initialize advertises `capabilities.resources`, yet resources/list is -32601. A server MUST NOT
-    # advertise a capability it does not serve (MCP lifecycle, capability negotiation).
-    "resources-advertised-not-served": ("resources/list", 1, "Method not found: resources/list"),
+KNOWN_DEVIATIONS: dict[str, tuple[str, int, str]] = {
+    # Empty. "resources-advertised-not-served" was fixed on main; its positive form is I5 below.
 }
 
 
@@ -127,6 +125,13 @@ def run(a) -> int:
            f"exit {rc}, {doc}")
     checks += 1
 
+    # initialize advertises `capabilities.resources`, and a server MUST NOT advertise a capability it
+    # does not serve (MCP lifecycle, capability negotiation). Anonymous, so the list is empty.
+    rc, doc = inspector(bin_path, mcp, "resources/list")
+    expect(rc == 0 and doc.get("resources") == [], "I5 advertised resources/list is served",
+           f"exit {rc}, {doc}")
+    checks += 1
+
     for dev, (method, want_rc, needle) in KNOWN_DEVIATIONS.items():
         rc, doc = inspector(bin_path, mcp, method)
         msg = str(doc.get("error", {}).get("message", ""))
@@ -189,8 +194,9 @@ if m == "tools/call":
     if mode == "callable": out(0, {"content": [], "isError": False})
     out(5, {"error": {"code": "tool_not_found", "message": "x"}})
 if m == "resources/list":
-    if mode == "deviation-fixed": out(0, {"resources": []})
-    out(1, {"error": {"code": "error", "message": "Method not found: resources/list"}})
+    if mode == "resources-unserved":
+        out(1, {"error": {"code": "error", "message": "Method not found: resources/list"}})
+    out(0, {"resources": []})
 out(1, {"error": {"code": "error", "message": "unsupported"}})
 '''
 
@@ -232,7 +238,7 @@ def _stub(mode: str):
 
 
 def self_test() -> int:
-    cases = [("good", True), ("leaky-list", False), ("callable", False), ("deviation-fixed", False),
+    cases = [("good", True), ("leaky-list", False), ("callable", False), ("resources-unserved", False),
              ("customer-open", False), ("no-metadata", False), ("metadata-not-dpop", False), ("down", False)]
     rc = 0
     with tempfile.TemporaryDirectory() as tmp:
