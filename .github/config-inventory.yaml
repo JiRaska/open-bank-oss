@@ -204,11 +204,23 @@ github:
         - FLEET_LINT_SCHEDULE_PAUSED
         - INCIDENT_GATE_COVERAGE_SCHEDULE_PAUSED
         - ISSUE_KIND_SCHEDULE_PAUSED
+        - MCP_JOURNEYS_NIGHTLY_SCHEDULE_PAUSED
         - SCHEDULES_PAUSED
         - UPSTREAM_UNBLOCK_WATCH_SCHEDULE_PAUSED
       reason: "ADR-0389 instant pause switches for scheduled workflows; unset (or anything but 'true') means the schedule runs, so unset is the intended default"
       issue: 17006
       review_by: 2027-05-21
+    - kind: variable
+      names:
+        - MCP_SANDBOX_ALLOWED_SUFFIXES
+        - MCP_SANDBOX_CA_PEM
+        - MCP_SANDBOX_CLIENT_ID
+        - MCP_SANDBOX_HARNESS_IMAGE
+        - MCP_SANDBOX_RESOURCE_URL
+        - MCP_SANDBOX_RUNNER_LABEL
+      reason: "customer MCP nightly sandbox target (#16617 layer 8) awaits the owner checklist in docs/runbooks/mcp-synthetic-sandbox.md; unset makes the run report NOT CONFIGURED, never a pass"
+      issue: 16617
+      review_by: 2027-02-22
 openbao:
   # Stores backed by OpenBao. kafka-messaging-certs is the Kubernetes provider (Strimzi-issued
   # Secrets in-cluster), not OpenBao, so it is out of scope.
@@ -305,7 +317,7 @@ openbao:
       issue: 16667
       review_by: 2027-01-31
     - kind: openbao
-      names: [mcp-synthetic/runner]
+      names: [mcp-synthetic/runner, mcp-synthetic/proposal-runner]
       reason: "The suspended runner needs the independently enrolled synthetic account, passkey and SCA fixture before enablement."
       issue: 16617
       review_by: 2027-02-22
