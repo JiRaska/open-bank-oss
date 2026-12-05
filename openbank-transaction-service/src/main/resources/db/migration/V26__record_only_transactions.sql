@@ -1,13 +1,21 @@
 -- ADR-0392 (#17821): record-only transactions for journals a producer already posted to the ledger.
 -- Both columns are NULL on every transaction this service posted itself. Additive and nullable, so
 -- older binaries ignore them.
+-- Flyway runs this file in one transaction; fail fast rather than queue every reader and writer
+-- behind an ACCESS EXCLUSIVE request that is itself waiting on a long-running transaction.
+SET LOCAL lock_timeout = '5s';
+
 ALTER TABLE transactions ADD COLUMN record_only_producer VARCHAR(16);
 ALTER TABLE transactions ADD COLUMN ledger_journal_id UUID;
 
+-- NOT VALID: enforced for every new and updated row at once, but no scan of the existing
+-- partitions while the ACCESS EXCLUSIVE lock is held. V27 validates them under SHARE UPDATE
+-- EXCLUSIVE, which does not block reads or writes. Every existing row is NULL in both columns
+-- (added just above), so validation cannot fail on legacy data.
 ALTER TABLE transactions ADD CONSTRAINT ck_transactions_record_only_producer
-    CHECK (record_only_producer IS NULL OR record_only_producer IN ('INTEREST', 'BILLING'));
+    CHECK (record_only_producer IS NULL OR record_only_producer IN ('INTEREST', 'BILLING')) NOT VALID;
 ALTER TABLE transactions ADD CONSTRAINT ck_transactions_record_only_pair
-    CHECK ((record_only_producer IS NULL) = (ledger_journal_id IS NULL));
+    CHECK ((record_only_producer IS NULL) = (ledger_journal_id IS NULL)) NOT VALID;
 
 -- The producer and journal are stored immutably: a record-only row can never be re-attributed.
 CREATE FUNCTION guard_transaction_record_only_identity() RETURNS trigger
