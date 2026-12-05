@@ -45,6 +45,28 @@ data class LivenessRunReport(
     val findingsProposed: Int,
     val tokensUsed: Int,
     val trigger: RunTrigger,
-)
+    /** Mechanisms whose signals could not be collected. Non-empty means the run proves nothing. */
+    val inconclusiveMechanisms: List<ControlMechanism> = emptyList(),
+) {
+    /** A function, not a property, so it is derived on read and never serialised as a field. */
+    fun outcome(): RunOutcome = when {
+        inconclusiveMechanisms.isNotEmpty() -> RunOutcome.INCONCLUSIVE
+        findingsDetected.isNotEmpty() -> RunOutcome.FINDINGS
+        else -> RunOutcome.CLEAN
+    }
+}
+
+/**
+ * CLEAN is earned only by a run that collected every mechanism's signals and found nothing.
+ * INCONCLUSIVE is a run that could not look -- it must never read as CLEAN.
+ */
+enum class RunOutcome {
+    CLEAN,
+    FINDINGS,
+    INCONCLUSIVE,
+    ;
+
+    val conclusive: Boolean get() = this != INCONCLUSIVE
+}
 
 enum class RunTrigger { SCHEDULED, ALERT_WEBHOOK, OPERATOR_MANUAL }

@@ -6,6 +6,7 @@
 # every case here is a pair: the known positive must fire, and the noise shape that used to
 # fire must not.
 rule_files:
+  - prometheus-rules-http-red.yaml
   - prometheus-rules-forecast.yaml
 
 evaluation_interval: 1m
@@ -16,17 +17,17 @@ tests:
     name: "traffic collapsing to zero fires (wedged consumer)"
     input_series:
       # 1 rps for 2h, then no calls at all for 40m.
-      - series: 'traces_spanmetrics_calls_total{service="svc"}'
+      - series: 'http_server_requests_seconds_count{job="observability/openbank-services",service="svc",uri="/api/v1/x",status="200"}'
         values: "0+60x120 7200+0x40"
     alert_rule_test:
       - eval_time: 155m
         alertname: TrafficDropAnomaly
         exp_alerts:
           - exp_labels:
-              service: svc
+              service: openbank-svc
               severity: warning
             exp_annotations:
-              summary: "Traffic on svc dropped far below trend"
+              summary: "Traffic on openbank-svc dropped far below trend"
               description: "Request rate is below half of (and >3σ below) its baseline from 30-90 minutes ago, for >20m — possible silent upstream outage or wedged consumer."
               backtest: "7d to 2026-11-14: 16 recorded firing onsets before, 4 emulated after (alert-backtest.py)"
 
@@ -34,7 +35,7 @@ tests:
     name: "a flat series dipping a few percent does not fire (the 3-sigma-only noise)"
     input_series:
       # 1 rps for 2h, then 0.95 rps: far outside a zero-width sigma band, nowhere near half.
-      - series: 'traces_spanmetrics_calls_total{service="svc"}'
+      - series: 'http_server_requests_seconds_count{job="observability/openbank-services",service="svc",uri="/api/v1/x",status="200"}'
         values: "0+60x120 7200+57x40"
     alert_rule_test:
       - eval_time: 155m
@@ -46,23 +47,23 @@ tests:
     name: "p99 jumping from ~50ms to ~2s for 40m fires"
     input_series:
       # 1 rps; for 4h every call <=0.05s, then every call in (1, 2.5].
-      - series: 'traces_spanmetrics_latency_bucket{service="svc",le="0.05"}'
+      - series: 'http_server_requests_seconds_bucket{job="observability/openbank-services",service="svc",uri="/api/v1/x",status="200",le="0.05"}'
         values: "0+60x240 14400+0x50"
-      - series: 'traces_spanmetrics_latency_bucket{service="svc",le="1"}'
+      - series: 'http_server_requests_seconds_bucket{job="observability/openbank-services",service="svc",uri="/api/v1/x",status="200",le="1"}'
         values: "0+60x240 14400+0x50"
-      - series: 'traces_spanmetrics_latency_bucket{service="svc",le="2.5"}'
+      - series: 'http_server_requests_seconds_bucket{job="observability/openbank-services",service="svc",uri="/api/v1/x",status="200",le="2.5"}'
         values: "0+60x240 14400+60x50"
-      - series: 'traces_spanmetrics_latency_bucket{service="svc",le="+Inf"}'
+      - series: 'http_server_requests_seconds_bucket{job="observability/openbank-services",service="svc",uri="/api/v1/x",status="200",le="+Inf"}'
         values: "0+60x240 14400+60x50"
     alert_rule_test:
       - eval_time: 288m
         alertname: SpanLatencyTrendAnomaly
         exp_alerts:
           - exp_labels:
-              service: svc
+              service: openbank-svc
               severity: warning
             exp_annotations:
-              summary: "P99 latency on svc deviating above its trend"
+              summary: "P99 latency on openbank-svc deviating above its trend"
               description: "Span p99 is >2x and >3σ above its 3h baseline (ending 1h ago), and above 250ms, for >30m — a regime change, independent of the absolute SLO threshold."
               backtest: "7d to 2026-11-14: 17 emulated firing onsets before (18 recorded), 3 after (alert-backtest.py)"
 
@@ -70,11 +71,11 @@ tests:
     name: "a small p99 rise under the 250ms floor does not fire"
     input_series:
       # p99 moves from the <=0.05 bucket into (0.05, 0.1]: sigma-band breach, still tiny.
-      - series: 'traces_spanmetrics_latency_bucket{service="svc",le="0.05"}'
+      - series: 'http_server_requests_seconds_bucket{job="observability/openbank-services",service="svc",uri="/api/v1/x",status="200",le="0.05"}'
         values: "0+60x240 14400+0x50"
-      - series: 'traces_spanmetrics_latency_bucket{service="svc",le="0.1"}'
+      - series: 'http_server_requests_seconds_bucket{job="observability/openbank-services",service="svc",uri="/api/v1/x",status="200",le="0.1"}'
         values: "0+60x240 14400+60x50"
-      - series: 'traces_spanmetrics_latency_bucket{service="svc",le="+Inf"}'
+      - series: 'http_server_requests_seconds_bucket{job="observability/openbank-services",service="svc",uri="/api/v1/x",status="200",le="+Inf"}'
         values: "0+60x240 14400+60x50"
     alert_rule_test:
       - eval_time: 288m

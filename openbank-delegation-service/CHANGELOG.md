@@ -1,5 +1,27 @@
 # Changelog
 
+## [0.36.1](https://github.com/JiRaska/open-bank-oss/compare/delegation-service-v0.36.0...delegation-service-v0.36.1) (2026-12-04)
+
+
+### Bug Fixes
+
+* **delegation:** persist EXPIRED for unread payment proposals with a scheduled sweep ([#17975](https://github.com/JiRaska/open-bank-oss/issues/17975)) ([10ef3dd](https://github.com/JiRaska/open-bank-oss/commit/10ef3dd04ff90a90383de223f355718d3d01dd06))
+
+## [0.36.0](https://github.com/JiRaska/open-bank-oss/compare/delegation-service-v0.35.0...delegation-service-v0.36.0) (2026-12-02)
+
+
+### Features
+
+* **delegation:** recover original domestic approval submissions ([#15732](https://github.com/JiRaska/open-bank-oss/issues/15732)) ([a809da9](https://github.com/JiRaska/open-bank-oss/commit/a809da9b3d48149c44407966535542c5de5e90a4))
+
+## [0.35.0](https://github.com/JiRaska/open-bank-oss/compare/delegation-service-v0.34.0...delegation-service-v0.35.0) (2026-12-01)
+
+
+### Features
+
+* **delegation:** pin the statutory KYB authority contract ([#15708](https://github.com/JiRaska/open-bank-oss/issues/15708)) ([1cb58d4](https://github.com/JiRaska/open-bank-oss/commit/1cb58d413c78a4d0cf2a2ab28061728ab6c0b9c5))
+* **mcp-service,delegation-service:** expose hosted payment proposal status ([#17683](https://github.com/JiRaska/open-bank-oss/issues/17683)) ([ab7d927](https://github.com/JiRaska/open-bank-oss/commit/ab7d927d31b6797bde63b29c2a1aa14a4e99dd0f))
+
 ## [0.34.0](https://github.com/JiRaska/open-bank-oss/compare/delegation-service-v0.33.0...delegation-service-v0.34.0) (2026-12-01)
 
 

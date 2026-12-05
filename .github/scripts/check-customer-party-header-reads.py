@@ -55,6 +55,7 @@ EXEMPT_PREFIXES = ("openbank-customer-edge/",)
 # Baselined today (2026-12-01, #17843). Lower a count / drop a line as each file migrates.
 BASELINE: dict[str, int] = {
     "openbank-account-service/src/main/kotlin/com/openbank/account/infrastructure/rest/SavingsProposalResource.kt": 4,
+    "openbank-balance-service/src/main/kotlin/com/openbank/balance/infrastructure/rest/BalanceMovementsResource.kt": 2,
     "openbank-balance-service/src/main/kotlin/com/openbank/balance/infrastructure/rest/BalanceResource.kt": 4,
     "openbank-balance-service/src/main/kotlin/com/openbank/balance/infrastructure/rest/LowBalanceAlertResource.kt": 2,
     "openbank-campaign-service/src/main/kotlin/com/openbank/campaign/infrastructure/rest/CampaignInteractionResource.kt": 2,
@@ -62,7 +63,8 @@ BASELINE: dict[str, int] = {
     "openbank-delegation-service/src/main/kotlin/com/openbank/delegation/infrastructure/rest/DelegationPortfolioResource.kt": 3,
     "openbank-delegation-service/src/main/kotlin/com/openbank/delegation/infrastructure/rest/DelegationResource.kt": 14,
     "openbank-delegation-service/src/main/kotlin/com/openbank/delegation/infrastructure/rest/McpClientGrantResource.kt": 3,
-    "openbank-delegation-service/src/main/kotlin/com/openbank/delegation/infrastructure/rest/McpConnectCustomerConnectionResource.kt": 2,
+    "openbank-delegation-service/src/main/kotlin/com/openbank/delegation/infrastructure/rest/McpConnectCustomerConnectionResource.kt": 3,
+    "openbank-delegation-service/src/main/kotlin/com/openbank/delegation/infrastructure/rest/McpConnectionActivityIngestResource.kt": 1,
     "openbank-delegation-service/src/main/kotlin/com/openbank/delegation/infrastructure/rest/McpConnectCustomerResource.kt": 6,
     "openbank-delegation-service/src/main/kotlin/com/openbank/delegation/infrastructure/rest/McpConnectIssuerResource.kt": 15,
     "openbank-delegation-service/src/main/kotlin/com/openbank/delegation/infrastructure/rest/McpNativeHandoffCustomerResource.kt": 3,

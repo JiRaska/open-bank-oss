@@ -28,7 +28,12 @@ class AuditKafkaTestResource : QuarkusTestResourceLifecycleManager {
             kafka.start()
             TestInfrastructureEvidence.record("redpanda", REDPANDA_IMAGE, "started")
             Admin.create(mapOf("bootstrap.servers" to kafka.bootstrapServers)).use { admin ->
-                admin.createTopics(listOf(NewTopic(INPUT_TOPIC, 1, 1), NewTopic(DLQ_TOPIC, 1, 1)))
+                admin.createTopics(
+                    listOf(
+                        NewTopic(INPUT_TOPIC, 1, 1),
+                        NewTopic(DLQ_TOPIC, 1, 1),
+                    ) + RETRY_TOPICS.map { NewTopic(it, 1, 1) },
+                )
                     .all().get(20, TimeUnit.SECONDS)
             }
             return settings + mapOf(
@@ -56,6 +61,10 @@ class AuditKafkaTestResource : QuarkusTestResourceLifecycleManager {
     }
 
     companion object {
+        /** The delayed-retry-topic list from application.yaml; Redpanda here does not auto-create. */
+        val RETRY_TOPICS = listOf(10_000, 60_000, 600_000).map {
+            "openbank.retry.audit.%s_retry_%d".format("audit-events-in", it)
+        }
         private const val REDPANDA_IMAGE = "redpandadata/redpanda:v24.1.2"
         const val INPUT_TOPIC = "openbank.audit.ingestion-test"
         const val DLQ_TOPIC = "openbank.dlq.audit.audit-events-in"

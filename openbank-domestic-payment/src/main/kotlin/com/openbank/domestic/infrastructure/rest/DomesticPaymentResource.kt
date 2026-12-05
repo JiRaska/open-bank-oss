@@ -123,6 +123,12 @@ class DomesticPaymentResource(
             requireCustomerEdge()
             validatedDigest(it, "original submission digest")
         }
+        // ADR-0400 D7: only the verified customer-edge workload may say a payment came from an MCP
+        // proposal; anyone else naming an origin is refused, never silently ignored.
+        val origin = request.initiationOrigin?.let {
+            requireCustomerEdge()
+            it.toDomain()
+        }
 
         // SyntheticTaintRequestFilter accepts this flag only after authenticating a configured
         // canary principal. Read its request property, never the caller's header or coroutine MDC,
@@ -137,6 +143,7 @@ class DomesticPaymentResource(
                 initiatorScope = initiatorScopes.of(identity),
                 customerSubmissionScope = customerScope,
                 originalSubmissionKeyDigest = originalDigest,
+                initiationOrigin = origin,
             ),
         )
         val responseBody = result.payment.forCaller(identity)

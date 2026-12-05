@@ -14,9 +14,12 @@ import com.openbank.balance.application.port.`in`.ReleaseHoldCommand
 import com.openbank.balance.application.port.`in`.SetOverdraftLimitCommand
 import com.openbank.balance.infrastructure.client.AccountServiceClient
 import com.openbank.libs.authz.Authorize
+import com.openbank.libs.authz.ServiceAccountIdentity
 import com.openbank.libs.domain.money.Money
 import com.openbank.libs.security.Roles
+import io.quarkus.security.identity.SecurityIdentity
 import jakarta.annotation.security.RolesAllowed
+import jakarta.inject.Inject
 import jakarta.ws.rs.Consumes
 import jakarta.ws.rs.DELETE
 import jakarta.ws.rs.GET
@@ -52,16 +55,39 @@ import java.util.UUID
  * Customer ownership (A1 / issue #628): if X-Customer-Party-Id is present (set by customer-edge for
  * retail sessions), GET endpoints verify the account belongs to that party before returning data.
  * A mismatched or missing account returns 404 — not 403 — so the endpoint is not an existence oracle.
+ *
+ * Fail closed on a customer-acting caller (#17816): the header's ABSENCE is not evidence that the
+ * caller is not acting for a customer. Whether it is comes from the verified token: a caller in
+ * [CUSTOMER_ACTING_CALLERS] reads only on a customer's behalf, so without the header it gets the
+ * same 404 a non-owner gets. Staff sessions and the named machine readers (statement, billing,
+ * tax-reporting, ...) keep reading by account id, as their OPA grants already decide. Customer
+ * tokens themselves never reach this resource: the customers realm is accepted only on the
+ * separate `/api/v1/mcp-balances` tenant, which checks ownership unconditionally.
  */
 @Path("/api/v1/balances")
 @Produces(MediaType.APPLICATION_JSON)
 @Consumes(MediaType.APPLICATION_JSON)
 class BalanceResource(private val svc: BalanceUseCase, private val accountClient: AccountServiceClient) {
 
+    @Inject
+    lateinit var identity: SecurityIdentity
+
     companion object {
         private const val CUSTOMER_PARTY_HEADER = "X-Customer-Party-Id"
+
+        /** Verified service-accounts that read balances only on a customer's behalf (#17816). */
+        internal val CUSTOMER_ACTING_CALLERS = setOf("service-account-openbank-edge")
         private val NOT_FOUND: Response = Response.status(404)
             .entity("""{"error":"not found"}""").type(MediaType.APPLICATION_JSON).build()
+    }
+
+    /** 404 when the read must not proceed for this caller, else `null` (#628, #17816). */
+    private suspend fun ownershipRefusal(accountId: UUID, customerPartyId: UUID?): Response? {
+        if (customerPartyId == null) {
+            return if (ServiceAccountIdentity.isOneOf(identity, CUSTOMER_ACTING_CALLERS)) NOT_FOUND else null
+        }
+        val ownerPartyId = accountClient.getPartyId(accountId)
+        return if (ownerPartyId == null || ownerPartyId != customerPartyId) NOT_FOUND else null
     }
 
     @GET
@@ -72,10 +98,7 @@ class BalanceResource(private val svc: BalanceUseCase, private val accountClient
         @PathParam("accountId") accountId: UUID,
         @HeaderParam(CUSTOMER_PARTY_HEADER) customerPartyId: UUID?,
     ): Response {
-        if (customerPartyId != null) {
-            val ownerPartyId = accountClient.getPartyId(accountId)
-            if (ownerPartyId == null || ownerPartyId != customerPartyId) return NOT_FOUND
-        }
+        ownershipRefusal(accountId, customerPartyId)?.let { return it }
         return Response.ok(mapOf("balances" to svc.getBalances(accountId))).build()
     }
 
@@ -91,10 +114,7 @@ class BalanceResource(private val svc: BalanceUseCase, private val accountClient
         @QueryParam("asOf") asOf: java.time.LocalDate?,
         @HeaderParam(CUSTOMER_PARTY_HEADER) customerPartyId: UUID?,
     ): Response {
-        if (customerPartyId != null) {
-            val ownerPartyId = accountClient.getPartyId(accountId)
-            if (ownerPartyId == null || ownerPartyId != customerPartyId) return NOT_FOUND
-        }
+        ownershipRefusal(accountId, customerPartyId)?.let { return it }
         return Response.ok(svc.getBalance(GetBalanceQuery(accountId, currency, asOf))).build()
     }
 
@@ -113,10 +133,7 @@ class BalanceResource(private val svc: BalanceUseCase, private val accountClient
         @PathParam("accountId") accountId: UUID,
         @HeaderParam(CUSTOMER_PARTY_HEADER) customerPartyId: UUID?,
     ): Response {
-        if (customerPartyId != null) {
-            val ownerPartyId = accountClient.getPartyId(accountId)
-            if (ownerPartyId == null || ownerPartyId != customerPartyId) return NOT_FOUND
-        }
+        ownershipRefusal(accountId, customerPartyId)?.let { return it }
         return Response.ok(mapOf("holds" to svc.listHolds(accountId))).build()
     }
 

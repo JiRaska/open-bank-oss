@@ -22,7 +22,10 @@ info:
   # 1.44 -> 1.45: optional identifiers for explicitly consented account details.
   # The grant read model identifies assistant recipients on list and detail responses.
   # 1.46 -> 1.47: additive hosted payment proposal status lookup.
-  version: 1.47.0
+  # 1.48 -> 1.49 (#10247, #15681): accept a verified human actor from customer-edge and report
+  # unavailable signer evidence.
+  # 1.49 -> 1.50 (#15732): additive domestic submission claim, receipt lookup and release claim.
+  version: 1.53.0
 servers:
   - url: http://localhost:8126
 tags:
@@ -743,7 +746,8 @@ paths:
   /api/v1/delegations/{id}/accept:
     post:
       tags: [Delegations]
-      summary: Accept an OFFERED grant after the grantee's SCA completes
+      summary: Accept an OFFERED grant after the signing human's SCA completes
+      description: An organization grantee requires a verified sole signatory authenticated by customer-edge.
       parameters:
         - $ref: '#/components/parameters/DelegationId'
         - name: granteePartyId
@@ -755,6 +759,7 @@ paths:
           required: true
           schema: { type: string, format: uuid }
         - $ref: '#/components/parameters/CustomerPartyId'
+        - $ref: '#/components/parameters/CustomerActorPartyId'
       responses:
         '200':
           description: Grant activated
@@ -762,7 +767,8 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/DelegationResponse' }
         '400': { description: SCA invalid or expired, or EXPOSURE_UNSUPPORTED for a historical exposure grant }
-        '403': { description: The authenticated party is not the grantee }
+        '403': { description: The caller is not the grantee, or verified signing authority is missing }
+        '503': { description: Signing authority could not be verified; the SCA challenge was not consumed }
         '409': { description: A concurrent lifecycle transition won; reload the grant before retrying }
   /api/v1/delegations/{id}/decline:
     post:
@@ -1596,6 +1602,38 @@ paths:
                     items: { $ref: '#/components/schemas/McpConnection' }
         '403': { description: Caller is not the customer edge }
         '404': { description: Connect is disabled }
+  /api/v1/delegations/mcp-connect/customer/connections/{connectionId}/activity:
+    parameters:
+      - { name: connectionId, in: path, required: true, schema: { type: string, format: uuid } }
+    get:
+      tags: [Delegations]
+      summary: Recent tool calls of one MCP connection owned by the authenticated app customer (#16650)
+      description: |
+        Newest first, keyset-paged, kept 90 days. Each entry is the registered tool name, the
+        capability it ran under, its outcome and when it happened — never arguments, results,
+        account ids, IPs or key thumbprints. Same caller and action as the connection list
+        (`delegation.mcp-connect.customer.read`): only the customer edge, acting for the party in
+        `X-Customer-Party-Id`. An unknown connection and one owned by another party are both 404.
+      parameters:
+        - { name: X-Customer-Party-Id, in: header, required: true, schema: { type: string, format: uuid } }
+        - name: limit
+          in: query
+          required: false
+          schema: { type: integer, format: int32, minimum: 1, maximum: 100, default: 50 }
+        - name: cursor
+          in: query
+          required: false
+          description: Opaque `nextCursor` of the previous page. Unsigned; the server re-scopes it by party and connection.
+          schema: { type: string, pattern: '^[A-Za-z0-9_-]{1,64}$' }
+      responses:
+        '200':
+          description: One page of the connection's activity
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/McpConnectionActivityPage' }
+        '400': { description: limit not an integer in 1..100, or malformed cursor }
+        '403': { description: Caller is not the customer edge }
+        '404': { description: Connect is disabled, or the connection is unknown or not this customer's }
   /api/v1/delegations/mcp-connect/customer/connections/{connectionId}/revoke:
     parameters:
       - { name: connectionId, in: path, required: true, schema: { type: string, format: uuid } }
@@ -1735,6 +1773,42 @@ paths:
         '403': { description: Caller or selected account ownership could not be established }
         '404': { description: Request is unavailable to this customer }
         '409': { description: An incompatible selection is already committed }
+  /api/v1/delegations/mcp-client/activity:
+    post:
+      tags: [Delegations]
+      summary: Record customer MCP tool-call activity reported by mcp-service (#16650)
+      description: |
+        Internal, fire-and-forget. Reserved to mcp-service's own service-account (OPA action
+        `delegation.mcp-client.activity.record`, keyed on the principal id and re-checked in code);
+        refused when the customer-edge party header is present. A record that matches no connection
+        of its (party, client) — or is older than one hour — is dropped, not an error. A replayed
+        Idempotency-Key stores nothing.
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: A fresh UUID per batch.
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RecordMcpConnectionActivityRequest' }
+      responses:
+        '200':
+          description: Batch accepted; `stored` counts the records that matched a connection
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [received, stored, rejected]
+                properties:
+                  received: { type: integer, format: int32 }
+                  stored: { type: integer, format: int32 }
+                  rejected: { type: integer, format: int32, description: Malformed records dropped individually }
+        '400': { description: Malformed batch (missing key or entries, or more than 100); a malformed RECORD is dropped and counted instead }
+        '401': { description: No token }
+        '403': { description: Caller is not mcp-service }
   /api/v1/delegations/mcp-client/resolve:
     post:
       tags: [Delegations]
@@ -2070,7 +2144,10 @@ paths:
         JSON SHA-256 is `payloadSha256`, which every co-signer's SCA is dynamically linked to. The
         initiator's SCA challenge must already be consumed by customer-edge (payment initiation,
         linked to amount/currency/creditor) and counts as the first signature. Replaying that
-        challenge requires the same entity, initiator, kind and canonical payload. `kind`
+        challenge requires the same entity, initiator, kind and canonical payload. Verified customer
+        edge may also attach a domestic submission correlation. Replaying that correlation in the
+        original scope returns the original approval when the canonical payload matches. Mode-bound
+        creation requires a preceding HELD claim for the same scope and frozen payload. `kind`
         STANDING_ORDER and SDD_MANDATE (#10281) are recurring outflows, held and released exactly
         like a payment: a standing order is banded by its per-execution amount, an SDD mandate by
         its maximum amount or, without one, by the strictest rule; neither takes the trusted-payee
@@ -2090,7 +2167,11 @@ paths:
               schema: { $ref: '#/components/schemas/ApprovalRequest' }
         '400': { description: Missing or malformed field }
         '403': { $ref: '#/components/responses/SigningForbidden' }
-        '409': { description: SCA challenge already belongs to a different instruction }
+        '409':
+          description: >-
+            SCA_CHALLENGE_USED for an already bound SCA challenge or SUBMISSION_CORRELATION_REUSED
+            when a correlation already binds a different instruction. DOMESTIC_HELD_POLICY_CHANGED when the
+            current policy no longer allows creation of a mode-bound held request.
         '422': { $ref: '#/components/responses/SigningUnsatisfiable' }
         '503': { $ref: '#/components/responses/SigningUnavailable' }
     get:
@@ -2124,6 +2205,73 @@ paths:
                     type: array
                     items: { $ref: '#/components/schemas/ApprovalRequest' }
         '400': { description: Unknown status }
+  /api/v1/entities/{entityId}/approval-requests/submissions/claim:
+    post:
+      tags: [Business signing]
+      summary: Bind the routing mode of a domestic submission
+      description: >-
+        Internal verified customer-edge workload only. After validating debit authority and before SCA
+        or dispatch, the edge binds an original-key digest to the frozen domestic payload and authority.
+        The result is a routing decision and does not establish whether a payment was accepted.
+      parameters: [ { $ref: '#/components/parameters/EntityId' } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/DomesticSubmissionClaim' }
+      responses:
+        '200':
+          description: The immutable routing mode for the submission
+          headers:
+            Cache-Control:
+              schema: { type: string, enum: [no-store] }
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [mode]
+                properties:
+                  mode: { type: string, enum: [DIRECT, HELD] }
+        '400': { description: Missing or malformed scope or domestic payload }
+        '401': { description: Missing or invalid workload token }
+        '403': { description: Caller is outside the verified customer-edge workload or initiator is ineligible }
+        '409':
+          description: >-
+            SUBMISSION_CORRELATION_REUSED for a changed scope or payload, DOMESTIC_DIRECT_NO_LONGER_AUTHORIZED
+            when a direct retry now requires co-signature, or DOMESTIC_HELD_POLICY_CHANGED when a held attempt
+            can no longer create a co-signature request under current policy.
+        '503': { $ref: '#/components/responses/SigningUnavailable' }
+  /api/v1/entities/{entityId}/approval-requests/submissions/lookup:
+    post:
+      tags: [Business signing]
+      summary: Resolve a domestic approval submission receipt
+      description: >-
+        Internal verified customer-edge workload only. Reads the receipt in the requested entity and
+        initiator scope. For a mode-bound submission supply the original-key digest and debit account as well.
+        A missing receipt or a routing claim alone does not establish whether a payment executed.
+      parameters: [ { $ref: '#/components/parameters/EntityId' } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ApprovalSubmissionLookup' }
+      responses:
+        '200':
+          description: Approval identity, current persisted lifecycle and any recorded rail reference
+          headers:
+            Cache-Control:
+              schema: { type: string, enum: [no-store] }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ApprovalSubmissionState' }
+        '400': { description: Missing or malformed scope }
+        '401': { description: Missing or invalid workload token }
+        '403': { description: Caller is outside the verified customer-edge workload }
+        '404':
+          description: No receipt in this scope
+          headers:
+            Cache-Control:
+              schema: { type: string, enum: [no-store] }
   /api/v1/entities/{entityId}/approval-requests/{approvalId}:
     get:
       tags: [Business signing]
@@ -2197,15 +2345,41 @@ paths:
         the frozen payload; every other and every later claim answers 409. Signers' mandates are
         re-checked live first — a round that no longer holds is refused (MANDATE_LAPSED). Post the
         payload to the rail with `Idempotency-Key = approvalId`, then report `release-result`.
+        Use the dedicated domestic release claim for approvals bound to an original domestic key.
       parameters:
         - $ref: '#/components/parameters/EntityId'
         - $ref: '#/components/parameters/ApprovalId'
       responses:
         '200':
           description: This caller won the claim
+          headers:
+            Cache-Control: { schema: { type: string, enum: [no-store] } }
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ReleaseClaim' }
+        '403': { $ref: '#/components/responses/SigningForbidden' }
+        '404': { description: Not found for this entity }
+        '409': { $ref: '#/components/responses/SigningConflict' }
+        '503': { $ref: '#/components/responses/SigningUnavailable' }
+  /api/v1/entities/{entityId}/approval-requests/{approvalId}/domestic-release-claim:
+    post:
+      tags: [Business signing]
+      summary: Single-use release claim for a domestic payment
+      description: >-
+        Verified Customer Edge claims an APPROVED domestic payment. A mode-bound approval
+        carries its original submission key digest beside the frozen rail payload.
+      parameters:
+        - $ref: '#/components/parameters/EntityId'
+        - $ref: '#/components/parameters/ApprovalId'
+      responses:
+        '200':
+          description: This caller won the claim
+          headers:
+            Cache-Control: { schema: { type: string, enum: [no-store] } }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ReleaseClaim' }
+        '403': { $ref: '#/components/responses/SigningForbidden' }
         '404': { description: Not found for this entity }
         '409': { $ref: '#/components/responses/SigningConflict' }
         '503': { $ref: '#/components/responses/SigningUnavailable' }
@@ -2288,7 +2462,8 @@ components:
       required: false
       description: |
         The natural person authenticated by customer-edge. Required together with
-        X-Customer-Party-Id on customer preview/offer and approval-group mutation calls. It equals the principal for an
+        X-Customer-Party-Id on customer preview/offer and approval-group mutation calls, and when accepting for an
+        organization. It equals the principal for an
         individual profile; for an organization profile it differs and the service verifies the
         actor's active PartyMandate before accepting the request. Never supplied by the app.
       schema: { type: string, format: uuid }
@@ -2760,6 +2935,53 @@ components:
         accounts:
           type: array
           items: { $ref: '#/components/schemas/McpConnectAccountSelection' }
+        clientName:
+          type: [string, 'null']
+          description: Display name captured when the connection's grants were created; null when none was configured.
+        lastUsedAtEpochSecond:
+          type: [integer, 'null']
+          format: int64
+          description: Last tool call, coalesced to at most 5 minutes stale; null when never used.
+    McpConnectionActivityPage:
+      type: object
+      required: [entries, nextCursor]
+      properties:
+        entries:
+          type: array
+          maxItems: 100
+          items: { $ref: '#/components/schemas/McpConnectionActivityEntry' }
+        nextCursor: { type: [string, 'null'] }
+    McpConnectionActivityEntry:
+      type: object
+      required: [occurredAt, tool, capability, outcome]
+      properties:
+        occurredAt: { type: string, format: date-time }
+        tool: { type: string }
+        capability: { type: string }
+        outcome: { $ref: '#/components/schemas/McpConnectionActivityOutcome' }
+    McpConnectionActivityOutcome:
+      type: string
+      enum: [ALLOWED, DENIED, FAILED, PROPOSED]
+    RecordMcpConnectionActivityRequest:
+      type: object
+      required: [entries]
+      properties:
+        entries:
+          type: array
+          minItems: 1
+          maxItems: 100
+          items:
+            type: object
+            required: [partyId, clientId, tool, capability, outcome, occurredAt]
+            properties:
+              partyId: { type: string, format: uuid }
+              clientId: { type: string }
+              connectionId: { type: string, format: uuid }
+              grantId: { type: string, format: uuid }
+              tool: { type: string, pattern: '^[a-z][a-z0-9_]{0,63}$' }
+              capability: { type: string, pattern: '^[A-Z][A-Z0-9_]{0,63}$' }
+              outcome: { $ref: '#/components/schemas/McpConnectionActivityOutcome' }
+              occurredAt: { type: string, format: date-time }
     McpConnectionStatus:
       type: string
       enum: [ACTIVE, REVOKED, EXPIRED]
@@ -3601,6 +3823,78 @@ components:
           minimum: 1
           maximum: 259200
           description: Defaults to 72 hours, which is also the maximum.
+        submissionCorrelation:
+          type: string
+          pattern: '^[0-9a-f]{64}$'
+          description: >-
+            Optional lowercase SHA-256 correlation computed by verified customer edge from the
+            original domestic submission and its authority scope. Carried outside the frozen payload.
+        submissionKeyDigest:
+          type: string
+          pattern: '^[0-9a-f]{64}$'
+          description: Original-key digest of a previously claimed HELD domestic mode. Requires submissionCorrelation.
+    DomesticSubmissionClaim:
+      type: object
+      required: [submissionKeyDigest, submissionCorrelation, initiatorPartyId, payload]
+      properties:
+        submissionKeyDigest:
+          type: string
+          pattern: '^[0-9a-f]{64}$'
+          description: Domain-separated SHA-256 digest of the original idempotency key alone.
+        submissionCorrelation:
+          type: string
+          pattern: '^[0-9a-f]{64}$'
+          description: Independently computed correlation bound to the original key and current debit authority.
+        initiatorPartyId: { type: string, format: uuid }
+        payload:
+          type: object
+          required: [rail, debtorAccountId, amount, currency, creditorIban, railRequest]
+          additionalProperties: true
+          properties:
+            rail: { type: string, enum: [DOMESTIC] }
+            debtorAccountId: { type: string, format: uuid }
+            amount: { type: string }
+            currency: { type: string }
+            creditorIban: { type: string }
+            railRequest:
+              type: object
+              required: [debtorAccountId, amount, currency]
+              additionalProperties: true
+              properties:
+                debtorAccountId: { type: string, format: uuid }
+                amount: { type: number }
+                currency: { type: string }
+        enforceApprovalPolicy:
+          type: boolean
+          default: true
+          description: >-
+            Uses the verified edge's business approval setting. False selects DIRECT for a new key and never
+            changes a held binding.
+    ApprovalSubmissionLookup:
+      type: object
+      required: [submissionCorrelation, initiatorPartyId]
+      properties:
+        submissionCorrelation: { type: string, pattern: '^[0-9a-f]{64}$' }
+        initiatorPartyId: { type: string, format: uuid }
+        submissionKeyDigest:
+          type: string
+          pattern: '^[0-9a-f]{64}$'
+          description: Required with debtorAccountId for mode-bound submissions.
+        debtorAccountId:
+          type: string
+          format: uuid
+          description: Required with submissionKeyDigest for mode-bound submissions.
+    ApprovalSubmissionState:
+      type: object
+      required: [approvalId, status]
+      properties:
+        approvalId: { type: string, format: uuid }
+        status: { $ref: '#/components/schemas/ApprovalStatus' }
+        releaseRef:
+          type: string
+          maxLength: 200
+          nullable: true
+          description: Persisted successful rail reference, when recorded after release claim.
     ApprovalRejectionRequest:
       type: object
       required: [partyId]
@@ -3613,6 +3907,10 @@ components:
       properties:
         claimToken: { type: string, format: uuid }
         payload: { type: object, additionalProperties: true }
+        originalSubmissionKeyDigest:
+          type: string
+          pattern: '^[0-9a-f]{64}$'
+          description: Original domestic submission digest, present only on a mode-bound claim.
     ReleaseResult:
       type: object
       required: [ok]

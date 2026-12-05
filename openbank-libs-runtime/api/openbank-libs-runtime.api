@@ -1198,6 +1198,29 @@ public final class com/openbank/libs/idempotency/impl/RedisIdempotencyStore : co
 	public fun save (Ljava/lang/String;Ljava/lang/String;ILjava/lang/String;JLkotlin/coroutines/Continuation;)Ljava/lang/Object;
 }
 
+public final class com/openbank/libs/lifecycle/InFlightWork {
+	public fun <init> ()V
+	public final fun awaitIdle (Ljava/time/Duration;)Z
+	public final fun current ()I
+	public final fun finished ()V
+	public final fun started ()I
+}
+
+public abstract interface class com/openbank/libs/lifecycle/QuiesceTarget {
+	public abstract fun pause ()Ljava/lang/String;
+}
+
+public final class com/openbank/libs/lifecycle/ShutdownQuiescer {
+	public static final field Companion Lcom/openbank/libs/lifecycle/ShutdownQuiescer$Companion;
+	public static final field PRIORITY I
+	public fun <init> (ZLjava/time/Duration;)V
+	public final fun onEvent (Ljava/lang/Object;)V
+	public final fun onShutdown (Lio/quarkus/runtime/ShutdownEvent;)V
+}
+
+public final class com/openbank/libs/lifecycle/ShutdownQuiescer$Companion {
+}
+
 public final class com/openbank/libs/llm/LlamaGuardContentSafetyAdapter : com/openbank/libs/llm/ContentSafetyPort {
 	public fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Lcom/fasterxml/jackson/databind/ObjectMapper;Ljava/net/http/HttpClient;Lcom/openbank/libs/llm/ContentSafetyMetricsPort;Lcom/openbank/libs/llm/LlmCallMetricsPort;I)V
 	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Lcom/fasterxml/jackson/databind/ObjectMapper;Ljava/net/http/HttpClient;Lcom/openbank/libs/llm/ContentSafetyMetricsPort;Lcom/openbank/libs/llm/LlmCallMetricsPort;IILkotlin/jvm/internal/DefaultConstructorMarker;)V
@@ -1239,6 +1262,11 @@ public final class com/openbank/libs/messaging/SyntheticTaintKafkaRail {
 	public final fun mdcTainted ()Z
 	public final fun withTaint (ZLkotlin/jvm/functions/Function1;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun withTaintFrom (Ljava/util/Map;Lkotlin/jvm/functions/Function1;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+}
+
+public final class com/openbank/libs/messaging/TransientInfrastructureFailure {
+	public static final field INSTANCE Lcom/openbank/libs/messaging/TransientInfrastructureFailure;
+	public final fun isTransient (Ljava/lang/Throwable;)Z
 }
 
 public final class com/openbank/libs/observability/ContentSafetyMetrics : com/openbank/libs/llm/ContentSafetyMetricsPort {
@@ -1351,7 +1379,17 @@ public final class com/openbank/libs/observability/ResilientCallMetrics$Companio
 }
 
 public final class com/openbank/libs/observability/WorkflowLivenessRecorder {
+	public final fun recordRun (ILjava/util/Map;Lcom/openbank/libs/observability/WorkflowLivenessRecorder$RunPolicy;)Z
+	public static synthetic fun recordRun$default (Lcom/openbank/libs/observability/WorkflowLivenessRecorder;ILjava/util/Map;Lcom/openbank/libs/observability/WorkflowLivenessRecorder$RunPolicy;ILjava/lang/Object;)Z
 	public final fun recordSuccess ()V
+}
+
+public final class com/openbank/libs/observability/WorkflowLivenessRecorder$RunPolicy : java/lang/Enum {
+	public static final field ALL_UNITS Lcom/openbank/libs/observability/WorkflowLivenessRecorder$RunPolicy;
+	public static final field ANY_UNIT Lcom/openbank/libs/observability/WorkflowLivenessRecorder$RunPolicy;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lcom/openbank/libs/observability/WorkflowLivenessRecorder$RunPolicy;
+	public static fun values ()[Lcom/openbank/libs/observability/WorkflowLivenessRecorder$RunPolicy;
 }
 
 public final class com/openbank/libs/observability/WorkflowRunRecorder {
@@ -1972,6 +2010,8 @@ public final class com/openbank/libs/security/InMemoryDpopReplayStore : com/open
 	public fun <init> ()V
 	public fun <init> (II)V
 	public synthetic fun <init> (IIILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun epochNonce (Ljava/lang/String;Ljava/time/Instant;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public fun firstUse (Ljava/lang/String;Ljava/lang/String;Ljava/time/Duration;Ljava/time/Instant;Lcom/openbank/libs/security/DpopReplayStore$EpochFence;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public fun firstUse (Ljava/lang/String;Ljava/lang/String;Ljava/time/Duration;Ljava/time/Instant;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public fun isUsed (Ljava/lang/String;Ljava/lang/String;Ljava/time/Instant;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public final fun size ()I

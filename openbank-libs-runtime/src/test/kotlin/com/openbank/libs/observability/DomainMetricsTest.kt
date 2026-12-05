@@ -73,6 +73,50 @@ class DomainMetricsTest {
     }
 
     @Test
+    fun `recordRun refuses liveness success for a run whose every unit failed`() {
+        val reg = SimpleMeterRegistry()
+        val rec = withRegistry(reg).registerWorkflowLiveness("interest-accrual", Duration.ofDays(1))
+        val flag = { reg.get(WorkflowLivenessMetrics.SUCCESS_RECORDED).gauge().value() }
+
+        // The 2026-12 interest shape: 106 accounts, 0 accrued, every balance read refused.
+        assertThat(rec.recordRun(succeeded = 0, failedByReason = mapOf("balance_unavailable" to 106))).isFalse()
+        assertThat(flag()).isEqualTo(0.0)
+        assertThat(
+            reg.get(WorkflowLivenessMetrics.UNITS).tags("outcome", "failed", "reason", "balance_unavailable")
+                .counter().count(),
+        ).isEqualTo(106.0)
+        // ANY_UNIT also refuses a run where nothing succeeded.
+        assertThat(rec.recordRun(0, mapOf("x" to 1), WorkflowLivenessRecorder.RunPolicy.ANY_UNIT)).isFalse()
+        assertThat(flag()).isEqualTo(0.0)
+        // ALL_UNITS refuses partial; ANY_UNIT accepts it.
+        assertThat(rec.recordRun(5, mapOf("x" to 1))).isFalse()
+        assertThat(flag()).isEqualTo(0.0)
+        assertThat(rec.recordRun(5, mapOf("x" to 1), WorkflowLivenessRecorder.RunPolicy.ANY_UNIT)).isTrue()
+        assertThat(flag()).isEqualTo(1.0)
+    }
+
+    @Test
+    fun `recordRun rejects a failure reason that is not a closed low-cardinality code`() {
+        val reg = SimpleMeterRegistry()
+        val rec = withRegistry(reg).registerWorkflowLiveness("w", Duration.ofDays(1))
+        listOf("Balance unavailable", "acct-123e4567", "", "x".repeat(41)).forEach { bad ->
+            org.assertj.core.api.Assertions.assertThatThrownBy { rec.recordRun(0, mapOf(bad to 1)) }
+                .isInstanceOf(IllegalArgumentException::class.java)
+        }
+        assertThat(reg.find(WorkflowLivenessMetrics.UNITS).counters()).isEmpty()
+    }
+
+    @Test
+    fun `recordRun records success for a clean run and for a run with nothing due`() {
+        val reg = SimpleMeterRegistry()
+        val rec = withRegistry(reg).registerWorkflowLiveness("w", Duration.ofDays(1))
+        assertThat(rec.recordRun(succeeded = 0)).isTrue()
+        assertThat(reg.get(WorkflowLivenessMetrics.SUCCESS_RECORDED).gauge().value()).isEqualTo(1.0)
+        assertThat(rec.recordRun(succeeded = 3)).isTrue()
+        assertThat(reg.get(WorkflowLivenessMetrics.UNITS).tags("outcome", "succeeded").counter().count()).isEqualTo(3.0)
+    }
+
+    @Test
     fun `recordReconciliationDrift publishes a live gauge per control and currency`() {
         val reg = SimpleMeterRegistry()
         val dm = withRegistry(reg)
