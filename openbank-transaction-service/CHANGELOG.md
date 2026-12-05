@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.3.0](https://github.com/JiRaska/open-bank-oss/compare/transaction-service-v2.2.4...transaction-service-v2.3.0) (2026-12-05)
+
+
+### Features
+
+* **transaction:** record-only transactions for journals already posted (ADR-0392) ([#17851](https://github.com/JiRaska/open-bank-oss/issues/17851)) ([c70601c](https://github.com/JiRaska/open-bank-oss/commit/c70601c1a47ec1cdd70ee166673c30119e71797b))
+
 ## [2.2.4](https://github.com/JiRaska/open-bank-oss/compare/transaction-service-v2.2.3...transaction-service-v2.2.4) (2026-11-22)
 
 

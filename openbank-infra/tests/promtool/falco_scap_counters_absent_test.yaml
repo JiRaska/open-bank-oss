@@ -1,0 +1,45 @@
+# SPDX-License-Identifier: Apache-2.0
+# FalcoScapCountersAbsent: fires only when Falco reports but its scap counters are gone.
+rule_files:
+  - prometheus-rules-runtime-security.yaml
+
+evaluation_interval: 1m
+
+tests:
+  - interval: 1m
+    name: "Falco reports, scap counters missing -> fires after 20m"
+    input_series:
+      - series: 'falcosecurity_falco_version_info{pod="falco-a",version="0.40.0"}'
+        values: "1x60"
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: FalcoScapCountersAbsent
+        exp_alerts: []
+      - eval_time: 25m
+        alertname: FalcoScapCountersAbsent
+        exp_alerts:
+          - exp_labels: {severity: warning, team: platform}
+            exp_annotations:
+              summary: "Falco reports but its scap event counters are missing: kernel-drop alerts are blind"
+              description: "falcosecurity_falco_version_info is present but falcosecurity_scap_n_evts_total is not, so FalcoKernelEventDropsBurst and FalcoKernelEventDropsMaterial cannot fire. Check that Falco's metrics config still enables the libbpf/scap stats."
+              runbook_url: https://github.com/JiRaska/open-bank-oss/blob/main/openbank-infra/gitops/apps/falco.yaml
+  - interval: 1m
+    name: "counters present -> silent; Falco wholly absent -> silent (FalcoAgentMetricsAbsent's page)"
+    input_series:
+      - series: 'falcosecurity_falco_version_info{pod="falco-a",version="0.40.0"}'
+        values: "1x60"
+      - series: 'falcosecurity_scap_n_evts_total{pod="falco-a"}'
+        values: "0+100x60"
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: FalcoScapCountersAbsent
+        exp_alerts: []
+  - interval: 1m
+    name: "no Falco series at all -> silent"
+    input_series:
+      - series: 'up{job="other"}'
+        values: "1x60"
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: FalcoScapCountersAbsent
+        exp_alerts: []

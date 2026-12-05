@@ -69,9 +69,12 @@ def missing_updates(repo: Path, paths: dict[str, str], head_files: set[str]) -> 
             for path in head_files
         ):
             failures.append(module)
+    # openbank-libs-testing is deliberately absent: it is a test-fixture library that is only ever a
+    # testImplementation dependency ("never a runtime dependency", openbank-libs/docs/README.en.md), so
+    # a change there cannot alter anything a deployed service does and has nothing to document.
     shared_sources = (
         "openbank-libs/", "openbank-libs-domain/", "openbank-libs-runtime/",
-        "openbank-libs-lending/", "openbank-libs-iso20022/", "openbank-libs-testing/",
+        "openbank-libs-lending/", "openbank-libs-iso20022/",
     )
     shared_changed = any(
         p.startswith(f"{prefix}src/main/") or p == f"{prefix}build.gradle.kts"

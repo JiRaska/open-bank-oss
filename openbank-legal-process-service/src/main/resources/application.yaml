@@ -1,0 +1,105 @@
+quarkus:
+  application:
+    name: openbank-legal-process-service
+  http:
+    port: 8191
+    limits:
+      # Reply drafts carry their attachments (base64, up to 10 MiB decoded) in one JSON body.
+      max-body-size: 16M
+  oidc:
+    auth-server-url: ${QUARKUS_OIDC_AUTH_SERVER_URL:http://localhost:8080/realms/openbank}
+    client-id: ${QUARKUS_OIDC_CLIENT_ID:openbank-services}
+    credentials:
+      secret: ${QUARKUS_OIDC_CREDENTIALS_SECRET:CHANGE_ME_LOCAL_DEV_ONLY}
+    application-type: service
+    token:
+      # Only tokens issued FOR the legal inbox are accepted; the operator is the `sub`.
+      audience: ${LEGAL_INBOX_AUDIENCE:openbank-legal-process-service}
+      principal-claim: sub
+    roles:
+      role-claim-path: realm_access/roles
+  datasource:
+    db-kind: postgresql
+    username: ${POSTGRES_USER:openbank}
+    password: ${POSTGRES_PASSWORD:CHANGE_ME_LOCAL_DEV_ONLY}
+    devservices:
+      enabled: false
+    jdbc:
+      url: ${JDBC_URL:jdbc:postgresql://localhost:5432/openbank_legal_process}
+      max-size: 8
+  flyway:
+    migrate-at-start: true
+    connect-retries: 10
+    connect-retries-interval: 2S
+  keycloak:
+    devservices:
+      enabled: false
+  log:
+    level: INFO
+  smallrye-openapi:
+    path: /q/openapi
+  swagger-ui:
+    always-include: true
+    path: /api/docs
+
+# Mailboxes the ADR-0397 D5 legal staff roles may see in the review queue: comma-separated ISDS
+# mailbox keys, set by the deployment (LEGAL_INBOX_MAILBOXES). Unset ⇒ every inbox request is 403.
+# ISDS (Czech data-box) intake. OFF by default. Every secret below is supplied by the deployment
+# environment only (LEGAL_ISDS_AUTH_BASIC, LEGAL_ISDS_AUTH_KEYSTORE_PASSWORD, ...); none is
+# declared here, so a missing one is an Optional that the scheduler rejects at startup.
+legal:
+  isds:
+    # PUBLIC_TEST (czebox.cz) or PRODUCTION. PRODUCTION additionally needs
+    # legal.isds.production.enabled=true AND auth.mode=CERTIFICATE.
+    environment: ${LEGAL_ISDS_ENVIRONMENT:PUBLIC_TEST}
+    production:
+      enabled: ${LEGAL_ISDS_PRODUCTION_ENABLED:false}
+    auth:
+      mode: ${LEGAL_ISDS_AUTH_MODE:BASIC}
+      keystore-type: PKCS12
+    poll:
+      enabled: ${LEGAL_ISDS_POLL_ENABLED:false}
+  # Outbound replies (cooperation with authorities). Sending is OFF by default; drafting and
+  # approval work without it. PRODUCTION sending additionally needs certificate auth and the
+  # S3 Object Lock evidence backend (validated at startup).
+  reply:
+    send:
+      enabled: ${LEGAL_REPLY_SEND_ENABLED:false}
+    # Calendar days to reply when neither the request nor the jurisdiction pack sets a deadline.
+    default-due-days: ${LEGAL_REPLY_DEFAULT_DUE_DAYS:15}
+    retention-years: ${LEGAL_REPLY_RETENTION_YEARS:10}
+    # legal.reply.jurisdiction-pack-path (optional): mounted CZ jurisdiction pack JSON.
+  worm:
+    backend: ${LEGAL_WORM_BACKEND:POSTGRES}
+    # legal.worm.s3.bucket / legal.worm.s3.region (optional): required only for S3_OBJECT_LOCK.
+
+# OPA sidecar (ADR-0034). Advisory until the legal-inbox policy has run its shadow window.
+opa:
+  url: ${OPA_URL:http://localhost:8181}
+  path: ${OPA_PATH:/v1/data/openbank/rest/allow}
+  timeout-ms: ${OPA_TIMEOUT_MS:500}
+authz:
+  enforce: ${AUTHZ_ENFORCE:false}
+
+openbank:
+  authz:
+    opa-pdp-producer:
+      enabled: true
+
+"%test":
+  quarkus:
+    oidc:
+      enabled: false
+    management:
+      enabled: false
+  authz:
+    enforce: false
+  legal:
+    inbox:
+      mailboxes: synthetic-inbox
+
+"%dev":
+  quarkus:
+    oidc:
+      tls:
+        verification: none

@@ -61,6 +61,13 @@ class AuditChainTest {
     }
 
     @Test
+    fun `an empty chain is never reported intact`() {
+        val result = AuditChain.verify(emptyList())
+        assertThat(result.intact).isFalse()
+        assertThat(result.reason).isEqualTo("no envelopes to verify")
+    }
+
+    @Test
     fun `producer identity cannot splice another chain`() {
         val head = AuditChain.link(event("CREATE"), "lending", null).link
         assertThatThrownBy { AuditChain.link(event("APPROVE"), "audit", head) }
