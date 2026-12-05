@@ -110,6 +110,7 @@ tests:
             exp_annotations:
               summary: "2 legal replies are past their due date"
               description: "Open replies to authority requests are past their due date. Open the reply queue (GET /api/v1/legal-replies, ordered by due date) and drive each to approval."
+              absence: "covered-by:LegalReplyMetricsAbsent"
               runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/legal-process-alerts.md#legalreplyoverdue"
 
   - interval: 1m
@@ -137,6 +138,7 @@ tests:
             exp_annotations:
               summary: "An approved legal reply has not been sent for over an hour"
               description: "The oldest approved-but-unsent legal reply has waited 2h 30m 0s. Check legal_reply_outbox.last_failure_kind and the reply send failure counters."
+              absence: "covered-by:LegalReplyMetricsAbsent"
               runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/legal-process-alerts.md#legalreplysendstuck"
 
   - interval: 1m
@@ -164,6 +166,7 @@ tests:
             exp_annotations:
               summary: "A legal reply was sent to ISDS twice"
               description: "Reconciliation found a second ISDS message for a reply that already had one. The authority has two copies; legal must decide whether to notify it."
+              absence: "covered-by:LegalReplyMetricsAbsent"
               runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/legal-process-alerts.md#legalreplyduplicatesend"
               subject_period: 1m
 
@@ -192,6 +195,7 @@ tests:
             exp_annotations:
               summary: "Signed copies of sent legal replies repeatedly fail verification"
               description: "The signed sent-message copy fetched from ISDS failed verification or named another message at least 3 times in 3 hours. Sent replies lack verified evidence."
+              absence: "covered-by:LegalReplyMetricsAbsent"
               runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/legal-process-alerts.md#legalreplyevidenceunverified"
               subject_period: 15m
 
@@ -220,6 +224,7 @@ tests:
             exp_annotations:
               summary: "A sent legal reply has had no verified signed copy for over 6 hours"
               description: "The oldest sent reply without a verified signed copy was sent 7h 30m 0s ago. ISDS deletes messages after 90 days."
+              absence: "covered-by:LegalReplyMetricsAbsent"
               runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/legal-process-alerts.md#legalreplysignedcopymissing"
 
   - interval: 1m
