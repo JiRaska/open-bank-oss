@@ -6034,7 +6034,9 @@ gates:
     review_after: "2027-04-23"
     # Re-derived 2026-11-02 (#14370) per derive-gate-observability-budgets.py, ceil(max(p95*3,
     # max*1.5, 5)): p95 ~9.8s, max 10.1s over 24 runs. 10 failed on budget alone with passing content.
-    budget_seconds: 30
+    # Raised to 60 (#18205): the self-test now also renders and expands both lane files and the
+    # synthetic over-ceiling shape; measured 32.4s locally against the old 30.
+    budget_seconds: 60
     min_subjects: 83
     selftest: |
       python3 .github/scripts/generate-service-ci-jobs.py --self-test
