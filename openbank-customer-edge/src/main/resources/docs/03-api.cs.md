@@ -271,3 +271,10 @@ daného připojení od nejnovějšího: nástroj, oprávnění, výsledek
 (výchozí 50) a `cursor` je `nextCursor` předchozí stránky; neplatná hodnota vrací 400 ještě před
 voláním Delegation. Neznámé nebo cizí připojení vrací 404 a nedostupná či chybná odpověď 503.
 Volat smí jen vlastní aplikační relace zákazníka.
+
+## Vyhledání účtu příjemce v adresáři
+
+`POST /customer/v1/directory/payee` vybírá účet, na který dorazí platba kontaktu, ze seznamu účtů
+příjemce v account-service. Seznam je stránkovaný objekt (`data` a `pagination`); holé pole i obálka
+`items` se čtou stejně, takže změna obálky na straně služby nemůže tiše proměnit každé vyhledání
+v odpověď „žádný příjemce pro toto číslo“.

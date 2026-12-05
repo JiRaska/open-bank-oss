@@ -300,3 +300,10 @@ The native approval path checks both accounts against the signed-in customer and
 The edge forwards the active profile as the grantee and the authenticated
 human as the accepting actor. For an organization, delegation-service verifies
 the human's sole mandate before consuming their acceptance challenge.
+
+## Payee directory account lookup
+
+`POST /customer/v1/directory/payee` picks the account a contact payment lands on from
+account-service's account list for the payee. That list is a paged object (`data` plus
+`pagination`); a bare array and an `items` envelope are read the same way, so a change of
+envelope upstream cannot silently turn every lookup into "no payee for that number".
