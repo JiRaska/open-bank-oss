@@ -122,7 +122,8 @@ class PaymentProposalRepositoryImpl(
                 ),
             )
         }
-        return session.persist(PaymentProposalEntity.fromDomain(candidate))
+        return McpMandateEnforcer.enforce(session, candidate, limits.mandateRequired, now)
+            .flatMap { session.persist(PaymentProposalEntity.fromDomain(candidate)) }
             .flatMap {
                 recordChange(
                     session,
@@ -143,8 +144,19 @@ class PaymentProposalRepositoryImpl(
     ): Uni<List<PaymentProposal>> {
         val stale = existing.filter {
             it.status == PaymentProposalStatus.PENDING && it.effectiveStatus(now) == PaymentProposalStatus.EXPIRED
+        }.sortedBy { it.id }
+        // LOCK ORDER (#18009 review): every stale row is locked, in id order, BEFORE the first write
+        // takes the producer's audit chain-head lock. The head lock is always the LAST lock a proposal
+        // transaction takes, so this can never wait on a row while holding the head that a concurrent
+        // set-based rejection (rejectPendingForGrants: rows first, then head) is waiting for.
+        var chain: Uni<Unit> = if (stale.isEmpty()) {
+            Uni.createFrom().item(Unit)
+        } else {
+            session.createNativeQuery<Any>(LOCK_STALE_SQL)
+                .setParameter("ids", stale.map { it.id })
+                .resultList
+                .replaceWith(Unit)
         }
-        var chain: Uni<Unit> = Uni.createFrom().item(Unit)
         stale.forEach { proposal ->
             chain = chain.flatMap {
                 write(session, proposal, proposal.expire(now), now, ProposalActor.System).replaceWith(Unit)
@@ -198,6 +210,40 @@ class PaymentProposalRepositoryImpl(
 
     override suspend fun findByParty(partyId: UUID, limit: Int): List<PaymentProposal> = Panache.withSession {
         Panache.getSession().flatMap { session -> loadParty(session, partyId, limit) }
+    }.awaitSuspending()
+
+    override suspend fun approveWithinMandate(
+        id: UUID,
+        actor: ProposalActor,
+        mandateRequired: Boolean,
+        transition: (PaymentProposal) -> PaymentProposal,
+    ): PaymentProposal? = Panache.withTransaction {
+        Panache.getSession().flatMap { session ->
+            session.createNativeQuery(FIND_BY_ID_SQL, PaymentProposalEntity::class.java)
+                .setParameter("id", id)
+                .resultList
+                .flatMap { found ->
+                    val grantId = found.firstOrNull()?.toDomain()?.grantId
+                        ?: return@flatMap Uni.createFrom().nullItem<PaymentProposal>()
+                    // Grant first, then proposal: the same order as create (grant share lock first).
+                    session.createNativeQuery<String>(McpMandateEnforcer.LOCK_GRANT_FOR_APPROVAL_SQL)
+                        .setParameter("grant", grantId)
+                        .resultList
+                        .flatMap {
+                            session.createNativeQuery(LOCK_BY_ID_SQL, PaymentProposalEntity::class.java)
+                                .setParameter("id", id).resultList
+                        }
+                        .flatMap { rows ->
+                            val current = rows.firstOrNull()?.toDomain()
+                                ?: return@flatMap Uni.createFrom().nullItem<PaymentProposal>()
+                            val now = OffsetDateTime.now()
+                            McpMandateEnforcer.enforce(session, current, mandateRequired, now).flatMap {
+                                val next = transition(current)
+                                write(session, current, next, now, actor).replaceWith(next)
+                            }
+                        }
+                }
+        }
     }.awaitSuspending()
 
     override suspend fun transition(
@@ -296,11 +342,17 @@ class PaymentProposalRepositoryImpl(
      * loaded through the domain (a legacy or malformed row would fail validation there and abort
      * the revoke); one UPDATE moves every PENDING row of the grant to REJECTED and RETURNING
      * supplies just the columns the lifecycle event carries.
+     *
+     * ONE statement covers every grant in [grantIds], so all of their rows are locked (in id order)
+     * before the first chain-head write. Rejecting grant by grant inside one transaction would lock
+     * grant N's rows while already holding the head from grant N-1: a lock-order inversion against
+     * an approve.
      */
-    override fun rejectPendingForGrant(grantId: UUID, now: OffsetDateTime): Uni<Void> =
-        Panache.getSession().flatMap { session ->
+    override fun rejectPendingForGrants(grantIds: Collection<UUID>, now: OffsetDateTime): Uni<Void> {
+        if (grantIds.isEmpty()) return Uni.createFrom().voidItem()
+        return Panache.getSession().flatMap { session ->
             session.createNativeQuery<Array<Any?>>(REJECT_BY_GRANT_SQL)
-                .setParameter("grant", grantId)
+                .setParameter("grants", grantIds.distinct())
                 .setParameter("now", now)
                 .resultList
                 .flatMap { rows ->
@@ -318,6 +370,7 @@ class PaymentProposalRepositoryImpl(
                     chain
                 }
         }
+    }
 
     private fun rejectedOutbox(row: Array<Any?>, now: OffsetDateTime): OutboxMessage {
         val event = PaymentProposalEvents.forStatus(
@@ -508,10 +561,18 @@ class PaymentProposalRepositoryImpl(
         """
         const val FIND_BY_ID_SQL = "select * from delegation_payment_proposals where id = :id"
         const val LOCK_BY_ID_SQL = "$FIND_BY_ID_SQL for update"
+        const val LOCK_STALE_SQL =
+            "SELECT id FROM delegation_payment_proposals WHERE id IN (:ids) ORDER BY id FOR UPDATE"
         const val REJECT_BY_GRANT_SQL = """
             update delegation_payment_proposals
                set status = 'REJECTED', revision = revision + 1, decided_at = :now
-             where grant_id = :grant and status = 'PENDING'
+             where id in (
+                   -- Rows locked in id order, like the create path's stale-row lock: two
+                   -- transactions over overlapping rows can never lock them in opposite orders.
+                   select id from delegation_payment_proposals
+                    where grant_id in (:grants) and status = 'PENDING'
+                    order by id
+                      for update)
          returning id, party_id, grant_id, mcp_client_id, revision, operation_type, amount, currency,
                    payload_sha256, expires_at, synthetic
         """
