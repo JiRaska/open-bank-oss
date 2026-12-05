@@ -7,8 +7,10 @@ package com.openbank.liveness.application.workflow
 
 import com.openbank.libs.observability.WorkflowLivenessMetrics
 import com.openbank.liveness.application.port.out.PrometheusQueryPort
+import com.openbank.liveness.application.port.out.VectorQueryResult
 import kotlinx.coroutines.runBlocking
 import org.assertj.core.api.Assertions.assertThat
+import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
 import java.time.Instant
 
@@ -24,9 +26,11 @@ class CollectSignalsActivityImplTest {
     private class RecordingPrometheus(private val vectors: Map<String, Map<String, Double>>) : PrometheusQueryPort {
         val queries = mutableListOf<String>()
         override suspend fun queryInstant(promql: String): Double? = null
-        override suspend fun queryVector(promql: String): Map<String, Double> {
+        val failing = mutableSetOf<String>()
+        override suspend fun queryVector(promql: String): VectorQueryResult {
             queries += promql
-            return vectors[promql] ?: emptyMap()
+            if (promql in failing) return VectorQueryResult.Failed(promql, IllegalStateException())
+            return VectorQueryResult.Ok(vectors[promql] ?: emptyMap())
         }
 
         override suspend fun queryRange(
@@ -176,5 +180,29 @@ class CollectSignalsActivityImplTest {
 
         assertThat(prom.queries).containsExactly(series)
         assertThat(out).containsEntry("balance-reconciliation", 4.0)
+    }
+
+    @Test
+    fun `a failed query throws instead of becoming an empty, clean-looking signal map`() {
+        val (activity, prom) = collector(emptyMap())
+        prom.failing += "openbank_event_consumer_liveness_producer_only"
+
+        assertThatThrownBy { activity.collectEventConsumerReport() }
+            .isInstanceOf(SignalQueryFailedException::class.java)
+            .hasCauseInstanceOf(IllegalStateException::class.java)
+            .hasMessageContaining("openbank_event_consumer_liveness_producer_only")
+    }
+
+    @Test
+    fun `one failed watchdog series fails the whole watchdog collection`() {
+        val (activity, prom) = collector(
+            watchdogVectors(ages = mapOf("job" to 1.0), intervals = mapOf("job" to 1.0)),
+        )
+        prom.failing += WorkflowLivenessMetrics.EXPECTED_INTERVAL_SERIES
+
+        // Without the interval series every job would be silently dropped by the join -- an empty,
+        // clean-looking map -- so a partial failure must fail the collection too.
+        assertThatThrownBy { activity.collectWatchdogHeartbeats() }
+            .isInstanceOf(SignalQueryFailedException::class.java)
     }
 }

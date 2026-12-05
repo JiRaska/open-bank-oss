@@ -37,6 +37,7 @@ class ServiceDocsFreshnessTest(unittest.TestCase):
             cls.write(f"openbank-{name}-service/src/main/resources/docs/README.md", "Initial docs\n")
         cls.write("openbank-libs-runtime/src/main/Shared.kt", "initial\n")
         cls.write("openbank-libs-iso20022/src/main/Message.kt", "initial\n")
+        cls.write("openbank-libs-testing/src/main/Fixture.kt", "initial\n")
         cls.write("openbank-libs/docs/README.md", "Initial shared docs\n")
         cls.base = cls.commit("initial fixture")
 
@@ -54,6 +55,15 @@ class ServiceDocsFreshnessTest(unittest.TestCase):
         cls.git("checkout", "-b", "undocumented-libs-pr", cls.base)
         cls.write("openbank-libs-runtime/src/main/Shared.kt", "undocumented shared behavior\n")
         cls.undocumented_libs = cls.commit("missing shared docs")
+
+        cls.git("checkout", "-b", "libs-testing-only-pr", cls.base)
+        cls.write("openbank-libs-testing/src/main/Fixture.kt", "changed test fixture\n")
+        cls.libs_testing_only = cls.commit("test-support library change without docs")
+
+        cls.git("checkout", "-b", "libs-testing-and-runtime-pr", cls.base)
+        cls.write("openbank-libs-testing/src/main/Fixture.kt", "changed test fixture\n")
+        cls.write("openbank-libs-runtime/src/main/Shared.kt", "undocumented shared behavior\n")
+        cls.libs_testing_and_runtime = cls.commit("test-support plus runtime change without docs")
 
         cls.git("checkout", "-b", "undocumented-iso20022-pr", cls.base)
         cls.write("openbank-libs-iso20022/src/main/Message.kt", "changed message\n")
@@ -128,7 +138,8 @@ class ServiceDocsFreshnessTest(unittest.TestCase):
             "openbank-beta-service/src/main/App.kt",
             "openbank-beta-service/src/main/resources/docs/README.md",
             "openbank-libs-runtime/src/main/Shared.kt",
-            "openbank-libs-iso20022/src/main/Message.kt", "openbank-libs/docs/README.md",
+            "openbank-libs-iso20022/src/main/Message.kt", "openbank-libs-testing/src/main/Fixture.kt",
+            "openbank-libs/docs/README.md",
         )
         cls.git("commit", "-m", message)
         return cls.git("rev-parse", "HEAD")
@@ -153,6 +164,15 @@ class ServiceDocsFreshnessTest(unittest.TestCase):
 
     def test_undocumented_shared_change_fails(self):
         result = self.gate("--head", self.undocumented_libs)
+        self.assertEqual(1, result.returncode)
+        self.assertIn("openbank-libs/docs/*.md", result.stderr)
+
+    def test_test_support_library_change_needs_no_shared_docs(self):
+        result = self.gate("--head", self.libs_testing_only)
+        self.assertEqual(0, result.returncode, result.stderr)
+
+    def test_test_support_change_does_not_excuse_a_runtime_change(self):
+        result = self.gate("--head", self.libs_testing_and_runtime)
         self.assertEqual(1, result.returncode)
         self.assertIn("openbank-libs/docs/*.md", result.stderr)
 

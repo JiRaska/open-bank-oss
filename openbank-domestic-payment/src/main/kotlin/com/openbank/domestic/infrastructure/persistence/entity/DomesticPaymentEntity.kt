@@ -131,6 +131,22 @@ class DomesticPaymentEntity : PanacheEntity() {
     @Column(name = "original_submission_key_digest", length = 64, updatable = false)
     var originalSubmissionKeyDigest: String? = null
 
+    // ADR-0400 D7 — agent-origin reference; immutable once written (V24 trigger).
+    @Column(name = "origin_channel", length = 32, updatable = false)
+    var originChannel: String? = null
+
+    @Column(name = "origin_proposal_id", updatable = false)
+    var originProposalId: UUID? = null
+
+    @Column(name = "origin_mcp_client_id", length = 255, updatable = false)
+    var originMcpClientId: String? = null
+
+    @Column(name = "origin_mandate_id", updatable = false)
+    var originMandateId: UUID? = null
+
+    @Column(name = "origin_mandate_revision", updatable = false)
+    var originMandateRevision: Long? = null
+
     @Column(name = "delegation_id")
     var delegationId: UUID? = null
 

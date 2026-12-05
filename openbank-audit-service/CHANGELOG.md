@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.33.0](https://github.com/JiRaska/open-bank-oss/compare/audit-service-v0.32.2...audit-service-v0.33.0) (2026-12-05)
+
+
+### Features
+
+* **delegation:** hash-link payment-proposal decisions into a producer audit chain ([#18009](https://github.com/JiRaska/open-bank-oss/issues/18009)) ([db3f90f](https://github.com/JiRaska/open-bank-oss/commit/db3f90fc0c308924ff8e5e5174823eac8a56223b))
+
 ## [0.32.2](https://github.com/JiRaska/open-bank-oss/compare/audit-service-v0.32.1...audit-service-v0.32.2) (2026-12-02)
 
 

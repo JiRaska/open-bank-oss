@@ -158,6 +158,7 @@ const customerNav: NavItem[] = [
 const paymentsNav: NavItem[] = [
   { nameCs: 'Katalog produktů',  nameEn: 'Product Catalog',  href: '/product-catalog',   icon: Package,   permission: 'payments:view', owner: 'product-catalog' },
   { nameCs: 'Produktové studio', nameEn: 'Product Studio',   href: '/product-studio',    icon: Boxes,     permission: 'catalog:read', owner: 'product-catalog' },
+  { nameCs: 'Pasportní granty',  nameEn: 'Passport Grants',  href: '/product-studio/passport-grants', icon: Globe, permission: 'catalog:read', owner: 'product-catalog' },
   { nameCs: 'Lípa (věrnost)',    nameEn: 'Lípa (Loyalty)',   href: '/loyalty',           icon: Leaf,      permission: 'loyalty:view', owner: 'loyalty' },
   { nameCs: 'Lví stezka — správa hry', nameEn: 'Lion Quest — game management', href: '/loyalty/game', icon: Gamepad2, permission: 'game:view', owner: 'loyalty' },
   { nameCs: 'Platby',            nameEn: 'Payments',         href: '/payments',          icon: Banknote,  permission: 'payments:view', owner: 'sepa-payment' },
@@ -172,6 +173,13 @@ const paymentsNav: NavItem[] = [
   { nameCs: 'Úroky',             nameEn: 'Interest',         href: '/interest',          icon: TrendingUp,permission: 'interest:view', owner: 'interest' },
   { nameCs: 'Šablony dokumentů', nameEn: 'Document Templates', href: '/document-templates', icon: FileSignature, permission: 'templates:view', owner: 'document' },
 
+]
+
+// #16327 U4: market passport grants (product-catalog). Propose for catalogue authors, revoke for
+// publishers. There is no approve entry: approval waits for step-up (ADR-0399) and #17931.
+export const marketsNav: NavItem[] = [
+  { nameCs: 'Navrhnout grant trhu', nameEn: 'Propose market grant', href: '/markets/grants/new', icon: FilePlus, permission: 'markets:grant:propose', owner: 'product-catalog' },
+  { nameCs: 'Odvolat grant trhu',   nameEn: 'Revoke market grant',  href: '/markets/grants',     icon: Globe,    permission: 'markets:grant:revoke',  owner: 'product-catalog' },
 ]
 
 export const complianceNav: NavItem[] = [
@@ -193,6 +201,15 @@ export const complianceNav: NavItem[] = [
   { nameCs: 'Statutární výkazy',  nameEn: 'Statutory Returns', href: '/regulatory/statutory-returns', icon: Landmark, permission: 'statutory-returns:view', owner: 'tax-reporting' },
   // ADR-0286: warehouse-backed risk reporting via the governed query registry + embedded Grafana.
   { nameCs: 'Reporting (DWH)',    nameEn: 'Reporting (DWH)',  href: '/reporting',         icon: BarChart3,             permission: 'compliance:view' },
+]
+
+// Legal cases (#16324) form their own area, not a cross-domain view: the destinations have one
+// owner, the legal function. legal-process-service is not yet a registered catalog service, so
+// these entries carry no `owner` (which must name a ServiceEntry.id) and navigationAreas() places
+// them in the dedicated 'legal' area below instead of letting them fall into 'unclassified'.
+export const legalNav: NavItem[] = [
+  { nameCs: 'Doručené právní zprávy', nameEn: 'Legal inbox',    href: '/legal-process/inbox',      icon: Inbox, permission: 'legal:view' },
+  { nameCs: 'Datové schránky',        nameEn: 'Data mailboxes', href: '/legal-process/connectors', icon: Activity, permission: 'legal:view' },
 ]
 
 export const opsNav: NavItem[] = [
@@ -272,8 +289,8 @@ export const sysNav: NavItem[] = [
 ]
 
 export const ALL_NAV: NavItem[] = [
-  ...coreNav, ...revenueNav, ...balanceSheetNav, ...treasuryNav, ...pensionNav, ...customerNav, ...paymentsNav,
-  ...complianceNav, ...opsNav, ...docsNav, ...platformNav, ...toolsNav, ...sysNav,
+  ...coreNav, ...revenueNav, ...balanceSheetNav, ...treasuryNav, ...pensionNav, ...customerNav, ...paymentsNav, ...marketsNav,
+  ...complianceNav, ...legalNav, ...opsNav, ...docsNav, ...platformNav, ...toolsNav, ...sysNav,
 ]
 
 
@@ -292,6 +309,7 @@ export function navigationAreas(roles: string[], ownership: DomainOwnership): Na
     items: visible.filter(item => item.owner && (ownership[item.owner] ?? 'unclassified') === domain),
   }))
   const extra = [
+    { id: 'legal', nameCs: 'Právní případy', nameEn: 'Legal cases', items: legalNav },
     { id: 'cross-domain', nameCs: 'Průřezové přehledy', nameEn: 'Cross-domain views', items: [...complianceNav, ...opsNav].filter(item => !item.owner) },
     { id: 'platform-operations', nameCs: 'Řízení platformy', nameEn: 'Platform operations', items: platformNav },
     { id: 'documentation', nameCs: 'Dokumentace', nameEn: 'Documentation', items: docsNav },
