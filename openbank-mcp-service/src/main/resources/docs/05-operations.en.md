@@ -23,7 +23,9 @@ label from the taxonomy and service governance declarations packaged with this i
 (ADR-0364), rather than an independently maintained MCP category. Account, balance and
 statement reads therefore report **Accounts & deposits**; transaction reads report
 **Financial accounting**, and consent reads report **Open banking**. The local proposal
-orchestration belongs to **Channels**; this label does not make the proposal executable.
+orchestration belongs to **Channels**; this label does not make the proposal executable. The three
+`markets.*` tools read product-catalog, whose declared data domain is `products`, so they
+report **Products & pricing**; the taxonomy has no separate markets domain.
 
 Payment confirmation spans the SEPA and domestic rails. It retains a null single-service
 identity and reports **Payments** only while both source owners agree. Missing, unknown
@@ -37,6 +39,39 @@ resources when investigating metadata drift; do not replace the image metadata w
 another hand-written domain map. Redeploy or roll back through the normal signed-image
 and GitOps workflow. No database migration, consent grant, event replay, capability
 change or payment execution is part of this ownership correction.
+
+## Markets read tools and the product-catalog client (#16327)
+
+Three read-only tools serve the `market-analyst` charter: `markets.list_grants`
+(`GET /api/v2/passport-grants`), `markets.get_grant` (`GET /api/v2/passport-grants/{grantId}`) and
+`markets.simulate_admission` (`POST /api/v2/passport-grants/simulate`). The simulate call is a POST
+only because it carries a structured question; product-catalog documents it as a pure read that
+writes no permit, refusal, outbox or audit row. There is no approve, activate or revoke tool, and
+`agents.yaml` keeps those names in `tool_tiers.deny`.
+
+**Transport.** In the cluster the client calls `https://product-catalog.accounts.svc:8443`, the
+catalog's private-CA mTLS listener, which requires a client certificate. mcp-service presents
+`mcp-service-internal-tls` (mounted at `/mnt/internal-tls`; the Certificate carries both
+`server auth` and `client auth` usages). The TLS bucket `product-catalog-authority` (client pair,
+fleet CA trust, TLSv1.3, 1h reload) is defined only in the `mcp-bound-read-tls` ConfigMap's
+`runtime.properties`, which the pod mounts as `/app/config/application.properties`. The rest-client
+names it through `MCP_CATALOG_TLS_CONFIGURATION`, which the gitops Deployment sets. Locally and in
+tests that variable is empty and the client speaks plain HTTP to `localhost:8104`. Keep the bucket
+out of `application.yaml`: every named bucket there is validated at a production-mode boot, and
+`CustomerChannelBootGuardIT` starts the production jar without the certificate files.
+
+**Identity.** The client mints its token from the named `m2m` OIDC client `openbank-mcp`, so the
+catalog sees `service-account-openbank-mcp`. That client needs the `catalog:read` default client
+scope. product-catalog maps the scope to `CATALOG_SCOPE_READ`, which both its `@RolesAllowed` check
+and its OPA grant require. The realm templates declare it, but a realm is imported only on a cold
+start: on a running Keycloak, add `catalog:read` as a **Default** client scope of `openbank-mcp` in
+the `openbank` realm by hand. Its OPA grant (`service-mcp-catalog-read`) covers only
+`catalog.passportGrant.list` and `catalog.passportGrant.read`, never the rest of the catalog.
+
+**Symptoms.** A 403 from the catalog on every markets call means the token lacks `catalog:read`
+(decode it and read the `scope` claim). A TLS handshake failure means the client pair is missing or
+the bucket is not named: check that `MCP_CATALOG_TLS_CONFIGURATION` is set and `/mnt/internal-tls`
+is mounted. A 401 means the `openbank-mcp` client secret is not seeded.
 
 ## Tool-result sanitisation (ADR-0383 D7)
 

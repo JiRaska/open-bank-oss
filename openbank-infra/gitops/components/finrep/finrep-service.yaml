@@ -30,7 +30,7 @@ spec:
   template:
     metadata:
       annotations:
-        openbank.tech/policy-checksum: "38cfc82fb85dbaf9"
+        openbank.tech/policy-checksum: "aa128b6b9d3ff18e"
       labels:
         app.kubernetes.io/name: finrep-service
         app.kubernetes.io/part-of: finrep
