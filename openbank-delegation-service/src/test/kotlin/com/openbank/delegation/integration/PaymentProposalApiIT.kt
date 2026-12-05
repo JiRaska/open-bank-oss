@@ -12,6 +12,7 @@ import com.openbank.delegation.domain.model.OwnAccountTransferProposalPayload
 import com.openbank.delegation.domain.model.PaymentProposal
 import com.openbank.delegation.domain.model.PaymentProposalOperationType
 import com.openbank.delegation.domain.model.PaymentProposalPayload
+import com.openbank.delegation.domain.model.ProposalActor
 import com.openbank.delegation.infrastructure.client.RestResourceOwnershipClient
 import com.openbank.delegation.it.PostgresTestResource
 import io.micrometer.core.instrument.MeterRegistry
@@ -1350,7 +1351,8 @@ class PaymentProposalApiIT {
         // the enforcer has checked revision 0. A read of the mandate after the approval (the bug this
         // pins) would see revision 1 and stamp it as the approval's evidence.
         val approved = onEventLoop {
-            proposalRepository.approveWithinMandate(id, mandateRequired = false) { current ->
+            val actor = ProposalActor.Customer(party)
+            proposalRepository.approveWithinMandate(id, actor, mandateRequired = false) { current ->
                 jdbc().use { c ->
                     c.prepareStatement("update mcp_spending_mandates set revision = 1 where grant_id = ?").use {
                         it.setObject(1, grant)
@@ -1372,7 +1374,8 @@ class PaymentProposalApiIT {
         seedMandate(grant, perPayment = "5000.00")
         var lockFree: Boolean? = null
         onEventLoop {
-            proposalRepository.approveWithinMandate(id, mandateRequired = false) { current ->
+            val actor = ProposalActor.Customer(party)
+            proposalRepository.approveWithinMandate(id, actor, mandateRequired = false) { current ->
                 // Another session asks for the grant row the way every mandate writer does. While the
                 // approval is open it must not get it, or an edit could commit between check and commit.
                 lockFree = grantLockAvailable(grant)
