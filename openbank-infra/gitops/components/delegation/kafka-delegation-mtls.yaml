@@ -7,7 +7,8 @@
 # card-issuance — and each holds its own KafkaUser with its own Read ACL, so nothing is
 # granted here for them.
 #
-# It CONSUMES exactly one topic: openbank.domestic.payment.events, whose payment outcomes settle
+# It CONSUMES openbank.party.events (PARTY_ERASED, channel `party-events-in`, #16650) and
+# openbank.domestic.payment.events, whose payment outcomes settle
 # domestic-payment spend reservations (channel `domestic-payment-events-in`, group
 # delegation-service-domestic-payment-outcomes, DLQ openbank.dlq.delegation.domestic-payment-events-in;
 # ADR-0249 D3 amendment, #16000).
@@ -87,6 +88,25 @@ spec:
       - resource:
           type: topic
           name: openbank.dlq.delegation.domestic-payment-events-in
+          patternType: literal
+        operations: [Write, Describe]
+        host: "*"
+      # GDPR Art. 17 (#16650): PARTY_ERASED deletes MCP connection activity (channel `party-events-in`).
+      - resource:
+          type: topic
+          name: openbank.party.events
+          patternType: literal
+        operations: [Read, Describe]
+        host: "*"
+      - resource:
+          type: group
+          name: delegation-service-party-erasure
+          patternType: literal
+        operations: [Read]
+        host: "*"
+      - resource:
+          type: topic
+          name: openbank.dlq.delegation.party-events-in
           patternType: literal
         operations: [Write, Describe]
         host: "*"

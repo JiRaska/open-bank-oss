@@ -104,8 +104,13 @@ quarkus:
       json: false
 
   otel:
+    # Pinned to today's effective value (#17914): Quarkus 4 changes the default.
+    traces:
+      sampler: parentbased_always_on
     exporter:
       otlp:
+        # Pinned to today's effective value (#17914): Quarkus 4 changes the default.
+        protocol: grpc
         endpoint: http://localhost:4317
     resource:
       attributes:
@@ -196,6 +201,31 @@ mp:
         failure-strategy: dead-letter-queue
         dead-letter-queue:
           topic: openbank.dlq.delegation.domestic-payment-events-in
+          value:
+            serializer: org.apache.kafka.common.serialization.StringSerializer
+          key:
+            serializer: org.apache.kafka.common.serialization.StringSerializer
+      # GDPR Art. 17 (ADR-0118, #16650): PARTY_ERASED deletes the party's MCP connection activity
+      # (PartyErasureConsumer). Gated like the channel above so ACLs and the DLQ topic land first.
+      # `earliest`: an erasure published before the group existed must still be applied.
+      party-events-in:
+        enabled: ${openbank.delegation.party-erasure-consumer.enabled}
+        connector: smallrye-kafka
+        topic: openbank.party.events
+        client:
+          id: delegation-service-party-erasure-${quarkus.uuid}
+        group:
+          id: delegation-service-party-erasure
+        auto:
+          offset:
+            reset: earliest
+        value:
+          deserializer: org.apache.kafka.common.serialization.StringDeserializer
+        key:
+          deserializer: org.apache.kafka.common.serialization.StringDeserializer
+        failure-strategy: dead-letter-queue
+        dead-letter-queue:
+          topic: openbank.dlq.delegation.party-events-in
           value:
             serializer: org.apache.kafka.common.serialization.StringSerializer
           key:
@@ -363,6 +393,12 @@ openbank:
     # DLQ topic can land in any order. Switch-on order: this consumer -> rail binding -> edge switch.
     payment-outcome-consumer:
       enabled: ${OPENBANK_DELEGATION_PAYMENT_OUTCOME_CONSUMER_ENABLED:false}
+    # #16650: PARTY_ERASED -> delete MCP connection activity. OFF until the KafkaUser ACLs and the
+    # DLQ topic are applied; the channel above exists only while this is true.
+    party-erasure-consumer:
+      enabled: ${OPENBANK_DELEGATION_PARTY_ERASURE_CONSUMER_ENABLED:false}
+    # #16650: `mcp-client-display-names` (list of `<client_id>=<name>`, McpClientDisplayNames) is
+    # deliberately unset here: an unnamed client is shown by its client id. Set it per environment.
     lifecycle-approvals:
       # Evidence reads are safe. Proposal/decision routes remain unreachable until the governed
       # execution path has the revision/CAS integration and two-review rollout approval.
