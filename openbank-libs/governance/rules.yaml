@@ -5647,3 +5647,51 @@ repository_root_layout:
     - pacts
     - perf
     - scripts
+
+signing_algorithm_exceptions:
+  # ADR-0391: the bank signs and verifies tokens with ES256. Every remaining RSA (RS*/PS*) use in
+  # the DERIVED inventory (.github/scripts/gen-signing-algorithm-inventory.py — realm templates and
+  # gitops OIDC pins) must be declared here with a reason, an owner and an issue. The gate fails in
+  # BOTH directions: an undeclared RSA use, and a declaration whose row no longer exists (a stale
+  # exception is how a list like this quietly grows). The ids are the inventory row ids:
+  # percent-encoded components, always scoped to the SOURCE FILE. Fail-closed: an UNPINNED
+  # verifier, an explicitly empty pin, an unresolvable valueFrom pin, an unknown `*.alg` client
+  # attribute, a passive (verify-only) RSA key and an unparseable file naming QUARKUS_OIDC_ all
+  # need a declaration here exactly like an RS256 use.
+  # Read by no .rego (not part of the OPA data subset), so editing it restamps no bundle.
+  gate: signing-algorithm-exceptions
+  enforced: true
+  ci_producer: ".github/scripts/check-signing-algorithm-exceptions.py"
+  allowed:
+    - id: "client:openbank-infra%2Fgitops%2Fcomponents%2Fkeycloak%2Frealm-template.json:openbank:openbao:id.token.signed.response.alg"
+      reason: "OpenBao's OIDC auth method verifies ID tokens with RS256 only; pinned per client so the realm default stays ES256."
+      owner: platform-security
+      issue: "#17863"
+    - id: "client:openbank-infra%2Fgitops%2Fcomponents%2Fkeycloak%2Frealm-template.json:openbank:openbank-glitchtip:id.token.signed.response.alg"
+      reason: "GlitchTip's OIDC login accepts RS256 ID tokens only; pinned per client so the realm default stays ES256."
+      owner: platform-security
+      issue: "#17863"
+    - id: "client:openbank-infra%2Fgitops%2Fcomponents%2Fkeycloak%2Frealm-template.json:openbank:goalert:id.token.signed.response.alg"
+      reason: "GoAlert's OIDC login accepts RS256 ID tokens only; pinned per client so the realm default stays ES256."
+      owner: platform-security
+      issue: "#17863"
+    - id: "realm-key:openbank-infra%2Fgitops%2Fcomponents%2Fkeycloak%2Frealm-template.json:openbank:rsa-generated"
+      reason: "The staff realm must keep an RS256 signing key for the three RS256-pinned ID-token clients above. Removable only when all three accept ES256."
+      owner: platform-security
+      issue: "#17863"
+    - id: "client:openbank-infra%2Fgitops%2Fcomponents%2Fkeycloak%2Fcustomers-realm-template.json:openbank-customers:https%3A%2F%2Fchatgpt.com%2Foauth%2Fclient.json:token.endpoint.auth.signing.alg"
+      reason: "The third-party client signs its own client_assertion with RS256; the bank only VERIFIES it with the client's public key and signs nothing with RSA for it."
+      owner: platform-security
+      issue: "#17863"
+    - id: "verifier:openbank-infra%2Fgitops%2Fsandbox-overlays%2Fmcp-customer-edge-private-oidc%2Fcustomer-edge-oidc-env.patch.yaml:Rollout%2Fcustomer-edge%20%2F%20customer-edge:default"
+      reason: "Sandbox overlay only: points customer-edge at the private sandbox issuer, which the ES256 realm cutover does not touch, so the base ES256 pin is deliberately unset (empty value)."
+      owner: platform-security
+      issue: "#17700"
+    - id: "idp:openbank-infra%2Fgitops%2Fcomponents%2Fkeycloak%2Frealm-template.json:openbank:kubernetes:jwtAuthorizationGrantAssertionSignatureAlg"
+      reason: "Workload identity (ADR-0177): Kubernetes signs ServiceAccount tokens with RS256 and the realm only VERIFIES them as JWT authorization-grant assertions; the bank signs nothing with RSA here. Moves when the cluster issuer offers ES256."
+      owner: platform-security
+      issue: "#17863"
+    - id: "realm-attr:openbank-infra%2Fgitops%2Fcomponents%2Fkeycloak%2Frealm-template.json:openbank:webAuthnPolicyPasswordlessSignatureAlgorithms:RS256"
+      reason: "Staff passkeys: some platform authenticators (e.g. Windows Hello) only sign with RS256. The authenticator signs, the realm verifies; ES256 stays first in the list."
+      owner: platform-security
+      issue: "#17863"
