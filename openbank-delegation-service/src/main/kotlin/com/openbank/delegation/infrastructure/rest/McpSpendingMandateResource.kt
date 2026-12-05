@@ -10,6 +10,8 @@ import com.openbank.delegation.domain.model.MandatePayeePolicy
 import com.openbank.delegation.domain.model.McpSpendingMandate
 import com.openbank.delegation.domain.model.canonicalSha256
 import com.openbank.libs.authz.Authorize
+import com.openbank.libs.authz.CustomerContext
+import com.openbank.libs.authz.CustomerContextResolver
 import jakarta.annotation.security.RolesAllowed
 import jakarta.ws.rs.Consumes
 import jakarta.ws.rs.DELETE
@@ -38,24 +40,25 @@ import java.util.UUID
 @RolesAllowed("ROLE_OPERATOR")
 class McpSpendingMandateResource(
     private val customerAccess: McpConnectCustomerAccess,
+    private val customerContext: CustomerContextResolver,
     private val mandates: McpSpendingMandateService,
 ) {
     @GET
     @Authorize(action = "delegation.mcp-mandate.customer.read")
     suspend fun get(
         @PathParam("grantId") grantId: UUID,
-        @HeaderParam(DelegationResource.CUSTOMER_PARTY_HEADER) customerPartyId: UUID?,
-    ): MandateView = mandates.get(customerAccess.requireCustomer(customerPartyId), grantId)
+        @HeaderParam(CustomerContext.HEADER) customerPartyId: UUID?,
+    ): MandateView = mandates.get(customerAccess.requireCustomer(customerContext.scope(customerPartyId)), grantId)
         ?.let(MandateView::of) ?: throw NotFoundException()
 
     @PUT
     @Authorize(action = "delegation.mcp-mandate.customer.write")
     suspend fun put(
         @PathParam("grantId") grantId: UUID,
-        @HeaderParam(DelegationResource.CUSTOMER_PARTY_HEADER) customerPartyId: UUID?,
+        @HeaderParam(CustomerContext.HEADER) customerPartyId: UUID?,
         body: MandateRequest?,
     ): MandateView {
-        val party = customerAccess.requireCustomer(customerPartyId)
+        val party = customerAccess.requireCustomer(customerContext.scope(customerPartyId))
         val request = requireNotNull(body) { "body is required" }
         return MandateView.of(mandates.put(party, grantId, request.toSpec(), request.scaChallengeId))
     }
@@ -64,10 +67,10 @@ class McpSpendingMandateResource(
     @Authorize(action = "delegation.mcp-mandate.customer.write")
     suspend fun delete(
         @PathParam("grantId") grantId: UUID,
-        @HeaderParam(DelegationResource.CUSTOMER_PARTY_HEADER) customerPartyId: UUID?,
+        @HeaderParam(CustomerContext.HEADER) customerPartyId: UUID?,
         @HeaderParam(SCA_CHALLENGE_HEADER) scaChallengeId: UUID?,
     ): Response {
-        mandates.delete(customerAccess.requireCustomer(customerPartyId), grantId, scaChallengeId)
+        mandates.delete(customerAccess.requireCustomer(customerContext.scope(customerPartyId)), grantId, scaChallengeId)
         return Response.noContent().build()
     }
 
