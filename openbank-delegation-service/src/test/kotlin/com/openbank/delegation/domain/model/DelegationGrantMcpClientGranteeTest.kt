@@ -170,4 +170,19 @@ class DelegationGrantMcpClientGranteeTest {
             .hasMessageContaining("name-based UUID")
         assertThat(DelegationGrant.mcpClientGranteeId(clientId).version()).isEqualTo(3)
     }
+
+    @Test
+    fun `ADR-0400 D5 an MCP grant's validity can only move earlier and stay in the future`() {
+        val grant = mcpGrant(setOf(DelegationCapability.ACCOUNT_PROPOSE_PAYMENT)).copy(status = DelegationStatus.ACTIVE)
+        val later = now.plusHours(1)
+        val shortened = grant.shortenValidity(now.plusDays(30), later)
+        assertThat(shortened.validTo).isEqualTo(now.plusDays(30))
+        assertThat(shortened.status).isEqualTo(DelegationStatus.ACTIVE)
+        assertThatThrownBy { grant.shortenValidity(now.plusDays(91), later) }
+            .isInstanceOf(IllegalArgumentException::class.java)
+        assertThatThrownBy { grant.shortenValidity(later, later) }
+            .isInstanceOf(IllegalArgumentException::class.java)
+        assertThatThrownBy { grant.copy(status = DelegationStatus.SUSPENDED).shortenValidity(now.plusDays(1), later) }
+            .isInstanceOf(IllegalStateException::class.java)
+    }
 }

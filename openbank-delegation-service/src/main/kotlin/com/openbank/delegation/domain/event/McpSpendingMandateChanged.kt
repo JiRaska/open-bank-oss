@@ -16,7 +16,7 @@ import java.util.UUID
  * widened (and therefore consumed SCA) are what audit and abuse signals need.
  */
 /** ADR-0400 D8 — closed vocabulary of mandate-change causes. */
-enum class McpMandateChangeReason { CUSTOMER_EDIT, GRANT_EXPIRY_CLAMP }
+enum class McpMandateChangeReason { CUSTOMER_EDIT, GRANT_EXPIRY_CLAMP, CONNECT_DEFAULT }
 
 data class McpSpendingMandateChanged(
     /** The grant id: one mandate stream per grant, so a removal and a re-creation stay ordered. */
@@ -32,8 +32,9 @@ data class McpSpendingMandateChanged(
     val widened: Boolean,
     val scaConsumed: Boolean,
     /**
-     * Why the mandate changed: the customer's own edit, or the V54 database trigger clamping its
-     * expiry to a shortened grant (that path writes this same payload from SQL).
+     * Why the mandate changed: the customer's own edit, the V54 database trigger clamping its
+     * expiry to a shortened grant, or the default created at connect activation. The last two
+     * write this same payload from SQL.
      */
     val reason: McpMandateChangeReason = McpMandateChangeReason.CUSTOMER_EDIT,
     override val occurredAt: Instant,
