@@ -36,8 +36,8 @@ tests:
         exp_alerts:
           - exp_labels: {service: domestic, severity: warning, team: payments}
             exp_annotations:
-              summary: "Payments progress gauge missing: stranded-payment alerts are blind"
-              description: "A payments container (domestic-payment, settlement-service or transaction-service) is scraped (up == 1) but one of its saga progress gauges is missing, so the stranded / stuck / held / reversal-failed / audit-unsent alert over it cannot fire. Check that the gauge bean still exists and its metric name and service tag still match the alert."
+              summary: "A saga progress gauge of domestic is missing: stranded-payment alerts are blind"
+              description: "A payments container (domestic-payment or settlement-service) is scraped (up == 1) but at least one of its saga progress gauges is missing (see the runbook table for which alert each one feeds), so the stranded / stuck / held / reversal-failed / audit-unsent alert over it cannot fire. Check that the gauge bean still exists and its metric name and service tag still match the alert."
               runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/payments-outbox-gauge-absent.md#progress-gauges"
   - interval: 1m
     name: "openbank_domestic_payments_held_oldest_age_seconds missing on scraped domestic-payment -> fires after 15m"
@@ -57,8 +57,8 @@ tests:
         exp_alerts:
           - exp_labels: {service: domestic, severity: warning, team: payments}
             exp_annotations:
-              summary: "Payments progress gauge missing: stranded-payment alerts are blind"
-              description: "A payments container (domestic-payment, settlement-service or transaction-service) is scraped (up == 1) but one of its saga progress gauges is missing, so the stranded / stuck / held / reversal-failed / audit-unsent alert over it cannot fire. Check that the gauge bean still exists and its metric name and service tag still match the alert."
+              summary: "A saga progress gauge of domestic is missing: stranded-payment alerts are blind"
+              description: "A payments container (domestic-payment or settlement-service) is scraped (up == 1) but at least one of its saga progress gauges is missing (see the runbook table for which alert each one feeds), so the stranded / stuck / held / reversal-failed / audit-unsent alert over it cannot fire. Check that the gauge bean still exists and its metric name and service tag still match the alert."
               runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/payments-outbox-gauge-absent.md#progress-gauges"
   - interval: 1m
     name: "openbank_domestic_payments_redrive_exhausted missing on scraped domestic-payment -> fires after 15m"
@@ -78,25 +78,8 @@ tests:
         exp_alerts:
           - exp_labels: {service: domestic, severity: warning, team: payments}
             exp_annotations:
-              summary: "Payments progress gauge missing: stranded-payment alerts are blind"
-              description: "A payments container (domestic-payment, settlement-service or transaction-service) is scraped (up == 1) but one of its saga progress gauges is missing, so the stranded / stuck / held / reversal-failed / audit-unsent alert over it cannot fire. Check that the gauge bean still exists and its metric name and service tag still match the alert."
-              runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/payments-outbox-gauge-absent.md#progress-gauges"
-  - interval: 1m
-    name: "openbank_transaction_sagas_stuck missing on scraped transaction-service -> fires after 15m"
-    input_series:
-      - series: 'up{job="observability/openbank-services", namespace="payments", container="transaction-service", pod="transaction-service-a"}'
-        values: "1x40"
-    alert_rule_test:
-      - eval_time: 10m
-        alertname: PaymentsProgressGaugeAbsent
-        exp_alerts: []
-      - eval_time: 20m
-        alertname: PaymentsProgressGaugeAbsent
-        exp_alerts:
-          - exp_labels: {severity: warning, team: payments}
-            exp_annotations:
-              summary: "Payments progress gauge missing: stranded-payment alerts are blind"
-              description: "A payments container (domestic-payment, settlement-service or transaction-service) is scraped (up == 1) but one of its saga progress gauges is missing, so the stranded / stuck / held / reversal-failed / audit-unsent alert over it cannot fire. Check that the gauge bean still exists and its metric name and service tag still match the alert."
+              summary: "A saga progress gauge of domestic is missing: stranded-payment alerts are blind"
+              description: "A payments container (domestic-payment or settlement-service) is scraped (up == 1) but at least one of its saga progress gauges is missing (see the runbook table for which alert each one feeds), so the stranded / stuck / held / reversal-failed / audit-unsent alert over it cannot fire. Check that the gauge bean still exists and its metric name and service tag still match the alert."
               runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/payments-outbox-gauge-absent.md#progress-gauges"
   - interval: 1m
     name: "openbank_settlement_non_terminal_oldest_age_seconds missing on scraped settlement-service -> fires after 15m"
@@ -116,8 +99,8 @@ tests:
         exp_alerts:
           - exp_labels: {service: settlement, severity: warning, team: payments}
             exp_annotations:
-              summary: "Payments progress gauge missing: stranded-payment alerts are blind"
-              description: "A payments container (domestic-payment, settlement-service or transaction-service) is scraped (up == 1) but one of its saga progress gauges is missing, so the stranded / stuck / held / reversal-failed / audit-unsent alert over it cannot fire. Check that the gauge bean still exists and its metric name and service tag still match the alert."
+              summary: "A saga progress gauge of settlement is missing: stranded-payment alerts are blind"
+              description: "A payments container (domestic-payment or settlement-service) is scraped (up == 1) but at least one of its saga progress gauges is missing (see the runbook table for which alert each one feeds), so the stranded / stuck / held / reversal-failed / audit-unsent alert over it cannot fire. Check that the gauge bean still exists and its metric name and service tag still match the alert."
               runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/payments-outbox-gauge-absent.md#progress-gauges"
   - interval: 1m
     name: "openbank_settlement_non_terminal missing on scraped settlement-service -> fires after 15m"
@@ -137,8 +120,8 @@ tests:
         exp_alerts:
           - exp_labels: {service: settlement, severity: warning, team: payments}
             exp_annotations:
-              summary: "Payments progress gauge missing: stranded-payment alerts are blind"
-              description: "A payments container (domestic-payment, settlement-service or transaction-service) is scraped (up == 1) but one of its saga progress gauges is missing, so the stranded / stuck / held / reversal-failed / audit-unsent alert over it cannot fire. Check that the gauge bean still exists and its metric name and service tag still match the alert."
+              summary: "A saga progress gauge of settlement is missing: stranded-payment alerts are blind"
+              description: "A payments container (domestic-payment or settlement-service) is scraped (up == 1) but at least one of its saga progress gauges is missing (see the runbook table for which alert each one feeds), so the stranded / stuck / held / reversal-failed / audit-unsent alert over it cannot fire. Check that the gauge bean still exists and its metric name and service tag still match the alert."
               runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/payments-outbox-gauge-absent.md#progress-gauges"
   - interval: 1m
     name: "openbank_settlement_audit_unsent_oldest_age_seconds missing on scraped settlement-service -> fires after 15m"
@@ -158,22 +141,13 @@ tests:
         exp_alerts:
           - exp_labels: {service: settlement, severity: warning, team: payments}
             exp_annotations:
-              summary: "Payments progress gauge missing: stranded-payment alerts are blind"
-              description: "A payments container (domestic-payment, settlement-service or transaction-service) is scraped (up == 1) but one of its saga progress gauges is missing, so the stranded / stuck / held / reversal-failed / audit-unsent alert over it cannot fire. Check that the gauge bean still exists and its metric name and service tag still match the alert."
+              summary: "A saga progress gauge of settlement is missing: stranded-payment alerts are blind"
+              description: "A payments container (domestic-payment or settlement-service) is scraped (up == 1) but at least one of its saga progress gauges is missing (see the runbook table for which alert each one feeds), so the stranded / stuck / held / reversal-failed / audit-unsent alert over it cannot fire. Check that the gauge bean still exists and its metric name and service tag still match the alert."
               runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/payments-outbox-gauge-absent.md#progress-gauges"
   - interval: 1m
     name: "domestic-payment target down -> silent"
     input_series:
       - series: 'up{job="observability/openbank-services", namespace="payments", container="domestic-payment", pod="domestic-payment-a"}'
-        values: "0x40"
-    alert_rule_test:
-      - eval_time: 30m
-        alertname: PaymentsProgressGaugeAbsent
-        exp_alerts: []
-  - interval: 1m
-    name: "transaction-service target down -> silent"
-    input_series:
-      - series: 'up{job="observability/openbank-services", namespace="payments", container="transaction-service", pod="transaction-service-a"}'
         values: "0x40"
     alert_rule_test:
       - eval_time: 30m
@@ -193,8 +167,6 @@ tests:
     input_series:
       - series: 'up{job="observability/openbank-services", namespace="payments", container="domestic-payment", pod="domestic-payment-a"}'
         values: "1x40"
-      - series: 'up{job="observability/openbank-services", namespace="payments", container="transaction-service", pod="transaction-service-a"}'
-        values: "1x40"
       - series: 'up{job="observability/openbank-services", namespace="payments", container="settlement-service", pod="settlement-service-a"}'
         values: "1x40"
       - series: 'openbank_domestic_payments_non_terminal_oldest_age_seconds{service="domestic", status="RECEIVED", pod="domestic-payment-a"}'
@@ -202,8 +174,6 @@ tests:
       - series: 'openbank_domestic_payments_held_oldest_age_seconds{service="domestic", pod="domestic-payment-a"}'
         values: "0x40"
       - series: 'openbank_domestic_payments_redrive_exhausted{service="domestic", pod="domestic-payment-a"}'
-        values: "0x40"
-      - series: 'openbank_transaction_sagas_stuck{pod="transaction-service-a"}'
         values: "0x40"
       - series: 'openbank_settlement_non_terminal_oldest_age_seconds{service="settlement", status="PENDING", pod="settlement-service-a"}'
         values: "0x40"

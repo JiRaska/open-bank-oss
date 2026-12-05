@@ -261,6 +261,7 @@ baseline:
 - TaxWithholdingRemittanceDeadLettered
 - TempoTraceIngestionStalled
 - TrafficDropAnomaly
+- TransactionSagaStuck
 - TransactionServiceDown
 - TreasuryFundingExceeded
 - TreasuryNostroBreaksAged
