@@ -39,10 +39,8 @@ baseline:
 - CampaignSuppressingEverything
 - CardClearedButNotPosted
 - CardDisputesNotReachingTheScheme
-- CardIssuanceOutboxDeadLettered
 - CardLedgerPostingExhausted
 - CardLedgerPostingFailing
-- CardProcessingOutboxDeadLettered
 - CardTokenProvisioningAlwaysRefused
 - CardTokenReadsServedFromMirror
 - CertificateAuthorityExpiring
@@ -54,7 +52,6 @@ baseline:
 - CiMetricsGatewayExportFailing
 - CiNightlyGateFailed
 - CiTestsSilentlySkipped
-- ClearingOutboxBacklogStuck
 - ClearingServiceDown
 - ClusterCpuCommitmentHigh
 - ClusterMemoryCommitmentHigh
@@ -82,7 +79,6 @@ baseline:
 - DeploymentNoAvailableReplicas
 - DeploymentProgressStalled
 - DomesticPaymentHeldPastExpiry
-- DomesticPaymentOutboxBacklogStuck
 - DomesticPaymentRedriveExhausted
 - DomesticPaymentStrandedBeforeClearing
 - DomesticPaymentStuckInClearing
@@ -245,7 +241,6 @@ baseline:
 - SecurityFuzzCoverageRegression
 - SecurityKpiSnapshotStale
 - SecurityThreatModelStale
-- SepaInstantOutboxDeadLettered
 - ServiceHttp5xxRatioHigh
 - ServiceRestartBurst
 - SettlementAuditUnsent
@@ -266,7 +261,6 @@ baseline:
 - StatementUnbackedPostingCheckIncomplete
 - SubledgerTieOutBreak
 - SwiftInstitutionTransferManualReconciliation
-- SwiftOutboxBacklogStuck
 - SwiftServiceDown
 - SyntheticProbeDown
 - SyntheticProbeSlow
@@ -276,7 +270,6 @@ baseline:
 - TaxWithholdingRemittanceDeadLettered
 - TempoTraceIngestionStalled
 - TrafficDropAnomaly
-- TransactionOutboxBacklogStuck
 - TransactionSagaStuck
 - TransactionServiceDown
 - TreasuryFundingExceeded
