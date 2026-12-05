@@ -36,6 +36,15 @@
 # from fuzz runs, so a 21-day TTL lapses whenever nobody transcribes. Its `--warn-days`
 # lane reports each entry's ERROR cliff here, beside the other two.
 #
+# EVERY GATE'S DATES, DERIVED (2026-12-04). The three lanes above were a hand-kept
+# list, and a date outside it froze main anyway: `.github/config-inventory.yaml`
+# `review_by: 2026-12-03` (checked by `check-config-inventory.py`) sat in the tree from
+# 2026-11-19 and this workflow ran daily without ever reading it (fixed by #18135).
+# `scan-date-bomb-horizon.py` derives the field set from the gate scripts themselves --
+# every `check-*.py` comparison of a read field against today, in the expiry
+# direction -- and scans every tracked YAML/JSON for those keys. A new dated gate is
+# covered the day it merges, with no edit here.
+#
 # WHY IT IS NOT A REQUIRED CHECK. Scheduled workflows cannot be required contexts
 # here. The PR lane below is what a PR sees, and it only runs the two self-tests —
 # which is the load-bearing half: a warner that reports "0 due" is indistinguishable
@@ -56,6 +65,8 @@ on:
       - ".github/scripts/validate-flags.py"
       - ".github/scripts/check-readiness-attestations.py"
       - "openbank-libs/governance/attestations.yaml"
+      - ".github/scripts/scan-date-bomb-horizon.py"
+      - ".github/scripts/check-*.py"
   workflow_dispatch:
     inputs:
       warn_days:
@@ -91,6 +102,11 @@ jobs:
       - name: Self-test the attestation guard
         run: python3 .github/scripts/check-readiness-attestations.py --self-test
 
+      # Plants a config-inventory review_by at T+2 and asserts it is found, and that the
+      # pre-2026-12-04 scope (target_enforce_date only) misses it.
+      - name: Self-test the derived date-field scan
+        run: python3 .github/scripts/scan-date-bomb-horizon.py --self-test
+
       # The enforcing lanes must still be exactly what CI ran before this workflow
       # existed. Warn mode is additive or it is a regression.
       - name: The enforcing lanes are unchanged
@@ -117,6 +133,7 @@ jobs:
           bash .github/scripts/check-gate-graduation.sh --self-test
           python3 .github/scripts/validate-flags.py --self-test
           python3 .github/scripts/check-readiness-attestations.py --self-test
+          python3 .github/scripts/scan-date-bomb-horizon.py --self-test
 
       - name: Scan the horizon
         id: scan
@@ -142,6 +159,12 @@ jobs:
             echo
             echo '```'
             python3 .github/scripts/check-readiness-attestations.py --warn-days "$WARN_DAYS"
+            echo '```'
+            echo
+            echo "### Every other gate-checked date (fields derived from .github/scripts/check-*.py)"
+            echo
+            echo '```'
+            python3 .github/scripts/scan-date-bomb-horizon.py --warn-days "$WARN_DAYS"
             echo '```'
           } > /tmp/horizon.md
           cat /tmp/horizon.md
@@ -253,7 +276,7 @@ jobs:
                 await github.rest.issues.createComment({
                   ...context.repo, issue_number: number,
                   body: `${tag}\n@${context.repo.owner} ${urgent} governance deadline(s) land within ${urgentDays} days. ` +
-                    'The day after each date, `gate-graduation-guard` / `validate-flags` / `readiness-attestation-format` fail **every open PR**. ' +
+                    'The day after each date, `gate-graduation-guard` / `validate-flags` / `readiness-attestation-format` / the gate that owns the field fail **every open PR**. ' +
                     'Graduate the rule, retire the flag, or move the date forward now.',
                 })
               }

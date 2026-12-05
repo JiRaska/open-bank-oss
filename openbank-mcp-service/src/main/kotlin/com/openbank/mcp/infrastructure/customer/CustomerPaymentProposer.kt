@@ -161,6 +161,10 @@ class CustomerPaymentProposer @Inject constructor(
         return when {
             e.status == FORBIDDEN -> Result.Refused(reason, NOT_PERMITTED, invalidateGrant = true)
             e.status == TOO_MANY -> Result.Refused(reason, LIMIT_REACHED)
+            e.status == SERVICE_UNAVAILABLE && e.code == CHECK_UNAVAILABLE ->
+                Result.Refused(reason, MANDATE_CHECK_UNAVAILABLE)
+            e.status == UNPROCESSABLE && e.code == MANDATE_REFUSED ->
+                Result.Refused("$reason ${e.mandateReason ?: "unknown"}", mandateMessage(e.mandateReason))
             e.status == CONFLICT && e.code == KEY_REUSED -> Result.Refused(reason, REQUEST_ID_REUSED)
             e.status == CONFLICT -> Result.Refused(reason, IN_PROGRESS)
             e.status == BAD_REQUEST -> Result.Refused(reason, INVALID_INSTRUCTION)
@@ -169,6 +173,24 @@ class CustomerPaymentProposer @Inject constructor(
     }
 
     companion object {
+        /**
+         * ADR-0400 D3: one fixed sentence per mandate rule. It names the rule the customer set and
+         * never a number, a total or a payee, so the model learns nothing about other spending.
+         */
+        fun mandateMessage(reason: String?): String = when (reason) {
+            "PER_PAYMENT_LIMIT" ->
+                "The customer's limit for a single payment by this assistant does not allow this amount."
+            "PERIOD_LIMIT" ->
+                "The customer's spending limit for this assistant over the current period does not allow this amount."
+            "CURRENCY_NOT_ALLOWED" ->
+                "The customer's mandate for this assistant does not allow payments in this currency."
+            "PAYEE_NOT_ALLOWED" ->
+                "The customer's mandate for this assistant does not allow payments to this payee."
+            "MANDATE_EXPIRED" -> "The customer's spending mandate for this assistant has expired."
+            "MANDATE_REQUIRED" -> "The customer has not set a spending mandate for this assistant on this account."
+            else -> "The customer's spending mandate for this assistant does not allow this payment."
+        } + " Ask the customer to review the assistant's limits in the bank app."
+
         const val PENDING = "PENDING"
         val MAX_AMOUNT: BigDecimal = BigDecimal("1000000.00")
         const val MAX_NAME = 70
@@ -177,6 +199,14 @@ class CustomerPaymentProposer @Inject constructor(
         private const val TOO_MANY = 429
         private const val CONFLICT = 409
         private const val BAD_REQUEST = 400
+        private const val UNPROCESSABLE = 422
+        private const val SERVICE_UNAVAILABLE = 503
+        private const val CHECK_UNAVAILABLE = "MANDATE_CHECK_UNAVAILABLE"
+
+        /** ADR-0400 D3: the fixed sentence for a mandate that could not be evaluated. */
+        const val MANDATE_CHECK_UNAVAILABLE =
+            "The bank could not check this payment against your limits right now; try again later."
+        private const val MANDATE_REFUSED = "PROPOSAL_MANDATE_REFUSED"
         private const val KEY_REUSED = "IDEMPOTENCY_KEY_REUSED"
         private const val NOT_PERMITTED = "Not permitted"
         const val LIMIT_REACHED = "Proposal limit reached: the customer already has too many open or recent " +

@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.9.1](https://github.com/JiRaska/open-bank-oss/compare/control-liveness-sentinel-v0.9.0...control-liveness-sentinel-v0.9.1) (2026-12-04)
+
+
+### Bug Fixes
+
+* **control-liveness-sentinel:** treat a failed Prometheus query as an inconclusive run, not a clean one ([#18152](https://github.com/JiRaska/open-bank-oss/issues/18152)) ([6f75394](https://github.com/JiRaska/open-bank-oss/commit/6f7539456ff708e6bc4f2de8aeec36df0d21f843))
+
 ## [0.9.0](https://github.com/JiRaska/open-bank-oss/compare/control-liveness-sentinel-v0.8.0...control-liveness-sentinel-v0.9.0) (2026-10-18)
 
 

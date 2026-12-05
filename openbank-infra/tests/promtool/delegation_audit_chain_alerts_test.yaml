@@ -75,4 +75,3 @@ tests:
       - eval_time: 70m
         alertname: DelegationAuditChainIngestLag
         exp_alerts: []
-

@@ -43,12 +43,16 @@ class CustomerChannelTest {
         hosts: String? = HOSTS,
         secret: String? = SECRET,
         password: String? = PASSWORD,
+        replicaAcks: Int? = 1,
+        epochMarginMs: Long? = null,
     ) = CustomerStoreSettings(
         Optional.ofNullable(store),
         Optional.ofNullable(timeoutMs),
         Optional.ofNullable(hosts),
         Optional.ofNullable(password),
         Optional.ofNullable(secret),
+        Optional.ofNullable(replicaAcks),
+        Optional.ofNullable(epochMarginMs),
     )
 
     private fun withRedis(): Instance<ReactiveRedisDataSource> {
@@ -151,6 +155,29 @@ class CustomerChannelTest {
         assertThat(c.enabled).isTrue()
         assertThat(c.sharedThrottles).isInstanceOf(ValkeyCustomerThrottles::class.java)
         assertThat(c.valkeyReplayStore).isSameAs(c.hostedReplayStore())
+    }
+
+    @Test
+    fun `a production valkey store refuses to boot unless replay claims wait for a replica`() {
+        assertThatThrownBy { valkey(settings(CustomerChannel.STORE_VALKEY, replicaAcks = null)) }
+            .isInstanceOf(IllegalStateException::class.java)
+            .hasMessageContaining("shared-store-replica-acks >= 1")
+        assertThatThrownBy { valkey(settings(CustomerChannel.STORE_VALKEY, replicaAcks = 0)) }
+            .isInstanceOf(IllegalStateException::class.java)
+            .hasMessageContaining("shared-store-replica-acks >= 1")
+        assertThat(valkey(settings(CustomerChannel.STORE_VALKEY, replicaAcks = 1)).enabled).isTrue()
+    }
+
+    @Test
+    fun `the replay epoch margin is refused at boot outside its bounds`() {
+        assertThatThrownBy { valkey(settings(CustomerChannel.STORE_VALKEY, epochMarginMs = 2_499)) }
+            .isInstanceOf(IllegalStateException::class.java)
+            .hasMessageContaining("replay-epoch-margin-ms must be between 2500 and 30000")
+        assertThatThrownBy { valkey(settings(CustomerChannel.STORE_VALKEY, epochMarginMs = 30_001)) }
+            .isInstanceOf(IllegalStateException::class.java)
+            .hasMessageContaining("replay-epoch-margin-ms must be between 2500 and 30000")
+        assertThat(valkey(settings(CustomerChannel.STORE_VALKEY, epochMarginMs = 2_500)).enabled).isTrue()
+        assertThat(valkey(settings(CustomerChannel.STORE_VALKEY, epochMarginMs = 30_000)).enabled).isTrue()
     }
 
     @Test

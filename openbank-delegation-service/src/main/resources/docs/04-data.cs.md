@@ -195,3 +195,14 @@ ani přepnutí dispečera.
   jen pro vývoj a testy. `kms` je spravovaný klíč a vyžaduje `kms-key-id` a `kid`. `none`,
   výchozí hodnota pro produkci, dokud klíč není nastaven, nepodepisuje nic, takže doklady zůstanou
   `PENDING` s důvodem `signer_unconfigured`.
+
+## Aktivita MCP připojení (V53, #16650)
+
+`mcp_connection_activity` ukládá pro každé připojení pouze název registrovaného nástroje, oprávnění,
+výsledek (`ALLOWED`, `DENIED`, `FAILED`, `PROPOSED`), čas a případně grant — žádné argumenty,
+výsledky, čísla účtů, IP adresy ani otisky klíčů. Zapisuje ji pouze mcp-service
+(`POST /api/v1/delegations/mcp-client/activity`), čte ji customer edge
+(`GET …/customer/connections/{connectionId}/activity`, cizí i neznámé připojení = 404).
+`mcp_connect_requests` má nově `client_name` (zachycen při aktivaci) a `last_used_at` (zapisován
+nejvýše jednou za 5 minut). Retence 90 dní; událost `PARTY_ERASED` aktivitu klienta smaže (kanál
+`party-events-in`, zapíná `OPENBANK_DELEGATION_PARTY_ERASURE_CONSUMER_ENABLED`).

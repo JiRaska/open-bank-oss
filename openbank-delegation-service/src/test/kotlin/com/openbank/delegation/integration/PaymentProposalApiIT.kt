@@ -60,6 +60,9 @@ class PaymentProposalApiIT {
             "openbank.synthetic.trusted-principals" to EDGE,
             // The scheduled receipt signer would race the tests that sign or back off by hand.
             "openbank.delegation.receipt.signing-enabled" to "false",
+            // Shared with McpConnectionActivityIT and the MCP connection pact replay (#16650): one
+            // profile, one Quarkus boot, instead of a near-identical second profile.
+            "openbank.delegation.mcp-client-display-names" to "mcp-hosted-reference=Reference Assistant",
         )
     }
 

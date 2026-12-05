@@ -11,6 +11,7 @@ import com.openbank.domestic.domain.model.DomesticPaymentPriority
 import com.openbank.domestic.domain.model.DomesticPaymentStatus
 import com.openbank.domestic.domain.model.DomesticRejectReason
 import com.openbank.domestic.domain.model.DomesticTransferScope
+import com.openbank.domestic.domain.model.InitiationOrigin
 import com.openbank.domestic.domain.model.InitiatorScope
 import com.openbank.libs.domain.money.Money
 import java.time.Instant
@@ -51,6 +52,8 @@ data class CreateDomesticPaymentCommand(
     val customerSubmissionScope: String? = null,
     /** Original business submission digest supplied only when the Edge releases a mode-bound approval. */
     val originalSubmissionKeyDigest: String? = null,
+    /** ADR-0400 D7: agent-origin reference, asserted only by the verified customer-edge workload. */
+    val initiationOrigin: InitiationOrigin? = null,
 ) {
     init {
         require((delegationId == null) == (reservationId == null)) {
