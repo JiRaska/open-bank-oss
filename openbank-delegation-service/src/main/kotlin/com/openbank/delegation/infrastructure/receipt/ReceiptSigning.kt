@@ -102,13 +102,15 @@ class ReceiptSigningService(
         }.awaitSuspending().singleOrNull() ?: return false
         val statement = toStatement(proposalId, pending)
         val synthetic = pending[SYNTHETIC_COLUMN] == true
-        val kid = signer.kid
+        // Every signer call can block on the managed key (the kid and public key are fetched from it
+        // once, lazily), so all of them run off the event loop.
+        val (kid, publicKey) = offEventLoop { signer.kid to signer.publicKeyDer() }
         val body = statement.body(kid)
         val input = ApprovalReceipts.signingInput(body)
         val der = offEventLoop { signer.signDer(input) }
         // Never publish a signature the published key would not verify (a wrong key behind the alias,
         // a signer fault): the row stays PENDING under its own stuck reason instead.
-        if (!verifies(input, der)) {
+        if (!verifies(publicKey, input, der)) {
             throw ReceiptSignerUnavailableException("signature_mismatch: the signature does not verify under the key")
         }
         val signature = ApprovalReceipts.derToJose(der)
@@ -151,11 +153,12 @@ class ReceiptSigningService(
             )
         }
 
-    private fun verifies(input: ByteArray, der: ByteArray): Boolean = Signature.getInstance(VERIFY_ALG).run {
-        initVerify(KeyFactory.getInstance("EC").generatePublic(X509EncodedKeySpec(signer.publicKeyDer())))
-        update(input)
-        verify(der)
-    }
+    private fun verifies(publicKey: ByteArray, input: ByteArray, der: ByteArray): Boolean =
+        Signature.getInstance(VERIFY_ALG).run {
+            initVerify(KeyFactory.getInstance("EC").generatePublic(X509EncodedKeySpec(publicKey)))
+            update(input)
+            verify(der)
+        }
 
     private suspend fun <T> offEventLoop(block: () -> T): T {
         val context = Vertx.currentContext() ?: return block()

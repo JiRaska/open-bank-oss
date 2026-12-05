@@ -47,8 +47,10 @@ dropped.
 **Meaning.** At least one receipt has failed to sign five or more times. The `reason` label says
 why.
 
-- `signer_unconfigured`: no managed receipt key is configured. Set `DELEGATION_RECEIPT_SIGNER=kms`
-  together with the key id and `kid`.
+- `signer_unconfigured`: no managed receipt key is configured. Approvals are not affected; their
+  receipts wait. Once the key is applied (`delegation-receipt-kms.tf`), set
+  `DELEGATION_RECEIPT_SIGNER=kms` and `DELEGATION_RECEIPT_KMS_KEY_ID`. There is no `kid` setting:
+  the `kid` is derived from the key's public key. The waiting receipts are then signed.
 - `signer_unavailable`: the managed key refused the request or could not be reached. Check the
   workload identity and the key policy.
 - `signature_mismatch`: the signature did not verify under the key's own public key, which points

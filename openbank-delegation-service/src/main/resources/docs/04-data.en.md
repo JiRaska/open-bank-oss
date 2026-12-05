@@ -251,9 +251,13 @@ has its own backoff, so there is no outbox table and no dispatcher cutover.
   `openbank_delegation_receipt_oldest_pending_age_seconds` and
   `openbank_delegation_receipt_stuck{reason}`.
 - **Signer.** `openbank.delegation.receipt.signer` selects it. `local` is a throwaway key for dev
-  and test only. `kms` is the managed key and needs `kms-key-id` and `kid`. `none`, the
-  production default until a key is configured, signs nothing, so receipts stay `PENDING` under
-  reason `signer_unconfigured`.
+  and test only. `kms` is the managed key and needs only `kms-key-id`: the `kid` is derived from
+  the key's own public key and cannot be configured. `none`, the production default until a key
+  is configured, signs nothing, so receipts stay `PENDING` under reason `signer_unconfigured`.
+  Approvals are never blocked by it: the approval only writes the receipt row.
+- **Cutover.** Receipts exist from the V62 deploy onward. A proposal approved before V62 has no
+  receipt row, and none is created for it retroactively, so "every approval gets a receipt"
+  holds for approvals made after the deploy.
 
 ## MCP connection activity (V53, #16650)
 

@@ -59,8 +59,15 @@ class LocalReceiptSigner(private val keyPair: KeyPair = generate()) : ReceiptSig
  * published key set maps to this key's public half.
  */
 class KmsReceiptSigner(private val kms: KmsClient, private val keyId: String) : ReceiptSigner {
+    // A KMS failure here (throttling, network, a revoked grant) is the signer being unavailable,
+    // exactly like a failed Sign call: the row stays PENDING as `signer_unavailable`, not `other`.
+    // `lazy` retries on the next access after a throw, so a transient failure heals by itself.
     private val spki: ByteArray by lazy {
-        kms.getPublicKey(GetPublicKeyRequest.builder().keyId(keyId).build()).publicKey().asByteArray()
+        try {
+            kms.getPublicKey(GetPublicKeyRequest.builder().keyId(keyId).build()).publicKey().asByteArray()
+        } catch (e: SdkException) {
+            throw ReceiptSignerUnavailableException("signer_unavailable: ${e.javaClass.simpleName}", e)
+        }
     }
 
     /** Derived from the key itself, so a kid can never be pointed at another key by configuration. */

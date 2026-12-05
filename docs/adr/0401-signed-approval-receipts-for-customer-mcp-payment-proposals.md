@@ -1,7 +1,8 @@
 ---
 date: 2026-12-02
 decision-status: proposed
-delivery-status: planned
+delivery-status: partial
+followup: "#18137 — the offline verifier, its test vector and the enforced approval-receipt-offline-verifier gate; then the published key set and the customer-edge receipt read"
 authors: [jiri.raska]
 supersedes: []
 superseded-by: []
@@ -166,8 +167,8 @@ carries an `auditRef` that is absent or made up.
 
 **Neutral**
 - The gate is a new offline verifier, `verify-approval-receipt.py --self-test`, enforced in the
-  `security` group from the implementation PR, on the model of
-  `audit-anchor-offline-verifier-unit-test`.
+  `security` group, on the model of `audit-anchor-offline-verifier-unit-test`. It is delivered
+  by #18137, not by the signing PR (#18015); until #18137 lands this ADR is `partial`.
   - It accepts the committed test vector.
   - It rejects:
     - the tampered copy
@@ -184,7 +185,8 @@ carries an `auditRef` that is absent or made up.
 
 ### Delivery check
 
-Each line below is checked by its exit code, not its output.
+Each line below is checked by its exit code, not its output. The first three are delivered by
+#18137; until it lands they fail, which is what `delivery-status: partial` records.
 
 - `python3 .github/scripts/verify-approval-receipt.py
   openbank-contracts/openbank-delegation-service/receipt-test-vector/receipt.json --keys
@@ -221,6 +223,14 @@ the original wording, after the outbox-cutover gate and independent review:
   `openbank.delegation.audit-chain`, not a second outbox. A link that runs out of the outbox's
   bounded retries is counted and alerted critical (`DelegationAuditChainLinkDead`) and redriven per
   the runbook.
+- **Cutover.** Receipts exist from the V62 deploy onward. Proposals approved before it have no
+  receipt and none is created retroactively; D3's "every approval gets a receipt" applies from the
+  deploy.
+- **Evidence retention.** `delegation_approval_receipts` refuses DELETE and TRUNCATE by trigger,
+  like the proposals table (V38).
+- **Offline verifier.** `verify-approval-receipt.py` and its enforced gate
+  `approval-receipt-offline-verifier` are delivered by #18137, not by the signing PR; until then
+  this ADR is `delivery-status: partial`.
 - `signed_at` on the receipt row comes from the database clock. It is operational metadata and not
   evidence: it is not in the signed body, which carries `approvedAt`.
 

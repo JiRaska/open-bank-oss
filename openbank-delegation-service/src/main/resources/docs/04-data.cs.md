@@ -192,9 +192,12 @@ ani přepnutí dispečera.
   `openbank_delegation_receipt_oldest_pending_age_seconds` a
   `openbank_delegation_receipt_stuck{reason}`.
 - **Podepisovatel.** Volí ho `openbank.delegation.receipt.signer`. `local` je jednorázový klíč
-  jen pro vývoj a testy. `kms` je spravovaný klíč a vyžaduje `kms-key-id` a `kid`. `none`,
-  výchozí hodnota pro produkci, dokud klíč není nastaven, nepodepisuje nic, takže doklady zůstanou
-  `PENDING` s důvodem `signer_unconfigured`.
+  jen pro vývoj a testy. `kms` je spravovaný klíč a vyžaduje jen `kms-key-id`: `kid` se odvozuje
+  z veřejné části klíče a nastavit ho nelze. `none`, výchozí hodnota pro produkci, dokud klíč není
+  nastaven, nepodepisuje nic, takže doklady zůstanou `PENDING` s důvodem `signer_unconfigured`.
+  Schvalování tím nikdy není blokováno: schválení jen zapíše řádek dokladu.
+- **Přechod.** Doklady vznikají od nasazení V62. Návrh schválený před V62 doklad nemá a zpětně se
+  mu nevytvoří, takže „každé schválení má doklad“ platí pro schválení po nasazení.
 
 ## Aktivita MCP připojení (V53, #16650)
 

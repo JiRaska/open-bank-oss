@@ -4,7 +4,9 @@
 -- work queue (lease + per-row backoff, claimed with FOR UPDATE SKIP LOCKED, the V25 business-
 -- signing shape), so there is no outbox table and no dispatcher cutover.
 -- Rollback: stop the signer (openbank.delegation.receipt.signing-enabled=false); receipts are
--- evidence, so retain the table.
+-- evidence, so retain the table. Dropping it would first need
+-- `DROP FUNCTION delegation_approval_receipt_no_delete() CASCADE;`, after confirming no SIGNED
+-- receipt has to be kept.
 CREATE TABLE delegation_approval_receipts (
     -- No foreign key, deliberately: the only writer is the approval transaction, which inserts this
     -- row for the proposal it has just locked and updated, and proposals are never deleted (the
@@ -40,3 +42,20 @@ CREATE TABLE delegation_approval_receipts (
 
 CREATE INDEX ix_delegation_approval_receipts_pending ON delegation_approval_receipts (created_at)
     WHERE status = 'PENDING';
+
+-- No DELETE: a receipt is evidence of what the bank approved (as V38 for the proposals). A raising
+-- trigger, not a DO INSTEAD NOTHING rule, so a DELETE can never report success while doing nothing.
+CREATE FUNCTION delegation_approval_receipt_no_delete() RETURNS trigger AS $$
+BEGIN
+    RAISE EXCEPTION 'approval receipts are append-only' USING ERRCODE = 'check_violation';
+END;
+$$ LANGUAGE plpgsql;
+
+CREATE TRIGGER trg_approval_receipt_no_delete
+    BEFORE DELETE ON delegation_approval_receipts
+    FOR EACH ROW EXECUTE FUNCTION delegation_approval_receipt_no_delete();
+
+-- TRUNCATE bypasses row triggers, so it needs its own statement-level guard.
+CREATE TRIGGER trg_approval_receipt_no_truncate
+    BEFORE TRUNCATE ON delegation_approval_receipts
+    FOR EACH STATEMENT EXECUTE FUNCTION delegation_approval_receipt_no_delete();

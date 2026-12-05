@@ -13,3 +13,8 @@
   - *Information disclosure:* the receipt carries no payee, IBAN or amount.
   - *Elevation:* production signs only with a managed, non-exportable key. Without one,
     production leaves receipts `PENDING` and never falls back to a software key.
+  - *Repudiation of the evidence itself:* `delegation_approval_receipts` refuses DELETE and
+    TRUNCATE by trigger, like the proposals table, so a receipt cannot be removed quietly.
+    Receipts exist from the V62 deploy onward; earlier approvals have none. With no managed key
+    configured (`signer=none`), approvals still succeed and their receipts wait as
+    `signer_unconfigured`.
