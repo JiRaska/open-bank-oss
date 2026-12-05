@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.20.0](https://github.com/JiRaska/open-bank-oss/compare/customer-edge-v1.19.0...customer-edge-v1.20.0) (2026-12-05)
+
+
+### Features
+
+* **customer-edge:** show MCP connection activity to the customer ([#18013](https://github.com/JiRaska/open-bank-oss/issues/18013)) ([a003ed6](https://github.com/JiRaska/open-bank-oss/commit/a003ed6152052f4b65221000d05f36f9f303a927))
+
 ## [1.19.0](https://github.com/JiRaska/open-bank-oss/compare/customer-edge-v1.18.2...customer-edge-v1.19.0) (2026-12-03)
 
 
