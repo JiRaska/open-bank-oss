@@ -237,7 +237,7 @@ def pr_workflow_source(canonical, modules):
     text = generated(canonical, modules, ('pr',))
     text = replace_region(text, TRIGGERS, '  pull_request:')
     text = text.replace(TRIGGERS[0] + '\n', '', 1).replace(TRIGGERS[1] + '\n', '', 1)
-    return PR_HEADER + remove_region(text, NON_PR_JOBS)
+    return PR_HEADER + remove_region(text, NON_PR_JOBS).rstrip('\n') + '\n'
 
 
 def run_job_count(text, root):
