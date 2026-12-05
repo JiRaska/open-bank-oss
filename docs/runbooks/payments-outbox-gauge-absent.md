@@ -23,3 +23,21 @@ Until it is fixed, a stuck outbox or a dead-lettered event in that service does 
    `@PostConstruct`; a removed or renamed bean is the usual cause.
 3. Meanwhile, watch the outbox table directly (rows not `SENT`, and rows in `DEAD`) for that
    service.
+
+## Progress gauges
+
+`PaymentsProgressGaugeAbsent` is the same failure for the saga progress gauges:
+
+| gauge | container | blind alerts |
+|-------|-----------|--------------|
+| `openbank_domestic_payments_non_terminal_oldest_age_seconds{service="domestic"}` | `domestic-payment` | `DomesticPaymentStrandedBeforeClearing`, `DomesticPaymentStuckInClearing` |
+| `openbank_domestic_payments_held_oldest_age_seconds{service="domestic"}` | `domestic-payment` | `DomesticPaymentHeldPastExpiry` |
+| `openbank_domestic_payments_redrive_exhausted{service="domestic"}` | `domestic-payment` | `DomesticPaymentRedriveExhausted` |
+| `openbank_transaction_sagas_stuck` | `transaction-service` | `TransactionSagaStuck` |
+| `openbank_settlement_non_terminal_oldest_age_seconds{service="settlement"}` | `settlement-service` | `SettlementStrandedMidSaga`, `SettlementStuckAfterCompensation`, `SettlementReversalFailed` |
+| `openbank_settlement_non_terminal{service="settlement"}` | `settlement-service` | `SettlementBalanceStateUnknown` |
+| `openbank_settlement_audit_unsent_oldest_age_seconds{service="settlement"}` | `settlement-service` | `SettlementAuditUnsent` |
+
+Steps 1 and 2 above apply, with `DomesticPaymentStrandedGauge`, `StuckSagaGauge`,
+`SettlementStrandedGauge` or `SettlementAuditBacklogGauge` as the bean. Meanwhile, query the
+payment or settlement table for non-terminal rows by status and age.

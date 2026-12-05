@@ -50,6 +50,7 @@ spec:
             severity: critical
             service: transaction
           annotations:
+            absence: "covered-by:PaymentsProgressGaugeAbsent"
             summary: "Payment sagas are stuck in transaction-service"
             description: "{{ $value }} payment saga(s) have been in an incomplete state for >5m — manual triage required."
 ---
@@ -185,6 +186,7 @@ spec:
             severity: critical
             service: domestic-payment
           annotations:
+            absence: "covered-by:PaymentsProgressGaugeAbsent"
             summary: "Domestic payment stranded in {{ $labels.status }} for over an hour"
             description: >-
               The oldest domestic payment in {{ $labels.status }} is {{ $value | humanizeDuration }} old.
@@ -204,6 +206,7 @@ spec:
             severity: warning
             service: domestic-payment
           annotations:
+            absence: "covered-by:PaymentsProgressGaugeAbsent"
             summary: "Domestic payment awaiting clearing for over a day"
             description: >-
               The oldest domestic payment in SENT_TO_CLEARING is {{ $value | humanizeDuration }} old —
@@ -228,6 +231,7 @@ spec:
             severity: critical
             service: domestic-payment
           annotations:
+            absence: "covered-by:PaymentsProgressGaugeAbsent"
             summary: "Domestic payment HELD past the expiry of its hold"
             description: >-
               The longest-held domestic payment has been HELD for {{ $value | humanizeDuration }}. A
@@ -249,6 +253,7 @@ spec:
             severity: warning
             service: domestic-payment
           annotations:
+            absence: "covered-by:PaymentsProgressGaugeAbsent"
             summary: "Domestic payment left RECEIVED with its re-drive attempts spent"
             description: >-
               {{ $value }} domestic payment(s) are RECEIVED with no re-drive attempt left. Nothing
@@ -531,6 +536,7 @@ spec:
             severity: critical
             service: settlement
           annotations:
+            absence: "covered-by:PaymentsProgressGaugeAbsent"
             summary: "Settlement stranded in {{ $labels.status }} for over three hours"
             description: >-
               The oldest settlement in {{ $labels.status }} is {{ $value | humanizeDuration }} old,
@@ -577,6 +583,7 @@ spec:
             severity: warning
             service: settlement
           annotations:
+            absence: "covered-by:PaymentsProgressGaugeAbsent"
             summary: "Settlement stuck in compensation state {{ $labels.status }} for over eight hours"
             description: >-
               The oldest settlement in {{ $labels.status }} is {{ $value | humanizeDuration }} old.
@@ -595,6 +602,7 @@ spec:
             severity: critical
             service: settlement
           annotations:
+            absence: "covered-by:PaymentsProgressGaugeAbsent"
             summary: "Settlement balance outcome requires reconciliation"
             description: >-
               A forward debit or credit exhausted its activity attempts without establishing
@@ -629,6 +637,7 @@ spec:
             severity: critical
             service: settlement
           annotations:
+            absence: "covered-by:PaymentsProgressGaugeAbsent"
             summary: "Settlement reversal FAILED and the money has not been returned"
             description: >-
               The oldest settlement in REVERSAL_FAILED is {{ $value | humanizeDuration }} old. A
@@ -793,6 +802,7 @@ spec:
             severity: critical
             service: settlement
           annotations:
+            absence: "covered-by:PaymentsProgressGaugeAbsent"
             summary: Settlement audit evidence has remained unsent for over five minutes
             description: >-
               The settlement outbox contains old records without broker acknowledgement,
@@ -877,3 +887,39 @@ spec:
             summary: "Outbox gauge missing for payments service {{ $labels.service }}: its outbox alert is blind"
             description: "The {{ $labels.service }} container is scraped (up == 1) but exports no outbox gauge with service=\"{{ $labels.service }}\", so its OutboxBacklogStuck / OutboxDeadLettered alert cannot fire. Check that the service's outbox gauge bean still exists and its service tag still matches the alert."
             runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/payments-outbox-gauge-absent.md"
+        # Same pattern for the progress gauges of the domestic, settlement and transaction sagas.
+        # Verified registered at startup: DomesticPaymentStrandedGauge and SettlementStrandedGauge
+        # pre-register every non-terminal status in @PostConstruct of a @Startup bean,
+        # SettlementAuditBacklogGauge registers in its @Startup constructor, StuckSagaGauge in
+        # @PostConstruct of a @Startup bean. absent() is per metric family, so the alert names the
+        # missing metric rather than a status.
+        - alert: PaymentsProgressGaugeAbsent
+          expr: |
+            (absent(openbank_domestic_payments_non_terminal_oldest_age_seconds{service="domestic"})
+              and on() (count(up{job="observability/openbank-services", namespace="payments", container="domestic-payment"} == 1) > 0))
+              or
+            (absent(openbank_domestic_payments_held_oldest_age_seconds{service="domestic"})
+              and on() (count(up{job="observability/openbank-services", namespace="payments", container="domestic-payment"} == 1) > 0))
+              or
+            (absent(openbank_domestic_payments_redrive_exhausted{service="domestic"})
+              and on() (count(up{job="observability/openbank-services", namespace="payments", container="domestic-payment"} == 1) > 0))
+              or
+            (absent(openbank_transaction_sagas_stuck{})
+              and on() (count(up{job="observability/openbank-services", namespace="payments", container="transaction-service"} == 1) > 0))
+              or
+            (absent(openbank_settlement_non_terminal_oldest_age_seconds{service="settlement"})
+              and on() (count(up{job="observability/openbank-services", namespace="payments", container="settlement-service"} == 1) > 0))
+              or
+            (absent(openbank_settlement_non_terminal{service="settlement"})
+              and on() (count(up{job="observability/openbank-services", namespace="payments", container="settlement-service"} == 1) > 0))
+              or
+            (absent(openbank_settlement_audit_unsent_oldest_age_seconds{service="settlement"})
+              and on() (count(up{job="observability/openbank-services", namespace="payments", container="settlement-service"} == 1) > 0))
+          for: 15m
+          labels:
+            severity: warning
+            team: payments
+          annotations:
+            summary: "Payments progress gauge missing: stranded-payment alerts are blind"
+            description: "A payments container (domestic-payment, settlement-service or transaction-service) is scraped (up == 1) but one of its saga progress gauges is missing, so the stranded / stuck / held / reversal-failed / audit-unsent alert over it cannot fire. Check that the gauge bean still exists and its metric name and service tag still match the alert."
+            runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/payments-outbox-gauge-absent.md#progress-gauges"
