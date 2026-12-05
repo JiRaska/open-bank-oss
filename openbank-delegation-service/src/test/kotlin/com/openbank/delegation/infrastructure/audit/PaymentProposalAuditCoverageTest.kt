@@ -36,7 +36,12 @@ class PaymentProposalAuditCoverageTest {
         assertThat(bodyOf("fun write(")).contains("recordChange(")
         // ...and every other status-changing path calls recordChange directly or goes through write():
         // create (PENDING), the set-based grant rejection, and the expiry sweep (one row per transaction).
-        listOf("fun decideCreate(", "fun rejectPendingForGrants(", "fun expireRow(").forEach { path ->
+        listOf(
+            "fun decideCreate(",
+            "fun approveWithinMandate(",
+            "fun rejectPendingForGrants(",
+            "fun expireRow(",
+        ).forEach { path ->
             val body = bodyOf(path)
             assertThat(body.contains("recordChange(") || body.contains("write(session,"))
                 .describedAs("%s reaches recordChange", path).isTrue()
@@ -58,7 +63,7 @@ class PaymentProposalAuditCoverageTest {
         ).readText()
         val joining = Regex("""\n    fun (\w+)\([^)]*\)\s*:\s*[\w.]*Uni<""").findAll(port)
             .map { it.groupValues[1] }.toList()
-        assertThat(joining).contains("rejectPendingForGrant", "rejectPendingForGrants")
+        assertThat(joining).contains("rejectPendingForGrants")
         val offenders = File("src/main/kotlin").walkTopDown().filter { it.extension == "kt" }
             .flatMap { file -> loopCalls(file.readText(), joining).map { "${file.name}: $it" } }
             .toList()

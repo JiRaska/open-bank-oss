@@ -1,0 +1,49 @@
+# SPDX-License-Identifier: Apache-2.0
+# MCPReplayClockGaugesAbsent: fires only when mcp-valkey is scraped but a replay-clock gauge is gone.
+rule_files:
+  - prometheus-rules-mcp-valkey.yaml
+
+evaluation_interval: 1m
+
+tests:
+  - interval: 1m
+    name: "valkey up, high-water gauge missing -> fires after 15m"
+    input_series:
+      - series: 'redis_connected_slaves{namespace="platform",pod="mcp-valkey-0"}'
+        values: "2x60"
+      - series: 'openbank_mcp_customer_replay_clock_offset_seconds{pod="mcp-service-a"}'
+        values: "0x60"
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: MCPReplayClockGaugesAbsent
+        exp_alerts: []
+      - eval_time: 20m
+        alertname: MCPReplayClockGaugesAbsent
+        exp_alerts:
+          - exp_labels: {severity: warning, team: platform}
+            exp_annotations:
+              summary: "mcp-valkey is up but mcp-service reports no replay clock gauges: the clock alerts are blind"
+              description: "openbank_mcp_customer_replay_clock_offset_seconds or openbank_mcp_customer_replay_high_water_lead_seconds is missing while mcp-valkey is scraped, so MCPReplayClockOffset and MCPReplayHighWaterAhead cannot fire. Check the mcp-service scrape target and that the customer replay store is configured."
+              runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/openbank-mcp-service/src/main/resources/docs/05-operations.en.md#customer-channel-valkey-mcp-valkey"
+  - interval: 1m
+    name: "both gauges present -> silent"
+    input_series:
+      - series: 'redis_connected_slaves{namespace="platform",pod="mcp-valkey-0"}'
+        values: "2x60"
+      - series: 'openbank_mcp_customer_replay_clock_offset_seconds{pod="mcp-service-a"}'
+        values: "0x60"
+      - series: 'openbank_mcp_customer_replay_high_water_lead_seconds{pod="mcp-service-a"}'
+        values: "1x60"
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: MCPReplayClockGaugesAbsent
+        exp_alerts: []
+  - interval: 1m
+    name: "no mcp-valkey (customer channel not deployed) -> silent"
+    input_series:
+      - series: 'up{job="other"}'
+        values: "1x60"
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: MCPReplayClockGaugesAbsent
+        exp_alerts: []

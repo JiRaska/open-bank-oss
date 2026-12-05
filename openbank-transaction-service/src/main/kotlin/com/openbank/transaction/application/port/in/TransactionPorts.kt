@@ -8,6 +8,7 @@ import com.openbank.libs.api.pagination.CursorPage
 import com.openbank.libs.domain.payment.InstructionType
 import com.openbank.libs.domain.payment.PaymentRail
 import com.openbank.libs.synthetic.SyntheticTransferDirection
+import com.openbank.transaction.domain.model.RecordOnlyProducer
 import com.openbank.transaction.domain.model.Transaction
 import com.openbank.transaction.domain.model.TransactionType
 import java.math.BigDecimal
@@ -64,4 +65,30 @@ interface TransactionUseCase {
     suspend fun getTransaction(query: GetTransactionQuery): Transaction
     suspend fun listTransactions(query: ListTransactionsQuery): CursorPage<Transaction>
     suspend fun reverseTransaction(command: ReverseTransactionCommand): Transaction
+}
+
+/** Which side of the customer pocket's deposit-control line the journal booked. */
+enum class PocketSide { DEBIT, CREDIT }
+
+/**
+ * ADR-0392: record a COMPLETED transaction for a journal the [producer] already posted.
+ * [producer] comes from the verified caller identity, never from the request body.
+ */
+data class RecordOnlyTransactionCommand(
+    val producer: RecordOnlyProducer,
+    val transactionId: UUID,
+    val journalId: UUID,
+    val accountId: UUID,
+    val side: PocketSide,
+    val amount: BigDecimal,
+    val currencyCode: String,
+    val type: TransactionType,
+    val description: String,
+)
+
+/** [created] is false when an identical replay returned the existing row. */
+data class RecordOnlyResult(val transaction: Transaction, val created: Boolean)
+
+interface RecordOnlyTransactionUseCase {
+    suspend fun record(command: RecordOnlyTransactionCommand): RecordOnlyResult
 }

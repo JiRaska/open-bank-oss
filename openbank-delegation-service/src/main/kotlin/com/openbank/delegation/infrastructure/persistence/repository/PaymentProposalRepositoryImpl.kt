@@ -117,7 +117,8 @@ class PaymentProposalRepositoryImpl(
                 ),
             )
         }
-        return session.persist(PaymentProposalEntity.fromDomain(candidate))
+        return McpMandateEnforcer.enforce(session, candidate, limits.mandateRequired, now)
+            .flatMap { session.persist(PaymentProposalEntity.fromDomain(candidate)) }
             .flatMap {
                 recordChange(
                     session,
@@ -142,7 +143,7 @@ class PaymentProposalRepositoryImpl(
         // LOCK ORDER (#18009 review): every stale row is locked, in id order, BEFORE the first write
         // takes the producer's audit chain-head lock. The head lock is always the LAST lock a proposal
         // transaction takes, so this can never wait on a row while holding the head that a concurrent
-        // set-based rejection (rejectPendingForGrant: rows first, then head) is waiting for.
+        // set-based rejection (rejectPendingForGrants: rows first, then head) is waiting for.
         var chain: Uni<Unit> = if (stale.isEmpty()) {
             Uni.createFrom().item(Unit)
         } else {
@@ -204,6 +205,40 @@ class PaymentProposalRepositoryImpl(
 
     override suspend fun findByParty(partyId: UUID, limit: Int): List<PaymentProposal> = Panache.withSession {
         Panache.getSession().flatMap { session -> loadParty(session, partyId, limit) }
+    }.awaitSuspending()
+
+    override suspend fun approveWithinMandate(
+        id: UUID,
+        actor: ProposalActor,
+        mandateRequired: Boolean,
+        transition: (PaymentProposal) -> PaymentProposal,
+    ): PaymentProposal? = Panache.withTransaction {
+        Panache.getSession().flatMap { session ->
+            session.createNativeQuery(FIND_BY_ID_SQL, PaymentProposalEntity::class.java)
+                .setParameter("id", id)
+                .resultList
+                .flatMap { found ->
+                    val grantId = found.firstOrNull()?.toDomain()?.grantId
+                        ?: return@flatMap Uni.createFrom().nullItem<PaymentProposal>()
+                    // Grant first, then proposal: the same order as create (grant share lock first).
+                    session.createNativeQuery<String>(McpMandateEnforcer.LOCK_GRANT_FOR_APPROVAL_SQL)
+                        .setParameter("grant", grantId)
+                        .resultList
+                        .flatMap {
+                            session.createNativeQuery(LOCK_BY_ID_SQL, PaymentProposalEntity::class.java)
+                                .setParameter("id", id).resultList
+                        }
+                        .flatMap { rows ->
+                            val current = rows.firstOrNull()?.toDomain()
+                                ?: return@flatMap Uni.createFrom().nullItem<PaymentProposal>()
+                            val now = OffsetDateTime.now()
+                            McpMandateEnforcer.enforce(session, current, mandateRequired, now).flatMap {
+                                val next = transition(current)
+                                write(session, current, next, now, actor).replaceWith(next)
+                            }
+                        }
+                }
+        }
     }.awaitSuspending()
 
     override suspend fun transition(
@@ -302,15 +337,11 @@ class PaymentProposalRepositoryImpl(
      * loaded through the domain (a legacy or malformed row would fail validation there and abort
      * the revoke); one UPDATE moves every PENDING row of the grant to REJECTED and RETURNING
      * supplies just the columns the lifecycle event carries.
-     */
-    override fun rejectPendingForGrant(grantId: UUID, now: OffsetDateTime): Uni<Void> =
-        rejectPendingForGrants(listOf(grantId), now)
-
-    /**
-     * Rejects the PENDING proposals of every grant in [grantIds] with ONE statement, so all of
-     * their rows are locked (in id order) before the first chain-head write. Calling the
-     * single-grant form once per grant inside one transaction would lock grant N's rows while
-     * already holding the head from grant N-1 — a lock-order inversion against an approve.
+     *
+     * ONE statement covers every grant in [grantIds], so all of their rows are locked (in id order)
+     * before the first chain-head write. Rejecting grant by grant inside one transaction would lock
+     * grant N's rows while already holding the head from grant N-1: a lock-order inversion against
+     * an approve.
      */
     override fun rejectPendingForGrants(grantIds: Collection<UUID>, now: OffsetDateTime): Uni<Void> {
         if (grantIds.isEmpty()) return Uni.createFrom().voidItem()
