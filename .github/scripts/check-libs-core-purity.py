@@ -47,6 +47,7 @@ CONTEXT_PACKAGES: dict[str, tuple[str, ...]] = {
     "openbank-libs-finance": ("com.openbank.libs.finance",),
     "openbank-libs-fincrime": ("com.openbank.libs.fincrime",),
     "openbank-libs-market": ("com.openbank.libs.market",),
+    "openbank-libs-legal": ("com.openbank.libs.legal",),
 }
 
 PACKAGE_RE = re.compile(r"^\s*package\s+([A-Za-z0-9_.]+)", re.M)
