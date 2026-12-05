@@ -270,6 +270,32 @@ class CustomerPaymentProposerTest {
     }
 
     @Test
+    fun `ADR-0400 a mandate refusal names the rule in fixed text and keeps the grant`() {
+        fun refusal(reason: String?): CustomerPaymentProposer.Result.Refused {
+            every { store.create(any(), any()) } throws ProposalStoreRefusal(422, "PROPOSAL_MANDATE_REFUSED", reason)
+            return proposer.propose(
+                CustomerPaymentProposer.parse(args()),
+                key,
+                null,
+            ) as CustomerPaymentProposer.Result.Refused
+        }
+        val perPayment = refusal("PER_PAYMENT_LIMIT")
+        assertThat(perPayment.message).isEqualTo(CustomerPaymentProposer.mandateMessage("PER_PAYMENT_LIMIT"))
+            .contains("single payment").doesNotContainPattern("[0-9]")
+        assertThat(perPayment.invalidateGrant).isFalse()
+        assertThat(perPayment.unavailable).isFalse()
+        assertThat(refusal("PERIOD_LIMIT").message).contains("period")
+        assertThat(refusal("PAYEE_NOT_ALLOWED").message).contains("payee")
+        // An unknown or missing reason never leaks through: generic fixed text.
+        assertThat(refusal(null).message).isEqualTo(CustomerPaymentProposer.mandateMessage(null))
+        every { store.create(any(), any()) } throws ProposalStoreRefusal(503, "MANDATE_CHECK_UNAVAILABLE")
+        val unavailable = proposer.propose(CustomerPaymentProposer.parse(args()), key, null)
+            as CustomerPaymentProposer.Result.Refused
+        assertThat(unavailable.message).isEqualTo(CustomerPaymentProposer.MANDATE_CHECK_UNAVAILABLE)
+        assertThat(unavailable.invalidateGrant).isFalse()
+    }
+
+    @Test
     fun `a transport failure is unavailable, not success`() {
         every { store.create(any(), any()) } throws IllegalStateException("connection reset")
         val out = proposer.propose(

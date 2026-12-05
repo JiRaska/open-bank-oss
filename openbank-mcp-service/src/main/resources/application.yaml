@@ -1,4 +1,11 @@
 quarkus:
+  otel:
+    # Pinned to today's effective value (#17914): Quarkus 4 changes the default.
+    exporter:
+      otlp:
+        protocol: grpc
+    traces:
+      sampler: parentbased_always_on
   application:
     name: openbank-mcp-service
   http:
@@ -177,8 +184,8 @@ quarkus:
     connect-retries: 10
     connect-retries-interval: 2S
   hibernate-orm:
-    database:
-      generation: none
+    schema-management:
+      strategy: none
 
 # OPA PDP (ADR-0034). Phase 1: no sidecar deployed yet, so the default localhost:8181 fails closed
 # (every tools/call denied) until the gitops component ships the sidecar (deploy follow-up).
@@ -191,7 +198,10 @@ mcp:
   server:
     name: openbank-mcp
     version: "0.1.0"
-    protocol-version: "2025-06-18"
+  # #16629: the protocol revision is NEGOTIATED per request (McpProtocolProfile); there is no pinned
+  # version any more. `mcp.http.allowed-origins` (env MCP_HTTP_ALLOWED_ORIGINS, comma-separated) lists
+  # the Origins a browser-borne MCP request may come from (DNS-rebinding guard, McpOriginFilter).
+  # Deliberately not set here: unset = no Origin admitted; requests without an Origin are unaffected.
   # Customer MCP channel (ADR-0383 / ADR-0385, #16590). OFF by default. With it on, the service
   # refuses to boot unless the issuer is set and the client allowlist exists and parses
   # (CustomerChannel is @Startup).
@@ -219,6 +229,9 @@ mcp:
     shared-store: ${MCP_CUSTOMER_SHARED_STORE:}
     # 1..2000; a slower store is a down store (503).
     shared-store-timeout-ms: ${MCP_CUSTOMER_SHARED_STORE_TIMEOUT_MS:250}
+    # Replicas that must WAIT-acknowledge a DPoP replay claim (Sentinel HA). Unset = 0, which a
+    # production launch refuses; gitops sets 1. The WAIT timeout is half of shared-store-timeout-ms.
+    shared-store-replica-acks: ${MCP_CUSTOMER_SHARED_STORE_REPLICA_ACKS:}
     # Deployment secret (>= 32 bytes) that HMACs the customer subject and proof key in Valkey key
     # names, so no key names a customer in clear. Required with shared-store=valkey; never defaulted.
     key-hmac-secret: ${MCP_CUSTOMER_KEY_HMAC_SECRET:}

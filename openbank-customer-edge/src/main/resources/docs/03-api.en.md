@@ -227,6 +227,18 @@ account, supply the original CZK `amount` when several grants cover the account.
 edge could not establish the original instruction. Keep the pending warning and never start a
 new payment from this result. This lookup consumes no SCA and sends no payment.
 
+For a company payment held for co-signature, send `POST /customer/v1/domestic-payments/submissions/approval-lookup`
+with the same key, debit account, business profile and original amount. The lookup returns the
+original approval ID and current status when the receipt exists. A domestic approval stays
+`APPROVED` while the rail result is uncertain. `RELEASED` includes a recorded payment ID or one
+read from the persisted rail instruction for the same debit authority, approval ID and original key.
+This confirms receipt of the instruction by the rail. Settlement is a separate payment status.
+
+For a new company instruction, the key durably binds its debit authority, frozen payload, and
+dispatch mode before SCA. The exact decimal amount is retained from JSON input through approval
+and dispatch. A different payload or authority, or a policy that no longer permits the
+bound mode, produces `409`. Use the lookup endpoints after a timeout.
+
 ## Payment symbols (#16748)
 
 `variableSymbol` and `specificSymbol` must be 1-10 ASCII digits and `constantSymbol` 1-4 (libs-domain `CzechPaymentSymbol`; KS matches the domestic-payment column); a blank value counts as absent. Anything else is refused with 400 before the request goes further.
@@ -265,6 +277,15 @@ connections at `GET /mcp/connections` and revoke one at `POST /mcp/connections/{
 Edge derives the party from the authenticated app session. Delegation checks that the connection
 belongs to that party. A successful revocation returns 204, and a connection outside that party's
 scope returns 404. The same connection ID remains the idempotency key on retries.
+
+Each listed connection also carries the optional `clientName` (the display name captured when it
+was granted) and `lastUsedAtEpochSecond` (its last tool call, up to about 5 minutes stale); both
+are null when unknown. `GET /mcp/connections/{connectionId}/activity?limit=&cursor=` returns the
+connection's recent tool calls, newest first: tool, capability, outcome
+(`ALLOWED`/`DENIED`/`FAILED`/`PROPOSED`) and time, never arguments or results. `limit` is 1-100
+(default 50) and `cursor` is the previous page's `nextCursor`; an invalid value is a 400 before
+any upstream call. A connection that is unknown or belongs to another party is 404, and an
+unavailable or malformed upstream answer is 503. Only the customer's own app session may call it.
 
 ### Native review of assistant payment drafts
 
