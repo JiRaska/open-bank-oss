@@ -319,8 +319,8 @@ class McpConnectionActivityIT {
      * first, so its DELETE misses the uncommitted row and the commit resurrects it.
      *
      * Every wait is on an OBSERVABLE barrier, never a fixed sleep: the erasure is proven to be
-     * blocked by asking Postgres for a backend waiting on an advisory lock whose blocker holds a
-     * granted one (`pg_blocking_pids`). A background failure is rethrown as the cause instead of
+     * blocked by asking Postgres for a backend waiting on THIS party's production advisory key
+     * whose blocker holds it (`pg_blocking_pids`), scoped to the current database. A background failure is rethrown as the cause instead of
      * surfacing as a timeout or an "is not done" mismatch.
      */
     @Test
@@ -391,24 +391,32 @@ class McpConnectionActivityIT {
         }
     }
 
-    /** Backends waiting on an advisory lock that a granted advisory holder blocks — the erasure. */
-    private fun advisoryLockWaiters(): Int = jdbc().use { c ->
-        c.createStatement().use { st ->
-            st.executeQuery(
-                "select count(*) from pg_stat_activity a " +
-                    "where a.wait_event_type = 'Lock' and a.wait_event = 'advisory' " +
-                    "and exists (select 1 from pg_locks l where l.locktype = 'advisory' and l.granted " +
-                    "and l.pid = any(pg_blocking_pids(a.pid)))",
-            ).use { r ->
-                r.next()
-                r.getInt(1)
-            }
-        }
-    }
+    /** Erasure backends WAITING on this party's production lock, blocked by a backend that holds it. */
+    private fun advisoryLockWaiters(): Int = partyLockCount(
+        "and not w.granted and exists (select 1 from pg_locks h, k where h.locktype = 'advisory' and h.granted " +
+            "and h.database = w.database and h.classid::bigint = k.hi and h.objid::bigint = k.lo " +
+            "and h.objsubid = 1 and h.pid = any(pg_blocking_pids(w.pid)))",
+    )
 
-    private fun advisoryLocksHeld(): Int = jdbc().use { c ->
-        c.createStatement().use { st ->
-            st.executeQuery("select count(*) from pg_locks where locktype = 'advisory' and granted").use { r ->
+    /** Backends HOLDING this party's production lock (`McpConnectionActivityStore.LOCK_PARTIES`). */
+    private fun advisoryLocksHeld(): Int = partyLockCount("and w.granted")
+
+    /**
+     * Counts `pg_locks` rows for exactly the key `record()`/`eraseParty()` take for [party], in this
+     * database only: other advisory users (payment proposals) share the cluster and must not satisfy
+     * a barrier. The key is computed in SQL from the production expression so it cannot drift; a
+     * single-bigint advisory lock is stored as classid = high 32 bits, objid = low 32, objsubid = 1.
+     */
+    private fun partyLockCount(predicate: String): Int = jdbc().use { c ->
+        c.prepareStatement(
+            "with k as (select (key >> 32) & 4294967295 as hi, key & 4294967295 as lo " +
+                "from (select hashtext('mcp-activity:' || ?::uuid::text)::bigint as key) s) " +
+                "select count(*) from pg_locks w, k where w.locktype = 'advisory' " +
+                "and w.database = (select oid from pg_database where datname = current_database()) " +
+                "and w.classid::bigint = k.hi and w.objid::bigint = k.lo and w.objsubid = 1 " + predicate,
+        ).use { st ->
+            st.setObject(1, party)
+            st.executeQuery().use { r ->
                 r.next()
                 r.getInt(1)
             }
