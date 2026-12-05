@@ -24,6 +24,7 @@ tests:
               producer: interest
               reason: ledger_mismatch
             exp_annotations:
+              absence: "not-applicable:every producer x reason series is registered at 0 at boot (@Startup MicrometerRecordOnlyMetrics), so in a running image the series cannot vanish on their own; losing them means losing the transaction-service scrape, which TransactionServiceDown (up == 0) and the fleet TargetDown cover"
               subject_period: continuous
               for_zero_reason: "each increase is one terminal refusal that will never retry; a for: would only delay a page about an unrecorded posting"
               summary: "A record-only transaction was refused for good (interest, ledger_mismatch)"
@@ -65,6 +66,7 @@ tests:
               producer: billing
               reason: journal_not_found
             exp_annotations:
+              absence: "not-applicable:every producer x reason series is registered at 0 at boot (@Startup MicrometerRecordOnlyMetrics), so in a running image the series cannot vanish on their own; losing them means losing the transaction-service scrape, which TransactionServiceDown (up == 0) and the fleet TargetDown cover"
               subject_period: continuous
               summary: "Record-only calls from billing keep failing with journal_not_found"
               description: "For 30 minutes billing record-only calls have been refused as retryable (journal_not_found). The producer's outbox is retrying; if ledger-service cannot serve the journal it will dead-letter after its capped attempts."
@@ -94,6 +96,7 @@ tests:
               service: transaction
               producer: billing
             exp_annotations:
+              absence: "not-applicable:every producer x reason series is registered at 0 at boot (@Startup MicrometerRecordOnlyMetrics), so in a running image the series cannot vanish on their own; losing them means losing the transaction-service scrape, which TransactionServiceDown (up == 0) and the fleet TargetDown cover"
               subject_period: continuous
               summary: "billing records journals that carry no ledger origin"
               description: "transaction-service accepted billing record-only calls for journals with no `origin.submitter`, so it could not confirm the producer posted them. Once every producer sends origin, set openbank.transaction.record-only.require-journal-origin=true."
@@ -116,6 +119,7 @@ tests:
               producer: billing
               reason: journal_not_owned
             exp_annotations:
+              absence: "not-applicable:every producer x reason series is registered at 0 at boot (@Startup MicrometerRecordOnlyMetrics), so in a running image the series cannot vanish on their own; losing them means losing the transaction-service scrape, which TransactionServiceDown (up == 0) and the fleet TargetDown cover"
               subject_period: continuous
               for_zero_reason: "each increase is one terminal refusal that will never retry; a for: would only delay a page about an unrecorded posting"
               summary: "A record-only transaction was refused for good (billing, journal_not_owned)"

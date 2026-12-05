@@ -36,6 +36,7 @@ spec:
             severity: critical
             service: transaction
           annotations:
+            absence: "not-applicable:every producer x reason series is registered at 0 at boot (@Startup MicrometerRecordOnlyMetrics), so in a running image the series cannot vanish on their own; losing them means losing the transaction-service scrape, which TransactionServiceDown (up == 0) and the fleet TargetDown cover"
             subject_period: continuous
             for_zero_reason: "each increase is one terminal refusal that will never retry; a for: would only delay a page about an unrecorded posting"
             summary: "A record-only transaction was refused for good ({{ $labels.producer }}, {{ $labels.reason }})"
@@ -55,6 +56,7 @@ spec:
             severity: warning
             service: transaction
           annotations:
+            absence: "not-applicable:every producer x reason series is registered at 0 at boot (@Startup MicrometerRecordOnlyMetrics), so in a running image the series cannot vanish on their own; losing them means losing the transaction-service scrape, which TransactionServiceDown (up == 0) and the fleet TargetDown cover"
             subject_period: continuous
             summary: "Record-only calls from {{ $labels.producer }} keep failing with {{ $labels.reason }}"
             description: >-
@@ -75,6 +77,7 @@ spec:
             severity: warning
             service: transaction
           annotations:
+            absence: "not-applicable:every producer x reason series is registered at 0 at boot (@Startup MicrometerRecordOnlyMetrics), so in a running image the series cannot vanish on their own; losing them means losing the transaction-service scrape, which TransactionServiceDown (up == 0) and the fleet TargetDown cover"
             subject_period: continuous
             summary: "{{ $labels.producer }} records journals that carry no ledger origin"
             description: >-
