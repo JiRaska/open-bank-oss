@@ -129,10 +129,16 @@ class McpSpendingMandateRequiredIT {
         )
     }
 
-    private fun mandateRows(grant: UUID): Int = jdbc().use { c ->
-        c.prepareStatement("select count(*) from mcp_spending_mandates where grant_id = ?").use { s ->
-            s.setObject(1, grant)
-            s.executeQuery().use { r -> if (r.next()) r.getInt(1) else 0 }
+    /** Closing the connection closes its statement and result set; kept flat for detekt. */
+    private fun mandateRows(grant: UUID): Int {
+        val c = jdbc()
+        try {
+            val query = c.prepareStatement("select count(*) from mcp_spending_mandates where grant_id = ?")
+            query.setObject(1, grant)
+            val rows = query.executeQuery()
+            return if (rows.next()) rows.getInt(1) else 0
+        } finally {
+            c.close()
         }
     }
 
