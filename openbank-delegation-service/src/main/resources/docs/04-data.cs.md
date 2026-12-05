@@ -158,8 +158,8 @@ nezanechá žádný záznam, a potvrzené rozhodnutí má záznam vždy.
 - **Doručení.** Každý článek je běžný řádek stávajícího `delegation_outbox`, zapsaný ve stejné
   transakci. Dispečer životního cyklu ho podle typu události směruje do
   `openbank.delegation.audit-chain` a posílá kanonický JSON beze změny. audit-service ho uloží a
-  deduplikuje podle ID události. Na pořadí doručení se nespoléhá: ověřovatel řadí články podle
-  `seq`, a článek, který po omezeném počtu pokusů skončí jako DEAD, zůstane v outboxu a projeví se
+  deduplikuje podle ID události. Na pořadí doručení se nespoléhá: `AuditChain.verify` přijímá
+  články seřazené podle `seq` (řadí volající) a prázdnou sadu nikdy neuzná za neporušenou, a článek, který po omezeném počtu pokusů skončí jako DEAD, zůstane v outboxu a projeví se
   jako chybějící `seq`. Takovou díru počítá `openbank_delegation_audit_chain_dead_links`,
   hlásí ji kritický alert (`DelegationAuditChainLinkDead`) a opraví se podle runbooku.
 - **Obsah.** Každý záznam obsahuje ID návrhu, haš instrukce (`payloadSha256`), ID MCP klienta,

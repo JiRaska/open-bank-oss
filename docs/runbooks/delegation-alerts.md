@@ -54,8 +54,11 @@ The payload is never edited, so each envelope's hash still verifies. audit-servi
 on the event id, so a link that did arrive earlier is not stored twice. The alert clears once the
 gauge reads 0.
 
-**Verify.** Run the offline chain verification over audit-service's stored envelopes for producer
-`delegation-service`. It must report no gap.
+**Verify.** `openbank_delegation_audit_chain_dead_links` reads 0. Once the consumer has caught
+up, `openbank_audit_chain_ingested_seq{producer="delegation-service"}` equals
+`openbank_delegation_audit_chain_head_seq` and `DelegationAuditChainIngestLag` is clear. No
+offline verifier entry point exists for the stored envelopes yet; those two gauges are the checks
+to run.
 
 ## DelegationProposalExpiryRowsParked
 
@@ -100,7 +103,7 @@ SmallRye would refuse to boot. Arm it in this order:
 3. In `audit-service.yaml`, set `AUDIT_DELEGATION_AUDIT_KAFKA_ENABLED=true`.
 4. Confirm the result. `openbank_audit_chain_ingested_seq{producer="delegation-service"}` appears
    and reaches `openbank_delegation_audit_chain_head_seq`. `DelegationAuditChainIngestLag` does
-   not fire, or clears. The offline chain verification over the stored envelopes reports no gap.
+   not fire, or clears. `openbank_delegation_audit_chain_dead_links` reads 0.
 
 **How late arming can be.** Until the consumer is armed, links wait on the topic, which keeps them
 for 30 days. In the producer's outbox, SENT rows are purged after 7 days. A replay from the

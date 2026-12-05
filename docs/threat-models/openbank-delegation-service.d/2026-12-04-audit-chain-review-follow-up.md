@@ -8,3 +8,14 @@
     to read the audit trail, who already have higher access to the proposal itself. The same hash
     is in the customer's own signed receipt by design (ADR-0401 D1), so the audit record adds no
     new exposure.
+  - *Personal data in an append-only record, accepted:* for a customer's own approval or
+    rejection, `actorId` is the deciding party's id (actorType `HUMAN`). It lands in a hash-linked
+    chain that cannot be edited without breaking verification, and in audit-service's append-only
+    store. As in audit-service's `06-compliance`, the 10-year AML and EBA ICT retention is a legal
+    obligation that overrides erasure under Art. 17, so the party id is not erased from these
+    records. It is the only personal identifier in the record: the instruction is bound by hash,
+    and the MCP client is a client id, not a person.
+  - *Lock order:* a create that expires stale rows and a grant revoke that rejects them used to
+    lock the same rows in opposite orders around the chain-head lock, which could deadlock (40P01)
+    and make the revoke the victim. Both now lock proposal rows in id order before the chain head,
+    which is always the last lock. A structural test and a concurrent IT cover this.

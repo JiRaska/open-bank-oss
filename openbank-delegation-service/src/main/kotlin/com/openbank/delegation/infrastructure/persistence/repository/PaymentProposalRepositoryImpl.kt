@@ -138,8 +138,19 @@ class PaymentProposalRepositoryImpl(
     ): Uni<List<PaymentProposal>> {
         val stale = existing.filter {
             it.status == PaymentProposalStatus.PENDING && it.effectiveStatus(now) == PaymentProposalStatus.EXPIRED
+        }.sortedBy { it.id }
+        // LOCK ORDER (#18009 review): every stale row is locked, in id order, BEFORE the first write
+        // takes the producer's audit chain-head lock. The head lock is always the LAST lock a proposal
+        // transaction takes, so this can never wait on a row while holding the head that a concurrent
+        // set-based rejection (rejectPendingForGrant: rows first, then head) is waiting for.
+        var chain: Uni<Unit> = if (stale.isEmpty()) {
+            Uni.createFrom().item(Unit)
+        } else {
+            session.createNativeQuery<Any>(LOCK_STALE_SQL)
+                .setParameter("ids", stale.map { it.id })
+                .resultList
+                .replaceWith(Unit)
         }
-        var chain: Uni<Unit> = Uni.createFrom().item(Unit)
         stale.forEach { proposal ->
             chain = chain.flatMap {
                 write(session, proposal, proposal.expire(now), now, ProposalActor.System).replaceWith(Unit)
@@ -483,10 +494,18 @@ class PaymentProposalRepositoryImpl(
         """
         const val FIND_BY_ID_SQL = "select * from delegation_payment_proposals where id = :id"
         const val LOCK_BY_ID_SQL = "$FIND_BY_ID_SQL for update"
+        const val LOCK_STALE_SQL =
+            "SELECT id FROM delegation_payment_proposals WHERE id IN (:ids) ORDER BY id FOR UPDATE"
         const val REJECT_BY_GRANT_SQL = """
             update delegation_payment_proposals
                set status = 'REJECTED', revision = revision + 1, decided_at = :now
-             where grant_id = :grant and status = 'PENDING'
+             where id in (
+                   -- Rows locked in id order, like the create path's stale-row lock: two
+                   -- transactions over overlapping rows can never lock them in opposite orders.
+                   select id from delegation_payment_proposals
+                    where grant_id = :grant and status = 'PENDING'
+                    order by id
+                      for update)
          returning id, party_id, grant_id, mcp_client_id, revision, operation_type, amount, currency,
                    payload_sha256, expires_at, synthetic
         """

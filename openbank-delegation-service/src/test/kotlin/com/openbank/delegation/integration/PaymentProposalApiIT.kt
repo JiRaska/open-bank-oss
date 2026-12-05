@@ -124,6 +124,47 @@ class PaymentProposalApiIT {
             ), Claim(key = "azp", value = "openbank-mcp"), Claim(key = "preferred_username", value = MCP),
         ],
     )
+    fun `a create that expires stale rows never deadlocks with a revoke of their grant`() {
+        // #18009 review: create (expire stale rows, then insert) and a grant revoke (reject that
+        // grant's pending rows) touch the same rows and both append to the audit chain. With rows
+        // locked in id order and the chain head last, neither can wait on the other in a cycle:
+        // no 40P01 (a 500 here), and the revoke always lands.
+        repeat(DEADLOCK_ROUNDS) {
+            val revokedGrant = seedGrant()
+            val staleAt = Instant.now().minus(25, ChronoUnit.HOURS)
+            repeat(STALE_ROWS) { seedProposal(createdAt = staleAt, grant = revokedGrant) }
+            repeat(2) { seedProposal(grant = revokedGrant) }
+            seedGrant() // a second active grant, so the create can still proceed after the revoke
+            val pool = java.util.concurrent.Executors.newFixedThreadPool(2)
+            try {
+                val revoke = pool.submit {
+                    val revoked = onEventLoop { grants.findById(revokedGrant) }!!
+                        .revoke(party, "deadlock probe", java.time.OffsetDateTime.now())
+                    onEventLoop { grants.save(revoked, TestGrantEvent(revokedGrant)) }
+                }
+                val createStatus = pool.submit<Int> { create().extract().statusCode() }
+                // A deadlock victim throws here.
+                revoke.get(CONTENTION_TIMEOUT_S, java.util.concurrent.TimeUnit.SECONDS)
+                assertThat(createStatus.get(CONTENTION_TIMEOUT_S, java.util.concurrent.TimeUnit.SECONDS))
+                    .describedAs("create must not fail as a deadlock victim").isLessThan(SERVER_ERROR)
+            } finally {
+                pool.shutdownNow()
+            }
+            assertThat(grantStatus(revokedGrant)).isEqualTo("REVOKED")
+        }
+        assertThat(com.openbank.libs.audit.AuditChain.verify(auditEnvelopes()).intact).isTrue()
+    }
+
+    @Test
+    @TestSecurity(user = MCP, roles = ["ROLE_API"])
+    @OidcSecurity(
+        claims = [
+            Claim(
+                key = "sub",
+                value = SUB,
+            ), Claim(key = "azp", value = "openbank-mcp"), Claim(key = "preferred_username", value = MCP),
+        ],
+    )
     fun `mcp creates a PENDING proposal under an active grant, deduplicates, and records an event`() {
         val grant = seedGrant()
         val created = unknown("created")
@@ -1092,5 +1133,8 @@ class PaymentProposalApiIT {
         const val CONTENDED_WRITES = 20
         const val CONTENTION_TIMEOUT_S = 60L
         const val NANOS_PER_MS = 1_000_000L
+        const val DEADLOCK_ROUNDS = 5
+        const val STALE_ROWS = 3
+        const val SERVER_ERROR = 500
     }
 }

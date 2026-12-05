@@ -47,6 +47,28 @@ class PaymentProposalAuditCoverageTest {
         .substringBefore("\n    private fun ")
         .substringBefore("\n    override ")
 
+    /**
+     * Lock order (#18009 review): the producer's chain-head lock must be the LAST lock a proposal
+     * transaction takes, and overlapping proposal rows must always be locked in id order. A create
+     * that expires stale rows and a grant revoke that rejects them otherwise deadlock (40P01), and
+     * the victim can be the revoke, leaving the grant ACTIVE.
+     */
+    @Test
+    fun `stale rows are locked in id order before the first chain-head write`() {
+        val expire = bodyOf("fun expireStale(")
+        assertThat(expire).contains("LOCK_STALE_SQL").contains("write(session,")
+        assertThat(expire.indexOf("LOCK_STALE_SQL")).isLessThan(expire.indexOf("write(session,"))
+        assertThat(expire).contains("sortedBy { it.id }")
+        val lockSql = source.substringAfter("const val LOCK_STALE_SQL").substringBefore("\n        const val ")
+        assertThat(lockSql).contains("ORDER BY id").contains("FOR UPDATE")
+    }
+
+    @Test
+    fun `the set-based grant rejection locks its rows in id order before touching the head`() {
+        val rejectSql = source.substringAfter("const val REJECT_BY_GRANT_SQL").substringBefore("returning")
+        assertThat(rejectSql).contains("order by id").contains("for update")
+    }
+
     @Test
     fun `a system rejection can never read as the customer's decision`() {
         assertThat(PaymentProposalAudit.operationOf(PaymentProposalStatus.REJECTED, ProposalActor.System))

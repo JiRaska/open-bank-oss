@@ -217,8 +217,8 @@ record, and a committed decision always has one.
 - **Delivery.** Each link is an ordinary row of the existing `delegation_outbox`, written in the
   same transaction. The lifecycle dispatcher routes it by event type to
   `openbank.delegation.audit-chain`, sending the canonical JSON unchanged. audit-service stores it
-  and deduplicates on the event id. Delivery order is not relied on: a verifier sorts the links by
-  `seq`, and a link that ends DEAD after the dispatcher's bounded retries stays in the outbox and
+  and deduplicates on the event id. Delivery order is not relied on: `AuditChain.verify` takes the
+  links in `seq` order (the caller sorts) and fails closed on an empty set, and a link that ends DEAD after the dispatcher's bounded retries stays in the outbox and
   shows as a missing `seq`. That hole is counted on `openbank_delegation_audit_chain_dead_links`,
   alerted critical (`DelegationAuditChainLinkDead`) and redriven per the runbook.
 - **Content.** Each record holds the proposal id, the instruction hash (`payloadSha256`), the
