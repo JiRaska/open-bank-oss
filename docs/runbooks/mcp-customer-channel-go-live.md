@@ -65,13 +65,16 @@ the sandbox. Check each against the code, not against this list.
 
 ### Availability
 
+- [x] `mcp-valkey` survives losing a node: 3-node Sentinel set, PDB, hostname spread; replay claims
+      wait for one replica (`WAIT 1`) and fail closed otherwise. Verify on the deployment:
+      `kubectl -n platform get sts,pdb mcp-valkey` shows 3/3, Sentinel names a primary (see
+      05-operations "Which node is primary"), then delete the primary pod and confirm the channel
+      answers 503 for seconds, recovers, and a proof used before the delete is still refused.
+
 - [x] `mcp-service` survives losing a pod: 2 replicas, a PodDisruptionBudget and a hostname
       spread in gitops; the `public-workload-ha` baseline lines are gone, so the enforced gate holds
       it. Verify the deployed state: `kubectl -n platform get deploy,pdb mcp-service` shows 2/2 and
       `ALLOWED DISRUPTIONS 1`, and the two pods sit on different nodes (`get pods -o wide`).
-- [ ] `mcp-valkey` (DPoP replay store and budgets) is still ONE pod. Its loss is fail-closed (503 on
-      the channel) and a restart empties the keyspace; store HA is an open decision (no fleet
-      Valkey HA pattern exists yet).
 
 ## Gateway identity CA — who can mint the pinned client SAN (decided 2026-12-02)
 
