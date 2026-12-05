@@ -2382,7 +2382,7 @@ def select_batch(train_cands: list[Member], sizes: dict[int, int | None], defaul
 # hint only: what a carrier builds is still decided by Services CI over the carrier's own diff, so a drift
 # here can cost wall-clock, never coverage.
 FLEET_WIDE_RE = re.compile(r"^(openbank-libs[^/]*/|gradle/|build-logic/|settings\.gradle\.kts$|build\.gradle\.kts$"
-                           r"|gradle\.properties$|\.github/workflows/(Dockerfile\.deploy|_service-ci[^/]*\.yml|services-ci(-pr)?\.yml)$)")
+                           r"|gradle\.properties$|\.github/workflows/(Dockerfile\.deploy|_service-ci[^/]*\.yml|services-ci\.yml)$)")
 FLEET_SCOPED_RE = re.compile(r"^(openbank-libs/governance/|openbank-libs/docs/[^/]+\.md$|openbank-libs-(lending|iso20022|finance)/)")
 
 
@@ -11332,7 +11332,6 @@ def self_test(shard: tuple[int, int] | None = None) -> int:
                   "build-logic/build.gradle.kts", "gradle/verification-metadata.xml", "settings.gradle.kts",
                   "build.gradle.kts", "gradle.properties", "openbank-libs-runtime/src/main/kotlin/X.kt",
                   ".github/workflows/_service-ci-pr.yml", ".github/workflows/services-ci.yml",
-                  ".github/workflows/services-ci-pr.yml",
                   ".github/workflows/Dockerfile.deploy", "openbank-libs/docs/nested/guide.md"):
             check(f"fleet-wide: {f} widens Services CI to the whole fleet", fleet_wide(["svc/a.kt", f]))
         for f in ("openbank-ledger-service/src/main/kotlin/X.kt", "openbank-libs/governance/rules.yaml",
