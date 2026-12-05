@@ -35,6 +35,7 @@ tests:
               team: platform
             exp_annotations:
               runbook_url: https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/delegation-alerts.md#delegationauditchainlinkdead
+              absence: "covered-by:DelegationAuditChainHealthAbsent"
               summary: "A delegation audit-chain link was not delivered"
               description: "1 hash-linked audit envelope(s) are DEAD in delegation_outbox: the audit trail is missing their seq. Redrive them per the runbook."
       - eval_time: 25m
@@ -70,8 +71,43 @@ tests:
               team: platform
             exp_annotations:
               runbook_url: https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/delegation-alerts.md#delegationauditchainingestlag
+              absence: "covered-by:DelegationAuditChainHealthAbsent"
               summary: "audit-service is behind delegation-service's audit chain"
               description: "The producer's chain head is 3 link(s) ahead of what audit-service has ingested for 30 minutes."
       - eval_time: 70m
         alertname: DelegationAuditChainIngestLag
         exp_alerts: []
+
+  - interval: 1m
+    name: "both gauges present - the absence alert stays silent"
+    input_series:
+      - series: 'openbank_delegation_audit_chain_dead_links{job="delegation-service",instance="a"}'
+        values: "0x40"
+      - series: 'openbank_delegation_audit_chain_head_seq{job="delegation-service",instance="a"}'
+        values: "5x40"
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: DelegationAuditChainHealthAbsent
+        exp_alerts: []
+
+  - interval: 1m
+    name: "gauges gone (scrape broken) - the absence alert fires after 15m"
+    input_series:
+      - series: 'openbank_delegation_audit_chain_dead_links{job="delegation-service",instance="a"}'
+        values: "0x5 _x40"
+      - series: 'openbank_delegation_audit_chain_head_seq{job="delegation-service",instance="a"}'
+        values: "5x5 _x40"
+    alert_rule_test:
+      - eval_time: 12m
+        alertname: DelegationAuditChainHealthAbsent
+        exp_alerts: []
+      - eval_time: 30m
+        alertname: DelegationAuditChainHealthAbsent
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              team: platform
+            exp_annotations:
+              runbook_url: https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/delegation-alerts.md#delegationauditchainhealthabsent
+              summary: "delegation-service reports no audit-chain gauges: the audit-chain alerts are blind"
+              description: "openbank_delegation_audit_chain_dead_links or openbank_delegation_audit_chain_head_seq is missing, so DelegationAuditChainLinkDead and DelegationAuditChainIngestLag cannot fire. Check the delegation-service scrape target."
