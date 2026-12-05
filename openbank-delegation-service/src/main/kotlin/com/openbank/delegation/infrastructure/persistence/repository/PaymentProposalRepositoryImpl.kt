@@ -21,7 +21,11 @@ import com.openbank.delegation.domain.model.PaymentProposal
 import com.openbank.delegation.domain.model.PaymentProposalNotPermittedException
 import com.openbank.delegation.domain.model.PaymentProposalOperationType
 import com.openbank.delegation.domain.model.PaymentProposalStatus
+import com.openbank.delegation.domain.model.ProposalActor
+import com.openbank.delegation.infrastructure.audit.DelegationAuditChainWriter
+import com.openbank.delegation.infrastructure.audit.PaymentProposalAudit
 import com.openbank.delegation.infrastructure.persistence.entity.PaymentProposalEntity
+import com.openbank.libs.audit.AuditEvent
 import com.openbank.libs.persistence.outbox.OutboxMessage
 import io.quarkus.hibernate.reactive.panache.Panache
 import io.smallrye.mutiny.Uni
@@ -42,6 +46,7 @@ class PaymentProposalRepositoryImpl(
     private val outboxRepository: DelegationOutboxRepository,
     private val objectMapper: ObjectMapper,
     private val funnel: PaymentProposalFunnel,
+    private val auditChain: DelegationAuditChainWriter,
 ) : PaymentProposalRepository {
 
     override suspend fun create(
@@ -113,7 +118,14 @@ class PaymentProposalRepositoryImpl(
             )
         }
         return session.persist(PaymentProposalEntity.fromDomain(candidate))
-            .flatMap { outboxRepository.persistInTransaction(outbox(candidate, now)) }
+            .flatMap {
+                recordChange(
+                    session,
+                    outbox(candidate, now),
+                    PaymentProposalAudit.of(candidate, ProposalActor.McpClient(candidate.mcpClientId), now),
+                    candidate.synthetic == true,
+                )
+            }
             .replaceWith(ProposalCreateOutcome.Created(candidate))
     }
 
@@ -126,10 +138,23 @@ class PaymentProposalRepositoryImpl(
     ): Uni<List<PaymentProposal>> {
         val stale = existing.filter {
             it.status == PaymentProposalStatus.PENDING && it.effectiveStatus(now) == PaymentProposalStatus.EXPIRED
+        }.sortedBy { it.id }
+        // LOCK ORDER (#18009 review): every stale row is locked, in id order, BEFORE the first write
+        // takes the producer's audit chain-head lock. The head lock is always the LAST lock a proposal
+        // transaction takes, so this can never wait on a row while holding the head that a concurrent
+        // set-based rejection (rejectPendingForGrant: rows first, then head) is waiting for.
+        var chain: Uni<Unit> = if (stale.isEmpty()) {
+            Uni.createFrom().item(Unit)
+        } else {
+            session.createNativeQuery<Any>(LOCK_STALE_SQL)
+                .setParameter("ids", stale.map { it.id })
+                .resultList
+                .replaceWith(Unit)
         }
-        var chain: Uni<Unit> = Uni.createFrom().item(Unit)
         stale.forEach { proposal ->
-            chain = chain.flatMap { write(session, proposal, proposal.expire(now), now).replaceWith(Unit) }
+            chain = chain.flatMap {
+                write(session, proposal, proposal.expire(now), now, ProposalActor.System).replaceWith(Unit)
+            }
         }
         return chain.map {
             expired.addAll(stale)
@@ -181,20 +206,23 @@ class PaymentProposalRepositoryImpl(
         Panache.getSession().flatMap { session -> loadParty(session, partyId, limit) }
     }.awaitSuspending()
 
-    override suspend fun transition(id: UUID, transition: (PaymentProposal) -> PaymentProposal): PaymentProposal? =
-        Panache.withTransaction {
-            Panache.getSession().flatMap { session ->
-                session.createNativeQuery(LOCK_BY_ID_SQL, PaymentProposalEntity::class.java)
-                    .setParameter("id", id)
-                    .resultList
-                    .flatMap { rows ->
-                        val current = rows.firstOrNull()?.toDomain() ?: return@flatMap Uni.createFrom().nullItem()
-                        val now = OffsetDateTime.now()
-                        val next = transition(current)
-                        write(session, current, next, now).replaceWith(next)
-                    }
-            }
-        }.awaitSuspending()
+    override suspend fun transition(
+        id: UUID,
+        actor: ProposalActor,
+        transition: (PaymentProposal) -> PaymentProposal,
+    ): PaymentProposal? = Panache.withTransaction {
+        Panache.getSession().flatMap { session ->
+            session.createNativeQuery(LOCK_BY_ID_SQL, PaymentProposalEntity::class.java)
+                .setParameter("id", id)
+                .resultList
+                .flatMap { rows ->
+                    val current = rows.firstOrNull()?.toDomain() ?: return@flatMap Uni.createFrom().nullItem()
+                    val now = OffsetDateTime.now()
+                    val next = transition(current)
+                    write(session, current, next, now, actor).replaceWith(next)
+                }
+        }
+    }.awaitSuspending()
 
     override suspend fun findPartiesWithDueExpiry(now: OffsetDateTime, limit: Int, skip: Set<UUID>): List<UUID> =
         Panache.withSession {
@@ -261,7 +289,9 @@ class PaymentProposalRepositoryImpl(
         if (row == null) return Uni.createFrom().item(ExpireOneOutcome.NotDue)
         val current = row.toDomain()
         val expired = current.expire(now)
-        return write(session, current, expired, now).replaceWith(ExpireOneOutcome.Expired(expired))
+        // The sweep is delegation-service's own decision: a SYSTEM expiry, audited like every change.
+        return write(session, current, expired, now, ProposalActor.System)
+            .replaceWith(ExpireOneOutcome.Expired(expired))
     }
 
     /** Proposal ids as one text parameter (`string_to_array`), so an empty set needs no special case. */
@@ -274,19 +304,37 @@ class PaymentProposalRepositoryImpl(
      * supplies just the columns the lifecycle event carries.
      */
     override fun rejectPendingForGrant(grantId: UUID, now: OffsetDateTime): Uni<Void> =
-        Panache.getSession().flatMap { session ->
+        rejectPendingForGrants(listOf(grantId), now)
+
+    /**
+     * Rejects the PENDING proposals of every grant in [grantIds] with ONE statement, so all of
+     * their rows are locked (in id order) before the first chain-head write. Calling the
+     * single-grant form once per grant inside one transaction would lock grant N's rows while
+     * already holding the head from grant N-1 — a lock-order inversion against an approve.
+     */
+    override fun rejectPendingForGrants(grantIds: Collection<UUID>, now: OffsetDateTime): Uni<Void> {
+        if (grantIds.isEmpty()) return Uni.createFrom().voidItem()
+        return Panache.getSession().flatMap { session ->
             session.createNativeQuery<Array<Any?>>(REJECT_BY_GRANT_SQL)
-                .setParameter("grant", grantId)
+                .setParameter("grants", grantIds.distinct())
                 .setParameter("now", now)
                 .resultList
                 .flatMap { rows ->
                     var chain: Uni<Void> = Uni.createFrom().voidItem()
                     rows.forEach { row ->
-                        chain = chain.flatMap { outboxRepository.persistInTransaction(rejectedOutbox(row, now)) }
+                        chain = chain.flatMap {
+                            recordChange(
+                                session,
+                                rejectedOutbox(row, now),
+                                rejectedAudit(row, now),
+                                row[COL_SYNTHETIC] == true,
+                            )
+                        }
                     }
                     chain
                 }
         }
+    }
 
     private fun rejectedOutbox(row: Array<Any?>, now: OffsetDateTime): OutboxMessage {
         val event = PaymentProposalEvents.forStatus(
@@ -313,6 +361,34 @@ class PaymentProposalRepositoryImpl(
         )
     }
 
+    private fun rejectedAudit(row: Array<Any?>, now: OffsetDateTime) = PaymentProposalAudit.event(
+        PaymentProposalAudit.Change(
+            proposalId = row[COL_ID] as UUID,
+            grantId = row[COL_GRANT] as UUID,
+            mcpClientId = row[COL_CLIENT] as String,
+            payloadSha256 = row[COL_HASH].toString(),
+            revision = (row[COL_REVISION] as Number).toLong(),
+            status = PaymentProposalStatus.REJECTED,
+            at = now,
+        ),
+        ProposalActor.System,
+    )
+
+    /**
+     * THE ONLY place a proposal state change is recorded: its lifecycle outbox row and its
+     * hash-linked audit record, in the caller's transaction (ADR-0401 D5). Every status-changing
+     * path above goes through here, so none can record a change without its audit record;
+     * `PaymentProposalAuditCoverageTest` fails if anything else in this file writes the outbox.
+     */
+    private fun recordChange(
+        session: Mutiny.Session,
+        lifecycle: OutboxMessage,
+        audit: AuditEvent,
+        synthetic: Boolean,
+    ): Uni<Void> = outboxRepository.persistInTransaction(lifecycle)
+        .flatMap { auditChain.append(session, audit, synthetic) }
+        .replaceWithVoid()
+
     private fun toOffset(value: Any?): OffsetDateTime = when (value) {
         is OffsetDateTime -> value
         is java.time.Instant -> value.atOffset(java.time.ZoneOffset.UTC)
@@ -326,6 +402,7 @@ class PaymentProposalRepositoryImpl(
         current: PaymentProposal,
         next: PaymentProposal,
         now: OffsetDateTime,
+        actor: ProposalActor,
     ): Uni<Void> {
         require(next.id == current.id && next.payloadSha256 == current.payloadSha256) {
             "a proposal transition cannot change its identity or instruction"
@@ -345,7 +422,12 @@ class PaymentProposalRepositoryImpl(
                         IllegalStateException("payment proposal ${current.id} changed concurrently"),
                     )
                 } else {
-                    outboxRepository.persistInTransaction(outbox(next, now))
+                    recordChange(
+                        session,
+                        outbox(next, now),
+                        PaymentProposalAudit.of(next, actor, now),
+                        next.synthetic == true,
+                    )
                 }
             }
     }
@@ -423,10 +505,18 @@ class PaymentProposalRepositoryImpl(
         """
         const val FIND_BY_ID_SQL = "select * from delegation_payment_proposals where id = :id"
         const val LOCK_BY_ID_SQL = "$FIND_BY_ID_SQL for update"
+        const val LOCK_STALE_SQL =
+            "SELECT id FROM delegation_payment_proposals WHERE id IN (:ids) ORDER BY id FOR UPDATE"
         const val REJECT_BY_GRANT_SQL = """
             update delegation_payment_proposals
                set status = 'REJECTED', revision = revision + 1, decided_at = :now
-             where grant_id = :grant and status = 'PENDING'
+             where id in (
+                   -- Rows locked in id order, like the create path's stale-row lock: two
+                   -- transactions over overlapping rows can never lock them in opposite orders.
+                   select id from delegation_payment_proposals
+                    where grant_id in (:grants) and status = 'PENDING'
+                    order by id
+                      for update)
          returning id, party_id, grant_id, mcp_client_id, revision, operation_type, amount, currency,
                    payload_sha256, expires_at, synthetic
         """

@@ -197,6 +197,36 @@ window and any linked connection must still be active.
 Admin UI shows a measured zero after a successful count. An unavailable or stale
 `mcp-grant-projection` workflow leaves both figures unavailable.
 
+## Hash-linked audit of proposal decisions
+
+Every payment-proposal state change also writes a hash-linked audit record in the same
+transaction as the change and its lifecycle event (ADR-0323, ADR-0401 D5). All paths go through
+one repository function, so none can skip it.
+
+- **Creation** is attributed to the MCP client (`AI_AGENT`).
+- **Approval and rejection** are attributed to the customer (`HUMAN`).
+- **Expiry, grant-driven rejection and recorded execution outcomes** are attributed to
+  `delegation-service` (`SYSTEM`). A grant-driven rejection is `payment-proposal.system_rejected`,
+  never the customer's `payment-proposal.rejected`.
+
+If the audit row is not written, the whole transaction fails. A decision that rolls back leaves no
+record, and a committed decision always has one.
+
+- **Chain.** The producer `delegation-service` keeps one chain. Its head lives in
+  `delegation_audit_chain_head` and survives the purge of sent rows.
+- **Delivery.** Each link is an ordinary row of the existing `delegation_outbox`, written in the
+  same transaction. The lifecycle dispatcher routes it by event type to
+  `openbank.delegation.audit-chain`, sending the canonical JSON unchanged. audit-service stores it
+  and deduplicates on the event id. Delivery order is not relied on: `AuditChain.verify` takes the
+  links in `seq` order (the caller sorts) and fails closed on an empty set, and a link that ends DEAD after the dispatcher's bounded retries stays in the outbox and
+  shows as a missing `seq`. That hole is counted on `openbank_delegation_audit_chain_dead_links`,
+  alerted critical (`DelegationAuditChainLinkDead`) and redriven per the runbook.
+- **Content.** Each record holds the proposal id, the instruction hash (`payloadSha256`), the
+  MCP client id, the grant id, the revision and the status. It never holds the payee, IBAN,
+  amount or reference, because the hash already binds them.
+- **Use.** A record's chain position (`producer`, `seq`, `hash`) is what an ADR-0401 approval
+  receipt signs.
+
 ## MCP connection activity (V53, #16650)
 
 `mcp_connection_activity` holds, per connection, which registered tool ran under which capability,

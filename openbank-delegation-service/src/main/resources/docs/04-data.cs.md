@@ -138,6 +138,36 @@ různé klientské aplikace v celé množině. Po úspěšném měření může 
 nulu. Pokud měření `mcp-grant-projection` chybí nebo je zastaralé, obě hodnoty jsou
 nedostupné.
 
+## Hašovaně provázaný audit rozhodnutí o návrzích
+
+Každá změna stavu návrhu platby zapíše ve stejné transakci jako změnu a událost životního cyklu
+také hašovaně provázaný auditní záznam (ADR-0323, ADR-0401 D5). Všechny cesty vedou přes jednu
+funkci repozitáře, takže ji žádná nemůže vynechat.
+
+- **Vytvoření** se připisuje MCP klientovi (`AI_AGENT`).
+- **Schválení a zamítnutí** se připisují zákazníkovi (`HUMAN`).
+- **Vypršení, zamítnutí kvůli oprávnění a zaznamenaný výsledek provedení** se připisují
+  `delegation-service` (`SYSTEM`). Zamítnutí kvůli oprávnění je
+  `payment-proposal.system_rejected`, nikdy zákazníkovo `payment-proposal.rejected`.
+
+Pokud se auditní řádek nezapíše, celá transakce selže. Rozhodnutí, které se vrátí zpět,
+nezanechá žádný záznam, a potvrzené rozhodnutí má záznam vždy.
+
+- **Řetězec.** Producent `delegation-service` vede jeden řetězec. Jeho hlava je v
+  `delegation_audit_chain_head` a přežije mazání odeslaných řádků.
+- **Doručení.** Každý článek je běžný řádek stávajícího `delegation_outbox`, zapsaný ve stejné
+  transakci. Dispečer životního cyklu ho podle typu události směruje do
+  `openbank.delegation.audit-chain` a posílá kanonický JSON beze změny. audit-service ho uloží a
+  deduplikuje podle ID události. Na pořadí doručení se nespoléhá: `AuditChain.verify` přijímá
+  články seřazené podle `seq` (řadí volající) a prázdnou sadu nikdy neuzná za neporušenou, a článek, který po omezeném počtu pokusů skončí jako DEAD, zůstane v outboxu a projeví se
+  jako chybějící `seq`. Takovou díru počítá `openbank_delegation_audit_chain_dead_links`,
+  hlásí ji kritický alert (`DelegationAuditChainLinkDead`) a opraví se podle runbooku.
+- **Obsah.** Každý záznam obsahuje ID návrhu, haš instrukce (`payloadSha256`), ID MCP klienta,
+  ID oprávnění, revizi a stav. Nikdy neobsahuje příjemce, IBAN, částku ani zprávu, protože ty
+  už váže haš.
+- **Použití.** Pozici záznamu v řetězci (`producer`, `seq`, `hash`) podepisuje doklad o
+  schválení podle ADR-0401.
+
 ## Aktivita MCP připojení (V53, #16650)
 
 `mcp_connection_activity` ukládá pro každé připojení pouze název registrovaného nástroje, oprávnění,

@@ -6,6 +6,7 @@ package com.openbank.delegation.application.port.out
 
 import com.openbank.delegation.domain.model.PaymentProposal
 import com.openbank.delegation.domain.model.PaymentProposalStatus
+import com.openbank.delegation.domain.model.ProposalActor
 import java.time.OffsetDateTime
 import java.util.UUID
 
@@ -51,8 +52,15 @@ interface PaymentProposalRepository {
 
     suspend fun findByParty(partyId: UUID, limit: Int): List<PaymentProposal>
 
-    /** Lock the row, apply [transition], persist + outbox. Null when the row does not exist. */
-    suspend fun transition(id: UUID, transition: (PaymentProposal) -> PaymentProposal): PaymentProposal?
+    /**
+     * Lock the row, apply [transition], persist + outbox + hash-linked audit record attributed to
+     * [actor]. Null when the row does not exist.
+     */
+    suspend fun transition(
+        id: UUID,
+        actor: ProposalActor,
+        transition: (PaymentProposal) -> PaymentProposal,
+    ): PaymentProposal?
 
     /**
      * Parties holding at least one PENDING proposal whose expiry has passed at [now], the party
@@ -81,6 +89,12 @@ interface PaymentProposalRepository {
      * proposal made under it stays approvable.
      */
     fun rejectPendingForGrant(grantId: UUID, now: OffsetDateTime): io.smallrye.mutiny.Uni<Void>
+
+    /**
+     * Set-based form for several grants in one transaction (a connection revoke): every row is
+     * locked before the first audit-chain head write. Never loop [rejectPendingForGrant] instead.
+     */
+    fun rejectPendingForGrants(grantIds: Collection<UUID>, now: OffsetDateTime): io.smallrye.mutiny.Uni<Void>
 }
 
 /** What [PaymentProposalRepository.expireOne] did. */

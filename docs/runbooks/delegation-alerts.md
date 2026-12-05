@@ -28,6 +28,38 @@ More than 5 % of settling outcomes found their reservation already in the opposi
 - After the edge switch, a sustained share means a second writer settles reservations against the
   outcome. Look for confirm/release REST calls on reservations bound to a payment.
 
+## DelegationAuditChainLinkDead
+
+**Meaning.** At least one of delegation-service's hash-linked audit envelopes (ADR-0401 D5)
+exhausted the lifecycle outbox's bounded retries and is `DEAD` in `delegation_outbox`. The record
+exists in the producer's database, but audit-service is missing that `seq`: there is a hole in the
+evidence.
+
+**Check.**
+
+1. Find the cause in `last_error` of the dead links. Kafka, the topic
+   `openbank.delegation.audit-chain` and the producer ACL are the usual suspects.
+2. Confirm the topic and the Write ACL exist before redriving.
+
+**Redrive.** Reset only this producer's chain rows. They all share one aggregate id:
+`DelegationAuditChainWriter.AGGREGATE_ID`, the name-based UUID of `openbank-audit-chain:delegation-service`.
+
+```sql
+UPDATE delegation_outbox
+SET status = 'PENDING', attempt_count = 0, last_error = NULL, claimed_at = NULL, updated_at = now()
+WHERE aggregate_id = '<chain aggregate id>' AND status = 'DEAD';
+```
+
+The payload is never edited, so each envelope's hash still verifies. audit-service deduplicates
+on the event id, so a link that did arrive earlier is not stored twice. The alert clears once the
+gauge reads 0.
+
+**Verify.** `openbank_delegation_audit_chain_dead_links` reads 0. Once the consumer has caught
+up, `openbank_audit_chain_ingested_seq{producer="delegation-service"}` equals
+`openbank_delegation_audit_chain_head_seq` and `DelegationAuditChainIngestLag` is clear. No
+offline verifier entry point exists for the stored envelopes yet; those two gauges are the checks
+to run.
+
 ## DelegationProposalExpiryRowsParked
 
 `PaymentProposalExpirySweepJob` could not expire one or more PENDING payment proposals past their
@@ -44,3 +76,37 @@ event is never published.
 3. Fix the row's cause through a reviewed forward migration or code change. Never edit the row by
    hand: the table is append-only evidence, and the guard trigger refuses most edits anyway.
 4. The gauge clears within an hour of the fix, when the parked row is retried and expires.
+
+## DelegationAuditChainIngestLag
+
+**Meaning.** For 30 minutes, delegation-service's audit chain head
+(`openbank_delegation_audit_chain_head_seq`) has been ahead of the highest link audit-service
+stored (`openbank_audit_chain_ingested_seq{producer="delegation-service"}`). The consumer
+`delegation-audit-chain-in` is stuck or slow. A link that never left the producer is a different
+alert, `DelegationAuditChainLinkDead`.
+
+**Check.** Look at the consumer lag of group `audit-service-delegation-audit-chain`, the retry
+topics `openbank.retry.audit.delegation-audit-chain-in_retry_*`, and the DLQ
+`openbank.dlq.audit.delegation-audit-chain-in`.
+
+## Arming the delegation audit-chain consumer (post-merge, one-time)
+
+The channel `delegation-audit-chain-in` ships disabled. GitOps cannot name it before an
+audit-service image declares it: `msg-channel-image-parity` would refuse the change, and
+SmallRye would refuse to boot. Arm it in this order:
+
+1. Deploy an audit-service image built from a commit that contains `delegation-audit-chain-in`.
+2. In `audit-service-msg-override.yaml`, add
+   `mp.messaging.incoming.delegation-audit-chain-in.group.id=audit-service-delegation-audit-chain`
+   and `mp.messaging.incoming.delegation-audit-chain-in.auto.offset.reset=earliest`. The group's
+   Read ACL is already in place.
+3. In `audit-service.yaml`, set `AUDIT_DELEGATION_AUDIT_KAFKA_ENABLED=true`.
+4. Confirm the result. `openbank_audit_chain_ingested_seq{producer="delegation-service"}` appears
+   and reaches `openbank_delegation_audit_chain_head_seq`. `DelegationAuditChainIngestLag` does
+   not fire, or clears. `openbank_delegation_audit_chain_dead_links` reads 0.
+
+**How late arming can be.** Until the consumer is armed, links wait on the topic, which keeps them
+for 30 days. In the producer's outbox, SENT rows are purged after 7 days. A replay from the
+producer is therefore possible for 7 days, and a replay from the topic with `earliest` for 30
+days. Arm well inside 30 days of the first proposal decision. After that, links older than the
+topic retention exist only in the producer database: a gap, and a manual export.

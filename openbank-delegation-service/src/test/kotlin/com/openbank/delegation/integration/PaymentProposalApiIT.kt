@@ -69,6 +69,7 @@ class PaymentProposalApiIT {
             io.smallrye.reactive.messaging.memory.InMemoryConnector.switchOutgoingChannelsToInMemory(
                 "delegation-events-out",
                 "payment-proposal-events-out",
+                "delegation-audit-out",
             ) + mapOf("openbank.outbox.dispatch-enabled" to "false")
 
         override fun stop() = io.smallrye.reactive.messaging.memory.InMemoryConnector.clear()
@@ -123,6 +124,79 @@ class PaymentProposalApiIT {
             ), Claim(key = "azp", value = "openbank-mcp"), Claim(key = "preferred_username", value = MCP),
         ],
     )
+    fun `a create that expires stale rows never deadlocks with a revoke of their grant`() {
+        // #18009 review: create (expire stale rows, then insert) and a grant revoke (reject that
+        // grant's pending rows) touch the same rows and both append to the audit chain. With rows
+        // locked in id order and the chain head last, neither can wait on the other in a cycle:
+        // no 40P01 (a 500 here), and the revoke always lands.
+        repeat(DEADLOCK_ROUNDS) {
+            val revokedGrant = seedGrant()
+            val staleAt = Instant.now().minus(25, ChronoUnit.HOURS)
+            repeat(STALE_ROWS) { seedProposal(createdAt = staleAt, grant = revokedGrant) }
+            repeat(2) { seedProposal(grant = revokedGrant) }
+            seedGrant() // a second active grant, so the create can still proceed after the revoke
+            val pool = java.util.concurrent.Executors.newFixedThreadPool(2)
+            try {
+                val revoke = pool.submit {
+                    val revoked = onEventLoop { grants.findById(revokedGrant) }!!
+                        .revoke(party, "deadlock probe", java.time.OffsetDateTime.now())
+                    onEventLoop { grants.save(revoked, TestGrantEvent(revokedGrant)) }
+                }
+                val createStatus = pool.submit<Int> { create().extract().statusCode() }
+                // A deadlock victim throws here.
+                revoke.get(CONTENTION_TIMEOUT_S, java.util.concurrent.TimeUnit.SECONDS)
+                assertThat(createStatus.get(CONTENTION_TIMEOUT_S, java.util.concurrent.TimeUnit.SECONDS))
+                    .describedAs("create must not fail as a deadlock victim").isLessThan(SERVER_ERROR)
+            } finally {
+                pool.shutdownNow()
+            }
+            assertThat(grantStatus(revokedGrant)).isEqualTo("REVOKED")
+        }
+        assertThat(com.openbank.libs.audit.AuditChain.verify(auditEnvelopes()).intact).isTrue()
+    }
+
+    @Test
+    fun `a connection revoke over several grants never deadlocks with a create expiring their rows`() {
+        // #18009 re-review: a connection revoke rejects the pending rows of EVERY grant bound to the
+        // connection in one transaction. Looping per grant locked grant 2's rows while already
+        // holding the chain head from grant 1, against a create that locks all stale rows (across
+        // both grants, in id order) and then waits for the head: a cycle. One set-based lock over
+        // all the grants' rows, taken before the first head write, cannot form one.
+        repeat(DEADLOCK_ROUNDS) {
+            val connection = seedConnection()
+            val connected = List(CONNECTION_GRANTS) { seedGrant(connectionId = connection) }
+            val staleAt = Instant.now().minus(25, ChronoUnit.HOURS)
+            connected.forEach { grant ->
+                repeat(STALE_ROWS) { seedProposal(createdAt = staleAt, grant = grant) }
+                repeat(2) { seedProposal(grant = grant) }
+            }
+            seedGrant() // an unconnected active grant, so the create can still proceed
+            val pool = java.util.concurrent.Executors.newFixedThreadPool(2)
+            try {
+                val revoke = pool.submit<Boolean> { onEventLoop { connectStore.revoke(party, connection) } }
+                val createStatus = pool.submit<Int> { create().extract().statusCode() }
+                // A deadlock victim throws here.
+                assertThat(revoke.get(CONTENTION_TIMEOUT_S, java.util.concurrent.TimeUnit.SECONDS)).isTrue()
+                assertThat(createStatus.get(CONTENTION_TIMEOUT_S, java.util.concurrent.TimeUnit.SECONDS))
+                    .describedAs("create must not fail as a deadlock victim").isLessThan(SERVER_ERROR)
+            } finally {
+                pool.shutdownNow()
+            }
+            connected.forEach { grant -> assertThat(grantStatus(grant)).isEqualTo("REVOKED") }
+        }
+        assertThat(com.openbank.libs.audit.AuditChain.verify(auditEnvelopes()).intact).isTrue()
+    }
+
+    @Test
+    @TestSecurity(user = MCP, roles = ["ROLE_API"])
+    @OidcSecurity(
+        claims = [
+            Claim(
+                key = "sub",
+                value = SUB,
+            ), Claim(key = "azp", value = "openbank-mcp"), Claim(key = "preferred_username", value = MCP),
+        ],
+    )
     fun `mcp creates a PENDING proposal under an active grant, deduplicates, and records an event`() {
         val grant = seedGrant()
         val created = unknown("created")
@@ -130,8 +204,10 @@ class PaymentProposalApiIT {
         val provenSynthetic = count("created", synthetic = true)
         val expired = count("expired", synthetic = true)
         seedProposal(createdAt = Instant.now().minus(25, ChronoUnit.HOURS), grant = grant, synthetic = true)
+        val createFrom = Instant.now()
         val first = create(synthetic = true).statusCode(201).body("status", equalTo("PENDING"))
             .extract().path<String>("proposalId")
+        val createTo = Instant.now()
         create(synthetic = true).statusCode(200).body("deduplicated", equalTo(true)).body("proposalId", equalTo(first))
         assertThat(unknown("created")).isEqualTo(created + 1)
         assertThat(unknown("deduplicated")).isEqualTo(duplicate + 1)
@@ -140,6 +216,9 @@ class PaymentProposalApiIT {
         assertThat(outboxCount(UUID.fromString(first), "PaymentProposalCreated", synthetic = false)).isEqualTo(1)
         assertThat(rowStatus(UUID.fromString(first))).isEqualTo("PENDING")
         assertThat(outboxCount(UUID.fromString(first), "PaymentProposalCreated")).isEqualTo(1)
+        // Created by the MCP client, never attributed to the customer or the bank.
+        assertActor(UUID.fromString(first), "payment-proposal.created", "AI_AGENT", CLIENT)
+        assertOccurredBetween(UUID.fromString(first), "payment-proposal.created", createFrom, createTo)
     }
 
     @Test
@@ -388,6 +467,128 @@ class PaymentProposalApiIT {
             ), Claim(key = "azp", value = "openbank-edge"), Claim(key = "preferred_username", value = EDGE),
         ],
     )
+    fun `the chain-head lock under contention - concurrent approvals during a bulk revoke`() {
+        // #18009 review: every proposal write takes the producer's chain-head lock last in its
+        // transaction. Measure what that costs when decisions race a set-based revoke.
+        val approvals = List(CONTENDED_WRITES) { seedProposal() }
+        val revokedGrant = grantOf(seedProposal())
+        repeat(CONTENDED_WRITES - 1) { seedProposal(grant = revokedGrant) }
+        val before = chainHeadSeq()
+        val pool = java.util.concurrent.Executors.newFixedThreadPool(CONTENDED_WRITES + 1)
+        val (approveMs, revokeMs) = try {
+            val revoke = pool.submit<Long> {
+                timedMs {
+                    val revoked = onEventLoop { grants.findById(revokedGrant) }!!
+                        .revoke(party, "contention probe", java.time.OffsetDateTime.now())
+                    onEventLoop { grants.save(revoked, TestGrantEvent(revokedGrant)) }
+                }
+            }
+            val decisions = approvals.map { id ->
+                pool.submit<Long> { timedMs { decide(id, "approve", hashOf(id), party).statusCode(200) } }
+            }
+            decisions.map { it.get(CONTENTION_TIMEOUT_S, java.util.concurrent.TimeUnit.SECONDS) } to
+                revoke.get(CONTENTION_TIMEOUT_S, java.util.concurrent.TimeUnit.SECONDS)
+        } finally {
+            pool.shutdownNow()
+        }
+        val sorted = approveMs.sorted()
+        println(
+            "AUDIT-HEAD-LOCK writes=${CONTENDED_WRITES * 2} approve_p50_ms=${sorted[sorted.size / 2]} " +
+                "approve_max_ms=${sorted.last()} bulk_revoke_ms=$revokeMs",
+        )
+        // Correctness under contention: one link per change, the head never runs ahead or forks.
+        assertThat(chainHeadSeq() - before).isEqualTo((CONTENDED_WRITES * 2).toLong())
+        assertThat(chainHeadSeq()).isEqualTo(auditEnvelopes().size.toLong())
+        assertThat(com.openbank.libs.audit.AuditChain.verify(auditEnvelopes()).intact).isTrue()
+    }
+
+    private fun timedMs(block: () -> Unit): Long {
+        val start = System.nanoTime()
+        block()
+        return (System.nanoTime() - start) / NANOS_PER_MS
+    }
+
+    @Test
+    @TestSecurity(user = EDGE, roles = ["ROLE_OPERATOR"])
+    @OidcSecurity(
+        claims = [
+            Claim(
+                key = "sub",
+                value = SUB,
+            ), Claim(key = "azp", value = "openbank-edge"), Claim(key = "preferred_username", value = EDGE),
+        ],
+    )
+    fun `an approval commits exactly one hash-linked audit envelope that binds the instruction and nothing else`() {
+        val id = seedProposal()
+        val hash = hashOf(id)
+        val before = auditEnvelopes()
+        val approveFrom = Instant.now()
+        decide(id, "approve", hash, party).statusCode(200).body("status", equalTo("APPROVED"))
+        val approveTo = Instant.now()
+        decide(id, "approve", hash, party).statusCode(200) // the idempotent retry writes no second record
+
+        val all = auditEnvelopes()
+        val mine = all.drop(before.size)
+        assertThat(mine).hasSize(1)
+        // The whole producer chain still verifies, so the new link extends it rather than forking it.
+        assertThat(com.openbank.libs.audit.AuditChain.verify(all).intact).isTrue()
+        val envelope = mine.single()
+        assertThat(envelope).containsEntry("producer", "delegation-service")
+            .containsEntry("operation", "payment-proposal.approved")
+            .containsEntry("resourceId", id.toString())
+        @Suppress("UNCHECKED_CAST")
+        assertThat(envelope["payload"] as Map<String, Any?>).containsEntry("payloadSha256", hash)
+        val raw = com.fasterxml.jackson.databind.ObjectMapper().writeValueAsString(envelope)
+        listOf(IBAN, "Elektrárna", "1250.50").forEach { assertThat(raw).doesNotContain(it) }
+        assertActor(id, "payment-proposal.approved", "HUMAN", party.toString())
+
+        Thread.sleep(OCCURRED_AT_GAP_MS) // so an execution stamped with the approval time is distinguishable
+        val executeFrom = Instant.now()
+        decide(id, "execution", hash, party, UUID.randomUUID()).statusCode(200)
+        val executeTo = Instant.now()
+        // Each record carries the time of ITS OWN transition (#18009 review): the execution outcome
+        // must not inherit the approval's decidedAt.
+        assertOccurredBetween(id, "payment-proposal.approved", approveFrom, approveTo)
+        assertOccurredBetween(id, "payment-proposal.executed", executeFrom, executeTo)
+        // The recorded execution outcome is the bank's, not the customer's.
+        assertActor(id, "payment-proposal.executed", "SYSTEM", "delegation-service")
+        // Every link of the chain has exactly one persisted record: the head never runs ahead.
+        assertThat(chainHeadSeq()).isEqualTo(auditEnvelopes().size.toLong())
+    }
+
+    private fun assertActor(proposal: UUID, operation: String, actorType: String, actorId: String) {
+        val records = auditEnvelopes().filter {
+            it["resourceId"] == proposal.toString() && it["operation"] == operation
+        }
+        assertThat(records).describedAs("$operation for $proposal").hasSize(1)
+        assertThat(records.single()).containsEntry("actorType", actorType).containsEntry("actorId", actorId)
+    }
+
+    private fun assertOccurredBetween(proposal: UUID, operation: String, from: Instant, to: Instant) {
+        val record = auditEnvelopes().single { it["resourceId"] == proposal.toString() && it["operation"] == operation }
+        // The envelope keeps microseconds; the window bounds are taken around the HTTP call.
+        assertThat(Instant.parse(record["occurredAt"] as String))
+            .describedAs("%s occurredAt", operation)
+            .isBetween(from.minusMillis(1), to.plusMillis(1))
+    }
+
+    private fun chainHeadSeq(): Long = jdbc().use { c ->
+        c.createStatement().executeQuery("select seq from delegation_audit_chain_head").use {
+            it.next()
+            it.getLong(1)
+        }
+    }
+
+    @Test
+    @TestSecurity(user = EDGE, roles = ["ROLE_OPERATOR"])
+    @OidcSecurity(
+        claims = [
+            Claim(
+                key = "sub",
+                value = SUB,
+            ), Claim(key = "azp", value = "openbank-edge"), Claim(key = "preferred_username", value = EDGE),
+        ],
+    )
     fun `approve once with the exact hash, retry idempotent, approval after execution refused`() {
         val id = seedProposal()
         val hash = hashOf(id)
@@ -617,6 +818,9 @@ class PaymentProposalApiIT {
     @Inject
     lateinit var proposalService: PaymentProposalService
 
+    @Inject
+    lateinit var connectStore: com.openbank.delegation.infrastructure.persistence.repository.McpConnectRequestStore
+
     private fun <T> onEventLoop(block: suspend () -> T): T = io.quarkus.vertx.VertxContextSupport.subscribeAndAwait {
         io.smallrye.mutiny.coroutines.uni(
             kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Unconfined),
@@ -645,6 +849,10 @@ class PaymentProposalApiIT {
         assertThat(rowStatus(malformed)).isEqualTo("REJECTED")
         assertThat(outboxCount(malformed, "PaymentProposalRejected")).isEqualTo(1)
         assertThat(grantStatus(grant)).isEqualTo("REVOKED")
+        // The bulk path is audited too: one SYSTEM rejection per changed row, never the customer's.
+        listOf(good, malformed).forEach {
+            assertActor(it, "payment-proposal.system_rejected", "SYSTEM", "delegation-service")
+        }
     }
 
     private fun grantOf(proposal: UUID): UUID = jdbc().use { c ->
@@ -922,6 +1130,22 @@ class PaymentProposalApiIT {
         }
     }
 
+    /** The producer's chain in sequence order, decoded the way an offline verifier reads it. */
+    private fun auditEnvelopes(): List<Map<String, Any?>> = jdbc().use { c ->
+        // The links are rows of the lifecycle outbox under the producer's chain aggregate id.
+        val chain = com.openbank.delegation.infrastructure.audit.DelegationAuditChainWriter.AGGREGATE_ID
+        val sql = "select payload from delegation_outbox where aggregate_id = '$chain'"
+        c.createStatement().executeQuery(sql).use { rs ->
+            val mapper = com.fasterxml.jackson.databind.ObjectMapper()
+            buildList {
+                while (rs.next()) {
+                    @Suppress("UNCHECKED_CAST")
+                    add(mapper.readValue(rs.getString(1), Map::class.java) as Map<String, Any?>)
+                }
+            }.sortedBy { (it["seq"] as Number).toLong() }
+        }
+    }
+
     private fun outboxCount(id: UUID, type: String, synthetic: Boolean? = null): Int = jdbc().use { c ->
         c.createStatement().executeQuery(
             "select count(*) from delegation_outbox where aggregate_id = '$id' and event_type = '$type'" +
@@ -940,5 +1164,13 @@ class PaymentProposalApiIT {
         const val CLIENT = "mcp-hosted-reference"
         const val JKT = "NzbLsXh8uDCcd-6MNwXF4W_7noWXFZAfHkxZsRGC9Xs"
         const val IBAN = "CZ6508000000192000145399"
+        const val OCCURRED_AT_GAP_MS = 50L
+        const val CONTENDED_WRITES = 20
+        const val CONTENTION_TIMEOUT_S = 60L
+        const val NANOS_PER_MS = 1_000_000L
+        const val DEADLOCK_ROUNDS = 5
+        const val CONNECTION_GRANTS = 3
+        const val STALE_ROWS = 3
+        const val SERVER_ERROR = 500
     }
 }
