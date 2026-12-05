@@ -221,6 +221,11 @@ DECLARED: dict[str, tuple[str, str]] = {
         "four new per-run cache entries. The aggregate drift-check job only consumes their "
         "artifacts and does not use Gradle.",
     ),
+    # The pull_request lane of Services CI, generated from services-ci.yml: the same job, same mode.
+    "services-ci-pr.yml::verification-metadata": (
+        "read-only",
+        "Generated pull_request-lane copy of services-ci.yml::verification-metadata (see that entry).",
+    ),
     "services-ci.yml::verification-metadata": (
         "read-only",
         "Demoted from setup-java. The shared justification — setup-java keys on the build "

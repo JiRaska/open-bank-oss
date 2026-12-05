@@ -95,24 +95,36 @@ class AccountRepositoryImpl(
         }
     }.awaitSuspending().map { it.toDomain() }
 
-    override suspend fun searchByIban(normalizedFragment: String, limit: Int, afterId: UUID?): List<Account> =
-        Panache.withSession {
-            // Escape LIKE wildcards in user input so a typed `%`/`_` is matched literally
-            // (custom ESCAPE char '!' avoids backslash ambiguity). The fragment is already
-            // upper-cased by the caller and IBANs are stored upper-case, so a case-sensitive
-            // LIKE is correct and lets Postgres use the trigram GIN index.
-            val escaped = normalizedFragment
-                .replace("!", "!!")
-                .replace("%", "!%")
-                .replace("_", "!_")
-            val pattern = "%$escaped%"
-            val query = if (afterId != null) {
-                find("accountNumber LIKE ?1 ESCAPE '!' AND id > ?2 ORDER BY id", pattern, afterId)
-            } else {
-                find("accountNumber LIKE ?1 ESCAPE '!' ORDER BY id", pattern)
-            }
-            query.page(0, limit).list()
-        }.awaitSuspending().map { it.toDomain() }
+    override suspend fun searchByIban(
+        normalizedFragment: String,
+        limit: Int,
+        afterId: UUID?,
+        partyId: UUID?,
+    ): List<Account> = Panache.withSession {
+        // Escape LIKE wildcards in user input so a typed `%`/`_` is matched literally
+        // (custom ESCAPE char '!' avoids backslash ambiguity). The fragment is already
+        // upper-cased by the caller and IBANs are stored upper-case, so a case-sensitive
+        // LIKE is correct and lets Postgres use the trigram GIN index.
+        val escaped = normalizedFragment
+            .replace("!", "!!")
+            .replace("%", "!%")
+            .replace("_", "!_")
+        val pattern = "%$escaped%"
+        // The party predicate sits in the query (not a post-filter) so a customer-scoped page,
+        // its hasNextPage and its cursor are built only from that party's rows.
+        val clauses = mutableListOf("accountNumber LIKE :pattern ESCAPE '!'")
+        val params = mutableMapOf<String, Any>("pattern" to pattern)
+        if (partyId != null) {
+            clauses += "partyId = :partyId"
+            params["partyId"] = partyId
+        }
+        if (afterId != null) {
+            clauses += "id > :afterId"
+            params["afterId"] = afterId
+        }
+        val query = find(clauses.joinToString(" AND ") + " ORDER BY id", params)
+        query.page(0, limit).list()
+    }.awaitSuspending().map { it.toDomain() }
 
     override suspend fun findActive(limit: Int, afterId: UUID?): List<Account> = Panache.withSession {
         // Keyset pagination on the primary key, same stability contract as findByPartyId /

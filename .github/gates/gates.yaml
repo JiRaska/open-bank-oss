@@ -1705,6 +1705,32 @@ gates:
     run: |
       python3 .github/scripts/check-alert-window-vs-subject-period.py --enforce
 
+  # Absence-coverage ratchet (2026-12-04, #18145). An alert over a series that DISAPPEARS
+  # evaluates to an empty vector, which is "no alert" -- silent exactly when the subject is most
+  # broken. New critical/warning alerts must cover absence themselves (absent(), or `or vector()`)
+  # or declare `absence: covered-by:<Alert>` (validated against that alert's absent() metrics) or
+  # `absence: not-applicable:<reason>`. The 286 pre-existing gaps are baselined shrink-only;
+  # #18145 tracks burning that baseline down (critical / money-path first). Alert names must be
+  # unique, because the baseline and covered-by pointers key on them. ENFORCED.
+  - id: alert-absence-coverage
+    name: "critical/warning alerts declare what happens when their series vanish (#18145, enforced)"
+    group: gitops
+    budget_seconds: 24
+    mode: enforced
+    rationale: >-
+      321 critical/warning alerts on 2026-12-04, 35 covered against absence. A scrape break, a
+      deleted pod or a gauge that registers only after its first run turns every other one into
+      "no data", which Prometheus reports as healthy; the fleet audit found absence alerts only
+      where someone had already been burned. A covered-by pointer is checked against the target
+      alert's own absent() metrics, so the cheap lie (pointing at an unrelated rule) fails.
+    review_after: "2027-03-04"
+    min_subjects: 250   # 321 critical/warning alerts in gitops PrometheusRules on 2026-12-04
+    selftest_inputs: [".github/scripts/check-alert-absence-coverage.py"]
+    selftest: |
+      python3 .github/scripts/check-alert-absence-coverage.py --self-test
+    run: |
+      python3 .github/scripts/check-alert-absence-coverage.py --enforce
+
   # Alert-rule hygiene ratchet (2026-11-14). The week's top flappers were the rules whose noise
   # cannot be judged by reading them -- statistical bands and linear projections -- and none
   # had been replayed against history before it shipped. New alerts need `for:` >= 1m (or a
@@ -4517,6 +4543,34 @@ gates:
     run: |
       python3 .github/scripts/gen-ai-governance-snapshot.py --check
 
+  - id: signing-algorithm-inventory-drift
+    name: "signing-algorithm inventory is derived from realm templates + gitops OIDC pins (ADR-0391, enforced)"
+    group: registry
+    budget_seconds: 60   # CI measured 30.5s / 35.8s (self-test + full gitops + service-config scan)
+    mode: enforced
+    min_subjects: 80   # inventory rows: realm defaults/keys, client overrides, every verifier pin
+    rationale: "The admin UI's RSA-vs-EC view must be what the tree configures, not a hand-kept list; a stale derived file would show an RS256 client that was removed, or hide one that was added."
+    review_after: "2027-06-01"
+    selftest: python3 .github/scripts/gen-signing-algorithm-inventory.py --self-test
+    selftest_expect: pass
+    selftest_inputs: [".github/scripts/gen-signing-algorithm-inventory.py"]
+    run: |
+      python3 .github/scripts/gen-signing-algorithm-inventory.py --check
+
+  - id: signing-algorithm-exceptions
+    name: "every RSA token-signing use is a declared exception, and no declaration is stale (ADR-0391, enforced)"
+    group: registry
+    budget_seconds: 60   # CI measured 30.5s / 35.8s (self-test + full gitops + service-config scan)
+    mode: enforced
+    min_subjects: 80   # same inventory rows (the declared exception count lives in rules.yaml only)
+    rationale: "After the ES256 cutover an RS256 client or verifier pin is either a deliberate, owned exception or a regression; nothing else distinguishes the two. Stale declarations fail too, so the exception list can only shrink by being noticed."
+    review_after: "2027-06-01"
+    selftest: python3 .github/scripts/check-signing-algorithm-exceptions.py --self-test
+    selftest_expect: pass
+    selftest_inputs: [".github/scripts/check-signing-algorithm-exceptions.py", ".github/scripts/gen-signing-algorithm-inventory.py"]
+    run: |
+      python3 .github/scripts/check-signing-algorithm-exceptions.py
+
   - id: agent-merge-recorder-selftest
     name: "agent-merge recorder maps agent PRs to merge evidence and fails closed (ADR-0031 phase 3, enforced)"
     group: registry
@@ -4827,6 +4881,20 @@ gates:
     selftest_inputs: [".github/scripts/check-nonnull-jaxrs-params.py"]
     run: |
       python3 .github/scripts/check-nonnull-jaxrs-params.py --root .
+
+  - id: customer-party-header-reads
+    name: "X-Customer-Party-Id read only via CustomerContext ratchet (issue #17843, enforced)"
+    group: kotlin
+    mode: enforced
+    rationale: "Ownership checks gated on the X-Customer-Party-Id header's presence fail open for a customer-acting caller that omits it. CustomerContext decides from the verified azp; this ratchet keeps new direct header reads out and shrinks the 2026-12-01 baseline as services migrate (#17843)."
+    review_after: "2027-06-01"
+    budget_seconds: 30
+    min_subjects: 1900   # 3855 measured 2026-12-01; half, so the fleet can shrink without a red
+    selftest: python3 .github/scripts/check-customer-party-header-reads.py --self-test
+    selftest_expect: pass
+    selftest_inputs: [".github/scripts/check-customer-party-header-reads.py"]
+    run: |
+      python3 .github/scripts/check-customer-party-header-reads.py --root .
 
   # third-party-image-digest-pin: a floating tag is a pointer its owner can move. The analytics
   # ClickHouse tag moved, a restart pulled the new image and an auth regression arrived with no
@@ -5994,7 +6062,9 @@ gates:
     review_after: "2027-04-23"
     # Re-derived 2026-11-02 (#14370) per derive-gate-observability-budgets.py, ceil(max(p95*3,
     # max*1.5, 5)): p95 ~9.8s, max 10.1s over 24 runs. 10 failed on budget alone with passing content.
-    budget_seconds: 30
+    # Raised to 60 (#18205): the self-test now also renders and expands both lane files and the
+    # synthetic over-ceiling shape; measured 32.4s locally against the old 30.
+    budget_seconds: 60
     min_subjects: 83
     selftest: |
       python3 .github/scripts/generate-service-ci-jobs.py --self-test
