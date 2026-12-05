@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.37.1](https://github.com/JiRaska/open-bank-oss/compare/delegation-service-v0.37.0...delegation-service-v0.37.1) (2026-12-05)
+
+
+### Security
+
+* **delegation:** enforce customer spending mandates on MCP payment proposals ([#17981](https://github.com/JiRaska/open-bank-oss/issues/17981)) ([9b32ee4](https://github.com/JiRaska/open-bank-oss/commit/9b32ee46ea7d42e3f274d7f1727e6d83143728c5))
+
 ## [0.37.0](https://github.com/JiRaska/open-bank-oss/compare/delegation-service-v0.36.1...delegation-service-v0.37.0) (2026-12-05)
 
 
