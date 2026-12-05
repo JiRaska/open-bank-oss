@@ -7,6 +7,7 @@ package com.openbank.delegation.infrastructure.rest
 import com.openbank.delegation.infrastructure.persistence.repository.McpConnectRequestStore
 import com.openbank.delegation.infrastructure.persistence.repository.McpConnectionActivityStore
 import com.openbank.libs.authz.Authorize
+import com.openbank.libs.authz.CustomerScope
 import com.openbank.libs.authz.ServiceAccountIdentity
 import io.quarkus.security.identity.SecurityIdentity
 import jakarta.annotation.security.RolesAllowed
@@ -105,6 +106,13 @@ class McpConnectCustomerAccess(
         }
         return customerPartyId
     }
+
+    /**
+     * The same gate, given a [CustomerScope] resolved by `CustomerContextResolver` (#17843): only a
+     * customer-scoped call from the verified edge passes. A missing header (MissingCustomer) or a
+     * non-customer scope is refused exactly like a missing header was (403), never treated as staff.
+     */
+    fun requireCustomer(scope: CustomerScope): UUID = requireCustomer((scope as? CustomerScope.Customer)?.partyId)
 
     private companion object {
         const val EDGE_PRINCIPAL = "service-account-openbank-edge"
