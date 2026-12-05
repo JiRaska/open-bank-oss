@@ -1,0 +1,126 @@
+# SPDX-License-Identifier: Apache-2.0
+# BillingOutboxGaugeAbsent and LendingGaugeAbsent (#18145): fire when the container is scraped
+# (up == 1) but the gauge the money-path alert reads is missing; silent when nothing is deployed,
+# when the target is down, and when the gauge is exported.
+rule_files:
+  - prometheus-rules-billing.yaml
+  - lending-prometheus-rules.yaml
+
+evaluation_interval: 1m
+
+tests:
+  - interval: 1m
+    name: "billing not deployed -> silent"
+    input_series:
+      - series: 'up{job="observability/openbank-services", namespace="ledger", container="ledger-service", pod="ledger-service-a"}'
+        values: "1x40"
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: BillingOutboxGaugeAbsent
+        exp_alerts: []
+  - interval: 1m
+    name: "billing scraped, dead-letter gauge missing -> fires"
+    input_series:
+      - series: 'up{job="observability/openbank-services", namespace="billing", container="billing-service", pod="billing-service-a"}'
+        values: "1x40"
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: BillingOutboxGaugeAbsent
+        exp_alerts: []
+      - eval_time: 20m
+        alertname: BillingOutboxGaugeAbsent
+        exp_alerts:
+          - exp_labels: {service: billing, severity: warning}
+            exp_annotations:
+              summary: "Billing outbox dead-letter gauge missing: dead-letter alerts are blind"
+              description: "billing-service is scraped (up == 1) but exports no openbank_outbox_dead_lettered{service=\"billing\"}, so BillingOutboxDeadLettered and BillingOutboxDeadLetteredNew cannot fire. Check that BillingOutboxDeadLetterGauge still exists and its service tag still matches."
+              runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/payments-outbox-gauge-absent.md#billing-and-lending"
+  - interval: 1m
+    name: "billing target down -> silent"
+    input_series:
+      - series: 'up{job="observability/openbank-services", namespace="billing", container="billing-service", pod="billing-service-a"}'
+        values: "0x40"
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: BillingOutboxGaugeAbsent
+        exp_alerts: []
+  - interval: 1m
+    name: "billing gauge exported -> silent"
+    input_series:
+      - series: 'up{job="observability/openbank-services", namespace="billing", container="billing-service", pod="billing-service-a"}'
+        values: "1x40"
+      - series: 'openbank_outbox_dead_lettered{service="billing", pod="billing-service-a"}'
+        values: "0x40"
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: BillingOutboxGaugeAbsent
+        exp_alerts: []
+  - interval: 1m
+    name: "lending not deployed -> silent"
+    input_series:
+      - series: 'up{job="observability/openbank-services", namespace="billing", container="billing-service", pod="billing-service-a"}'
+        values: "1x40"
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: LendingGaugeAbsent
+        exp_alerts: []
+  - interval: 1m
+    name: "lending scraped, outbox gauge missing -> fires"
+    input_series:
+      - series: 'up{job="observability/openbank-services", namespace="lending", container="lending-service", pod="lending-service-a"}'
+        values: "1x40"
+      - series: 'openbank_lending_provisioning_unresolved_prior_days{service="lending", pod="lending-service-a"}'
+        values: "0x40"
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: LendingGaugeAbsent
+        exp_alerts: []
+      - eval_time: 20m
+        alertname: LendingGaugeAbsent
+        exp_alerts:
+          - exp_labels: {service: lending, severity: warning}
+            exp_annotations:
+              summary: "Lending gauge missing: outbox or provisioning alert is blind"
+              description: "lending-service is scraped (up == 1) but openbank_outbox_backlog{service=\"lending\"} or openbank_lending_provisioning_unresolved_prior_days{service=\"lending\"} is missing, so LendingOutboxBacklogStuck or LendingProvisioningPriorDayUnresolved cannot fire. Check LendingOutboxBacklogGauge and ProvisioningCycleScheduler."
+              runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/payments-outbox-gauge-absent.md#billing-and-lending"
+  - interval: 1m
+    name: "lending scraped, provisioning gauge missing -> fires"
+    input_series:
+      - series: 'up{job="observability/openbank-services", namespace="lending", container="lending-service", pod="lending-service-a"}'
+        values: "1x40"
+      - series: 'openbank_outbox_backlog{service="lending", pod="lending-service-a"}'
+        values: "0x40"
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: LendingGaugeAbsent
+        exp_alerts: []
+      - eval_time: 20m
+        alertname: LendingGaugeAbsent
+        exp_alerts:
+          - exp_labels: {service: lending, severity: warning}
+            exp_annotations:
+              summary: "Lending gauge missing: outbox or provisioning alert is blind"
+              description: "lending-service is scraped (up == 1) but openbank_outbox_backlog{service=\"lending\"} or openbank_lending_provisioning_unresolved_prior_days{service=\"lending\"} is missing, so LendingOutboxBacklogStuck or LendingProvisioningPriorDayUnresolved cannot fire. Check LendingOutboxBacklogGauge and ProvisioningCycleScheduler."
+              runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/payments-outbox-gauge-absent.md#billing-and-lending"
+  - interval: 1m
+    name: "lending target down -> silent"
+    input_series:
+      - series: 'up{job="observability/openbank-services", namespace="lending", container="lending-service", pod="lending-service-a"}'
+        values: "0x40"
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: LendingGaugeAbsent
+        exp_alerts: []
+  - interval: 1m
+    name: "lending all gauges exported -> silent"
+    input_series:
+      - series: 'up{job="observability/openbank-services", namespace="lending", container="lending-service", pod="lending-service-a"}'
+        values: "1x40"
+      - series: 'openbank_outbox_backlog{service="lending", pod="lending-service-a"}'
+        values: "0x40"
+      - series: 'openbank_lending_provisioning_unresolved_prior_days{service="lending", pod="lending-service-a"}'
+        values: "0x40"
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: LendingGaugeAbsent
+        exp_alerts: []

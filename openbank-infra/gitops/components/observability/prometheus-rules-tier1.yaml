@@ -1,7 +1,13 @@
 # Tier-1 alert rules (ADR-0077 Phase 4 / ADR-0082). Picked up by the Prometheus
 # operator (ruleSelectorNilUsesHelmValues=false → any PrometheusRule is loaded).
-# Error/latency are derived from the Tempo metrics-generator span-metrics, so they
-# cover the whole fleet without per-service instrumentation. The SLO burn-rate
+# Error/latency/volume are read from the HTTP RED recording layer
+# (prometheus-rules-http-red.yaml), i.e. the services' own Micrometer HTTP server metrics,
+# which count 100% of requests whatever the trace sampler does (#17923). They used to read
+# Tempo span-metrics, whose absolute counts scale with the sampling ratio — the 0.5 errors/s
+# floor and the 30-request volume guard below would have become 10x weaker at 10% sampling.
+# Errors are HTTP 5xx on server requests; the span-metrics version also counted CLIENT and
+# INTERNAL error spans, so one failed downstream call could count up to three times.
+# The SLO burn-rate
 # group is the multi-window/multi-burn pattern (Google SRE workbook) for the
 # payment rails at a 99.9% target (error budget = 0.1%).
 #
@@ -69,19 +75,19 @@ spec:
           # real, sustained error volume — not a low-traffic blip — can fire.
           expr: |
             (
-              sum by (service) (rate(traces_spanmetrics_calls_total{status_code="STATUS_CODE_ERROR"}[5m]))
-                / clamp_min(sum by (service) (rate(traces_spanmetrics_calls_total[5m])), 0.001) > 0.10
+              sum by (service) (openbank:http_server_requests_errors:rate5m)
+                / clamp_min(sum by (service) (openbank:http_server_requests:rate5m), 0.001) > 0.10
             )
             and
             (
-              sum by (service) (rate(traces_spanmetrics_calls_total{status_code="STATUS_CODE_ERROR"}[5m])) > 0.5
+              sum by (service) (openbank:http_server_requests_errors:rate5m) > 0.5
             )
           for: 5m
           labels:
             severity: critical
           annotations:
             summary: "High error rate on {{ $labels.service }}"
-            description: ">10% of spans on {{ $labels.service }} are erroring at >0.5 err/s (5m window)."
+            description: ">10% of HTTP requests on {{ $labels.service }} are answering 5xx at >0.5 err/s (5m window)."
         # SAMPLE-DENSITY GUARD, ADDED BY #6054. Without the second clause this rule was
         # STRUCTURALLY UNABLE TO FIRE for sparse subjects, and could not be fixed by widening
         # the window. `histogram_quantile(0.99, ...)` over a window holding ~15 spans does not
@@ -121,17 +127,17 @@ spec:
         # carries the same absolute-rate floor for the same reason.
         - alert: HighLatencyP99
           expr: |
-            histogram_quantile(0.99, sum by (service, le) (rate(traces_spanmetrics_latency_bucket[5m]))) > 2
+            max by (service) (openbank:http_server_requests_seconds:p99_5m) > 2
             and
-            sum by (service) (increase(traces_spanmetrics_calls_total[5m])) >= 30
+            sum by (service) (openbank:http_server_requests:rate5m) * 300 >= 30
           for: 10m
           labels:
             severity: warning
           annotations:
             summary: "P99 latency >2s on {{ $labels.service }}"
             description: >-
-              {{ $labels.service }} p99 span latency above 2s for >10m, over a 5m window holding
-              at least 30 spans. Subjects below that density are excluded on purpose (#6054):
+              {{ $labels.service }} p99 HTTP latency above 2s for >10m, over a 5m window holding
+              at least 30 requests. Subjects below that density are excluded on purpose (#6054):
               a p99 of ~15 samples is the maximum, not a percentile.
         - alert: OutboxBacklogStuck
           expr: openbank_outbox_backlog > 100
@@ -276,13 +282,13 @@ spec:
         - alert: PaymentSLOFastBurn
           expr: |
             (
-              sum by (service) (rate(traces_spanmetrics_calls_total{service=~"openbank-(sepa-payment|domestic-payment|sepa-instant|fx).*",status_code="STATUS_CODE_ERROR"}[1h]))
-                / clamp_min(sum by (service) (rate(traces_spanmetrics_calls_total{service=~"openbank-(sepa-payment|domestic-payment|sepa-instant|fx).*"}[1h])), 0.001)
+              sum by (service) (openbank:http_server_requests_errors:rate1h{service=~"openbank-(sepa-payment|domestic-payment|sepa-instant|fx).*"})
+                / clamp_min(sum by (service) (openbank:http_server_requests:rate1h{service=~"openbank-(sepa-payment|domestic-payment|sepa-instant|fx).*"}), 0.001)
             ) / 0.001 > 14.4
             and
             (
-              sum by (service) (rate(traces_spanmetrics_calls_total{service=~"openbank-(sepa-payment|domestic-payment|sepa-instant|fx).*",status_code="STATUS_CODE_ERROR"}[5m]))
-                / clamp_min(sum by (service) (rate(traces_spanmetrics_calls_total{service=~"openbank-(sepa-payment|domestic-payment|sepa-instant|fx).*"}[5m])), 0.001)
+              sum by (service) (openbank:http_server_requests_errors:rate5m{service=~"openbank-(sepa-payment|domestic-payment|sepa-instant|fx).*"})
+                / clamp_min(sum by (service) (openbank:http_server_requests:rate5m{service=~"openbank-(sepa-payment|domestic-payment|sepa-instant|fx).*"}), 0.001)
             ) / 0.001 > 14.4
           for: 2m
           labels:
@@ -294,13 +300,13 @@ spec:
         - alert: PaymentSLOSlowBurn
           expr: |
             (
-              sum by (service) (rate(traces_spanmetrics_calls_total{service=~"openbank-(sepa-payment|domestic-payment|sepa-instant|fx).*",status_code="STATUS_CODE_ERROR"}[6h]))
-                / clamp_min(sum by (service) (rate(traces_spanmetrics_calls_total{service=~"openbank-(sepa-payment|domestic-payment|sepa-instant|fx).*"}[6h])), 0.001)
+              sum by (service) (openbank:http_server_requests_errors:rate6h{service=~"openbank-(sepa-payment|domestic-payment|sepa-instant|fx).*"})
+                / clamp_min(sum by (service) (openbank:http_server_requests:rate6h{service=~"openbank-(sepa-payment|domestic-payment|sepa-instant|fx).*"}), 0.001)
             ) / 0.001 > 6
             and
             (
-              sum by (service) (rate(traces_spanmetrics_calls_total{service=~"openbank-(sepa-payment|domestic-payment|sepa-instant|fx).*",status_code="STATUS_CODE_ERROR"}[30m]))
-                / clamp_min(sum by (service) (rate(traces_spanmetrics_calls_total{service=~"openbank-(sepa-payment|domestic-payment|sepa-instant|fx).*"}[30m])), 0.001)
+              sum by (service) (openbank:http_server_requests_errors:rate30m{service=~"openbank-(sepa-payment|domestic-payment|sepa-instant|fx).*"})
+                / clamp_min(sum by (service) (openbank:http_server_requests:rate30m{service=~"openbank-(sepa-payment|domestic-payment|sepa-instant|fx).*"}), 0.001)
             ) / 0.001 > 6
           for: 15m
           labels:

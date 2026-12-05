@@ -25,7 +25,8 @@ info:
   # 1.48 -> 1.49 (#10247, #15681): accept a verified human actor from customer-edge and report
   # unavailable signer evidence.
   # 1.49 -> 1.50 (#15732): additive domestic submission claim, receipt lookup and release claim.
-  version: 1.50.0
+  # 1.53 -> 1.54 (#17981): additive spending-mandate routes and refusal codes (ADR-0400).
+  version: 1.54.0
 servers:
   - url: http://localhost:8126
 tags:
@@ -102,7 +103,9 @@ paths:
         '400': { description: Invalid instruction }
         '403': { description: Caller is not mcp-service, or no active grant permits it }
         '409': { description: Idempotency-Key reused for a different request, or in progress }
+        '422': { description: Refused by the customer's spending mandate (closed reason code, ADR-0400 D3) }
         '429': { description: Per-customer proposal limit reached }
+        '503': { description: "MANDATE_CHECK_UNAVAILABLE: the spending mandate could not be evaluated; nothing was admitted (ADR-0400 D2)" }
   /api/v1/payment-proposals/hosted/{id}/status:
     get:
       operationId: getHostedPaymentProposalStatus
@@ -156,6 +159,7 @@ paths:
         '403': { description: Caller is not mcp-service, or no active grant permits it }
         '409': { description: Idempotency-Key reused for a different request, or in progress }
         '429': { description: Per-customer proposal limit reached }
+        '503': { description: "MANDATE_CHECK_UNAVAILABLE: the spending mandate could not be evaluated; nothing was admitted (ADR-0400 D2)" }
     get:
       tags: [Payment proposals]
       summary: List the customer's open proposals (customer-edge only)
@@ -209,6 +213,8 @@ paths:
         '403': { description: Not the customer edge, or party mismatch }
         '404': { description: No such proposal for this customer }
         '409': { description: Hash mismatch, or not PENDING (expired, replayed, rejected, grant inactive) }
+        '422': { description: Refused by the customer's spending mandate re-checked at approval (ADR-0400 D2) }
+        '503': { description: "MANDATE_CHECK_UNAVAILABLE: the spending mandate could not be evaluated; the proposal stays PENDING (ADR-0400 D2)" }
   /api/v1/payment-proposals/{id}/reject:
     post:
       tags: [Payment proposals]
@@ -1584,6 +1590,53 @@ paths:
         '400': { description: Invalid binding }
         '403': { description: Caller or authenticated evidence refused }
         '404': { description: Inactive, spent or unavailable hosted credential }
+  /api/v1/delegations/mcp/grants/{grantId}/spending-mandate:
+    parameters:
+      - { name: grantId, in: path, required: true, schema: { type: string, format: uuid } }
+    get:
+      tags: [Delegations]
+      summary: Read the customer's spending mandate for one propose-capable MCP grant (ADR-0400)
+      responses:
+        '200':
+          description: The mandate
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/McpSpendingMandate' }
+        '403': { description: Caller is not the customer edge }
+        '404': { description: No mandate, or no active propose-capable MCP grant of this customer }
+    put:
+      tags: [Delegations]
+      summary: Create or replace the mandate; creation and any non-narrowing change need SCA (ADR-0400 D4)
+      description: >-
+        Only a provable narrowing of an EXISTING mandate (same or stricter on every dimension, the
+        period unchanged, the allowed payee set provably a subset) needs only the customer's session.
+        Creating the first mandate and every other change require scaChallengeId, which this service
+        consumes with reference `mcp-mandate:` + the new mandate's mandateSha256.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/McpSpendingMandateRequest' }
+      responses:
+        '200':
+          description: The stored mandate
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/McpSpendingMandate' }
+        '400': { description: Invalid mandate }
+        '403': { description: Caller is not the customer edge, or a widening without SCA }
+        '404': { description: No active propose-capable MCP grant of this customer }
+        '409': { description: The mandate changed concurrently }
+    delete:
+      tags: [Delegations]
+      summary: Remove the mandate (always a widening, so always SCA)
+      parameters:
+        - { name: X-SCA-Challenge-Id, in: header, required: false, schema: { type: string, format: uuid } }
+      responses:
+        '204': { description: Removed, or there was none }
+        '403': { description: Caller is not the customer edge, or no SCA }
+        '404': { description: No active propose-capable MCP grant of this customer }
+        '409': { description: The mandate changed concurrently }
   /api/v1/delegations/mcp-connect/customer/connections:
     get:
       tags: [Delegations]
@@ -1602,6 +1655,38 @@ paths:
                     items: { $ref: '#/components/schemas/McpConnection' }
         '403': { description: Caller is not the customer edge }
         '404': { description: Connect is disabled }
+  /api/v1/delegations/mcp-connect/customer/connections/{connectionId}/activity:
+    parameters:
+      - { name: connectionId, in: path, required: true, schema: { type: string, format: uuid } }
+    get:
+      tags: [Delegations]
+      summary: Recent tool calls of one MCP connection owned by the authenticated app customer (#16650)
+      description: |
+        Newest first, keyset-paged, kept 90 days. Each entry is the registered tool name, the
+        capability it ran under, its outcome and when it happened — never arguments, results,
+        account ids, IPs or key thumbprints. Same caller and action as the connection list
+        (`delegation.mcp-connect.customer.read`): only the customer edge, acting for the party in
+        `X-Customer-Party-Id`. An unknown connection and one owned by another party are both 404.
+      parameters:
+        - { name: X-Customer-Party-Id, in: header, required: true, schema: { type: string, format: uuid } }
+        - name: limit
+          in: query
+          required: false
+          schema: { type: integer, format: int32, minimum: 1, maximum: 100, default: 50 }
+        - name: cursor
+          in: query
+          required: false
+          description: Opaque `nextCursor` of the previous page. Unsigned; the server re-scopes it by party and connection.
+          schema: { type: string, pattern: '^[A-Za-z0-9_-]{1,64}$' }
+      responses:
+        '200':
+          description: One page of the connection's activity
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/McpConnectionActivityPage' }
+        '400': { description: limit not an integer in 1..100, or malformed cursor }
+        '403': { description: Caller is not the customer edge }
+        '404': { description: Connect is disabled, or the connection is unknown or not this customer's }
   /api/v1/delegations/mcp-connect/customer/connections/{connectionId}/revoke:
     parameters:
       - { name: connectionId, in: path, required: true, schema: { type: string, format: uuid } }
@@ -1741,6 +1826,42 @@ paths:
         '403': { description: Caller or selected account ownership could not be established }
         '404': { description: Request is unavailable to this customer }
         '409': { description: An incompatible selection is already committed }
+  /api/v1/delegations/mcp-client/activity:
+    post:
+      tags: [Delegations]
+      summary: Record customer MCP tool-call activity reported by mcp-service (#16650)
+      description: |
+        Internal, fire-and-forget. Reserved to mcp-service's own service-account (OPA action
+        `delegation.mcp-client.activity.record`, keyed on the principal id and re-checked in code);
+        refused when the customer-edge party header is present. A record that matches no connection
+        of its (party, client) — or is older than one hour — is dropped, not an error. A replayed
+        Idempotency-Key stores nothing.
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: A fresh UUID per batch.
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RecordMcpConnectionActivityRequest' }
+      responses:
+        '200':
+          description: Batch accepted; `stored` counts the records that matched a connection
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [received, stored, rejected]
+                properties:
+                  received: { type: integer, format: int32 }
+                  stored: { type: integer, format: int32 }
+                  rejected: { type: integer, format: int32, description: Malformed records dropped individually }
+        '400': { description: Malformed batch (missing key or entries, or more than 100); a malformed RECORD is dropped and counted instead }
+        '401': { description: No token }
+        '403': { description: Caller is not mcp-service }
   /api/v1/delegations/mcp-client/resolve:
     post:
       tags: [Delegations]
@@ -2470,6 +2591,32 @@ components:
               message: { type: string }
               timestamp: { type: string, format: date-time }
   schemas:
+    McpSpendingMandateRequest:
+      type: object
+      required: [currency, payeePolicy]
+      properties:
+        currency: { type: string, enum: [CZK, EUR] }
+        maxPerPayment: { type: number, exclusiveMinimum: 0 }
+        maxPerPeriod: { type: number, exclusiveMinimum: 0 }
+        periodDays: { type: integer, minimum: 1, maximum: 31 }
+        payeePolicy: { type: string, enum: [LISTED_PAYEES, KNOWN_PAYEES, ANY_PAYEE] }
+        listedPayeeIbans: { type: array, maxItems: 20, items: { type: string } }
+        expiresAt: { type: string, format: date-time }
+        scaChallengeId: { type: string, format: uuid }
+    McpSpendingMandate:
+      type: object
+      required: [grantId, currency, payeePolicy, listedPayeeIbans, revision, mandateSha256]
+      properties:
+        grantId: { type: string, format: uuid }
+        currency: { type: string, enum: [CZK, EUR] }
+        maxPerPayment: { type: [number, 'null'] }
+        maxPerPeriod: { type: [number, 'null'] }
+        periodDays: { type: [integer, 'null'] }
+        payeePolicy: { type: string, enum: [LISTED_PAYEES, KNOWN_PAYEES, ANY_PAYEE] }
+        listedPayeeIbans: { type: array, items: { type: string } }
+        expiresAt: { type: [string, 'null'], format: date-time }
+        revision: { type: integer, format: int64 }
+        mandateSha256: { type: string, pattern: '^[0-9a-f]{64}$' }
     McpNativeHandoffBinding:
       type: object
       required:
@@ -2867,6 +3014,53 @@ components:
         accounts:
           type: array
           items: { $ref: '#/components/schemas/McpConnectAccountSelection' }
+        clientName:
+          type: [string, 'null']
+          description: Display name captured when the connection's grants were created; null when none was configured.
+        lastUsedAtEpochSecond:
+          type: [integer, 'null']
+          format: int64
+          description: Last tool call, coalesced to at most 5 minutes stale; null when never used.
+    McpConnectionActivityPage:
+      type: object
+      required: [entries, nextCursor]
+      properties:
+        entries:
+          type: array
+          maxItems: 100
+          items: { $ref: '#/components/schemas/McpConnectionActivityEntry' }
+        nextCursor: { type: [string, 'null'] }
+    McpConnectionActivityEntry:
+      type: object
+      required: [occurredAt, tool, capability, outcome]
+      properties:
+        occurredAt: { type: string, format: date-time }
+        tool: { type: string }
+        capability: { type: string }
+        outcome: { $ref: '#/components/schemas/McpConnectionActivityOutcome' }
+    McpConnectionActivityOutcome:
+      type: string
+      enum: [ALLOWED, DENIED, FAILED, PROPOSED]
+    RecordMcpConnectionActivityRequest:
+      type: object
+      required: [entries]
+      properties:
+        entries:
+          type: array
+          minItems: 1
+          maxItems: 100
+          items:
+            type: object
+            required: [partyId, clientId, tool, capability, outcome, occurredAt]
+            properties:
+              partyId: { type: string, format: uuid }
+              clientId: { type: string }
+              connectionId: { type: string, format: uuid }
+              grantId: { type: string, format: uuid }
+              tool: { type: string, pattern: '^[a-z][a-z0-9_]{0,63}$' }
+              capability: { type: string, pattern: '^[A-Z][A-Z0-9_]{0,63}$' }
+              outcome: { $ref: '#/components/schemas/McpConnectionActivityOutcome' }
+              occurredAt: { type: string, format: date-time }
     McpConnectionStatus:
       type: string
       enum: [ACTIVE, REVOKED, EXPIRED]

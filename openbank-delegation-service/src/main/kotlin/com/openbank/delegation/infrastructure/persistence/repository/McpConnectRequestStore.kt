@@ -24,7 +24,11 @@ internal const val HOSTED_MCP_GRANT_LIFECYCLE = "hosted_read_90d"
 
 @ApplicationScoped
 @Suppress("TooManyFunctions") // All stages serialize on the same persisted connect request.
-class McpConnectRequestStore(private val pool: Pool, private val proposals: PaymentProposalRepository) {
+class McpConnectRequestStore(
+    private val pool: Pool,
+    private val proposals: PaymentProposalRepository,
+    private val clientNames: McpClientDisplayNames,
+) {
     data class Request(
         val requestRef: String,
         val partyId: UUID,
@@ -106,7 +110,10 @@ class McpConnectRequestStore(private val pool: Pool, private val proposals: Paym
         val grantee = DelegationGrant.mcpClientGranteeId(stage.binding.clientId)
         connection.preparedQuery(
             ACTIVATE,
-        ).execute(args.addUUID(grantee).addString(hosted?.subject).addString(hosted?.digest))
+        ).execute(
+            args.addUUID(grantee).addString(hosted?.subject).addString(hosted?.digest)
+                .addString(clientNames.of(stage.binding.clientId)),
+        )
             .flatMap {
                 connection.preparedQuery(ACTIVATION_RECEIPT)
                     .execute(
@@ -154,15 +161,11 @@ class McpConnectRequestStore(private val pool: Pool, private val proposals: Paym
 
     private fun rejectPending(rows: List<Array<Any?>>): Uni<Boolean> {
         if (rows.isEmpty()) return Uni.createFrom().item(false)
-        var closed = Uni.createFrom().voidItem()
-        rows.forEach { row ->
-            val grantId = row[0]?.let { it as UUID }
-            val revokedAt = OffsetDateTime.parse(row[1] as String)
-            if (grantId != null) {
-                closed = closed.flatMap { proposals.rejectPendingForGrant(grantId, revokedAt) }
-            }
-        }
-        return closed.replaceWith(true)
+        // One set-based call: every grant's rows are locked before the first chain-head write.
+        // All rows carry the same connection revocation time.
+        val grantIds = rows.mapNotNull { row -> row[0]?.let { it as UUID } }
+        val revokedAt = OffsetDateTime.parse(rows.first()[1] as String)
+        return proposals.rejectPendingForGrants(grantIds, revokedAt).replaceWith(true)
     }
 
     data class AccountSelection(val accountId: UUID, val capabilities: Set<String>)
@@ -189,6 +192,10 @@ class McpConnectRequestStore(private val pool: Pool, private val proposals: Paym
         val expiresAtEpochSecond: Long,
         val status: McpConnectionStatus,
         val accounts: List<AccountSelection>,
+        /** Display name captured when the connection's grants were created (#16650); null if none was known. */
+        val clientName: String? = null,
+        /** Coalesced last tool call (at most 5 minutes stale, #16650); null = never used. */
+        val lastUsedAtEpochSecond: Long? = null,
     )
 
     suspend fun allowsHostedPaymentProposal(party: UUID, client: String, connection: UUID): Boolean =
@@ -209,6 +216,8 @@ class McpConnectRequestStore(private val pool: Pool, private val proposals: Paym
                     row.getOffsetDateTime("grant_valid_until").toEpochSecond(),
                     McpConnectionStatus.valueOf(row.getString("connection_status")),
                     group.mapNotNull { it.accountSelection() },
+                    row.getString("client_name"),
+                    row.getOffsetDateTime("last_used_at")?.toEpochSecond(),
                 )
             }
         }.awaitSuspending()
@@ -368,7 +377,7 @@ class McpConnectRequestStore(private val pool: Pool, private val proposals: Paym
                 UPDATE mcp_connect_requests
                 SET refresh_family_ref = $8, connection_id = gen_random_uuid(),
                     activated_at = statement_timestamp(),
-                    hosted_refresh_subject = $10, hosted_refresh_sha256 = $11,
+                    hosted_refresh_subject = $10, hosted_refresh_sha256 = $11, client_name = $12,
                     grant_valid_until = statement_timestamp() +
                         CASE WHEN $11::text IS NOT NULL THEN interval '2160 hours' ELSE interval '180 days' END
                 WHERE request_ref = $1 AND party_id = $2 AND client_id = $3 AND par_jkt IS NOT DISTINCT FROM $4
@@ -445,7 +454,8 @@ class McpConnectRequestStore(private val pool: Pool, private val proposals: Paym
               AND $4 = ANY(scopes)
         """
         const val LIST_CONNECTIONS = """
-            SELECT r.connection_id, r.client_id, r.resource, r.grant_valid_until, a.account_id, a.capabilities,
+            SELECT r.connection_id, r.client_id, r.resource, r.grant_valid_until, r.client_name, r.last_used_at,
+                a.account_id, a.capabilities,
                 CASE
                     WHEN r.revoked_at IS NOT NULL THEN 'REVOKED'
                     WHEN r.grant_valid_until <= statement_timestamp() THEN 'EXPIRED'

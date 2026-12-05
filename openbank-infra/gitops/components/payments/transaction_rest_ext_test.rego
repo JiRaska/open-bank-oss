@@ -204,3 +204,79 @@ test_operator_sweep_grant_does_not_leak_to_other_actions if {
 	not "operator-transaction-sweep" in rest.allowed_reasons with input as {"principal": {"service_account": false, "type": "HUMAN", "id": "u-op", "roles": ["ROLE_OPERATOR"]}, "action": "transaction.create"}
 		with data.rules as rules_mock
 }
+
+# --- ADR-0392 (#17821): transaction.record, the two named producers (interest, billing) only ---
+record_in(principal) := {"principal": principal, "action": "transaction.record"}
+
+test_named_producers_may_record if {
+	every name in ["interest", "billing"] {
+		decision := rest.allow with input as record_in(sa(name)) with data.rules as rules_mock
+		decision.allow == true
+		"service-record-only-producer" in rest.allowed_reasons with input as record_in(sa(name))
+			with data.rules as rules_mock
+	}
+}
+
+# Coordinator-required named cases (ADR-0392 delivery check): the shared M2M client and the
+# customer edge must be denied the record-only action, as plain ROLE_API and as ROLE_OPERATOR.
+test_shared_m2m_client_denied_record if {
+	every roles in [["ROLE_API"], ["ROLE_OPERATOR"], ["ROLE_OPERATOR", "ROLE_API"]] {
+		p := {"service_account": true, "client_id": "openbank-services", "type": "HUMAN", "id": "service-account-openbank-services", "roles": roles}
+		rest.allow == false with input as record_in(p) with data.rules as rules_mock
+	}
+}
+
+test_customer_edge_denied_record if {
+	every roles in [["ROLE_API"], ["ROLE_OPERATOR"]] {
+		p := {"service_account": true, "client_id": "openbank-edge", "type": "HUMAN", "id": "service-account-openbank-edge", "roles": roles}
+		rest.allow == false with input as record_in(p) with data.rules as rules_mock
+	}
+}
+
+test_every_other_identity_denied_record if {
+	every name in [
+		"edge", "services", "transaction", "account", "sdd", "standing-order", "lending",
+		"sepa-payment", "domestic-payment", "sepa-instant", "swift", "statement", "agent", "mcp",
+		"party", "treasury", "clearing", "ledger",
+	] {
+		rest.allow == false with input as record_in(sa(name)) with data.rules as rules_mock
+	}
+}
+
+test_customer_edge_with_operator_role_denied_record if {
+	edge := {"service_account": true, "client_id": "openbank-edge", "type": "HUMAN", "id": "service-account-openbank-edge", "roles": ["ROLE_OPERATOR", "ROLE_API"]}
+	rest.allow == false with input as record_in(edge) with data.rules as rules_mock
+}
+
+test_human_operator_and_admin_denied_record if {
+	every role in ["ROLE_OPERATOR", "ROLE_ADMIN"] {
+		human := {"type": "HUMAN", "id": "7a1f0e7e-0000-4000-8000-000000000001", "roles": [role]}
+		rest.allow == false with input as record_in(human) with data.rules as rules_mock
+	}
+}
+
+test_record_grant_does_not_leak_to_other_actions if {
+	every name in ["billing"] {
+		every action in all_actions {
+			rest.allow == false with input as {"principal": sa(name), "action": action}
+				with data.rules as rules_mock
+		}
+	}
+	every action in all_actions - {"transaction.create"} {
+		rest.allow == false with input as {"principal": sa("interest"), "action": action}
+			with data.rules as rules_mock
+	}
+}
+
+# Settlement is deferred to #17837 (two customer pockets under one transactionId): refused.
+test_settlement_denied_record if {
+	rest.allow == false with input as record_in(sa("settlement")) with data.rules as rules_mock
+	not "service-record-only-producer" in rest.allowed_reasons with input as record_in(sa("settlement"))
+		with data.rules as rules_mock
+}
+
+test_impostor_id_with_producer_client_id_denied_record if {
+	# machine_named keys on the principal id; a client_id alone must not be enough.
+	p := {"service_account": true, "client_id": "openbank-interest", "type": "HUMAN", "id": "service-account-openbank-edge", "roles": ["ROLE_API"]}
+	rest.allow == false with input as record_in(p) with data.rules as rules_mock
+}

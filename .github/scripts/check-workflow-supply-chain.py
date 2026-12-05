@@ -138,7 +138,7 @@ def findings(name, doc):
         if name == 'agent-issue-worker.yml':
             if worker.get('needs') != 'admission' or "needs.admission.outputs.proceed == 'true'" not in worker.get('if', ''):
                 errors.append('issue worker must depend on successful queue admission')
-    if name == 'services-ci.yml':
+    if name in ('services-ci.yml', 'services-ci-pr.yml'):  # one workflow, one file per lane
         changes = jobs.get('changes', {})
         verification = jobs.get('verification-metadata', {})
         aggregate = jobs.get('all-green', {})

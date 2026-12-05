@@ -196,3 +196,86 @@ window and any linked connection must still be active.
 `openbank_delegation_mcp_connected_clients` counts distinct clients across the full set.
 Admin UI shows a measured zero after a successful count. An unavailable or stale
 `mcp-grant-projection` workflow leaves both figures unavailable.
+
+## Hash-linked audit of proposal decisions
+
+Every payment-proposal state change also writes a hash-linked audit record in the same
+transaction as the change and its lifecycle event (ADR-0323, ADR-0401 D5). All paths go through
+one repository function, so none can skip it.
+
+- **Creation** is attributed to the MCP client (`AI_AGENT`).
+- **Approval and rejection** are attributed to the customer (`HUMAN`).
+- **Expiry, grant-driven rejection and recorded execution outcomes** are attributed to
+  `delegation-service` (`SYSTEM`). A grant-driven rejection is `payment-proposal.system_rejected`,
+  never the customer's `payment-proposal.rejected`.
+
+If the audit row is not written, the whole transaction fails. A decision that rolls back leaves no
+record, and a committed decision always has one.
+
+- **Chain.** The producer `delegation-service` keeps one chain. Its head lives in
+  `delegation_audit_chain_head` and survives the purge of sent rows.
+- **Delivery.** Each link is an ordinary row of the existing `delegation_outbox`, written in the
+  same transaction. The lifecycle dispatcher routes it by event type to
+  `openbank.delegation.audit-chain`, sending the canonical JSON unchanged. audit-service stores it
+  and deduplicates on the event id. Delivery order is not relied on: `AuditChain.verify` takes the
+  links in `seq` order (the caller sorts) and fails closed on an empty set, and a link that ends DEAD after the dispatcher's bounded retries stays in the outbox and
+  shows as a missing `seq`. That hole is counted on `openbank_delegation_audit_chain_dead_links`,
+  alerted critical (`DelegationAuditChainLinkDead`) and redriven per the runbook.
+- **Content.** Each record holds the proposal id, the instruction hash (`payloadSha256`), the
+  MCP client id, the grant id, the revision and the status. It never holds the payee, IBAN,
+  amount or reference, because the hash already binds them.
+- **Use.** A record's chain position (`producer`, `seq`, `hash`) is what an ADR-0401 approval
+  receipt signs.
+
+## MCP connection activity (V53, #16650)
+
+`mcp_connection_activity` holds, per connection, which registered tool ran under which capability,
+its outcome (`ALLOWED`, `DENIED`, `FAILED`, `PROPOSED`) and when — and the grant it ran under when
+known. Nothing else: no arguments, results, account ids, IPs or key thumbprints. mcp-service posts
+batches of at most 100 to `POST /api/v1/delegations/mcp-client/activity` on its own service-account;
+a record lands only on a connection of the party and client it names, records older than one hour
+are dropped, and `occurred_at` is clamped to the database clock.
+
+The customer edge reads it newest first with
+`GET /api/v1/delegations/mcp-connect/customer/connections/{connectionId}/activity?limit=1..100&cursor=`
+(default 50; `nextCursor` is opaque). A connection that is unknown or owned by another party is 404.
+
+`mcp_connect_requests` gained `client_name` (captured at activation from
+`openbank.delegation.mcp-client-display-names`, `<client_id>=<name>` entries, unset by default) and
+`last_used_at`, written only when null or older than five minutes. Both appear on the connection list
+as `clientName` and `lastUsedAtEpochSecond`.
+
+Retention: 90 days, purged every 15 minutes by `mcp-connection-activity-retention` in chunks of 5000.
+Erasure: `PARTY_ERASED` on `openbank.party.events` (channel `party-events-in`, DLQ
+`openbank.dlq.delegation.party-events-in`) deletes the party's activity and clears `last_used_at`.
+The channel exists only while `OPENBANK_DELEGATION_PARTY_ERASURE_CONSUMER_ENABLED=true`.
+
+Erasure also writes `mcp_connection_activity_erased_parties` (party id and time), and ingest
+refuses every later record for that party. Malformed ingest records are dropped one by one and
+counted in `openbank_delegation_mcp_activity_rejected_total{reason="malformed"|"stale"}`. To roll
+back, revert the image first, then drop the V53 objects: the running image writes `client_name`.
+
+## Schema management
+
+Hibernate never manages the schema: `quarkus.hibernate-orm.schema-management.strategy` is `none` and Flyway owns every DDL change. The key replaces `database.generation`, which Quarkus 4 removes (#17914).
+
+## Telemetry export settings
+
+The OTLP exporter protocol (`grpc`) and the trace sampler are pinned in `application.yaml` to the values this service ran with before the pin, so the Quarkus 4 default changes (http/protobuf, 10% sampler) cannot alter them silently (#17914). The sampler ratio itself is tracked in #17923.
+
+## Customer spending mandates (ADR-0400)
+
+`mcp_spending_mandates` holds at most one customer-set mandate per propose-capable `MCP_CLIENT` grant:
+currency, per-payment limit, a rolling-period total (`period_seconds`, 1–31 days), payee policy
+(`LISTED_PAYEES`, `KNOWN_PAYEES` = the party's active `trusted_payees`, `ANY_PAYEE`), optional expiry
+and a revision. Listed payees live in `mcp_spending_mandate_payees` only; the
+`McpSpendingMandateChanged` event carries the policy kind, never IBANs or amounts.
+
+The proposal store evaluates the FULL mandate (payee policy included; KNOWN payees re-read) with one
+period definition: APPROVED and EXECUTED proposals of the grant decided in the rolling period ending
+now. The binding check runs at approval under a `FOR UPDATE` lock on the grant; create runs the same
+rule as an advisory precheck. The mandate expiry is capped by the grant's `valid_to` (a trigger clamps
+it when the grant shortens). A refusal answers `422 PROPOSAL_MANDATE_REFUSED` (fleet problem body, ADR-0326) whose single
+violation on field `mandate` carries the closed reason as its `code`, and no numbers. An unreadable
+trusted-payee set answers `503 MANDATE_CHECK_UNAVAILABLE` and writes nothing. Creating the first mandate needs SCA, as does every change that is not a provable
+narrowing. `openbank.delegation.mcp-mandate.required` (default `false`) refuses grants without a mandate.
