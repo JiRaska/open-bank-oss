@@ -458,7 +458,7 @@ spec:
         - name: sepa-payment
 
 
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-sepa-payment:sandbox-707871bc@sha256:7882f0f965f1d31ffed003bb9397d931254a2cc3b31d779bc72e8a979f637ddc
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-sepa-payment:sandbox-b7360f57@sha256:313c43ca32f424b29cc1fd1a554a8b7620f3907d3fa594aa4e207c5148b8af60
 
           imagePullPolicy: IfNotPresent
           ports:
@@ -850,7 +850,7 @@ spec:
         - name: domestic-payment
 
 
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-domestic-payment:sandbox-266d1c26@sha256:e8b731ddd8dd7611f0f9daa3b98162cf6f2d51d300da8006837afede771cad37
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-domestic-payment:sandbox-b7360f57@sha256:3a6e989feae1200d0d9ca42f6b48e8a0e54e3716128fdb1cc24ce3ceb16ad312
 
           imagePullPolicy: IfNotPresent
           ports:
