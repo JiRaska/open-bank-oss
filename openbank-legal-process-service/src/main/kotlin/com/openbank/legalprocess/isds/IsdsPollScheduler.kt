@@ -170,12 +170,13 @@ internal class IsdsPollScheduler(
         worker.reconcile(Instant.now())
         if (worker.lastDiscoveryOk) reconcileLiveness?.recordSuccess()
     }
+}
 
-    private fun clientTls(path: String, password: String, type: String): SSLContext {
-        val store = KeyStore.getInstance(type)
-        FileInputStream(path).use { store.load(it, password.toCharArray()) }
-        val keys = KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm())
-        keys.init(store, password.toCharArray())
-        return SSLContext.getInstance("TLS").apply { init(keys.keyManagers, null, null) }
-    }
+/** TLS context presenting the ISDS system certificate (certificate login). Shared by intake and replies. */
+internal fun clientTls(path: String, password: String, type: String): SSLContext {
+    val store = KeyStore.getInstance(type)
+    FileInputStream(path).use { store.load(it, password.toCharArray()) }
+    val keys = KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm())
+    keys.init(store, password.toCharArray())
+    return SSLContext.getInstance("TLS").apply { init(keys.keyManagers, null, null) }
 }
