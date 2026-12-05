@@ -52,12 +52,13 @@ class BankV1CatalogMapping(private val mapper: ObjectMapper, private val catalog
 
         /** A published rate that is not an exact decimal is a defect in the revision, reported as one. */
         private fun annualRateOf(offeringCode: String, value: CatalogValue?): BigDecimal {
-            val raw = when (value) {
-                is CatalogValue.DecimalValue -> return value.value
-                is CatalogValue.TextValue -> value.value
+            val raw = (value as? CatalogValue.TextValue)?.value
+            val rate = when (value) {
+                is CatalogValue.DecimalValue -> value.value
+                is CatalogValue.TextValue -> parseAnnualRate(value.value)
                 else -> null
             }
-            return raw?.let(::parseAnnualRate) ?: throw CatalogValidationException(
+            val parsedRate = rate ?: throw CatalogValidationException(
                 listOf(
                     SchemaViolation(
                         instancePath = "/interest/annualRate",
@@ -67,6 +68,23 @@ class BankV1CatalogMapping(private val mapper: ObjectMapper, private val catalog
                     ),
                 ),
             )
+            requireFiniteLegacyRate(offeringCode, parsedRate)
+            return parsedRate
+        }
+
+        private fun requireFiniteLegacyRate(offeringCode: String, rate: BigDecimal) {
+            if (!rate.toDouble().isFinite()) {
+                throw CatalogValidationException(
+                    listOf(
+                        SchemaViolation(
+                            instancePath = "/interest/annualRate",
+                            schemaPath = "#/properties/interest/properties/annualRate",
+                            keyword = "format",
+                            message = "declared deposit $offeringCode has an annualRate outside the finite v1 range",
+                        ),
+                    ),
+                )
+            }
         }
 
         fun declaredProduct(productId: UUID, offeringCode: String, revision: ProductRevision): Product? {

@@ -46,6 +46,16 @@ class DeclarativeDepositDefinitionsTest {
     }
 
     @Test
+    fun `an annual rate outside the finite v1 range fails during definition loading`() {
+        val tooLargeForDouble = "9".repeat(400)
+
+        assertThatThrownBy { parse("[${deposit(rate = "\"$tooLargeForDouble\"") }]") }
+            .isInstanceOf(IllegalArgumentException::class.java)
+            .hasMessageContaining("FIXED_SAVER")
+            .hasMessageContaining("finite v1 rate")
+    }
+
+    @Test
     fun `a bad file fails at construction, the startup bean, not on a scheduler tick`() {
         assertThatThrownBy { DeclarativeDepositDefinitions(mapper, "/catalog-seeds/banking/no-such-file.json") }
             .isInstanceOf(IllegalArgumentException::class.java)

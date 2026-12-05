@@ -85,6 +85,24 @@ class DeclaredOfferingIdentityTest {
     }
 
     @Test
+    fun `a decimal outside the finite v1 rate range is rejected after exact parsing`() {
+        val tooLargeForDouble = "9".repeat(400)
+
+        assertThatThrownBy { product(CatalogValue.TextValue(tooLargeForDouble)) }
+            .isInstanceOf(CatalogValidationException::class.java)
+            .satisfies({ error ->
+                assertThat((error as CatalogValidationException).violations.single().message)
+                    .contains("finite v1 range")
+            })
+        assertThatThrownBy { product(CatalogValue.DecimalValue(tooLargeForDouble.toBigDecimal())) }
+            .isInstanceOf(CatalogValidationException::class.java)
+            .satisfies({ error ->
+                assertThat((error as CatalogValidationException).violations.single().message)
+                    .contains("finite v1 range")
+            })
+    }
+
+    @Test
     fun `a name without an en locale falls back to another locale instead of failing`() {
         assertThat(product(CatalogValue.TextValue("0.01"), mapOf("cs" to "Spořicí"))!!.name).isEqualTo("Spořicí")
     }

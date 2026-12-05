@@ -316,6 +316,9 @@ class DeclarativeDepositDefinitions(
                 ).asText()}' is not a decimal"
             }
             require(rate.signum() >= 0) { "declarative deposit $code: interest.annualRate must not be negative" }
+            require(rate.toDouble().isFinite()) {
+                "declarative deposit $code: interest.annualRate must fit a finite v1 rate"
+            }
         }
     }
 
