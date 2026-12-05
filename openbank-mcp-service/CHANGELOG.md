@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.28.0](https://github.com/JiRaska/open-bank-oss/compare/mcp-service-v0.27.0...mcp-service-v0.28.0) (2026-12-05)
+
+
+### Features
+
+* **delegation:** MCP connection activity, client name and last use ([#18001](https://github.com/JiRaska/open-bank-oss/issues/18001)) ([f843a3b](https://github.com/JiRaska/open-bank-oss/commit/f843a3b91dde0655c3968cf2a64ac6136906e055))
+
+
+### Security
+
+* **mcp-service:** relay spending-mandate refusals as fixed text ([#17982](https://github.com/JiRaska/open-bank-oss/issues/17982)) ([14971ac](https://github.com/JiRaska/open-bank-oss/commit/14971ac87c3341604a2a6054a9b0de751fcd7e6d))
+* **mcp:** Sentinel HA replay store with a replay epoch fence ([#17992](https://github.com/JiRaska/open-bank-oss/issues/17992)) ([7d550dd](https://github.com/JiRaska/open-bank-oss/commit/7d550ddd501bbb3852a9194f7c82d630163e1cad))
+
 ## [0.27.0](https://github.com/JiRaska/open-bank-oss/compare/mcp-service-v0.26.2...mcp-service-v0.27.0) (2026-12-04)
 
 
