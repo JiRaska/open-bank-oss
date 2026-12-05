@@ -606,6 +606,19 @@ Check each required alert, SLO and runbook against the deployed revision. The
 journeys under #16617. The proposed `mcp-customer-channel-observable` gate still needs an
 entry in the [gate registry](../../.github/gates/gates.yaml) and its falsification test.
 
+## Amendment 2026-12-02: the pseudonym key subject is `MCP_PARTY`
+
+D3 names the per-party key `analytics-party-<partyId>` and expects
+`VaultCryptoErasure.keyName(AggregateKey("party", partyId))` to destroy it. That erasure never
+happens: `RetentionPolicies` files `PARTY` under the KYC legal-obligation hold, so an erasure
+request for `("PARTY", id)` is refused before any key is touched. Channel telemetry is behavioural
+data under legitimate interest, not KYC evidence, so the key subject is `MCP_PARTY`. It maps to the
+erasable `BEHAVIOURAL` category, which makes the key `analytics-mcp_party-<partyId>`. `PARTY` stays
+on its hold. Ingest and erasure derive the name from one shared function, so they cannot drift
+apart. Every other part of D3 stands, and the delivery checks read `analytics-mcp_party-` wherever
+they say `analytics-party-`. Party-service's `PARTY_ERASED` triggers the erasure. Implemented in
+#18007, which also covers this mapping with a libs-domain test.
+
 ## Compliance impact
 
 - PCI DSS: not applicable — no tool, metric or warehouse fact on this channel carries cardholder data.

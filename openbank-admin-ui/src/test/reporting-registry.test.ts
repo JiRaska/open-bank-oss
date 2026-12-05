@@ -9,6 +9,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   REPORT_REGISTRY, getReport, validateParam, validateParams, type ReportParam,
+  MCP_ABUSE_MIN_THRESHOLD,
 } from '@/lib/reporting/registry'
 
 const DATE: ReportParam = { name: 'from', labelCs: 'Od', labelEn: 'From', type: 'date', required: true }
@@ -111,5 +112,61 @@ describe('reporting registry — catalogue integrity', () => {
       expect(sql).not.toMatch(/openbank_analytics\.bronze_/)
       expect(sql).not.toMatch(/openbank_analytics\.silver_/)
     }
+  })
+})
+
+describe('reporting registry — customer MCP channel history (ADR-0384 D3/D4)', () => {
+  const MCP_IDS = [
+    'mcp-channel-daily', 'mcp-reject-mix', 'mcp-client-scorecard', 'mcp-connection-cohorts',
+    'mcp-proposal-funnel', 'mcp-abuse-indicators', 'mcp-key-reuse', 'mcp-grant-bursts',
+  ]
+
+  it('registers every MCP history query the admin page reads', () => {
+    for (const id of MCP_IDS) expect(getReport(id), id).not.toBeNull()
+  })
+
+  it('exposes a party pseudonym only from the compliance-gated abuse query', () => {
+    for (const id of MCP_IDS) {
+      const e = getReport(id)!
+      const exposesRef = e.columns.some((c) => c.key === 'party_ref')
+      expect(exposesRef, id).toBe(id === 'mcp-abuse-indicators')
+      if (exposesRef) expect(e.permission).toBe('compliance:view')
+    }
+  })
+
+  it('abuse indicators: the indicator is a closed enum and the threshold a number — nothing else reaches SQL', () => {
+    const e = getReport('mcp-abuse-indicators')!
+    expect(validateParams(e, { from: '2026-12-01', to: '2026-12-02', indicator: "x' OR 1=1 --" }).ok).toBe(false)
+    expect(validateParams(e, { from: '2026-12-01', to: '2026-12-02', indicator: 'calls_per_party', threshold: '1;DROP' }).ok).toBe(false)
+    const ok = validateParams(e, { from: '2026-12-01', to: '2026-12-02', indicator: 'read_sweep_score' })
+    expect(ok.ok).toBe(true)
+    if (ok.ok) {
+      const sql = e.sql(ok.params)
+      expect(sql).toContain("indicator = 'read_sweep_score'")
+      // The ref leaves the warehouse only above the threshold.
+      expect(sql).toMatch(/HAVING value >= 1000\b/) // read_sweep_score floor, default 200 raised
+    }
+  })
+})
+
+describe('reporting registry — MCP abuse threshold floor (security review, #18007)', () => {
+  it('a threshold of 0 cannot enumerate pseudonyms: every indicator is clamped to its floor', () => {
+    const e = getReport('mcp-abuse-indicators')!
+    for (const [indicator, floor] of Object.entries(MCP_ABUSE_MIN_THRESHOLD)) {
+      const v = validateParams(e, { from: '2026-12-01', to: '2026-12-02', indicator, threshold: '0' })
+      expect(v.ok).toBe(true)
+      if (v.ok) expect(e.sql(v.params)).toContain(`HAVING value >= ${floor}\n`)
+    }
+  })
+
+  it('a threshold above the floor is honoured', () => {
+    const e = getReport('mcp-abuse-indicators')!
+    const v = validateParams(e, { from: '2026-12-01', to: '2026-12-02', indicator: 'denies_per_party', threshold: '500' })
+    expect(v.ok && e.sql(v.params)).toContain('HAVING value >= 500\n')
+  })
+
+  it('every selectable indicator has a floor', () => {
+    const opts = getReport('mcp-abuse-indicators')!.params.find((p) => p.name === 'indicator')!.options!
+    for (const o of opts) expect(MCP_ABUSE_MIN_THRESHOLD[o], o).toBeGreaterThan(0)
   })
 })
