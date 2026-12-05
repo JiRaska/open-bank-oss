@@ -7,6 +7,8 @@ package com.openbank.account.infrastructure.rest
 import com.openbank.account.application.port.`in`.AccountUseCase
 import com.openbank.account.application.port.`in`.AuthorizationUseCase
 import com.openbank.account.domain.model.Account
+import com.openbank.libs.api.pagination.CursorPage
+import com.openbank.libs.api.pagination.PageInfo
 import com.openbank.libs.authz.CustomerContext
 import com.openbank.libs.authz.CustomerContextResolver
 import io.mockk.coEvery
@@ -19,6 +21,8 @@ import kotlinx.coroutines.runBlocking
 import org.assertj.core.api.Assertions.assertThat
 import org.eclipse.microprofile.jwt.JsonWebToken
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.MethodSource
 import java.util.UUID
 
 /** #17843: customer scope is decided by the verified caller, not by the header's presence. */
@@ -112,5 +116,96 @@ class AccountCustomerScopeTest {
             it.customerContext = CustomerContextResolver(staff, CustomerContext.DEFAULT_CUSTOMER_ACTING_CLIENTS, true)
         }
         assertThat(r.effective(accountId, null).status).isEqualTo(200)
+    }
+
+    // --- list / search (cross-party enumeration) ---
+
+    @Test
+    fun `list - customer edge with its own partyId reads`(): Unit = runBlocking {
+        val uc = useCase()
+        assertThat(resource(uc, edge).listAccounts(owner, 20, null, owner).status).isEqualTo(200)
+        coVerify(exactly = 1) { uc.listAccounts(any()) }
+    }
+
+    @Test
+    fun `list - customer edge asking for another party's accounts gets 404 and nothing is read`(): Unit = runBlocking {
+        val uc = useCase()
+        assertThat(resource(uc, edge).listAccounts(other, 20, null, owner).status).isEqualTo(404)
+        coVerify(exactly = 0) { uc.listAccounts(any()) }
+    }
+
+    @Test
+    fun `list - customer edge without the header gets 404 and nothing is read`(): Unit = runBlocking {
+        val uc = useCase()
+        assertThat(resource(uc, edge).listAccounts(owner, 20, null, null).status).isEqualTo(404)
+        coVerify(exactly = 0) { uc.listAccounts(any()) }
+    }
+
+    @Test
+    fun `list - staff without the header keep their reach`(): Unit = runBlocking {
+        val uc = useCase()
+        assertThat(resource(uc, staff).listAccounts(other, 20, null, null).status).isEqualTo(200)
+        coVerify(exactly = 1) { uc.listAccounts(any()) }
+    }
+
+    private fun account(party: UUID): Account = mockk(relaxed = true) { every { partyId } returns party }
+
+    private fun searchUseCase(): AccountUseCase = useCase().also {
+        coEvery { it.searchAccounts(any()) } returns
+            CursorPage(listOf(account(owner), account(other)), PageInfo(limit = 20, hasNextPage = false))
+    }
+
+    @Test
+    fun `search - customer edge sees only its own party's accounts`(): Unit = runBlocking {
+        @Suppress("UNCHECKED_CAST")
+        val page = resource(searchUseCase(), edge).searchAccounts("CZ65", 20, null, owner).entity as CursorPage<Any>
+        assertThat(page.data).hasSize(1)
+    }
+
+    @Test
+    fun `search - customer edge without the header gets 404 and nothing is searched`(): Unit = runBlocking {
+        val uc = searchUseCase()
+        assertThat(resource(uc, edge).searchAccounts("CZ65", 20, null, null).status).isEqualTo(404)
+        coVerify(exactly = 0) { uc.searchAccounts(any()) }
+    }
+
+    @Test
+    fun `search - staff see every match`(): Unit = runBlocking {
+        @Suppress("UNCHECKED_CAST")
+        val page = resource(searchUseCase(), staff).searchAccounts("CZ65", 20, null, null).entity as CursorPage<Any>
+        assertThat(page.data).hasSize(2)
+    }
+
+    // --- write paths: another party's header or a missing header never reaches a mutation ---
+
+    @ParameterizedTest(name = "{0} with header={1}")
+    @MethodSource("writeCases")
+    fun `write - customer edge cannot mutate a foreign account`(name: String, header: String): Unit = runBlocking {
+        val uc = useCase()
+        val r = resource(uc, edge)
+        val h = if (header == "other") other else null
+        val status = when (name) {
+            "closeAccount" -> r.closeAccount(accountId, mockk(relaxed = true), h)
+            "addPocket" -> r.addPocket(accountId, mockk(relaxed = true), h)
+            "closePocket" -> r.closePocket(accountId, "EUR", h)
+            "updateSavingsGoal" -> r.updateSavingsGoal(accountId, mockk(relaxed = true), h)
+            "clearSavingsGoal" -> r.clearSavingsGoal(accountId, h)
+            "renameAccount" -> r.renameAccount(accountId, mockk(relaxed = true), h)
+            else -> error(name)
+        }.status
+        assertThat(status).isEqualTo(404)
+        coVerify(exactly = 0) { uc.closeAccount(any()) }
+        coVerify(exactly = 0) { uc.addPocket(any()) }
+        coVerify(exactly = 0) { uc.closePocket(any()) }
+        coVerify(exactly = 0) { uc.updateSavingsGoal(any()) }
+        coVerify(exactly = 0) { uc.clearSavingsGoal(any()) }
+        coVerify(exactly = 0) { uc.renameAccount(any()) }
+    }
+
+    companion object {
+        @JvmStatic
+        fun writeCases(): List<Array<String>> =
+            listOf("closeAccount", "addPocket", "closePocket", "updateSavingsGoal", "clearSavingsGoal", "renameAccount")
+                .flatMap { listOf(arrayOf(it, "other"), arrayOf(it, "missing")) }
     }
 }

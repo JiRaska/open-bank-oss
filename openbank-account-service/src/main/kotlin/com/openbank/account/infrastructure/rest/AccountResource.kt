@@ -230,8 +230,12 @@ class AccountResource(
         @QueryParam("partyId") partyId: UUID?,
         @QueryParam("limit") @DefaultValue("20") limit: Int,
         @QueryParam("cursor") cursor: String?,
+        @HeaderParam(CustomerContext.HEADER) customerPartyId: UUID?,
     ): Response {
         if (partyId == null) return Response.status(400).entity(mapOf("error" to "partyId is required")).build()
+        // A customer-scoped caller lists only its own party; any other partyId (or a missing header)
+        // answers 404 without touching the use case, matching the per-account routes.
+        if (!customerContext.scope(customerPartyId).permits(partyId)) return accountNotFound()
         val page = accountUseCase.listAccounts(ListAccountsQuery(partyId, limit, cursor))
         return Response.ok(page.toResponse()).build()
     }
@@ -245,12 +249,20 @@ class AccountResource(
         @QueryParam("q") q: String?,
         @QueryParam("limit") @DefaultValue("20") limit: Int,
         @QueryParam("cursor") cursor: String?,
+        @HeaderParam(CustomerContext.HEADER) customerPartyId: UUID?,
     ): Response {
         if (q.isNullOrBlank()) {
             return Response.status(400).entity(mapOf("error" to "q is required")).build()
         }
+        val scope = customerContext.scope(customerPartyId)
+        if (scope == CustomerScope.MissingCustomer) return accountNotFound()
         val page = accountUseCase.searchAccounts(SearchAccountsQuery(q, limit, cursor))
-        return Response.ok(page.toResponse()).build()
+        // A customer-scoped search only ever sees its own party's accounts.
+        val visible = when (scope) {
+            CustomerScope.Unscoped -> page
+            else -> page.copy(data = page.data.filter { scope.permits(it.partyId) })
+        }
+        return Response.ok(visible.toResponse()).build()
     }
 
     // ADR-0143: the fleet-wide "list every billable account" read billing-service's cycle
