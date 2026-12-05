@@ -155,6 +155,16 @@ Outbox v2 acknowledges `domestic_payment_outbox` rows only when a dispatcher own
 
 ## 6. Change log
 
+- **2026-12-03** — **Agent-origin reference on payments (ADR-0400 D7).** `initiationOrigin`
+  (channel `MCP_PROPOSAL`, proposal id, MCP client id, mandate id + revision) is accepted on create
+  only from the verified customer-edge workload (anyone else: 403, nothing written), stored in five
+  V24 columns guarded by a CHECK and an immutability trigger, part of the idempotency fingerprint
+  (same key + different origin = 409), and published on the created and status-changed events in
+  the same outbox transaction. *Repudiation:* disputes and fraud can tell an assistant-originated
+  payment from the customer's own without asking delegation-service. *Information disclosure:*
+  identifiers only; no payee, amount or reference is duplicated, and nothing about the assistant
+  beyond its client id leaves delegation-service.
+
 - **2026-11-13** — **Payment admission chain on the domestic rail (ADR-0374 delivery step A, default
   off).** With `openbank.domestic.admission.enabled` the workflow asks `PaymentAdmissionActivitiesImpl`
   before anything else; `DomesticAdmissionChain` binds account standing, the ADR-0032 sanctions screen and

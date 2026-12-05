@@ -243,7 +243,7 @@ class DpopProofVerifierTest {
         val store = RecordingStore()
         val verifier = DpopProofVerifier({ valid }, store)
         val checked = verifier.check(request, now)
-        assertThat(checked).isEqualTo(DpopCheck.Bound(jkt, checkNotNull(valid.jti)))
+        assertThat(checked).isEqualTo(DpopCheck.Bound(jkt, checkNotNull(valid.jti), checkNotNull(valid.iat)))
         assertThat(store.calls).isZero()
         runBlocking {
             assertThat(verifier.claim(checked as DpopCheck.Bound, now)).isEqualTo(DpopResult.VALID)
@@ -292,5 +292,61 @@ class DpopProofVerifierTest {
             assertThat(verifier.isReplayed(bound, now)).isFalse()
             assertThat(verifier.claim(bound, now)).isEqualTo(DpopResult.REPLAYED)
         }
+    }
+
+    /** A store that forgets: its memory began at [epoch]; it honours the fence the way Valkey does. */
+    private class FencedStore(private val epoch: Instant) : DpopReplayStore {
+        var fences = 0
+
+        override suspend fun firstUse(jkt: String, jti: String, ttl: Duration, now: Instant) = ReplayClaim.FIRST_USE
+
+        override suspend fun firstUse(
+            jkt: String,
+            jti: String,
+            ttl: Duration,
+            now: Instant,
+            fence: DpopReplayStore.EpochFence,
+        ): ReplayClaim {
+            fences++
+            lastNonce = fence.nonce
+            val fresh = fence.iat.isAfter(epoch.plus(fence.futureSkew)) || fence.nonce == CURRENT_NONCE
+            return if (fresh) ReplayClaim.FIRST_USE else ReplayClaim.STALE_EPOCH
+        }
+
+        var lastNonce: String? = null
+
+        override suspend fun epochNonce(jkt: String, now: Instant) = CURRENT_NONCE
+
+        companion object {
+            const val CURRENT_NONCE = "e1.current"
+        }
+    }
+
+    @Test
+    fun `inside the fence a proof with the store's current nonce is admitted, and the challenge carries it`() {
+        val forgetful = FencedStore(now.minusSeconds(30))
+        val verifier = DpopProofVerifier({ valid.copy(nonce = FencedStore.CURRENT_NONCE) }, forgetful)
+        runBlocking {
+            assertThat(verifier.verify(request, now)).isEqualTo(DpopResult.VALID)
+            assertThat(forgetful.lastNonce).isEqualTo(FencedStore.CURRENT_NONCE)
+            val bound = DpopProofVerifier({ valid }, forgetful).check(request, now) as DpopCheck.Bound
+            assertThat(DpopProofVerifier({ valid }, forgetful).freshnessNonce(bound, now))
+                .isEqualTo(FencedStore.CURRENT_NONCE)
+        }
+    }
+
+    @Test
+    fun `the claim passes the proof iat and the policy skew to the store's epoch fence`() {
+        // valid.iat == now; the store forgot everything at now - 30 s, inside the 60 s default skew.
+        val forgetful = FencedStore(now.minusSeconds(30))
+        assertThat(run(store = forgetful)).isEqualTo(DpopResult.USE_NONCE)
+        assertThat(forgetful.fences).isEqualTo(1)
+        // An epoch older than iat - skew does not refuse it.
+        assertThat(run(store = FencedStore(now.minusSeconds(61)))).isEqualTo(DpopResult.VALID)
+    }
+
+    @Test
+    fun `a store without a fence keeps the old behaviour`() {
+        assertThat(run(store = RecordingStore())).isEqualTo(DpopResult.VALID)
     }
 }

@@ -16,6 +16,15 @@
 # Alertmanager inhibit rule in apps/kube-prometheus-stack.yaml suppresses ErrorBudgetBurn for
 # the same `slo` while it holds. The burn alert stays visible in Alertmanager as inhibited —
 # it is not deleted, and it pages again the moment real volume exists.
+# #17923: the volume is an ABSOLUTE count, so it must not come from span-metrics — at 10% trace
+# sampling every SLO would have read 10x below its floor and had its burn alert inhibited. Both
+# floors now count customer HTTP requests from Micrometer (100% of requests), via the
+# `openbank:http_server_requests:increase30d` series Pyrra derives from the availability SLO.
+# The latency floor reuses its sibling availability SLO's volume: both SLIs count the same
+# customer requests of the same service. `sum by (slo)` (was `max`) adds the per-status series
+# Pyrra keeps, so the floor compares the total, not the largest status bucket.
+# After first deploy the 30d window holds only the history since then, so for up to 30 days a
+# low-volume SLO may sit below its floor (burn inhibited) earlier than it otherwise would.
 apiVersion: monitoring.coreos.com/v1
 kind: PrometheusRule
 metadata:
@@ -29,9 +38,9 @@ spec:
       rules:
         - alert: SLOBelowVolumeFloor
           expr: |
-            max by (slo) (traces_spanmetrics_calls:increase30d{slo=~".*-latency"}) < 100
+            sum by (slo) (label_replace(openbank:http_server_requests:increase30d{slo=~".*-availability"}, "slo", "$1-latency", "slo", "(.*)-availability")) < 100
               or
-            max by (slo) (traces_spanmetrics_calls:increase30d{slo=~".*-availability"}) < 1000
+            sum by (slo) (openbank:http_server_requests:increase30d{slo=~".*-availability"}) < 1000
           for: 5m
           labels:
             severity: none
