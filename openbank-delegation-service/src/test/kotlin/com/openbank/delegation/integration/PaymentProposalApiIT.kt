@@ -599,6 +599,41 @@ class PaymentProposalApiIT {
             ), Claim(key = "azp", value = "openbank-edge"), Claim(key = "preferred_username", value = EDGE),
         ],
     )
+    fun `a PENDING receipt can be leased and signed, and a SIGNED receipt can never be changed`() {
+        // Only this test's receipt may be due, so the job's lease takes it.
+        parkPendingReceipts()
+        val id = seedProposal()
+        decide(id, "approve", hashOf(id), party).statusCode(200)
+        // PENDING stays updatable: the real job leases the row and signs it (both are UPDATEs).
+        val job = com.openbank.delegation.infrastructure.receipt.ReceiptSigningJob(receiptSigning, true)
+        onEventLoop { job.signDue() }
+        assertThat(receiptColumn(id, "status")).isEqualTo("SIGNED")
+        val signature = receiptColumn(id, "signature")
+        // SIGNED is evidence: no column of it may change, not even the work-queue ones.
+        jdbc().use { c ->
+            listOf(
+                "update delegation_approval_receipts set signature = 'forged' where proposal_id = '$id'",
+                "update delegation_approval_receipts set status = 'PENDING', signature = null where proposal_id = '$id'",
+                "update delegation_approval_receipts set last_error = 'x' where proposal_id = '$id'",
+            ).forEach { sql ->
+                org.assertj.core.api.Assertions.assertThatThrownBy { c.createStatement().executeUpdate(sql) }
+                    .hasMessageContaining("signed approval receipt is immutable")
+            }
+        }
+        assertThat(receiptColumn(id, "status")).isEqualTo("SIGNED")
+        assertThat(receiptColumn(id, "signature")).isEqualTo(signature)
+    }
+
+    @Test
+    @TestSecurity(user = EDGE, roles = ["ROLE_OPERATOR"])
+    @OidcSecurity(
+        claims = [
+            Claim(
+                key = "sub",
+                value = SUB,
+            ), Claim(key = "azp", value = "openbank-edge"), Claim(key = "preferred_username", value = EDGE),
+        ],
+    )
     fun `a managed key that cannot be reached leaves the receipt PENDING as signer_unavailable`() {
         // Only this test's receipt may be due, so the job's lease takes it.
         parkPendingReceipts()

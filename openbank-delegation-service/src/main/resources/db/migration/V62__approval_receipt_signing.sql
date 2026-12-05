@@ -5,7 +5,7 @@
 -- signing shape), so there is no outbox table and no dispatcher cutover.
 -- Rollback: stop the signer (openbank.delegation.receipt.signing-enabled=false); receipts are
 -- evidence, so retain the table. Dropping it would first need
--- `DROP FUNCTION delegation_approval_receipt_no_delete() CASCADE;`, after confirming no SIGNED
+-- `DROP FUNCTION delegation_approval_receipt_no_delete(), delegation_approval_receipt_signed_immutable() CASCADE;`, after confirming no SIGNED
 -- receipt has to be kept.
 CREATE TABLE delegation_approval_receipts (
     -- No foreign key, deliberately: the only writer is the approval transaction, which inserts this
@@ -59,3 +59,19 @@ CREATE TRIGGER trg_approval_receipt_no_delete
 CREATE TRIGGER trg_approval_receipt_no_truncate
     BEFORE TRUNCATE ON delegation_approval_receipts
     FOR EACH STATEMENT EXECUTE FUNCTION delegation_approval_receipt_no_delete();
+
+-- A SIGNED receipt is immutable: its body, signature and kid are the evidence. A PENDING row stays
+-- updatable, because the signer's work queue (lease, attempts, backoff, last_error) and the final
+-- PENDING -> SIGNED transition are UPDATEs of a PENDING row.
+CREATE FUNCTION delegation_approval_receipt_signed_immutable() RETURNS trigger AS $$
+BEGIN
+    IF OLD.status = 'SIGNED' THEN
+        RAISE EXCEPTION 'a signed approval receipt is immutable' USING ERRCODE = 'check_violation';
+    END IF;
+    RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+
+CREATE TRIGGER trg_approval_receipt_signed_immutable
+    BEFORE UPDATE ON delegation_approval_receipts
+    FOR EACH ROW EXECUTE FUNCTION delegation_approval_receipt_signed_immutable();
