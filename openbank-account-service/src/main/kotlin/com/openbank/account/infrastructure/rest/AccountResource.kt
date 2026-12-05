@@ -230,8 +230,12 @@ class AccountResource(
         @QueryParam("partyId") partyId: UUID?,
         @QueryParam("limit") @DefaultValue("20") limit: Int,
         @QueryParam("cursor") cursor: String?,
+        @HeaderParam(CustomerContext.HEADER) customerPartyId: UUID?,
     ): Response {
         if (partyId == null) return Response.status(400).entity(mapOf("error" to "partyId is required")).build()
+        // A customer-scoped caller lists only its own party; any other partyId (or a missing header)
+        // answers 404 without touching the use case, matching the per-account routes.
+        if (!customerContext.scope(customerPartyId).permits(partyId)) return accountNotFound()
         val page = accountUseCase.listAccounts(ListAccountsQuery(partyId, limit, cursor))
         return Response.ok(page.toResponse()).build()
     }
@@ -245,11 +249,17 @@ class AccountResource(
         @QueryParam("q") q: String?,
         @QueryParam("limit") @DefaultValue("20") limit: Int,
         @QueryParam("cursor") cursor: String?,
+        @HeaderParam(CustomerContext.HEADER) customerPartyId: UUID?,
     ): Response {
         if (q.isNullOrBlank()) {
             return Response.status(400).entity(mapOf("error" to "q is required")).build()
         }
-        val page = accountUseCase.searchAccounts(SearchAccountsQuery(q, limit, cursor))
+        val scope = customerContext.scope(customerPartyId)
+        if (scope == CustomerScope.MissingCustomer) return accountNotFound()
+        // A customer-scoped search is restricted IN THE QUERY to its own party, so the page and its
+        // pagination (hasNextPage, cursor) never derive from another party's accounts.
+        val ownParty = (scope as? CustomerScope.Customer)?.partyId
+        val page = accountUseCase.searchAccounts(SearchAccountsQuery(q, limit, cursor, ownParty))
         return Response.ok(page.toResponse()).build()
     }
 
