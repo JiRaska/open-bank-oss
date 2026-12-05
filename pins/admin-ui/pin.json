@@ -1,9 +1,9 @@
 {
   "component": "admin-ui",
-  "digest": "sha256:78a7fef12c6418be3180973a5cc51697ab95eae444e97ff5e5a62deea8cdce6a",
+  "digest": "sha256:5cf8042200cfccb7bb8acdfa1e65da6d44d000da7486559b9a23ee629a4b24cd",
   "image": "265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-admin-ui",
-  "image_source_sha": "c6f0c704f22897ef719afc680d7dec483202ad0e",
-  "manifest_sha": "c6f0c704f22897ef719afc680d7dec483202ad0e",
+  "image_source_sha": "aff569064b9a5d73d422a55afb7273d73e78a172",
+  "manifest_sha": "aff569064b9a5d73d422a55afb7273d73e78a172",
   "rollback": false,
-  "tag": "sandbox-c6f0c704f-run47463443962"
+  "tag": "sandbox-aff569064-run47471581930"
 }
