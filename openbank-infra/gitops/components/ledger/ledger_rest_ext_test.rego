@@ -573,3 +573,22 @@ test_close_inspect_grant_reaches_no_write if {
 			with data.rules as rules_mock
 	}
 }
+
+# --- ledger.restriction.apply: restriction projection (ADR-0397) ---
+# No principal is granted the action until the restriction owner's Keycloak client exists.
+
+legal_process_m2m := {"service_account": true, "client_id": "openbank-legal-process", "type": "HUMAN", "id": "service-account-openbank-legal-process", "roles": ["ROLE_API"]}
+
+apply_restriction(p) := {
+	"principal": p,
+	"action": "ledger.restriction.apply",
+	"resource": {"type": "ledger", "id": "00000000-0000-0000-0000-000000000001"},
+}
+
+# Add an allow reason for any principal and this goes red: until the owner's client is
+# provisioned, nobody (not the intended owner, not the shared client, not staff) enrolls an account.
+test_no_principal_may_apply_a_restriction_yet if {
+	every p in [legal_process_m2m, services_m2m, other_role_api_sa, operator, edge, no_role] {
+		not rest.allow.allow with input as apply_restriction(p) with data.rules as rules_mock
+	}
+}
