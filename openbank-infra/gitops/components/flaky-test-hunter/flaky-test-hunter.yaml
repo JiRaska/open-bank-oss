@@ -76,7 +76,7 @@ spec:
         - name: flaky-test-hunter
           # Pending first CI build (ADR-0168 initial PR) — build-push-service.sh publishes the
           # real sandbox-<sha> tag on merge; ArgoCD will not sync a healthy pod until then.
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-flaky-test-hunter:sandbox-724cb1a8@sha256:a92dec1a96c260ea49b7176d5376d0f510ef8da1ada7943faeb25340ac02bbf3
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-flaky-test-hunter:sandbox-db3f90fc@sha256:07380cf4698584fd7846e41ca94520764cf3830709d86f69e2bbe11458eb6c69
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
