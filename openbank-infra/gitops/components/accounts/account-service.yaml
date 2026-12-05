@@ -49,7 +49,7 @@ spec:
       terminationGracePeriodSeconds: 45
       containers:
         - name: account-service
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-account-service:sandbox-b7360f57@sha256:6c1f02e9928737317bd69a24574539ee0cf529c317b2bd620a8d0a8c31164dfb
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-account-service:sandbox-e172c390@sha256:e4b53096b09fa538ce55c3dc1becf855f148afd4695c5ec8ff2a052a00e031e8
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
