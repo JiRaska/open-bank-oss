@@ -1,0 +1,20 @@
+# SPDX-License-Identifier: Apache-2.0
+# Per-service governance manifest (ADR-0071). Declarative, curatorial facts only —
+# derived fields (Flyway/apiVersion) and runtime drift live elsewhere. Schema:
+# openbank-libs/governance/governance.schema.json
+dataDomain: compliance
+primaryDatastore: PostgreSQL
+databaseName: openbank_legal_process
+dataLineageRole: producer
+dataClassification: restricted
+retentionPolicy: per legal-process retention policy (signed originals and audit are evidence)
+evidenceExported: false
+databaseLineage:
+  ownedDatabases:
+    - openbank_legal_process
+lineage:
+  upstream:
+    - serviceName: isds
+      relationType: api
+      description: Czech data-box (ISDS) SOAP web services — lists received messages and downloads
+        signed originals and signed delivery info for one configured mailbox
