@@ -263,6 +263,18 @@ mp:
           serializer: org.apache.kafka.common.serialization.StringSerializer
         key:
           serializer: org.apache.kafka.common.serialization.StringSerializer
+      # ADR-0323 / ADR-0401 D5: this producer's hash-linked audit envelopes, written as rows of the
+      # lifecycle outbox and routed here by event type; audit-service stores them.
+      delegation-audit-out:
+        connector: smallrye-kafka
+        topic: openbank.delegation.audit-chain
+        key:
+          serializer: org.apache.kafka.common.serialization.StringSerializer
+        value:
+          serializer: org.apache.kafka.common.serialization.StringSerializer
+        acks: all
+        enable:
+          idempotence: true
       # One canonical value per immutable roster revision. The `groupId:revision` key preserves
       # every historical revision under compaction and allows new product services to bootstrap.
       approval-group-revisions-out:
@@ -357,6 +369,9 @@ mp:
     enforce: "false"
 
 openbank:
+  # ADR-0323 / ADR-0401 D5: chain this producer's audit events (build property, read at build time).
+  audit:
+    publisher: hash-linked-outbox
   # Opt in to the libs-runtime OPA sidecar PolicyDecisionPoint producer (replaces the
   # per-service AuthzProducer; same opa.url / opa.path / opa.timeout-ms keys and defaults).
   authz:

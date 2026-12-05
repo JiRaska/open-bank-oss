@@ -54,6 +54,16 @@ export const ROLES = {
   // sent confirmations; the reference editor proposes reference-data versions. Neither approves.
   TREASURY_BACK_OFFICE: "ROLE_TREASURY_BACK_OFFICE",
   TREASURY_REFERENCE_EDITOR: "ROLE_TREASURY_REFERENCE_EDITOR",
+  // Legal orders operating model (#16324): intake registers incoming orders, officers work them,
+  // an approver is the checker for an officer's proposal (maker≠checker is enforced by the
+  // backend, never by this matrix), counsel handles contested and restricted matters, the
+  // supervisor oversees the queue. None of these roles unlocks anything outside the legal area.
+  // Not to be confused with PENSION_LEGAL_APPROVER (pension catalog sign-off, unrelated).
+  LEGAL_INTAKE:     "ROLE_LEGAL_INTAKE",
+  LEGAL_OFFICER:    "ROLE_LEGAL_OFFICER",
+  LEGAL_APPROVER:   "ROLE_LEGAL_APPROVER",
+  LEGAL_COUNSEL:    "ROLE_LEGAL_COUNSEL",
+  LEGAL_SUPERVISOR: "ROLE_LEGAL_SUPERVISOR",
 } as const
 
 export type Role = typeof ROLES[keyof typeof ROLES]
@@ -257,6 +267,22 @@ export const PERMISSIONS = {
   // Sanctions service exposes viewer-tier reads, but reserves screening, list management and
   // four-eyes decisions for operators/admins. Keep this split separate from compliance:view so
   // the console never promises a mutation that the backend will reject.
+  // Legal cases (#16324). The console gate only decides what renders; legal-process-service
+  // authorizes every read and write itself (mailbox grants, evidence access, maker≠checker) and
+  // audits every read. ADMIN is deliberately absent (ADR-0397 D5; LegalInboxResource denies it).
+  // legal:act/approve/restricted/admin-packs-view gate nothing yet: the case, response, payout and
+  // country-pack APIs they belong to do not exist. They are listed in PENDING_LEGAL_PERMISSIONS
+  // (src/test/legal-cases-rbac.guard.test.ts); the first screen using one must add its gate.
+  "legal:view":             [ROLES.LEGAL_INTAKE, ROLES.LEGAL_OFFICER, ROLES.LEGAL_APPROVER, ROLES.LEGAL_COUNSEL, ROLES.LEGAL_SUPERVISOR],
+  "legal:intake":           [ROLES.LEGAL_INTAKE, ROLES.LEGAL_SUPERVISOR],
+  // Originals (ZFO) and envelope extraction — LegalInboxResource INBOX_EVIDENCE.
+  "legal:evidence":         [ROLES.LEGAL_INTAKE, ROLES.LEGAL_OFFICER, ROLES.LEGAL_COUNSEL, ROLES.LEGAL_SUPERVISOR],
+  "legal:act":              [ROLES.LEGAL_OFFICER, ROLES.LEGAL_COUNSEL],
+  "legal:approve":          [ROLES.LEGAL_APPROVER],
+  // ADR-0397: a restriction's source/reason (AML defaults to tipping-off class) may render only
+  // to holders of this permission; everyone else sees the effect alone.
+  "legal:restricted":       [ROLES.LEGAL_COUNSEL, ROLES.LEGAL_SUPERVISOR],
+  "legal:admin-packs-view": [ROLES.LEGAL_SUPERVISOR, ROLES.LEGAL_COUNSEL],
   "sanctions:view":       [ROLES.ADMIN, ROLES.OPERATOR, ROLES.VIEWER],
   "sanctions:screen":     [ROLES.ADMIN, ROLES.OPERATOR],
   "sanctions:manage":     [ROLES.ADMIN, ROLES.OPERATOR],
@@ -433,6 +459,8 @@ const ROUTE_PREFIXES: ReadonlyArray<readonly [Permission | readonly Permission[]
       '/fx', '/fees', '/lending',
   ]],
   ['interest:view', ['/interest']],
+  // The BFF additionally requires legal:evidence (originals, extract) or legal:intake (assignment).
+  ['legal:view', ['/legal-process', '/api/legal-inbox']],
   ['sanctions:view', ['/sanctions']],
   ['compliance:view', [
     '/aml', '/fraud', '/disputes', '/consents', '/customer-360',
@@ -538,4 +566,9 @@ export const ROLE_LABELS: Record<string, { label: string; color: string; bg: str
   ROLE_FINANCE:    { label: "Finance",    color: "#04815a", bg: "#f0fdf4" },
   ROLE_TREASURY_DEALER:   { label: "Treasury Dealer",   color: "#1d4ed8", bg: "#eff6ff" },
   ROLE_TREASURY_APPROVER: { label: "Treasury Approver", color: "#6d28d9", bg: "#f5f3ff" },
+  ROLE_LEGAL_INTAKE:     { label: "Legal Intake",     color: "#3f3f46", bg: "#f4f4f5" },
+  ROLE_LEGAL_OFFICER:    { label: "Legal Officer",    color: "#3f3f46", bg: "#f4f4f5" },
+  ROLE_LEGAL_APPROVER:   { label: "Legal Approver",   color: "#3f3f46", bg: "#f4f4f5" },
+  ROLE_LEGAL_COUNSEL:    { label: "Legal Counsel",    color: "#3f3f46", bg: "#f4f4f5" },
+  ROLE_LEGAL_SUPERVISOR: { label: "Legal Supervisor", color: "#3f3f46", bg: "#f4f4f5" },
 }
