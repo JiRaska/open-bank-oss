@@ -10,7 +10,7 @@ metadata:
     app.kubernetes.io/name: customer-edge
     app.kubernetes.io/part-of: customer-edge
   annotations:
-    openbank.tech/policy-checksum: "6e3ea12a5b43d7f5"
+    openbank.tech/policy-checksum: "5281741c7831b798"
 data:
   rest.rego: |
     # SPDX-License-Identifier: Apache-2.0
@@ -865,7 +865,7 @@ data:
     }
 
     prohibited if {
-        input.action in {"customer.mcp-native-connect.claim", "customer.mcp-native-connect.prove", "customer.mcp-native-connect.read", "customer.mcp-native-connect.select", "customer.mcp-native-connect.connections.read", "customer.mcp-native-connect.connections.revoke"}
+        input.action in {"customer.mcp-native-connect.claim", "customer.mcp-native-connect.prove", "customer.mcp-native-connect.read", "customer.mcp-native-connect.select", "customer.mcp-native-connect.connections.read", "customer.mcp-native-connect.connections.revoke", "customer.mcp-native-connect.connections.activity.read"}
         not mcp_native_app_session
     }
 

@@ -340,13 +340,55 @@ evidence for ChatGPT only.
 ## Customer-channel Valkey (`mcp-valkey`)
 
 The customer MCP channel's shared DPoP replay store and D5.3 budgets live in `mcp-valkey`
-(namespace `platform`, `openbank-infra/gitops/components/mcp/valkey.yaml`). It is deliberately
-ephemeral, so:
+(namespace `platform`, `openbank-infra/gitops/components/mcp/valkey.yaml`): a StatefulSet of three
+Valkey nodes (one primary, two replicas) with a Sentinel beside each (master name `mcp`, quorum 2,
+`down-after` 5 s). mcp-service connects through `mcp-valkey-sentinel:26379`
+(`quarkus.redis.client-type=sentinel`, `role=master`) and follows a failover by itself.
 
-- **A restart, reschedule or OOM-kill empties it.** For up to 365 s afterwards a proof that was
-  already used can be accepted once more, and every customer budget restarts from zero. Do not roll
-  it during customer traffic; if it restarts unexpectedly, treat the next 365 s as a reduced-assurance
-  window and check `mcp-valkey` for OOM (`kubectl -n platform describe pod -l app.kubernetes.io/name=mcp-valkey`).
+- **Replay stays closed across failover: the epoch fence.** Every claim is one Lua call. It reads
+  the store's epoch (`mcp:customer:dpop-epoch`, bound to the primary's `master_replid`). When the
+  primary changed or was emptied, it starts a new epoch at
+  `max(primary TIME, pod clock, high-water mark) + mcp.customer.replay-epoch-margin-ms` (5 s).
+  Inside `iat <= epoch + futureSkew` a proof needs a server nonce of the current epoch; otherwise the
+  answer is 401 `error="use_dpop_nonce"` with a `DPoP-Nonce`, and the client retries once. Never
+  delete the epoch or high-water key by hand: deleting either only starts a new epoch (safe), but
+  every client then takes the nonce round trip. `WAIT 1` (`mcp.customer.shared-store-replica-acks=1`,
+  required in prod) and `min-replicas-to-write 1` are a best effort on top.
+- **Clock drift is the fence's one assumption, and it is MEASURED, not assumed.**
+  - Each mcp-service pod samples its own offset against the store's clock every 30 s:
+    `openbank_mcp_customer_replay_clock_offset_seconds`, pod minus Valkey `TIME`, taken at the round-trip
+    midpoint. `MCPReplayClockOffset` (critical) fires above 2.5 s.
+  - The high-water mark's lead over the store clock (`openbank_mcp_customer_replay_high_water_lead_seconds`)
+    is clamped to the margin in the claim script, so a fast pod cannot ratchet it.
+  - `MCPReplayHighWaterAhead` fires if the lead ever exceeds the margin anyway.
+  - The margin itself is refused at boot outside 2.5 s to 30 s.
+- **Node clocks (chrony).** `MCPNodeClockDrift` (critical) fires when a node's
+  kernel clock max-error (`node_timex_maxerror_seconds`) exceeds 2.5 s, or its clock is
+  unsynchronised, for 10m. Do not alert on `node_timex_offset_seconds`: under chrony it reads 0
+  on every node. `MCPNodeClockSignalMissing` warns if the timex metrics disappear. Fix chrony or
+  cordon the node; raise the margin only with the threat model.
+- **What a failover looks like:** ~5-15 s of 503 on the customer channel (primary gone, Sentinel
+  electing, client reconnecting). Then, for up to `futureSkew` (60 s) after the new epoch, each
+  client's first request gets `use_dpop_nonce`, and its retry with the nonce succeeds. No proof
+  admitted before can be admitted again.
+- **Still ephemeral (no persistence).** A node restarts empty and resyncs. A former primary that
+  Sentinel still names waits up to 60 s for a failover to a replica holding the data instead of
+  wiping it. Only when no other node answers does it start as an empty primary. Losing all three
+  nodes at once is that case:
+  - Replay stays closed, ON ONE PRECONDITION: the mcp-service pod clocks and the new primary's clock
+    agree within the epoch margin (5 s). The empty primary has a new `master_replid` and no epoch
+    key, so its first claim starts a new epoch, and every earlier proof falls inside the fence.
+    But the high-water key `mcp:customer:dpop-hw` is lost with the data, so the new epoch rests
+    only on the new primary's `TIME` and the clamped pod clock. A primary whose clock is behind by
+    more than the margin could start the epoch early enough to admit a proof from before the
+    loss. `MCPNodeClockDrift` and `MCPReplayClockOffset` watch exactly that. Proven (with agreeing
+    clocks) by `ValkeyReplayFailoverIT` "an emptied primary starts a new epoch".
+  - Clients get one `use_dpop_nonce` round trip.
+  - What is lost is the D5.3 budgets, which restart from zero.
+- **Which node is primary:**
+  `kubectl -n platform exec mcp-valkey-0 -c sentinel -- sh -c 'REDISCLI_AUTH=$(cat /secrets/valkey/valkey_password) valkey-cli -p 26379 SENTINEL get-master-addr-by-name mcp'`.
+- **Rolling it** (image bump, config): the StatefulSet rolls one pod at a time, highest ordinal first;
+  each primary restart is one failover window above. The PDB allows one node down at a time.
 - **Full store:** `--maxmemory 128mb` with `noeviction` makes writes fail rather than evict; the channel
   then answers 503 `replay_store_unavailable`. Never change the policy to an evicting one — eviction
   silently reopens replay.
@@ -362,21 +404,54 @@ ephemeral, so:
   `exec`s `valkey-server`: they are in neither the process arguments, the container environment, nor
   the node's disk. The exporter's least-privilege `metrics` password is an env var in its own
   container (redis_exporter has no single-target password file).
-- **Rollout:** merging this restarts the live mcp-service pod once (its env gains the Valkey host,
-  password and HMAC refs; terminate-first, ~160 s unavailable). mcp-valkey is created fresh.
+- **Cut-over to Sentinel (2026-12-02):** the single-pod Deployment is replaced by the StatefulSet,
+  so the store starts empty once (the 365 s window above) and mcp-service rolls onto the Sentinel
+  client. Do it outside customer traffic.
 - **Exporter:** the `redis_exporter` sidecar uses the `metrics` ACL user (own generated password in
   `mcp-customer-store-metrics`, introspection commands only, no `CONFIG GET`), its `/scrape`
   multi-target endpoint is disabled, and port 9121 admits only the Prometheus pods.
-- **Alerts:** `MCPValkeyMemoryNearMax` (> 80% of maxmemory for 5m, warning) and
-  `MCPValkeyMemoryFull` (> 95% for 2m, critical) from the redis_exporter sidecar.
-- **Rotation** (customer channel drained):
+- **Alerts:** `MCPValkeyMemoryNearMax` (> 80% of maxmemory for 5m, warning),
+  `MCPValkeyMemoryFull` (> 95% for 2m, critical), `MCPValkeyReplicaDegraded` (one replica attached
+  for 10m, warning) and `MCPValkeyNoReplica` (none for 2m, critical: every claim is refused) from the
+  redis_exporter sidecars.
+- **Drain / undrain the customer channel** (every rotation below starts drained). Replica counts and
+  env changes go through a git commit: Argo CD `selfHeal` reverts a `kubectl scale` or `kubectl set
+  env` within minutes.
+  - Drain: commit the `MCP_CUSTOMER_ENABLED` env value `"false"` in `gitops/components/mcp/mcp-service.yaml`. The
+    pods roll, and with the channel off nothing under `/customer/*` is served and a customers-realm
+    token is refused.
+  - Verify drained, with a control reading first. Before committing, run
+    `kubectl -n platform get pods -l app.kubernetes.io/name=mcp-service -o jsonpath='{range .items[*]}{.metadata.name}{" "}{.spec.containers[0].env[?(@.name=="MCP_CUSTOMER_ENABLED")].value}{"\n"}{end}'`
+    and confirm it prints `true` for every pod (if it does not, the check cannot see the switch and
+    proves nothing). After the commit, wait for `kubectl -n platform rollout status deploy/mcp-service`
+    to succeed and the Argo app `mcp` to be Synced and Healthy, then run the same command: it must
+    print `false` for every pod and list exactly the expected number of pods. Do not use a plain-HTTP
+    request to `/customer/mcp` as the check: that path answers 404 off the mTLS listener whether or
+    not the channel is enabled, so it cannot fail.
+  - Undrain: revert that commit (`"true"`), then check the same command prints `true` for each pod.
+- **Rotation** (customer channel drained, as above):
   - Valkey password: delete Secret `platform/mcp-customer-store-valkey` (ESO regenerates it), then
-    restart `mcp-valkey` and every mcp-service pod. The Valkey restart empties the store: live replay
+    restart every `mcp-valkey` pod at once (`kubectl -n platform delete pod -l app.kubernetes.io/name=mcp-valkey`) and every mcp-service pod: replication and Sentinel share the one password, so a rolling change cannot work. This empties the store: live replay
     entries and budgets reset.
   - Metrics password: delete Secret `platform/mcp-customer-store-metrics`, then restart `mcp-valkey`
     (same store-emptying effect).
-  - Key HMAC secret: delete Secret `platform/mcp-customer-store-hmac`, then restart every mcp-service
-    pod. Keys hashed with the old secret are orphaned until they expire (at most a day).
+  - Key HMAC secret. Pods on the old and the new secret must NEVER serve together: each derives a
+    different epoch key version, so they would keep replacing each other's epoch (epoch thrash), and
+    clients would loop on `use_dpop_nonce`. The procedure:
+    1. Drain the customer channel (above).
+    2. Scale mcp-service to 0 by commit: `replicas: 0` in `gitops/components/mcp/mcp-service.yaml`.
+       Verify no pod remains (`kubectl -n platform get pods -l app.kubernetes.io/name=mcp-service`).
+    3. Delete Secret `platform/mcp-customer-store-hmac` and wait for ESO to regenerate it.
+    4. Delete the key `mcp:customer:dpop-epoch`; this forces a new replay epoch.
+    5. Scale back by commit: restore `replicas`, and wait until every pod is Ready.
+    6. Undrain (above).
+    - What breaks: keys hashed with the old secret become unreachable. Replay claims live for
+      `replayTtl` (365 s), the D5.3 budget windows for up to a day.
+    - Why the replay window stays closed: the epoch is bound to a version derived from this secret,
+      so the new pods start a NEW epoch even without the manual delete. Proofs claimed under the old
+      secret are fenced, not replayable. Deleting the epoch key makes this explicit and immediate.
+    - The epoch NONCE MAC uses the same secret, so outstanding `use_dpop_nonce` nonces (60 s life)
+      also stop verifying. Clients get one more challenge and retry.
 
 ### McpCustomerReplayStoreDown
 

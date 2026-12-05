@@ -27,16 +27,38 @@ internal class CustomerReplayStoreHealth(store: ValkeyDpopReplayStore?, registry
     @Volatile
     private var lastResult = Double.NaN
 
-    private val subscription = store?.let { activeStore ->
+    @Volatile
+    private var clockOffset = Double.NaN
+
+    @Volatile
+    private var highWaterLead = Double.NaN
+
+    private val subscriptions = store?.let { activeStore ->
         Gauge.builder("openbank.mcp.customer.replay.store.up") { lastResult }
             .description("Whether the customer replay store accepted the latest bounded write probe")
             .register(registry)
-        ticks.onOverflow().drop().onItem().transformToUniAndConcatenate { activeStore.canWrite() }
-            .subscribe().with { up -> lastResult = if (up) 1.0 else 0.0 }
+        // The replay epoch fence assumes pod and store clocks agree within the margin. Measured here, per
+        // pod against the store's own clock: chrony's max-error bounds a node against UTC, not two nodes
+        // against each other.
+        Gauge.builder("openbank.mcp.customer.replay.clock.offset.seconds") { clockOffset }
+            .description("This pod's clock minus the replay store's clock (round-trip midpoint)")
+            .register(registry)
+        Gauge.builder("openbank.mcp.customer.replay.high.water.lead.seconds") { highWaterLead }
+            .description("Replay high-water mark minus the store's clock; bounded by the epoch margin")
+            .register(registry)
+        listOf(
+            ticks.onOverflow().drop().onItem().transformToUniAndConcatenate { activeStore.canWrite() }
+                .subscribe().with { up -> lastResult = if (up) 1.0 else 0.0 },
+            ticks.onOverflow().drop().onItem().transformToUniAndConcatenate { activeStore.clockSample() }
+                .subscribe().with { sample ->
+                    clockOffset = sample?.first ?: Double.NaN
+                    highWaterLead = sample?.second ?: Double.NaN
+                },
+        )
     }
 
     @PreDestroy
     fun stop() {
-        subscription?.cancel()
+        subscriptions?.forEach { it.cancel() }
     }
 }

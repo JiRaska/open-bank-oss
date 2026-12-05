@@ -31,8 +31,12 @@ class ValkeyCustomerStoresTest {
         every { toLong() } throws NumberFormatException("not an integer")
         every { this@mockk.toString() } returns "WAT"
     }
-    private val ds = mockk<ReactiveRedisDataSource> {
+    private val ds: ReactiveRedisDataSource = mockk {
         every { execute(any<String>(), *anyVararg()) } returns Uni.createFrom().item(odd)
+        // The claim runs SET + WAIT on ONE connection; hand the same mock back as that connection.
+        every { withConnection(any()) } answers {
+            firstArg<java.util.function.Function<ReactiveRedisDataSource, Uni<Void>>>().apply(ds)
+        }
     }
     private val hasher = ValkeyKeyHasher("0123456789abcdef0123456789abcdef-test-only")
     private val timeout = Duration.ofSeconds(1)

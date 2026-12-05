@@ -452,6 +452,21 @@ test_mcp_connect_customer_actions_require_verified_edge if {
     }
 }
 
+test_mcp_mandate_customer_actions_require_verified_edge if {
+    edge := {
+        "id": "service-account-openbank-edge",
+        "type": "HUMAN",
+        "client_id": "openbank-edge",
+        "service_account": true,
+        "roles": ["ROLE_API"],
+    }
+    every action in {"delegation.mcp-mandate.customer.read", "delegation.mcp-mandate.customer.write"} {
+        "mcp-connect-customer-edge" in allowed_reasons with input as {"action": action, "principal": edge}
+        prohibited with input as {"action": action, "principal": object.remove(edge, {"service_account"})}
+        not allow with input as {"action": action, "principal": object.union(edge, {"id": "service-account-openbank-mcp"})}
+    }
+}
+
 test_mcp_connect_issuer_actions_require_keycloak_machine if {
     issuer := {
         "id": "service-account-openbank-keycloak-mcp",

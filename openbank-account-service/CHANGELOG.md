@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.41.1](https://github.com/JiRaska/open-bank-oss/compare/account-service-v0.41.0...account-service-v0.41.1) (2026-12-05)
+
+
+### Security
+
+* **account:** fail closed when customer-edge calls without party header ([#17849](https://github.com/JiRaska/open-bank-oss/issues/17849)) ([c3f7cd3](https://github.com/JiRaska/open-bank-oss/commit/c3f7cd3f91a0b43fbd80b3231f74eb1d7a1a5cd8))
+
 ## [0.41.0](https://github.com/JiRaska/open-bank-oss/compare/account-service-v0.40.0...account-service-v0.41.0) (2026-11-23)
 
 

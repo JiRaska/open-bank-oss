@@ -75,7 +75,7 @@ spec:
               app.kubernetes.io/name: mcp-service
       containers:
         - name: mcp-service
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-mcp-service:sandbox-0b67a667@sha256:2f19a6712c89538434add0f5d0582c3a4601d36b962758acf5720969cb251986
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-mcp-service:sandbox-fb80c17f@sha256:3cb1f1a59519242e84f063178c41e7df6dc778903b60c9defb9ef6e4fa0e2e30
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
@@ -228,8 +228,20 @@ spec:
                   name: mcp-customer-exchange-oidc
                   key: client_secret
                   optional: true
+            # Sentinel HA (valkey.yaml): the client asks any Sentinel for the current primary of `mcp`
+            # and follows a failover. role=master: claims and budgets are writes, never served by a replica.
+            - name: QUARKUS_REDIS_CLIENT_TYPE
+              value: sentinel
             - name: QUARKUS_REDIS_HOSTS
-              value: redis://mcp-valkey.platform.svc:6379
+              value: redis://mcp-valkey-sentinel.platform.svc:26379
+            - name: QUARKUS_REDIS_MASTER_NAME
+              value: mcp
+            - name: QUARKUS_REDIS_ROLE
+              value: master
+            # Best effort on top of the replay epoch fence: every claim waits for one replica (WAIT 1) and is
+            # refused (503) otherwise. The fence, not WAIT, keeps replay closed. Prod refuses to boot without it.
+            - name: MCP_CUSTOMER_SHARED_STORE_REPLICA_ACKS
+              value: "1"
             - name: QUARKUS_REDIS_PASSWORD
               valueFrom:
                 secretKeyRef:

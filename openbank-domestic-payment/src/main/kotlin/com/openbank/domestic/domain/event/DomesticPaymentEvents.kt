@@ -7,6 +7,7 @@ package com.openbank.domestic.domain.event
 import com.openbank.domestic.domain.model.DomesticPayment
 import com.openbank.domestic.domain.model.DomesticPaymentPriority
 import com.openbank.domestic.domain.model.DomesticPaymentStatus
+import com.openbank.domestic.domain.model.InitiationOrigin
 import java.math.BigDecimal
 import java.time.Clock
 import java.time.Instant
@@ -39,6 +40,11 @@ data class DomesticPaymentCreatedEvent(
     val delegationId: UUID? = null,
     /** Spend reservation bound to the payment; present exactly when [delegationId] is present. */
     val reservationId: UUID? = null,
+    /**
+     * ADR-0400 D7 — agent-origin reference, present when a connected MCP assistant's approved
+     * proposal originated the payment. Identifiers only; disputes and fraud read it from here.
+     */
+    val initiationOrigin: InitiationOrigin? = null,
     /**
      * Discriminator read by `AuditConsumer` (`node.textOrNull("eventType")`) — issue #3994. Before
      * this field the body had no `eventType` key at all, so the consumer fell all the way through
@@ -76,6 +82,8 @@ data class DomesticPaymentStatusChangedEvent(
     val delegationId: UUID? = null,
     /** Spend reservation bound to the payment; present exactly when [delegationId] is present. */
     val reservationId: UUID? = null,
+    /** See [DomesticPaymentCreatedEvent.initiationOrigin] (ADR-0400 D7). */
+    val initiationOrigin: InitiationOrigin? = null,
     /** See [DomesticPaymentCreatedEvent.eventType] (#3994). */
     val eventType: String = "DOMESTIC_PAYMENT_STATUS_CHANGED",
     /** See [DomesticPaymentCreatedEvent.sourceService] (#3994). */
@@ -100,6 +108,7 @@ fun DomesticPayment.toCreatedEvent(clock: Clock) = DomesticPaymentCreatedEvent(
     initiatedByPartyId = initiatedByPartyId,
     delegationId = delegationId,
     reservationId = reservationId,
+    initiationOrigin = initiationOrigin,
     eventType = "DOMESTIC_PAYMENT_CREATED",
     sourceService = "domestic-payment",
 )
@@ -116,6 +125,7 @@ fun DomesticPayment.toStatusChangedEvent(previous: DomesticPayment, clock: Clock
     initiatedByPartyId = initiatedByPartyId,
     delegationId = delegationId,
     reservationId = reservationId,
+    initiationOrigin = initiationOrigin,
     eventType = "DOMESTIC_PAYMENT_STATUS_CHANGED",
     sourceService = "domestic-payment",
 )
