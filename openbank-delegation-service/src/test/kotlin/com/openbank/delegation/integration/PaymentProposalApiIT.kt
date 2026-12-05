@@ -58,6 +58,8 @@ class PaymentProposalApiIT {
             "openbank.delegation.mcp-connect-enabled" to "true",
             "openbank.delegation.mcp-metric-clients" to CLIENT,
             "openbank.synthetic.trusted-principals" to EDGE,
+            // The scheduled receipt signer would race the tests that sign or back off by hand.
+            "openbank.delegation.receipt.signing-enabled" to "false",
             // Shared with McpConnectionActivityIT and the MCP connection pact replay (#16650): one
             // profile, one Quarkus boot, instead of a near-identical second profile.
             "openbank.delegation.mcp-client-display-names" to "mcp-hosted-reference=Reference Assistant",
@@ -467,6 +469,297 @@ class PaymentProposalApiIT {
             ), Claim(key = "azp", value = "openbank-edge"), Claim(key = "preferred_username", value = EDGE),
         ],
     )
+    fun `a signature that does not verify under the published key is never stored`() {
+        val id = seedProposal()
+        decide(id, "approve", hashOf(id), party).statusCode(200)
+        val signing = receiptSigning
+        val wrongKey = object : com.openbank.delegation.application.port.out.ReceiptSigner {
+            private val real = receiptSigner
+            private val other = com.openbank.delegation.infrastructure.receipt.LocalReceiptSigner()
+            override val kid: String get() = real.kid
+            override fun signDer(input: ByteArray): ByteArray = other.signDer(input) // a different key
+            override fun publicKeyDer(): ByteArray = real.publicKeyDer()
+        }
+        val mismatched = com.openbank.delegation.infrastructure.receipt.ReceiptSigningService(
+            wrongKey,
+            lifecycleOutbox,
+            com.fasterxml.jackson.databind.ObjectMapper(),
+        )
+        org.assertj.core.api.Assertions.assertThatThrownBy { onEventLoop { mismatched.sign(id) } }
+            .hasMessageStartingWith("signature_mismatch")
+        assertThat(receiptColumn(id, "status")).isEqualTo("PENDING")
+        assertThat(outboxCount(id, "PaymentProposalReceiptSigned")).isZero()
+        assertThat(onEventLoop { signing.sign(id) }).isTrue() // the right key still signs it
+    }
+
+    @Test
+    @TestSecurity(user = EDGE, roles = ["ROLE_OPERATOR"])
+    @OidcSecurity(
+        claims = [
+            Claim(
+                key = "sub",
+                value = SUB,
+            ), Claim(key = "azp", value = "openbank-edge"), Claim(key = "preferred_username", value = EDGE),
+        ],
+    )
+    fun `a receipt row for a proposal that was never approved is never signed`() {
+        val id = seedProposal() // PENDING, never approved
+        jdbc().use { c ->
+            c.createStatement().execute(
+                "insert into delegation_approval_receipts (proposal_id, receipt_id, payload_sha256, mcp_client_id, " +
+                    "grant_id, approved_at, audit_producer, audit_seq, audit_hash) values ('$id', " +
+                    "'${UUID.randomUUID()}', '${"a".repeat(64)}', 'x', '${grantOf(id)}', now(), " +
+                    "'delegation-service', 1, '${"b".repeat(64)}')",
+            )
+        }
+        assertThat(onEventLoop { receiptSigning.sign(id) }).isFalse()
+        assertThat(receiptColumn(id, "status")).isEqualTo("PENDING")
+    }
+
+    @Test
+    fun `a disabled signer reports no liveness series, so it can never look stale`() {
+        // This profile sets openbank.delegation.receipt.signing-enabled=false.
+        val metric = com.openbank.libs.observability.WorkflowLivenessMetrics.LAST_SUCCESS_AGE_SECONDS
+        val gauge = meters.find(metric).tag("workflow", "delegation-receipt-signer").gauge()
+        assertThat(gauge).isNull()
+    }
+
+    @Inject
+    lateinit var lifecycleOutbox: com.openbank.delegation.application.port.out.DelegationOutboxRepository
+
+    @Test
+    @TestSecurity(user = EDGE, roles = ["ROLE_OPERATOR"])
+    @OidcSecurity(
+        claims = [
+            Claim(
+                key = "sub",
+                value = SUB,
+            ), Claim(key = "azp", value = "openbank-edge"), Claim(key = "preferred_username", value = EDGE),
+        ],
+    )
+    fun `two concurrent signers produce exactly one signature and one event`() {
+        val id = seedProposal()
+        decide(id, "approve", hashOf(id), party).statusCode(200)
+        val pool = java.util.concurrent.Executors.newFixedThreadPool(2)
+        val results = try {
+            List(2) { pool.submit<Boolean> { onEventLoop { receiptSigning.sign(id) } } }
+                .map { it.get(30, java.util.concurrent.TimeUnit.SECONDS) }
+        } finally {
+            pool.shutdownNow()
+        }
+        assertThat(results.count { it }).isEqualTo(1)
+        assertThat(receiptColumn(id, "status")).isEqualTo("SIGNED")
+        assertThat(outboxCount(id, "PaymentProposalReceiptSigned")).isEqualTo(1)
+    }
+
+    @Test
+    @TestSecurity(user = EDGE, roles = ["ROLE_OPERATOR"])
+    @OidcSecurity(
+        claims = [
+            Claim(
+                key = "sub",
+                value = SUB,
+            ), Claim(key = "azp", value = "openbank-edge"), Claim(key = "preferred_username", value = EDGE),
+        ],
+    )
+    fun `a failing receipt backs off on its own row and never blocks another`() {
+        // Only this test's two receipts may be due, so both are in the job's first lease batch.
+        // Receipts refuse DELETE, so earlier tests' rows are parked out of the lease window instead.
+        parkPendingReceipts()
+        val bad = seedProposal()
+        decide(bad, "approve", hashOf(bad), party).statusCode(200)
+        val good = seedProposal()
+        decide(good, "approve", hashOf(good), party).statusCode(200)
+        val signing =
+            io.mockk.mockk<com.openbank.delegation.infrastructure.receipt.ReceiptSigningService>(relaxed = true)
+        io.mockk.coEvery { signing.sign(bad) } throws
+            com.openbank.delegation.application.port.out.ReceiptSignerUnavailableException("signer_unavailable: test")
+        io.mockk.coEvery { signing.sign(good) } returns true
+        val job = com.openbank.delegation.infrastructure.receipt.ReceiptSigningJob(signing, true)
+
+        onEventLoop { job.signDue() }
+        io.mockk.coVerify(exactly = 1) { signing.sign(good) }
+        assertThat(receiptColumn(bad, "attempt_count")).isEqualTo("1")
+        assertThat(receiptColumn(bad, "last_error")).isEqualTo("signer_unavailable")
+        assertThat(receiptColumn(bad, "lease_owner")).isNull()
+        assertThat(receiptColumn(bad, "case when next_attempt_at > now() then 'later' end")).isEqualTo("later")
+
+        // Backed off: the next pass does not lease the failed row again.
+        onEventLoop { job.signDue() }
+        io.mockk.coVerify(exactly = 1) { signing.sign(bad) }
+    }
+
+    @Test
+    @TestSecurity(user = EDGE, roles = ["ROLE_OPERATOR"])
+    @OidcSecurity(
+        claims = [
+            Claim(
+                key = "sub",
+                value = SUB,
+            ), Claim(key = "azp", value = "openbank-edge"), Claim(key = "preferred_username", value = EDGE),
+        ],
+    )
+    fun `a PENDING receipt can be leased and signed, and a SIGNED receipt can never be changed`() {
+        // Only this test's receipt may be due, so the job's lease takes it.
+        parkPendingReceipts()
+        val id = seedProposal()
+        decide(id, "approve", hashOf(id), party).statusCode(200)
+        // PENDING stays updatable: the real job leases the row and signs it (both are UPDATEs).
+        val job = com.openbank.delegation.infrastructure.receipt.ReceiptSigningJob(receiptSigning, true)
+        onEventLoop { job.signDue() }
+        assertThat(receiptColumn(id, "status")).isEqualTo("SIGNED")
+        val signature = receiptColumn(id, "signature")
+        // SIGNED is evidence: no column of it may change, not even the work-queue ones.
+        jdbc().use { c ->
+            listOf(
+                "update delegation_approval_receipts set signature = 'forged' where proposal_id = '$id'",
+                "update delegation_approval_receipts set status = 'PENDING', signature = null where proposal_id = '$id'",
+                "update delegation_approval_receipts set last_error = 'x' where proposal_id = '$id'",
+            ).forEach { sql ->
+                org.assertj.core.api.Assertions.assertThatThrownBy { c.createStatement().executeUpdate(sql) }
+                    .hasMessageContaining("signed approval receipt is immutable")
+            }
+        }
+        assertThat(receiptColumn(id, "status")).isEqualTo("SIGNED")
+        assertThat(receiptColumn(id, "signature")).isEqualTo(signature)
+    }
+
+    @Test
+    @TestSecurity(user = EDGE, roles = ["ROLE_OPERATOR"])
+    @OidcSecurity(
+        claims = [
+            Claim(
+                key = "sub",
+                value = SUB,
+            ), Claim(key = "azp", value = "openbank-edge"), Claim(key = "preferred_username", value = EDGE),
+        ],
+    )
+    fun `a managed key that cannot be reached leaves the receipt PENDING as signer_unavailable`() {
+        // Only this test's receipt may be due, so the job's lease takes it.
+        parkPendingReceipts()
+        val id = seedProposal()
+        decide(id, "approve", hashOf(id), party).statusCode(200)
+        // The kid and public key are fetched lazily from the managed key; an SDK failure there is the
+        // signer being unavailable, exactly like a failed Sign call.
+        val kms = io.mockk.mockk<software.amazon.awssdk.services.kms.KmsClient>()
+        io.mockk.every { kms.getPublicKey(any<software.amazon.awssdk.services.kms.model.GetPublicKeyRequest>()) } throws
+            software.amazon.awssdk.core.exception.SdkClientException.create("unreachable")
+        val unreachable = com.openbank.delegation.infrastructure.receipt.ReceiptSigningService(
+            com.openbank.delegation.infrastructure.receipt.KmsReceiptSigner(kms, "alias/test"),
+            lifecycleOutbox,
+            com.fasterxml.jackson.databind.ObjectMapper(),
+        )
+        val job = com.openbank.delegation.infrastructure.receipt.ReceiptSigningJob(unreachable, true)
+
+        onEventLoop { job.signDue() }
+        assertThat(receiptColumn(id, "status")).isEqualTo("PENDING")
+        assertThat(receiptColumn(id, "last_error")).isEqualTo("signer_unavailable")
+        assertThat(receiptColumn(id, "attempt_count")).isEqualTo("1")
+        assertThat(outboxCount(id, "PaymentProposalReceiptSigned")).isZero()
+    }
+
+    @Test
+    @TestSecurity(user = EDGE, roles = ["ROLE_OPERATOR"])
+    @OidcSecurity(
+        claims = [
+            Claim(
+                key = "sub",
+                value = SUB,
+            ), Claim(key = "azp", value = "openbank-edge"), Claim(key = "preferred_username", value = EDGE),
+        ],
+    )
+    fun `with no managed key configured an approval still succeeds and its receipt waits as signer_unconfigured`() {
+        // The merged default is signer=none until the managed key is applied. Approval only enqueues
+        // the receipt row and never calls the signer, so it must not be blocked by a missing key.
+        parkPendingReceipts()
+        val id = seedProposal()
+        decide(id, "approve", hashOf(id), party).statusCode(200).body("status", equalTo("APPROVED"))
+        assertThat(rowStatus(id)).isEqualTo("APPROVED")
+        val unconfigured = com.openbank.delegation.infrastructure.receipt.ReceiptSigningService(
+            com.openbank.delegation.infrastructure.receipt.UnconfiguredReceiptSigner,
+            lifecycleOutbox,
+            com.fasterxml.jackson.databind.ObjectMapper(),
+        )
+        val job = com.openbank.delegation.infrastructure.receipt.ReceiptSigningJob(unconfigured, true)
+
+        onEventLoop { job.signDue() }
+        assertThat(rowStatus(id)).isEqualTo("APPROVED")
+        assertThat(receiptColumn(id, "status")).isEqualTo("PENDING")
+        assertThat(receiptColumn(id, "last_error")).isEqualTo("signer_unconfigured")
+        assertThat(outboxCount(id, "PaymentProposalReceiptSigned")).isZero()
+    }
+
+    @Test
+    @TestSecurity(user = EDGE, roles = ["ROLE_OPERATOR"])
+    @OidcSecurity(
+        claims = [
+            Claim(
+                key = "sub",
+                value = SUB,
+            ), Claim(key = "azp", value = "openbank-edge"), Claim(key = "preferred_username", value = EDGE),
+        ],
+    )
+    fun `an approval enqueues a PENDING receipt that the relay signs over the approval's own chain position`() {
+        val id = seedProposal()
+        val hash = hashOf(id)
+        decide(id, "approve", hash, party).statusCode(200)
+        val approvalRecord = auditEnvelopes().single {
+            it["resourceId"] == id.toString() && it["operation"] == "payment-proposal.approved"
+        }
+        assertThat(receiptColumn(id, "status")).isEqualTo("PENDING")
+        assertThat(receiptColumn(id, "audit_seq")).isEqualTo(approvalRecord["seq"].toString())
+        assertThat(receiptColumn(id, "audit_hash")).isEqualTo(approvalRecord["hash"])
+
+        assertThat(onEventLoop { receiptSigning.sign(id) }).isTrue()
+        assertThat(receiptColumn(id, "status")).isEqualTo("SIGNED")
+        val body = receiptColumn(id, "signed_body")!!
+        val signature = receiptColumn(id, "signature")!!
+        val verifier = java.security.Signature.getInstance("SHA256withECDSA").apply {
+            initVerify(
+                java.security.KeyFactory.getInstance("EC")
+                    .generatePublic(java.security.spec.X509EncodedKeySpec(receiptSigner.publicKeyDer())),
+            )
+            update("openbank.mcp.proposal.receipt.v1".toByteArray() + byteArrayOf(0) + body.toByteArray())
+        }
+        assertThat(verifier.verify(com.openbank.delegation.domain.model.ApprovalReceipts.joseToDer(signature))).isTrue()
+        assertThat(body).contains("\"payloadSha256\":\"$hash\"").doesNotContain(IBAN)
+        assertThat(outboxCount(id, "PaymentProposalReceiptSigned")).isEqualTo(1)
+        // A second pass (another replica, a lost lease) never signs twice.
+        assertThat(onEventLoop { receiptSigning.sign(id) }).isFalse()
+        assertThat(receiptColumn(id, "signature")).isEqualTo(signature)
+        assertThat(outboxCount(id, "PaymentProposalReceiptSigned")).isEqualTo(1)
+    }
+
+    @Inject
+    lateinit var receiptSigning: com.openbank.delegation.infrastructure.receipt.ReceiptSigningService
+
+    @Inject
+    lateinit var receiptSigner: com.openbank.delegation.application.port.out.ReceiptSigner
+
+    /** Moves every PENDING receipt out of the lease window: the table refuses DELETE (V62). */
+    private fun parkPendingReceipts() = jdbc().use { c ->
+        c.createStatement().executeUpdate(
+            "update delegation_approval_receipts set next_attempt_at = now() + interval '1 day' " +
+                "where status = 'PENDING'",
+        )
+    }
+
+    private fun receiptColumn(proposal: UUID, column: String): String? = jdbc().use { c ->
+        c.createStatement()
+            .executeQuery("select $column from delegation_approval_receipts where proposal_id = '$proposal'")
+            .use { if (it.next()) it.getString(1)?.trim() else null }
+    }
+
+    @Test
+    @TestSecurity(user = EDGE, roles = ["ROLE_OPERATOR"])
+    @OidcSecurity(
+        claims = [
+            Claim(
+                key = "sub",
+                value = SUB,
+            ), Claim(key = "azp", value = "openbank-edge"), Claim(key = "preferred_username", value = EDGE),
+        ],
+    )
     fun `the chain-head lock under contention - concurrent approvals during a bulk revoke`() {
         // #18009 review: every proposal write takes the producer's chain-head lock last in its
         // transaction. Measure what that costs when decisions race a set-based revoke.
@@ -811,16 +1104,31 @@ class PaymentProposalApiIT {
     }
 
     @Test
-    fun `the proposal table refuses TRUNCATE and DELETE`() {
-        seedProposal()
+    fun `the proposal and receipt tables refuse TRUNCATE and DELETE`() {
+        val approved = seedProposal()
         jdbc().use { c ->
+            // A receipt row seeded directly: this test has no security context to approve through.
+            c.createStatement().execute(
+                "insert into delegation_approval_receipts (proposal_id, receipt_id, payload_sha256, mcp_client_id, " +
+                    "grant_id, approved_at, audit_producer, audit_seq, audit_hash) values ('$approved', " +
+                    "'${UUID.randomUUID()}', '${"a".repeat(64)}', 'x', '${grantOf(approved)}', now(), " +
+                    "'delegation-service', 1, '${"b".repeat(64)}')",
+            )
             org.assertj.core.api.Assertions.assertThatThrownBy {
                 c.createStatement().execute("truncate delegation_payment_proposals")
             }.hasMessageContaining("append-only")
             org.assertj.core.api.Assertions.assertThatThrownBy {
                 c.createStatement().execute("delete from delegation_payment_proposals where party_id = '$party'")
             }.hasMessageContaining("append-only")
+            // A receipt is evidence of what the bank approved, so it is append-only too (V62).
+            org.assertj.core.api.Assertions.assertThatThrownBy {
+                c.createStatement().execute("truncate delegation_approval_receipts")
+            }.hasMessageContaining("append-only")
+            org.assertj.core.api.Assertions.assertThatThrownBy {
+                c.createStatement().execute("delete from delegation_approval_receipts where proposal_id = '$approved'")
+            }.hasMessageContaining("append-only")
         }
+        assertThat(receiptColumn(approved, "status")).isEqualTo("PENDING")
     }
 
     // ---- the grant's own write path ----
