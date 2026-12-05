@@ -256,13 +256,11 @@ class AccountResource(
         }
         val scope = customerContext.scope(customerPartyId)
         if (scope == CustomerScope.MissingCustomer) return accountNotFound()
-        val page = accountUseCase.searchAccounts(SearchAccountsQuery(q, limit, cursor))
-        // A customer-scoped search only ever sees its own party's accounts.
-        val visible = when (scope) {
-            CustomerScope.Unscoped -> page
-            else -> page.copy(data = page.data.filter { scope.permits(it.partyId) })
-        }
-        return Response.ok(visible.toResponse()).build()
+        // A customer-scoped search is restricted IN THE QUERY to its own party, so the page and its
+        // pagination (hasNextPage, cursor) never derive from another party's accounts.
+        val ownParty = (scope as? CustomerScope.Customer)?.partyId
+        val page = accountUseCase.searchAccounts(SearchAccountsQuery(q, limit, cursor, ownParty))
+        return Response.ok(page.toResponse()).build()
     }
 
     // ADR-0143: the fleet-wide "list every billable account" read billing-service's cycle

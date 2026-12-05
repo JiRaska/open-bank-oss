@@ -6,15 +6,18 @@ package com.openbank.account.infrastructure.rest
 
 import com.openbank.account.application.port.`in`.AccountUseCase
 import com.openbank.account.application.port.`in`.AuthorizationUseCase
+import com.openbank.account.application.port.`in`.SearchAccountsQuery
 import com.openbank.account.domain.model.Account
 import com.openbank.libs.api.pagination.CursorPage
 import com.openbank.libs.api.pagination.PageInfo
 import com.openbank.libs.authz.CustomerContext
 import com.openbank.libs.authz.CustomerContextResolver
+import io.mockk.CapturingSlot
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.slot
 import io.quarkus.security.identity.SecurityIdentity
 import io.quarkus.security.runtime.QuarkusSecurityIdentity
 import kotlinx.coroutines.runBlocking
@@ -148,32 +151,34 @@ class AccountCustomerScopeTest {
         coVerify(exactly = 1) { uc.listAccounts(any()) }
     }
 
-    private fun account(party: UUID): Account = mockk(relaxed = true) { every { partyId } returns party }
-
-    private fun searchUseCase(): AccountUseCase = useCase().also {
-        coEvery { it.searchAccounts(any()) } returns
-            CursorPage(listOf(account(owner), account(other)), PageInfo(limit = 20, hasNextPage = false))
+    private fun searchCapture(uc: AccountUseCase): CapturingSlot<SearchAccountsQuery> {
+        val captured = slot<SearchAccountsQuery>()
+        coEvery { uc.searchAccounts(capture(captured)) } returns
+            CursorPage(emptyList(), PageInfo(limit = 20, hasNextPage = false))
+        return captured
     }
 
     @Test
-    fun `search - customer edge sees only its own party's accounts`(): Unit = runBlocking {
-        @Suppress("UNCHECKED_CAST")
-        val page = resource(searchUseCase(), edge).searchAccounts("CZ65", 20, null, owner).entity as CursorPage<Any>
-        assertThat(page.data).hasSize(1)
+    fun `search - customer edge searches only its own party in the query`(): Unit = runBlocking {
+        val uc = useCase()
+        val q = searchCapture(uc)
+        assertThat(resource(uc, edge).searchAccounts("CZ65", 20, null, owner).status).isEqualTo(200)
+        assertThat(q.captured.partyId).isEqualTo(owner)
     }
 
     @Test
     fun `search - customer edge without the header gets 404 and nothing is searched`(): Unit = runBlocking {
-        val uc = searchUseCase()
+        val uc = useCase()
         assertThat(resource(uc, edge).searchAccounts("CZ65", 20, null, null).status).isEqualTo(404)
         coVerify(exactly = 0) { uc.searchAccounts(any()) }
     }
 
     @Test
-    fun `search - staff see every match`(): Unit = runBlocking {
-        @Suppress("UNCHECKED_CAST")
-        val page = resource(searchUseCase(), staff).searchAccounts("CZ65", 20, null, null).entity as CursorPage<Any>
-        assertThat(page.data).hasSize(2)
+    fun `search - staff search unscoped`(): Unit = runBlocking {
+        val uc = useCase()
+        val q = searchCapture(uc)
+        assertThat(resource(uc, staff).searchAccounts("CZ65", 20, null, null).status).isEqualTo(200)
+        assertThat(q.captured.partyId).isNull()
     }
 
     // --- write paths: another party's header or a missing header never reaches a mutation ---

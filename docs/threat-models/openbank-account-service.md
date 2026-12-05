@@ -1272,11 +1272,17 @@ data class or endpoint. Residual risk: none new. Rollback: revert.
   `GET /api/v1/accounts/search` did not consult `CustomerContextResolver`, so a customer-acting
   caller chose the party (or the IBAN fragment) freely and could list another party's accounts.
 - **Control:** both routes now resolve `customerContext.scope(X-Customer-Party-Id)`. A customer
-  scope lists only its own `partyId` (any other party answers 404 without calling the use case) and
-  search results are filtered to the scope's party; a customer-acting caller without the header
-  answers 404 with no use-case call; staff and machine callers (Unscoped) are unchanged.
-- **Residual:** search filtering is applied per page after the query, so a customer-scoped page can
-  be shorter than `limit`; it never contains another party's account.
-- **Tests:** `AccountCustomerScopeTest` covers list/search for own, other and missing header, and
+  scope lists only its own `partyId` (any other party answers 404 without calling the use case);
+  a customer-scoped search passes the scope's party into the repository query
+  (`party_id = :partyId AND <IBAN fragment>`), so the page, `hasNextPage` and the keyset cursor are
+  all derived from the caller's own rows. A post-filter was rejected: it would have returned a
+  cursor naming another party's account and an empty-but-`hasNextPage` page (an IBAN-existence
+  oracle). A customer-acting caller without the header answers 404 with no use-case call; staff and
+  machine callers (Unscoped) keep the unscoped search.
+- **Residual:** none known for these two routes; neither the response body nor its pagination
+  can carry another party's account for a customer-scoped caller.
+- **Tests:** `AccountSearchCustomerScopeIT` (real Postgres) pages a fragment matching foreign
+  accounts seeded before and after the caller's with limit=1; `AccountCustomerScopeTest` covers
+  list/search for own, other and missing header, and
   the write routes (close, pockets, savings goal, rename) refusing other-party and missing-header
   calls with no mutating use-case call.
