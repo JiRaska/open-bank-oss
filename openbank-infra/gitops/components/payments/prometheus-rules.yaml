@@ -893,7 +893,8 @@ spec:
         # per metric family (not per status) and carries only the service label, so the alert
         # says WHICH SERVICE lost a gauge; /q/metrics and the runbook table say which one. TransactionSagaStuck is deliberately NOT covered: its
         # gauge is registered without strongReference, so it can read NaN instead of disappearing
-        # (follow-up on #18145).
+        # (follow-up on #18145). card-processing: LedgerPostingRedriveSweep registers the exhausted
+        # gauge in its constructor, and its StartupEvent observer instantiates it at boot.
         - alert: PaymentsProgressGaugeAbsent
           expr: |
             (absent(openbank_domestic_payments_non_terminal_oldest_age_seconds{service="domestic"})
@@ -913,11 +914,14 @@ spec:
               or
             (absent(openbank_settlement_audit_unsent_oldest_age_seconds{service="settlement"})
               and on() (count(up{job="observability/openbank-services", namespace="payments", container="settlement-service"} == 1) > 0))
+              or
+            (absent(openbank_card_processing_ledger_posting_exhausted{service="card-processing"})
+              and on() (count(up{job="observability/openbank-services", namespace="payments", container="card-processing-service"} == 1) > 0))
           for: 15m
           labels:
             severity: warning
             team: payments
           annotations:
             summary: "A saga progress gauge of {{ $labels.service }} is missing: stranded-payment alerts are blind"
-            description: "A payments container (domestic-payment or settlement-service) is scraped (up == 1) but at least one of its saga progress gauges is missing (see the runbook table for which alert each one feeds), so the stranded / stuck / held / reversal-failed / audit-unsent alert over it cannot fire. Check that the gauge bean still exists and its metric name and service tag still match the alert."
+            description: "A payments container (domestic-payment, settlement-service or card-processing-service) is scraped (up == 1) but at least one of its saga progress gauges is missing (see the runbook table for which alert each one feeds), so the stranded / stuck / held / reversal-failed / audit-unsent alert over it cannot fire. Check that the gauge bean still exists and its metric name and service tag still match the alert."
             runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/payments-outbox-gauge-absent.md#progress-gauges"

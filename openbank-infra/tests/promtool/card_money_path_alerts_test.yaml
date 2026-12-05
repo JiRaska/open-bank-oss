@@ -137,6 +137,7 @@ tests:
               domain: cards
               service: card-processing
             exp_annotations:
+              absence: "covered-by:PaymentsProgressGaugeAbsent"
               summary: Card ledger posting remains unconfirmed after retries
               description: >-
                 One or more cleared card transactions exhausted their ledger posting attempts. Completion remains unconfirmed in FAILED or UNKNOWN state. Do NOT reset blindly: follow the runbook reconciliation, checking transaction history and the idempotency registry before any approved re-drive.

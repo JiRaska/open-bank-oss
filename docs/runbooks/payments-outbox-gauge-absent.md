@@ -37,12 +37,30 @@ Until it is fixed, a stuck outbox or a dead-lettered event in that service does 
 | `openbank_settlement_non_terminal_oldest_age_seconds{service="settlement"}` | `settlement-service` | `SettlementStrandedMidSaga`, `SettlementStuckAfterCompensation`, `SettlementReversalFailed` |
 | `openbank_settlement_non_terminal{service="settlement"}` | `settlement-service` | `SettlementBalanceStateUnknown` |
 | `openbank_settlement_audit_unsent_oldest_age_seconds{service="settlement"}` | `settlement-service` | `SettlementAuditUnsent` |
+| `openbank_card_processing_ledger_posting_exhausted{service="card-processing"}` | `card-processing-service` | `CardLedgerPostingExhausted` |
 
-1. Query the service's `/q/metrics` (management port) for `openbank_domestic_payments_` or
-   `openbank_settlement_`. If the gauge is present under another name or `service` tag, the bean
+1. Query the service's `/q/metrics` (management port) for `openbank_domestic_payments_`,
+   `openbank_settlement_` or `openbank_card_processing_`. If the gauge is present under another name or `service` tag, the bean
    and the alert drifted apart: fix whichever side is wrong.
 2. If it is not exported at all, check the bean: `DomesticPaymentStrandedGauge` and
    `SettlementStrandedGauge` register in `@PostConstruct` of a `@Startup` bean,
-   `SettlementAuditBacklogGauge` in the `init` block of a `@Startup` bean. A removed or renamed
+   `SettlementAuditBacklogGauge` in the `init` block of a `@Startup` bean, `LedgerPostingRedriveSweep`
+   (card) in its constructor, instantiated at boot by its `StartupEvent` observer. A removed or renamed
    bean is the usual cause.
 3. Meanwhile, query the payment or settlement table for non-terminal rows by status and age.
+
+## Billing and lending
+
+Same failure outside the payments namespace:
+
+| alert | gauge | container (namespace) | blind alerts |
+|-------|-------|-----------------------|--------------|
+| `BillingOutboxGaugeAbsent` | `openbank_outbox_dead_lettered{service="billing"}` | `billing-service` (`billing`) | `BillingOutboxDeadLettered`, `BillingOutboxDeadLetteredNew` |
+| `LendingGaugeAbsent` | `openbank_outbox_backlog{service="lending"}` | `lending-service` (`lending`) | `LendingOutboxBacklogStuck` |
+| `LendingGaugeAbsent` | `openbank_lending_provisioning_unresolved_prior_days{service="lending"}` | `lending-service` (`lending`) | `LendingProvisioningPriorDayUnresolved` |
+
+Query `/q/metrics` for the gauge. Beans: `BillingOutboxDeadLetterGauge` and
+`LendingOutboxBacklogGauge` register in `@PostConstruct` of a `@Startup` bean;
+`ProvisioningCycleScheduler` registers its gauges in a `StartupEvent` observer. Meanwhile, watch
+the billing outbox `DEAD` rows, the lending outbox backlog, and the provisioning run for the
+prior day directly.
