@@ -24,6 +24,7 @@ spec:
             team: platform
           annotations:
             runbook_url: https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/delegation-alerts.md#delegationreceiptsigningbacklog
+            absence: "covered-by:DelegationReceiptGaugesAbsent"
             summary: "Approval receipts are not being signed"
             description: "The oldest unsigned approval receipt is older than 15 minutes. Check the receipt signer and openbank_delegation_receipt_stuck by reason."
         # Named rows that keep failing, by reason: signer_unconfigured means no managed key is set.
@@ -35,5 +36,26 @@ spec:
             team: platform
           annotations:
             runbook_url: https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/delegation-alerts.md#delegationreceiptstuck
+            absence: "covered-by:DelegationReceiptGaugesAbsent"
             summary: "Approval receipts stuck ({{ $labels.reason }})"
             description: "At least one approval receipt has failed to sign five or more times, reason {{ $labels.reason }}."
+        # Both alerts above read gauges that delegation-service registers at boot. If they vanish
+        # (bean not registered, metric renamed) neither alert can fire, and an unsigned receipt
+        # would go unnoticed. Gated on delegation-service being scraped and up, the fleet pattern
+        # (cf. DelegationAuditChainHealthAbsent): where it is not deployed nothing fires, and a
+        # target that is down is the scrape-target alerts' job.
+        - alert: DelegationReceiptGaugesAbsent
+          expr: |
+            (
+              absent(openbank_delegation_receipt_oldest_pending_age_seconds)
+              or absent(openbank_delegation_receipt_stuck)
+            )
+            and on() (count(up{job="observability/openbank-services", namespace="delegation"} == 1) > 0)
+          for: 15m
+          labels:
+            severity: warning
+            team: platform
+          annotations:
+            runbook_url: https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/delegation-alerts.md#delegationreceiptgaugesabsent
+            summary: "delegation-service reports no receipt-signing gauges: the receipt alerts are blind"
+            description: "delegation-service is scraped and up, but openbank_delegation_receipt_oldest_pending_age_seconds or openbank_delegation_receipt_stuck is missing, so DelegationReceiptSigningBacklog and DelegationReceiptStuck cannot fire. Check that the receipt signing relay registered its gauges."

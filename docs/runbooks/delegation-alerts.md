@@ -56,6 +56,17 @@ why.
   escalate.
 - `other`: a code defect. Escalate it. Do not edit the row.
 
+
+## DelegationReceiptGaugesAbsent
+
+**What it means.** For 15 minutes delegation-service has been scraped and up, but Prometheus has
+had no `openbank_delegation_receipt_oldest_pending_age_seconds` or no
+`openbank_delegation_receipt_stuck`. Both are registered at boot, so `DelegationReceiptSigningBacklog`
+and `DelegationReceiptStuck` cannot fire while either is missing: an unsigned receipt goes unnoticed.
+
+**What to do.** The pod is scraped, so the receipt signing relay did not register its gauges or a
+metric was renamed: read the boot log and `/q/metrics` on the management port. Until the gauges
+are back, check `delegation_approval_receipts` for old `PENDING` rows by hand.
 ## DelegationAuditChainLinkDead
 
 **Meaning.** At least one of delegation-service's hash-linked audit envelopes (ADR-0401 D5)
