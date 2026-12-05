@@ -51,7 +51,7 @@ tests:
               severity: critical
               team: legal
             exp_annotations:
-              absence: "not-applicable:its gauge is absent by design until the first complete run; never-ran is WorkflowLivenessStale on workflow=legal-isds-poll (seeded at registration), and a lost scrape is LegalIsdsMetricsAbsent"
+              absence: "not-applicable:its gauge is absent by design until the first complete run; never-ran is WorkflowLivenessStale on workflow=legal-isds-poll (seeded at registration); lost instrumentation is covered only indirectly, by LegalIsdsMetricsAbsent watching other series of the same scrape"
               summary: "ISDS intake for test-box has not completed a run in over an hour"
               description: "The last COMPLETE ISDS poll run of mailbox test-box finished 2h 0m 0s ago. Received legal documents may be waiting unseen."
               runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/legal-process-alerts.md#legalisdsintakestale"
