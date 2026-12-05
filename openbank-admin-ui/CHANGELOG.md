@@ -1,5 +1,12 @@
 # Changelog
 
+## [4.34.0](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v4.33.0...admin-ui-v4.34.0) (2026-12-05)
+
+
+### Features
+
+* **admin-ui:** signing algorithms & crypto agility on /security/keys ([#17922](https://github.com/JiRaska/open-bank-oss/issues/17922)) ([6da6407](https://github.com/JiRaska/open-bank-oss/commit/6da6407a11f80fab4d4632c57c927a3c51818a0a))
+
 ## [4.33.0](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v4.32.1...admin-ui-v4.33.0) (2026-12-05)
 
 
