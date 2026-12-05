@@ -320,8 +320,9 @@ class McpConnectionActivityIT {
      *
      * Every wait is on an OBSERVABLE barrier, never a fixed sleep: the erasure is proven to be
      * blocked by asking Postgres for a backend waiting on THIS party's production advisory key
-     * whose blocker holds it (`pg_blocking_pids`), scoped to the current database. A background failure is rethrown as the cause instead of
-     * surfacing as a timeout or an "is not done" mismatch.
+     * whose blocker holds it (`pg_blocking_pids`), scoped to the current database. A background
+     * failure is rethrown as the cause instead of surfacing as a timeout or an "is not done"
+     * mismatch.
      */
     @Test
     fun `an erasure racing an in-flight ingest leaves nothing behind`() {
