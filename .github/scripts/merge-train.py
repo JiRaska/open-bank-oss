@@ -3539,7 +3539,10 @@ class GitHub:
         prs = paginate(f"/repos/{self.repo}/pulls?state=open&base={self.branch}")
         if _MEMO_SCOPE[0] > 0 and not _DECIDING[0]:
             try:
-                self.prefetch_checks([((p.get("head") or {}).get("sha") or "") for p in prs])
+                # Keep the full list for revocations; seed only likely check consumers.
+                self.prefetch_checks([((p.get("head") or {}).get("sha") or "") for p in prs
+                                      if p.get("auto_merge")
+                                      or is_carrier(p, self.repo) or is_strict_carrier(p, self.repo)])
             except Exception as exc:  # noqa: BLE001 - an optimisation: any failure means "read via REST"
                 log(f"::notice::check prefetch failed ({type(exc).__name__}); planning reads fall back to REST")
         return prs
@@ -10237,7 +10240,10 @@ def prefetch_self_test(check) -> None:
                     {"type": "RESOURCE_LIMITS_EXCEEDED", "path": ["repository", "c0", "checkSuites"]}]}).encode(), {}
             return 200, json.dumps({"data": {"repository": {"c0": commit(a), "c1": commit(b, more=True)}}}).encode(), {}
         if "/pulls?" in path:
-            return 200, json.dumps([{"number": 1, "head": {"sha": a}}, {"number": 2, "head": {"sha": b}}]).encode(), {}
+            return 200, json.dumps([{"number": 1, "draft": False, "auto_merge": {"merge_method": "squash"},
+                                     "head": {"sha": a}},
+                                    {"number": 2, "draft": False, "auto_merge": {"merge_method": "squash"},
+                                     "head": {"sha": b}}]).encode(), {}
         if path.endswith("/status"):
             return 200, json.dumps({"state": "pending", "statuses": [
                 {"id": 1, "context": "merge-train", "state": "pending"}]}).encode(), {}
@@ -10316,6 +10322,42 @@ def prefetch_self_test(check) -> None:
               str(got))
         check("prefetch: a suite with a further page and no follow-up stays incomplete",
               prefetch_payloads(paged, b, {}) is None)
+        # Selection never hides drafts/unarmed sources from grant revocation or carrier discovery.
+        prs = [{"number": n, "draft": n != 1, "auto_merge": {"m": 1} if n in (1, 2) else None,
+                "head": {"sha": f"{n:040x}", "ref": f"fix/{n}", "repo": {"full_name": "o/r"}},
+                "user": {"login": "fixture-author"}} for n in range(1, 9)]
+        for n, ref in ((4, "train/123-1"), (5, "train/strict-123-1"), (6, "train/123-1"),
+                       (7, "train/strict-123-1"), (8, "train/123-1")):
+            prs[n - 1]["head"]["ref"] = ref
+            prs[n - 1]["user"]["login"] = BOT_LOGIN
+        prs[5]["head"]["repo"]["full_name"] = "o/foreign"
+        prs[6]["head"]["repo"]["full_name"] = "o/foreign"
+        prs[7]["user"]["login"] = "fixture-impostor"
+        selected: list[list[str]] = []
+        saved_paginate = globals()["paginate"]
+        probe = GitHub("o/r", "main", "")
+        probe.prefetch_checks = lambda shas: selected.append(shas)
+        globals()["paginate"] = lambda _path: prs
+        try:
+            with planning_reads():
+                listed = probe.open_prs()
+                check("prefetch: keep every PR but seed all armed PRs and both internal carrier kinds",
+                      listed is prs and selected == [[prs[i]["head"]["sha"] for i in (0, 1, 3, 4)]], str(selected))
+                prs[1]["draft"] = False
+                prs[2]["draft"], prs[2]["auto_merge"] = False, {"m": 1}
+                prs[2]["head"]["sha"] = "f" * 40
+                prs[0]["auto_merge"] = None
+                probe.open_prs()
+                check("prefetch: reconsider draft, armed and head transitions on each supplied open list",
+                      selected[-1] == [prs[i]["head"]["sha"] for i in (1, 2, 3, 4)], str(selected))
+                count = len(selected)
+                with deciding():
+                    probe.open_prs()
+                check("prefetch: selecting consumers never seeds during deciding", len(selected) == count)
+            probe.open_prs()
+            check("prefetch: selecting consumers never seeds outside planning", len(selected) == count)
+        finally:
+            globals()["paginate"] = saved_paginate
     finally:
         globals()["_http_open"] = saved[0]
         if saved[1] is None:
