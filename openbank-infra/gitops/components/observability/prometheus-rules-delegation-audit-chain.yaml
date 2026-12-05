@@ -41,19 +41,24 @@ spec:
             team: platform
           annotations:
             runbook_url: https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/delegation-alerts.md#delegationauditchainingestlag
-            absence: "covered-by:DelegationAuditChainHealthAbsent"
+            absence: "not-applicable:ingested_seq exists only once the audit consumer is armed; producer side watched by DelegationAuditChainHealthAbsent; arming checklist adds the ingested absence rule"
             summary: "audit-service is behind delegation-service's audit chain"
             description: "The producer's chain head is {{ $value }} link(s) ahead of what audit-service has ingested for 30 minutes."
         # Both alerts above read delegation-service's gauges, and an absent operand yields no
-        # result: if the gauges vanish (scrape broken, pod gone, bean not registered) neither alert
-        # can ever fire. Both gauges are registered at boot, so on a healthy pod they always exist.
-        # The ingested side of the lag alert is NOT covered here: it is absent by design until the
-        # audit-service consumer is armed, so an absent() over it would fire on every environment
-        # until then. Its absence check is added at arming (runbook, step 5).
+        # result: if the gauges vanish (bean not registered, metric renamed) neither alert can
+        # ever fire. Both gauges are registered at boot, so on a healthy pod they always exist.
+        # Gated on delegation-service being scraped and up (the fleet pattern, cf.
+        # PensionStateGaugesAbsent): where it is not deployed nothing fires, and a target that is
+        # down is the scrape-target alerts' job, not this one's. The ingested side of the lag
+        # alert is NOT covered here: it is absent by design until the audit-service consumer is
+        # armed; the arming checklist adds its absence rule before the consumer is switched on.
         - alert: DelegationAuditChainHealthAbsent
           expr: |
-            absent(openbank_delegation_audit_chain_dead_links)
-            or absent(openbank_delegation_audit_chain_head_seq)
+            (
+              absent(openbank_delegation_audit_chain_dead_links)
+              or absent(openbank_delegation_audit_chain_head_seq)
+            )
+            and on() (count(up{job="observability/openbank-services", namespace="delegation"} == 1) > 0)
           for: 15m
           labels:
             severity: warning
@@ -61,4 +66,4 @@ spec:
           annotations:
             runbook_url: https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/delegation-alerts.md#delegationauditchainhealthabsent
             summary: "delegation-service reports no audit-chain gauges: the audit-chain alerts are blind"
-            description: "openbank_delegation_audit_chain_dead_links or openbank_delegation_audit_chain_head_seq is missing, so DelegationAuditChainLinkDead and DelegationAuditChainIngestLag cannot fire. Check the delegation-service scrape target."
+            description: "delegation-service is scraped and up, but openbank_delegation_audit_chain_dead_links or openbank_delegation_audit_chain_head_seq is missing, so DelegationAuditChainLinkDead and DelegationAuditChainIngestLag cannot fire. Check that the audit-chain health bean registered."

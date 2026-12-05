@@ -91,13 +91,13 @@ topics `openbank.retry.audit.delegation-audit-chain-in_retry_*`, and the DLQ
 
 ## DelegationAuditChainHealthAbsent
 
-**What it means.** For 15 minutes Prometheus has had no `openbank_delegation_audit_chain_dead_links`
-or no `openbank_delegation_audit_chain_head_seq`. Both are registered when delegation-service
+**What it means.** For 15 minutes delegation-service has been scraped and up, but Prometheus
+has had no `openbank_delegation_audit_chain_dead_links` or no `openbank_delegation_audit_chain_head_seq`. Both are registered when delegation-service
 boots, so a healthy pod always reports them. While they are missing, `DelegationAuditChainLinkDead`
 and `DelegationAuditChainIngestLag` cannot fire: a DEAD link would go unnoticed.
 
-**What to do.** Check that delegation-service is running and that its scrape target is up. If the
-pod is up but the gauges are missing, the health bean did not register: read the boot log. Until
+**What to do.** The pod is scraped, so the health bean did not register or the metric was
+renamed: read the boot log and `/q/metrics` on the management port. Until
 the gauges are back, check `delegation_outbox` for DEAD rows of the audit-chain aggregate by hand.
 
 ## Arming the delegation audit-chain consumer (post-merge, one-time)
@@ -106,19 +106,23 @@ The channel `delegation-audit-chain-in` ships disabled. GitOps cannot name it be
 audit-service image declares it: `msg-channel-image-parity` would refuse the change, and
 SmallRye would refuse to boot. Arm it in this order:
 
-1. Deploy an audit-service image built from a commit that contains `delegation-audit-chain-in`.
-2. In `audit-service-msg-override.yaml`, add
+1. **First, and do not continue without it:** prepare the absence rule for the ingested side.
+   Until the consumer is armed `openbank_audit_chain_ingested_seq` is absent by design, so
+   `DelegationAuditChainIngestLag` is declared `not-applicable` for absence. Write
+   `absent(openbank_audit_chain_ingested_seq{producer="delegation-service"})` (gated like
+   `DelegationAuditChainHealthAbsent`) with a promtool case, and change the lag alert's
+   `absence` annotation to point at it. It ships in the SAME change as step 4: merged earlier it
+   fires while the consumer is still off, and step 4 without it leaves a consumer that stops
+   after arming unable to raise the lag alert. Do not run step 4 without it.
+2. Deploy an audit-service image built from a commit that contains `delegation-audit-chain-in`.
+3. In `audit-service-msg-override.yaml`, add
    `mp.messaging.incoming.delegation-audit-chain-in.group.id=audit-service-delegation-audit-chain`
    and `mp.messaging.incoming.delegation-audit-chain-in.auto.offset.reset=earliest`. The group's
    Read ACL is already in place.
-3. In `audit-service.yaml`, set `AUDIT_DELEGATION_AUDIT_KAFKA_ENABLED=true`.
-4. Confirm the result. `openbank_audit_chain_ingested_seq{producer="delegation-service"}` appears
+4. In `audit-service.yaml`, set `AUDIT_DELEGATION_AUDIT_KAFKA_ENABLED=true`.
+5. Confirm the result. `openbank_audit_chain_ingested_seq{producer="delegation-service"}` appears
    and reaches `openbank_delegation_audit_chain_head_seq`. `DelegationAuditChainIngestLag` does
    not fire, or clears. `openbank_delegation_audit_chain_dead_links` reads 0.
-5. Add an absence rule for the ingested side. Before arming, `openbank_audit_chain_ingested_seq`
-   is absent by design, so `DelegationAuditChainHealthAbsent` does not watch it. Once it exists,
-   add `absent(openbank_audit_chain_ingested_seq{producer="delegation-service"})` to that rule (or
-   a sibling), with a promtool case, so a stopped consumer cannot silence the lag alert.
 
 **How late arming can be.** Until the consumer is armed, links wait on the topic, which keeps them
 for 30 days. In the producer's outbox, SENT rows are purged after 7 days. A replay from the

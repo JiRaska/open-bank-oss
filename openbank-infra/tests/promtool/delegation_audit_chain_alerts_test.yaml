@@ -71,7 +71,7 @@ tests:
               team: platform
             exp_annotations:
               runbook_url: https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/delegation-alerts.md#delegationauditchainingestlag
-              absence: "covered-by:DelegationAuditChainHealthAbsent"
+              absence: "not-applicable:ingested_seq exists only once the audit consumer is armed; producer side watched by DelegationAuditChainHealthAbsent; arming checklist adds the ingested absence rule"
               summary: "audit-service is behind delegation-service's audit chain"
               description: "The producer's chain head is 3 link(s) ahead of what audit-service has ingested for 30 minutes."
       - eval_time: 70m
@@ -79,8 +79,10 @@ tests:
         exp_alerts: []
 
   - interval: 1m
-    name: "both gauges present - the absence alert stays silent"
+    name: "delegation up, both gauges present - the absence alert stays silent"
     input_series:
+      - series: 'up{job="observability/openbank-services",namespace="delegation",instance="a"}'
+        values: "1x40"
       - series: 'openbank_delegation_audit_chain_dead_links{job="delegation-service",instance="a"}'
         values: "0x40"
       - series: 'openbank_delegation_audit_chain_head_seq{job="delegation-service",instance="a"}'
@@ -91,8 +93,22 @@ tests:
         exp_alerts: []
 
   - interval: 1m
-    name: "gauges gone (scrape broken) - the absence alert fires after 15m"
+    name: "delegation not deployed (no up series, no gauges) - silent"
     input_series:
+      - series: 'openbank_delegation_audit_chain_dead_links{job="delegation-service",instance="a"}'
+        values: "_x40"
+      - series: 'openbank_delegation_audit_chain_head_seq{job="delegation-service",instance="a"}'
+        values: "_x40"
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: DelegationAuditChainHealthAbsent
+        exp_alerts: []
+
+  - interval: 1m
+    name: "delegation up, both gauges gone - fires after 15m"
+    input_series:
+      - series: 'up{job="observability/openbank-services",namespace="delegation",instance="a"}'
+        values: "1x40"
       - series: 'openbank_delegation_audit_chain_dead_links{job="delegation-service",instance="a"}'
         values: "0x5 _x40"
       - series: 'openbank_delegation_audit_chain_head_seq{job="delegation-service",instance="a"}'
@@ -110,4 +126,52 @@ tests:
             exp_annotations:
               runbook_url: https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/delegation-alerts.md#delegationauditchainhealthabsent
               summary: "delegation-service reports no audit-chain gauges: the audit-chain alerts are blind"
-              description: "openbank_delegation_audit_chain_dead_links or openbank_delegation_audit_chain_head_seq is missing, so DelegationAuditChainLinkDead and DelegationAuditChainIngestLag cannot fire. Check the delegation-service scrape target."
+              description: "delegation-service is scraped and up, but openbank_delegation_audit_chain_dead_links or openbank_delegation_audit_chain_head_seq is missing, so DelegationAuditChainLinkDead and DelegationAuditChainIngestLag cannot fire. Check that the audit-chain health bean registered."
+
+  - interval: 1m
+    name: "delegation up, only dead_links missing - fires after 15m"
+    input_series:
+      - series: 'up{job="observability/openbank-services",namespace="delegation",instance="a"}'
+        values: "1x40"
+      - series: 'openbank_delegation_audit_chain_dead_links{job="delegation-service",instance="a"}'
+        values: "0x5 _x40"
+      - series: 'openbank_delegation_audit_chain_head_seq{job="delegation-service",instance="a"}'
+        values: "5x45"
+    alert_rule_test:
+      - eval_time: 12m
+        alertname: DelegationAuditChainHealthAbsent
+        exp_alerts: []
+      - eval_time: 30m
+        alertname: DelegationAuditChainHealthAbsent
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              team: platform
+            exp_annotations:
+              runbook_url: https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/delegation-alerts.md#delegationauditchainhealthabsent
+              summary: "delegation-service reports no audit-chain gauges: the audit-chain alerts are blind"
+              description: "delegation-service is scraped and up, but openbank_delegation_audit_chain_dead_links or openbank_delegation_audit_chain_head_seq is missing, so DelegationAuditChainLinkDead and DelegationAuditChainIngestLag cannot fire. Check that the audit-chain health bean registered."
+
+  - interval: 1m
+    name: "delegation up, only head_seq missing - fires after 15m"
+    input_series:
+      - series: 'up{job="observability/openbank-services",namespace="delegation",instance="a"}'
+        values: "1x40"
+      - series: 'openbank_delegation_audit_chain_dead_links{job="delegation-service",instance="a"}'
+        values: "0x45"
+      - series: 'openbank_delegation_audit_chain_head_seq{job="delegation-service",instance="a"}'
+        values: "5x5 _x40"
+    alert_rule_test:
+      - eval_time: 12m
+        alertname: DelegationAuditChainHealthAbsent
+        exp_alerts: []
+      - eval_time: 30m
+        alertname: DelegationAuditChainHealthAbsent
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              team: platform
+            exp_annotations:
+              runbook_url: https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/delegation-alerts.md#delegationauditchainhealthabsent
+              summary: "delegation-service reports no audit-chain gauges: the audit-chain alerts are blind"
+              description: "delegation-service is scraped and up, but openbank_delegation_audit_chain_dead_links or openbank_delegation_audit_chain_head_seq is missing, so DelegationAuditChainLinkDead and DelegationAuditChainIngestLag cannot fire. Check that the audit-chain health bean registered."
