@@ -36,9 +36,13 @@ internal object McpMandateEnforcer {
         proposal: PaymentProposal,
         mandateRequired: Boolean,
         now: OffsetDateTime,
-    ): Uni<Void> = load(session, proposal.grantId).flatMap { mandate ->
+    ): Uni<McpSpendingMandate?> = load(session, proposal.grantId).flatMap { mandate ->
         if (mandate == null) {
-            return@flatMap if (mandateRequired) refuse(MandateRefusal.MANDATE_REQUIRED) else Uni.createFrom().voidItem()
+            return@flatMap if (mandateRequired) {
+                refuse(MandateRefusal.MANDATE_REQUIRED)
+            } else {
+                Uni.createFrom().nullItem()
+            }
         }
         committed(session, proposal, mandate, now).flatMap { committed ->
             grantValidTo(session, proposal.grantId).flatMap { grantValidTo ->
@@ -53,13 +57,14 @@ internal object McpMandateEnforcer {
                         now = now,
                         grantValidTo = grantValidTo,
                     )
-                    if (refusal == null) Uni.createFrom().voidItem() else refuse(refusal)
+                    if (refusal == null) Uni.createFrom().item(mandate) else refuse(refusal)
                 }
             }
         }
     }
 
-    private fun refuse(refusal: MandateRefusal): Uni<Void> = Uni.createFrom().failure(MandateRefusedException(refusal))
+    private fun refuse(refusal: MandateRefusal): Uni<McpSpendingMandate?> =
+        Uni.createFrom().failure(MandateRefusedException(refusal))
 
     fun load(session: Mutiny.Session, grantId: UUID): Uni<McpSpendingMandate?> =
         session.createNativeQuery<Array<Any?>>(FIND_SQL)

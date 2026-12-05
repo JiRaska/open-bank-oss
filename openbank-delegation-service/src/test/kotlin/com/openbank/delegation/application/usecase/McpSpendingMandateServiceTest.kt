@@ -6,6 +6,8 @@ package com.openbank.delegation.application.usecase
 
 import com.openbank.delegation.application.port.out.BusinessSigningRepository
 import com.openbank.delegation.application.port.out.DelegationRepository
+import com.openbank.delegation.application.port.out.GrantValidityRepository
+import com.openbank.delegation.application.port.out.McpSpendingMandateConflictException
 import com.openbank.delegation.application.port.out.McpSpendingMandateRepository
 import com.openbank.delegation.application.port.out.ScaChallengeClient
 import com.openbank.delegation.domain.model.DelegationCapability
@@ -91,5 +93,27 @@ class McpSpendingMandateServiceTest {
             .isInstanceOf(MandateWideningRequiresScaException::class.java)
         coVerify(exactly = 0) { mandates.write(any(), any(), any(), any()) }
         coVerify(exactly = 0) { sca.consumeChallenge(any(), any(), any()) }
+    }
+
+    @Test
+    fun `a validity shortening that loses its compare-and-set is a 409 conflict`(): Unit = runBlocking {
+        val validity = mockk<GrantValidityRepository>()
+        service.validity = validity
+        coEvery { grants.findById(grant.id) } returns grant
+        coEvery { validity.shortenValidity(any(), any(), any()) } returns false
+
+        assertThatThrownBy { runBlocking { service.shortenValidity(party, grant.id, now.plusDays(1)) } }
+            .isInstanceOf(McpSpendingMandateConflictException::class.java)
+    }
+
+    @Test
+    fun `another customer's grant is not found and nothing is written`(): Unit = runBlocking {
+        val validity = mockk<GrantValidityRepository>()
+        service.validity = validity
+        coEvery { grants.findById(grant.id) } returns grant
+
+        assertThatThrownBy { runBlocking { service.shortenValidity(UUID.randomUUID(), grant.id, now.plusDays(1)) } }
+            .isInstanceOf(McpMandateGrantNotFoundException::class.java)
+        coVerify(exactly = 0) { validity.shortenValidity(any(), any(), any()) }
     }
 }
