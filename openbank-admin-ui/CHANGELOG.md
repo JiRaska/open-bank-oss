@@ -1,5 +1,12 @@
 # Changelog
 
+## [4.33.0](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v4.32.1...admin-ui-v4.33.0) (2026-12-05)
+
+
+### Features
+
+* **admin-ui:** legal cases area with legal roles and work-queue primitives ([#17945](https://github.com/JiRaska/open-bank-oss/issues/17945)) ([4dc2b44](https://github.com/JiRaska/open-bank-oss/commit/4dc2b442d95ec30f477f2cc6730bf5532a79d596))
+
 ## [4.32.1](https://github.com/JiRaska/open-bank-oss/compare/admin-ui-v4.32.0...admin-ui-v4.32.1) (2026-12-04)
 
 
