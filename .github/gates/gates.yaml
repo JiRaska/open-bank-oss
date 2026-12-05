@@ -109,6 +109,35 @@ gates:
     run: |
       python3 .github/scripts/check-no-openbank-io-keys.py
 
+  # Issue #16617 layers 1 and 5: the MCP conformance lane (mcp-conformance.yml) boots the real
+  # service, so it runs only on mcp-service PRs and nightly. These keep both of its checkers
+  # falsified on EVERY PR, without network or Node: each sabotaged stub (leaky tool list, callable
+  # tool, open customer root, missing resource_metadata, a fixed deviation, a 5xx, a leaked class
+  # name, a wrong endpoint, a dead target) must turn the checker red.
+  - id: mcp-inspector-conformance-falsifiable
+    name: "MCP Inspector conformance checker stays falsifiable (#16617)"
+    group: api
+    mode: enforced
+    rationale: "The MCP conformance lane asserts the anonymous tool list is empty, no registry tool is callable without a token, and the customer root answers 401 with an RFC 9728 resource_metadata pointer. A checker that cannot go red would report a fail-open MCP server as conformant; this proves each assertion still fails against a stub built to violate it."
+    review_after: "2027-06-02"
+    budget_seconds: 30
+    min_subjects: 8
+    selftest_exempt: "is-a-test-suite - the run: IS the checker's own --self-test over sabotaged stubs, which fails when any assertion stops rejecting its violation"
+    run: |
+      python3 .github/scripts/mcp-inspector-conformance.py --self-test
+
+  - id: mcp-jsonrpc-fuzz-falsifiable
+    name: "MCP JSON-RPC fuzz invariants stay falsifiable (#16617)"
+    group: api
+    mode: enforced
+    rationale: "The tools/call fuzz run asserts no 5xx, no leaked internals and a well-formed JSON-RPC envelope, and refuses to call a run clean when the target is not the MCP endpoint at all. This proves each of those verdicts still goes red against a stub that violates it."
+    review_after: "2027-06-02"
+    budget_seconds: 30
+    min_subjects: 7
+    selftest_exempt: "is-a-test-suite - the run: IS the checker's own --self-test over sabotaged stubs, which fails when any invariant stops rejecting its violation"
+    run: |
+      python3 .github/scripts/mcp-jsonrpc-fuzz.py --self-test
+
   - id: apt-pin-verdicts-falsifiable
     name: "apt pin freshness verdicts stay reachable (#15483)"
     group: lint
