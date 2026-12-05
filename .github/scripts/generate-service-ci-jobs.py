@@ -243,11 +243,17 @@ def pr_workflow_source(canonical, modules):
 def run_job_count(text, root):
     """Jobs one run expands to at startup: each top-level job, or every job of the reusable it calls."""
     import yaml
+    loader = getattr(yaml, 'CSafeLoader', yaml.SafeLoader)
+    # Parse each called reusable workflow ONCE: ~180 callers share two callees, and re-parsing per
+    # caller put the gate at 71.9s on a CI runner (#18205 follow-up).
+    callee_jobs = {}
     total = 0
-    for job in yaml.safe_load(text)['jobs'].values():
+    for job in yaml.load(text, Loader=loader)['jobs'].values():
         uses = job.get('uses', '')
         if uses.startswith('./'):
-            total += len(yaml.safe_load((root / uses[2:]).read_text())['jobs'])
+            if uses not in callee_jobs:
+                callee_jobs[uses] = len(yaml.load((root / uses[2:]).read_text(), Loader=loader)['jobs'])
+            total += callee_jobs[uses]
         else:
             total += 1
     return total

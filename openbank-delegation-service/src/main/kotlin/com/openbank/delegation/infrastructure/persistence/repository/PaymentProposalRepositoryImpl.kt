@@ -112,7 +112,8 @@ class PaymentProposalRepositoryImpl(
                 ),
             )
         }
-        return session.persist(PaymentProposalEntity.fromDomain(candidate))
+        return McpMandateEnforcer.enforce(session, candidate, limits.mandateRequired, now)
+            .flatMap { session.persist(PaymentProposalEntity.fromDomain(candidate)) }
             .flatMap { outboxRepository.persistInTransaction(outbox(candidate, now)) }
             .replaceWith(ProposalCreateOutcome.Created(candidate))
     }
@@ -179,6 +180,39 @@ class PaymentProposalRepositoryImpl(
 
     override suspend fun findByParty(partyId: UUID, limit: Int): List<PaymentProposal> = Panache.withSession {
         Panache.getSession().flatMap { session -> loadParty(session, partyId, limit) }
+    }.awaitSuspending()
+
+    override suspend fun approveWithinMandate(
+        id: UUID,
+        mandateRequired: Boolean,
+        transition: (PaymentProposal) -> PaymentProposal,
+    ): PaymentProposal? = Panache.withTransaction {
+        Panache.getSession().flatMap { session ->
+            session.createNativeQuery(FIND_BY_ID_SQL, PaymentProposalEntity::class.java)
+                .setParameter("id", id)
+                .resultList
+                .flatMap { found ->
+                    val grantId = found.firstOrNull()?.toDomain()?.grantId
+                        ?: return@flatMap Uni.createFrom().nullItem<PaymentProposal>()
+                    // Grant first, then proposal: the same order as create (grant share lock first).
+                    session.createNativeQuery<String>(McpMandateEnforcer.LOCK_GRANT_FOR_APPROVAL_SQL)
+                        .setParameter("grant", grantId)
+                        .resultList
+                        .flatMap {
+                            session.createNativeQuery(LOCK_BY_ID_SQL, PaymentProposalEntity::class.java)
+                                .setParameter("id", id).resultList
+                        }
+                        .flatMap { rows ->
+                            val current = rows.firstOrNull()?.toDomain()
+                                ?: return@flatMap Uni.createFrom().nullItem<PaymentProposal>()
+                            val now = OffsetDateTime.now()
+                            McpMandateEnforcer.enforce(session, current, mandateRequired, now).flatMap {
+                                val next = transition(current)
+                                write(session, current, next, now).replaceWith(next)
+                            }
+                        }
+                }
+        }
     }.awaitSuspending()
 
     override suspend fun transition(id: UUID, transition: (PaymentProposal) -> PaymentProposal): PaymentProposal? =

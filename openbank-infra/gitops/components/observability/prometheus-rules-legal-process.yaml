@@ -116,6 +116,7 @@ spec:
             severity: warning
             team: legal
           annotations:
+            absence: "covered-by:LegalReplyMetricsAbsent"
             summary: "{{ $value }} legal replies are past their due date"
             description: >-
               Open replies to authority requests are past their due date. Open the reply queue
@@ -130,6 +131,7 @@ spec:
             severity: critical
             team: legal
           annotations:
+            absence: "covered-by:LegalReplyMetricsAbsent"
             summary: "An approved legal reply has not been sent for over an hour"
             description: >-
               The oldest approved-but-unsent legal reply has waited {{ $value | humanizeDuration }}.
@@ -144,6 +146,7 @@ spec:
             severity: critical
             team: legal
           annotations:
+            absence: "covered-by:LegalReplyMetricsAbsent"
             summary: "A legal reply was sent to ISDS twice"
             description: >-
               Reconciliation found a second ISDS message for a reply that already had one. The
@@ -162,6 +165,7 @@ spec:
             severity: warning
             team: legal
           annotations:
+            absence: "covered-by:LegalReplyMetricsAbsent"
             summary: "Signed copies of sent legal replies repeatedly fail verification"
             description: >-
               The signed sent-message copy fetched from ISDS failed verification or named another
@@ -179,8 +183,50 @@ spec:
             severity: critical
             team: legal
           annotations:
+            absence: "covered-by:LegalReplyMetricsAbsent"
             summary: "A sent legal reply has had no verified signed copy for over 6 hours"
             description: >-
               The oldest sent reply without a verified signed copy was sent
               {{ $value | humanizeDuration }} ago. ISDS deletes messages after 90 days.
             runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/legal-process-alerts.md#legalreplysignedcopymissing"
+
+        # Absence companion (#18145). Every reply alert above is a comparison, so missing
+        # instrumentation leaves it silent. ReplyScheduler is @Startup, so it is built on every
+        # pod whatever the send flag says: ReplyMetrics registers the sent/failure counters at
+        # construction and the SLA gauges from the boot-time database measurement (a failure there
+        # aborts the bean, so no healthy pod lacks them). Two gates, so an undeployed service
+        # stays quiet:
+        #   * SLA gauges (overdue, outbox age, signed-copy age) are measured even with sending
+        #     disabled, so they are gated on openbank_legal_reply_sent_total, registered by the
+        #     same class unconditionally.
+        #   * the send-path counters are gated on the legal-reply-send liveness gauge, registered
+        #     only when legal.reply.send.enabled=true.
+        # Limits: absent() is fleet-wide, so with several replicas a metric lost on only one of
+        # them (rollout skew) stays silent; losing the WHOLE scrape drops the gate series too,
+        # which belongs to the fleet scrape/target alerts.
+        - alert: LegalReplyMetricsAbsent
+          expr: |
+            (
+              (
+                absent(openbank_legal_reply_overdue)
+                or absent(openbank_legal_reply_outbox_oldest_pending_age_seconds)
+                or absent(openbank_legal_reply_signed_copy_missing_oldest_age_seconds)
+              )
+              and on() (count(openbank_legal_reply_sent_total) > 0)
+            )
+            or
+            (
+              (
+                absent(openbank_legal_reply_sent_total{outcome="duplicate"})
+                or absent(openbank_legal_reply_send_failures_total{kind="evidence"})
+              )
+              and on() (count(openbank_workflow_last_success_age_seconds{workflow="legal-reply-send"}) > 0)
+            )
+          for: 30m
+          labels:
+            severity: warning
+            team: legal
+          annotations:
+            summary: "Legal reply metrics are missing: reply alerts are blind"
+            description: "The legal-process service reports some reply metrics but at least one reply counter or SLA gauge is missing, so LegalReplySendStuck, LegalReplyDuplicateSend, LegalReplySignedCopyMissing, LegalReplyOverdue or LegalReplyEvidenceUnverified cannot fire. Check ReplyMetrics wiring and the boot-time SLA measurement."
+            runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/legal-process-alerts.md"
