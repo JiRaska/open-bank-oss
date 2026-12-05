@@ -35,6 +35,14 @@ published semantics. Owners name the modules and enums that currently declare ea
 | `PRODUCT_NOT_FOUND` | `NOT_FOUND` | false | The product does not exist | openbank-product-catalog.CatalogErrorCode |
 | `PROPOSAL_MANDATE_REFUSED` | `RULE_VIOLATION` | false | Refused by the customer's spending mandate | openbank-delegation-service.McpMandateErrorCode |
 | `RATE_LIMIT_EXCEEDED` | `RATE_LIMITED` | true | Too many requests | openbank-libs-domain.PlatformErrorCode |
+| `RECORD_ONLY_FACT_MISMATCH` | `CONFLICT` | false | The transaction id is recorded with different facts | openbank-transaction-service.RecordOnlyErrorCode |
+| `RECORD_ONLY_JOURNAL_NOT_FOUND` | `UNAVAILABLE` | true | The journal is not visible in the ledger yet | openbank-transaction-service.RecordOnlyErrorCode |
+| `RECORD_ONLY_JOURNAL_NOT_OWNED` | `RULE_VIOLATION` | false | The journal was not posted by this producer | openbank-transaction-service.RecordOnlyErrorCode |
+| `RECORD_ONLY_JOURNAL_NOT_POSTED` | `UNAVAILABLE` | true | The journal is not posted yet | openbank-transaction-service.RecordOnlyErrorCode |
+| `RECORD_ONLY_LEDGER_MISMATCH` | `RULE_VIOLATION` | false | The journal does not match the request | openbank-transaction-service.RecordOnlyErrorCode |
+| `RECORD_ONLY_LEDGER_UNAVAILABLE` | `UNAVAILABLE` | true | The ledger could not be read | openbank-transaction-service.RecordOnlyErrorCode |
+| `RECORD_ONLY_PRODUCER_CONFLICT` | `CONFLICT` | false | The transaction id belongs to another producer | openbank-transaction-service.RecordOnlyErrorCode |
+| `RECORD_ONLY_TYPE_NOT_ALLOWED` | `RULE_VIOLATION` | false | The producer may not record this transaction type | openbank-transaction-service.RecordOnlyErrorCode |
 | `SERVICE_UNAVAILABLE` | `UNAVAILABLE` | true | The service is temporarily unavailable | openbank-libs-domain.PlatformErrorCode |
 | `TPP_ALREADY_EXISTS` | `CONFLICT` | false | The third party provider is already registered | openbank-tpp-registry-service.TppRegistryErrorCode |
 | `TPP_NOT_FOUND` | `NOT_FOUND` | false | The third party provider does not exist | openbank-tpp-registry-service.TppRegistryErrorCode |

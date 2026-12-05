@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.37.0](https://github.com/JiRaska/open-bank-oss/compare/delegation-service-v0.36.1...delegation-service-v0.37.0) (2026-12-05)
+
+
+### Features
+
+* **customer-edge:** show MCP connection activity to the customer ([#18013](https://github.com/JiRaska/open-bank-oss/issues/18013)) ([a003ed6](https://github.com/JiRaska/open-bank-oss/commit/a003ed6152052f4b65221000d05f36f9f303a927))
+* **delegation:** MCP connection activity, client name and last use ([#18001](https://github.com/JiRaska/open-bank-oss/issues/18001)) ([f843a3b](https://github.com/JiRaska/open-bank-oss/commit/f843a3b91dde0655c3968cf2a64ac6136906e055))
+
 ## [0.36.1](https://github.com/JiRaska/open-bank-oss/compare/delegation-service-v0.36.0...delegation-service-v0.36.1) (2026-12-04)
 
 
