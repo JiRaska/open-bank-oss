@@ -1265,3 +1265,24 @@ data class or endpoint. Residual risk: none new. Rollback: revert.
 ## 2026-12-01 — Customer scope decided by the verified caller (#17843)
 
 **Spoofing / elevation.** `AccountResource` skipped its owner check whenever `X-Customer-Party-Id` was absent, so a customer-acting caller that dropped the header (an edge bug, a new edge route, or a compromised edge) read and changed any account its OPA grant reached. Each customer-scoped route now passes `CustomerContextResolver.scope(...)` into `ownershipRefusal`: a token whose verified `azp` is a customer-acting client (`openbank.authz.customer-acting-clients`, default `openbank-edge`) without the header resolves to `CustomerScope.MissingCustomer` and gets 404. `AuthorizationResource.effective` answers 404 the same way and refuses a customer-scoped read of an account with no owner entry. Only `azp` decides, never `preferred_username`. Staff and named machine readers without the header are `CustomerScope.Unscoped` and keep their OPA-decided reach. **No new endpoint, caller, grant or data flow** — access only narrows. Exposure before the change: none demonstrated (customer-edge stamps the header on every call into this service; customer-realm tokens are not accepted here). Residual risk: a customer-acting client missing from the configured list is treated as staff/machine — the list is one library default, and an empty list fails the boot. Tests: `AccountCustomerScopeTest`, `CustomerContextTest`. Rollback: revert.
+
+## 2026-12-05 — Party list and IBAN search bound to the customer scope
+
+- **Threat (Information disclosure, Spoofing):** `GET /api/v1/accounts?partyId=` and
+  `GET /api/v1/accounts/search` did not consult `CustomerContextResolver`, so a customer-acting
+  caller chose the party (or the IBAN fragment) freely and could list another party's accounts.
+- **Control:** both routes now resolve `customerContext.scope(X-Customer-Party-Id)`. A customer
+  scope lists only its own `partyId` (any other party answers 404 without calling the use case);
+  a customer-scoped search passes the scope's party into the repository query
+  (`party_id = :partyId AND <IBAN fragment>`), so the page, `hasNextPage` and the keyset cursor are
+  all derived from the caller's own rows. A post-filter was rejected: it would have returned a
+  cursor naming another party's account and an empty-but-`hasNextPage` page (an IBAN-existence
+  oracle). A customer-acting caller without the header answers 404 with no use-case call; staff and
+  machine callers (Unscoped) keep the unscoped search.
+- **Residual:** none known for these two routes; neither the response body nor its pagination
+  can carry another party's account for a customer-scoped caller.
+- **Tests:** `AccountSearchCustomerScopeIT` (real Postgres) pages a fragment matching foreign
+  accounts seeded before and after the caller's with limit=1; `AccountCustomerScopeTest` covers
+  list/search for own, other and missing header, and
+  the write routes (close, pockets, savings goal, rename) refusing other-party and missing-header
+  calls with no mutating use-case call.
