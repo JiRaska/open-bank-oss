@@ -31,6 +31,7 @@ spec:
             severity: critical
             team: legal
           annotations:
+            absence: "covered-by:LegalIsdsMetricsAbsent"
             summary: "ISDS authentication is failing for mailbox {{ $labels.mailbox }}"
             description: >-
               ISDS answered 401/403 to the intake of mailbox {{ $labels.mailbox }} in the last 15
@@ -48,6 +49,7 @@ spec:
             severity: critical
             team: legal
           annotations:
+            absence: "not-applicable:its gauge is absent by design until the first complete run; never-ran is WorkflowLivenessStale on workflow=legal-isds-poll (seeded at registration); lost instrumentation is covered only indirectly, by LegalIsdsMetricsAbsent watching other series of the same scrape"
             summary: "ISDS intake for {{ $labels.mailbox }} has not completed a run in over an hour"
             description: >-
               The last COMPLETE ISDS poll run of mailbox {{ $labels.mailbox }} finished
@@ -62,11 +64,35 @@ spec:
             severity: warning
             team: legal
           annotations:
+            absence: "covered-by:LegalIsdsMetricsAbsent"
             summary: "ISDS message pending import for over an hour in {{ $labels.mailbox }}"
             description: >-
               The oldest discovered-but-not-imported ISDS message of mailbox {{ $labels.mailbox }}
               has waited {{ $value | humanizeDuration }}.
             runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/legal-process-alerts.md#legalisdspendingbacklogaged"
+
+        # Absence companion (#18145). The alerts above are comparisons, so missing instrumentation
+        # leaves them silent. Gated on the intake being ENABLED: IsdsPollScheduler (@Startup)
+        # registers the legal-isds-poll liveness gauge only when legal.isds.poll.enabled=true, so
+        # an undeployed service or a pod with intake disabled stays quiet. Limit: the gate series
+        # comes from the same scrape, so losing the WHOLE scrape silences this too; that case
+        # belongs to the fleet scrape/target alerts, not here. The failure counter is registered
+        # eagerly; the pending gauge after the first poll (5 min), which `for: 30m` absorbs.
+        - alert: LegalIsdsMetricsAbsent
+          expr: |
+            (
+              absent(openbank_legal_isds_poll_failures_total)
+              or absent(openbank_legal_isds_pending_oldest_age_seconds)
+            )
+            and on() (count(openbank_workflow_last_success_age_seconds{workflow="legal-isds-poll"}) > 0)
+          for: 30m
+          labels:
+            severity: warning
+            team: legal
+          annotations:
+            summary: "ISDS intake is enabled but reports no intake metrics: intake alerts are blind"
+            description: "ISDS intake is enabled (legal-isds-poll liveness is registered) but openbank_legal_isds_poll_failures_total or openbank_legal_isds_pending_oldest_age_seconds is missing, so LegalIsdsAuthFailing and LegalIsdsPendingBacklogAged cannot fire. Check IsdsPollMetrics wiring and that the mailbox settings resolved."
+            runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/legal-process-alerts.md"
 
     # Outbound replies to authorities (cooperation duty).
     #
