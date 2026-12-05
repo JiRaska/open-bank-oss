@@ -11,6 +11,7 @@ import com.openbank.delegation.domain.event.DelegationSpendReservationStateChang
 import com.openbank.delegation.domain.event.McpGrantValidityShortened
 import com.openbank.delegation.domain.event.McpSpendingMandateChanged
 import com.openbank.delegation.domain.event.PaymentProposalEvents
+import com.openbank.delegation.infrastructure.audit.PaymentProposalAudit
 import com.openbank.libs.persistence.outbox.OutboxEntry
 import com.openbank.libs.persistence.outbox.OutboxEventPublisher
 import com.openbank.libs.persistence.outbox.OutboxKafkaHeaders
@@ -43,6 +44,11 @@ class KafkaDelegationOutboxEventPublisher(
     @Channel("payment-proposal-events-out")
     lateinit var paymentProposalEventsEmitter: MutinyEmitter<String>
 
+    /** ADR-0323 / ADR-0401 D5: hash-linked audit envelopes, on their own topic for audit-service. */
+    @Inject
+    @Channel("delegation-audit-out")
+    lateinit var auditChainEmitter: MutinyEmitter<String>
+
     override suspend fun publish(entry: OutboxEntry) {
         val kafkaHeaders = RecordHeaders()
         OutboxKafkaHeaders.headersFor(entry).forEach { (k, v) -> kafkaHeaders.add(k, v.toByteArray()) }
@@ -50,7 +56,12 @@ class KafkaDelegationOutboxEventPublisher(
             .withKey(partitionKey(entry))
             .withHeaders(kafkaHeaders)
             .build()
-        emitterFor(entry).sendMessage(Message.of(withSourceService(entry.payload)).addMetadata(meta)).awaitSuspending()
+        // A chained audit envelope is sent BYTE-IDENTICAL: the stored record must be the exact bytes
+        // the producer hashed (ADR-0323), and it already carries sourceService. Re-serialising it here
+        // could change those bytes (e.g. Jackson's escapes differ from canonical JSON's).
+        val payload =
+            if (entry.eventType in PaymentProposalAudit.OPERATIONS) entry.payload else withSourceService(entry.payload)
+        emitterFor(entry).sendMessage(Message.of(payload).addMetadata(meta)).awaitSuspending()
     }
 
     private fun emitterFor(entry: OutboxEntry): MutinyEmitter<String> = when (entry.eventType) {
@@ -59,6 +70,7 @@ class KafkaDelegationOutboxEventPublisher(
         in APPROVAL_EVENT_TYPES -> approvalEventsEmitter
         in APPROVAL_GROUP_EVENT_TYPES -> approvalGroupRevisionEmitter
         in PaymentProposalEvents.EVENT_TYPES -> paymentProposalEventsEmitter
+        in PaymentProposalAudit.OPERATIONS -> auditChainEmitter
 
         // ADR-0400 D8: same topic as the proposals it governs; unknown to every older consumer there.
         McpSpendingMandateChanged.EVENT_TYPE, McpGrantValidityShortened.EVENT_TYPE -> paymentProposalEventsEmitter

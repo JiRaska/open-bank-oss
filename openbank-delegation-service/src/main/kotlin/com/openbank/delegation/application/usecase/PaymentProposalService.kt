@@ -26,6 +26,7 @@ import com.openbank.delegation.domain.model.PaymentProposalNotFoundException
 import com.openbank.delegation.domain.model.PaymentProposalNotPermittedException
 import com.openbank.delegation.domain.model.PaymentProposalStateException
 import com.openbank.delegation.domain.model.PaymentProposalStatus
+import com.openbank.delegation.domain.model.ProposalActor
 import com.openbank.libs.domain.identifiers.Ids
 import jakarta.enterprise.context.ApplicationScoped
 import jakarta.inject.Inject
@@ -154,14 +155,14 @@ class PaymentProposalService(
      * A proposal is only as alive as the grant it was made under. If that grant is no longer
      * ACTIVE (revoked, suspended, expired, renounced) a PENDING proposal is REJECTED — persisted,
      * with its event — before anyone can read it as approvable. The revoke/suspend path also
-     * rejects pending proposals in its own transaction ([PaymentProposalRepository.rejectPendingForGrant]);
+     * rejects pending proposals in its own transaction ([PaymentProposalRepository.rejectPendingForGrants]);
      * this is the read-side half for grants that lapsed without a write (validTo passing).
      */
     private suspend fun reconcileGrant(proposal: PaymentProposal, now: OffsetDateTime): PaymentProposal {
         if (proposal.effectiveStatus(now) != PaymentProposalStatus.PENDING) return proposal
         val live = grants.findById(proposal.grantId)?.isActiveOn(now) == true
         if (live) return proposal
-        return proposals.transition(proposal.id) { current ->
+        return proposals.transition(proposal.id, ProposalActor.System) { current ->
             if (current.effectiveStatus(now) == PaymentProposalStatus.PENDING) current.reject(now) else current
         } ?: proposal
     }
@@ -186,21 +187,22 @@ class PaymentProposalService(
         }
         // ADR-0400 D2: the mandate is re-checked under the grant lock; a lowered mandate binds here.
         return (
-            proposals.approveWithinMandate(id, mandateRequired) { it.approve(payloadSha256, now) }
-                ?: throw PaymentProposalNotFoundException()
+            proposals.approveWithinMandate(id, ProposalActor.Customer(partyId), mandateRequired) {
+                it.approve(payloadSha256, now)
+            } ?: throw PaymentProposalNotFoundException()
             ).also { funnel.record(Stage.APPROVED, it.proposal) }
     }
 
     suspend fun reject(id: UUID, partyId: UUID): PaymentProposal {
         get(id, partyId)
         val now = OffsetDateTime.now(clock)
-        return mutate(id) { it.reject(now) }.also { funnel.record(Stage.REJECTED, it) }
+        return mutate(id, ProposalActor.Customer(partyId)) { it.reject(now) }.also { funnel.record(Stage.REJECTED, it) }
     }
 
     suspend fun recordExecution(id: UUID, partyId: UUID, payloadSha256: String, paymentId: UUID?): PaymentProposal {
         get(id, partyId)
         val now = OffsetDateTime.now(clock)
-        return mutate(id) {
+        return mutate(id, ProposalActor.System) {
             if (paymentId != null) {
                 it.recordExecuted(payloadSha256, paymentId, now)
             } else {
@@ -209,8 +211,11 @@ class PaymentProposalService(
         }
     }
 
-    private suspend fun mutate(id: UUID, transition: (PaymentProposal) -> PaymentProposal): PaymentProposal =
-        proposals.transition(id, transition) ?: throw PaymentProposalNotFoundException()
+    private suspend fun mutate(
+        id: UUID,
+        actor: ProposalActor,
+        transition: (PaymentProposal) -> PaymentProposal,
+    ): PaymentProposal = proposals.transition(id, actor, transition) ?: throw PaymentProposalNotFoundException()
 
     /** A cached V2 receipt still requires live consent for this exact connection and account. */
     suspend fun requireLiveCreateGrant(command: CreatePaymentProposalCommand) {

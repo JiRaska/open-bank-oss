@@ -317,6 +317,12 @@ class McpConnectionActivityIT {
      * then be visible in `pg_locks`, the erasure must WAIT for it, and after both finish nothing
      * may remain. Without the record-side lock the lock never appears and the erasure finishes
      * first, so its DELETE misses the uncommitted row and the commit resurrects it.
+     *
+     * Every wait is on an OBSERVABLE barrier, never a fixed sleep: the erasure is proven to be
+     * blocked by asking Postgres for a backend waiting on THIS party's production advisory key
+     * whose blocker holds it (`pg_blocking_pids`), scoped to the current database. A background
+     * failure is rethrown as the cause instead of surfacing as a timeout or an "is not done"
+     * mismatch.
      */
     @Test
     fun `an erasure racing an in-flight ingest leaves nothing behind`() {
@@ -327,10 +333,10 @@ class McpConnectionActivityIT {
             val ingest = java.util.concurrent.CompletableFuture.supplyAsync {
                 runBlocking { activityStore.record(UUID.randomUUID(), listOf(storeRecord(connection))) }
             }
-            val deadline = System.currentTimeMillis() + LOCK_WAIT_MS
-            while (advisoryLocksHeld() == 0 && System.currentTimeMillis() < deadline) Thread.sleep(POLL_MS)
-            assertThat(advisoryLocksHeld()).describedAs("record() holds the party lock mid-transaction").isPositive
-            activityStore.commitGate = null // the erasure below must not park on the seam
+            awaitBarrier("record() holds the party lock mid-transaction", ingest) { advisoryLocksHeld() > 0 }
+            // The gate stays set: record() reads it lazily at beforeCommit(), so clearing it here let
+            // the ingest commit unparked whenever the lock was observed before the insert finished
+            // (the #18040 flake). eraseParty() never consults the seam, so it cannot park on it.
             val erased = java.util.concurrent.CompletableFuture.runAsync {
                 runBlocking {
                     erasure.consume(
@@ -338,8 +344,10 @@ class McpConnectionActivityIT {
                     )
                 }
             }
-            Thread.sleep(RACE_WINDOW_MS)
-            assertThat(erased).describedAs("erasure must wait for the in-flight ingest").isNotDone
+            awaitBarrier("erasure must wait for the in-flight ingest's party lock", erased) {
+                advisoryLockWaiters() > 0
+            }
+            assertThat(erased).describedAs("erasure must still be parked behind the ingest").isNotDone
             gate.complete(null)
             assertThat(ingest.get(30, java.util.concurrent.TimeUnit.SECONDS)).isEqualTo(1)
             erased.get(30, java.util.concurrent.TimeUnit.SECONDS)
@@ -361,9 +369,55 @@ class McpConnectionActivityIT {
         Instant.now(),
     )
 
-    private fun advisoryLocksHeld(): Int = jdbc().use { c ->
-        c.createStatement().use { st ->
-            st.executeQuery("select count(*) from pg_locks where locktype = 'advisory' and granted").use { r ->
+    /**
+     * Polls [observed] until it holds. Fails at once, with the background exception as the
+     * cause, if [background] completes first: exceptionally (the real error, not a timeout), or
+     * normally (it never waited, so the barrier can no longer be reached).
+     */
+    private fun awaitBarrier(
+        what: String,
+        background: java.util.concurrent.CompletableFuture<*>,
+        observed: () -> Boolean,
+    ) {
+        val deadline = System.nanoTime() + java.util.concurrent.TimeUnit.MILLISECONDS.toNanos(LOCK_WAIT_MS)
+        while (!observed()) {
+            if (background.isDone) {
+                runCatching { background.join() }.exceptionOrNull()?.let {
+                    throw AssertionError("$what: background call failed", it.cause ?: it)
+                }
+                throw AssertionError("$what: background call finished before the barrier was observed")
+            }
+            check(System.nanoTime() < deadline) { "$what: barrier not observed within ${LOCK_WAIT_MS}ms" }
+            Thread.sleep(POLL_MS)
+        }
+    }
+
+    /** Erasure backends WAITING on this party's production lock, blocked by a backend that holds it. */
+    private fun advisoryLockWaiters(): Int = partyLockCount(
+        "and not w.granted and exists (select 1 from pg_locks h, k where h.locktype = 'advisory' and h.granted " +
+            "and h.database = w.database and h.classid::bigint = k.hi and h.objid::bigint = k.lo " +
+            "and h.objsubid = 1 and h.pid = any(pg_blocking_pids(w.pid)))",
+    )
+
+    /** Backends HOLDING this party's production lock (`McpConnectionActivityStore.LOCK_PARTIES`). */
+    private fun advisoryLocksHeld(): Int = partyLockCount("and w.granted")
+
+    /**
+     * Counts `pg_locks` rows for exactly the key `record()`/`eraseParty()` take for [party], in this
+     * database only: other advisory users (payment proposals) share the cluster and must not satisfy
+     * a barrier. The key is computed in SQL from the production expression so it cannot drift; a
+     * single-bigint advisory lock is stored as classid = high 32 bits, objid = low 32, objsubid = 1.
+     */
+    private fun partyLockCount(predicate: String): Int = jdbc().use { c ->
+        c.prepareStatement(
+            "with k as (select (key >> 32) & 4294967295 as hi, key & 4294967295 as lo " +
+                "from (select hashtext('mcp-activity:' || ?::uuid::text)::bigint as key) s) " +
+                "select count(*) from pg_locks w, k where w.locktype = 'advisory' " +
+                "and w.database = (select oid from pg_database where datname = current_database()) " +
+                "and w.classid::bigint = k.hi and w.objid::bigint = k.lo and w.objsubid = 1 " + predicate,
+        ).use { st ->
+            st.setObject(1, party)
+            st.executeQuery().use { r ->
                 r.next()
                 r.getInt(1)
             }
@@ -580,7 +634,6 @@ class McpConnectionActivityIT {
         const val HDR = "X-Customer-Party-Id"
         const val CLIENT = "mcp-hosted-reference"
         const val JKT = "NzbLsXh8uDCcd-6MNwXF4W_7noWXFZAfHkxZsRGC9Xs"
-        const val RACE_WINDOW_MS = 1_500L
         const val LOCK_WAIT_MS = 15_000L
         const val POLL_MS = 50L
         const val INGEST = "/api/v1/delegations/mcp-client/activity"

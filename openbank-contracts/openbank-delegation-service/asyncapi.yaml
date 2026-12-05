@@ -16,9 +16,10 @@ asyncapi: 3.0.0
 
 info:
   title: OpenBank Delegation Service — events
-  # Version history: 1.8.0 = #17981 (spending mandates); 1.9.0 = #18040 (CONNECT_DEFAULT reason value,
+  # Version history: 1.8.0 = spending mandates (#17981); 1.13.0 = delegationAudit channel
+  # (hash-linked proposal audit, #18009); 1.14.0 = #18040 (CONNECT_DEFAULT reason value,
   # McpGrantValidityShortened, and the reason description naming this event's topic and consumers).
-  version: 1.9.0
+  version: 1.14.0
   description: |
     Domain events emitted when a customer-to-party delegation grant changes state (ADR-0232).
 
@@ -168,6 +169,33 @@ channels:
       McpGrantValidityShortened:
         $ref: '#/components/messages/McpGrantValidityShortened'
 
+  delegationAudit:
+    address: openbank.delegation.audit-chain
+    title: delegation-service hash-linked audit envelopes (ADR-0323, ADR-0401 D5)
+    description: |
+      One producer-side hash-linked audit envelope per payment-proposal state change (creation,
+      customer decision, expiry, grant-driven rejection, execution outcome), written in the
+      change's own transaction as a row of the lifecycle outbox, and sent unchanged so its hash
+      verifies. A system-driven rejection is
+      `payment-proposal.system_rejected`, never the customer's `payment-proposal.rejected`. Shared audit topic, stored by
+      audit-service. Data-minimised: proposal id, instruction hash, client id, grant id, revision
+      and status only.
+    messages:
+      proposalAudit_created:
+        $ref: '#/components/messages/proposalAudit_created'
+      proposalAudit_system_rejected:
+        $ref: '#/components/messages/proposalAudit_system_rejected'
+      proposalAudit_approved:
+        $ref: '#/components/messages/proposalAudit_approved'
+      proposalAudit_rejected:
+        $ref: '#/components/messages/proposalAudit_rejected'
+      proposalAudit_expired:
+        $ref: '#/components/messages/proposalAudit_expired'
+      proposalAudit_executed:
+        $ref: '#/components/messages/proposalAudit_executed'
+      proposalAudit_execution_failed:
+        $ref: '#/components/messages/proposalAudit_execution_failed'
+
 operations:
   publishDelegationEvents:
     action: send
@@ -239,6 +267,12 @@ operations:
       - $ref: '#/channels/approvalGroupRevisions/messages/ApprovalGroupRevised'
       - $ref: '#/channels/approvalGroupRevisions/messages/ApprovalGroupDeactivated'
 
+  publishDelegationAudit:
+    action: send
+    title: Publish hash-linked audit envelopes
+    channel:
+      $ref: '#/channels/delegationAudit'
+
   publishPaymentProposalEvents:
     action: send
     title: Publish customer MCP payment-proposal transitions
@@ -281,6 +315,32 @@ components:
               assume each event arrives once.
 
   schemas:
+    DelegationAuditEnvelope:
+      type: object
+      required: [eventId, producer, seq, prevHash, hash, operation, resourceType, resourceId, actorId, payload]
+      properties:
+        eventId: {type: string, format: uuid}
+        producer: {const: delegation-service}
+        seq: {type: integer, minimum: 1}
+        prevHash: {type: string, pattern: '^[a-f0-9]{64}$'}
+        hash: {type: string, pattern: '^[a-f0-9]{64}$'}
+        operation: {type: string}
+        resourceType: {const: PaymentProposal}
+        resourceId: {type: string, format: uuid}
+        actorId:
+          type: string
+          description: The party id (HUMAN, customer approve/reject), the MCP client id (AI_AGENT, create) or delegation-service (SYSTEM, expiry, grant-driven rejection, execution outcomes).
+        actorType: {enum: [HUMAN, AI_AGENT, SYSTEM]}
+        channel: {enum: [api, mcp]}
+        payload:
+          type: object
+          additionalProperties: false
+          properties:
+            payloadSha256: {type: string, pattern: '^[a-f0-9]{64}$'}
+            mcpClientId: {type: string}
+            grantId: {type: string, format: uuid}
+            revision: {type: integer}
+            status: {type: string}
     paymentProposalEvent:
       type: object
       required: [aggregateId, partyId, grantId, mcpClientId, status, revision, operationType, amount, currency, payloadSha256, expiresAt, occurredAt, eventType, aggregateType, version, eventId]
@@ -320,7 +380,7 @@ components:
         removed: { type: boolean }
         widened: { type: boolean }
         scaConsumed: { type: boolean }
-        reason: { type: string, enum: [CUSTOMER_EDIT, GRANT_EXPIRY_CLAMP, CONNECT_DEFAULT], description: GRANT_EXPIRY_CLAMP is written by the V54 trigger when a grant's valid_to shortens; CONNECT_DEFAULT by connect activation (additive value, since 1.9.0). This event is published on openbank.delegation.payment-proposal-events, not openbank.delegation.events (KafkaDelegationOutboxEventPublisher routes it with the proposals). Consumers of that topic on main - audit-service, which archives raw payloads, and notification-service, which acts only on PaymentProposalCreated. The openbank.delegation.events consumers (account, card-issuance, context, tax-reporting) never receive it, and no service src/main outside delegation-service references McpSpendingMandateChanged or its reason }
+        reason: { type: string, enum: [CUSTOMER_EDIT, GRANT_EXPIRY_CLAMP, CONNECT_DEFAULT], description: GRANT_EXPIRY_CLAMP is written by the V54 trigger when a grant's valid_to shortens; CONNECT_DEFAULT by connect activation (additive value, since 1.14.0). This event is published on openbank.delegation.payment-proposal-events, not openbank.delegation.events (KafkaDelegationOutboxEventPublisher routes it with the proposals). Consumers of that topic on main - audit-service, which archives raw payloads, and notification-service, which acts only on PaymentProposalCreated. The openbank.delegation.events consumers (account, card-issuance, context, tax-reporting) never receive it, and no service src/main outside delegation-service references McpSpendingMandateChanged or its reason }
         occurredAt: { type: string, format: date-time }
     # ADR-0400 D5. Keyed by the grant id. Identifiers and instants only.
     mcpGrantValidityShortened:
@@ -777,6 +837,41 @@ components:
         scaSessionId: { type: string, format: uuid, nullable: true }
 
   messages:
+    proposalAudit_created:
+      name: payment-proposal.created
+      x-openbank-hand-built: true
+      payload:
+        $ref: '#/components/schemas/DelegationAuditEnvelope'
+    proposalAudit_system_rejected:
+      name: payment-proposal.system_rejected
+      x-openbank-hand-built: true
+      payload:
+        $ref: '#/components/schemas/DelegationAuditEnvelope'
+    proposalAudit_approved:
+      name: payment-proposal.approved
+      x-openbank-hand-built: true
+      payload:
+        $ref: '#/components/schemas/DelegationAuditEnvelope'
+    proposalAudit_rejected:
+      name: payment-proposal.rejected
+      x-openbank-hand-built: true
+      payload:
+        $ref: '#/components/schemas/DelegationAuditEnvelope'
+    proposalAudit_expired:
+      name: payment-proposal.expired
+      x-openbank-hand-built: true
+      payload:
+        $ref: '#/components/schemas/DelegationAuditEnvelope'
+    proposalAudit_executed:
+      name: payment-proposal.executed
+      x-openbank-hand-built: true
+      payload:
+        $ref: '#/components/schemas/DelegationAuditEnvelope'
+    proposalAudit_execution_failed:
+      name: payment-proposal.execution_failed
+      x-openbank-hand-built: true
+      payload:
+        $ref: '#/components/schemas/DelegationAuditEnvelope'
     PaymentProposalCreated:
       name: PaymentProposalCreated
       title: Payment proposal transitioned (PaymentProposalCreated)
