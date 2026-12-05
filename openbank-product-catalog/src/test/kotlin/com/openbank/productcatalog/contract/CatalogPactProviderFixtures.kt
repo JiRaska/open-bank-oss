@@ -336,9 +336,9 @@ class CatalogPactProviderFixtures(
         connection.prepareStatement(
             "INSERT INTO passport_grants (id, bank_id, establishment_id, host_country, mode, offering_id, " +
                 "channel, customer_segment, pack_set_digest, evidence_ref, proposed_by, approved_by, " +
-                "approved_at, approval_reason, effective_from, effective_until) " +
+                "approved_at, approval_reason, effective_from, effective_until, home_country) " +
                 "VALUES (?, ?, ?, 'SK', 'FOS', ?, 'WEB', 'RETAIL', ?, 'synthetic-proof', ?, ?, ?, " +
-                "'synthetic approval', ?, ?) ON CONFLICT (id) DO NOTHING",
+                "'synthetic approval', ?, ?, 'CZ') ON CONFLICT (id) DO NOTHING",
         ).use { statement ->
             statement.setObject(1, PASSPORT_GRANT_ID)
             statement.setObject(2, PASSPORT_BANK_ID)
