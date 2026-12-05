@@ -57,7 +57,7 @@ class DelegationRepositoryImpl(
 
     private fun closeProposalsIfInactive(grant: DelegationGrant): Uni<Void> =
         if (grant.granteeType == DelegationGranteeType.MCP_CLIENT && grant.status != DelegationStatus.ACTIVE) {
-            paymentProposals.rejectPendingForGrant(grant.id, OffsetDateTime.now())
+            paymentProposals.rejectPendingForGrants(listOf(grant.id), OffsetDateTime.now())
         } else {
             Uni.createFrom().voidItem()
         }
@@ -196,7 +196,7 @@ class DelegationRepositoryImpl(
                 val enqueued = event?.let { outboxRepository.persistInTransaction(outboxMessage(it)) }
                     ?: Uni.createFrom().voidItem()
                 enqueued
-                    .flatMap { paymentProposals.rejectPendingForGrant(id, expiredAt) }
+                    .flatMap { paymentProposals.rejectPendingForGrants(listOf(id), expiredAt) }
                     .replaceWith(true)
             } else {
                 Uni.createFrom().item(false)

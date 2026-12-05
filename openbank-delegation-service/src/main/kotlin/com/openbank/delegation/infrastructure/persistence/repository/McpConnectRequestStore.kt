@@ -161,15 +161,11 @@ class McpConnectRequestStore(
 
     private fun rejectPending(rows: List<Array<Any?>>): Uni<Boolean> {
         if (rows.isEmpty()) return Uni.createFrom().item(false)
-        var closed = Uni.createFrom().voidItem()
-        rows.forEach { row ->
-            val grantId = row[0]?.let { it as UUID }
-            val revokedAt = OffsetDateTime.parse(row[1] as String)
-            if (grantId != null) {
-                closed = closed.flatMap { proposals.rejectPendingForGrant(grantId, revokedAt) }
-            }
-        }
-        return closed.replaceWith(true)
+        // One set-based call: every grant's rows are locked before the first chain-head write.
+        // All rows carry the same connection revocation time.
+        val grantIds = rows.mapNotNull { row -> row[0]?.let { it as UUID } }
+        val revokedAt = OffsetDateTime.parse(rows.first()[1] as String)
+        return proposals.rejectPendingForGrants(grantIds, revokedAt).replaceWith(true)
     }
 
     data class AccountSelection(val accountId: UUID, val capabilities: Set<String>)
