@@ -88,3 +88,7 @@ intermediate view downgrade. This plan does not delete tables or business rows.
 - No checked-in `openapi.yaml` + contract test yet (see [03 — API](./03-api.md)).
 - No `version.txt` — the service is **not yet a released component** (not in `release-please-config.json`); `build.gradle.kts` pins `0.1.0-SNAPSHOT`.
 - Dockerfile fast-jar vs uber-jar discrepancy (above).
+
+## Telemetry export settings
+
+The OTLP exporter protocol (`grpc`) and the trace sampler are pinned in `application.yaml` to the values this service ran with before the pin, so the Quarkus 4 default changes (http/protobuf, 10% sampler) cannot alter them silently (#17914). The sampler ratio itself is tracked in #17923.

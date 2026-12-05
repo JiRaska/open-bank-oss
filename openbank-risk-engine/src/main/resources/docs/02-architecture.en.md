@@ -15,3 +15,7 @@ The currently implemented HTTP surface is described by `src/main/resources/opena
 ## Trust boundaries
 
 Operator reads and writes use distinct roles. A human operator can create runs and curve sets; the service does not write the ledger database. Input provenance and the tie-out result remain attached to the run so a consumer can distinguish a calculated measure from a missing or inconsistent input. Missing curve or policy facts produce explicit non-evaluable results where the contract specifies them, rather than a fabricated zero.
+
+## Telemetry export settings
+
+The OTLP exporter protocol (`grpc`) and the trace sampler are pinned in `application.yaml` to the values this service ran with before the pin, so the Quarkus 4 default changes (http/protobuf, 10% sampler) cannot alter them silently (#17914). The sampler ratio itself is tracked in #17923.

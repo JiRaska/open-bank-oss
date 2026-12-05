@@ -14,7 +14,16 @@ import jakarta.ws.rs.ext.Provider
 @Provider
 class BalanceNotFoundMapper : ExceptionMapper<BalanceNotFoundException> {
     override fun toResponse(e: BalanceNotFoundException): Response =
-        Response.status(404).entity(mapOf("error" to "NOT_FOUND", "message" to e.message)).build()
+        // `code` is a STABLE machine-readable discriminator (#17802): statement-service reads exactly
+        // this value as "the pocket has no balance row yet" and closes it at zero. A 404 from anywhere
+        // else (unknown route, ownership mismatch) carries no such code and stays a failure there.
+        Response.status(404).entity(
+            mapOf("error" to "NOT_FOUND", "code" to BALANCE_ROW_ABSENT, "message" to e.message),
+        ).build()
+
+    companion object {
+        const val BALANCE_ROW_ABSENT = "BALANCE_ROW_ABSENT"
+    }
 }
 
 @Provider
