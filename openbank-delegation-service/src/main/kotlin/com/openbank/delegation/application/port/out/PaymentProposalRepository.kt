@@ -89,6 +89,12 @@ interface PaymentProposalRepository {
      * proposal made under it stays approvable.
      */
     fun rejectPendingForGrant(grantId: UUID, now: OffsetDateTime): io.smallrye.mutiny.Uni<Void>
+
+    /**
+     * Set-based form for several grants in one transaction (a connection revoke): every row is
+     * locked before the first audit-chain head write. Never loop [rejectPendingForGrant] instead.
+     */
+    fun rejectPendingForGrants(grantIds: Collection<UUID>, now: OffsetDateTime): io.smallrye.mutiny.Uni<Void>
 }
 
 /** What [PaymentProposalRepository.expireOne] did. */

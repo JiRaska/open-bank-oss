@@ -156,6 +156,38 @@ class PaymentProposalApiIT {
     }
 
     @Test
+    fun `a connection revoke over several grants never deadlocks with a create expiring their rows`() {
+        // #18009 re-review: a connection revoke rejects the pending rows of EVERY grant bound to the
+        // connection in one transaction. Looping per grant locked grant 2's rows while already
+        // holding the chain head from grant 1, against a create that locks all stale rows (across
+        // both grants, in id order) and then waits for the head: a cycle. One set-based lock over
+        // all the grants' rows, taken before the first head write, cannot form one.
+        repeat(DEADLOCK_ROUNDS) {
+            val connection = seedConnection()
+            val connected = List(CONNECTION_GRANTS) { seedGrant(connectionId = connection) }
+            val staleAt = Instant.now().minus(25, ChronoUnit.HOURS)
+            connected.forEach { grant ->
+                repeat(STALE_ROWS) { seedProposal(createdAt = staleAt, grant = grant) }
+                repeat(2) { seedProposal(grant = grant) }
+            }
+            seedGrant() // an unconnected active grant, so the create can still proceed
+            val pool = java.util.concurrent.Executors.newFixedThreadPool(2)
+            try {
+                val revoke = pool.submit<Boolean> { onEventLoop { connectStore.revoke(party, connection) } }
+                val createStatus = pool.submit<Int> { create().extract().statusCode() }
+                // A deadlock victim throws here.
+                assertThat(revoke.get(CONTENTION_TIMEOUT_S, java.util.concurrent.TimeUnit.SECONDS)).isTrue()
+                assertThat(createStatus.get(CONTENTION_TIMEOUT_S, java.util.concurrent.TimeUnit.SECONDS))
+                    .describedAs("create must not fail as a deadlock victim").isLessThan(SERVER_ERROR)
+            } finally {
+                pool.shutdownNow()
+            }
+            connected.forEach { grant -> assertThat(grantStatus(grant)).isEqualTo("REVOKED") }
+        }
+        assertThat(com.openbank.libs.audit.AuditChain.verify(auditEnvelopes()).intact).isTrue()
+    }
+
+    @Test
     @TestSecurity(user = MCP, roles = ["ROLE_API"])
     @OidcSecurity(
         claims = [
@@ -786,6 +818,9 @@ class PaymentProposalApiIT {
     @Inject
     lateinit var proposalService: PaymentProposalService
 
+    @Inject
+    lateinit var connectStore: com.openbank.delegation.infrastructure.persistence.repository.McpConnectRequestStore
+
     private fun <T> onEventLoop(block: suspend () -> T): T = io.quarkus.vertx.VertxContextSupport.subscribeAndAwait {
         io.smallrye.mutiny.coroutines.uni(
             kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Unconfined),
@@ -1134,6 +1169,7 @@ class PaymentProposalApiIT {
         const val CONTENTION_TIMEOUT_S = 60L
         const val NANOS_PER_MS = 1_000_000L
         const val DEADLOCK_ROUNDS = 5
+        const val CONNECTION_GRANTS = 3
         const val STALE_ROWS = 3
         const val SERVER_ERROR = 500
     }

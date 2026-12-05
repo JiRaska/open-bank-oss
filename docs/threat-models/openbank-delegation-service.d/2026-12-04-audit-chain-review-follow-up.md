@@ -19,3 +19,10 @@
     lock the same rows in opposite orders around the chain-head lock, which could deadlock (40P01)
     and make the revoke the victim. Both now lock proposal rows in id order before the chain head,
     which is always the last lock. A structural test and a concurrent IT cover this.
+    A connection revoke spanning several grants rejects all of their pending rows in ONE
+    set-based statement, so every row is locked before the first head write; a structural test
+    forbids calling a transaction-joining, head-writing repository method from inside a loop.
+  - *Residual (accepted):* `ORDER BY id FOR UPDATE` under READ COMMITTED re-checks a row that
+    changed while waited on and can skip it, so the locked set may be smaller than the set first
+    selected. The order of the locks actually taken is still ascending, so no cycle forms; the
+    skipped row was decided by the other transaction. Low risk, no change.

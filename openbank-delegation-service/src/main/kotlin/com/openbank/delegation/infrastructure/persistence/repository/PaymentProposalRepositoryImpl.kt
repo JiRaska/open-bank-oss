@@ -304,9 +304,19 @@ class PaymentProposalRepositoryImpl(
      * supplies just the columns the lifecycle event carries.
      */
     override fun rejectPendingForGrant(grantId: UUID, now: OffsetDateTime): Uni<Void> =
-        Panache.getSession().flatMap { session ->
+        rejectPendingForGrants(listOf(grantId), now)
+
+    /**
+     * Rejects the PENDING proposals of every grant in [grantIds] with ONE statement, so all of
+     * their rows are locked (in id order) before the first chain-head write. Calling the
+     * single-grant form once per grant inside one transaction would lock grant N's rows while
+     * already holding the head from grant N-1 — a lock-order inversion against an approve.
+     */
+    override fun rejectPendingForGrants(grantIds: Collection<UUID>, now: OffsetDateTime): Uni<Void> {
+        if (grantIds.isEmpty()) return Uni.createFrom().voidItem()
+        return Panache.getSession().flatMap { session ->
             session.createNativeQuery<Array<Any?>>(REJECT_BY_GRANT_SQL)
-                .setParameter("grant", grantId)
+                .setParameter("grants", grantIds.distinct())
                 .setParameter("now", now)
                 .resultList
                 .flatMap { rows ->
@@ -324,6 +334,7 @@ class PaymentProposalRepositoryImpl(
                     chain
                 }
         }
+    }
 
     private fun rejectedOutbox(row: Array<Any?>, now: OffsetDateTime): OutboxMessage {
         val event = PaymentProposalEvents.forStatus(
@@ -503,7 +514,7 @@ class PaymentProposalRepositoryImpl(
                    -- Rows locked in id order, like the create path's stale-row lock: two
                    -- transactions over overlapping rows can never lock them in opposite orders.
                    select id from delegation_payment_proposals
-                    where grant_id = :grant and status = 'PENDING'
+                    where grant_id in (:grants) and status = 'PENDING'
                     order by id
                       for update)
          returning id, party_id, grant_id, mcp_client_id, revision, operation_type, amount, currency,
