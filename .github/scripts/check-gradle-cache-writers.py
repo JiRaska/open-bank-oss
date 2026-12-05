@@ -159,6 +159,10 @@ DECLARED: dict[str, tuple[str, str]] = {
         "here shows up.",
     ),
     "api-fuzz.yml::fuzz": ("read-only", "Consumer; restores fleet-lint's home."),
+    "mcp-conformance.yml::conformance": (
+        "read-only",
+        "Consumer; builds one fast-jar for the MCP Inspector/fuzz lane and never writes the cache (#16617).",
+    ),
     "identifier-differential.yml::differential": (
         "read-only",
         "Restores the shared Gradle cache for the four conformance-test modules and never writes it (#16748).",
