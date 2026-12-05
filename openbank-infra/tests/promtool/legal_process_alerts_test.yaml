@@ -21,6 +21,7 @@ tests:
               severity: critical
               team: legal
             exp_annotations:
+              absence: "covered-by:LegalIsdsMetricsAbsent"
               summary: "ISDS authentication is failing for mailbox test-box"
               description: "ISDS answered 401/403 to the intake of mailbox test-box in the last 15 minutes. No legal deliveries are being imported; check the credential or client certificate expiry."
               runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/legal-process-alerts.md#legalisdsauthfailing"
@@ -50,6 +51,7 @@ tests:
               severity: critical
               team: legal
             exp_annotations:
+              absence: "not-applicable:its gauge is absent by design until the first complete run; never-ran is WorkflowLivenessStale on workflow=legal-isds-poll (seeded at registration), and a lost scrape is LegalIsdsMetricsAbsent"
               summary: "ISDS intake for test-box has not completed a run in over an hour"
               description: "The last COMPLETE ISDS poll run of mailbox test-box finished 2h 0m 0s ago. Received legal documents may be waiting unseen."
               runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/legal-process-alerts.md#legalisdsintakestale"
@@ -78,6 +80,7 @@ tests:
               severity: warning
               team: legal
             exp_annotations:
+              absence: "covered-by:LegalIsdsMetricsAbsent"
               summary: "ISDS message pending import for over an hour in test-box"
               description: "The oldest discovered-but-not-imported ISDS message of mailbox test-box has waited 1h 30m 0s."
               runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/legal-process-alerts.md#legalisdspendingbacklogaged"

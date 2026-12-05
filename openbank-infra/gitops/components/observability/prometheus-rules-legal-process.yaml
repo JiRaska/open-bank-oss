@@ -31,6 +31,7 @@ spec:
             severity: critical
             team: legal
           annotations:
+            absence: "covered-by:LegalIsdsMetricsAbsent"
             summary: "ISDS authentication is failing for mailbox {{ $labels.mailbox }}"
             description: >-
               ISDS answered 401/403 to the intake of mailbox {{ $labels.mailbox }} in the last 15
@@ -48,6 +49,7 @@ spec:
             severity: critical
             team: legal
           annotations:
+            absence: "not-applicable:its gauge is absent by design until the first complete run; never-ran is WorkflowLivenessStale on workflow=legal-isds-poll (seeded at registration), and a lost scrape is LegalIsdsMetricsAbsent"
             summary: "ISDS intake for {{ $labels.mailbox }} has not completed a run in over an hour"
             description: >-
               The last COMPLETE ISDS poll run of mailbox {{ $labels.mailbox }} finished
@@ -62,8 +64,32 @@ spec:
             severity: warning
             team: legal
           annotations:
+            absence: "covered-by:LegalIsdsMetricsAbsent"
             summary: "ISDS message pending import for over an hour in {{ $labels.mailbox }}"
             description: >-
               The oldest discovered-but-not-imported ISDS message of mailbox {{ $labels.mailbox }}
               has waited {{ $value | humanizeDuration }}.
             runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/legal-process-alerts.md#legalisdspendingbacklogaged"
+
+        # Absence companion (#18145). The three alerts above are comparisons, so a broken scrape or
+        # missing instrumentation leaves them silent. Gated on kube-state-metrics seeing a
+        # legal-process-service pod: the service has no deployment yet, and this must stay quiet
+        # until it runs. kube_pod_info does not depend on the service's own scrape, so a pod that
+        # runs but is never scraped (namespace missing from the fleet PodMonitor) fires too.
+        # The failure counter is registered eagerly; the pending gauge after the first poll (5 min),
+        # which `for: 30m` absorbs. Assumes ISDS intake is configured wherever the service runs.
+        - alert: LegalIsdsMetricsAbsent
+          expr: |
+            (
+              absent(openbank_legal_isds_poll_failures_total)
+              or absent(openbank_legal_isds_pending_oldest_age_seconds)
+            )
+            and on() (count(kube_pod_info{pod=~"legal-process-service-.*"}) > 0)
+          for: 30m
+          labels:
+            severity: warning
+            team: legal
+          annotations:
+            summary: "legal-process-service runs but reports no ISDS intake metrics: intake alerts are blind"
+            description: "A legal-process-service pod exists but openbank_legal_isds_poll_failures_total or openbank_legal_isds_pending_oldest_age_seconds is missing, so LegalIsdsAuthFailing and LegalIsdsPendingBacklogAged cannot fire. Check that the pod is scraped by the fleet PodMonitor and that ISDS intake is configured."
+            runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/legal-process-alerts.md"

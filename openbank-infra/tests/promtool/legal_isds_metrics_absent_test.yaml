@@ -1,0 +1,48 @@
+# SPDX-License-Identifier: Apache-2.0
+# LegalIsdsMetricsAbsent: silent while the service is undeployed, fires when a pod runs without
+# the intake metrics, silent once they are reported.
+rule_files:
+  - prometheus-rules-legal-process.yaml
+
+evaluation_interval: 1m
+
+tests:
+  - interval: 1m
+    name: "service not deployed (no pod, no metrics) -> silent"
+    input_series:
+      - series: 'kube_pod_info{namespace="ledger",pod="ledger-service-abc"}'
+        values: "1x90"
+    alert_rule_test:
+      - eval_time: 60m
+        alertname: LegalIsdsMetricsAbsent
+        exp_alerts: []
+  - interval: 1m
+    name: "pod runs, no intake metrics -> fires after 30m"
+    input_series:
+      - series: 'kube_pod_info{namespace="legal",pod="legal-process-service-abc"}'
+        values: "1x90"
+    alert_rule_test:
+      - eval_time: 25m
+        alertname: LegalIsdsMetricsAbsent
+        exp_alerts: []
+      - eval_time: 35m
+        alertname: LegalIsdsMetricsAbsent
+        exp_alerts:
+          - exp_labels: {severity: warning, team: legal}
+            exp_annotations:
+              summary: "legal-process-service runs but reports no ISDS intake metrics: intake alerts are blind"
+              description: "A legal-process-service pod exists but openbank_legal_isds_poll_failures_total or openbank_legal_isds_pending_oldest_age_seconds is missing, so LegalIsdsAuthFailing and LegalIsdsPendingBacklogAged cannot fire. Check that the pod is scraped by the fleet PodMonitor and that ISDS intake is configured."
+              runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/legal-process-alerts.md"
+  - interval: 1m
+    name: "pod runs, metrics reported -> silent"
+    input_series:
+      - series: 'kube_pod_info{namespace="legal",pod="legal-process-service-abc"}'
+        values: "1x90"
+      - series: 'openbank_legal_isds_poll_failures_total{mailbox="m1",kind="auth"}'
+        values: "0x90"
+      - series: 'openbank_legal_isds_pending_oldest_age_seconds{mailbox="m1"}'
+        values: "0x90"
+    alert_rule_test:
+      - eval_time: 60m
+        alertname: LegalIsdsMetricsAbsent
+        exp_alerts: []
