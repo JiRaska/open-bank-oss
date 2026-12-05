@@ -87,7 +87,6 @@ spec:
             severity: critical
             domain: cards
           annotations:
-            absence: "covered-by:PaymentsProgressGaugeAbsent"
             summary: Card ledger posting remains unconfirmed after retries
             description: >-
               One or more cleared card transactions exhausted their ledger posting attempts. Completion

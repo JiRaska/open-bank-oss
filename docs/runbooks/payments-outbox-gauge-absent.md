@@ -37,15 +37,13 @@ Until it is fixed, a stuck outbox or a dead-lettered event in that service does 
 | `openbank_settlement_non_terminal_oldest_age_seconds{service="settlement"}` | `settlement-service` | `SettlementStrandedMidSaga`, `SettlementStuckAfterCompensation`, `SettlementReversalFailed` |
 | `openbank_settlement_non_terminal{service="settlement"}` | `settlement-service` | `SettlementBalanceStateUnknown` |
 | `openbank_settlement_audit_unsent_oldest_age_seconds{service="settlement"}` | `settlement-service` | `SettlementAuditUnsent` |
-| `openbank_card_processing_ledger_posting_exhausted{service="card-processing"}` | `card-processing-service` | `CardLedgerPostingExhausted` |
 
-1. Query the service's `/q/metrics` (management port) for `openbank_domestic_payments_`,
-   `openbank_settlement_` or `openbank_card_processing_`. If the gauge is present under another name or `service` tag, the bean
+1. Query the service's `/q/metrics` (management port) for `openbank_domestic_payments_` or
+   `openbank_settlement_`. If the gauge is present under another name or `service` tag, the bean
    and the alert drifted apart: fix whichever side is wrong.
 2. If it is not exported at all, check the bean: `DomesticPaymentStrandedGauge` and
    `SettlementStrandedGauge` register in `@PostConstruct` of a `@Startup` bean,
-   `SettlementAuditBacklogGauge` in the `init` block of a `@Startup` bean, `LedgerPostingRedriveSweep`
-   (card) in its constructor, instantiated at boot by its `StartupEvent` observer. A removed or renamed
+   `SettlementAuditBacklogGauge` in the `init` block of a `@Startup` bean. A removed or renamed
    bean is the usual cause.
 3. Meanwhile, query the payment or settlement table for non-terminal rows by status and age.
 

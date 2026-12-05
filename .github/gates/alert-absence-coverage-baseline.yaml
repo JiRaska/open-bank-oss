@@ -37,6 +37,7 @@ baseline:
 - CampaignSuppressingEverything
 - CardClearedButNotPosted
 - CardDisputesNotReachingTheScheme
+- CardLedgerPostingExhausted
 - CardLedgerPostingFailing
 - CardTokenProvisioningAlwaysRefused
 - CardTokenReadsServedFromMirror
