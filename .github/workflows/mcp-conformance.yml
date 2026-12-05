@@ -60,6 +60,14 @@ jobs:
       GRADLE_OPTS: "-Dorg.gradle.jvmargs=-Xmx3g -Dfile.encoding=UTF-8"
       MAX_EXAMPLES: ${{ github.event.inputs.max_examples || '300' }}
       REGISTRY: openbank-mcp-service/src/main/kotlin/com/openbank/mcp/application/McpToolRegistry.kt
+      # Run-scoped names, so a reused runner never collides with (or removes) another run's containers.
+      PG: mcp-pg-${{ github.run_id }}
+      VALKEY: mcp-valkey-${{ github.run_id }}
+      VALKEY_REPLICA: mcp-valkey-replica-${{ github.run_id }}
+      NET: mcp-net-${{ github.run_id }}
+      KAFKA: mcp-kafka-${{ github.run_id }}
+      # Same pinned image as perf-gate.yml (JVM build; tag is mutable, the digest is the identity).
+      KAFKA_IMAGE: docker.io/apache/kafka:4.2.0@sha256:9516fb7634bad307d17c33b589fde9023003b0cb761374f500002b980a3149b9
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -101,32 +109,42 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p mcp-reports tls
-          docker run -d --name mcp-pg -p 5432:5432 -e POSTGRES_USER=openbank \
+          docker run -d --name "$PG" -p 5432:5432 -e POSTGRES_USER=openbank \
             -e POSTGRES_PASSWORD=ci-throwaway -e POSTGRES_DB=openbank_mcp postgres:18.6-alpine >/dev/null
+          # Single-node KRaft broker on localhost:9092 (the service default): the audit channel
+          # mcp-audit-out is part of readiness, so without a broker the service is never ready.
+          docker run -d --name "$KAFKA" -p 9092:9092 "$KAFKA_IMAGE" >/dev/null
           # Primary + one replica: a production launch refuses a replay store whose claims no replica
           # acknowledges (mcp.customer.shared-store-replica-acks >= 1, ADR-0383 P4), and WAIT 1 against
           # a lone primary would time out every claim. So the job runs the shape the guard demands.
-          docker network create mcp-net >/dev/null
-          docker run -d --name mcp-valkey --network mcp-net -p 6379:6379 redis:7-alpine \
+          docker network create "$NET" >/dev/null
+          docker run -d --name "$VALKEY" --network "$NET" -p 6379:6379 redis:7-alpine \
             redis-server --requirepass ci-throwaway >/dev/null
-          docker run -d --name mcp-valkey-replica --network mcp-net redis:7-alpine \
+          docker run -d --name "$VALKEY_REPLICA" --network "$NET" redis:7-alpine \
             redis-server --requirepass ci-throwaway --masterauth ci-throwaway \
-            --replicaof mcp-valkey 6379 >/dev/null
+            --replicaof "$VALKEY" 6379 >/dev/null
           # Server certificate, and the one client identity the mTLS listener trusts (stands in for
           # the edge gateway). Generated per run; nothing is committed.
           openssl req -x509 -newkey rsa:2048 -nodes -days 1 -keyout tls/server.key -out tls/server.crt \
             -subj /CN=localhost -addext subjectAltName=DNS:localhost,IP:127.0.0.1 2>/dev/null
           openssl req -x509 -newkey rsa:2048 -nodes -days 1 -keyout tls/client.key -out tls/client.crt \
             -subj /CN=ci-edge -addext subjectAltName=DNS:ci-edge.test.example 2>/dev/null
-          for _ in $(seq 1 30); do docker exec mcp-pg pg_isready -U openbank >/dev/null 2>&1 && break; sleep 2; done
-          docker exec mcp-pg pg_isready -U openbank
+          for _ in $(seq 1 30); do docker exec "$PG" pg_isready -U openbank >/dev/null 2>&1 && break; sleep 2; done
+          docker exec "$PG" pg_isready -U openbank
           for _ in $(seq 1 30); do
-            docker exec mcp-valkey redis-cli -a ci-throwaway --no-auth-warning info replication \
+            docker exec "$VALKEY" redis-cli -a ci-throwaway --no-auth-warning info replication \
               | grep -q '^connected_slaves:1' && break
             sleep 1
           done
-          docker exec mcp-valkey redis-cli -a ci-throwaway --no-auth-warning info replication \
+          docker exec "$VALKEY" redis-cli -a ci-throwaway --no-auth-warning info replication \
             | grep '^connected_slaves:1'
+          for _ in $(seq 1 30); do
+            docker exec "$KAFKA" /opt/kafka/bin/kafka-broker-api-versions.sh \
+              --bootstrap-server localhost:9092 >/dev/null 2>&1 && break
+            sleep 2
+          done
+          docker exec "$KAFKA" /opt/kafka/bin/kafka-broker-api-versions.sh \
+            --bootstrap-server localhost:9092 >/dev/null
 
       - name: Boot openbank-mcp-service
         run: |
@@ -147,12 +165,16 @@ jobs:
             -Dmcp.customer.key-hmac-secret=ci-only-hmac-key-not-a-secret-000000000001 \
             -Dopenbank.mcp.rate-limit.enabled=false \
             -jar openbank-mcp-service/build/quarkus-app/quarkus-run.jar > mcp-reports/service.log 2>&1 &
+          # Ready means a 2xx from SmallRye Health readiness on the management port (8085), not merely
+          # "something answered": a 404 or 503 is a service that is up but not serving.
+          code=000
           for _ in $(seq 1 90); do
-            code="$(curl -s -o /dev/null -w '%{http_code}' http://localhost:8150/q/health || true)"
-            [ "$code" != "000" ] && { echo "service answered after boot (HTTP ${code})"; exit 0; }
+            code="$(curl -s -o mcp-reports/ready.json -w '%{http_code}' http://localhost:8085/q/health/ready || true)"
+            case "$code" in 2??) echo "service ready (HTTP ${code})"; cat mcp-reports/ready.json; exit 0 ;; esac
             sleep 2
           done
-          echo "::error::openbank-mcp-service never answered on :8150 — see the service.log artifact"
+          echo "::error::openbank-mcp-service never became ready (last HTTP ${code}) — see the service.log artifact"
+          cat mcp-reports/ready.json 2>/dev/null || true
           tail -50 mcp-reports/service.log
           exit 1
 
@@ -174,6 +196,12 @@ jobs:
           python3 .github/scripts/mcp-jsonrpc-fuzz.py \
             --url http://localhost:8150/mcp --tools-from "$REGISTRY" \
             --max-examples "$MAX_EXAMPLES" 2>&1 | tee mcp-reports/fuzz.log
+
+      - name: Remove containers and network
+        if: always()
+        run: |
+          docker rm -f "$PG" "$VALKEY" "$VALKEY_REPLICA" "$KAFKA" >/dev/null 2>&1 || true
+          docker network rm "$NET" >/dev/null 2>&1 || true
 
       - name: Upload reports
         if: always()
