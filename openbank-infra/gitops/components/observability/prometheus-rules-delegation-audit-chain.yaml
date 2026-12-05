@@ -1,0 +1,44 @@
+# ADR-0323 / ADR-0401 D5: delegation-service's hash-linked audit envelopes ride the lifecycle
+# outbox, whose retries are bounded. A link that ends DEAD is a hole in the evidence audit-service
+# holds, so ANY dead link is critical. Fed by DelegationAuditChainHealth:
+#   openbank_delegation_audit_chain_dead_links   (no labels; registered at boot, so a cold pod reads 0)
+#   openbank_delegation_audit_chain_head_seq      (the producer's chain position)
+#   openbank_audit_chain_ingested_seq{producer}   (audit-service; absent until the consumer ingests)
+# Proven by openbank-infra/tests/promtool/delegation_audit_chain_alerts_test.yaml.
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: openbank-delegation-audit-chain-alerts
+  namespace: observability
+  labels:
+    app.kubernetes.io/part-of: observability
+spec:
+  groups:
+    - name: openbank.delegation.audit-chain
+      rules:
+        - alert: DelegationAuditChainLinkDead
+          expr: max(openbank_delegation_audit_chain_dead_links) > 0
+          for: 2m
+          labels:
+            severity: critical
+            team: platform
+          annotations:
+            runbook_url: https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/delegation-alerts.md#delegationauditchainlinkdead
+            summary: "A delegation audit-chain link was not delivered"
+            description: "{{ $value }} hash-linked audit envelope(s) are DEAD in delegation_outbox: the audit trail is missing their seq. Redrive them per the runbook."
+        # The producer is ahead of what audit-service has stored, for 30 minutes: the consumer is
+        # stuck or lagging (a DEAD link is the other alert). Silent while the consumer is switched
+        # off: the ingested series does not exist until its first envelope, and an absent operand
+        # yields no result.
+        - alert: DelegationAuditChainIngestLag
+          expr: |
+            max(openbank_delegation_audit_chain_head_seq)
+              - max(openbank_audit_chain_ingested_seq{producer="delegation-service"}) > 0
+          for: 30m
+          labels:
+            severity: warning
+            team: platform
+          annotations:
+            runbook_url: https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/delegation-alerts.md#delegationauditchainingestlag
+            summary: "audit-service is behind delegation-service's audit chain"
+            description: "The producer's chain head is {{ $value }} link(s) ahead of what audit-service has ingested for 30 minutes."

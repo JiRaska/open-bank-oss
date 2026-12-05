@@ -1,0 +1,77 @@
+# SPDX-License-Identifier: Apache-2.0
+#
+# openbank.delegation.audit-chain (ADR-0401 D5): a cold pod reading 0 is silent; one DEAD link
+# fires critical after 2m; a redriven link (back to 0) clears.
+rule_files:
+  - prometheus-rules-delegation-audit-chain.yaml
+
+evaluation_interval: 1m
+
+tests:
+  - interval: 1m
+    name: "cold pod: the gauge is registered at boot and reads 0 - silent"
+    input_series:
+      - series: 'openbank_delegation_audit_chain_dead_links{job="delegation-service",instance="a"}'
+        values: "0x30"
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: DelegationAuditChainLinkDead
+        exp_alerts: []
+
+  - interval: 1m
+    name: "one DEAD link fires critical, and clears once redriven"
+    input_series:
+      - series: 'openbank_delegation_audit_chain_dead_links{job="delegation-service",instance="a"}'
+        values: "0x5 1x10 0x10"
+    alert_rule_test:
+      - eval_time: 6m
+        alertname: DelegationAuditChainLinkDead
+        exp_alerts: []
+      - eval_time: 10m
+        alertname: DelegationAuditChainLinkDead
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              team: platform
+            exp_annotations:
+              runbook_url: https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/delegation-alerts.md#delegationauditchainlinkdead
+              summary: "A delegation audit-chain link was not delivered"
+              description: "1 hash-linked audit envelope(s) are DEAD in delegation_outbox: the audit trail is missing their seq. Redrive them per the runbook."
+      - eval_time: 25m
+        alertname: DelegationAuditChainLinkDead
+        exp_alerts: []
+
+  - interval: 1m
+    name: "consumer switched off: no ingested series, the producer head alone never fires the lag alert"
+    input_series:
+      - series: 'openbank_delegation_audit_chain_head_seq{job="delegation-service",instance="a"}'
+        values: "5+1x60"
+    alert_rule_test:
+      - eval_time: 55m
+        alertname: DelegationAuditChainIngestLag
+        exp_alerts: []
+
+  - interval: 1m
+    name: "ingest stuck behind the producer for 30m fires; catching up clears"
+    input_series:
+      - series: 'openbank_delegation_audit_chain_head_seq{job="delegation-service",instance="a"}'
+        values: "10x80"
+      - series: 'openbank_audit_chain_ingested_seq{job="audit-service",instance="b",producer="delegation-service"}'
+        values: "7x50 10x30"
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: DelegationAuditChainIngestLag
+        exp_alerts: []
+      - eval_time: 45m
+        alertname: DelegationAuditChainIngestLag
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              team: platform
+            exp_annotations:
+              runbook_url: https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/delegation-alerts.md#delegationauditchainingestlag
+              summary: "audit-service is behind delegation-service's audit chain"
+              description: "The producer's chain head is 3 link(s) ahead of what audit-service has ingested for 30 minutes."
+      - eval_time: 70m
+        alertname: DelegationAuditChainIngestLag
+        exp_alerts: []

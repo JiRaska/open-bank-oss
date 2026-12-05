@@ -196,6 +196,34 @@ Each line below is checked by its exit code, not its output.
 - `git grep -n 'hash-linked-outbox' -- openbank-delegation-service/src/main/resources/application.yaml`
   prints one line. That is D5.
 
+
+## Amendment 2026-12-04: as built in #18009 / #18015
+
+This amendment does not change the decisions. It records where the implementation diverged from
+the original wording, after the outbox-cutover gate and independent review:
+
+- **D3, signing queue.** The outbox kernel is not used. A second outbox table would have required
+  pausing delegation's whole outbox dispatch for a cutover (gate `outbox-v2-cutover-quiesced`).
+  The receipts table is its own work queue instead, the V25 business-signing shape: a scheduled
+  signer leases due `PENDING` rows with `FOR UPDATE SKIP LOCKED` and signs each independently,
+  with per-row exponential backoff and unbounded attempts. A row is signed only if its proposal
+  was approved. Each signature is verified under the published key before it is stored.
+- **D3, event name.** The signed fact is `PaymentProposalReceiptSigned` on the proposal topic.
+  The working name `mcp.proposal.receipt-signed.v1` was not used.
+- **D4, metrics and reasons.** Lag is `openbank_delegation_receipt_oldest_pending_age_seconds`,
+  not the outbox age gauge. `openbank_delegation_receipt_stuck{reason}` uses the closed reason
+  set `signer_unavailable`, `signer_unconfigured` (no managed key or window configured; the
+  production default until the key is applied), `signature_mismatch` and `other`.
+- **D2, key.** The `kid` is derived from the key's own public key (`kms-<16 hex of SHA-256(SPKI)>`),
+  so configuration cannot point a `kid` at another key. The key spec is checked with `DescribeKey`
+  at boot. A throwaway `local` signer refuses to boot outside dev and test.
+- **D5, audit chain.** The links ride the existing `delegation_outbox` on their own topic,
+  `openbank.delegation.audit-chain`, not a second outbox. A link that runs out of the outbox's
+  bounded retries is counted and alerted critical (`DelegationAuditChainLinkDead`) and redriven per
+  the runbook.
+- `signed_at` on the receipt row comes from the database clock. It is operational metadata and not
+  evidence: it is not in the signed body, which carries `approvedAt`.
+
 ## Compliance impact
 
 - PCI DSS: not applicable. No card data is in scope; the receipt carries no PAN.

@@ -279,6 +279,17 @@ markers. Entries recorded before this section adopted fragments follow the block
 
 <!-- changelog-fragments:begin (generated from openbank-delegation-service.d/ — do not edit between markers) -->
 
+- **2026-12-04: hash-linked proposal audit, review follow-up (#18009).** Each audit record's
+  `occurredAt` is now the time of its own transition. Only an approval or rejection carries the
+  decision time; an execution outcome no longer inherits the approval time. An ingest-lag alert
+  compares the producer's chain head with what audit-service stored.
+  - *Information disclosure, accepted:* `payloadSha256` is an unkeyed SHA-256 of the canonical
+    instruction, so anyone who can guess the instruction (payee, amount, reference) can confirm a
+    guess against it. Its readers are delegation-service, audit-service and the staff authorised
+    to read the audit trail, who already have higher access to the proposal itself. The same hash
+    is in the customer's own signed receipt by design (ADR-0401 D1), so the audit record adds no
+    new exposure.
+
 - **2026-12-02** — **Expiry sweep: an MCP grant no longer stops party grants from expiring**
   - *Defect (authorization):* the hourly sweep built `DelegationExpired` for an expiring
     `MCP_CLIENT` grant. That event's dormancy guard throws for a non-PARTY grantee, and the exception
@@ -290,6 +301,22 @@ markers. Entries recorded before this section adopted fragments follow the block
   - *Detection:* the gauge `openbank_delegation_expiration_overdue_active_party` counts PARTY grants
     still ACTIVE more than an hour past `validTo`. Owners can run the same count read-only in the
     database to check whether live data was affected.
+
+- **2026-12-02: hash-linked audit of payment-proposal state changes (ADR-0323, ADR-0401 D5).**
+  delegation-service now writes a producer-side hash-linked audit record for every proposal
+  state change, including the bulk rejection when a grant is revoked, in the same transaction
+  as the change (Flyway V61). It goes through one repository choke point, guarded by a
+  structural test. The record carries the real actor, and a system rejection has its own
+  operation name. Each link is a row of the existing lifecycle outbox, so there is no second
+  dispatcher and no outbox cutover. Links go to `openbank.delegation.audit-chain` under a new Write
+  ACL, sent byte-identical so the hash still verifies. If the audit row is not written, the whole transaction fails.
+  - *Repudiation:* a committed decision always has a chain position. Deleting, reordering or
+    editing a record breaks `AuditChain.verify`, and that position is what an ADR-0401 receipt
+    will sign.
+  - *Information disclosure:* the record carries the instruction hash, never the payee, IBAN,
+    amount or reference, and a test asserts their absence.
+  - *Denial of service:* the per-producer head lock serialises decision commits. Decisions are
+    human-paced, and the lock is taken last in the transaction.
 
 - **2026-12-02 — MCP connection activity, client name and last use (#16650).** New internal ingest
   `POST /api/v1/delegations/mcp-client/activity` (action `delegation.mcp-client.activity.record`)
@@ -330,6 +357,22 @@ markers. Entries recorded before this section adopted fragments follow the block
   transaction, so a row that cannot be expired rolls back alone and is parked (per pod, capped,
   one-hour TTL); a parked row is visible as a gauge with an alert rather than silently retried. Logs
   carry counts, proposal ids and exception class names only.
+
+- **2026-12-02: signed approval receipts (ADR-0401 D1 to D4).** An approval enqueues a `PENDING`
+  receipt in its own transaction (Flyway V62). A scheduled signer, leasing rows of that table (no outbox
+  table), signs it after commit with ES256 over a
+  domain-separated JCS body that binds the instruction hash and the approval's audit-chain
+  position.
+  - *Repudiation:* the bank's statement of what it approved is verifiable offline with the
+    published key.
+  - *Spoofing and tampering:* the domain prefix stops a signature being reused as any other
+    statement, and changing any field breaks verification. Tests cover both.
+  - *Denial of service:* signing never blocks or rolls back an approval. Retries are per row with
+    backoff, so one bad row cannot stall the rest, and backlog and stuck alerts make the lag
+    visible.
+  - *Information disclosure:* the receipt carries no payee, IBAN or amount.
+  - *Elevation:* production signs only with a managed, non-exportable key. Without one,
+    production leaves receipts `PENDING` and never falls back to a software key.
 
 <!-- changelog-fragments:end -->
 

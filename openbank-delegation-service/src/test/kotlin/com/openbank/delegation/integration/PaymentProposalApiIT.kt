@@ -58,6 +58,8 @@ class PaymentProposalApiIT {
             "openbank.delegation.mcp-connect-enabled" to "true",
             "openbank.delegation.mcp-metric-clients" to CLIENT,
             "openbank.synthetic.trusted-principals" to EDGE,
+            // The scheduled receipt signer would race the tests that sign or back off by hand.
+            "openbank.delegation.receipt.signing-enabled" to "false",
             // Shared with McpConnectionActivityIT and the MCP connection pact replay (#16650): one
             // profile, one Quarkus boot, instead of a near-identical second profile.
             "openbank.delegation.mcp-client-display-names" to "mcp-hosted-reference=Reference Assistant",
@@ -69,6 +71,7 @@ class PaymentProposalApiIT {
             io.smallrye.reactive.messaging.memory.InMemoryConnector.switchOutgoingChannelsToInMemory(
                 "delegation-events-out",
                 "payment-proposal-events-out",
+                "delegation-audit-out",
             ) + mapOf("openbank.outbox.dispatch-enabled" to "false")
 
         override fun stop() = io.smallrye.reactive.messaging.memory.InMemoryConnector.clear()
@@ -130,8 +133,10 @@ class PaymentProposalApiIT {
         val provenSynthetic = count("created", synthetic = true)
         val expired = count("expired", synthetic = true)
         seedProposal(createdAt = Instant.now().minus(25, ChronoUnit.HOURS), grant = grant, synthetic = true)
+        val createFrom = Instant.now()
         val first = create(synthetic = true).statusCode(201).body("status", equalTo("PENDING"))
             .extract().path<String>("proposalId")
+        val createTo = Instant.now()
         create(synthetic = true).statusCode(200).body("deduplicated", equalTo(true)).body("proposalId", equalTo(first))
         assertThat(unknown("created")).isEqualTo(created + 1)
         assertThat(unknown("deduplicated")).isEqualTo(duplicate + 1)
@@ -140,6 +145,9 @@ class PaymentProposalApiIT {
         assertThat(outboxCount(UUID.fromString(first), "PaymentProposalCreated", synthetic = false)).isEqualTo(1)
         assertThat(rowStatus(UUID.fromString(first))).isEqualTo("PENDING")
         assertThat(outboxCount(UUID.fromString(first), "PaymentProposalCreated")).isEqualTo(1)
+        // Created by the MCP client, never attributed to the customer or the bank.
+        assertActor(UUID.fromString(first), "payment-proposal.created", "AI_AGENT", CLIENT)
+        assertOccurredBetween(UUID.fromString(first), "payment-proposal.created", createFrom, createTo)
     }
 
     @Test
@@ -376,6 +384,310 @@ class PaymentProposalApiIT {
         seedGrant()
         create().statusCode(403)
         hostedStatus(UUID.randomUUID(), UUID.randomUUID()).statusCode(403)
+    }
+
+    @Test
+    @TestSecurity(user = EDGE, roles = ["ROLE_OPERATOR"])
+    @OidcSecurity(
+        claims = [
+            Claim(
+                key = "sub",
+                value = SUB,
+            ), Claim(key = "azp", value = "openbank-edge"), Claim(key = "preferred_username", value = EDGE),
+        ],
+    )
+    fun `a signature that does not verify under the published key is never stored`() {
+        val id = seedProposal()
+        decide(id, "approve", hashOf(id), party).statusCode(200)
+        val signing = receiptSigning
+        val wrongKey = object : com.openbank.delegation.application.port.out.ReceiptSigner {
+            private val real = receiptSigner
+            private val other = com.openbank.delegation.infrastructure.receipt.LocalReceiptSigner()
+            override val kid: String get() = real.kid
+            override fun signDer(input: ByteArray): ByteArray = other.signDer(input) // a different key
+            override fun publicKeyDer(): ByteArray = real.publicKeyDer()
+        }
+        val mismatched = com.openbank.delegation.infrastructure.receipt.ReceiptSigningService(
+            wrongKey,
+            lifecycleOutbox,
+            com.fasterxml.jackson.databind.ObjectMapper(),
+        )
+        org.assertj.core.api.Assertions.assertThatThrownBy { onEventLoop { mismatched.sign(id) } }
+            .hasMessageStartingWith("signature_mismatch")
+        assertThat(receiptColumn(id, "status")).isEqualTo("PENDING")
+        assertThat(outboxCount(id, "PaymentProposalReceiptSigned")).isZero()
+        assertThat(onEventLoop { signing.sign(id) }).isTrue() // the right key still signs it
+    }
+
+    @Test
+    @TestSecurity(user = EDGE, roles = ["ROLE_OPERATOR"])
+    @OidcSecurity(
+        claims = [
+            Claim(
+                key = "sub",
+                value = SUB,
+            ), Claim(key = "azp", value = "openbank-edge"), Claim(key = "preferred_username", value = EDGE),
+        ],
+    )
+    fun `a receipt row for a proposal that was never approved is never signed`() {
+        val id = seedProposal() // PENDING, never approved
+        jdbc().use { c ->
+            c.createStatement().execute(
+                "insert into delegation_approval_receipts (proposal_id, receipt_id, payload_sha256, mcp_client_id, " +
+                    "grant_id, approved_at, audit_producer, audit_seq, audit_hash) values ('$id', " +
+                    "'${UUID.randomUUID()}', '${"a".repeat(64)}', 'x', '${grantOf(id)}', now(), " +
+                    "'delegation-service', 1, '${"b".repeat(64)}')",
+            )
+        }
+        assertThat(onEventLoop { receiptSigning.sign(id) }).isFalse()
+        assertThat(receiptColumn(id, "status")).isEqualTo("PENDING")
+    }
+
+    @Test
+    fun `a disabled signer reports no liveness series, so it can never look stale`() {
+        // This profile sets openbank.delegation.receipt.signing-enabled=false.
+        val metric = com.openbank.libs.observability.WorkflowLivenessMetrics.LAST_SUCCESS_AGE_SECONDS
+        val gauge = meters.find(metric).tag("workflow", "delegation-receipt-signer").gauge()
+        assertThat(gauge).isNull()
+    }
+
+    @Inject
+    lateinit var lifecycleOutbox: com.openbank.delegation.application.port.out.DelegationOutboxRepository
+
+    @Test
+    @TestSecurity(user = EDGE, roles = ["ROLE_OPERATOR"])
+    @OidcSecurity(
+        claims = [
+            Claim(
+                key = "sub",
+                value = SUB,
+            ), Claim(key = "azp", value = "openbank-edge"), Claim(key = "preferred_username", value = EDGE),
+        ],
+    )
+    fun `two concurrent signers produce exactly one signature and one event`() {
+        val id = seedProposal()
+        decide(id, "approve", hashOf(id), party).statusCode(200)
+        val pool = java.util.concurrent.Executors.newFixedThreadPool(2)
+        val results = try {
+            List(2) { pool.submit<Boolean> { onEventLoop { receiptSigning.sign(id) } } }
+                .map { it.get(30, java.util.concurrent.TimeUnit.SECONDS) }
+        } finally {
+            pool.shutdownNow()
+        }
+        assertThat(results.count { it }).isEqualTo(1)
+        assertThat(receiptColumn(id, "status")).isEqualTo("SIGNED")
+        assertThat(outboxCount(id, "PaymentProposalReceiptSigned")).isEqualTo(1)
+    }
+
+    @Test
+    @TestSecurity(user = EDGE, roles = ["ROLE_OPERATOR"])
+    @OidcSecurity(
+        claims = [
+            Claim(
+                key = "sub",
+                value = SUB,
+            ), Claim(key = "azp", value = "openbank-edge"), Claim(key = "preferred_username", value = EDGE),
+        ],
+    )
+    fun `a failing receipt backs off on its own row and never blocks another`() {
+        // Only this test's two receipts may be due, so both are in the job's first lease batch.
+        jdbc().use { c -> c.createStatement().execute("delete from delegation_approval_receipts") }
+        val bad = seedProposal()
+        decide(bad, "approve", hashOf(bad), party).statusCode(200)
+        val good = seedProposal()
+        decide(good, "approve", hashOf(good), party).statusCode(200)
+        val signing =
+            io.mockk.mockk<com.openbank.delegation.infrastructure.receipt.ReceiptSigningService>(relaxed = true)
+        io.mockk.coEvery { signing.sign(bad) } throws
+            com.openbank.delegation.application.port.out.ReceiptSignerUnavailableException("signer_unavailable: test")
+        io.mockk.coEvery { signing.sign(good) } returns true
+        val job = com.openbank.delegation.infrastructure.receipt.ReceiptSigningJob(signing, true)
+
+        onEventLoop { job.signDue() }
+        io.mockk.coVerify(exactly = 1) { signing.sign(good) }
+        assertThat(receiptColumn(bad, "attempt_count")).isEqualTo("1")
+        assertThat(receiptColumn(bad, "last_error")).isEqualTo("signer_unavailable")
+        assertThat(receiptColumn(bad, "lease_owner")).isNull()
+        assertThat(receiptColumn(bad, "case when next_attempt_at > now() then 'later' end")).isEqualTo("later")
+
+        // Backed off: the next pass does not lease the failed row again.
+        onEventLoop { job.signDue() }
+        io.mockk.coVerify(exactly = 1) { signing.sign(bad) }
+    }
+
+    @Test
+    @TestSecurity(user = EDGE, roles = ["ROLE_OPERATOR"])
+    @OidcSecurity(
+        claims = [
+            Claim(
+                key = "sub",
+                value = SUB,
+            ), Claim(key = "azp", value = "openbank-edge"), Claim(key = "preferred_username", value = EDGE),
+        ],
+    )
+    fun `an approval enqueues a PENDING receipt that the relay signs over the approval's own chain position`() {
+        val id = seedProposal()
+        val hash = hashOf(id)
+        decide(id, "approve", hash, party).statusCode(200)
+        val approvalRecord = auditEnvelopes().single {
+            it["resourceId"] == id.toString() && it["operation"] == "payment-proposal.approved"
+        }
+        assertThat(receiptColumn(id, "status")).isEqualTo("PENDING")
+        assertThat(receiptColumn(id, "audit_seq")).isEqualTo(approvalRecord["seq"].toString())
+        assertThat(receiptColumn(id, "audit_hash")).isEqualTo(approvalRecord["hash"])
+
+        assertThat(onEventLoop { receiptSigning.sign(id) }).isTrue()
+        assertThat(receiptColumn(id, "status")).isEqualTo("SIGNED")
+        val body = receiptColumn(id, "signed_body")!!
+        val signature = receiptColumn(id, "signature")!!
+        val verifier = java.security.Signature.getInstance("SHA256withECDSA").apply {
+            initVerify(
+                java.security.KeyFactory.getInstance("EC")
+                    .generatePublic(java.security.spec.X509EncodedKeySpec(receiptSigner.publicKeyDer())),
+            )
+            update("openbank.mcp.proposal.receipt.v1".toByteArray() + byteArrayOf(0) + body.toByteArray())
+        }
+        assertThat(verifier.verify(com.openbank.delegation.domain.model.ApprovalReceipts.joseToDer(signature))).isTrue()
+        assertThat(body).contains("\"payloadSha256\":\"$hash\"").doesNotContain(IBAN)
+        assertThat(outboxCount(id, "PaymentProposalReceiptSigned")).isEqualTo(1)
+        // A second pass (another replica, a lost lease) never signs twice.
+        assertThat(onEventLoop { receiptSigning.sign(id) }).isFalse()
+        assertThat(receiptColumn(id, "signature")).isEqualTo(signature)
+        assertThat(outboxCount(id, "PaymentProposalReceiptSigned")).isEqualTo(1)
+    }
+
+    @Inject
+    lateinit var receiptSigning: com.openbank.delegation.infrastructure.receipt.ReceiptSigningService
+
+    @Inject
+    lateinit var receiptSigner: com.openbank.delegation.application.port.out.ReceiptSigner
+
+    private fun receiptColumn(proposal: UUID, column: String): String? = jdbc().use { c ->
+        c.createStatement()
+            .executeQuery("select $column from delegation_approval_receipts where proposal_id = '$proposal'")
+            .use { if (it.next()) it.getString(1)?.trim() else null }
+    }
+
+    @Test
+    @TestSecurity(user = EDGE, roles = ["ROLE_OPERATOR"])
+    @OidcSecurity(
+        claims = [
+            Claim(
+                key = "sub",
+                value = SUB,
+            ), Claim(key = "azp", value = "openbank-edge"), Claim(key = "preferred_username", value = EDGE),
+        ],
+    )
+    fun `the chain-head lock under contention - concurrent approvals during a bulk revoke`() {
+        // #18009 review: every proposal write takes the producer's chain-head lock last in its
+        // transaction. Measure what that costs when decisions race a set-based revoke.
+        val approvals = List(CONTENDED_WRITES) { seedProposal() }
+        val revokedGrant = grantOf(seedProposal())
+        repeat(CONTENDED_WRITES - 1) { seedProposal(grant = revokedGrant) }
+        val before = chainHeadSeq()
+        val pool = java.util.concurrent.Executors.newFixedThreadPool(CONTENDED_WRITES + 1)
+        val (approveMs, revokeMs) = try {
+            val revoke = pool.submit<Long> {
+                timedMs {
+                    val revoked = onEventLoop { grants.findById(revokedGrant) }!!
+                        .revoke(party, "contention probe", java.time.OffsetDateTime.now())
+                    onEventLoop { grants.save(revoked, TestGrantEvent(revokedGrant)) }
+                }
+            }
+            val decisions = approvals.map { id ->
+                pool.submit<Long> { timedMs { decide(id, "approve", hashOf(id), party).statusCode(200) } }
+            }
+            decisions.map { it.get(CONTENTION_TIMEOUT_S, java.util.concurrent.TimeUnit.SECONDS) } to
+                revoke.get(CONTENTION_TIMEOUT_S, java.util.concurrent.TimeUnit.SECONDS)
+        } finally {
+            pool.shutdownNow()
+        }
+        val sorted = approveMs.sorted()
+        println(
+            "AUDIT-HEAD-LOCK writes=${CONTENDED_WRITES * 2} approve_p50_ms=${sorted[sorted.size / 2]} " +
+                "approve_max_ms=${sorted.last()} bulk_revoke_ms=$revokeMs",
+        )
+        // Correctness under contention: one link per change, the head never runs ahead or forks.
+        assertThat(chainHeadSeq() - before).isEqualTo((CONTENDED_WRITES * 2).toLong())
+        assertThat(chainHeadSeq()).isEqualTo(auditEnvelopes().size.toLong())
+        assertThat(com.openbank.libs.audit.AuditChain.verify(auditEnvelopes()).intact).isTrue()
+    }
+
+    private fun timedMs(block: () -> Unit): Long {
+        val start = System.nanoTime()
+        block()
+        return (System.nanoTime() - start) / NANOS_PER_MS
+    }
+
+    @Test
+    @TestSecurity(user = EDGE, roles = ["ROLE_OPERATOR"])
+    @OidcSecurity(
+        claims = [
+            Claim(
+                key = "sub",
+                value = SUB,
+            ), Claim(key = "azp", value = "openbank-edge"), Claim(key = "preferred_username", value = EDGE),
+        ],
+    )
+    fun `an approval commits exactly one hash-linked audit envelope that binds the instruction and nothing else`() {
+        val id = seedProposal()
+        val hash = hashOf(id)
+        val before = auditEnvelopes()
+        val approveFrom = Instant.now()
+        decide(id, "approve", hash, party).statusCode(200).body("status", equalTo("APPROVED"))
+        val approveTo = Instant.now()
+        decide(id, "approve", hash, party).statusCode(200) // the idempotent retry writes no second record
+
+        val all = auditEnvelopes()
+        val mine = all.drop(before.size)
+        assertThat(mine).hasSize(1)
+        // The whole producer chain still verifies, so the new link extends it rather than forking it.
+        assertThat(com.openbank.libs.audit.AuditChain.verify(all).intact).isTrue()
+        val envelope = mine.single()
+        assertThat(envelope).containsEntry("producer", "delegation-service")
+            .containsEntry("operation", "payment-proposal.approved")
+            .containsEntry("resourceId", id.toString())
+        @Suppress("UNCHECKED_CAST")
+        assertThat(envelope["payload"] as Map<String, Any?>).containsEntry("payloadSha256", hash)
+        val raw = com.fasterxml.jackson.databind.ObjectMapper().writeValueAsString(envelope)
+        listOf(IBAN, "Elektrárna", "1250.50").forEach { assertThat(raw).doesNotContain(it) }
+        assertActor(id, "payment-proposal.approved", "HUMAN", party.toString())
+
+        Thread.sleep(OCCURRED_AT_GAP_MS) // so an execution stamped with the approval time is distinguishable
+        val executeFrom = Instant.now()
+        decide(id, "execution", hash, party, UUID.randomUUID()).statusCode(200)
+        val executeTo = Instant.now()
+        // Each record carries the time of ITS OWN transition (#18009 review): the execution outcome
+        // must not inherit the approval's decidedAt.
+        assertOccurredBetween(id, "payment-proposal.approved", approveFrom, approveTo)
+        assertOccurredBetween(id, "payment-proposal.executed", executeFrom, executeTo)
+        // The recorded execution outcome is the bank's, not the customer's.
+        assertActor(id, "payment-proposal.executed", "SYSTEM", "delegation-service")
+        // Every link of the chain has exactly one persisted record: the head never runs ahead.
+        assertThat(chainHeadSeq()).isEqualTo(auditEnvelopes().size.toLong())
+    }
+
+    private fun assertActor(proposal: UUID, operation: String, actorType: String, actorId: String) {
+        val records = auditEnvelopes().filter {
+            it["resourceId"] == proposal.toString() && it["operation"] == operation
+        }
+        assertThat(records).describedAs("$operation for $proposal").hasSize(1)
+        assertThat(records.single()).containsEntry("actorType", actorType).containsEntry("actorId", actorId)
+    }
+
+    private fun assertOccurredBetween(proposal: UUID, operation: String, from: Instant, to: Instant) {
+        val record = auditEnvelopes().single { it["resourceId"] == proposal.toString() && it["operation"] == operation }
+        // The envelope keeps microseconds; the window bounds are taken around the HTTP call.
+        assertThat(Instant.parse(record["occurredAt"] as String))
+            .describedAs("%s occurredAt", operation)
+            .isBetween(from.minusMillis(1), to.plusMillis(1))
+    }
+
+    private fun chainHeadSeq(): Long = jdbc().use { c ->
+        c.createStatement().executeQuery("select seq from delegation_audit_chain_head").use {
+            it.next()
+            it.getLong(1)
+        }
     }
 
     @Test
@@ -645,6 +957,10 @@ class PaymentProposalApiIT {
         assertThat(rowStatus(malformed)).isEqualTo("REJECTED")
         assertThat(outboxCount(malformed, "PaymentProposalRejected")).isEqualTo(1)
         assertThat(grantStatus(grant)).isEqualTo("REVOKED")
+        // The bulk path is audited too: one SYSTEM rejection per changed row, never the customer's.
+        listOf(good, malformed).forEach {
+            assertActor(it, "payment-proposal.system_rejected", "SYSTEM", "delegation-service")
+        }
     }
 
     private fun grantOf(proposal: UUID): UUID = jdbc().use { c ->
@@ -922,6 +1238,22 @@ class PaymentProposalApiIT {
         }
     }
 
+    /** The producer's chain in sequence order, decoded the way an offline verifier reads it. */
+    private fun auditEnvelopes(): List<Map<String, Any?>> = jdbc().use { c ->
+        // The links are rows of the lifecycle outbox under the producer's chain aggregate id.
+        val chain = com.openbank.delegation.infrastructure.audit.DelegationAuditChainWriter.AGGREGATE_ID
+        val sql = "select payload from delegation_outbox where aggregate_id = '$chain'"
+        c.createStatement().executeQuery(sql).use { rs ->
+            val mapper = com.fasterxml.jackson.databind.ObjectMapper()
+            buildList {
+                while (rs.next()) {
+                    @Suppress("UNCHECKED_CAST")
+                    add(mapper.readValue(rs.getString(1), Map::class.java) as Map<String, Any?>)
+                }
+            }.sortedBy { (it["seq"] as Number).toLong() }
+        }
+    }
+
     private fun outboxCount(id: UUID, type: String, synthetic: Boolean? = null): Int = jdbc().use { c ->
         c.createStatement().executeQuery(
             "select count(*) from delegation_outbox where aggregate_id = '$id' and event_type = '$type'" +
@@ -940,5 +1272,9 @@ class PaymentProposalApiIT {
         const val CLIENT = "mcp-hosted-reference"
         const val JKT = "NzbLsXh8uDCcd-6MNwXF4W_7noWXFZAfHkxZsRGC9Xs"
         const val IBAN = "CZ6508000000192000145399"
+        const val OCCURRED_AT_GAP_MS = 50L
+        const val CONTENDED_WRITES = 20
+        const val CONTENTION_TIMEOUT_S = 60L
+        const val NANOS_PER_MS = 1_000_000L
     }
 }
