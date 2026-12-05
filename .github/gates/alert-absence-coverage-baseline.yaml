@@ -148,6 +148,11 @@ baseline:
 - KyvernoAdmissionDenied
 - KyvernoAuditPolicyFailingBeforeEnforce
 - KyvernoEnforcePolicyBlocking
+- LegalReplyDuplicateSend
+- LegalReplyEvidenceUnverified
+- LegalReplyOverdue
+- LegalReplySendStuck
+- LegalReplySignedCopyMissing
 - LendingHighErrorRate
 - LendingOutboxBacklogStuck
 - LendingProvisioningPriorDayUnresolved

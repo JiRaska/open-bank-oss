@@ -30,6 +30,7 @@ internal object IsdsEnvelopeExtraction {
     )
     private const val SUBJECT_LIMIT = 256
     private const val REFERENCE_LIMIT = 128
+    private val SENDER_BOX = Regex("[a-z0-9]{7}")
 
     fun read(original: ByteArray, deliveryId: String, verifier: IsdsSignatureVerifier): EnvelopeDraft {
         val fallback = EnvelopeDraft(ExtractionStatus.MANUAL_REVIEW)
@@ -41,6 +42,40 @@ internal object IsdsEnvelopeExtraction {
         } catch (_: IllegalArgumentException) {
             fallback
         }
+    }
+
+    /**
+     * The sender data-box id (dbIDSender) of a VERIFIED original, or null. This is the only
+     * source of a reply's recipient: a box id never comes from free text unless a supervisor
+     * overrides it (audited).
+     */
+    fun senderBox(original: ByteArray, deliveryId: String, verifier: IsdsSignatureVerifier): String? {
+        val content = verifier.verify(original).content ?: return null
+        return try {
+            val root = SecureXml.parse(content).documentElement
+            if (root.namespaceURI !in namespaces || root.localName != "MessageDownloadResponse") return null
+            val envelope = root.child("dmReturnedMessage")?.child("dmDm") ?: return null
+            if (envelope.child("dmID")?.textContent?.trim() != deliveryId) return null
+            envelope.child("dbIDSender")?.textContent?.trim()?.takeIf { SENDER_BOX.matches(it) }
+        } catch (_: SAXException) {
+            null
+        } catch (_: IllegalArgumentException) {
+            null
+        }
+    }
+
+    /** dmID of already-VERIFIED message content (dmReturnedMessage/dmDm/dmID), or null. */
+    fun messageId(content: ByteArray): String? = try {
+        val root = SecureXml.parse(content).documentElement
+        if (root.namespaceURI !in namespaces) {
+            null
+        } else {
+            root.child("dmReturnedMessage")?.child("dmDm")?.child("dmID")?.textContent?.trim()
+        }
+    } catch (_: SAXException) {
+        null
+    } catch (_: IllegalArgumentException) {
+        null
     }
 
     private fun parseEnvelope(bytes: ByteArray, deliveryId: String): EnvelopeDraft? {

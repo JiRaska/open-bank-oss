@@ -17,6 +17,8 @@ dependencies {
     // CMS (CAdES) signature + RFC 3161 timestamp verification of ISDS signed originals.
     implementation(libs.bouncycastle.bcprov)
     implementation(libs.bouncycastle.bcpkix)
+    // WORM evidence: S3 Object Lock (COMPLIANCE) adapter for sent and received legal evidence.
+    implementation(libs.aws.sdk.s3)
     // Shared PDP (@Authorize, ADR-0034) and DomainMetrics workflow liveness (ADR-0237).
     implementation(project(":openbank-libs-domain"))
     implementation(project(":openbank-libs-runtime"))
