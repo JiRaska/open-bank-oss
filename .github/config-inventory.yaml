@@ -95,6 +95,11 @@ github:
       issue: 17006
       review_by: 2027-02-21
     - kind: variable
+      names: [MERGE_TRAIN_BUILD_RUNNER]
+      reason: "opt-in credential-less self-hosted runner for merge-train build; only a hard-coded allowlisted label routes, unset or anything else is ubuntu-latest (the kill switch)"
+      issue: 17960
+      review_by: 2027-03-02
+    - kind: variable
       names: [PR_RUNNER_POOL, PR_RUNNER_SERVICES]
       reason: "opt-in PR build pool, trial ended by the owner on 2026-12-02 (no measured speed-up, jobs ran slower than hosted and stranded on a label with no hosted fallback): PR_RUNNER_POOL is deliberately unset, which engages the kill switch so every PR build runs hosted; PR_RUNNER_SERVICES is a leftover from the trial and inert while PR_RUNNER_POOL is unset; re-provision PR_RUNNER_POOL only on a new owner decision"
       issue: 16006

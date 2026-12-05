@@ -120,6 +120,8 @@ class RestClientVerbReflectionTest {
             "CustomerTokenEndpointClient.exchange" to "POST /protocol/openid-connect/token",
             "PaymentProposalStoreClient.create" to "POST /api/v1/payment-proposals",
             "PaymentProposalStoreClient.createHosted" to "POST /api/v1/payment-proposals/hosted",
+            // #16650: activity telemetry to delegation-service, no customer money/data mutation.
+            "ConnectionActivityClient.record" to "POST /api/v1/delegations/mcp-client/activity",
         )
     }
 }

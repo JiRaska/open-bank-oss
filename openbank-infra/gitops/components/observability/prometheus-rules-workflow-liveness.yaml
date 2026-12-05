@@ -151,6 +151,33 @@ spec:
               scheduler never registered. While this fires, an empty findings table means
               "nothing is looking", not "no stale controls".
 
+        # 2c. The sentinel is running but BLIND: its daily run ended INCONCLUSIVE, meaning a
+        # mechanism's signal queries still failed after the workflow's bounded retries. The
+        # heartbeat above cannot see this soon. An inconclusive run records no success, so
+        # WorkflowLivenessStale only notices after 2x the daily interval. This rule fires the
+        # same morning. It keys on the run OUTCOME, not on openbank_sentinel_query_failures_total:
+        # a query that failed once and then succeeded on retry yields a conclusive run and must
+        # not page. The failure counter stays for dashboards and diagnosis.
+        # The window is 2d, not 1d. The subject is a daily run, and a window narrower than 1.5x
+        # its period decays to zero between runs (gate alert-window-vs-subject-period). The cost:
+        # after a fix, the alert keeps firing until the failed run leaves the window.
+        - alert: LivenessSentinelBlind
+          expr: sum(increase(openbank_sentinel_run_outcome_total{outcome="inconclusive"}[2d])) > 0
+          for: 5m
+          labels:
+            severity: warning
+            team: platform
+          annotations:
+            summary: "The control-liveness-sentinel could not read its signals"
+            subject_period: 1d
+            absence: "not-applicable:counters are pre-registered at 0 at boot; sentinel absence is watched by LivenessSentinelHeartbeatAbsent"
+            runbook_url: https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/liveness-sentinel-blind.md
+            description: >-
+              In the last two days a sentinel run ended INCONCLUSIVE: signal queries failed
+              even after retries, so its findings table says nothing about stale controls.
+              Check the sentinel pod log for "Prometheus vector query failed" (it logs the
+              exception class and stack) and openbank_sentinel_query_failures_total by query.
+
         # 3. A job still runs, and takes too long doing it (issue #6169). Liveness above cannot see
         # this: a sweep that degrades from 6s to 300s records a success every time, so the age
         # gauge stays green while the job walks toward overrunning its own slot — at which point

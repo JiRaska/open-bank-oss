@@ -145,6 +145,7 @@ class CustomerChannel @Inject constructor(
             }
             val hasher = ValkeyKeyHasher(secret)
             val timeout = Duration.ofMillis(timeoutMs)
+            val durability = durability(settings, launchMode, timeoutMs)
             val ds = redis.get()
             val limits = ValkeyCustomerThrottles.Limits(
                 perMinute = limiter.callsPerMinute,
@@ -154,9 +155,49 @@ class CustomerChannel @Inject constructor(
             )
             return SharedState(
                 mode,
-                ValkeyDpopReplayStore(ds, timeout, hasher),
+                ValkeyDpopReplayStore(
+                    ds,
+                    timeout,
+                    hasher,
+                    durability,
+                    epochMargin(settings),
+                ),
                 ValkeyCustomerThrottles(ds, timeout, limits, Clock.systemUTC(), hasher),
             )
+        }
+
+        /**
+         * Replica acknowledgement of every replay claim. Required (>= 1) in a production launch: a claim
+         * no replica holds can be forgotten by a failover. WAIT gives up at half the command timeout,
+         * or the guard's timeout would win the race and an acknowledged claim would read as a failure.
+         */
+        private fun durability(
+            settings: CustomerStoreSettings,
+            launchMode: LaunchMode,
+            timeoutMs: Long,
+        ): ValkeyDpopReplayStore.Durability {
+            val acks = settings.replicaAcks.orElse(0)
+            check(acks >= 1 || launchMode != LaunchMode.NORMAL) {
+                "mcp.customer.shared-store=valkey in a production launch requires " +
+                    "mcp.customer.shared-store-replica-acks >= 1: an unacknowledged replay claim can be " +
+                    "lost on failover and the same DPoP proof admitted twice (ADR-0383 P4)"
+            }
+            return ValkeyDpopReplayStore.Durability(acks, (timeoutMs / 2).coerceAtLeast(1))
+        }
+
+        /**
+         * The replay fence's clock-drift margin, refused at boot outside
+         * [ValkeyDpopReplayStore.MIN_EPOCH_MARGIN_MS]..[ValkeyDpopReplayStore.MAX_EPOCH_MARGIN_MS]. Below
+         * the floor, `MCPNodeClockDrift` (2.5 s) no longer guarantees the fence. Above the ceiling, every
+         * failover means a needlessly long refusal window for clients that do not retry with a nonce.
+         */
+        private fun epochMargin(settings: CustomerStoreSettings): Duration {
+            val ms = settings.epochMarginMs.orElse(ValkeyDpopReplayStore.DEFAULT_EPOCH_MARGIN.toMillis())
+            check(ms in ValkeyDpopReplayStore.MIN_EPOCH_MARGIN_MS..ValkeyDpopReplayStore.MAX_EPOCH_MARGIN_MS) {
+                "mcp.customer.replay-epoch-margin-ms must be between ${ValkeyDpopReplayStore.MIN_EPOCH_MARGIN_MS} " +
+                    "and ${ValkeyDpopReplayStore.MAX_EPOCH_MARGIN_MS}, was $ms"
+            }
+            return Duration.ofMillis(ms)
         }
 
         /** True when every configured host URI carries a non-empty password in its user-info. */
@@ -235,4 +276,15 @@ class CustomerStoreSettings @Inject constructor(
     @ConfigProperty(name = "quarkus.redis.hosts") val redisHosts: Optional<String>,
     @ConfigProperty(name = "quarkus.redis.password") val redisPassword: Optional<String>,
     @ConfigProperty(name = "mcp.customer.key-hmac-secret") val keyHmacSecret: Optional<String>,
+    /**
+     * Replicas that must acknowledge (`WAIT`) a DPoP replay claim before it admits. Required, and
+     * >= 1, in a production launch: the store is a primary/replica set behind Sentinel, and an
+     * unacknowledged claim can be forgotten by a failover.
+     */
+    @ConfigProperty(name = "mcp.customer.shared-store-replica-acks") val replicaAcks: Optional<Int>,
+    /**
+     * Added to every new replay epoch: the bound on clock drift between pods and Valkey nodes the
+     * epoch fence relies on. `MCPNodeClockDrift` alerts when a node exceeds it.
+     */
+    @ConfigProperty(name = "mcp.customer.replay-epoch-margin-ms") val epochMarginMs: Optional<Long>,
 )
