@@ -103,8 +103,15 @@ jobs:
           mkdir -p mcp-reports tls
           docker run -d --name mcp-pg -p 5432:5432 -e POSTGRES_USER=openbank \
             -e POSTGRES_PASSWORD=ci-throwaway -e POSTGRES_DB=openbank_mcp postgres:18.6-alpine >/dev/null
-          docker run -d --name mcp-valkey -p 6379:6379 redis:7-alpine \
+          # Primary + one replica: a production launch refuses a replay store whose claims no replica
+          # acknowledges (mcp.customer.shared-store-replica-acks >= 1, ADR-0383 P4), and WAIT 1 against
+          # a lone primary would time out every claim. So the job runs the shape the guard demands.
+          docker network create mcp-net >/dev/null
+          docker run -d --name mcp-valkey --network mcp-net -p 6379:6379 redis:7-alpine \
             redis-server --requirepass ci-throwaway >/dev/null
+          docker run -d --name mcp-valkey-replica --network mcp-net redis:7-alpine \
+            redis-server --requirepass ci-throwaway --masterauth ci-throwaway \
+            --replicaof mcp-valkey 6379 >/dev/null
           # Server certificate, and the one client identity the mTLS listener trusts (stands in for
           # the edge gateway). Generated per run; nothing is committed.
           openssl req -x509 -newkey rsa:2048 -nodes -days 1 -keyout tls/server.key -out tls/server.crt \
@@ -113,6 +120,13 @@ jobs:
             -subj /CN=ci-edge -addext subjectAltName=DNS:ci-edge.test.example 2>/dev/null
           for _ in $(seq 1 30); do docker exec mcp-pg pg_isready -U openbank >/dev/null 2>&1 && break; sleep 2; done
           docker exec mcp-pg pg_isready -U openbank
+          for _ in $(seq 1 30); do
+            docker exec mcp-valkey redis-cli -a ci-throwaway --no-auth-warning info replication \
+              | grep -q '^connected_slaves:1' && break
+            sleep 1
+          done
+          docker exec mcp-valkey redis-cli -a ci-throwaway --no-auth-warning info replication \
+            | grep '^connected_slaves:1'
 
       - name: Boot openbank-mcp-service
         run: |
@@ -129,7 +143,7 @@ jobs:
             -Dquarkus.datasource.username=openbank -Dquarkus.datasource.password=ci-throwaway \
             -Dquarkus.redis.hosts=redis://localhost:6379 -Dquarkus.redis.password=ci-throwaway \
             -Dmcp.customer.enabled=true -Dmcp.customer.shared-store=valkey \
-            -Dmcp.customer.shared-store-timeout-ms=500 \
+            -Dmcp.customer.shared-store-timeout-ms=500 -Dmcp.customer.shared-store-replica-acks=1 \
             -Dmcp.customer.key-hmac-secret=ci-only-hmac-key-not-a-secret-000000000001 \
             -Dopenbank.mcp.rate-limit.enabled=false \
             -jar openbank-mcp-service/build/quarkus-app/quarkus-run.jar > mcp-reports/service.log 2>&1 &
