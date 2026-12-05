@@ -81,7 +81,6 @@ baseline:
 - DelegationProposalExpiryRowsParked
 - DeploymentNoAvailableReplicas
 - DeploymentProgressStalled
-- DomesticPaymentBookingUnsettled
 - DomesticPaymentHeldPastExpiry
 - DomesticPaymentOutboxBacklogStuck
 - DomesticPaymentRedriveExhausted
@@ -247,8 +246,6 @@ baseline:
 - SecurityKpiSnapshotStale
 - SecurityThreatModelStale
 - SepaInstantOutboxDeadLettered
-- SepaPaymentBookingUnsettled
-- SepaPaymentRefundUnsettled
 - ServiceHttp5xxRatioHigh
 - ServiceRestartBurst
 - SettlementAuditUnsent
@@ -268,7 +265,6 @@ baseline:
 - StatementPostingWithoutTransaction
 - StatementUnbackedPostingCheckIncomplete
 - SubledgerTieOutBreak
-- SwiftBookingUnsettled
 - SwiftInstitutionTransferManualReconciliation
 - SwiftOutboxBacklogStuck
 - SwiftServiceDown

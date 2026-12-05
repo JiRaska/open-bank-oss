@@ -1,0 +1,153 @@
+# SPDX-License-Identifier: Apache-2.0
+# Absence companions for the unsettled-booking age alerts (#18145): silent when the rail is not
+# deployed (no booking-age liveness series), fires after 15m when the liveness series exists but
+# the age gauge does not, silent when both exist.
+rule_files:
+  - payments-openbank-sepa-payment-unsettled-alerts.yaml
+  - payments-openbank-domestic-payment-unsettled-alerts.yaml
+  - payments-openbank-swift-unsettled-alerts.yaml
+
+evaluation_interval: 1m
+
+tests:
+  - interval: 1m
+    name: "SEPA not deployed -> silent"
+    input_series:
+      - series: 'up{job="unrelated"}'
+        values: "1x40"
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: SepaPaymentUnsettledMetricsAbsent
+        exp_alerts: []
+  - interval: 1m
+    name: "SEPA booking gauge missing -> silent at 10m"
+    input_series:
+      - series: 'openbank_workflow_last_success_age_seconds{workflow="sepa-booking-age"}'
+        values: "0x40"
+      - series: 'openbank_workflow_last_success_age_seconds{workflow="sepa-refund-unsettled-age"}'
+        values: "0x40"
+      - series: 'openbank_payment_refund_unsettled_oldest_age_seconds{rail="SEPA", operation="refund"}'
+        values: "0x40"
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: SepaPaymentUnsettledMetricsAbsent
+        exp_alerts: []
+  - interval: 1m
+    name: "SEPA booking gauge missing -> fires"
+    input_series:
+      - series: 'openbank_workflow_last_success_age_seconds{workflow="sepa-booking-age"}'
+        values: "0x40"
+      - series: 'openbank_workflow_last_success_age_seconds{workflow="sepa-refund-unsettled-age"}'
+        values: "0x40"
+      - series: 'openbank_payment_refund_unsettled_oldest_age_seconds{rail="SEPA", operation="refund"}'
+        values: "0x40"
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: SepaPaymentUnsettledMetricsAbsent
+        exp_alerts:
+          - exp_labels: {rail: SEPA, severity: warning, service: sepa-payment}
+            exp_annotations:
+              summary: "sepa-payment reports booking-age liveness but not the age gauge: unsettled-booking alerts are blind"
+              description: "The age-gauge sweep is registered (workflow liveness exists) but the gauge read by SepaPaymentBookingUnsettled or SepaPaymentRefundUnsettled is missing, so a payment with an unbooked debit cannot page. Check the gauge bean's MeterRegistry wiring."
+              runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/0032-payment-rail-unsettled-booking.md#sepa-payment-outbound-booking"
+  - interval: 1m
+    name: "SEPA refund gauge missing -> fires"
+    input_series:
+      - series: 'openbank_workflow_last_success_age_seconds{workflow="sepa-booking-age"}'
+        values: "0x40"
+      - series: 'openbank_workflow_last_success_age_seconds{workflow="sepa-refund-unsettled-age"}'
+        values: "0x40"
+      - series: 'openbank_payment_booking_tracked_pending_oldest_age_seconds{rail="SEPA"}'
+        values: "0x40"
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: SepaPaymentUnsettledMetricsAbsent
+        exp_alerts:
+          - exp_labels: {operation: refund, rail: SEPA, severity: warning, service: sepa-payment}
+            exp_annotations:
+              summary: "sepa-payment reports booking-age liveness but not the age gauge: unsettled-booking alerts are blind"
+              description: "The age-gauge sweep is registered (workflow liveness exists) but the gauge read by SepaPaymentBookingUnsettled or SepaPaymentRefundUnsettled is missing, so a payment with an unbooked debit cannot page. Check the gauge bean's MeterRegistry wiring."
+              runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/0032-payment-rail-unsettled-booking.md#sepa-payment-outbound-booking"
+  - interval: 1m
+    name: "SEPA all reported -> silent"
+    input_series:
+      - series: 'openbank_workflow_last_success_age_seconds{workflow="sepa-booking-age"}'
+        values: "0x40"
+      - series: 'openbank_workflow_last_success_age_seconds{workflow="sepa-refund-unsettled-age"}'
+        values: "0x40"
+      - series: 'openbank_payment_booking_tracked_pending_oldest_age_seconds{rail="SEPA"}'
+        values: "0x40"
+      - series: 'openbank_payment_refund_unsettled_oldest_age_seconds{rail="SEPA", operation="refund"}'
+        values: "0x40"
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: SepaPaymentUnsettledMetricsAbsent
+        exp_alerts: []
+  - interval: 1m
+    name: "DOMESTIC_CZK not deployed -> silent"
+    input_series:
+      - series: 'up{job="unrelated"}'
+        values: "1x40"
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: DomesticPaymentUnsettledMetricsAbsent
+        exp_alerts: []
+  - interval: 1m
+    name: "DOMESTIC_CZK gauge missing -> fires"
+    input_series:
+      - series: 'openbank_workflow_last_success_age_seconds{workflow="domestic-booking-age"}'
+        values: "0x40"
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: DomesticPaymentUnsettledMetricsAbsent
+        exp_alerts:
+          - exp_labels: {rail: DOMESTIC_CZK, severity: warning, service: domestic-payment}
+            exp_annotations:
+              summary: "domestic-payment reports booking-age liveness but not the age gauge: unsettled-booking alerts are blind"
+              description: "The age-gauge sweep is registered (workflow liveness exists) but the gauge read by DomesticPaymentBookingUnsettled is missing, so a payment with an unbooked debit cannot page. Check the gauge bean's MeterRegistry wiring."
+              runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/0032-payment-rail-unsettled-booking.md#domestic-payment-outbound-booking"
+  - interval: 1m
+    name: "DOMESTIC_CZK gauge reported -> silent"
+    input_series:
+      - series: 'openbank_workflow_last_success_age_seconds{workflow="domestic-booking-age"}'
+        values: "0x40"
+      - series: 'openbank_payment_booking_tracked_pending_oldest_age_seconds{rail="DOMESTIC_CZK"}'
+        values: "0x40"
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: DomesticPaymentUnsettledMetricsAbsent
+        exp_alerts: []
+  - interval: 1m
+    name: "SWIFT not deployed -> silent"
+    input_series:
+      - series: 'up{job="unrelated"}'
+        values: "1x40"
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: SwiftUnsettledMetricsAbsent
+        exp_alerts: []
+  - interval: 1m
+    name: "SWIFT gauge missing -> fires"
+    input_series:
+      - series: 'openbank_workflow_last_success_age_seconds{workflow="swift-booking-age"}'
+        values: "0x40"
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: SwiftUnsettledMetricsAbsent
+        exp_alerts:
+          - exp_labels: {rail: SWIFT, severity: warning, service: swift-service}
+            exp_annotations:
+              summary: "swift-service reports booking-age liveness but not the age gauge: unsettled-booking alerts are blind"
+              description: "The age-gauge sweep is registered (workflow liveness exists) but the gauge read by SwiftBookingUnsettled is missing, so a payment with an unbooked debit cannot page. Check the gauge bean's MeterRegistry wiring."
+              runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/0032-payment-rail-unsettled-booking.md#swift-outbound-booking"
+  - interval: 1m
+    name: "SWIFT gauge reported -> silent"
+    input_series:
+      - series: 'openbank_workflow_last_success_age_seconds{workflow="swift-booking-age"}'
+        values: "0x40"
+      - series: 'openbank_payment_booking_tracked_pending_oldest_age_seconds{rail="SWIFT"}'
+        values: "0x40"
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: SwiftUnsettledMetricsAbsent
+        exp_alerts: []
