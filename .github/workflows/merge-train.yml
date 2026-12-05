@@ -291,6 +291,7 @@ jobs:
             ${{ runner.temp }}/merge-train-bundle/train.bundle
             ${{ runner.temp }}/merge-train-bundle/members.txt
             ${{ runner.temp }}/merge-train-bundle/drops.txt
+            ${{ runner.temp }}/merge-train-bundle/main-drift.txt
           retention-days: 1
           if-no-files-found: error
       - name: gh-call-counter report

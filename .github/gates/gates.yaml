@@ -109,6 +109,35 @@ gates:
     run: |
       python3 .github/scripts/check-no-openbank-io-keys.py
 
+  # Issue #16617 layers 1 and 5: the MCP conformance lane (mcp-conformance.yml) boots the real
+  # service, so it runs only on mcp-service PRs and nightly. These keep both of its checkers
+  # falsified on EVERY PR, without network or Node: each sabotaged stub (leaky tool list, callable
+  # tool, open customer root, missing resource_metadata, a fixed deviation, a 5xx, a leaked class
+  # name, a wrong endpoint, a dead target) must turn the checker red.
+  - id: mcp-inspector-conformance-falsifiable
+    name: "MCP Inspector conformance checker stays falsifiable (#16617)"
+    group: api
+    mode: enforced
+    rationale: "The MCP conformance lane asserts the anonymous tool list is empty, no registry tool is callable without a token, and the customer root answers 401 with an RFC 9728 resource_metadata pointer. A checker that cannot go red would report a fail-open MCP server as conformant; this proves each assertion still fails against a stub built to violate it."
+    review_after: "2027-06-02"
+    budget_seconds: 30
+    min_subjects: 8
+    selftest_exempt: "is-a-test-suite - the run: IS the checker's own --self-test over sabotaged stubs, which fails when any assertion stops rejecting its violation"
+    run: |
+      python3 .github/scripts/mcp-inspector-conformance.py --self-test
+
+  - id: mcp-jsonrpc-fuzz-falsifiable
+    name: "MCP JSON-RPC fuzz invariants stay falsifiable (#16617)"
+    group: api
+    mode: enforced
+    rationale: "The tools/call fuzz run asserts no 5xx, no leaked internals and a well-formed JSON-RPC envelope, and refuses to call a run clean when the target is not the MCP endpoint at all. This proves each of those verdicts still goes red against a stub that violates it."
+    review_after: "2027-06-02"
+    budget_seconds: 30
+    min_subjects: 7
+    selftest_exempt: "is-a-test-suite - the run: IS the checker's own --self-test over sabotaged stubs, which fails when any invariant stops rejecting its violation"
+    run: |
+      python3 .github/scripts/mcp-jsonrpc-fuzz.py --self-test
+
   - id: apt-pin-verdicts-falsifiable
     name: "apt pin freshness verdicts stay reachable (#15483)"
     group: lint
@@ -189,6 +218,27 @@ gates:
     selftest_exempt: "is-a-test-suite — the gate IS the fixture harness: every refusal path runs against a fake transport and must fail for its stated reason"
     run: |
       python3 .github/scripts/verify-added-checksums.py --self-test
+
+  # Static, Gradle-free twin of services-ci.yml's `verification-metadata (<shard>)` job.
+  # That job runs only for the modules derive-verification-modules.py selects, and the
+  # catalog at openbank-libs/gradle/libs.versions.toml selected none: #17978 (aws-sdk) and
+  # #16717 (quarkus-bom) both merged without checksums and reddened every later PR. This
+  # gate is not path-scoped: it diffs the effective coordinate set base -> head on every PR.
+  - id: dependency-bump-has-verification-metadata
+    name: "Every dependency version a PR introduces has an entry in gradle/verification-metadata.xml (enforced)"
+    group: supplychain
+    mode: enforced
+    when: pull_request
+    needs_base: required
+    rationale: "#17978 bumped aws-sdk 2.59.10 -> 2.59.11 with no checksums and #16717 did the same for quarkus-bom 3.40.1.2; the Gradle verification job was skipped on both because its module selector never matched the real catalog path, so main stayed green and every later awssdk/Quarkus PR went red. Replayed over the last 150 first-parent catalog/build-script commits on main this flags exactly those two."
+    review_after: "2027-06-04"
+    budget_seconds: 20
+    min_subjects: 50   # 122 referenced, versioned coordinates on 2026-12-04
+    selftest_inputs: [".github/scripts/check-dependency-bump-verification.py"]
+    selftest: python3 -I .github/scripts/check-dependency-bump-verification.py --self-test
+    selftest_expect: pass
+    run: |
+      python3 -I .github/scripts/check-dependency-bump-verification.py --base "${PR_DIFF_BASE}"
 
   - id: test-intelligence-ecosystem
     name: "Test Intelligence producer/runtime/projection contract (ADR-0273, enforced)"
@@ -6275,6 +6325,27 @@ gates:
       python3 .github/scripts/check-flyway-version-commit-order.py --selftest
     run: |
       python3 .github/scripts/check-flyway-version-commit-order.py --enforce
+
+  # Pre-merge half of flyway-version-commit-order. Every PR and merge-train carrier is judged
+  # against PR_DIFF_BASE, the merge-base ci.yml resolves NOW (for a carrier: current main), so
+  # a migration numbered at or below what main already holds, or added after a higher one in
+  # the carrier's member order, fails before it lands instead of crash-looping the service (#5628). The history-based gate above stays as the backstop.
+  - id: flyway-version-above-base
+    name: "Added Flyway migration version must exceed the base's max for its service (issue #5628, enforced)"
+    group: data
+    mode: enforced
+    when: pull_request
+    needs_base: required
+    budget_seconds: 20   # self-test builds one small git repo (<1 s); the gate is one diff + one ls-tree
+    min_subjects: 40     # 66 services with versioned migrations on main (2026-12-03)
+    rationale: "Two PRs racing for Flyway versions in one service each pass CI against their own base; the lower-numbered one then lands after the higher one and validateOnMigrate refuses to boot (#5628, security-scanner 4h+ CrashLoopBackOff). The merge train runs every carrier on current main, so it is decidable pre-merge: every added migration must be above the base's max AND strictly increasing in introduction order (git log --reverse base..HEAD, i.e. carrier member order, the order the squash merges land), so V52-then-V51 across two members is refused even though the set looks fine. Names the file; out-of-order services and KNOWN_VIOLATIONS are exempt."
+    review_after: "2027-06-03"
+    selftest_inputs: [".github/scripts/check-flyway-version-commit-order.py"]
+    selftest: |
+      python3 .github/scripts/check-flyway-version-commit-order.py --selftest
+    selftest_expect: pass
+    run: |
+      python3 .github/scripts/check-flyway-version-commit-order.py --base "${PR_DIFF_BASE}" --enforce
 
   # Guard the silent SmallRye Config / SnakeYAML footgun: a duplicate mapping
   # key is NOT merged — the last occurrence wins and earlier ones are silently
