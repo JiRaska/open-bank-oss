@@ -164,7 +164,6 @@ scheduler-exercised-in-tests build-logic/
 scheduler-exercised-in-tests openbank-*/
 service-runbook-drift openbank-infra/
 service-runbook-drift openbank-libs/
-service-runbook-drift openbank-legal-process-service/
 source-service-presence build-logic/
 source-service-presence openbank-*/
 trace-contract-evidence build-logic/
