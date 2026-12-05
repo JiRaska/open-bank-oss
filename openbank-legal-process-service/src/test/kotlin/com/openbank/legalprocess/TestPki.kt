@@ -179,9 +179,13 @@ class TestPki(name: String = "ISDS Test") {
         val shared: TestPki by lazy { TestPki() }
         val sharedAnchors: Path by lazy { shared.writeAnchors() }
 
-        fun envelope(id: String, namespace: String = "http://isds.czebox.cz/v20/message") = """
+        fun envelope(
+            id: String,
+            namespace: String = "http://isds.czebox.cz/v20/message",
+            senderBox: String = "abc1234",
+        ) = """
             <MessageDownloadResponse xmlns="$namespace">
-              <dmReturnedMessage><dmDm><dmID>$id</dmID><dmAnnotation>Zkušební návrh</dmAnnotation>
+              <dmReturnedMessage><dmDm><dmID>$id</dmID><dbIDSender>$senderBox</dbIDSender><dmAnnotation>Zkušební návrh</dmAnnotation>
               <dmSenderRefNumber>REF-$id</dmSenderRefNumber><dmFiles><dmFile/></dmFiles>
               </dmDm></dmReturnedMessage>
             </MessageDownloadResponse>
