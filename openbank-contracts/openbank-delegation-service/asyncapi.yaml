@@ -16,10 +16,9 @@ asyncapi: 3.0.0
 
 info:
   title: OpenBank Delegation Service — events
-  # Version history: 1.8.0 = #17981; 1.9.0 unused allocation; 1.10.0 = #18040 (CONNECT_DEFAULT reason
-  # value, McpGrantValidityShortened). 1.11.0 changes no schema: only the reason field's description,
-  # which now names the topic this event is published on and the services that consume it.
-  version: 1.11.0
+  # Version history: 1.8.0 = #17981 (spending mandates); 1.9.0 = #18040 (CONNECT_DEFAULT reason value,
+  # McpGrantValidityShortened, and the reason description naming this event's topic and consumers).
+  version: 1.9.0
   description: |
     Domain events emitted when a customer-to-party delegation grant changes state (ADR-0232).
 
@@ -321,7 +320,7 @@ components:
         removed: { type: boolean }
         widened: { type: boolean }
         scaConsumed: { type: boolean }
-        reason: { type: string, enum: [CUSTOMER_EDIT, GRANT_EXPIRY_CLAMP, CONNECT_DEFAULT], description: GRANT_EXPIRY_CLAMP is written by the V54 trigger when a grant's valid_to shortens; CONNECT_DEFAULT by connect activation (additive value, since 1.10.0). This event is published on openbank.delegation.payment-proposal-events, not openbank.delegation.events (KafkaDelegationOutboxEventPublisher routes it with the proposals). Consumers of that topic on main - audit-service, which archives raw payloads, and notification-service, which acts only on PaymentProposalCreated. The openbank.delegation.events consumers (account, card-issuance, context, tax-reporting) never receive it, and no service src/main outside delegation-service references McpSpendingMandateChanged or its reason }
+        reason: { type: string, enum: [CUSTOMER_EDIT, GRANT_EXPIRY_CLAMP, CONNECT_DEFAULT], description: GRANT_EXPIRY_CLAMP is written by the V54 trigger when a grant's valid_to shortens; CONNECT_DEFAULT by connect activation (additive value, since 1.9.0). This event is published on openbank.delegation.payment-proposal-events, not openbank.delegation.events (KafkaDelegationOutboxEventPublisher routes it with the proposals). Consumers of that topic on main - audit-service, which archives raw payloads, and notification-service, which acts only on PaymentProposalCreated. The openbank.delegation.events consumers (account, card-issuance, context, tax-reporting) never receive it, and no service src/main outside delegation-service references McpSpendingMandateChanged or its reason }
         occurredAt: { type: string, format: date-time }
     # ADR-0400 D5. Keyed by the grant id. Identifiers and instants only.
     mcpGrantValidityShortened:

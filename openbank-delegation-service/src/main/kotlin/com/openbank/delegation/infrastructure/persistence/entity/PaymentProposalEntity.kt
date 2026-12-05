@@ -88,7 +88,7 @@ class PaymentProposalEntity : PanacheEntityBase() {
     @Column(name = "executed_payment_id")
     var executedPaymentId: UUID? = null
 
-    /** ADR-0400 D7 (V58): written only by the approval's own native update, never through the entity. */
+    /** ADR-0400 D7 (V61): written only by the approval's own native update, never through the entity. */
     @Column(name = "checked_mandate_id", insertable = false, updatable = false)
     var checkedMandateId: UUID? = null
 

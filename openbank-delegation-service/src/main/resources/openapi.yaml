@@ -26,7 +26,9 @@ info:
   # unavailable signer evidence.
   # 1.49 -> 1.50 (#15732): additive domestic submission claim, receipt lookup and release claim.
   # 1.53 -> 1.54 (#17981): additive spending-mandate routes and refusal codes (ADR-0400).
-  version: 1.54.0
+  # 1.54 -> 1.55 (#18040): additive grant-validity shortening route, mandate id/revision on the
+  # approve answer, 409 MANDATE_CHANGED on the validity route (ADR-0400 D5-D7).
+  version: 1.55.0
 servers:
   - url: http://localhost:8126
 tags:

@@ -2,9 +2,9 @@
 -- approval's own transaction, so an approval retry answers with the same evidence the first answer
 -- carried and a retried payment is stamped identically. Both NULL when no mandate bound it.
 -- Nullable, no default: catalogue-only, no table rewrite; lock_timeout bounds the ACCESS EXCLUSIVE wait.
--- Rollback: FIRST roll the service image back to a pre-V58 build (this build's entity maps both
+-- Rollback: FIRST roll the service image back to a pre-V61 build (this build's entity maps both
 -- columns, and its select * entity reads fail once they are gone), THEN a forward migration drops the
--- trigger, its function and the two columns. The pre-V58 approve path reports no revision on retry.
+-- trigger, its function and the two columns. The pre-V61 approve path reports no revision on retry.
 SET LOCAL lock_timeout = '5s';
 
 ALTER TABLE delegation_payment_proposals
