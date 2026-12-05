@@ -87,7 +87,8 @@ Partial index `idx_payment_sagas_state … WHERE state NOT IN (COMPLETED, COMPEN
 | V5 | `payment_sagas` |
 | V6 | `transaction_outbox_seq` (Hibernate sequence, increment 50) |
 | V7 | widen `chk_payment_sagas_state` to include FUNDS_RESERVED / FUNDS_CAPTURED (money-path fix; rollback note in the migration header) |
-| V26 | ADR-0392 record-only: `record_only_producer` (INTEREST/BILLING) + `ledger_journal_id`, both-or-neither CHECK, immutable via `guard_transaction_record_only_identity` trigger (rollback note in the migration) |
+| V26 | ADR-0392 record-only: `record_only_producer` (INTEREST/BILLING) + `ledger_journal_id`, both-or-neither CHECK added `NOT VALID` under `lock_timeout = 5s` (brief ACCESS EXCLUSIVE, no partition scan), immutable via `guard_transaction_record_only_identity` trigger (rollback note in the migration) |
+| V27 | `VALIDATE CONSTRAINT` for the two V26 record-only CHECKs (SHARE UPDATE EXCLUSIVE: reads and writes continue) |
 
 **Rule:** never edit an applied migration (checksum mismatch crashes Flyway). V7 deliberately leaves the released V5 immutable and drops/recreates the CHECK. Its rollback note is in the migration file.
 
