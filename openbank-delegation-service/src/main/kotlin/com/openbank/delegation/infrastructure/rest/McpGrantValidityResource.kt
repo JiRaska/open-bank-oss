@@ -6,6 +6,8 @@ package com.openbank.delegation.infrastructure.rest
 
 import com.openbank.delegation.application.usecase.McpSpendingMandateService
 import com.openbank.libs.authz.Authorize
+import com.openbank.libs.authz.CustomerContext
+import com.openbank.libs.authz.CustomerContextResolver
 import jakarta.annotation.security.RolesAllowed
 import jakarta.ws.rs.Consumes
 import jakarta.ws.rs.HeaderParam
@@ -28,16 +30,17 @@ import java.util.UUID
 @RolesAllowed("ROLE_OPERATOR")
 class McpGrantValidityResource(
     private val customerAccess: McpConnectCustomerAccess,
+    private val customerContext: CustomerContextResolver,
     private val mandates: McpSpendingMandateService,
 ) {
     @PUT
     @Authorize(action = "delegation.mcp-mandate.customer.write")
     suspend fun shorten(
         @PathParam("grantId") grantId: UUID,
-        @HeaderParam(DelegationResource.CUSTOMER_PARTY_HEADER) customerPartyId: UUID?,
+        @HeaderParam(CustomerContext.HEADER) customerPartyId: UUID?,
         body: ValidityRequest?,
     ): ValidityView {
-        val party = customerAccess.requireCustomer(customerPartyId)
+        val party = customerAccess.requireCustomer(customerContext.scope(customerPartyId))
         val validTo = requireNotNull(requireNotNull(body) { "body is required" }.validTo) { "validTo is required" }
         val grant = mandates.shortenValidity(party, grantId, validTo)
         return ValidityView(grant.id, requireNotNull(grant.validTo))

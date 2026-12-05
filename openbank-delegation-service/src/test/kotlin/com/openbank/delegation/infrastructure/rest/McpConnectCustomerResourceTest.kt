@@ -9,6 +9,7 @@ import com.openbank.delegation.application.port.out.ResourceOwnershipClient
 import com.openbank.delegation.domain.model.DelegationResourceType
 import com.openbank.delegation.infrastructure.persistence.repository.McpConnectRequestStore
 import com.openbank.libs.authz.CustomerContext
+import com.openbank.libs.authz.CustomerScope
 import com.openbank.libs.web.SyntheticTaintContext
 import io.mockk.coEvery
 import io.mockk.coVerify
@@ -154,14 +155,19 @@ class McpConnectCustomerResourceTest {
         fun scope(client: String, header: UUID?) =
             CustomerContext.resolve(identity(client), header, setOf(CustomerContext.DEFAULT_CUSTOMER_ACTING_CLIENTS))
 
+        // The resolver's own answer first, so a change in CustomerContext cannot hide behind the gate.
+        assertThat(scope("openbank-edge", party)).isEqualTo(CustomerScope.Customer(party))
         assertThat(access().requireCustomer(scope("openbank-edge", party))).isEqualTo(party)
         // The edge without the header is MissingCustomer: refused as before (403), never staff reach.
+        assertThat(scope("openbank-edge", null)).isEqualTo(CustomerScope.MissingCustomer)
         assertThatThrownBy { access().requireCustomer(scope("openbank-edge", null)) }
             .isInstanceOf(ForbiddenException::class.java)
         // A machine caller that is not customer-acting resolves Unscoped without the header: still refused.
+        assertThat(scope("openbank-services", null)).isEqualTo(CustomerScope.Unscoped)
         assertThatThrownBy { access("openbank-services").requireCustomer(scope("openbank-services", null)) }
             .isInstanceOf(ForbiddenException::class.java)
-        // Relaying a header does not make another client the edge.
+        // Relaying a header does not make another client the edge, although the scope names the party.
+        assertThat(scope("openbank-mcp", party)).isEqualTo(CustomerScope.Customer(party))
         assertThatThrownBy { access("openbank-mcp").requireCustomer(scope("openbank-mcp", party)) }
             .isInstanceOf(ForbiddenException::class.java)
     }
