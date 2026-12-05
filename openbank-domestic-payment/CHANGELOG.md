@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.9.2](https://github.com/JiRaska/open-bank-oss/compare/domestic-payment-v1.9.1...domestic-payment-v1.9.2) (2026-12-05)
+
+
+### Security
+
+* **domestic-payment:** carry the ADR-0400 agent-origin reference ([#18041](https://github.com/JiRaska/open-bank-oss/issues/18041)) ([3d85d2a](https://github.com/JiRaska/open-bank-oss/commit/3d85d2aa68c68c62168856f6bf92e282f6ea2bef))
+
 ## [1.9.1](https://github.com/JiRaska/open-bank-oss/compare/domestic-payment-v1.9.0...domestic-payment-v1.9.1) (2026-11-20)
 
 

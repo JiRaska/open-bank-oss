@@ -69,7 +69,8 @@ class PublicationWaitTest(unittest.TestCase):
 
     def test_workflow_waits_off_arc_and_aggregates_failure(self):
         workflows = Path(__file__).parents[1] / "workflows"
-        services = (workflows / "services-ci.yml").read_text()
+        # The build_pr_* callers live in the generated pull_request lane of Services CI.
+        services = (workflows / "services-ci-pr.yml").read_text()
         pact = (workflows / "pact-drift-check.yml").read_text()
         def job(text, name):
             match = re.search(rf"(?ms)^  {name}:\n(.*?)(?=^  [a-z][a-z0-9_-]*:\n|\Z)", text)
@@ -133,7 +134,7 @@ class PublicationWaitTest(unittest.TestCase):
         modules = ["openbank-account-service", "openbank-treasury-service"]
         needs = {"changes": {"result": "success", "outputs": {"any": "true", "renderer-changed": "false"}},
                  "renderer-tests": {"result": "skipped", "outputs": {}}}
-        for lane in results.service_jobs.LANES:
+        for lane in ("pr",):
             for module in modules:
                 active = lane == "pr"
                 needs[results.service_jobs.job_id(module, lane)] = {

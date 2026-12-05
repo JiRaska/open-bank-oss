@@ -6,6 +6,7 @@ package com.openbank.delegation.application.port.out
 
 import com.openbank.delegation.domain.model.PaymentProposal
 import com.openbank.delegation.domain.model.PaymentProposalStatus
+import com.openbank.delegation.domain.model.ProposalActor
 import java.time.OffsetDateTime
 import java.util.UUID
 
@@ -19,7 +20,12 @@ sealed interface ProposalCreateOutcome {
     data class LimitReached(val reason: String) : ProposalCreateOutcome
 }
 
-data class ProposalLimits(val maxOpenPerParty: Int, val maxCreatedPerPartyPerDay: Int)
+data class ProposalLimits(
+    val maxOpenPerParty: Int,
+    val maxCreatedPerPartyPerDay: Int,
+    /** ADR-0400 D6: refuse a proposal whose grant carries no spending mandate. */
+    val mandateRequired: Boolean = false,
+)
 
 data class PaymentProposalStatusProjection(
     val grantId: UUID,
@@ -51,15 +57,69 @@ interface PaymentProposalRepository {
 
     suspend fun findByParty(partyId: UUID, limit: Int): List<PaymentProposal>
 
-    /** Lock the row, apply [transition], persist + outbox. Null when the row does not exist. */
-    suspend fun transition(id: UUID, transition: (PaymentProposal) -> PaymentProposal): PaymentProposal?
+    /**
+     * ADR-0400 D2: lock the proposal's GRANT for update (serialising every approval of that grant),
+     * re-evaluate its spending mandate against what is already approved in the period, then apply
+     * [transition] like [transition], with the hash-linked audit record attributed to [actor].
+     * Refuses with MandateRefusedException; null when absent.
+     */
+    suspend fun approveWithinMandate(
+        id: UUID,
+        actor: ProposalActor,
+        mandateRequired: Boolean,
+        transition: (PaymentProposal) -> PaymentProposal,
+    ): PaymentProposal?
 
     /**
-     * REJECT every PENDING proposal made under [grantId], with events, inside the CALLER's open
-     * transaction (the grant's revoke/suspend write), so a grant can never leave ACTIVE while a
-     * proposal made under it stays approvable.
+     * Lock the row, apply [transition], persist + outbox + hash-linked audit record attributed to
+     * [actor]. Null when the row does not exist.
      */
-    fun rejectPendingForGrant(grantId: UUID, now: OffsetDateTime): io.smallrye.mutiny.Uni<Void>
+    suspend fun transition(
+        id: UUID,
+        actor: ProposalActor,
+        transition: (PaymentProposal) -> PaymentProposal,
+    ): PaymentProposal?
+
+    /**
+     * Parties holding at least one PENDING proposal whose expiry has passed at [now], the party
+     * with the longest-overdue proposal first, at most [limit]. Proposals in [skip] are ignored, so
+     * a row that cannot be expired never keeps its party at the head of every sweep. A read.
+     */
+    suspend fun findPartiesWithDueExpiry(now: OffsetDateTime, limit: Int, skip: Set<UUID>): List<UUID>
+
+    /** Ids of [partyId]'s PENDING proposals past expiry at [now], oldest first, at most [limit]; [skip] ignored. */
+    suspend fun findDueIdsForParty(partyId: UUID, now: OffsetDateTime, limit: Int, skip: Set<UUID>): List<UUID>
+
+    /**
+     * Persist EXPIRED for ONE proposal, with its `PaymentProposalExpired` outbox row, in its own
+     * transaction, so a row that fails (a malformed legacy row, a guard trigger) rolls back alone
+     * and never takes its party's other rows with it. Lock order is the one [create] uses: the
+     * per-party lock first, TRIED and never waited for ([ExpireOneOutcome.PartyBusy] when another
+     * transaction holds it), then the row `FOR UPDATE SKIP LOCKED`. Idempotent: only a PENDING row
+     * still past expiry moves ([ExpireOneOutcome.NotDue] otherwise, or when another transaction
+     * holds the row). Throws when the row cannot be expired; nothing is written then.
+     */
+    suspend fun expireOne(partyId: UUID, id: UUID, now: OffsetDateTime): ExpireOneOutcome
+
+    /**
+     * REJECT every PENDING proposal made under [grantIds], with events, inside the CALLER's open
+     * transaction (the grant's revoke/suspend write, or a connection revoke spanning several
+     * grants), so a grant can never leave ACTIVE while a proposal made under it stays approvable.
+     * One set-based call locks every row before the first audit-chain head write; never call it
+     * once per grant in a loop.
+     */
+    fun rejectPendingForGrants(grantIds: Collection<UUID>, now: OffsetDateTime): io.smallrye.mutiny.Uni<Void>
+}
+
+/** What [PaymentProposalRepository.expireOne] did. */
+sealed interface ExpireOneOutcome {
+    data class Expired(val proposal: PaymentProposal) : ExpireOneOutcome
+
+    /** Another transaction (a create, another replica's sweep) holds the party lock. */
+    data object PartyBusy : ExpireOneOutcome
+
+    /** No longer PENDING and due, or locked by another transaction this instant. */
+    data object NotDue : ExpireOneOutcome
 }
 
 /** A deduplication probe shared by the repository and its tests. */

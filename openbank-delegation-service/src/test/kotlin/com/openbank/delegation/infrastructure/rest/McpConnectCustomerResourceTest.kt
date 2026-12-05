@@ -8,6 +8,7 @@ import com.openbank.delegation.application.port.out.OwnershipVerdict
 import com.openbank.delegation.application.port.out.ResourceOwnershipClient
 import com.openbank.delegation.domain.model.DelegationResourceType
 import com.openbank.delegation.infrastructure.persistence.repository.McpConnectRequestStore
+import com.openbank.libs.authz.CustomerContext
 import com.openbank.libs.web.SyntheticTaintContext
 import io.mockk.coEvery
 import io.mockk.coVerify
@@ -108,7 +109,7 @@ class McpConnectCustomerResourceTest {
         val connectionId = UUID.randomUUID()
         coEvery { store.revoke(party, connectionId) } returns true
         coEvery { store.revoke(OTHER_PARTY, connectionId) } returns false
-        val resource = McpConnectCustomerConnectionResource(access(), store)
+        val resource = McpConnectCustomerConnectionResource(access(), store, mockk())
         assertThat(runBlocking { resource.revoke(party, connectionId, connectionId.toString()).status }).isEqualTo(204)
         assertThatThrownBy { runBlocking { resource.revoke(OTHER_PARTY, connectionId, connectionId.toString()) } }
             .isInstanceOf(NotFoundException::class.java)
@@ -136,7 +137,7 @@ class McpConnectCustomerResourceTest {
     @Test
     fun `missing and mismatched revocation keys stop before changing state`() {
         val connectionId = UUID.randomUUID()
-        val resource = McpConnectCustomerConnectionResource(access(), store)
+        val resource = McpConnectCustomerConnectionResource(access(), store, mockk())
         for (key in listOf(null, UUID.randomUUID().toString())) {
             assertThatThrownBy { runBlocking { resource.revoke(party, connectionId, key) } }
                 .isInstanceOf(IllegalArgumentException::class.java)
@@ -146,6 +147,32 @@ class McpConnectCustomerResourceTest {
 
     private fun resource(client: String = "openbank-edge") =
         McpConnectCustomerResource(access(client), store, ownership, SyntheticTaintContext().also { it.tainted = true })
+
+    @Test
+    fun `a CustomerContext scope passes only for the edge acting for a named customer`() {
+        // The real resolver over the fleet's customer-acting client list, as the mandate routes use it.
+        fun scope(client: String, header: UUID?) =
+            CustomerContext.resolve(identity(client), header, setOf(CustomerContext.DEFAULT_CUSTOMER_ACTING_CLIENTS))
+
+        assertThat(access().requireCustomer(scope("openbank-edge", party))).isEqualTo(party)
+        // The edge without the header is MissingCustomer: refused as before (403), never staff reach.
+        assertThatThrownBy { access().requireCustomer(scope("openbank-edge", null)) }
+            .isInstanceOf(ForbiddenException::class.java)
+        // A machine caller that is not customer-acting resolves Unscoped without the header: still refused.
+        assertThatThrownBy { access("openbank-services").requireCustomer(scope("openbank-services", null)) }
+            .isInstanceOf(ForbiddenException::class.java)
+        // Relaying a header does not make another client the edge.
+        assertThatThrownBy { access("openbank-mcp").requireCustomer(scope("openbank-mcp", party)) }
+            .isInstanceOf(ForbiddenException::class.java)
+    }
+
+    private fun identity(client: String): SecurityIdentity {
+        val token = mockk<JsonWebToken>()
+        every { token.subject } returns "subject"
+        every { token.getClaim<Any?>("azp") } returns client
+        every { token.getClaim<Any?>("preferred_username") } returns "service-account-$client"
+        return mockk<SecurityIdentity>().also { every { it.principal } returns token }
+    }
 
     private fun access(client: String = "openbank-edge"): McpConnectCustomerAccess {
         val token = mockk<JsonWebToken>()
