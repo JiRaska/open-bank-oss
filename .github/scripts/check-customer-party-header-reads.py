@@ -54,8 +54,6 @@ EXEMPT_PREFIXES = ("openbank-customer-edge/",)
 
 # Baselined today (2026-12-01, #17843). Lower a count / drop a line as each file migrates.
 BASELINE: dict[str, int] = {
-    "openbank-account-service/src/main/kotlin/com/openbank/account/infrastructure/rest/AccountResource.kt": 12,
-    "openbank-account-service/src/main/kotlin/com/openbank/account/infrastructure/rest/AuthorizationResource.kt": 1,
     "openbank-account-service/src/main/kotlin/com/openbank/account/infrastructure/rest/SavingsProposalResource.kt": 4,
     "openbank-balance-service/src/main/kotlin/com/openbank/balance/infrastructure/rest/BalanceMovementsResource.kt": 2,
     "openbank-balance-service/src/main/kotlin/com/openbank/balance/infrastructure/rest/BalanceResource.kt": 4,
