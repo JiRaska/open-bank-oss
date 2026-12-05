@@ -11,6 +11,8 @@ import com.openbank.libs.domain.error.ErrorCode
 import com.openbank.libs.domain.error.RuleViolation
 import com.openbank.libs.domain.error.Unavailable
 import com.openbank.libs.domain.error.Violation
+import com.openbank.libs.domain.money.CurrencyCode
+import com.openbank.libs.domain.money.RoundingPolicy
 import java.math.BigDecimal
 import java.time.Duration
 import java.time.OffsetDateTime
@@ -270,12 +272,17 @@ data class McpSpendingMandate(
  * customer-edge recomputes the same function before it asks the customer to sign.
  */
 fun McpSpendingMandate.canonicalSha256(): String {
+    // ADR-0318: the currency's own scale via the fleet policy. Amounts are validated to at most two
+    // decimals (CZK/EUR), so this never rounds and the canonical text is unchanged.
+    val minorUnits = CurrencyCode.of(currency)
+    fun amount(value: BigDecimal?): String =
+        value?.let { RoundingPolicy.MONEY_SCALE.round(it, minorUnits).toPlainString() }.orEmpty()
     val form = buildString {
         append("openbank.mcp-spending-mandate.v1\n")
         append("grantId=").append(grantId).append('\n')
         append("currency=").append(currency).append('\n')
-        append("maxPerPayment=").append(maxPerPayment?.setScale(2)?.toPlainString().orEmpty()).append('\n')
-        append("maxPerPeriod=").append(maxPerPeriod?.setScale(2)?.toPlainString().orEmpty()).append('\n')
+        append("maxPerPayment=").append(amount(maxPerPayment)).append('\n')
+        append("maxPerPeriod=").append(amount(maxPerPeriod)).append('\n')
         append("periodSeconds=").append(period?.seconds?.toString().orEmpty()).append('\n')
         append("payeePolicy=").append(payeePolicy.name).append('\n')
         append("payees=").append(listedPayeeIbans.sorted().joinToString(",")).append('\n')

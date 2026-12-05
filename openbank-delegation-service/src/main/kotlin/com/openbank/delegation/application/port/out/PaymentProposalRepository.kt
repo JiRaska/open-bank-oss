@@ -35,9 +35,20 @@ data class PaymentProposalStatusProjection(
 )
 
 /**
+ * ADR-0400 D7: an approval and the mandate it was checked against, read in the same transaction
+ * and stored on the proposal row with it. Both mandate fields are null when no mandate bound it.
+ */
+data class MandateCheckedApproval(
+    val proposal: PaymentProposal,
+    val checkedMandateId: UUID? = null,
+    val checkedMandateRevision: Long? = null,
+)
+
+/**
  * Every write commits its lifecycle outbox event in the same transaction. Every transition is a
  * compare-and-set under a row lock: two concurrent approvals of one proposal produce one APPROVED.
  */
+@Suppress("TooManyFunctions") // the one port of the proposal aggregate; each write keeps its outbox row with it
 interface PaymentProposalRepository {
     /**
      * Under a per-party transaction lock: expire this party's stale PENDING rows, return an
@@ -61,14 +72,19 @@ interface PaymentProposalRepository {
      * ADR-0400 D2: lock the proposal's GRANT for update (serialising every approval of that grant),
      * re-evaluate its spending mandate against what is already approved in the period, then apply
      * [transition] like [transition], with the hash-linked audit record attributed to [actor].
-     * Refuses with MandateRefusedException; null when absent.
+     * Refuses with MandateRefusedException; null when absent. The answer carries the mandate
+     * revision the enforcer CHECKED inside that transaction, never a later read, so a concurrent
+     * mandate edit cannot be stamped as the approval's evidence (ADR-0400 D7).
      */
     suspend fun approveWithinMandate(
         id: UUID,
         actor: ProposalActor,
         mandateRequired: Boolean,
         transition: (PaymentProposal) -> PaymentProposal,
-    ): PaymentProposal?
+    ): MandateCheckedApproval?
+
+    /** ADR-0400 D7: the mandate id + revision stored by [approveWithinMandate]; null when the row is absent. */
+    suspend fun checkedMandate(id: UUID): MandateCheckedApproval?
 
     /**
      * Lock the row, apply [transition], persist + outbox + hash-linked audit record attributed to

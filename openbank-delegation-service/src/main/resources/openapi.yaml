@@ -26,7 +26,9 @@ info:
   # unavailable signer evidence.
   # 1.49 -> 1.50 (#15732): additive domestic submission claim, receipt lookup and release claim.
   # 1.53 -> 1.54 (#17981): additive spending-mandate routes and refusal codes (ADR-0400).
-  version: 1.54.0
+  # 1.54 -> 1.55 (#18040): additive grant-validity shortening route, mandate id/revision on the
+  # approve answer, 409 MANDATE_CHANGED on the validity route (ADR-0400 D5-D7).
+  version: 1.55.0
 servers:
   - url: http://localhost:8126
 tags:
@@ -1590,6 +1592,41 @@ paths:
         '400': { description: Invalid binding }
         '403': { description: Caller or authenticated evidence refused }
         '404': { description: Inactive, spent or unavailable hosted credential }
+  /api/v1/delegations/mcp/grants/{grantId}/validity:
+    parameters:
+      - { name: grantId, in: path, required: true, schema: { type: string, format: uuid } }
+    put:
+      tags: [Delegations]
+      summary: End one account's MCP scope earlier (ADR-0400 D5)
+      description: >-
+        Moves the grant's validTo earlier; never later and never into the past. A narrowing, so the
+        customer session suffices. The grant's spending mandate expiry is clamped to the new end in
+        the same transaction (McpSpendingMandateChanged, reason GRANT_EXPIRY_CLAMP) and
+        McpGrantValidityShortened is published.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [validTo]
+              properties:
+                validTo: { type: string, format: date-time }
+      responses:
+        '200':
+          description: The new end of the grant
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [grantId, validTo]
+                properties:
+                  grantId: { type: string, format: uuid }
+                  validTo: { type: string, format: date-time }
+        '400': { description: The new end is not in the future or not earlier than the current one }
+        '403': { description: Caller is not the customer edge }
+        '404': { description: No active propose-capable MCP grant of this customer }
+        '409': { description: 'MANDATE_CHANGED - the grant changed concurrently (compare-and-set on the previous validTo lost); re-read and retry' }
   /api/v1/delegations/mcp/grants/{grantId}/spending-mandate:
     parameters:
       - { name: grantId, in: path, required: true, schema: { type: string, format: uuid } }
@@ -3226,6 +3263,8 @@ components:
         expiresAt: { type: string, format: date-time }
         decidedAt: { type: [string, 'null'], format: date-time }
         executedPaymentId: { type: [string, 'null'], format: uuid }
+        mandateId: { type: string, format: uuid, description: "Approve answer only (ADR-0400 D7): the grant's spending mandate the approval was checked against" }
+        mandateRevision: { type: integer, format: int64, description: Approve answer only (ADR-0400 D7) }
     NativePaymentProposalView:
       type: object
       required: [id, status, mcpClientId, operationType, debtorAccountId, creditorIban, creditorName, amount, currency, payloadSha256, approvalRequestId, createdAt, expiresAt]
@@ -3254,6 +3293,8 @@ components:
         expiresAt: { type: string, format: date-time }
         decidedAt: { type: [string, 'null'], format: date-time }
         executedPaymentId: { type: [string, 'null'], format: uuid }
+        mandateId: { type: string, format: uuid, description: "Approve answer only (ADR-0400 D7): the grant's spending mandate the approval was checked against" }
+        mandateRevision: { type: integer, format: int64, description: Approve answer only (ADR-0400 D7) }
     ExternalDisclosureOtpRequest:
       type: object
       additionalProperties: false
