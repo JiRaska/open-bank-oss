@@ -1,0 +1,184 @@
+# ─────────────────────────────────────────────────────────────────────────────
+# MCP conformance + JSON-RPC fuzz — issue #16617 layers 1 and 5 (wire half)
+# ─────────────────────────────────────────────────────────────────────────────
+# Boots the REAL openbank-mcp-service (fast-jar, the shape every service ships in) against a
+# job-local Postgres and Valkey, with the customer channel ON behind a job-local mTLS listener, and
+# asks two independent clients about it:
+#
+#   1. the official MCP Inspector CLI (pinned in .github/mcp-inspector/, `npm ci` from the
+#      committed lockfile, install scripts off): initialize, tools/list, a tools/call per registry
+#      tool, a wrong route; plus raw JSON-RPC error codes and the RFC 9728 401 + protected-resource
+#      metadata on the customer root (.github/scripts/mcp-inspector-conformance.py);
+#   2. a Hypothesis property run over `tools/call` bodies (NUL, lone surrogates, bidi, >body limit,
+#      nesting past the parser limit, arbitrary JSON) asserting no 5xx and a well-formed JSON-RPC
+#      envelope (.github/scripts/mcp-jsonrpc-fuzz.py). Same engine and same hash-locked
+#      requirements as the schemathesis lane (api-fuzz.yml); a separate job because the MCP route
+#      is JSON-RPC, which an OpenAPI-driven run cannot describe.
+#
+# WHY NOT api-fuzz.yml's harness: fuzz-services.sh boots `quarkusDev`, and mcp-service does not
+# boot in dev mode today (ArC: "synthetic bean HostedOAuthConfiguration is already registered"),
+# while the customer root only exists on the mTLS listener that `%prod` bakes in at build time.
+# The fast-jar is what runs in the cluster, so it is the more honest subject anyway.
+#
+# Both checkers are falsified on every PR without network by gates.yaml
+# (mcp-inspector-conformance-falsifiable, mcp-jsonrpc-fuzz-falsifiable). Every credential below is
+# a job-local throwaway; no secret is read.
+name: MCP conformance
+
+on:
+  pull_request:
+    paths:
+      - "openbank-mcp-service/**"
+      - "openbank-libs/openbank-libs-domain/**"
+      - "openbank-libs/openbank-libs-runtime/**"
+      - ".github/mcp-inspector/**"
+      - ".github/scripts/mcp-inspector-conformance.py"
+      - ".github/scripts/mcp-jsonrpc-fuzz.py"
+      - ".github/workflows/mcp-conformance.yml"
+  schedule:
+    - cron: "41 4 * * *"   # nightly, next to the API fuzz lane
+  workflow_dispatch:
+    inputs:
+      max_examples:
+        description: "Hypothesis examples for the tools/call property run"
+        required: false
+        default: "300"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mcp-conformance-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  conformance:
+    name: MCP Inspector conformance + JSON-RPC fuzz
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      GRADLE_OPTS: "-Dorg.gradle.jvmargs=-Xmx3g -Dfile.encoding=UTF-8"
+      MAX_EXAMPLES: ${{ github.event.inputs.max_examples || '300' }}
+      REGISTRY: openbank-mcp-service/src/main/kotlin/com/openbank/mcp/application/McpToolRegistry.kt
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: |
+            21
+            25
+
+      - name: Validate Gradle wrapper
+        uses: gradle/actions/wrapper-validation@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+        with:
+          cache-read-only: true
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "24"
+
+      - name: Install pinned MCP Inspector
+        working-directory: .github/mcp-inspector
+        run: |
+          set -euo pipefail
+          npm ci --ignore-scripts --no-audit --no-fund
+          test "$(node_modules/.bin/mcp-inspector --version)" = "$(node -p 'require("./package.json").dependencies["@modelcontextprotocol/inspector"]')"
+
+      - name: Install Hypothesis (schemathesis lane lockfile)
+        run: |
+          set -euo pipefail
+          python3 -m pip install --user --quiet --require-hashes \
+            -r .github/workflows/requirements/schemathesis.txt
+
+      - name: Build the service (fast-jar)
+        run: ./gradlew :openbank-mcp-service:quarkusBuild -x test --console=plain
+
+      - name: Start Postgres, Valkey and TLS material
+        run: |
+          set -euo pipefail
+          mkdir -p mcp-reports tls
+          docker run -d --name mcp-pg -p 5432:5432 -e POSTGRES_USER=openbank \
+            -e POSTGRES_PASSWORD=ci-throwaway -e POSTGRES_DB=openbank_mcp postgres:18.6-alpine >/dev/null
+          # Primary + one replica: a production launch refuses a replay store whose claims no replica
+          # acknowledges (mcp.customer.shared-store-replica-acks >= 1, ADR-0383 P4), and WAIT 1 against
+          # a lone primary would time out every claim. So the job runs the shape the guard demands.
+          docker network create mcp-net >/dev/null
+          docker run -d --name mcp-valkey --network mcp-net -p 6379:6379 redis:7-alpine \
+            redis-server --requirepass ci-throwaway >/dev/null
+          docker run -d --name mcp-valkey-replica --network mcp-net redis:7-alpine \
+            redis-server --requirepass ci-throwaway --masterauth ci-throwaway \
+            --replicaof mcp-valkey 6379 >/dev/null
+          # Server certificate, and the one client identity the mTLS listener trusts (stands in for
+          # the edge gateway). Generated per run; nothing is committed.
+          openssl req -x509 -newkey rsa:2048 -nodes -days 1 -keyout tls/server.key -out tls/server.crt \
+            -subj /CN=localhost -addext subjectAltName=DNS:localhost,IP:127.0.0.1 2>/dev/null
+          openssl req -x509 -newkey rsa:2048 -nodes -days 1 -keyout tls/client.key -out tls/client.crt \
+            -subj /CN=ci-edge -addext subjectAltName=DNS:ci-edge.test.example 2>/dev/null
+          for _ in $(seq 1 30); do docker exec mcp-pg pg_isready -U openbank >/dev/null 2>&1 && break; sleep 2; done
+          docker exec mcp-pg pg_isready -U openbank
+          for _ in $(seq 1 30); do
+            docker exec mcp-valkey redis-cli -a ci-throwaway --no-auth-warning info replication \
+              | grep -q '^connected_slaves:1' && break
+            sleep 1
+          done
+          docker exec mcp-valkey redis-cli -a ci-throwaway --no-auth-warning info replication \
+            | grep '^connected_slaves:1'
+
+      - name: Boot openbank-mcp-service
+        run: |
+          set -euo pipefail
+          # Rate limiting off: the limiter has its own tests, and a 429 to most of the property run
+          # would turn it into a test of the limiter. Customer channel ON (valkey store) so the
+          # RFC 9728 challenge is real, not the channel-off 404.
+          java \
+            -Dquarkus.http.ssl.certificate.files=tls/server.crt \
+            -Dquarkus.http.ssl.certificate.key-files=tls/server.key \
+            -Dquarkus.http.ssl.certificate.trust-store-files=tls/client.crt \
+            -Dquarkus.datasource.jdbc.url=jdbc:postgresql://localhost:5432/openbank_mcp \
+            -Dquarkus.datasource.reactive.url=postgresql://localhost:5432/openbank_mcp \
+            -Dquarkus.datasource.username=openbank -Dquarkus.datasource.password=ci-throwaway \
+            -Dquarkus.redis.hosts=redis://localhost:6379 -Dquarkus.redis.password=ci-throwaway \
+            -Dmcp.customer.enabled=true -Dmcp.customer.shared-store=valkey \
+            -Dmcp.customer.shared-store-timeout-ms=500 -Dmcp.customer.shared-store-replica-acks=1 \
+            -Dmcp.customer.key-hmac-secret=ci-only-hmac-key-not-a-secret-000000000001 \
+            -Dopenbank.mcp.rate-limit.enabled=false \
+            -jar openbank-mcp-service/build/quarkus-app/quarkus-run.jar > mcp-reports/service.log 2>&1 &
+          for _ in $(seq 1 90); do
+            code="$(curl -s -o /dev/null -w '%{http_code}' http://localhost:8150/q/health || true)"
+            [ "$code" != "000" ] && { echo "service answered after boot (HTTP ${code})"; exit 0; }
+            sleep 2
+          done
+          echo "::error::openbank-mcp-service never answered on :8150 — see the service.log artifact"
+          tail -50 mcp-reports/service.log
+          exit 1
+
+      - name: MCP Inspector conformance
+        env:
+          MCP_CATALOG_PATH: ${{ runner.temp }}/mcp-inspector-catalog.json
+        run: |
+          set -euo pipefail
+          python3 .github/scripts/mcp-inspector-conformance.py \
+            --inspector .github/mcp-inspector/node_modules/.bin/mcp-inspector \
+            --url http://localhost:8150 \
+            --customer-url https://localhost:8443 \
+            --cacert tls/server.crt --cert tls/client.crt --key tls/client.key \
+            --tools-from "$REGISTRY" 2>&1 | tee mcp-reports/conformance.log
+
+      - name: JSON-RPC tools/call fuzz
+        run: |
+          set -euo pipefail
+          python3 .github/scripts/mcp-jsonrpc-fuzz.py \
+            --url http://localhost:8150/mcp --tools-from "$REGISTRY" \
+            --max-examples "$MAX_EXAMPLES" 2>&1 | tee mcp-reports/fuzz.log
+
+      - name: Upload reports
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mcp-conformance-reports
+          path: mcp-reports/
+          retention-days: 30

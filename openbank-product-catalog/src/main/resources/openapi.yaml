@@ -16,7 +16,9 @@ info:
   # disabled banking-compatibility routes answer with; served behaviour is unchanged.
   # 2.19.0 -> 2.20.0 (ADR-0326 phase b): additive optional RFC 9457 and ApiError-compatible members
   # on LegacyError; the established required `error` member remains unchanged.
-  version: 2.20.0
+  # 2.20.0 -> 2.21.0 (ADR-0380 D2, admin-UI U2): additive read-only GET /api/v2/passport-grants,
+  # GET /api/v2/passport-grants/{grantId} and the side-effect-free POST /api/v2/passport-grants/simulate.
+  version: 2.21.0
   description: >-
     Industry-neutral, schema-governed catalog API with immutable four-eyes publication,
     exact decimal pricing, effective-dated reads and transactional audit/outbox. The
@@ -854,6 +856,30 @@ paths:
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
   /api/v2/passport-grants:
+    get:
+      tags: [Passport grants]
+      operationId: listPassportGrants
+      summary: List passport grants, read-only, ordered by grant id
+      parameters:
+        - { name: hostCountry, in: query, required: false, schema: { type: string, pattern: '^[A-Z]{2}$' } }
+        - { name: mode, in: query, required: false, schema: { $ref: '#/components/schemas/PassportGrantMode' } }
+        - { name: offeringId, in: query, required: false, schema: { type: string, format: uuid } }
+        - { name: state, in: query, required: false, schema: { $ref: '#/components/schemas/PassportGrantState' } }
+        - name: after
+          in: query
+          required: false
+          description: nextCursor from the previous page
+          schema: { type: string, format: uuid }
+        - { name: limit, in: query, required: false, schema: { type: integer, minimum: 1, maximum: 200, default: 50 } }
+      responses:
+        '200':
+          description: One page of grants
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PassportGrantPage' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
     post:
       tags: [Passport grants]
       operationId: proposePassportGrant
@@ -873,6 +899,51 @@ paths:
                 required: [grantId]
                 properties:
                   grantId: { type: string, format: uuid }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /api/v2/passport-grants/{grantId}:
+    get:
+      tags: [Passport grants]
+      operationId: getPassportGrant
+      summary: Read one passport grant with its derived state
+      description: >-
+        Read-only. State is derived from the stored columns at stateEvaluatedAt: REVOKED, then EXPIRED,
+        then APPROVED, otherwise PROPOSED.
+      parameters:
+        - { name: grantId, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: The grant
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PassportGrant' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/CatalogNotFound' }
+  /api/v2/passport-grants/simulate:
+    post:
+      tags: [Passport grants]
+      operationId: simulatePassportAdmission
+      summary: Dry-run passport admission without issuing or consuming a permit
+      description: >-
+        Pure read. Evaluates the same predicates as the authoritative admission functions over the
+        current grants, offering market and product revision. It takes no party and never reads
+        per-party subject (KYC) evidence; that check is always NOT_EVALUATED. Writes no permit,
+        refusal, outbox or audit row. An exact-operation replay and a retained commitment refusal
+        are keyed by operation id and are not simulated.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PassportAdmissionSimulationRequest' }
+      responses:
+        '200':
+          description: Simulated decision
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PassportAdmissionSimulation' }
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
@@ -1173,6 +1244,127 @@ components:
         channel: { type: string, minLength: 1 }
         customerSegment: { type: string, minLength: 1 }
         packSetDigest: { type: string, pattern: '^[a-f0-9]{64}$' }
+    PassportGrantState:
+      type: string
+      enum: [PROPOSED, APPROVED, REVOKED, EXPIRED]
+    PassportGrantMode:
+      type: string
+      enum: [FOS, BRANCH]
+    PassportGrant:
+      type: object
+      description: >-
+        Decision evidence (evidenceRef, proposedBy, approvedBy, approvalReason, revokedBy, revokeReason)
+        is included only for a strongly authenticated Admin UI staff member holding catalogue PUBLISH or
+        an approval authority; for every other reader those members are null and
+        decisionEvidenceIncluded is false.
+      required: [grantId, state, stateEvaluatedAt, bankId, establishmentId, hostCountry, mode, offeringId,
+        channel, customerSegment, packSetDigest, effectiveFrom, effectiveUntil, decisionEvidenceIncluded]
+      properties:
+        grantId: { type: string, format: uuid }
+        state: { $ref: '#/components/schemas/PassportGrantState' }
+        stateEvaluatedAt: { type: string, format: date-time }
+        bankId: { type: string, format: uuid }
+        establishmentId: { type: string, format: uuid }
+        hostCountry: { type: string, pattern: '^[A-Z]{2}$' }
+        mode: { $ref: '#/components/schemas/PassportGrantMode' }
+        offeringId: { type: string, format: uuid }
+        channel: { type: string }
+        customerSegment: { type: string }
+        packSetDigest: { type: string, pattern: '^[a-f0-9]{64}$' }
+        decisionEvidenceIncluded: { type: boolean }
+        evidenceRef: { type: [string, 'null'] }
+        proposedBy: { type: [string, 'null'], format: uuid }
+        approvedBy: { type: [string, 'null'], format: uuid }
+        approvedAt: { type: [string, 'null'], format: date-time }
+        approvalReason: { type: [string, 'null'] }
+        effectiveFrom: { type: string, format: date-time }
+        effectiveUntil: { type: string, format: date-time }
+        revokedAt: { type: [string, 'null'], format: date-time }
+        revokedBy: { type: [string, 'null'], format: uuid }
+        revokeReason: { type: [string, 'null'] }
+    PassportGrantPage:
+      type: object
+      required: [items]
+      properties:
+        items: { type: array, items: { $ref: '#/components/schemas/PassportGrant' } }
+        nextCursor: { type: [string, 'null'], description: Pass as after to read the next page }
+    PassportAdmissionSimulationRequest:
+      type: object
+      required: [bankId, establishmentId, hostCountry, mode, revisionId, channel, customerSegment]
+      properties:
+        bankId: { type: string, format: uuid }
+        establishmentId: { type: string, format: uuid }
+        hostCountry: { type: string, pattern: '^[A-Z]{2}$' }
+        mode: { $ref: '#/components/schemas/PassportGrantMode' }
+        offeringId: { type: string, format: uuid, description: Optional; must own revisionId when given }
+        revisionId: { type: string, format: uuid }
+        channel: { type: string, minLength: 1, maxLength: 240 }
+        customerSegment: { type: string, minLength: 1, maxLength: 240 }
+        packSetDigest: { type: string, pattern: '^[a-f0-9]{64}$' }
+        operation:
+          description: Account admission operations or commitment operations; defaults to OPEN.
+          oneOf:
+            - { $ref: '#/components/schemas/PassportAccountOperation' }
+            - { $ref: '#/components/schemas/PassportCommitmentOperation' }
+        evaluationTime: { type: string, format: date-time, description: Defaults to the server clock }
+    PassportAccountOperation:
+      type: string
+      enum: [OPEN, ACTIVATE]
+    PassportCommitmentOperation:
+      type: string
+      enum: [SIGN, DISBURSE]
+    PassportAdmissionRefusalReason:
+      type: string
+      description: Stable refusal codes of the admission dry run.
+      enum:
+        - REVISION_NOT_FOUND
+        - REVISION_NOT_IN_OFFERING
+        - NO_MATCHING_GRANT
+        - GRANT_NOT_APPROVED
+        - GRANT_REVOKED
+        - GRANT_NOT_YET_EFFECTIVE
+        - GRANT_EXPIRED
+        - HOST_COUNTRY_NOT_IN_OFFERING_MARKET
+        - REVISION_NOT_PUBLISHED
+        - REVISION_NOT_EFFECTIVE
+        - BRANCH_ACCOUNT_NOT_LAUNCHED
+    PassportAdmissionSimulation:
+      type: object
+      required: [wouldAdmit, decision, matchingGrantIds, evaluationTime, candidates]
+      properties:
+        wouldAdmit: { type: boolean, description: True exactly when decision is ADMIT_IF_SUBJECT_EVIDENCE }
+        decision:
+          type: string
+          enum: [ADMIT_IF_SUBJECT_EVIDENCE, REFUSE]
+          description: >-
+            The dry run never reads per-party subject evidence, so its best answer is conditional: real
+            admission additionally requires live verified subject evidence for the party.
+        matchingGrantIds: { type: array, items: { type: string, format: uuid } }
+        reasonCode:
+          oneOf:
+            - { $ref: '#/components/schemas/PassportAdmissionRefusalReason' }
+            - { type: 'null' }
+        reasonMessage: { type: [string, 'null'] }
+        evaluationTime: { type: string, format: date-time }
+        candidates:
+          type: array
+          items:
+            type: object
+            required: [grantId, checks]
+            properties:
+              grantId: { type: string, format: uuid }
+              checks:
+                type: array
+                items:
+                  type: object
+                  required: [check, outcome]
+                  properties:
+                    check:
+                      type: string
+                      enum: [GRANT_APPROVED, GRANT_NOT_REVOKED, GRANT_EFFECTIVE_FROM, GRANT_NOT_EXPIRED,
+                        HOST_COUNTRY_IN_OFFERING_MARKET, REVISION_PUBLISHED, REVISION_EFFECTIVE,
+                        SUBJECT_EVIDENCE_VALID, BRANCH_ACCOUNT_ROUTE_ENABLED]
+                    outcome: { type: string, enum: [PASSED, FAILED, NOT_EVALUATED] }
     PassportGrantProposal:
       type: object
       additionalProperties: false
