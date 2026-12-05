@@ -46,3 +46,19 @@ Until it is fixed, a stuck outbox or a dead-lettered event in that service does 
    `SettlementAuditBacklogGauge` in the `init` block of a `@Startup` bean. A removed or renamed
    bean is the usual cause.
 3. Meanwhile, query the payment or settlement table for non-terminal rows by status and age.
+
+## Billing and lending
+
+Same failure outside the payments namespace:
+
+| alert | gauge | container (namespace) | blind alerts |
+|-------|-------|-----------------------|--------------|
+| `BillingOutboxGaugeAbsent` | `openbank_outbox_dead_lettered{service="billing"}` | `billing-service` (`billing`) | `BillingOutboxDeadLettered`, `BillingOutboxDeadLetteredNew` |
+| `LendingGaugeAbsent` | `openbank_outbox_backlog{service="lending"}` | `lending-service` (`lending`) | `LendingOutboxBacklogStuck` |
+| `LendingGaugeAbsent` | `openbank_lending_provisioning_unresolved_prior_days{service="lending"}` | `lending-service` (`lending`) | `LendingProvisioningPriorDayUnresolved` |
+
+Query `/q/metrics` for the gauge. Beans: `BillingOutboxDeadLetterGauge` and
+`LendingOutboxBacklogGauge` register in `@PostConstruct` of a `@Startup` bean;
+`ProvisioningCycleScheduler` registers its gauges in a `StartupEvent` observer. Meanwhile, watch
+the billing outbox `DEAD` rows, the lending outbox backlog, and the provisioning run for the
+prior day directly.
