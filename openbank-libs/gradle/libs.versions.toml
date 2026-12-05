@@ -53,7 +53,7 @@ ktlint-plugin = "14.2.0"
 # adapter. 2.29.52 is a recent stable 2.x pin at time of writing — verify/bump via
 # Dependabot rather than treating it as hand-curated forever. S3Presigner ships inside
 # this same `s3` artifact in SDK v2, so no separate presigner module is needed.
-aws-sdk = "2.59.10"
+aws-sdk = "2.59.11"
 # Handlebars.java, Apache-2.0 (ADR-0162 D2): the logic-less template engine behind
 # openbank-document-service's TemplateRenderPort. No custom helpers are ever registered
 # (see HandlebarsTemplateRenderer) — that is what keeps it free of arbitrary code

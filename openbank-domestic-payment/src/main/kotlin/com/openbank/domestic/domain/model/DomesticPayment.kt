@@ -202,6 +202,8 @@ data class DomesticPayment(
     val aggregateRevision: Long = 1,
     /** Absent when no authenticated customer scope was captured at submission. */
     val customerSubmissionScope: String? = null,
+    /** ADR-0400 D7: set when a connected assistant's approved proposal originated this payment. */
+    val initiationOrigin: InitiationOrigin? = null,
     /**
      * When the admission chain first HELD this payment (ADR-0374 D3), kept after the hold ends. The
      * hold's expiry and its age are measured from here. Null for a payment that was never held.

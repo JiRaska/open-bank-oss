@@ -90,3 +90,21 @@ spec:
   config:
     retention.ms: 604800000
     cleanup.policy: delete
+---
+# ADR-0323 / ADR-0401 D5: delegation-service's hash-linked audit envelopes, one per payment-proposal
+# state change, written as rows of the lifecycle outbox and routed here by event type. Consumed by
+# audit-service (`delegation-audit-chain-in`). Keyed by the producer's chain aggregate id, so one
+# partition. Thirty days: these are evidence, and the retention must outlast a consumer outage.
+apiVersion: kafka.strimzi.io/v1
+kind: KafkaTopic
+metadata:
+  name: openbank.delegation.audit-chain
+  namespace: messaging
+  labels:
+    strimzi.io/cluster: openbank-cluster
+spec:
+  partitions: 1
+  replicas: 1
+  config:
+    retention.ms: 2592000000
+    cleanup.policy: delete

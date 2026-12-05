@@ -14,8 +14,12 @@ import com.openbank.account.infrastructure.rest.dto.AuthorizationResponse
 import com.openbank.account.infrastructure.rest.dto.GrantAuthorizationRequest
 import com.openbank.account.infrastructure.rest.dto.RevokeAuthorizationRequest
 import com.openbank.libs.authz.Authorize
+import com.openbank.libs.authz.CustomerContext
+import com.openbank.libs.authz.CustomerContextResolver
+import com.openbank.libs.authz.CustomerScope
 import com.openbank.libs.security.Roles
 import jakarta.annotation.security.RolesAllowed
+import jakarta.inject.Inject
 import jakarta.ws.rs.Consumes
 import jakarta.ws.rs.DELETE
 import jakarta.ws.rs.GET
@@ -34,16 +38,22 @@ import java.util.UUID
 @Consumes(MediaType.APPLICATION_JSON)
 class AuthorizationResource(private val authorizationUseCase: AuthorizationUseCase) {
 
+    private fun notFound(): Response =
+        Response.status(Response.Status.NOT_FOUND).entity(mapOf("error" to "Account not found")).build()
+
+    @Inject
+    lateinit var customerContext: CustomerContextResolver
+
     /**
      * The account owner's view of everyone who can act on their account (ADR-0232).
      *
      * Customer-facing through the edge, which stamps the validated caller party in
-     * [AccountResource.CUSTOMER_PARTY_HEADER]. When that header is present the caller MUST be the
+     * `X-Customer-Party-Id`. When that header is present the caller MUST be the
      * owner: a defence-in-depth repeat of the edge's own check, so an edge bug or a new edge route
      * cannot turn this into a way to read who has access to a stranger's account.
      *
-     * Returns 404 rather than 403 on a mismatch, and an empty list for an unknown account, so
-     * neither response distinguishes "not yours" from "does not exist".
+     * Returns 404 rather than 403 on a mismatch, on an unknown account for a customer-scoped caller,
+     * and for customer-edge without the header (#17843), so no response distinguishes "not yours" from "does not exist".
      *
      * Unlike [list], this is not the raw mandate table: it unifies both stores the payment guard
      * consults, because an owner shown only one of them would be shown a comforting half-truth.
@@ -54,11 +64,15 @@ class AuthorizationResource(private val authorizationUseCase: AuthorizationUseCa
     @Authorize(action = "account.read", resource = "#accountId")
     suspend fun effective(
         @PathParam("accountId") accountId: UUID,
-        @HeaderParam(AccountResource.CUSTOMER_PARTY_HEADER) customerPartyId: UUID?,
+        @HeaderParam(CustomerContext.HEADER) customerPartyId: UUID?,
     ): Response {
+        // The caller, not the header's presence, decides whether this is a customer read (#17843).
+        val scope = customerContext.scope(customerPartyId)
+        if (scope == CustomerScope.MissingCustomer) return notFound()
         val entries = authorizationUseCase.effectiveAccess(accountId)
         val owner = entries.firstOrNull { it.source == AccountAccessSource.OWNER }
-        if (owner != null && AccountResource.isCustomerOwnershipViolation(owner.partyId, customerPartyId)) {
+        // Unscoped: no ownership question. Customer: an unknown owner is refused like permits(null).
+        if (scope != CustomerScope.Unscoped && !scope.permits(owner?.partyId)) {
             return Response.status(Response.Status.NOT_FOUND)
                 .entity(mapOf("error" to "Account not found"))
                 .build()
