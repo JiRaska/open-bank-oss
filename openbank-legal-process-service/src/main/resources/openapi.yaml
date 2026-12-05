@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Legal Inbox
-  version: 1.2.0
+  version: 1.3.0
 security:
   - operatorToken: []
 paths:
@@ -135,6 +135,223 @@ paths:
         "403": {description: Assignment permission or mailbox grant missing}
         "404": {description: Receipt unavailable to this operator}
         "409": {description: Assignment revision changed}
+  /api/v1/legal-inbox/{id}/replies:
+    parameters:
+      - $ref: '#/components/parameters/ReceiptId'
+    get:
+      operationId: listLegalReceiptReplies
+      summary: List replies to one receipt (restricted replies only with restricted clearance); every read is audited
+      responses:
+        "200":
+          description: Replies to the receipt, newest first
+          content:
+            application/json:
+              schema:
+                type: array
+                items: {$ref: '#/components/schemas/Reply'}
+        "401": {description: Authentication required}
+        "403": {description: Reply permission or mailbox grant missing}
+    post:
+      operationId: draftLegalReply
+      summary: Draft a reply to the verified sender of a receipt (legal officer or supervisor)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/CreateReply'}
+      responses:
+        "201":
+          description: Draft created and audited
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Reply'}
+        "400":
+          description: Invalid draft (scope, recipient, attachment or field refusal)
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Refusal'}
+        "401": {description: Authentication required}
+        "403":
+          description: Drafting permission, restricted clearance or mailbox grant missing; receipt not triaged; or the maker triaged it
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Refusal'}
+        "404": {description: Receipt unavailable to this operator}
+  /api/v1/legal-inbox/{id}/classification:
+    parameters:
+      - $ref: '#/components/parameters/ReceiptId'
+    post:
+      operationId: classifyLegalReceipt
+      summary: Triage a receipt (intake or counsel) - restricted flag and the legal bases a reply may cite; append-only, restricted cannot be lowered
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [restricted, allowedBases, reason]
+              properties:
+                restricted: {type: boolean}
+                allowedBases:
+                  type: array
+                  minItems: 1
+                  items: {$ref: '#/components/schemas/LegalBasis'}
+                reason: {type: string, minLength: 1, maxLength: 500}
+      responses:
+        "201":
+          description: Classification recorded and audited
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [restricted, allowedBases, classifiedBy]
+                properties:
+                  restricted: {type: boolean}
+                  allowedBases:
+                    type: array
+                    items: {$ref: '#/components/schemas/LegalBasis'}
+                  classifiedBy: {type: string}
+        "400":
+          description: Invalid classification, or an attempt to lower a restricted receipt
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Refusal'}
+        "401": {description: Authentication required}
+        "403":
+          description: Classification permission or mailbox grant missing, or a machine principal
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Refusal'}
+        "404": {description: Receipt unavailable to this operator}
+  /api/v1/legal-replies:
+    get:
+      operationId: listOpenLegalReplies
+      summary: Open replies (draft or approved) ordered by due date; the read is audited
+      parameters:
+        - name: offset
+          in: query
+          schema: {type: integer, minimum: 0, default: 0}
+      responses:
+        "200":
+          description: A page of up to fifty open replies
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, hasMore]
+                properties:
+                  items:
+                    type: array
+                    items: {$ref: '#/components/schemas/Reply'}
+                  hasMore: {type: boolean}
+        "400": {description: Invalid offset}
+        "401": {description: Authentication required}
+        "403": {description: Reply permission or mailbox grant missing}
+  /api/v1/legal-replies/{replyId}:
+    parameters:
+      - $ref: '#/components/parameters/ReplyId'
+    get:
+      operationId: readLegalReply
+      summary: Read one reply; the read is audited
+      responses:
+        "200":
+          description: The reply
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Reply'}
+        "401": {description: Authentication required}
+        "403": {description: Reply permission or mailbox grant missing}
+        "404": {description: Reply unavailable to this operator}
+  /api/v1/legal-replies/{replyId}/attachments/{position}:
+    parameters:
+      - $ref: '#/components/parameters/ReplyId'
+      - name: position
+        in: path
+        required: true
+        schema: {type: integer, minimum: 0, maximum: 19}
+    get:
+      operationId: downloadLegalReplyAttachment
+      summary: Download one reply attachment byte for byte; the read is audited
+      responses:
+        "200":
+          description: Attachment content
+          content:
+            application/octet-stream:
+              schema: {type: string, format: binary}
+        "401": {description: Authentication required}
+        "403": {description: Reply permission or mailbox grant missing}
+        "404": {description: Reply or attachment unavailable to this operator}
+  /api/v1/legal-replies/{replyId}/approval:
+    parameters:
+      - $ref: '#/components/parameters/ReplyId'
+    post:
+      operationId: approveLegalReply
+      summary: Approve the reviewed draft (legal approver, never its maker); queues it for sending
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [expectedVersion, contentSha256]
+              properties:
+                expectedVersion: {type: integer, minimum: 0}
+                contentSha256: {type: string, pattern: '^[0-9a-f]{64}$'}
+      responses:
+        "200":
+          description: Approved; the send is queued
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Reply'}
+        "400": {description: Missing or invalid approval}
+        "401": {description: Authentication required}
+        "403":
+          description: Approver is the maker, triaged the receipt, is a machine identity, or lacks the approver role or clearance
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Refusal'}
+        "404": {description: Reply unavailable to this operator}
+        "409":
+          description: Not a draft, version changed, or content differs from what was reviewed
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Refusal'}
+  /api/v1/legal-replies/{replyId}/withdrawal:
+    parameters:
+      - $ref: '#/components/parameters/ReplyId'
+    post:
+      operationId: withdrawLegalReply
+      summary: Withdraw a draft (its maker or a supervisor)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [expectedVersion]
+              properties:
+                expectedVersion: {type: integer, minimum: 0}
+      responses:
+        "200":
+          description: Withdrawn
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Reply'}
+        "400": {description: Missing or invalid withdrawal}
+        "401": {description: Authentication required}
+        "403":
+          description: Not the maker or a supervisor
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Refusal'}
+        "404": {description: Reply unavailable to this operator}
+        "409":
+          description: Not a draft or version changed
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Refusal'}
 components:
   securitySchemes:
     operatorToken:
@@ -144,6 +361,11 @@ components:
   parameters:
     ReceiptId:
       name: id
+      in: path
+      required: true
+      schema: {type: string, format: uuid}
+    ReplyId:
+      name: replyId
       in: path
       required: true
       schema: {type: string, format: uuid}
@@ -200,3 +422,116 @@ components:
         subject: {type: [string, "null"]}
         senderReference: {type: [string, "null"]}
         attachmentCount: {type: [integer, "null"], minimum: 0}
+    LegalBasis:
+      type: string
+      enum: [COURT_CIVIL_PROCEEDINGS, COURT_EXECUTOR, INSOLVENCY_ADMINISTRATOR, TAX_ADMINISTRATION,
+        CUSTOMS_ADMINISTRATION, CRIMINAL_PROCEEDINGS, FINANCIAL_INTELLIGENCE_UNIT]
+    DisclosureField:
+      type: string
+      enum: [NO_RECORDS, ACCOUNT_EXISTENCE, ACCOUNT_HOLDER_IDENTIFICATION, ACCOUNT_BALANCE,
+        TRANSACTION_HISTORY, AUTHORISED_PERSONS, SAFE_DEPOSIT_BOX]
+    Refusal:
+      type: object
+      additionalProperties: false
+      required: [refusal]
+      properties:
+        refusal:
+          type: string
+          enum: [SCOPE_EXCEEDED, RESTRICTED_BASIS_NOT_RESTRICTED, RECIPIENT_UNPINNED, RECIPIENT_INVALID,
+            OVERRIDE_REASON_MISSING, ATTACHMENT_INVALID, ATTACHMENTS_TOO_LARGE, FIELD_INVALID, MAKER_IS_CHECKER,
+            MACHINE_PRINCIPAL, NOT_A_DRAFT, VERSION_CONFLICT, CONTENT_CHANGED, RESTRICTED_CLEARANCE, NOT_MAKER,
+            UNCLASSIFIED, BASIS_NOT_ALLOWED, RECLASSIFIED, CLASSIFIER_IS_MAKER, DUE_DATE_INVALID,
+            CLASSIFICATION_INVALID, CLASSIFIER_IS_CHECKER]
+    CreateReply:
+      type: object
+      additionalProperties: false
+      required: [legalBasis, disclosedFields, restricted, annotation, attachments]
+      properties:
+        legalBasis: {$ref: '#/components/schemas/LegalBasis'}
+        disclosedFields:
+          type: array
+          minItems: 1
+          items: {$ref: '#/components/schemas/DisclosureField'}
+        restricted:
+          description: May only RAISE the receipt's classification; a restricted receipt always yields a restricted reply.
+          type: boolean
+        annotation: {type: string, minLength: 1, maxLength: 255}
+        toHands: {type: [string, "null"], maxLength: 50}
+        recipientRefNumber: {type: [string, "null"], maxLength: 50}
+        senderRefNumber: {type: [string, "null"], maxLength: 50}
+        dueDate:
+          description: Deadline set by the authority in its request, if any; between the receipt's start date and 180 days after it.
+          type: [string, "null"]
+          format: date
+        recipientOverride:
+          description: Supervisor only. Replaces the pinned sender box; the reason is recorded and audited.
+          oneOf:
+            - type: object
+              required: [databoxId, reason]
+              properties:
+                databoxId: {type: string, pattern: '^[a-z0-9]{7}$'}
+                reason: {type: string, minLength: 1, maxLength: 500}
+            - type: "null"
+        attachments:
+          type: array
+          minItems: 1
+          maxItems: 20
+          items:
+            type: object
+            required: [fileName, mimeType, contentBase64]
+            properties:
+              fileName: {type: string, maxLength: 124}
+              mimeType: {type: string, enum: [application/pdf, application/vnd.software602.filler.form-xml-zip]}
+              contentBase64: {type: string, contentEncoding: base64}
+    Reply:
+      type: object
+      additionalProperties: false
+      required: [replyId, receiptId, version, status, legalBasis, disclosedFields, restricted, recipientBox,
+        recipientSource, annotation, toHands, recipientRefNumber, senderRefNumber, contentSha256, dueDate,
+        dueSource, makerSubject, approverSubject, createdAt, approvedAt, isdsMessageId, sentAt, deliveryBasis,
+        deliveryTime, acceptanceTime, attachments]
+      properties:
+        replyId: {type: string, format: uuid}
+        receiptId: {type: string, format: uuid}
+        version: {type: integer, minimum: 0}
+        status: {type: string, enum: [DRAFT, APPROVED, SENT, WITHDRAWN]}
+        legalBasis: {$ref: '#/components/schemas/LegalBasis'}
+        disclosedFields:
+          type: array
+          items: {$ref: '#/components/schemas/DisclosureField'}
+        restricted: {type: boolean}
+        recipientBox: {type: string, pattern: '^[a-z0-9]{7}$'}
+        recipientSource: {type: string, enum: [INBOUND_SENDER, SUPERVISOR_OVERRIDE]}
+        annotation: {type: string}
+        toHands: {type: [string, "null"]}
+        recipientRefNumber: {type: [string, "null"]}
+        senderRefNumber: {type: [string, "null"]}
+        contentSha256:
+          description: Digest of everything that goes on the wire; the approver approves this value.
+          type: string
+          pattern: '^[0-9a-f]{64}$'
+        dueDate: {type: string, format: date}
+        dueSource: {type: string, enum: [REQUEST, JURISDICTION_PACK, CONFIGURED_DEFAULT]}
+        makerSubject: {type: string}
+        approverSubject: {type: [string, "null"]}
+        createdAt: {type: string, format: date-time}
+        approvedAt: {type: [string, "null"], format: date-time}
+        isdsMessageId: {type: [string, "null"]}
+        sentAt: {type: [string, "null"], format: date-time}
+        deliveryBasis:
+          description: Derived from VERIFIED delivery info of the sent message only.
+          type: [string, "null"]
+          enum: [PENDING, ACCEPTED, FICTION, UNDELIVERABLE, UNVERIFIED, null]
+        deliveryTime: {type: [string, "null"], format: date-time}
+        acceptanceTime: {type: [string, "null"], format: date-time}
+        attachments:
+          type: array
+          items:
+            type: object
+            required: [position, fileName, mimeType, size, sha256]
+            properties:
+              position: {type: integer, minimum: 0}
+              fileName: {type: string}
+              mimeType: {type: string}
+              size: {type: integer, minimum: 1}
+              sha256: {type: string, pattern: '^[0-9a-f]{64}$'}
