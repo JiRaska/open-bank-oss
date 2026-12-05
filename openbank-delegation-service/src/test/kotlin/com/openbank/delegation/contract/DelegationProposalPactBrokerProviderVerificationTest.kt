@@ -31,7 +31,8 @@ import java.util.UUID
 
 /** Verifies the Customer Edge payment-proposal Pact using the HTTP and PostgreSQL fixture. */
 @QuarkusTest
-// The MCP connection routes answer 404 unless connect is enabled; proposal routes ignore the switch.
+// The MCP connection and ADR-0400 mandate routes answer 404 unless connect is enabled (same
+// profile as the @PactFolder twin); proposal routes ignore the switch.
 @TestProfile(PaymentProposalApiIT.ConnectProfile::class)
 @QuarkusTestResource(PaymentProposalApiIT.InMemoryKafka::class)
 @QuarkusTestResource(PostgresTestResource::class)
@@ -83,4 +84,11 @@ class DelegationProposalPactBrokerProviderVerificationTest : DelegationProposalP
 
     @State(McpConnectionProviderFixture.STATE_NOT_OWNED)
     fun mcpConnectionOfAnotherParty() = McpConnectionProviderFixture.seed(McpConnectionProviderFixture.OTHER_PARTY)
+
+    // ADR-0400 — same states as the @PactFolder twin (pact-twin-state-parity, #9752).
+    @State("an MCP grant allowed to make a payment proposal has a spending mandate")
+    fun grantWithMandate() = seedMandateGrant(withMandate = true)
+
+    @State("an MCP grant allowed to make a payment proposal exists for the customer")
+    fun grantWithoutMandate() = seedMandateGrant(withMandate = false)
 }

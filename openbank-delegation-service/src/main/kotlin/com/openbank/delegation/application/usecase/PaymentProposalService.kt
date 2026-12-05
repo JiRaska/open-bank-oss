@@ -6,6 +6,7 @@ package com.openbank.delegation.application.usecase
 
 import com.openbank.delegation.application.port.`in`.ResolveMcpClientGrantUseCase
 import com.openbank.delegation.application.port.out.DelegationRepository
+import com.openbank.delegation.application.port.out.MandateCheckedApproval
 import com.openbank.delegation.application.port.out.OwnershipVerdict
 import com.openbank.delegation.application.port.out.PaymentProposalFunnel
 import com.openbank.delegation.application.port.out.PaymentProposalFunnel.Stage
@@ -166,7 +167,12 @@ class PaymentProposalService(
         } ?: proposal
     }
 
-    suspend fun approve(id: UUID, partyId: UUID, payloadSha256: String): PaymentProposal {
+    /**
+     * Answers also with the mandate revision the approval was checked against inside its own
+     * transaction (ADR-0400 D7). A retry answers with the revision stored by that first approval,
+     * so a retried payment is stamped with the same evidence.
+     */
+    suspend fun approve(id: UUID, partyId: UUID, payloadSha256: String): MandateCheckedApproval {
         val current = get(id, partyId)
         val now = OffsetDateTime.now(clock)
         // APPROVED-but-unexecuted is the retry of a payment that failed after approval: no write.
@@ -175,14 +181,16 @@ class PaymentProposalService(
             if (grants.findById(current.grantId)?.isActiveOn(now) != true) {
                 throw PaymentProposalStateException("proposal $id can no longer be retried: its grant is not active")
             }
-            return current.confirmRetry(payloadSha256, now)
+            val retried = current.confirmRetry(payloadSha256, now)
+            val stored = proposals.checkedMandate(id)
+            return MandateCheckedApproval(retried, stored?.checkedMandateId, stored?.checkedMandateRevision)
         }
         // ADR-0400 D2: the mandate is re-checked under the grant lock; a lowered mandate binds here.
         return (
             proposals.approveWithinMandate(id, ProposalActor.Customer(partyId), mandateRequired) {
                 it.approve(payloadSha256, now)
             } ?: throw PaymentProposalNotFoundException()
-            ).also { funnel.record(Stage.APPROVED, it) }
+            ).also { funnel.record(Stage.APPROVED, it.proposal) }
     }
 
     suspend fun reject(id: UUID, partyId: UUID): PaymentProposal {

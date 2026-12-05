@@ -8,6 +8,7 @@ import com.fasterxml.jackson.databind.ObjectMapper
 import com.fasterxml.jackson.databind.node.ObjectNode
 import com.openbank.delegation.domain.event.APPROVAL_EVENT_TYPES
 import com.openbank.delegation.domain.event.DelegationSpendReservationStateChanged
+import com.openbank.delegation.domain.event.McpGrantValidityShortened
 import com.openbank.delegation.domain.event.McpSpendingMandateChanged
 import com.openbank.delegation.domain.event.PaymentProposalEvents
 import com.openbank.delegation.infrastructure.audit.PaymentProposalAudit
@@ -72,7 +73,8 @@ class KafkaDelegationOutboxEventPublisher(
         in PaymentProposalAudit.OPERATIONS -> auditChainEmitter
 
         // ADR-0400 D8: same topic as the proposals it governs; unknown to every older consumer there.
-        McpSpendingMandateChanged.EVENT_TYPE -> paymentProposalEventsEmitter
+        McpSpendingMandateChanged.EVENT_TYPE, McpGrantValidityShortened.EVENT_TYPE -> paymentProposalEventsEmitter
+
         else -> delegationEventsEmitter
     }
 
