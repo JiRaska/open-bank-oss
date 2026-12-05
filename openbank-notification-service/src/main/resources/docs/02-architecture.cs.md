@@ -195,3 +195,28 @@ proměnných od odesílatele. Volitelný odkaz musí mít tvar
 `openbank://mcp/connect/<64 malých hexadecimálních znaků>`. Reference slouží
 jen k otevření žádosti. Aplikace ji načte v osobní relaci a ověří vázanou výzvu
 před schválením. Službu Notification nasaďte dříve, než SCA začne šablonu odesílat.
+
+### Oznámení z kanálu AI asistenta
+
+Čtyři šablony informují zákazníka, co dělají jeho připojení AI asistenti. Každá je push a řádek
+v aplikační schránce:
+
+| Šablona | Zdrojová událost | Kategorie |
+| --- | --- | --- |
+| `MCP_ASSISTANT_CONNECTED` | aktivace oprávnění na `openbank.delegation.mcp-client-events` | SECURITY, nelze vypnout |
+| `MCP_ASSISTANT_DISCONNECTED` | zrušení, vypršení nebo pozastavení oprávnění na stejném tématu (`cause`: customer, expiry, bank, security, paused; kill switch a hromadné zrušení se mapují na `bank`) | SECURITY, nelze vypnout |
+| `MCP_PAYMENT_DRAFT` | `PaymentProposalCreated` na `openbank.delegation.payment-proposal-events` | PAYMENTS |
+| `MCP_PROPOSAL_EXPIRED` | `PaymentProposalExpired` na stejném tématu | PAYMENTS |
+
+Minimalizace dat: titulek pushe je konstantní a tělo obecné (ADR-0135, oddíl 3). Tělo ve schránce,
+které aplikace načte po přihlášení, ukazuje povolené ID klienta a u návrhu částku a měnu, protože
+neočekávaná částka je pro zákazníka nejlepší signál, že návrh není jeho. Příjemce na události není a
+zobrazí se až na obrazovce schválení se SCA. Každá hodnota se ověřuje a při nesouladu se vynechá.
+
+Idempotence: deduplikační klíč vzniká z (druh, oprávnění nebo návrh, klient), ne z ID události, takže
+opakované doručení nevytvoří druhé oznámení. Pushe návrhů se slučují na jeden za 15 minut na zákazníka
+(ADR-0383 D6): zadržený push má stav `SUPPRESSED` s důvodem `push_coalesced_rate_limited` a řádek ve
+schránce zůstává. Vypnutý push adaptér je také `SUPPRESSED` (`push_adapter_disabled`), nikdy `SENT`.
+Kanál životního cyklu oprávnění má vlastní dead-letter téma
+`openbank.dlq.notification.mcp-assistant-events-in`. Konzument oprávnění mezi stranami zahazuje
+záznamy, jejichž `granteeType` není `PARTY`.

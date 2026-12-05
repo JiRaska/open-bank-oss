@@ -1,5 +1,5 @@
 # The only bridge from private Prometheus to the public status service. It writes
-# two allowlisted verdicts, not metrics, labels, endpoints, or raw responses.
+# three allowlisted verdicts, not metrics, labels, endpoints, or raw responses.
 apiVersion: v1
 kind: ServiceAccount
 metadata:
@@ -33,6 +33,12 @@ data:
         "payment_services": {
             "namespaces": "payments|fx",
             "containers": {"transaction-service", "domestic-payment", "sepa-payment", "sepa-instant", "settlement-service"},
+        },
+        # Customer AI-assistant channel: reachability of the two services every connection and
+        # proposal passes through. Reachability only; no per-client or per-party data.
+        "ai_assistant_channel": {
+            "namespaces": "platform|delegation",
+            "containers": {"mcp-service", "delegation-service"},
         },
     }
 

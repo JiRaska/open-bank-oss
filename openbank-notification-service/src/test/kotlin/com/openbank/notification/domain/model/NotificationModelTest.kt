@@ -41,7 +41,8 @@ class NotificationModelTest {
         // +5 for the #10281 multi-signature approval templates = 28.
         // +6 pension notices and +1 owner-configured low-balance alert = 35.
         // +1 for the dedicated MCP Connect approval SECURITY notification.
-        assertThat(NotificationTemplate.values()).hasSize(37)
+        // +3 customer-MCP notices (proposal expired, assistant connected / disconnected) = 40.
+        assertThat(NotificationTemplate.values()).hasSize(40)
         assertThat(NotificationTemplate.values()).contains(
             NotificationTemplate.ACCOUNT_OPENED,
             NotificationTemplate.OTP_CODE,
@@ -197,6 +198,7 @@ class NotificationModelTest {
             NotificationTemplate.DELEGATION_FIRST_USE,
             NotificationTemplate.PAYMENT_RELEASE_FAILED,
             NotificationTemplate.PENSION_PAYOUT_ACCOUNT_CHANGED,
+            NotificationTemplate.MCP_ASSISTANT_CONNECTED,
         )
         assertThat(NotificationTemplate.SCA_APPROVAL.noDeviceFallbackChannel).isNull()
         assertThat(NotificationTemplate.OTP_CODE.noDeviceFallbackChannel).isNull()

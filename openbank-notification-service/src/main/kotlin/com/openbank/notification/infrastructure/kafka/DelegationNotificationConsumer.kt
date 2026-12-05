@@ -117,6 +117,7 @@ class DelegationNotificationConsumer @Inject constructor(
         // Event-specific recipient and validation rules must remain visibly adjacent to the event map.
     )
     private fun requestsFor(node: JsonNode, payload: String): List<NotificationRequest> {
+        if (!isPartyGrant(node)) return emptyList()
         val eventType = node.path("eventType").asText("")
         val template = TEMPLATE_BY_EVENT_TYPE[eventType]
         if (template == null) {
@@ -178,6 +179,13 @@ class DelegationNotificationConsumer @Inject constructor(
             )
         }
     }
+
+    /**
+     * ADR-0384 D2 defence in depth: an MCP_CLIENT grant has no grantee party (its `granteePartyId`
+     * is a name-based UUID of the client id), so a record carrying another grantee type must never
+     * address a phantom party. Absent means PARTY, which is every grant published before the field.
+     */
+    private fun isPartyGrant(node: JsonNode): Boolean = node.path("granteeType").asText("PARTY") == "PARTY"
 
     private companion object {
         /** Cap on the producer-supplied payload echoed into a poison-pill warning (untrusted input). */
