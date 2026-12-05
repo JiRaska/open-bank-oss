@@ -32,6 +32,7 @@ spec:
             severity: critical
             service: transaction
           annotations:
+            absence: "covered-by:PaymentsOutboxGaugeAbsent"
             summary: "transaction outbox backlog stuck"
             description: "transaction-service outbox has >100 unrelayed rows for >15m — payment events are not being dispatched."
         - alert: TransactionSagaStuck
@@ -80,6 +81,7 @@ spec:
             severity: critical
             service: clearing
           annotations:
+            absence: "covered-by:PaymentsOutboxGaugeAbsent"
             summary: "clearing outbox backlog stuck"
             description: "clearing-service outbox has >100 unrelayed rows for >15m — settlement confirmations may be delayed."
         # ClearingSettlementWindowMissed was REMOVED in #5733. It watched
@@ -121,6 +123,7 @@ spec:
             severity: critical
             service: swift
           annotations:
+            absence: "covered-by:PaymentsOutboxGaugeAbsent"
             summary: "swift outbox backlog stuck"
             description: "swift-service outbox has >50 unrelayed rows for >15m — SWIFT confirmations are not being dispatched."
         # Bank-own transfer rail (contract 9.3): automation STOPPED on a transfer because the
@@ -261,6 +264,7 @@ spec:
             severity: critical
             service: domestic-payment
           annotations:
+            absence: "covered-by:PaymentsOutboxGaugeAbsent"
             summary: "domestic-payment outbox backlog stuck"
             description: "domestic-payment outbox has >100 unrelayed rows for >15m — payment events are not being dispatched."
 ---
@@ -308,6 +312,7 @@ spec:
             severity: critical
             service: card-issuance
           annotations:
+            absence: "covered-by:PaymentsOutboxGaugeAbsent"
             summary: "card-issuance outbox has dead-lettered rows"
             description: >-
               {{ $value }} card outbox row(s) are parked in terminal DEAD and will never be
@@ -338,6 +343,7 @@ spec:
             severity: critical
             service: card-processing
           annotations:
+            absence: "covered-by:PaymentsOutboxGaugeAbsent"
             summary: "card-processing outbox has dead-lettered rows"
             description: >-
               {{ $value }} card money-path outbox row(s) are parked in terminal DEAD and will never
@@ -814,9 +820,60 @@ spec:
             severity: critical
             service: sepa-instant
           annotations:
+            absence: "covered-by:PaymentsOutboxGaugeAbsent"
             summary: "SEPA Instant payment event parked in terminal DEAD"
             description: >-
               A committed payment transition has an event that exhausted bounded outbox retries.
               Inspect the event ID and transport evidence before any reviewed requeue; a broker
               acknowledgement can precede a crash before the outbox row is marked SENT.
             runbook_url: https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/sepa-instant-outbox-recovery.md
+---
+# Absence companion for the payments outbox alerts (#18145). Each outbox alert above compares a
+# gauge (`openbank_outbox_backlog` or `openbank_outbox_dead_lettered`, tagged service=<name>), so a
+# gauge that is never exported leaves it silent while the outbox fills or rows go DEAD. Every
+# gauge here is registered in the @PostConstruct of a @Startup bean (Abstract*OutboxBacklogGauge /
+# Abstract*OutboxDeadLetterGauge subclasses), so on a pod whose metrics endpoint answers, the
+# series exists. Each clause is gated on that container being scraped successfully (up == 1), so
+# an undeployed or down service stays quiet here (down is PaymentServiceDown / *ServiceDown).
+# Limits: absent() is fleet-wide, so one replica of several missing the gauge stays silent.
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: openbank-payments-outbox-absence-alerts
+  namespace: payments
+  labels:
+    app.kubernetes.io/part-of: openbank
+spec:
+  groups:
+    - name: openbank.payments.outbox.absence
+      rules:
+        - alert: PaymentsOutboxGaugeAbsent
+          expr: |
+            (absent(openbank_outbox_backlog{service="transaction"})
+              and on() (count(up{job="observability/openbank-services", namespace="payments", container="transaction-service"} == 1) > 0))
+              or
+            (absent(openbank_outbox_backlog{service="clearing"})
+              and on() (count(up{job="observability/openbank-services", namespace="payments", container="clearing-service"} == 1) > 0))
+              or
+            (absent(openbank_outbox_backlog{service="swift"})
+              and on() (count(up{job="observability/openbank-services", namespace="payments", container="swift-service"} == 1) > 0))
+              or
+            (absent(openbank_outbox_backlog{service="domestic"})
+              and on() (count(up{job="observability/openbank-services", namespace="payments", container="domestic-payment"} == 1) > 0))
+              or
+            (absent(openbank_outbox_dead_lettered{service="card-issuance"})
+              and on() (count(up{job="observability/openbank-services", namespace="payments", container="card-issuance-service"} == 1) > 0))
+              or
+            (absent(openbank_outbox_dead_lettered{service="card-processing"})
+              and on() (count(up{job="observability/openbank-services", namespace="payments", container="card-processing-service"} == 1) > 0))
+              or
+            (absent(openbank_outbox_dead_lettered{service="sepa-instant"})
+              and on() (count(up{job="observability/openbank-services", namespace="payments", container="sepa-instant"} == 1) > 0))
+          for: 15m
+          labels:
+            severity: warning
+            team: payments
+          annotations:
+            summary: "Outbox gauge missing for payments service {{ $labels.service }}: its outbox alert is blind"
+            description: "The {{ $labels.service }} container is scraped (up == 1) but exports no outbox gauge with service=\"{{ $labels.service }}\", so its OutboxBacklogStuck / OutboxDeadLettered alert cannot fire. Check that the service's outbox gauge bean still exists and its service tag still matches the alert."
+            runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/payments-outbox-gauge-absent.md"
