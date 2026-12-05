@@ -184,6 +184,8 @@ Under `/api/*` the bearer mechanism is the only accepted authentication on both 
 
 `GET /api/v1/accounts?partyId=...` returns a party's accounts ordered by account type first (current, then savings, then other types) and by id within a type. The cursor is still the opaque encoding of the last returned account id. To continue a page the service reads that account back, restricted to the same party, takes its account type, and returns the rows that sort strictly after it in that same ordering. Comparing the id alone would skip savings accounts whose id is lower than the last current account's id. A cursor that is malformed, names no account, or names an account owned by a different party is rejected with `400`, so a cursor cannot be used to probe another party's accounts.
 
+**Customer scope (list and search).** A customer-acting caller (edge client `azp`) may list only its own party: `partyId` must equal `X-Customer-Party-Id`, otherwise `404` and nothing is read; without the header the answer is `404`. `GET /api/v1/accounts/search` is scoped to the caller's party inside the repository query, so the rows, `hasNextPage` and the cursor all derive from the caller's own accounts. Staff and machine callers are unscoped, as before.
+
 
 ### Deposit account roster for GSFT
 
