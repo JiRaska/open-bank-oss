@@ -585,10 +585,15 @@ journeys:
       second synthetic party's account is ever returned. Pointing the client at the staff realm
       must fail, since that proves the service answers and not that a customer can reach it.
     blocked_by: >-
-      #16617 (ADR-0383, ADR-0384) — the sandbox harness can read a consented balance and
-      verify access and refresh refusal after revocation. The scheduled public-route journey
-      still needs a bank-owned synthetic identity, coverage of recent transactions, the
-      isolation and proof checks above, and correlated audit evidence (#16605).
+      #16617 (ADR-0383, ADR-0384) — the harness now asserts the read, revocation, that only
+      granted accounts, balances and transactions come back, and that a second synthetic
+      party's account is refused with the precise error; the suspended `mcp-synthetic-runner`
+      CronJob and the nightly MCP journeys workflow run it. It stays planned until the owner
+      provisions the runner fixture (vault `mcp-synthetic/runner`, incl. `foreign-account-id`),
+      supplies the three site overrides, publishes the harness image and pins its digest, and
+      unsuspends the CronJob after one reviewed run. Recent-transaction reads are reported
+      PENDING until connection-bound grants offer `list_transactions` (ADR-0383 P5), and
+      correlated audit evidence is still open (#16605).
 
   - id: mcp-propose-approve
     title: "Customer MCP channel: propose a payment and approve it in the app"
@@ -607,11 +612,14 @@ journeys:
       unapproved: the journey must fail on a released instruction without an SCA approval, and
       on the proposal being mutated between creation and approval, not on a transport error.
     blocked_by: >-
-      #16617 (ADR-0383) — the harness can create a pending proposal and observe admission
-      after app approval. Scheduled coverage still needs a bank-controlled test device and
-      a trace connecting the exact signed proposal to one admission. Before this journey
-      may post, verify SYNTHETIC propagation to the ledger and exclusion from regulatory
-      aggregates (ADR-0252 phase 1, #4348).
+      #16617 (ADR-0383) — the harness creates a pending proposal and verifies the owner sees
+      it, from its own suspended `mcp-synthetic-proposal-runner` CronJob with a separate
+      fixture and passkey counter. It stays planned until the owner provisions that fixture
+      (vault `mcp-synthetic/proposal-runner`) with a bank-controlled test device, supplies the
+      site overrides, publishes and digest-pins the harness image, and unsuspends after a
+      reviewed run; until a trace connects the exact signed proposal to one admission; and
+      until SYNTHETIC propagation to the ledger and exclusion from regulatory aggregates are
+      verified (ADR-0252 phase 1, #4348), which the harness reports PENDING, never as a pass.
 
 # ---------------------------------------------------------------------------------------
 # MONEY-PATH ACCOUNTABILITY (ADR-0252 phase 2, #4348)
