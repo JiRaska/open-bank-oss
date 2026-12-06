@@ -83,6 +83,10 @@ and require a human operator plus OPA; client applications do not receive a bank
    its M2M identity. OPA permits precisely `delegation.disclosure.verify` and
    `delegation.disclosure.release` for that identity, never the shared backend client. Every
    unavailable state is a uniform 404 and the only successful payload is a sealed PDF derivative.
+10. delegation-service → private KYB authority listener (#10247). KYB requires a trusted client
+    certificate and an OIDC bearer on 8443. The generated policy admits only the Delegation
+    workload on that port and preserves existing KYB HTTP peers on 8157. Statutory collection
+    remains disabled until the deployed KYB authority route and named bearer policy are verified.
 
 10. Keycloak, customer edge and balance-service → customer MCP consent and read-permit
     APIs (ADR-0383, ADR-0385). Keycloak's verified service account alone stages and activates
@@ -862,3 +866,12 @@ a customer rejection. Proposal IDs, parties, amounts and instructions never beco
 ## 2026-12-01 — Resource server pins the Keycloak token signature algorithm (#17700)
 
 **Spoofing.** Quarkus OIDC selects the verification key by `kid` and, unless told otherwise, accepts any algorithm that key supports. While a realm still publishes its RSA key, an RS256 token therefore keeps verifying after the realm default moves to ES256 — so a party able to forge RSA signatures could still mint a token this service accepts. The deployment now sets `QUARKUS_OIDC_TOKEN_SIGNATURE_ALGORITHM=ES256`, and the verifier refuses every token not signed with ES256. No new endpoint, caller, privilege, credential or event. **Availability:** a pinned verifier rejects RS256 tokens outright, so this is deployed only after both realms issue ES256 (verified by the cutover procedure in #17700). Rollback: unset the variable on the deployment.
+
+## Statutory co-signatures (#10247)
+
+Customer-edge supplies separately authenticated company and human identities. Delegation
+corroborates the exact Party rule, active mandates and KYB attestation, then records a bounded
+operation with frozen terms and, for acceptance, the offered grant revision. Different verified
+humans must fill the current quorum and office slots. Each receipt can commit only its company,
+actor, challenge and payload. PostgreSQL locks the operation and grant, and writes signatures,
+provenance and the lifecycle event in one transaction. Collection defaults to disabled.
