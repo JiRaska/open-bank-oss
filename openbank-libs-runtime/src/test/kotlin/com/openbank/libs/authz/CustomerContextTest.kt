@@ -91,10 +91,28 @@ class CustomerContextTest {
     }
 
     @Test
-    fun `a non-JWT or absent identity is unscoped - authentication is not this class's job`() {
+    fun `a non-JWT, anonymous or absent identity fails closed outside the test launch mode`() {
         val plain = QuarkusSecurityIdentity.builder().setPrincipal(QuarkusPrincipal("svc")).build()
-        assertThat(CustomerContext.resolve(plain, null, clients)).isEqualTo(CustomerScope.Unscoped)
-        assertThat(CustomerContext.resolve(null, null, clients)).isEqualTo(CustomerScope.Unscoped)
+        val anonymous = QuarkusSecurityIdentity.builder().setAnonymous(true).build()
+        assertThat(CustomerContext.resolve(plain, null, clients)).isEqualTo(CustomerScope.MissingCustomer)
+        assertThat(CustomerContext.resolve(anonymous, null, clients)).isEqualTo(CustomerScope.MissingCustomer)
+        assertThat(CustomerContext.resolve(null, null, clients)).isEqualTo(CustomerScope.MissingCustomer)
+        // The CDI resolver, in a non-test launch mode, cannot be configured out of it.
+        assertThat(
+            CustomerContextResolver(anonymous, CustomerContext.DEFAULT_CUSTOMER_ACTING_CLIENTS, true).scope(null),
+        )
+            .isEqualTo(CustomerScope.MissingCustomer)
+        assertThatThrownBy {
+            CustomerContextResolver(anonymous, CustomerContext.DEFAULT_CUSTOMER_ACTING_CLIENTS, false)
+        }
+            .isInstanceOf(IllegalArgumentException::class.java)
+    }
+
+    @Test
+    fun `a non-JWT identity is unscoped only behind the test-mode switch`() {
+        val plain = QuarkusSecurityIdentity.builder().setPrincipal(QuarkusPrincipal("svc")).build()
+        assertThat(CustomerContext.resolve(plain, null, clients, absentAzpIsCustomerActing = false))
+            .isEqualTo(CustomerScope.Unscoped)
     }
 
     @Test
