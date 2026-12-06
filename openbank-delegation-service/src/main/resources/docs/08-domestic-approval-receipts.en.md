@@ -56,3 +56,10 @@ A mode-bound domestic release uses the dedicated `domestic-release-claim` route 
 Customer Edge. The claim includes its original key digest. The dedicated
 rail writer uses it to enforce uniqueness against direct payments with the same original key.
 The frozen payload and co-signature hash stay identical. Legacy releases omit the digest.
+
+## Concurrent mode binding
+
+Two requests may race to bind a submission mode for the same submission key. The insert into
+`approval_submission_mode_claims` uses `ON CONFLICT DO NOTHING` without a conflict target, so every
+unique index arbitrates the race. The losing request reads the winning binding and receives the
+usual 409 mode-conflict outcome, never a raw duplicate-key error.

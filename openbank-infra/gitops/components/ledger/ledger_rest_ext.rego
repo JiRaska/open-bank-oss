@@ -252,6 +252,16 @@ allowed_reasons contains "service-close-participation" if {
 	input.resource.id == participant
 }
 
+# ── ledger.restriction.apply: shared account-restriction projection (ADR-0397) ──
+# PUT /api/v1/ledger/restrictions/{restrictionId} enrolls an account into the posting fence.
+# Its own action, never ledger.create, and DELIBERATELY NO allow reason yet: the only intended
+# caller is the restriction owner's machine identity (service-account-openbank-legal-process,
+# the single machine exception the ADR records: an owner projecting a decision already
+# four-eyes approved upstream). That Keycloak client does not exist in any realm template yet,
+# and a rule naming it could never match a real token (rego-service-account-profile-scope), so
+# the grant lands together with that client. Until then every principal is denied here. Any
+# machine identity other than that one requires an amendment of the ADR.
+
 allowed_reasons contains "service-clearing-ledger-post" if {
 	input.principal.type == "HUMAN"
 	machine_named("service-account-openbank-clearing")

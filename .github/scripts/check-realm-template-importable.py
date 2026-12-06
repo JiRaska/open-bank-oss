@@ -138,6 +138,15 @@ REQUIRED_USER_FIELDS = ("firstName", "lastName", "email")
 # R8. AUTHENTICATION_EXECUTION.AUTHENTICATOR is VARCHAR(36) in Keycloak's Liquibase changelog.
 AUTHENTICATOR_MAX = 36
 MCP_SCOPED_M2M_CLIENTS = {"openbank-keycloak-mcp", "openbank-mcp-read-issuer", "openbank-balance-mcp-reader"}
+# Least privilege for the staff MCP service: every staff MCP tool is an OPERATOR/ADMIN action
+# (McpSessionResource @RolesAllowed, McpToolRegistry query.*.readonly), so a token minted for it must
+# never carry the demo or the read-only viewer persona. Nor the legal-process roles (ADR-0397): an
+# AI/MCP token able to read legal cases is a tipping-off risk. All OTHER realm roles stay mapped (R11).
+LEGAL_ROLES = {"ROLE_LEGAL_INTAKE", "ROLE_LEGAL_OFFICER", "ROLE_LEGAL_APPROVER", "ROLE_LEGAL_COUNSEL", "ROLE_LEGAL_SUPERVISOR"}
+# Every AI/agent client is barred from the legal roles for the same reason, not only the staff MCP service.
+AI_AGENT_CLIENTS = ("openbank-mcp-service", "openbank-mcp", "openbank-agent", "openbank-copilot")
+SCOPE_EXCLUDED_ROLES = {cid: set(LEGAL_ROLES) for cid in AI_AGENT_CLIENTS}
+SCOPE_EXCLUDED_ROLES["openbank-mcp-service"] |= {"ROLE_DEMO", "ROLE_VIEWER"}
 
 
 class DuplicateKey(ValueError):
@@ -324,7 +333,13 @@ def check_realm(name, realm):
                     f"(R11, ADR-0385 D1), got {sorted(m.get('roles') or [])}."
                 )
             continue
-        missing = sorted(role_names - set(m.get("roles") or []))
+        excluded = SCOPE_EXCLUDED_ROLES.get(cid, set()) if name == "openbank" else set()
+        leaked = sorted(excluded & set(m.get("roles") or []))
+        if leaked:
+            findings.append(
+                f"[{name}] scopeMappings for `{cid}` must not map {leaked} (R11, least privilege)."
+            )
+        missing = sorted(role_names - excluded - set(m.get("roles") or []))
         if missing:
             findings.append(
                 f"[{name}] scopeMappings for `{cid}` omits realm role(s) {missing} (R11) — with "
@@ -587,6 +602,34 @@ def self_test():
     d["scopeMappings"] = [{"client": "conf", "roles": ["offline_access", "A"]}]
     f, _ = check_realm("t", d)
     cases.append(("R11 MCP client mapped to a realm role flagged", any("(R11" in x and "MCP client" in x for x in f), f))
+    ex = copy.deepcopy(sm)
+    ex["realm"] = "openbank"
+    ex["clients"][1]["clientId"] = "openbank-mcp-service"
+    ex["roles"]["realm"] += [{"name": "ROLE_DEMO"}, {"name": "ROLE_VIEWER"}]
+    ex["scopeMappings"] = [{"client": "openbank-mcp-service", "roles": ["A", "B"]}]
+    f, _ = check_realm("openbank", ex)
+    cases.append(("R11 openbank-mcp-service without DEMO/VIEWER passes", f == [], f))
+    ex["scopeMappings"][0]["roles"].append("ROLE_DEMO")
+    f, _ = check_realm("openbank", ex)
+    cases.append(("R11 openbank-mcp-service mapped to ROLE_DEMO flagged",
+                  any("ROLE_DEMO" in x and "least privilege" in x for x in f), f))
+    ex["scopeMappings"][0]["roles"] = ["A", "B", "ROLE_LEGAL_COUNSEL"]
+    ex["roles"]["realm"] += [{"name": r} for r in sorted(LEGAL_ROLES)]
+    f, _ = check_realm("openbank", ex)
+    cases.append(("R11 openbank-mcp-service mapped to a legal role flagged (ADR-0397)",
+                  any("ROLE_LEGAL_COUNSEL" in x and "least privilege" in x for x in f), f))
+    for cid in AI_AGENT_CLIENTS:
+        ai = copy.deepcopy(sm)
+        ai["realm"] = "openbank"
+        ai["clients"][1]["clientId"] = cid
+        ai["roles"]["realm"] += [{"name": r} for r in sorted(LEGAL_ROLES | SCOPE_EXCLUDED_ROLES[cid])]
+        ai["scopeMappings"] = [{"client": cid, "roles": ["A", "B"]}]
+        f, _ = check_realm("openbank", ai)
+        cases.append((f"R11 {cid} without legal roles passes", f == [], f))
+        ai["scopeMappings"][0]["roles"].append("ROLE_LEGAL_OFFICER")
+        f, _ = check_realm("openbank", ai)
+        cases.append((f"R11 {cid} mapped to a legal role flagged (ADR-0397)",
+                      any(cid in x and "ROLE_LEGAL_OFFICER" in x and "least privilege" in x for x in f), f))
     for cid in sorted(MCP_SCOPED_M2M_CLIENTS):
         staff = copy.deepcopy(sm)
         staff["realm"] = "openbank"

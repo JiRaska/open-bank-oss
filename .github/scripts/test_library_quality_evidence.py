@@ -137,6 +137,29 @@ class ChangedPathsTest(unittest.TestCase):
             checker.changed_paths("main", moved_head, budget=checker.ReadBudget(30))
 
 
+        tree = git("rev-parse", moved_head + "^{tree}")
+        base_tree = git("rev-parse", base + "^{tree}")
+        checkout = git("commit-tree", tree, "-p", base, "-p", moved_head, "-m", "event merge")
+        git("checkout", "--detach", checkout)
+        newer_base = git("commit-tree", base_tree, "-p", base, "-m", "base advance")
+        checker.verify_pr_checkout(newer_base, moved_head, checkout, budget=checker.ReadBudget(30))
+        for bad_base, bad_head, bad_checkout in (
+            (head, moved_head, checkout),
+            (newer_base, pin_head, checkout),
+            (newer_base, moved_head, newer_base),
+            ("main", moved_head, checkout),
+        ):
+            with self.assertRaises(checker.EvidenceUnavailable):
+                checker.verify_pr_checkout(bad_base, bad_head, bad_checkout, budget=checker.ReadBudget(30))
+
+        # Build a criss-cross pair with two independent best common ancestors.
+        left = git("commit-tree", tree, "-p", base, "-p", moved_head, "-m", "left")
+        right = git("commit-tree", tree, "-p", moved_head, "-p", base, "-m", "right")
+        self.assertEqual(set(git("merge-base", "--all", left, right).split()), {base, moved_head})
+        with self.assertRaisesRegex(checker.EvidenceUnavailable, "exactly one merge base"):
+            checker.changed_paths(left, right, budget=checker.ReadBudget(30))
+
+
 class PollingEvidenceTest(unittest.TestCase):
     runs = EvidenceTest.runs
     def poll(self, frames, *, timeout=900, job_overrides=None):

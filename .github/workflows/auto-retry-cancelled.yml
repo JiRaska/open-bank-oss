@@ -264,7 +264,7 @@ jobs:
             fi
             rm -rf "$dir"
           }
-          for workflow in services-ci.yml security.yml dependency-submission.yml ci.yml; do
+          for workflow in services-ci.yml services-ci-pr.yml security.yml dependency-submission.yml ci.yml; do
             # A fixed created range prevents page drift from NEW runs, but GitHub can
             # index an already-created run between pages and change total_count. Re-read
             # the entire snapshot, never accept a partial page set as "no spot kills".
