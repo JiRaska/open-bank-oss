@@ -62,6 +62,10 @@ kover {
     }
 }
 
+tasks.withType<Test>().configureEach {
+    maxHeapSize = "1g"
+}
+
 // Offline pilot for ADR-0367. Runs the mapper in its own JVM without starting Quarkus.
 tasks.register<JavaExec>("renderFrozenFinrep") {
     classpath = sourceSets.main.get().runtimeClasspath
