@@ -67,6 +67,13 @@ data class NotificationOutcomeEvent(
         const val REASON_PREFERENCE_MUTED: String = "channel_muted_by_preference"
 
         /**
+         * ADR-0383 D6: a proposal push was held back because another proposal push already went to
+         * this party inside the coalescing window. The inbox row still exists; only the push was
+         * withheld, so it is SUPPRESSED, never SENT.
+         */
+        const val REASON_PUSH_COALESCED: String = "push_coalesced_rate_limited"
+
+        /**
          * ADR-0252 phase 0: every device's push adapter was disabled, so nothing left the process.
          * Previously this case was recorded as SENT — a disabled adapter returns a *successful*
          * skipped result, and the fan-out counted `success` — which made an environment with no

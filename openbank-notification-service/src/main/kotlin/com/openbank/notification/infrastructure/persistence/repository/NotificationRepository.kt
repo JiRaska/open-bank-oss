@@ -21,6 +21,22 @@ class NotificationRepository : PanacheRepository<NotificationEntity> {
         find("deduplicationKey", key).firstResult()
     }
 
+    /**
+     * Pushes already ACCEPTED for [partyId] since [since] among [templates], excluding the row being
+     * dispatched. Only SENT rows count: a suppressed or failed push must not extend a quiet window.
+     */
+    fun countSentPushSince(partyId: UUID, templates: List<String>, since: Instant, excludeId: UUID): Uni<Long> =
+        Panache.withSession {
+            count(
+                "partyId = ?1 and channel = 'PUSH' and status = 'SENT' and template in ?2 " +
+                    "and sentAt >= ?3 and notificationId <> ?4",
+                partyId,
+                templates,
+                since,
+                excludeId,
+            )
+        }
+
     /** Includes ambiguous provider handoffs; no terminal outcome has been committed for these rows. */
     fun countStalePending(cutoff: Instant): Uni<Long> = Panache.withSession {
         count("status = ?1 and createdAt < ?2", "PENDING", cutoff)

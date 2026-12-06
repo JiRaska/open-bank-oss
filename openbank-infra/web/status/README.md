@@ -42,6 +42,14 @@ payment. Missing services, failed queries, or an old export become **unknown**;
 the health endpoint returns 503. No raw metric labels, service inventory, or
 internal endpoint is included in the public JSON.
 
+The optional `ai_assistant_channel` verdict covers reachability of the two services behind
+customer AI-assistant connections (mcp-service, delegation-service). It is reachability
+only: it is not an SLO-burn or tool-call success measurement, which waits for the channel's own
+metrics (ADR-0384). While an exporter does not report it, it is omitted from the page instead of
+showing as unknown; once reported, an outage counts like any other component. Deploy order: the
+status Lambda (`deploy.sh`) first, then the exporter, because the new verdict is rejected by an
+older Lambda, which then reads the whole internal report as unverified.
+
 Mobile customer journeys, payment completion, real-user latency, and contractual
 SLA attainment are outside the public badge until they have appropriate
 measurements and disclosure review. The educational SLO calculator uses

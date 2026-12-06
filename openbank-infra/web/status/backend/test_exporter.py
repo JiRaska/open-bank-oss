@@ -22,7 +22,8 @@ class ExporterContractTests(unittest.TestCase):
     def test_only_allowlisted_aggregate_verdicts_leave_prometheus(self):
         core = ("ledger-service", "account-service", "balance-service")
         payments = ("transaction-service", "domestic-payment", "sepa-payment", "sepa-instant", "settlement-service")
-        batches = [core, payments]
+        channel = ("mcp-service", "delegation-service")
+        batches = [core, payments, channel]
 
         def fake_open(url, timeout):
             names = batches.pop(0)
@@ -31,7 +32,7 @@ class ExporterContractTests(unittest.TestCase):
 
         with patch.dict(os.environ, {"KUBE_PROMETHEUS_STACK_PROMETHEUS_SERVICE_HOST": "127.0.0.1"}), patch("urllib.request.urlopen", side_effect=fake_open):
             report = self.collect()
-        self.assertEqual(report["components"], {"core_services": "operational", "payment_services": "operational"})
+        self.assertEqual(report["components"], {"core_services": "operational", "payment_services": "operational", "ai_assistant_channel": "operational"})
         self.assertEqual(set(report), {"schemaVersion", "checkedAt", "components"})
         self.assertNotIn("container", json.dumps(report))
         self.assertNotIn("namespace", json.dumps(report))

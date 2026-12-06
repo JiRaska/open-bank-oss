@@ -974,6 +974,99 @@ class NotificationConsumerIT {
             .containsKey("notificationId")
     }
 
+    // ── Customer MCP channel notices (ADR-0383 D6): idempotency and coalescing ──
+
+    private fun mcpRequest(
+        partyId: UUID,
+        template: NotificationTemplate,
+        dedup: UUID,
+        link: String?,
+        vars: Map<String, String> = emptyMap(),
+    ) = NotificationRequest(
+        partyId = partyId,
+        channel = NotificationChannel.PUSH,
+        template = template,
+        recipient = partyId.toString(),
+        variables = vars,
+        correlationId = dedup,
+        deduplicationKey = dedup,
+        deepLink = link,
+    )
+
+    private fun proposalLink() = "openbank://mcp/proposals/${UUID.randomUUID()}"
+
+    @Test
+    fun `a redelivered proposal event notifies once - one row and one push`() {
+        val partyId = UUID.randomUUID()
+        val token = OffContextPushSender.GOOD_TOKEN_PREFIX + UUID.randomUUID()
+        seedActiveDevice(partyId, token)
+        val request = mcpRequest(partyId, NotificationTemplate.MCP_PAYMENT_DRAFT, UUID.randomUUID(), proposalLink())
+
+        consumeAndAwait(request)
+        consumeAndAwait(request)
+
+        assertThat(countFor(partyId)).isEqualTo(1L)
+        assertThat(OffContextPushSender.SENT.count { it.token == token }).isEqualTo(1)
+    }
+
+    @Test
+    fun `a second proposal inside the window keeps its inbox row but its push is coalesced, not sent`() {
+        val partyId = UUID.randomUUID()
+        val token = OffContextPushSender.GOOD_TOKEN_PREFIX + UUID.randomUUID()
+        seedActiveDevice(partyId, token)
+        val first = mcpRequest(partyId, NotificationTemplate.MCP_PAYMENT_DRAFT, UUID.randomUUID(), proposalLink())
+        val second = mcpRequest(partyId, NotificationTemplate.MCP_PAYMENT_DRAFT, UUID.randomUUID(), proposalLink())
+
+        consumeAndAwait(first)
+        consumeAndAwait(second)
+
+        val rows = notificationsFor(partyId).associateBy { it.deduplicationKey }
+        assertThat(rows).hasSize(2)
+        assertThat(rows.getValue(first.deduplicationKey).status).isEqualTo("SENT")
+        // Its own outcome: SUPPRESSED with a distinct reason, never counted as sent.
+        assertThat(rows.getValue(second.deduplicationKey).status).isEqualTo("SUPPRESSED")
+        assertThat(rows.getValue(second.deduplicationKey).failureReason)
+            .isEqualTo(NotificationOutcomeEvent.REASON_PUSH_COALESCED)
+        assertThat(OffContextPushSender.SENT.count { it.token == token }).isEqualTo(1)
+    }
+
+    @Test
+    fun `an expired-proposal push shares the proposal window`() {
+        val partyId = UUID.randomUUID()
+        val token = OffContextPushSender.GOOD_TOKEN_PREFIX + UUID.randomUUID()
+        seedActiveDevice(partyId, token)
+        consumeAndAwait(mcpRequest(partyId, NotificationTemplate.MCP_PAYMENT_DRAFT, UUID.randomUUID(), proposalLink()))
+        val expired = mcpRequest(partyId, NotificationTemplate.MCP_PROPOSAL_EXPIRED, UUID.randomUUID(), proposalLink())
+
+        consumeAndAwait(expired)
+
+        assertThat(notificationsFor(partyId).single { it.deduplicationKey == expired.deduplicationKey }.status)
+            .isEqualTo("SUPPRESSED")
+        assertThat(OffContextPushSender.SENT.count { it.token == token }).isEqualTo(1)
+    }
+
+    @Test
+    fun `security notices are never coalesced - every connection notice is pushed`() {
+        val partyId = UUID.randomUUID()
+        val token = OffContextPushSender.GOOD_TOKEN_PREFIX + UUID.randomUUID()
+        seedActiveDevice(partyId, token)
+
+        repeat(2) {
+            consumeAndAwait(
+                mcpRequest(
+                    partyId,
+                    NotificationTemplate.MCP_ASSISTANT_CONNECTED,
+                    UUID.randomUUID(),
+                    "openbank://mcp/connections",
+                    mapOf("client" to "assistant-a"),
+                ),
+            )
+        }
+
+        assertThat(notificationsFor(partyId).map { it.status }).containsExactly("SENT", "SENT")
+        assertThat(OffContextPushSender.SENT.count { it.token == token }).isEqualTo(2)
+    }
+
     @Test
     fun `a push to a party with no device records WHY it failed, not just that it did`() {
         // No seedActiveDevice: this party has never registered one, which is the overwhelmingly
@@ -1023,10 +1116,10 @@ class OffContextPushSender : PushSender {
                 ),
             )
         }
-        val result = when (message.token) {
-            GOOD_TOKEN -> PushResult.ok("apns-id-it")
+        val result = when {
+            message.token == GOOD_TOKEN || message.token.startsWith(GOOD_TOKEN_PREFIX) -> PushResult.ok("apns-id-it")
             // ADR-0252 phase 0: what a DISABLED adapter returns — a successful no-op.
-            DISABLED_TOKEN -> PushResult.skipped("adapter disabled")
+            message.token == DISABLED_TOKEN -> PushResult.skipped("adapter disabled")
             else -> PushResult.failed("BadDeviceToken", "invalid token", invalidToken = true)
         }
         return Uni.createFrom().completionStage(CompletableFuture.supplyAsync({ result }, EXECUTOR))
@@ -1035,6 +1128,9 @@ class OffContextPushSender : PushSender {
     companion object {
         const val GOOD_TOKEN = "apns-good-token-it"
         const val BAD_TOKEN = "apns-bad-token-it"
+
+        /** Any token with this prefix is accepted, so a test can own a unique accepted device. */
+        const val GOOD_TOKEN_PREFIX = "apns-good-mcp-"
 
         /** Token whose send comes back *skipped*, i.e. the adapter is switched off. */
         const val DISABLED_TOKEN = "apns-disabled-adapter-token-it"
