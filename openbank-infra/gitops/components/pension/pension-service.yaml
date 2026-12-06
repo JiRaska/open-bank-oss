@@ -53,7 +53,7 @@ spec:
         - name: pension-service
           # First build lands via auto-deploy on the merge that adds openbank-pension-service to
           # ALL_SERVICES; the auto-deploy gitops PR rewrites this pin to the built sha.
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-pension-service:sandbox-1f053b42@sha256:cdbf46fbe8ed01ae870d781ccc1e0ed7e3fb065384496b53fc5ce95205e97c4b
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-pension-service:sandbox-40e48fb4@sha256:cfe290dfa2f7d5a021c6851497d184995c006aa47624dfea2de5ad2af1e899e2
           imagePullPolicy: IfNotPresent
           ports:
             # HTTP 8171 and management 8090 — both read off the service's own application.yaml
