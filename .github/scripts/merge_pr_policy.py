@@ -166,6 +166,8 @@ REVIEWED_POLICY_BLOBS = frozenset({
     'fe8935b2c51667dbc4da58a843e5928cba25f1fd',
     # merge-train.py of #17281 (expedited builds plan once), reviewed with that PR.
     'ec5a74a7ca4f3b40647827f74a132bc53fdbef59',
+    # merge-train.py with candidate-scoped planning prefetch, covered by the exact source-chain test.
+    '7d5f6c036dc715861915b106741daee82a416917',
 })
 _SHA = re.compile(r'[0-9a-f]{40}')
 _BINDINGS = {'EXCLUDED_BRANCH_PREFIXES', 'OWNER_APPROVAL_CONTEXT'}
