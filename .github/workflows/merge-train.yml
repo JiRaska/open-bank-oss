@@ -329,6 +329,8 @@ jobs:
 
       - name: Rebuild with merge-tree, compare, push own commits, open the carrier
         env:
+          BUILD_HAS_TRAIN: ${{ needs.build.outputs.has_train }}
+          BUILD_HAS_DROPS: ${{ needs.build.outputs.has_drops }}
           GH_TOKEN: ${{ steps.app_token.outputs.token }}
           MERGE_TRAIN_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           TRAIN_BATCH_SIZE: ${{ inputs.batch_size || vars.MERGE_TRAIN_BATCH_SIZE || 16 }}
