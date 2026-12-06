@@ -105,12 +105,11 @@ class WireDefaultsObjectMapperCustomizer : ObjectMapperCustomizer {
     // Apply shared defaults before ordinary service customizers. Quarkus owns its configured features.
     override fun priority(): Int = ObjectMapperCustomizer.MAXIMUM_PRIORITY
 
-    override fun customize(objectMapper: ObjectMapper) =
-        applyFeatures(
-            objectMapper,
-            WireDefaults.serialization - setOf(
-                SerializationFeature.FAIL_ON_EMPTY_BEANS,
-                SerializationFeature.WRITE_DURATIONS_AS_TIMESTAMPS,
-            ),
-        )
+    override fun customize(objectMapper: ObjectMapper) = applyFeatures(
+        objectMapper,
+        WireDefaults.serialization - setOf(
+            SerializationFeature.FAIL_ON_EMPTY_BEANS,
+            SerializationFeature.WRITE_DURATIONS_AS_TIMESTAMPS,
+        ),
+    )
 }
