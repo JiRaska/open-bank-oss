@@ -58,3 +58,27 @@ Maskování je **konzervativní allow-by-default**: rozpoznaný klíč je nevrat
 
 - **Bronze podlaha: 10 let** (`AnalyticsRetention.BRONZE_MINIMUM`; ClickHouse TTL nastaveno shodně). Je to podlaha (zvyšovat, nikdy nesnižovat) — smazání bronze je nevratné a vzdává se možnosti recompute/reconcile.
 - **Výmaz** (GDPR Art. 17) řeší `ErasureService` aplikací per-kategorie `RetentionPolicies`: mazatelné kategorie jsou **crypto-shrednuté** (`VaultCryptoErasure` při `erasure.backend=vault`); kategorie pod AML/účetním zákonným hold jsou **odmítnuty** s doloženým právním základem (Art. 17(3)(b)). Protože po maskování v sinku zbývá jen pseudonymní id, je reziduální datum už minimalizováno.
+
+## Historie zákaznického MCP kanálu (ADR-0384 D3, V18)
+
+Samostatný kanál `mcp-channel-in` čte tři topicy. Ve výchozím stavu je **vypnutý** a
+`McpIngestPrerequisite` odmítne start se zapnutým kanálem, pokud image není sestaven s
+`erasure.backend=vault` **a** `sink.type=clickhouse`: build, který neumí crypto-shredding, nesmí
+sbírat historii navázanou na klienta.
+
+| Topic | Kam | Retence |
+|---|---|---|
+| `openbank.mcp.customer.tool-calls` | `silver_mcp_tool_calls` (nikdy bronze) | 90 dní (přístupový log, ADR-0118) |
+| `openbank.delegation.mcp-client-events` | `bronze_events` jako `MCP_CONNECTION` / `MCP_CLIENT` | podlaha bronze |
+| `openbank.delegation.payment-proposal-events` | `bronze_events` jako `PAYMENTPROPOSAL` | podlaha bronze |
+
+- **Klient jen jako `party_ref`**: HMAC-SHA-256 pod Transit klíčem `analytics-mcp_party-<partyId>`
+  ve Vault/OpenBao; jediným držitelem klíče je analytics-sink. Těla zpráv jsou zúžena na allowlist
+  (bez částky, hashe instrukce, id provedené platby, argumentů a odpovědí nástrojů).
+- **Výmaz**: `PARTY_ERASED` z party-service vede na `ErasureService` pro `(MCP_PARTY, partyId)`
+  (kategorie `BEHAVIOURAL`, mazatelná). Pořadí: tombstone v `erased_subjects`, vyřazení z cache,
+  zničení klíče. Poté jsou uložené pseudonymy nepropojitelné a nové události mají `party_ref = NULL`.
+- **Syntetika (ADR-0252)**: silver ji drží s `synthetic = 1`, gold ji vždy vyřazuje.
+- **Gold a dotazy registru**: viz anglická verze (`mcp-channel-daily`, `mcp-reject-mix`,
+  `mcp-client-scorecard`, `mcp-connection-cohorts`, `mcp-proposal-funnel`, `mcp-abuse-indicators`,
+  `mcp-key-reuse`, `mcp-grant-bursts`).

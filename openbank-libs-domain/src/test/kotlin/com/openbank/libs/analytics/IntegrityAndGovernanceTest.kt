@@ -191,6 +191,16 @@ class IntegrityAndGovernanceTest {
     }
 
     @Test
+    fun `the MCP channel pseudonym subject is erasable while PARTY stays under the KYC hold`() {
+        // ADR-0384 D3: the channel's crypto-shred is requested as MCP_PARTY. Were it filed like PARTY
+        // (KYC, legal obligation) every erasure would be REFUSED and no pseudonym key ever destroyed.
+        val mcp = RetentionPolicies.categoryForAggregateType("MCP_PARTY")
+        assertThat(mcp).isEqualTo(DataCategory.BEHAVIOURAL)
+        assertThat(RetentionPolicies.of(mcp).erasable).isTrue()
+        assertThat(RetentionPolicies.of(RetentionPolicies.categoryForAggregateType("PARTY")).erasable).isFalse()
+    }
+
+    @Test
     fun `policy expiry is created-at plus retention`() {
         val policy =
             CategoryPolicy(DataCategory.OPERATIONAL, LegalBasis.LEGITIMATE_INTEREST, Period.ofYears(1), erasable = true)

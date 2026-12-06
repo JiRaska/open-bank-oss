@@ -33,3 +33,21 @@ NegativeAuth verification class (refusal state).
 The generated pact lands in the repo-root `pacts/` directory
 (`pact.rootDir`, git-pact convention) and is committed; the
 `pact-drift-check` workflow replays it against the provider on every change.
+
+## Customer MCP channel topics (ADR-0384 D2/D3) — the shape analytics-sink reads
+
+No producer for two of the three topics is on `main` yet, so this is the contract the consumer
+implements; producers are welcome to add fields (unknown fields are DROPPED, never stored).
+
+- **`openbank.mcp.customer.tool-calls`** (`mcp.customer.tool-call.v1`): `eventId`, `occurredAt`,
+  `clientId`, `partyId`, `tool`, `capability`, `decision` (`allow|deny`), `outcome`
+  (`success|error|rejected`), `rejectLayer`, `rejectReason` (ADR-0384 D1 enums), `latencyMs`,
+  `responseBytes`, `pageCount`, `windowDays`, `schemaVersion`; synthetic via the ADR-0252 header.
+  Values outside the closed sets are stored as `other`.
+- **`openbank.delegation.mcp-client-events`**: `eventType` whose suffix is the state
+  (`…Activated|Revoked|Expired|Suspended|Reinstated`; `McpClient…` types file as `MCP_CLIENT`),
+  `aggregateId` or `grantId`, `partyId` or `grantorPartyId`, `clientId`, `granteeType`,
+  `capabilities`, `expiresAt`, `reasonCode`, `jktRef`. The record must name its aggregate: one whose
+  only id is the party is quarantined.
+- **`openbank.delegation.payment-proposal-events`**: the ADR-0383 D6 v1 events as published today;
+  `amount`, `payloadSha256` and `executedPaymentId` are dropped at the sink.

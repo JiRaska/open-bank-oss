@@ -56,6 +56,8 @@ class ErasureServiceTest {
     private fun serviceWith(backend: CryptoErasure) = ErasureService().apply {
         cryptoErasure = backend
         clock = this@ErasureServiceTest.clock
+        erasedSubjects = com.openbank.analytics.infrastructure.mcp.InMemoryErasedSubjects()
+        partyRefs = com.openbank.analytics.infrastructure.mcp.UnavailablePartyRefDeriver()
     }
 
     /** An erasable category, so the legal gate is open and the backend decides the outcome. */

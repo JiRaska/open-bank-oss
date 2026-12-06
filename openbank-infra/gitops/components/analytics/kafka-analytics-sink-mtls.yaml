@@ -107,6 +107,26 @@ spec:
       - resource: { type: group, name: analytics-sink, patternType: literal }
         operations: [Read]
         host: "*"
+      # ADR-0384 D3: customer MCP channel (`mcp-channel-in`, disabled by default). Read on the
+      # three channel topics, its own consumer group, and Write on its own DLQ (#5745).
+      - resource: { type: topic, name: openbank.mcp.customer.tool-calls, patternType: literal }
+        operations: [Read, Describe]
+        host: "*"
+      - resource: { type: topic, name: openbank.delegation.mcp-client-events, patternType: literal }
+        operations: [Read, Describe]
+        host: "*"
+      - resource: { type: topic, name: openbank.delegation.payment-proposal-events, patternType: literal }
+        operations: [Read, Describe]
+        host: "*"
+      - resource: { type: group, name: analytics-sink-mcp, patternType: literal }
+        operations: [Read]
+        host: "*"
+      - resource:
+          type: topic
+          name: openbank.dlq.analytics-sink.mcp-channel-in
+          patternType: literal
+        operations: [Write, Describe]
+        host: "*"
       # #5745: SmallRye dead-letter topic for the `analytics-events-in` channel (failure-strategy:
       # dead-letter-queue, set in the service's application.yaml). Without Write here the DLQ
       # send itself FAILS and the consumer wedges on the very failure it was meant to park —
