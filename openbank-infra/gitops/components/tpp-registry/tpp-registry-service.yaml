@@ -44,7 +44,7 @@ spec:
       terminationGracePeriodSeconds: 45
       containers:
         - name: tpp-registry-service
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-tpp-registry-service:sandbox-1f053b42@sha256:60bec7371fc3ed6f61d928034f9086093548f5675a46244291eac0435eceb10f
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-tpp-registry-service:sandbox-40e48fb4@sha256:e3d84ad8166fc72cf481376eab05cdfe60e448bf95652bd60c11f50b84c61005
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
