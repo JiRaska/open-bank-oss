@@ -39,7 +39,7 @@ import java.time.Duration
 interface McpMetricsPort {
 
     /** Record one JSON-RPC request, by (bounded) method name. */
-    fun requestHandled(method: String)
+    fun requestHandled(method: String, channel: ChannelTags = ChannelTags.AGENT)
 
     /**
      * Record one completed `tools/call`, mirroring the tags of its audit event. [channel] adds the
@@ -72,10 +72,10 @@ interface McpMetricsPort {
     fun customerRejected(reason: CustomerRejectReason, client: String?, synthetic: Boolean) = Unit
 
     /** Record how the acting agent's identity was established for one `tools/call`. */
-    fun callerIdentityResolved(source: CallerIdentitySource)
+    fun callerIdentityResolved(source: CallerIdentitySource, channel: ChannelTags = ChannelTags.AGENT)
 
     /** Record one `tools/list` discovery, by outcome (ADR-0225 D4 — discovery recon is countable). */
-    fun toolsListCompleted(outcome: ToolsListOutcome)
+    fun toolsListCompleted(outcome: ToolsListOutcome, channel: ChannelTags = ChannelTags.AGENT)
 
     /**
      * Record one request refused by the throttle (rate window or in-flight cap). Metered per request
@@ -88,6 +88,12 @@ interface McpMetricsPort {
      * doubles need not implement it; the Micrometer adapter overrides it.
      */
     fun inputRefused(reason: InputRefusal) = Unit
+
+    /**
+     * One request served under a negotiated MCP protocol revision (#16629). [version] is a SUPPORTED
+     * revision string or [UNSUPPORTED_PROTOCOL_VERSION] — never a caller-supplied value, so bounded.
+     */
+    fun protocolVersionUsed(version: String) = Unit
 
     /** Why a tool call ended in FAILURE. A closed enum, so safe as a tag. */
     enum class ToolFailureKind {
@@ -186,6 +192,18 @@ interface McpMetricsPort {
 
         /** Every capability evaluation failed on PDP transport error — empty list, fail-closed. */
         PDP_UNAVAILABLE,
+
+        /** Customer discovery found no permitted tools in the available grants. */
+        GRANT_DENIED,
+
+        /** Customer discovery could not retrieve the grants required to filter the catalog. */
+        GRANT_UNAVAILABLE,
+
+        /** Admission could not complete its dependency check. */
+        ADMISSION_UNAVAILABLE,
+
+        /** Discovery exceeded its admission or caller budget. */
+        THROTTLED,
     }
 
     companion object {
@@ -194,6 +212,9 @@ interface McpMetricsPort {
 
         /** Tag value for a tool with no capability mapping — the deny-by-default gate firing. */
         const val UNMAPPED_TOOL = "unmapped"
+
+        /** The bounded tag for a request naming a protocol revision this server does not speak (#16629). */
+        const val UNSUPPORTED_PROTOCOL_VERSION = "unsupported"
     }
 }
 

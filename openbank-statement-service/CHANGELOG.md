@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.12.10](https://github.com/JiRaska/open-bank-oss/compare/statement-service-v0.12.9...statement-service-v0.12.10) (2026-12-03)
+
+
+### Bug Fixes
+
+* **statement:** close a never-posted pocket at a zero balance ([#17815](https://github.com/JiRaska/open-bank-oss/issues/17815)) ([5e79204](https://github.com/JiRaska/open-bank-oss/commit/5e7920400473b43f7f99fddfaf2f97882dc154de))
+
 ## [0.12.9](https://github.com/JiRaska/open-bank-oss/compare/statement-service-v0.12.8...statement-service-v0.12.9) (2026-11-16)
 
 

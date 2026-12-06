@@ -34,7 +34,7 @@ spec:
       annotations:
         # Rolls the pods when the OPA bundle changes — subPath mounts do NOT hot-reload.
         # Kept in sync by gen-balance-opa-bundle.sh (do not hand-edit).
-        openbank.tech/policy-checksum: "63139a2961e4bb96"
+        openbank.tech/policy-checksum: "9745808cb79f6e81"
     spec:
       securityContext:
         runAsNonRoot: true
@@ -43,9 +43,10 @@ spec:
         fsGroup: 101
         seccompProfile:
           type: RuntimeDefault
+      terminationGracePeriodSeconds: 45
       containers:
         - name: balance-service
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-balance-service:sandbox-4bc0e4cc@sha256:7597f5e7cb1b50e83bd74b342bfe9feadb4b2c6478135d95e1c02d6baa79dcfe
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-balance-service:sandbox-1f053b42@sha256:05e1f6f34cee8a13ea6463c61dea698cf1754219e60824e4d3816f8c24b0957b
           imagePullPolicy: IfNotPresent
           ports:
             - name: http

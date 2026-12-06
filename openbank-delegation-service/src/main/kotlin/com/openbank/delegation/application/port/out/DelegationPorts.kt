@@ -15,6 +15,7 @@ import java.util.UUID
 
 interface DelegationRepository {
     suspend fun save(grant: DelegationGrant, event: DomainEvent): DelegationGrant
+
     suspend fun findById(id: UUID): DelegationGrant?
     suspend fun findByGrantorId(grantorPartyId: UUID): List<DelegationGrant>
     suspend fun findByGranteeId(granteePartyId: UUID): List<DelegationGrant>
@@ -44,12 +45,23 @@ interface DelegationRepository {
     ): List<DelegationGrant>
 
     fun findExpiredActive(threshold: OffsetDateTime): Uni<List<DelegationGrant>>
+
+    /** [event] is null for a grant class with no published lifecycle topic (MCP_CLIENT, ADR-0383 D3). */
     fun markExpired(
         id: UUID,
         expectedLifecycleRevision: Long,
         expiredAt: OffsetDateTime,
-        event: DomainEvent,
+        event: DomainEvent?,
     ): Uni<Boolean>
+}
+
+/** Read-only health of the expiry sweep, kept off [DelegationRepository] (one concern per port). */
+interface DelegationExpiryWatch {
+    /**
+     * PARTY grants still ACTIVE although `validTo` passed before [before] — what the expiry sweep
+     * should have closed. Nonzero means projections still enforce access that ended.
+     */
+    fun countOverdueActivePartyGrants(before: OffsetDateTime): Uni<Long>
 }
 
 interface DelegationRecertificationRepository {
@@ -136,6 +148,7 @@ data class GrantorAuthority(
     val verdict: GrantorAuthorityVerdict,
     val displayName: String? = null,
     val partyType: String? = null,
+    val soleMandateId: UUID? = null,
 )
 
 /** ADR-0232 D5 / ADR-0284: may this authenticated human create authority for this principal? */
@@ -181,4 +194,21 @@ interface ResourceOwnershipClient {
         resourceType: DelegationResourceType,
         resourceId: UUID,
     ): OwnershipVerdict
+}
+
+/**
+ * ADR-0400 D5 — the one write that ends an ACTIVE grant earlier. Its own port: it is not a
+ * lifecycle transition, so the lifecycle revision is untouched.
+ */
+interface GrantValidityRepository {
+    /**
+     * Set [grant]'s (earlier) valid_to, compare-and-set on the end it had when read
+     * ([previousValidTo]) and on the grant still being ACTIVE, with [event] in the same transaction.
+     * False when the row changed meanwhile.
+     */
+    suspend fun shortenValidity(
+        grant: DelegationGrant,
+        previousValidTo: java.time.OffsetDateTime?,
+        event: DomainEvent,
+    ): Boolean
 }

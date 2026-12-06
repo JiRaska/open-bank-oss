@@ -541,8 +541,36 @@ Both realms declare `defaultSignatureAlgorithm: ES256` and an explicit `ecdsa-ge
 **Declaring any key provider suppresses Keycloak's defaults.** Measured on Keycloak 26.4: with
 only `ecdsa-generated` in the template, the imported realm held a single ES256 key and no RSA,
 HMAC or AES key at all. That breaks HS512 refresh tokens and the RS256 client pins below. So the
-templates list the four defaults (`rsa-generated`, `rsa-enc-generated`, `hmac-generated` HS512,
-`aes-generated`) explicitly next to the EC key. Do not delete them as redundant.
+templates list the defaults explicitly next to the EC key. Do not delete them as redundant. The one
+deliberate exception: `openbank-customers` no longer declares `rsa-generated` (the RSA SIGNING key) —
+no customer client needs RS256 bank signing. It keeps `rsa-enc-generated` (an ENCRYPTION key, out of
+scope), HS512 and AES. The staff realm `openbank` keeps `rsa-generated` for the RS256 ID-token pins
+below.
+
+**Retiring the customer realm's live RSA key:** the template change reaches a cold import only. On
+the running realm run `keycloak-es256-cutover.sh remove-customer-rsa`. It refuses unless the realm
+default is ES256, every customer client's bank-signed algorithm attribute is ES256 or unset (a
+client's own `token.endpoint.auth.signing.alg` is its key, not ours, and does not block), and
+`bankSigningKeys` in `platform/mcp-hosted-oauth-site` holds no RSA key. It then DISABLES the
+`rsa-generated` provider (`enabled=false`, `active=false`) instead of deleting it — re-enable the
+component to roll back — and is a no-op on a rerun. `verify` is per realm: `openbank` must still
+publish RS256, `openbank-customers` must publish none. Every precondition is three-state — a secret,
+JWKS or client list it cannot READ refuses, it never reads as "nothing pinned". It disables every RSA
+signing provider it finds (`rsa-generated`, imported `rsa`/`java-keystore` RS*/PS* keys, and
+`fallback-RS*`; matched on an exact RS256/384/512 or PS256/384/512 algorithm, never `keyUse=enc`),
+names each, and only then checks the JWKS publishes ES256 and no RS*/PS* key. Pins in `bankSigningKeys`
+are base64 DER SPKI: the key type is read from the algorithm OID, and a pin that does not decode or
+has an unrecognised type refuses. Run `remove-customer-rsa --dry-run` first: it evaluates the same
+preconditions and lists the component ids it would disable, changing nothing. `verify` also fails
+when no client carries `openbank.mcp.profile=bank-hosted-v2`, rather than passing vacuously.
+
+**`fallback-*` key providers:** when something asks Keycloak to sign with an algorithm the realm has
+no active key for (for example a client pinned to RS256 after the RSA key is disabled), Keycloak
+silently creates a `fallback-<ALG>` key provider and signs anyway. `verify` names every fallback
+provider; an enabled one in `openbank-customers` fails it. Find what requested the algorithm before
+disabling it again. The OpenBao realm-import blob still carries
+`rsa-generated` until it is reconciled (runbook 0009); until then a disaster-recovery cold start
+recreates the key, and `verify` reports it.
 
 **Changing the default does not stop RS256 forgery on its own.** A resource server picks the
 verification key by `kid` and accepts whatever algorithm that key supports, so while the RSA key
@@ -550,10 +578,14 @@ is published an RS256 token still verifies. Protection comes from pinning each v
 (`QUARKUS_OIDC_TOKEN_SIGNATURE_ALGORITHM=ES256`, after the live realm issues ES256) and finally
 disabling the RSA signing key (ADR-0391).
 
-**Exception:** `mcp-bank-hosted-chatgpt` and `mcp-bank-hosted-claude` pin
-`access.token.signed.response.alg: RS256`. `HostedBankCustody` in `openbank-mcp-service`
-verifies their access tokens against deployment-pinned RSA public keys
-(`HostedOAuthKeyPins.bank`), so moving them needs EC pins in that service first.
+**Bank-hosted clients:** `mcp-bank-hosted-chatgpt` and `mcp-bank-hosted-claude` pin
+`access.token.signed.response.alg: ES256` explicitly. `HostedBankCustody` in `openbank-mcp-service`
+verifies their access tokens against deployment-pinned public keys (`HostedOAuthKeyPins.bank`,
+secret `platform/mcp-hosted-oauth-site`, `bankSigningKeys`), and each pin fixes its algorithm. Order
+on a live realm: deploy an mcp-service that accepts EC pins, add the realm's ES256 `kid` and SPKI to
+`bankSigningKeys` next to the RSA one, restart mcp-service, then run
+`keycloak-es256-cutover.sh hosted-es256`, which refuses while the live ES256 `kid` is not pinned.
+Remove the RSA pin only after the last RS256 hosted token has expired (access tokens live 300 s).
 
 Import runs on cold start only, so a running realm keeps RS256 until someone applies the same
 change. **Rollback order matters:** once the resource servers pin ES256 (`QUARKUS_OIDC_TOKEN_SIGNATURE_ALGORITHM`),
@@ -570,8 +602,8 @@ kcadm.sh create components -r <realm> -s name=ecdsa-p256-token-signing -s provid
   -s providerType=org.keycloak.keys.KeyProvider -s 'config.priority=["200"]' \
   -s 'config.ecdsaEllipticCurveKey=["P-256"]' -s 'config.ecGenerateCertificate=["true"]'
 kcadm.sh update realms/<realm> -s defaultSignatureAlgorithm=ES256
-# customers realm only, for each bank-hosted client:
-kcadm.sh update clients/<id> -r openbank-customers -s 'attributes."access.token.signed.response.alg"=RS256'
+# customers realm only, for each bank-hosted client, after its EC pin is in HostedBankCustody:
+kcadm.sh update clients/<id> -r openbank-customers -s 'attributes."access.token.signed.response.alg"=ES256'
 # staff realm only, for openbao, openbank-glitchtip and goalert (ID token only):
 kcadm.sh update clients/<id> -r openbank -s 'attributes."id.token.signed.response.alg"=RS256'
 ```

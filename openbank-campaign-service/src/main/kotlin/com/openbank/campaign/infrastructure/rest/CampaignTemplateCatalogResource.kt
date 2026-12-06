@@ -7,6 +7,7 @@ import com.openbank.campaign.domain.model.Channel
 import com.openbank.campaign.domain.model.InAppSurface
 import com.openbank.campaign.domain.model.TemplateCatalog
 import com.openbank.libs.authz.Authorize
+import jakarta.annotation.security.RolesAllowed
 import jakarta.enterprise.context.ApplicationScoped
 import jakarta.ws.rs.GET
 import jakarta.ws.rs.Path
@@ -30,6 +31,7 @@ data class CampaignTemplateSummary(
  */
 @Path("/api/v1/campaigns/templates")
 @ApplicationScoped
+@RolesAllowed("ROLE_OPERATOR", "ROLE_ADMIN", "ROLE_AUDITOR")
 class CampaignTemplateCatalogResource {
 
     @GET

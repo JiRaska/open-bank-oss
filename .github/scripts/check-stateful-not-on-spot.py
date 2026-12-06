@@ -148,10 +148,21 @@ def derive() -> tuple[dict[str, str], dict[str, dict], list[str]]:
                             f"(<cluster>-rw.<ns>.svc) -- its database cannot be resolved")
         for k in owned:
             targets.setdefault(k, svc)
-    for k in EXTRA_TARGETS:
+    # rules.yaml: money_path_platform_databases -- platform databases every money-path call
+    # depends on (temporal-db, keycloak-db). Read from rules, not listed here, so a platform DB
+    # declared money-path there cannot stay on spot (keycloak-db did until 2026-12).
+    platform = []
+    for e in rules.get("money_path_platform_databases") or []:
+        c = e.get("cluster") if isinstance(e, dict) else None
+        if not c:
+            findings.append(f"{RES.RULES}: money_path_platform_databases entry {e!r} names no `cluster` "
+                            f"-- refusing to drop it silently")
+            continue
+        platform.append(c)
+    for k in dict.fromkeys([*EXTRA_TARGETS, *platform]):
         if k not in clusters:
             findings.append(f"{k}: listed as an on-demand target but no such CNPG Cluster exists in gitops")
-        targets.setdefault(k, "platform: temporal")
+        targets.setdefault(k, "platform: temporal" if k in EXTRA_TARGETS else "platform: money_path_platform_databases")
     return targets, clusters, findings
 
 
@@ -317,7 +328,7 @@ def check() -> tuple[list[str], int]:
             findings.append(f"{POLICY}: money-path database {k} ({targets[k]}) is NOT in `targets` -- it can "
                             f"land on spot; run check-stateful-not-on-spot.py --write")
         for k in sorted(listed - set(targets)):
-            findings.append(f"{POLICY}: {k} is in `targets` but is not a money-path database or temporal-db "
+            findings.append(f"{POLICY}: {k} is in `targets` but is not a money-path database or platform database "
                             f"-- it would be put on on-demand; run --write")
         body = variables.get("onDemand", "") + "\n" + "\n".join(
             ((mu.get("jsonPatch") or {}).get("expression") or "") for mu in spec.get("mutations") or [])
@@ -361,7 +372,7 @@ def check() -> tuple[list[str], int]:
     agent_findings, n_agents = node_agent_findings()
     findings += agent_findings
 
-    gatelib.subjects(len(targets), f"money-path CNPG clusters + temporal-db routed to on-demand (of {len(clusters)}); "
+    gatelib.subjects(len(targets), f"money-path CNPG clusters + platform databases routed to on-demand (of {len(clusters)}); "
                                    f"{n_agents} node-agent toleration lists")
     return findings, len(targets)
 
@@ -450,7 +461,7 @@ def main() -> int:
     if findings:
         print(f"FAIL: {len(findings)} finding(s)")
         return 1
-    print("OK: every money-path database and temporal-db is routed to on-demand; nothing else is")
+    print("OK: every money-path and platform database is routed to on-demand; nothing else is")
     return 0
 
 
@@ -474,16 +485,19 @@ def self_test() -> int:
     real = REPO
     tf0 = (real / TF).read_text()
     pol_real = (real / POLICY).read_text()
-    pol0 = BLOCK_RX.sub(lambda m: m.group(1) + render_block(["st/pay-db", "temporal/temporal-db"]) + m.group(3),
+    pol0 = BLOCK_RX.sub(lambda m: m.group(1) + render_block(["st/pay-db", "st/plat-db", "temporal/temporal-db"]) + m.group(3),
                         pol_real, count=1)
     pool = tf_block(tf0, 'resource "kubectl_manifest" "nodepool_stateful"') or ""
 
-    def fleet(pay_extra="", pay_cpu="100m", db="pay-db", money="openbank-pay-service", agent_extra=_STATEFUL_TOL):
+    def fleet(pay_extra="", pay_cpu="100m", db="pay-db", money="openbank-pay-service", agent_extra=_STATEFUL_TOL,
+              platform="  - cluster: st/plat-db\n"):
         return {
-            "openbank-libs/governance/rules.yaml": f"money_path_services:\n  - {money}\n",
+            "openbank-libs/governance/rules.yaml": f"money_path_services:\n  - {money}\n"
+                                                   f"money_path_platform_databases:\n{platform}",
             "openbank-infra/gitops/components/st/db.yaml":
                 _CLUSTER.format(name="pay-db", ns="st", cpu=pay_cpu, extra=pay_extra)
-                + "---\n" + _CLUSTER.format(name="aml-db", ns="st", cpu="100m", extra=""),
+                + "---\n" + _CLUSTER.format(name="aml-db", ns="st", cpu="100m", extra="")
+                + "---\n" + _CLUSTER.format(name="plat-db", ns="st", cpu="100m", extra=""),
             "openbank-infra/gitops/components/st/deploy.yaml": _DEPLOY.format(db=db),
             "openbank-infra/gitops/components/temporal/db.yaml":
                 _CLUSTER.format(name="temporal-db", ns="temporal", cpu="100m", extra=""),
@@ -518,6 +532,15 @@ def self_test() -> int:
             tf0, pol0.replace("          'st/pay-db',\n", ""), fleet(), "st/pay-db (openbank-pay-service) is NOT in `targets`"),
         "temporal-db removed from the targets list": (
             tf0, pol0.replace("          'temporal/temporal-db',\n", ""), fleet(), "temporal/temporal-db (platform: temporal) is NOT"),
+        "platform database (rules: money_path_platform_databases) removed from the targets list": (
+            tf0, pol0.replace("          'st/plat-db',\n", ""), fleet(),
+            "st/plat-db (platform: money_path_platform_databases) is NOT"),
+        "platform database named in rules but declared nowhere (fail closed)": (
+            tf0, pol0, fleet(platform="  - cluster: st/plat-db\n  - cluster: st/ghost-db\n"),
+            "st/ghost-db: listed as an on-demand target but no such CNPG Cluster"),
+        "platform database entry without a cluster (fail closed)": (
+            tf0, pol0, fleet(platform="  - cluster: st/plat-db\n  - reason: forgot the cluster\n"),
+            "names no `cluster`"),
         "non-money-path cluster added to the targets list": (
             tf0, pol0.replace("'st/pay-db',", extra_row), fleet(), "st/aml-db is in `targets` but is not"),
         "money-path service whose database cannot be resolved (fail closed)": (
@@ -548,7 +571,8 @@ def self_test() -> int:
     ctrl = run(tf0, pol0, {**fleet(), "openbank-infra/gitops/components/st/db.yaml":
                            _CLUSTER.format(name="pay-db", ns="st", cpu="100m", extra="")
                            + "---\n" + _CLUSTER.format(name="aml-db", ns="st", cpu="100m",
-                                                       extra="  affinity:\n    nodeSelector:\n      karpenter.sh/capacity-type: spot\n")})
+                                                       extra="  affinity:\n    nodeSelector:\n      karpenter.sh/capacity-type: spot\n")
+                           + "---\n" + _CLUSTER.format(name="plat-db", ns="st", cpu="100m", extra="")})
     if ctrl:
         print(f"SELF-TEST FAIL: a non-money-path cluster on spot was reported, it is out of scope: {ctrl}")
         ok = False

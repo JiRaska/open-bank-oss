@@ -9,6 +9,9 @@ import com.openbank.libs.domain.money.Money
 import java.time.OffsetDateTime
 import java.util.UUID
 
+/** The human and, for an organization, the verified sole mandate used at issuance. */
+data class GrantorSigningEvidence(val actorPartyId: UUID, val soleMandateId: UUID?)
+
 /**
  * ADR-0232 D1. LOAN is a deliberate omission in this first slice: no loan-scoped
  * capability ships yet, so a LOAN value would be an offerable resource type with
@@ -157,6 +160,7 @@ data class DelegationGrant(
      */
     val lifecycleRevision: Long = 0,
     val grantScaSessionId: UUID? = null,
+    val grantorSigningEvidence: GrantorSigningEvidence? = null,
     val acceptScaSessionId: UUID? = null,
     val note: String? = null,
     val createdAt: OffsetDateTime,
@@ -167,6 +171,11 @@ data class DelegationGrant(
 ) {
     init {
         require(grantorPartyId != granteePartyId) { "grantor and grantee must differ" }
+        grantorSigningEvidence?.let {
+            require((it.actorPartyId == grantorPartyId) == (it.soleMandateId == null)) {
+                "an organization grantor must have a human actor and a verified sole mandate"
+            }
+        }
         require(capabilities.isNotEmpty()) { "DelegationGrant must have at least one capability" }
         val allowed = CAPABILITY_MATRIX.getValue(resourceType)
         require(capabilities.all { it in allowed }) {
@@ -214,6 +223,7 @@ data class DelegationGrant(
                     "a PARTY grantee id must not be a name-based UUID (that shape is reserved for MCP clients)"
                 }
             }
+
             DelegationGranteeType.MCP_CLIENT -> {
                 val clientId = requireNotNull(granteeClientId) { "an MCP_CLIENT grant must record the client id (azp)" }
                 val jkt = granteeKeyThumbprint
@@ -376,6 +386,21 @@ data class DelegationGrant(
             updatedAt = now,
             closedAt = now,
         )
+    }
+
+    /**
+     * ADR-0400 D5 — the customer moves ONE account's MCP scope to end earlier. Never later (that is
+     * a new connect, with its own SCA), never into the past, only on an ACTIVE MCP_CLIENT grant. The
+     * V54 trigger clamps the grant's spending mandate to the new end in the same transaction.
+     */
+    fun shortenValidity(newValidTo: OffsetDateTime, now: OffsetDateTime): DelegationGrant {
+        check(granteeType == DelegationGranteeType.MCP_CLIENT) {
+            "only an MCP_CLIENT grant's validity is shortened here"
+        }
+        check(isActiveOn(now)) { "only an ACTIVE grant can be shortened (is $status)" }
+        require(newValidTo.isAfter(now)) { "the new end must be in the future" }
+        require(validTo == null || newValidTo.isBefore(validTo)) { "the new end must be earlier than the current one" }
+        return copy(validTo = newValidTo, updatedAt = now)
     }
 
     private fun nextLifecycleRevision(): Long = Math.addExact(lifecycleRevision, 1)

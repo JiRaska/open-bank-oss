@@ -1,9 +1,7 @@
 {
   "realm": "openbank-customers",
   "eventsEnabled": true,
-  "eventsListeners": [
-    "jboss-logging"
-  ],
+  "eventsListeners": [],
   "eventsExpiration": 2592000,
   "adminEventsEnabled": true,
   "adminEventsDetailsEnabled": false,
@@ -705,7 +703,7 @@
       "clientAuthenticatorType": "client-jwt",
       "attributes": {
         "access.token.lifespan": "300",
-        "access.token.signed.response.alg": "RS256",
+        "access.token.signed.response.alg": "ES256",
         "backchannel.logout.session.required": "true",
         "client_credentials.use_refresh_token": "false",
         "dpop.bound.access.tokens": "true",
@@ -798,7 +796,7 @@
       "clientAuthenticatorType": "client-jwt",
       "attributes": {
         "access.token.lifespan": "300",
-        "access.token.signed.response.alg": "RS256",
+        "access.token.signed.response.alg": "ES256",
         "backchannel.logout.session.required": "true",
         "client_credentials.use_refresh_token": "false",
         "dpop.bound.access.tokens": "true",
@@ -1571,22 +1569,6 @@
           ],
           "ecGenerateCertificate": [
             "true"
-          ]
-        }
-      },
-      {
-        "name": "rsa-generated",
-        "providerId": "rsa-generated",
-        "subComponents": {},
-        "config": {
-          "priority": [
-            "100"
-          ],
-          "keySize": [
-            "2048"
-          ],
-          "algorithm": [
-            "RS256"
           ]
         }
       },

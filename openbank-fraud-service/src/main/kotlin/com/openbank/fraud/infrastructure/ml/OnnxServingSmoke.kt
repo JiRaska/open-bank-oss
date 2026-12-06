@@ -59,7 +59,7 @@ fun main() {
         VELOCITY_TXN_COUNT_H1.name to SMOKE_H1_VALUE,
         VELOCITY_TXN_COUNT_H24.name to SMOKE_H24_VALUE,
     )
-    val score = OnnxFraudModel().scoreShadow(features)
+    val score = OnnxFraudModel(requireSignature = false).scoreShadow(features)
     if (score == null || score <= SCORE_OK_MIN_EXCLUSIVE || score >= SCORE_OK_MAX_EXCLUSIVE) {
         System.err.println("SMOKE FAIL: inference returned no usable score ($score)")
         exitProcess(1)

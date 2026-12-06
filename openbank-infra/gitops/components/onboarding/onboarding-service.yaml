@@ -45,7 +45,7 @@ spec:
       annotations:
         # Rolls the pod when the OPA bundle changes — subPath mounts do NOT hot-reload.
         # Kept in sync by gen-onboarding-opa-bundle.sh (do not hand-edit).
-        openbank.tech/policy-checksum: "46d1a1fe387f9221"
+        openbank.tech/policy-checksum: "9bf5edc45b8d1c95"
       labels:
         app.kubernetes.io/name: onboarding-service
         app.kubernetes.io/part-of: onboarding
@@ -57,9 +57,10 @@ spec:
         fsGroup: 101
         seccompProfile:
           type: RuntimeDefault
+      terminationGracePeriodSeconds: 45
       containers:
         - name: onboarding-service
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-onboarding-service:sandbox-4bc0e4cc@sha256:446206987f65a898eb0f93e63cf0c1fdd428c50355dbfb939c39a1729a35ac60
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-onboarding-service:sandbox-1f053b42@sha256:b4c64c6727131b45c2d8a0c54fb2560e6de3081a4835f81f683d3e6db4666708
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
