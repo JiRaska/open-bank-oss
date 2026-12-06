@@ -24,7 +24,7 @@ spec:
       annotations:
         # Rolls the pod when the OPA bundle changes — subPath mounts do NOT hot-reload.
         # Kept in sync by gen-dispute-opa-bundle.sh (do not hand-edit).
-        openbank.tech/policy-checksum: "9fed52f9a618ff64"
+        openbank.tech/policy-checksum: "4439fe3be640208f"
       labels: {app.kubernetes.io/name: dispute-service, app.kubernetes.io/part-of: dispute}
     spec:
       securityContext:
@@ -36,7 +36,7 @@ spec:
       terminationGracePeriodSeconds: 45
       containers:
         - name: dispute-service
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-dispute-service:sandbox-4bc0e4cc@sha256:d53c9468c9c05da998e774ee092091bde2c0f42211ffd5862c0f9362a3247320
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-dispute-service:sandbox-1f053b42@sha256:24f9a3594ee9a4f0688b630b4daf10b84d820fee01d8fdb73dfc2799a5f34bb1
           imagePullPolicy: IfNotPresent
           ports:
             - {name: http, containerPort: 8135}

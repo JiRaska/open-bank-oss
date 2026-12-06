@@ -9,6 +9,7 @@ import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.mcp.application.port.out.AccountReadPort
 import com.openbank.mcp.application.port.out.ConsentContext
 import com.openbank.mcp.application.port.out.MarketingReachPort
+import com.openbank.mcp.application.port.out.MarketsReadPort
 import com.openbank.mcp.application.port.out.PaymentConfirmationReadPort
 import com.openbank.mcp.application.port.out.ProposalPort
 import com.openbank.mcp.application.port.out.StatementReadPort
@@ -38,6 +39,9 @@ class McpToolRegistry @Inject constructor(
     // Last and defaulted so hand-built registries in unit tests keep their shape; CDI always injects
     // the configured key (AccountRefKeyConfig), never the ephemeral default.
     private val accountRefs: McpAccountRefs = McpAccountRefs.ephemeral(),
+    // Defaulted for the same reason: hand-built registries keep their shape and get a port that
+    // REFUSES every markets read; CDI always injects ProductCatalogMarketsReadPort.
+    private val markets: MarketsReadPort = UNWIRED_MARKETS,
 ) {
 
     /** tool name -> the OPA charter capability the PDP gates the call on. Absent = refused. */
@@ -56,6 +60,12 @@ class McpToolRegistry @Inject constructor(
         // entry McpEndpoint refuses earlier, with "no capability mapping", and the policy would never
         // be exercised.
         "count_marketing_consents" to "query.marketing.readonly",
+        // U7: passport-grant reads + admission SIMULATION for the `market-analyst` charter. READ /
+        // PROPOSE only: there is no markets approve/activate/revoke tool, and agents.yaml hard-denies
+        // those names for every agent. The capability IS the tool name, as for product.* (ADR-0352).
+        "markets.list_grants" to "markets.list_grants",
+        "markets.get_grant" to "markets.get_grant",
+        "markets.simulate_admission" to "markets.simulate_admission",
     )
 
     val tools: List<ToolDefinition> = listOf(
@@ -150,6 +160,32 @@ class McpToolRegistry @Inject constructor(
             service = "openbank-consent-service",
         ),
         ToolDefinition(
+            name = "markets.list_grants",
+            description = "List EU passport grants (market admissions) held in the product catalog, optionally " +
+                "filtered by hostCountry, mode, offeringId or state; page with `after`/`limit`. Read-only.",
+            inputSchema = obj(
+                MarketsToolArgs.LIST_FIELDS.associateWith { strProp("Optional filter: $it") },
+                emptyList(),
+            ),
+            service = "openbank-product-catalog",
+        ),
+        ToolDefinition(
+            name = "markets.get_grant",
+            description = "Get one EU passport grant by its id. Read-only.",
+            inputSchema = obj(mapOf("grantId" to strProp("The passport grant id (UUID)")), listOf("grantId")),
+            service = "openbank-product-catalog",
+        ),
+        ToolDefinition(
+            name = "markets.simulate_admission",
+            description = "SIMULATE whether an offering would be admitted in a host country under the current " +
+                "passport grants and country packs. Evaluation only: it approves, activates and records nothing.",
+            inputSchema = obj(
+                MarketsToolArgs.SIMULATE_FIELDS.associateWith { strProp("Admission question field: $it") },
+                MarketsToolArgs.SIMULATE_REQUIRED,
+            ),
+            service = "openbank-product-catalog",
+        ),
+        ToolDefinition(
             name = "propose_payment",
             // Says UNAVAILABLE in the advertisement, not only in the error (#2414). A model picks
             // its tool from this text; one that reads "create a proposal" will call it, narrate the
@@ -217,6 +253,12 @@ class McpToolRegistry @Inject constructor(
             // intersect against, and MarketingReachPort's signature says so. See its kdoc before
             // "fixing" the inconsistency.
             "count_marketing_consents" -> marketingReach.countMarketingConsents()
+            // Operator-plane like count_marketing_consents: no ConsentContext to intersect with, so the
+            // charter capability is the whole gate. Arguments are validated before the port sees them.
+            "markets.list_grants" -> markets.listGrants(MarketsToolArgs.listFilter(arguments))
+            "markets.get_grant" -> markets.getGrant(MarketsToolArgs.grantId(arguments))
+            "markets.simulate_admission" ->
+                markets.simulateAdmission(MarketsToolArgs.simulateRequest(arguments, mapper))
             // The PROPOSED-only invariant is enforced HERE, on the call path, not left to whichever
             // ProposalPort is bound (T-E4, #2414). See ProposedOnly for why it is a whitelist of one.
             "propose_payment" -> {
@@ -298,5 +340,14 @@ class McpToolRegistry @Inject constructor(
         // D12 (#16629): a parameterless tool declares that it takes nothing, so a model cannot be
         // steered into smuggling arguments a client then forwards.
         if (props.isEmpty()) put("additionalProperties", false)
+    }
+
+    private companion object {
+        val UNWIRED_MARKETS = object : MarketsReadPort {
+            override fun listGrants(filter: Map<String, String>) = unwired()
+            override fun getGrant(grantId: String) = unwired()
+            override fun simulateAdmission(request: JsonNode) = unwired()
+            private fun unwired(): Nothing = error("markets read port is not wired")
+        }
     }
 }

@@ -1198,6 +1198,22 @@ public final class com/openbank/libs/idempotency/impl/RedisIdempotencyStore : co
 	public fun save (Ljava/lang/String;Ljava/lang/String;ILjava/lang/String;JLkotlin/coroutines/Continuation;)Ljava/lang/Object;
 }
 
+public final class com/openbank/libs/json/WireDefaults {
+	public static final field INSTANCE Lcom/openbank/libs/json/WireDefaults;
+	public final fun apply (Lcom/fasterxml/jackson/databind/ObjectMapper;)V
+	public final fun getDeserialization ()Ljava/util/Map;
+	public final fun getGenerator ()Ljava/util/Map;
+	public final fun getMapper ()Ljava/util/Map;
+	public final fun getNode ()Ljava/util/Map;
+	public final fun getSerialization ()Ljava/util/Map;
+}
+
+public final class com/openbank/libs/json/WireDefaultsObjectMapperCustomizer : io/quarkus/jackson/ObjectMapperCustomizer {
+	public fun <init> ()V
+	public fun customize (Lcom/fasterxml/jackson/databind/ObjectMapper;)V
+	public fun priority ()I
+}
+
 public final class com/openbank/libs/lifecycle/InFlightWork {
 	public fun <init> ()V
 	public final fun awaitIdle (Ljava/time/Duration;)Z
