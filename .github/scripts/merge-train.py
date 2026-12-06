@@ -3778,6 +3778,9 @@ class GitHub:
         sha = data.get("sha") if code == 200 and isinstance(data, dict) and data.get("merged") else None
         if sha:
             close_linked_issues(self.repo, n, sha)
+        else:
+            reason = "api-rejected" if code != 200 else "merge-not-confirmed"
+            log(f"::notice::#{int(n)} merge PUT did not confirm merge (HTTP {code}, {reason})")
         return sha
 
     def rerun_inconclusive(self, sha: str, contexts: list[str]) -> bool:
