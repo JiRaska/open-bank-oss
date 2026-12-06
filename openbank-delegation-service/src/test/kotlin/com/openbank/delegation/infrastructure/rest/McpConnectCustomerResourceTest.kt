@@ -8,6 +8,8 @@ import com.openbank.delegation.application.port.out.OwnershipVerdict
 import com.openbank.delegation.application.port.out.ResourceOwnershipClient
 import com.openbank.delegation.domain.model.DelegationResourceType
 import com.openbank.delegation.infrastructure.persistence.repository.McpConnectRequestStore
+import com.openbank.libs.authz.CustomerContext
+import com.openbank.libs.authz.CustomerScope
 import com.openbank.libs.web.SyntheticTaintContext
 import io.mockk.coEvery
 import io.mockk.coVerify
@@ -147,6 +149,40 @@ class McpConnectCustomerResourceTest {
     private fun resource(client: String = "openbank-edge") =
         McpConnectCustomerResource(access(client), store, ownership, SyntheticTaintContext().also { it.tainted = true })
 
+    @Test
+    fun `a CustomerContext scope passes only for the edge acting for a named customer`() {
+        // The real resolver over the fleet's customer-acting client list, as the mandate routes use it.
+        fun scope(client: String, header: UUID?) =
+            CustomerContext.resolve(identity(client), header, setOf(CustomerContext.DEFAULT_CUSTOMER_ACTING_CLIENTS))
+
+        // The resolver's own answer first, so a change in CustomerContext cannot hide behind the gate.
+        assertThat(scope("openbank-edge", party)).isEqualTo(CustomerScope.Customer(party))
+        assertThat(access().requireCustomer(scope("openbank-edge", party))).isEqualTo(party)
+        // The edge without the header is MissingCustomer: refused as before (403), never staff reach.
+        assertThat(scope("openbank-edge", null)).isEqualTo(CustomerScope.MissingCustomer)
+        assertThatThrownBy { access().requireCustomer(scope("openbank-edge", null)) }
+            .isInstanceOf(ForbiddenException::class.java)
+        // A machine caller that is not customer-acting resolves Unscoped without the header: still refused.
+        assertThat(scope("openbank-services", null)).isEqualTo(CustomerScope.Unscoped)
+        assertThatThrownBy { access("openbank-services").requireCustomer(scope("openbank-services", null)) }
+            .isInstanceOf(ForbiddenException::class.java)
+        // Relaying a header does not make another client the edge, although the scope names the party.
+        assertThat(scope("openbank-mcp", party)).isEqualTo(CustomerScope.Customer(party))
+        assertThatThrownBy { access("openbank-mcp").requireCustomer(scope("openbank-mcp", party)) }
+            .isInstanceOf(ForbiddenException::class.java)
+    }
+
+    private fun identity(client: String): SecurityIdentity {
+        val token = mockk<JsonWebToken>()
+        every { token.subject } returns "subject"
+        every { token.getClaim<Any?>("azp") } returns client
+        every { token.getClaim<Any?>("preferred_username") } returns "service-account-$client"
+        return mockk<SecurityIdentity>().also {
+            every { it.principal } returns token
+            every { it.isAnonymous } returns false
+        }
+    }
+
     private fun access(client: String = "openbank-edge"): McpConnectCustomerAccess {
         val token = mockk<JsonWebToken>()
         every { token.subject } returns "subject"
@@ -154,6 +190,7 @@ class McpConnectCustomerResourceTest {
         every { token.getClaim<Any?>("preferred_username") } returns "service-account-$client"
         val identity = mockk<SecurityIdentity>()
         every { identity.principal } returns token
+        every { identity.isAnonymous } returns false
         return McpConnectCustomerAccess(identity, enabled = true)
     }
 

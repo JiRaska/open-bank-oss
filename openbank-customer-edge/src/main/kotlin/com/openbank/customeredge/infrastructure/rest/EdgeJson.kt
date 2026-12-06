@@ -70,3 +70,10 @@ internal object EdgeJson {
         return value?.stripTrailingZeros()?.toPlainString()
     }
 }
+
+/**
+ * The rows of a list answer, whichever envelope the owner used: a bare array, the paged
+ * `{"data": [...], "pagination": {...}}` account-service returns, or an `{"items": [...]}` body.
+ * A body with none of them yields an empty node, never null.
+ */
+internal fun JsonNode.rows(): JsonNode = if (isArray) this else path("data").takeIf { it.isArray } ?: path("items")

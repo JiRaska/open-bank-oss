@@ -50,7 +50,7 @@ spec:
       annotations:
         # Rolls the pods when the OPA bundle changes — subPath mounts do NOT hot-reload.
         # Kept in sync by gen-document-service-opa-bundle.sh (do not hand-edit).
-        openbank.tech/policy-checksum: "52af4d5a1dba71e0"
+        openbank.tech/policy-checksum: "0df7622b1830004c"
     spec:
       # ADR-0162 D4 (continued): a dedicated SA (not `default`) is what OpenBao's Kubernetes-auth
       # role `document-service-signing` is bound to — least-privilege, one identity per consumer.
@@ -65,7 +65,7 @@ spec:
       terminationGracePeriodSeconds: 45
       containers:
         - name: document-service
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-document-service:sandbox-4bc0e4cc@sha256:d55e86c9b78e62f7e58f6c0fb078f1b6bd1b826d47a03d9ec08b3e541b4c6542
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-document-service:sandbox-1f053b42@sha256:b44608752ff745f13f2058c6d3c55766272e58b1cedcbfcb55cb445c0771d1a2
           imagePullPolicy: IfNotPresent
           ports:
             - name: http

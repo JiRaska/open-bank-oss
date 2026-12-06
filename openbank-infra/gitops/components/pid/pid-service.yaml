@@ -32,7 +32,7 @@ spec:
       annotations:
         # Rolls the pod when the OPA bundle changes — subPath mounts do NOT hot-reload.
         # Kept in sync by gen-pid-opa-bundle.sh (do not hand-edit).
-        openbank.tech/policy-checksum: "943e6f481a252692"
+        openbank.tech/policy-checksum: "2f0e4321d5fcd241"
     spec:
       securityContext:
         runAsNonRoot: true
@@ -44,7 +44,7 @@ spec:
       terminationGracePeriodSeconds: 45
       containers:
         - name: pid-service
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-pid-service:sandbox-4bc0e4cc@sha256:2f50104f2ef2b84c4da263a34d1d60ac301eb495b3ee6f239f35328ddd0b13fe
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-pid-service:sandbox-1f053b42@sha256:9fb8b71a0e2815107894dfee95d6f992db5b5ee17b8116beac1a1e8f84d2da80
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
