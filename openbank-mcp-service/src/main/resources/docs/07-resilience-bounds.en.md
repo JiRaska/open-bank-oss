@@ -62,3 +62,27 @@ DPoP replay store and D5.3 budgets. A timeout, a refused connection or an unexpe
 **503** on that request and never admits it; the store is never bypassed for the per-pod fallback. The
 Valkey client has no readiness check (`quarkus.redis.health.enabled: false`), so a store outage takes
 the customer channel down without making the staff path unready.
+
+## Connection activity side path (#16650)
+
+Every customer-channel `tools/call` offers one activity record (registered tool, capability,
+outcome, time, and the connection or grant it ran under) to `ConnectionActivityRecorder`. The offer
+is non-blocking: the queue is bounded (`mcp.customer.activity.queue-capacity`, default 2000) and a
+full queue drops the record. A single daemon thread posts batches of at most 100 to
+delegation-service every `mcp.customer.activity.flush-interval-ms` (default 2000) on the existing
+`delegation-service` client timeouts; a failed post drops its batch. Nothing on this path can slow
+or fail the tool call.
+
+Metric `openbank_mcp_customer_connection_activity_total{result}` with `result` in
+`queued | dropped | accepted | failed` (`accepted` = delegation answered 2xx for the batch) — no party, client, connection or key tags. A sustained
+`dropped` or `failed` rate means customers see a thinner activity history in the app; the audit
+trail is unaffected.
+
+## Downstream circuit breakers (stream-I chaos finding)
+
+The downstream read clients each carry a SmallRye `@CircuitBreaker` and `@Bulkhead`, using the fleet `read` profile values (ADR-0321): 10-call window, 50 % failure ratio, 5 s open, 2 successes to close, 50 concurrent. This covers the customer balance and transaction reads, the delegation grant resolve, the hosted proposal status, statements, and SEPA and domestic payment confirmations.
+- **What trips it.** Only outages count: a 5xx (mapped to `McpDownstreamFault`) or a transport failure. A 4xx is the downstream's answer and never opens the breaker.
+- **Open breaker.** The call fails at once with `CircuitBreakerOpenException`. Callers already turn that into an UNAVAILABLE refusal, never a policy denial.
+- **No retry and no FT timeout.** The configured read timeout stays as it is, and a retry would multiply the wait during the outage. The sites therefore declare `ResilienceProfiles.CUSTOM`.
+- **Metrics.** SmallRye FT exports `ft_circuitbreaker_state_current{method,state}` and `ft_circuitbreaker_opened_total{method}`.
+- **Not covered yet.** The account-service client inherits its operations from a generated interface, so it gets its breaker once #17983's read-only `AccountReadApi` lands.

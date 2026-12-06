@@ -57,6 +57,15 @@ _These are design-target SLOs for a production-shaped deployment — they are no
 
 ## Runbooks
 
+### Postings without a customer-facing transaction (`openbank_statement_unbacked_postings`)
+A daily sweep (`openbank.statement.unbacked-posting-check.*`, 04:15 Europe/Prague) compares each pocket's ledger postings with its COMPLETED same-currency transactions. Postings are read up to today minus 3 days; transactions are read up to today, which leaves a two-day grace for late completion.
+- `openbank_statement_unbacked_postings{currency}` holds the last sweep's count of unbacked postings. Its label is an ISO code, or `invalid`.
+- `openbank_statement_unbacked_check_pocket_errors` counts the pockets that could not be read. It is registered by the first completed sweep after a start, so a restarted pod does not report a 0 it has not measured.
+- Both series are absent after a pod restart until the next sweep (up to a day); the alerts read `last_over_time(...[26h])` so they keep firing across the restart, and a completed sweep that finds nothing publishes 0 and resolves them at once. A cleared alert is not proof the orphan is fixed: a posting older than the 35-day lookback stops being checked.
+- Liveness (`statement-unbacked-posting-check`) is recorded only when at least one pocket was read and none failed.
+
+The full procedure is in `docs/runbooks/0036-statement-posting-without-transaction.md` (#17802).
+
 ### Period-close fails with 409 (reconciliation mismatch)
 The computed closing (`opening ± booked net movement`) disagreed with balance-service's reported closing. This is **by design** — no inconsistent statement is issued. Investigate: (1) compare the close error `delta`; (2) check for un-booked or late transactions in transaction-service for the period; (3) confirm balance-service's closing for the pocket/date; (4) once the source data agrees, re-run the close (idempotent). The failure is recorded in `statement_close_failure` with `reason=RECONCILIATION`.
 
@@ -95,3 +104,7 @@ After a renewal the new certificate is in use within an hour, with no restart. T
 ## Schema management
 
 Hibernate never manages the schema: `quarkus.hibernate-orm.schema-management.strategy` is `none` and Flyway owns every DDL change. The key replaces `database.generation`, which Quarkus 4 removes (#17914).
+
+## Telemetry export settings
+
+The OTLP exporter protocol (`grpc`) and the trace sampler are pinned in `application.yaml` to the values this service ran with before the pin, so the Quarkus 4 default changes (http/protobuf, 10% sampler) cannot alter them silently (#17914). The sampler ratio itself is tracked in #17923.

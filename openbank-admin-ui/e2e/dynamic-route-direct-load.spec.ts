@@ -24,6 +24,8 @@ const expectedTerminalText: Record<string, RegExp> = {
   '/iaops/agents/[agentId]': /Nothing found/,
   '/iaops/cases/[caseId]': /Nothing found/,
   '/lending/applications/[id]': /lending-service is unreachable/i,
+  // No record fetch (no GET endpoint yet): the settled state is the header plus the revoke form.
+  '/markets/grants/[grantId]': /Market grant|Grant trhu/,
 }
 
 function isLocalTelemetryPost(request: import('@playwright/test').Request, expectedOrigin: string): boolean {

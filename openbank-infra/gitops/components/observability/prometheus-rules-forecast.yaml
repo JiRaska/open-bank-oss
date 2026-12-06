@@ -73,22 +73,26 @@ spec:
         # baseline is `offset 1h` for the same reason as TrafficDropAnomaly below: a band whose
         # window contains the regression widens with it and stops matching before for: matures.
         # Backtest (alert-backtest.py, calibrated 17 emulated vs 18 recorded): 17 -> 3.
+        #
+        # #17923: reads the Micrometer HTTP p99 from prometheus-rules-http-red.yaml instead of the
+        # span-metrics histogram, so the 250ms floor and the band do not depend on trace sampling.
+        # The alert keeps its name so silences, routes and the backtest ledger still match.
         - alert: SpanLatencyTrendAnomaly
           expr: |
             (
-              histogram_quantile(0.99, sum by (service, le) (rate(traces_spanmetrics_latency_bucket[10m])))
+              max by (service) (openbank:http_server_requests_seconds:p99_10m)
               >
-              avg_over_time(histogram_quantile(0.99, sum by (service, le) (rate(traces_spanmetrics_latency_bucket[10m])))[3h:10m] offset 1h)
-              + 3 * stddev_over_time(histogram_quantile(0.99, sum by (service, le) (rate(traces_spanmetrics_latency_bucket[10m])))[3h:10m] offset 1h)
+              avg_over_time(max by (service) (openbank:http_server_requests_seconds:p99_10m)[3h:10m] offset 1h)
+              + 3 * stddev_over_time(max by (service) (openbank:http_server_requests_seconds:p99_10m)[3h:10m] offset 1h)
             )
             and
             (
-              histogram_quantile(0.99, sum by (service, le) (rate(traces_spanmetrics_latency_bucket[10m])))
+              max by (service) (openbank:http_server_requests_seconds:p99_10m)
               >
-              2 * avg_over_time(histogram_quantile(0.99, sum by (service, le) (rate(traces_spanmetrics_latency_bucket[10m])))[3h:10m] offset 1h)
+              2 * avg_over_time(max by (service) (openbank:http_server_requests_seconds:p99_10m)[3h:10m] offset 1h)
             )
             and
-            histogram_quantile(0.99, sum by (service, le) (rate(traces_spanmetrics_latency_bucket[10m]))) > 0.25
+            max by (service) (openbank:http_server_requests_seconds:p99_10m) > 0.25
           for: 30m
           labels:
             severity: warning
@@ -113,22 +117,26 @@ spec:
         # Backtest (openbank-infra/scripts/alert-backtest.py, 7d to 2026-11-14): 16 recorded
         # firing onsets -> 4 (all openbank-admin-ui, real >50% drops of human traffic).
         # promtool: tests/promtool/anomaly_alerts_test.yaml (zero-traffic fires, -5% does not).
+        #
+        # #17923: the 0.5 rps baseline floor is an ABSOLUTE rate, so on span-metrics it would
+        # have read 10x low at 10% sampling. It now reads Micrometer request rate (100% of
+        # requests). openbank-admin-ui (Node, no Micrometer) is no longer a subject of this rule.
         - alert: TrafficDropAnomaly
           expr: |
             (
-              sum by (service) (rate(traces_spanmetrics_calls_total[10m]))
+              sum by (service) (openbank:http_server_requests:rate10m)
               <
-              avg_over_time(sum by (service) (rate(traces_spanmetrics_calls_total[10m]))[1h:10m] offset 30m)
-                - 3 * stddev_over_time(sum by (service) (rate(traces_spanmetrics_calls_total[10m]))[1h:10m] offset 30m)
+              avg_over_time(sum by (service) (openbank:http_server_requests:rate10m)[1h:10m] offset 30m)
+                - 3 * stddev_over_time(sum by (service) (openbank:http_server_requests:rate10m)[1h:10m] offset 30m)
             )
             and
             (
-              sum by (service) (rate(traces_spanmetrics_calls_total[10m]))
+              sum by (service) (openbank:http_server_requests:rate10m)
               <
-              0.5 * avg_over_time(sum by (service) (rate(traces_spanmetrics_calls_total[10m]))[1h:10m] offset 30m)
+              0.5 * avg_over_time(sum by (service) (openbank:http_server_requests:rate10m)[1h:10m] offset 30m)
             )
             and
-            avg_over_time(sum by (service) (rate(traces_spanmetrics_calls_total[10m]))[1h:10m] offset 30m) > 0.5
+            avg_over_time(sum by (service) (openbank:http_server_requests:rate10m)[1h:10m] offset 30m) > 0.5
           for: 20m
           labels:
             severity: warning

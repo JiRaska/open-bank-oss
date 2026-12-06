@@ -13,6 +13,54 @@
 # application.yaml exactly (SmallRye parses the delay from the `_retry_<ms>` suffix). metadata.name
 # swaps `_` for `-` because a Kubernetes object name cannot contain underscores.
 ---
+# openbank-audit-service :: channel `delegation-audit-chain-in` (delay 10000 ms)
+apiVersion: kafka.strimzi.io/v1
+kind: KafkaTopic
+metadata:
+  name: openbank.retry.audit.delegation-audit-chain-in-retry-10000
+  namespace: messaging
+  labels:
+    strimzi.io/cluster: openbank-cluster
+spec:
+  topicName: openbank.retry.audit.delegation-audit-chain-in_retry_10000
+  partitions: 1
+  replicas: 1
+  config:
+    retention.ms: 604800000
+    cleanup.policy: delete
+---
+# openbank-audit-service :: channel `delegation-audit-chain-in` (delay 60000 ms)
+apiVersion: kafka.strimzi.io/v1
+kind: KafkaTopic
+metadata:
+  name: openbank.retry.audit.delegation-audit-chain-in-retry-60000
+  namespace: messaging
+  labels:
+    strimzi.io/cluster: openbank-cluster
+spec:
+  topicName: openbank.retry.audit.delegation-audit-chain-in_retry_60000
+  partitions: 1
+  replicas: 1
+  config:
+    retention.ms: 604800000
+    cleanup.policy: delete
+---
+# openbank-audit-service :: channel `delegation-audit-chain-in` (delay 600000 ms)
+apiVersion: kafka.strimzi.io/v1
+kind: KafkaTopic
+metadata:
+  name: openbank.retry.audit.delegation-audit-chain-in-retry-600000
+  namespace: messaging
+  labels:
+    strimzi.io/cluster: openbank-cluster
+spec:
+  topicName: openbank.retry.audit.delegation-audit-chain-in_retry_600000
+  partitions: 1
+  replicas: 1
+  config:
+    retention.ms: 604800000
+    cleanup.policy: delete
+---
 # openbank-audit-service :: channel `agent-audit-events-in` (delay 10000 ms)
 apiVersion: kafka.strimzi.io/v1
 kind: KafkaTopic
