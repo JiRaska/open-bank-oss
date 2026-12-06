@@ -62,6 +62,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import gatelib  # import after the path insert — checkers run as scripts from the repo root
+import clickhouse_replay_plan
 
 SQL_GLOB = "openbank-analytics-sink/src/main/resources/clickhouse/V*.sql"
 CONFIGMAP = "openbank-infra/gitops/components/analytics/clickhouse-init-configmap.yaml"
@@ -219,19 +220,16 @@ def check_replay_prefix(root: Path) -> str | None:
     """Capture the live hook's HTTP requests and reject any unfiltered write to a protected view."""
     views = {"silver_current_state", "silver_history", "silver_as_of", "gold_daily_event_volume"}
     job = gatelib.load_yaml(root / APPLY_JOB)
-    command = job["spec"]["template"]["spec"]["containers"][0]["command"][-1]
-    migrations = gatelib.load_yaml(root / CONFIGMAP)["data"]
+    container = job["spec"]["template"]["spec"]["containers"][0]
+    command = container["command"][-1]
+    checksum = next(item["value"] for item in container["env"] if item["name"] == "REPLAY_PLAN_SHA256")
+    plan = gatelib.load_yaml((root / APPLY_JOB).parent / "clickhouse-replay-configmap.yaml")["data"]
     with tempfile.TemporaryDirectory() as temporary:
         work = Path(temporary)
-        for name, sql in migrations.items():
-            path = work / "sql" / "init" / name
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text(sql)
-        # These schemas share the hook but do not participate in warehouse view replay.
-        for name in ("ci/ci-gate-runs", "campaign/campaign-engagement", "finops/cloud-finops"):
-            path = work / "sql" / f"{name}.sql"
-            path.parent.mkdir()
-            path.write_text("SELECT 1;\n")
+        directory = work / "sql" / "plan"
+        directory.mkdir(parents=True)
+        for name, sql in plan.items():
+            (directory / name).write_text(sql)
         (work / "ch-apply.out").touch()
         curl = work / "curl"
         curl.write_text(
@@ -247,6 +245,7 @@ def check_replay_prefix(root: Path) -> str | None:
                 **os.environ,
                 "PATH": f"{work}:{os.environ['PATH']}",
                 "REPLAY_CAPTURE": str(capture),
+                "REPLAY_PLAN_SHA256": checksum,
                 "CLICKHOUSE_URL": "http://unused.invalid",
                 "CLICKHOUSE_USER": "test",
                 "CLICKHOUSE_PASSWORD": "test",
@@ -348,9 +347,13 @@ def main() -> int:
     args = ap.parse_args()
 
     if args.self_test:
-        return self_test()
+        original = self_test()
+        import unittest
+        suite = unittest.defaultTestLoader.discover(str(Path(__file__).parent), pattern="clickhouse_replay_plan_test.py")
+        return int(original != 0 or not unittest.TextTestRunner().run(suite).wasSuccessful())
 
     errors, examined = check(Path(args.root))
+    errors.extend(clickhouse_replay_plan.check(Path(args.root)))
     # Printed on BOTH paths: a gate that found its corpus and then failed on it must not also read
     # as having lost it.
     gatelib.subjects(examined, "openbank_analytics objects across the DDL resources + ConfigMap")
