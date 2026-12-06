@@ -141,6 +141,28 @@ class BranchPaymentIT {
         }
     }
 
+    @Test
+    fun `same-book exact replay returns the original receipt after journal reversal`() {
+        connection().use { db ->
+            val payment = Payment()
+            register(db, payment)
+            val payload = payment.payload(targetBook = payment.sourceBook)
+            val original = post(payload).then().statusCode(200)
+                .extract().jsonPath().getList<String>("journalIds").single()
+            given().contentType("application/json").body(
+                mapOf("reason" to "same-book reversal", "reversedBy" to UUID.randomUUID()),
+            ).post("/api/v1/journals/$original/reverse").then().statusCode(200)
+            assertThat(
+                scalar(db, "SELECT count(*) FROM journal_entries WHERE id='$original' AND status='REVERSED'"),
+            ).isEqualTo(1)
+            val journalCount = scalar(db, "SELECT count(*) FROM journal_entries WHERE transaction_id='${payment.id}'")
+            val replay = post(payload).then().statusCode(200).extract().jsonPath().getList<String>("journalIds")
+            assertThat(replay).containsExactly(original)
+            assertThat(scalar(db, "SELECT count(*) FROM journal_entries WHERE transaction_id='${payment.id}'"))
+                .isEqualTo(journalCount)
+        }
+    }
+
     @org.junit.jupiter.params.ParameterizedTest
     @org.junit.jupiter.params.provider.ValueSource(strings = ["TRANSFER", "DEBIT", "CREDIT", "SAME_BOOK"])
     fun `counterpayment restores each original book pocket and clearing leg exactly once`(route: String) {

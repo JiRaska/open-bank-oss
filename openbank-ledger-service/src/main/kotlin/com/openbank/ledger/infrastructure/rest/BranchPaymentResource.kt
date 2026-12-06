@@ -93,7 +93,8 @@ class BranchPaymentResource(
         ).setParameter("k", r.idempotencyKey).singleResult.awaitSuspending()
         checkConflict(row.get(0) == digest) { "Branch payment key is bound to different facts" }
         val prior = listOfNotNull(row.get(1) as? UUID, row.get(2) as? UUID)
-        if (prior.isNotEmpty()) return receipt(r, prior)
+        // A later reversal does not change the original idempotency receipt.
+        if (prior.isNotEmpty()) return BranchPaymentReceipt(r.transactionId, r.bankId, prior)
         for (book in listOfNotNull(r.sourceBookId, r.targetBookId).distinct()) {
             val banks = session.createNativeQuery<UUID>(
                 "SELECT bank_id FROM ledger_branch_books WHERE establishment_id=:b",
