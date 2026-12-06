@@ -29,9 +29,15 @@ interface AccountRepository {
      * Fuzzy substring search over the account's IBAN. [normalizedFragment] must already be
      * normalized (spaces stripped, upper-cased) by the caller; it is matched as `%fragment%`
      * against the trigram-indexed `account_number` column. Keyset-paginated by id for a stable
-     * cursor, identically to [findByPartyId].
+     * cursor, identically to [findByPartyId]. A non-null [partyId] restricts matches to that
+     * party's accounts in the query itself (customer-scoped search).
      */
-    suspend fun searchByIban(normalizedFragment: String, limit: Int, afterId: UUID?): List<Account>
+    suspend fun searchByIban(
+        normalizedFragment: String,
+        limit: Int,
+        afterId: UUID?,
+        partyId: UUID? = null,
+    ): List<Account>
 
     /**
      * Every ACTIVE account, fleet-wide, keyset-paginated by id for a stable cursor, identically

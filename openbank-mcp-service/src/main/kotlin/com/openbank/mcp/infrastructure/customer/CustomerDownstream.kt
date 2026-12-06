@@ -5,7 +5,11 @@
 package com.openbank.mcp.infrastructure.customer
 
 import com.fasterxml.jackson.databind.JsonNode
+import com.openbank.libs.resilience.ResilienceProfile
+import com.openbank.libs.resilience.ResilienceProfiles
 import com.openbank.libs.web.SyntheticTaintClientFilter
+import com.openbank.mcp.infrastructure.read.McpDownstreamFault
+import com.openbank.mcp.infrastructure.read.McpDownstreamFaultMapper
 import jakarta.enterprise.context.ApplicationScoped
 import jakarta.inject.Inject
 import jakarta.ws.rs.Consumes
@@ -14,10 +18,13 @@ import jakarta.ws.rs.GET
 import jakarta.ws.rs.HeaderParam
 import jakarta.ws.rs.Path
 import jakarta.ws.rs.PathParam
+import jakarta.ws.rs.ProcessingException
 import jakarta.ws.rs.Produces
 import jakarta.ws.rs.QueryParam
 import jakarta.ws.rs.WebApplicationException
 import jakarta.ws.rs.core.MediaType
+import org.eclipse.microprofile.faulttolerance.Bulkhead
+import org.eclipse.microprofile.faulttolerance.CircuitBreaker
 import org.eclipse.microprofile.rest.client.annotation.RegisterProvider
 import org.eclipse.microprofile.rest.client.inject.RegisterRestClient
 import org.eclipse.microprofile.rest.client.inject.RestClient
@@ -31,11 +38,21 @@ import java.util.UUID
  * interfaces cannot attach mcp-service's own credential even by mistake.
  */
 @RegisterRestClient(configKey = "balance-service")
+@RegisterProvider(McpDownstreamFaultMapper::class)
 @RegisterProvider(SyntheticTaintClientFilter::class)
 @Path("/api/v1/balances")
 @Produces(MediaType.APPLICATION_JSON)
 @Consumes(MediaType.APPLICATION_JSON)
 interface CustomerBalanceClient {
+    @ResilienceProfile(ResilienceProfiles.CUSTOM, reason = "read breaker+bulkhead, no retry: McpDownstreamResilience")
+    @CircuitBreaker(
+        requestVolumeThreshold = ResilienceProfiles.Read.CB_REQUEST_VOLUME_THRESHOLD,
+        failureRatio = ResilienceProfiles.Read.CB_FAILURE_RATIO,
+        delay = ResilienceProfiles.Read.CB_DELAY_MS,
+        successThreshold = ResilienceProfiles.Read.CB_SUCCESS_THRESHOLD,
+        failOn = [McpDownstreamFault::class, ProcessingException::class],
+    )
+    @Bulkhead(ResilienceProfiles.Read.BULKHEAD)
     @GET
     @Path("/{accountId}")
     fun getBalances(
@@ -45,11 +62,21 @@ interface CustomerBalanceClient {
 }
 
 @RegisterRestClient(configKey = "transaction-service")
+@RegisterProvider(McpDownstreamFaultMapper::class)
 @RegisterProvider(SyntheticTaintClientFilter::class)
 @Path("/api/v1/transactions")
 @Produces(MediaType.APPLICATION_JSON)
 @Consumes(MediaType.APPLICATION_JSON)
 interface CustomerTransactionClient {
+    @ResilienceProfile(ResilienceProfiles.CUSTOM, reason = "read breaker+bulkhead, no retry: McpDownstreamResilience")
+    @CircuitBreaker(
+        requestVolumeThreshold = ResilienceProfiles.Read.CB_REQUEST_VOLUME_THRESHOLD,
+        failureRatio = ResilienceProfiles.Read.CB_FAILURE_RATIO,
+        delay = ResilienceProfiles.Read.CB_DELAY_MS,
+        successThreshold = ResilienceProfiles.Read.CB_SUCCESS_THRESHOLD,
+        failOn = [McpDownstreamFault::class, ProcessingException::class],
+    )
+    @Bulkhead(ResilienceProfiles.Read.BULKHEAD)
     @GET
     fun listTransactions(
         @HeaderParam("Authorization") authorization: String,

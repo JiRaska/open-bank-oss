@@ -16,6 +16,7 @@
 #   delegation.reinstate  — bank-side undo of a suspend
 #   delegation.check      — "does an active grant cover this?" for services with no projection
 #   delegation.mcp-client.resolve — mcp-service only: ACTIVE MCP_CLIENT grants for (party, azp, jkt)
+#   delegation.mcp-client.activity.record — mcp-service only: tool-call activity of a connection (#16650)
 #   delegation.recertification.read    — customer reads own pending review tasks
 #   delegation.recertification.confirm — customer records an authority-neutral review
 #   delegation.proposal.create    — mcp-service records a customer MCP client's payment PROPOSAL
@@ -151,6 +152,18 @@ prohibited if {
 	not mcp_service_principal
 }
 
+# #16650: mcp-service reports customer-channel tool calls for the connection activity view. Keyed on
+# the principal ID (machine_named + the service_account marker), never on a principal type.
+allowed_reasons contains "mcp-connection-activity-record" if {
+	mcp_service_principal
+	input.action == "delegation.mcp-client.activity.record"
+}
+
+prohibited if {
+	input.action == "delegation.mcp-client.activity.record"
+	not mcp_service_principal
+}
+
 mcp_service_principal if {
 	input.principal.service_account == true
 	machine_named("service-account-openbank-mcp")
@@ -232,6 +245,9 @@ mcp_connect_customer_action if {
         "delegation.mcp-connect.customer.read",
         "delegation.mcp-connect.customer.select",
         "delegation.mcp-connect.customer.revoke",
+        # ADR-0400 D4: the spending mandate is the customer's, reached only through the verified edge.
+        "delegation.mcp-mandate.customer.read",
+        "delegation.mcp-mandate.customer.write",
     }
 }
 

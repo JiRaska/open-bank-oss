@@ -1,4 +1,11 @@
 quarkus:
+  otel:
+    # Pinned to today's effective value (#17914): Quarkus 4 changes the default.
+    exporter:
+      otlp:
+        protocol: grpc
+    traces:
+      sampler: parentbased_always_on
   application:
     name: openbank-pid-service
 
@@ -38,8 +45,8 @@ quarkus:
     baseline-on-migrate: true
 
   hibernate-orm:
-    database:
-      generation: none
+    schema-management:
+      strategy: none
     log:
       sql: false
 

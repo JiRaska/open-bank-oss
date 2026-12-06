@@ -33,6 +33,10 @@ The generated `00-build` page in this same documentation index reports the relea
 
 Consumer Pact tests exercise delegation-service's outbound REST interactions, including calls to SCA, PID, account, and card-issuance services. Their expected paths are literal values kept separate from the client annotations used to form requests, so an incorrect client route can fail the contract test. Run them with `./gradlew :openbank-delegation-service:consumerPactTest`.
 
+
+The committed pacts this service provides (`pacts/*-openbank-delegation-service.json`) are declared
+inputs of the `test` task. A pull request that changes only a pact therefore re-runs the
+`@PactFolder` provider replays instead of reusing a cached result from `main` (#16650).
 ## Customer recertification caller
 
 Recertification confirmation accepts only the customer-edge workload acting for the matching grantor party. The workload must present its own verified service-account JWT (`azp`, subject and matching Keycloak username); a matching principal name or `ROLE_API` alone is insufficient. The grantor equality check also applies to an already recorded idempotent confirmation.
@@ -128,7 +132,7 @@ certificate and the named `openbank-delegation` bearer. The KYB provider route a
 from #15662 must be present in the verified image before configuring the 8443 listener.
 The sandbox collection switch stays off during this rollout.
 
-The V51 migration adds operations, receipts, and grant provenance. Rollback disables collection and
+The V62 migration adds operations, receipts, and grant provenance. Rollback disables collection and
 retains these rows for audit. Deploy the sole issuer provenance guard and the named Party, KYB, and
 SCA contracts before enabling collection in a test environment.
 

@@ -1,13 +1,14 @@
 ---
 date: 2026-11-15
 decision-status: accepted
-delivery-status: planned
+delivery-status: partial
 authors: [Codex]
 supersedes: []
 superseded-by: []
 delivery-repos: []
 tags: [architecture, compliance, regulatory-reporting, libs]
 summary: "CZ-to-EU expansion uses one market-admission foundation, explicit FOS or branch booking context, and approved country packs. Shared library types and deterministic checks support domain-owned rules; each market launches only on evidence."
+followup: "#16327 — packs, grant lifecycle, customer facts, tax, books, reporting, DGS and country packs are unbuilt"
 ---
 
 # ADR-0380 — EU passporting through a common foundation and country packs
