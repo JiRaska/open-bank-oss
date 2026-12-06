@@ -6,6 +6,7 @@ package com.openbank.productcatalog
 
 import com.fasterxml.jackson.databind.JsonNode
 import com.fasterxml.jackson.databind.ObjectMapper
+import com.fasterxml.jackson.databind.SerializationFeature
 import com.fasterxml.jackson.databind.exc.InvalidDefinitionException
 import com.openbank.libs.testing.containers.PostgresTestResource
 import io.quarkus.test.common.QuarkusTestResource
@@ -42,7 +43,9 @@ class CatalogClassificationPackResourceTest {
 
     @Test
     fun `the default mapper rejects empty beans and serializes durations numerically`() {
-        assertThatThrownBy { mapper.writeValueAsString(CatalogJacksonConfigOverrideTest.EmptyBean()) }
+        assertThat(mapper.isEnabled(SerializationFeature.FAIL_ON_EMPTY_BEANS)).isTrue()
+        assertThat(mapper.isEnabled(SerializationFeature.WRITE_DURATIONS_AS_TIMESTAMPS)).isTrue()
+        assertThatThrownBy { mapper.writeValueAsString(Any()) }
             .isInstanceOf(InvalidDefinitionException::class.java)
         assertThat(mapper.writeValueAsString(Duration.ofSeconds(90))).isEqualTo("90.000000000")
     }

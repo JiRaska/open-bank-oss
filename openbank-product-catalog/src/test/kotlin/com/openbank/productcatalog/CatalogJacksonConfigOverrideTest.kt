@@ -3,6 +3,7 @@
 package com.openbank.productcatalog
 
 import com.fasterxml.jackson.databind.ObjectMapper
+import com.fasterxml.jackson.databind.SerializationFeature
 import com.openbank.libs.testing.containers.PostgresTestResource
 import io.quarkus.test.common.QuarkusTestResource
 import io.quarkus.test.common.ResourceArg
@@ -27,11 +28,11 @@ class CatalogJacksonConfigOverrideTest {
 
     @Test
     fun `service settings control empty bean and duration serialization`() {
-        assertThat(mapper.writeValueAsString(EmptyBean())).isEqualTo("{}")
+        assertThat(mapper.isEnabled(SerializationFeature.FAIL_ON_EMPTY_BEANS)).isFalse()
+        assertThat(mapper.isEnabled(SerializationFeature.WRITE_DURATIONS_AS_TIMESTAMPS)).isFalse()
+        assertThat(mapper.writeValueAsString(Any())).isEqualTo("{}")
         assertThat(mapper.writeValueAsString(Duration.ofSeconds(90))).isEqualTo("\"PT1M30S\"")
     }
-
-    class EmptyBean
 
     class JacksonOverrideProfile : QuarkusTestProfile {
         override fun getConfigOverrides(): Map<String, String> = mapOf(
