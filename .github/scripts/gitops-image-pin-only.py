@@ -111,7 +111,7 @@ def _same_yaml_value(left, right) -> bool:
         )
     if isinstance(left, (list, tuple)):  # !!pairs and !!omap contain tuples.
         return len(left) == len(right) and all(
-            _same_yaml_value(a, b) for a, b in zip(left, right)
+            _same_yaml_value(a, b) for a, b in zip(left, right, strict=True)
         )
     if isinstance(left, set):  # !!set entries are hashable YAML keys.
         return {(type(item), item) for item in left} == {(type(item), item) for item in right}
@@ -125,7 +125,7 @@ def trees_equal(old_docs: list, new_docs: list) -> bool:
         return False
     try:
         return all(_same_yaml_value(_mask_doc(old), _mask_doc(new))
-                   for old, new in zip(old_docs, new_docs))
+                   for old, new in zip(old_docs, new_docs, strict=True))
     except RecursionError:
         # Recursive YAML aliases or excessive nesting cannot prove equivalence.
         return False
