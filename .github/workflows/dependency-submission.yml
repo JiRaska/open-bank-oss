@@ -213,7 +213,17 @@ jobs:
           # The regex is name-shaped, not identity-shaped, on purpose: Gradle renumbers
           # `detachedConfiguration<N>` freely between builds and versions, so pinning to
           # `detachedConfiguration11` would silently stop matching.
-          dependency-graph-exclude-configurations: '^(detachedConfiguration.*|classpath)$'
+          #
+          # `quarkusDev*` (quarkusDevRuntimeClasspathConfiguration[Deployment], ...) is the
+          # Quarkus dev-mode classpath: dev-UI web assets and deployment-time tooling that
+          # `quarkusDev` loads on a developer's machine and that no built image contains.
+          # Its mvnpm web jars arrive through Maven version RANGES (e.g. org.mvnpm:lit:[3.2.0,3.3)),
+          # so resolving it needs a live maven-metadata.xml listing from the mirror; a transient
+          # listing failure left it unresolved and failed the whole fleet graph (runs
+          # 47048563841, 47052735266) while the next run on the same config passed.
+          # Shipped surface is unaffected: runtimeClasspath, compileClasspath, the test
+          # classpaths and quarkusProdRuntimeClasspathConfiguration* are still submitted.
+          dependency-graph-exclude-configurations: '^(detachedConfiguration.*|classpath|quarkusDev.*)$'
 
       - name: Provision Gradle wrapper distribution
         run: bash .github/scripts/provision-gradle-distribution.sh
