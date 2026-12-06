@@ -49,12 +49,15 @@ object AuditChain {
     }
 
     /**
-     * Verify one producer's envelopes in arrival order, given as decoded key/value maps (the
-     * verifier reads what arrived, never a re-derived [AuditEvent]). Reports the FIRST broken
-     * link: an altered envelope (hash mismatch), a dropped/duplicated/reordered one (seq gap) or
-     * a spliced one (prevHash mismatch).
+     * Verify one producer's envelopes, given in `seq` order (the caller sorts; delivery order is not
+     * seq order) as decoded key/value maps (the verifier reads what arrived, never a re-derived
+     * [AuditEvent]). Reports the FIRST broken link: an altered envelope (hash mismatch), a
+     * dropped/duplicated/reordered one (seq gap) or a spliced one (prevHash mismatch).
+     *
+     * Fails CLOSED on an empty list: "nothing to check" is never evidence that a chain is intact.
      */
     fun verify(envelopes: List<Map<String, Any?>>): AuditChainVerification {
+        if (envelopes.isEmpty()) return AuditChainVerification(false, null, "no envelopes to verify")
         var expectedSeq = 1L
         var expectedPrev = GENESIS_HASH
         envelopes.forEachIndexed { index, env ->

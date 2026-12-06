@@ -11,4 +11,5 @@ resources:
   - podmonitors.yaml
   - network-policies.yaml
   - api-edge-tls.yaml
+  - edge-gateway-client-ca.yaml
   - edge-backend-client-tls.yaml

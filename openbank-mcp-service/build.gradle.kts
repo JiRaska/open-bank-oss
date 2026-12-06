@@ -8,6 +8,8 @@ plugins {
 }
 
 dependencies {
+    implementation(libs.quarkus.smallrye.kafka)
+    implementation(libs.quarkus.scheduler)
     implementation(libs.quarkus.rest.client.reactive)
     implementation(libs.quarkus.rest.client.reactive.jackson)
     implementation(libs.quarkus.opentelemetry)
@@ -66,6 +68,13 @@ tasks.withType<Test>().configureEach {
 // LaunchMode.NORMAL, so it needs quarkusBuild and runs in its own task, not in `test`.
 tasks.named<Test>("test") {
     exclude("**/CustomerChannelBootGuardIT.class")
+    // Every @QuarkusTest profile here boots its own app plus its own Postgres/Kafka dev services
+    // (~25 boots), and Gradle runs the classes serially in ONE JVM, so the hosted 4-vCPU runner
+    // spends ~8 min in `test` where a workstation spends ~4. Two forks halve the serial boot
+    // chain without touching a single test: every Quarkus port is ephemeral (the convention
+    // plugin sets quarkus.http.test-port=0 etc.) and each fork owns its containers, so the forks
+    // cannot collide. Kept at 2, not the CPU count, because each fork also runs a database and a broker.
+    maxParallelForks = 2
 }
 
 val customerBootGuardIT = tasks.register<Test>("customerBootGuardIT") {

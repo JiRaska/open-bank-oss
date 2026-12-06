@@ -5,6 +5,7 @@ import base64
 import json
 import os
 import re
+import sys
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -61,33 +62,81 @@ def verdict(body, consumer, consumer_version, provider, provider_version):
     except (AttributeError, KeyError, TypeError):
         return None
 
+def broker_json(opener, url, token):
+    request = urllib.request.Request(
+        url, headers={"Accept": "application/hal+json", "Authorization": f"Basic {token}"}
+    )
+    with opener.open(request, timeout=12) as response:
+        raw = response.read(MAX_BYTES + 1)
+    if len(raw) > MAX_BYTES:
+        raise ValueError("broker response exceeds byte limit")
+    return json.loads(raw)
+
+
+def complete_collection(document, key):
+    links = document.get("_links", {})
+    rows = document["_embedded"][key]
+    if not isinstance(links, dict) or "next" in links or not isinstance(rows, list):
+        raise ValueError("incomplete broker collection")
+    return rows
+
+
+def sandbox_snapshot(read, provider, provider_version):
+    envs = complete_collection(read("/environments"), "environments")
+    sandbox = [env["uuid"] for env in envs if env["name"] == "sandbox"]
+    if len(sandbox) != 1 or not re.fullmatch(
+        r"[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}", sandbox[0]
+    ):
+        raise ValueError("sandbox identity is unproven")
+    uuid = sandbox[0]
+    records = complete_collection(
+        read(f"/environments/{uuid}/deployed-versions/currently-deployed"), "deployedVersions"
+    )
+    names = [row["_embedded"]["pacticipant"]["name"] for row in records]
+    if any(type(name) is not str for name in names) or names.count(provider) != 1:
+        raise ValueError("sandbox provider record is ambiguous")
+    number = records[names.index(provider)]["_embedded"]["version"]["number"]
+    if type(number) is not str or number != provider_version:
+        raise ValueError("sandbox provider version differs")
+    return uuid
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for field in ("consumer", "consumer_version", "provider", "provider_version"):
         parser.add_argument(field)
+    parser.add_argument("--require-current-sandbox-provider", action="store_true")
     args = parser.parse_args()
     pins = (args.consumer, args.consumer_version, args.provider, args.provider_version)
     try:
-        url = matrix_url(os.environ["PACT_BROKER_URL"], *pins)
+        broker = os.environ["PACT_BROKER_URL"]
+        url = matrix_url(broker, *pins)
         user, password = (os.environ.get(f"PACT_BROKER_{key}", "") for key in ("USERNAME", "PASSWORD"))
         if not user or not password:
             raise ValueError("authenticated broker access is required")
         token = base64.b64encode(f"{user}:{password}".encode()).decode()
-        req = urllib.request.Request(url, headers={"Accept": "application/hal+json", "Authorization": f"Basic {token}"})
-        with urllib.request.build_opener(NoRedirect()).open(req, timeout=12) as response:
-            raw = response.read(MAX_BYTES + 1)
-        if len(raw) > MAX_BYTES:
-            raise ValueError("matrix response exceeds byte limit")
-        result = verdict(json.loads(raw), *pins)
+        opener = urllib.request.build_opener(NoRedirect())
+        if args.require_current_sandbox_provider:
+            def read(path):
+                return broker_json(opener, broker.rstrip("/") + path, token)
+
+            before = sandbox_snapshot(read, args.provider, args.provider_version)
+            result = verdict(broker_json(opener, url, token), *pins)
+            if result is not None and before != sandbox_snapshot(read, args.provider, args.provider_version):
+                raise ValueError("sandbox identity changed during pair lookup")
+        else:
+            result = verdict(broker_json(opener, url, token), *pins)
     except urllib.error.HTTPError as error:
         print(f"PACT_PAIR_UNPROVEN (HTTP {error.code})")
         return 2
-    except (KeyError, OSError, ValueError):
+    except (AttributeError, KeyError, OSError, TypeError, ValueError):
         print("PACT_PAIR_UNPROVEN")
         return 2
     if result is None:
         print("PACT_PAIR_UNPROVEN")
         return 2
+    if args.require_current_sandbox_provider:
+        print("PACT_PAIR_SCOPE: recorded sandbox provider matched before and after the matrix read", file=sys.stderr)
     if not result:
         print("PACT_PAIR_FAILED")
         return 1
