@@ -15,6 +15,10 @@ tasks.test {
     // making the interactions misleadingly appear as missing. Keep this service aligned with the
     // account/lending money-path suites, which carry the same measured 2 GiB override.
     maxHeapSize = "2g"
+    // Distinct Quarkus profiles retain application classloaders in a reused test worker.
+    // Run each class in a fresh worker without increasing the heap or parallel memory budget.
+    maxParallelForks = 1
+    forkEvery = 1
     // The @PactFolder provider replays read ../pacts at test time, but Gradle did not know it:
     // a PR that changed ONLY a committed pact got this task FROM-CACHE with main's results, so
     // the new interactions were never replayed (#16650, measured on #18013). Declaring the
