@@ -67,7 +67,7 @@ spec:
           # src/main (this merge itself, first) triggers auto-deploy to build a real image and
           # open a gitops PR replacing this with the actual sha. Until then, Kyverno's
           # cosign-signature/SBOM-attestation admission policies reject a tag nothing ever pushed.
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-engagement-service:sandbox-1f053b42@sha256:4a927783e0aee7a784c932c1fbd6fa1eeeb58cad29129726f3d4a11bb98bcbda
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-engagement-service:sandbox-db6a8c66@sha256:bf8ad4a81d7db2e14171eb5dd66a704ff017b0f12aea8d86a435480e639b3050
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
