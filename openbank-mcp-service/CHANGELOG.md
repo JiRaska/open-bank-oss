@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.29.0](https://github.com/JiRaska/open-bank-oss/compare/mcp-service-v0.28.0...mcp-service-v0.29.0) (2026-12-06)
+
+
+### Features
+
+* **mcp-service:** add read-only markets.* tools and the market-analyst charter ([#18055](https://github.com/JiRaska/open-bank-oss/issues/18055)) ([b14e1ea](https://github.com/JiRaska/open-bank-oss/commit/b14e1ea085d2970091fd76d635fa2efb332cda3a))
+
 ## [0.28.0](https://github.com/JiRaska/open-bank-oss/compare/mcp-service-v0.27.0...mcp-service-v0.28.0) (2026-12-05)
 
 
