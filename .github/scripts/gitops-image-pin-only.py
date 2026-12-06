@@ -68,24 +68,54 @@ def image_repository(image: str) -> str:
     return repo[:colon] if colon > slash else repo
 
 
-def _mask_doc(doc):
-    import copy
+def _mask_pod_spec(node, path):
+    if not isinstance(node, dict):
+        return node
+    if path:
+        key, *rest = path
+        if key not in node:
+            return node
+        return {**node, key: _mask_pod_spec(node[key], rest)}
 
+    # Copy only the paths being normalized. PyYAML aliases can share lists
+    # or mappings with fields outside the pod spec, which must stay unmasked.
+    masked = node.copy()
+    for field in CONTAINER_LISTS:
+        items = node.get(field)
+        if isinstance(items, list):
+            masked[field] = [
+                {**item, "image": image_repository(item["image"])}
+                if isinstance(item, dict) and isinstance(item.get("image"), str)
+                else item
+                for item in items
+            ]
+    return masked
+
+
+def _mask_doc(doc):
     if not isinstance(doc, dict) or doc.get("kind") not in POD_SPEC_PATHS:
         return doc
-    doc = copy.deepcopy(doc)
-    spec = doc
-    for key in POD_SPEC_PATHS[doc["kind"]]:
-        spec = spec.get(key) if isinstance(spec, dict) else None
-    if not isinstance(spec, dict):
-        return doc
-    for field in CONTAINER_LISTS:
-        items = spec.get(field)
-        if isinstance(items, list):
-            for item in items:
-                if isinstance(item, dict) and isinstance(item.get("image"), str):
-                    item["image"] = image_repository(item["image"])
-    return doc
+    return _mask_pod_spec(doc, POD_SPEC_PATHS[doc["kind"]])
+
+
+def _same_yaml_value(left, right) -> bool:
+    # Python equates bools, ints, and floats with the same numeric value.
+    # Their YAML types are distinct, including when used as mapping keys.
+    if type(left) is not type(right):
+        return False
+    if isinstance(left, dict):
+        left_items = {(type(key), key): value for key, value in left.items()}
+        right_items = {(type(key), key): value for key, value in right.items()}
+        return left_items.keys() == right_items.keys() and all(
+            _same_yaml_value(value, right_items[key]) for key, value in left_items.items()
+        )
+    if isinstance(left, (list, tuple)):  # !!pairs and !!omap contain tuples.
+        return len(left) == len(right) and all(
+            _same_yaml_value(a, b) for a, b in zip(left, right)
+        )
+    if isinstance(left, set):  # !!set entries are hashable YAML keys.
+        return {(type(item), item) for item in left} == {(type(item), item) for item in right}
+    return left == right
 
 
 def trees_equal(old_docs: list, new_docs: list) -> bool:
@@ -93,7 +123,12 @@ def trees_equal(old_docs: list, new_docs: list) -> bool:
         return True
     if len(old_docs) != len(new_docs):
         return False
-    return [_mask_doc(d) for d in old_docs] == [_mask_doc(d) for d in new_docs]
+    try:
+        return all(_same_yaml_value(_mask_doc(old), _mask_doc(new))
+                   for old, new in zip(old_docs, new_docs))
+    except RecursionError:
+        # Recursive YAML aliases or excessive nesting cannot prove equivalence.
+        return False
 
 
 def _git(*args: str, cwd: str | None = None) -> str:
@@ -201,6 +236,24 @@ CASES = [
     ("non-workload image key", P, DEPLOY + "---\nkind: Foo\nimage: a\n", DEPLOY + "---\nkind: Foo\nimage: b\n", None, False),
     ("kyverno image pattern", P, KYVERNO, KYVERNO.replace("!*:latest", "!*:dev"), None, False),
     ("configmap data", P, CM, CM.replace("image: a", "image: b"), None, False),
+    ("bool to int", P, DEPLOY + "synthetic: true\n", bump(DEPLOY) + "synthetic: 1\n", None, False),
+    ("int to float", P, DEPLOY + "synthetic: 1\n", bump(DEPLOY) + "synthetic: 1.0\n", None, False),
+    ("mapping key bool to int", P, DEPLOY + "synthetic: {false: a}\n",
+     bump(DEPLOY) + "synthetic: {0: a}\n", None, False),
+    ("set member bool to int", P, DEPLOY + "synthetic: !!set {true: null}\n",
+     bump(DEPLOY) + "synthetic: !!set {1: null}\n", None, False),
+    ("pairs value bool to int", P, DEPLOY + "synthetic: !!pairs [{a: true}]\n",
+     bump(DEPLOY) + "synthetic: !!pairs [{a: 1}]\n", None, False),
+    ("container alias outside workload", P,
+     DEPLOY.replace("- name: x", "- &container\n          name: x") + "synthetic: *container\n",
+     bump(DEPLOY).replace("- name: x", "- &container\n          name: x") + "synthetic: *container\n",
+     None, False),
+    ("unchanged independent aliases", P, DEPLOY + "synthetic: [&flag true, *flag]\n",
+     bump(DEPLOY) + "synthetic: [&flag true, *flag]\n", None, True),
+    ("recursive aliases", P, DEPLOY + "synthetic: &a [*a]\n",
+     bump(DEPLOY) + "synthetic: &a [*a]\n", None, False),
+    ("timestamp and binary unchanged", P, DEPLOY + "synthetic: [2026-03-01, !!binary YQ==]\n",
+     bump(DEPLOY) + "synthetic: [2026-03-01, !!binary YQ==]\n", None, True),
     ("opa bundle", OPA, DEPLOY, bump(DEPLOY), None, False),
     ("rename", P, DEPLOY, bump(DEPLOY), "rename", False),
     ("mode change", P, DEPLOY, bump(DEPLOY), "mode", False),
