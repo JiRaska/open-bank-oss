@@ -366,3 +366,32 @@ BuildInfo.toStack()  // returns LinkedHashMap suitable for JSON serialization
 - `CurrencyCode.of` rejects ISO 4217 codes withdrawn from circulation (List Three: `DEM`, `FRF`, `HRK`, `SKK`, `VEF`, `ZWL`, ...) even though `java.util.Currency` still resolves them. `CurrencyCode.isCanonical(code)` answers "is this exact string an active, upper-case code" for validators that store the string.
 - `IbanCheckDigits.compute/build` is the single ISO 7064 MOD 97-10 generator; validation stays in `Iban.isValid`.
 - `CzechPaymentSymbol.VARIABLE|SPECIFIC|CONSTANT` with `isValid` / `normalise`: VS and SS are 1-10 ASCII digits, KS 1-4 (the domestic-payment column limit); blank counts as absent.
+
+## authz — CustomerContext (customer scope from the verified caller, #17843)
+
+`X-Customer-Party-Id` says WHICH customer a call is for; it cannot say WHETHER the call is for a
+customer, because its absence is indistinguishable from "staff or machine". Resolve both together:
+
+```kotlin
+@Inject lateinit var customerContext: CustomerContextResolver
+
+suspend fun get(@PathParam("id") id: UUID, @HeaderParam(CustomerContext.HEADER) party: UUID?): Response {
+    customerContext.scope(party).requireOwnership(repo.ownerOf(id))   // 404 when refused
+    ...
+}
+```
+
+- Header present → `CustomerScope.Customer`: only the owner passes; an unknown owner is refused.
+- No header, verified `azp` in `openbank.authz.customer-acting-clients` (default `openbank-edge`) →
+  `MissingCustomer`: every ownership check fails closed.
+- No header, any other caller → `Unscoped`: staff and named machines keep their OPA-decided reach.
+
+`azp` alone decides; `preferred_username` and the principal name are never read, so a forged
+service-account username buys nothing. A verified JWT without `azp` is customer-acting (closed); only a `%test` profile may set
+`openbank.authz.customer-context.absent-azp-is-customer-acting=false`, because `@TestSecurity` mints a
+claimless JWT (the resolver refuses that value in any other launch mode). A missing, anonymous or
+non-JWT identity is customer-acting too (`MissingCustomer`, closed): "production always runs OIDC" is
+an assumption, not a control. The same test-only switch makes it `Unscoped`, which is what OIDC-off
+test profiles rely on. The resolver is `@Startup`,
+so an empty client list fails the boot rather than silently making every caller `Unscoped`. Gate `customer-party-header-reads` ratchets the remaining
+direct header reads.

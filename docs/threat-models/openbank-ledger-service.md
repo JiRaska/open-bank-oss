@@ -266,6 +266,7 @@ set) apply equally to the new `ledger.approval.decide` action.
 
 ## 8. Change log
 
+- **2026-12-01** — **Journal read exposes its authenticated origin (ADR-0392, #17821).** `GET /api/v1/journals/{journalId}` (and the other `JournalEntryResponse` reads) now return `origin {kind, submitter}` when stored. No new endpoint, role, OPA action or write path. STRIDE: *Spoofing* is the point — `submitter` is the principal the ledger itself stamped from the caller identity at posting time (V36 `origin_submitter`), never a wire value, so transaction-service can refuse to record a journal another producer posted. *Information disclosure*: the submitter is a service-account name, already readable by every `ledger.read` holder in audit trails; no customer data. Omitted when absent (`NON_NULL`), so no consumer contract changes.
 - **2026-11-11** — **Storage-enforced journal invariants (ADR-0372, #15718).** Migration V44 adds
   the second check for T1 and T3 inside PostgreSQL; no endpoint, role, event or OPA action changes.
   STRIDE: *Tampering* — a writer that never loads the domain model (a migration, a repair script, a
@@ -996,3 +997,61 @@ storage. The source producer checks the approved manifest digest, scope controls
 sequence completeness and double-entry totals before publishing snapshots. The
 three-million-customer drills remain diagnostic evidence because customer failures
 persisted, including in a control without a reporting worker.
+
+## 2026-12-02 — Restriction posting fence wired to a production enrolment path (ADR-0397 D2, #16324)
+
+New inbound edge `PUT /api/v1/ledger/restrictions/{restrictionId}` (action
+`ledger.restriction.apply`, `ROLE_API`, OPA admits only `service-account-openbank-legal-process`:
+the single machine exception, the restriction owner projecting a decision already four-eyes
+approved upstream; every other principal is denied and a rego test pins it).
+It projects revisioned `Restriction` snapshots (openbank-libs-restriction) into
+`ledger_restriction` / `ledger_restriction_account` under a per-account advisory lock, in one
+transaction with a `RestrictionProjected` outbox row. `PanacheJournalRepository.save` and
+`saveReversal` run `RestrictionPostingFence` inside the journal transaction.
+
+- **Elevation / tampering (debit past a legal order).** A LEGAL restriction makes the the legal-process ADR (#17949)
+  posting permit required for every debit of the covered pocket. A permit binds the account
+  revision, the transaction, the exact posting intent (both legs, dates, amounts; for a reversal,
+  the original journal id) and is consumed once per transaction and direction. Any restriction
+  change advances the account revision and invalidates open permits. The revocation-vs-posting race
+  is serialised by the shared lock (`LedgerRestrictionFenceIT`).
+- **Stricter wins.** A non-legal FULL or PENDING restriction refuses the debit even when a permit
+  exists. Non-legal LIMITED holds are Balance encumbrances and are not enforced here; the ledger
+  does no amount arithmetic.
+- **Fail closed, scoped.** Only enrolled accounts can be blocked. An unenrolled account costs one
+  primary-key lookup and takes no lock (proved by posting while the lock is held elsewhere). There
+  is no remote read, so an outage cannot freeze unrestricted customers.
+- **Repudiation.** Restriction and account rows reject DELETE and non-advancing UPDATE by trigger;
+  RELEASE rows are tombstones; permits keep verification, reservation and actor references.
+- **Information disclosure (tipping-off, need-to-know).** The ledger stores `source` (it decides
+  precedence: LEGAL permit vs a non-legal FULL block) and `legal_kind`, but never a reason: the
+  endpoint answers 400 to a `reasonCode`, and the table has no column for one. Who may act is an
+  opaque Party `representation_ref`, never a name. `RestrictionProjected` on the broadly read
+  ledger topic carries ids, revisions and disposition only, never source, kind or amounts.
+- **Information disclosure (consumers of `RestrictionProjected`).** The event's `disposition`
+  (`PENDING`/`HOLD`/`RELEASE`) and ids still reveal THAT an account is restricted, which for an AML
+  or seizure restriction is itself tipping-off material. It rides the single ledger topic
+  `openbank.ledger.journal.posted`, so the control is who may read that topic: only internal
+  reconciliation and back-office consumers named in the topic's Kafka ACL consumer allowlist
+  (`KafkaUser` read grants). Measured 2026-12-02: the grants are aml, audit, balance and context
+  (the staff complaint lens, whose consumer drops every type but `JournalPosted`); none is
+  customer-facing and none consumes `RestrictionProjected`. A further, staff-only reader: kafka-ui's mTLS
+  identity holds `Read` on the topic prefix `openbank.` (`kafka-ui-mtls.yaml`, message preview of
+  business topics), so an operator with kafka-ui access can see a `RestrictionProjected` record.
+  Accepted as staff-only residual risk: kafka-ui is cluster-internal (no Ingress), deliberately
+  unauthenticated at the app layer, and reachable only from the messaging namespace and server-side
+  from admin-ui (`kafka-ui.yaml` header). Access to it, or to admin-ui's Kafka view, must therefore
+  be treated as access to restriction state. No customer-facing service
+  (customer-edge, engagement, notification, mobile BFFs) may be granted read on this topic. A new
+  consumer of this event type needs a threat-model entry of its own. Residual: the
+  topic is shared with journal events, so a future consumer granted it for postings also receives
+  restriction acknowledgements; splitting the event onto its own topic is the follow-up if that
+  becomes necessary.
+- **Protected funds (ADR-0397, §304b o.s.ř.).** `openbank.ledger.restriction.legal-enforcement-enabled`
+  ships `false`: a LEGAL restriction is projected but blocks nothing until Balance-funded permit
+  issuance exists, because without a production issuer it would also stop unseizable funds.
+  Non-legal FULL/PENDING blocks are enforced regardless. Proved both ways by
+  `LedgerRestrictionLegalEnforcementOffIT` (default) and `LedgerRestrictionFenceIT` (flag on).
+- **Residual.** The permit issuer has no production caller yet (Balance-funded issuance, PR 5);
+  the flag above must stay off until it does. The endpoint pushes into the ledger rather than reading ADR-0397's account-service compacted
+  projection; non-legal backstop sources must move to that topic with a freshness watermark.

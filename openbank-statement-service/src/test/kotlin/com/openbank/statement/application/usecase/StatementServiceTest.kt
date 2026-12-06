@@ -17,11 +17,17 @@ import com.openbank.statement.domain.model.CreditDebit
 import com.openbank.statement.domain.model.PeriodCloseStatus
 import com.openbank.statement.domain.model.StatementFormat
 import com.openbank.statement.domain.model.StatementPeriod
+import com.openbank.statement.infrastructure.client.BalanceDto
+import com.openbank.statement.infrastructure.client.BalanceRestAdapter
+import com.openbank.statement.infrastructure.client.BalanceRestClient
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.slot
 import io.mockk.verify
 import io.smallrye.mutiny.Uni
+import jakarta.ws.rs.WebApplicationException
+import jakarta.ws.rs.core.Response
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.BeforeEach
@@ -188,6 +194,29 @@ class StatementServiceTest {
         assertThatThrownBy { service.closeMonth(Fixtures.ACCOUNT_ID, from, to).await().indefinitely() }
             .isInstanceOf(ReconciliationException::class.java)
 
+        verify(exactly = 0) { periods.saveWithOutbox(any(), any()) }
+    }
+
+    @Test
+    fun `a never-posted pocket anchored at zero still fails RECONCILIATION when it has entries`() {
+        // #17802: balance-service has no row (coded 404) -> zero anchor. The window's entries net to
+        // +75, so the zero anchor must not wave them through.
+        every { periods.findByPeriod(any(), any(), any(), any()) } returns Uni.createFrom().nullItem()
+        every { periods.priorClosing(any(), any(), any()) } returns Uni.createFrom().item(BigDecimal.ZERO)
+        val noRow = object : BalanceRestClient {
+            override fun pocketBalance(accountId: UUID, currency: String, asOf: String): Uni<BalanceDto> =
+                Uni.createFrom().failure(
+                    WebApplicationException(
+                        Response.status(404).entity("""{"code":"BALANCE_ROW_ABSENT"}""").build(),
+                    ),
+                )
+        }
+        val adapter = BalanceRestAdapter(noRow, SimpleMeterRegistry())
+        every { balance.closingBalance(Fixtures.ACCOUNT_ID, "CZK", to) } returns
+            adapter.closingBalance(Fixtures.ACCOUNT_ID, "CZK", to)
+
+        assertThatThrownBy { service.closeMonth(Fixtures.ACCOUNT_ID, from, to).await().indefinitely() }
+            .isInstanceOf(ReconciliationException::class.java)
         verify(exactly = 0) { periods.saveWithOutbox(any(), any()) }
     }
 

@@ -4,6 +4,7 @@
 
 package com.openbank.ledger.infrastructure.rest
 
+import com.fasterxml.jackson.annotation.JsonInclude
 import com.openbank.ledger.application.port.`in`.GetAccountCurrencyBalanceQuery
 import com.openbank.ledger.application.port.`in`.GetJournalQuery
 import com.openbank.ledger.application.port.`in`.GetJournalsByTransactionQuery
@@ -445,7 +446,16 @@ data class JournalEntryResponse(
     val createdAt: String,
     /** ADR-0252: posted by a bank-owned canary, so excluded from the regulatory aggregates. */
     val synthetic: Boolean,
+    /**
+     * ADR-0392: who posted this journal. `submitter` is the authenticated principal the ledger
+     * stamped at posting time (never a wire value); absent when the poster sent no origin.
+     * NON_NULL: a body without it is byte-identical to before, so no consumer pact moves.
+     */
+    @field:JsonInclude(JsonInclude.Include.NON_NULL)
+    val origin: JournalOriginResponse? = null,
 )
+
+data class JournalOriginResponse(val kind: String, val submitter: String)
 
 private fun JournalLine.toResponse() = JournalLineResponse(
     id = id,
@@ -470,6 +480,7 @@ private fun JournalEntry.toResponse() = JournalEntryResponse(
     lines = lines.map { it.toResponse() },
     createdAt = createdAt.toString(),
     synthetic = synthetic,
+    origin = origin?.let { JournalOriginResponse(kind = it.kind.name, submitter = it.authenticatedSubmitter) },
 )
 
 private fun CursorPage<JournalEntry>.toResponse() =

@@ -1,5 +1,39 @@
 # Changelog
 
+## [0.29.0](https://github.com/JiRaska/open-bank-oss/compare/mcp-service-v0.28.0...mcp-service-v0.29.0) (2026-12-06)
+
+
+### Features
+
+* **mcp-service:** add read-only markets.* tools and the market-analyst charter ([#18055](https://github.com/JiRaska/open-bank-oss/issues/18055)) ([b14e1ea](https://github.com/JiRaska/open-bank-oss/commit/b14e1ea085d2970091fd76d635fa2efb332cda3a))
+
+## [0.28.0](https://github.com/JiRaska/open-bank-oss/compare/mcp-service-v0.27.0...mcp-service-v0.28.0) (2026-12-05)
+
+
+### Features
+
+* **delegation:** MCP connection activity, client name and last use ([#18001](https://github.com/JiRaska/open-bank-oss/issues/18001)) ([f843a3b](https://github.com/JiRaska/open-bank-oss/commit/f843a3b91dde0655c3968cf2a64ac6136906e055))
+
+
+### Security
+
+* **mcp-service:** relay spending-mandate refusals as fixed text ([#17982](https://github.com/JiRaska/open-bank-oss/issues/17982)) ([14971ac](https://github.com/JiRaska/open-bank-oss/commit/14971ac87c3341604a2a6054a9b0de751fcd7e6d))
+* **mcp:** Sentinel HA replay store with a replay epoch fence ([#17992](https://github.com/JiRaska/open-bank-oss/issues/17992)) ([7d550dd](https://github.com/JiRaska/open-bank-oss/commit/7d550ddd501bbb3852a9194f7c82d630163e1cad))
+
+## [0.27.0](https://github.com/JiRaska/open-bank-oss/compare/mcp-service-v0.26.2...mcp-service-v0.27.0) (2026-12-04)
+
+
+### Features
+
+* **mcp:** serve MCP revisions 2025-06-18 and 2026-07-28 side by side ([#17989](https://github.com/JiRaska/open-bank-oss/issues/17989)) ([5454960](https://github.com/JiRaska/open-bank-oss/commit/54549608ee6016884b7861476415ce02eed8aa52))
+
+## [0.26.2](https://github.com/JiRaska/open-bank-oss/compare/mcp-service-v0.26.1...mcp-service-v0.26.2) (2026-12-04)
+
+
+### Bug Fixes
+
+* **mcp:** circuit-break the downstream read clients ([#18024](https://github.com/JiRaska/open-bank-oss/issues/18024)) ([e719c66](https://github.com/JiRaska/open-bank-oss/commit/e719c669d5c85a45dd2552069e04d544831083cb))
+
 ## [0.26.1](https://github.com/JiRaska/open-bank-oss/compare/mcp-service-v0.26.0...mcp-service-v0.26.1) (2026-12-02)
 
 

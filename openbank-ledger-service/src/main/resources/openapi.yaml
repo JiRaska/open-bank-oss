@@ -33,6 +33,7 @@ tags:
   - name: Ledger
   - name: YearClose
   - name: AccountingDay
+  - name: Restriction
   - name: ClosedPeriod
 
 paths:
@@ -1248,6 +1249,49 @@ paths:
         '404':
           $ref: '#/components/responses/NotFound'
 
+  /api/v1/ledger/restrictions/{restrictionId}:
+    put:
+      tags: [Restriction]
+      summary: Apply one revisioned account-restriction snapshot to the posting fence (ADR-0397 D2)
+      description: >
+        The only path that enrolls an account into the ledger restriction fence. A complete
+        snapshot per restriction, versioned by a producer-assigned monotonic revision. A LEGAL
+        restriction makes the the legal-process ADR (#17949) posting permit required for every debit of the covered
+        pocket(s); a non-legal FULL or PENDING restriction refuses debits; a non-legal LIMITED hold
+        is Balance's and is not enforced here. Idempotent: a STALE or DUPLICATE delivery answers
+        200 with that outcome and changes nothing; the same revision with different content is 409.
+        PARTY scope is rejected (400); resolve it to accounts upstream. Only the restriction owner's
+        machine identity is authorized.
+      operationId: applyRestriction
+      parameters:
+        - name: restrictionId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RestrictionSnapshotRequest'
+      responses:
+        '200':
+          description: Snapshot evaluated (APPLY, DUPLICATE or STALE)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RestrictionProjectionResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+
   /api/v1/ledger/accounting-days/{businessDate}/participants/{participant}/waiver:
     put:
       tags: [AccountingDay]
@@ -1754,6 +1798,84 @@ components:
             $ref: '#/components/schemas/ApiError'
 
   schemas:
+    RestrictionSnapshotRequest:
+      type: object
+      additionalProperties: false
+      required: [schemaVersion, revision, source, scope, disposition, tippingOff, contentSha256]
+      properties:
+        schemaVersion:
+          type: integer
+          enum: [1]
+        revision:
+          type: integer
+          format: int64
+          minimum: 1
+        source:
+          type: string
+          enum: [LEGAL, FRAUD, AML, OPERATOR, PARTY_STANDING]
+        scope:
+          type: object
+          required: [type, id]
+          properties:
+            type:
+              type: string
+              enum: [PARTY, ACCOUNT, POCKET]
+            id:
+              type: string
+              format: uuid
+            currency:
+              type: string
+              pattern: '^[A-Z]{3}$'
+              description: Required for POCKET.
+        legalKind:
+          type: string
+          enum: [ENFORCEMENT, INSOLVENCY, ESTATE, CRIMINAL_SEIZURE]
+          description: Required exactly when source is LEGAL.
+        representationRef:
+          type: string
+          format: uuid
+          description: Opaque Party representation reference; Party owns who may act.
+        disposition:
+          type: string
+          enum: [PENDING, HOLD, RELEASE]
+        amount:
+          $ref: '#/components/schemas/RestrictionAmount'
+        protectedAmount:
+          $ref: '#/components/schemas/RestrictionAmount'
+        tippingOff:
+          type: string
+          enum: [NONE, RESTRICTED]
+          description: AML and CRIMINAL_SEIZURE restrictions must be RESTRICTED. Any undeclared property, reasonCode included, is refused (400).
+        contentSha256:
+          type: string
+          pattern: '^[0-9a-f]{64}$'
+    RestrictionAmount:
+      type: object
+      required: [type]
+      properties:
+        type:
+          type: string
+          enum: [FULL, LIMITED]
+        value:
+          type: string
+          description: Decimal, required for LIMITED.
+        currency:
+          type: string
+          pattern: '^[A-Z]{3}$'
+    RestrictionProjectionResponse:
+      type: object
+      required: [restrictionId, outcome, accountRevision]
+      properties:
+        restrictionId:
+          type: string
+          format: uuid
+        outcome:
+          type: string
+          enum: [APPLY, DUPLICATE, STALE, CONFLICT]
+          description: CONFLICT is never returned with 200; a conflicting delivery answers 409.
+        accountRevision:
+          type: integer
+          format: int64
     PensionBookIdentity:
       type: object
       required: [kind, bookId]
@@ -2265,6 +2387,19 @@ components:
         entryDate:
           type: string
           format: date
+        origin:
+          type: object
+          nullable: true
+          description: >-
+            ADR-0392: who posted this journal. Present only when the poster sent an origin;
+            `submitter` is the authenticated principal the ledger stamped at posting time, never a
+            value taken from the request. Consumers verifying a journal's producer read it here.
+          properties:
+            kind:
+              type: string
+              enum: [PAYMENT_TRANSACTION, BILLING_FEE, INTEREST_CAPITALIZATION, OTHER]
+            submitter:
+              type: string
         valueDate:
           type: string
           format: date

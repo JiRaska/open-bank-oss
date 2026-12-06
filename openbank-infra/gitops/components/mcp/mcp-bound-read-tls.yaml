@@ -14,4 +14,14 @@ data:
 
     quarkus.tls.mcp-bound-read.reload-period=1h
 
+    quarkus.tls.product-catalog-authority.key-store.pem.client.cert=/mnt/internal-tls/tls.crt
+
+    quarkus.tls.product-catalog-authority.key-store.pem.client.key=/mnt/internal-tls/tls.key
+
+    quarkus.tls.product-catalog-authority.trust-store.pem.certs=/mnt/internal-tls/ca.crt
+
+    quarkus.tls.product-catalog-authority.protocols=TLSv1.3
+
+    quarkus.tls.product-catalog-authority.reload-period=1h
+
     '

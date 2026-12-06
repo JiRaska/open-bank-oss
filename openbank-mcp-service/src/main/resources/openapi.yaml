@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: OpenBank MCP Server
-  version: 1.5.0
+  version: 1.6.0
   description: >
     Model Context Protocol (JSON-RPC 2.0 over HTTP POST) exposing curated consent-scoped read tools
     and a HITL payment proposal to governed AI agents (ADR-0181). Every tools/call is authorized by
@@ -85,7 +85,15 @@ paths:
         "404": { description: No active session }
   /mcp:
     post:
-      summary: MCP JSON-RPC endpoint (initialize, tools/list, tools/call, ping)
+      summary: MCP JSON-RPC endpoint (initialize, tools/list, tools/call, ping, resources/list)
+      parameters:
+        - name: MCP-Protocol-Version
+          in: header
+          required: false
+          description: >-
+            The MCP protocol revision the client negotiated (#16629): `2025-06-18` (legacy, deprecated
+            after 2027-06-30) or `2026-07-28`. Absent means `2025-06-18`. Any other value is 400.
+          schema: { type: string, enum: ["2025-06-18", "2026-07-28"] }
       requestBody:
         required: true
         content:
@@ -104,6 +112,18 @@ paths:
             application/json:
               schema:
                 type: object
+        "202":
+          description: A notification under revision 2026-07-28 (legacy answers 204). No body.
+        "204":
+          description: A notification under revision 2025-06-18. No body.
+        "400":
+          description: >-
+            Unsupported `MCP-Protocol-Version` (-32600), or a body that is not JSON (-32700 Parse
+            error), as a JSON-RPC error object.
+        "403":
+          description: The request carries an `Origin` that is not allow-listed (DNS-rebinding guard).
+        "404":
+          description: Revision 2026-07-28 only. Unknown JSON-RPC method, carrying a -32601 error object.
         "401":
           description: >-
             Customer channel only (ADR-0383 / ADR-0385, off by default). No token, a token not
@@ -125,6 +145,14 @@ paths:
         reaches (404 on plain HTTP). The customers realm authenticates DPoP and allowlisted Tier H
         bearer credentials. DPoP proof `htu` must match the externally visible URL. Tier H bearer
         requests require the signed identifier of the active approved connection.
+      parameters:
+        - name: MCP-Protocol-Version
+          in: header
+          required: false
+          description: >-
+            The MCP protocol revision the client negotiated (#16629): `2025-06-18` (legacy, deprecated
+            after 2027-06-30) or `2026-07-28`. Absent means `2025-06-18`. Any other value is 400.
+          schema: { type: string, enum: ["2025-06-18", "2026-07-28"] }
       requestBody:
         required: true
         content:
@@ -143,6 +171,16 @@ paths:
             application/json:
               schema:
                 type: object
+        "202":
+          description: A notification under revision 2026-07-28 (legacy answers 204). No body.
+        "204":
+          description: A notification under revision 2025-06-18. No body.
+        "400":
+          description: >-
+            Unsupported `MCP-Protocol-Version` (-32600), or a body that is not JSON (-32700 Parse
+            error), as a JSON-RPC error object.
+        "403":
+          description: The request carries an `Origin` that is not allow-listed (DNS-rebinding guard).
         "401":
           description: >-
             No token, a token that is not an admitted customers-realm token, or an invalid DPoP proof.
@@ -151,7 +189,9 @@ paths:
             WWW-Authenticate:
               schema: { type: string }
         "404":
-          description: The customer channel is disabled, or the request did not arrive over mTLS
+          description: >-
+            The customer channel is disabled, or the request did not arrive over mTLS; under revision
+            2026-07-28 also an unknown JSON-RPC method (-32601 error object)
         "429":
           description: The DPoP proof quota for this key is exhausted.
         "503":
@@ -167,7 +207,9 @@ paths:
               schema:
                 $ref: "#/components/schemas/ProtectedResourceMetadata"
         "404":
-          description: The customer channel is disabled, or the request did not arrive over mTLS
+          description: >-
+            The customer channel is disabled, or the request did not arrive over mTLS; under revision
+            2026-07-28 also an unknown JSON-RPC method (-32601 error object)
   /.well-known/oauth-protected-resource:
     get:
       summary: RFC 9728 protected-resource metadata for the customer MCP channel

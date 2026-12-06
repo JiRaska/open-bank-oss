@@ -253,3 +253,12 @@ Send mode-bound releases to `POST /api/v1/domestic-payments/approval-releases` w
 rail instruction, approval ID and original submission digest. The dedicated route requires the
 digest before the payment transaction starts. Its absence on an older provider leaves the
 release unavailable. General payment creation remains available for direct and legacy writes.
+
+## Agent-origin reference (ADR-0400 D7)
+
+`POST /api/v1/domestic-payments` accepts an optional `initiationOrigin` object
+(`channel` = `MCP_PROPOSAL`, `proposalId`, `mcpClientId`, optional `mandateId` + `mandateRevision`)
+only from the verified customer-edge workload; anyone else gets 403. It is stored with the payment
+(immutable, V24 trigger), included in the idempotency fingerprint, and published on the created and
+status-changed events, so disputes and fraud can see that a connected assistant's approved proposal
+originated the payment. Identifiers only: no payee, amount or reference is duplicated.

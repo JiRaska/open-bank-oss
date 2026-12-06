@@ -1,0 +1,87 @@
+# SPDX-License-Identifier: Apache-2.0
+# ADR-0392 (#17821): record-only transactions refused by transaction-service.
+#
+# Signal: openbank_record_only_failures_total{producer,reason}, a counter with closed label sets
+# (producer in {interest, billing}; settlement deferred to #17837; reason in {journal_not_found, journal_not_posted,
+# ledger_unavailable, ledger_mismatch, producer_conflict, fact_mismatch,
+# type_not_allowed, journal_not_owned, journal_origin_missing}). Every series is
+# registered at 0 when the pod boots, so `increase()` sees the FIRST failure as well; a series born
+# at 1 would be invisible to it.
+#
+# Terminal refusals (mismatch, conflicts) are dead-lettered by the producer at once: the posting
+# moved money and will never get a statement entry on its own, so any increase pages. Retryable
+# refusals (ledger 404/5xx, journal still PENDING) are retried by the producer's outbox with
+# backoff; one during a ledger deploy is expected, so that alert needs the condition to persist.
+# Either way the unrecorded posting also stays visible to the #17819 postings-without-transaction
+# sweep.
+---
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: openbank-transaction-record-only-alerts
+  namespace: payments
+  labels:
+    app.kubernetes.io/part-of: openbank
+    app.kubernetes.io/name: transaction-service
+spec:
+  groups:
+    - name: openbank.transaction.record-only
+      rules:
+        - alert: RecordOnlyTransactionTerminalFailure
+          expr: |
+            sum by (producer, reason) (
+              increase(openbank_record_only_failures_total{reason=~"ledger_mismatch|producer_conflict|fact_mismatch|type_not_allowed|journal_not_owned"}[15m])
+            ) > 0
+          labels:
+            severity: critical
+            service: transaction
+          annotations:
+            absence: "not-applicable:every producer x reason series is registered at 0 at boot (@Startup MicrometerRecordOnlyMetrics), so in a running image the series cannot vanish on their own; losing them means losing the transaction-service scrape, which TransactionServiceDown (up == 0) and the fleet TargetDown cover"
+            subject_period: continuous
+            for_zero_reason: "each increase is one terminal refusal that will never retry; a for: would only delay a page about an unrecorded posting"
+            summary: "A record-only transaction was refused for good ({{ $labels.producer }}, {{ $labels.reason }})"
+            description: >-
+              transaction-service refused a {{ $labels.producer }} record-only call with
+              {{ $labels.reason }}. The journal is posted in the ledger and its customer will get no
+              statement entry for it; the producer has dead-lettered the command. Compare the
+              dead-lettered command with GET /api/v1/journals/{journalId} in ledger-service.
+            runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/svc-transaction.md"
+        - alert: RecordOnlyTransactionRetrying
+          expr: |
+            sum by (producer, reason) (
+              increase(openbank_record_only_failures_total{reason=~"journal_not_found|journal_not_posted|ledger_unavailable"}[15m])
+            ) > 0
+          for: 30m
+          labels:
+            severity: warning
+            service: transaction
+          annotations:
+            absence: "not-applicable:every producer x reason series is registered at 0 at boot (@Startup MicrometerRecordOnlyMetrics), so in a running image the series cannot vanish on their own; losing them means losing the transaction-service scrape, which TransactionServiceDown (up == 0) and the fleet TargetDown cover"
+            subject_period: continuous
+            summary: "Record-only calls from {{ $labels.producer }} keep failing with {{ $labels.reason }}"
+            description: >-
+              For 30 minutes {{ $labels.producer }} record-only calls have been refused as retryable
+              ({{ $labels.reason }}). The producer's outbox is retrying; if ledger-service cannot
+              serve the journal it will dead-letter after its capped attempts.
+            runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/svc-transaction.md"
+        - alert: RecordOnlyJournalOriginMissing
+          # Not a refusal: the record was accepted because origin is not yet required. Expected to
+          # fire until interest and billing both send `origin` when posting (#17822,
+          # #17823); it is the signal that says when the require-journal-origin flag can flip.
+          expr: |
+            sum by (producer) (
+              increase(openbank_record_only_failures_total{reason="journal_origin_missing"}[1h])
+            ) > 0
+          for: 1h
+          labels:
+            severity: warning
+            service: transaction
+          annotations:
+            absence: "not-applicable:every producer x reason series is registered at 0 at boot (@Startup MicrometerRecordOnlyMetrics), so in a running image the series cannot vanish on their own; losing them means losing the transaction-service scrape, which TransactionServiceDown (up == 0) and the fleet TargetDown cover"
+            subject_period: continuous
+            summary: "{{ $labels.producer }} records journals that carry no ledger origin"
+            description: >-
+              transaction-service accepted {{ $labels.producer }} record-only calls for journals with
+              no `origin.submitter`, so it could not confirm the producer posted them. Once every
+              producer sends origin, set openbank.transaction.record-only.require-journal-origin=true.
+            runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/svc-transaction.md"
