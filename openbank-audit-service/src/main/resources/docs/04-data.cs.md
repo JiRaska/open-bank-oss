@@ -80,3 +80,17 @@ audit-service čte také `openbank.swift.institution-transfers`, stav každého 
 audit-service odebírá také `openbank.accounts.account.status-changed` a `openbank.accounts.savings-withdrawal.approved` (#9073); `TopicProducers` je přiřazuje službě `account-service`. Odběr vzniká dřív, než account-service tyto události přesune z `openbank.accounts.account.created`, takže při přepnutí se žádná neztratí; KafkaUser auditu má na obou topicích Read.
 
 audit-service odebírá také `openbank.delegation.payment-proposal-events` (ADR-0383 D6, #16590), životní cyklus platebních návrhů, které zákazníkův MCP klient podává přes delegation-service. `TopicProducers` je přiřazuje službě `delegation-service` a KafkaUser auditu má na topicu Read. Odběr vzniká dřív, než producent začne publikovat, takže do té doby je konzument nečinný; tuto výjimku consumer-first eviduje `rules.yaml` a PR producenta ji odstraní.
+
+Centrální audit zařazuje nové záznamy MCP z tématu `openbank.agent.audit.events` do kanálu `ingress:mcp`. Vydávající službu určuje obálka události. Při dohledávání starších záznamů zahrňte i kanál `unscoped:mcp` a porovnejte identifikátor události od vydávající služby.
+
+## Auditní řetězec delegation-service
+
+`delegation-audit-chain-in` ukládá hašovaně provázané auditní obálky delegation-service z
+`openbank.delegation.audit-chain` (ADR-0323, ADR-0401 D5). Na každou změnu stavu návrhu platby
+připadá jedna obálka. Používá stejnou přísnou cestu jako `agent-audit-events-in`:
+
+- Záznam se potvrdí až po uložení do tabulky, do které se jen přidává.
+- Přechodná selhání se opakují přes `openbank.retry.audit.delegation-audit-chain-in_retry_*`.
+- Nezpracovatelné záznamy jdou do `openbank.dlq.audit.delegation-audit-chain-in`.
+
+Každá obálka uvádí svého producenta v `sourceService`, takže přiřazení nezávisí na tématu.

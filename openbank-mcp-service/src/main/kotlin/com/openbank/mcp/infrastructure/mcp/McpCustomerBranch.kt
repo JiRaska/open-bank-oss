@@ -28,7 +28,6 @@ import jakarta.ws.rs.core.Response
 import kotlinx.coroutines.runBlocking
 import org.eclipse.microprofile.jwt.JsonWebToken
 import org.jboss.logging.Logger
-import java.time.Duration
 import java.util.UUID
 
 /**
@@ -59,15 +58,24 @@ internal class McpCustomerBranch(
 ) {
     private val log = Logger.getLogger(McpCustomerBranch::class.java)
 
-    /** Returns null only for an admitted protocol method that continues through MCP dispatch. */
+    /**
+     * Returns null only for an admitted protocol method that continues through MCP dispatch. With
+     * [dispatch] false it is admission ONLY — the same refusals (401 challenge, non-customer token,
+     * DPoP and budget refusals) and null once admitted, never a tool call. That is how a request with
+     * an unsupported protocol version is authenticated before its 400 (#16629 review).
+     * Accepted cost: that admission is real, so it consumes the DPoP proof's `jti` and the subject's
+     * budget; a retry with the same proof is then refused as REPLAYED. A bad version is a client
+     * error and the client must send a fresh proof, exactly as after any other refused request.
+     */
     @Suppress("ReturnCount")
     fun handle(
         jwt: JsonWebToken,
         authorization: String?,
         dpop: List<String>,
-        method: String,
         id: JsonNode,
         params: JsonNode,
+        observation: McpRequestObservation,
+        dispatch: Boolean = true,
     ): Response? {
         if (jwt.subject == null && authorization.isNullOrBlank()) {
             return Response.status(Response.Status.UNAUTHORIZED)
@@ -77,8 +85,14 @@ internal class McpCustomerBranch(
         if (!admission.isCustomerToken(jwt)) return refuseNonCustomerToken()
         val outcome = runBlocking { admission.admit(jwt, authorization, dpop, throttles) }
         return when (outcome) {
-            is Outcome.Refused -> refuse(outcome, jwt.subject, method, params)
-            is Outcome.Admitted -> admitted(outcome, jwt, authorization, dpop.singleOrNull(), method, id, params)
+            is Outcome.Refused -> refuse(outcome, jwt.subject, observation.method, params)
+
+            is Outcome.Admitted -> if (!dispatch) {
+                null
+            } else {
+                observation.channel = observation.channel.copy(client = outcome.client.clientId)
+                admitted(outcome, jwt, authorization, dpop.singleOrNull(), id, params, observation)
+            }
         }
     }
 
@@ -135,7 +149,6 @@ internal class McpCustomerBranch(
      * throttled or not — cannot become an unbounded audit-write amplifier. Every refusal is metered.
      */
     private fun refuse(outcome: Outcome.Refused, subject: String?, method: String, params: JsonNode): Response {
-        deps.metrics.callerIdentityResolved(CallerIdentitySource.RESOLUTION_FAILED)
         val auditable = deps.limiter.shouldAuditThrottle(customerRefusalWindowKey(subject, clientKey))
         if (auditable) log.warnf("customer channel refused %s: %s", McpInputBounds.logSafe(method), outcome.reason)
         if (auditable && method == TOOLS_CALL && !McpInputBounds.containsNul(params)) {
@@ -150,7 +163,7 @@ internal class McpCustomerBranch(
     private sealed interface Grants {
         data class Known(val key: GrantKey, val grants: List<CustomerGrant>) : Grants
 
-        data class Unknown(val reason: String) : Grants
+        data class Unknown(val reason: String, val decision: McpCallAuditor.Decision) : Grants
     }
 
     /**
@@ -165,13 +178,13 @@ internal class McpCustomerBranch(
             else -> null
         }
         val party = claim?.takeIf { UUID_SHAPE.matches(it) }?.let(UUID::fromString)
-            ?: return Grants.Unknown("token carries no party_id")
+            ?: return Grants.Unknown("token carries no party_id", McpCallAuditor.Decision.DENY)
         val key = GrantKey(party, outcome.client.clientId, outcome.keyThumbprint, outcome.connectionId)
         return try {
             Grants.Known(key, deps.grantCache.grants(key, includeAccountTypes))
         } catch (e: GrantLookupUnavailable) {
             log.warnf("customer grant lookup unavailable: %s", e.message)
-            Grants.Unknown(LOOKUP_UNAVAILABLE)
+            Grants.Unknown(LOOKUP_UNAVAILABLE, UNAVAILABLE)
         }
     }
 
@@ -181,24 +194,27 @@ internal class McpCustomerBranch(
         jwt: JsonWebToken,
         authorization: String?,
         resourceProof: String?,
-        method: String,
         id: JsonNode,
         params: JsonNode,
+        observation: McpRequestObservation,
     ): Response? {
+        val method = observation.method
         // initialize / ping / notifications and unknown methods carry no data: the shared dispatch answers them.
         if (method != TOOLS_LIST && method != TOOLS_CALL) return null
         val startedAt = System.nanoTime()
-        deps.metrics.callerIdentityResolved(CallerIdentitySource.TOKEN)
+        observation.identity(CallerIdentitySource.TOKEN)
         val ctx = outcome.context
         val includeAccountTypes =
             method == TOOLS_CALL && params.path("name").asText() == CustomerReadTools.LIST_ACCOUNTS
         val grants = grantsFor(outcome, jwt, includeAccountTypes)
-        if (method == TOOLS_LIST) return list(ctx, grants, id)
+        if (method == TOOLS_LIST) return list(ctx, grants, id, observation)
         if (McpInputBounds.containsNul(params)) return toolError(id, NOT_PERMITTED)
         val tool = McpInputBounds.echo(params.path("name").asText(""))
         val args = params.path("arguments")
         val known = grants as? Grants.Known ?: run {
-            audit(ctx.agentId, tool, params, (grants as Grants.Unknown).reason, ctx.actChain, decision = UNAVAILABLE)
+            val unknown = grants as Grants.Unknown
+            deps.recordToolCall(tool, unknown.decision, outcome.client.clientId, startedAt)
+            audit(ctx.agentId, tool, params, unknown.reason, ctx.actChain, decision = unknown.decision)
             return toolError(id, AUTHZ_UNAVAILABLE)
         }
         // The subject token of the D4 exchange is the customer's own token — the one admission just
@@ -213,14 +229,8 @@ internal class McpCustomerBranch(
             resourceProof = resourceProof,
         )
         val result = deps.tools.call(tool, args, caller, known.grants)
-        val decision = result.auditDecision()
-        deps.metrics.toolCallCompleted(
-            tool.takeIf { deps.tools.capabilityOf(it) != null } ?: McpMetricsPort.UNMAPPED_TOOL,
-            decision,
-            if (decision == McpCallAuditor.Decision.ALLOW) AuditResult.SUCCESS else AuditResult.DENIED,
-            Duration.ofNanos(System.nanoTime() - startedAt),
-            McpMetricsPort.ChannelTags(McpMetricsPort.McpChannel.CUSTOMER, outcome.client.clientId),
-        )
+        deps.recordToolCall(tool, result.auditDecision(), outcome.client.clientId, startedAt)
+        deps.recordActivity(known.key, tool, result)
         return respond(result, known.key, ctx, tool, params, id)
     }
 
@@ -246,12 +256,14 @@ internal class McpCustomerBranch(
             )
             Response.ok(McpResponse(id = id, result = result.result)).build()
         }
+
         is CustomerReadTools.Outcome.Refused -> {
             if (result.invalidateGrant) deps.grantCache.invalidate(key)
             val decision = result.auditDecision()
             audit(ctx.agentId, tool, params, result.reason, ctx.actChain, decision, result.capability)
             toolError(id, result.message ?: if (result.unavailable) AUTHZ_UNAVAILABLE else NOT_PERMITTED)
         }
+
         is CustomerReadTools.Outcome.DownstreamRejected -> {
             // The grant may have been revoked since it was cached: forget it, so the next call asks again.
             deps.grantCache.invalidate(key)
@@ -268,7 +280,7 @@ internal class McpCustomerBranch(
         }
     }
 
-    private fun list(ctx: ConsentContext, grants: Grants, id: JsonNode): Response {
+    private fun list(ctx: ConsentContext, grants: Grants, id: JsonNode, observation: McpRequestObservation): Response {
         val offered = (grants as? Grants.Known)?.let {
             deps.tools.list(it.grants, it.key.connectionId != null, it.key.keyThumbprint == null)
         }.orEmpty()
@@ -290,6 +302,16 @@ internal class McpCustomerBranch(
                 ),
             )
         }
+        observation.listed(
+            when {
+                grants is Grants.Unknown && grants.decision == UNAVAILABLE ->
+                    McpMetricsPort.ToolsListOutcome.GRANT_UNAVAILABLE
+
+                offered.isEmpty() -> McpMetricsPort.ToolsListOutcome.GRANT_DENIED
+
+                else -> McpMetricsPort.ToolsListOutcome.OK
+            },
+        )
         return Response.ok(McpResponse(id = id, result = ToolsListResult(offered))).build()
     }
 
@@ -368,11 +390,13 @@ private fun reason(outcome: McpRateLimiter.Outcome): String? =
 
 private fun CustomerReadTools.Outcome.auditDecision(): McpCallAuditor.Decision = when (this) {
     is CustomerReadTools.Outcome.Allowed -> McpCallAuditor.Decision.ALLOW
+
     is CustomerReadTools.Outcome.Refused -> if (unavailable) {
         McpCallAuditor.Decision.UNAVAILABLE
     } else {
         McpCallAuditor.Decision.DENY
     }
+
     is CustomerReadTools.Outcome.DownstreamRejected -> McpCallAuditor.Decision.DENY
 }
 

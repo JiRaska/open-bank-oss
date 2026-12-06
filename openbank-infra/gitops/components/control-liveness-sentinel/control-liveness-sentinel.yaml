@@ -33,6 +33,7 @@ spec:
         fsGroup: 101
         seccompProfile:
           type: RuntimeDefault
+      terminationGracePeriodSeconds: 45
       containers:
         - name: control-liveness-sentinel
           image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-control-liveness-sentinel:sandbox-2e500af2@sha256:a426fb71a3fbd715fa9f5cd9a458a81a754b0b117ccbe43f9adf947a190d2d96
@@ -64,7 +65,7 @@ spec:
             - name: PROMETHEUS_URL
               value: http://prometheus-operated.observability.svc:9090
             - name: ALERTMANAGER_URL
-              value: http://alertmanager-operated.observability.svc:9093
+              value: http://alertmanager-operated.observability.svc:9093/tools/alertmanager
             - name: TEMPORAL_NAMESPACE
               value: openbank-liveness
             # The daily fleet-wide check (ADR-0163). Set EXPLICITLY here rather than left to the

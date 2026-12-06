@@ -466,6 +466,27 @@ class PolicyEvidenceTests(unittest.TestCase):
     def test_reviewed_811903a6_source_preserves_bounded_policy_chain(self):
         self.assert_reviewed_source_chain('811903a6b2a9c794928ff84122babd0c32fb19eb')
 
+    def test_reviewed_b84f1d9b_source_preserves_bounded_policy_chain(self):
+        self.assert_reviewed_source_chain('b84f1d9b52054ebb20559ec1b0354eb5f6533992')
+
+    def test_reviewed_614439da_source_preserves_bounded_policy_chain(self):
+        self.assert_reviewed_source_chain('614439da045ea794cf452e830012ae41e6347aa4')
+
+    def test_reviewed_15e88cad_source_preserves_bounded_policy_chain(self):
+        self.assert_reviewed_source_chain('15e88cadd58d7e0e5007ce04e202651fe5ccace8')
+
+    def test_reviewed_9b2a56f5_source_preserves_bounded_policy_chain(self):
+        self.assert_reviewed_source_chain('9b2a56f57dcc82227a2b0a39de1f31f2761cafd2')
+
+    def test_reviewed_16c5ae4c_source_preserves_bounded_policy_chain(self):
+        self.assert_reviewed_source_chain('16c5ae4cbe08159d03829b41e5a1b43d34bf3127')
+
+    def test_reviewed_478d7443_source_preserves_bounded_policy_chain(self):
+        self.assert_reviewed_source_chain('478d74439ff688260bb8151195103232b5c0ab07')
+
+    def test_reviewed_c55e8cc7_source_preserves_bounded_policy_chain(self):
+        self.assert_reviewed_source_chain('c55e8cc7c8da6f0d192155e562c9641a2456763b')
+
     def test_branch_spoofing_rejected(self):
         github = PolicyGitHub()
         pull = copy.deepcopy(github.pull)

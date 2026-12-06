@@ -169,3 +169,92 @@ data:
                 on that. Check the ČNB feed first — it is ingested by fx-service, one namespace
                 over (check-external-feeds.py probes the URL's payload SHAPE, not its status code
                 — a 404 HTML page is a perfectly valid HTTP response).
+
+          # A Kafka client the broker refuses is invisible to every lag-based signal: a consumer
+          # denied Read never fetches, so its lag is 0 and its group looks idle; a producer denied
+          # Write retries inside the client. The broker runs allow.everyone.if.no.acl.found=false,
+          # so every missing grant takes this shape. Measured 2026-12-01: transaction-service's
+          # `payment-scheme-accepted` consumer logged "Topic authorization failed" 281x/24h for
+          # weeks and no alert fired; over the same 24h it was the ONLY workload matching this
+          # filter (the other matches were pod=loki-*, excluded below — check-loki-rule-self-match).
+          # Prometheus has no per-client authorization-failure counter (only failed_authentication,
+          # i.e. TLS/SASL), and kafka_consumer_coordinator_assigned_partitions == 0 was measured as
+          # 1 true + 1 false positive (a healthy idle group member), so the log line is the signal.
+          # Static twin: check-kafka-acl-coverage.py --deployed (gate kafka-acl-coverage-deployed).
+          - alert: KafkaClientAuthorizationDenied
+            expr: |
+              sum by (namespace, container) (
+                count_over_time(
+                  {namespace=~".+", pod!~"loki-.*"}
+                    |~ "(Topic|Group|TransactionalId|Cluster) authorization failed|(TOPIC|GROUP)_AUTHORIZATION_FAILED"
+                  [15m]
+                )
+              ) > 0
+            for: 15m
+            labels:
+              severity: warning
+              team: platform
+            annotations:
+              summary: "{{ $labels.container }} in {{ $labels.namespace }} is denied by the Kafka broker ACLs"
+              description: >-
+                A Kafka client in this workload is being refused by the broker's ACLs (topic, group
+                or transactional id). A denied consumer reads nothing and reports lag 0; a denied
+                producer retries or parks events DEAD. Compare the channel config the RUNNING image
+                carries with the workload's KafkaUser ACLs:
+                `python3 .github/scripts/check-kafka-acl-coverage.py --deployed`. A finding there
+                with a clean HEAD scan means the image is older than the gitops ACLs (a deploy hold
+                or a stuck pin), not that the ACL file is wrong.
+
+          # The accrual run that reports success having accrued nothing. AccountDirectoryAdapter
+          # turns a failed balance read into "skipping its accrual" and carries on, so when every
+          # read fails (account-service forwards the caller's bearer to balance-service, and a
+          # policy with no rule for interest's own identity answered 403 for all 106 accounts for
+          # 12 days) the run logs "wrote 0 accrual(s)", records a liveness success, and no metric
+          # moves. The run is daily, so the window is just over one cycle; more than five skips in
+          # it is not a few closed accounts.
+          - alert: InterestAccrualBalanceReadsFailing
+            expr: |
+              sum by (namespace) (
+                count_over_time({namespace="interest", pod!~"loki-.*"} |= "skipping its accrual" [25h])
+              ) > 5
+            for: 5m
+            labels:
+              severity: warning
+              team: platform
+            annotations:
+              summary: "interest accrual skipped {{ $value }} account(s) because their balance could not be read"
+              description: >-
+                The daily accrual run could not read balances and skipped those accounts, yet it
+                records a success. The failing status is in the log line ("Received: 'Forbidden,
+                status code 403'" means a policy denial downstream: balance-service denies the
+                interest identity if its rego has no rule for it). Accruals for the skipped days
+                are not written until the cause is fixed and the accrual is re-run.
+
+          # A resource server that cannot authenticate itself to Keycloak when it INTROSPECTS a
+          # token. The `quarkus.oidc` block (inbound) is a different extension from
+          # `quarkus.oidc-client` (outbound), and with a client-id but no `credentials.secret` the
+          # introspection call answers 401 invalid_client. Local JWT verification keeps working,
+          # so health probes, most requests and every test stay green and only the tokens that need
+          # introspection are rejected. campaign-service shipped that way and the only evidence
+          # was one log line every few hours. Quarkus names the failing endpoint in the line, so
+          # the literal is the mechanism's own text, not prose about it.
+          - alert: OidcIntrospectionClientAuthFailed
+            expr: |
+              sum by (namespace) (
+                count_over_time(
+                  {namespace=~".+", pod!~"loki-.*"} |= "token/introspect has failed" |= "invalid_client" [3h]
+                )
+              ) > 0
+            for: 5m
+            labels:
+              severity: warning
+              team: platform
+            annotations:
+              summary: "A service in {{ $labels.namespace }} cannot authenticate to Keycloak for token introspection"
+              description: >-
+                Keycloak answered invalid_client to the token introspection request, so a bearer
+                token the service could not verify locally was rejected. Either the service's
+                inbound `quarkus.oidc` block has a client-id and no `credentials.secret`, or the
+                secret it sends no longer matches the Keycloak client. Compare the two before
+                touching the realm. The window is 3h because the failure is per rejected token
+                and can be rare.

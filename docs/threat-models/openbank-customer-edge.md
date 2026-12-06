@@ -121,6 +121,11 @@ Trust boundaries:
 | E-10 | A customer writes their own `party_id` (account console, registration, update-profile) and so receives an MCP token, and an MCP-connect consume, for another party (ADR-0385, review of #16672) | `party_id` is a declared customers-realm user-profile attribute with `view` and `edit` both `["admin"]` and no input type, so no user-facing form can set it; the edge's M2M service account (realm-management `manage-users`) remains the only writer. Held by `check-mcp-client-realm-parity.py` and proven live by `test_customer_cannot_set_party_id`. | Low — any holder of `manage-users` in the customers realm can still set it; that is E-2's exposure |
 ---
 
+Company delegation acceptance (#10247) sends the verified human actor and acting-for principal
+separately. Delegation-service accepts the actor header only from the authenticated edge service
+account and checks the actor's current sole mandate and human-owned SCA. The edge depends on that
+current Party mandate evidence for company acceptance.
+
 ## 4. Open Risks (pre-GA gate)
 
 | Risk | Severity | Owner | Target |
@@ -155,6 +160,15 @@ Trust boundaries:
 | Mobile certificate pinning | 🔲 ADR-0064 Phase F2 |
 
 ## 6. Change log
+
+- **2026-12-02** — **Customer MCP connection activity (#16650).** New route `GET /mcp/connections/{connectionId}/activity` and two optional fields on `GET /mcp/connections` (`clientName`, `lastUsedAtEpochSecond`), read from delegation-service.
+  - **Elevation of privilege / spoofing.** New OPA action `customer.mcp-native-connect.connections.activity.read` joins the native-connect set: only a first-party app session (`azp` `openbank-app` or `openbank-edge-webauthn`, no `act`). Staff, service-account and assistant tokens are denied in rego (`customer_edge_rest_ext_test.rego`) and again in the handler (403 before any upstream call).
+  - **Information disclosure (IDOR).** The party comes from the token, never the request. Delegation answers 404 for an unknown or other party's connection, and the edge keeps it a 404.
+  - **Accepted: activity ownership rests on delegation.** The edge does not re-check which connection belongs to the party. The only ownership control is delegation-service's party-scoped query: every activity page is selected by party and connection in SQL, and the unsigned cursor is re-scoped the same way. The committed pact pins it, and delegation's `@PactFolder` replay verifies a 404 for a connection the party does not own. A delegation regression there would expose another party's activity through this route, so the replay is the contract test that guards it.
+  - **Logging.** An upstream failure on this route logs the call with every UUID replaced by `{id}`, and the exception type only. A connection id never reaches the edge's error log.
+  - **Tampering (query injection).** `limit` (1..100) and `cursor` (base64url, max 64) are checked at the edge before the upstream URL is built. A bad value answers 400 and is never forwarded.
+  - **Information disclosure (pass-through).** The upstream page is read into closed types and written back out. Unknown fields are dropped. An entry whose tool, capability, time or cursor does not match the contract fails the whole page as 503. Entries never carry arguments, results or account ids.
+  - Tests: `McpConnectProxyTest`, `CustomerEdgeDelegationProposalPactConsumerTest` (MCP connection interactions; replayed by delegation-service's `@PactFolder` provider verification added in #18001).
 
 - **2026-11-30** — **MCP draft navigation from the customer inbox.** The authenticated inbox scopes rows to an authorized origin party. The detail projection carries `proposalId` only for the exact draft template after origin-party validation and canonical UUID parsing. A proposal ID is navigation data. Opening the proposal still uses the personal app identity and its own ownership check. Signing still requires the existing SCA challenge bound to that exact draft.
 
@@ -421,3 +435,32 @@ Edge validates the returned duration and expiry and retains its 72-hour default 
 policy is available. The synthetic per-party policy has precedence. The new site switches
 default off independently of the original synthetic setting. Disable the Edge site switch to
 revert immediately after its pods restart, then disable Party and Admin UI.
+
+## Business domestic approval recovery
+
+Before SCA or dispatch, Edge binds a new company domestic key to the same human, company, debit
+account, active grant, and frozen payload in Delegation. The claim stores a key digest and a
+separate domain-separated authority correlation. The raw key stays in the client header and the
+existing direct rail header. A missing or unreadable claim stops dispatch. A held command cannot
+fall through to direct dispatch when current signing policy relaxes or enforcement is disabled.
+The approval policy uses the canonical IBAN of the resolved destination. The initiator's SCA
+still validates the original signed destination representation, including a NearbyPay mask.
+
+Lookup verifies the current authority and sends both digests to the named approval endpoint. A
+receipt exposes only the approval ID, lifecycle status and a proven rail ID. After an ambiguous
+mode-bound rail response, Edge retains the one-shot claim and leaves the result unreported.
+Customer reads keep the approval `APPROVED` until release evidence exists. Original-key lookup
+accepts a recorded rail ID or a rail instruction that matches the approval ID as its transport key,
+the verified debit account and authority, and the stored original-key digest. The rail must echo the
+matched digest. A missing or unqualified result leaves the approval unchanged. Lookup does not
+create or release an instruction, consume SCA, or record a release result.
+
+Activate the new Edge writer after the Delegation migrations and routes are available, and drain
+old company domestic writers before accepting bound commands. Older commands without original-key
+evidence have no backfilled approval receipt. Clients keep the pending warning if both lookups
+return `UNKNOWN`.
+
+For a mode-bound domestic release, Edge uses the dedicated Delegation claim and forwards the
+original key digest to the dedicated rail writer. The rail's uniqueness constraint covers
+historical direct keys. The frozen body and approval-ID idempotency key are preserved. Activate
+this writer after the release-capable Delegation and rail endpoints are available.

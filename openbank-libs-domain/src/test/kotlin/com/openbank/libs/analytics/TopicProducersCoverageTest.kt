@@ -62,15 +62,40 @@ class TopicProducersCoverageTest {
         assertTrue(f.isFile, "consumer config not found: ${f.absolutePath}")
         val line = f.readText().lineSequence()
             .map { it.trim() }
-            .firstOrNull { it.startsWith("topics:") && it.contains("openbank.") }
+            // `delayed-retry-topic.topics` lists are the connector's own retry topics, not subscriptions.
+            .firstOrNull { it.startsWith("topics:") && it.contains("openbank.") && !it.contains("openbank.retry.") }
         assertTrue(line != null, "no `topics:` line naming openbank topics in $path")
-        return line!!.removePrefix("topics:").trim()
+        val multi = line!!.removePrefix("topics:").trim()
             .split(',').map { it.trim() }.filter { it.isNotEmpty() }.toSet()
+        return multi
+    }
+
+    /**
+     * Incoming channels that read ONE topic (`topic: openbank.x`), e.g. audit-service's strict
+     * provenance channels. Only lines inside the `incoming:` block count — an outgoing channel is
+     * not a reader — and retry/DLQ topics are the connector's own, not subscriptions.
+     */
+    private fun singleTopicChannels(yaml: String): Set<String> {
+        var incoming = false
+        val topics = mutableSetOf<String>()
+        yaml.lineSequence().map { it.trim() }.forEach { line ->
+            when {
+                line == "incoming:" -> incoming = true
+                line == "outgoing:" -> incoming = false
+                incoming && line.startsWith("topic: openbank.") -> {
+                    val topic = line.removePrefix("topic:").trim()
+                    if (!topic.startsWith("openbank.retry.") && !topic.startsWith("openbank.dlq.")) topics += topic
+                }
+            }
+        }
+        return topics
     }
 
     @Test
     fun `every mapped topic is consumed by at least one reader of this table`() {
-        val consumed = consumers.flatMap { subscribedTopics(it) }.toSet()
+        // This direction also counts single-topic incoming channels (a topic read on its own channel
+        // IS read); the producer direction below keeps the multi-topic subscription lists only.
+        val consumed = consumers.flatMap { subscribedTopics(it) + singleTopicChannels(File(it).readText()) }.toSet()
 
         // Guard the probe itself: had both parses returned nothing, the assertion would report
         // every row as surplus — loudly, but about the wrong thing.

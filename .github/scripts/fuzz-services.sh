@@ -183,29 +183,29 @@ classify_boot_failure () {
   fi
 }
 
-# ── Content-negotiation robustness probe (issue #17597) ────────────────────────────────────────
-# A malformed Accept header must never yield 5xx. schemathesis only ever sends content types the
-# OpenAPI spec declares, so it cannot generate `Accept: ;` / `Accept: @@@` — the exact input that
-# made every service answer 500 (an IllegalArgumentException deep in response serialisation, past
-# the shared mappers; fixed fleet-wide by openbank-libs-runtime's MalformedAcceptHeaderFilter).
-# This is a DETERMINISTIC probe, not generated: a fixed handful of broken Accept values against two
-# universal paths (a live endpoint and a guaranteed 404). It hits the booted service, so it cannot
-# go vacuously green — a regression re-introduces a real 500 right here. 0 = clean, 1 = a 5xx seen.
+
+# Content-negotiation probe for issue #17597; each request must produce an HTTP response.
 cneg_probe () {
-  local base="$1" rc=0 code bad path
+  local base="$1" rc=0 code bad target method path
   for bad in ';' '@@@' ','; do
-    for path in '/q/health' '/__cneg_probe_404__'; do
-      code="$(curl -s -o /dev/null -w '%{http_code}' -H "Accept: ${bad}" "${base}${path}" 2>/dev/null || echo 000)"
-      [ -z "${code}" ] && code=000
-      if [ "${code}" != 000 ] && [ "${code}" -ge 500 ]; then
-        echo "::error::content-negotiation: Accept: '${bad}' on ${path} -> ${code} (must be <500); issue #17597 / MalformedAcceptHeaderFilter"
+    # Two of these must live under the REST root (/api/v1): the framework's own 404/405 answers are
+    # produced INSIDE Quarkus REST, a path the JAX-RS-only filter of #17658 never reached, and a
+    # probe that only asks outside /api/v1 (/q/health, a root 404) is answered by other handlers
+    # and stays green while every real route 500s (#17597).
+    for target in 'GET /q/health' 'GET /__cneg_probe_404__' 'GET /api/v1/__cneg_probe_404__' 'POST /api/v1/info'; do
+      method="${target%% *}"; path="${target#* }"
+      if ! code="$(curl --silent --connect-timeout 2 --max-time 5 -o /dev/null -w '%{http_code}' \
+        -X "${method}" -H "Accept: ${bad}" "${base}${path}")"; then
+        echo "::error::content-negotiation: request failed on ${method} ${path} (#17597)"
+        rc=1
+      elif [[ ! "${code}" =~ ^[2-4][0-9][0-9]$ ]]; then
+        echo "::error::content-negotiation: expected a non-5xx HTTP response on ${method} ${path}, got ${code:-none} (#17597)"
         rc=1
       fi
     done
   done
   return "${rc}"
 }
-
 
 # ── Falsifiability harness ────────────────────────────────────────────────────────────────────
 # Two negative controls, because the fix is a CLASSIFICATION and a green run cannot show that a
@@ -272,9 +272,38 @@ EOF
   # (measured twice: the first two runs of this control extracted themselves and the stub
   # never started — the self-matching trap the control-3 comment above already documents).
   sed -n "/STUBEOF' &\$/,/^STUBEOF/p" "$0" | sed '1d;$d' > "${ST_TMP}/stub.py"
-  FUZZ_OPA_STUB_PORT=18181 python3 "${ST_TMP}/stub.py" 18181 >/dev/null 2>&1 &
+  wait_for_stub () {
+    python3 - "$1" "$2" "$3" <<'PY'
+import http.client
+import os
+from pathlib import Path
+import sys
+import time
+
+port, pid, log = int(sys.argv[1]), int(sys.argv[2]), Path(sys.argv[3])
+deadline = time.monotonic() + 5.0
+while (remaining := deadline - time.monotonic()) > 0:
+    try:
+        os.kill(pid, 0)
+        connection = http.client.HTTPConnection("127.0.0.1", port, timeout=min(0.25, remaining))
+        try:
+            connection.request("GET", "/__fuzz_stub_ready")
+            response = connection.getresponse()
+            if response.status == 204 and response.getheader("X-Fuzz-Stub-Pid") == str(pid):
+                sys.exit(0)
+        finally:
+            connection.close()
+    except (OSError, http.client.HTTPException):
+        pass
+    time.sleep(min(0.05, max(0, deadline - time.monotonic())))
+print(f"SELF-TEST: stub on local port {port} did not start with child PID {pid}; final diagnostic:")
+print("\n".join(log.read_text(errors="replace").splitlines()[-4:]) if log.exists() else "no stderr")
+sys.exit(1)
+PY
+  }
+  FUZZ_STUB_SELF_TEST=1 FUZZ_OPA_STUB_PORT=18181 python3 "${ST_TMP}/stub.py" 18181 >"${ST_TMP}/opa-stub.log" 2>&1 &
   ST_STUB_PID=$!
-  sleep 1
+  if ! wait_for_stub 18181 "$ST_STUB_PID" "${ST_TMP}/opa-stub.log"; then ST_RC=1; fi
   ST_POST="$(curl -s -w '|%{http_code}' -X POST http://127.0.0.1:18181/v1/data/openbank/rest/allow \
               -H 'Content-Type: application/json' -d '{"input":{"principal":{"id":"anonymous"}}}' \
               http://127.0.0.1:18181/v1/data/openbank/rest/allow 2>/dev/null || true)"
@@ -285,44 +314,112 @@ EOF
     '{"result": true}|200{"result": true}|200') ;;
     *) echo "SELF-TEST FAIL 5: OPA stub did not answer two keep-alive POSTs with the allow body (got: ${ST_POST})"; ST_RC=1 ;;
   esac
-  # Control 6: the content-negotiation probe must FLAG a 5xx and PASS a clean service — a green
-  # fleet run cannot show either, since every service now carries the fix, so exercise cneg_probe
-  # against two throwaway servers. The "bad" one answers 500 on /q/health (the 404 path is a real
-  # 404, <500, and must NOT trip it); the "good" one answers 200. Ports are fixed-but-unusual to
-  # avoid colliding with anything a parallel job binds.
-  ST_BAD_PORT=18591 ST_GOOD_PORT=18592
-  python3 -c '
-import http.server, sys
-code = int(sys.argv[1])
-class H(http.server.BaseHTTPRequestHandler):
-    def do_GET(self):
-        c = code if self.path == "/q/health" else 404
-        self.send_response(c); self.send_header("Content-Length","0"); self.end_headers()
-    def log_message(self, *a): pass
-http.server.HTTPServer(("127.0.0.1", int(sys.argv[2])), H).serve_forever()
-' 500 "${ST_BAD_PORT}" >/dev/null 2>&1 &
-  ST_BAD_PID=$!
-  python3 -c '
-import http.server, sys
-class H(http.server.BaseHTTPRequestHandler):
-    def do_GET(self):
-        self.send_response(200); self.send_header("Content-Length","0"); self.end_headers()
-    def log_message(self, *a): pass
-http.server.HTTPServer(("127.0.0.1", int(sys.argv[1])), H).serve_forever()
-' "${ST_GOOD_PORT}" >/dev/null 2>&1 &
-  ST_GOOD_PID=$!
-  sleep 1
-  if cneg_probe "http://127.0.0.1:${ST_BAD_PORT}" >/dev/null 2>&1; then
-    echo "SELF-TEST FAIL 6: cneg_probe did NOT flag a service that 500s on a malformed Accept"; ST_RC=1
+  # The PSD2 cross-service fixture is a denial, never an authorization. Its response must
+  # match the requested TPP ID or the real guard rejects it as an upstream failure.
+  FUZZ_STUB_SELF_TEST=1 FUZZ_TPP_DENIAL_PORT=18182 python3 "${ST_TMP}/stub.py" 18182 18183 >"${ST_TMP}/tpp-stub.log" 2>&1 &
+  ST_TPP_PID=$!
+  if ! wait_for_stub 18182 "$ST_TPP_PID" "${ST_TMP}/tpp-stub.log"; then ST_RC=1; fi
+  ST_TPP_RESULT="$(curl -s -w '|%{http_code}' \
+    'http://127.0.0.1:18182/api/v1/tpp-registry/check?tppId=CZ-CNB-PACT-UNREGISTERED&role=AISP' || true)"
+  ST_TPP_OTHER="$(curl -s -o /dev/null -w '%{http_code}' \
+    'http://127.0.0.1:18183/api/v1/tpp-registry/check?tppId=CZ-CNB-PACT-UNREGISTERED&role=AISP' || true)"
+  ST_TPP_BAD="$(curl -s -o /dev/null -w '%{http_code}' \
+    'http://127.0.0.1:18182/api/v1/tpp-registry/check?tppId=&role=AISP' || true)"
+  ST_TPP_OTHER_PATH="$(curl -s -o /dev/null -w '%{http_code}' \
+    'http://127.0.0.1:18182/api/v1/tpp-registry/other?tppId=CZ-CNB-PACT-UNREGISTERED&role=AISP' || true)"
+  ST_TPP_WRONG_METHOD="$(curl -s -o /dev/null -w '%{http_code}' -X POST \
+    'http://127.0.0.1:18182/api/v1/tpp-registry/check?tppId=CZ-CNB-PACT-UNREGISTERED&role=AISP' || true)"
+  ST_TPP_DUPLICATE="$(curl -s -o /dev/null -w '%{http_code}' \
+    'http://127.0.0.1:18182/api/v1/tpp-registry/check?tppId=one&tppId=two&role=AISP' || true)"
+  kill "${ST_TPP_PID}" 2>/dev/null; wait "${ST_TPP_PID}" 2>/dev/null || true
+  if ! python3 - "${ST_TPP_RESULT}" "${ST_TPP_OTHER}" "${ST_TPP_BAD}" \
+      "${ST_TPP_OTHER_PATH}" "${ST_TPP_WRONG_METHOD}" "${ST_TPP_DUPLICATE}" <<'PY'
+import json
+import sys
+
+try:
+    body, status = sys.argv[1].rsplit("|", 1)
+    response = json.loads(body)
+    assert status == "403"
+    assert response == {
+        "tppId": "CZ-CNB-PACT-UNREGISTERED",
+        "authorized": False,
+        "roles": [],
+        "reason": "TPP not found in registry",
+    }
+    assert sys.argv[2:] == ["404"] * 5
+except (AssertionError, ValueError):
+    sys.exit(1)
+PY
+  then
+    echo "SELF-TEST FAIL 6: PSD2 registry stub must deny a matching TPP and leave other/malformed requests absent"
+    ST_RC=1
   fi
-  if ! cneg_probe "http://127.0.0.1:${ST_GOOD_PORT}" >/dev/null 2>&1; then
-    echo "SELF-TEST FAIL 6b: cneg_probe flagged a clean service that never 5xx'd"; ST_RC=1
+  # Control 7 exercises the evidence fixture at the handler boundary. Execute the actual
+  # heredoc class with a fake request/response so this control needs no second listener.
+  if ! python3 - "$0" <<'PY'
+import io
+import json
+import sys
+from types import SimpleNamespace
+
+source = open(sys.argv[1], encoding="utf-8").read()
+python = source.split("<<'STUBEOF' &\n", 1)[1].split("\nSTUBEOF\n", 1)[0]
+definitions = python.split("\nfor port in sys.argv[1:]:", 1)[0]
+namespace = {}
+exec(compile(definitions, sys.argv[1], "exec"), namespace)
+Handler = namespace["Absent"]
+
+def dispatch(path, method="GET", port=8113):
+    handler = object.__new__(Handler)
+    handler.server = SimpleNamespace(server_address=("127.0.0.1", port))
+    handler.command, handler.path = method, path
+    handler.headers, handler.rfile, handler.wfile = {}, io.BytesIO(), io.BytesIO()
+    handler._headers_buffer = []
+    handler.send_response = lambda code: setattr(handler, "status", code)
+    handler.send_header = lambda *_args: None
+    handler.end_headers = lambda: None
+    handler._absent()
+    return handler.status, handler.wfile.getvalue()
+
+status, body = dispatch("/api/v1/audit/evidence/synthetic-aggregate")
+assert status == 200
+response = json.loads(body)
+assert response["attestation"] == "audit-chain"
+assert response["truncated"] is False and response["tampered"] is False
+assert response["entryCount"] == 0 and response["entries"] == []
+assert dispatch("/api/v1/audit/evidence/synthetic-aggregate", port=8114)[0] == 404
+assert dispatch("/api/v1/audit/evidence/synthetic-aggregate/extra")[0] == 404
+assert dispatch("/api/v1/audit/evidence/synthetic-aggregate", "POST")[0] == 404
+assert dispatch("/unrelated")[0] == 404
+PY
+  then
+    echo "SELF-TEST FAIL 7: audit evidence stub contract or 404 boundaries regressed"
+    ST_RC=1
   fi
-  kill "${ST_BAD_PID}" "${ST_GOOD_PID}" 2>/dev/null
-  wait "${ST_BAD_PID}" "${ST_GOOD_PID}" 2>/dev/null || true
   rm -rf "${ST_TMP}"
-  [ "${ST_RC}" = 0 ] && echo "self-test OK (6 controls)" || echo "self-test FAILED"
+  # Cneg uses curl's transport status and HTTP result independently.
+  if ! (curl () { case "${*: -1}" in */q/health) printf 200 ;; *) printf 404 ;; esac; }
+        cneg_probe http://127.0.0.1) ||
+     (curl () { printf 500; } ; cneg_probe http://127.0.0.1) >/dev/null ||
+     (curl () { printf 000; return 7; } ; cneg_probe http://127.0.0.1) >/dev/null ||
+     (curl () { printf 101; } ; cneg_probe http://127.0.0.1) >/dev/null ||
+     (curl () { printf 000; } ; cneg_probe http://127.0.0.1) >/dev/null ||
+     (curl () { case "${*: -1}" in */api/v1/*) printf 500 ;; *) printf 404 ;; esac; } ; cneg_probe http://127.0.0.1) >/dev/null; then
+    echo "SELF-TEST FAIL 8: content-negotiation probe did not distinguish HTTP success, 5xx (incl. 5xx ONLY under /api/v1) and transport failure"
+    ST_RC=1
+  fi
+  [ "${ST_RC}" = 0 ] && echo "self-test OK (8 controls)" || echo "self-test FAILED"
   exit "${ST_RC}"
+fi
+
+# Schemathesis exposes one extension-module slot through SCHEMATHESIS_HOOKS. Do not
+# silently replace a caller-provided hook; this harness needs the slot for response
+# isolation and does not yet support composing multiple modules.
+FUZZ_SERVICES_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+if [ -n "${SCHEMATHESIS_HOOKS:-}" ]; then
+  echo "::error::SCHEMATHESIS_HOOKS is already set; fuzz-services cannot safely compose hooks"
+  exit 2
 fi
 
 mkdir -p fuzz-reports
@@ -342,7 +439,7 @@ for svc in $SERVICES; do
   DB="$(grep -m1 -E 'postgresql://' "$APP_YAML" | sed -E 's|.*/([A-Za-z0-9_]+).*|\1|')"
   DBUSER="$(grep -m1 '^    username:' "$APP_YAML" | awk '{print $2}')"
   DBUSER="$(printf '%s' "$DBUSER" | tr -d "\"'" | sed -E 's/^\$\{[A-Za-z_][A-Za-z0-9_]*:?-?([^}]*)\}$/\1/')"
-  if [ -z "$DBUSER" ] || printf '%s' "$DBUSER" | grep -q '[^A-Za-z0-9_]'; then
+  if [ -z "$DBUSER" ] || grep -q '[^A-Za-z0-9_]' <<< "$DBUSER"; then
     echo "::error::[${svc}] could not resolve a usable datasource username from ${APP_YAML} (got '${DBUSER}') — skip"
     OVERALL=1; continue
   fi
@@ -356,7 +453,7 @@ for svc in $SERVICES; do
     -e POSTGRES_USER="${DBUSER}" \
     -e POSTGRES_PASSWORD="${POSTGRES_PASSWORD}" \
     -e POSTGRES_DB="${DB}" \
-    postgres:16.3-alpine >/dev/null
+    postgres:18.6-alpine >/dev/null
   PG_UP=0
   for _ in $(seq 1 30); do
     docker exec fuzz-pg pg_isready -U "${DBUSER}" >/dev/null 2>&1 && { PG_UP=1; break; }
@@ -384,9 +481,11 @@ for svc in $SERVICES; do
   # default names another openbank service that is NOT running in this job, and without a stub its
   # absence masquerades as a server-error finding — measured on run 34017868446, ledger's
   # POST /api/v1/ledger/fx-revaluation answered 500 solely because fx-service (8119) was down;
-  # same class as the Redis/OPA/Temporal traps in the header. The stub answers 404 to everything:
-  # the "absent" answer these cross-service readers are written to expect (the fx adapter maps 404
-  # to null and skips the leg), so schemathesis measures the HTTP surface, not the harness.
+  # same class as the Redis/OPA/Temporal traps in the header. Missing-service routes default to
+  # 404; the OIDC issuer, OPA decision, audit-evidence and PSD2 TPP-registry cases have narrow
+  # explicit fixtures: the "absent" answer these cross-service readers are written to expect (the
+  # fx adapter maps 404 to null and skips the leg), so schemathesis measures the HTTP surface, not
+  # the harness. PSD2's registry is the narrow exception: its absent TPP contract is a 403 denial DTO.
   # Never stub ports this job already provisions (postgres, redis) or shares with other infra
   # defaults (keycloak 8080, otel 4317), and never the service's own port. OPA 8181 is likewise
   # excluded from the 404 stubs — it gets its own ALLOW stub below, not a 404.
@@ -394,6 +493,17 @@ for svc in $SERVICES; do
   STUB_PORTS="$(grep -oE 'url: \$\{[A-Za-z0-9_]+:http://localhost:[0-9]+' "$APP_YAML" \
     | grep -oE '[0-9]+$' | sort -un \
     | grep -vxE "${PORT}|5432|6379|8080|4317|8181" || true)"
+  TPP_DENIAL_PORT=""
+  if [ "$svc" = "openbank-psd2-service" ]; then
+    TPP_DENIAL_PORT="$(grep -oE 'url: \$\{TPP_REGISTRY_SERVICE_URL:http://localhost:[0-9]+' "$APP_YAML" \
+      | grep -oE '[0-9]+$' | head -1 || true)"
+    if [ -z "$TPP_DENIAL_PORT" ] || ! printf '%s\n' "$STUB_PORTS" | grep -Fxq "$TPP_DENIAL_PORT"; then
+      echo "::error::[${svc}] TPP registry fixture port is not a derived absent-service stub"
+      OVERALL=1
+      docker rm -f fuzz-pg fuzz-redis >/dev/null 2>&1 || true
+      continue
+    fi
+  fi
   # The OUTBOUND half of OIDC (quarkus.oidc-client) is NOT covered by "%dev disables OIDC" — the
   # dev profile switches off the inbound resource server only, and the M2M token mint precedes the
   # HTTP call: with no Keycloak in this job the OidcClientRequestReactiveFilter dies on
@@ -403,8 +513,8 @@ for svc in $SERVICES; do
   # this way, because the token fetch to the (excluded) keycloak port happens BEFORE the stubbed
   # fx-service call. Fix it the same derived way: a service declaring `oidc-client:` gets a stub
   # token issuer on 18099 (discovery + a static fake token), pointed there by a system property so
-  # it wins over any `${...:default}` spelling; the minted token is only ever presented to the
-  # 404 stubs, which validate nothing.
+  # it wins over any `${...:default}` spelling; the minted token is only ever presented to
+  # harness stubs, never to a real downstream service.
   OIDC_FLAGS=()
   if grep -qE '^  oidc-client:' "$APP_YAML"; then
     echo "==> [${svc}] config declares oidc-client — stubbing the token issuer on 18099 (outbound M2M mint)"
@@ -432,20 +542,26 @@ for svc in $SERVICES; do
   # the 404 set above excludes 8181 explicitly, and only the OPA set adds it back — so no
   # double-bind is possible. (The first version of the allow stub folded 8181 INTO the 404
   # list, which worked only because one process serves both, but printed the allow port in
-  # the "404-for-everything" line — a lie in the log while triaging run 34274283230.)
+  # the generic absent-service line — inaccurate while triaging run 34274283230.)
   STUB_PID=""
   if [ -n "${STUB_PORTS}" ] || [ -n "${OPA_STUB_PORTS}" ]; then
-    [ -n "${STUB_PORTS}" ] && echo "==> [${svc}] stubbing absent cross-service port(s) with 404-for-everything: $(echo ${STUB_PORTS})"
-    python3 - ${STUB_PORTS} ${OPA_STUB_PORTS} >/dev/null 2>&1 <<'STUBEOF' &
+    [ -n "${STUB_PORTS}" ] && echo "==> [${svc}] stubbing absent cross-service port(s); unspecified routes answer 404: ${STUB_PORTS//$'\n'/ }"
+    [ -n "${TPP_DENIAL_PORT}" ] && echo "==> [${svc}] registry check on derived port ${TPP_DENIAL_PORT} returns denied-TPP 403 only"
+    # shellcheck disable=SC2086 # The derived newline-separated port set is intentionally split into arguments.
+    FUZZ_TPP_DENIAL_PORT="${TPP_DENIAL_PORT:-0}" python3 - ${STUB_PORTS} ${OPA_STUB_PORTS} >/dev/null 2>&1 <<'STUBEOF' &
 import http.server
+import json
 import os
 import sys
 import threading
 import time
+from urllib.parse import parse_qs, urlsplit
 
 # The port the OPA allow behaviour binds to; overridable so the self-test can exercise the
 # handler on a throwaway port without colliding with anything on 8181.
 OPA_PORT = int(os.environ.get("FUZZ_OPA_STUB_PORT", "8181"))
+AUDIT_EVIDENCE_STUB_PORT = int(os.environ.get("FUZZ_AUDIT_EVIDENCE_STUB_PORT", "8113"))
+TPP_DENIAL_PORT = int(os.environ.get("FUZZ_TPP_DENIAL_PORT", "0"))
 
 
 class Absent(http.server.BaseHTTPRequestHandler):
@@ -473,6 +589,29 @@ class Absent(http.server.BaseHTTPRequestHandler):
 
     def _absent(self):
         self._drain_body()
+        if os.environ.get("FUZZ_STUB_SELF_TEST") == "1" and self.path == "/__fuzz_stub_ready":
+            self.send_response(204)
+            self.send_header("X-Fuzz-Stub-Pid", str(os.getpid()))
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
+        # The fuzz job runs no TPP registry. Reproduce the provider's pinned unknown-TPP
+        # denial contract for PSD2 only; never synthesize an authorized identity.
+        if self.server.server_address[1] == TPP_DENIAL_PORT and self.command == "GET":
+            target = urlsplit(self.path)
+            if target.path == "/api/v1/tpp-registry/check":
+                query = parse_qs(target.query, keep_blank_values=True)
+                tpp_ids = query.get("tppId", [])
+                roles = query.get("role", [])
+                if len(tpp_ids) == 1 and tpp_ids[0] and len(roles) == 1 and roles[0] in {"AISP", "PISP"}:
+                    body = json.dumps({
+                        "tppId": tpp_ids[0],
+                        "authorized": False,
+                        "roles": [],
+                        "reason": "TPP not found in registry",
+                    }).encode()
+                    self._answer(403, body)
+                    return
         # OIDC token-issuer stub: the outbound oidc-client discovers the realm and mints a token
         # BEFORE the cross-service call; without these two answers the mint throws and the caller
         # answers 500 without the 404 stub ever being asked (see the caller-side comment).
@@ -495,6 +634,34 @@ class Absent(http.server.BaseHTTPRequestHandler):
         # keeps the 404 — the stub answers allow only where a PDP answer is asked for.
         if self.server.server_address[1] == OPA_PORT and self.path.startswith("/v1/data/"):
             self._answer(200, b'{"result": true}')
+            return
+        # audit-service's evidence route returns a valid empty bundle for an aggregate with
+        # no recorded rows. This narrow fixture models that response so lending's fuzz lane
+        # measures its HTTP surface instead of mapping an absent audit dependency's 404 to 503.
+        # This fixture does not model audit roles/OPA or caller-token forwarding; those
+        # downstream authorization and transport failures remain adapter-test responsibilities.
+        # All other paths and methods keep the fail-closed absent-service response below.
+        evidence_prefix = "/api/v1/audit/evidence/"
+        evidence_path = urlsplit(self.path).path
+        aggregate_id = evidence_path[len(evidence_prefix):] if evidence_path.startswith(evidence_prefix) else ""
+        if (self.server.server_address[1] == AUDIT_EVIDENCE_STUB_PORT
+                and self.command == "GET" and aggregate_id and "/" not in aggregate_id):
+            body = json.dumps({
+                "aggregateId": aggregate_id,
+                "attestation": "audit-chain",
+                "entryCount": 0,
+                "truncated": False,
+                "tampered": False,
+                "hashStatusCounts": {
+                    "VERIFIED": 0,
+                    "MISMATCH": 0,
+                    "LEGACY_UNVERIFIABLE": 0,
+                    "UNCHAINED": 0,
+                },
+                "fullChainVerification": "/api/v1/audit/integrity",
+                "entries": [],
+            }).encode()
+            self._answer(200, body)
             return
         self._answer(404, b'{"status":404,"title":"absent (fuzz cross-service stub)"}')
 
@@ -615,6 +782,10 @@ STUBEOF
       OVERALL=1
     else
       echo "==> [${svc}] answered after ${WAITED}s (${label}); fuzzing http://localhost:${PORT}"
+      if ! cneg_probe "http://localhost:${PORT}"; then
+        echo "::error::[${svc}] ${label}: content-negotiation probe failed (#17597)"
+        OVERALL=1
+      fi
       # Per-service operation exclusions — the LAST resort, one measured reason and one tracking
       # reference each, because every exclusion is a hole in the coverage this lane exists to
       # prove. An entry with neither is a finding waiting to be hidden.
@@ -627,7 +798,7 @@ STUBEOF
       #   --hypothesis-deadline removed (no equivalent); --request-timeout unit ms -> seconds;
       #   --experimental=openapi-3.1 removed (default now); --junit-xml -> --report junit
       #   --report-junit-path
-      schemathesis run "$SPEC" \
+      SCHEMATHESIS_HOOKS="${FUZZ_SERVICES_DIR}/fuzz_response_isolation.py" schemathesis run "$SPEC" \
         --url "http://localhost:${PORT}" \
         --checks not_a_server_error \
         --max-examples "${MAX_EXAMPLES}" \
@@ -686,14 +857,6 @@ OPSJSON
       if [ -n "${census}" ]; then
         echo "==> [${svc}] ${label}: exception classes seen (triage aid, NOT a verdict):"
         echo "${census}"
-      fi
-
-      # Deterministic content-negotiation robustness check (issue #17597) — schemathesis cannot
-      # send a malformed Accept, so probe it explicitly against the live service. A 5xx here is a
-      # real finding about the HTTP surface, not a harness artifact.
-      if ! cneg_probe "http://localhost:${PORT}"; then
-        echo "::error::[${svc}] ${label}: malformed Accept header yields 5xx — the MalformedAcceptHeaderFilter fix is missing or regressed (#17597)"
-        OVERALL=1
       fi
     fi
 

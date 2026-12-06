@@ -38,8 +38,8 @@ quarkus:
     locations: db/migration
 
   hibernate-orm:
-    database:
-      generation: none
+    schema-management:
+      strategy: none
 
   redis:
     hosts: redis://localhost:6379
@@ -104,8 +104,13 @@ quarkus:
       json: false
 
   otel:
+    # Pinned to today's effective value (#17914): Quarkus 4 changes the default.
+    traces:
+      sampler: parentbased_always_on
     exporter:
       otlp:
+        # Pinned to today's effective value (#17914): Quarkus 4 changes the default.
+        protocol: grpc
         endpoint: http://localhost:4317
     resource:
       attributes:
@@ -127,6 +132,10 @@ quarkus:
       read-timeout: 2000
     party-service:
       url: ${PARTY_SERVICE_URL:http://localhost:8081}
+      connect-timeout: 2000
+      read-timeout: 2000
+    kyb-service:
+      url: ${KYB_SERVICE_URL:http://localhost:8157}
       connect-timeout: 2000
       read-timeout: 2000
     # Resource-ownership gate (ADR-0232 threat model T1): the only services that can answer
@@ -196,6 +205,31 @@ mp:
             serializer: org.apache.kafka.common.serialization.StringSerializer
           key:
             serializer: org.apache.kafka.common.serialization.StringSerializer
+      # GDPR Art. 17 (ADR-0118, #16650): PARTY_ERASED deletes the party's MCP connection activity
+      # (PartyErasureConsumer). Gated like the channel above so ACLs and the DLQ topic land first.
+      # `earliest`: an erasure published before the group existed must still be applied.
+      party-events-in:
+        enabled: ${openbank.delegation.party-erasure-consumer.enabled}
+        connector: smallrye-kafka
+        topic: openbank.party.events
+        client:
+          id: delegation-service-party-erasure-${quarkus.uuid}
+        group:
+          id: delegation-service-party-erasure
+        auto:
+          offset:
+            reset: earliest
+        value:
+          deserializer: org.apache.kafka.common.serialization.StringDeserializer
+        key:
+          deserializer: org.apache.kafka.common.serialization.StringDeserializer
+        failure-strategy: dead-letter-queue
+        dead-letter-queue:
+          topic: openbank.dlq.delegation.party-events-in
+          value:
+            serializer: org.apache.kafka.common.serialization.StringSerializer
+          key:
+            serializer: org.apache.kafka.common.serialization.StringSerializer
     outgoing:
       delegation-events-out:
         connector: smallrye-kafka
@@ -229,6 +263,18 @@ mp:
           serializer: org.apache.kafka.common.serialization.StringSerializer
         key:
           serializer: org.apache.kafka.common.serialization.StringSerializer
+      # ADR-0323 / ADR-0401 D5: this producer's hash-linked audit envelopes, written as rows of the
+      # lifecycle outbox and routed here by event type; audit-service stores them.
+      delegation-audit-out:
+        connector: smallrye-kafka
+        topic: openbank.delegation.audit-chain
+        key:
+          serializer: org.apache.kafka.common.serialization.StringSerializer
+        value:
+          serializer: org.apache.kafka.common.serialization.StringSerializer
+        acks: all
+        enable:
+          idempotence: true
       # One canonical value per immutable roster revision. The `groupId:revision` key preserves
       # every historical revision under compaction and allows new product services to bootstrap.
       approval-group-revisions-out:
@@ -289,6 +335,12 @@ mp:
     rest-client:
       party-service:
         tls-configuration-name: party-authority
+      # The private KYB listener trusts the Delegation client certificate.
+      kyb-service:
+        url: ${KYB_SERVICE_URL:https://localhost:8443}
+        connect-timeout: 2000
+        read-timeout: 2000
+        tls-configuration-name: party-authority
       document-service:
         tls-configuration-name: disclosure
 
@@ -315,8 +367,18 @@ mp:
   # default above is now enforce, and this is the one environment that opts out.
   authz:
     enforce: "false"
+  # ADR-0400 D6: production requires a spending mandate on every propose-capable MCP grant. Most
+  # ITs seed grants without one and test the proposal store on its own; the ITs that test the
+  # requirement itself (McpSpendingMandateRequiredIT, McpConnectDefaultMandateIT) switch it on.
+  openbank:
+    delegation:
+      mcp-mandate:
+        required: false
 
 openbank:
+  # ADR-0323 / ADR-0401 D5: chain this producer's audit events (build property, read at build time).
+  audit:
+    publisher: hash-linked-outbox
   # Opt in to the libs-runtime OPA sidecar PolicyDecisionPoint producer (replaces the
   # per-service AuthzProducer; same opa.url / opa.path / opa.timeout-ms keys and defaults).
   authz:
@@ -338,6 +400,12 @@ openbank:
     # DLQ topic can land in any order. Switch-on order: this consumer -> rail binding -> edge switch.
     payment-outcome-consumer:
       enabled: ${OPENBANK_DELEGATION_PAYMENT_OUTCOME_CONSUMER_ENABLED:false}
+    # #16650: PARTY_ERASED -> delete MCP connection activity. OFF until the KafkaUser ACLs and the
+    # DLQ topic are applied; the channel above exists only while this is true.
+    party-erasure-consumer:
+      enabled: ${OPENBANK_DELEGATION_PARTY_ERASURE_CONSUMER_ENABLED:false}
+    # #16650: `mcp-client-display-names` (list of `<client_id>=<name>`, McpClientDisplayNames) is
+    # deliberately unset here: an unnamed client is shown by its client id. Set it per environment.
     lifecycle-approvals:
       # Evidence reads are safe. Proposal/decision routes remain unreachable until the governed
       # execution path has the revision/CAS integration and two-review rollout approval.
@@ -354,10 +422,27 @@ openbank:
       expiry-cron: "0 */5 * * * ?"
     # ADR-0383 D6: proposals a customer MCP client may create. 24 h and 10 open / 20 per day are
     # the ADR's ceilings; PaymentProposalService refuses a ttl above 24 h whatever is configured.
+    # ADR-0400 D6: a propose-capable MCP grant without a customer spending mandate is refused
+    # (MANDATE_REQUIRED). New connections get the default below at activation, inside the connect
+    # ceremony's own SCA. Grants activated before this switch keep proposing nothing until the
+    # customer sets a mandate in the app; the refusal tells the assistant exactly that.
+    mcp-mandate:
+      required: true
+      default:
+        currency: CZK
+        max-per-payment: "5000.00"
+        max-per-period: "20000.00"
+        period-days: 7
     payment-proposals:
       ttl: PT24H
       max-open-per-party: 10
       max-created-per-party-per-day: 20
+      # Persists EXPIRED (+ PaymentProposalExpired) for PENDING proposals nobody read again. A
+      # config expression so PaymentProposalExpirySweepIT can drive the REAL scheduler. Bounded per
+      # tick: parties x rows-per-party; the rest is picked up by the next tick.
+      expiry-cron: "30 * * * * ?"
+      expiry-batch-parties: 100
+      expiry-batch-rows-per-party: 50
     recertification:
       # A reminder-only sweep. Due tasks are idempotent and the grant remains ACTIVE after dueAt.
       cron: "0 15 * * * ?"

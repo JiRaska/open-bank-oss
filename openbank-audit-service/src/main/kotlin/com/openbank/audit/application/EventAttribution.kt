@@ -6,6 +6,9 @@ package com.openbank.audit.application
 
 import com.openbank.libs.analytics.TopicProducers
 import com.openbank.libs.domain.identifiers.Ids
+import com.openbank.libs.persistence.outbox.OutboxKafkaHeaders
+import io.smallrye.reactive.messaging.kafka.api.IncomingKafkaRecordMetadata
+import org.eclipse.microprofile.reactive.messaging.Message
 import java.util.UUID
 
 /**
@@ -51,6 +54,34 @@ data class EventAddress(
     companion object {
         /** No broker metadata available — a hand-constructed or replayed record. */
         val NONE = EventAddress()
+
+        /** Lifts the broker metadata this consumer used to discard. Absent metadata is not an error. */
+        internal fun from(message: Message<String>): EventAddress {
+            val meta = message.getMetadata(IncomingKafkaRecordMetadata::class.java).orElse(null)
+                ?: return NONE
+
+            @Suppress("UNCHECKED_CAST")
+            val record = meta as IncomingKafkaRecordMetadata<Any?, String>
+            val ceType = record.headers
+                ?.lastHeader(OutboxKafkaHeaders.HEADER_EVENT_TYPE)
+                ?.value()
+                ?.toString(Charsets.UTF_8)
+                ?.takeIf { it.isNotBlank() }
+            val ceId = record.headers
+                ?.lastHeader(OutboxKafkaHeaders.HEADER_EVENT_ID)
+                ?.value()
+                ?.toString(Charsets.UTF_8)
+                ?.takeIf { it.isNotBlank() }
+            // A redelivery from a delayed-retry topic keeps its FIRST delivery's address (FailureRouting.kt).
+            val origin = originalCoordinates(record.topic, record.partition, record.offset, record.headers)
+            return EventAddress(
+                topic = origin.topic?.takeIf { it.isNotBlank() },
+                ceType = ceType,
+                ceId = ceId,
+                partition = origin.partition,
+                offset = origin.offset,
+            )
+        }
     }
 }
 

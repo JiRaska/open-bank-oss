@@ -16,8 +16,8 @@ The only way a governed agent reads the public web (ADR-0387). It serves one MCP
 4. robots.txt is honoured: 4xx means no restriction, and 5xx or unreachable means full disallow.
    Each host has a minimum interval between requests, and the User-Agent is generic.
 5. `static` hosts are fetched through `SafeHttpClient` (ADR-0320). Text is extracted in-cluster
-   from HTML, PDF (PDFBox) and plain text. `js` hosts go to the Browser Run Quick Actions REST API
-   with `browser=kitesurf`. If that renderer is not configured or fails, the outcome is
+   from HTML, PDF (PDFBox) and plain text. `js` hosts go to the hosted browser renderer's stateless
+   REST API. If that renderer is not configured or fails, the outcome is
    `NOT_RENDERABLE`.
 
 ## Response envelope
@@ -44,7 +44,11 @@ removed.
 | `openbank.fetch-broker.max-response-bytes` | response size cap passed to `SafeHttpClient` |
 | `openbank.fetch-broker.max-content-chars` | extracted-text cap; longer content sets `truncated` |
 | `openbank.fetch-broker.per-host-min-interval` | per-host rate limit |
-| `openbank.fetch-broker.kitesurf.base-url` | optional; the Browser Run endpoint base |
+| `openbank.fetch-broker.kitesurf.base-url` | optional; the hosted renderer endpoint base |
 | `openbank.fetch-broker.kitesurf.api-token` | optional; from the `browser-run-api-token` secret |
 
 The deployment manifests are delivered separately.
+
+## Telemetry export settings
+
+The OTLP exporter protocol (`grpc`) and the trace sampler are pinned in `application.yaml` to the values this service ran with before the pin, so the Quarkus 4 default changes (http/protobuf, 10% sampler) cannot alter them silently (#17914). The sampler ratio itself is tracked in #17923.

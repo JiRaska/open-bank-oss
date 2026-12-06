@@ -140,6 +140,8 @@ and require a human operator plus OPA; client applications do not receive a bank
 | T39 | Disclosure evidence exposes unnecessary recipient or device data | The storage schema deliberately retains one human recipient label and the event time required for grantor transparency, but not recipient account identity, IP address, user-agent, raw link or raw OTP. View rows are append-only so a later counter update cannot erase earlier access evidence. Residual: retention, data-subject access and audit-envelope routing must be specified with the sealed-export integration before external exposure. |
 | T40 | A compromised client changes an approval-group member or threshold after the owner completes SCA, or manages an organization's roster through a stale/forged profile | The edge first requests a versioned, server-canonical SHA-256 reference over operation, owner, group id/revision, trimmed name, sorted unique members and threshold. The approving device signs that reference in `DynamicLinkingData`; sca-service compares it exactly in the atomic consume gate. The edge forwards the authenticated human separately from the selected owner, and delegation-service revalidates that actor's current organization mandate before every create, revise or deactivate and consumes that actor's SCA—not the entity's. Any changed field, revoked authority or actor mismatch refuses before persistence. Group revisions are monotonic and every full roster is stored and published transactionally, so downstream operation snapshots can retain the exact authority they evaluated. Cross-tenant reads collapse to 404. Residual: groups are configuration only; non-SOLO execution remains refused until resource-policy binding, immutable per-operation snapshots and an atomic distinct-actor decision ledger land. |
 | T41 | A forged, replayed, reordered or misclassified payment event confirms or releases a spend reservation it should not (ADR-0249 D3 amendment, #16000) | Only domestic-payment holds Write on `openbank.domestic.payment.events` (KafkaUser ACL); delegation-service holds Read on it and its own group, and Write only on its DLQ. Dispatch is on the outbox `ce-type` header compared to literals, never on a body field, so a body cannot promote itself into a settlement. A settlement is a compare-and-set from the state the domain names, under the grant row lock: SETTLED only from RESERVED; REJECTED/CANCELLED/finalized-absent only from RESERVED; RETURNED is the single transition allowed out of CONFIRMED (`PaymentOutcomeSettlement.decide`), so a stale or forged rejection can never re-open a ceiling already spent through. The event's `delegationId` must own the `reservationId` and the reservation must be a DOMESTIC_PAYMENT one. Replays are no-ops; contradictions are acked and counted (`conflict`), unclassifiable records counted (`unrecognised`), both alerted. The consumer is off by default and, while off, the channel does not exist. Residual: a compromised domestic-payment producer can still settle any domestic reservation with a well-formed outcome; until the edge switch an edge-confirmed reservation whose payment is REJECTED stays CONFIRMED (counted conflict); a RETURNED release of a CONFIRMED reservation writes no second state-stream snapshot, so the stream shows CONFIRMED while the row and the SpendReleased audit event show RELEASED. |
+| T42 | An ambiguous domestic submission creates a duplicate approval or exposes another initiator's request | Only the verified customer-edge workload can attach or look up a receipt. The Edge contract requires a SHA-256 correlation bound to the authenticated human, entity, debit account and active authority. An immutable PostgreSQL receipt commits with the request, signature and outbox and is scoped by the original entity and initiator. Concurrent exact replay reuses the frozen request. Changed payloads fail with 409. The lookup returns only approval ID, lifecycle and the recorded rail reference, uses no-store and leaves a missing receipt or unconfirmed release unknown. |
+| T43 | A domestic retry changes signing mode or debit authority and dispatches again | Before SCA or dispatch, the mode-aware Edge claims the original-key digest against an immutable PostgreSQL binding. Delegation compares actor, entity, debit account, grant-bound correlation and frozen payload fingerprint. The same key cannot switch modes. With approval enforcement enabled, current policy can refuse a direct retry or a held retry without a committed approval. Disabling approval enforcement preserves existing HELD bindings. Only a committed receipt supplies a payment outcome. |
 
 ## Outbound authentication (added 2026-08-06)
 
@@ -204,6 +206,15 @@ narrowest of the six and deliberately does NOT ride the shared identity above.
   its rail. Neither has an owner to ask, so both remain refused at the writer until those pairs
   leave `CAPABILITY_MATRIX`.
 
+### Statutory KYB authority client
+
+The statutory KYB client sends its named Delegation workload token over the private mTLS listener.
+The TLS client verifies the server hostname against the configured private CA and presents the
+existing Delegation certificate. Connection and read each have a two-second timeout. The
+consumer and provider replay expect 204 only for the current revision, 404 for a stale revision,
+and 403 for the shared workload on the same resource. The JOINT signing flow requires successful
+authority evidence before proceeding.
+
 ## Out of scope (tracked as follow-ups)
 
 - D7b sealed-document exporter: redaction/watermark rendering, institutional PAdES seal, OTP
@@ -253,6 +264,11 @@ narrowest of the six and deliberately does NOT ride the shared identity above.
   revoked mandate, an inactive principal, malformed evidence or unavailable evidence refuses preview
   and offer before SCA is spent. A verified retail principal signs directly. Approval-group
   management applies its own current-mandate checks.
+- **Company offer acceptance retains issuer evidence** (#10247). An offer stores the issuing
+  human and their exact mandate ID. Acceptance revalidates that mandate with Party before spending
+  the grantee's SCA. A company grantee must also present the customer-edge-authenticated human
+  with a current sole mandate. For an older offer without recorded issuer evidence, only a verified
+  individual grantor can be established. The new nullable columns retain historical records.
 
 ## Change log
 
@@ -262,6 +278,142 @@ change-log fragment generator (run the repo's regen-derived entrypoint), so neve
 markers. Entries recorded before this section adopted fragments follow the block.
 
 <!-- changelog-fragments:begin (generated from openbank-delegation-service.d/ — do not edit between markers) -->
+
+- **2026-12-04: hash-linked proposal audit, review follow-up (#18009).** Each audit record's
+  `occurredAt` is now the time of its own transition. Only an approval or rejection carries the
+  decision time; an execution outcome no longer inherits the approval time. An ingest-lag alert
+  compares the producer's chain head with what audit-service stored.
+  - *Information disclosure, accepted:* `payloadSha256` is an unkeyed SHA-256 of the canonical
+    instruction, so anyone who can guess the instruction (payee, amount, reference) can confirm a
+    guess against it. Its readers are delegation-service, audit-service and the staff authorised
+    to read the audit trail, who already have higher access to the proposal itself. The same hash
+    is in the customer's own signed receipt by design (ADR-0401 D1), so the audit record adds no
+    new exposure.
+  - *Personal data in an append-only record, accepted:* for a customer's own approval or
+    rejection, `actorId` is the deciding party's id (actorType `HUMAN`). It lands in a hash-linked
+    chain that cannot be edited without breaking verification, and in audit-service's append-only
+    store. As in audit-service's `06-compliance`, the 10-year AML and EBA ICT retention is a legal
+    obligation that overrides erasure under Art. 17, so the party id is not erased from these
+    records. It is the only personal identifier in the record: the instruction is bound by hash,
+    and the MCP client is a client id, not a person.
+  - *Lock order:* a create that expires stale rows and a grant revoke that rejects them used to
+    lock the same rows in opposite orders around the chain-head lock, which could deadlock (40P01)
+    and make the revoke the victim. Both now lock proposal rows in id order before the chain head,
+    which is always the last lock. A structural test and a concurrent IT cover this.
+    A connection revoke spanning several grants rejects all of their pending rows in ONE
+    set-based statement, so every row is locked before the first head write; a structural test
+    forbids calling a transaction-joining, head-writing repository method from inside a loop.
+  - *Residual (accepted):* `ORDER BY id FOR UPDATE` under READ COMMITTED re-checks a row that
+    changed while waited on and can skip it, so the locked set may be smaller than the set first
+    selected. The order of the locks actually taken is still ascending, so no cycle forms; the
+    skipped row was decided by the other transaction. Low risk, no change.
+
+- **2026-12-03 — ADR-0400 D4–D6: default mandate at connect, per-account scope shortening.**
+  `openbank.delegation.mcp-mandate.required` is now `true` in production. *Elevation (a new
+  connection proposes without any customer limit):* activation creates a conservative default
+  mandate (5 000 CZK per payment, 20 000 CZK per 7 days, KNOWN payees only, expiry = grant end) for
+  every propose-capable grant in the same transaction as the grants, under the connect SCA, and
+  publishes one `CONNECT_DEFAULT` event per mandate. A replayed activation inserts nothing.
+  Grants created before the switch carry no mandate and are refused (`MANDATE_REQUIRED`). The
+  default values are policy constants, not part of the signed connect context: changing them is a
+  reviewed config change. **Known limitation:** the customer's connect SCA does not dynamically link
+  the default mandate's values (they are not in the connect context hash), so the SCA proves consent
+  to the connection, not to these exact limits; binding them needs an app change; residual risk accepted by owner 2026-12-03. *Tampering:* shortening a grant's `valid_to` is edge-only, may only move
+  earlier and stay in the future; the V54 trigger clamps the mandate and both changes publish
+  events in the same transaction.
+
+- **2026-12-02** — **Expiry sweep: an MCP grant no longer stops party grants from expiring**
+  - *Defect (authorization):* the hourly sweep built `DelegationExpired` for an expiring
+    `MCP_CLIENT` grant. That event's dormancy guard throws for a non-PARTY grantee, and the exception
+    aborted the batch. Every PARTY grant processed after it stayed `ACTIVE` past `validTo`, so product
+    projections kept enforcing delegated access that had ended. The only signal was one ERROR line
+    per hour.
+  - *Fix:* MCP grants expire with no event on the shared topic. Every grant is expired in isolation,
+    with a failure counter, and a run with any failed grant records no liveness success.
+  - *Detection:* the gauge `openbank_delegation_expiration_overdue_active_party` counts PARTY grants
+    still ACTIVE more than an hour past `validTo`. Owners can run the same count read-only in the
+    database to check whether live data was affected.
+
+- **2026-12-02: hash-linked audit of payment-proposal state changes (ADR-0323, ADR-0401 D5).**
+  delegation-service now writes a producer-side hash-linked audit record for every proposal
+  state change, including the bulk rejection when a grant is revoked, in the same transaction
+  as the change (Flyway V60). It goes through one repository choke point, guarded by a
+  structural test. The record carries the real actor, and a system rejection has its own
+  operation name. Each link is a row of the existing lifecycle outbox, so there is no second
+  dispatcher and no outbox cutover. Links go to `openbank.delegation.audit-chain` under a new Write
+  ACL, sent byte-identical so the hash still verifies. If the audit row is not written, the whole transaction fails.
+  - *Repudiation:* a committed decision always has a chain position. Deleting, reordering or
+    editing a record breaks `AuditChain.verify`, and that position is what an ADR-0401 receipt
+    will sign.
+  - *Information disclosure:* the record carries the instruction hash, never the payee, IBAN,
+    amount or reference, and a test asserts their absence.
+  - *Denial of service:* the per-producer head lock serialises decision commits. Decisions are
+    human-paced, and the lock is taken last in the transaction.
+
+- **2026-12-02 — MCP connection activity, client name and last use (#16650).** New internal ingest
+  `POST /api/v1/delegations/mcp-client/activity` (action `delegation.mcp-client.activity.record`)
+  and edge read `GET …/mcp-connect/customer/connections/{id}/activity` (action
+  `delegation.mcp-connect.customer.read`). **Spoofing:** ingest is admitted only for mcp-service's
+  own service-account, keyed on the principal ID in `delegation_rest_ext.rego` (never a principal
+  type) and re-checked in code by verified client id; the customer-party header is refused. A record
+  lands only on a connection of the (party, client) it names, resolved in SQL, so a compromised
+  caller cannot write into another customer's history by guessing a connection id. **Information
+  disclosure:** the read answers 404 for an unknown and a foreign connection alike (no existence
+  oracle); entries hold tool name, capability, outcome enum and time only — no arguments, results,
+  account ids, IPs or key thumbprints. **Tampering:** `occurred_at` is clamped to the database clock
+  and records older than one hour are dropped, so injected timestamps cannot reorder the view.
+  **DoS:** batches are capped at 100, `last_used_at` is coalesced to one write per connection per 5
+  minutes, retention purges past 90 days in bounded chunks. **Erasure (ADR-0118):** a new
+  `PARTY_ERASED` consumer deletes the party's activity and last-use stamp and writes a tombstone
+  (`mcp_connection_activity_erased_parties`) that makes ingest refuse every later record for that
+  party, so a grant left ACTIVE cannot re-create erased history. Delegation had no erasure consumer
+  before this; grants are authority records and are deliberately not revoked by erasure here. The
+  consumer ships gated **OFF** (`openbank.delegation.party-erasure-consumer.enabled`, default false)
+  until its KafkaUser ACLs and DLQ topic are applied. **Residual risk while it is off:** erasure of
+  activity relies only on the 90-day retention purge, and no tombstone is written, so an erased
+  party's still-active connection keeps recording until retention or revocation. Owner action:
+  enable the switch once the `kafka` application has synced. Ingest validates per record (a
+  malformed one is dropped and counted in `openbank_delegation_mcp_activity_rejected_total{reason}`).
+  The activity cursor is unsigned and is not a guard; every page query is re-scoped by party and
+  connection, and an out-of-range cursor is a 400.
+
+- **2026-12-02 — ADR-0400 customer spending mandates on MCP grants.** New asset: the customer's
+  per-grant mandate (`mcp_spending_mandates`, listed payees in `mcp_spending_mandate_payees`).
+  *Elevation (injected model proposes past what the customer allowed):* the BINDING check is at
+  approval, under a `FOR UPDATE` grant lock, re-evaluating the full mandate (payee policy included;
+  KNOWN payees re-read, so a payee no longer trusted is refused) against APPROVED and EXECUTED
+  proposals decided in the rolling period ending then; create runs the same rule as an advisory
+  precheck. A lowered mandate binds every unapproved proposal; two approvals cannot jointly pass the
+  total. Errors refuse; nothing admits: an unreadable trusted-payee set answers a stable
+  `503 MANDATE_CHECK_UNAVAILABLE` at create and approval (no proposal written, none approved), and at
+  mandate edit it forces SCA. The mandate never outlives its grant, and **part of that control lives
+  outside Kotlin**: the V54 trigger `trg_mcp_spending_mandate_clamp_to_grant` on `delegation_grants`
+  clamps the mandate expiry when `valid_to` shortens, in the same transaction, for every writer,
+  and writes the `McpSpendingMandateChanged` outbox row itself (reason `GRANT_EXPIRY_CLAMP`), so the
+  audit trail sees that change too.
+  Reviewers of grant-lifecycle changes must read it; `PaymentProposalApiIT` asserts it exists and
+  is enabled. The Kotlin check additionally uses the earlier of the two dates.
+  *Tampering (assistant or edge widens the mandate):* creating the first mandate, every removal and
+  every change that is not a provable narrowing on every dimension (payee rules as sets; any period
+  change counts as widening) require an SCA challenge this service consumes with reference
+  `mcp-mandate:` + the canonical hash of the new mandate. The routes accept only the verified customer edge (OPA
+  `mcp-connect-customer-edge`; mcp-service is denied by test). *Information disclosure:* a refusal
+  carries a closed reason code only — no limit, headroom, total or payee — and the change event
+  carries no IBANs or amounts. Residual: `openbank.delegation.mcp-mandate.required` defaults to
+  `false` until the app sets a mandate at connect (ADR-0400 D6).
+
+- **2026-12-02** — Payment-proposal expiry sweep (ADR-0383 D6). A scheduled job now persists
+  PENDING → EXPIRED for proposals past `expires_at`, with `PaymentProposalExpired` in the same
+  transaction, through the aggregate's `expire` and the existing revision compare-and-set. Before
+  it, an unread proposal stayed PENDING in storage (it was refused on read, so never approvable),
+  and its expiry was never announced. No new trust boundary, input or principal: the job takes no
+  external input, writes only rows already past expiry, and the V38 trigger still forbids any
+  transition but PENDING → EXPIRED for them. Concurrency: party advisory lock TRIED (same key as
+  create), rows `FOR UPDATE SKIP LOCKED`, so an approval racing the sweep either wins the row
+  (and is refused as expired by the aggregate) or finds it EXPIRED. Each row is expired in its own
+  transaction, so a row that cannot be expired rolls back alone and is parked (per pod, capped,
+  one-hour TTL); a parked row is visible as a gauge with an alert rather than silently retried. Logs
+  carry counts, proposal ids and exception class names only.
 
 <!-- changelog-fragments:end -->
 

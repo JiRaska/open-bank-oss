@@ -52,7 +52,11 @@ describe('Test Intelligence performance coverage scope', () => {
     expect(k6Step).toContain('run-k6-advisory-baseline.py')
     expect(runner).toContain("'PERF_READ_TOKEN'")
     expect(runner).toContain("command += ['--env', name]")
-    expect(workflow).toContain('No safe authenticated money-path target')
+    // Missing configuration is decided by the runner (#15636): it emits run=false plus a reason,
+    // the workflow carries that reason into the not-run envelope, and the money-path job fails.
+    expect(runner).toContain("'Missing authenticated target or required seeded fixture configuration: '")
+    expect(workflow).toContain('--performance-not-run-detail "${{ steps.target.outputs.reason }}"')
+    expect(workflow).toContain('- name: Require configured money-path target')
   })
 
   it('keeps cross-layer gaps reachable and bounds their initial rendering', () => {
