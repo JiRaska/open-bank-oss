@@ -20,7 +20,11 @@ writes, into customers-realm-template.json:
     PAR-held request facts the authenticator recomputes the connect context from;
   * the `openbank-mcp-oauth-hardening` (pkce-enforcer, reject-implicit-grant, reject-ropc-grant)
     and `openbank-mcp-dpop` (dpop-bind-enforcer) Keycloak built-in profiles, bound by the
-    `openbank-mcp-tier-h` / `openbank-mcp-tier-l` policies on the `openbank.mcp.tier` attribute.
+    `openbank-mcp-tier-h` / `openbank-mcp-tier-l` policies on the `openbank.mcp.tier` attribute;
+  * the realm's client-registration policies (#16665, ADR-0385 "no dynamic client registration"):
+    for BOTH the anonymous and the authenticated registration endpoint, a `max-clients` limit of
+    0 and an empty `trusted-hosts` list. The allowlist is the only admission path, so every DCR
+    create is refused whoever asks — a bearer holding `manage-clients` included.
 
 Both providers ship in the bank's Keycloak image (openbank-infra/docker/keycloak/extension).
 
@@ -385,6 +389,25 @@ def build_hardening() -> tuple[list[dict], list[dict]]:
     return profiles, policies
 
 
+DCR_POLICY_TYPE = "org.keycloak.services.clientregistration.policy.ClientRegistrationPolicy"
+DCR_PREFIX = "openbank-no-dcr-"
+
+
+def build_registration_lockdown() -> list[dict]:
+    """Deny-all client-registration policies (#16665). Keycloak evaluates every policy of the
+    request's subtype and refuses on the first that objects, so one `max-clients: 0` per subtype
+    is sufficient; `trusted-hosts` with no host is kept as a second, independent refusal."""
+    out = []
+    for sub in ("anonymous", "authenticated"):
+        out.append({"name": f"{DCR_PREFIX}{sub}-max-clients", "providerId": "max-clients", "subType": sub,
+                    "subComponents": {}, "config": {"max-clients": ["0"]}})
+        out.append({"name": f"{DCR_PREFIX}{sub}-trusted-hosts", "providerId": "trusted-hosts", "subType": sub,
+                    "subComponents": {}, "config": {"trusted-hosts": [],
+                                                    "host-sending-registration-request-must-match": ["true"],
+                                                    "client-uris-must-match": ["true"]}})
+    return out
+
+
 def build_policy() -> dict:
     # any-client, not a client-id list: the executor decides by the client's own tier attribute,
     # so a newly declared client is covered without touching the policy, and the grant-type
@@ -476,6 +499,11 @@ def render(template: dict, decl: dict, base: Path) -> dict:
     policies["policies"] = [p for p in policies.get("policies") or [] if p.get("name") not in owned_policies] + [
         *hardening_policies, build_policy()]
     out["clientPolicies"] = policies
+    # Replace the WHOLE registration-policy list: any policy Keycloak would add by default on a cold
+    # import (it does so only when the type is absent) or one added by hand is not ours to keep.
+    components = out.get("components") or {}
+    components[DCR_POLICY_TYPE] = build_registration_lockdown()
+    out["components"] = components
     return out
 
 

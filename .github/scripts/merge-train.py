@@ -3781,6 +3781,9 @@ class GitHub:
         sha = data.get("sha") if code == 200 and isinstance(data, dict) and data.get("merged") else None
         if sha:
             close_linked_issues(self.repo, n, sha)
+        else:
+            reason = "api-rejected" if code != 200 else "merge-not-confirmed"
+            log(f"::notice::#{int(n)} merge PUT did not confirm merge (HTTP {code}, {reason})")
         return sha
 
     def rerun_inconclusive(self, sha: str, contexts: list[str]) -> bool:
@@ -4846,7 +4849,7 @@ def mark_unverifiable(gh, batch: list[Member]) -> None:
 
 def mode_publish(gh, git, repo: str, bundle_dir: str, run_id: str, attempt: str, batch_size: int,
                  stack: tuple[int, str] | None = None, expedite: int | None = None,
-                 expedite_cap: int = EXPEDITE_DAILY_CAP_DEFAULT) -> str:
+                 expedite_cap: int = EXPEDITE_DAILY_CAP_DEFAULT, *, drops_only_hint: bool = False) -> str:
     """Returns one of: idle, in-flight, rejected, published. `stack` = (holder PR, holder head) from
     settle's speculative-stacking window: re-validated from live data here, never trusted as given.
     `expedite` = the PR of settle's expedite window, likewise re-validated (expedite_problem)."""
@@ -4861,6 +4864,17 @@ def mode_publish(gh, git, repo: str, bundle_dir: str, run_id: str, attempt: str,
     elif any_carrier_open(gh, repo):   # a train carrier, or a strict carrier holding the strict reservation
         return "in-flight"
     branch = train_branch(run_id, attempt)
+    if drops_only_hint and stack is None and expedite is None:
+        try:
+            with os.scandir(bundle_dir) as entries:
+                first = next(entries, None)
+                sole_drops = (first is not None and first.name == DROPS_FILE
+                              and first.is_file(follow_symlinks=False) and next(entries, None) is None)
+        except OSError:
+            sole_drops = False  # fall through to the existing publication path
+        if sole_drops:
+            log("publish: notices-only artifact, skipping bundle planning")
+            return "idle"
     base = live_base(gh, git)
     _fast, train, sizes = plan_train(gh, git, repo, base)
     bundle = os.path.join(bundle_dir, BUNDLE_FILE)
@@ -16896,7 +16910,9 @@ def run_mode(gh, args, ap) -> int:
                 ap.error("--stack-pr must be a PR number and --stack-head a full sha")
             stack = (int(args.stack_pr), args.stack_head)
         result = mode_publish(gh, git, args.repo, args.bundle, args.run_id, args.attempt, args.batch_size, stack,
-                              expedite_arg(args, ap), args.expedite_cap)
+                              expedite_arg(args, ap), args.expedite_cap,
+                              drops_only_hint=(os.environ.get("BUILD_HAS_TRAIN") == "false"
+                                               and os.environ.get("BUILD_HAS_DROPS") == "true"))
         log(f"publish: {result}")
         return 0
     s = settle_from_args(gh, git, args)

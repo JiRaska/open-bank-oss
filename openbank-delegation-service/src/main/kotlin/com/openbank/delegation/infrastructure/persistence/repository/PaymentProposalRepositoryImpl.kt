@@ -7,6 +7,7 @@ package com.openbank.delegation.infrastructure.persistence.repository
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.delegation.application.port.out.DelegationOutboxRepository
 import com.openbank.delegation.application.port.out.ExpireOneOutcome
+import com.openbank.delegation.application.port.out.MandateCheckedApproval
 import com.openbank.delegation.application.port.out.PaymentProposalFunnel
 import com.openbank.delegation.application.port.out.PaymentProposalFunnel.Stage
 import com.openbank.delegation.application.port.out.PaymentProposalRepository
@@ -17,6 +18,7 @@ import com.openbank.delegation.application.port.out.openDuplicateOf
 import com.openbank.delegation.domain.event.PaymentProposalEvents
 import com.openbank.delegation.domain.model.DelegationCapability
 import com.openbank.delegation.domain.model.DelegationStatus
+import com.openbank.delegation.domain.model.McpSpendingMandate
 import com.openbank.delegation.domain.model.PaymentProposal
 import com.openbank.delegation.domain.model.PaymentProposalNotPermittedException
 import com.openbank.delegation.domain.model.PaymentProposalOperationType
@@ -212,14 +214,14 @@ class PaymentProposalRepositoryImpl(
         actor: ProposalActor,
         mandateRequired: Boolean,
         transition: (PaymentProposal) -> PaymentProposal,
-    ): PaymentProposal? = Panache.withTransaction {
+    ): MandateCheckedApproval? = Panache.withTransaction {
         Panache.getSession().flatMap { session ->
             session.createNativeQuery(FIND_BY_ID_SQL, PaymentProposalEntity::class.java)
                 .setParameter("id", id)
                 .resultList
                 .flatMap { found ->
                     val grantId = found.firstOrNull()?.toDomain()?.grantId
-                        ?: return@flatMap Uni.createFrom().nullItem<PaymentProposal>()
+                        ?: return@flatMap Uni.createFrom().nullItem<MandateCheckedApproval>()
                     // Grant first, then proposal: the same order as create (grant share lock first).
                     session.createNativeQuery<String>(McpMandateEnforcer.LOCK_GRANT_FOR_APPROVAL_SQL)
                         .setParameter("grant", grantId)
@@ -230,13 +232,30 @@ class PaymentProposalRepositoryImpl(
                         }
                         .flatMap { rows ->
                             val current = rows.firstOrNull()?.toDomain()
-                                ?: return@flatMap Uni.createFrom().nullItem<PaymentProposal>()
+                                ?: return@flatMap Uni.createFrom().nullItem<MandateCheckedApproval>()
                             val now = OffsetDateTime.now()
-                            McpMandateEnforcer.enforce(session, current, mandateRequired, now).flatMap {
+                            McpMandateEnforcer.enforce(session, current, mandateRequired, now).flatMap { checked ->
                                 val next = transition(current)
-                                write(session, current, next, now, actor).replaceWith(next)
+                                // The checked mandate is written by the SAME update as the transition (the
+                                // proposal's state-graph trigger refuses a second update of the row), which
+                                // also writes the hash-linked audit record attributed to [actor].
+                                write(session, current, next, now, actor, checked)
+                                    .replaceWith(MandateCheckedApproval(next, checked?.id, checked?.revision))
                             }
                         }
+                }
+        }
+    }.awaitSuspending()
+
+    override suspend fun checkedMandate(id: UUID): MandateCheckedApproval? = Panache.withSession {
+        Panache.getSession().flatMap { session ->
+            session.createNativeQuery(FIND_BY_ID_SQL, PaymentProposalEntity::class.java)
+                .setParameter("id", id)
+                .resultList
+                .map { rows ->
+                    rows.firstOrNull()?.let {
+                        MandateCheckedApproval(it.toDomain(), it.checkedMandateId, it.checkedMandateRevision)
+                    }
                 }
         }
     }.awaitSuspending()
@@ -434,12 +453,20 @@ class PaymentProposalRepositoryImpl(
         next: PaymentProposal,
         now: OffsetDateTime,
         actor: ProposalActor,
+        checked: McpSpendingMandate? = null,
     ): Uni<Void> {
         require(next.id == current.id && next.payloadSha256 == current.payloadSha256) {
             "a proposal transition cannot change its identity or instruction"
         }
         require(next.revision == current.revision + 1) { "a proposal transition advances the revision by one" }
-        return session.createNativeQuery<Any>(UPDATE_SQL)
+        val update = if (checked == null) {
+            session.createNativeQuery<Any>(UPDATE_SQL)
+        } else {
+            session.createNativeQuery<Any>(UPDATE_WITH_CHECKED_MANDATE_SQL)
+                .setParameter("mandate", checked.id)
+                .setParameter("mandateRevision", checked.revision)
+        }
+        return update
             .setParameter("status", next.status.name)
             .setParameter("revision", next.revision)
             .setParameter("decidedAt", next.decidedAt)
@@ -553,6 +580,12 @@ class PaymentProposalRepositoryImpl(
         """
         const val FIND_BY_PARTY_SQL =
             "select * from delegation_payment_proposals where party_id = :party order by created_at desc, id"
+        const val UPDATE_WITH_CHECKED_MANDATE_SQL = """
+            update delegation_payment_proposals
+               set status = :status, revision = :revision, decided_at = :decidedAt, executed_payment_id = :paymentId,
+                   checked_mandate_id = :mandate, checked_mandate_revision = :mandateRevision
+             where id = :id and revision = :expectedRevision
+        """
         const val UPDATE_SQL = """
             update delegation_payment_proposals
                set status = :status, revision = :revision, decided_at = :decidedAt, executed_payment_id = :paymentId

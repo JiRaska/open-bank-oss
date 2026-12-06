@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.41.2](https://github.com/JiRaska/open-bank-oss/compare/account-service-v0.41.1...account-service-v0.41.2) (2026-12-05)
+
+
+### Security
+
+* **account:** scope party list and IBAN search to the customer ([#18224](https://github.com/JiRaska/open-bank-oss/issues/18224)) ([e172c39](https://github.com/JiRaska/open-bank-oss/commit/e172c390834195d7b9dfba17954b0757996c499b))
+
 ## [0.41.1](https://github.com/JiRaska/open-bank-oss/compare/account-service-v0.41.0...account-service-v0.41.1) (2026-12-05)
 
 

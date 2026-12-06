@@ -57,7 +57,7 @@ class CustomerProfilesResource(
         val personalNode = (personal.entity as? String)?.let { runCatching { objectMapper.readTree(it) }.getOrNull() }
         val accounts = upstream.get("$accountServiceUrl/api/v1/accounts?partyId=$human", human.toString())
         val hasProducts = (accounts.entity as? String)?.let { runCatching { objectMapper.readTree(it) }.getOrNull() }
-            ?.let { n -> (if (n.isArray) n else n.path("data").takeIf { it.isArray } ?: n.path("items")).size() > 0 }
+            ?.let { n -> n.rows().size() > 0 }
             ?: false
         val business = actingFor.profilesOf(human).map { p ->
             mapOf(
