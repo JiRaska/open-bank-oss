@@ -10,9 +10,11 @@ import com.openbank.delegation.application.usecase.StatutoryDelegationService
 import com.openbank.delegation.application.usecase.StatutoryDelegationTerms
 import com.openbank.delegation.domain.model.StatutoryDelegationOperation
 import com.openbank.delegation.infrastructure.rest.DelegationResource.Companion.CUSTOMER_ACTOR_PARTY_HEADER
-import com.openbank.delegation.infrastructure.rest.DelegationResource.Companion.CUSTOMER_PARTY_HEADER
 import com.openbank.delegation.infrastructure.rest.dto.PreviewDelegationRequest
 import com.openbank.libs.authz.Authorize
+import com.openbank.libs.authz.CustomerContext
+import com.openbank.libs.authz.CustomerContextResolver
+import com.openbank.libs.authz.CustomerScope
 import com.openbank.libs.authz.ServiceAccountIdentity
 import io.quarkus.security.identity.SecurityIdentity
 import jakarta.annotation.security.RolesAllowed
@@ -41,6 +43,7 @@ class StatutoryDelegationResource(
     private val service: StatutoryDelegationService,
     private val mapper: ObjectMapper,
     private val identity: SecurityIdentity,
+    private val customerContext: CustomerContextResolver,
 ) {
 
     @POST
@@ -48,11 +51,11 @@ class StatutoryDelegationResource(
     @Authorize(action = "delegation.statutory.issue")
     suspend fun issue(
         body: StatutoryIssueRequest?,
-        @HeaderParam(CUSTOMER_PARTY_HEADER) principal: UUID?,
+        @HeaderParam(CustomerContext.HEADER) customerPartyId: UUID?,
         @HeaderParam(CUSTOMER_ACTOR_PARTY_HEADER) human: UUID?,
         @HeaderParam("Idempotency-Key") requestKey: String?,
     ): Response {
-        val actor = actor(principal, human)
+        val actor = actor(customerContext.scope(customerPartyId), human)
         val draft = requireNotNull(body?.draft) { "draft is required" }
         val terms = StatutoryDelegationTerms(
             grantorPartyId = draft.grantorPartyId,
@@ -80,11 +83,11 @@ class StatutoryDelegationResource(
     @Authorize(action = "delegation.statutory.accept", resource = "#delegationId")
     suspend fun accept(
         @PathParam("delegationId") delegationId: UUID,
-        @HeaderParam(CUSTOMER_PARTY_HEADER) principal: UUID?,
+        @HeaderParam(CustomerContext.HEADER) customerPartyId: UUID?,
         @HeaderParam(CUSTOMER_ACTOR_PARTY_HEADER) human: UUID?,
         @HeaderParam("Idempotency-Key") requestKey: String?,
     ): Response {
-        val actor = actor(principal, human)
+        val actor = actor(customerContext.scope(customerPartyId), human)
         return respond(
             view(actor, service.startAccept(actor, delegationId, requestKey(requestKey))),
             Response.Status.ACCEPTED,
@@ -94,10 +97,10 @@ class StatutoryDelegationResource(
     @GET
     @Authorize(action = "delegation.statutory.read")
     suspend fun pending(
-        @HeaderParam(CUSTOMER_PARTY_HEADER) principal: UUID?,
+        @HeaderParam(CustomerContext.HEADER) customerPartyId: UUID?,
         @HeaderParam(CUSTOMER_ACTOR_PARTY_HEADER) human: UUID?,
     ): Response {
-        val actor = actor(principal, human)
+        val actor = actor(customerContext.scope(customerPartyId), human)
         return respond(mapOf("items" to service.pending(actor).map { view(actor, it) }))
     }
 
@@ -106,10 +109,10 @@ class StatutoryDelegationResource(
     @Authorize(action = "delegation.statutory.read", resource = "#id")
     suspend fun get(
         @PathParam("id") id: UUID,
-        @HeaderParam(CUSTOMER_PARTY_HEADER) principal: UUID?,
+        @HeaderParam(CustomerContext.HEADER) customerPartyId: UUID?,
         @HeaderParam(CUSTOMER_ACTOR_PARTY_HEADER) human: UUID?,
     ): Response {
-        val actor = actor(principal, human)
+        val actor = actor(customerContext.scope(customerPartyId), human)
         return respond(view(actor, service.get(actor, id)))
     }
 
@@ -119,11 +122,11 @@ class StatutoryDelegationResource(
     suspend fun sign(
         @PathParam("id") id: UUID,
         body: StatutorySignatureRequest?,
-        @HeaderParam(CUSTOMER_PARTY_HEADER) principal: UUID?,
+        @HeaderParam(CustomerContext.HEADER) customerPartyId: UUID?,
         @HeaderParam(CUSTOMER_ACTOR_PARTY_HEADER) human: UUID?,
         @HeaderParam("Idempotency-Key") requestKey: String?,
     ): Response {
-        val actor = actor(principal, human)
+        val actor = actor(customerContext.scope(customerPartyId), human)
         val challenge = requireNotNull(body?.scaChallengeId) { "scaChallengeId is required" }
         require(requestKey(requestKey) == challenge.toString()) { "Idempotency-Key must be the challenge UUID" }
         return respond(view(actor, service.sign(actor, id, challenge)))
@@ -135,20 +138,21 @@ class StatutoryDelegationResource(
     suspend fun close(
         @PathParam("id") id: UUID,
         body: StatutoryClosureRequest?,
-        @HeaderParam(CUSTOMER_PARTY_HEADER) principal: UUID?,
+        @HeaderParam(CustomerContext.HEADER) customerPartyId: UUID?,
         @HeaderParam(CUSTOMER_ACTOR_PARTY_HEADER) human: UUID?,
         @HeaderParam("Idempotency-Key") requestKey: String?,
     ): Response {
-        val actor = actor(principal, human)
+        val actor = actor(customerContext.scope(customerPartyId), human)
         val cancel = requireNotNull(body?.cancel) { "cancel is required" }
         require(requestKey(requestKey) == id.toString()) { "Idempotency-Key must be the operation UUID" }
         return respond(view(actor, service.close(actor, id, cancel)))
     }
 
-    private fun actor(principal: UUID?, human: UUID?): StatutoryDelegationActor {
+    private fun actor(scope: CustomerScope, human: UUID?): StatutoryDelegationActor {
         if (!ServiceAccountIdentity.isPrincipal(identity, "service-account-openbank-edge")) {
             throw ForbiddenException("only customer-edge may supply statutory company and actor context")
         }
+        val principal = scope.customerPartyIdOrNull
         if (principal == null || human == null || principal == human) {
             throw ForbiddenException("verified company and human actor context is required")
         }
