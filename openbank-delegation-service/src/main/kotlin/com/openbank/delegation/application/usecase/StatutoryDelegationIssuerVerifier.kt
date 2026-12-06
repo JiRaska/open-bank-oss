@@ -19,10 +19,11 @@ class StatutoryDelegationIssuerVerifier(
     suspend fun requireCurrent(grant: DelegationGrant) {
         val operationId = requireNotNull(grant.grantorStatutoryOperationId)
         val operation = operations.find(operationId)
-        val issuedForGrant = operation?.action == StatutoryDelegationAction.ISSUE &&
+            ?: throw DelegationGrantorAuthorityException("the joint issuer evidence is missing or no longer current")
+        val issuedForGrant = operation.action == StatutoryDelegationAction.ISSUE &&
             operation.status == StatutoryDelegationStatus.COMMITTED &&
             operation.delegationId == grant.id
-        val samePrincipal = operation?.rule?.principalPartyId == grant.grantorPartyId
+        val samePrincipal = operation.rule.principalPartyId == grant.grantorPartyId
         if (!issuedForGrant || !samePrincipal || rules.current(grant.grantorPartyId) != operation.rule) {
             throw DelegationGrantorAuthorityException("the joint issuer evidence is missing or no longer current")
         }
