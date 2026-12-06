@@ -19,6 +19,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import zipfile
 import xml.etree.ElementTree as ET
 
@@ -173,17 +174,28 @@ tasks.named<org.cyclonedx.gradle.CyclonedxAggregateTask>("cyclonedxBom") {{
     return verification, parent_pom_file
 
 
-def run_gradle(repo: Path, fixture: Path, offline: bool, timeout: int) -> subprocess.CompletedProcess[str]:
+def run_gradle(repo: Path, fixture: Path, offline: bool, deadline: float,
+               rerun: bool) -> subprocess.CompletedProcess[str]:
     command = [str(repo / "gradlew"), "-p", str(fixture), "--no-daemon", "--console=plain",
                "--dependency-verification=strict", "--no-build-cache", "--no-parallel",
                "--max-workers=1"]
     if offline:
         command.append("--offline")
-    command.extend(["--rerun-tasks", "sbomAll"])
+    if rerun:
+        command.append("--rerun-tasks")
+    command.append("sbomAll")
     env = os.environ.copy()
     env.pop("REPOSILITE_MIRROR_URL", None)
-    return subprocess.run(command, cwd=repo, env=env, text=True, stdout=subprocess.PIPE,
-                          stderr=subprocess.STDOUT, timeout=timeout, check=False)
+    started = time.monotonic()
+    timeout = deadline - started
+    if timeout <= 0:
+        raise subprocess.TimeoutExpired(command, 0)
+    try:
+        return subprocess.run(command, cwd=repo, env=env, text=True, stdout=subprocess.PIPE,
+                              stderr=subprocess.STDOUT, timeout=timeout, check=False)
+    finally:
+        print(f"fixture Gradle build ({'rerun' if rerun else 'incremental'}) took "
+              f"{time.monotonic() - started:.1f}s", file=sys.stderr, flush=True)
 
 
 def bom_contains_license(path: Path) -> bool:
@@ -204,16 +216,24 @@ def bom_contains_license(path: Path) -> bool:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--offline", action="store_true", help="forbid Gradle network access")
-    parser.add_argument("--timeout", type=int, default=240, help="timeout per fixture build, seconds")
+    # One deadline shared by BOTH fixture builds, not a per-build cap. The old
+    # 240 s per-build cap sat below the gate's own budget (439 s) and kill (660 s),
+    # so a single build slowed by the three sibling gates sharing the runner
+    # (jobs=4) failed main while the gate as a whole was well inside its budget.
+    # 600 s keeps this script's own, readable failure ahead of the 660 s gate kill.
+    parser.add_argument("--timeout", type=int, default=600,
+                        help="deadline for both fixture builds together, seconds")
     args = parser.parse_args()
     repo = Path(__file__).resolve().parents[2]
     source_verification = repo / "gradle/verification-metadata.xml"
     source_digest = digest(source_verification)
 
+    deadline = time.monotonic() + args.timeout
+
     with tempfile.TemporaryDirectory(prefix="sbom-effective-model-") as temp:
         fixture = Path(temp)
         verification, parent_pom = make_fixture(repo, fixture)
-        first = run_gradle(repo, fixture, args.offline, args.timeout)
+        first = run_gradle(repo, fixture, args.offline, deadline, rerun=True)
         bom = fixture / "probe/build/reports/bom.json"
         if first.returncode != 0:
             print("positive fixture failed; Gradle output:")
@@ -246,7 +266,10 @@ def main() -> int:
             print("test setup error: removing the parent-POM checksum changed no fixture bytes")
             return 1
 
-        second = run_gradle(repo, fixture, args.offline, args.timeout)
+        # No --rerun-tasks here: the negative case fails at dependency verification,
+        # which Gradle performs on every resolution regardless of up-to-date state,
+        # so re-compiling the included build-logic a second time proved nothing.
+        second = run_gradle(repo, fixture, args.offline, deadline, rerun=False)
         if second.returncode == 0:
             print("negative fixture unexpectedly succeeded after parent-POM checksum removal")
             return 1
@@ -296,5 +319,6 @@ if __name__ == "__main__":
     try:
         raise SystemExit(main())
     except subprocess.TimeoutExpired as error:
-        print(f"fixture Gradle build exceeded timeout ({error.timeout}s)", file=sys.stderr)
+        print(f"fixture Gradle builds exceeded their shared deadline "
+              f"(last build allowed {error.timeout:.0f}s)", file=sys.stderr)
         raise SystemExit(2) from error

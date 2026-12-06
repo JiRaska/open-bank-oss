@@ -2,6 +2,7 @@ package com.openbank.libs.json
 
 import com.fasterxml.jackson.core.json.JsonWriteFeature
 import com.fasterxml.jackson.databind.ObjectMapper
+import com.fasterxml.jackson.databind.SerializationFeature
 import com.fasterxml.jackson.databind.cfg.JsonNodeFeature
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule
 import org.assertj.core.api.Assertions.assertThat
@@ -38,16 +39,16 @@ class WireDefaultsJacksonTest {
     }
 
     @Test
-    fun `the customizer leaves the mapper with exactly the pinned values`() {
+    fun `standalone apply leaves the mapper with exactly the pinned values`() {
         val mapper = ObjectMapper()
-        // Start from the opposite of every pinned value, so the assertion proves the customizer sets each value.
+        // Start from the opposite of every pinned value, so the assertion proves apply sets each value.
         WireDefaults.deserialization.forEach { (f, v) -> mapper.configure(f, !v) }
         WireDefaults.serialization.forEach { (f, v) -> mapper.configure(f, !v) }
         @Suppress("DEPRECATION")
         WireDefaults.mapper.forEach { (f, v) -> mapper.configure(f, !v) }
         WireDefaults.generator.forEach { (f, v) -> mapper.factory.configure(f.mappedFeature(), !v) }
         WireDefaults.node.forEach { (f, v) -> mapper.configure(f, !v) }
-        WireDefaultsObjectMapperCustomizer().customize(mapper)
+        WireDefaults.apply(mapper)
         WireDefaults.deserialization.forEach { (f, v) ->
             assertThat(mapper.isEnabled(f)).describedAs(f.name).isEqualTo(v)
         }
@@ -66,7 +67,7 @@ class WireDefaultsJacksonTest {
     @Test
     fun `wire behaviour - trailing tokens accepted, null primitive decodes, duration is numeric`() {
         val mapper = ObjectMapper().registerModule(JavaTimeModule()).also {
-            WireDefaultsObjectMapperCustomizer().customize(it)
+            WireDefaults.apply(it)
         }
         assertThat(mapper.readTree("""{"a":1} {"b":2}""").get("a").asInt()).isEqualTo(1)
         assertThat(mapper.readValue("null", Long::class.javaPrimitiveType)).isEqualTo(0L)
@@ -77,7 +78,7 @@ class WireDefaultsJacksonTest {
     fun `wire behaviour - a BigDecimal in a JsonNode loses trailing zeroes even when stripping was off`() {
         val mapper = ObjectMapper()
         mapper.configure(JsonNodeFeature.STRIP_TRAILING_BIGDECIMAL_ZEROES, false)
-        WireDefaultsObjectMapperCustomizer().customize(mapper)
+        WireDefaults.apply(mapper)
         assertThat(mapper.valueToTree<com.fasterxml.jackson.databind.JsonNode>(BigDecimal("1.10")).decimalValue())
             .isEqualTo(BigDecimal("1.1"))
     }
@@ -86,9 +87,26 @@ class WireDefaultsJacksonTest {
     fun `wire behaviour - a surrogate pair is written as escapes even when the factory had combined it`() {
         val mapper = ObjectMapper()
         mapper.factory.configure(JsonWriteFeature.COMBINE_UNICODE_SURROGATES_IN_UTF8.mappedFeature(), true)
-        WireDefaultsObjectMapperCustomizer().customize(mapper)
+        WireDefaults.apply(mapper)
         val bytes = mapper.writeValueAsBytes("\uD83D\uDE00")
         assertThat(String(bytes, Charsets.UTF_8)).isEqualTo("\"\\uD83D\\uDE00\"")
+    }
+
+    @Test
+    fun `the CDI customizer leaves both Quarkus serialization settings untouched`() {
+        val features = listOf(
+            SerializationFeature.FAIL_ON_EMPTY_BEANS,
+            SerializationFeature.WRITE_DURATIONS_AS_TIMESTAMPS,
+        )
+        for (disabled in features) {
+            val mapper = ObjectMapper().disable(disabled).enable(SerializationFeature.WRITE_ENUMS_USING_TO_STRING)
+
+            WireDefaultsObjectMapperCustomizer().customize(mapper)
+
+            assertThat(mapper.isEnabled(disabled)).isFalse()
+            assertThat(mapper.isEnabled(features.single { it != disabled })).isTrue()
+            assertThat(mapper.isEnabled(SerializationFeature.WRITE_ENUMS_USING_TO_STRING)).isFalse()
+        }
     }
 
     @Test

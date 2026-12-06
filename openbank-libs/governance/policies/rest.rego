@@ -463,13 +463,18 @@ allowed_reasons contains "catalog-revision-read-approval" if {
 	"CATALOG_SCOPE_READ" in input.principal.roles
 }
 
+# catalog.read and its passport-grant counterpart (product-catalog's PassportGrantReadResource GET by
+# id and POST simulate). A grant on catalog.read extends to the passport read, so splitting the
+# action out for mcp-service's narrower grant takes access from no existing caller.
+catalog_read_equiv := {"catalog.read", "catalog.passportGrant.read"}
+
 # A named human legal/product reviewer needs the catalog workspace before deciding a revision.
 # The read role is derived from that reviewer's verified realm role by product-catalog; it is
 # never a realm-wide default or an assignable CATALOG_SCOPE_READ role.
 allowed_reasons contains "pension-catalog-human-reviewer-read" if {
 	input.principal.type == "HUMAN"
 	not startswith(input.principal.id, "service-account-")
-	input.action == "catalog.read"
+	input.action in catalog_read_equiv
 	"CATALOG_SCOPE_READ" in input.principal.roles
 	some role in {"PENSION_LEGAL_APPROVER", "PENSION_PRODUCT_OWNER", "CATALOG_REVISION_APPROVER"}
 	role in input.principal.roles
@@ -482,7 +487,7 @@ allowed_reasons contains "pension-catalog-m2m-read" if {
 	input.principal.type == "HUMAN"
 	input.principal.id == "service-account-openbank-pension"
 	"CATALOG_SCOPE_READ" in input.principal.roles
-	input.action == "catalog.read"
+	input.action in catalog_read_equiv
 }
 
 # Account opening reads a published revision with its verified account-owned identity only.
@@ -492,7 +497,7 @@ allowed_reasons contains "account-catalog-m2m-read" if {
 	machine_named("service-account-openbank-account")
 	"ROLE_API" in input.principal.roles
 	"CATALOG_SCOPE_READ" in input.principal.roles
-	input.action == "catalog.read"
+	input.action in catalog_read_equiv
 }
 
 allowed_reasons contains "pension-catalog-m2m-read-approval" if {

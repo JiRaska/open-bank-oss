@@ -100,6 +100,22 @@ class DelegatedBoundCreateHttpIT {
     }
 
     @Test
+    fun `an MCP origin sent on the delegated route is stored, never dropped`() {
+        val r = reserve()
+        val proposalId = UUID.randomUUID()
+        val origin = mapOf("channel" to "MCP_PROPOSAL", "proposalId" to proposalId, "mcpClientId" to "assistant-x")
+        val response = post(r, origin = origin)
+        assertThat(response.statusCode).describedAs(response.body.asString()).isEqualTo(HTTP_CREATED)
+        val paymentId = UUID.fromString(response.jsonPath().getString("id"))
+        assertThat(originProposal(paymentId)).isEqualTo(proposalId)
+
+        // The origin is part of the replay identity: the same key without it is not the same request.
+        val bare = post(r)
+        assertThat(bare.statusCode).describedAs(bare.body.asString()).isEqualTo(HTTP_CONFLICT)
+        assertThat(paymentsFor(r.reservationId)).isEqualTo(1)
+    }
+
+    @Test
     fun `an edge retry with the same key replays the one payment`() {
         val r = reserve()
         val first = post(r)
@@ -298,8 +314,9 @@ class DelegatedBoundCreateHttpIT {
         debtorAccountNumber: String = DEBTOR_NUMBER,
         delegationId: UUID = r.delegationId,
         actingPartyId: UUID = r.granteePartyId,
+        origin: Map<String, Any?>? = null,
     ): Response = RestAssured.given().contentType(ContentType.JSON).header("Idempotency-Key", idempotencyKey).body(
-        mapOf(
+        listOfNotNull(origin?.let { "initiationOrigin" to it }).toMap() + mapOf(
             "reservationId" to r.reservationId,
             "delegationId" to delegationId,
             "actingPartyId" to actingPartyId,
@@ -328,6 +345,16 @@ class DelegatedBoundCreateHttpIT {
                     rows.getObject(2, UUID::class.java),
                     rows.getObject(3, UUID::class.java),
                 )
+            }
+        }
+    }
+
+    private fun originProposal(paymentId: UUID): UUID? = dataSource.connection.use { c ->
+        c.prepareStatement("SELECT origin_proposal_id FROM domestic_payments WHERE payment_id = ?").use { s ->
+            s.setObject(1, paymentId)
+            s.executeQuery().use { rows ->
+                check(rows.next())
+                rows.getObject(1, UUID::class.java)
             }
         }
     }

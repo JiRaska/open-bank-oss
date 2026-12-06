@@ -49,8 +49,8 @@ import jakarta.inject.Singleton
  * versioned API decision — not something to inherit.
  *
  * `fail-on-empty-beans` and `write-durations-as-timestamps` also have Quarkus keys; they are set in
- * this module's `microprofile-config.properties` as well, so the pin survives a customizer that is
- * rewritten for the Jackson 3 builder API.
+ * this module's `microprofile-config.properties`. Quarkus applies the effective service
+ * configuration for these two features. Standalone callers get both pins from [apply].
  */
 object WireDefaults {
     val deserialization: Map<DeserializationFeature, Boolean> =
@@ -84,21 +84,33 @@ object WireDefaults {
             MapperFeature.FIX_FIELD_NAME_UPPER_CASE_PREFIX to false,
         )
 
-    @Suppress("DEPRECATION") // ObjectMapper.configure(MapperFeature) is the only post-build hook in Jackson 2.
-    fun apply(objectMapper: ObjectMapper) {
-        deserialization.forEach { (feature, on) -> objectMapper.configure(feature, on) }
-        serialization.forEach { (feature, on) -> objectMapper.configure(feature, on) }
-        mapper.forEach { (feature, on) -> objectMapper.configure(feature, on) }
-        node.forEach { (feature, on) -> objectMapper.configure(feature, on) }
-        generator.forEach { (feature, on) -> objectMapper.factory.configure(feature.mappedFeature(), on) }
-    }
+    fun apply(objectMapper: ObjectMapper) = applyFeatures(objectMapper, serialization)
+}
+
+@Suppress("DEPRECATION") // ObjectMapper.configure(MapperFeature) is the only post-build hook in Jackson 2.
+private fun applyFeatures(
+    objectMapper: ObjectMapper,
+    serializationFeatures: Map<SerializationFeature, Boolean>,
+) {
+    WireDefaults.deserialization.forEach { (feature, on) -> objectMapper.configure(feature, on) }
+    serializationFeatures.forEach { (feature, on) -> objectMapper.configure(feature, on) }
+    WireDefaults.mapper.forEach { (feature, on) -> objectMapper.configure(feature, on) }
+    WireDefaults.node.forEach { (feature, on) -> objectMapper.configure(feature, on) }
+    WireDefaults.generator.forEach { (feature, on) -> objectMapper.factory.configure(feature.mappedFeature(), on) }
 }
 
 /** Applies [WireDefaults] to every service's `ObjectMapper` (same discovery path as `NulByteObjectMapperCustomizer`). */
 @Singleton
 class WireDefaultsObjectMapperCustomizer : ObjectMapperCustomizer {
-    // Run first, so a service-local customizer that deliberately changes one of these still wins.
+    // Apply shared defaults before ordinary service customizers. Quarkus owns its configured features.
     override fun priority(): Int = ObjectMapperCustomizer.MAXIMUM_PRIORITY
 
-    override fun customize(objectMapper: ObjectMapper) = WireDefaults.apply(objectMapper)
+    override fun customize(objectMapper: ObjectMapper) =
+        applyFeatures(
+            objectMapper,
+            WireDefaults.serialization - setOf(
+                SerializationFeature.FAIL_ON_EMPTY_BEANS,
+                SerializationFeature.WRITE_DURATIONS_AS_TIMESTAMPS,
+            ),
+        )
 }

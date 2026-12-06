@@ -131,7 +131,7 @@ channels:
     description: |
       Double-entry journal postings. **ledger-service has exactly one outgoing channel**, so this
       topic carries every ledger event, not only postings: `JournalPosted`, `JournalReversed`,
-      `AccountBookedChanged`, `FxRevalued`, `AccountingDayTransitioned`, `YearCloseAttested` and
+      `AccountBookedChanged`, `FxRevalued`, `AccountingDayTransitioned`, `YearCloseAttested`, `RestrictionProjected` and
       `PeriodFrozen`. The former `ledger-journal-reversed` channel in this document named a topic
       that does not exist.
 

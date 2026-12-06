@@ -5,7 +5,7 @@ asyncapi: 3.0.0
 
 info:
   title: OpenBank Domestic Payment Service — events
-  version: 1.4.0
+  version: 1.5.0
   description: >-
     Events produced by the Czech domestic-payment lifecycle. A delegated payment carries one
     indivisible delegationId/reservationId pair from creation through every status transition;
@@ -96,6 +96,23 @@ components:
         reservationId:
           type: [string, 'null']
           format: uuid
+        initiationOrigin:
+          description: >-
+            1.5.0, ADR-0400 D7. Present when a connected MCP assistant's approved proposal originated
+            the payment; identifiers only. Asserted only by the verified customer-edge workload.
+          oneOf:
+            - type: 'null'
+            - $ref: '#/components/schemas/initiationOrigin'
+
+    initiationOrigin:
+      type: object
+      required: [channel, proposalId, mcpClientId]
+      properties:
+        channel: {type: string, enum: [MCP_PROPOSAL]}
+        proposalId: {type: string, format: uuid}
+        mcpClientId: {type: string, maxLength: 255}
+        mandateId: {type: [string, 'null'], format: uuid}
+        mandateRevision: {type: [integer, 'null'], minimum: 0}
 
     delegatedSpendTuple:
       type: object

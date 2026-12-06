@@ -2,9 +2,9 @@
 
 `com.openbank.libs.json.WireDefaults` (libs-runtime) restates, for every service's `ObjectMapper`,
 the value each Jackson feature has **today** (Jackson 2) where Jackson 3 changes the default
-(issue #17914). `WireDefaultsObjectMapperCustomizer` applies it at
-`ObjectMapperCustomizer.MAXIMUM_PRIORITY`, so it runs first and a service-local customizer that
-deliberately changes one of these values still wins.
+(issue #17914). `WireDefaultsObjectMapperCustomizer` applies the shared settings before
+ordinary service-local customizers. At the same priority, Quarkus's configuration customizer
+owns the two settings exposed as `quarkus.jackson.*` keys below.
 
 On Jackson 2 every entry is a no-op. The point is the Quarkus 4 / Jackson 3 upgrade: without the
 pin, a framework bump would silently change what the fleet accepts and emits.
@@ -15,7 +15,7 @@ pin, a framework bump would silently change what the fleet accepts and emits.
 | `DeserializationFeature.FAIL_ON_NULL_FOR_PRIMITIVES` | `false` | `null` for a primitive stops decoding to `0`/`false` |
 | `SerializationFeature.FAIL_ON_EMPTY_BEANS` | `true` | an empty bean serialises instead of failing |
 | `SerializationFeature.WRITE_DURATIONS_AS_TIMESTAMPS` | `true` | a `Duration` serialises as an ISO-8601 string, not a number |
-| `MapperFeature.DEFAULT_VIEW_INCLUSION` | `true` | a `@JsonView` drops un-annotated properties |
+| `MapperFeature.DEFAULT_VIEW_INCLUSION` | `true` | when a Jackson view is active, properties without an explicit view assignment are excluded by default |
 | `MapperFeature.USE_GETTERS_AS_SETTERS` | `true` | collection getters stop acting as setters |
 | `MapperFeature.SORT_PROPERTIES_ALPHABETICALLY` | `false` | response properties reorder alphabetically |
 | `SerializationFeature.WRITE_ENUMS_USING_TO_STRING` | `false` | enums serialise via `toString()`, not `name()` |
@@ -50,13 +50,14 @@ Jackson 3.
 
 `fail-on-empty-beans` and `write-durations-as-timestamps` are also set as `quarkus.jackson.*` keys
 in libs-runtime's `META-INF/microprofile-config.properties` (ordinal 100, so a service's own config
-still overrides). That way the pin survives when the customizer is rewritten for the Jackson 3
-builder API.
+still overrides). The Quarkus customizer leaves these two settings to Quarkus configuration.
+Standalone callers using `WireDefaults.apply` still get both pins.
 
 Changing any of these values is a versioned API decision. Do not let it arrive with a framework
 upgrade.
 
 `WireDefaultsJacksonTest` asserts that each pinned value equals the Jackson 2 default, and that the
-customizer sets every pinned value (Deserialization, Serialization, Mapper, JsonNode and JsonWrite features) on a mapper
-where each one was first flipped to the opposite value. It cannot check the Jackson 3 defaults
+standalone applicator sets every pin on a mapper where each value was first flipped. A separate
+case checks that the CDI customizer preserves the two Quarkus-managed values. The test uses
+the resolved Jackson 2 dependencies, including the repository's core and databind pins. It cannot check the Jackson 3 defaults
 themselves; this module does not have Jackson 3 on its classpath.

@@ -189,6 +189,20 @@ export function explainSimulation(
   }
 }
 
+/** A code that may enter the prompt: upper-case letters and underscores only. */
+export const PROMPT_TOKEN = /^[A-Z_]{1,64}$/
+export const PROMPT_TOKEN_PLACEHOLDER = 'UNKNOWN'
+
+/** Any server-supplied code that is not a plain token is replaced before it reaches the assistant. */
+export function promptToken(value: unknown): string {
+  return typeof value === 'string' && PROMPT_TOKEN.test(value) ? value : PROMPT_TOKEN_PLACEHOLDER
+}
+
+/** Citations as they are demanded in the prompt and checked in the reply. */
+function promptCitations(e: SimulationExplanation): string[] {
+  return [...new Set(e.citations.map(promptToken))]
+}
+
 /** The ONLY shape that leaves the browser towards the assistant. Allow-listed, field by field. */
 export interface RephrasePayload {
   decision: string
@@ -200,9 +214,9 @@ export interface RephrasePayload {
 export function toRephrasePayload(e: SimulationExplanation): RephrasePayload {
   return {
     decision: e.decision,
-    reasonCode: e.reasonCode,
+    reasonCode: e.reasonCode === null ? null : promptToken(e.reasonCode),
     summary: e.summary,
-    checks: e.checks.map(c => ({ check: c.check, outcome: c.outcome })),
+    checks: e.checks.map(c => ({ check: promptToken(c.check), outcome: promptToken(c.outcome) })),
   }
 }
 
@@ -211,7 +225,7 @@ export function buildRephrasePrompt(e: SimulationExplanation, lang: Lang): strin
   return [
     `Rephrase the following passport-admission simulation result for a bank operator in plain ${language}.`,
     'Use ONLY the facts in the JSON. Do not add regulation, legal references, causes or advice that are not in it.',
-    `You MUST quote these tokens verbatim: ${e.citations.join(', ')}.`,
+    `You MUST quote these tokens verbatim: ${promptCitations(e).join(', ')}.`,
     'Reply with at most four sentences.',
     JSON.stringify(toRephrasePayload(e)),
   ].join('\n')
@@ -222,5 +236,5 @@ export function acceptRephrase(reply: unknown, e: SimulationExplanation): string
   if (typeof reply !== 'string') return null
   const text = reply.trim()
   if (!text || text.length > 2000) return null
-  return e.citations.every(token => text.includes(token)) ? text : null
+  return promptCitations(e).every(token => text.includes(token)) ? text : null
 }
