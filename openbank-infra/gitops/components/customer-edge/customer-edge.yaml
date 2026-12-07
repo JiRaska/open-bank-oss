@@ -76,7 +76,7 @@ spec:
       annotations:
         # Rolls the pod when the OPA bundle changes — subPath mounts do NOT hot-reload.
         # Kept in sync by gen-customer-edge-opa-bundle.sh (do not hand-edit).
-        openbank.tech/policy-checksum: "73282d55f48dba57"
+        openbank.tech/policy-checksum: "5281741c7831b798"
     spec:
       # Dedicated SA so EKS Pod Identity can hand the edge (and ONLY the edge) the
       # feedback-screenshots S3 role — ADR-0192, openbank-infra/aws/envs/sandbox-platform/
@@ -108,7 +108,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: customer-edge
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-customer-edge:sandbox-ef1068f4@sha256:07caa5e33cf390675a873e7315b645d46c5d529af07f5b93cac99ec02510cd35
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-customer-edge:sandbox-dcb3c93a@sha256:25b3145d0e46404df5cbe2e02cbeb03f874dc38e3ebd8f6835ff783d185b52a6
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
@@ -201,8 +201,6 @@ spec:
               value: http://keycloak.iam.svc:8080/realms/openbank-customers
             - name: QUARKUS_OIDC_TOKEN_SIGNATURE_ALGORITHM
               value: ES256
-            - name: OIDC_CLIENT_ID
-              value: openbank-edge
             # Declare these callers for derived NetworkPolicies; defaults alone are invisible to the generator.
             - name: AUDIT_SERVICE_URL
               value: https://audit-service.audit.svc:8443

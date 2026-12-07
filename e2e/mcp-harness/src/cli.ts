@@ -5,11 +5,14 @@
 //   node src/cli.ts --list [--trace]             ACTIVE vs PENDING report; --trace maps ADR delivery-check lines
 //   node src/cli.ts --run [--include-pending] [--only <id>[,<id>]] [--json]
 //   node src/cli.ts --journey [--read-only [--verify-revocation] | --verify-proposal]
+//   --junit <file> / --summary <file> (journey and --run): JUnit + JSON evidence for the nightly lane
 import { ATTACKS, contextFor, exitCodeFor, runAttacks } from './attacks.ts'
 import type { AttackCase } from './attacks.ts'
 import { loadConfig, loadJourneyConfig } from './config.ts'
 import { traceReport } from './delivery-checks.ts'
 import { runJourney } from './journey.ts'
+import type { StepResult } from './journey.ts'
+import { attackCases, journeyCases, skippedActive, summarise, writeReports } from './report.ts'
 
 const args = process.argv.slice(2)
 const has = (f: string): boolean => args.includes(f)
@@ -51,14 +54,24 @@ async function main(): Promise<number> {
     return 0
   }
   if (has('--journey')) {
+    const mode = has('--verify-proposal') ? 'verify-proposal' : has('--verify-revocation') ? 'read-revoke' : has('--read-only') ? 'read-only' : 'propose'
+    const steps: StepResult[] = []
+    let code = 0
     try {
       const cfg = loadJourneyConfig(process.env, has('--read-only'), has('--verify-revocation'), has('--verify-proposal'))
-      await runJourney(cfg, (r) => process.stdout.write(`${r.ok ? 'OK  ' : 'FAIL'} ${r.step}${r.detail ? ` — ${r.detail}` : ''}\n`))
-      return 0
+      await runJourney(cfg, (r) => {
+        steps.push(r)
+        process.stdout.write(`${r.pending ? 'PEND' : r.ok ? 'OK  ' : 'FAIL'} ${r.step}${r.detail ? ` — ${r.detail}` : ''}\n`)
+      })
     } catch (e) {
       process.stderr.write(`journey failed: ${(e as Error).message}\n`)
-      return 1
+      // A failure before the first step (configuration, guard) still must not read as an empty pass.
+      if (!steps.some((s) => !s.ok)) steps.push({ step: 'journey setup', ok: false, detail: (e as Error).message })
+      code = 1
     }
+    const cases = journeyCases(steps)
+    writeReports({ junitFile: valueOf('--junit'), summaryFile: valueOf('--summary'), suite: `mcp-journey-${mode}`, cases, summary: summarise('journey', mode, cases, code) })
+    return code
   }
   if (has('--run')) {
     const only = valueOf('--only')?.split(',')
@@ -69,7 +82,10 @@ async function main(): Promise<number> {
     else for (const r of results) process.stdout.write(`${r.outcome.padEnd(18)} ${r.id}${r.detail ? ` — ${r.detail}` : ''}\n`)
     const n = (o: string) => results.filter((r) => r.outcome === o).length
     process.stdout.write(`\nPASS ${n('PASS')}  FAIL ${n('FAIL')}  SKIP ${n('SKIP')}  PENDING ${n('PENDING') + n('PENDING-WOULD-PASS') + n('PENDING-FAILS')}\n`)
-    return exitCodeFor(results)
+    const code = exitCodeFor(results)
+    const reportCases = attackCases(results)
+    writeReports({ junitFile: valueOf('--junit'), summaryFile: valueOf('--summary'), suite: 'mcp-attacks', cases: reportCases, summary: { ...summarise('attacks', has('--include-pending') ? 'include-pending' : 'default', reportCases, code), skippedActive: skippedActive(results) } })
+    return code
   }
   process.stderr.write('usage: cli.ts --list | --run [--include-pending] [--only ids] [--json] | --journey [--read-only [--verify-revocation] | --verify-proposal]\n')
   return 2

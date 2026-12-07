@@ -212,8 +212,9 @@ tests:
               service: openbank-sepa-payment
               severity: info
             exp_annotations:
-              summary: "openbank-sepa-payment latency SLO still reads sampled span-metrics"
-              description: "openbank-sepa-payment emits no 1s Micrometer SLO bucket yet, so its latency SLI falls back to Tempo span-metrics (sampling-sensitive volume). Rebuild and redeploy it with current openbank-libs-runtime. Not paging: the SLO is still measured."
+              summary: "openbank-sepa-payment latency input still uses sampled span-metrics"
+              description: "openbank-sepa-payment has a sampled span-metrics latency input and no matching 1s Micrometer bucket in the recording rule. Check scrape coverage and rollout before changing the deployment. This fleet-wide advisory may also name services without a configured money-path latency SLO."
+              runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/openbank-libs/docs/http-latency-slo.en.md#latencysloonspanmetricsfallback"
 
   - interval: 30s
     name: "both sources: a rebuilt service is read from Micrometer ONLY (no double counting), and leaves the fallback list"

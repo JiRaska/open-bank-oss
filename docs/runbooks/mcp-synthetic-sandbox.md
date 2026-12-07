@@ -160,8 +160,8 @@ kubectl kustomize "$MCP_SANDBOX_RUNNER_OUTPUT"
 
 Provision `passkey.json` for the registered resident credential, `device.pem`
 for the aged synthetic SCA device, and `party-id`, `device-id`,
-`read-tool-args.json` with the exact owned `accountId`, and `currency` through
-the sandbox's secret workflow. The pod stages owner-only credential copies
+`read-tool-args.json` with the exact owned `accountId`, `currency` and
+`foreign-account-id` through the sandbox's secret workflow. The pod stages owner-only credential copies
 in its temporary volume and mounts just the public root certificate from the
 ingress server leaf's Secret. It can connect only to the router and cluster DNS.
 
@@ -175,22 +175,88 @@ The page matches retained Jobs to the runner and the `read-revoke` mode stamped 
 The CronJob starts suspended and runs the online balance and revoke journey.
 Before the first run, initialize the dedicated counter volume as UID 1001
 using the harness README's exclusive initialization procedure. Preserve the
-counter on every replacement and use the same volume for scheduled and
-reviewed manual jobs. A separate exploratory job with a copy of that
+counter on every replacement and use the same volume for that runner's
+scheduled and reviewed manual jobs. A separate exploratory job with a copy of that
 passkey would bypass its counter coordination. GitOps requires confirmation
 before it removes the counter claim. Resume scheduling in a reviewed GitOps
 change after a one-off run has produced sanitized evidence.
 
-For a reviewed, one-off pending-proposal check, render with
-`--mode verify-proposal` and supply `propose-args.json` in the same fixture
-Secret. Its debtor account must match the owned account in
-`read-tool-args.json`. The isolated MCP backend must enable the existing bound
-proposal feature. Keep payment destinations outside the sandbox inaccessible.
-The runner confirms the app owner sees the exact pending proposal. This uses
-the same CronJob identity, suspension, router policy and passkey counter as the
-read-and-revoke mode. Keep one definition and restore read-and-revoke for
-periodic scheduling.
+The pending-proposal journey has its own suspended CronJob,
+`mcp-synthetic-proposal-runner`. Render it with `--mode verify-proposal` and a
+separate fixture Secret; the renderer refuses the read-and-revoke fixture name.
+Its debtor account must match the owned account in its own `read-tool-args.json`.
+The isolated MCP backend must enable the existing bound proposal feature. Keep
+payment destinations outside the sandbox inaccessible. The runner confirms the
+app owner sees the exact pending proposal.
 
+The two runners never share a passkey. A WebAuthn sign counter belongs to one
+credential and must never be reused, so each runner has its own resident
+credential, SCA device and `ReadWriteOncePod` counter volume. The counter file
+records the credential's hash, so mounting the wrong volume stops the run instead
+of reusing a count. Both pods keep the runner app label: they share the runner
+egress policy (router and DNS only) and the router's single ingress rule. Admin UI's
+balance check reads only `mcp-synthetic-runner` Jobs labelled `read-revoke`.
+
+Both journeys also check isolation. Every account, balance and transaction the
+connection returns must belong to the granted account, and a read of the second
+synthetic party's account (`foreign-account-id`) must be refused with exactly
+`Not permitted`. Recent transactions are read when `list_transactions` is offered;
+connection-bound grants do not offer it yet (ADR-0383 P5), so the run reports that
+step as PENDING. SYNTHETIC propagation to the ledger and exclusion from regulatory
+aggregates are not black-box observable yet (ADR-0252 phase 1, #4348); the proposal
+run reports them as PENDING. A PENDING step is never counted as passed.
+
+## Owner checklist: from planned to scheduled
+
+The journeys `mcp-customer-read` and `mcp-propose-approve` stay `planned` in
+`openbank-libs/governance/journeys.yaml` until every step below has evidence. Keep
+values in the secret store and repository settings; never in issues, logs or this
+repository.
+
+1. **Read-and-revoke fixture.** Secret-store path `mcp-synthetic/runner`, properties
+   `passkey.json`, `device.pem`, `party-id`, `device-id`, `read-tool-args.json`,
+   `currency` and `foreign-account-id` (an account of a second synthetic party).
+   Initialise `/state/counter.json` on `mcp-synthetic-passkey-counter` once, as the
+   harness README describes.
+2. **Proposal fixture.** Secret-store path `mcp-synthetic/proposal-runner`, properties
+   `passkey.json`, `device.pem`, `party-id`, `device-id`, `read-tool-args.json`,
+   `propose-args.json` and `foreign-account-id`. Use a different resident credential
+   and a bank-controlled test device. Initialise the counter on
+   `mcp-synthetic-proposal-passkey-counter` for that credential.
+3. **Site overrides.** In the site overlay, replace `SITE_OVERRIDE_REQUIRED` on both
+   CronJobs for `MCP_HARNESS_RESOURCE_URL`, `MCP_HARNESS_AUTH_SERVER` and
+   `MCP_HARNESS_CUSTOMER_EDGE_URL`, or render both runners with `render-runner.py`.
+4. **Image.** Dispatch `platform-images.yml` with `image: mcp-harness` after this
+   change merges, and pin the resulting `openbank-mcp-harness@sha256:` digest in both
+   CronJobs. The nightly workflow's `--junit` and `--summary` output needs that image.
+5. **Proposal prerequisites.** Before unsuspending the proposal runner, connect the
+   exact signed proposal to one admission in a trace, and verify SYNTHETIC ledger
+   propagation and regulatory exclusion (ADR-0252 phase 1, #4348).
+6. **Unsuspend.** Run each CronJob once by hand with the schedule paused, record the
+   revision and the Job outcome without account data, then set `suspend: false` in a
+   reviewed GitOps change. Flip a journey to `active` only with that evidence.
+7. **Nightly workflow** (`.github/workflows/mcp-journeys-nightly.yml`). Repository
+   variables: `MCP_SANDBOX_RUNNER_LABEL`, `MCP_SANDBOX_HARNESS_IMAGE` (the pinned
+   digest), `MCP_SANDBOX_RESOURCE_URL`, `MCP_SANDBOX_ALLOWED_SUFFIXES`,
+   `MCP_SANDBOX_CLIENT_ID` and, for a private CA, `MCP_SANDBOX_CA_PEM` (the public root
+   only). The workflow accepts only `openbank-batch` as the runner label, because that
+   ARC pool is ephemeral per job and carries no cloud credentials or secrets
+   (`rules.yaml: ci_runners`). Any other label is refused. GitHub-hosted runners cannot
+   reach the private ClusterIP. To let the batch pool reach the router, add an ingress
+   rule admitting that runner namespace on port 8443 in a reviewed GitOps change. Pause
+   the schedule with `MCP_JOURNEYS_NIGHTLY_SCHEDULE_PAUSED=true`.
+
+The workflow passes no secret to that pool, so it runs only the attack suite.
+`openbank-app-token-401` needs a live app token, so it is declared NOT_APPLICABLE for the
+batch lane in the verdict's per-lane `EXCLUSIONS` table, with its reason, and reported as
+"excluded by design". Any other skipped ACTIVE case is still NOT COVERED, and an
+exclusion never counts as a passed check. The passkey journey needs a durable counter
+and a fixture, so the in-cluster CronJobs remain its only executor. A clean configured
+nightly therefore reports PARTIAL.
+
+Only PASSED concludes green. NOT CONFIGURED (exit 78), PARTIAL (4), NOT COVERED (3)
+and FAILED (1) are each red, with their own exit code, banner and `outcome` output,
+and `not-run`, `blocked` or `failed` Test Intelligence evidence.
 
 ## Render the Keycloak TLS boundary
 

@@ -59,19 +59,17 @@ class HistogramMeterFilters {
                 config
             }
     }
-
-    companion object {
-        const val HTTP_SERVER_REQUESTS = "http.server.requests"
-
-        /** `rules.yaml: slo.latency_threshold_seconds`; Timer SLO boundaries are in nanoseconds. */
-        const val HTTP_SERVER_SLO_SECONDS = 1L
-
-        private val HTTP_SERVER_SLO_NANOS = java.time.Duration.ofSeconds(HTTP_SERVER_SLO_SECONDS).toNanos().toDouble()
-
-        /** Union with any boundary the service configured itself, so ours never replaces theirs. */
-        private fun httpSlos(config: DistributionStatisticConfig): DoubleArray =
-            ((config.serviceLevelObjectiveBoundaries ?: DoubleArray(0)).toSet() + HTTP_SERVER_SLO_NANOS)
-                .sorted()
-                .toDoubleArray()
-    }
 }
+
+private const val HTTP_SERVER_REQUESTS = "http.server.requests"
+
+/** `rules.yaml: slo.latency_threshold_seconds`; Timer SLO boundaries are in nanoseconds. */
+private const val HTTP_SERVER_SLO_SECONDS = 1L
+
+private val HTTP_SERVER_SLO_NANOS = java.time.Duration.ofSeconds(HTTP_SERVER_SLO_SECONDS).toNanos().toDouble()
+
+/** Union with any boundary the service configured itself, so ours never replaces theirs. */
+private fun httpSlos(config: DistributionStatisticConfig): DoubleArray =
+    ((config.serviceLevelObjectiveBoundaries ?: DoubleArray(0)).toSet() + HTTP_SERVER_SLO_NANOS)
+        .sorted()
+        .toDoubleArray()

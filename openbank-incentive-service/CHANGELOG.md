@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.9.1](https://github.com/JiRaska/open-bank-oss/compare/incentive-service-v0.9.0...incentive-service-v0.9.1) (2026-12-03)
+
+
+### Bug Fixes
+
+* **incentive:** drop inbound OIDC client-id that cannot introspect (incentive, tax-reporting, copilot, customer-edge) ([#17831](https://github.com/JiRaska/open-bank-oss/issues/17831)) ([8d33988](https://github.com/JiRaska/open-bank-oss/commit/8d33988df26edb18744d00c27a8f2d2fd7c86057))
+
 ## [0.9.0](https://github.com/JiRaska/open-bank-oss/compare/incentive-service-v0.8.1...incentive-service-v0.9.0) (2026-11-29)
 
 

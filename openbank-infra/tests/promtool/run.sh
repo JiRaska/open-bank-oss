@@ -46,10 +46,10 @@ for f in payment_files:
 for doc in yaml.safe_load_all(billing.read_text()):
     if isinstance(doc, dict) and doc.get("kind") == "PrometheusRule":
         (dst / billing.name).write_text(yaml.safe_dump(doc["spec"], sort_keys=False))
-# Lending's rules read the HTTP RED layer (#17923), so its alerts are testable against it.
+# Lending ships one CR; unwrapped as lending-<file name> so it cannot collide with a same-named file.
 for doc in yaml.safe_load_all(lending.read_text()):
     if isinstance(doc, dict) and doc.get("kind") == "PrometheusRule":
-        (dst / "lending-prometheus-rules.yaml").write_text(yaml.safe_dump(doc["spec"], sort_keys=False))
+        (dst / f"lending-{lending.name}").write_text(yaml.safe_dump(doc["spec"], sort_keys=False))
 PY
 
 # Enumerated label values: a matcher on a value the exporter never emits is a rule that can

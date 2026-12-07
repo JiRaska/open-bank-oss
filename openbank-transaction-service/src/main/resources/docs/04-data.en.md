@@ -38,6 +38,8 @@ Uniqueness: `uq_transactions_reference (reference_number, booking_date)`, `uq_tr
 
 **BIAN / ISO 20022 search fields (V3):** `source_iban` / `target_iban` (ISO 13616), `source_bban` / `target_bban` (Czech format), `counterparty_name`, `counterparty_bank_bic`, `remittance_info`, `end_to_end_id`, `transaction_code`, `bank_transaction_code`, `proprietary_code`, `fee_amount` / `fee_currency`, `exchange_rate_type`, `instructed_amount` / `instructed_currency`, `batch_id`, `mandate_id`, `creditor_scheme_id`, `category_purpose`, `local_instrument`, `clearing_system_ref`, `settlement_date`, `is_reversal`, `is_fee_transaction`, `technical_account_id`.
 
+**Record-only fields (V26, ADR-0392):** `record_only_producer` and `ledger_journal_id`, NULL on every transaction this service posted itself; set once, never updated. A record-only row's id is the producer's journal `transactionId` and its idempotency key is `record-only:<transactionId>`.
+
 Indexes cover account, status, dates, actor, channel, correlation, the unscreened-AML partial index, and every search field (IBAN/BBAN/counterparty/end-to-end/amount/fee/technical account).
 
 ### `transaction_outbox`
@@ -85,6 +87,7 @@ Partial index `idx_payment_sagas_state … WHERE state NOT IN (COMPLETED, COMPEN
 | V5 | `payment_sagas` |
 | V6 | `transaction_outbox_seq` (Hibernate sequence, increment 50) |
 | V7 | widen `chk_payment_sagas_state` to include FUNDS_RESERVED / FUNDS_CAPTURED (money-path fix; rollback note in the migration header) |
+| V26 | ADR-0392 record-only: `record_only_producer` (INTEREST/BILLING) + `ledger_journal_id`, both-or-neither CHECK, immutable via `guard_transaction_record_only_identity` trigger (rollback note in the migration) |
 
 **Rule:** never edit an applied migration (checksum mismatch crashes Flyway). V7 deliberately leaves the released V5 immutable and drops/recreates the CHECK. Its rollback note is in the migration file.
 

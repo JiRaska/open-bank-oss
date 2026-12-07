@@ -1,0 +1,232 @@
+# ISDS (Czech data-box) intake alerts for openbank-legal-process-service (#16324).
+#
+# t=0 on a cold pod, re-derived:
+#   * openbank_legal_isds_poll_failures_total exists at 0 for every kind from registration, so
+#     the increase() below is 0 on boot, never a spurious burst.
+#   * openbank_legal_isds_poll_last_complete_run_timestamp_seconds is registered only once a value
+#     is KNOWN (seeded from the database at startup). A mailbox that has never completed a run has
+#     no series at all, never an Instant.EPOCH "decades" age. "The poll never ran" is the fleet
+#     WorkflowLivenessStale on workflow="legal-isds-poll", which is seeded at registration.
+#   * openbank_legal_isds_pending_oldest_age_seconds reads 0 for an empty backlog (a measurement).
+#
+# Runbook: docs/runbooks/legal-process-alerts.md
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: openbank-legal-process-alerts
+  namespace: observability
+  labels:
+    app.kubernetes.io/part-of: observability
+spec:
+  groups:
+    - name: openbank.legal_process.isds
+      interval: 1m
+      rules:
+        # ISDS refused our credentials or client certificate. Nothing is imported until fixed, and
+        # legal deliveries (incl. the 10-day fiction) keep running against the bank meanwhile.
+        - alert: LegalIsdsAuthFailing
+          expr: max by (mailbox) (increase(openbank_legal_isds_poll_failures_total{kind="auth"}[15m])) > 0
+          for: 10m
+          labels:
+            severity: critical
+            team: legal
+          annotations:
+            absence: "covered-by:LegalIsdsMetricsAbsent"
+            summary: "ISDS authentication is failing for mailbox {{ $labels.mailbox }}"
+            description: >-
+              ISDS answered 401/403 to the intake of mailbox {{ $labels.mailbox }} in the last 15
+              minutes. No legal deliveries are being imported; check the credential or client
+              certificate expiry.
+            runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/legal-process-alerts.md#legalisdsauthfailing"
+            # The poll runs every 5 minutes, so a 15m window always holds at least two attempts.
+            subject_period: 5m
+
+        # No COMPLETE poll run for an hour: intake is discovering but not draining, or not running.
+        - alert: LegalIsdsIntakeStale
+          expr: (time() - max by (mailbox) (openbank_legal_isds_poll_last_complete_run_timestamp_seconds)) > 3600
+          for: 15m
+          labels:
+            severity: critical
+            team: legal
+          annotations:
+            absence: "not-applicable:its gauge is absent by design until the first complete run; never-ran is WorkflowLivenessStale on workflow=legal-isds-poll (seeded at registration); lost instrumentation is covered only indirectly, by LegalIsdsMetricsAbsent watching other series of the same scrape"
+            summary: "ISDS intake for {{ $labels.mailbox }} has not completed a run in over an hour"
+            description: >-
+              The last COMPLETE ISDS poll run of mailbox {{ $labels.mailbox }} finished
+              {{ $value | humanizeDuration }} ago. Received legal documents may be waiting unseen.
+            runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/legal-process-alerts.md#legalisdsintakestale"
+
+        # A discovered message has failed to import for over an hour.
+        - alert: LegalIsdsPendingBacklogAged
+          expr: max by (mailbox) (openbank_legal_isds_pending_oldest_age_seconds) > 3600
+          for: 15m
+          labels:
+            severity: warning
+            team: legal
+          annotations:
+            absence: "covered-by:LegalIsdsMetricsAbsent"
+            summary: "ISDS message pending import for over an hour in {{ $labels.mailbox }}"
+            description: >-
+              The oldest discovered-but-not-imported ISDS message of mailbox {{ $labels.mailbox }}
+              has waited {{ $value | humanizeDuration }}.
+            runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/legal-process-alerts.md#legalisdspendingbacklogaged"
+
+        # Absence companion (#18145). The alerts above are comparisons, so missing instrumentation
+        # leaves them silent. Gated on the intake being ENABLED: IsdsPollScheduler (@Startup)
+        # registers the legal-isds-poll liveness gauge only when legal.isds.poll.enabled=true, so
+        # an undeployed service or a pod with intake disabled stays quiet. Limit: the gate series
+        # comes from the same scrape, so losing the WHOLE scrape silences this too; that case
+        # belongs to the fleet scrape/target alerts, not here. The failure counter is registered
+        # eagerly; the pending gauge after the first poll (5 min), which `for: 30m` absorbs.
+        - alert: LegalIsdsMetricsAbsent
+          expr: |
+            (
+              absent(openbank_legal_isds_poll_failures_total)
+              or absent(openbank_legal_isds_pending_oldest_age_seconds)
+            )
+            and on() (count(openbank_workflow_last_success_age_seconds{workflow="legal-isds-poll"}) > 0)
+          for: 30m
+          labels:
+            severity: warning
+            team: legal
+          annotations:
+            summary: "ISDS intake is enabled but reports no intake metrics: intake alerts are blind"
+            description: "ISDS intake is enabled (legal-isds-poll liveness is registered) but openbank_legal_isds_poll_failures_total or openbank_legal_isds_pending_oldest_age_seconds is missing, so LegalIsdsAuthFailing and LegalIsdsPendingBacklogAged cannot fire. Check IsdsPollMetrics wiring and that the mailbox settings resolved."
+            runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/legal-process-alerts.md"
+
+    # Outbound replies to authorities (cooperation duty).
+    #
+    # t=0 on a cold pod, re-derived:
+    #   * openbank_legal_reply_overdue, ..._oldest_overdue_age_seconds and
+    #     ..._outbox_oldest_pending_age_seconds are registered only after the first MEASUREMENT
+    #     from the database at startup, and read 0 for an empty queue — never Instant.EPOCH. A
+    #     fresh pod therefore reports the real backlog, not decades, and nothing fires on boot.
+    #   * openbank_legal_reply_sent_total{outcome="duplicate"} exists at 0 from registration, so
+    #     increase() is 0 on boot.
+    #   * "The sender never runs" is the fleet WorkflowLivenessStale on workflow="legal-reply-send".
+    - name: openbank.legal_process.reply
+      interval: 1m
+      rules:
+        # An open reply (draft or approved, not sent) is past its due date. Counts only: the
+        # reply id, basis and authority never reach a label (tipping-off).
+        - alert: LegalReplyOverdue
+          expr: max(openbank_legal_reply_overdue) > 0
+          for: 15m
+          labels:
+            severity: warning
+            team: legal
+          annotations:
+            absence: "covered-by:LegalReplyMetricsAbsent"
+            summary: "{{ $value }} legal replies are past their due date"
+            description: >-
+              Open replies to authority requests are past their due date. Open the reply queue
+              (GET /api/v1/legal-replies, ordered by due date) and drive each to approval.
+            runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/legal-process-alerts.md#legalreplyoverdue"
+
+        # An approved reply has not left for an hour (or was parked FAILED after its retries).
+        - alert: LegalReplySendStuck
+          expr: max(openbank_legal_reply_outbox_oldest_pending_age_seconds) > 3600
+          for: 10m
+          labels:
+            severity: critical
+            team: legal
+          annotations:
+            absence: "covered-by:LegalReplyMetricsAbsent"
+            summary: "An approved legal reply has not been sent for over an hour"
+            description: >-
+              The oldest approved-but-unsent legal reply has waited {{ $value | humanizeDuration }}.
+              Check legal_reply_outbox.last_failure_kind and the reply send failure counters.
+            runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/legal-process-alerts.md#legalreplysendstuck"
+
+        # ISDS holds two messages for one reply. Must never happen; page immediately.
+        - alert: LegalReplyDuplicateSend
+          expr: sum(increase(openbank_legal_reply_sent_total{outcome="duplicate"}[30m])) > 0
+          for: 1m
+          labels:
+            severity: critical
+            team: legal
+          annotations:
+            absence: "covered-by:LegalReplyMetricsAbsent"
+            summary: "A legal reply was sent to ISDS twice"
+            description: >-
+              Reconciliation found a second ISDS message for a reply that already had one. The
+              authority has two copies; legal must decide whether to notify it.
+            runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/legal-process-alerts.md#legalreplyduplicatesend"
+            # The sender runs every minute; a duplicate is a single event, any window catches it.
+            subject_period: 1m
+
+        # The signed sent copy keeps failing verification (or names another message). The reply
+        # left, but the bank holds no verified evidence of what ISDS recorded. Follow-up runs every
+        # 15 minutes, so three failures in 3h is a persistent fault, not one bad fetch.
+        - alert: LegalReplyEvidenceUnverified
+          expr: sum(increase(openbank_legal_reply_send_failures_total{kind="evidence"}[3h])) >= 3
+          for: 1m
+          labels:
+            severity: warning
+            team: legal
+          annotations:
+            absence: "covered-by:LegalReplyMetricsAbsent"
+            summary: "Signed copies of sent legal replies repeatedly fail verification"
+            description: >-
+              The signed sent-message copy fetched from ISDS failed verification or named another
+              message at least 3 times in 3 hours. Sent replies lack verified evidence.
+            runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/legal-process-alerts.md#legalreplyevidenceunverified"
+            # Evidence follow-up runs every 15 minutes, so 3h holds twelve attempts.
+            subject_period: 15m
+
+        # A sent reply has had no verified signed copy for 6 hours. Measured from the database at
+        # startup (0 when none), never EPOCH-seeded.
+        - alert: LegalReplySignedCopyMissing
+          expr: max(openbank_legal_reply_signed_copy_missing_oldest_age_seconds) > 21600
+          for: 15m
+          labels:
+            severity: critical
+            team: legal
+          annotations:
+            absence: "covered-by:LegalReplyMetricsAbsent"
+            summary: "A sent legal reply has had no verified signed copy for over 6 hours"
+            description: >-
+              The oldest sent reply without a verified signed copy was sent
+              {{ $value | humanizeDuration }} ago. ISDS deletes messages after 90 days.
+            runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/legal-process-alerts.md#legalreplysignedcopymissing"
+
+        # Absence companion (#18145). Every reply alert above is a comparison, so missing
+        # instrumentation leaves it silent. ReplyScheduler is @Startup, so it is built on every
+        # pod whatever the send flag says: ReplyMetrics registers the sent/failure counters at
+        # construction and the SLA gauges from the boot-time database measurement (a failure there
+        # aborts the bean, so no healthy pod lacks them). Two gates, so an undeployed service
+        # stays quiet:
+        #   * SLA gauges (overdue, outbox age, signed-copy age) are measured even with sending
+        #     disabled, so they are gated on openbank_legal_reply_sent_total, registered by the
+        #     same class unconditionally.
+        #   * the send-path counters are gated on the legal-reply-send liveness gauge, registered
+        #     only when legal.reply.send.enabled=true.
+        # Limits: absent() is fleet-wide, so with several replicas a metric lost on only one of
+        # them (rollout skew) stays silent; losing the WHOLE scrape drops the gate series too,
+        # which belongs to the fleet scrape/target alerts.
+        - alert: LegalReplyMetricsAbsent
+          expr: |
+            (
+              (
+                absent(openbank_legal_reply_overdue)
+                or absent(openbank_legal_reply_outbox_oldest_pending_age_seconds)
+                or absent(openbank_legal_reply_signed_copy_missing_oldest_age_seconds)
+              )
+              and on() (count(openbank_legal_reply_sent_total) > 0)
+            )
+            or
+            (
+              (
+                absent(openbank_legal_reply_sent_total{outcome="duplicate"})
+                or absent(openbank_legal_reply_send_failures_total{kind="evidence"})
+              )
+              and on() (count(openbank_workflow_last_success_age_seconds{workflow="legal-reply-send"}) > 0)
+            )
+          for: 30m
+          labels:
+            severity: warning
+            team: legal
+          annotations:
+            summary: "Legal reply metrics are missing: reply alerts are blind"
+            description: "The legal-process service reports some reply metrics but at least one reply counter or SLA gauge is missing, so LegalReplySendStuck, LegalReplyDuplicateSend, LegalReplySignedCopyMissing, LegalReplyOverdue or LegalReplyEvidenceUnverified cannot fire. Check ReplyMetrics wiring and the boot-time SLA measurement."
+            runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/legal-process-alerts.md"

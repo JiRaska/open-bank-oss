@@ -107,13 +107,12 @@ spec:
     # Each service switches on its own, the moment its bucket appears. `sli_source` keeps the two
     # sources as DIFFERENT series, so the switch ends one counter and starts another instead of
     # making one counter jump (which increase() would read as a burst of traffic).
-    # Success and total always come from the SAME source, and the Micrometer total only counts pods
-    # that emit the bucket (`and on(service, pod)`), so a half-rolled-out service is not measured as
-    # slow merely because some pods predate the bucket.
+    # Success and total always come from the SAME source. Once any pod emits the bucket, only
+    # emitting pods contribute; the SLI represents that subset during a mixed rollout.
     #
-    # DELETE THE FALLBACK once every money-path service emits the bucket, i.e. once
-    #   count(openbank:latency_slo_spanmetrics_fallback) is empty for 30d (one full SLO window);
-    # LatencySLOOnSpanMetricsFallback (below, info) lists the services still on it.
+    # Keep the fallback until each service in rules.yaml money_path_services has positive
+    # Micrometer bucket and denominator evidence for a full 30-day SLO window. An empty
+    # fallback signal is insufficient: idle or unscraped services may have neither input.
     #
     # Cardinality: Micrometer half one series per pod (~75); span-metrics half one series per
     # service still on the fallback (<= ~73), shrinking to 0. `le="1"` only.
@@ -189,8 +188,8 @@ spec:
                 )
               )
             )
-        # The remaining migration, made visible: one series per service whose latency SLI still
-        # comes from span-metrics. Empty == the fallback above can be deleted.
+        # Fleet-wide informational signal for services whose observed input is span-metrics.
+        # It is broader than the configured money-path Pyrra SLO set.
         - record: openbank:latency_slo_spanmetrics_fallback
           expr: count by (service) (openbank:http_server_requests_seconds_bucket{sli_source="spanmetrics"})
         - alert: LatencySLOOnSpanMetricsFallback
@@ -199,5 +198,6 @@ spec:
           labels:
             severity: info
           annotations:
-            summary: "{{ $labels.service }} latency SLO still reads sampled span-metrics"
-            description: "{{ $labels.service }} emits no 1s Micrometer SLO bucket yet, so its latency SLI falls back to Tempo span-metrics (sampling-sensitive volume). Rebuild and redeploy it with current openbank-libs-runtime. Not paging: the SLO is still measured."
+            summary: "{{ $labels.service }} latency input still uses sampled span-metrics"
+            description: "{{ $labels.service }} has a sampled span-metrics latency input and no matching 1s Micrometer bucket in the recording rule. Check scrape coverage and rollout before changing the deployment. This fleet-wide advisory may also name services without a configured money-path latency SLO."
+            runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/openbank-libs/docs/http-latency-slo.en.md#latencysloonspanmetricsfallback"

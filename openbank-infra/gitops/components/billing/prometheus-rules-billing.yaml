@@ -74,6 +74,7 @@ spec:
             severity: critical
             service: billing
           annotations:
+            absence: "covered-by:BillingOutboxGaugeAbsent"
             subject_period: continuous
             summary: "billing-service dead-lettered NEW outbox rows (fee postings that will never reach the ledger)"
             description: "openbank_outbox_dead_lettered{service=\"billing\"} rose above its 24h high-water mark: new billing_outbox rows went terminal DEAD. A transport fast-fail (breaker/bulkhead) does not consume the attempt budget, so a new DEAD row is a real per-row failure. Read last_error before anything else. Refs #4701, #9690."
@@ -85,9 +86,26 @@ spec:
             severity: warning
             service: billing
           annotations:
+            absence: "covered-by:BillingOutboxGaugeAbsent"
             summary: "billing-service has unresolved dead-lettered outbox rows (fees never posted to the ledger)"
             description: "{{ $value }} billing_outbox row(s) are in terminal DEAD and will never be retried. Each is a fee assessed but never posted, so the GL is short by exactly those rows. Needs an operator disposition (replay or write-off), not a page. Refs #4701, #4005, #9690."
             runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/0026-billing-outbox-dead-letter.md"
+        # Absence companion (#18145). Both dead-letter alerts compare openbank_outbox_dead_lettered,
+        # which BillingOutboxDeadLetterGauge registers in @PostConstruct of a @Startup bean, so a
+        # scraped pod always exports it. Gated on the container being scraped (up == 1): an
+        # undeployed or down service stays quiet here (down is the fleet *ServiceDown rule).
+        - alert: BillingOutboxGaugeAbsent
+          expr: |
+            absent(openbank_outbox_dead_lettered{service="billing"})
+              and on() (count(up{job="observability/openbank-services", namespace="billing", container="billing-service"} == 1) > 0)
+          for: 15m
+          labels:
+            severity: warning
+            service: billing
+          annotations:
+            summary: "Billing outbox dead-letter gauge missing: dead-letter alerts are blind"
+            description: "billing-service is scraped (up == 1) but exports no openbank_outbox_dead_lettered{service=\"billing\"}, so BillingOutboxDeadLettered and BillingOutboxDeadLetteredNew cannot fire. Check that BillingOutboxDeadLetterGauge still exists and its service tag still matches."
+            runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/payments-outbox-gauge-absent.md#billing-and-lending"
     - name: openbank.billing.revenue
       rules:
         # #13230. A role-tagged FEE on a revision that also embeds a v1 document is billed only when its code
