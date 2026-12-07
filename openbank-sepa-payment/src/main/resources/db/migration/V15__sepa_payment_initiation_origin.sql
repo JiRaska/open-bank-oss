@@ -20,9 +20,11 @@ ALTER TABLE sepa_payments
     ADD CONSTRAINT chk_sepa_payment_origin CHECK (
         (origin_channel IS NULL AND origin_proposal_id IS NULL AND origin_mcp_client_id IS NULL
             AND origin_mandate_id IS NULL AND origin_mandate_revision IS NULL)
-        OR (origin_channel = 'MCP_PROPOSAL' AND origin_proposal_id IS NOT NULL
-            AND origin_mcp_client_id IS NOT NULL
-            AND (origin_mandate_id IS NULL) = (origin_mandate_revision IS NULL))
+        -- A CHECK accepts UNKNOWN, so a present origin must prove its channel explicitly.
+        OR (origin_channel IS NOT DISTINCT FROM 'MCP_PROPOSAL' AND origin_proposal_id IS NOT NULL
+            AND origin_mcp_client_id IS NOT NULL AND origin_mcp_client_id ~ '^[A-Za-z0-9._:-]{1,255}$'
+            AND (origin_mandate_id IS NULL) = (origin_mandate_revision IS NULL)
+            AND (origin_mandate_revision IS NULL OR origin_mandate_revision >= 0))
     ) NOT VALID;
 
 CREATE FUNCTION sepa_payment_origin_guard() RETURNS trigger AS $$

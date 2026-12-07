@@ -15,6 +15,8 @@ import io.restassured.response.Response
 import jakarta.inject.Inject
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.assertThrows
+import java.sql.SQLException
 import java.util.UUID
 import javax.sql.DataSource
 
@@ -100,6 +102,41 @@ class SepaInitiationOriginIT {
                 s.executeQuery().use { r ->
                     check(r.next())
                     assertThat(r.getInt(1)).isZero()
+                }
+            }
+        }
+    }
+
+    @Test
+    fun `the database refuses incomplete or invalid origin references`() {
+        val invalidOrigins = listOf(
+            Triple(null, "mcp-hosted-reference", 2L),
+            Triple("MCP_PROPOSAL", "mcp client with spaces", 2L),
+            Triple("MCP_PROPOSAL", "mcp-hosted-reference", -1L),
+        )
+        dataSource.connection.use { connection ->
+            connection.prepareStatement(
+                """
+                INSERT INTO sepa_payments (payment_id, idempotency_key, payment_type, status,
+                    debtor_account_id, debtor_iban, debtor_name, creditor_iban, creditor_name, amount,
+                    currency, end_to_end_id, origin_channel, origin_proposal_id, origin_mcp_client_id,
+                    origin_mandate_id, origin_mandate_revision)
+                VALUES (?, ?, 'SCT', 'RECEIVED', ?, 'CZ6508000000192000145399', 'Alice Example',
+                    'DE89370400440532013000', 'Berlin Utility', 10.00, 'EUR', 'synthetic-e2e', ?, ?, ?, ?, ?)
+                """.trimIndent(),
+            ).use { statement ->
+                invalidOrigins.forEach { (channel, clientId, revision) ->
+                    statement.setObject(1, UUID.randomUUID())
+                    statement.setString(2, "mcp-origin-check-${UUID.randomUUID()}")
+                    statement.setObject(3, debtor)
+                    statement.setString(4, channel)
+                    statement.setObject(5, proposalId)
+                    statement.setString(6, clientId)
+                    statement.setObject(7, mandateId)
+                    statement.setLong(8, revision)
+                    val failure = assertThrows<SQLException> { statement.executeUpdate() }
+                    assertThat(failure.sqlState).isEqualTo("23514")
+                    assertThat(failure.message).contains("chk_sepa_payment_origin")
                 }
             }
         }
