@@ -38,10 +38,9 @@ internal class ValkeyCommands(private val redis: ReactiveRedisDataSource, privat
     }
 
     @Suppress("SpreadOperator")
-    suspend fun <T> execute(command: String, vararg args: String, parse: (Response?) -> T): T =
-        guarded(command) {
-            parse(redis.execute(command, *args).ifNoItem().after(timeout).fail().awaitSuspending())
-        }
+    suspend fun <T> execute(command: String, vararg args: String, parse: (Response?) -> T): T = guarded(command) {
+        parse(redis.execute(command, *args).ifNoItem().after(timeout).fail().awaitSuspending())
+    }
 
     /**
      * The claim script ([ValkeyDpopReplayStore.CLAIM]) followed by `WAIT replicas waitMs` ON THE SAME
