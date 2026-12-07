@@ -84,7 +84,7 @@ GITOPS_ROOT = "openbank-infra/gitops/components"
 DEFAULT_SLA_HOURS = 48
 
 PIN_RE = re.compile(r"(openbank-[a-z0-9-]+):sandbox-([A-Za-z0-9._-]+)")
-PLACEHOLDER_TAGS = {"pending", "init", "placeholder"}
+PLACEHOLDER_TAGS = {"pending", "placeholder", "init"}
 
 
 # ───────────────────────── core (pure, injectable) ──────────────────────────
