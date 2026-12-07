@@ -93,6 +93,18 @@ stroj ani neznámá identita tento zaměstnanecký grant nepoužijí. Syntetick�
 ponechává pouze grant pro svou pojmenovanou identitu a scope. Jde o vědomé odmítnutí obecných
 API klientů, aby se nerozšířila hranice oprávnění stávající main policy.
 
+Čtení passport grantů má vlastní akce: `GET /api/v2/passport-grants` je
+`catalog.passportGrant.list`, `GET /api/v2/passport-grants/{grantId}` a
+`POST /api/v2/passport-grants/simulate` jsou `catalog.passportGrant.read`. Díky nim lze volajícímu
+povolit tato čtení bez zbytku katalogu. Každý grant na `catalog.read` nebo `catalog.list` se
+vztahuje i na odpovídající passport akci (`catalog_read_actions` v politice služby,
+`catalog_read_equiv` v `rest.rego`), takže oddělením žádný stávající čtenář o přístup nepřišel.
+Jediný grant napsaný jen pro nové akce je `service-mcp-catalog-read`: povoluje identitu
+`service-account-openbank-mcp`, pojmenovanou jménem, s rolemi `ROLE_API` i `CATALOG_SCOPE_READ`
+(client scope `catalog:read` klienta `openbank-mcp` v Keycloaku), a to jen pro obě passport akce.
+Nedosáhne na čtení produktů, poplatků, nabídek ani revizí a na žádný zápis. mcp-service tyto
+endpointy volá přes mTLS listener na portu 8443.
+
 ## Health checky
 
 - **Liveness:** `:8085/q/health/live` — JVM + ArC běží.

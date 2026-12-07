@@ -118,6 +118,17 @@ class McpCustomerChannelIT {
     }
 
     @Test
+    fun `an unsupported protocol version cannot skip authentication on the customer root`() {
+        // #16629 review: the version is refused only AFTER authentication, so the RFC 9728 401 wins.
+        GatewayTls.spec().contentType(ContentType.JSON)
+            .header("Host", "mcp.test.example")
+            .header("MCP-Protocol-Version", "1999-01-01")
+            .body(LIST).post("/customer/mcp").then()
+            .statusCode(401)
+            .header("WWW-Authenticate", containsString("DPoP"))
+    }
+
+    @Test
     fun `an unauthenticated call gets 401 pointing at the metadata, and no tools`() {
         post(LIST, proof = null, scheme = null)
             .statusCode(401)
@@ -276,6 +287,25 @@ class McpCustomerChannelIT {
     fun `a call without a DPoP proof is refused with invalid_dpop_proof`() {
         CustomerTokenSource.claims = customerClaims()
         post(LIST, proof = null).statusCode(401).header("WWW-Authenticate", containsString("invalid_dpop_proof"))
+    }
+
+    @Test
+    fun `an authenticated customer with a bad version gets the version 400, runs no tool, and spends the proof`() {
+        CustomerTokenSource.claims = customerClaims()
+        val proof = DpopTestProofs.proof(key)
+        val badVersion = {
+            GatewayTls.spec().contentType(ContentType.JSON)
+                .header("Host", "mcp.test.example")
+                .header("Authorization", "DPoP ${DpopTestProofs.ACCESS_TOKEN}")
+                .header("DPoP", proof)
+                .header("MCP-Protocol-Version", "1999-01-01")
+                .body(CALL).post("/customer/mcp").then()
+        }
+        badVersion().statusCode(400).body("error.code", equalTo(-32600))
+        // Admission ran (authentication first) but nothing was dispatched: no tool-call audit.
+        assertThat(recorder.events).isEmpty()
+        // Documented cost (McpCustomerBranch.handle KDoc): the admission consumed the proof's jti.
+        post(LIST, proof = proof).statusCode(401).header("WWW-Authenticate", containsString("invalid_dpop_proof"))
     }
 
     @Test

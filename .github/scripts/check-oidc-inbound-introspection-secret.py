@@ -71,7 +71,6 @@ DEFAULT_TENANT_SEGMENTS = {
 
 # service dir -> issue. Measured 2026-12-01 (see gates.yaml rationale).
 BASELINE = {
-    "openbank-tax-reporting-service": "#17800",  # inbound client-id names no realm client
 }
 
 

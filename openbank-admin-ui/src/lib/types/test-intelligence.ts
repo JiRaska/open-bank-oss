@@ -60,6 +60,8 @@ export interface EvidenceObservation {
   thresholdResults?: ThresholdResults
   /** Browser synthetics prove execution without a k6 threshold denominator. */
   variant?: 'chromium' | 'firefox' | 'webkit'
+  /** Synthetic evidence from the customer MCP channel harness (#16617 layer 8). */
+  channel?: 'mcp'
 }
 
 export interface TestDiagnosticArtifact {
