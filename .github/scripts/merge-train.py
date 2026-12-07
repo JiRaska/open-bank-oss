@@ -3602,7 +3602,7 @@ class GitHub:
                         json.dumps({"total_count": total, "check_runs": page}).encode()
                 _GET_MEMO[f"/repos/{self.repo}/commits/{sha}/status"] = json.dumps(status).encode()
                 seeded += 1
-        API_STATS["prefetched"] = API_STATS.get("prefetched", 0) + seeded
+                API_STATS["prefetched"] = API_STATS.get("prefetched", 0) + 1
         return seeded
 
     def _prefetch_more_pages(self, owner: str, name: str, nodes: dict) -> dict:
@@ -4669,14 +4669,15 @@ def live_base(gh, git) -> str:
 def mode_build(gh, git, builder: TrainBuilder, repo: str, out_dir: str, batch_size: int,
                expedite: int | None = None) -> list[int]:
     base = live_base(gh, git)
-    with planning_reads():           # build writes nothing to GitHub; publish re-plans live
-        if expedite is None:
-            _fast, batch, sizes = plan_batch(gh, git, repo, base, batch_size)
-        else:
-            # Expedite lane: a one-member train, that PR alone, or nothing. Publish re-validates everything.
-            _fast, train, sizes = plan_train(gh, git, repo, base)
-            batch = [m for m in train if m.number == expedite][:1]
-            log(f"build: expedite lane for #{expedite}: {'one-member train' if batch else 'not a live candidate, no train'}")
+    with settle_measure("build-plan"):
+        with planning_reads():           # build writes nothing to GitHub; publish re-plans live
+            if expedite is None:
+                _fast, batch, sizes = plan_batch(gh, git, repo, base, batch_size)
+            else:
+                # Expedite lane: a one-member train, that PR alone, or nothing. Publish re-validates everything.
+                _fast, train, sizes = plan_train(gh, git, repo, base)
+                batch = [m for m in train if m.number == expedite][:1]
+                log(f"build: expedite lane for #{expedite}: {'one-member train' if batch else 'not a live candidate, no train'}")
     builder.sizes, builder.default_size = sizes, batch_size
     capped = sorted({sizes[m.number] for m in batch if sizes.get(m.number)})
     if capped:
@@ -4688,7 +4689,8 @@ def mode_build(gh, git, builder: TrainBuilder, repo: str, out_dir: str, batch_si
     if not batch:
         log("build: no train this tick")
         return []
-    tip, applied, dropped = builder.build(base, batch)
+    with settle_measure("build-git-and-regeneration"):
+        tip, applied, dropped = builder.build(base, batch)
     log(f"build over {base[:12]}: applied {applied}, dropped {dropped}")
     if dropped:
         heads = {m.number: m.head_sha for m in batch}
@@ -5176,6 +5178,18 @@ def strict_aging_hold(summary: dict, aged: tuple[int, int]) -> None:
     summary["strict_aging_hold"] = f"strict-aging hold: #{n} waited {waited}s"
 
 
+@contextlib.contextmanager
+def settle_measure(phase: str):
+    """Report elapsed time and GitHub requests for one settle phase."""
+    started = time.monotonic()
+    sent = API_STATS["sent"]
+    try:
+        yield
+    finally:
+        log(f"merge-train phase={phase} elapsed_s={time.monotonic() - started:.3f} "
+            f"api_requests={API_STATS['sent'] - sent}")
+
+
 def mode_settle(gh, git, repo: str, shadow: bool, run_id: str = "", attempt: str = "",
                 strict_cap: int = STRICT_BATCH_CAP_DEFAULT, judge_cap: int = STRICT_JUDGE_BATCH_CAP_DEFAULT,
                 stack: bool = SPECULATIVE_STACK_DEFAULT,
@@ -5213,7 +5227,8 @@ def mode_settle(gh, git, repo: str, shadow: bool, run_id: str = "", attempt: str
                                            activity=gh.ci_activity, relevant=relevant,
                                            urgent=urgent, preempted=preempted, main_red=bool(main_red))
     # Strict carriers first (ADR-0343 amendment 2026-11-05): an open one holds the strict reservation.
-    strict_carrier_open, acted = judge_strict_carriers(gh, git, repo, base, required, main_red, shadow, summary)
+    with settle_measure("strict-carrier-judgment"):
+        strict_carrier_open, acted = judge_strict_carriers(gh, git, repo, base, required, main_red, shadow, summary)
     if strict_carrier_open:
         summary["in_flight"] = True
         carrier_in_flight = True
@@ -5576,7 +5591,8 @@ def mode_settle(gh, git, repo: str, shadow: bool, run_id: str = "", attempt: str
     if acted:  # a carrier was judged: main or member statuses may have changed — read everything again
         not_fix.update(main_cache.get(NOT_FIX_KEY, {}))
         not_fix_heads.update(main_cache.get(NOT_FIX_HEAD_KEY, {}))
-        base, regen_text, strict, red, cands, apps, main_red, main_cache = settle_view(gh, git, repo, required, stuck)
+        with settle_measure("post-carrier-view"):
+            base, regen_text, strict, red, cands, apps, main_red, main_cache = settle_view(gh, git, repo, required, stuck)
         relevant = served_relevant_fixes(gh, git, base, strict, main_red, main_cache)
         urgent = urgent_expire(gh, strict, urgent_prs(gh, repo, strict, urgent_cap), time.time(), shadow)
         preempted = []
@@ -5616,8 +5632,9 @@ def mode_settle(gh, git, repo: str, shadow: bool, run_id: str = "", attempt: str
     # merge would hold the strict lane, which is the lane that serves the fix, for TRAIN_TURN_S with nobody
     # using it; every further strict or bot merge restarted that wait (2026-11-13: fixes #15991/#15987 sat
     # behind "train's turn" for ~2 h of red main). An open carrier still keeps its turn.
-    yield_why = train_turn(gh, git, base, train_waiting,
-                           any(is_carrier(p, repo) and carrier_holds_strict(p) for p in gh.open_prs()), main_red=main_red)
+    with settle_measure("train-turn"):
+        yield_why = train_turn(gh, git, base, train_waiting,
+                               any(is_carrier(p, repo) and carrier_holds_strict(p) for p in gh.open_prs()), main_red=main_red)
     yield_why = urgent_yield(yield_why, urgent_now)
     if holder is None and not yield_why and not main_red and urgent_now is None:
         # A reservation already running is never affected; the fast lane only gets the gap between two.
@@ -5632,7 +5649,8 @@ def mode_settle(gh, git, repo: str, shadow: bool, run_id: str = "", attempt: str
     aged = None
     if (aging_s > 0 and not shadow and holder is None and not strict_carrier_open and not main_red
             and urgent_now is None and yield_why and yield_why.startswith(AGING_YIELDABLE)):
-        aged = strict_aging_candidate(gh, strict, set(urgent) | hotfix, now_t, aging_s, aging_max_hold_s, last_merge)
+        with settle_measure("strict-aging-turn"):
+            aged = strict_aging_candidate(gh, strict, set(urgent) | hotfix, now_t, aging_s, aging_max_hold_s, last_merge)
         if aged is not None:
             log(f"strict-aging: #{aged[0]} waited {aged[1]}s — the turn ({yield_why}) is taken back; "
                 "the strict lane serves it this tick")
@@ -5747,7 +5765,8 @@ def mode_settle(gh, git, repo: str, shadow: bool, run_id: str = "", attempt: str
             and not summary["updated"] and not summary["strict"]
             and (not summary["in_flight"] or (expedite and pending_carrier is not None))):
         # Only when this tick would otherwise publish a carrier or open an expedite window (cost, review).
-        aged = strict_aging_candidate(gh, strict, set(urgent) | hotfix, now_t, aging_s, aging_max_hold_s, last_merge)
+        with settle_measure("strict-aging-release"):
+            aged = strict_aging_candidate(gh, strict, set(urgent) | hotfix, now_t, aging_s, aging_max_hold_s, last_merge)
     if (expedite and not shadow and pending_carrier is not None and summary["in_flight"] and aged is None
             and holder is None and not strict_carrier_open and not main_red
             and not summary["updated"] and not summary["strict"] and not summary["merged"]
@@ -5804,7 +5823,8 @@ def mode_settle(gh, git, repo: str, shadow: bool, run_id: str = "", attempt: str
             gh.post_status(m.head_sha, "success", f"fast lane: disjoint from main {base[:12]} and the batch",
                            source_number=m.number)
         summary["fast"].append(m.number)
-    stale_red_refresh(gh, git, base, red, shadow, summary)
+    with settle_measure("stale-red-refresh"):
+        stale_red_refresh(gh, git, base, red, shadow, summary)
     report_stuck(gh, shadow, summary, stuck)
     return summary
 
