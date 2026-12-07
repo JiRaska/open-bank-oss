@@ -657,6 +657,8 @@ markers. Entries recorded before this section adopted fragments follow the block
   client, connection or key. **Repudiation:** this is customer-facing telemetry and is lossy by
   design; the durable record of each call remains the audit trail.
 
+- **2026-12-02 — ConsentGate fails closed on an absent `grantedAccounts` (#16877).** A valid `/validate` answer that omits the account list no longer lets a named account through: consent-service defines a consent without an explicit list as covering no account, so the gate now refuses unless the requested IBAN is in the returned list. The refusal message no longer echoes the IBAN. Defence in depth: consent-service already rejects the same case itself.
+
 - **2026-12-02 — customer tool-call telemetry facts (ADR-0384 D2).** mcp-service offers one
   `mcp.customer.tool-call.v1` fact per admitted customer-channel tool-call decision to a bounded
   queue. A worker writes to a plain outbox (`mcp_tool_call_outbox`, Flyway V10) and a relay publishes it to `openbank.mcp.customer.tool-calls`.
