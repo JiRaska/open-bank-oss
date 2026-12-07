@@ -139,8 +139,8 @@ ADR-0352 Product-as-Code mechanism instead of a second one:
   they stay runtime evidence (ADR-0380) referenced opaquely.
 - **Hash and signature.** Every artefact carries a `contentHash` with a named `hashProfile`, plus
   an `envelopeHash` over its envelope (identity, version, effective interval with explicit end
-  semantics and zone, schema reference, legal sources, dependencies). Market packs use one new,
-  fully specified profile `governed-rfc8785-v1`: RFC 8785 key ordering and RFC 8785 number
+  semantics and zone, schema reference, legal sources, and the other canonical v1 metadata
+  fields). Market packs use one new, fully specified profile `governed-rfc8785-v1`: RFC 8785 key ordering and RFC 8785 number
   serialisation, with money and rates as fixed-scale decimal strings. The existing
   `CanonicalJson` is not that profile, because it writes numbers differently from RFC 8785. The
   signature is over `envelopeHash`, produced with the publish-path key in OpenBao as in ADR-0352
@@ -167,8 +167,10 @@ ADR-0352 Product-as-Code mechanism instead of a second one:
 - **Common envelope wraps, never rehashes.** The envelope (core: `artifactType`, `id`, `version`,
   `effectiveFrom`, `contentHash`, `hashProfile`, `payload`; optional: `effectiveUntil` with end
   semantics and zone, `schemaRef`, `signature`, `approval`, `approvalPolicy`, `legalSources`,
-  `owner`, `lifecycleState`, `dependencies`) lives in `openbank-libs-domain` and is adopted by
-  market packs first. A measurement of `origin/main` on 2026-12-02 found 11 pack families with
+  `owner`, `lifecycleState`) lives in `openbank-libs-domain` and is adopted by market packs
+  first. The existing v1 format also has a `dependencies` field, retained in canonical
+  serialisation for signature and hash compatibility. New publications leave it empty.
+  A measurement of `origin/main` on 2026-12-02 found 11 pack families with
   mutually incompatible canonical forms, four of whose hashes are already signed, pinned on
   contracts or part of an evidence chain (product IR, catalog revisions, credit compliance packs,
   financial-crime packs), plus fraud thresholds whose hash deliberately excludes the version and
@@ -185,13 +187,14 @@ codes marked *planned* do not exist yet.
    name is recorded in a registry file, `openbank-libs/governance/pack-hash-families.yaml` (added by #18018),
    and an existing pack is only ever wrapped, never rehashed. Why: a rehash silently invalidates
    signatures, contract pins and evidence chains. Enforced by: the verifier, which refuses a
-   profile outside the registry with `governed.unknown_hash_profile` (#18048), and the registry
-   check `.github/scripts/check-pack-hash-stability.py` (#18018), which fails when a registered
-   family's golden hash changes.
+   profile absent from its supplied `HashProfileRegistry` with `governed.unknown_hash_profile`
+   (#18048), and the repository registry check `.github/scripts/check-pack-hash-stability.py`
+   (#18018), which fails when a registered family's golden hash changes.
 2. **No overlapping versions of one pack.** The verifier refuses a set in which two versions of
-   the same pack `id` have overlapping effective intervals; an open-ended `effectiveUntil` counts
-   as infinite. Consecutive versions (v1 until X, v2 from X) are valid. Why: an overlap makes
-   admission depend on evaluation order. Enforced by: the verifier, refusal code
+   the same pack (`artifactType`, `id`) have overlapping effective intervals. An absent
+   `effectiveUntil` counts as infinite. Compare the first instant outside the older interval
+   (`exclusiveEnd`) with the start of the next. Equality allows adjacent versions. Why: an
+   overlap makes admission depend on evaluation order. Enforced by: the verifier, refusal code
    `governed.pack_version_overlap` (planned).
 3. **The IR revision version is in the envelope.** `approvalDigest` must bind the revision number,
    not the optimistic-lock version; that bug (#18049) is fixable independently and now, and does
@@ -199,10 +202,12 @@ codes marked *planned* do not exist yet.
    the revision version as a field. Why: an approval must name the content it approved, not a
    persistence counter. Enforced by: tests, a regression test in #18049 and an envelope-adoption
    test that the revision field equals the digest's revision number.
-4. **Cross-artefact references live only in the payload.** Envelope metadata never carries a
-   reference to another artefact; dependencies are expressed inside `payload` and covered by
-   `contentHash`. Why: a reference outside the hashed content could be changed without changing
-   the hash. Enforced by: the verifier, refusal code `governed.ref_outside_payload` (planned).
+4. **New cross-artefact references live only in the payload.** New publications put every
+   dependency in `payload`, covered by `contentHash`, and leave the v1 envelope’s `dependencies`
+   empty. Why: one authoritative location binds dependencies to the payload hash used by other
+   artefacts. A legacy v1 envelope’s metadata dependencies remain covered by `envelopeHash`
+   and its signature; verification keeps the original hash for existing artefacts. Enforced
+   at publication by the verifier, refusal code `governed.ref_outside_payload` (planned).
 5. **The base layer is its own signed artefact.** The platform and home-axes base layer is
    published as a separate signed artefact. Market manifests reference it by hash, and that
    reference lives inside `payload` (point 4); it is never embedded. Why: embedding copies the
@@ -226,8 +231,8 @@ codes marked *planned* do not exist yet.
 |---|---|---|
 | 1 | `git ls-files openbank-libs/governance/pack-hash-families.yaml` | one path (after #18018) |
 | 1 | `git grep -n "governed.unknown_hash_profile" -- openbank-libs-domain` | at least one hit (after #18048) |
-| 2 | `git grep -n "governed.pack_version_overlap" -- openbank-libs-domain` | code present + negative test in `GovernedArtifactVerifierTest` refusing two versions of one pack id with overlapping intervals, including an open-ended `effectiveUntil` (planned) |
-| 4 | `git grep -n "governed.ref_outside_payload" -- openbank-libs-domain` | code present + negative test in `GovernedArtifactVerifierTest` refusing an envelope whose metadata references another artefact (planned) |
+| 2 | `git grep -n "governed.pack_version_overlap" -- openbank-libs-domain` | code present + negative verifier test refusing two versions of one pack id with overlapping intervals, including an open-ended `effectiveUntil` (planned) |
+| 4 | `git grep -n "governed.ref_outside_payload" -- openbank-libs-domain` | code present + negative verifier test refusing a new publication with a non-empty v1 `dependencies` field and a compatibility test preserving an existing signed v1 envelope (planned) |
 | 5 | market-manifest payload schema validation (#18070) | schema declares no base-layer content fields; a negative fixture embedding base-layer content fails schema validation (planned) |
 | 6 | `grep -c '"markets"' openbank-libs/governance/governance.schema.json` | `2` (both `dataDomain` enums; `0` today) |
 | 7 (manual review) | `git log --diff-filter=M --format=%h -- '*/pack-hash-golden/**' '*HashGoldenTest.kt'` (fixtures from #18018) | each modifying commit reviewed; an existing expected hash must never change |
