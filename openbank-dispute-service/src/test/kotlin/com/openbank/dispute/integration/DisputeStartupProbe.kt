@@ -11,6 +11,7 @@ import java.nio.file.StandardOpenOption.CREATE
 
 @ApplicationScoped
 class DisputeStartupProbe {
+    @Suppress("UnusedParameter") // The event type binds the CDI startup observer.
     fun onStartup(@Observes event: StartupEvent) {
         val runtimeEvidence = System.getenv("OPENBANK_TEST_EVIDENCE_DIR") ?: return
         val directory = Path.of(runtimeEvidence)
