@@ -24,16 +24,15 @@
 # (`span_name!~"GET /|GET /api/v1/info"`).
 #
 # CARDINALITY (measured from code, not from a live query). `uri`, `method` and `outcome` are
-# aggregated away; no recorded series carries a URI. Per window the layer adds
+# aggregated away for the Micrometer series. The layer adds
 #   openbank:http_server_requests_total        pods x observed status codes  (~75 x ~6 = ~450)
 #   openbank:http_server_requests_seconds_{bucket,count} latency SLO inputs, see the
-#     openbank.http.red.latency-slo group (~75 pods + <= ~73 fallback services, each)
+#     openbank.http.red.latency-slo group (per pod for Micrometer, per input series for Tempo)
 #   openbank:http_server_requests:rate<w>      1 per service                 (~73)
 #   openbank:http_server_requests_errors:rate<w> 1 per service with traffic  (<= ~73)
 #   openbank:http_server_requests_seconds:p99_<w> 1 per service              (~73)
-# rates at 5m/10m/30m/1h/6h, p99 at 5m/10m: ~450 + 5 x 146 + 2 x 73 = ~1.3k series in total.
-# No raw histogram bucket is re-recorded (the p99 is computed from the existing buckets that
-# libs-runtime's HistogramMeterFilters already publishes, ~66 per series).
+# Rates at 5m/10m/30m/1h/6h and p99 at 5m/10m add ~1.3k series together with the
+# request counter. The separate latency SLO inputs record only the 1s bucket and the count.
 apiVersion: monitoring.coreos.com/v1
 kind: PrometheusRule
 metadata:
