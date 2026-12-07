@@ -71,11 +71,6 @@ DEFAULT_TENANT_SEGMENTS = {
 
 # service dir -> issue. Measured 2026-12-01 (see gates.yaml rationale).
 BASELINE = {
-    "openbank-copilot-service": "#17800",
-    "openbank-customer-edge": "#17800",
-    "openbank-incentive-service": "#17800",  # no OIDC secret env mounted at all
-    "openbank-tax-reporting-service": "#17800",  # inbound client-id names no realm client
-    "openbank-balance-service": "#17800",  # named tenant mcp-customer, behind BALANCE_MCP_ENABLED
 }
 
 

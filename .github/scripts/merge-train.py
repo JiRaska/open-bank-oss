@@ -103,6 +103,7 @@ KNOBS: dict[str, tuple[int, int, int]] = {
     "MERGE_TRAIN_RESERVATION_CEILING_S": (14400, 1800, 28800),
     "MERGE_TRAIN_API_RETRY_ATTEMPTS": (5, 1, 10),
     "MERGE_TRAIN_PREFETCH_BATCH": (8, 1, 16),
+    "MERGE_TRAIN_FLEET_SPLIT": (1, 0, 1),            # 1 = fleet-wide and scoped members never share a carrier
 }
 
 
@@ -160,6 +161,8 @@ REGEN_INVENTORY = ".github/scripts/regen-derived.sh"
 # declaration, which is what lets the context be REQUIRED although no pull_request job emits it.
 STATUS_CONTEXT = "merge-train"
 RECORD_CONTEXT = "merge-train/record"          # publish's record of the tree it pushed
+MAIN_DRIFT_CONTEXT = "merge-train/main-drift"  # build saw main ALONE regenerate dirty (#18097 review)
+MAIN_DRIFT_FILE = "main-drift.txt"             # build -> publish hint for MAIN_DRIFT_CONTEXT
 BOT_LOGIN = "openbank-gitops-bot[bot]"          # the only creator whose statuses/PRs are trusted
 # The App merge-train.yml hands update-branch (UPDATE_BRANCH_TOKEN). Measured on #16719's branch
 # (68c7fffab4, c96091eef2): author openbank-branch-updater[bot], committer web-flow, verified (#16947).
@@ -572,6 +575,7 @@ PRIVILEGED_GATE_CODE = FRESHNESS_GATE_CODE + (
     ".github/scripts/test-admin-ui-request-trace.py",       # admin-ui-deploy.yml
     ".github/scripts/test-agent-admission.py",              # agent-issue-worker.yml, agent-pr-steward.yml
     ".github/scripts/check-deploy-pin-monotonic.py",        # judges a carrier by its members' deploy-revert labels
+    ".github/scripts/check-flyway-version-commit-order.py", # judges a carrier by its members' migration order (#5628)
     # Tests gates.yaml runs by name (merge of main after #15045): part of the carrier's own verdict.
     ".github/scripts/check_authz_pdp_parity_test.py",
     ".github/scripts/test-check-deploy-source-freshness.py",
@@ -674,6 +678,23 @@ STALE_CULPRIT_MESSAGE = ("merge-train: a train over main isolated this PR as the
                          "check while its own CI was green against an older main, so a rule that landed on main "
                          "since is the likely cause. The train has merged main into the branch once; its own "
                          "CI now shows the failure on this PR. Push a fix if it stays red.")
+# A carrier whose chain ends in the regeneration commit is verified as members + regeneration, but settle
+# lands each member by squash-merging that member's OWN head: the regeneration commit is in no member,
+# so it never reaches main and main lands exactly one commit short of the verified tree. Measured
+# 2026-11-26..12-03: 7 of 139 carriers carried one (all docs/adr derived files), and each one whose
+# members merged was followed by main red on the ADR registry and a hand/autoheal regeneration PR
+# (#17590 -> #17588, #17751 -> #17750, #18056 -> #18065, #18090 -> #18094). Such a carrier is never
+# landed: one member is named (its derived files disagree with main + its change), several are halved.
+# A member is named only when main ALONE regenerates clean: build checks that (TrainBuilder.base_drift) and
+# publish records the opposite as MAIN_DRIFT_CONTEXT, which settle reads as "no verdict" (#18097 review).
+REGEN_UNLANDABLE_DESC = CULPRIT_PREFIX + "derived files stale vs main; the train cannot land a regeneration commit"
+REGEN_UNLANDABLE_MESSAGE = ("merge-train: a train containing only this PR needed a regeneration commit, and main "
+                            "alone regenerates clean, so the drift comes with this change: its committed derived "
+                            "files (for example `docs/adr/README.md`, `DIGEST.md`, `CURRENT.md`, `index.json`) "
+                            "disagree with main plus this change. The train merges "
+                            "each PR by its own head, so it cannot land a regeneration on the PR's behalf. "
+                            "Update the branch to main, run `bash .github/scripts/regen-derived.sh`, commit the "
+                            "result and push; the next train clears this status.")
 MANUAL_LANE_MESSAGE = ("merge-train: the train containing only this PR could not be verified by the merge "
                        "train (for example, it adds a symlink or its regeneration touches a file outside the "
                        "derived-output inventory). It needs the owner's manual lane; see ADR-0343.")
@@ -2348,6 +2369,28 @@ def select_batch(train_cands: list[Member], sizes: dict[int, int | None], defaul
     return train_cands[:max(1, default)] if train_cands else []
 
 
+# Fleet-wide members ride alone (ADR-0343 amendment 2026-12-03). Services CI widens to EVERY Gradle module
+# (88 build jobs in 12 fixed chains) when a diff touches a code-global input; a carrier's diff is the union
+# of its members, so ONE such member turns the whole carrier into a full-fleet run. Measured on the ten
+# carriers before 2026-12-03 04:44Z (jobs of every run on each carrier head): the four full-fleet carriers
+# went all-green at 123/126/132/151 min, all past CARRIER_PRIORITY_S, while every
+# required context except all-green had finished by 63 min. Four of them held exactly ONE fleet-wide member
+# (#18047: 1 of 11, a one-line libs.versions.toml; #18033: 1 of 13; #17958: 1 of 3; #18071: 1 of 2), so
+# 2-12 scoped members paid the fleet run and were voided with it, carrier after carrier.
+# This mirrors service-ci-pact-modules.sh:global_service_build_input_changed and the selector's carve-outs
+# (governance data, libs docs, the three libraries scoped to their declared consumers). It is a SCHEDULING
+# hint only: what a carrier builds is still decided by Services CI over the carrier's own diff, so a drift
+# here can cost wall-clock, never coverage.
+FLEET_WIDE_RE = re.compile(r"^(openbank-libs[^/]*/|gradle/|build-logic/|settings\.gradle\.kts$|build\.gradle\.kts$"
+                           r"|gradle\.properties$|\.github/workflows/(Dockerfile\.deploy|_service-ci[^/]*\.yml|services-ci\.yml)$)")
+FLEET_SCOPED_RE = re.compile(r"^(openbank-libs/governance/|openbank-libs/docs/[^/]+\.md$|openbank-libs-(lending|iso20022|finance)/)")
+
+
+def fleet_wide(files: list[str]) -> bool:
+    """True when this change set makes Services CI build the whole fleet (see FLEET_WIDE_RE)."""
+    return any(FLEET_WIDE_RE.match(f) and not FLEET_SCOPED_RE.match(f) for f in files)
+
+
 def first_paragraph(body: str | None) -> str:
     text = (body or "").replace("\r", "")
     for para in re.split(r"\n\s*\n", text):
@@ -2713,19 +2756,67 @@ class TrainBuilder:
         # #13400: gate code and a regeneration commit never share a train; members held back for that
         # are DEFERRED (no drop notice; the next tick takes them), never dropped.
         self.separate_gate_code = True
+        # Fleet-wide and scoped members never share a train (FLEET_WIDE_RE); the other class is DEFERRED.
+        self.separate_fleet_wide = env_knob("MERGE_TRAIN_FLEET_SPLIT") == 1
         self.deferred: list[int] = []
         self.sizes: dict[int, int | None] = {}   # live `bisect size N` per candidate (batch_cap)
         self.default_size: int | None = None      # batch size; None = no cap (direct builds in tests)
         self.attempted: list[int] = []       # members _build tried (applied or dropped), in order
+        self.main_drift: list[str] = []      # paths main ALONE regenerates dirty (base_drift), for this train
+        self.last_regen = False              # whether the train _build_split returned carries a regeneration commit
 
     def git(self, *args: str, check: bool = True) -> subprocess.CompletedProcess:
         return sh(["git", "-c", "core.hooksPath=/dev/null", *args], cwd=self.workdir, check=check, env=self.env)
 
+    def base_drift(self, base: str) -> list[str]:
+        """Paths main's own generators change on main ALONE (#18097 review). Non-empty means main itself is
+        stale, so a regeneration commit would carry main's drift and settle could blame an innocent member."""
+        self.git("checkout", "-q", "--detach", "-f", base)
+        self.git("clean", "-qfdx")
+        try:
+            for cmd in self.regen_commands:
+                r = subprocess.run(shlex.split(cmd), cwd=self.workdir, text=True, capture_output=True, env=self.env)
+                if r.returncode != 0:
+                    log(f"::warning::regen command failed on main alone ({cmd}): {r.stderr.strip()[-300:]}")
+            return zpaths(self.git("ls-files", "-z", "-m", "-o", "--exclude-standard").stdout)
+        finally:
+            self.git("checkout", "-q", "--detach", "-f", base)
+            self.git("clean", "-qfdx")
+
     def build(self, base: str, members: list[Member]) -> tuple[str, list[int], list[int]]:
         """(tip, applied, dropped); self.deferred lists members held back for the next train."""
         self.deferred = []
+        self.main_drift = []
+        self.last_regen = False
+        tip, applied, dropped = self._build_split(base, members)
+        if applied and self.last_regen:
+            # The train still goes (its other verdicts stand); the drift is handed to publish as a hint that can
+            # only DOWNGRADE settle's regeneration verdict to no-verdict, never name anyone (MAIN_DRIFT_CONTEXT).
+            self.main_drift = self.base_drift(base)
+            if self.main_drift:
+                log(f"::warning::main drift: main's own generators change {self.main_drift[:5]} on main alone — "
+                    f"no member is named for this train's regeneration (derived-artefact-autoheal repairs main)")
+        return tip, applied, dropped
+
+    def _build_split(self, base: str, members: list[Member]) -> tuple[str, list[int], list[int]]:
         tip, applied, dropped, regen, gate = self._build(base, members)
+        held: list[int] = []
+        if self.separate_fleet_wide:
+            fleet = {m.number for m in members if fleet_wide(m.files)}
+            if fleet & set(applied) and set(applied) - fleet:
+                # Keep the class of the OLDEST applied member, as the gate-code split below does, so neither
+                # class starves: a dropped oldest candidate never decides, only one that actually applies.
+                keep_fleet = applied[0] in fleet
+                held = [m.number for m in members if (m.number in fleet) != keep_fleet]
+                log(f"build: fleet-wide member(s) {sorted(fleet)} and scoped members never share a train — "
+                    f"keeping the {'fleet-wide' if keep_fleet else 'scoped'} member(s), deferring {held}")
+                members = [m for m in members if m.number not in held]
+                tip, applied, dropped, regen, gate = self._build(base, members)
         if not (self.separate_gate_code and regen and gate):
+            self.last_regen = regen   # the train actually returned carries a regeneration commit (build())
+            self.deferred = held
+            if held:
+                log(f"build: deferred {self.deferred} to the next train")
             return tip, applied, dropped
         # Keep the class of the OLDEST applied member, so neither class starves behind the other.
         keep_gate = applied[0] in gate
@@ -2738,7 +2829,8 @@ class TrainBuilder:
             keep = [m for m in members if m.number not in gate]
             tip, applied2, dropped2, regen2, gate2 = self._build(base, keep) if keep else (base, [], [], False, [])
         kept = {m.number for m in keep}
-        self.deferred = [m.number for m in members if m.number not in kept]
+        self.last_regen = regen2
+        self.deferred = held + [m.number for m in members if m.number not in kept]
         log(f"build: deferred {self.deferred} to the next train")
         return tip, applied2, dropped2
 
@@ -3005,6 +3097,12 @@ def parse_own_chain(git: Git, tip: str, limit: int = 64) -> tuple[str, list[tupl
     if not members:
         return None
     return cur, list(reversed(members))
+
+
+def carries_regeneration(git: Git, tip: str) -> bool:
+    """True when a carrier's head is publish's regeneration commit (the only place parse_own_chain admits
+    one). Exact-message match, so it cannot be confused with a member commit."""
+    return git("log", "-1", "--format=%B", tip).stdout.rstrip("\n") + "\n" == OWN_REGEN_MSG
 
 
 def record_problem(record_desc: str | None, record_creator: str | None, sha_tree: str) -> str | None:
@@ -3441,7 +3539,10 @@ class GitHub:
         prs = paginate(f"/repos/{self.repo}/pulls?state=open&base={self.branch}")
         if _MEMO_SCOPE[0] > 0 and not _DECIDING[0]:
             try:
-                self.prefetch_checks([((p.get("head") or {}).get("sha") or "") for p in prs])
+                # Keep the full list for revocations; seed only likely check consumers.
+                self.prefetch_checks([((p.get("head") or {}).get("sha") or "") for p in prs
+                                      if p.get("auto_merge")
+                                      or is_carrier(p, self.repo) or is_strict_carrier(p, self.repo)])
             except Exception as exc:  # noqa: BLE001 - an optimisation: any failure means "read via REST"
                 log(f"::notice::check prefetch failed ({type(exc).__name__}); planning reads fall back to REST")
         return prs
@@ -3501,7 +3602,7 @@ class GitHub:
                         json.dumps({"total_count": total, "check_runs": page}).encode()
                 _GET_MEMO[f"/repos/{self.repo}/commits/{sha}/status"] = json.dumps(status).encode()
                 seeded += 1
-        API_STATS["prefetched"] = API_STATS.get("prefetched", 0) + seeded
+                API_STATS["prefetched"] = API_STATS.get("prefetched", 0) + 1
         return seeded
 
     def _prefetch_more_pages(self, owner: str, name: str, nodes: dict) -> dict:
@@ -3680,6 +3781,9 @@ class GitHub:
         sha = data.get("sha") if code == 200 and isinstance(data, dict) and data.get("merged") else None
         if sha:
             close_linked_issues(self.repo, n, sha)
+        else:
+            reason = "api-rejected" if code != 200 else "merge-not-confirmed"
+            log(f"::notice::#{int(n)} merge PUT did not confirm merge (HTTP {code}, {reason})")
         return sha
 
     def rerun_inconclusive(self, sha: str, contexts: list[str]) -> bool:
@@ -4565,14 +4669,15 @@ def live_base(gh, git) -> str:
 def mode_build(gh, git, builder: TrainBuilder, repo: str, out_dir: str, batch_size: int,
                expedite: int | None = None) -> list[int]:
     base = live_base(gh, git)
-    with planning_reads():           # build writes nothing to GitHub; publish re-plans live
-        if expedite is None:
-            _fast, batch, sizes = plan_batch(gh, git, repo, base, batch_size)
-        else:
-            # Expedite lane: a one-member train, that PR alone, or nothing. Publish re-validates everything.
-            _fast, train, sizes = plan_train(gh, git, repo, base)
-            batch = [m for m in train if m.number == expedite][:1]
-            log(f"build: expedite lane for #{expedite}: {'one-member train' if batch else 'not a live candidate, no train'}")
+    with settle_measure("build-plan"):
+        with planning_reads():           # build writes nothing to GitHub; publish re-plans live
+            if expedite is None:
+                _fast, batch, sizes = plan_batch(gh, git, repo, base, batch_size)
+            else:
+                # Expedite lane: a one-member train, that PR alone, or nothing. Publish re-validates everything.
+                _fast, train, sizes = plan_train(gh, git, repo, base)
+                batch = [m for m in train if m.number == expedite][:1]
+                log(f"build: expedite lane for #{expedite}: {'one-member train' if batch else 'not a live candidate, no train'}")
     builder.sizes, builder.default_size = sizes, batch_size
     capped = sorted({sizes[m.number] for m in batch if sizes.get(m.number)})
     if capped:
@@ -4584,7 +4689,8 @@ def mode_build(gh, git, builder: TrainBuilder, repo: str, out_dir: str, batch_si
     if not batch:
         log("build: no train this tick")
         return []
-    tip, applied, dropped = builder.build(base, batch)
+    with settle_measure("build-git-and-regeneration"):
+        tip, applied, dropped = builder.build(base, batch)
     log(f"build over {base[:12]}: applied {applied}, dropped {dropped}")
     if dropped:
         heads = {m.number: m.head_sha for m in batch}
@@ -4595,6 +4701,8 @@ def mode_build(gh, git, builder: TrainBuilder, repo: str, out_dir: str, batch_si
                        [m for m in batch if m.number in tried and m.number not in builder.deferred])
         git("update-ref", BUNDLE_REF, tip)
         git("bundle", "create", os.path.join(out_dir, BUNDLE_FILE), BUNDLE_REF, f"^{base}")
+        if getattr(builder, "main_drift", None):
+            pathlib.Path(out_dir, MAIN_DRIFT_FILE).write_text("main alone regenerates dirty\n")
     return applied
 
 
@@ -4743,7 +4851,7 @@ def mark_unverifiable(gh, batch: list[Member]) -> None:
 
 def mode_publish(gh, git, repo: str, bundle_dir: str, run_id: str, attempt: str, batch_size: int,
                  stack: tuple[int, str] | None = None, expedite: int | None = None,
-                 expedite_cap: int = EXPEDITE_DAILY_CAP_DEFAULT) -> str:
+                 expedite_cap: int = EXPEDITE_DAILY_CAP_DEFAULT, *, drops_only_hint: bool = False) -> str:
     """Returns one of: idle, in-flight, rejected, published. `stack` = (holder PR, holder head) from
     settle's speculative-stacking window: re-validated from live data here, never trusted as given.
     `expedite` = the PR of settle's expedite window, likewise re-validated (expedite_problem)."""
@@ -4758,6 +4866,17 @@ def mode_publish(gh, git, repo: str, bundle_dir: str, run_id: str, attempt: str,
     elif any_carrier_open(gh, repo):   # a train carrier, or a strict carrier holding the strict reservation
         return "in-flight"
     branch = train_branch(run_id, attempt)
+    if drops_only_hint and stack is None and expedite is None:
+        try:
+            with os.scandir(bundle_dir) as entries:
+                first = next(entries, None)
+                sole_drops = (first is not None and first.name == DROPS_FILE
+                              and first.is_file(follow_symlinks=False) and next(entries, None) is None)
+        except OSError:
+            sole_drops = False  # fall through to the existing publication path
+        if sole_drops:
+            log("publish: notices-only artifact, skipping bundle planning")
+            return "idle"
     base = live_base(gh, git)
     _fast, train, sizes = plan_train(gh, git, repo, base)
     bundle = os.path.join(bundle_dir, BUNDLE_FILE)
@@ -4864,6 +4983,11 @@ def mode_publish(gh, git, repo: str, bundle_dir: str, run_id: str, attempt: str,
         return "rejected"
     Pusher(git, branch, gh.remote).push(v.tip)
     gh.post_status(v.tip, "success", f"tree={v.tree}", context=RECORD_CONTEXT)
+    if os.path.exists(os.path.join(bundle_dir, MAIN_DRIFT_FILE)):
+        # Untrusted build's hint; it can only turn a regeneration verdict into no verdict (settle), so it is
+        # recorded as given. Content is ignored: presence is the whole signal.
+        gh.post_status(v.tip, "success", "main alone regenerates dirty: nobody is named for the regeneration",
+                       context=MAIN_DRIFT_CONTEXT)
     if expedite is not None:
         # Marked BEFORE the carrier exists: settle identifies an expedite carrier by this status alone.
         gh.post_status(v.tip, "success", f"expedite lane: #{expedite} alone over {base[:12]}", context=EXPEDITE_CONTEXT)
@@ -5054,6 +5178,18 @@ def strict_aging_hold(summary: dict, aged: tuple[int, int]) -> None:
     summary["strict_aging_hold"] = f"strict-aging hold: #{n} waited {waited}s"
 
 
+@contextlib.contextmanager
+def settle_measure(phase: str):
+    """Report elapsed time and GitHub requests for one settle phase."""
+    started = time.monotonic()
+    sent = API_STATS["sent"]
+    try:
+        yield
+    finally:
+        log(f"merge-train phase={phase} elapsed_s={time.monotonic() - started:.3f} "
+            f"api_requests={API_STATS['sent'] - sent}")
+
+
 def mode_settle(gh, git, repo: str, shadow: bool, run_id: str = "", attempt: str = "",
                 strict_cap: int = STRICT_BATCH_CAP_DEFAULT, judge_cap: int = STRICT_JUDGE_BATCH_CAP_DEFAULT,
                 stack: bool = SPECULATIVE_STACK_DEFAULT,
@@ -5091,7 +5227,8 @@ def mode_settle(gh, git, repo: str, shadow: bool, run_id: str = "", attempt: str
                                            activity=gh.ci_activity, relevant=relevant,
                                            urgent=urgent, preempted=preempted, main_red=bool(main_red))
     # Strict carriers first (ADR-0343 amendment 2026-11-05): an open one holds the strict reservation.
-    strict_carrier_open, acted = judge_strict_carriers(gh, git, repo, base, required, main_red, shadow, summary)
+    with settle_measure("strict-carrier-judgment"):
+        strict_carrier_open, acted = judge_strict_carriers(gh, git, repo, base, required, main_red, shadow, summary)
     if strict_carrier_open:
         summary["in_flight"] = True
         carrier_in_flight = True
@@ -5224,6 +5361,36 @@ def mode_settle(gh, git, repo: str, shadow: bool, run_id: str = "", attempt: str
             # A stacked carrier is accepted over a moved main ONLY when main's tree is exactly the holder
             # head's tree it was verified over (the holder's squash), re-read against live main here.
             problem = "main moved since publish — the next tick rebuilds"
+        if not problem and not failing and carries_regeneration(git, sha):
+            # Green, but on a tree the members' own squash-merges cannot reach (REGEN_UNLANDABLE_DESC):
+            # landing them would leave main exactly the regeneration commit short of what CI verified.
+            members = chain[1]
+            drift = gh.app_statuses(sha).get(MAIN_DRIFT_CONTEXT, ("", ""))[0] == "success"
+            if main_red or drift:
+                # Main itself is (or may be) the stale side: main is red, or build regenerated main ALONE dirty.
+                # That names no member. Autoheal repairs main first; nothing merges meanwhile.
+                log(f"::warning::carrier #{carrier}: carries a regeneration commit while "
+                    f"{'main is red' if main_red else 'main alone regenerates dirty'} — "
+                    f"closed with no verdict, nothing merged, nobody blamed")
+                summary["inconclusive"].append(carrier)
+            elif len(members) == 1:
+                n, head = members[0]
+                log(f"carrier #{carrier}: green only with a regeneration commit the train cannot land — #{n} named")
+                gh.post_status(head, "failure", REGEN_UNLANDABLE_DESC)
+                gh.comment(n, REGEN_UNLANDABLE_MESSAGE)
+                summary["culprits"].append(n)
+            else:
+                log(f"carrier #{carrier}: green only with a regeneration commit the train cannot land — "
+                    f"nothing merged, {len(members)} member(s) halved")
+                for _n, head in members:
+                    gh.post_status(head, "pending", f"bisect size {max(1, len(members) // 2)}")
+                summary["bisected"].append([n for n, _ in members])
+            summary.setdefault("regen_unlandable", []).append(carrier)
+            acted = True
+            gh.close_carrier(carrier)
+            if TRAIN_BRANCH_RE.fullmatch(branch):
+                Pusher(git, branch, gh.remote).delete()
+            continue
         if not problem and not failing and holder is not None:
             hstate, hview = next(((st, v) for st, v in strict if v["number"] == holder), (None, None))
             if (hstate == "green" and not shadow and len(chain[1]) <= STRICT_FIRST_MAX_MEMBERS
@@ -5424,7 +5591,8 @@ def mode_settle(gh, git, repo: str, shadow: bool, run_id: str = "", attempt: str
     if acted:  # a carrier was judged: main or member statuses may have changed — read everything again
         not_fix.update(main_cache.get(NOT_FIX_KEY, {}))
         not_fix_heads.update(main_cache.get(NOT_FIX_HEAD_KEY, {}))
-        base, regen_text, strict, red, cands, apps, main_red, main_cache = settle_view(gh, git, repo, required, stuck)
+        with settle_measure("post-carrier-view"):
+            base, regen_text, strict, red, cands, apps, main_red, main_cache = settle_view(gh, git, repo, required, stuck)
         relevant = served_relevant_fixes(gh, git, base, strict, main_red, main_cache)
         urgent = urgent_expire(gh, strict, urgent_prs(gh, repo, strict, urgent_cap), time.time(), shadow)
         preempted = []
@@ -5464,8 +5632,9 @@ def mode_settle(gh, git, repo: str, shadow: bool, run_id: str = "", attempt: str
     # merge would hold the strict lane, which is the lane that serves the fix, for TRAIN_TURN_S with nobody
     # using it; every further strict or bot merge restarted that wait (2026-11-13: fixes #15991/#15987 sat
     # behind "train's turn" for ~2 h of red main). An open carrier still keeps its turn.
-    yield_why = train_turn(gh, git, base, train_waiting,
-                           any(is_carrier(p, repo) and carrier_holds_strict(p) for p in gh.open_prs()), main_red=main_red)
+    with settle_measure("train-turn"):
+        yield_why = train_turn(gh, git, base, train_waiting,
+                               any(is_carrier(p, repo) and carrier_holds_strict(p) for p in gh.open_prs()), main_red=main_red)
     yield_why = urgent_yield(yield_why, urgent_now)
     if holder is None and not yield_why and not main_red and urgent_now is None:
         # A reservation already running is never affected; the fast lane only gets the gap between two.
@@ -5480,7 +5649,8 @@ def mode_settle(gh, git, repo: str, shadow: bool, run_id: str = "", attempt: str
     aged = None
     if (aging_s > 0 and not shadow and holder is None and not strict_carrier_open and not main_red
             and urgent_now is None and yield_why and yield_why.startswith(AGING_YIELDABLE)):
-        aged = strict_aging_candidate(gh, strict, set(urgent) | hotfix, now_t, aging_s, aging_max_hold_s, last_merge)
+        with settle_measure("strict-aging-turn"):
+            aged = strict_aging_candidate(gh, strict, set(urgent) | hotfix, now_t, aging_s, aging_max_hold_s, last_merge)
         if aged is not None:
             log(f"strict-aging: #{aged[0]} waited {aged[1]}s — the turn ({yield_why}) is taken back; "
                 "the strict lane serves it this tick")
@@ -5595,7 +5765,8 @@ def mode_settle(gh, git, repo: str, shadow: bool, run_id: str = "", attempt: str
             and not summary["updated"] and not summary["strict"]
             and (not summary["in_flight"] or (expedite and pending_carrier is not None))):
         # Only when this tick would otherwise publish a carrier or open an expedite window (cost, review).
-        aged = strict_aging_candidate(gh, strict, set(urgent) | hotfix, now_t, aging_s, aging_max_hold_s, last_merge)
+        with settle_measure("strict-aging-release"):
+            aged = strict_aging_candidate(gh, strict, set(urgent) | hotfix, now_t, aging_s, aging_max_hold_s, last_merge)
     if (expedite and not shadow and pending_carrier is not None and summary["in_flight"] and aged is None
             and holder is None and not strict_carrier_open and not main_red
             and not summary["updated"] and not summary["strict"] and not summary["merged"]
@@ -5652,7 +5823,8 @@ def mode_settle(gh, git, repo: str, shadow: bool, run_id: str = "", attempt: str
             gh.post_status(m.head_sha, "success", f"fast lane: disjoint from main {base[:12]} and the batch",
                            source_number=m.number)
         summary["fast"].append(m.number)
-    stale_red_refresh(gh, git, base, red, shadow, summary)
+    with settle_measure("stale-red-refresh"):
+        stale_red_refresh(gh, git, base, red, shadow, summary)
     report_stuck(gh, shadow, summary, stuck)
     return summary
 
@@ -7618,6 +7790,51 @@ def main_ci_result(gh, git, ctx: str, sha: str, cache: dict | None = None, depth
     return None
 
 
+def dependabot_metadata_missing(git, base: str, tree: str) -> bool:
+    """Use the trusted, Git-only gate; unknown results must not veto an update."""
+    checker = pathlib.Path(__file__).resolve().with_name("check-dependency-bump-verification.py")
+    try:
+        result = subprocess.run(
+            [sys.executable, "-I", "-S", str(checker), "--base", base, "--head", tree],
+            cwd=git.workdir, env={**base_env(), "GIT_NO_LAZY_FETCH": "1"}, capture_output=True, text=True, timeout=10,
+        )
+    except (OSError, UnicodeError, subprocess.TimeoutExpired):
+        return False
+    if result.returncode != 1 or result.stderr:
+        return False
+    rows = result.stdout.splitlines()
+    prefix = "::error file=gradle/verification-metadata.xml::"
+    suffix = " is newly resolved by this PR but has no <component> in gradle/verification-metadata.xml"
+    missing = [line for line in rows if line.startswith(prefix) and line.endswith(suffix)]
+    count = next((re.fullmatch(r"([1-9][0-9]*) coordinate\(s\) missing\..*", row)
+                  for row in rows if row.endswith("Regenerate the checksums for the affected modules "
+                                                   "(./gradlew --write-verification-metadata sha256 <tasks>) or let "
+                                                   "dependabot-verification-metadata.yml do it on a Dependabot PR, "
+                                                   "and commit gradle/verification-metadata.xml.")), None)
+    return bool(count and missing and int(count[1]) == len(missing))
+
+
+def dependabot_update_inputs_match(live, view: dict, repo: str, current_base: str, base: str) -> bool:
+    if not isinstance(live, dict):
+        return False
+    head = live.get("head")
+    target = live.get("base")
+    author = live.get("user")
+    auto_merge = live.get("auto_merge")
+    if not all(isinstance(value, dict) for value in (head, target, author, auto_merge)):
+        return False
+    head_repo = head.get("repo")
+    target_repo = target.get("repo")
+    if not isinstance(head_repo, dict) or not isinstance(target_repo, dict):
+        return False
+    return (live.get("number") == view["number"] and live.get("state") == "open"
+            and live.get("draft") is False and bool(auto_merge)
+            and author.get("login") == "dependabot[bot]" and author.get("id") == 49699333
+            and head.get("sha") == view["head_sha"] and head.get("ref") == view["head_ref"]
+            and target.get("ref") == "main" and head_repo.get("full_name") == repo
+            and target_repo.get("full_name") == repo and current_base == base)
+
+
 def stale_base_refusal(gh, git, base: str, view: dict, summary: dict) -> str | None:
     """Why an armed, behind PR whose red was NOT red on main at its base (but is green on main now) must
     NOT be update-branched, or None. Only a refresh: no merge decision reads this. Fails closed."""
@@ -7633,9 +7850,23 @@ def stale_base_refusal(gh, git, base: str, view: dict, summary: dict) -> str | N
         return "its lineage was already refreshed over a newer main — its own defect"
     if len(summary.get("stale_base_refreshed", [])) >= STALE_BASE_REFRESH_CAP:
         return f"the stale-base cap ({STALE_BASE_REFRESH_CAP}/tick) is reached"
-    if git("merge-tree", "--write-tree", "--name-only", "--no-messages", "-z", base, head,
-           check=False).returncode != 0:
+    merge = git("merge-tree", "--write-tree", "--name-only", "--no-messages", "-z", base, head, check=False)
+    if merge.returncode != 0:
         return "it conflicts with main"
+    if (view.get("same_repo") and view.get("author") == "dependabot[bot]"
+            and (view.get("head_ref") or "").startswith("dependabot/gradle/")):
+        projected = git("merge-tree", "--write-tree", "--no-messages", head, base, check=False)
+        tree = projected.stdout.strip()
+        if (projected.returncode == 0 and re.fullmatch(r"[0-9a-f]{40}", tree)
+                and dependabot_metadata_missing(git, base, tree)):
+            try:
+                live = gh.pr(view["number"])
+                current_base = gh.main_sha()
+            except (SystemExit, KeyError, TypeError):
+                return "could not recheck the Dependabot update inputs"
+            if dependabot_update_inputs_match(live, view, gh.repo, current_base, base):
+                return "verification metadata is still missing after merging current main"
+            return "the Dependabot update inputs changed; reconsider next tick"
     return None
 
 
@@ -8827,6 +9058,8 @@ JOB_MUST = {
               ("build regenerates with opa", "openpolicyagent.org/downloads/"),
               ("build hands over a bundle", "actions/upload-artifact@"),
               ("build hands over its drops (data, for publish's notices)", "merge-train-bundle/drops.txt"),
+              ("build hands over its main-drift hint (data: downgrades a regeneration verdict only)",
+               "merge-train-bundle/main-drift.txt"),
               ("build reports drops", "has_drops: ${{ steps.build.outputs.has_drops }}")],
     "publish": [(f"publish: {a}", b) for a, b in _ISOLATION] + [("publish takes the bundle", "actions/download-artifact@"),
                                                               ("publish runs publish", "\" publish"),
@@ -9492,7 +9725,9 @@ def _synthetic_origin(root: str) -> None:
         g("commit", "-q", "-m", name)
         g("checkout", "-q", "main")
 
-    pr("pA", {"services/a.txt": "a\n", "count.txt": "2\n"})
+    # pA commits its own regenerated index (#18094: a train cannot land a regeneration for it); pB does not,
+    # so the pair never conflicts textually on derived/index.txt and pB's red is judged before regeneration.
+    pr("pA", {"services/a.txt": "a\n", "count.txt": "2\n", "derived/index.txt": "a.txt\ns1.txt\n"})
     pr("pB", {"services/b.txt": "b\n", "count.txt": "2\n"})
     pr("p1", {"docs/one.md": "1\n"})
     pr("p2", {"docs/two.md": "2\n"})
@@ -9916,7 +10151,7 @@ SELF_TEST_SPAWN_CEILING = 25500
 # each scenario exactly as the full run does. Ownership is a pure function of the index, so
 # the shards partition the scenarios by construction; self_test_shard_plan() asserts it, and
 # every run asserts it saw exactly the scenarios 0..SELF_TEST_SCENARIOS-1, each once, in order.
-SELF_TEST_SCENARIOS = 152
+SELF_TEST_SCENARIOS = 153
 SELF_TEST_SHARDS = 4   # gates.yaml: merge-train-declaration runs 0/4, merge-train-selftest-shard-{1,2,3}
 
 
@@ -10098,7 +10333,10 @@ def prefetch_self_test(check) -> None:
                     {"type": "RESOURCE_LIMITS_EXCEEDED", "path": ["repository", "c0", "checkSuites"]}]}).encode(), {}
             return 200, json.dumps({"data": {"repository": {"c0": commit(a), "c1": commit(b, more=True)}}}).encode(), {}
         if "/pulls?" in path:
-            return 200, json.dumps([{"number": 1, "head": {"sha": a}}, {"number": 2, "head": {"sha": b}}]).encode(), {}
+            return 200, json.dumps([{"number": 1, "draft": False, "auto_merge": {"merge_method": "squash"},
+                                     "head": {"sha": a}},
+                                    {"number": 2, "draft": False, "auto_merge": {"merge_method": "squash"},
+                                     "head": {"sha": b}}]).encode(), {}
         if path.endswith("/status"):
             return 200, json.dumps({"state": "pending", "statuses": [
                 {"id": 1, "context": "merge-train", "state": "pending"}]}).encode(), {}
@@ -10177,6 +10415,42 @@ def prefetch_self_test(check) -> None:
               str(got))
         check("prefetch: a suite with a further page and no follow-up stays incomplete",
               prefetch_payloads(paged, b, {}) is None)
+        # Selection never hides drafts/unarmed sources from grant revocation or carrier discovery.
+        prs = [{"number": n, "draft": n != 1, "auto_merge": {"m": 1} if n in (1, 2) else None,
+                "head": {"sha": f"{n:040x}", "ref": f"fix/{n}", "repo": {"full_name": "o/r"}},
+                "user": {"login": "fixture-author"}} for n in range(1, 9)]
+        for n, ref in ((4, "train/123-1"), (5, "train/strict-123-1"), (6, "train/123-1"),
+                       (7, "train/strict-123-1"), (8, "train/123-1")):
+            prs[n - 1]["head"]["ref"] = ref
+            prs[n - 1]["user"]["login"] = BOT_LOGIN
+        prs[5]["head"]["repo"]["full_name"] = "o/foreign"
+        prs[6]["head"]["repo"]["full_name"] = "o/foreign"
+        prs[7]["user"]["login"] = "fixture-impostor"
+        selected: list[list[str]] = []
+        saved_paginate = globals()["paginate"]
+        probe = GitHub("o/r", "main", "")
+        probe.prefetch_checks = lambda shas: selected.append(shas)
+        globals()["paginate"] = lambda _path: prs
+        try:
+            with planning_reads():
+                listed = probe.open_prs()
+                check("prefetch: keep every PR but seed all armed PRs and both internal carrier kinds",
+                      listed is prs and selected == [[prs[i]["head"]["sha"] for i in (0, 1, 3, 4)]], str(selected))
+                prs[1]["draft"] = False
+                prs[2]["draft"], prs[2]["auto_merge"] = False, {"m": 1}
+                prs[2]["head"]["sha"] = "f" * 40
+                prs[0]["auto_merge"] = None
+                probe.open_prs()
+                check("prefetch: reconsider draft, armed and head transitions on each supplied open list",
+                      selected[-1] == [prs[i]["head"]["sha"] for i in (1, 2, 3, 4)], str(selected))
+                count = len(selected)
+                with deciding():
+                    probe.open_prs()
+                check("prefetch: selecting consumers never seeds during deciding", len(selected) == count)
+            probe.open_prs()
+            check("prefetch: selecting consumers never seeds outside planning", len(selected) == count)
+        finally:
+            globals()["paginate"] = saved_paginate
     finally:
         globals()["_http_open"] = saved[0]
         if saved[1] is None:
@@ -11188,6 +11462,57 @@ def self_test(shard: tuple[int, int] | None = None) -> int:
         check("batch: a dropped candidate's bisect size does not pin the train", batch_cap(mk(2, 3), {1: 1}, 8) == 8)
         check("batch: the window is the default size; the cap bounds APPLIED members, not candidates",
               [m.number for m in select_batch(mk(1, 2, 3, 4), {1: 2}, 3)] == [1, 2, 3])
+        # Fleet-wide members ride alone (ADR-0343 amendment 2026-12-03). Classifier first, both directions.
+        for f in ("openbank-libs-domain/api/openbank-libs-domain.api", "openbank-libs/gradle/libs.versions.toml",
+                  "build-logic/build.gradle.kts", "gradle/verification-metadata.xml", "settings.gradle.kts",
+                  "build.gradle.kts", "gradle.properties", "openbank-libs-runtime/src/main/kotlin/X.kt",
+                  ".github/workflows/_service-ci-pr.yml", ".github/workflows/services-ci.yml",
+                  ".github/workflows/Dockerfile.deploy", "openbank-libs/docs/nested/guide.md"):
+            check(f"fleet-wide: {f} widens Services CI to the whole fleet", fleet_wide(["svc/a.kt", f]))
+        for f in ("openbank-ledger-service/src/main/kotlin/X.kt", "openbank-libs/governance/rules.yaml",
+                  "openbank-libs/docs/02-architecture.en.md", "openbank-libs-lending/src/main/kotlin/X.kt",
+                  "openbank-libs-finance/x.kt", "openbank-libs-iso20022/x.kt", ".github/workflows/ci.yml",
+                  "docs/adr/0343-x.md", "openbank-admin-ui/gradle/x", "xbuild.gradle.kts"):
+            check(f"fleet-wide: {f} does NOT", not fleet_wide([f]))
+        check("fleet-wide: an empty change set is not fleet-wide", not fleet_wide([]))
+
+        class _SplitBuilder(TrainBuilder):
+            """build()'s class split over a stub _build: `drop` members fail to apply, the rest apply."""
+            def __init__(self, drop=(), split=True):   # noqa: no super(): no workdir, no git
+                self.drop, self.calls, self.deferred = set(drop), [], []
+                self.separate_gate_code, self.separate_fleet_wide = True, split
+
+            def _build(self, base, members):
+                nums = [m.number for m in members]
+                self.calls.append(nums)
+                return "tip", [n for n in nums if n not in self.drop], [n for n in nums if n in self.drop], False, []
+
+        def fm(n: int, fleet: bool) -> Member:
+            return Member(n, "", "", "a" * 40, "", "", files=["openbank-libs-domain/x.kt" if fleet else f"openbank-s{n}/x.kt"])
+        # NEGATIVE first (#18047, #18033): one fleet-wide member among scoped ones made every member pay a full fleet.
+        sb = _SplitBuilder()
+        _t, ap, _d = sb.build("b", [fm(1, False), fm(2, True), fm(3, False)])
+        check("fleet split: an older scoped member keeps the scoped class; the fleet-wide one is deferred, not dropped",
+              ap == [1, 3] and sb.deferred == [2] and sb.calls[-1] == [1, 3] and _d == [], f"{ap} {sb.deferred} {sb.calls}")
+        sb = _SplitBuilder()
+        _t, ap, _d = sb.build("b", [fm(1, True), fm(2, False), fm(3, True)])
+        check("fleet split: an older fleet-wide member keeps the fleet-wide class (no starvation either way)",
+              ap == [1, 3] and sb.deferred == [2], f"{ap} {sb.deferred}")
+        sb = _SplitBuilder(drop=(1,))
+        _t, ap, _d = sb.build("b", [fm(1, True), fm(2, False), fm(3, True)])
+        check("fleet split: a DROPPED oldest candidate never decides the class — the first member that applies does",
+              ap == [2] and sb.deferred == [1, 3], f"{ap} {sb.deferred}")
+        sb = _SplitBuilder()
+        _t, ap, _d = sb.build("b", [fm(1, False), fm(2, False)])
+        check("fleet split: a single-class train builds once and defers nothing",
+              ap == [1, 2] and sb.deferred == [] and len(sb.calls) == 1, f"{sb.calls}")
+        sb = _SplitBuilder(split=False)
+        _t, ap, _d = sb.build("b", [fm(1, False), fm(2, True)])
+        check("fleet split: MERGE_TRAIN_FLEET_SPLIT=0 is the rollback (mixed train, as before)",
+              ap == [1, 2] and sb.deferred == [], f"{ap} {sb.deferred}")
+        check("fleet split: the knob is 0/1 and defaults ON",
+              knob(None, "MERGE_TRAIN_FLEET_SPLIT") == 1 and knob("0", "MERGE_TRAIN_FLEET_SPLIT") == 0
+              and knob("2", "MERGE_TRAIN_FLEET_SPLIT", log=lambda _m: None) == 1)
         check("bisect status: only a pending `bisect size N` counts",
               bisect_size({STATUS_CONTEXT: ("pending", "bisect size 2")}) == 2
               and bisect_size({STATUS_CONTEXT: ("success", "bisect size 2")}) is None
@@ -12109,23 +12434,22 @@ def self_test(shard: tuple[int, int] | None = None) -> int:
             _sc = _scenario(24)
             if _sc:
 
-                # Semantic pair green alone, red together: one merges, the other is the culprit.
-                # The fake squashes the PR head, not the carrier, so main would lack the regenerated derived
-                # file and read red on `derived` — and no train is built over a red main. Not under test here.
+                # Semantic pair green alone, red together: one merges, the other is the culprit. Each commits
+                # its own derived index, so no override is needed: main stays green on `derived` throughout.
                 open_only("pA", "pB")
-                gh.carrier_override = gh.main_override = {"derived": "success"}
                 drain()
-                gh.carrier_override, gh.main_override = {}, {}
                 check("semantic pair: exactly one merges, the other is the culprit",
                       gh.merged == [11] and (12, CULPRIT_MESSAGE) in gh.comments, f"{gh.merged} {gh.comments}")
                 reset()
             _sc = _scenario(25)
             if _sc:
 
-                # Regeneration: pR needs derived/index.txt regenerated; the train carries it and merges.
+                # Regeneration: pR needs derived/index.txt regenerated. The generator runs (the probes below),
+                # but settle merges member HEADS, so the regeneration could never land (#18094): pR is named.
                 open_only("pR")
                 drain()
-                check("regen: pR merges through a train whose regeneration commit is in the inventory", gh.merged == [21], str(gh.merged))
+                check("#18094: pR, green only with the train's regeneration commit, is named, never merged",
+                      gh.merged == [] and (21, REGEN_UNLANDABLE_MESSAGE) in gh.comments, f"{gh.merged} {gh.comments}")
                 rec = json.loads(pathlib.Path(probe).read_text())
                 check("exfiltration probe: the generator saw no GH_TOKEN and no *TOKEN* key",
                       rec["GH_TOKEN"] == "" and not any("TOKEN" in k for k in rec["keys"]), str(rec)[:160])
@@ -12274,6 +12598,8 @@ def self_test(shard: tuple[int, int] | None = None) -> int:
                 counter[0] += 1
                 bdir = clone("build")
                 b = TrainBuilder(bdir, regen_commands=(f"{sys.executable} -I {SYN_GENERATOR}",), overlay_roots=(".github/scripts",))
+                # pE1 touches build-logic/ (fleet-wide): keep the three in ONE train, which is this case's premise.
+                b.separate_fleet_wide = False
                 out = os.path.join(root, f"bundle-{counter[0]}")
                 built = mode_build(gh, Git(bdir), b, "o/r", out, 8)
                 bot_rewrite(93)
@@ -12319,24 +12645,22 @@ def self_test(shard: tuple[int, int] | None = None) -> int:
                 # commit. pR (older) needs regeneration, pK (check script) does not: build trains pR
                 # first and defers pK WITHOUT a drop notice; pK then rides its own train.
                 open_only("pR", "pK")
-                # The fake merges member HEADS, not the carrier tree, so after pR main lacks the regenerated
-                # file that real main would carry from the carrier: hold it green, then commit the
-                # regeneration on main as the real merge would have, and let pK ride.
-                gh.main_override = {"derived": "success"}
+                # #18094: settle merges member HEADS, never the carrier tree, so a regeneration commit can
+                # never reach main. This scenario used to hold main green and hand-commit the regeneration
+                # on main "as the real merge would have" — no real merge ever did, and real main went red
+                # each time (#17588, #17750, #18065, #18094). pR (older, needs regeneration) rides alone and
+                # is NAMED instead of landing main one commit short; pK (gate code) rides its own train.
                 drain()
-                check("gate code: deferred while main itself would need regeneration (never mixed, never dropped)",
-                      gh.merged == [21] and gh.prs[38]["state"] == "open" and not gh.comments, f"{gh.merged} {gh.comments}")
-                gh.g("checkout", "-q", "-f", "main")
-                subprocess.run([sys.executable, SYN_GENERATOR], cwd=origin, check=True, env=base_env())
-                gh.g("add", "derived")
-                gh.g("commit", "-q", "-m", "regenerated (as the carrier carried it)")
-                gh.main_override = {}
-                drain()
+                pr_state, pr_desc = gh.app_statuses(gh.prs[21]["head"]["sha"]).get(STATUS_CONTEXT, ("", ""))
+                check("#18094: a carrier green only WITH its regeneration commit never lands; its member is named",
+                      21 not in gh.merged and gh.prs[21]["state"] == "open" and pr_state == "failure"
+                      and pr_desc == REGEN_UNLANDABLE_DESC and (21, REGEN_UNLANDABLE_MESSAGE) in gh.comments,
+                      f"{gh.merged} {pr_state} {pr_desc!r} {gh.comments}")
                 pk_head = gh.prs[38]["head"]["sha"]
                 check("gate code: a check-script PR merges through a TRAIN (not the strict lane), with no notice",
-                      sorted(gh.merged) == [21, 38] and not gh.updates
+                      gh.merged == [38] and not gh.updates
                       and not gh.app_statuses(pk_head).get(STATUS_CONTEXT, ("", ""))[1].startswith("strict lane:")
-                      and not gh.comments, f"{gh.merged} updates={gh.updates} {gh.comments}")
+                      and [c for c in gh.comments if c[0] != 21] == [], f"{gh.merged} updates={gh.updates} {gh.comments}")
                 regen_with_gate = []
                 for t in gh.carriers.values():
                     chain = parse_own_chain(gh.g, t["head"]["sha"])
@@ -16446,6 +16770,25 @@ def self_test(shard: tuple[int, int] | None = None) -> int:
                     else:
                         os.environ["GITOPS_APP_ID"] = saved_http[2]
                     _GET_MEMO.clear()
+            _sc = _scenario(152)
+            if _sc:
+                # #18097 review: MAIN is stale on a generator no gate reads (main stays green), and the member
+                # is fresh at its tip. The regeneration is main's drift alone: nobody is named or dropped,
+                # nothing merges; autoheal (a train needing no regeneration) repairs main.
+                gh.g("checkout", "-q", "-f", "main")
+                pathlib.Path(origin, "services", "x.txt").write_text("x\n")
+                pathlib.Path(origin, "count.txt").write_text("2\n")
+                gh.g("add", "services/x.txt", "count.txt")
+                gh.g("commit", "-q", "-m", "main drifts: a source changes, its derived file is not regenerated")
+                gh.main_override = {"derived": "success"}
+                open_only("p1")
+                drain()
+                gh.main_override = {}
+                st = gh.app_statuses(gh.prs[1]["head"]["sha"]).get(STATUS_CONTEXT, ("", ""))
+                check("#18097: regeneration from main drift alone -> no culprit, nothing named, nothing merged",
+                      gh.merged == [] and st[0] != "failure" and not gh.comments,
+                      f"{gh.merged} {st} {gh.comments}")
+                reset()
     finally:
         for k, v in saved.items():
             if v is None:
@@ -16646,7 +16989,9 @@ def run_mode(gh, args, ap) -> int:
                 ap.error("--stack-pr must be a PR number and --stack-head a full sha")
             stack = (int(args.stack_pr), args.stack_head)
         result = mode_publish(gh, git, args.repo, args.bundle, args.run_id, args.attempt, args.batch_size, stack,
-                              expedite_arg(args, ap), args.expedite_cap)
+                              expedite_arg(args, ap), args.expedite_cap,
+                              drops_only_hint=(os.environ.get("BUILD_HAS_TRAIN") == "false"
+                                               and os.environ.get("BUILD_HAS_DROPS") == "true"))
         log(f"publish: {result}")
         return 0
     s = settle_from_args(gh, git, args)

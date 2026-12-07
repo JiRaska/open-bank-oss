@@ -108,6 +108,13 @@ def keycloak_builtins(realm: str) -> set:
     }
 
 
+# Realms whose users are created at runtime by a product journey rather than by the template.
+# openbank-customers: self-registration is off (#16665) but onboarding provisions every retail
+# customer (ADR-0069, user.id == partyId), so a live user the template does not name is still the
+# product working, exactly as it was while the realm allowed self-registration.
+PROVISIONED_USER_REALMS = {"openbank-customers"}
+
+
 def template_users(root: pathlib.Path) -> tuple:
     """({realm: {username: {roles}}}, {realms that allow self-registration}).
 
@@ -122,7 +129,7 @@ def template_users(root: pathlib.Path) -> tuple:
         realm = doc.get("realm")
         if not realm:
             raise SystemExit(f"{p}: no `realm` key — cannot tell which realm it describes")
-        if doc.get("registrationAllowed"):
+        if doc.get("registrationAllowed") or realm in PROVISIONED_USER_REALMS:
             open_registration.add(realm)
         users = {}
         for u in doc.get("users", []) or []:

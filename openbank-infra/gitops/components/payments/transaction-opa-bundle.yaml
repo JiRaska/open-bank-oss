@@ -9,7 +9,7 @@ metadata:
     app.kubernetes.io/name: transaction-service
     app.kubernetes.io/part-of: payments
   annotations:
-    openbank.tech/policy-checksum: "d8b045cbb2fe3f21"
+    openbank.tech/policy-checksum: "46c816e3b6f07052"
 data:
   rest.rego: |
     # SPDX-License-Identifier: Apache-2.0
@@ -557,13 +557,18 @@ data:
     	"CATALOG_SCOPE_READ" in input.principal.roles
     }
 
+    # catalog.read and its passport-grant counterpart (product-catalog's PassportGrantReadResource GET by
+    # id and POST simulate). A grant on catalog.read extends to the passport read, so splitting the
+    # action out for mcp-service's narrower grant takes access from no existing caller.
+    catalog_read_equiv := {"catalog.read", "catalog.passportGrant.read"}
+
     # A named human legal/product reviewer needs the catalog workspace before deciding a revision.
     # The read role is derived from that reviewer's verified realm role by product-catalog; it is
     # never a realm-wide default or an assignable CATALOG_SCOPE_READ role.
     allowed_reasons contains "pension-catalog-human-reviewer-read" if {
     	input.principal.type == "HUMAN"
     	not startswith(input.principal.id, "service-account-")
-    	input.action == "catalog.read"
+    	input.action in catalog_read_equiv
     	"CATALOG_SCOPE_READ" in input.principal.roles
     	some role in {"PENSION_LEGAL_APPROVER", "PENSION_PRODUCT_OWNER", "CATALOG_REVISION_APPROVER"}
     	role in input.principal.roles
@@ -576,7 +581,7 @@ data:
     	input.principal.type == "HUMAN"
     	input.principal.id == "service-account-openbank-pension"
     	"CATALOG_SCOPE_READ" in input.principal.roles
-    	input.action == "catalog.read"
+    	input.action in catalog_read_equiv
     }
 
     # Account opening reads a published revision with its verified account-owned identity only.
@@ -586,7 +591,7 @@ data:
     	machine_named("service-account-openbank-account")
     	"ROLE_API" in input.principal.roles
     	"CATALOG_SCOPE_READ" in input.principal.roles
-    	input.action == "catalog.read"
+    	input.action in catalog_read_equiv
     }
 
     allowed_reasons contains "pension-catalog-m2m-read-approval" if {
@@ -930,6 +935,7 @@ data:
     #   transaction.create  — initiate a transaction (resource = "")
     #   transaction.reverse — reverse a completed transaction, R-transaction return path (resource = "")
     #   transaction.sweep   — identity-merge balance sweep, four-eyes (resource = #request.idempotencyKey)
+    #   transaction.record  — ADR-0392 record-only: COMPLETED row for a journal the caller already posted (resource = "")
     #
     # Base rest.rego already grants operator-read-any for *.list / *.read to any HUMAN with
     # ROLE_OPERATOR/ROLE_ADMIN — covers transaction.list and transaction.read. This extension
@@ -1150,6 +1156,30 @@ data:
     	input.principal.type == "HUMAN"
     	machine_named("service-account-openbank-mcp")
     	input.action == "transaction.list"
+    }
+
+    # ADR-0392 (#17821) — record-only transactions. A producer that posts a customer-pocket journal
+    # itself (interest capitalization, billing fees) records it here; the operation posts nothing and
+    # refuses a journal the ledger cannot confirm. Granted to the named producer identities ONLY:
+    # never the shared openbank-services / openbank-edge clients (ADR-0223 matrix-grant caution: they
+    # hold ROLE_OPERATOR, which is why this is a distinct action and not transaction.create), never a
+    # human operator, never the customer edge. RecordOnlyTransactionResource independently derives the
+    # producer from the verified client id and 403s any other client, so this rule and the code agree.
+    #   interest-service RecordOnlyTransactionClient (#17822) capitalization journals  transaction.record
+    #   billing-service  RecordOnlyTransactionClient (#17823) fee journals             transaction.record
+    # settlement-service is deliberately NOT granted (deferred to #17837): its single journal carries
+    # two customer pockets (payer DEBIT, payee CREDIT) under one transactionId, which record-only's
+    # one-id-per-record rule cannot express until a per-leg id scheme exists.
+    record_only_producer_accounts := {
+    	"service-account-openbank-interest",
+    	"service-account-openbank-billing",
+    }
+
+    allowed_reasons contains "service-record-only-producer" if {
+    	input.principal.type == "HUMAN"
+    	input.action == "transaction.record"
+    	some account in record_only_producer_accounts
+    	machine_named(account)
     }
   agents.rego: |
     # SPDX-License-Identifier: Apache-2.0
@@ -1525,6 +1555,9 @@ data:
       - product.compile
       - product.simulate
       - product.explain
+      - markets.list_grants
+      - markets.get_grant
+      - markets.simulate_admission
       write_proposal:
       - draft.ticket
       - propose.aml.decision
@@ -1543,6 +1576,9 @@ data:
       - secrets.read.raw
       - product.publish
       - product.sign
+      - markets.approve_grant
+      - markets.activate_grant
+      - markets.revoke_grant
     agents:
     - id: compliance-officer
       data_scope: {}
@@ -1615,6 +1651,28 @@ data:
         - product.sign
         - money.*
         - gh.pr.*
+        - '*.write'
+        - secrets.read.raw
+    - id: market-analyst
+      data_scope: {}
+      tools:
+        allow:
+        - markets.list_grants
+        - markets.get_grant
+        - markets.simulate_admission
+        deny:
+        - markets.approve*
+        - markets.activate*
+        - markets.revoke*
+        - product.**
+        - propose.**
+        - draft.**
+        - gh.**
+        - git.**
+        - run.skill
+        - sanctions.review.maker
+        - flags.write
+        - money.*
         - '*.write'
         - secrets.read.raw
     - id: rca-investigator

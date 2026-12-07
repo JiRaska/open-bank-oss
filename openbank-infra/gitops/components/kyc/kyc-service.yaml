@@ -48,7 +48,7 @@ spec:
       annotations:
         # Rolls the pod when the OPA bundle changes (subPath mounts do not hot-reload).
         # Kept in sync by gen-kyc-opa-bundle.sh (do not hand-edit).
-        openbank.tech/policy-checksum: "5f0c4ed5c81b86bd"
+        openbank.tech/policy-checksum: "2aca7359eb17462c"
     spec:
       securityContext:
         runAsNonRoot: true
@@ -60,7 +60,7 @@ spec:
       terminationGracePeriodSeconds: 45
       containers:
         - name: kyc-service
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-kyc-service:sandbox-4bc0e4cc@sha256:18a7496a7c46d5b7fbcdaf53cccd406b4bbd07222b1c84c08bd464c15fb9c324
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-kyc-service:sandbox-40e48fb4@sha256:01b5bcda39dae9e2614b4b30b15b6b410f701d54ef87465cc76252ff0d816e34
           imagePullPolicy: IfNotPresent
           ports:
             - name: http

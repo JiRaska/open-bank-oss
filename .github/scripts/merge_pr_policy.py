@@ -22,6 +22,8 @@ MAX_POLICY_BLOB_BASE64 = (MAX_POLICY_BLOB_BYTES + 2) // 3 * 4 * 61 // 60 + 64
 # the canonical first parents of #13750, #13725, #13794 and #13770/#13847 were independently reviewed.
 # Any additional whole-source identity requires the same explicit review before extension.
 REVIEWED_POLICY_BLOBS = frozenset({
+    '7e62e934e54b1b6effa230c234b22fa73e8846ab',
+    '7f62d9b4954dc776aa7f832ba308cf2924fffac6',
     '1cb6da5c76d3503d4361507a965dc17d28856d9c',
     '0943c6749913e153f4687df42b7e2a53592cf064',
     '0d0616110f79ec217cba1709a0a3908ae3c8e933',
@@ -151,12 +153,27 @@ REVIEWED_POLICY_BLOBS = frozenset({
     '614439da045ea794cf452e830012ae41e6347aa4',
     # merge-train.py of the bisect-size expiry (BISECT_TTL_S), reviewed with that PR.
     '15e88cadd58d7e0e5007ce04e202651fe5ccace8',
+    # merge-train.py of the fleet-wide/scoped carrier split (MERGE_TRAIN_FLEET_SPLIT, #18087), reviewed with #18088.
+    '9b2a56f57dcc82227a2b0a39de1f31f2761cafd2',
+    # merge-train.py of #18117 (check-flyway-version-commit-order.py added to PRIVILEGED_GATE_CODE over #18088's 9b2a56f5), reviewed with #18117.
+    '16c5ae4cbe08159d03829b41e5a1b43d34bf3127',
+    # merge-train.py of the unlandable-regeneration refusal (REGEN_UNLANDABLE, #18096) merged over #18088's
+    # fleet-wide split, reviewed with #18097.
+    '478d74439ff688260bb8151195103232b5c0ab07',
+    # merge-train.py of #18117 merged over main's #18097 (flyway commit-order gate in PRIVILEGED_GATE_CODE + REGEN_UNLANDABLE refusal), reviewed with #18117.
+    'c55e8cc7c8da6f0d192155e562c9641a2456763b',
     # merge-train.py of #17123 (real-tree receiver case expects `ui-e2e` in validate's needs) merged over main's #17108 bot-move hold (#17112), reviewed with #17123.
     'dedc258eebfb37b502915e468a7f1cd144bfeda2',
     # merge-train.py of #17115's failed-only retry planner merged with #17123's `ui-e2e` receiver needs (validate keeps both), reviewed with #17115.
     'fe8935b2c51667dbc4da58a843e5928cba25f1fd',
     # merge-train.py of #17281 (expedited builds plan once), reviewed with that PR.
     'ec5a74a7ca4f3b40647827f74a132bc53fdbef59',
+    # Controller for the drops-only publish optimization, with an exact source-chain fixture.
+    'f67ef355bad8409b9347a416571fc84bf508afc6',
+    # Combined controller with numeric merge PUT refusal diagnostics.
+    'fceebbed33078141050882f402e7418a974bf5e5',
+    # Combined controller with candidate-scoped planner prefetch.
+    'cacd90ba1f9b6c58cacc851a9cfb4f964451a572',
 })
 _SHA = re.compile(r'[0-9a-f]{40}')
 _BINDINGS = {'EXCLUDED_BRANCH_PREFIXES', 'OWNER_APPROVAL_CONTEXT'}
@@ -184,7 +201,15 @@ def requires_exact_head(source, branch, expected_context):
         module = ast.parse(source)
     except (SyntaxError, RecursionError, ValueError) as error:
         raise ValueError('unreadable owner-prefix policy') from error
-    functions = [n for n in ast.walk(module) if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)) and n.name == 'owner_approval_valid']
+    nodes = [(module, None)]
+    functions = []
+    dynamic_calls = {}
+    for node, parent in nodes:
+        nodes.extend((child, node) for child in ast.iter_child_nodes(node))
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name == 'owner_approval_valid':
+            functions.append(node)
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == 'globals':
+            dynamic_calls[node] = parent
     if len(functions) != 1 or functions[0] not in module.body or _check_shape(functions[0]) != _check_shape(ast.parse(_SUPPORTED_CHECK).body[0]):
         raise ValueError('unsupported owner-prefix policy function')
     bindings = {}
@@ -202,8 +227,7 @@ def requires_exact_head(source, branch, expected_context):
                 approved_targets.add(id(statement.targets[0]))
     if bindings != {'EXCLUDED_BRANCH_PREFIXES': ('codex/',), 'OWNER_APPROVAL_CONTEXT': expected_context}:
         raise ValueError('unsupported owner-prefix policy constants')
-    parents = {id(child): parent for parent in ast.walk(module) for child in ast.iter_child_nodes(parent)}
-    for node in ast.walk(module):
+    for node, parent in nodes:
         if isinstance(node, ast.Name) and node.id in _PROTECTED and isinstance(node.ctx, (ast.Store, ast.Del)) and id(node) not in approved_targets:
             raise ValueError('owner-prefix policy is rebound')
         if isinstance(node, ast.Global) and set(node.names) & _PROTECTED:
@@ -213,8 +237,8 @@ def requires_exact_head(source, branch, expected_context):
         if isinstance(node, ast.Name) and node.id in {'globals', 'locals', 'exec', 'eval'}:
             # Existing self-tests temporarily replace unrelated API/clock fixtures through
             # globals()['literal']. Do not mistake these for changes to the owner rule.
-            call = parents.get(id(node))
-            access = parents.get(id(call))
+            call = parent
+            access = dynamic_calls.get(call)
             if not (node.id == 'globals' and isinstance(call, ast.Call) and call.func is node
                     and not call.args and not call.keywords and isinstance(access, ast.Subscript)
                     and access.value is call and isinstance(access.slice, ast.Constant)

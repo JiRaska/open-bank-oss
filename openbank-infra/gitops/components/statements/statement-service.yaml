@@ -35,7 +35,7 @@ spec:
       annotations:
         # Rolls the pod when the OPA bundle changes — subPath mounts do NOT hot-reload.
         # Kept in sync by gen-statement-opa-bundle.sh (do not hand-edit).
-        openbank.tech/policy-checksum: "f07b5bb3522ecb75"
+        openbank.tech/policy-checksum: "68461e599ccf7a39"
       labels:
         app.kubernetes.io/name: statement-service
         app.kubernetes.io/part-of: statements
@@ -55,7 +55,7 @@ spec:
           # Kyverno's verify-openbank-image-sbom-attestation policy blocked every pod
           # (Deployment stuck at 0/1) → the EoM close / Closings screen read "not
           # responding". sandbox-a407c3ae is the #706 main build with a valid attestation.
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-statement-service:sandbox-4bc0e4cc@sha256:5da7d7704f6c9b93a8b0dd7dac6d01dc0310f836a03209f8477a8d6723816f12
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-statement-service:sandbox-40e48fb4@sha256:403da5a46797f3fa71b65197f61e4650e37cf86c0e558a3b75026b8cda0cbbc5
           imagePullPolicy: IfNotPresent
           ports:
             - name: http

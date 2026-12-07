@@ -1,5 +1,33 @@
 # Changelog
 
+## [0.38.0](https://github.com/JiRaska/open-bank-oss/compare/delegation-service-v0.37.0...delegation-service-v0.38.0) (2026-12-05)
+
+
+### Features
+
+* **delegation:** hash-link payment-proposal decisions into a producer audit chain ([#18009](https://github.com/JiRaska/open-bank-oss/issues/18009)) ([db3f90f](https://github.com/JiRaska/open-bank-oss/commit/db3f90fc0c308924ff8e5e5174823eac8a56223b))
+
+
+### Security
+
+* **delegation:** default mandate at connect, per-account scope shortening ([#18040](https://github.com/JiRaska/open-bank-oss/issues/18040)) ([ad5e948](https://github.com/JiRaska/open-bank-oss/commit/ad5e948f699b4889e9e6e90c14919dde24778606))
+* **delegation:** enforce customer spending mandates on MCP payment proposals ([#17981](https://github.com/JiRaska/open-bank-oss/issues/17981)) ([9b32ee4](https://github.com/JiRaska/open-bank-oss/commit/9b32ee46ea7d42e3f274d7f1727e6d83143728c5))
+
+## [0.37.0](https://github.com/JiRaska/open-bank-oss/compare/delegation-service-v0.36.1...delegation-service-v0.37.0) (2026-12-05)
+
+
+### Features
+
+* **customer-edge:** show MCP connection activity to the customer ([#18013](https://github.com/JiRaska/open-bank-oss/issues/18013)) ([a003ed6](https://github.com/JiRaska/open-bank-oss/commit/a003ed6152052f4b65221000d05f36f9f303a927))
+* **delegation:** MCP connection activity, client name and last use ([#18001](https://github.com/JiRaska/open-bank-oss/issues/18001)) ([f843a3b](https://github.com/JiRaska/open-bank-oss/commit/f843a3b91dde0655c3968cf2a64ac6136906e055))
+
+## [0.36.1](https://github.com/JiRaska/open-bank-oss/compare/delegation-service-v0.36.0...delegation-service-v0.36.1) (2026-12-04)
+
+
+### Bug Fixes
+
+* **delegation:** persist EXPIRED for unread payment proposals with a scheduled sweep ([#17975](https://github.com/JiRaska/open-bank-oss/issues/17975)) ([10ef3dd](https://github.com/JiRaska/open-bank-oss/commit/10ef3dd04ff90a90383de223f355718d3d01dd06))
+
 ## [0.36.0](https://github.com/JiRaska/open-bank-oss/compare/delegation-service-v0.35.0...delegation-service-v0.36.0) (2026-12-02)
 
 

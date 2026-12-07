@@ -5,18 +5,14 @@
 
 package com.openbank.liveness.infrastructure.schedule
 
-import com.openbank.libs.observability.DomainMetrics
-import com.openbank.libs.observability.WorkflowLivenessRecorder
 import com.openbank.libs.temporal.TemporalConfig
 import com.openbank.liveness.application.port.incoming.RunLivenessCheckUseCase
 import com.openbank.liveness.domain.model.RunTrigger
 import io.quarkus.runtime.Startup
 import io.quarkus.scheduler.Scheduled
-import jakarta.annotation.PostConstruct
 import jakarta.enterprise.context.ApplicationScoped
 import jakarta.inject.Inject
 import org.jboss.logging.Logger
-import java.time.Duration
 import java.util.concurrent.atomic.AtomicLong
 
 /**
@@ -51,11 +47,6 @@ class LivenessCheckScheduler {
     @Inject
     lateinit var temporalConfig: TemporalConfig
 
-    @Inject
-    lateinit var metrics: DomainMetrics
-
-    private var liveness: WorkflowLivenessRecorder? = null
-
     private val log = Logger.getLogger(LivenessCheckScheduler::class.java)
     private val fires = AtomicLong(0)
 
@@ -67,13 +58,6 @@ class LivenessCheckScheduler {
      * no schedule at all -- which is the exact bug being fixed here.
      */
     val fireCount: Long get() = fires.get()
-
-    @PostConstruct
-    fun registerHeartbeat() {
-        // Daily cadence. The LivenessSentinelHeartbeatAbsent rule alerts when this gauge is missing: the
-        // sentinel cannot watch itself, so something outside it has to.
-        liveness = metrics.registerWorkflowLiveness("liveness-sentinel-check", Duration.ofDays(1))
-    }
 
     @Scheduled(
         cron = "{openbank.liveness-sentinel.check-cron}",
@@ -87,7 +71,8 @@ class LivenessCheckScheduler {
         }
         val workflowId = runCheck.startDetached(RunTrigger.SCHEDULED)
         log.infof("Scheduled control-liveness check dispatched as workflow %s", workflowId)
-        // Disabled-Temporal returns above WITHOUT recording: a skipped check must not read as a pass.
-        liveness?.recordSuccess()
+        // Deliberately records NO heartbeat here: dispatch is not a check. The sentinel's own
+        // heartbeat advances only when the workflow finishes a CONCLUSIVE run
+        // (RecordRunOutcomeActivityImpl) -- a run whose queries all failed must not read as a pass.
     }
 }
