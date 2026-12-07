@@ -3841,7 +3841,7 @@ class CustomerEdgeResource(
 
     private fun withInitiationOrigin(railBody: String, origin: Map<String, Any?>?): String {
         if (origin == null) return railBody
-        val node = objectMapper.readTree(railBody) as ObjectNode
+        val node = EdgeJson.decimalReader(objectMapper).readTree(railBody) as ObjectNode
         node.set<JsonNode>("initiationOrigin", objectMapper.valueToTree(origin))
         return objectMapper.writeValueAsString(node)
     }

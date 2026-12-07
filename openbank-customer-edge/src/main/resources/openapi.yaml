@@ -73,7 +73,7 @@ info:
   # 1.104.0 -> 1.105.0 (#15737): additive company domestic approval lookup route (1.104.0 claimed by #15682).
   # 1.105.0 -> 1.106.0 (#16650): additive — optional clientName / lastUsedAtEpochSecond on
   # McpConnection and GET /mcp/connections/{connectionId}/activity (1.107/1.108 claimed by #18031/#18043).
-  # 1.106.0 -> 1.107.0 (#18043): additive assistant-limits (spending mandate) and grant-validity
+  # 1.106.0 -> 1.108.0 (#18043): additive assistant-limits (spending mandate) and grant-validity
   # routes for the first-party app (ADR-0400).
   version: 1.108.0
   description: >-
@@ -3841,6 +3841,7 @@ paths:
         '400': { description: Not earlier than the current end, or not in the future }
         '403': { description: An eligible personal app session is required }
         '404': { description: No such grant for this customer, or MCP connect is disabled }
+        '409': { description: 'MANDATE_CHANGED - the grant changed concurrently; re-read and retry' }
         '503': { description: The grant store is unavailable }
   /mcp/connect-requests:
     get:
