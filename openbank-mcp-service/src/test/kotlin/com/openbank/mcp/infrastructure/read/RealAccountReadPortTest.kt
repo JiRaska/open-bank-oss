@@ -132,7 +132,7 @@ class RealAccountReadPortTest {
     }
 
     @Test
-    fun `a null grantedAccounts (all of the party's accounts) allows any account`() {
+    fun `a null grantedAccounts covers no account and fails closed`() {
         val consent = FakeConsentValidateClient(valid = true, grantedAccounts = null)
         val accounts = accountServiceStub(
             mapOf(
@@ -142,7 +142,9 @@ class RealAccountReadPortTest {
         val transactions = FakeTransactionServiceClient(byAccountId = mapOf(A7 to mapper.createArrayNode()))
         val port = RealAccountReadPort(consent, accounts, FakeBalanceServiceClient(), transactions, mapper)
 
-        assertThat(port.listTransactions(ctx, "CZ4308000000192000145407", limit = 10)).isNotNull
+        // consent-service: a consent without an explicit account list covers no account (#16877).
+        assertThatThrownBy { port.listTransactions(ctx, "CZ4308000000192000145407", limit = 10) }
+            .isInstanceOf(IllegalStateException::class.java)
     }
 
     @Test
