@@ -30,10 +30,12 @@ import java.util.Locale
  * camelCase/snake WORDS for the deny-lists — never substring-matched. For a value under a known
  * key, first match wins:
  *  1. A natural-person / payer-typed field ([REDACTED_FIELDS], word match) is replaced with [MASK]
- *     whatever its JSON type — checked FIRST, so a `debtorAccountNumber` is fully redacted.
+ *     before descending into an object or array. Null stays null. An exact marketing scope count is
+ *     the numeric exception to the person-word rule (see [maskScalar]).
  *  2. An account-number field ([IBAN_FIELDS]) or an IBAN-shaped value (under a known key; under an
- *     unknown key everything is masked whole) keeps only its last [IBAN_TAIL] characters, so a model can still say "the account ending 1234".
- *  3. A UUID-shaped string is a surrogate row id and passes.
+ *     unknown key everything is masked whole) keeps only its last [IBAN_TAIL] characters. An object
+ *     or array under an account-number field is redacted whole because it has no identifier tail.
+ *  3. A UUID-shaped string passes on the explicit [UUID_FIELDS] list for tool chaining.
  *  4. A string on [ALLOWED] passes only in that field's shape; a currency is checked by libs-domain
  *     `CurrencyCode`. Code shapes reject digit runs of 9+ and the birth-number shape.
  *  5. A number passes only on [NUMERIC_FIELDS] / [MONEY_FIELDS] (see [isAllowedNumber]), a boolean only on [BOOLEAN_FIELDS].
@@ -69,18 +71,23 @@ class McpPiiMasker(private val mapper: ObjectMapper) {
     fun mask(node: JsonNode): JsonNode = maskNode(node, fieldName = null, path = "")
 
     /** [path] is the dot-joined normalised field path from the result root (array hops skipped). */
-    private fun maskNode(node: JsonNode, fieldName: String?, path: String): JsonNode = when {
-        node.isObject -> maskObject(node, path)
+    private fun maskNode(node: JsonNode, fieldName: String?, path: String): JsonNode {
+        val key = Key(fieldName)
+        return when {
+            node.isContainerNode && (key.redacted || key.iban) -> TextNode.valueOf(MASK)
 
-        node.isArray -> mapper.createArrayNode().apply {
-            node.forEach { add(maskNode(it, fieldName, path)) }
+            node.isObject -> maskObject(node, path)
+
+            node.isArray -> mapper.createArrayNode().apply {
+                node.forEach { add(maskNode(it, fieldName, path)) }
+            }
+
+            node.isTextual -> maskText(node.asText(), key)
+
+            node.isNull || node.isMissingNode -> node
+
+            else -> maskScalar(node, key)
         }
-
-        node.isTextual -> maskText(node.asText(), Key(fieldName))
-
-        node.isNull || node.isMissingNode -> node
-
-        else -> maskScalar(node, Key(fieldName))
     }
 
     /** Numbers and booleans: deny by default, exactly like strings. */
@@ -135,9 +142,7 @@ class McpPiiMasker(private val mapper: ObjectMapper) {
 
         key.iban || looksLikeIban(value) -> TextNode.valueOf(tail(value))
 
-        // A surrogate id (account/consent/transaction UUID) identifies a row, not a person, and
-        // is what lets a model chain one tool call into the next — never redacted.
-        UUID_PATTERN.matches(value) -> TextNode.valueOf(value)
+        key.norm in UUID_FIELDS && UUID_PATTERN.matches(value) -> TextNode.valueOf(value)
 
         allowed(key.norm, value) -> TextNode.valueOf(value)
 
@@ -147,7 +152,7 @@ class McpPiiMasker(private val mapper: ObjectMapper) {
     /** A field name, normalised for exact allow-list lookups and split into words for deny-lists. */
     private class Key(raw: String?) {
         val norm: String = normalise(raw)
-        private val words: Set<String> = keyWords(raw.orEmpty())
+        private val words: Set<String> = keyWords(KNOWN_KEYS[norm] ?: raw.orEmpty())
         val redacted: Boolean = words.any { it in REDACTED_FIELDS }
         val iban: Boolean = words.any { it in IBAN_FIELDS }
     }
@@ -319,6 +324,13 @@ class McpPiiMasker(private val mapper: ObjectMapper) {
 
         val CURRENCY_FIELDS = setOf("currency", "currencycode", "pocketcurrency")
 
+        /** Stable surrogate identifiers used by the tool output contracts and subsequent calls. */
+        val UUID_FIELDS = setOf(
+            "id", "accountid", "partyid", "productid", "sourceaccountid", "targetaccountid",
+            "destinationaccountid", "proposalid", "paymentid", "bankid", "establishmentid", "offeringid",
+            "revisionid", "consentid", "grantid", "matchinggrantids", "grantedaccounts",
+        )
+
         /**
          * Exact (normalised) field names whose STRING value may leave verbatim, each with the only
          * shape it may take. Keys ending in `amount` / `at` / `date` get AMOUNT / TIMESTAMP implicitly.
@@ -328,13 +340,17 @@ class McpPiiMasker(private val mapper: ObjectMapper) {
         val ALLOWED: Map<String, Regex> = buildMap {
             val amounts = listOf("netmovement", "arrangedoverdraftlimit", "notyeteffectivecredit")
             (amounts + listOf("openingbalance", "closingbalance")).forEach { put(it, AMOUNT) }
-            listOf("periodfrom", "periodto", "asof", "termseffectivefrom").forEach { put(it, TIMESTAMP) }
+            listOf(
+                "periodfrom", "periodto", "asof", "termseffectivefrom", "effectivefrom", "effectiveuntil",
+                "evaluationtime",
+            ).forEach { put(it, TIMESTAMP) }
             listOf("variablesymbol", "constantsymbol", "specificsymbol").forEach { put(it, PAYMENT_SYMBOL) }
             listOf(
                 "status", "type", "rail", "instructiontype", "accounttype", "mode", "reason", "rejectreason",
                 "creditdebit", "category", "categorysource", "merchantcategory", "source", "precision",
                 "priority", "transferscope", "code", "scopes", "country", "hostcountry", "balancetype",
-                "productcode", "technicalaccountcode",
+                "productcode", "technicalaccountcode", "state", "channel", "customersegment", "decision",
+                "reasoncode", "check", "outcome",
             ).forEach { put(it, CODE) }
             listOf("productid", "phase", "termsversion").forEach { put(it, SLUG) }
             put("tools", TOOL_NAME)
@@ -342,7 +358,7 @@ class McpPiiMasker(private val mapper: ObjectMapper) {
             put("referencenumber", REFERENCE_NUMBER)
             put("grantee", GRANTEE)
             listOf("nextcursor", "previouscursor").forEach { put(it, CURSOR) }
-            listOf("contenthash", "irrevisionhash").forEach { put(it, HASH) }
+            listOf("contenthash", "irrevisionhash", "packsetdigest").forEach { put(it, HASH) }
         }
 
         /** Exact (normalised) field names whose NUMBER may leave verbatim. No suffix rule. */
@@ -364,7 +380,9 @@ class McpPiiMasker(private val mapper: ObjectMapper) {
         )
 
         /** Exact (normalised) field names whose BOOLEAN may leave verbatim. */
-        val BOOLEAN_FIELDS = setOf("valid", "hasnextpage", "maydebit", "maycredit", "deduplicated")
+        val BOOLEAN_FIELDS = setOf(
+            "valid", "hasnextpage", "maydebit", "maycredit", "deduplicated", "wouldadmit", "decisionevidenceincluded",
+        )
 
         /** Field words whose value is an account identifier — masked to a correlatable tail. */
         val IBAN_FIELDS = setOf("iban", "accountnumber", "cardnumber", "pan")
@@ -400,6 +418,12 @@ class McpPiiMasker(private val mapper: ObjectMapper) {
             // structure
             "accounts", "balances", "data", "entries", "pagination", "merchant", "geo", "bookingContext",
             "productRevision", "standing", "grantedAccounts",
+            // markets.* passes through the Catalog passport grant page and simulation DTOs.
+            // Decision evidence (the actor IDs, reference and reasons) stays outside the allow-list.
+            "items", "grantId", "state", "stateEvaluatedAt", "channel", "customerSegment", "packSetDigest",
+            "approvedAt", "effectiveFrom", "effectiveUntil", "revokedAt", "decisionEvidenceIncluded",
+            "wouldAdmit", "decision", "matchingGrantIds", "reasonCode", "evaluationTime", "candidates", "checks",
+            "check", "outcome",
             // ids and references
             "id", "accountId", "partyId", "productId", "sourceAccountId", "targetAccountId", "debtorAccountId",
             "destinationAccountId", "proposalId", "paymentId", "bankId", "establishmentId", "offeringId",

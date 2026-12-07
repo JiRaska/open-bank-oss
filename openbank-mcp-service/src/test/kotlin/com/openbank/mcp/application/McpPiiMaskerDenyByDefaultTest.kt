@@ -39,6 +39,31 @@ class McpPiiMaskerDenyByDefaultTest {
     }
 
     @Test
+    fun `unexpected structured values under redacted fields are masked before traversal`() {
+        val out = mask(
+            """{"detail":{"amount":"12.00"},"CREDITOR_NAME":[{"status":"BOOKED"}],""" +
+                """"accountNumber":[1],"entries":[{"amount":"4.00"}],""" +
+                """"activeByScope":{"MARKETING_COMMS_EMAIL":3}}""",
+        )
+
+        listOf("detail", "creditorName", "accountNumber").forEach {
+            assertEquals("***", out.path(it).asText(), it)
+        }
+        assertEquals("4.00", out.path("entries").path(0).path("amount").asText())
+        assertEquals(3, out.path("activeByScope").path("MARKETING_COMMS_EMAIL").asInt())
+    }
+
+    @Test
+    fun `UUID strings pass only on declared identifier fields`() {
+        val id = "7a2e3f40-5b6c-4d7e-8f90-0a1b2c3d4e5f"
+        val out = mask("""{"accountId":"$id","summary":"$id","status":"$id"}""")
+
+        assertEquals(id, out.path("accountId").asText())
+        assertEquals("***", out.path("summary").asText())
+        assertEquals("***", out.path("status").asText())
+    }
+
+    @Test
     fun `a field nobody listed loses its key and its value, whatever its type`() {
         val out = mask(
             """{"contactHint":"Petr Vzorek","personalNumber":8001011234,"loyaltyPoints":5,"vip":true,""" +
