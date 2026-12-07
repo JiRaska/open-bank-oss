@@ -114,8 +114,8 @@ spec:
     # Micrometer bucket and denominator evidence for a full 30-day SLO window. An empty
     # fallback signal is insufficient: idle or unscraped services may have neither input.
     #
-    # Cardinality: Micrometer half one series per pod (~75); span-metrics half one series per
-    # service still on the fallback (<= ~73), shrinking to 0. `le="1"` only.
+    # Keep each Tempo counter series intact so Pyrra can account for its resets before summing.
+    # The fallback series disappear as services adopt the Micrometer bucket. `le="1"` only.
     - name: openbank.http.red.latency-slo
       interval: 30s
       rules:
@@ -136,7 +136,7 @@ spec:
             or
             (
               label_replace(
-                sum by (service, le) (traces_spanmetrics_latency_bucket{service=~"openbank-.+",span_kind="SPAN_KIND_SERVER",span_name!~"GET /|GET /api/v1/info",le="1"}),
+                traces_spanmetrics_latency_bucket{service=~"openbank-.+",span_kind="SPAN_KIND_SERVER",span_name!~"GET /|GET /api/v1/info",le="1"},
                 "sli_source", "spanmetrics", "", ""
               )
               unless on (service)
@@ -174,7 +174,7 @@ spec:
             or
             (
               label_replace(
-                sum by (service) (traces_spanmetrics_calls_total{service=~"openbank-.+",span_kind="SPAN_KIND_SERVER",span_name!~"GET /|GET /api/v1/info"}),
+                traces_spanmetrics_calls_total{service=~"openbank-.+",span_kind="SPAN_KIND_SERVER",span_name!~"GET /|GET /api/v1/info"},
                 "sli_source", "spanmetrics", "", ""
               )
               unless on (service)

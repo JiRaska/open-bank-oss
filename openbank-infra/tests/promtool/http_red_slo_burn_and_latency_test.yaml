@@ -189,12 +189,12 @@ tests:
       - expr: openbank:http_server_requests_seconds_bucket
         eval_time: 10m
         exp_samples:
-          - labels: 'openbank:http_server_requests_seconds_bucket{service="openbank-sepa-payment",le="1",sli_source="spanmetrics"}'
+          - labels: 'openbank:http_server_requests_seconds_bucket{service="openbank-sepa-payment",span_kind="SPAN_KIND_SERVER",span_name="POST /api/v1/payments",le="1",sli_source="spanmetrics"}'
             value: 160
       - expr: openbank:http_server_requests_seconds_count
         eval_time: 10m
         exp_samples:
-          - labels: 'openbank:http_server_requests_seconds_count{service="openbank-sepa-payment",sli_source="spanmetrics"}'
+          - labels: 'openbank:http_server_requests_seconds_count{service="openbank-sepa-payment",span_kind="SPAN_KIND_SERVER",span_name="POST /api/v1/payments",sli_source="spanmetrics"}'
             value: 200
       - expr: openbank:latency_slo_spanmetrics_fallback
         eval_time: 10m
@@ -258,3 +258,17 @@ tests:
       - expr: openbank:http_server_requests_seconds_count
         eval_time: 10m
         exp_samples: []
+
+  - interval: 30s
+    name: "span-metrics churn does not turn a disappearing series into a counter reset"
+    input_series:
+      - series: 'traces_spanmetrics_calls_total{service="openbank-sepa-payment",span_kind="SPAN_KIND_SERVER",span_name="POST /retired"}'
+        values: "100 100 stale"
+      - series: 'traces_spanmetrics_calls_total{service="openbank-sepa-payment",span_kind="SPAN_KIND_SERVER",span_name="POST /active"}'
+        values: "100 100 110 110"
+    promql_expr_test:
+      - expr: sum(increase(openbank:http_server_requests_seconds_count{service="openbank-sepa-payment"}[90s]))
+        eval_time: 90s
+        exp_samples:
+          - labels: '{}'
+            value: 15
