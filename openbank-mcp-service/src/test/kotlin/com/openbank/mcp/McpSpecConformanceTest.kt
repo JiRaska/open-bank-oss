@@ -19,6 +19,7 @@ import com.openbank.mcp.application.port.out.ConsentContext
 import com.openbank.mcp.application.port.out.PaymentConfirmationReadPort
 import com.openbank.mcp.application.port.out.ProposalPort
 import com.openbank.mcp.application.port.out.StatementReadPort
+import com.openbank.mcp.application.protocol.McpErrorCode
 import com.openbank.mcp.infrastructure.mcp.CallerContextResolver
 import com.openbank.mcp.infrastructure.mcp.McpEndpoint
 import com.openbank.mcp.infrastructure.mcp.McpProtocolProfile
@@ -488,12 +489,42 @@ class McpSpecConformanceTest {
     }
 
     @Test
-    fun `every advertised capability is backed by an implemented method`() {
-        val caps = bodyOf(sendStateless(request("initialize"))).path("result").path("capabilities")
-        if (caps.has("resources")) {
-            val listed = bodyOf(sendStateless(request("resources/list")))
-            assertThat(listed.path("error").path("code").asInt(0))
-                .`as`("resources capability advertised but resources/list says: %s", listed).isNotEqualTo(-32601)
+    fun `advertised capability families agree with dispatch for both supported revisions`() {
+        listOf("2025-06-18", STATELESS).forEach { version ->
+            val initialize = request("initialize", params = mapOf("protocolVersion" to version))
+            val initializeResponse = send(initialize, protocolVersion = version)
+            assertThat(initializeResponse.status).isEqualTo(200)
+            val initializeBody = bodyOf(initializeResponse)
+            assertThat(initializeBody.has("error")).isFalse()
+            val result = initializeBody.path("result")
+            assertThat(result.isObject).isTrue()
+            assertThat(result.path("protocolVersion").asText()).isEqualTo(version)
+            val capabilities = result.path("capabilities")
+            assertThat(capabilities.isObject).isTrue()
+            val advertised = capabilities.fieldNames().asSequence().toSet()
+            assertThat(CAPABILITY_PROBES.keys).containsAll(advertised)
+
+            val served = CAPABILITY_PROBES.filterValues { method ->
+                val response = send(request(method), protocolVersion = version)
+                val body = bodyOf(response)
+                if (body.has("result")) {
+                    assertThat(response.status).`as`("%s %s", version, method).isEqualTo(200)
+                    assertThat(body.path("result").isObject).isTrue()
+                    assertThat(body.has("error")).isFalse()
+                    true
+                } else {
+                    val methodNotFoundStatus = if (version == STATELESS) 404 else 200
+                    assertThat(response.status).`as`("%s %s", version, method).isEqualTo(methodNotFoundStatus)
+                    val code = body.path("error").path("code")
+                    assertThat(code.isInt).`as`("%s %s must have a result or error code", version, method).isTrue()
+                    assertThat(code.asInt()).`as`("%s %s", version, method).isEqualTo(McpErrorCode.METHOD_NOT_FOUND)
+                    false
+                }
+            }.keys
+
+            assertThat(served)
+                .`as`("%s advertised capabilities vs served method families", version)
+                .isEqualTo(advertised)
         }
     }
 
@@ -545,6 +576,14 @@ class McpSpecConformanceTest {
 
     private companion object {
         const val STATELESS = "2026-07-28"
+
+        val CAPABILITY_PROBES = mapOf(
+            "tools" to "tools/list",
+            "resources" to "resources/list",
+            "prompts" to "prompts/list",
+            "logging" to "logging/setLevel",
+            "completions" to "completion/complete",
+        )
 
         val TOOL_NAMES = listOf(
             "list_accounts",

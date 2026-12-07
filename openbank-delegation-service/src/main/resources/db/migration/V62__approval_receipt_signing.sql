@@ -60,13 +60,19 @@ CREATE TRIGGER trg_approval_receipt_no_truncate
     BEFORE TRUNCATE ON delegation_approval_receipts
     FOR EACH STATEMENT EXECUTE FUNCTION delegation_approval_receipt_no_delete();
 
--- A SIGNED receipt is immutable: its body, signature and kid are the evidence. A PENDING row stays
--- updatable, because the signer's work queue (lease, attempts, backoff, last_error) and the final
--- PENDING -> SIGNED transition are UPDATEs of a PENDING row.
+-- The approved statement is frozen at insertion. A PENDING receipt still permits queue
+-- metadata updates and the transition to SIGNED. A SIGNED receipt permits no updates.
 CREATE FUNCTION delegation_approval_receipt_signed_immutable() RETURNS trigger AS $$
 BEGIN
     IF OLD.status = 'SIGNED' THEN
         RAISE EXCEPTION 'a signed approval receipt is immutable' USING ERRCODE = 'check_violation';
+    END IF;
+    IF (NEW.proposal_id, NEW.receipt_id, NEW.payload_sha256, NEW.mcp_client_id, NEW.grant_id,
+        NEW.approved_at, NEW.audit_producer, NEW.audit_seq, NEW.audit_hash, NEW.synthetic, NEW.created_at)
+        IS DISTINCT FROM
+       (OLD.proposal_id, OLD.receipt_id, OLD.payload_sha256, OLD.mcp_client_id, OLD.grant_id,
+        OLD.approved_at, OLD.audit_producer, OLD.audit_seq, OLD.audit_hash, OLD.synthetic, OLD.created_at) THEN
+        RAISE EXCEPTION 'the approved receipt statement is immutable' USING ERRCODE = 'check_violation';
     END IF;
     RETURN NEW;
 END;

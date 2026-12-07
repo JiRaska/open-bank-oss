@@ -83,9 +83,9 @@ class ApprovalReceiptWriter {
 }
 
 /**
- * Signs ONE receipt. Idempotent: a row that is no longer PENDING is a no-op, so a lost lease or a
- * second replica never signs twice. The blocking signer call runs off the event loop; the SIGNED
- * update and its lifecycle event commit together.
+ * Signs a PENDING receipt owned by the caller's lease. An expired claim can require another KMS
+ * attempt, but only the current owner can commit the signature and its lifecycle event together.
+ * The blocking signer call runs off the event loop.
  */
 @ApplicationScoped
 class ReceiptSigningService(
@@ -94,10 +94,13 @@ class ReceiptSigningService(
     private val mapper: ObjectMapper,
 ) {
     /** True when this call signed the receipt, false when there was nothing PENDING to sign. */
-    suspend fun sign(proposalId: UUID): Boolean {
+    suspend fun sign(proposalId: UUID, leaseOwner: UUID? = null): Boolean {
         val pending = Panache.withSession {
             Panache.getSession().flatMap { s ->
-                s.createNativeQuery<Array<Any?>>(LOAD_PENDING_SQL).setParameter("proposal", proposalId).resultList
+                s.createNativeQuery<Array<Any?>>(LOAD_PENDING_SQL)
+                    .setParameter("proposal", proposalId)
+                    .setParameter("owner", leaseOwner)
+                    .resultList
             }
         }.awaitSuspending().singleOrNull() ?: return false
         val statement = toStatement(proposalId, pending)
@@ -123,10 +126,11 @@ class ReceiptSigningService(
                     .setParameter("body", Jcs.canonicalize(body))
                     .setParameter("signature", signature)
                     .setParameter("proposal", proposalId)
+                    .setParameter("owner", leaseOwner)
                     .executeUpdate()
                     .flatMap { updated ->
                         if (updated == 0) {
-                            Uni.createFrom().item(false) // signed concurrently: nothing more to do
+                            Uni.createFrom().item(false) // no longer pending under this lease
                         } else {
                             lifecycle.persistInTransaction(signedEvent(statement, kid, now, synthetic))
                                 .replaceWith(true)
@@ -197,6 +201,7 @@ class ReceiptSigningService(
             FROM delegation_approval_receipts r
             JOIN delegation_payment_proposals p ON p.id = r.proposal_id
             WHERE r.proposal_id = :proposal AND r.status = 'PENDING'
+              AND r.lease_owner IS NOT DISTINCT FROM CAST(:owner AS uuid)
               AND p.status IN ('APPROVED', 'EXECUTED', 'EXECUTION_FAILED')
         """
         const val VERIFY_ALG = "SHA256withECDSA"
@@ -205,6 +210,7 @@ class ReceiptSigningService(
             SET status = 'SIGNED', kid = :kid, signed_body = :body, signature = :signature, signed_at = now(),
                 lease_owner = NULL, lease_until = NULL, last_error = NULL
             WHERE proposal_id = :proposal AND status = 'PENDING'
+              AND lease_owner IS NOT DISTINCT FROM CAST(:owner AS uuid)
         """
     }
 }
@@ -247,7 +253,7 @@ class ReceiptSigningJob(
                     .resultList
             }
         }.awaitSuspending()
-        leased.forEach { proposalId -> signOneRecordingFailure(proposalId) }
+        leased.forEach { proposalId -> signOneRecordingFailure(proposalId, owner) }
         // A pass that leased and handled its rows is a successful run, even if some rows backed off:
         // their failures are counted on the stuck gauge, the heartbeat says the signer itself runs.
         liveness?.recordSuccess()
@@ -255,9 +261,9 @@ class ReceiptSigningJob(
 
     // One row's failure must never stop the batch: it is recorded on that row instead.
     @Suppress("TooGenericExceptionCaught")
-    private suspend fun signOneRecordingFailure(proposalId: UUID) {
+    private suspend fun signOneRecordingFailure(proposalId: UUID, owner: UUID) {
         try {
-            signing.sign(proposalId)
+            signing.sign(proposalId, owner)
         } catch (failure: Exception) {
             // The reason is the exception CLASS plus the signer's own closed prefix, never a message
             // that could name a key or carry data.
@@ -269,6 +275,7 @@ class ReceiptSigningJob(
                     s.createNativeQuery<Any>(RECORD_FAILURE_SQL)
                         .setParameter("reason", reason)
                         .setParameter("proposal", proposalId)
+                        .setParameter("owner", owner)
                         .executeUpdate()
                 }
             }.awaitSuspending()
@@ -303,7 +310,7 @@ class ReceiptSigningJob(
             UPDATE delegation_approval_receipts
             SET attempt_count = attempt_count + 1, last_error = :reason, lease_owner = NULL, lease_until = NULL,
                 next_attempt_at = now() + make_interval(secs => LEAST(900, 2 * power(2, LEAST(attempt_count, 10))))
-            WHERE proposal_id = :proposal AND status = 'PENDING'
+            WHERE proposal_id = :proposal AND status = 'PENDING' AND lease_owner = :owner
         """
     }
 }

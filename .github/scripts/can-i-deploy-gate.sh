@@ -84,17 +84,51 @@ source_not_evaluated=0
 # "no committed pact names it" is a git fact about the source SHA and the broker is the live
 # side. Every failure is `unknown`, which refuses.
 broker_integrations_naming() {
-  local body auth
+  local response frame status result rc auth
   auth="${PACT_BROKER_USERNAME:-}:${PACT_BROKER_PASSWORD:-}"
-  if ! body="$(curl -sf --max-time 20 -u "$auth" "${PACT_BROKER_URL:-}/integrations" 2>/dev/null)"; then
-    echo unknown; return
+  # Keep the broker body and curl stderr private. Curl appends the status
+  # after the body, even when -f rejects an HTTP error.
+  if response="$(curl -sf --max-time 20 -u "$auth" --write-out $'\nbroker-http-status:%{http_code}' \
+      "${PACT_BROKER_URL:-}/integrations" 2>/dev/null)"; then
+    rc=0
+  else
+    rc=$?
   fi
-  jq -r --arg svc "$1" '
+  frame="${response##*$'\n'}"
+  status="${frame#broker-http-status:}"
+  if [ "$rc" -ne 0 ]; then
+    if [ "$rc" -eq 22 ] && [[ "$frame" =~ ^broker-http-status:[1-5][0-9][0-9]$ ]]; then
+      printf '::notice::Broker integrations unavailable: HTTP %s\n' "$status" >&2
+    else
+      printf '::notice::Broker integrations unavailable: transport (curl exit %d)\n' "$rc" >&2
+    fi
+    echo unknown
+    return
+  fi
+  if [[ "$response" != *$'\n'* ]] || [[ ! "$frame" =~ ^broker-http-status:[1-5][0-9][0-9]$ ]]; then
+    echo "::notice::Broker integrations unavailable: invalid HTTP status frame" >&2
+    echo unknown
+    return
+  fi
+  if result="$(jq -r --arg svc "$1" '
     if (._embedded.integrations | type) != "array" then "unknown"
     elif any(._embedded.integrations[];
              (.consumer.name? // "") == $svc or (.provider.name? // "") == $svc) then "some"
     else "none" end
-  ' <<< "$body" 2>/dev/null || echo unknown
+  ' <<< "${response%$'\n'*}" 2>/dev/null)"; then
+    rc=0
+  else
+    rc=$?
+  fi
+  # The jq program emits only fixed tokens, each followed by one newline.
+  # Preserve earlier tokens even when a later JSON document fails parsing.
+  if [ -n "$result" ]; then printf '%s\n' "$result"; fi
+  if [ "$rc" -ne 0 ]; then
+    echo "::notice::Broker integrations unavailable: JSON parse or evaluation failure" >&2
+    echo unknown
+  elif [ "$result" != none ] && [ "$result" != some ]; then
+    echo "::notice::Broker integrations unavailable: unexpected JSON schema" >&2
+  fi
 }
 
 refuse_reconcile_source() {

@@ -148,6 +148,22 @@ proves the refresh family works, revokes the one connection through the app's ow
 requires an explicit grant refusal with the same access token and a refresh refusal with the
 rotated token. The mode disallows target overrides and session files.
 
+### Isolation, transactions and run evidence
+
+Every journey mode checks that only granted data comes back. `MCP_HARNESS_GRANTED_ACCOUNT_IDS`
+(a JSON array of account UUIDs) names the granted set; with the synthetic approver it defaults to
+the one selected account. `get_balance`, `list_accounts` and `list_transactions` results must hold
+only granted accounts, and every transaction must touch the requested account.
+`MCP_HARNESS_FOREIGN_ACCOUNT_ID` names a second synthetic party's account; reading it must answer a
+tool error whose only text is `Not permitted`. `MCP_HARNESS_TRANSACTIONS=required` makes an
+unoffered `list_transactions` a failure; the default `if-offered` reports it as `PEND`. A missing
+granted set or foreign account is also `PEND`. `PEND` lines are coverage the run did not have and
+are never counted as passed. Failure messages carry counts, never account IDs.
+
+`--junit <file>` and `--summary <file>` (journey and `--run`) write a JUnit report and a JSON
+summary (`passed`, `failed`, `notCovered`, `exitCode`) for the nightly workflow. PENDING journey
+steps, skipped ACTIVE cases and every PENDING case are JUnit `skipped`.
+
 ## Checks deliberately not here
 
 These belong to other layers: the `opa eval` bundle checks (ADR-0383 D4), the `MCP_CLIENT`
