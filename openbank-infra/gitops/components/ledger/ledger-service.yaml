@@ -105,11 +105,8 @@ spec:
             # x-openbank-synthetic header and survives the CDI suspend boundary (#14059);
             # OPA admits exactly ledger.create for this principal (ledger_rest_ext.rego:
             # synthetic-ledger-seed-post).
-            # ADR-0380 B2: service-account-openbank-transaction relays the origin persisted with
-            # a branch payment. The list is service-wide, so its taint is honoured on every
-            # write OPA admits it to (ledger.create, ledger.reverse), not only branch-payments.
             - name: OPENBANK_SYNTHETIC_TRUSTED_PRINCIPALS
-              value: "service-account-openbank-synthetic-ledger-seed,service-account-openbank-transaction"
+              value: "service-account-openbank-synthetic-ledger-seed"
             # Flyway checksum mismatch on V7/V9/V11 (2026-07-11 bootstrap redeploy, #880):
             # ledger-service hadn't been redeployed since 2026-07-06, so a repo-wide
             # migration-file touch-up landed while it sat un-deployed. Repair-at-start

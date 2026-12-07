@@ -2517,13 +2517,20 @@ public final class com/openbank/libs/web/SyntheticTaintFilterKt {
 	public static final field SYNTHETIC_TAINT_PROPERTY Ljava/lang/String;
 }
 
+public abstract interface annotation class com/openbank/libs/web/SyntheticTaintRelay : java/lang/annotation/Annotation {
+	public abstract fun clientId ()Ljava/lang/String;
+}
+
 public final class com/openbank/libs/web/SyntheticTaintRequestFilter : jakarta/ws/rs/container/ContainerRequestFilter {
+	public field resourceInfo Ljakarta/ws/rs/container/ResourceInfo;
 	public field taintContext Lcom/openbank/libs/web/SyntheticTaintContext;
 	public field trustedPrincipals Ljava/util/Optional;
 	public fun <init> ()V
 	public fun filter (Ljakarta/ws/rs/container/ContainerRequestContext;)V
+	public final fun getResourceInfo ()Ljakarta/ws/rs/container/ResourceInfo;
 	public final fun getTaintContext ()Lcom/openbank/libs/web/SyntheticTaintContext;
 	public final fun getTrustedPrincipals ()Ljava/util/Optional;
+	public final fun setResourceInfo (Ljakarta/ws/rs/container/ResourceInfo;)V
 	public final fun setTaintContext (Lcom/openbank/libs/web/SyntheticTaintContext;)V
 	public final fun setTrustedPrincipals (Ljava/util/Optional;)V
 }

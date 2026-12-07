@@ -758,17 +758,10 @@ revert the change.
 
 ## ADR-0380 B2 — Ledger trusts Transaction as the synthetic-origin relay for branch payments
 
-Ledger's deployed `OPENBANK_SYNTHETIC_TRUSTED_PRINCIPALS` now also names Transaction's service
-account. This widens what Transaction's credential can assert, not what it can reach: OPA still
-admits that principal only to `ledger.create` and `ledger.reverse`, but Ledger's trust list is
-service-wide, so the taint is honoured on any of those writes, not only on the branch-payment
-endpoint. The branch-payment workflow forwards the origin persisted with the payment, never a value
-taken from the current request.
+Ledger grants Transaction's verified service-account client synthetic-origin relay only on `/api/v1/journals/branch-payments/synthetic`. The branch-payment workflow forwards the origin persisted with the payment. The OPA action set and service-wide synthetic allowlist stay unchanged.
 
 **Spoofing / tampering.** A stolen Transaction credential could mark a branch payment synthetic and so
-drop it from Ledger's BUSINESS aggregates. Mitigations: the principal is a single named M2M client,
-the OPA action set is unchanged, the allowlist is pinned by `check-synthetic-customer-identity.py` (Ledger manifest only; any other
-service or an alias of the name fails), and the receipt binds the origin so a replay with a different
-origin conflicts. Residual risk: the credential remains the control; rotate it on suspicion.
-Rollback: remove the principal from the Ledger manifest; Transaction-originated synthetic payments
-then fail closed instead of booking as business.
+drop it from Ledger's BUSINESS aggregates. The matched resource method checks the verified client, and
+the receipt binds the origin so a retry with a different origin conflicts. Residual risk: the credential
+remains the control for this route. Rotate it on suspicion. Rollback: removing the matched-method grant
+makes the synthetic path refuse the claim.
