@@ -4,7 +4,6 @@
 // See LICENSES/AGPL-3.0-only.txt or https://www.gnu.org/licenses/agpl-3.0.html for details.
 package com.openbank.mcp.infrastructure.mcp
 
-import com.fasterxml.jackson.databind.JsonNode
 import com.openbank.mcp.infrastructure.customer.CustomerChannel
 import io.vertx.core.http.HttpServerRequest
 import jakarta.inject.Inject
@@ -41,9 +40,10 @@ class CustomerMcpEndpoint(private val endpoint: McpEndpoint) {
     lateinit var httpRequest: HttpServerRequest
 
     @POST
-    fun handle(body: JsonNode): Response = if (channel.admission == null || !httpRequest.isSSL) {
+    fun handle(body: String?): Response = if (channel.admission == null || !httpRequest.isSSL) {
         Response.status(Response.Status.NOT_FOUND).build()
     } else {
-        endpoint.handleCustomer(body)
+        // Parsed by McpEndpoint, never by a mapper: see McpEndpoint.post.
+        endpoint.parseBody(body)?.let(endpoint::handleCustomer) ?: endpoint.parseError()
     }
 }

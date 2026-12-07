@@ -28,7 +28,7 @@ spec:
       annotations:
         # Rolls the pods when the OPA bundle changes — subPath mounts do NOT hot-reload.
         # Kept in sync by gen-consent-opa-bundle.sh (do not hand-edit).
-        openbank.tech/policy-checksum: "1e90c1a289513a34"
+        openbank.tech/policy-checksum: "5bef0c51c678ad61"
     spec:
       securityContext:
         runAsNonRoot: true
@@ -40,7 +40,7 @@ spec:
       terminationGracePeriodSeconds: 45
       containers:
         - name: consent-service
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-consent-service:sandbox-4bc0e4cc@sha256:3f1f810964c19c8cc6a9a356d8bc47e6cc38a190dc005f2a573aaa85b1057745
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-consent-service:sandbox-40e48fb4@sha256:531f62f2abc13420553e531ed714c8a29ce1ad7f9ba4a2d04d2f7e3bb3304eaf
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
