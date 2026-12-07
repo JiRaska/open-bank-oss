@@ -145,7 +145,10 @@ def _public_key(jwk: dict):
     return x, y
 
 
-UTC_TIMESTAMP = re.compile(r"([0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2})(?:\.([0-9]{1,9}))?Z")
+UTC_TIMESTAMP = re.compile(
+    r"([0-9]{4}-[0-9]{2}-[0-9]{2}T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9])"
+    r"(?:\.([0-9]{1,9}))?Z"
+)
 
 
 def _timestamp_key(value: object) -> tuple[datetime.datetime, int]:
@@ -259,6 +262,8 @@ def self_test() -> int:
          _sign_receipt(body | {"approvedAt": "2027-01-01T00:00:00Z"}, d), own_keys, REJECTED),
         ("a signed invalid calendar date is rejected",
          _sign_receipt(body | {"approvedAt": "2026-02-30T00:00:00Z"}, d), own_keys, REJECTED),
+        ("an out-of-range hour is rejected even when signed",
+         _sign_receipt(body | {"approvedAt": "2026-12-01T24:00:00Z"}, d), own_keys, REJECTED),
         ("a malformed key validity timestamp is unverifiable", good_own,
          {"keys": [own_keys["keys"][0] | {"notAfter": "2027-02-30T00:00:00Z"}]}, UNVERIFIABLE),
         ("a wrong type is rejected", _sign_receipt(body | {"type": "x"}, d), own_keys, REJECTED),
