@@ -118,14 +118,7 @@ class StatutoryDelegationService(
 
         val terms = mapper.readValue(operation.frozenPayload, StatutoryDelegationTerms::class.java)
         val spentAt = sca.consume(operation, human, challengeId)
-        // A concurrent acceptance may have activated the offer after this retry read the operation.
-        // Keep the preparation failure for a new signature, but resolve exact receipt replay under the operation lock.
-        val prepared = try {
-            Result.success(prepareCommit(operation, terms))
-        } catch (e: IllegalArgumentException) {
-            if (operation.action != StatutoryDelegationAction.ACCEPT) throw e
-            Result.failure(e)
-        }
+        val prepared = prepareCommit(operation, terms)
         val currentRule = currentRule(actor)
         return operations.decideAtomically(id) { current, grant ->
             if (current.hasSignature(human, challengeId)) {
@@ -177,16 +170,20 @@ class StatutoryDelegationService(
     private suspend fun prepareCommit(
         operation: StatutoryDelegationOperation,
         terms: StatutoryDelegationTerms,
-    ): DelegationGrant? = when (operation.action) {
+    ): Result<DelegationGrant?> = when (operation.action) {
         StatutoryDelegationAction.ISSUE ->
-            delegation.prepareStatutoryOffer(terms, operation.delegationId, operation.id, utc(now()))
+            Result.success(delegation.prepareStatutoryOffer(terms, operation.delegationId, operation.id, utc(now())))
 
-        StatutoryDelegationAction.ACCEPT -> {
+        StatutoryDelegationAction.ACCEPT -> try {
             val grant = grants.findById(operation.delegationId) ?: throw NotFoundException()
             requireOffered(grant, operation.expectedLifecycleRevision, now())
             require(terms == StatutoryDelegationTerms.from(grant)) { "delegation terms have changed" }
             delegation.verifyStatutoryAcceptance(grant, terms)
-            null
+            Result.success(null)
+        } catch (e: IllegalArgumentException) {
+            // A concurrent acceptance may have activated the offer after this retry read the operation.
+            // Exact receipt replay is resolved under the operation lock before surfacing this failure.
+            Result.failure(e)
         }
     }
 

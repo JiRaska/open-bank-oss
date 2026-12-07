@@ -132,7 +132,7 @@ certificate and the named `openbank-delegation` bearer. The KYB provider route a
 from #15662 must be present in the verified image before configuring the 8443 listener.
 The sandbox collection switch stays off during this rollout.
 
-The V62 migration adds operations, receipts, and grant provenance. Rollback disables collection and
+The V63 migration adds operations, receipts, and grant provenance. Rollback disables collection and
 retains these rows for audit. Deploy the sole issuer provenance guard and the named Party, KYB, and
 SCA contracts before enabling collection in a test environment.
 
