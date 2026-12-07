@@ -177,7 +177,10 @@ class McpConnectCustomerResourceTest {
         every { token.subject } returns "subject"
         every { token.getClaim<Any?>("azp") } returns client
         every { token.getClaim<Any?>("preferred_username") } returns "service-account-$client"
-        return mockk<SecurityIdentity>().also { every { it.principal } returns token }
+        return mockk<SecurityIdentity>().also {
+            every { it.principal } returns token
+            every { it.isAnonymous } returns false
+        }
     }
 
     private fun access(client: String = "openbank-edge"): McpConnectCustomerAccess {
@@ -187,6 +190,7 @@ class McpConnectCustomerResourceTest {
         every { token.getClaim<Any?>("preferred_username") } returns "service-account-$client"
         val identity = mockk<SecurityIdentity>()
         every { identity.principal } returns token
+        every { identity.isAnonymous } returns false
         return McpConnectCustomerAccess(identity, enabled = true)
     }
 

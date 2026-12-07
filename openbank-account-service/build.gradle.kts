@@ -49,6 +49,8 @@ dependencies {
     testImplementation(libs.testcontainers)
     testImplementation(libs.testcontainers.junit)
     testImplementation(libs.testcontainers.postgresql)
+    // Standalone Flyway upgrade tests run outside Quarkus bootstrap, which installs this plugin.
+    testRuntimeOnly("org.flywaydb:flyway-database-postgresql")
     testImplementation(libs.testcontainers.redpanda)
     testImplementation(libs.smallrye.reactive.messaging.inmemory)
 }

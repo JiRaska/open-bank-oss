@@ -51,7 +51,7 @@ class PassportGrantReadResource(
 ) {
     @GET
     @RolesAllowed(Roles.VIEWER, Roles.OPERATOR, Roles.ADMIN, CatalogRoles.READ, CatalogRoles.PUBLISH)
-    @Authorize(action = "catalog.list")
+    @Authorize(action = "catalog.passportGrant.list")
     suspend fun list(
         @QueryParam("hostCountry") hostCountry: String?,
         @QueryParam("mode") mode: String?,
@@ -82,7 +82,7 @@ class PassportGrantReadResource(
     @GET
     @Path("/{grantId}")
     @RolesAllowed(Roles.VIEWER, Roles.OPERATOR, Roles.ADMIN, CatalogRoles.READ, CatalogRoles.PUBLISH)
-    @Authorize(action = "catalog.read", resource = "#grantId")
+    @Authorize(action = "catalog.passportGrant.read", resource = "#grantId")
     suspend fun get(@PathParam("grantId") grantId: String): PassportGrantDto {
         val id = parseUuid("grantId", grantId)
         val grant = grants.find(id) ?: throw CatalogNotFoundException("passport grant not found")
@@ -93,7 +93,7 @@ class PassportGrantReadResource(
     @Path("/simulate")
     @Consumes(MediaType.APPLICATION_JSON)
     @RolesAllowed(Roles.VIEWER, Roles.OPERATOR, Roles.ADMIN, CatalogRoles.READ, CatalogRoles.PUBLISH)
-    @Authorize(action = "catalog.read")
+    @Authorize(action = "catalog.passportGrant.read")
     suspend fun simulate(request: PassportAdmissionSimulationRequest?): PassportAdmissionSimulationDto {
         val query = requireNotNull(request) { "request body is required" }.toQuery(clock.instant())
         val revision = grants.revision(query.revisionId)

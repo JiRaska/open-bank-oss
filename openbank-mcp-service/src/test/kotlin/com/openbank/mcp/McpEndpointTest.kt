@@ -449,7 +449,7 @@ class McpEndpointTest {
         assertThat(event.result).isEqualTo(AuditResult.SUCCESS)
         assertThat(event.payload)
             .containsEntry("tools_returned", 0)
-            .containsEntry("tools_total", 8)
+            .containsEntry("tools_total", 11)
     }
 
     @Test
@@ -458,7 +458,7 @@ class McpEndpointTest {
         assertThat(resp.path("result").path("tools").size()).isZero()
         val event = audit.events.single()
         assertThat(event.result).isEqualTo(AuditResult.DENIED)
-        assertThat(event.payload).containsEntry("pdp_errors", 8)
+        assertThat(event.payload).containsEntry("pdp_errors", 11)
         assertThat(
             registry.get("openbank.mcp.tools_list")
                 .tag("service", "mcp").tag("outcome", "pdp_unavailable").counter().count(),
@@ -489,8 +489,8 @@ class McpEndpointTest {
         assertThat(event.actorType).isEqualTo("AI_AGENT")
         assertThat(event.result).isEqualTo(AuditResult.SUCCESS)
         assertThat(event.payload)
-            .containsEntry("tools_returned", 8)
-            .containsEntry("tools_total", 8)
+            .containsEntry("tools_returned", 11)
+            .containsEntry("tools_total", 11)
             .containsEntry("charter", "test-agent")
     }
 
@@ -503,8 +503,8 @@ class McpEndpointTest {
         val afterFirst = counting.calls.get()
         ep.handle(rpc("tools/list"))
 
-        assertThat(afterFirst).isEqualTo(8)
-        assertThat(counting.calls.get()).isEqualTo(8)
+        assertThat(afterFirst).isEqualTo(11)
+        assertThat(counting.calls.get()).isEqualTo(11)
         assertThat(audit.events).hasSize(2)
     }
 
@@ -516,7 +516,7 @@ class McpEndpointTest {
         ep.handle(rpc("tools/list"))
         ep.handle(rpc("tools/list"))
 
-        assertThat(counting.calls.get()).isEqualTo(16)
+        assertThat(counting.calls.get()).isEqualTo(22)
     }
 
     @Test
