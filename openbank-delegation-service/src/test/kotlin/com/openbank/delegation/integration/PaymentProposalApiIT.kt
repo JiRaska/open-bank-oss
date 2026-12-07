@@ -28,7 +28,9 @@ import io.quarkus.test.security.oidc.Claim
 import io.quarkus.test.security.oidc.OidcSecurity
 import io.restassured.RestAssured.given
 import io.restassured.http.ContentType
+import io.vertx.core.Vertx
 import jakarta.inject.Inject
+import kotlinx.coroutines.future.await
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.eclipse.microprofile.config.ConfigProvider
@@ -42,6 +44,7 @@ import java.sql.Timestamp
 import java.time.Instant
 import java.time.temporal.ChronoUnit
 import java.util.UUID
+import java.util.concurrent.Callable
 
 /**
  * ADR-0383 D6 over real HTTP + PostgreSQL: who may create, who may decide, and that an approval
@@ -580,17 +583,21 @@ class PaymentProposalApiIT {
             com.openbank.delegation.application.port.out.ReceiptSignerUnavailableException("signer_unavailable: test")
         io.mockk.coEvery { signing.sign(good, any()) } returns true
         io.mockk.coEvery { signing.sign(stale, any()) } coAnswers {
-            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                jdbc().use { c ->
-                    c.prepareStatement(
-                        "UPDATE delegation_approval_receipts SET lease_owner = ? WHERE proposal_id = ?",
-                    ).use { statement ->
-                        statement.setObject(1, replacement)
-                        statement.setObject(2, stale)
-                        statement.executeUpdate()
+            // The JDBC change runs on a worker; failure handling resumes on the original Vert.x context.
+            Vertx.currentContext().executeBlocking(
+                Callable {
+                    jdbc().use { c ->
+                        c.prepareStatement(
+                            "UPDATE delegation_approval_receipts SET lease_owner = ? WHERE proposal_id = ?",
+                        ).use { statement ->
+                            statement.setObject(1, replacement)
+                            statement.setObject(2, stale)
+                            statement.executeUpdate()
+                        }
                     }
-                }
-            }
+                },
+                false,
+            ).toCompletionStage().await()
             throw com.openbank.delegation.application.port.out.ReceiptSignerUnavailableException(
                 "signer_unavailable: test",
             )
