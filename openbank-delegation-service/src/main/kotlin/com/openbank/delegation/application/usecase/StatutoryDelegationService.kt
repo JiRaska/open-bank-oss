@@ -118,17 +118,27 @@ class StatutoryDelegationService(
 
         val terms = mapper.readValue(operation.frozenPayload, StatutoryDelegationTerms::class.java)
         val spentAt = sca.consume(operation, human, challengeId)
-        // The scoped receipt can be recovered if any authoritative recheck or the local commit fails.
-        val prepared = prepareCommit(operation, terms)
+        // A concurrent acceptance may have activated the offer after this retry read the operation.
+        // Keep the preparation failure for a new signature, but resolve exact receipt replay under the operation lock.
+        val prepared = try {
+            Result.success(prepareCommit(operation, terms))
+        } catch (e: IllegalArgumentException) {
+            if (operation.action != StatutoryDelegationAction.ACCEPT) throw e
+            Result.failure(e)
+        }
         val currentRule = currentRule(actor)
         return operations.decideAtomically(id) { current, grant ->
-            if (current.hasSignature(human, challengeId)) return@decideAtomically StatutoryDelegationDecision(current)
+            if (current.hasSignature(human, challengeId)) {
+                if (current.rule != currentRule) throw NotFoundException()
+                return@decideAtomically StatutoryDelegationDecision(current)
+            }
+            val preparedGrant = prepared.getOrThrow()
             val at = now()
             require(!spentAt.isAfter(at)) { "statutory receipt is ahead of the local decision clock" }
             val signed = current.sign(human, challengeId, spentAt, currentRule)
             if (signed.isFullySigned) {
                 val committed = signed.commit(currentRule, at)
-                StatutoryDelegationDecision(committed, commitGrant(committed, terms, grant, prepared, at))
+                StatutoryDelegationDecision(committed, commitGrant(committed, terms, grant, preparedGrant, at))
             } else {
                 require(at.isBefore(signed.expiresAt)) { "statutory operation is expired" }
                 StatutoryDelegationDecision(signed)

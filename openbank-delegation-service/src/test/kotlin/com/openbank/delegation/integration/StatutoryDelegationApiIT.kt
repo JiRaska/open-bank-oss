@@ -25,6 +25,8 @@ import io.quarkus.test.security.oidc.Claim
 import io.quarkus.test.security.oidc.OidcSecurity
 import io.restassured.RestAssured.given
 import io.restassured.specification.RequestSpecification
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.withTimeout
 import org.assertj.core.api.Assertions.assertThat
 import org.eclipse.microprofile.config.ConfigProvider
 import org.hamcrest.Matchers.equalTo
@@ -124,13 +126,15 @@ class StatutoryDelegationApiIT {
         sign(recipient, recipientActors.first(), acceptOperationId, UUID.randomUUID(), "COLLECTING")
         assertThat(provenance(acceptOperationId, grantId, "DelegationActivated")).isEmpty()
         val acceptReceipt = UUID.randomUUID()
+        val spentAt = Instant.now().truncatedTo(ChronoUnit.MICROS)
+        coEvery { sca.consume(any(), recipientActors.last(), acceptReceipt) } returns spentAt
         coEvery { rules.current(issuer) } returns issuerRule.copy(attestationId = UUID.randomUUID())
         request(recipient, recipientActors.last()).header("Idempotency-Key", acceptReceipt)
             .body("""{"scaChallengeId":"$acceptReceipt"}""")
             .post("$ROOT/$acceptOperationId/sign").then().statusCode(403)
         assertThat(provenance(acceptOperationId, grantId, "DelegationActivated")).isEmpty()
         coEvery { rules.current(issuer) } returns issuerRule
-        sign(recipient, recipientActors.last(), acceptOperationId, acceptReceipt, "COMMITTED")
+        finalizeAcceptanceWithRetry(acceptOperationId, acceptReceipt, spentAt)
         val accepted = provenance(acceptOperationId, grantId, "DelegationActivated").single()
         assertThat(accepted).containsExactly("ACTIVE", "COMMITTED", acceptOperationId.toString(), "true")
         request(recipient, recipientActors.first()).header("Idempotency-Key", acceptKey)
@@ -177,6 +181,28 @@ class StatutoryDelegationApiIT {
     )
     fun `shared service identity cannot submit a company and actor context`() {
         request(issuer, issuerActors.first()).get(ROOT).then().statusCode(403)
+    }
+
+    private fun finalizeAcceptanceWithRetry(operation: UUID, receipt: UUID, spentAt: Instant) {
+        val waitingForReceipt = CompletableFuture<Unit>()
+        val releaseReceipt = CompletableDeferred<Unit>()
+        val actor = recipientActors.last()
+        coEvery { sca.consume(any(), actor, receipt) } coAnswers {
+            if (waitingForReceipt.complete(Unit)) {
+                withTimeout(TimeUnit.SECONDS.toMillis(45)) { releaseReceipt.await() }
+            }
+            spentAt
+        }
+
+        // Hold one request after it sees COLLECTING until the other commits the acceptance.
+        val retry = CompletableFuture.runAsync { sign(recipient, actor, operation, receipt, "COMMITTED") }
+        try {
+            waitingForReceipt.get(45, TimeUnit.SECONDS)
+            sign(recipient, actor, operation, receipt, "COMMITTED")
+        } finally {
+            releaseReceipt.complete(Unit)
+        }
+        retry.get(45, TimeUnit.SECONDS)
     }
 
     private fun rule(principal: UUID, actors: List<UUID>) = StatutoryDelegationRule(
