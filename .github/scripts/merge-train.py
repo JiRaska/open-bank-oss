@@ -7790,6 +7790,51 @@ def main_ci_result(gh, git, ctx: str, sha: str, cache: dict | None = None, depth
     return None
 
 
+def dependabot_metadata_missing(git, base: str, tree: str) -> bool:
+    """Use the trusted, Git-only gate; unknown results must not veto an update."""
+    checker = pathlib.Path(__file__).resolve().with_name("check-dependency-bump-verification.py")
+    try:
+        result = subprocess.run(
+            [sys.executable, "-I", "-S", str(checker), "--base", base, "--head", tree],
+            cwd=git.workdir, env={**base_env(), "GIT_NO_LAZY_FETCH": "1"}, capture_output=True, text=True, timeout=10,
+        )
+    except (OSError, UnicodeError, subprocess.TimeoutExpired):
+        return False
+    if result.returncode != 1 or result.stderr:
+        return False
+    rows = result.stdout.splitlines()
+    prefix = "::error file=gradle/verification-metadata.xml::"
+    suffix = " is newly resolved by this PR but has no <component> in gradle/verification-metadata.xml"
+    missing = [line for line in rows if line.startswith(prefix) and line.endswith(suffix)]
+    count = next((re.fullmatch(r"([1-9][0-9]*) coordinate\(s\) missing\..*", row)
+                  for row in rows if row.endswith("Regenerate the checksums for the affected modules "
+                                                   "(./gradlew --write-verification-metadata sha256 <tasks>) or let "
+                                                   "dependabot-verification-metadata.yml do it on a Dependabot PR, "
+                                                   "and commit gradle/verification-metadata.xml.")), None)
+    return bool(count and missing and int(count[1]) == len(missing))
+
+
+def dependabot_update_inputs_match(live, view: dict, repo: str, current_base: str, base: str) -> bool:
+    if not isinstance(live, dict):
+        return False
+    head = live.get("head")
+    target = live.get("base")
+    author = live.get("user")
+    auto_merge = live.get("auto_merge")
+    if not all(isinstance(value, dict) for value in (head, target, author, auto_merge)):
+        return False
+    head_repo = head.get("repo")
+    target_repo = target.get("repo")
+    if not isinstance(head_repo, dict) or not isinstance(target_repo, dict):
+        return False
+    return (live.get("number") == view["number"] and live.get("state") == "open"
+            and live.get("draft") is False and bool(auto_merge)
+            and author.get("login") == "dependabot[bot]" and author.get("id") == 49699333
+            and head.get("sha") == view["head_sha"] and head.get("ref") == view["head_ref"]
+            and target.get("ref") == "main" and head_repo.get("full_name") == repo
+            and target_repo.get("full_name") == repo and current_base == base)
+
+
 def stale_base_refusal(gh, git, base: str, view: dict, summary: dict) -> str | None:
     """Why an armed, behind PR whose red was NOT red on main at its base (but is green on main now) must
     NOT be update-branched, or None. Only a refresh: no merge decision reads this. Fails closed."""
@@ -7805,9 +7850,23 @@ def stale_base_refusal(gh, git, base: str, view: dict, summary: dict) -> str | N
         return "its lineage was already refreshed over a newer main — its own defect"
     if len(summary.get("stale_base_refreshed", [])) >= STALE_BASE_REFRESH_CAP:
         return f"the stale-base cap ({STALE_BASE_REFRESH_CAP}/tick) is reached"
-    if git("merge-tree", "--write-tree", "--name-only", "--no-messages", "-z", base, head,
-           check=False).returncode != 0:
+    merge = git("merge-tree", "--write-tree", "--name-only", "--no-messages", "-z", base, head, check=False)
+    if merge.returncode != 0:
         return "it conflicts with main"
+    if (view.get("same_repo") and view.get("author") == "dependabot[bot]"
+            and (view.get("head_ref") or "").startswith("dependabot/gradle/")):
+        projected = git("merge-tree", "--write-tree", "--no-messages", head, base, check=False)
+        tree = projected.stdout.strip()
+        if (projected.returncode == 0 and re.fullmatch(r"[0-9a-f]{40}", tree)
+                and dependabot_metadata_missing(git, base, tree)):
+            try:
+                live = gh.pr(view["number"])
+                current_base = gh.main_sha()
+            except (SystemExit, KeyError, TypeError):
+                return "could not recheck the Dependabot update inputs"
+            if dependabot_update_inputs_match(live, view, gh.repo, current_base, base):
+                return "verification metadata is still missing after merging current main"
+            return "the Dependabot update inputs changed; reconsider next tick"
     return None
 
 
