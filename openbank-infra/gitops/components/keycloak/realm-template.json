@@ -1748,7 +1748,8 @@
       "bearerOnly": false,
       "defaultClientScopes": [
         "profile",
-        "roles"
+        "roles",
+        "catalog:read"
       ],
       "secret": "__MCP_CLIENT_SECRET__"
     },

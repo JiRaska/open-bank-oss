@@ -518,7 +518,12 @@ public final class ExtensionTests {
         check("poll 1 s after the last is too soon", McpConnectPolicy.pollTooSoon(now - 1000, now));
         check("poll 2 s after the last is allowed", !McpConnectPolicy.pollTooSoon(now - 2000, now));
 
-        check("absent resource allowed", McpConnectPolicy.resourceAllowed(List.of(), "https://a/mcp"));
+        check("absent resource refused", !McpConnectPolicy.resourceAllowed(List.of(), "https://a/mcp"));
+        check("null resource refused", !McpConnectPolicy.resourceAllowed(null, "https://a/mcp"));
+        check("prompt=create is registration", McpConnectPolicy.promptRequestsRegistration("create"));
+        check("prompt=login create is registration", McpConnectPolicy.promptRequestsRegistration("login  CREATE"));
+        check("prompt=login is not registration", !McpConnectPolicy.promptRequestsRegistration("login consent"));
+        check("no prompt is not registration", !McpConnectPolicy.promptRequestsRegistration(null));
         check("bound resource allowed", McpConnectPolicy.resourceAllowed(List.of("https://a/mcp"), "https://a/mcp"));
         check("foreign resource refused", !McpConnectPolicy.resourceAllowed(List.of("https://evil/mcp"), "https://a/mcp"));
         check("one foreign among several refused",

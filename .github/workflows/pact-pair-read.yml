@@ -20,6 +20,12 @@ on:
         required: true
         type: string
 
+      require_current_sandbox_provider:
+        description: Require the provider SHA to match the broker sandbox deployment record
+        required: false
+        type: boolean
+        default: false
+
 permissions:
   contents: read
 
@@ -42,6 +48,12 @@ jobs:
           CONSUMER_VERSION: ${{ inputs.consumer_version }}
           PROVIDER: ${{ inputs.provider }}
           PROVIDER_VERSION: ${{ inputs.provider_version }}
+          REQUIRE_CURRENT_SANDBOX_PROVIDER: ${{ inputs.require_current_sandbox_provider }}
         run: |
-          python3 .github/scripts/read_pact_pair.py \
-            "$CONSUMER" "$CONSUMER_VERSION" "$PROVIDER" "$PROVIDER_VERSION"
+          args=("$CONSUMER" "$CONSUMER_VERSION" "$PROVIDER" "$PROVIDER_VERSION")
+          case "$REQUIRE_CURRENT_SANDBOX_PROVIDER" in
+            true) args+=(--require-current-sandbox-provider) ;;
+            false) ;;
+            *) echo "::error::Unexpected sandbox proof input"; exit 2 ;;
+          esac
+          python3 .github/scripts/read_pact_pair.py "${args[@]}"

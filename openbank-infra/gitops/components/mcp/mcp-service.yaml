@@ -47,7 +47,7 @@ spec:
       annotations:
         # Rolls the pod when the OPA bundle changes — subPath mounts do NOT hot-reload.
         # Kept in sync by gen-mcp-opa-bundle.sh (do not hand-edit).
-        openbank.tech/policy-checksum: "91aa9eb130b2b088"
+        openbank.tech/policy-checksum: "1d2312d9ed7a39ea"
     spec:
       serviceAccountName: mcp-service
       automountServiceAccountToken: false
@@ -75,7 +75,7 @@ spec:
               app.kubernetes.io/name: mcp-service
       containers:
         - name: mcp-service
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-mcp-service:sandbox-0b67a667@sha256:2f19a6712c89538434add0f5d0582c3a4601d36b962758acf5720969cb251986
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-mcp-service:sandbox-dcb3c93a@sha256:c6587002e6c8f9c7773202075339267d9d6ad913fe6398c780dbe910241ae891
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
@@ -276,6 +276,14 @@ spec:
               value: http://transaction-service.payments.svc:8102
             - name: QUARKUS_REST_CLIENT_CONSENT_SERVICE_URL
               value: http://consent-service.consent.svc:8106
+            # markets.* read tools: product-catalog passport-grant reads + simulate (no write), over the
+            # catalog's private-CA mTLS listener (8443, client auth REQUIRED), authenticating with
+            # mcp-service-internal-tls (/mnt/internal-tls, the `product-catalog-authority` TLS bucket in
+            # mcp-bound-read-tls runtime.properties) and, at the application layer, as service-account-openbank-mcp.
+            - name: QUARKUS_REST_CLIENT_PRODUCT_CATALOG_URL
+              value: https://product-catalog.accounts.svc:8443
+            - name: MCP_CATALOG_TLS_CONFIGURATION
+              value: product-catalog-authority
             # Customer-channel grant lookup (ADR-0383 D3): POST /api/v1/delegations/mcp-client/resolve.
             - name: QUARKUS_REST_CLIENT_DELEGATION_SERVICE_URL
               value: http://delegation-service.delegation.svc:8126

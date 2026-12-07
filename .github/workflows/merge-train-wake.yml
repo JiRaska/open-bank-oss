@@ -71,7 +71,7 @@ jobs:
                  "https://github.com/${GITHUB_REPOSITORY}.git" "+refs/heads/main:refs/remotes/origin/main" "$HEAD_SHA"; then
             if git -C "$RUNNER_TEMP/wake" merge-base --is-ancestor refs/remotes/origin/main "$HEAD_SHA"; then
               contains=yes
-            else
+            elif [ "$?" -eq 1 ]; then
               contains=no
             fi
           fi

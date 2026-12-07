@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.38.0](https://github.com/JiRaska/open-bank-oss/compare/delegation-service-v0.37.0...delegation-service-v0.38.0) (2026-12-05)
+
+
+### Features
+
+* **delegation:** hash-link payment-proposal decisions into a producer audit chain ([#18009](https://github.com/JiRaska/open-bank-oss/issues/18009)) ([db3f90f](https://github.com/JiRaska/open-bank-oss/commit/db3f90fc0c308924ff8e5e5174823eac8a56223b))
+
+
+### Security
+
+* **delegation:** default mandate at connect, per-account scope shortening ([#18040](https://github.com/JiRaska/open-bank-oss/issues/18040)) ([ad5e948](https://github.com/JiRaska/open-bank-oss/commit/ad5e948f699b4889e9e6e90c14919dde24778606))
+* **delegation:** enforce customer spending mandates on MCP payment proposals ([#17981](https://github.com/JiRaska/open-bank-oss/issues/17981)) ([9b32ee4](https://github.com/JiRaska/open-bank-oss/commit/9b32ee46ea7d42e3f274d7f1727e6d83143728c5))
+
 ## [0.37.0](https://github.com/JiRaska/open-bank-oss/compare/delegation-service-v0.36.1...delegation-service-v0.37.0) (2026-12-05)
 
 

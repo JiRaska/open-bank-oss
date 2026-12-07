@@ -52,7 +52,12 @@ class DirectoryPayeeTest {
     private fun matchJson(partyId: UUID, name: String = "Jarmila Nováková") =
         Response.ok("""{"matches":[{"phoneHash":"$hash","partyId":"$partyId","legalName":"$name"}]}""").build()
 
-    private fun accountsJson(vararg rows: String) = Response.ok("[${rows.joinToString(",")}]").build()
+    /** The real account-service shape: a `CursorPage` object, not a bare array. */
+    private fun accountsJson(vararg rows: String) = Response.ok(
+        """{"data":[${rows.joinToString(",")}],"pagination":{"limit":20,"hasMore":false,"nextCursor":null}}""",
+    ).build()
+
+    private fun bareAccountsJson(vararg rows: String) = Response.ok("[${rows.joinToString(",")}]").build()
 
     private fun acct(
         id: UUID,
@@ -84,6 +89,31 @@ class DirectoryPayeeTest {
         assertThat(out).doesNotContain(acctId.toString())
         assertThat(out).contains("CZ…5399")
         assertThat(out).contains("paymentSessionToken")
+    }
+
+    @Test
+    fun `a paged account list is read - the shape account-service really returns`() {
+        val payee = UUID.randomUUID()
+        val upstream = mockk<UpstreamClient>()
+        every { upstream.post(match { it.contains("/directory/lookup") }, any(), any()) } returns matchJson(payee)
+        every { upstream.get(match { it.contains("partyId=$payee") }, any()) } returns
+            accountsJson(acct(UUID.randomUUID()))
+
+        val resp = resourceFor(upstream, UUID.randomUUID()).directoryPayee(body())
+
+        assertThat(resp.status).isEqualTo(200)
+        assertThat(resp.entity.toString()).contains("paymentSessionToken")
+    }
+
+    @Test
+    fun `a bare account array is still accepted`() {
+        val payee = UUID.randomUUID()
+        val upstream = mockk<UpstreamClient>()
+        every { upstream.post(match { it.contains("/directory/lookup") }, any(), any()) } returns matchJson(payee)
+        every { upstream.get(match { it.contains("partyId=$payee") }, any()) } returns
+            bareAccountsJson(acct(UUID.randomUUID()))
+
+        assertThat(resourceFor(upstream, UUID.randomUUID()).directoryPayee(body()).status).isEqualTo(200)
     }
 
     @Test

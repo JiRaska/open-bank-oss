@@ -6,6 +6,8 @@ package com.openbank.productcatalog
 
 import com.fasterxml.jackson.databind.JsonNode
 import com.fasterxml.jackson.databind.ObjectMapper
+import com.fasterxml.jackson.databind.SerializationFeature
+import com.fasterxml.jackson.databind.exc.InvalidDefinitionException
 import com.openbank.libs.testing.containers.PostgresTestResource
 import io.quarkus.test.common.QuarkusTestResource
 import io.quarkus.test.common.ResourceArg
@@ -16,8 +18,10 @@ import io.restassured.module.kotlin.extensions.Then
 import io.restassured.module.kotlin.extensions.When
 import jakarta.inject.Inject
 import org.assertj.core.api.Assertions.assertThat
+import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.hamcrest.Matchers.equalTo
 import org.junit.jupiter.api.Test
+import java.time.Duration
 
 /**
  * ADR-0341: every banking/retirement schema that backs a pinnable revision carries a closed
@@ -36,6 +40,15 @@ class CatalogClassificationPackResourceTest {
 
     @Inject
     lateinit var mapper: ObjectMapper
+
+    @Test
+    fun `the default mapper rejects empty beans and serializes durations numerically`() {
+        assertThat(mapper.isEnabled(SerializationFeature.FAIL_ON_EMPTY_BEANS)).isTrue()
+        assertThat(mapper.isEnabled(SerializationFeature.WRITE_DURATIONS_AS_TIMESTAMPS)).isTrue()
+        assertThatThrownBy { mapper.writeValueAsString(Any()) }
+            .isInstanceOf(InvalidDefinitionException::class.java)
+        assertThat(mapper.writeValueAsString(Duration.ofSeconds(90))).isEqualTo("90.000000000")
+    }
 
     private val regulatory = """{"finrepInstrument":"DEPOSITS_OVERNIGHT","counterpartySector":"PER_PARTY"}"""
 
