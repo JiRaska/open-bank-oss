@@ -35,8 +35,12 @@ import static org.keycloak.protocol.oidc.par.endpoints.ParEndpoint.PAR_DPOP_PROO
  *       which raise {@code TOKEN_EXCHANGE_REQUEST} from the token-exchange grant — when the
  *       requesting client is an MCP client, and when the subject token was issued to one. An MCP
  *       access token can therefore never mint a refresh chain outside its rotated family.</li>
- *   <li>ADR-0385 D1 / D7.4 (RFC 8707): at PAR, a {@code resource} other than the one the client
- *       is bound to is {@code invalid_target}. Keycloak 26.8.1 does not enforce it itself.</li>
+ *   <li>ADR-0385 D1 / D7.4 (RFC 8707): at PAR, a {@code resource} that is absent or other than
+ *       the one the client is bound to is {@code invalid_target}. Keycloak 26.8.1 does not enforce
+ *       it itself (#16665).</li>
+ *   <li>ADR-0385 D2 / #16665: {@code prompt=create} (registration) is {@code invalid_request} at
+ *       PAR and at the authorization request, so an MCP client never reaches a registration form
+ *       whatever the realm's registration setting.</li>
  *   <li>ADR-0385 D3: at the authorization request, records the PAR-held request facts the
  *       withheld-code authenticator recomputes the connect context from. They are written here,
  *       server-side, so nothing the browser sends later can change them.</li>
@@ -156,6 +160,10 @@ public class McpClientGuardExecutor implements ClientPolicyExecutorProvider<Clie
                 || !(McpConnectAuthorityClient.HOSTED_READ_SCOPE + " openid").equals(normalized))) {
             throw new ClientPolicyException("invalid_scope", "hosted balance consent scope is unavailable");
         }
+        var prompts = parameters == null ? null : parameters.get("prompt");
+        if (prompts != null && prompts.stream().anyMatch(McpConnectPolicy::promptRequestsRegistration)) {
+            throw new ClientPolicyException(OAuthErrorException.INVALID_REQUEST, "registration is not available to MCP clients");
+        }
         List<String> requested = parameters == null ? null : parameters.get("resource");
         if (!McpConnectPolicy.resourceAllowed(requested, client.getAttribute(McpConnectPolicy.RESOURCE_ATTRIBUTE))) {
             throw new ClientPolicyException("invalid_target", "resource is not the one this client is bound to");
@@ -176,6 +184,9 @@ public class McpClientGuardExecutor implements ClientPolicyExecutorProvider<Clie
             McpConnectContext.parRequestId(requestUri);
         } catch (IllegalArgumentException e) {
             throw new ClientPolicyException(OAuthErrorException.INVALID_REQUEST, "malformed request_uri");
+        }
+        if (McpConnectPolicy.promptRequestsRegistration(context.getAuthorizationEndpointRequest().getPrompt())) {
+            throw new ClientPolicyException(OAuthErrorException.INVALID_REQUEST, "registration is not available to MCP clients");
         }
         String resource = client.getAttribute(McpConnectPolicy.RESOURCE_ATTRIBUTE);
         if (resource == null || resource.isBlank()) {

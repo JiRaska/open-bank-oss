@@ -144,8 +144,12 @@ interface PaymentProposalStore {
 }
 
 /** A 4xx from the store, with its machine-readable `code` when it sent one. */
-class ProposalStoreRefusal(val status: Int, val code: String?) :
-    RuntimeException("proposal store refused ($status${code?.let { " $it" } ?: ""})")
+class ProposalStoreRefusal(
+    val status: Int,
+    val code: String?,
+    /** ADR-0400 D3: the store's closed mandate reason, or null when absent or not in the vocabulary. */
+    val mandateReason: String? = null,
+) : RuntimeException("proposal store refused ($status${code?.let { " $it" } ?: ""})")
 
 @ApplicationScoped
 class RestPaymentProposalStore @Inject constructor(
@@ -166,19 +170,46 @@ class RestPaymentProposalStore @Inject constructor(
         throw e
     } catch (e: WebApplicationException) {
         val status = e.response?.status ?: 0
-        if (status in CLIENT_ERRORS) throw ProposalStoreRefusal(status, codeOf(e)) else throw e
+        val body = if (status in CLIENT_ERRORS || status == UNAVAILABLE) bodyOf(e) else null
+        val code = codeOf(body)
+        // ADR-0400 D2/D3: the store could not evaluate the customer's mandate. A defined outcome with
+        // its own fixed sentence, not a transport failure; every other 5xx stays one.
+        if (status == UNAVAILABLE && code == MANDATE_CHECK_UNAVAILABLE) throw ProposalStoreRefusal(status, code)
+        if (status !in CLIENT_ERRORS) throw e
+        throw ProposalStoreRefusal(status, code, mandateReasonOf(body))
     }
 
     @Suppress("TooGenericExceptionCaught") // an unreadable error body only loses the code, never the refusal
-    private fun codeOf(e: WebApplicationException): String? = try {
-        val body: JsonNode = mapper.readTree(e.response.readEntity(String::class.java))
-        body.path("code").takeIf { it.isTextual }?.asText()?.takeIf { CODE_SHAPE.matches(it) }
+    private fun bodyOf(e: WebApplicationException): JsonNode? = try {
+        mapper.readTree(e.response.readEntity(String::class.java))
     } catch (ignored: Exception) {
         null
     }
 
+    private fun codeOf(body: JsonNode?): String? =
+        body?.path("code")?.takeIf { it.isTextual }?.asText()?.takeIf { CODE_SHAPE.matches(it) }
+
+    /**
+     * The reason is the `code` of the problem violation on field `mandate` (the store renders through
+     * the fleet DomainExceptionMapper, ADR-0326). Only a value of the closed ADR-0400 vocabulary
+     * survives; anything else is dropped, never relayed.
+     */
+    private fun mandateReasonOf(body: JsonNode?): String? = body?.path("violations")
+        ?.firstOrNull { it.path("field").asText() == "mandate" }
+        ?.path("code")?.takeIf { it.isTextual }?.asText()?.takeIf { it in MANDATE_REASONS }
+
     private companion object {
         val CLIENT_ERRORS = 400..499
+        const val UNAVAILABLE = 503
+        const val MANDATE_CHECK_UNAVAILABLE = "MANDATE_CHECK_UNAVAILABLE"
         val CODE_SHAPE = Regex("^[A-Z_]{1,64}$")
+        val MANDATE_REASONS = setOf(
+            "PER_PAYMENT_LIMIT",
+            "PERIOD_LIMIT",
+            "CURRENCY_NOT_ALLOWED",
+            "PAYEE_NOT_ALLOWED",
+            "MANDATE_EXPIRED",
+            "MANDATE_REQUIRED",
+        )
     }
 }

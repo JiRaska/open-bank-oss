@@ -178,6 +178,26 @@ class RuntimeResourceInputsTest(unittest.TestCase):
         with self.assertRaises(module.UnsupportedInputs):
             module.resource_patterns('tasks.named(otherTask) { from(rootProject.file(variable)) }')
 
+    def test_registered_staging_copy_is_a_resource_input(self):
+        # mcp-service stages repository files with a Sync so Quarkus never sees the repo root as a
+        # resource root; the same root reads must still select the module.
+        staged = module.resource_patterns(
+            'val stage = tasks.register<Sync>("stage") { from(rootProject.file(".")) { include("openbank-*/governance.yaml") }'
+            ' from(rootProject.file("openbank-libs/governance/domain-taxonomy.json")) { rename { "taxonomy.json" } }'
+            ' into(layout.buildDirectory.dir("x")) }')
+        self.assertEqual(staged, {"openbank-*/governance.yaml", "openbank-libs/governance/domain-taxonomy.json"})
+        self.assertEqual(module.resource_patterns('tasks.register<Copy>("c") { from(rootProject.file("docs/prompts")) }'),
+                         {"docs/prompts"})
+        # Non-copy registrations keep their unrelated root reads (pact dirs, Dockerfiles) out of scope.
+        self.assertEqual(module.resource_patterns(
+            'tasks.register<Test>("it") { workingDir(rootProject.projectDir) }'), set())
+        for source in ['tasks.register<Sync>(name) { from(rootProject.file("docs")) }',
+                       'tasks.register<Sync>("s") { from(rootProject.file(".")) }',
+                       'tasks.register<Copy>("s") { from(rootProject.rootDir) }']:
+            with self.subTest(source=source):
+                with self.assertRaises(module.UnsupportedInputs):
+                    module.resource_patterns(source)
+
     def test_root_aliases_cannot_masquerade_as_module_local_providers(self):
         declarations = [
             'val ext = rootProject.file("shared/data.json")',

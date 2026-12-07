@@ -202,6 +202,7 @@ spec:
             severity: warning
             team: platform
           annotations:
+            absence: "covered-by:FalcoScapCountersAbsent"
             subject_period: continuous
             runbook_url: https://github.com/JiRaska/open-bank-oss/blob/main/openbank-infra/gitops/apps/falco.yaml
             summary: "Falco on {{ $labels.pod }} lost {{ $value | humanizePercentage }} of its node's syscalls in 5m"
@@ -227,6 +228,7 @@ spec:
             severity: warning
             team: platform
           annotations:
+            absence: "covered-by:FalcoScapCountersAbsent"
             subject_period: continuous
             runbook_url: https://github.com/JiRaska/open-bank-oss/blob/main/openbank-infra/gitops/apps/falco.yaml
             summary: "Falco on {{ $labels.pod }} did not see {{ $value | humanizePercentage }} of its node's syscalls in 6h"
@@ -238,6 +240,25 @@ spec:
               (CI, batch job), then driver.modernEbpf.bufSizePreset and the resource limits in
               gitops/apps/falco.yaml. Compare falcosecurity_scap_n_drops_buffer_total (ring full)
               with the total to see whether the buffer is still the cause.
+        # Absence companion for the kernel-drop ratios (#18145). Those are ratios over the scap
+        # counters, so if the counters vanish while Falco itself still reports (scap metrics
+        # turned off, a renamed counter) both tiers evaluate empty and stay silent.
+        # FalcoAgentMetricsAbsent covers the whole scrape; this covers the counters under it.
+        # Gated on Falco reporting, so a Falco-wide outage is that alert's page, not this one's.
+        # Only n_evts is watched: n_drops is exported in the same family, and a lone missing
+        # n_drops is the one residual gap.
+        - alert: FalcoScapCountersAbsent
+          expr: |
+            absent(falcosecurity_scap_n_evts_total)
+            and on() (count(falcosecurity_falco_version_info) > 0)
+          for: 20m
+          labels:
+            severity: warning
+            team: platform
+          annotations:
+            summary: "Falco reports but its scap event counters are missing: kernel-drop alerts are blind"
+            description: "falcosecurity_falco_version_info is present but falcosecurity_scap_n_evts_total is not, so FalcoKernelEventDropsBurst and FalcoKernelEventDropsMaterial cannot fire. Check that Falco's metrics config still enables the libbpf/scap stats."
+            runbook_url: https://github.com/JiRaska/open-bank-oss/blob/main/openbank-infra/gitops/apps/falco.yaml
         # The absence companion for this whole group, which none of the rules above can provide:
         # every one is a `> 0` comparison, and a comparison over an absent series matches nothing.
         # FalcoDaemonSetAbsent does not cover it either — that reads kube-state-metrics, so it stays

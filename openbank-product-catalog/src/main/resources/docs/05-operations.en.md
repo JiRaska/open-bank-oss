@@ -92,6 +92,18 @@ available; a machine or unknown identity cannot use that staff grant. The synthe
 reader retains only its named, scoped read grant. This intentionally rejects generic API
 clients rather than broadening the main policy's scope boundary.
 
+The passport-grant reads have their own actions: `GET /api/v2/passport-grants` is
+`catalog.passportGrant.list`, and `GET /api/v2/passport-grants/{grantId}` and
+`POST /api/v2/passport-grants/simulate` are `catalog.passportGrant.read`. They exist so a caller
+can be granted these reads without the rest of the catalog. Every grant on `catalog.read` or
+`catalog.list` extends to its passport counterpart (`catalog_read_actions` in the service policy,
+`catalog_read_equiv` in `rest.rego`), so no existing reader lost access when they were split out.
+The one grant written for the new actions alone is `service-mcp-catalog-read`: it admits
+`service-account-openbank-mcp`, named by identity, holding both `ROLE_API` and `CATALOG_SCOPE_READ`
+(the `catalog:read` client scope of the `openbank-mcp` Keycloak client), for the two passport-grant
+actions only. It reaches no product, fee, offering or revision read and no write. mcp-service calls
+these endpoints over the 8443 mTLS listener.
+
 ## Health checks
 
 - **Liveness:** `:8085/q/health/live` — JVM + ArC up.

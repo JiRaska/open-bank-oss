@@ -91,9 +91,14 @@ spec:
         - podSelector:
             matchLabels:
               app.kubernetes.io/name: mcp-service
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: mcp-valkey
       ports:
         - protocol: TCP
           port: 6379
+        - protocol: TCP
+          port: 26379
     - from:
         - namespaceSelector:
             matchLabels:

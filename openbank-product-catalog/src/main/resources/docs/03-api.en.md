@@ -249,6 +249,9 @@ answer is `ADMIT_IF_SUBJECT_EVIDENCE`. A refusal carries a stable `reasonCode` a
 check as passed, failed or not evaluated. A contract test runs the real admission functions
 alongside the dry run and requires the same outcome.
 
+The list is authorized as `catalog.passportGrant.list`, and the single read and the dry run as
+`catalog.passportGrant.read` (see Operations for who holds them).
+
 ### Consumed account booking context (ADR-0380 B2)
 
 POST `/api/v2/internal/passport-account-admissions/context` is restricted to the named account-service principal.

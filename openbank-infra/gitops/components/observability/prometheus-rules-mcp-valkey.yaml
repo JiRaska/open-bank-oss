@@ -35,6 +35,137 @@ spec:
             summary: "Customer MCP cannot write to its replay store"
             description: "The MCP replica has been unable to write its replay-store probe for two minutes. Check Valkey availability, memory, credentials and network reachability."
             runbook_url: https://github.com/JiRaska/open-bank-oss/blob/main/openbank-mcp-service/src/main/resources/docs/05-operations.en.md#mcpcustomerreplaystoredown
+        # Sentinel HA (mcp/valkey.yaml): every DPoP claim needs ONE replica to acknowledge it (WAIT 1)
+        # and the primary refuses writes with none attached (min-replicas-to-write 1). Only the primary
+        # reports connected replicas, so the fleet-wide sum is the primary's count.
+        # The replay epoch fence (ValkeyDpopReplayStore) starts a new epoch at
+        # max(primary TIME, pod clock, high-water) + mcp.customer.replay-epoch-margin-ms (5 s). Its
+        # guarantee assumes no node's clock is off by more than that margin.
+        # Measured 2026-12-02 (33 nodes): node_timex_offset_seconds is 0 on EVERY node. chrony disciplines
+        # the clock without the kernel PLL offset, so an alert on it could never fire. The kernel's
+        # max-error bound (node_timex_maxerror_seconds, 8 ms today) and the sync flag carry the signal.
+        - alert: MCPNodeClockDrift
+          # Scoped to nodes that run mcp-service or mcp-valkey: node-exporter's instance is <host_ip>:9100
+          # (host network), joined to kube_pod_info's host_ip. An unrelated node drifting stays silent.
+          # The instance format was verified live on 2026-12-02 (33 nodes) with
+          #   group by (instance) (node_timex_sync_status)
+          # which answered <node InternalIP>:9100 for every node. If that format ever changes, the join
+          # matches nothing and this alert goes silently inert: MCPNodeClockJoinInert below pages on that.
+          expr: |
+            (
+              max by (host_ip) (label_replace(node_timex_maxerror_seconds, "host_ip", "$1", "instance", "([^:]+):.*")) > 2.5
+              or
+              min by (host_ip) (label_replace(node_timex_sync_status, "host_ip", "$1", "instance", "([^:]+):.*")) < 1
+            )
+            and on (host_ip)
+            max by (host_ip) (kube_pod_info{namespace="platform", pod=~"mcp-(service|valkey)-.*"})
+          for: 10m
+          labels:
+            severity: critical
+            team: platform
+          annotations:
+            absence: "covered-by:MCPNodeClockSignalMissing"
+            summary: "A node clock may be more than 2.5 s off: the MCP replay epoch margin (5 s) is at risk"
+            description: "A node reports a kernel clock max-error above 2.5 s or an unsynchronised clock. The customer-channel replay epoch fence adds a 5 s margin for clock drift between pods and Valkey nodes; past half of it, a failover could start an epoch early enough to admit an old DPoP proof. Fix NTP (chrony) on the node, or cordon it, before raising the margin."
+            runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/openbank-mcp-service/src/main/resources/docs/05-operations.en.md#customer-channel-valkey-mcp-valkey"
+        # An alert on a metric that is not scraped is silently dead: say so instead.
+        # Pod-to-store clock offset, measured by each mcp-service pod against Valkey TIME every 30 s
+        # (CustomerReplayStoreHealth). This is the offset the replay epoch fence actually depends on.
+        - alert: MCPReplayClockOffset
+          expr: max(abs(openbank_mcp_customer_replay_clock_offset_seconds)) > 2.5
+          for: 5m
+          labels:
+            severity: critical
+            team: platform
+          annotations:
+            absence: "covered-by:MCPReplayClockGaugesAbsent"
+            summary: "An mcp-service pod's clock differs from the replay store's by more than 2.5 s"
+            description: "max |pod - Valkey TIME| is {{ $value }} s, past half the replay epoch margin (5 s). The fence that keeps DPoP replay closed across failover assumes less. Fix NTP on the node running that pod or on the Valkey node."
+            runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/openbank-mcp-service/src/main/resources/docs/05-operations.en.md#customer-channel-valkey-mcp-valkey"
+        # The claim script clamps the high-water mark to store clock + margin. A lead above the margin means
+        # that clamp is not holding: a fast pod could be pushing epochs (and refusal windows) ahead.
+        - alert: MCPReplayHighWaterAhead
+          expr: max(openbank_mcp_customer_replay_high_water_lead_seconds) > 5
+          for: 5m
+          labels:
+            severity: warning
+            team: platform
+          annotations:
+            absence: "covered-by:MCPReplayClockGaugesAbsent"
+            summary: "The replay high-water mark leads the store clock by more than the epoch margin"
+            description: "mcp:customer:dpop-hw is {{ $value }} s ahead of Valkey TIME (margin 5 s). The claim script should clamp it to the margin; investigate a pod clock running fast and the clamp."
+            runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/openbank-mcp-service/src/main/resources/docs/05-operations.en.md#customer-channel-valkey-mcp-valkey"
+        # Absence companion for the two replay-clock alerts (#18145): both are comparisons over
+        # gauges that CustomerReplayStoreHealth registers only when the customer replay store is
+        # configured, so a broken scrape or an unconfigured store leaves them silent. Gated on
+        # mcp-valkey being scraped: that store exists only for the customer channel, so where it
+        # runs the gauges must too, and where it does not run nothing fires.
+        - alert: MCPReplayClockGaugesAbsent
+          expr: |
+            (
+              absent(openbank_mcp_customer_replay_clock_offset_seconds)
+              or absent(openbank_mcp_customer_replay_high_water_lead_seconds)
+            )
+            and on() (count(redis_connected_slaves{namespace="platform", pod=~"mcp-valkey-.*"}) > 0)
+          for: 15m
+          labels:
+            severity: warning
+            team: platform
+          annotations:
+            summary: "mcp-valkey is up but mcp-service reports no replay clock gauges: the clock alerts are blind"
+            description: "openbank_mcp_customer_replay_clock_offset_seconds or openbank_mcp_customer_replay_high_water_lead_seconds is missing while mcp-valkey is scraped, so MCPReplayClockOffset and MCPReplayHighWaterAhead cannot fire. Check the mcp-service scrape target and that the customer replay store is configured."
+            runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/openbank-mcp-service/src/main/resources/docs/05-operations.en.md#customer-channel-valkey-mcp-valkey"
+        - alert: MCPNodeClockSignalMissing
+          expr: absent(node_timex_maxerror_seconds) or absent(node_timex_sync_status)
+          for: 15m
+          labels:
+            severity: warning
+            team: platform
+          annotations:
+            summary: "Node clock metrics are missing: MCPNodeClockDrift cannot fire"
+            description: "node-exporter's timex collector is not reporting, so the replay epoch fence's clock assumption is unwatched. Check the node-exporter DaemonSet (the timex collector must not be disabled)."
+            runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/openbank-mcp-service/src/main/resources/docs/05-operations.en.md#customer-channel-valkey-mcp-valkey"
+        - alert: MCPNodeClockJoinInert
+          # Guard for the join above: a node hosting an mcp pod with no node_timex series under the same
+          # host_ip means MCPNodeClockDrift cannot see that node (instance format changed, or node-exporter
+          # missing there).
+          expr: |
+            max by (host_ip) (kube_pod_info{namespace="platform", pod=~"mcp-(service|valkey)-.*", host_ip!=""})
+            unless on (host_ip)
+            max by (host_ip) (label_replace(node_timex_sync_status, "host_ip", "$1", "instance", "([^:]+):.*"))
+          for: 15m
+          labels:
+            severity: warning
+            team: platform
+          annotations:
+            absence: "covered-by:MCPNodeClockSignalMissing"
+            summary: "A node running an MCP pod has no clock metrics under its host IP: MCPNodeClockDrift is blind there"
+            description: "kube_pod_info places an mcp-service or mcp-valkey pod on host {{ $labels.host_ip }}, but no node_timex series carries that host IP. Either node-exporter is not running there or its instance label no longer has the <host_ip>:9100 form, and the clock drift alert cannot fire for that node."
+            runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/openbank-mcp-service/src/main/resources/docs/05-operations.en.md#customer-channel-valkey-mcp-valkey"
+        - alert: MCPValkeyNoReplica
+          # absent(): no exporter series at all must page too, not read as "no data, no alert".
+          expr: |
+            sum(redis_connected_slaves{namespace="platform", pod=~"mcp-valkey-.*"}) < 1
+            or absent(redis_connected_slaves{namespace="platform", pod=~"mcp-valkey-.*"})
+          for: 2m
+          labels:
+            severity: critical
+            team: platform
+          annotations:
+            summary: "mcp-valkey has no attached replica: every customer MCP claim is refused"
+            description: "No replica is attached to the mcp-valkey primary, so WAIT 1 cannot be satisfied and min-replicas-to-write refuses writes. The customer channel answers 503 replay_store_unavailable (fail closed) until a replica resyncs."
+            runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/openbank-mcp-service/src/main/resources/docs/05-operations.en.md#customer-channel-valkey-mcp-valkey"
+        - alert: MCPValkeyReplicaDegraded
+          expr: sum(redis_connected_slaves{namespace="platform", pod=~"mcp-valkey-.*"}) < 2
+          for: 10m
+          labels:
+            severity: warning
+            team: platform
+          annotations:
+            absence: "covered-by:MCPValkeyNoReplica"
+            summary: "mcp-valkey runs with one replica: the next loss stops the customer channel"
+            description: "Only {{ $value }} replica is attached to the mcp-valkey primary (3 nodes expected). Still serving, but one more node loss leaves no replica to acknowledge DPoP claims."
+            runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/openbank-mcp-service/src/main/resources/docs/05-operations.en.md#customer-channel-valkey-mcp-valkey"
         - alert: MCPValkeyMemoryNearMax
           expr: |
             redis_memory_used_bytes{namespace="platform", pod=~"mcp-valkey-.*"}
