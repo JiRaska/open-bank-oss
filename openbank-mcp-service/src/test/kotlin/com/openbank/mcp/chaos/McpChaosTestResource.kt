@@ -15,6 +15,7 @@ import org.testcontainers.utility.DockerImageName
 import java.net.InetSocketAddress
 import java.nio.charset.StandardCharsets
 import java.nio.file.Files
+import java.nio.file.Path
 import java.util.UUID
 
 /**
@@ -35,6 +36,7 @@ class McpChaosTestResource : QuarkusTestResourceLifecycleManager {
     private var valkey: GenericContainer<*>? = null
     private var toxiproxy: ToxiproxyContainer? = null
     private var stub: HttpServer? = null
+    private val jwks = ChaosJwks(Path.of(System.getProperty("user.dir"), "build", "mcp-chaos-it", scopeId, "jwks.json"))
 
     override fun start(): Map<String, String> {
         DockerRequirement.require("McpCustomerChaosIT")
@@ -45,10 +47,11 @@ class McpChaosTestResource : QuarkusTestResourceLifecycleManager {
     }
 
     private fun startResources(): Map<String, String> {
-        ChaosJwks.publish(ChaosJwks.CURRENT)
+        jwks.publish(ChaosJwks.CURRENT)
         val server = HttpServer.create(InetSocketAddress("0.0.0.0", 0), 0).also { stub = it }
         server.createContext(JWKS_PATH) { ex ->
-            val body = Files.readAllBytes(ChaosJwks.file)
+            jwks.recordRequest()
+            val body = Files.readAllBytes(jwks.file)
             ex.responseHeaders.add("Content-Type", "application/json")
             ex.sendResponseHeaders(OK, body.size.toLong())
             ex.responseBody.use { it.write(body) }
@@ -85,6 +88,7 @@ class McpChaosTestResource : QuarkusTestResourceLifecycleManager {
             "quarkus.redis.password" to VALKEY_PASSWORD,
             "quarkus.oidc.customers.auth-server-url" to "http://${at(JWKS_PORT)}$REALM",
             "quarkus.rest-client.balance-service.url" to "http://${at(BALANCE_PORT)}",
+            JWKS_FILE_KEY to jwks.file.toString(),
             ADMIN_KEY to "${proxy.host}:${proxy.controlPort}",
         ).flatMap { (k, v) -> listOf(k to v, "%test.$k" to v) }.toMap()
     }
@@ -106,6 +110,7 @@ class McpChaosTestResource : QuarkusTestResourceLifecycleManager {
             runCatching { valkey?.let { stopped(it, "valkey", VALKEY_IMAGE) } },
             runCatching { network?.close() },
             runCatching { stub?.stop(0) },
+            runCatching { jwks.cleanUp() },
         ).mapNotNull { it.exceptionOrNull() }
         toxiproxy = null
         valkey = null
@@ -123,6 +128,7 @@ class McpChaosTestResource : QuarkusTestResourceLifecycleManager {
         const val JWKS = "mcp-chaos-jwks"
         const val BALANCE = "mcp-chaos-balance"
         const val ADMIN_KEY = "test.mcp-chaos.proxy-admin"
+        const val JWKS_FILE_KEY = "test.mcp-chaos.jwks-file"
         const val REALM = "/realms/openbank-customers"
         private const val JWKS_PATH = "$REALM/protocol/openid-connect/certs"
         private const val BALANCES_PATH = "/api/v1/balances/"

@@ -9,6 +9,7 @@ import org.jose4j.jwk.RsaJsonWebKey
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.StandardCopyOption
+import java.nio.file.StandardOpenOption
 import java.security.interfaces.RSAPublicKey
 
 /**
@@ -16,11 +17,25 @@ import java.security.interfaces.RSAPublicKey
  * stub server and the test class agree across classloaders. [CURRENT] is published at boot;
  * [ROTATED] stands for a key Keycloak rotated in while it was unreachable.
  */
-object ChaosJwks {
-    const val CURRENT = "chaos-current"
-    const val ROTATED = "chaos-rotated"
+class ChaosJwks(val file: Path) {
+    companion object {
+        const val CURRENT = "chaos-current"
+        const val ROTATED = "chaos-rotated"
+    }
 
-    val file: Path = Path.of(System.getProperty("user.dir"), "build", "mcp-chaos-it", "jwks.json")
+    private val requestLog: Path = file.resolveSibling("jwks-requests")
+
+    fun cleanUp() {
+        Files.deleteIfExists(requestLog)
+        Files.deleteIfExists(file)
+        Files.deleteIfExists(file.parent)
+    }
+
+    fun recordRequest() {
+        Files.writeString(requestLog, "x", StandardOpenOption.CREATE, StandardOpenOption.APPEND)
+    }
+
+    fun requestCount(): Long = if (Files.exists(requestLog)) Files.size(requestLog) else 0L
 
     @Synchronized
     fun publish(vararg kids: String) {

@@ -44,12 +44,10 @@ quarkus:
     # deny, not a framework-level 401. A PRESENT-but-invalid/expired token IS rejected by Quarkus
     # OIDC itself before reaching the endpoint (fail-closed either way).
     tenant-enabled: true
-    # #16617 chaos layer: a token signed by a key this tenant has not cached forces one JWKS fetch, and
-    # Quarkus then refuses another forced fetch for this interval (default 10M; the chaos IT saw it hold after a
-    # FAILED fetch). After a Keycloak outage that spans a key rotation, every token signed by the new key
-    # was therefore refused for up to 10 minutes. At 30S the cost stays bounded: one JWKS GET per tenant
-    # per 30 s at most, however many unknown or forged `kid`s arrive, so forged kids cannot amplify load
-    # on Keycloak beyond that. The cached keys are not affected (jwks.resolve-early stays the default).
+    # #16617: a failed forced JWKS fetch can throttle later attempts. The 30 s interval
+    # reduces rotation recovery delay compared with the 10-minute default. It throttles
+    # each resolver without imposing a hard cap on concurrent requests or replicas.
+    # Cached keys still use normal signature verification.
     token:
       forced-jwk-refresh-interval: 30S
     # ADR-0383 D1: the customers realm is a SEPARATE tenant selected by the token's `iss`. Both the

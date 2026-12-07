@@ -11,6 +11,7 @@ import com.openbank.mcp.infrastructure.customer.CustomerChannel
 import com.openbank.mcp.infrastructure.customer.CustomerDownstream
 import com.openbank.mcp.infrastructure.customer.DownstreamRefused
 import com.openbank.mcp.infrastructure.customer.DpopTestProofs
+import com.openbank.mcp.infrastructure.customer.ValkeyDpopReplayStore
 import com.openbank.mcp.infrastructure.oauth.HostedOAuthAdmission.TokenAuthentication
 import com.openbank.mcp.infrastructure.oauth.HostedOAuthAdmission.Vendor
 import com.openbank.mcp.infrastructure.oauth.HostedOAuthComplete
@@ -19,6 +20,7 @@ import com.openbank.mcp.infrastructure.oauth.PinnedHostedVendorAuthentication
 import eu.rekawek.toxiproxy.Proxy
 import eu.rekawek.toxiproxy.ToxiproxyClient
 import eu.rekawek.toxiproxy.model.ToxicDirection
+import io.quarkus.redis.datasource.ReactiveRedisDataSource
 import io.quarkus.test.common.QuarkusTestResource
 import io.quarkus.test.common.ResourceArg
 import io.quarkus.test.junit.QuarkusTest
@@ -26,6 +28,7 @@ import io.quarkus.test.junit.QuarkusTestProfile
 import io.quarkus.test.junit.TestProfile
 import io.restassured.response.ExtractableResponse
 import io.restassured.response.Response
+import io.smallrye.mutiny.coroutines.awaitSuspending
 import jakarta.inject.Inject
 import kotlinx.coroutines.runBlocking
 import org.assertj.core.api.Assertions.assertThat
@@ -38,8 +41,10 @@ import org.jose4j.jws.AlgorithmIdentifiers
 import org.jose4j.jws.JsonWebSignature
 import org.jose4j.jwt.JwtClaims
 import org.jose4j.jwt.NumericDate
+import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.Timeout
+import java.nio.file.Path
 import java.security.MessageDigest
 import java.time.Clock
 import java.time.Duration
@@ -100,11 +105,31 @@ class McpCustomerChaosIT {
     @ConfigProperty(name = McpChaosTestResource.ADMIN_KEY)
     lateinit var proxyAdmin: String
 
+    @ConfigProperty(name = McpChaosTestResource.JWKS_FILE_KEY)
+    lateinit var jwksFile: String
+
+    private val jwksFixture by lazy { ChaosJwks(Path.of(jwksFile)) }
+
     @Inject
     lateinit var channel: CustomerChannel
 
     @Inject
     lateinit var downstream: CustomerDownstream
+
+    @Inject
+    lateinit var redis: ReactiveRedisDataSource
+
+    @BeforeEach
+    fun seedHealthyReplayEpoch(): Unit = runBlocking {
+        // This fixture tests transport faults after a healthy startup. The separate
+        // ValkeyReplayFailoverIT exercises the nonce fence on a newly promoted store.
+        val info = redis.execute("INFO", "replication").awaitSuspending().toString()
+        val replicationId = checkNotNull(Regex("master_replid:(\\w+)").find(info)).groupValues[1]
+        val keyVersion = checkNotNull(channel.valkeyReplayStore).keyVersion
+        val result = redis.execute("SET", ValkeyDpopReplayStore.EPOCH_KEY, "$replicationId|0|$keyVersion")
+            .awaitSuspending()
+        check(result.toString() == "OK") { "Test Valkey did not accept the healthy replay epoch" }
+    }
 
     private fun proxy(name: String): Proxy =
         proxyAdmin.split(":").let { (host, port) -> ToxiproxyClient(host, port.toInt()).getProxy(name) }
@@ -202,7 +227,7 @@ class McpCustomerChaosIT {
     @Test
     @Timeout(value = 180, unit = TimeUnit.SECONDS)
     fun `Keycloak unreachable - cached key still verifies, an unseen key is refused 401, rotation recovers`() {
-        ChaosJwks.publish(ChaosJwks.CURRENT)
+        jwksFixture.publish(ChaosJwks.CURRENT)
         assertAdmitted(call(LIST, kid = ChaosJwks.CURRENT))
         val jwks = proxy(McpChaosTestResource.JWKS)
         try {
@@ -216,16 +241,29 @@ class McpCustomerChaosIT {
         }
         val toxic = jwks.toxics().latency("mcp-chaos-jwks-hang", ToxicDirection.DOWNSTREAM, HANG_MS)
         try {
-            assertTenantRefused(call(LIST, kid = ChaosJwks.ROTATED))
+            // The failed fetch while disconnected can throttle the first attempts. Wait for
+            // an actual upstream request while the downstream latency is still installed.
+            val before = jwksFixture.requestCount()
+            val deadline = System.nanoTime() + JWKS_RECOVERY.toNanos()
+            do {
+                val started = System.nanoTime()
+                assertTenantRefused(call(LIST, kid = ChaosJwks.ROTATED))
+                assertThat(elapsedMs(started)).isLessThan(JWKS_BOUND_MS)
+                if (jwksFixture.requestCount() > before) break
+                Thread.sleep(POLL_MS)
+            } while (System.nanoTime() < deadline)
+            assertThat(jwksFixture.requestCount())
+                .describedAs("at least one JWKS fetch reached the upstream stub with latency installed")
+                .isGreaterThan(before)
         } finally {
             toxic.remove()
         }
-        // A forged token signed by a key NO JWKS ever published is refused however reachable Keycloak is.
+        // Restoring proxy connectivity does not make an unpublished signing key valid.
         assertTenantRefused(call(LIST, kid = "chaos-forged"))
 
-        // Recovery is bounded by the forced-JWK-refresh interval (30 s in application.yaml): the failed
-        // refreshes above started that throttle, so the rotated key may wait at most one interval.
-        ChaosJwks.publish(ChaosJwks.CURRENT, ChaosJwks.ROTATED)
+        // Await recovery within the test budget. The preceding attempt can leave the resolver throttled
+        // until its configured 30 s refresh interval elapses.
+        jwksFixture.publish(ChaosJwks.CURRENT, ChaosJwks.ROTATED)
         assertRecovers(JWKS_RECOVERY) { call(LIST, kid = ChaosJwks.ROTATED) }
     }
 

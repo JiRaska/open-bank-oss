@@ -98,7 +98,7 @@ each dependency it calls. The Keycloak stand-in serves the customers realm's key
 | Valkey down, hosted-OAuth client assertion | not authenticated |
 | Keycloak down or hanging, token signed by a key the tenant has never seen | 401 at the OIDC tenant |
 | Keycloak down, token signed by a key the tenant already cached | still verified (the cached key is used, the signature is still checked) |
-| Keycloak back with a rotated key | the rotated key verifies within one forced-refresh interval (30 s) |
+| Keycloak back with a rotated key | the customer chaos test allows 45 s for the rotated key to verify |
 | balance-service slower than its read timeout | transport error within 5 s, never treated as a refused customer token |
 
 A connection Valkey drops mid-command (Vert.x `CONNECTION_CLOSED`, which is a `Throwable` but not an
@@ -109,11 +109,10 @@ internal type.
 ## OIDC forced JWKS refresh
 
 `token.forced-jwk-refresh-interval` is 30 s on the staff, customers and customers-hosted tenants. A token
-signed by a key the tenant has not cached forces one JWKS fetch. Quarkus then refuses another forced fetch
-for the interval, even after a failed fetch. With the 10-minute default, a Keycloak outage that spanned a
-key rotation refused every token signed by the new key for up to 10 minutes afterwards. At 30 s the load
-stays bounded: at most one JWKS request per tenant every 30 s, however many unknown or forged `kid` values
-arrive.
+signed by a key the resolver has not cached can trigger a forced fetch. The interval throttles
+forced refreshes even after a failure, and shortens the delay to another attempt compared with
+the 10-minute default. It does not impose a hard limit on concurrent fetches or on requests across
+replicas.
 
 For clients protected by a circuit breaker, the timeout bounds apply to calls the breaker allows
 through. An open breaker fails immediately.
