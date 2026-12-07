@@ -27,8 +27,8 @@ quarkus:
     connect-retries-interval: 2S
 
   hibernate-orm:
-    database:
-      generation: none
+    schema-management:
+      strategy: none
 
   oidc:
     auth-server-url: http://localhost:8080/realms/openbank
@@ -40,7 +40,10 @@ quarkus:
       tenant-enabled: ${BALANCE_MCP_ENABLED:false}
       tenant-paths: /api/v1/mcp-balances/*
       auth-server-url: ${BALANCE_MCP_ISSUER:http://localhost:8080/realms/openbank-customers}
-      client-id: openbank-balance-service
+      # No client-id on purpose (issue #17800): with one, Quarkus introspects any token it cannot
+      # verify against the JWKS as that client, and without credentials.secret Keycloak answers
+      # 401 invalid_client. Customer JWTs are verified locally; the audience check below is
+      # what binds a token to this service, and it does not need a client identity.
       token:
         audience: openbank-balance-service
         # #17700: the same switch as the default tenant. Unset (empty) accepts any algorithm the
@@ -94,8 +97,13 @@ quarkus:
       json: true
 
   otel:
+    # Pinned to today's effective value (#17914): Quarkus 4 changes the default.
+    traces:
+      sampler: parentbased_always_on
     exporter:
       otlp:
+        # Pinned to today's effective value (#17914): Quarkus 4 changes the default.
+        protocol: grpc
         endpoint: http://localhost:4317
     resource:
       attributes:

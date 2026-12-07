@@ -173,7 +173,7 @@ def attribute_candidates(state: dict, carriers: dict[int, tuple[str, float]], ma
         return ("train: fast carrier in flight",
                 "fast carrier in flight: " + ", ".join(f"#{n}{age(n)}" for n in fast))
     return ("train: candidates idle with no carrier",
-            "candidates idle with no carrier and main green — the train is not building (bug signal)")
+            "settle found candidates on green main and no active carrier; the build or publish outcome is unverified")
 
 
 def census(armed: list[int], decisions: dict[int, tuple[str, str]]):

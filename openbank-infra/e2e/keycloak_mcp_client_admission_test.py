@@ -635,7 +635,11 @@ class McpClientAdmission(unittest.TestCase):
             data["code_challenge_method"] = method
         if client in (H, BANK) and authenticate:
             data.update(self.client_auth(client))
+        # RFC 8707: every MCP PAR names its bound resource (#16665 refuses an absent one).
+        # resource=None omits it, for the test that proves the refusal.
+        data["resource"] = RESOURCE
         data.update(extra)
+        data = {k: v for k, v in data.items() if v is not None}
         headers = {"DPoP": self.proof(htu=self.par_url)} if self.V2 else None
         return self.post(self.par_url, data, headers), verifier
 
@@ -792,6 +796,61 @@ class McpClientAdmission(unittest.TestCase):
                 self.assertIn("invalid_target", resp.text)
         self.assertEqual(self.par(L, L_CB, resource=RESOURCE)[0].status, 201, "the bound resource is accepted")
 
+    def test_absent_resource_is_invalid_target(self):
+        # #16665: ADR-0385 D7.4 — the client must NAME the resource; absence is not a wildcard.
+        for client, redirect in ((L, L_CB), (H, H_CB)):
+            with self.subTest(client=client):
+                resp, _ = self.par(client, redirect, resource=None)
+                self.assertEqual(resp.status, 400, resp.text[:200])
+                self.assertIn("invalid_target", resp.text)
+
+    def test_prompt_create_refused_at_par(self):
+        # #16665: registration is refused for MCP clients before any page renders.
+        for prompt in ("create", "login create"):
+            with self.subTest(prompt=prompt):
+                resp, _ = self.par(L, L_CB, prompt=prompt)
+                self.assertEqual(resp.status, 400, resp.text[:200])
+                self.assertIn("invalid_request", resp.text)
+
+    # ---- #16665: no dynamic client registration, whoever asks -------------------------------
+    def dcr(self, token=None):
+        url = f"{self.iss}/clients-registrations/openid-connect"
+        headers = {"Content-Type": "application/json"}
+        if token:
+            headers["Authorization"] = f"Bearer {token}"
+        body = json.dumps({"client_name": "it-dcr", "redirect_uris": ["https://client.test/cb"],
+                           "token_endpoint_auth_method": "none"}).encode()
+        req = urllib.request.Request(url, data=body, method="POST", headers=headers)
+        try:
+            with urllib.request.urlopen(req, timeout=30, context=self.browser_tls) as r:
+                return r.status, r.read().decode()
+        except urllib.error.HTTPError as e:
+            return e.code, e.read().decode()
+
+    def realm_client_ids(self):
+        req = urllib.request.Request(f"{self.origin}/admin/realms/openbank-customers/clients?max=500",
+                                     headers={"Authorization": f"Bearer {self.admin_token()}"})
+        with urllib.request.urlopen(req, timeout=30, context=self.browser_tls) as r:
+            return {c["clientId"] for c in json.loads(r.read())}
+
+    def test_anonymous_dcr_refused(self):
+        before = self.realm_client_ids()
+        status, text = self.dcr()
+        self.assertIn(status, (401, 403), text[:200])
+        self.assertEqual(self.realm_client_ids(), before, "no client may be created")
+
+    def test_authenticated_dcr_refused_even_with_initial_access_token(self):
+        req = urllib.request.Request(
+            f"{self.origin}/admin/realms/openbank-customers/clients-initial-access", method="POST",
+            data=json.dumps({"expiration": 60, "count": 1}).encode(),
+            headers={"Authorization": f"Bearer {self.admin_token()}", "Content-Type": "application/json"})
+        with urllib.request.urlopen(req, timeout=30, context=self.browser_tls) as r:
+            iat = json.loads(r.read())["token"]
+        before = self.realm_client_ids()
+        status, text = self.dcr(iat)
+        self.assertEqual(status, 403, text[:200])
+        self.assertEqual(self.realm_client_ids(), before, "no client may be created")
+
     # ---- D2.2 fresh passkey: an SSO cookie never skips it -------------------------------------
     def test_sso_cookie_does_not_skip_the_passkey(self):
         browser = self.sso_browser()
@@ -808,14 +867,25 @@ class McpClientAdmission(unittest.TestCase):
         self.assertNotIn("code", query)
 
     def test_sso_cookie_prompt_create_reaches_no_registration(self):
-        # Keycloak answers 500 here today: the realm's registration form flow carries
-        # `webauthn-register-passwordless` (a required action, not a FormAction). The assertion is
-        # the security property only — no registration form, no code — not the status code.
+        # #16665: prompt=create is refused at PAR (test_prompt_create_refused_at_par); a front-channel
+        # prompt=create added to a valid request_uri is refused cleanly too — never a 500, never a form.
         browser = self.sso_browser()
-        uri, _ = self.request_uri(L, L_CB, prompt="create")
-        resp = self.authorize(browser, L, uri)
+        uri, _ = self.request_uri(L, L_CB)
+        resp = self.authorize(browser, L, uri, prompt="create")
+        self.assertLess(resp.status, 500, resp.text[:200])
         self.assertNotIn("kc-register-form", resp.text)
         self.assertNotIn("code", resp.query())
+
+    def test_registration_endpoint_answers_cleanly_for_a_non_mcp_client(self):
+        # #16665 root cause: the registration form flow carried `webauthn-register-passwordless`
+        # (a required action, not a FormAction) and every registration request was a 500.
+        # Self-registration is OFF (ADR-0069: customers are provisioned by onboarding, user.id == partyId).
+        browser = Browser(self.origin, self.browser_tls)
+        resp = browser.follow(browser.request("GET", self.registrations_url + "?" + urllib.parse.urlencode(
+            {"client_id": "local-cookie-seeder", "response_type": "code", "redirect_uri": "https://client.test/x",
+             "scope": "openid"})))
+        self.assertLess(resp.status, 500, resp.text[:200])
+        self.assertNotIn("kc-register-form", resp.text)
 
     def test_sso_cookie_kc_action_and_hints_do_not_skip(self):
         browser = self.sso_browser()

@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.16.3](https://github.com/JiRaska/open-bank-oss/compare/engagement-service-v0.16.2...engagement-service-v0.16.3) (2026-12-03)
+
+
+### Bug Fixes
+
+* **engagement:** authenticate token introspection with the client secret ([#17801](https://github.com/JiRaska/open-bank-oss/issues/17801)) ([c7d7fb6](https://github.com/JiRaska/open-bank-oss/commit/c7d7fb674c45c54ca9775754c97a150eb445aa75))
+
 ## [0.16.2](https://github.com/JiRaska/open-bank-oss/compare/engagement-service-v0.16.1...engagement-service-v0.16.2) (2026-11-12)
 
 

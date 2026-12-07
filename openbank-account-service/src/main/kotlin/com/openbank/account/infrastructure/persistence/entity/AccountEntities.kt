@@ -38,6 +38,12 @@ class AccountEntity : PanacheEntityBase {
     @Column(name = "booking_mode", updatable = false)
     var bookingMode: String? = null
 
+    @Column(name = "booking_distribution_arrangement", updatable = false)
+    var bookingDistributionArrangement: String? = null
+
+    @Column(name = "booking_programme_id", updatable = false)
+    var bookingProgrammeId: UUID? = null
+
     @Id
     @Column(name = "id", nullable = false, updatable = false)
     lateinit var id: UUID

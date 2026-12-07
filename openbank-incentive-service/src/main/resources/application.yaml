@@ -1,5 +1,12 @@
 # SPDX-License-Identifier: Apache-2.0
 quarkus:
+  otel:
+    # Pinned to today's effective value (#17914): Quarkus 4 changes the default.
+    exporter:
+      otlp:
+        protocol: grpc
+    traces:
+      sampler: parentbased_always_on
   application:
     name: openbank-incentive-service
   http:
@@ -19,12 +26,14 @@ quarkus:
   flyway:
     migrate-at-start: true
   hibernate-orm:
-    database:
-      generation: none
+    schema-management:
+      strategy: none
     physical-naming-strategy: org.hibernate.boot.model.naming.CamelCaseToUnderscoresNamingStrategy
   oidc:
     auth-server-url: ${KEYCLOAK_URL:http://localhost:8080}/realms/openbank
-    client-id: openbank-services
+    # No client-id on purpose (issue #17800): a client-id makes Quarkus introspect any token it
+    # cannot verify against the JWKS as that client, and without credentials.secret Keycloak
+    # answers 401 invalid_client. This service validates signed JWTs locally, so it names none.
   management:
     enabled: true
     port: 8087

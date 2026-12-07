@@ -15,6 +15,8 @@ import com.openbank.domestic.domain.model.DomesticPaymentPriority
 import com.openbank.domestic.domain.model.DomesticPaymentStatus
 import com.openbank.domestic.domain.model.DomesticRejectReason
 import com.openbank.domestic.domain.model.DomesticTransferScope
+import com.openbank.domestic.domain.model.InitiationChannel
+import com.openbank.domestic.domain.model.InitiationOrigin
 import com.openbank.libs.domain.error.requireValid
 import com.openbank.libs.domain.money.Money
 import java.math.BigDecimal
@@ -41,6 +43,8 @@ data class CreateDomesticPaymentRequest(
     val statementLabel: String?,
     val endToEndId: String?,
     val customerSubmissionScope: String? = null,
+    /** ADR-0400 D7: accepted only from the verified customer-edge workload. */
+    val initiationOrigin: InitiationOriginRequest? = null,
 ) {
     fun toCommand(
         idempotencyKey: String,
@@ -105,6 +109,12 @@ data class CreateDelegatedDomesticPaymentRequest(
     val priority: String? = null,
     val statementLabel: String? = null,
     val endToEndId: String? = null,
+    /**
+     * ADR-0400 D7: an MCP-approved payment a delegate makes reaches the rail through THIS route
+     * (the edge's reservation-bound create), so the origin must be carried here as well, never
+     * dropped. The whole endpoint is already restricted to the verified customer-edge workload.
+     */
+    val initiationOrigin: InitiationOriginRequest? = null,
 ) {
     fun toCommand(idempotencyKey: String, synthetic: Boolean): CreateDomesticPaymentCommand =
         CreateDomesticPaymentCommand(
@@ -133,6 +143,7 @@ data class CreateDelegatedDomesticPaymentRequest(
             statementLabel = statementLabel,
             endToEndId = endToEndId,
             synthetic = synthetic,
+            initiationOrigin = initiationOrigin?.toDomain(),
         )
 }
 
@@ -237,3 +248,22 @@ fun DomesticPayment.toResponse() = DomesticPaymentResponse(
     updatedAt = updatedAt,
     aggregateRevision = aggregateRevision,
 )
+
+/** ADR-0400 D7 — wire form of the agent-origin reference; validated by [InitiationOrigin]. */
+data class InitiationOriginRequest(
+    val channel: String?,
+    val proposalId: UUID?,
+    val mcpClientId: String?,
+    val mandateId: UUID? = null,
+    val mandateRevision: Long? = null,
+) {
+    fun toDomain(): InitiationOrigin = InitiationOrigin(
+        channel = requireNotNull(channel?.let { c -> InitiationChannel.entries.firstOrNull { it.name == c } }) {
+            "initiationOrigin.channel must be one of ${InitiationChannel.entries}"
+        },
+        proposalId = requireNotNull(proposalId) { "initiationOrigin.proposalId is required" },
+        mcpClientId = requireNotNull(mcpClientId) { "initiationOrigin.mcpClientId is required" },
+        mandateId = mandateId,
+        mandateRevision = mandateRevision,
+    )
+}

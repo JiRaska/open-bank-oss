@@ -5,6 +5,10 @@
 `TopicProducers` attributes the restricted `openbank.party.audit` topic to
 party-service when a consumed audit event lacks its own source attribution.
 
+`TopicProducers` also attributes `openbank.delegation.audit-chain`, delegation-service's
+hash-linked audit envelopes (ADR-0401 D5), to delegation-service. Each envelope also names its
+producer itself, so the row only gives the money-path subscription gate a producer for the topic.
+
 ## Outbox claim ownership
 
 A service can opt into claim fencing with `AbstractClaimFencedOutboxRepository` and

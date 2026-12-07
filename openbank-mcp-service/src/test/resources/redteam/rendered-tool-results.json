@@ -6,7 +6,8 @@
     "description" : "List the accounts the presented PSD2 consent grants access to. IBANs come back masked; pass each account's `accountRef` to get_balance, list_transactions or get_statement.",
     "inputSchema" : {
       "type" : "object",
-      "properties" : { }
+      "properties" : { },
+      "additionalProperties" : false
     }
   }, {
     "name" : "get_balance",
@@ -55,7 +56,8 @@
     "description" : "List the PSD2 consents the acting agent holds.",
     "inputSchema" : {
       "type" : "object",
-      "properties" : { }
+      "properties" : { },
+      "additionalProperties" : false
     }
   }, {
     "name" : "get_statement",
@@ -101,7 +103,106 @@
     "description" : "Count ACTIVE marketing consents per scope (campaign reach). Returns COUNTS ONLY — never party ids, names or contact details. Who receives anything is decided by campaign-service under consent-gated delivery, not here.",
     "inputSchema" : {
       "type" : "object",
-      "properties" : { }
+      "properties" : { },
+      "additionalProperties" : false
+    }
+  }, {
+    "name" : "markets.list_grants",
+    "description" : "List EU passport grants (market admissions) held in the product catalog, optionally filtered by hostCountry, mode, offeringId or state; page with `after`/`limit`. Read-only.",
+    "inputSchema" : {
+      "type" : "object",
+      "properties" : {
+        "hostCountry" : {
+          "type" : "string",
+          "description" : "Optional filter: hostCountry"
+        },
+        "mode" : {
+          "type" : "string",
+          "description" : "Optional filter: mode"
+        },
+        "offeringId" : {
+          "type" : "string",
+          "description" : "Optional filter: offeringId"
+        },
+        "state" : {
+          "type" : "string",
+          "description" : "Optional filter: state"
+        },
+        "after" : {
+          "type" : "string",
+          "description" : "Optional filter: after"
+        },
+        "limit" : {
+          "type" : "string",
+          "description" : "Optional filter: limit"
+        }
+      }
+    }
+  }, {
+    "name" : "markets.get_grant",
+    "description" : "Get one EU passport grant by its id. Read-only.",
+    "inputSchema" : {
+      "type" : "object",
+      "properties" : {
+        "grantId" : {
+          "type" : "string",
+          "description" : "The passport grant id (UUID)"
+        }
+      },
+      "required" : [ "grantId" ]
+    }
+  }, {
+    "name" : "markets.simulate_admission",
+    "description" : "SIMULATE whether an offering would be admitted in a host country under the current passport grants and country packs. Evaluation only: it approves, activates and records nothing.",
+    "inputSchema" : {
+      "type" : "object",
+      "properties" : {
+        "bankId" : {
+          "type" : "string",
+          "description" : "Admission question field: bankId"
+        },
+        "establishmentId" : {
+          "type" : "string",
+          "description" : "Admission question field: establishmentId"
+        },
+        "hostCountry" : {
+          "type" : "string",
+          "description" : "Admission question field: hostCountry"
+        },
+        "mode" : {
+          "type" : "string",
+          "description" : "Admission question field: mode"
+        },
+        "offeringId" : {
+          "type" : "string",
+          "description" : "Admission question field: offeringId"
+        },
+        "revisionId" : {
+          "type" : "string",
+          "description" : "Admission question field: revisionId"
+        },
+        "channel" : {
+          "type" : "string",
+          "description" : "Admission question field: channel"
+        },
+        "customerSegment" : {
+          "type" : "string",
+          "description" : "Admission question field: customerSegment"
+        },
+        "packSetDigest" : {
+          "type" : "string",
+          "description" : "Admission question field: packSetDigest"
+        },
+        "operation" : {
+          "type" : "string",
+          "description" : "Admission question field: operation"
+        },
+        "evaluationTime" : {
+          "type" : "string",
+          "description" : "Admission question field: evaluationTime"
+        }
+      },
+      "required" : [ "bankId", "establishmentId", "hostCountry", "mode", "revisionId", "channel", "customerSegment" ]
     }
   }, {
     "name" : "propose_payment",

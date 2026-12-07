@@ -4,11 +4,13 @@
 
 package com.openbank.transaction.infrastructure.client
 
+import com.fasterxml.jackson.annotation.JsonIgnoreProperties
 import com.openbank.libs.synthetic.SyntheticTaint
 import com.openbank.libs.web.SyntheticTaintClientFilter
 import io.quarkus.oidc.client.filter.OidcClientFilter
 import io.smallrye.mutiny.Uni
 import jakarta.ws.rs.Consumes
+import jakarta.ws.rs.GET
 import jakarta.ws.rs.HeaderParam
 import jakarta.ws.rs.POST
 import jakarta.ws.rs.Path
@@ -39,6 +41,11 @@ interface LedgerRestClient {
         request: PostJournalRequest,
         @HeaderParam(SyntheticTaint.KAFKA_HEADER) taint: String,
     ): Uni<JournalResponse>
+
+    /** ADR-0392 record-only verification: read ONE journal entry (ledger.read). */
+    @GET
+    @Path("/{journalId}")
+    fun getJournal(@PathParam("journalId") journalId: UUID): Uni<JournalEntryView>
 
     @POST
     @Path("/{journalId}/reverse")
@@ -72,3 +79,27 @@ data class JournalLineRequest(
 data class ReverseJournalRequest(val reason: String, val reversedBy: UUID)
 
 data class JournalResponse(val id: UUID, val transactionId: UUID, val status: String)
+
+/** Subset of ledger's JournalEntryResponse the record-only check reads; unknown fields are ignored. */
+@JsonIgnoreProperties(ignoreUnknown = true)
+data class JournalEntryView(
+    val id: UUID,
+    val transactionId: UUID,
+    val status: String,
+    val entryDate: String,
+    val valueDate: String,
+    val lines: List<JournalLineView> = emptyList(),
+    val origin: JournalOriginView? = null,
+)
+
+/** ADR-0392: ledger API 1.36.0 `origin`; `submitter` is the authenticated poster. */
+@JsonIgnoreProperties(ignoreUnknown = true)
+data class JournalOriginView(val kind: String? = null, val submitter: String? = null)
+
+@JsonIgnoreProperties(ignoreUnknown = true)
+data class JournalLineView(
+    val subAccountId: UUID? = null,
+    val side: String,
+    val amount: BigDecimal,
+    val currencyCode: String,
+)
