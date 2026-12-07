@@ -35,6 +35,7 @@ tests:
               severity: warning
               team: platform
             exp_annotations:
+              absence: "covered-by:FalcoScapCountersAbsent"
               subject_period: continuous
               runbook_url: https://github.com/JiRaska/open-bank-oss/blob/main/openbank-infra/gitops/apps/falco.yaml
               summary: "Falco on falco-hi did not see 1.5% of its node's syscalls in 6h"
@@ -67,6 +68,7 @@ tests:
               severity: warning
               team: platform
             exp_annotations:
+              absence: "covered-by:FalcoScapCountersAbsent"
               subject_period: continuous
               runbook_url: https://github.com/JiRaska/open-bank-oss/blob/main/openbank-infra/gitops/apps/falco.yaml
               summary: "Falco on falco-b lost 6% of its node's syscalls in 5m"
@@ -96,6 +98,7 @@ tests:
               severity: warning
               team: platform
             exp_annotations:
+              absence: "covered-by:FalcoScapCountersAbsent"
               subject_period: continuous
               runbook_url: https://github.com/JiRaska/open-bank-oss/blob/main/openbank-infra/gitops/apps/falco.yaml
               summary: "Falco on falco-f lost 10% of its node's syscalls in 5m"

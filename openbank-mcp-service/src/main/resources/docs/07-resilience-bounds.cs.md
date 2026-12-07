@@ -63,6 +63,20 @@ na daném požadavku k **503** a požadavek nikdy nepřijme; úložiště se nik
 Valkey nemá kontrolu readiness (`quarkus.redis.health.enabled: false`), takže výpadek úložiště shodí
 zákaznický kanál, aniž by staff cesta přestala být ready.
 
+## Záznam aktivity připojení (#16650)
+
+Každé zákaznické `tools/call` nabídne záznam o nástroji, schopnosti, výsledku, čase a připojení
+nebo oprávnění komponentě `ConnectionActivityRecorder`. Nabídka neblokuje. Plná fronta záznam
+zahodí (`mcp.customer.activity.queue-capacity`, výchozí kapacita 2000). Jedno pracovní vlákno
+odesílá do delegation-service dávky po nejvýše 100 záznamech. Interval určuje
+`mcp.customer.activity.flush-interval-ms` (výchozí 2000 ms) a platí běžné timeouty klienta.
+Neúspěšná dávka se zahodí. Výsledek nástroje tím není dotčen.
+
+Metrika `openbank_mcp_customer_connection_activity_total{result}` rozlišuje
+`queued | dropped | accepted | failed`. Hodnota `accepted` znamená, že delegation-service přijala
+dávku odpovědí 2xx. Metrika nemá štítky zákazníka, klienta, připojení ani klíče. Trvalý výskyt
+`dropped` nebo `failed` znamená méně úplnou historii v aplikaci. Auditní stopa se nemění.
+
 ## Circuit breakery downstreamu (nález z chaos testů streamu I)
 
 Každý downstream čtecí klient nese SmallRye `@CircuitBreaker` a `@Bulkhead` s hodnotami flotilového profilu `read` (ADR-0321): okno 10 volání, poměr selhání 50 %, 5 s otevřeno, 2 úspěchy k zavření, 50 souběžných. To pokrývá zákaznická čtení zůstatků a transakcí, resolve grantu v delegation, stav hostovaného návrhu platby, výpisy a potvrzení SEPA a domácích plateb.

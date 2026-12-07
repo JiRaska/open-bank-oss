@@ -336,6 +336,15 @@ class PolicyEvidenceTests(unittest.TestCase):
     def test_reviewed_ec5a74a7_source_preserves_bounded_policy_chain(self):
         self.assert_reviewed_source_chain('ec5a74a7ca4f3b40647827f74a132bc53fdbef59')
 
+    def test_reviewed_f67ef355_source_preserves_bounded_policy_chain(self):
+        self.assert_reviewed_source_chain('f67ef355bad8409b9347a416571fc84bf508afc6')
+
+    def test_reviewed_fceebbed_source_preserves_bounded_policy_chain(self):
+        self.assert_reviewed_source_chain('fceebbed33078141050882f402e7418a974bf5e5')
+
+    def test_reviewed_cacd90ba_source_preserves_bounded_policy_chain(self):
+        self.assert_reviewed_source_chain('cacd90ba1f9b6c58cacc851a9cfb4f964451a572')
+
     def test_current_policy_source_is_within_bounds(self):
         # #16187: the controller outgrew the size bound and nothing noticed until merge records
         # were already missing. The size bound stays a PR-time check on the working tree.
@@ -477,6 +486,21 @@ class PolicyEvidenceTests(unittest.TestCase):
 
     def test_reviewed_9b2a56f5_source_preserves_bounded_policy_chain(self):
         self.assert_reviewed_source_chain('9b2a56f57dcc82227a2b0a39de1f31f2761cafd2')
+
+    def test_reviewed_16c5ae4c_source_preserves_bounded_policy_chain(self):
+        self.assert_reviewed_source_chain('16c5ae4cbe08159d03829b41e5a1b43d34bf3127')
+
+    def test_reviewed_478d7443_source_preserves_bounded_policy_chain(self):
+        self.assert_reviewed_source_chain('478d74439ff688260bb8151195103232b5c0ab07')
+
+    def test_reviewed_7e62e934_source_preserves_bounded_policy_chain(self):
+        self.assert_reviewed_source_chain('7e62e934e54b1b6effa230c234b22fa73e8846ab')
+
+    def test_reviewed_c55e8cc7_source_preserves_bounded_policy_chain(self):
+        self.assert_reviewed_source_chain('c55e8cc7c8da6f0d192155e562c9641a2456763b')
+
+    def test_reviewed_7f62d9b4_source_preserves_bounded_policy_chain(self):
+        self.assert_reviewed_source_chain('7f62d9b4954dc776aa7f832ba308cf2924fffac6')
 
     def test_branch_spoofing_rejected(self):
         github = PolicyGitHub()

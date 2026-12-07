@@ -23,7 +23,9 @@ label z taxonomie a governance deklarací služeb zabalených v tomto image
 (ADR-0364), nikoli nezávisle udržovaná MCP kategorie. Čtení účtů, zůstatků a
 výpisů proto hlásí **Accounts & deposits**; čtení transakcí hlásí
 **Financial accounting** a čtení souhlasů hlásí **Open banking**. Lokální orchestrace
-návrhů patří do **Channels**; tento label z návrhu nedělá nic spustitelného.
+návrhů patří do **Channels**; tento label z návrhu nedělá nic spustitelného. Tři nástroje
+`markets.*` čtou z product-catalog, jehož datová doména `products` se zobrazuje jako
+**Products & pricing**.
 
 Potvrzení platby zasahuje do SEPA i domácích platebních kanálů. Zachovává si nulovou
 identitu jediné služby a hlásí **Payments** pouze tehdy, když se oba zdrojoví vlastníci shodují. Chybějící,
@@ -37,6 +39,28 @@ resources `business-domains/`; nenahrazujte metadata image další ručně psano
 Nasazujte znovu nebo vracejte zpět běžným workflow podepsaných image
 a GitOps. Součástí této opravy vlastnictví není žádná databázová migrace, udělení souhlasu, přehrání událostí,
 změna schopností ani provedení platby.
+
+## Nástroje markets a klient product-catalog (#16327)
+
+Profil `market-analyst` má tři nástroje jen pro čtení. `markets.list_grants` a
+`markets.get_grant` volají `GET /api/v2/passport-grants` a `GET /api/v2/passport-grants/{grantId}`.
+`markets.simulate_admission` volá `POST /api/v2/passport-grants/simulate`, protože předává
+strukturovanou otázku. Simulace neukládá rozhodnutí, outbox ani auditní záznam. Schválení,
+aktivace a odvolání zůstávají zakázané v `tool_tiers.deny` v `agents.yaml`.
+
+V nasazeném prostředí klient používá mTLS s klientským certifikátem a důvěrou v interní CA.
+Konfiguraci `product-catalog-authority` jmenuje `MCP_CATALOG_TLS_CONFIGURATION`. Definuje ji
+připojený GitOps ConfigMap, aby produkční start testovacího JARu nevyžadoval certifikát.
+Lokální běh a testy používají HTTP.
+
+Token klienta `openbank-mcp` potřebuje výchozí scope `catalog:read`. Product-catalog jej mapuje
+na `CATALOG_SCOPE_READ` pro kontrolu role a politiky OPA. Grant pokrývá
+`catalog.passportGrant.list` a `catalog.passportGrant.read`. Šablony deklarují scope pro nový
+import realmu. Stávající realm vyžaduje samostatné nastavení vlastníkem.
+
+Při opakované odpovědi 403 ověřte, že claim `scope` obsahuje `catalog:read`. Při chybě TLS ověřte
+připojení klientského certifikátu a volbu TLS konfigurace. Odpověď 401 ukazuje na problém s
+přihlašovacím údajem klienta.
 
 ## Sanitizace výsledků nástrojů (ADR-0383 D7)
 
@@ -304,44 +328,36 @@ důkaz pouze pro ChatGPT.
 
 ## Valkey zákaznického kanálu (`mcp-valkey`)
 
-Sdílené DPoP replay úložiště zákaznického MCP kanálu a rozpočty D5.3 žijí v `mcp-valkey`
-(namespace `platform`, `openbank-infra/gitops/components/mcp/valkey.yaml`). Je záměrně
-efemérní, proto:
+Sdílené úložiště ochrany před opakováním DPoP a rozpočtů D5.3 používá StatefulSet se třemi
+uzly Valkey. Jeden uzel je primární, dva jsou repliky. Sentinel má kvorum dva a detekuje výpadek
+po pěti sekundách. Klient mcp-service po volbě automaticky přejde na primární uzel.
 
-- **Restart, přeplánování nebo OOM-kill jej vyprázdní.** Až 365 s poté může být proof, který
-  už byl použit, přijat ještě jednou a každý zákaznický rozpočet začíná od nuly. Nerolujte
-  jej během zákaznického provozu; pokud se neočekávaně restartuje, považujte dalších 365 s za okno se sníženou
-  jistotou a zkontrolujte `mcp-valkey` na OOM (`kubectl -n platform describe pod -l app.kubernetes.io/name=mcp-valkey`).
-- **Plné úložiště:** `--maxmemory 128mb` s `noeviction` způsobí, že zápisy selžou místo vyřazování; kanál
-  pak odpovídá 503 `replay_store_unavailable`. Nikdy neměňte politiku na vyřazovací — vyřazování
-  tiše znovu otevře replay.
-- **Tajemství:** generována uvnitř clusteru, nic k zajištění. Tři ESO generátory `Password`
-  (`refreshPolicy: CreatedOnce`, každý 48 písmen/číslic) plní tři Secrety: `mcp-customer-store-valkey`
-  (`valkey_password`), `mcp-customer-store-hmac` (`key_hmac_secret`) a `mcp-customer-store-metrics`
-  (`metrics_password`, ACL uživatel exporteru). Mimo cluster neexistuje žádná
-  kopie. Dokud je ESO nevytvoří, Valkey pod čeká v `CreateContainerConfigError` (záměrně: nikdy
-  nestartuje bez autentizace) a mcp-service běží se zákaznickým kanálem vypnutým; zapnutí
-  kanálu bez nich zabrání startu.
-- **Autentizace:** kontejner Valkey čte svá hesla ze souborů připojených ze Secretů (tmpfs,
-  mode 0440), validuje je (`[A-Za-z0-9]+`, neprázdná), vyrenderuje je do konfiguračního souboru na tmpfs a
-  provede `exec` `valkey-server`: nejsou tedy v argumentech procesu, v prostředí kontejneru ani
-  na disku uzlu. Heslo `metrics` exporteru s minimálními oprávněními je env proměnná v jeho vlastním
-  kontejneru (redis_exporter nemá soubor s heslem pro jediný cíl).
-- **Rollout:** sloučení této změny jednou restartuje živý pod mcp-service (jeho env získá Valkey host,
-  heslo a HMAC reference; nejdřív ukončení, ~160 s nedostupnost). mcp-valkey se vytvoří nově.
-- **Exporter:** sidecar `redis_exporter` používá ACL uživatele `metrics` (vlastní vygenerované heslo v
-  `mcp-customer-store-metrics`, pouze introspekční příkazy, žádné `CONFIG GET`), jeho multi-target endpoint `/scrape`
-  je vypnutý a port 9121 přijímá pouze pody Promethea.
-- **Alerty:** `MCPValkeyMemoryNearMax` (> 80 % maxmemory po 5m, warning) a
-  `MCPValkeyMemoryFull` (> 95 % po 2m, critical) ze sidecaru redis_exporter.
-- **Rotace** (při vyprázdněném zákaznickém kanálu):
-  - Heslo Valkey: smažte Secret `platform/mcp-customer-store-valkey` (ESO jej znovu vygeneruje), poté
-    restartujte `mcp-valkey` a každý pod mcp-service. Restart Valkey vyprázdní úložiště: živé replay
-    záznamy i rozpočty se resetují.
-  - Heslo metrik: smažte Secret `platform/mcp-customer-store-metrics`, poté restartujte `mcp-valkey`
-    (stejný efekt vyprázdnění úložiště).
-  - HMAC tajemství klíčů: smažte Secret `platform/mcp-customer-store-hmac`, poté restartujte každý pod
-    mcp-service. Klíče hashované starým tajemstvím osiří, dokud nevyprší (nejvýše den).
+- **Ochrana při změně primárního uzlu.** Atomický zápis porovná `master_replid` s uloženou
+  epochou. Při změně uzlu nebo vyprázdnění úložiště založí novou epochu z maxima času Valkey,
+  hodin podu a času posledního přijetí. Přičte rezervu
+  `mcp.customer.replay-epoch-margin-ms` (výchozí 5 s). Důkaz s
+  `iat <= epocha + futureSkew` musí obsahovat nonce aktuální epochy. Jinak server vrátí 401
+  `use_dpop_nonce` s hlavičkou `DPoP-Nonce` a klient může požadavek jednou zopakovat.
+  `WAIT 1` a `min-replicas-to-write 1` omezují ztrátu zápisů.
+- **Hodiny.** Každých 30 sekund se měří odchylka podu od času úložiště
+  (`openbank_mcp_customer_replay_clock_offset_seconds`). `MCPReplayClockOffset` hlásí odchylku
+  nad 2,5 s. Čas posledního přijetí smí předběhnout čas úložiště nejvýše o nastavenou rezervu.
+  `MCPReplayHighWaterAhead` hlásí překročení. Rezerva mimo rozsah 2,5 až 30 s znemožní start.
+  `MCPNodeClockDrift` sleduje maximální chybu hodin uzlu nebo nesynchronizovaný čas po 10 min.
+  `MCPNodeClockSignalMissing` hlásí chybějící metriku.
+- **Projev výpadku.** Volba a přepojení obvykle znamenají 5 až 15 s odpovědí 503. Po nové epoše
+  může první požadavek klienta po dobu `futureSkew` (60 s) vyžadovat nonce. Přijatý důkaz se
+  znovu nepřijme, pokud hodiny podů a úložiště souhlasí v mezích rezervy.
+- **Úložiště je bez perzistence.** Jednotlivý uzel se po restartu znovu synchronizuje. Po ztrátě
+  všech uzlů prázdné úložiště zahájí novou epochu a rozpočty D5.3 začnou od nuly.
+- **Kapacita a repliky.** `noeviction` při zaplnění odmítne zápis a kanál odpoví 503
+  `replay_store_unavailable`. Alerty `MCPValkeyMemoryNearMax` a `MCPValkeyMemoryFull` hlídají
+  paměť. `MCPValkeyReplicaDegraded` signalizuje jednu dostupnou repliku.
+  `MCPValkeyNoReplica` signalizuje stav, kdy žádná replika nemůže potvrdit zápis.
+- **Změny a rotace.** Před rotací odstavte zákaznický kanál přes GitOps a ověřte dokončení
+  rolloutu. Při rotaci sdíleného hesla počítejte s vyprázdněním úložiště. Při rotaci HMAC
+  klíče se nesmějí překrývat pody se starou a novou verzí. Nová verze mění epochu a dříve
+  vydané nonce už neprojdou ověřením. Provozní postupy jsou v [anglické dokumentaci](https://github.com/JiRaska/open-bank-oss/blob/main/openbank-mcp-service/src/main/resources/docs/05-operations.en.md#customer-channel-valkey-mcp-valkey).
 
 ### McpCustomerReplayStoreDown
 
@@ -387,22 +403,17 @@ z hlavičky protistrany.
   odstupňovaný, protože jedna strana může levně držet mnoho sítí: jedna alokace (IPv6 /48, IPv4 /24) smí
   držet 64 různých klíčů za minutu, poté její další sítě sdílejí jeden alokační klíč `net:`;
   jeden region (IPv6 /32) smí držet 256 klíčů včetně alokačních, poté sdílejí
-  jeden klíč `region:`. Naplnit rozpočet 4096, což by ostatní volající odsunulo do `ip:overflow`
-  a potlačilo jejich auditní řádky, tak vyžaduje alespoň 16 různých /32 nebo rozptyl přes IPv4 /24. První
-  přetečení v každé minutě zaloguje jedno WARN, takže tento stav nikdy není tichý. Ochrana odmítne
-  hlavičku bez SAN pinu nebo bez VYŽADOVANÉ autentizace klienta.
-- **Pouze kanonické cesty.** `McpPathCanonicalFilter` odpovídá 400 na jakoukoli surovou cestu s `;`, `%`,
-  `\`, prázdným, `.` nebo `..` segmentem, ještě před autentizací, na obou listenerech — HTTP
-  oprávnění, OIDC `tenant-paths` i JAX-RS matching musí vidět stejný zápis.
-- **Blokátor spuštění: kdo může vydat pinovaný SAN.** `openbank-ca` je ClusterIssuer a repozitář
-  neobsahuje žádnou cert-manager approver policy, takže jakýkoli namespace, který může vytvořit `Certificate`, může získat
-  SAN `MCP_EDGE_GATEWAY_IDENTITY`. Hlavička, kterou odemyká, napájí pouze auditní / throttling klíč okna
-  bez subjektu (nikdy autentizaci ani autorizaci), takže je to akceptováno až do spuštění;
-  před zapnutím zákaznické route omezte vydávání tohoto SAN (approver policy nebo vyhrazený issuer).
-- **Nasazený stav.** Žádná route na mcp-service neexistuje. PR s route musí cílit na `:8443`, přidat
-  BackendTLSPolicy (CA bundle + hostname `mcp-service.platform.svc`), nastavit
-  `MCP_EDGE_CLIENT_ADDRESS_HEADER` + `MCP_EDGE_GATEWAY_IDENTITY` a v NetworkPolicy pustit na `:8443`
-  pouze gateway.
+  jeden klíč `region:`. První přetečení v každé minutě zaloguje WARN. Ochrana odmítne
+  hlavičku bez SAN pinu nebo bez povinné autentizace klienta.
+- **Pouze kanonické cesty.** `McpPathCanonicalFilter` odmítá nekanonické cesty před autentizací na
+  obou listenerech, aby HTTP oprávnění, OIDC `tenant-paths` i JAX-RS viděly stejný zápis.
+- **Vydávání certifikátů.** Pro identitu `MCP_EDGE_GATEWAY_IDENTITY` musí certifikáty vydávat jen
+  oprávněná gateway. Ověřená hlavička se používá pro audit a omezení provozu bez subjektu.
+- **Směrování zákaznického kanálu.** GitOps deklaruje `HTTPRoute` v komponentě
+  `mcp-customer-route` s backendem na portu 8443. Při změnách směrování ověřte
+  `BackendTLSPolicy` (důvěryhodnou CA a DNS SAN cílové služby), nastavení
+  `MCP_EDGE_CLIENT_ADDRESS_HEADER` a `MCP_EDGE_GATEWAY_IDENTITY` i omezení přístupu na 8443
+  v `NetworkPolicy`. Aktivní stav route ověřte v cílovém prostředí.
 - **Symptomy:** pokud každé zákaznické volání dostane na tenantu 401 `invalid_dpop_proof`, edge
   nepropustil externí Host (nebo routoval na `:8150`); pokud všichni volající bez tokenu sdílejí jeden auditní
   klíč, SAN pin neodpovídá certifikátu gateway.
@@ -623,3 +634,22 @@ Hibernate schéma nikdy nespravuje: `quarkus.hibernate-orm.schema-management.str
 ## Nastavení exportu telemetrie
 
 Protokol OTLP exporteru (`grpc`) a sampler traců jsou v `application.yaml` zafixovány na hodnoty, se kterými tato služba běžela před fixací, aby je výchozí změny Quarkusu 4 (http/protobuf, 10% sampler) nemohly tiše změnit (#17914). Samotný poměr sampleru se sleduje v #17923.
+
+
+## Odmítnutí kvůli platebnímu mandátu (ADR-0400)
+
+Při `422 PROPOSAL_MANDATE_REFUSED` vrátí nástroj jednu pevnou větu pro známý důvod
+(`PER_PAYMENT_LIMIT`, `PERIOD_LIMIT`, `CURRENCY_NOT_ALLOWED`, `PAYEE_NOT_ALLOWED`, `MANDATE_EXPIRED`,
+`MANDATE_REQUIRED`). Neznámé důvody dostanou obecnou větu. Model nedostane částky, čerpání limitu
+ani příjemce. Oprávnění zůstává v cache, protože odmítnutí platí pro tuto platbu.
+`503 MANDATE_CHECK_UNAVAILABLE` vyzve k pozdějšímu opakování. Ostatní 5xx jsou chyby transportu.
+
+## Inzerované schopnosti a vývojový režim
+
+`initialize` inzeruje `tools` (`tools/list`, `tools/call`) a `resources`, kde `resources/list`
+vrací prázdný seznam. `McpSpecConformanceTest` ověřuje soulad inzerovaných a skutečně obsloužených
+schopností. Hostovaná cesta pro dodavatele omezuje handshake na `tools`.
+
+Úloha `stageBusinessDomains` kopíruje data do generovaného kořene resources. Kořen repozitáře
+není vstupem `processResources`, aby Quarkus ve vývojovém režimu nekopíroval celý repozitář
+včetně svého výstupu. `verifyQuarkusResourceRoots` v rámci `check` ověřuje umístění těchto kořenů.

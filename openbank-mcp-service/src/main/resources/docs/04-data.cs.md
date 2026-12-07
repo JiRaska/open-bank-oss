@@ -4,12 +4,10 @@
 
 - **Engine:** PostgreSQL (reaktivní `pg-client` za běhu, JDBC pro Flyway).
 - **Databáze:** `openbank_mcp`.
-- **Generování:** `hibernate-orm.database.generation: none` — schéma vlastní Flyway, nikdy ne Hibernate DDL. `flyway.migrate-at-start: true`, takže nasazený pod při startu aplikuje čekající migrace.
-- **Klasifikace:** `confidential` (`governance.yaml`). **Retence:** 13 měsíců. `evidenceExported: false` — nic z toho není součástí regulatorní sady důkazů.
+- **Generování:** `quarkus.hibernate-orm.schema-management.strategy: none` — schéma vlastní Flyway, nikdy ne Hibernate DDL. `flyway.migrate-at-start: true`, takže nasazený pod při startu aplikuje čekající migrace.
+- **Klasifikace:** `confidential` (`governance.yaml`). **Retence auditní stopy relací zaměstnanců:** 13 měsíců.
 
-## Tabulky
-
-### `agent_session`
+## Relace `agent_session`
 
 ADR-0224 D2: relace zaměstnance jednajícího jménem (on-behalf-of), vydaná po step-up autentizaci, která omezuje role operátora stropem a váže je na účel a expiraci. Odvolání musí být okamžité, proto resolver ověřuje relaci **živě při každém OBO volání** a nespoléhá na dobu platnosti tokenu.
 
@@ -25,16 +23,14 @@ ADR-0224 D2: relace zaměstnance jednajícího jménem (on-behalf-of), vydaná p
 | `expires_at` | `TIMESTAMPTZ` NOT NULL | |
 | `revoked_at` | `TIMESTAMPTZ` | NULL znamená aktivní |
 
-Tabulka outboxu neexistuje: tato služba nepublikuje žádné doménové události.
-
-## Indexy
+## Indexy relací
 
 | Index | Tvar |
 |---|---|
 | `idx_agent_session_subject` | `(subject) WHERE revoked_at IS NULL` — částečný, odpovídá čtení „aktivní relace tohoto operátora“ |
 | `idx_agent_session_jti` | `UNIQUE (jti) WHERE jti IS NOT NULL` — jedna relace na vyměněný token; řádky starší než toto navázání nejsou nuceny kolidovat na NULL |
 
-## Flyway migrace
+## Flyway migrace relací
 
 | Verze | Soubor | Účel | Rollback |
 |---|---|---|---|
@@ -43,13 +39,19 @@ Tabulka outboxu neexistuje: tato služba nepublikuje žádné doménové událos
 
 Oba rollbacky se liší dopadem a vyplatí se přesně vědět, který je který. **V1 zahodí všechny relace** — to je přijatelné, nikoli alarmující: relace je krátkodobé autorizační oprávnění, takže její ztráta stojí operátora novou autentizaci, nikoli data. **V2 zahodí pouze navázání na token**; relace přežijí, ale každý řádek přijde o svůj `jti`, takže resolver už nedokáže přiřadit vyměněný token k jeho relaci a každou dotčenou relaci je nutné založit znovu. **Nikdy nepřepisujte již aplikovanou migraci** — Flyway počítá kontrolní součet celého souboru včetně komentářů, takže úprava se při dalším startu projeví jako `checksum mismatch` (pravidlo platné pro celý repozitář).
 
+## Další schémata spravovaná Flyway
+
+Migrace V3 až V8 obsluhují hostované OAuth, od transakcí a správy grantů po dynamickou
+registraci klienta, schválený rozsah a absolutní platnost souhlasu. V9 vytváří
+`mcp_audit_chain_head` pro hlavu auditního řetězce a `mcp_audit_outbox` pro auditní události.
+
 ## Zápisová cesta
 
 `id` přiděluje aplikace, nikoli `@GeneratedValue`. Hibernate nedokáže rozlišit transientní entitu od odpojené, pokud je id již nastaveno, takže `persist()` naplánuje INSERT pro **každé** uložení a jakýkoli přechod životního cyklu (navázání, odvolání) selže při flush s `duplicate key value violates ... _pkey`. `AgentSessionRepository` proto na aktualizační cestě používá `merge` a v místě volání to výslovně uvádí.
 
 Test, který repozitář mockuje, tuto chybu nevidí — flotila tuto vadu vydala více než jednou a zachytil ji pouze integrační test proti skutečné databázi.
 
-## Inventář osobních údajů (PII)
+## Osobní údaje v relacích
 
 | Pole | Klasifikace | Zacházení |
 |---|---|---|
@@ -70,9 +72,11 @@ Je-li zákaznický MCP kanál zapnutý a `mcp.customer.shared-store=valkey` (pov
 
 | Klíč | Hodnota | TTL | Účel |
 |---|---|---|---|
-| `mcp:customer:dpop:<H(jkt)>:<jti>` | `1` | okno DPoP proofu (`DpopPolicy.replayTtl`, výchozí 365 s) | jednorázové použití DPoP proofu napříč všemi replikami (`SET NX PX`) |
+| `mcp:customer:dpop:<H(jkt)>:<H(jti)>` | `1` | okno DPoP proofu (`DpopPolicy.replayTtl`, výchozí 365 s) | jednorázové použití DPoP proofu napříč všemi replikami (`SET NX PX`) |
+| `mcp:customer:dpop-epoch` | `<master_replid>\|<milisekundy>\|<verze klíče>` | bez expirace (`noeviction`) | nová epocha ochrany před opakováním po změně primárního uzlu nebo startu s prázdným úložištěm |
+| `mcp:customer:dpop-hw` | čas posledního přijetí (ms) | bez expirace (`noeviction`) | dolní mez začátku příští epochy, omezená časem úložiště a nastavenou rezervou |
 | `mcp:customer:rl:<bucket>:<H(...)>:m:<minute>` / `:d:<day>` | čítač | okno + 10 s | rozpočty ADR-0383 D5.3 na klíč proofu, na klienta, na (subjekt, klient) |
 
-`H` je HMAC-SHA-256 s nasazovacím tajemstvím `mcp.customer.key-hmac-secret` (alespoň 32 bajtů) nad poli s délkovým prefixem. Žádný klíč nenese v čitelné podobě `sub` ze zákaznického realmu, otisk klíče proofu ani id klienta, a výpis klíčů nelze bez tohoto tajemství spojit zpět s klientem. `jti` zůstává čitelné: je to náhodné, jednorázové id proofu bez významu mimo jeho 365s okno. Rotace tajemství osiří živé záznamy, proto rotujte pouze při vyprázdněném kanálu, nebo akceptujte jedno okno proofu se znovu otevřenou možností replay.
+`H` je HMAC-SHA-256 s nasazovacím tajemstvím `mcp.customer.key-hmac-secret` (alespoň 32 bajtů) nad poli s délkovým prefixem. Žádný klíč nenese v čitelné podobě `sub` ze zákaznického realmu, otisk klíče proofu ani id klienta, a výpis klíčů nelze bez tohoto tajemství spojit zpět s klientem. Identifikátor důkazu `jti` se také ukládá ve formě HMAC. Tajemství rotujte po odstavení zákaznického kanálu, aby vedle sebe neběžely repliky s různými verzemi klíče. Nová verze zahájí novou epochu.
 
 **Povinná konfigurace Valkey:** `maxmemory-policy noeviction`. Při jakékoli politice s vyřazováním (eviction) plný Valkey tiše maže živé replay záznamy, čímž bez jakékoli chyby znovu otevře jejich replay okno; s `noeviction` plné úložiště odmítá zápisy a kanál místo toho odpovídá 503. Varianta `memory` drží stejný stav per pod a je určena pouze pro testy a vývoj.

@@ -115,7 +115,9 @@ ARC_RUNNER_CALLEES = [
 # HTTP interface is a SQL endpoint, not an API the BFF discovers, so the
 # Langfuse ClickHouse (ADR-0328) names its ports `ch-http`/`ch-native` to land
 # here too.
-INTERNAL_ONLY_PORT_NAMES = {"redis", "postgres", "postgresql", "ch-http", "ch-native"}
+# `redis-sentinel`: the Sentinel control port of a replicated store (mcp-valkey) - it names the
+# primary and accepts SENTINEL commands, so it is a datastore port, never a BFF endpoint.
+INTERNAL_ONLY_PORT_NAMES = {"redis", "redis-sentinel", "postgres", "postgresql", "ch-http", "ch-native"}
 
 # The kube-prometheus-stack Prometheus pods (same labels networkpolicy-ci-metrics-gateway.yaml uses),
 # the only scraper a `open-bank.tech/metrics-ingress-prometheus-only` workload admits.
@@ -372,7 +374,7 @@ def self_test() -> int:
 
     # The datastore-port convention: these names mark ports that must NOT be opened to the
     # whole namespace. An empty set here would quietly widen every policy that consults it.
-    for name in ("redis", "postgres", "postgresql"):
+    for name in ("redis", "redis-sentinel", "postgres", "postgresql"):
         if name not in INTERNAL_ONLY_PORT_NAMES:
             fails.append(f"{name!r} is missing from INTERNAL_ONLY_PORT_NAMES — a datastore "
                          f"port would be opened namespace-wide")
@@ -595,6 +597,16 @@ spec:
         source.write_text(source.read_text(encoding="utf-8").replace(
             "  annotations: {open-bank.tech/same-namespace-ingress-from: fixture-owner}\n", ""), encoding="utf-8")
         case("unannotated store keeps the open same-namespace rule", same_ns_from(), [({}, [])])
+        text = source.read_text(encoding="utf-8")
+        source.write_text(text.replace(
+            "metadata:\n  name: fixture-store\n",
+            "metadata:\n  name: fixture-store\n"
+            "  annotations: {open-bank.tech/same-namespace-ingress-from: 'fixture-owner, fixture-store'}\n", 1),
+            encoding="utf-8")
+        case("a comma list admits each named peer and nothing else", same_ns_from(), [
+            ({"matchLabels": {"app.kubernetes.io/name": "fixture-owner"}}, [6379]),
+            ({"matchLabels": {"app.kubernetes.io/name": "fixture-store"}}, [6379]),
+        ])
 
     # A workload annotated open-bank.tech/metrics-ingress-prometheus-only exposes its scraped port to
     # the Prometheus pods only: no admin-ui rule, and the observability peer carries a podSelector.
@@ -1001,8 +1013,10 @@ def main():
             # A named store peer must never receive access to a workload-scoped or metrics port.
             client_ports = (internal_only_ports or (set(wl["ports"].values()) - {mgmt_port}))
             client_ports = sorted(client_ports - workload_scoped_ports - prom_only_ports)
+            # Comma-separated: a replicated store names its client AND itself (replication, Sentinel).
+            peers = [n.strip() for n in wl["same_ns_from"].split(",") if n.strip()]
             rules = [{
-                "from": [{"podSelector": {"matchLabels": {"app.kubernetes.io/name": wl["same_ns_from"]}}}],
+                "from": [{"podSelector": {"matchLabels": {"app.kubernetes.io/name": n}}} for n in peers],
                 "ports": [{"protocol": "TCP", "port": p} for p in client_ports],
             }] if client_ports else []
         else:

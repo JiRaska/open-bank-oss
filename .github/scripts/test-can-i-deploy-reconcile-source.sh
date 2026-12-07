@@ -140,7 +140,11 @@ cat > "$tmp/bin/curl" <<'STUB'
 #!/usr/bin/env bash
 url="${@: -1}"
 is_status=false
-for arg in "$@"; do [ "$arg" = "-w" ] && is_status=true; done
+wire_status=false
+for arg in "$@"; do
+  [ "$arg" != "-w" ] || is_status=true
+  [ "$arg" != "--write-out" ] || wire_status=true
+done
 if [ "$is_status" = true ]; then
   case "$url" in
     */versions/*)
@@ -190,9 +194,21 @@ else
       case "${INTEGRATIONS_MODE:-none}" in
         none) echo '{"_embedded":{"integrations":[{"consumer":{"name":"openbank-a"},"provider":{"name":"openbank-b"}}]}}' ;;
         some) echo '{"_embedded":{"integrations":[{"consumer":{"name":"openbank-a"},"provider":{"name":"openbank-stray-service"}}]}}' ;;
-        malformed) echo '{"integrations":"nope"}' ;;
-        *) exit 22 ;;
+        malformed) echo '{"integrations":"fixture-private-body"}' ;;
+        parse) echo '{"_embedded":{"integrations":[]}} fixture-private-body' ;;
+        missing-frame) echo '{"_embedded":{"integrations":[]}}'; exit 0 ;;
+        transport)
+          echo 'fixture-private-curl-stderr' >&2
+          if [ "$wire_status" = true ]; then printf '\nbroker-http-status:000'; fi
+          exit 28
+          ;;
+        *)
+          echo 'fixture-private-curl-stderr' >&2
+          if [ "$wire_status" = true ]; then printf '\nbroker-http-status:503'; fi
+          exit 22
+          ;;
       esac
+      if [ "$wire_status" = true ]; then printf '\nbroker-http-status:200'; fi
       ;;
     *) echo '{}' ;;
   esac
@@ -695,18 +711,32 @@ echo "PASS: mid-history source recovery selects exact successful CI/Pact SHA ove
     exit 1
   fi
   echo "PASS: contract-free service with green CI and no broker integration deploys without a Pact version"
-  for integ in some malformed fail; do
+  for integ in some malformed parse fail transport missing-frame; do
     : > "$GITHUB_OUTPUT"; : > "$GITHUB_STEP_SUMMARY"; : > "$PACT_CLI_LOG"; : > "$SERVICE_CI_LOG"
-    RESOLVER_MODE=contract-free INTEGRATIONS_MODE="$integ" PACT_CLI_MODE=success \
-      bash .github/scripts/can-i-deploy-gate.sh >"$tmp/contract-free-$integ-log" 2>&1 || true
-    if grep -q '^deployable=\["openbank-stray-service"\]$' "$GITHUB_OUTPUT" || \
-       ! grep -q 'reconcile source refused for openbank-stray-service: contract-free source' "$tmp/contract-free-$integ-log"; then
-      echo "FAIL: contract-free source deployed although the broker integrations answer was '$integ'" >&2
-      cat "$GITHUB_OUTPUT" "$tmp/contract-free-$integ-log" >&2
+    integ_log="$tmp/contract-free-$integ-log"
+    if RESOLVER_MODE=contract-free INTEGRATIONS_MODE="$integ" PACT_CLI_MODE=success \
+         bash .github/scripts/can-i-deploy-gate.sh >"$integ_log" 2>&1 || \
+       ! grep -Fxq 'deployable=[]' "$GITHUB_OUTPUT" || \
+       ! grep -Fq 'reconcile source refused for openbank-stray-service: contract-free source' "$integ_log" || \
+       grep -q '^can-i-deploy ' "$PACT_CLI_LOG"; then
+      echo "FAIL: contract-free source did not fail closed for broker integrations answer '$integ'" >&2
+      exit 1
+    fi
+    case "$integ" in
+      some) diagnostic= ;;
+      malformed) diagnostic='unexpected JSON schema' ;;
+      parse) diagnostic='JSON parse or evaluation failure' ;;
+      fail) diagnostic='HTTP 503' ;;
+      transport) diagnostic='transport (curl exit 28)' ;;
+      missing-frame) diagnostic='invalid HTTP status frame' ;;
+    esac
+    if { [ -n "$diagnostic" ] && ! grep -Fxq "::notice::Broker integrations unavailable: $diagnostic" "$integ_log"; } || \
+       grep -Fq 'fixture-private-' "$integ_log"; then
+      echo "FAIL: incomplete or unsanitized broker integrations diagnostic for '$integ'" >&2
       exit 1
     fi
   done
-  echo "PASS: contract-free source is refused when the broker names it, answers malformed, or fails"
+  echo "PASS: contract-free broker refusals retain sanitized diagnostics and stop before Pact"
 
   # FIRST DEPLOY of a contract-free service (openbank-fetch-broker, 2026-12-01): no committed pact
   # names it, so it is NOT a Pacticipant (every broker probe answers 404 -> `absent`). Reconcile

@@ -285,7 +285,7 @@ TEST_MARKERS
   #    regenerates; main adds 0010 and regenerates (0009 keeps the hunks apart, so it merges cleanly); the merge ref merges the derived files as
   #    text, so DIGEST's count line agrees on both sides (count=3) while the merged tree has 4.
   #    The fixture gen-index.sh is a stand-in, so the RULE is tested, not the real generator.
-  mkrepo() { # mkrepo <name> <1 regenerate | 0 hand-edit DIGEST | 2 leave derived alone> -> repo root, HEAD = merge ref
+  mkrepo() { # mkrepo <name> <1 regenerate | 0 hand-edit DIGEST | 2 leave derived alone | 3 no ADR change> -> repo root, HEAD = merge ref
     local r="$td/$1"
     local g=(git -c user.email=t@t -c user.name=t -c commit.gpgsign=false)
     mkdir -p "$r/docs/adr"
@@ -306,7 +306,7 @@ TEST_MARKERS
       git add -A && "${g[@]}" commit -qm base && git branch -q base &&
       git checkout -qb feature &&
       fm 0002 0002 > docs/adr/0002-b.md &&
-      case "$2" in 1) bash docs/adr/gen-index.sh ;; 0) echo "count=3" > docs/adr/DIGEST.md ;; *) true ;; esac &&
+      case "$2" in 1) bash docs/adr/gen-index.sh ;; 0) echo "count=3" > docs/adr/DIGEST.md ;; 3) rm docs/adr/0002-b.md && echo x > other.txt ;; *) true ;; esac &&
       git add -A && "${g[@]}" commit -qm feature &&
       git checkout -q base && git checkout -qb main &&
       fm 0010 0010 > docs/adr/0010-j.md &&
@@ -330,8 +330,13 @@ TEST_MARKERS
     expect_repo "the same drift fails without a PR context (a main push stays strict)" "$r" 1 "" "is stale"
   else echo "::error::self-test: could not build the drift-ok fixture repo" >&2; fails=$((fails+1)); fi
   if r=$(mkrepo drift-untouched 2); then
-    expect_repo "a PR that does not commit the derived index at all passes, as a notice" "$r" 0 base "only because main moved"
+    # NEGATIVE (#18094): adds an ADR, commits no index. Used to pass as a notice because the train
+    # was assumed to land a regeneration; it never did, and main went red.
+    expect_repo "a PR adding an ADR without committing the derived index fails" "$r" 1 base "is stale"
   else echo "::error::self-test: could not build the drift-untouched fixture repo" >&2; fails=$((fails+1)); fi
+  if r=$(mkrepo drift-unrelated 3); then
+    expect_repo "a PR touching no ADR passes while main moved" "$r" 0 base
+  else echo "::error::self-test: could not build the drift-unrelated fixture repo" >&2; fails=$((fails+1)); fi
   if r=$(mkrepo drift-own 0); then
     expect_repo "a PR whose OWN index is stale still fails" "$r" 1 base "is stale"
   else echo "::error::self-test: could not build the drift-own fixture repo" >&2; fails=$((fails+1)); fi
@@ -416,14 +421,16 @@ done
 # HEAD^2 = the branch tip), and the four derived files are merged as TEXT. As soon as another
 # ADR lands on main, every open ADR PR's merged index disagrees with a regeneration of the merged
 # tree, although neither side is wrong: measured 2026-11-12, this alone reddened #15726, #15740,
-# #15733, #15580 and the six-link ADR-0370 stack, each needing a hand-made merge commit. The
-# merge train regenerates these files in every carrier (merge-train.py REGEN_COMMANDS runs
-# gen-index.sh), so drift caused by main moving cannot reach main. What a PR CAN get wrong is its
-# OWN index. So on a PR: a branch that does not touch the derived files at all is fine (the train
-# regenerates them; NOT committing them is the way to never conflict on them), and a branch that
-# does touch them must have them consistent at its own tip — stale there is the PR's own defect,
-# an error as before. Either way the drift is reported as a notice, not an error. Main pushes and
-# local runs (no PR_DIFF_BASE, or no HEAD^2) stay strict.
+# #15733, #15580 and the six-link ADR-0370 stack, each needing a hand-made merge commit. So on a
+# PR the merge ref's drift is judged at the branch's OWN tip (HEAD^2): fresh there, it is a notice;
+# stale there, it is the PR's own defect and an error.
+# There is deliberately NO exemption for a branch that does not commit the derived files. That
+# exemption assumed the merge train lands its carrier's regeneration commit; it never did — settle
+# squash-merges each member's own head, so the regeneration stayed on the carrier and main went red
+# (#17588, #17750, #18065, #18094). A PR adding an ADR must commit the regenerated index. A carrier
+# runs this on its own tip, which includes the train's regeneration commit, so it stays green and
+# merge-train settle (REGEN_UNLANDABLE) remains the backstop. Main pushes and local runs (no
+# PR_DIFF_BASE, or no HEAD^2) stay strict.
 if [[ -x "$ADR_DIR/gen-index.sh" || -f "$ADR_DIR/gen-index.sh" ]]; then
   bash "$ADR_DIR/gen-index.sh" >/dev/null
   drifted=()
@@ -434,12 +441,8 @@ if [[ -x "$ADR_DIR/gen-index.sh" || -f "$ADR_DIR/gen-index.sh" ]]; then
     branch_own_index_ok=0
     if [[ -n "${PR_DIFF_BASE:-}" ]] && tip=$(git rev-parse -q --verify 'HEAD^2' 2>/dev/null); then
       top_abs=$(pwd -P); adr_abs=$(cd "$ADR_DIR" && pwd -P); adr_rel="${adr_abs#"$top_abs"/}"
-      touched=$(git diff --name-only "$PR_DIFF_BASE" "$tip" -- "$adr_rel/README.md" "$adr_rel/DIGEST.md" \
-        "$adr_rel/CURRENT.md" "$adr_rel/index.json" 2>/dev/null) || touched="unknown"
       tipwt=$(mktemp -d)
-      if [[ -z "$touched" ]]; then
-        branch_own_index_ok=1
-      elif git worktree add -q --detach "$tipwt" "$tip" >/dev/null 2>&1; then
+      if git worktree add -q --detach "$tipwt" "$tip" >/dev/null 2>&1; then
         if (cd "$tipwt" && bash "$adr_rel/gen-index.sh" >/dev/null 2>&1 \
               && git diff --quiet -- "$adr_rel/README.md" "$adr_rel/DIGEST.md" "$adr_rel/CURRENT.md" "$adr_rel/index.json"); then
           branch_own_index_ok=1
@@ -450,9 +453,9 @@ if [[ -x "$ADR_DIR/gen-index.sh" || -f "$ADR_DIR/gen-index.sh" ]]; then
     fi
     for derived in "${drifted[@]}"; do
       if (( branch_own_index_ok )); then
-        echo "::notice title=ADR registry::docs/adr/$derived differs only because main moved (or this PR does not commit the derived index); the merge train regenerates it in the carrier. Do not hand-merge it."
+        echo "::notice title=ADR registry::docs/adr/$derived differs only because main moved; this branch's own index is fresh. Do not hand-merge it."
       else
-        err "docs/adr/$derived is stale — run 'bash $ADR_DIR/gen-index.sh' and commit the result."
+        err "docs/adr/$derived is stale — run 'bash .github/scripts/regen-derived.sh' (or 'bash $ADR_DIR/gen-index.sh') and commit the result; the merge train cannot land a regeneration for you."
         echo "----- $derived drift (committed vs regenerated) -----" >&2
         git --no-pager diff -- "$ADR_DIR/$derived" >&2 || true
       fi

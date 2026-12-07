@@ -22,6 +22,9 @@ spec:
     size: 256
   usages:
     - server auth
+    # Client half: mcp-service presents this pair to product-catalog's mTLS 8443 listener
+    # (markets.* reads), as finrep does to risk-engine.
+    - client auth
   dnsNames:
     - mcp-service.platform.svc
     - mcp-service.platform.svc.cluster.local

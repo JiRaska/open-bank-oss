@@ -263,7 +263,13 @@ class AbstractPanacheOutboxRepositoryTest {
         every {
             session.createNativeQuery(OutboxSql.lockForFailure(shape), java.lang.Integer::class.java)
         } returns query
-        every { query.setParameter("eventId", any()) } returns query
+        val lockBinding: Mutiny.AbstractQuery = query
+        every { lockBinding.setParameter("eventId", any<UUID>()) } returns query
+        val updateBinding: Mutiny.AbstractQuery = update
+        every { updateBinding.setParameter("eventId", any<UUID>()) } answers {
+            parameters["eventId"] = secondArg<UUID>()
+            update
+        }
         every { query.singleResultOrNull } returns Uni.createFrom().item(attempts?.let { java.lang.Integer(it) })
         every { session.createNativeQuery<Int>(OutboxSql.markFailed(shape)) } returns update
     }
