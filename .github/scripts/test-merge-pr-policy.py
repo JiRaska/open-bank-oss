@@ -493,6 +493,9 @@ class PolicyEvidenceTests(unittest.TestCase):
     def test_reviewed_478d7443_source_preserves_bounded_policy_chain(self):
         self.assert_reviewed_source_chain('478d74439ff688260bb8151195103232b5c0ab07')
 
+    def test_reviewed_da912250_source_preserves_bounded_policy_chain(self):
+        self.assert_reviewed_source_chain('da91225093435e4b3c22e1f7174ac7666ce90d3a')
+
     def test_reviewed_7e62e934_source_preserves_bounded_policy_chain(self):
         self.assert_reviewed_source_chain('7e62e934e54b1b6effa230c234b22fa73e8846ab')
 
