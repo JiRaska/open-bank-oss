@@ -35,9 +35,9 @@ class McpTransportGuardTest {
     private val guard =
         McpTransportGuard("enforce", Optional.of("mcp-delegation-client.platform.test"), SimpleMeterRegistry())
 
-    private fun info(cls: Class<*>): SimpleResourceInfo = mockk {
+    private fun info(cls: Class<*>, method: String = "op"): SimpleResourceInfo = mockk {
         every { resourceClass } returns cls
-        every { methodName } returns "op"
+        every { methodName } returns method
         every { parameterTypes() } returns arrayOf(String::class.java)
     }
 
@@ -54,6 +54,13 @@ class McpTransportGuardTest {
     @Test
     fun `an operation with no annotated method of that name passes through untouched`() {
         assertThat(guard.guard(info(Unguarded::class.java), plaintext)).isNull()
+    }
+
+    @Test
+    fun `connection activity requires the MCP transport in enforce mode`() {
+        val route = info(McpConnectionActivityIngestResource::class.java, "record")
+
+        assertThat(guard.guard(route, plaintext)?.status).isEqualTo(FORBIDDEN)
     }
 
     private companion object {

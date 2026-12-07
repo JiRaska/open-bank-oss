@@ -31,9 +31,9 @@ annotation class McpTransportOnly
  * ADR-0383 D3: the mcp-service -> delegation-service hop is authenticated by mTLS IDENTITY, on top
  * of the bearer token and the in-code service-account checks, which stay as they are.
  *
- * The 8443 listener runs client auth `request`, not `required`, because balance-service and
- * customer-edge call other routes on it with server-only TLS. So a certificate is optional at the
- * handshake and mandatory HERE, for every [McpTransportOnly] operation:
+ * The 8443 listener uses optional client certificates so balance-service can continue to use
+ * server-only TLS. The application guard requires a verified client certificate for every
+ * [McpTransportOnly] operation:
  * - plain HTTP (8126)                    -> 403, reason `plaintext`
  * - TLS with no client certificate        -> 403, reason `no_certificate`
  * - verified certificate, any other SAN   -> 403, reason `identity_mismatch` (every fleet workload
@@ -46,13 +46,10 @@ annotation class McpTransportOnly
  * Post-matching on purpose: the decision keys on the resource METHOD, not on a path string, so no
  * path spelling (trailing slash, encoding, case) can reach an annotated method around it.
  *
- * Two-phase rollout (`openbank.delegation.mcp-transport.mode`), because this hop carries a live
- * customer channel and the two services roll independently:
- * - `report`  — evaluate every MCP-only request, count what WOULD be refused
- *   (`decision=would_refuse`, by reason), log, and admit. Shipped first, so a delegation pod that
- *   rolls before mcp-service never refuses a customer call.
- * - `enforce` — refuse with 403 (`decision=refused`). Flipped by a one-line gitops change once
- *   both services have rolled and `would_refuse` has stayed at zero for 24 h.
+ * The rollout starts in `report` mode. Evaluate every MCP-only request, count potential
+ * refusals (`decision=would_refuse`), and admit. After the HTTPS ingress is verified, a separate
+ * GitOps change switches the MCP client. Then `enforce` may refuse with 403
+ * (`decision=refused`) after 24 hours of verified traffic without potential refusals.
  * The default when nothing configures it is `enforce` (fail closed). An unknown mode, or
  * `enforce` with no pinned identity, refuses to BOOT (this bean is [Startup]). `%dev`/`%test` run
  * `report` so plain-HTTP suites keep working; McpTransportGuardIT proves `enforce`, and

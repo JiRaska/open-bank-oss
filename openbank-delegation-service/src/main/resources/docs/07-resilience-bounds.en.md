@@ -90,17 +90,18 @@ alert `DelegationProposalExpiryRowsParked` fires when it stays above zero. Liven
 ## Transport identity for MCP-only operations
 
 In enforce mode, `McpTransportGuard` answers 403 (`MCP_TRANSPORT_REFUSED`) for every operation marked
-`@McpTransportOnly` (the MCP grant resolve, proposal create and hosted create, hosted proposal
-status) unless the request arrived on the 8443 listener with a verified client certificate whose
+`@McpTransportOnly` (MCP grant resolve, activity ingest, proposal create, hosted create and
+hosted proposal status) unless the request arrived on the 8443 listener with a verified client certificate whose
 DNS SAN equals `openbank.delegation.mcp-transport.caller-identity`. This is in addition to the
 bearer token and the in-code service-account checks. The listener requests (not requires) a
-certificate, because balance-service and customer-edge call other routes there with server-only
-TLS. Decisions are counted in `openbank.delegation.mcp.transport.refused{reason,decision}`, where
+certificate, so balance-service can continue to connect over server-only TLS. A presented client
+certificate must chain to the listener trust store. Decisions are counted in `openbank.delegation.mcp.transport.refused{reason,decision}`, where
 reason is `plaintext`, `no_certificate` or `identity_mismatch`. `mode` (`openbank.delegation.mcp-transport.mode`)
 is `report` or `enforce`:
 - `report` counts `decision=would_refuse` and admits;
 - `enforce` answers 403 and counts `decision=refused`.
 
-Gitops ships `report` first and flips to `enforce` per the runbook (`docs/runbooks/mcp-transport-mtls-cutover.md`). Unset means
-`enforce`. An unknown mode, or `enforce` with no pinned identity, refuses to start. A new MCP-only
-endpoint needs only the annotation.
+GitOps starts in `report` while the MCP client keeps its original URL. The client switches in a
+separate change after ingress verification, followed by observation before enforcement. The cutover
+runbook is `docs/runbooks/mcp-transport-mtls-cutover.md`. The default mode is `enforce`. An unknown
+mode, or `enforce` with no pinned identity, refuses to start. Annotate new MCP-only endpoints.

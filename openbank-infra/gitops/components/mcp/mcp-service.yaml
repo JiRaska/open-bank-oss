@@ -284,13 +284,9 @@ spec:
               value: https://product-catalog.accounts.svc:8443
             - name: MCP_CATALOG_TLS_CONFIGURATION
               value: product-catalog-authority
-            # Customer-channel grant lookup and proposal store (ADR-0383 D3/D6): mTLS to delegation's
-            # 8443 listener, presenting mcp-delegation-client-tls, the one SAN delegation-service pins
-            # for its MCP-only operations. Report mode counts plaintext calls before enforcement.
+            # Customer-channel grant lookup (ADR-0383 D3): POST /api/v1/delegations/mcp-client/resolve.
             - name: QUARKUS_REST_CLIENT_DELEGATION_SERVICE_URL
-              value: https://delegation-service.delegation.svc:8443
-            - name: MCP_DELEGATION_TLS_CONFIGURATION
-              value: delegation-mtls
+              value: http://delegation-service.delegation.svc:8126
             # The bound read stays off until an activation overlay supplies the private HTTPS
             # listeners, client identity, and its network policy. These non-secret URLs are
             # optional for the dormant deployment and must be supplied together at activation.
@@ -395,9 +391,6 @@ spec:
               readOnly: true
             - name: tmp
               mountPath: /tmp
-            - name: delegation-client-tls
-              mountPath: /mnt/delegation-client-tls
-              readOnly: true
             - name: internal-tls
               mountPath: /mnt/internal-tls
               readOnly: true
@@ -521,31 +514,13 @@ spec:
         # WORKDIR /app and runs `java -jar /app/quarkus-run.jar`, so the directory is /app/config. The optional private-discovery overlays
         # retain their original mount for the same TLS settings.
         - name: mcp-default-config
-          projected:
-            sources:
-              - configMap:
-                  name: mcp-bound-read-tls
-                  items:
-                    - key: runtime.properties
-                      path: application.properties
-              # ADR-0383 D3: the delegation-mtls TLS bucket, delivered beside the files it names
-              # (mcp-delegation-client-tls.yaml). A separate ConfigMap because the sandbox overlays
-              # replace mcp-bound-read-tls's data, and they never touch this volume.
-              - configMap:
-                  name: mcp-delegation-tls
-                  items:
-                    - key: application.yaml
-                      path: application.yaml
+          configMap:
+            name: mcp-bound-read-tls
+            items:
+              - key: runtime.properties
+                path: application.properties
         - name: tmp
           emptyDir: {}
-        - name: delegation-client-tls
-          secret:
-            secretName: mcp-delegation-client-tls
-            items:
-              - key: tls.crt
-                path: tls.crt
-              - key: tls.key
-                path: tls.key
         - name: internal-tls
           secret:
             secretName: mcp-service-internal-tls

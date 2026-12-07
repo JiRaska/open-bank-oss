@@ -32,9 +32,8 @@ spec:
     kind: ClusterIssuer
     group: cert-manager.io
 ---
-# The named TLS bucket the delegation-service REST client selects
-# (MCP_DELEGATION_TLS_CONFIGURATION=delegation-mtls). Projected into /app/config as
-# application.yaml by mcp-service.yaml, so it is defined only where its files are mounted.
+# The TLS bucket for the separate MCP HTTPS switch. When switching, project application.yaml
+# into /app/config, mount the certificate pair and select delegation-mtls for the REST client.
 apiVersion: v1
 kind: ConfigMap
 metadata:

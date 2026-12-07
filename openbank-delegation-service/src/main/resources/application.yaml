@@ -307,10 +307,10 @@ mp:
 "%prod":
   quarkus:
     http:
-      # ADR-0383 D3: ask for (never require) the peer certificate on 8443. balance-service and
-      # customer-edge call other routes there with server-only TLS; McpTransportGuard makes the
-      # certificate mandatory for MCP-only operations and pins its SAN. Build-time setting, so it
-      # lives under %prod (same shape as balance-service). Plain 8126 stays for existing callers.
+      # ADR-0383 D3: request the peer certificate on 8443. This preserves server-only TLS
+      # for balance-service. Presented client certificates must chain to the listener trust store.
+      # McpTransportGuard pins the caller SAN when enforcing MCP-only operations.
+      # The listener setting is build-time. Port 8126 stays available for existing callers.
       ssl:
         client-auth: request
       insecure-requests: enabled
@@ -433,7 +433,7 @@ openbank:
     # ADR-0383 D3: MCP-only operations (@McpTransportOnly) are served only over 8443 to a verified
     # client certificate carrying this DNS SAN (McpTransportGuard). mode: report (count
     # would_refuse, admit) | enforce (403). Unset = enforce (fail closed); enforce with no identity
-    # refuses to start. Gitops ships report first, then flips to enforce (see the runbook).
+    # refuses to start. GitOps starts in report, switches the client separately, then enforces.
     mcp-transport:
       mode: ${OPENBANK_DELEGATION_MCP_TRANSPORT_MODE:enforce}
       caller-identity: ${OPENBANK_DELEGATION_MCP_CALLER_IDENTITY:}

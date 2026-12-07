@@ -1,32 +1,36 @@
-# Runbook — MCP transport mTLS cutover (ADR-0383 D3)
+# MCP transport mTLS cutover (ADR-0383 D3)
 
-delegation-service serves its MCP-only operations (grant resolve, proposal create, hosted create,
-hosted status) only to mcp-service's pinned client certificate (`McpTransportGuard`). The guard
-rolls out in two phases, because the customer channel is live and the two services roll
-independently.
+The delegation-service transport guard covers MCP grant resolution, activity ingest, proposal
+creation and hosted proposal status. The API continues to require the existing bearer identity.
 
-1. **Report** (shipped first). `OPENBANK_DELEGATION_MCP_TRANSPORT_MODE=report`: every MCP-only
-   request is evaluated and admitted, and what enforcement WOULD refuse is counted.
-2. **Enforce**: a one-line gitops change sets the same variable to `enforce`. From then on,
-   plain HTTP, a missing certificate or another SAN gets 403 `MCP_TRANSPORT_REFUSED`.
+1. **Prepare the listener and credentials.** Before shipping this phase, the owner verifies that the
+   actual Keycloak MCP authority client certificate chains to the CA trusted by the Delegation
+   HTTPS listener. The listener requests client certificates and checks any chain that a caller
+   presents, even while the application guard is in report mode. Ship the Delegation listener in
+   `report`, its MCP ingress policy and the MCP client Certificate and TLS ConfigMap. Keep the
+   existing MCP client URL and the ASVS plaintext baseline entry.
+2. **Switch the MCP client in a separate GitOps change.** Verify that Delegation has rolled in
+   report mode, the MCP workload can reach its HTTPS listener and the MCP client Certificate is
+   Ready. Mount the client certificate pair and project the `mcp-delegation-tls` ConfigMap beside
+   the existing `mcp-bound-read-tls` configuration. In that same change, point the Delegation REST
+   client at HTTPS on port 8443, select `delegation-mtls` and retire its ASVS plaintext baseline entry.
+   Verify authenticated requests from the new MCP pods and verify existing 8443 callers,
+   including the Keycloak MCP authority flow.
+3. **Enforce in #17986.** After the client switch, observe successful guarded-route traffic and
+   the presence of the refusal series for a full 24 hours. Every reason must stay at zero:
 
-Flip to enforce only when all of these hold:
+   ```promql
+   sum by (reason) (increase(openbank_delegation_mcp_transport_refused_total{decision="would_refuse"}[24h]))
+   ```
 
-- both delegation-service and mcp-service run the release that carries the guard and the client
-  certificate (`kubectl -n platform get certificate mcp-delegation-client-tls` is `Ready`);
-- this query has returned 0 for the last 24 hours:
+   The metric records application guard decisions. Check listener health and the successful
+   end-to-end flows separately. The enforcement change sets
+   `OPENBANK_DELEGATION_MCP_TRANSPORT_MODE=enforce`.
 
-  ```promql
-  sum by (reason) (increase(openbank_delegation_mcp_transport_refused_total{decision="would_refuse"}[24h]))
-  ```
+Use `reason` to investigate application refusals. `plaintext` identifies traffic on the old
+listener. `no_certificate` points to an absent peer certificate. `identity_mismatch` points to a
+presented certificate whose DNS SAN differs from the accepted identity.
 
-  The metric is deliberately alert-free; it exists to gate this step.
-
-If the query is non-zero, the reason says why. `plaintext` means a caller still uses 8126 (an
-mcp-service pod on the old URL). `no_certificate` means the TLS bucket is not selected
-(`MCP_DELEGATION_TLS_CONFIGURATION`). `identity_mismatch` means a different certificate is being
-presented: check the Secret mounted at `/mnt/delegation-client-tls`.
-
-After the flip, `decision="refused"` should stay at 0. To back out, set the variable to `report`
-again. No rebuild is needed; client auth `request` on 8443 changes nothing for callers that present
-no certificate.
+After enforcement, check `decision="refused"` and continue verifying successful MCP calls.
+To roll back the client switch, first confirm the guard is in report mode, then revert the client
+GitOps change. To roll back enforcement alone, restore the guard to report mode.

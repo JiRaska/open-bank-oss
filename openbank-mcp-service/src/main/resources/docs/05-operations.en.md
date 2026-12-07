@@ -763,12 +763,13 @@ the whole repository, including this module's build output, and fail with a dupl
 `HostedOAuthConfiguration` synthetic bean. `verifyQuarkusResourceRoots` (part of `check`) fails
 if any such root lies outside the module.
 
-## delegation-service hop is mTLS (ADR-0383 D3)
+## Delegation transport cutover (ADR-0383 D3)
 
-The `delegation-service` REST client (grant resolve and the proposal store) calls
-Delegation over HTTPS on port 8443 through the named TLS bucket `delegation-mtls`
-(`MCP_DELEGATION_TLS_CONFIGURATION`, defined under `%prod`). It presents
-`mcp-delegation-client-tls`, the one identity
-delegation-service admits to its MCP-only operations, and trusts the fleet CA mounted at
-`/mnt/internal-tls/ca.crt`. A 403 with code `MCP_TRANSPORT_REFUSED` from delegation-service means
-the certificate is missing, or it is not this one.
+The first rollout provisions the delegation client certificate and TLS configuration and keeps the
+existing Delegation REST client URL. Switch the client in a separate GitOps change after verifying
+Delegation's HTTPS ingress for the MCP workload. That change mounts the certificate pair and
+`mcp-delegation-tls` ConfigMap, keeps the existing bound-read configuration mounted, and selects
+`delegation-mtls` for the HTTPS client on port 8443. The client trusts the fleet CA.
+
+After enforcement, a 403 with code `MCP_TRANSPORT_REFUSED` signals a transport identity mismatch.
+The rollout and verification steps are in `docs/runbooks/mcp-transport-mtls-cutover.md`.
