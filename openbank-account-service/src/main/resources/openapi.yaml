@@ -336,6 +336,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ProtectedAccountRequest'
+        '400':
+          description: The Idempotency-Key header is missing or invalid.
         '401':
           description: Authentication required
         '403':
@@ -368,6 +370,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ProtectedAccountRequest'
+        '400':
+          description: The Idempotency-Key header is missing or invalid.
         '401':
           description: Authentication required
         '403':
@@ -375,7 +379,7 @@ paths:
         '404':
           description: Unknown request
         '409':
-          description: The court notice is not verified against the inbound data-box store
+          description: The court notice is unverified, or the idempotency key is in use or was used for another request.
         '422':
           description: No pending proposal, or the account could not be opened (screening, product)
   /api/v1/protected-account-requests/{id}/proposal/reject:
@@ -467,6 +471,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ProtectedAccountRequest'
+        '400':
+          description: The Idempotency-Key header is missing or invalid.
         '401':
           description: Authentication required
         '403':
@@ -493,6 +499,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ProtectedAccountRequest'
+        '400':
+          description: The Idempotency-Key header is missing or invalid.
         '401':
           description: Authentication required
         '403':

@@ -360,7 +360,7 @@ class ProtectedAccountApiIT {
     )
     fun `a generic operator or admin cannot request, propose, decide or withdraw`() {
         // ...and cannot pre-occupy the protected-account opening key namespace either.
-        json().header("Idempotency-Key", "protected-account:${UUID.randomUUID()}")
+        given().contentType(ContentType.JSON).header("Idempotency-Key", "protected-account:${UUID.randomUUID()}")
             .body(
                 mapOf(
                     "partyId" to UUID.randomUUID(),
@@ -392,6 +392,8 @@ class ProtectedAccountApiIT {
         ],
     )
     fun `a machine principal holding the approver role is refused`() {
+        val id = db.seedPending(UUID.randomUUID(), today)
+        protectedRequest().get("$PATH/$id").then().statusCode(403)
         val id = db.seedPending(UUID.randomUUID(), today)
         protectedRequest().post("$PATH/$id/proposal/approve").then().statusCode(403)
         assertThat(db.status(id)).isEqualTo("PENDING_APPROVAL")

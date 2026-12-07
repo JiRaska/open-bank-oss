@@ -88,7 +88,10 @@ class ProtectedAccountResource(
     @RolesAllowed(LEGAL_INTAKE, LEGAL_OFFICER, LEGAL_APPROVER, LEGAL_COUNSEL, Roles.COMPLIANCE, Roles.AUDITOR)
     @Authorize(action = "account.protected.read", resource = "#id")
     @Operation(summary = "Read a protected-account request")
-    suspend fun get(@PathParam("id") id: UUID): ProtectedAccountRequestResponse = service.get(id).toResponse()
+    suspend fun get(@PathParam("id") id: UUID): ProtectedAccountRequestResponse {
+        identity.humanActor()
+        return service.get(id).toResponse()
+    }
 
     @POST
     @Path("/{id}/court-notice")
