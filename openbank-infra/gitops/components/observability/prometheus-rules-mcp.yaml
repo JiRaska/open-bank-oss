@@ -37,7 +37,8 @@ spec:
         # Shared rate-limit store (McpRateLimiter on mcp-valkey). Every failure fails CLOSED: staff and
         # anonymous tool calls are refused while the store is down or the breaker is open. Metered by
         # operation (closed enum) apart from ordinary throttling, so an outage does not read as callers
-        # over budget. Absent series = no failure (the counter registers on first failure).
+        # over budget. The counter registers only on failure. McpCustomerReplayStoreDown separately
+        # probes writes to the same Valkey when the customer channel uses the shared store.
         - alert: McpRateLimitStoreUnavailable
           expr: sum by (namespace) (rate(openbank_mcp_rate_limit_store_unavailable_total{operation=~"window|slot_acquire"}[5m])) > 0
           for: 5m
@@ -47,6 +48,7 @@ spec:
           annotations:
             # Driven by real request traffic, not a schedule.
             subject_period: continuous
+            absence: "not-applicable:request failure counters are created only after a failed window or slot acquisition"
             summary: "mcp-service refuses staff tool calls: its shared rate-limit store is failing"
             description: >-
               Window or slot operations against mcp-valkey are failing, so McpRateLimiter refuses calls
@@ -64,6 +66,7 @@ spec:
           annotations:
             # The renewer ticks every lease/3 (10 s) while any slot is held.
             subject_period: continuous
+            absence: "not-applicable:renewal failure counter is created only after a held slot fails to renew"
             summary: "mcp-service cannot renew in-flight slot leases"
             description: >-
               Batched lease renewals against mcp-valkey are failing, so in-flight slots of long calls can
