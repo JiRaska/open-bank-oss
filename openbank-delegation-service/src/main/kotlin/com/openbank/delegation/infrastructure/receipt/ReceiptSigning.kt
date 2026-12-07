@@ -87,6 +87,8 @@ class ApprovalReceiptWriter {
  * attempt, but only the current owner can commit the signature and its lifecycle event together.
  * The blocking signer call runs off the event loop.
  */
+// Resolve the selected signer at startup so managed-key validation runs before the first poll.
+@Startup
 @ApplicationScoped
 class ReceiptSigningService(
     private val signer: ReceiptSigner,
