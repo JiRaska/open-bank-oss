@@ -341,7 +341,12 @@ class McpPiiMasker(private val mapper: ObjectMapper) {
             val amounts = listOf("netmovement", "arrangedoverdraftlimit", "notyeteffectivecredit")
             (amounts + listOf("openingbalance", "closingbalance")).forEach { put(it, AMOUNT) }
             listOf(
-                "periodfrom", "periodto", "asof", "termseffectivefrom", "effectivefrom", "effectiveuntil",
+                "periodfrom",
+                "periodto",
+                "asof",
+                "termseffectivefrom",
+                "effectivefrom",
+                "effectiveuntil",
                 "evaluationtime",
             ).forEach { put(it, TIMESTAMP) }
             listOf("variablesymbol", "constantsymbol", "specificsymbol").forEach { put(it, PAYMENT_SYMBOL) }
@@ -381,7 +386,13 @@ class McpPiiMasker(private val mapper: ObjectMapper) {
 
         /** Exact (normalised) field names whose BOOLEAN may leave verbatim. */
         val BOOLEAN_FIELDS = setOf(
-            "valid", "hasnextpage", "maydebit", "maycredit", "deduplicated", "wouldadmit", "decisionevidenceincluded",
+            "valid",
+            "hasnextpage",
+            "maydebit",
+            "maycredit",
+            "deduplicated",
+            "wouldadmit",
+            "decisionevidenceincluded",
         )
 
         /** Field words whose value is an account identifier — masked to a correlatable tail. */
