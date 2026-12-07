@@ -1,0 +1,42 @@
+# Payment-proposal expiry sweep: rows it could not expire (ADR-0383 D6).
+#
+# delegation-service's PaymentProposalExpirySweepJob expires each due proposal in its own
+# transaction. A row that fails (a malformed legacy row, a guard trigger) is rolled back alone and
+# PARKED for an hour, so after its first failure it no longer appears as a failed unit in the
+# workflow-liveness counters. This gauge is what keeps it visible:
+# openbank_delegation_payment_proposal_expiry_parked (per pod, capped at 1000).
+#
+# Re-derived at t=0 on a cold pod: the gauge is registered at 0 when the job is constructed, so the
+# rule cannot fire from boot. The `for:` is longer than one park TTL is not: a parked row is retried
+# after an hour, so a row still parked 30 minutes after it was first seen is a persistent defect,
+# not a transient lock or deploy race (those surface as PartyBusy and are never parked).
+#
+# Runbook: docs/runbooks/delegation-alerts.md.
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: openbank-delegation-proposal-expiry-alerts
+  namespace: observability
+  labels:
+    app.kubernetes.io/part-of: observability
+spec:
+  groups:
+    - name: openbank.delegation.proposal-expiry
+      interval: 1m
+      rules:
+        # A payment proposal stays PENDING in storage past its expiry because the sweep cannot
+        # expire it. It is still refused on read (EXPIRED is derived), so no customer can approve
+        # it, but its PaymentProposalExpired event is never published.
+        - alert: DelegationProposalExpiryRowsParked
+          expr: max(openbank_delegation_payment_proposal_expiry_parked) > 0
+          for: 30m
+          labels:
+            severity: warning
+            team: delegation
+          annotations:
+            summary: "delegation-service cannot expire some payment proposals"
+            description: >-
+              {{ $value | humanize }} payment proposal(s) are parked by the expiry sweep on at least
+              one pod: each failed to load or to transition to EXPIRED. They remain PENDING in
+              storage (refused on read) and their expiry is never announced.
+            runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/delegation-alerts.md#delegationproposalexpiryrowsparked"

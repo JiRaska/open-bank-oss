@@ -648,7 +648,8 @@ def head_checks(repo: str, sha: str) -> dict[str, str | None]:
 
 
 # Stateless admission: fresh immutable-head reservations across invocations.
-PRIMARY_CI_PATHS = {".github/workflows/services-ci.yml", ".github/workflows/ci.yml"}
+# Services CI runs a pull_request from its PR-lane file (services-ci-pr.yml, generated from services-ci.yml).
+PRIMARY_CI_PATHS = {".github/workflows/services-ci.yml", ".github/workflows/services-ci-pr.yml", ".github/workflows/ci.yml"}
 
 
 def global_plan(entries: list[dict], max_updates: int) -> list[tuple[int, bool, str]]:

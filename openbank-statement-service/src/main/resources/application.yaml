@@ -26,8 +26,8 @@ quarkus:
     connect-retries: 10
     connect-retries-interval: 2S
   hibernate-orm:
-    database:
-      generation: none
+    schema-management:
+      strategy: none
   oidc:
     auth-server-url: http://localhost:8080/realms/openbank
     client-id: openbank-services
@@ -169,6 +169,12 @@ openbank:
       # the 1st at 02:30 and closes through the prior month; missed runs self-heal next pass.
       # Under %test quarkus.scheduler.enabled=false keeps it from firing during tests.
       enabled: true
+    # #17802: daily sweep for postings that reached a customer pocket with no COMPLETED
+    # same-currency transaction (the class that makes a period unreconcilable). Read-only.
+    unbacked-posting-check:
+      enabled: true
+      cron: "0 15 4 * * ?"
+      lookback-days: 35
   temporal:
     enabled: false
     server-url: localhost:7233

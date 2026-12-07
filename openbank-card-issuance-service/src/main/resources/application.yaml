@@ -26,8 +26,8 @@ quarkus:
     connect-retries: 10
     connect-retries-interval: 2S
   hibernate-orm:
-    database:
-      generation: none
+    schema-management:
+      strategy: none
   oidc:
     auth-server-url: http://localhost:8080/realms/openbank
     client-id: openbank-services
@@ -129,7 +129,13 @@ mp:
       delegation-events-in:
         connector: smallrye-kafka
         topic: openbank.delegation.events
+        # Explicit + NESTED dead-letter topic (#17779): the implicit `dead-letter-topic-<channel>` is
+        # derived from the channel name alone and account-service also consumes
+        # `delegation-events-in`, so both would park into one shared topic (see party-events-in
+        # above for the nested-vs-dotted trap, #686).
         failure-strategy: dead-letter-queue
+        dead-letter-queue:
+          topic: openbank.dlq.card-issuance.delegation-events-in
         value.deserializer: org.apache.kafka.common.serialization.StringDeserializer
         # client.id / group.id / auto.offset.reset are deliberately NOT set as YAML keys here.
         # SmallRye Config's YAML source unconditionally quotes any leaf map key containing a

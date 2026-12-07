@@ -25,3 +25,11 @@ section, and a 200 response that is not `rules.yaml` parses to exactly that.
 Letting it win would silently downgrade every money-path PR to the default
 approval obligation, so the mirror is used instead (and the divergence logged).
 The fleet always has money-path services; an empty list is never a real state.
+
+## Schema management
+
+Hibernate never manages the schema: `quarkus.hibernate-orm.schema-management.strategy` is `none` and Flyway owns every DDL change. The key replaces `database.generation`, which Quarkus 4 removes (#17914).
+
+## Telemetry export settings
+
+The OTLP exporter protocol (`grpc`) and the trace sampler are pinned in `application.yaml` to the values this service ran with before the pin, so the Quarkus 4 default changes (http/protobuf, 10% sampler) cannot alter them silently (#17914). The sampler ratio itself is tracked in #17923.

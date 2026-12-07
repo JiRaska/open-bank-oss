@@ -39,8 +39,8 @@ quarkus:
       url: ${JDBC_URL:jdbc:postgresql://localhost:5432/openbank_anacredit}
   hibernate-orm:
     # Flyway owns the schema; Hibernate validates against it, never generates.
-    database:
-      generation: none
+    schema-management:
+      strategy: none
   flyway:
     migrate-at-start: true
     # Retries give the Kafka-consumer-carrying pod time to reach the DB on a cold cluster boot,

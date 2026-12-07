@@ -42,7 +42,9 @@ quarkus:
   oidc:
     enabled: true
     auth-server-url: ${QUARKUS_OIDC_AUTH_SERVER_URL:http://keycloak.iam.svc:8080/realms/openbank-customers}
-    client-id: ${OIDC_CLIENT_ID:openbank-edge}
+    # No client-id on purpose (issue #17800): a client-id makes Quarkus introspect any token it
+    # cannot verify against the JWKS as that client, and without credentials.secret Keycloak
+    # answers 401 invalid_client. This service validates signed JWTs locally, so it names none.
     token:
       # Pin the issuer to the customers-realm PUBLIC issuer. JWKS is fetched via the
       # in-cluster auth-server-url (keycloak.iam.svc), but customer tokens carry

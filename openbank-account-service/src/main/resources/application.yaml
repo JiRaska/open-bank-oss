@@ -35,8 +35,8 @@ quarkus:
     connect-retries-interval: 2S
     locations: db/migration
   hibernate-orm:
-    database:
-      generation: none
+    schema-management:
+      strategy: none
 
   oidc:
     auth-server-url: http://localhost:8080/realms/openbank
@@ -293,6 +293,12 @@ mp:
       enabled: false
     management:
       enabled: false
+  # @TestSecurity (quarkus-test-security-oidc) mints a JWT with no claims; real Keycloak tokens always
+  # carry azp. Test launch mode only — libs CustomerContextResolver refuses this anywhere else (#17843).
+  openbank:
+    authz:
+      customer-context:
+        absent-azp-is-customer-acting: false
 
 openbank:
   # Four-eyes ApprovalStore (ADR-0155): BUILD-time switch for libs-runtime's

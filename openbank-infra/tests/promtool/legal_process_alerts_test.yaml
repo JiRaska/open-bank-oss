@@ -1,0 +1,238 @@
+# SPDX-License-Identifier: Apache-2.0
+# Behavioural tests for openbank-legal-process-alerts. Every alert has a must-FIRE case and a
+# must-NOT-fire control.
+rule_files:
+  - prometheus-rules-legal-process.yaml
+
+evaluation_interval: 1m
+
+tests:
+  - interval: 1m
+    name: "auth failures fire LegalIsdsAuthFailing"
+    input_series:
+      - series: 'openbank_legal_isds_poll_failures_total{kind="auth",mailbox="test-box",pod="p1"}'
+        values: "0+1x60"
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: LegalIsdsAuthFailing
+        exp_alerts:
+          - exp_labels:
+              mailbox: test-box
+              severity: critical
+              team: legal
+            exp_annotations:
+              absence: "covered-by:LegalIsdsMetricsAbsent"
+              summary: "ISDS authentication is failing for mailbox test-box"
+              description: "ISDS answered 401/403 to the intake of mailbox test-box in the last 15 minutes. No legal deliveries are being imported; check the credential or client certificate expiry."
+              runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/legal-process-alerts.md#legalisdsauthfailing"
+              subject_period: 5m
+
+  - interval: 1m
+    name: "a flat auth counter (boot at 0) does NOT fire"
+    input_series:
+      - series: 'openbank_legal_isds_poll_failures_total{kind="auth",mailbox="test-box",pod="p1"}'
+        values: "0x60"
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: LegalIsdsAuthFailing
+        exp_alerts: []
+
+  - interval: 1m
+    name: "last complete run 2h ago fires LegalIsdsIntakeStale"
+    input_series:
+      - series: 'openbank_legal_isds_poll_last_complete_run_timestamp_seconds{mailbox="test-box",pod="p1"}'
+        values: "0x200"
+    alert_rule_test:
+      - eval_time: 2h
+        alertname: LegalIsdsIntakeStale
+        exp_alerts:
+          - exp_labels:
+              mailbox: test-box
+              severity: critical
+              team: legal
+            exp_annotations:
+              absence: "not-applicable:its gauge is absent by design until the first complete run; never-ran is WorkflowLivenessStale on workflow=legal-isds-poll (seeded at registration); lost instrumentation is covered only indirectly, by LegalIsdsMetricsAbsent watching other series of the same scrape"
+              summary: "ISDS intake for test-box has not completed a run in over an hour"
+              description: "The last COMPLETE ISDS poll run of mailbox test-box finished 2h 0m 0s ago. Received legal documents may be waiting unseen."
+              runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/legal-process-alerts.md#legalisdsintakestale"
+
+  - interval: 1m
+    name: "a run completing every 5 minutes does NOT fire LegalIsdsIntakeStale"
+    input_series:
+      - series: 'openbank_legal_isds_poll_last_complete_run_timestamp_seconds{mailbox="test-box",pod="p1"}'
+        values: "0+60x200"
+    alert_rule_test:
+      - eval_time: 2h
+        alertname: LegalIsdsIntakeStale
+        exp_alerts: []
+
+  - interval: 1m
+    name: "an aged pending message fires LegalIsdsPendingBacklogAged"
+    input_series:
+      - series: 'openbank_legal_isds_pending_oldest_age_seconds{mailbox="test-box",pod="p1"}'
+        values: "3000+60x60"
+    alert_rule_test:
+      - eval_time: 40m
+        alertname: LegalIsdsPendingBacklogAged
+        exp_alerts:
+          - exp_labels:
+              mailbox: test-box
+              severity: warning
+              team: legal
+            exp_annotations:
+              absence: "covered-by:LegalIsdsMetricsAbsent"
+              summary: "ISDS message pending import for over an hour in test-box"
+              description: "The oldest discovered-but-not-imported ISDS message of mailbox test-box has waited 1h 30m 0s."
+              runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/legal-process-alerts.md#legalisdspendingbacklogaged"
+
+  - interval: 1m
+    name: "an empty backlog (0) does NOT fire"
+    input_series:
+      - series: 'openbank_legal_isds_pending_oldest_age_seconds{mailbox="test-box",pod="p1"}'
+        values: "0x60"
+    alert_rule_test:
+      - eval_time: 40m
+        alertname: LegalIsdsPendingBacklogAged
+        exp_alerts: []
+
+  - interval: 1m
+    name: "an overdue reply fires LegalReplyOverdue"
+    input_series:
+      - series: 'openbank_legal_reply_overdue{pod="p1"}'
+        values: "2x60"
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: LegalReplyOverdue
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              team: legal
+            exp_annotations:
+              summary: "2 legal replies are past their due date"
+              description: "Open replies to authority requests are past their due date. Open the reply queue (GET /api/v1/legal-replies, ordered by due date) and drive each to approval."
+              absence: "covered-by:LegalReplyMetricsAbsent"
+              runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/legal-process-alerts.md#legalreplyoverdue"
+
+  - interval: 1m
+    name: "a measured empty queue (boot reading 0) does NOT fire LegalReplyOverdue"
+    input_series:
+      - series: 'openbank_legal_reply_overdue{pod="p1"}'
+        values: "0x60"
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: LegalReplyOverdue
+        exp_alerts: []
+
+  - interval: 1m
+    name: "an approved reply unsent for 2h fires LegalReplySendStuck"
+    input_series:
+      - series: 'openbank_legal_reply_outbox_oldest_pending_age_seconds{pod="p1"}'
+        values: "7200+60x60"
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: LegalReplySendStuck
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              team: legal
+            exp_annotations:
+              summary: "An approved legal reply has not been sent for over an hour"
+              description: "The oldest approved-but-unsent legal reply has waited 2h 30m 0s. Check legal_reply_outbox.last_failure_kind and the reply send failure counters."
+              absence: "covered-by:LegalReplyMetricsAbsent"
+              runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/legal-process-alerts.md#legalreplysendstuck"
+
+  - interval: 1m
+    name: "a fresh outbox entry does NOT fire LegalReplySendStuck"
+    input_series:
+      - series: 'openbank_legal_reply_outbox_oldest_pending_age_seconds{pod="p1"}'
+        values: "0+60x30"
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: LegalReplySendStuck
+        exp_alerts: []
+
+  - interval: 1m
+    name: "a duplicate send fires LegalReplyDuplicateSend"
+    input_series:
+      - series: 'openbank_legal_reply_sent_total{outcome="duplicate",pod="p1"}'
+        values: "0x10 1x20"
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: LegalReplyDuplicateSend
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              team: legal
+            exp_annotations:
+              summary: "A legal reply was sent to ISDS twice"
+              description: "Reconciliation found a second ISDS message for a reply that already had one. The authority has two copies; legal must decide whether to notify it."
+              absence: "covered-by:LegalReplyMetricsAbsent"
+              runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/legal-process-alerts.md#legalreplyduplicatesend"
+              subject_period: 1m
+
+  - interval: 1m
+    name: "a flat duplicate counter (boot at 0) does NOT fire"
+    input_series:
+      - series: 'openbank_legal_reply_sent_total{outcome="duplicate",pod="p1"}'
+        values: "0x40"
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: LegalReplyDuplicateSend
+        exp_alerts: []
+
+  - interval: 1m
+    name: "three evidence failures in 3h fire LegalReplyEvidenceUnverified"
+    input_series:
+      - series: 'openbank_legal_reply_send_failures_total{kind="evidence",pod="p1"}'
+        values: "0x15 1x15 2x15 3x60"
+    alert_rule_test:
+      - eval_time: 1h
+        alertname: LegalReplyEvidenceUnverified
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              team: legal
+            exp_annotations:
+              summary: "Signed copies of sent legal replies repeatedly fail verification"
+              description: "The signed sent-message copy fetched from ISDS failed verification or named another message at least 3 times in 3 hours. Sent replies lack verified evidence."
+              absence: "covered-by:LegalReplyMetricsAbsent"
+              runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/legal-process-alerts.md#legalreplyevidenceunverified"
+              subject_period: 15m
+
+  - interval: 1m
+    name: "a single evidence failure does NOT fire LegalReplyEvidenceUnverified"
+    input_series:
+      - series: 'openbank_legal_reply_send_failures_total{kind="evidence",pod="p1"}'
+        values: "0x15 1x100"
+    alert_rule_test:
+      - eval_time: 1h
+        alertname: LegalReplyEvidenceUnverified
+        exp_alerts: []
+
+  - interval: 1m
+    name: "a sent reply without a signed copy for 7h fires LegalReplySignedCopyMissing"
+    input_series:
+      - series: 'openbank_legal_reply_signed_copy_missing_oldest_age_seconds{pod="p1"}'
+        values: "25200+60x60"
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: LegalReplySignedCopyMissing
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              team: legal
+            exp_annotations:
+              summary: "A sent legal reply has had no verified signed copy for over 6 hours"
+              description: "The oldest sent reply without a verified signed copy was sent 7h 30m 0s ago. ISDS deletes messages after 90 days."
+              absence: "covered-by:LegalReplyMetricsAbsent"
+              runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/legal-process-alerts.md#legalreplysignedcopymissing"
+
+  - interval: 1m
+    name: "a boot reading of 0 does NOT fire LegalReplySignedCopyMissing"
+    input_series:
+      - series: 'openbank_legal_reply_signed_copy_missing_oldest_age_seconds{pod="p1"}'
+        values: "0x60"
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: LegalReplySignedCopyMissing
+        exp_alerts: []
