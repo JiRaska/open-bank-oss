@@ -23,6 +23,7 @@ MAX_POLICY_BLOB_BASE64 = (MAX_POLICY_BLOB_BYTES + 2) // 3 * 4 * 61 // 60 + 64
 # Any additional whole-source identity requires the same explicit review before extension.
 REVIEWED_POLICY_BLOBS = frozenset({
     '7e62e934e54b1b6effa230c234b22fa73e8846ab',
+    '7f62d9b4954dc776aa7f832ba308cf2924fffac6',
     '1cb6da5c76d3503d4361507a965dc17d28856d9c',
     '0943c6749913e153f4687df42b7e2a53592cf064',
     '0d0616110f79ec217cba1709a0a3908ae3c8e933',
