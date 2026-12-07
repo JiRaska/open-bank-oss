@@ -252,8 +252,12 @@ locals {
     "eu-north-1a" = { cpu = 0.85, memory_gib = 2.125, pods = 6 }
     # 1b includes pension-fund-db (ADR-0334, 2 x 100m / 256Mi) as DECLARED, not measured: it is
     # not deployed yet, and its AZ is unknown until its volumes bind. Re-measure after first deploy.
-    "eu-north-1b" = { cpu = 4.45, memory_gib = 12.0, pods = 43 }
-    "eu-north-1c" = { cpu = 1.30, memory_gib = 3.125, pods = 9 }
+    # 1b and 1c each include ONE keycloak-db instance (100m / 256Mi, DECLARED: it joined the
+    # routed set when the policy started reading rules.yaml: money_path_platform_databases,
+    # and its two instances run in 1b and 1c today). 1b also carries the Keycloak Deployment
+    # itself (250m / 512Mi, pinned to this pool by nodeSelector, zone not fixed).
+    "eu-north-1b" = { cpu = 4.80, memory_gib = 12.75, pods = 45 }
+    "eu-north-1c" = { cpu = 1.40, memory_gib = 3.375, pods = 10 }
   }
   # One xlarge m-family node as the sizing unit (2xlarge is also admitted and is
   # exactly two units, so the limit below bounds both). USABLE = kubelet allocatable

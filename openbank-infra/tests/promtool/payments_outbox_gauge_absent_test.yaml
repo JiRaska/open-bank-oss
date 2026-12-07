@@ -1,0 +1,237 @@
+# SPDX-License-Identifier: Apache-2.0
+# PaymentsOutboxGaugeAbsent (#18145): per payments service, fires when its container is scraped
+# (up == 1) but its outbox gauge is missing; silent when not deployed, when the target is down
+# (up == 0; *ServiceDown owns that) and when the gauge is exported. Each fire case carries ONLY
+# that service's up series, so a clause gated on the wrong container fails its case.
+rule_files:
+  - payments-openbank-payments-outbox-absence-alerts.yaml
+
+evaluation_interval: 1m
+
+tests:
+  - interval: 1m
+    name: "nothing deployed -> silent"
+    input_series:
+      - series: 'up{job="observability/openbank-services", namespace="ledger", container="ledger-service"}'
+        values: "1x40"
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: PaymentsOutboxGaugeAbsent
+        exp_alerts: []
+  - interval: 1m
+    name: "transaction: scraped, gauge missing -> fires after 15m"
+    input_series:
+      - series: 'up{job="observability/openbank-services", namespace="payments", container="transaction-service", pod="transaction-service-a"}'
+        values: "1x40"
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: PaymentsOutboxGaugeAbsent
+        exp_alerts: []
+      - eval_time: 20m
+        alertname: PaymentsOutboxGaugeAbsent
+        exp_alerts:
+          - exp_labels: {service: transaction, severity: warning, team: payments}
+            exp_annotations:
+              summary: "Outbox gauge missing for payments service transaction: its outbox alert is blind"
+              description: "The transaction container is scraped (up == 1) but exports no outbox gauge with service=\"transaction\", so its OutboxBacklogStuck / OutboxDeadLettered alert cannot fire. Check that the service's outbox gauge bean still exists and its service tag still matches the alert."
+              runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/payments-outbox-gauge-absent.md"
+  - interval: 1m
+    name: "transaction: target down -> silent"
+    input_series:
+      - series: 'up{job="observability/openbank-services", namespace="payments", container="transaction-service", pod="transaction-service-a"}'
+        values: "0x40"
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: PaymentsOutboxGaugeAbsent
+        exp_alerts: []
+  - interval: 1m
+    name: "clearing: scraped, gauge missing -> fires after 15m"
+    input_series:
+      - series: 'up{job="observability/openbank-services", namespace="payments", container="clearing-service", pod="clearing-service-a"}'
+        values: "1x40"
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: PaymentsOutboxGaugeAbsent
+        exp_alerts: []
+      - eval_time: 20m
+        alertname: PaymentsOutboxGaugeAbsent
+        exp_alerts:
+          - exp_labels: {service: clearing, severity: warning, team: payments}
+            exp_annotations:
+              summary: "Outbox gauge missing for payments service clearing: its outbox alert is blind"
+              description: "The clearing container is scraped (up == 1) but exports no outbox gauge with service=\"clearing\", so its OutboxBacklogStuck / OutboxDeadLettered alert cannot fire. Check that the service's outbox gauge bean still exists and its service tag still matches the alert."
+              runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/payments-outbox-gauge-absent.md"
+  - interval: 1m
+    name: "clearing: target down -> silent"
+    input_series:
+      - series: 'up{job="observability/openbank-services", namespace="payments", container="clearing-service", pod="clearing-service-a"}'
+        values: "0x40"
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: PaymentsOutboxGaugeAbsent
+        exp_alerts: []
+  - interval: 1m
+    name: "swift: scraped, gauge missing -> fires after 15m"
+    input_series:
+      - series: 'up{job="observability/openbank-services", namespace="payments", container="swift-service", pod="swift-service-a"}'
+        values: "1x40"
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: PaymentsOutboxGaugeAbsent
+        exp_alerts: []
+      - eval_time: 20m
+        alertname: PaymentsOutboxGaugeAbsent
+        exp_alerts:
+          - exp_labels: {service: swift, severity: warning, team: payments}
+            exp_annotations:
+              summary: "Outbox gauge missing for payments service swift: its outbox alert is blind"
+              description: "The swift container is scraped (up == 1) but exports no outbox gauge with service=\"swift\", so its OutboxBacklogStuck / OutboxDeadLettered alert cannot fire. Check that the service's outbox gauge bean still exists and its service tag still matches the alert."
+              runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/payments-outbox-gauge-absent.md"
+  - interval: 1m
+    name: "swift: target down -> silent"
+    input_series:
+      - series: 'up{job="observability/openbank-services", namespace="payments", container="swift-service", pod="swift-service-a"}'
+        values: "0x40"
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: PaymentsOutboxGaugeAbsent
+        exp_alerts: []
+  - interval: 1m
+    name: "domestic: scraped, gauge missing -> fires after 15m"
+    input_series:
+      - series: 'up{job="observability/openbank-services", namespace="payments", container="domestic-payment", pod="domestic-payment-a"}'
+        values: "1x40"
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: PaymentsOutboxGaugeAbsent
+        exp_alerts: []
+      - eval_time: 20m
+        alertname: PaymentsOutboxGaugeAbsent
+        exp_alerts:
+          - exp_labels: {service: domestic, severity: warning, team: payments}
+            exp_annotations:
+              summary: "Outbox gauge missing for payments service domestic: its outbox alert is blind"
+              description: "The domestic container is scraped (up == 1) but exports no outbox gauge with service=\"domestic\", so its OutboxBacklogStuck / OutboxDeadLettered alert cannot fire. Check that the service's outbox gauge bean still exists and its service tag still matches the alert."
+              runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/payments-outbox-gauge-absent.md"
+  - interval: 1m
+    name: "domestic: target down -> silent"
+    input_series:
+      - series: 'up{job="observability/openbank-services", namespace="payments", container="domestic-payment", pod="domestic-payment-a"}'
+        values: "0x40"
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: PaymentsOutboxGaugeAbsent
+        exp_alerts: []
+  - interval: 1m
+    name: "card-issuance: scraped, gauge missing -> fires after 15m"
+    input_series:
+      - series: 'up{job="observability/openbank-services", namespace="payments", container="card-issuance-service", pod="card-issuance-service-a"}'
+        values: "1x40"
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: PaymentsOutboxGaugeAbsent
+        exp_alerts: []
+      - eval_time: 20m
+        alertname: PaymentsOutboxGaugeAbsent
+        exp_alerts:
+          - exp_labels: {service: card-issuance, severity: warning, team: payments}
+            exp_annotations:
+              summary: "Outbox gauge missing for payments service card-issuance: its outbox alert is blind"
+              description: "The card-issuance container is scraped (up == 1) but exports no outbox gauge with service=\"card-issuance\", so its OutboxBacklogStuck / OutboxDeadLettered alert cannot fire. Check that the service's outbox gauge bean still exists and its service tag still matches the alert."
+              runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/payments-outbox-gauge-absent.md"
+  - interval: 1m
+    name: "card-issuance: target down -> silent"
+    input_series:
+      - series: 'up{job="observability/openbank-services", namespace="payments", container="card-issuance-service", pod="card-issuance-service-a"}'
+        values: "0x40"
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: PaymentsOutboxGaugeAbsent
+        exp_alerts: []
+  - interval: 1m
+    name: "card-processing: scraped, gauge missing -> fires after 15m"
+    input_series:
+      - series: 'up{job="observability/openbank-services", namespace="payments", container="card-processing-service", pod="card-processing-service-a"}'
+        values: "1x40"
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: PaymentsOutboxGaugeAbsent
+        exp_alerts: []
+      - eval_time: 20m
+        alertname: PaymentsOutboxGaugeAbsent
+        exp_alerts:
+          - exp_labels: {service: card-processing, severity: warning, team: payments}
+            exp_annotations:
+              summary: "Outbox gauge missing for payments service card-processing: its outbox alert is blind"
+              description: "The card-processing container is scraped (up == 1) but exports no outbox gauge with service=\"card-processing\", so its OutboxBacklogStuck / OutboxDeadLettered alert cannot fire. Check that the service's outbox gauge bean still exists and its service tag still matches the alert."
+              runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/payments-outbox-gauge-absent.md"
+  - interval: 1m
+    name: "card-processing: target down -> silent"
+    input_series:
+      - series: 'up{job="observability/openbank-services", namespace="payments", container="card-processing-service", pod="card-processing-service-a"}'
+        values: "0x40"
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: PaymentsOutboxGaugeAbsent
+        exp_alerts: []
+  - interval: 1m
+    name: "sepa-instant: scraped, gauge missing -> fires after 15m"
+    input_series:
+      - series: 'up{job="observability/openbank-services", namespace="payments", container="sepa-instant", pod="sepa-instant-a"}'
+        values: "1x40"
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: PaymentsOutboxGaugeAbsent
+        exp_alerts: []
+      - eval_time: 20m
+        alertname: PaymentsOutboxGaugeAbsent
+        exp_alerts:
+          - exp_labels: {service: sepa-instant, severity: warning, team: payments}
+            exp_annotations:
+              summary: "Outbox gauge missing for payments service sepa-instant: its outbox alert is blind"
+              description: "The sepa-instant container is scraped (up == 1) but exports no outbox gauge with service=\"sepa-instant\", so its OutboxBacklogStuck / OutboxDeadLettered alert cannot fire. Check that the service's outbox gauge bean still exists and its service tag still matches the alert."
+              runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/payments-outbox-gauge-absent.md"
+  - interval: 1m
+    name: "sepa-instant: target down -> silent"
+    input_series:
+      - series: 'up{job="observability/openbank-services", namespace="payments", container="sepa-instant", pod="sepa-instant-a"}'
+        values: "0x40"
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: PaymentsOutboxGaugeAbsent
+        exp_alerts: []
+  - interval: 1m
+    name: "all scraped, all gauges exported -> silent"
+    input_series:
+      - series: 'up{job="observability/openbank-services", namespace="payments", container="transaction-service", pod="transaction-service-a"}'
+        values: "1x40"
+      - series: 'openbank_outbox_backlog{service="transaction", pod="transaction-service-a"}'
+        values: "0x40"
+      - series: 'up{job="observability/openbank-services", namespace="payments", container="clearing-service", pod="clearing-service-a"}'
+        values: "1x40"
+      - series: 'openbank_outbox_backlog{service="clearing", pod="clearing-service-a"}'
+        values: "0x40"
+      - series: 'up{job="observability/openbank-services", namespace="payments", container="swift-service", pod="swift-service-a"}'
+        values: "1x40"
+      - series: 'openbank_outbox_backlog{service="swift", pod="swift-service-a"}'
+        values: "0x40"
+      - series: 'up{job="observability/openbank-services", namespace="payments", container="domestic-payment", pod="domestic-payment-a"}'
+        values: "1x40"
+      - series: 'openbank_outbox_backlog{service="domestic", pod="domestic-payment-a"}'
+        values: "0x40"
+      - series: 'up{job="observability/openbank-services", namespace="payments", container="card-issuance-service", pod="card-issuance-service-a"}'
+        values: "1x40"
+      - series: 'openbank_outbox_dead_lettered{service="card-issuance", pod="card-issuance-service-a"}'
+        values: "0x40"
+      - series: 'up{job="observability/openbank-services", namespace="payments", container="card-processing-service", pod="card-processing-service-a"}'
+        values: "1x40"
+      - series: 'openbank_outbox_dead_lettered{service="card-processing", pod="card-processing-service-a"}'
+        values: "0x40"
+      - series: 'up{job="observability/openbank-services", namespace="payments", container="sepa-instant", pod="sepa-instant-a"}'
+        values: "1x40"
+      - series: 'openbank_outbox_dead_lettered{service="sepa-instant", pod="sepa-instant-a"}'
+        values: "0x40"
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: PaymentsOutboxGaugeAbsent
+        exp_alerts: []

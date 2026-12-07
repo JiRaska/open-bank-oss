@@ -1,5 +1,19 @@
 # Changelog
 
+## [1.15.0](https://github.com/JiRaska/open-bank-oss/compare/product-catalog-v1.14.0...product-catalog-v1.15.0) (2026-12-06)
+
+
+### Features
+
+* **mcp-service:** add read-only markets.* tools and the market-analyst charter ([#18055](https://github.com/JiRaska/open-bank-oss/issues/18055)) ([b14e1ea](https://github.com/JiRaska/open-bank-oss/commit/b14e1ea085d2970091fd76d635fa2efb332cda3a))
+
+## [1.14.0](https://github.com/JiRaska/open-bank-oss/compare/product-catalog-v1.13.0...product-catalog-v1.14.0) (2026-12-03)
+
+
+### Features
+
+* **product-catalog:** read passport grants and dry-run admission ([#18036](https://github.com/JiRaska/open-bank-oss/issues/18036)) ([240ee64](https://github.com/JiRaska/open-bank-oss/commit/240ee6423d59082fc310fd284510b88246883337))
+
 ## [1.13.0](https://github.com/JiRaska/open-bank-oss/compare/product-catalog-v1.12.0...product-catalog-v1.13.0) (2026-11-28)
 
 

@@ -159,6 +159,10 @@ DECLARED: dict[str, tuple[str, str]] = {
         "here shows up.",
     ),
     "api-fuzz.yml::fuzz": ("read-only", "Consumer; restores fleet-lint's home."),
+    "mcp-conformance.yml::conformance": (
+        "read-only",
+        "Consumer; builds one fast-jar for the MCP Inspector/fuzz lane and never writes the cache (#16617).",
+    ),
     "identifier-differential.yml::differential": (
         "read-only",
         "Restores the shared Gradle cache for the four conformance-test modules and never writes it (#16748).",
@@ -216,6 +220,11 @@ DECLARED: dict[str, tuple[str, str]] = {
         "Four isolated JVM Pact regeneration shards restore fleet-lint's home without writing "
         "four new per-run cache entries. The aggregate drift-check job only consumes their "
         "artifacts and does not use Gradle.",
+    ),
+    # The pull_request lane of Services CI, generated from services-ci.yml: the same job, same mode.
+    "services-ci-pr.yml::verification-metadata": (
+        "read-only",
+        "Generated pull_request-lane copy of services-ci.yml::verification-metadata (see that entry).",
     ),
     "services-ci.yml::verification-metadata": (
         "read-only",

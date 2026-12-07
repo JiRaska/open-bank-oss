@@ -12,7 +12,7 @@
 # is dropped: it would make every check script a recipe change.
 service_ci_recipe_paths() {
   {
-    printf '%s\n' .github/workflows/services-ci.yml .github/workflows/_service-ci.yml .github/workflows/_service-ci-pr.yml \
+    printf '%s\n' .github/workflows/services-ci.yml .github/workflows/services-ci-pr.yml .github/workflows/_service-ci.yml .github/workflows/_service-ci-pr.yml \
       .github/scripts/service-ci-pact-modules.sh .github/scripts/service-ci-select-modules.sh \
       .github/scripts/service-ci-library-dependents.py .github/scripts/derive-fleet-scanning-test-modules.py \
       .github/scripts/filter-lib-test-only-paths.py .github/scripts/coverage-floor-only-diff.py \
@@ -270,6 +270,8 @@ pact_build_modules_self_test() {
     || { echo "selector self-test: a non-recipe file list must not read as a recipe change" >&2; return 1; }
   ! is_inert_service_path ".github/workflows/services-ci.yml" \
     || { echo "selector self-test: service CI recipe must remain relevant" >&2; return 1; }
+  ! is_inert_service_path ".github/workflows/services-ci-pr.yml" \
+    || { echo "selector self-test: generated PR lane of Services CI must remain relevant" >&2; return 1; }
   ! is_inert_service_path ".github/workflows/_service-ci-pr.yml" \
     || { echo "selector self-test: generated PR service CI recipe must remain relevant" >&2; return 1; }
   ! is_inert_service_path ".github/workflows/Dockerfile.deploy" \

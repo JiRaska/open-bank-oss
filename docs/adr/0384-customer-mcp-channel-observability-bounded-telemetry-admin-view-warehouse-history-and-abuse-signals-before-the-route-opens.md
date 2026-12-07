@@ -138,7 +138,7 @@ passes in the sandbox.
 
 mcp-service sets `openbank.audit.publisher=hash-linked-outbox` and supplies the two parts the
 libs-runtime publisher needs: an `AuditChainOutbox` over its own `openbank_mcp` database (outbox
-table plus chain-head row, appended under a per-producer advisory transaction lock), and an outbox
+table plus chain-head row, appended under a per-producer transaction lock), and an outbox
 dispatcher (ADR-0013 / ADR-0050, `dispatch-enabled: true`) relaying to the audit topic with the
 usual DLQ, `KafkaTopic` CR and ACLs. This is mcp-service's first outbox. ADR-0323 is
 `proposed/partial`, and its phase-1 publisher is what is being adopted.
@@ -506,7 +506,7 @@ removed. In the sandbox the route stays closed until all pass.
   shows a `tools/call` commits one chained outbox row, and that removing the build property makes
   the test fail (the bean disappears). In the sandbox, after the journey, audit-service holds the
   journey's `mcp.tool.call` events with `channel` set, and its chain verify endpoint reports no
-  broken link for producer `openbank-mcp-service`.
+  broken link for producer `mcp-service`.
 - **Client cap.** `McpClientAllowlistCapTest` shows a 26-entry allowlist fails to boot and a
   25-entry one boots. `McpMetricsAdapterTest` *(exists, extended)* drives a 25-client fixture plus
   one unknown `azp` and asserts exactly 26 `client` values (25 plus `unlisted`). With the mapping
@@ -591,6 +591,12 @@ cover customer tool availability and latency. The [alert rules](../../openbank-i
 cover DPoP refusals, client errors, replay-store refusals and zero traffic.
 Their [promtool fixtures](../../openbank-infra/tests/promtool/mcp_customer_alerts_test.yaml)
 exercise alert behaviour independently of a deployment.
+
+The D0 producer stamps the fleet source identity `mcp-service` on each envelope. It uses
+the shared hash-linked publisher, a PostgreSQL head row locked until
+commit, and a claim-fenced Kafka relay. `McpAuditChainOutboxIT` covers the HTTP call,
+atomic rollback, duplicate delivery attempts and concurrent appends. `McpAuditRelayIT`
+verifies the sequence and producer partition key against an isolated Kafka broker.
 
 For #16605, trace a scoped synthetic read and an app-approved proposal through the hash-linked
 audit trail, operator views and warehouse facts. Record the grant and proposal lifecycle,
