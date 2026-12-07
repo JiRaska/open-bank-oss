@@ -37,21 +37,11 @@ internal class ValkeyCommands(private val redis: ReactiveRedisDataSource, privat
         require(!timeout.isNegative && !timeout.isZero) { "shared-store timeout must be positive" }
     }
 
-    @Suppress("TooGenericExceptionCaught", "SpreadOperator") // any client or parse failure must fail closed
-    suspend fun <T> execute(command: String, vararg args: String, parse: (Response?) -> T): T = try {
-        parse(redis.execute(command, *args).ifNoItem().after(timeout).fail().awaitSuspending())
-    } catch (e: CancellationException) {
-        throw e
-    } catch (e: SharedStoreUnavailableException) {
-        throw e
-    } catch (e: Error) {
-        throw e
-    } catch (e: Throwable) {
-        // Not `Exception`: the Vert.x Redis client fails a command on a dropped connection with
-        // `io.vertx.redis.client.impl.types.ErrorType` (CONNECTION_CLOSED), a bare Throwable, which an
-        // `Exception` catch let escape as a 500 instead of this 503 (#16617 chaos layer).
-        throw SharedStoreUnavailableException("customer-channel shared store unavailable ($command)", e)
-    }
+    @Suppress("SpreadOperator")
+    suspend fun <T> execute(command: String, vararg args: String, parse: (Response?) -> T): T =
+        guarded(command) {
+            parse(redis.execute(command, *args).ifNoItem().after(timeout).fail().awaitSuspending())
+        }
 
     /**
      * The claim script ([ValkeyDpopReplayStore.CLAIM]) followed by `WAIT replicas waitMs` ON THE SAME
@@ -61,14 +51,14 @@ internal class ValkeyCommands(private val redis: ReactiveRedisDataSource, privat
      * [ReactiveRedisDataSource.withConnection]. Returns the script's integer reply and the ack count;
      * WAIT runs only when the claim wrote (reply 1).
      */
-    @Suppress("TooGenericExceptionCaught", "SpreadOperator") // any client or parse failure must fail closed
+    @Suppress("SpreadOperator")
     suspend fun claimThenWait(
         args: List<String>,
         claimKey: String,
         token: String,
         replicas: Int,
         waitMs: Long,
-    ): Pair<Long, Long?> = try {
+    ): Pair<Long, Long?> = guarded("claim + WAIT") {
         var claim: Long? = null
         var acks: Long? = null
         redis.withConnection { conn ->
@@ -94,12 +84,21 @@ internal class ValkeyCommands(private val redis: ReactiveRedisDataSource, privat
             }.replaceWithVoid()
         }.ifNoItem().after(timeout).fail().awaitSuspending()
         checkNotNull(claim) to acks
+    }
+
+    @Suppress("TooGenericExceptionCaught") // client-reported failures must fail closed
+    private inline fun <T> guarded(operation: String, call: () -> T): T = try {
+        call()
     } catch (e: CancellationException) {
         throw e
     } catch (e: SharedStoreUnavailableException) {
         throw e
-    } catch (e: Exception) {
-        throw SharedStoreUnavailableException("customer-channel shared store unavailable (claim + WAIT)", e)
+    } catch (e: Error) {
+        throw e
+    } catch (e: Throwable) {
+        // Vert.x reports a dropped Redis connection with ErrorType, which extends Throwable
+        // directly, on ordinary commands and commands using a reserved connection (#16617).
+        throw SharedStoreUnavailableException("customer-channel shared store unavailable ($operation)", e)
     }
 
     /** One expiring housekeeping key across replicas. PING alone would also succeed on a read-only store. */
@@ -324,7 +323,7 @@ class ValkeyDpopReplayStore internal constructor(
             // Compare-and-delete: only if the claim still holds THIS request's token. A replay of a proof
             // another request claimed reaches here too (it timed out), and must leave that claim alone.
             // If this cleanup fails as well, the retry of THAT proof answers 401 (accepted residual).
-            runCatching {
+            try {
                 commands.execute(
                     "EVAL",
                     ValkeyCommands.RELEASE_OWN,
@@ -333,6 +332,8 @@ class ValkeyDpopReplayStore internal constructor(
                     token,
                     parse = ValkeyCommands.integer("EVAL"),
                 )
+            } catch (_: SharedStoreUnavailableException) {
+                // Cleanup is best effort when the store is unavailable.
             }
             ReplayClaim.UNAVAILABLE
         }

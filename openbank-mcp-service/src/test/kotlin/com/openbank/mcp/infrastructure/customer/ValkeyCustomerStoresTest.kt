@@ -64,6 +64,18 @@ class ValkeyCustomerStoresTest {
     }
 
     @Test
+    fun `a dropped connection during a claim fails closed without swallowing JVM errors`() {
+        every { ds.withConnection(any()) } returns Uni.createFrom().failure(Throwable("CONNECTION_CLOSED"))
+        assertThat(runBlocking { store.firstUse("jkt", "jti", timeout, Instant.now()) })
+            .isEqualTo(ReplayClaim.UNAVAILABLE)
+
+        val fatal = AssertionError("JVM error")
+        every { ds.withConnection(any()) } returns Uni.createFrom().failure(fatal)
+        assertThatThrownBy { runBlocking { store.firstUse("jkt", "other-jti", timeout, Instant.now()) } }
+            .isSameAs(fatal)
+    }
+
+    @Test
     fun `through admission an odd reply is a 503 replay_store_unavailable`() {
         val key = DpopTestProofs.newKey()
         val admission = CustomerChannelAdmission(

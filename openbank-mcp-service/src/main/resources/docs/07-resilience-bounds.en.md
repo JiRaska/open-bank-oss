@@ -112,7 +112,8 @@ internal type.
 signed by a key the resolver has not cached can trigger a forced fetch. The interval throttles
 forced refreshes even after a failure, and shortens the delay to another attempt compared with
 the 10-minute default. It does not impose a hard limit on concurrent fetches or on requests across
-replicas.
+replicas. JWKS requests have a 5 s response-idle timeout. This limits periods without data
+after connecting. It does not impose a total duration limit.
 
 For clients protected by a circuit breaker, the timeout bounds apply to calls the breaker allows
 through. An open breaker fails immediately.
