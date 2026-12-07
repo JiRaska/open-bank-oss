@@ -20,6 +20,7 @@ SPEC.loader.exec_module(service_jobs)
 
 RENDERER_PROOF_PATHS = {
     '.github/workflows/services-ci.yml',
+    '.github/workflows/services-ci-pr.yml',
     '.github/scripts/generate-service-ci-jobs.py',
     '.github/scripts/check-service-build-results.py',
     '.github/scripts/test-check-service-build-results.py',
@@ -48,7 +49,9 @@ def verify(services, needs, event, ref, modules=None):
     if event not in {'pull_request', 'push', 'schedule', 'workflow_dispatch'} or not isinstance(needs, dict):
         return ['unknown event or unavailable dependency results']
     lane = 'pr' if event == 'pull_request' else 'other'
-    expected = {service_jobs.job_id(module, branch) for branch in service_jobs.LANES for module in modules}
+    # Each lane lives in its own workflow file (services-ci.yml / services-ci-pr.yml), so a run's
+    # needs carry exactly its own lane's callers; the other lane's names are foreign here.
+    expected = {service_jobs.job_id(module, lane) for module in modules}
     observed = {key for key in needs if key.startswith('build_')}
     problems = []
     if observed != expected:
@@ -69,7 +72,7 @@ def verify(services, needs, event, ref, modules=None):
             if not isinstance(record, dict) or record.get('result') != wanted:
                 problems.append(f'renderer-tests: selected scope requires {wanted}')
     contract_required = event in {'push', 'workflow_dispatch'} and ref == 'refs/heads/main'
-    for branch in service_jobs.LANES:
+    for branch in (lane,):
         for module in modules:
             key = service_jobs.job_id(module, branch)
             record = needs.get(key)

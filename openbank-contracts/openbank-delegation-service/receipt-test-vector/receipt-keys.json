@@ -1,0 +1,15 @@
+{
+  "keys": [
+    {
+      "kty": "EC",
+      "crv": "P-256",
+      "kid": "receipt-test-2026-12",
+      "alg": "ES256",
+      "use": "sig",
+      "x": "kX7JjG-FU5QjvJT99mf8ZNURusxmwA2lg0pm2E7GdO0",
+      "y": "39slMwJ1Ad4KQaemlBCmqXUmfRWVshMl7vianXt5JAA",
+      "notBefore": "2026-12-01T00:00:00Z",
+      "notAfter": "2027-12-01T00:00:00Z"
+    }
+  ]
+}

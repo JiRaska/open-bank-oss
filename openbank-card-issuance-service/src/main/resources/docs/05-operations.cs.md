@@ -88,6 +88,8 @@ To je záměr: `Idempotency-Key` se shodoval s existujícím `cards.idempotency_
 ### Kafka consumer group nebo offset reset se zdá ignorován
 - `group.id` a `auto.offset.reset` consumeru se nečtou z YAML klíčů s tečkou (SmallRye je uvozuje, takže je connector nevidí). V clusteru pocházejí z ConfigMapy `card-issuance-service-msg-override` (properties soubor načtený s `config_ordinal=500`). Pokud consumer čte s jinou skupinou nebo offsetem, zkontroluj nejdřív tuto ConfigMapu, ne `application.yaml`.
 
+- Dead-letter záznamy z `delegation-events-in` jdou do explicitního topicu `openbank.dlq.card-issuance.delegation-events-in` (vnořené `dead-letter-queue: topic:` v `application.yaml`, KafkaTopic CR v `kafka-dlq-topics.yaml`, Write ACL na KafkaUser služby). Implicitní `dead-letter-topic-delegation-events-in` sdílený s account-service se již nepoužívá.
+
 ## Testování & CI
 
 - Unit: `CardTest` (stavový automat), `CardServiceTest`, `CardOutboxDispatchTest`.

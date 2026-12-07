@@ -53,7 +53,7 @@ spec:
       annotations:
         # Rolls the pod when the OPA bundle changes — subPath mounts do NOT hot-reload.
         # Kept in sync by gen-fetch-broker-opa-bundle.sh (do not hand-edit).
-        openbank.tech/policy-checksum: "eb0f8fcb7691801d"
+        openbank.tech/policy-checksum: "0454fe6938afee72"
     spec:
       serviceAccountName: openbank-fetch-broker
       automountServiceAccountToken: false
@@ -64,6 +64,7 @@ spec:
         fsGroup: 101
         seccompProfile:
           type: RuntimeDefault
+      terminationGracePeriodSeconds: 45
       containers:
         - name: openbank-fetch-broker
           # Pinned to the S2 commit that introduced the module. That image is not built yet:

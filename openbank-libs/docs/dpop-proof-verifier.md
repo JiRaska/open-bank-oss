@@ -69,6 +69,7 @@ replay store is written to.
 | `JKT_MISMATCH` | The proof key is not the token's key. | 401 `invalid_token` |
 | `RATE_LIMITED` | This key holds too many live proofs (the store's per-key quota). | 429 |
 | `REPLAY_STORE_UNAVAILABLE` | The store cannot answer: global capacity reached or backend down. | 503 + metric |
+| `USE_NONCE` | The store's memory is younger than this proof could be (its epoch fence), and the proof carries no nonce of the current epoch. | 401 `use_dpop_nonce` + `DPoP-Nonce` from `freshnessNonce` |
 
 `RATE_LIMITED` is the client's doing. `REPLAY_STORE_UNAVAILABLE` is the platform's. Never fold
 either into `VALID` or into `REPLAYED`.
@@ -82,3 +83,33 @@ either into `VALID` or into `REPLAYED`.
   entry, because that would reopen its replay window.
 - The per-key quota bounds one key, not many: enough distinct keys fill any global cap. **A
   per-(party, client) rate limiter must run before the replay claim.**
+
+## Replay epoch fence (stores that can forget)
+
+A replicated or ephemeral store can lose claims: a failover to a replica that missed them, or an
+empty restart. `DpopReplayStore.firstUse(..., fence: EpochFence)` lets such a store refuse every
+proof its lost memory could have accepted.
+
+- **The fence.** The store records when its current memory began, its epoch E. It answers
+  `ReplayClaim.STALE_EPOCH` for a proof with `iat <= E + futureSkew` unless `fence.nonce` carries a
+  server nonce it issued in epoch E. The verifier maps that answer to `USE_NONCE`.
+- **Why it holds.** Every proof accepted before E was accepted at some t < E, with
+  `iat <= t + futureSkew`, and it was signed before E existed, so it carries no epoch-E nonce.
+- **What honest clients see.** They get one `use_dpop_nonce` round trip (RFC 9449 §8), using the nonce
+  from `DpopProofVerifier.freshnessNonce`. `futureSkew` is unchanged.
+- **Defaults.** Without a fence, `firstUse` delegates to the four-argument form, and `epochNonce` is
+  null. That is correct for a store that never forgets, such as a durable database or the
+  in-memory store, whose loss also loses the verifier. `InMemoryDpopReplayStore` keeps those
+  defaults.
+- **Implementation.** The Valkey implementation (mcp-service) binds E to the primary's
+  `master_replid`, starts it at `max(server time, caller time, high-water mark) + margin`, and checks
+  the nonce inside the same Lua call as the claim.
+
+### Compatibility notes (replay epoch fence)
+- `DpopProofVerifier.verify`/`claim` can now return `USE_NONCE`. This only happens with a store that
+  implements the fence; with the default store methods it never does.
+- `DpopCheck.Bound` gained `iat` as its third component: `component3()` is now the iat and
+  `component4()` the nonce. Code that destructures a `Bound` positionally must switch to the property
+  names. The constructor stays internal.
+- `ReplayClaim` gained `STALE_EPOCH`, and `DpopResult` gained `USE_NONCE`. A `when` over either needs
+  the new branch, or an `else`.

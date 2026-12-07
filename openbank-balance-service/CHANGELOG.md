@@ -1,5 +1,22 @@
 # Changelog
 
+## [1.24.0](https://github.com/JiRaska/open-bank-oss/compare/balance-service-v1.23.2...balance-service-v1.24.0) (2026-12-03)
+
+
+### Features
+
+* **balance:** diagnostic read of the ledger postings behind a pocket ([#17818](https://github.com/JiRaska/open-bank-oss/issues/17818)) ([ac1fb3f](https://github.com/JiRaska/open-bank-oss/commit/ac1fb3f52630692a048dcd607576af2c6b6acbe0))
+
+
+### Bug Fixes
+
+* **balance:** drop client-id from the MCP customer OIDC tenant ([#17832](https://github.com/JiRaska/open-bank-oss/issues/17832)) ([9bfcda7](https://github.com/JiRaska/open-bank-oss/commit/9bfcda7dc71e2b55b5548b6b60fca55c0a6a2f93))
+
+
+### Security
+
+* **balance:** fail closed when customer-edge reads without party header ([#17844](https://github.com/JiRaska/open-bank-oss/issues/17844)) ([f987b7f](https://github.com/JiRaska/open-bank-oss/commit/f987b7fff2be6d3420fc41a9e0727a6dbaee339c))
+
 ## [1.23.2](https://github.com/JiRaska/open-bank-oss/compare/balance-service-v1.23.1...balance-service-v1.23.2) (2026-12-01)
 
 

@@ -37,6 +37,7 @@ internal class HostedBankMcpHttpUpstream private constructor(
     private val tlsPort: Int,
     private val mapper: ObjectMapper,
     private val proof: HostedBankTransitProof,
+    private val timeoutMs: Long,
 ) : HostedBankMcpUpstream {
     override suspend fun dispatch(
         vendor: Vendor,
@@ -78,11 +79,17 @@ internal class HostedBankMcpHttpUpstream private constructor(
             .putHeader("Accept", JSON)
         if (protocolVersion != null) options.putHeader("MCP-Protocol-Version", protocolVersion)
         val bytes = Buffer.buffer(mapper.writeValueAsBytes(payload))
-        return withTimeoutOrNull(TIMEOUT_MS) {
-            val request = http.request(options).toCompletionStage().await().setTimeout(TIMEOUT_MS)
-            request.send(bytes).compose { response ->
+        return withTimeoutOrNull(timeoutMs) {
+            val request = http.request(options).toCompletionStage().await().setTimeout(timeoutMs)
+            // Attach the body handlers BEFORE the request is written. `send(bytes).compose { }` registers
+            // them only after `send` returns; this coroutine is not on the connection's event loop, so a
+            // fast peer can deliver and end the whole response in between, and the late `handler` then
+            // throws "Response already ended" (IllegalStateException), which no catch below maps.
+            val reply = request.response().compose { response ->
                 response.boundedBody().map { WireReply(response.statusCode(), response.headers(), it) }
-            }.toCompletionStage().await()
+            }
+            request.end(bytes)
+            reply.toCompletionStage().await()
         } ?: WireReply(GATEWAY_TIMEOUT.statusCode, MultiMap.caseInsensitiveMultiMap(), Buffer.buffer())
     }
 
@@ -126,7 +133,7 @@ internal class HostedBankMcpHttpUpstream private constructor(
         private val NONCE = Regex("[A-Za-z0-9_.~-]{1,1024}")
         private val NONCE_ERROR = Regex("""(?:^|[ ,])error="use_dpop_nonce"(?:,|$)""")
         private const val JSON = "application/json"
-        private const val TIMEOUT_MS = 5_000L
+        internal const val TIMEOUT_MS = 5_000L
         private const val MAX_TCP_PORT = 65_535
         private const val MAX_BODY_BYTES = 512 * 1024
 
@@ -139,8 +146,9 @@ internal class HostedBankMcpHttpUpstream private constructor(
             trust: PemTrustOptions,
             mapper: ObjectMapper,
             proof: HostedBankTransitProof,
+            timeoutMs: Long = TIMEOUT_MS,
         ): HostedBankMcpHttpUpstream {
-            require(tlsPeer.isNotBlank() && tlsPort in 1..MAX_TCP_PORT)
+            require(tlsPeer.isNotBlank() && tlsPort in 1..MAX_TCP_PORT && timeoutMs > 0)
             val options = HttpClientOptions()
                 .setSsl(true)
                 .setTrustAll(false)
@@ -148,8 +156,15 @@ internal class HostedBankMcpHttpUpstream private constructor(
                 .setProtocolVersion(HttpVersion.HTTP_1_1)
                 .setKeyCertOptions(identity)
                 .setTrustOptions(trust)
-                .setConnectTimeout(TIMEOUT_MS.toInt())
-            return HostedBankMcpHttpUpstream(vertx.createHttpClient(options), tlsPeer, tlsPort, mapper, proof)
+                .setConnectTimeout(timeoutMs.toInt())
+            return HostedBankMcpHttpUpstream(
+                vertx.createHttpClient(options),
+                tlsPeer,
+                tlsPort,
+                mapper,
+                proof,
+                timeoutMs,
+            )
         }
     }
 }
