@@ -657,6 +657,8 @@ markers. Entries recorded before this section adopted fragments follow the block
   client, connection or key. **Repudiation:** this is customer-facing telemetry and is lossy by
   design; the durable record of each call remains the audit trail.
 
+- **2026-12-02 — ConsentGate fails closed on an absent `grantedAccounts` (#16877).** A valid `/validate` answer that omits the account list no longer lets a named account through: consent-service defines a consent without an explicit list as covering no account, so the gate now refuses unless the requested IBAN is in the returned list. The refusal message no longer echoes the IBAN. Defence in depth: consent-service already rejects the same case itself.
+
 - **2026-12-02 (#16665)** — Customers-realm authorization server: no DCR, no self-registration, RFC 8707 resource mandatory.
   - *Elevation of privilege (client admission).* The customers realm declared no client-registration
     policies, so a cold import installed Keycloak's defaults, which admit AUTHENTICATED dynamic client
