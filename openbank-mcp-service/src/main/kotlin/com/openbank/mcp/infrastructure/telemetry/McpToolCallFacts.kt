@@ -228,12 +228,7 @@ class McpToolCallFacts(
 }
 
 /** One serialized fact and its outbox routing fields. */
-data class McpToolCallOutboxRow(
-    val eventId: UUID,
-    val aggregateId: UUID,
-    val payload: String,
-    val synthetic: Boolean,
-)
+data class McpToolCallOutboxRow(val eventId: UUID, val aggregateId: UUID, val payload: String, val synthetic: Boolean)
 
 /** JDBC operations used by the telemetry jobs. Neither job writes to the audit chain. */
 @ApplicationScoped
