@@ -80,6 +80,15 @@ internal object DomesticPaymentRequestFingerprint {
             digest.add("original-business-submission-key-v1")
             digest.add(it)
         }
+        // ADR-0400 D7: same retry, different claimed origin, is a different request.
+        normalized.initiationOrigin?.let {
+            digest.add("initiation-origin-v1")
+            digest.add(it.channel.name)
+            digest.add(it.proposalId.toString())
+            digest.add(it.mcpClientId)
+            digest.add(it.mandateId?.toString())
+            digest.add(it.mandateRevision?.toString())
+        }
 
         return HexFormat.of().formatHex(digest.digest())
     }

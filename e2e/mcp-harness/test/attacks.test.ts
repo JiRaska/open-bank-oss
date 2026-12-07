@@ -131,6 +131,15 @@ describe('status discipline', () => {
     assert.equal(exitCodeFor(r), 3)
   })
 
+  test('an expired openbank-app token is a SKIP, never a vacuous 401 pass', async () => {
+    const stub = await startStub([]); stubs.push(stub)
+    const expired = forgedJwt({ azp: 'openbank-app', exp: Math.floor(Date.now() / 1000) - 60 })
+    const r = await runAttacks([byId('openbank-app-token-401')], contextFor(loadConfig({ MCP_HARNESS_RESOURCE_URL: stub.mcpUrl, MCP_HARNESS_FOREIGN_TOKEN: expired })), { includePending: false })
+    assert.equal(r[0].outcome, 'SKIP')
+    assert.match(r[0].detail, /expired/)
+    assert.equal(exitCodeFor(r), 3)
+  })
+
   test('a token that is not an openbank-app token is refused as a precondition, not used', async () => {
     const stub = await startStub([]); stubs.push(stub)
     const ctx = contextFor(loadConfig({ MCP_HARNESS_RESOURCE_URL: stub.mcpUrl, MCP_HARNESS_FOREIGN_TOKEN: forgedJwt({ azp: 'something-else' }) }))

@@ -2,7 +2,12 @@
 # SPDX-License-Identifier: Apache-2.0
 """Read literal external processResources inputs without evaluating Gradle.
 
-Only tasks.named[<type>]("processResources") { ... } is recognized. Repository
+Recognized: tasks.named[<type>]("processResources") { ... }, and any
+tasks.register<Sync|Copy>("<name>") { ... } that reads the repository root (a staging
+task whose output is added as a resource srcDir, e.g. mcp-service's
+stageBusinessDomains; staging keeps Quarkus from treating the repository root as a
+resource root). Treating every such copy as a resource input over-approximates,
+which is the safe direction. Repository
 copies use from(rootProject.file("literal")); a repository-root copy requires
 static include patterns. Test resources and unrelated string literals are ignored.
 Unsupported recognized root reads fail closed, never silently prove equivalence.
@@ -184,6 +189,30 @@ def _resource_body(tokens: list[Token], start: int, finish: int, aliases: set[st
     return patterns
 
 
+COPY_TASK_TYPES = {"Sync", "Copy"}
+
+
+def _staging_copy(tokens: list[Token], position: int, aliases: set[str], patterns: set[str]) -> int:
+    """Parse tasks.register<Sync|Copy>("name") { ... }; other registrations are not resource copies."""
+    if tokens[position:position + 1] != [("symbol", "<")]:
+        return position
+    type_end = _end(tokens, position, "<", ">")
+    if tokens[position + 1:type_end] not in ([("identifier", t)] for t in COPY_TASK_TYPES):
+        return type_end + 1
+    if tokens[type_end + 1:type_end + 2] != [("symbol", "(")]:
+        raise UnsupportedInputs("malformed copy-task registration")
+    last = _end(tokens, type_end + 1, "(", ")")
+    if tokens[last + 1:last + 2] != [("symbol", "{")]:
+        return last + 1
+    body_end = _end(tokens, last + 1, "{", "}")
+    body = tokens[last + 2:body_end]
+    if any(kind == "identifier" and value in aliases | {"rootProject"} for kind, value in body):
+        if len(tokens[type_end + 2:last]) != 1 or tokens[type_end + 2][0] != "string":
+            raise UnsupportedInputs("dynamic copy task with root input cannot prove resource ownership")
+        patterns.update(_resource_body(tokens, last + 2, body_end, aliases))
+    return body_end + 1
+
+
 def resource_patterns(source: str) -> set[str]:
     tokens = _tokens(source)
     if tokens is None:
@@ -192,6 +221,9 @@ def resource_patterns(source: str) -> set[str]:
     aliases = _root_aliases(tokens)
     index = 0
     while index < len(tokens):
+        if tokens[index:index + 3] == [("identifier", "tasks"), ("symbol", "."), ("identifier", "register")]:
+            index = _staging_copy(tokens, index + 3, aliases, patterns)
+            continue
         if tokens[index:index + 3] != [("identifier", "tasks"), ("symbol", "."), ("identifier", "named")]:
             index += 1
             continue
