@@ -29,7 +29,7 @@
 #      passes when ANY envelope verifies — so an unqualified verify can be reporting on
 #      a previous build's good SBOM while the envelope just pushed is empty. cosign v2
 #      offers no "verify the newest envelope" flag (--policy is any-match too), so the
-#      binding is done here, on the CycloneDX serialNumber trivy mints per run.
+#      binding compares the complete intended predicate, including its fresh serial number.
 #
 # cosign v2 is pinned ON PURPOSE: kyverno 3.2.6 discovers signatures/attestations only
 # via the legacy `sha256-<digest>.sig` / `.att` tag scheme. cosign v3 writes OCI 1.1
@@ -182,10 +182,31 @@ supplement_image_inventory() {
   (
     set -o pipefail
     local image="$1" platform="$2" sbom="$3" container="" merged
+    local remove_after_pull=false remove_image=false
     [[ "$image" =~ @sha256:[0-9a-f]{64}$ ]] || return 1
     merged="$(mktemp "${sbom}.merged.XXXXXX")" || return 1
-    trap 'if [ -n "$container" ]; then docker rm -v "$container" >/dev/null; fi; rm -f "$merged"' EXIT
+
+    cleanup_inventory_export() {
+      local result="$?"
+      if [ -n "$container" ]; then
+        docker rm -v "$container" >/dev/null || result=1
+      fi
+      if [ "$remove_image" = true ]; then
+        docker image rm "$image" >/dev/null || result=1
+      fi
+      rm -f "$merged" || result=1
+      exit "$result"
+    }
+    trap cleanup_inventory_export EXIT
+
+    # Hosted fleet builds export many images in sequence. Reclaim only a digest this
+    # extraction brought into the ephemeral runner, keeping any previously cached image.
+    if [ "${COSIGN_REMOVE_PULLED_INVENTORY_IMAGE:-false}" = true ] &&
+       ! docker image inspect "$image" >/dev/null 2>&1; then
+      remove_after_pull=true
+    fi
     docker pull --platform "$platform" "$image" >/dev/null || return 1
+    remove_image="$remove_after_pull"
     container="$(docker create --platform "$platform" "$image")" || return 1
     docker export "$container" | python3 "$helper_dir/merge-image-inventory.py" "$sbom" > "$merged" || return 1
     mv "$merged" "$sbom"
