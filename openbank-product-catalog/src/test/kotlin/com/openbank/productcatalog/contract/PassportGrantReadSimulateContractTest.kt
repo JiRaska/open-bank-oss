@@ -371,13 +371,13 @@ class PassportGrantReadSimulateContractTest {
             INSERT INTO passport_grants (id, bank_id, establishment_id, host_country, mode, offering_id,
                 channel, customer_segment, pack_set_digest, evidence_ref, proposed_by,
                 approved_by, approved_at, approval_reason, effective_from, effective_until,
-                revoked_at, revoked_by, revoke_reason)
+                revoked_at, revoked_by, revoke_reason, home_country)
             VALUES (?, ?, ?, 'SK', ?, ?, 'WEB', 'RETAIL', ?, 'synthetic-proof', ?,
                 CAST(? AS UUID), CASE WHEN ? THEN CURRENT_TIMESTAMP - interval '1 minute' END,
                 CASE WHEN ? THEN 'synthetic approval' END,
                 CURRENT_TIMESTAMP + make_interval(hours => ?), CURRENT_TIMESTAMP + make_interval(hours => ?),
                 CASE WHEN ? THEN CURRENT_TIMESTAMP - interval '1 second' END, CAST(? AS UUID),
-                CASE WHEN ? THEN 'synthetic revoke' END)
+                CASE WHEN ? THEN 'synthetic revoke' END, 'CZ')
             """.trimIndent(),
             grant, bank, establishment, fixture.mode, offeringId, HASH, UUID.randomUUID(),
             if (fixture.approved) UUID.randomUUID() else null, fixture.approved, fixture.approved,

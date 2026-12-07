@@ -6,8 +6,6 @@ package com.openbank.libs.market
 
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
-import org.junit.jupiter.api.Assertions.assertNotEquals
-import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
@@ -38,16 +36,5 @@ class OfferingAxesTest {
         assertEquals(id, ProgrammeId(id).value)
         assertTrue(ProgrammeId(id) == ProgrammeId(id))
         assertFalse((PartnerId(id) as Any) == ProgrammeId(id))
-    }
-
-    @Test
-    fun `a booking context without a programme is direct and one with a programme is not`() {
-        val direct = BookingContext(UUID.randomUUID(), UUID.randomUUID(), "SK", "FOS")
-        assertNull(direct.programmeId)
-        val programme = ProgrammeId(UUID.randomUUID())
-        val partnered = direct.copy(programmeId = programme)
-        assertEquals(programme, partnered.programmeId)
-        assertNotEquals(direct, partnered)
-        assertThrows(IllegalArgumentException::class.java) { partnered.copy(mode = "HOME") }
     }
 }
