@@ -15,6 +15,7 @@ import io.vertx.mutiny.redis.client.Response
 import kotlinx.coroutines.runBlocking
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
+import org.assertj.core.api.Assertions.catchThrowable
 import org.junit.jupiter.api.Test
 import java.time.Clock
 import java.time.Duration
@@ -71,8 +72,10 @@ class ValkeyCustomerStoresTest {
 
         val fatal = AssertionError("JVM error")
         every { ds.withConnection(any()) } returns Uni.createFrom().failure(fatal)
-        assertThatThrownBy { runBlocking { store.firstUse("jkt", "other-jti", timeout, Instant.now()) } }
-            .isSameAs(fatal)
+        val thrown = catchThrowable { runBlocking { store.firstUse("jkt", "other-jti", timeout, Instant.now()) } }
+        assertThat(thrown).isExactlyInstanceOf(AssertionError::class.java).hasMessage("JVM error")
+        // Coroutine stack-trace recovery may copy the Error and retain the original as its cause.
+        assertThat(if (thrown === fatal) thrown else thrown?.cause).isSameAs(fatal)
     }
 
     @Test
