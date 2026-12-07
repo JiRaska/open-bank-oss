@@ -6,7 +6,6 @@ package com.openbank.dispute.integration
 import com.openbank.libs.testing.containers.PostgresTestResource
 import io.quarkus.test.common.QuarkusTestResource
 import io.quarkus.test.junit.QuarkusTest
-import io.quarkus.test.junit.QuarkusTestProfile
 import io.quarkus.test.junit.TestProfile
 import io.quarkus.test.security.TestSecurity
 import io.restassured.module.kotlin.extensions.Given
@@ -37,19 +36,9 @@ import org.junit.jupiter.api.Test
  */
 @QuarkusTest
 @QuarkusTestResource(PostgresTestResource::class)
-@TestProfile(DisputeMissingParamStatusIT.AuthzOffProfile::class)
+@TestProfile(DisputeIntegrationAuthzOffProfile::class)
 @TestSecurity(user = "operator", roles = ["ROLE_OPERATOR", "ROLE_ADMIN"])
 class DisputeMissingParamStatusIT {
-
-    /**
-     * `authz.enforce` defaults to true and there is no OPA sidecar under test, so the PDP fails
-     * CLOSED and every `@Authorize` endpoint answers 503 before the handler is ever entered — which
-     * would make this IT green about nothing. Literal values only: a profile loads in a different
-     * classloader from the test class, so anything computed here is computed twice.
-     */
-    class AuthzOffProfile : QuarkusTestProfile {
-        override fun getConfigOverrides(): Map<String, String> = mapOf("authz.enforce" to "false")
-    }
 
     // `contentType` is required, not decoration: the resource is `@Consumes(APPLICATION_JSON)`, so a
     // POST without it is rejected with 415 before parameter binding is reached and the test would
