@@ -15,6 +15,7 @@ import com.openbank.productcatalog.domain.catalog.PriceComponent
 import com.openbank.productcatalog.domain.catalog.ProductSpecification
 import com.openbank.productcatalog.domain.catalog.RevisionContent
 import com.openbank.productcatalog.domain.catalog.SchemaRef
+import com.openbank.productcatalog.domain.catalog.SchemaValidationResult
 import com.openbank.productcatalog.infrastructure.persistence.BankV1CatalogMapping
 import io.quarkus.runtime.Startup
 import io.quarkus.scheduler.Scheduled
@@ -270,6 +271,8 @@ class CatalogReferenceOfferingSeeder(
 @ApplicationScoped
 class DeclarativeDepositDefinitions(
     mapper: ObjectMapper,
+    catalogJson: CatalogJson,
+    validator: JsonSchemaCatalogValidator,
     @ConfigProperty(
         name = "openbank.catalog.deposit-definitions",
         defaultValue = "/catalog-seeds/banking/deposits.json",
@@ -283,6 +286,23 @@ class DeclarativeDepositDefinitions(
         },
         resource,
     )
+
+    init {
+        if (definitions.isNotEmpty()) {
+            val schemaRef = BankV1CatalogMapping.DECLARED_SCHEMA
+            val schemaResource = "/catalog-packs/banking/deposit-v${schemaRef.version}.schema.json"
+            val schema = requireNotNull(javaClass.getResourceAsStream(schemaResource)) {
+                "deposit schema resource is missing: $schemaResource"
+            }.use(mapper::readTree)
+            definitions.forEach { definition ->
+                try {
+                    definition.validate(schemaRef, schema, catalogJson, validator)
+                } catch (e: IllegalArgumentException) {
+                    throw IllegalArgumentException("deposit ${definition.code} in $resource: ${e.message}", e)
+                }
+            }
+        }
+    }
 
     data class Definition(
         val code: String,
@@ -318,6 +338,24 @@ class DeclarativeDepositDefinitions(
             require(rate.signum() >= 0) { "declarative deposit $code: interest.annualRate must not be negative" }
             require(rate.toDouble().isFinite()) {
                 "declarative deposit $code: interest.annualRate must fit a finite v1 rate"
+            }
+        }
+
+        internal fun validate(
+            schemaRef: SchemaRef,
+            schema: JsonNode,
+            catalogJson: CatalogJson,
+            validator: JsonSchemaCatalogValidator,
+        ) {
+            ProductSpecification(id = productId, code = code, schemaRef = schemaRef, createdAt = effectiveFrom)
+            val content = RevisionContent(
+                name = LocalizedText(mapOf("en" to name)),
+                attributes = catalogJson.toObject(attributes),
+                prices = prices,
+            )
+            val result = validator.validateBundled(schemaRef, schema, content.attributes)
+            if (result is SchemaValidationResult.Invalid) {
+                throw IllegalArgumentException(result.violations.joinToString { it.message })
             }
         }
     }

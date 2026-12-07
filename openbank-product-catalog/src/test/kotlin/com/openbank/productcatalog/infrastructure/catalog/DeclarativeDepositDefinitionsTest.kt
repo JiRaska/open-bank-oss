@@ -12,6 +12,10 @@ import org.junit.jupiter.api.Test
 
 class DeclarativeDepositDefinitionsTest {
     private val mapper = ObjectMapper().findAndRegisterModules().registerKotlinModule()
+    private val catalogJson = CatalogJson(mapper)
+    private val validator = JsonSchemaCatalogValidator(catalogJson, CatalogSchemaProfile())
+
+    private fun definitions(resource: String) = DeclarativeDepositDefinitions(mapper, catalogJson, validator, resource)
 
     private fun deposit(code: String = "FIXED_SAVER", rate: String = "\"0.025\"", type: String = "SAVINGS") = """
         {"code":"$code","name":"Fixed saver","effectiveDate":"2025-01-01",
@@ -26,7 +30,7 @@ class DeclarativeDepositDefinitionsTest {
     fun `the shipped definitions file and the test fixture both validate`() {
         listOf("/catalog-seeds/banking/deposits.json", "/catalog-seeds/banking/deposits-test.json").forEach {
             assertThat(
-                DeclarativeDepositDefinitions(mapper, it).definitions.map { d ->
+                definitions(it).definitions.map { d ->
                     d.code
                 },
             ).doesNotHaveDuplicates()
@@ -56,8 +60,17 @@ class DeclarativeDepositDefinitionsTest {
     }
 
     @Test
+    fun `a missing deposit schema field fails at startup even when the rate is valid`() {
+        assertThatThrownBy { definitions("/catalog-seeds/banking/deposits-missing-currency.json") }
+            .isInstanceOf(IllegalArgumentException::class.java)
+            .hasMessageContaining("MISSING_CURRENCY")
+            .hasMessageContaining("deposits-missing-currency.json")
+            .hasMessageContaining("currency")
+    }
+
+    @Test
     fun `a bad file fails at construction, the startup bean, not on a scheduler tick`() {
-        assertThatThrownBy { DeclarativeDepositDefinitions(mapper, "/catalog-seeds/banking/no-such-file.json") }
+        assertThatThrownBy { definitions("/catalog-seeds/banking/no-such-file.json") }
             .isInstanceOf(IllegalArgumentException::class.java)
             .hasMessageContaining("no-such-file.json")
         assertThatThrownBy { parse("{}") }.hasMessageContaining("must be an array")
