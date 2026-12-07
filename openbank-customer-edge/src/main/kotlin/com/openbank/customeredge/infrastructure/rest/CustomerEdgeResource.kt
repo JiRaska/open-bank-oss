@@ -2452,8 +2452,9 @@ class CustomerEdgeResource(
     private fun resolvePayableAccount(payeePartyId: String): Pair<String, String>? {
         val resp = upstream.get("$accountServiceUrl/api/v1/accounts?partyId=$payeePartyId", payeePartyId)
         if (resp.status != 200) return null
+        // account-service answers a paged {data, pagination} object; a bare array is also accepted.
         val accounts = runCatching { objectMapper.readTree(resp.entity?.toString() ?: "") }.getOrNull()
-            ?.takeIf { it.isArray } ?: return null
+            ?.rows()?.takeIf { it.isArray } ?: return null
         return accounts
             .filter { it.path("status").asText() == "ACTIVE" }
             .filter { it.path("accountType").asText() == "CURRENT" }

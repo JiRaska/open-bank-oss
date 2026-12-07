@@ -3539,7 +3539,10 @@ class GitHub:
         prs = paginate(f"/repos/{self.repo}/pulls?state=open&base={self.branch}")
         if _MEMO_SCOPE[0] > 0 and not _DECIDING[0]:
             try:
-                self.prefetch_checks([((p.get("head") or {}).get("sha") or "") for p in prs])
+                # Keep the full list for revocations; seed only likely check consumers.
+                self.prefetch_checks([((p.get("head") or {}).get("sha") or "") for p in prs
+                                      if p.get("auto_merge")
+                                      or is_carrier(p, self.repo) or is_strict_carrier(p, self.repo)])
             except Exception as exc:  # noqa: BLE001 - an optimisation: any failure means "read via REST"
                 log(f"::notice::check prefetch failed ({type(exc).__name__}); planning reads fall back to REST")
         return prs
@@ -3599,7 +3602,7 @@ class GitHub:
                         json.dumps({"total_count": total, "check_runs": page}).encode()
                 _GET_MEMO[f"/repos/{self.repo}/commits/{sha}/status"] = json.dumps(status).encode()
                 seeded += 1
-        API_STATS["prefetched"] = API_STATS.get("prefetched", 0) + seeded
+                API_STATS["prefetched"] = API_STATS.get("prefetched", 0) + 1
         return seeded
 
     def _prefetch_more_pages(self, owner: str, name: str, nodes: dict) -> dict:
@@ -3778,6 +3781,9 @@ class GitHub:
         sha = data.get("sha") if code == 200 and isinstance(data, dict) and data.get("merged") else None
         if sha:
             close_linked_issues(self.repo, n, sha)
+        else:
+            reason = "api-rejected" if code != 200 else "merge-not-confirmed"
+            log(f"::notice::#{int(n)} merge PUT did not confirm merge (HTTP {code}, {reason})")
         return sha
 
     def rerun_inconclusive(self, sha: str, contexts: list[str]) -> bool:
@@ -4663,14 +4669,15 @@ def live_base(gh, git) -> str:
 def mode_build(gh, git, builder: TrainBuilder, repo: str, out_dir: str, batch_size: int,
                expedite: int | None = None) -> list[int]:
     base = live_base(gh, git)
-    with planning_reads():           # build writes nothing to GitHub; publish re-plans live
-        if expedite is None:
-            _fast, batch, sizes = plan_batch(gh, git, repo, base, batch_size)
-        else:
-            # Expedite lane: a one-member train, that PR alone, or nothing. Publish re-validates everything.
-            _fast, train, sizes = plan_train(gh, git, repo, base)
-            batch = [m for m in train if m.number == expedite][:1]
-            log(f"build: expedite lane for #{expedite}: {'one-member train' if batch else 'not a live candidate, no train'}")
+    with settle_measure("build-plan"):
+        with planning_reads():           # build writes nothing to GitHub; publish re-plans live
+            if expedite is None:
+                _fast, batch, sizes = plan_batch(gh, git, repo, base, batch_size)
+            else:
+                # Expedite lane: a one-member train, that PR alone, or nothing. Publish re-validates everything.
+                _fast, train, sizes = plan_train(gh, git, repo, base)
+                batch = [m for m in train if m.number == expedite][:1]
+                log(f"build: expedite lane for #{expedite}: {'one-member train' if batch else 'not a live candidate, no train'}")
     builder.sizes, builder.default_size = sizes, batch_size
     capped = sorted({sizes[m.number] for m in batch if sizes.get(m.number)})
     if capped:
@@ -4682,7 +4689,8 @@ def mode_build(gh, git, builder: TrainBuilder, repo: str, out_dir: str, batch_si
     if not batch:
         log("build: no train this tick")
         return []
-    tip, applied, dropped = builder.build(base, batch)
+    with settle_measure("build-git-and-regeneration"):
+        tip, applied, dropped = builder.build(base, batch)
     log(f"build over {base[:12]}: applied {applied}, dropped {dropped}")
     if dropped:
         heads = {m.number: m.head_sha for m in batch}
@@ -4843,7 +4851,7 @@ def mark_unverifiable(gh, batch: list[Member]) -> None:
 
 def mode_publish(gh, git, repo: str, bundle_dir: str, run_id: str, attempt: str, batch_size: int,
                  stack: tuple[int, str] | None = None, expedite: int | None = None,
-                 expedite_cap: int = EXPEDITE_DAILY_CAP_DEFAULT) -> str:
+                 expedite_cap: int = EXPEDITE_DAILY_CAP_DEFAULT, *, drops_only_hint: bool = False) -> str:
     """Returns one of: idle, in-flight, rejected, published. `stack` = (holder PR, holder head) from
     settle's speculative-stacking window: re-validated from live data here, never trusted as given.
     `expedite` = the PR of settle's expedite window, likewise re-validated (expedite_problem)."""
@@ -4858,6 +4866,17 @@ def mode_publish(gh, git, repo: str, bundle_dir: str, run_id: str, attempt: str,
     elif any_carrier_open(gh, repo):   # a train carrier, or a strict carrier holding the strict reservation
         return "in-flight"
     branch = train_branch(run_id, attempt)
+    if drops_only_hint and stack is None and expedite is None:
+        try:
+            with os.scandir(bundle_dir) as entries:
+                first = next(entries, None)
+                sole_drops = (first is not None and first.name == DROPS_FILE
+                              and first.is_file(follow_symlinks=False) and next(entries, None) is None)
+        except OSError:
+            sole_drops = False  # fall through to the existing publication path
+        if sole_drops:
+            log("publish: notices-only artifact, skipping bundle planning")
+            return "idle"
     base = live_base(gh, git)
     _fast, train, sizes = plan_train(gh, git, repo, base)
     bundle = os.path.join(bundle_dir, BUNDLE_FILE)
@@ -5159,6 +5178,18 @@ def strict_aging_hold(summary: dict, aged: tuple[int, int]) -> None:
     summary["strict_aging_hold"] = f"strict-aging hold: #{n} waited {waited}s"
 
 
+@contextlib.contextmanager
+def settle_measure(phase: str):
+    """Report elapsed time and GitHub requests for one settle phase."""
+    started = time.monotonic()
+    sent = API_STATS["sent"]
+    try:
+        yield
+    finally:
+        log(f"merge-train phase={phase} elapsed_s={time.monotonic() - started:.3f} "
+            f"api_requests={API_STATS['sent'] - sent}")
+
+
 def mode_settle(gh, git, repo: str, shadow: bool, run_id: str = "", attempt: str = "",
                 strict_cap: int = STRICT_BATCH_CAP_DEFAULT, judge_cap: int = STRICT_JUDGE_BATCH_CAP_DEFAULT,
                 stack: bool = SPECULATIVE_STACK_DEFAULT,
@@ -5196,7 +5227,8 @@ def mode_settle(gh, git, repo: str, shadow: bool, run_id: str = "", attempt: str
                                            activity=gh.ci_activity, relevant=relevant,
                                            urgent=urgent, preempted=preempted, main_red=bool(main_red))
     # Strict carriers first (ADR-0343 amendment 2026-11-05): an open one holds the strict reservation.
-    strict_carrier_open, acted = judge_strict_carriers(gh, git, repo, base, required, main_red, shadow, summary)
+    with settle_measure("strict-carrier-judgment"):
+        strict_carrier_open, acted = judge_strict_carriers(gh, git, repo, base, required, main_red, shadow, summary)
     if strict_carrier_open:
         summary["in_flight"] = True
         carrier_in_flight = True
@@ -5559,7 +5591,8 @@ def mode_settle(gh, git, repo: str, shadow: bool, run_id: str = "", attempt: str
     if acted:  # a carrier was judged: main or member statuses may have changed — read everything again
         not_fix.update(main_cache.get(NOT_FIX_KEY, {}))
         not_fix_heads.update(main_cache.get(NOT_FIX_HEAD_KEY, {}))
-        base, regen_text, strict, red, cands, apps, main_red, main_cache = settle_view(gh, git, repo, required, stuck)
+        with settle_measure("post-carrier-view"):
+            base, regen_text, strict, red, cands, apps, main_red, main_cache = settle_view(gh, git, repo, required, stuck)
         relevant = served_relevant_fixes(gh, git, base, strict, main_red, main_cache)
         urgent = urgent_expire(gh, strict, urgent_prs(gh, repo, strict, urgent_cap), time.time(), shadow)
         preempted = []
@@ -5599,8 +5632,9 @@ def mode_settle(gh, git, repo: str, shadow: bool, run_id: str = "", attempt: str
     # merge would hold the strict lane, which is the lane that serves the fix, for TRAIN_TURN_S with nobody
     # using it; every further strict or bot merge restarted that wait (2026-11-13: fixes #15991/#15987 sat
     # behind "train's turn" for ~2 h of red main). An open carrier still keeps its turn.
-    yield_why = train_turn(gh, git, base, train_waiting,
-                           any(is_carrier(p, repo) and carrier_holds_strict(p) for p in gh.open_prs()), main_red=main_red)
+    with settle_measure("train-turn"):
+        yield_why = train_turn(gh, git, base, train_waiting,
+                               any(is_carrier(p, repo) and carrier_holds_strict(p) for p in gh.open_prs()), main_red=main_red)
     yield_why = urgent_yield(yield_why, urgent_now)
     if holder is None and not yield_why and not main_red and urgent_now is None:
         # A reservation already running is never affected; the fast lane only gets the gap between two.
@@ -5615,7 +5649,8 @@ def mode_settle(gh, git, repo: str, shadow: bool, run_id: str = "", attempt: str
     aged = None
     if (aging_s > 0 and not shadow and holder is None and not strict_carrier_open and not main_red
             and urgent_now is None and yield_why and yield_why.startswith(AGING_YIELDABLE)):
-        aged = strict_aging_candidate(gh, strict, set(urgent) | hotfix, now_t, aging_s, aging_max_hold_s, last_merge)
+        with settle_measure("strict-aging-turn"):
+            aged = strict_aging_candidate(gh, strict, set(urgent) | hotfix, now_t, aging_s, aging_max_hold_s, last_merge)
         if aged is not None:
             log(f"strict-aging: #{aged[0]} waited {aged[1]}s — the turn ({yield_why}) is taken back; "
                 "the strict lane serves it this tick")
@@ -5730,7 +5765,8 @@ def mode_settle(gh, git, repo: str, shadow: bool, run_id: str = "", attempt: str
             and not summary["updated"] and not summary["strict"]
             and (not summary["in_flight"] or (expedite and pending_carrier is not None))):
         # Only when this tick would otherwise publish a carrier or open an expedite window (cost, review).
-        aged = strict_aging_candidate(gh, strict, set(urgent) | hotfix, now_t, aging_s, aging_max_hold_s, last_merge)
+        with settle_measure("strict-aging-release"):
+            aged = strict_aging_candidate(gh, strict, set(urgent) | hotfix, now_t, aging_s, aging_max_hold_s, last_merge)
     if (expedite and not shadow and pending_carrier is not None and summary["in_flight"] and aged is None
             and holder is None and not strict_carrier_open and not main_red
             and not summary["updated"] and not summary["strict"] and not summary["merged"]
@@ -5787,7 +5823,8 @@ def mode_settle(gh, git, repo: str, shadow: bool, run_id: str = "", attempt: str
             gh.post_status(m.head_sha, "success", f"fast lane: disjoint from main {base[:12]} and the batch",
                            source_number=m.number)
         summary["fast"].append(m.number)
-    stale_red_refresh(gh, git, base, red, shadow, summary)
+    with settle_measure("stale-red-refresh"):
+        stale_red_refresh(gh, git, base, red, shadow, summary)
     report_stuck(gh, shadow, summary, stuck)
     return summary
 
@@ -7753,6 +7790,51 @@ def main_ci_result(gh, git, ctx: str, sha: str, cache: dict | None = None, depth
     return None
 
 
+def dependabot_metadata_missing(git, base: str, tree: str) -> bool:
+    """Use the trusted, Git-only gate; unknown results must not veto an update."""
+    checker = pathlib.Path(__file__).resolve().with_name("check-dependency-bump-verification.py")
+    try:
+        result = subprocess.run(
+            [sys.executable, "-I", "-S", str(checker), "--base", base, "--head", tree],
+            cwd=git.workdir, env={**base_env(), "GIT_NO_LAZY_FETCH": "1"}, capture_output=True, text=True, timeout=10,
+        )
+    except (OSError, UnicodeError, subprocess.TimeoutExpired):
+        return False
+    if result.returncode != 1 or result.stderr:
+        return False
+    rows = result.stdout.splitlines()
+    prefix = "::error file=gradle/verification-metadata.xml::"
+    suffix = " is newly resolved by this PR but has no <component> in gradle/verification-metadata.xml"
+    missing = [line for line in rows if line.startswith(prefix) and line.endswith(suffix)]
+    count = next((re.fullmatch(r"([1-9][0-9]*) coordinate\(s\) missing\..*", row)
+                  for row in rows if row.endswith("Regenerate the checksums for the affected modules "
+                                                   "(./gradlew --write-verification-metadata sha256 <tasks>) or let "
+                                                   "dependabot-verification-metadata.yml do it on a Dependabot PR, "
+                                                   "and commit gradle/verification-metadata.xml.")), None)
+    return bool(count and missing and int(count[1]) == len(missing))
+
+
+def dependabot_update_inputs_match(live, view: dict, repo: str, current_base: str, base: str) -> bool:
+    if not isinstance(live, dict):
+        return False
+    head = live.get("head")
+    target = live.get("base")
+    author = live.get("user")
+    auto_merge = live.get("auto_merge")
+    if not all(isinstance(value, dict) for value in (head, target, author, auto_merge)):
+        return False
+    head_repo = head.get("repo")
+    target_repo = target.get("repo")
+    if not isinstance(head_repo, dict) or not isinstance(target_repo, dict):
+        return False
+    return (live.get("number") == view["number"] and live.get("state") == "open"
+            and live.get("draft") is False and bool(auto_merge)
+            and author.get("login") == "dependabot[bot]" and author.get("id") == 49699333
+            and head.get("sha") == view["head_sha"] and head.get("ref") == view["head_ref"]
+            and target.get("ref") == "main" and head_repo.get("full_name") == repo
+            and target_repo.get("full_name") == repo and current_base == base)
+
+
 def stale_base_refusal(gh, git, base: str, view: dict, summary: dict) -> str | None:
     """Why an armed, behind PR whose red was NOT red on main at its base (but is green on main now) must
     NOT be update-branched, or None. Only a refresh: no merge decision reads this. Fails closed."""
@@ -7768,9 +7850,23 @@ def stale_base_refusal(gh, git, base: str, view: dict, summary: dict) -> str | N
         return "its lineage was already refreshed over a newer main — its own defect"
     if len(summary.get("stale_base_refreshed", [])) >= STALE_BASE_REFRESH_CAP:
         return f"the stale-base cap ({STALE_BASE_REFRESH_CAP}/tick) is reached"
-    if git("merge-tree", "--write-tree", "--name-only", "--no-messages", "-z", base, head,
-           check=False).returncode != 0:
+    merge = git("merge-tree", "--write-tree", "--name-only", "--no-messages", "-z", base, head, check=False)
+    if merge.returncode != 0:
         return "it conflicts with main"
+    if (view.get("same_repo") and view.get("author") == "dependabot[bot]"
+            and (view.get("head_ref") or "").startswith("dependabot/gradle/")):
+        projected = git("merge-tree", "--write-tree", "--no-messages", head, base, check=False)
+        tree = projected.stdout.strip()
+        if (projected.returncode == 0 and re.fullmatch(r"[0-9a-f]{40}", tree)
+                and dependabot_metadata_missing(git, base, tree)):
+            try:
+                live = gh.pr(view["number"])
+                current_base = gh.main_sha()
+            except (SystemExit, KeyError, TypeError):
+                return "could not recheck the Dependabot update inputs"
+            if dependabot_update_inputs_match(live, view, gh.repo, current_base, base):
+                return "verification metadata is still missing after merging current main"
+            return "the Dependabot update inputs changed; reconsider next tick"
     return None
 
 
@@ -10237,7 +10333,10 @@ def prefetch_self_test(check) -> None:
                     {"type": "RESOURCE_LIMITS_EXCEEDED", "path": ["repository", "c0", "checkSuites"]}]}).encode(), {}
             return 200, json.dumps({"data": {"repository": {"c0": commit(a), "c1": commit(b, more=True)}}}).encode(), {}
         if "/pulls?" in path:
-            return 200, json.dumps([{"number": 1, "head": {"sha": a}}, {"number": 2, "head": {"sha": b}}]).encode(), {}
+            return 200, json.dumps([{"number": 1, "draft": False, "auto_merge": {"merge_method": "squash"},
+                                     "head": {"sha": a}},
+                                    {"number": 2, "draft": False, "auto_merge": {"merge_method": "squash"},
+                                     "head": {"sha": b}}]).encode(), {}
         if path.endswith("/status"):
             return 200, json.dumps({"state": "pending", "statuses": [
                 {"id": 1, "context": "merge-train", "state": "pending"}]}).encode(), {}
@@ -10316,6 +10415,42 @@ def prefetch_self_test(check) -> None:
               str(got))
         check("prefetch: a suite with a further page and no follow-up stays incomplete",
               prefetch_payloads(paged, b, {}) is None)
+        # Selection never hides drafts/unarmed sources from grant revocation or carrier discovery.
+        prs = [{"number": n, "draft": n != 1, "auto_merge": {"m": 1} if n in (1, 2) else None,
+                "head": {"sha": f"{n:040x}", "ref": f"fix/{n}", "repo": {"full_name": "o/r"}},
+                "user": {"login": "fixture-author"}} for n in range(1, 9)]
+        for n, ref in ((4, "train/123-1"), (5, "train/strict-123-1"), (6, "train/123-1"),
+                       (7, "train/strict-123-1"), (8, "train/123-1")):
+            prs[n - 1]["head"]["ref"] = ref
+            prs[n - 1]["user"]["login"] = BOT_LOGIN
+        prs[5]["head"]["repo"]["full_name"] = "o/foreign"
+        prs[6]["head"]["repo"]["full_name"] = "o/foreign"
+        prs[7]["user"]["login"] = "fixture-impostor"
+        selected: list[list[str]] = []
+        saved_paginate = globals()["paginate"]
+        probe = GitHub("o/r", "main", "")
+        probe.prefetch_checks = lambda shas: selected.append(shas)
+        globals()["paginate"] = lambda _path: prs
+        try:
+            with planning_reads():
+                listed = probe.open_prs()
+                check("prefetch: keep every PR but seed all armed PRs and both internal carrier kinds",
+                      listed is prs and selected == [[prs[i]["head"]["sha"] for i in (0, 1, 3, 4)]], str(selected))
+                prs[1]["draft"] = False
+                prs[2]["draft"], prs[2]["auto_merge"] = False, {"m": 1}
+                prs[2]["head"]["sha"] = "f" * 40
+                prs[0]["auto_merge"] = None
+                probe.open_prs()
+                check("prefetch: reconsider draft, armed and head transitions on each supplied open list",
+                      selected[-1] == [prs[i]["head"]["sha"] for i in (1, 2, 3, 4)], str(selected))
+                count = len(selected)
+                with deciding():
+                    probe.open_prs()
+                check("prefetch: selecting consumers never seeds during deciding", len(selected) == count)
+            probe.open_prs()
+            check("prefetch: selecting consumers never seeds outside planning", len(selected) == count)
+        finally:
+            globals()["paginate"] = saved_paginate
     finally:
         globals()["_http_open"] = saved[0]
         if saved[1] is None:
@@ -16854,7 +16989,9 @@ def run_mode(gh, args, ap) -> int:
                 ap.error("--stack-pr must be a PR number and --stack-head a full sha")
             stack = (int(args.stack_pr), args.stack_head)
         result = mode_publish(gh, git, args.repo, args.bundle, args.run_id, args.attempt, args.batch_size, stack,
-                              expedite_arg(args, ap), args.expedite_cap)
+                              expedite_arg(args, ap), args.expedite_cap,
+                              drops_only_hint=(os.environ.get("BUILD_HAS_TRAIN") == "false"
+                                               and os.environ.get("BUILD_HAS_DROPS") == "true"))
         log(f"publish: {result}")
         return 0
     s = settle_from_args(gh, git, args)
