@@ -42,7 +42,9 @@ class ShutdownQuiesceIT {
         override fun getConfigOverrides(): Map<String, String> = mapOf(
             "quarkus.scheduler.enabled" to "true",
             "openbank.outbox.dispatch-enabled" to "true",
-            "openbank.shutdown.quiesce.timeout" to "PT10S",
+            // Far above any drain this test causes: the join below must never race the quiescer's own
+            // timeout, or a loaded runner reads "quiescer gave up" as "quiescer never returned".
+            "openbank.shutdown.quiesce.timeout" to "PT60S",
             "shutdown-quiesce-probe.every" to "0.2s",
         )
     }
@@ -52,6 +54,16 @@ class ShutdownQuiesceIT {
 
     @Inject
     lateinit var scheduler: Scheduler
+
+    private companion object {
+        // Above the 60 s quiesce timeout, so a slow drain fails on the drain bound, not on this join.
+        const val QUIESCE_JOIN_MILLIS = 75_000L
+
+        // Well under the 60 s timeout, generous for a real outbox tick on a loaded runner.
+        const val DRAIN_BOUND_MILLIS = 30_000L
+        const val PAUSE_DEADLINE_SECONDS = 5L
+        const val POLL_MILLIS = 20L
+    }
 
     @AfterEach
     fun resume() {
@@ -70,14 +82,22 @@ class ShutdownQuiesceIT {
             done.set(true)
         }
 
-        Thread.sleep(500)
+        // Poll instead of a fixed sleep: the pause runs on a fresh thread and a loaded runner can
+        // take longer than any fixed delay. The deadline stays well under the probe's 15 s self-release.
+        val pauseDeadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(PAUSE_DEADLINE_SECONDS)
+        while (scheduler.isRunning && System.nanoTime() < pauseDeadline) Thread.sleep(POLL_MILLIS)
         assertThat(scheduler.isRunning).describedAs("no trigger may fire after ShutdownEvent").isFalse()
         assertThat(done.get()).describedAs("quiescer must wait for the in-flight execution").isFalse()
 
         val runsAtRelease = ShutdownQuiesceProbeJob.runs.get()
+        val releasedAt = System.nanoTime()
         ShutdownQuiesceProbeJob.release()
-        shutdown.join(10_000)
-        assertThat(done.get()).isTrue()
+        shutdown.join(QUIESCE_JOIN_MILLIS)
+        val drainMillis = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - releasedAt)
+        assertThat(done.get()).describedAs("quiescer must return once the in-flight execution ends").isTrue()
+        // A return only after the 60 s timeout would mean the quiescer gave up instead of draining;
+        // done=true alone cannot tell the two apart, the elapsed time can.
+        assertThat(drainMillis).describedAs("quiescer drained instead of timing out").isLessThan(DRAIN_BOUND_MILLIS)
 
         Thread.sleep(1_000) // five probe intervals
         assertThat(ShutdownQuiesceProbeJob.runs.get()).isEqualTo(runsAtRelease)
