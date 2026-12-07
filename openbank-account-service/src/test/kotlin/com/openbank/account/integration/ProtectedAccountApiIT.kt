@@ -394,7 +394,6 @@ class ProtectedAccountApiIT {
     fun `a machine principal holding the approver role is refused`() {
         val id = db.seedPending(UUID.randomUUID(), today)
         protectedRequest().get("$PATH/$id").then().statusCode(403)
-        val id = db.seedPending(UUID.randomUUID(), today)
         protectedRequest().post("$PATH/$id/proposal/approve").then().statusCode(403)
         assertThat(db.status(id)).isEqualTo("PENDING_APPROVAL")
     }
