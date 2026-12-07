@@ -30,8 +30,17 @@ class ReplayPlanTest(unittest.TestCase):
         root = Path(__file__).resolve().parents[2]
         self.assertEqual(plan.check(root), [])
         compiled = plan.compile_plan(root)
-        self.assertEqual(len(compiled), 61)
-        self.assertEqual(sum(bool(plan.VIEW.match(sql)) for _, sql in compiled), 44)
+        source_views = {
+            match[1].lower()
+            for source in (root / plan.SQL_DIRECTORY).glob("V*__*.sql")
+            for sql in plan.statements(source.read_text())
+            if (match := plan.VIEW.match(sql))
+        }
+        compiled_views = [match[1].lower() for _, sql in compiled if (match := plan.VIEW.match(sql))]
+        self.assertTrue(source_views)
+        self.assertCountEqual(compiled_views, source_views)
+        first_view = next(i for i, (_, sql) in enumerate(compiled) if plan.VIEW.match(sql))
+        self.assertTrue(all(plan.VIEW.match(sql) for _, sql in compiled[first_view:]))
         for _, sql in compiled:
             self.assertEqual(plan.statements(sql), [sql])
         self.assertTrue(any("ADD INDEX IF NOT EXISTS" in sql for _, sql in compiled))

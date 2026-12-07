@@ -77,6 +77,11 @@ reconciled with `CREATE OR REPLACE VIEW`, including correction of divergent manu
 The separate campaign supplement must match an exact historical definition and cannot overwrite the
 newer authoritative view. CI and FinOps keep their separate table ownership.
 
+Commit the generated ConfigMap and the Job's updated `REPLAY_PLAN_SHA256` together on the
+reviewed PR head. The Job includes handwritten deployment settings, so merge train regeneration
+may not replace it. If composing a carrier changes the digest, update the PR against current
+`main`, regenerate both files and send the new head for review before merging.
+
 Each statement commits independently. Replaying an interrupted plan is idempotent; on a mature
 catalog its prefixes preserve the final view definitions. An older-schema upgrade is incremental,
 not an atomic cutover. Rollback must retain the safe replay plan or stop schema replay while a

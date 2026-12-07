@@ -77,6 +77,11 @@ Tabulky a doplnění sloupců/indexů předcházejí konečným definicím views
 odpovídat přesné historické definici a nesmí přepsat novější autoritativní view.
 CI a FinOps zachovávají oddělené vlastnictví tabulek.
 
+Generovaný ConfigMap a aktualizovaný `REPLAY_PLAN_SHA256` v Jobu commituj společně do
+kontrolované revize PR. Job obsahuje ručně spravované nastavení nasazení, proto jej merge train
+při regeneraci nesmí nahradit. Pokud sestavení carrieru změní otisk, aktualizuj PR vůči aktuálnímu
+`main`, přegeneruj oba soubory a před sloučením nech novou revizi zkontrolovat.
+
 Každý příkaz se potvrzuje samostatně. Přerušený plán lze idempotentně opakovat; na již aktuálním
 katalogu jeho prefixy zachovávají konečné definice views. Upgrade starého schématu je postupný,
 nikoli atomické přepnutí. Rollback musí zachovat bezpečný plán nebo zastavit jeho aplikování do

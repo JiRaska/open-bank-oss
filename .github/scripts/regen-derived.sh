@@ -84,6 +84,10 @@ GENERATORS=(
 # manifests the bundle scripts restamp IN PLACE (the policy-checksum annotation). The rest of such
 # a file is not derived, no freshness gate re-derives it, so a path-level bound cannot cover it —
 # a train whose regeneration touches one is refused and takes the manual lane.
+# The ClickHouse replay Job stays outside DERIVED_OUTPUTS for the same reason. The generator updates
+# only REPLAY_PLAN_SHA256 in that handwritten manifest. Commit that update with the generated plan
+# on the reviewed PR head. If carrier composition changes the bound digest, refresh the member
+# against current main, regenerate both files, and obtain review again before merge.
 # shellcheck disable=SC2034  # read by merge-train.py from origin/main's copy, not by this script
 DERIVED_OUTPUTS=(
   "openbank-libs/governance/rules-opa-data.yaml"
