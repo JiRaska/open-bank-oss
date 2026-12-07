@@ -27,9 +27,11 @@ from __future__ import annotations
 
 import argparse
 import base64
+import datetime
 import hashlib
 import json
 import pathlib
+import re
 import secrets
 import sys
 
@@ -143,6 +145,17 @@ def _public_key(jwk: dict):
     return x, y
 
 
+UTC_TIMESTAMP = re.compile(r"([0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2})(?:\.([0-9]{1,9}))?Z")
+
+
+def _timestamp_key(value: object) -> tuple[datetime.datetime, int]:
+    match = UTC_TIMESTAMP.fullmatch(value) if isinstance(value, str) else None
+    if match is None:
+        raise ValueError("expected a UTC timestamp with up to nine fractional digits")
+    seconds, fraction = match.groups()
+    return datetime.datetime.fromisoformat(seconds), int((fraction or "").ljust(9, "0"))
+
+
 # ---- verification ----
 def verify(receipt: dict, keys: dict) -> str:
     if not isinstance(receipt, dict):
@@ -157,10 +170,18 @@ def verify(receipt: dict, keys: dict) -> str:
     if jwk is None:
         raise Outcome(UNVERIFIABLE, f"kid {body.get('kid')!r} is not in the key set")
     approved = body.get("approvedAt")
-    if not isinstance(approved, str) or not approved.endswith("Z"):
-        raise Outcome(REJECTED, "approvedAt is not a UTC timestamp")
-    # Same fixed RFC 3339 'Z' form on both sides, so string order is time order.
-    if not (jwk.get("notBefore", "") <= approved < jwk.get("notAfter", "")):
+    try:
+        approval_time = _timestamp_key(approved)
+    except ValueError as error:
+        raise Outcome(REJECTED, "approvedAt is not a valid UTC timestamp") from error
+    try:
+        not_before = _timestamp_key(jwk.get("notBefore"))
+        not_after = _timestamp_key(jwk.get("notAfter"))
+    except ValueError as error:
+        raise Outcome(UNVERIFIABLE, f"key {jwk['kid']} has an invalid validity timestamp") from error
+    if not_before >= not_after:
+        raise Outcome(UNVERIFIABLE, f"key {jwk['kid']} has an empty validity window")
+    if not (not_before <= approval_time < not_after):
         raise Outcome(REJECTED, f"approvedAt {approved} is outside key {jwk['kid']}'s validity window")
     raw = _b64u_decode(receipt["signature"])
     if len(raw) != 64:
@@ -230,6 +251,16 @@ def self_test() -> int:
         ("a DER-encoded signature is rejected", _sign_receipt(body, d, der=True), own_keys, REJECTED),
         ("approvedAt outside the key window is rejected",
          _sign_receipt(body | {"approvedAt": "2027-06-01T00:00:00Z"}, d), own_keys, REJECTED),
+        ("the first nanosecond after an integral lower bound is accepted",
+         _sign_receipt(body | {"approvedAt": "2026-01-01T00:00:00.000000001Z"}, d), own_keys, VERIFIED),
+        ("a fractional instant after the integral upper bound is rejected",
+         _sign_receipt(body | {"approvedAt": "2027-01-01T00:00:00.000000001Z"}, d), own_keys, REJECTED),
+        ("the integral upper bound itself is rejected",
+         _sign_receipt(body | {"approvedAt": "2027-01-01T00:00:00Z"}, d), own_keys, REJECTED),
+        ("a signed invalid calendar date is rejected",
+         _sign_receipt(body | {"approvedAt": "2026-02-30T00:00:00Z"}, d), own_keys, REJECTED),
+        ("a malformed key validity timestamp is unverifiable", good_own,
+         {"keys": [own_keys["keys"][0] | {"notAfter": "2027-02-30T00:00:00Z"}]}, UNVERIFIABLE),
         ("a wrong type is rejected", _sign_receipt(body | {"type": "x"}, d), own_keys, REJECTED),
         ("an unknown kid is UNVERIFIABLE, not rejected and not verified",
          _sign_receipt(body | {"kid": "nobody"}, d), own_keys, UNVERIFIABLE),

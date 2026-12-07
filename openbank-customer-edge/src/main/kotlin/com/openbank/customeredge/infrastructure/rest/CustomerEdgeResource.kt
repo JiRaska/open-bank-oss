@@ -2452,8 +2452,9 @@ class CustomerEdgeResource(
     private fun resolvePayableAccount(payeePartyId: String): Pair<String, String>? {
         val resp = upstream.get("$accountServiceUrl/api/v1/accounts?partyId=$payeePartyId", payeePartyId)
         if (resp.status != 200) return null
+        // account-service answers a paged {data, pagination} object; a bare array is also accepted.
         val accounts = runCatching { objectMapper.readTree(resp.entity?.toString() ?: "") }.getOrNull()
-            ?.takeIf { it.isArray } ?: return null
+            ?.rows()?.takeIf { it.isArray } ?: return null
         return accounts
             .filter { it.path("status").asText() == "ACTIVE" }
             .filter { it.path("accountType").asText() == "CURRENT" }
@@ -3484,6 +3485,53 @@ class CustomerEdgeResource(
                 Response.Status.NOT_FOUND.statusCode -> notFound("MCP connection was not found")
                 else -> mcpConnectUnavailable()
             }
+        }
+    }
+
+    /**
+     * #16650: what one of the customer's own assistant connections has done — tool, capability,
+     * outcome and time, newest first, never arguments or results. Same boundary as the list: the
+     * customer's own first-party app session (or an eligible native one), the party taken from the
+     * token and never from the request, and the owner answers 404 for a connection that is not that
+     * party's. `limit`/`cursor` are checked here before any upstream call, so a malformed value can
+     * neither reach the owner nor shape the URL the edge builds.
+     */
+    @GET
+    @Path("/mcp/connections/{connectionId}/activity")
+    @Authorize(action = "customer.mcp-native-connect.connections.activity.read")
+    @Blocking
+    fun listMcpConnectionActivity(
+        @PathParam("connectionId") connectionId: UUID,
+        // A String, not Int: JAX-RS answers an unparseable Int query parameter with 404 before this
+        // method runs, while the contract promises 400 for any invalid limit.
+        @QueryParam("limit") rawLimit: String?,
+        @QueryParam("cursor") cursor: String?,
+    ): Response = withMcpConnectCustomer(allowNative = true) { party ->
+        val limit = rawLimit?.let { raw ->
+            raw.takeIf { MCP_ACTIVITY_LIMIT.matches(it) }?.toInt()?.takeIf { it in 1..MCP_ACTIVITY_MAX_LIMIT }
+                ?: return@withMcpConnectCustomer badRequest("limit must be between 1 and $MCP_ACTIVITY_MAX_LIMIT")
+        }
+        if (cursor != null && !CustomerMcpConnectionActivityPage.ACTIVITY_CURSOR.matches(cursor)) {
+            return@withMcpConnectCustomer badRequest("cursor is malformed")
+        }
+        val query = listOfNotNull(limit?.let { "limit=$it" }, cursor?.let { "cursor=$it" })
+            .joinToString("&").let { if (it.isEmpty()) "" else "?$it" }
+        val response = upstream.get("${mcpConnectionsUrl()}/$connectionId/activity$query", party.toString())
+        when (response.status) {
+            200 -> runCatching {
+                val page = objectMapper.readValue(
+                    response.entity as String,
+                    CustomerMcpConnectionActivityPage::class.java,
+                )
+                require(page.isWellFormed(limit ?: MCP_ACTIVITY_MAX_LIMIT))
+                Response.ok(page).build()
+            }.getOrElse { mcpConnectUnavailable() }
+
+            400 -> badRequest("Invalid MCP connection activity request")
+
+            404 -> notFound("MCP connection was not found")
+
+            else -> mcpConnectUnavailable()
         }
     }
 
@@ -6632,6 +6680,8 @@ class CustomerEdgeResource(
         private const val APP_CLIENT_ID = "openbank-app"
         private const val EDGE_AUDIENCE = "openbank-edge"
         private val MCP_CONNECT_REQUEST_REF = Regex("^[0-9a-f]{64}$")
+        private const val MCP_ACTIVITY_MAX_LIMIT = 100
+        private val MCP_ACTIVITY_LIMIT = Regex("^[0-9]{1,3}$")
         private const val MCP_PROPOSAL_APP_ONLY = "Proposals can only be viewed and approved in the bank app"
         internal val PAYMENT_LINKING_KEYS = setOf("amount", "currency", "creditor", "partyId")
 

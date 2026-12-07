@@ -564,9 +564,54 @@ def check_exchange(decl: dict, realm: dict) -> list[str]:
     return f
 
 
+DCR_POLICY_TYPE = "org.keycloak.services.clientregistration.policy.ClientRegistrationPolicy"
+# Required actions Keycloak cannot run as a registration FormAction: listing one in a form-flow is a
+# 500 on every registration request (#16665 root cause).
+NON_FORM_ACTIONS = {"webauthn-register-passwordless", "webauthn-register", "CONFIGURE_TOTP", "UPDATE_PASSWORD"}
+
+
+def check_registration(realm: dict) -> list[str]:
+    """#16665 / ADR-0385: no dynamic client registration, no self-registration, no 500."""
+    out = []
+    policies = (realm.get("components") or {}).get(DCR_POLICY_TYPE)
+    if not policies:
+        out.append("realm: no client-registration policies declared — Keycloak then installs its defaults on "
+                   "import, which admit authenticated dynamic client registration (ADR-0385 forbids DCR)")
+        policies = []
+    for sub in ("anonymous", "authenticated"):
+        mine = [p for p in policies if p.get("subType") == sub]
+        zero = [p for p in mine if p.get("providerId") == "max-clients"
+                and ((p.get("config") or {}).get("max-clients") or [None]) == ["0"]]
+        if not zero:
+            out.append(f"realm: {sub} dynamic client registration is not refused — a `max-clients` policy "
+                       f"with limit 0 is required for subType {sub} (ADR-0385: allowlist is the only admission)")
+        hosts = [p for p in mine if p.get("providerId") == "trusted-hosts"]
+        if any((p.get("config") or {}).get("trusted-hosts") for p in hosts):
+            out.append(f"realm: {sub} DCR trusts a host — the allowlist is the only admission path")
+    if realm.get("registrationAllowed"):
+        out.append("realm: registrationAllowed must be false — customers are provisioned by onboarding "
+                   "(ADR-0069), and an MCP authorize must never reach a registration form (ADR-0385 D2)")
+    alias = realm.get("registrationFlow")
+    flows = {f.get("alias"): f for f in realm.get("authenticationFlows") or []}
+    seen, todo = set(), [alias] if alias else []
+    while todo:
+        a = todo.pop()
+        if a in seen or a not in flows:
+            continue
+        seen.add(a)
+        for e in flows[a].get("authenticationExecutions") or []:
+            if e.get("flowAlias"):
+                todo.append(e["flowAlias"])
+            if e.get("authenticator") in NON_FORM_ACTIONS:
+                out.append(f"realm: registration flow {a!r} lists {e['authenticator']!r}, a required action and "
+                           f"not a FormAction — every registration request answers 500 (#16665)")
+    return out
+
+
 def check(decl: dict, realm: dict, base: Path, today: dt.date) -> list[str]:
     f, jwks = check_allowlist(decl, base, today)
-    return f + check_realm(decl, realm, jwks) + check_hosted_scope(decl, realm) + check_exchange(decl, realm)
+    return (f + check_realm(decl, realm, jwks) + check_hosted_scope(decl, realm) + check_exchange(decl, realm)
+            + check_registration(realm))
 
 
 def self_test() -> int:
@@ -874,6 +919,31 @@ def self_test() -> int:
         mutate_realm=lambda r: next(s for s in r["clientScopes"] if s["name"] == HOSTED_READ_SCOPE).update(
             protocolMappers=[{"name": "unexpected"}]),
         needle="hosted read scope must be optional")
+
+    def dcr(r, sub, provider):
+        return next(p for p in r["components"][DCR_POLICY_TYPE] if p["subType"] == sub and p["providerId"] == provider)
+
+    def reg_form(r):
+        return next(f for f in r["authenticationFlows"] if f["alias"] == "openbank-passkey-registration-form")
+
+    run("#16665 registration policies absent flagged",
+        mutate_realm=lambda r: r["components"].pop(DCR_POLICY_TYPE), needle="no client-registration policies")
+    for sub in ("anonymous", "authenticated"):
+        run(f"#16665 {sub} DCR max-clients raised flagged",
+            mutate_realm=lambda r, s=sub: dcr(r, s, "max-clients")["config"].update({"max-clients": ["200"]}),
+            needle=f"{sub} dynamic client registration is not refused")
+        run(f"#16665 {sub} DCR max-clients removed flagged",
+            mutate_realm=lambda r, s=sub: r["components"][DCR_POLICY_TYPE].remove(dcr(r, s, "max-clients")),
+            needle=f"{sub} dynamic client registration is not refused")
+    run("#16665 anonymous DCR trusted host flagged",
+        mutate_realm=lambda r: dcr(r, "anonymous", "trusted-hosts")["config"].update({"trusted-hosts": ["x.test"]}),
+        needle="DCR trusts a host")
+    run("#16665 self-registration on flagged",
+        mutate_realm=lambda r: r.update(registrationAllowed=True), needle="registrationAllowed must be false")
+    run("#16665 required action in registration form flagged",
+        mutate_realm=lambda r: reg_form(r)["authenticationExecutions"].append(
+            {"authenticator": "webauthn-register-passwordless", "requirement": "REQUIRED"}),
+        needle="not a FormAction")
 
     failed = [n for n, ok in cases if not ok]
     print(f"self-test: {len(cases) - len(failed)}/{len(cases)} passed")

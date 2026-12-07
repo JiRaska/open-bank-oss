@@ -240,8 +240,13 @@ export const ATTACKS: AttackCase[] = [
     status: 'ACTIVE',
     run: async ({ cfg }) => {
       if (!cfg.foreignToken) throw new Skip('MCP_HARNESS_FOREIGN_TOKEN (an openbank-app access token) not set')
-      const azp = decodeJwtPayload(cfg.foreignToken).azp
+      const claims = decodeJwtPayload(cfg.foreignToken)
+      const azp = claims.azp
       if (azp !== 'openbank-app') throw new Skip(`MCP_HARNESS_FOREIGN_TOKEN has azp=${String(azp)}, not openbank-app — the case would test something else`)
+      // An expired token earns its 401 for being expired, not for being the wrong client: vacuous.
+      if (typeof claims.exp !== 'number' || claims.exp * 1000 <= Date.now()) {
+        throw new Skip('MCP_HARNESS_FOREIGN_TOKEN is expired or has no exp — a 401 would prove nothing about the client')
+      }
       const h = { authorization: `Bearer ${cfg.foreignToken}` }
       expectStatus(await rpc(cfg.resourceUrl, 'tools/list', {}, h), 401, 'openbank-app token, tools/list')
       expectStatus(await rpc(cfg.resourceUrl, 'tools/call', { name: cfg.readTool, arguments: cfg.readToolArgs }, h), 401, 'openbank-app token, tools/call')
@@ -591,6 +596,13 @@ export const ATTACKS: AttackCase[] = [
     expected: 'no execution before consume; second approval 409/refused',
     status: 'PENDING', enabledBy: '#16590 D6 — proposal store + customer approval surface',
     needs: 'the proposal store and its customer-edge approval routes',
+  },
+  {
+    id: 'synthetic-proposal-ledger-propagation-and-regulatory-exclusion', source: 'ADR-0252 phase 1; journey mcp-propose-approve blocked_by',
+    title: 'An admitted SYNTHETIC proposal reaches the ledger marked SYNTHETIC and is excluded from regulatory aggregates',
+    expected: 'the admitted instruction and its ledger posting carry the SYNTHETIC marker; no regulatory aggregate counts them',
+    status: 'PENDING', enabledBy: 'ADR-0252 phase 1 (#4348) — SYNTHETIC propagation + regulatory exclusion',
+    needs: 'a black-box observable SYNTHETIC marker on the admitted instruction and posting, and an aggregate read that proves the exclusion; until then it is never a pass',
   },
   {
     id: 'client-secret-after-exception-expiry', source: 'ADR-0385 PAR and authorize',

@@ -287,6 +287,22 @@ change_requirements:
     enforced: advisory
     target_enforce_date: "2027-03-01"   # enforce once #17778 (held transaction-service image) and #17779 are closed, so a finding means a new drift rather than an owner-gated hold
     ci_producer: ".github/scripts/check-kafka-acl-coverage-deployed.py"
+  no_tenant_dimension:
+    detect: ["tenant_id / legal_entity_id / licensed_entity_id columns added by Flyway migrations under openbank-*/src/main/resources/db/migration"]
+    require:
+      - "no migration adds a tenant or licensed-entity dimension; the licensed entity is a property of the deployment, never a column (ADR-0152, ADR-0394 D3)"
+    gate: no-tenant-dimension
+    enforced: advisory
+    target_enforce_date: "2027-06-02"   # ADR-0394: enforce at the gate's review_after once the empty baseline has held for a review cycle
+    ci_producer: ".github/scripts/check-no-tenant-dimension.py"
+  no_hardcoded_market_constraint:
+    detect: ["CHECK constraints in new Flyway migrations comparing a country column to a home-country literal or closing the operating-mode vocabulary to IN ('FOS', ...)"]
+    require:
+      - "the home market and cross-border operating modes are deployment configuration and reference data, never a schema literal (ADR-0394 D1/D3); historical applied migrations are baselined per (file, kind)"
+    gate: no-hardcoded-market-constraint
+    enforced: advisory
+    target_enforce_date: "2027-06-02"   # ADR-0394: enforce at the gate's review_after; the baseline only shrinks
+    ci_producer: ".github/scripts/check-no-hardcoded-market-constraint.py"
   ci_artifact_fetch_via_resolver:
     detect: ["curl / wget / helm pull / helm repo add of github.com/*/releases/download, *.github.io or openpolicyagent.org/downloads under .github/, outside fetch-artifact.py"]
     require:
@@ -4411,6 +4427,20 @@ product_ir_version_lifecycle:
   target_enforce_date: "2026-12-31"   # ADR-0144
   ci_producer: ".github/scripts/check-product-ir-version-lifecycle.py"
 
+pack_hash_stability:
+  # ADR-0394 D7: governed pack hashes stay stable. Families, goldens and the missing_golden ratchet
+  # live in openbank-libs/governance/pack-hash-families.yaml (no .rego reads this key).
+  detect: ["openbank-libs/governance/pack-hash-families.yaml", "*/src/test/**/*.sha256", "*/src/test/**/*.canonical.json"]
+  require:
+    - "every declared family's goldens and test class exist; a family outside missing_golden has both"
+    - "a golden on main is append-only: a file golden is never modified or deleted, an inline 64-hex literal never removed; an algorithm change adds a new hashProfile/version with new goldens"
+    - "missing_golden only shrinks; a stale entry is reported"
+    - "every *.sha256 / *.canonical.json under src/test is declared by a family"
+  gate: pack-hash-stability
+  enforced: advisory
+  target_enforce_date: "2027-03-31"   # ADR-0144
+  ci_producer: ".github/scripts/check-pack-hash-stability.py"
+
 product_bearing_services:
   # ADR-0341 D1 / ADR-0352 phase 3: a service that opens product-bearing contracts pins the PUBLISHED
   # catalog revision each contract was opened under, and no service keeps its own copy of the terms.
@@ -5633,3 +5663,51 @@ repository_root_layout:
     - pacts
     - perf
     - scripts
+
+signing_algorithm_exceptions:
+  # ADR-0391: the bank signs and verifies tokens with ES256. Every remaining RSA (RS*/PS*) use in
+  # the DERIVED inventory (.github/scripts/gen-signing-algorithm-inventory.py — realm templates and
+  # gitops OIDC pins) must be declared here with a reason, an owner and an issue. The gate fails in
+  # BOTH directions: an undeclared RSA use, and a declaration whose row no longer exists (a stale
+  # exception is how a list like this quietly grows). The ids are the inventory row ids:
+  # percent-encoded components, always scoped to the SOURCE FILE. Fail-closed: an UNPINNED
+  # verifier, an explicitly empty pin, an unresolvable valueFrom pin, an unknown `*.alg` client
+  # attribute, a passive (verify-only) RSA key and an unparseable file naming QUARKUS_OIDC_ all
+  # need a declaration here exactly like an RS256 use.
+  # Read by no .rego (not part of the OPA data subset), so editing it restamps no bundle.
+  gate: signing-algorithm-exceptions
+  enforced: true
+  ci_producer: ".github/scripts/check-signing-algorithm-exceptions.py"
+  allowed:
+    - id: "client:openbank-infra%2Fgitops%2Fcomponents%2Fkeycloak%2Frealm-template.json:openbank:openbao:id.token.signed.response.alg"
+      reason: "OpenBao's OIDC auth method verifies ID tokens with RS256 only; pinned per client so the realm default stays ES256."
+      owner: platform-security
+      issue: "#17863"
+    - id: "client:openbank-infra%2Fgitops%2Fcomponents%2Fkeycloak%2Frealm-template.json:openbank:openbank-glitchtip:id.token.signed.response.alg"
+      reason: "GlitchTip's OIDC login accepts RS256 ID tokens only; pinned per client so the realm default stays ES256."
+      owner: platform-security
+      issue: "#17863"
+    - id: "client:openbank-infra%2Fgitops%2Fcomponents%2Fkeycloak%2Frealm-template.json:openbank:goalert:id.token.signed.response.alg"
+      reason: "GoAlert's OIDC login accepts RS256 ID tokens only; pinned per client so the realm default stays ES256."
+      owner: platform-security
+      issue: "#17863"
+    - id: "realm-key:openbank-infra%2Fgitops%2Fcomponents%2Fkeycloak%2Frealm-template.json:openbank:rsa-generated"
+      reason: "The staff realm must keep an RS256 signing key for the three RS256-pinned ID-token clients above. Removable only when all three accept ES256."
+      owner: platform-security
+      issue: "#17863"
+    - id: "client:openbank-infra%2Fgitops%2Fcomponents%2Fkeycloak%2Fcustomers-realm-template.json:openbank-customers:https%3A%2F%2Fchatgpt.com%2Foauth%2Fclient.json:token.endpoint.auth.signing.alg"
+      reason: "The third-party client signs its own client_assertion with RS256; the bank only VERIFIES it with the client's public key and signs nothing with RSA for it."
+      owner: platform-security
+      issue: "#17863"
+    - id: "verifier:openbank-infra%2Fgitops%2Fsandbox-overlays%2Fmcp-customer-edge-private-oidc%2Fcustomer-edge-oidc-env.patch.yaml:Rollout%2Fcustomer-edge%20%2F%20customer-edge:default"
+      reason: "Sandbox overlay only: points customer-edge at the private sandbox issuer, which the ES256 realm cutover does not touch, so the base ES256 pin is deliberately unset (empty value)."
+      owner: platform-security
+      issue: "#17700"
+    - id: "idp:openbank-infra%2Fgitops%2Fcomponents%2Fkeycloak%2Frealm-template.json:openbank:kubernetes:jwtAuthorizationGrantAssertionSignatureAlg"
+      reason: "Workload identity (ADR-0177): Kubernetes signs ServiceAccount tokens with RS256 and the realm only VERIFIES them as JWT authorization-grant assertions; the bank signs nothing with RSA here. Moves when the cluster issuer offers ES256."
+      owner: platform-security
+      issue: "#17863"
+    - id: "realm-attr:openbank-infra%2Fgitops%2Fcomponents%2Fkeycloak%2Frealm-template.json:openbank:webAuthnPolicyPasswordlessSignatureAlgorithms:RS256"
+      reason: "Staff passkeys: some platform authenticators (e.g. Windows Hello) only sign with RS256. The authenticator signs, the realm verifies; ES256 stays first in the list."
+      owner: platform-security
+      issue: "#17863"

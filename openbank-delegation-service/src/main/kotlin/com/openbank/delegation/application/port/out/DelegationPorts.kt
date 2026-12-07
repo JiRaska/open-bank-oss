@@ -15,6 +15,7 @@ import java.util.UUID
 
 interface DelegationRepository {
     suspend fun save(grant: DelegationGrant, event: DomainEvent): DelegationGrant
+
     suspend fun findById(id: UUID): DelegationGrant?
     suspend fun findByGrantorId(grantorPartyId: UUID): List<DelegationGrant>
     suspend fun findByGranteeId(granteePartyId: UUID): List<DelegationGrant>
@@ -193,4 +194,21 @@ interface ResourceOwnershipClient {
         resourceType: DelegationResourceType,
         resourceId: UUID,
     ): OwnershipVerdict
+}
+
+/**
+ * ADR-0400 D5 — the one write that ends an ACTIVE grant earlier. Its own port: it is not a
+ * lifecycle transition, so the lifecycle revision is untouched.
+ */
+interface GrantValidityRepository {
+    /**
+     * Set [grant]'s (earlier) valid_to, compare-and-set on the end it had when read
+     * ([previousValidTo]) and on the grant still being ACTIVE, with [event] in the same transaction.
+     * False when the row changed meanwhile.
+     */
+    suspend fun shortenValidity(
+        grant: DelegationGrant,
+        previousValidTo: java.time.OffsetDateTime?,
+        event: DomainEvent,
+    ): Boolean
 }
