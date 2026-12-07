@@ -319,27 +319,8 @@ class ValkeyDpopReplayStore internal constructor(
                 else -> ReplayClaim.UNAVAILABLE
             }
         } catch (_: SharedStoreUnavailableException) {
-            releaseClaimBestEffort(claimKey, token)
+            commands.releaseClaimBestEffort(claimKey, token)
             ReplayClaim.UNAVAILABLE
-        }
-    }
-
-    private suspend fun releaseClaimBestEffort(claimKey: String, token: String) {
-        // The claim may have been written before the failure (a WAIT or reply lost to the timeout).
-        // Compare-and-delete: only if the claim still holds THIS request's token. A replay of a proof
-        // another request claimed reaches here too (it timed out), and must leave that claim alone.
-        // If this cleanup fails as well, the retry of THAT proof answers 401 (accepted residual).
-        try {
-            commands.execute(
-                "EVAL",
-                ValkeyCommands.RELEASE_OWN,
-                "1",
-                claimKey,
-                token,
-                parse = ValkeyCommands.integer("EVAL"),
-            )
-        } catch (_: SharedStoreUnavailableException) {
-            // Cleanup is best effort when the store is unavailable.
         }
     }
 
@@ -556,5 +537,24 @@ class ValkeyCustomerThrottles internal constructor(
             "local c = redis.call('INCR', KEYS[1]) " +
                 "if c == 1 then redis.call('PEXPIRE', KEYS[1], ARGV[1]) end " +
                 "return c"
+    }
+}
+
+private suspend fun ValkeyCommands.releaseClaimBestEffort(claimKey: String, token: String) {
+    // The claim may have been written before the failure (a WAIT or reply lost to the timeout).
+    // Compare-and-delete: only if the claim still holds THIS request's token. A replay of a proof
+    // another request claimed reaches here too (it timed out), and must leave that claim alone.
+    // If this cleanup fails as well, the retry of THAT proof answers 401 (accepted residual).
+    try {
+        execute(
+            "EVAL",
+            ValkeyCommands.RELEASE_OWN,
+            "1",
+            claimKey,
+            token,
+            parse = ValkeyCommands.integer("EVAL"),
+        )
+    } catch (_: SharedStoreUnavailableException) {
+        // Cleanup is best effort when the store is unavailable.
     }
 }
