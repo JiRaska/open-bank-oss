@@ -104,13 +104,15 @@ def plan(rules: str, today: dt.date, window: int, shift: int, out_dir: str) -> d
     os.makedirs(out_dir, exist_ok=True)
     proposals, needs_human = [], []
     for f in findings(rules, today):
-        if f["state"] not in ("due", "overdue"):
+        if f["state"] == "missing":
             continue
         old = dt.date.fromisoformat(f["date"])
+        if old > horizon:
+            continue
         new = old + dt.timedelta(days=shift)
         if new <= horizon:
             needs_human.append(dict(rule=f["name"], date=f["date"], line=f["date_line"],
-                                    reason=f"overdue by {(today - old).days} days; +{shift} would still be inside the {window}-day window"))
+                                    reason=f"moving {old.isoformat()} by {shift} days would still leave it inside the {window}-day window"))
             continue
         content = rewrite(lines, f, new.isoformat(), today)
         fname = f"{f['name']}.rules.yaml"
@@ -181,6 +183,10 @@ def self_test() -> int:
             case("YAML is otherwise identical", a == b)
         except ImportError:
             pass
+        short = plan(rules, T, 1, 30, os.path.join(td, "short"))
+        case("T+3 is outside a 1-day window", "due_in_3" not in {p["rule"] for p in short["proposals"]})
+        long = plan(rules, T, 30, 30, os.path.join(td, "long"))
+        case("T+30 is inside a 30-day window", "due_in_30" in {p["rule"] for p in long["proposals"]})
         # A shift above the cap is refused.
         try:
             plan(rules, T, 7, 31, out)

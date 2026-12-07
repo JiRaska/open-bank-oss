@@ -128,9 +128,7 @@ jobs:
       - name: Self-test the derived date-field scan
         run: python3 .github/scripts/scan-date-bomb-horizon.py --self-test
 
-      # The enforcing lanes must still be exactly what CI ran before this workflow
-      # existed. Warn mode is additive or it is a regression.
-      - name: The enforcing lanes are unchanged
+      - name: Run the enforcing guards
         run: |
           bash .github/scripts/check-gate-graduation.sh
           python3 .github/scripts/validate-flags.py
@@ -252,16 +250,16 @@ jobs:
             }
 
             const title = urgent > 0
-              ? `URGENT governance: ${urgent} deadline(s) within ${urgentDays} days will fail every PR (${due} within ${warnDays}d)`
+              ? `URGENT governance: ${urgent} deadline(s) within ${urgentDays} days need a decision (${due} within ${warnDays}d)`
               : `Governance: ${due} deadline(s) due within ${warnDays} days`
             const body = [
               marker,
               `## ${due} governance deadline(s) land within ${warnDays} days`,
               '',
-              'Each of these fails **every PR in the repository** on the day it passes, regardless',
-              'of the PR\'s diff — that is what happened on 2026-09-01 (#7897, #7919). Either ship',
-              'the producer and flip the rule to `enforce`/`block`, retire the flag, or move the',
-              'date forward with a one-line reason in the commit body (ADR-0144). For a readiness',
+              'An overdue ADR-0144 date warns on unrelated changes and blocks changes to the affected rule.',
+              'Other dates follow the gate that owns them and may block the whole repository.',
+              'Graduate an advisory rule, retire a flag, or give a reason for a new review date.',
+              'For a readiness',
               'attestation: re-attest from a real passing run (date, run URL, `ops` from its',
               '`fuzz-reports/<svc>-ops*.json`) or delete the entry -- never extend a date.',
               '',
@@ -297,7 +295,7 @@ jobs:
                 await github.rest.issues.createComment({
                   ...context.repo, issue_number: number,
                   body: `${tag}\n@${context.repo.owner} ${urgent} governance deadline(s) land within ${urgentDays} days. ` +
-                    'The day after each date, `gate-graduation-guard` / `validate-flags` / `readiness-attestation-format` / the gate that owns the field fail **every open PR**. ' +
+                    'An overdue ADR-0144 date blocks changes to its own rule. Other dates may block the whole repository. ' +
                     'Graduate the rule, retire the flag, or move the date forward now.',
                 })
               }
@@ -309,8 +307,9 @@ jobs:
   propose:
     name: governance date-move proposals
     if: >-
-      ${{ github.event_name == 'workflow_dispatch' || (github.event_name == 'schedule'
-      && vars.GOVERNANCE_DATE_MOVE_SCHEDULE_PAUSED != 'true' && vars.SCHEDULES_PAUSED != 'true') }}
+      ${{ github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+      && (github.event_name == 'workflow_dispatch' || (github.event_name == 'schedule'
+      && vars.GOVERNANCE_DATE_MOVE_SCHEDULE_PAUSED != 'true' && vars.SCHEDULES_PAUSED != 'true')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
