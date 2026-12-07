@@ -110,6 +110,8 @@ class McpToolCallFacts(
         if (!enabled) return
         val batch = ArrayList<McpToolCallFact>(FLUSH_BATCH)
         queue.drainTo(batch, FLUSH_BATCH)
+        // best-effort: this telemetry batch does not replace the per-action audit record.
+        // observed-by: openbank_mcp_tool_call_fact_dropped_total{reason="write_failed"}.
         try {
             if (batch.isNotEmpty()) {
                 writer.insert(
