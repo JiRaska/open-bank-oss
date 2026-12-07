@@ -424,6 +424,16 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
+      - name: Retain Dispute experiment startup events
+        if: always() && inputs.service == 'openbank-dispute-service'
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dispute-experiment-startups-a${{ github.run_attempt }}
+          path: openbank-dispute-service/build/test-intelligence/runtime/test/quarkus-startups.log
+          if-no-files-found: warn
+          retention-days: 3
+
       # Compatibility projection for the image build: the latest envelope remains
       # separate from immutable attempts above, so a re-run cannot erase history.
       # A failed advisory collector may still leave JUnit/Kover files. Uploading those
