@@ -340,10 +340,29 @@ evidence for ChatGPT only.
 ## Staff/agent rate limiter on Valkey (scaling)
 
 `McpRateLimiter` (per-caller minute/day windows, the anonymous bucket and the in-flight cap on the
-staff `/mcp` path) counts in `mcp-valkey` when `MCP_RATE_LIMIT_STORE=valkey` (gitops). Keys are
+staff `/mcp` path) counts in `mcp-valkey` when `MCP_RATE_LIMIT_STORE=valkey`. Keys are
 HMAC'd with the customer-store key secret (`mcp:staff:rl:*`). The configured limits are therefore
-totals at any replica count, which is what lets the `mcp-service` HPA (2-4 replicas, CPU 70%) scale
-without multiplying anyone's budget.
+totals at any replica count in shared mode. The sandbox Deployment starts with two fixed replicas
+and the existing reduced per-pod limits: 30/minute, 500/day, 5/minute for the anonymous bucket and
+2 in-flight calls per caller. The application release adds Valkey support while keeping those settings.
+
+**Enable the shared limiter in a separate GitOps change.**
+
+1. Verify the pinned image includes shared-limiter support and every serving replica runs that image.
+   Keep two fixed replicas and the existing four overrides.
+2. Set `MCP_RATE_LIMIT_STORE=valkey` with those overrides still in place. During the roll, each
+   old in-process pod and the shared limiter use the reduced limits. Wait for rollout completion
+   and verify calls through both replicas consume the same window and use the same in-flight cap.
+   Monitor the store failure counters and the two staff limiter alerts below.
+3. After that verification, remove the four overrides to use the fleet totals of 60/minute,
+   1000/day, 10/minute anonymous and four in flight. Add any HPA in that follow-up or later. If an
+   HPA takes replica ownership, update both the password rotation drain procedure below and the
+   Argo replica ownership settings in the same change.
+
+**Rollback after adopting shared mode.** Remove any HPA and restore GitOps ownership of the fixed
+replica count. Restore and verify two replicas with the reduced overrides while the shared store
+is still selected. Then roll back to `memory` or to the previous image. Keep the reduced overrides
+throughout any rollout containing an in-process limiter.
 
 - **Store outage:** staff tool calls are refused ("rate limit store unavailable") rather than
   admitted unthrottled. Same fail-closed rule as the customer channel. `McpCustomerReplayStoreDown`
@@ -363,19 +382,12 @@ without multiplying anyone's budget.
   in one batched call on the next renewal tick. The queue is bounded (1024): past it the oldest is
   dropped and metered as `slot_release_dropped`; the slot is not leaked, it expires with its lease.
   A renewal tick never stops: each stage is guarded, so a failing release cannot cancel renewals.
-- **Same Valkey client as the customer channel** (`quarkus.redis.*`, Sentinel once #17992 lands). The
+- **Same Valkey client as the customer channel** (`quarkus.redis.*`, backed by Sentinel). The
   limiter keys carry no replay epoch fence, deliberately. A failover can forget a window or a slot,
   which loosens a rate limit for at most one window; it never admits a replayed credential.
 - **Bounded keys:** customer budgets are keyed by allowlisted client ids only (admission refuses an
   unlisted `azp` before any budget), staff keys by the resolved agent id, all HMAC'd.
-- **`memory`** remains for tests, dev and a single replica. A production launch on it logs a WARN.
-  **Rollback to the per-pod (`memory`) store.** Order matters: `apps/mcp.yaml` ignores `.spec.replicas`, so a `replicas:` edit in git does nothing to a live Deployment, and the HPA (even at `minReplicas: 1`) can scale to 4 on a store that is no longer shared.
-  1. Remove `components/mcp/hpa.yaml` in git and let Argo prune it. Confirm the object is gone: `kubectl -n platform get hpa mcp-service` answers NotFound.
-  2. MANUAL LIVE STEP (owner): `kubectl -n platform scale deploy/mcp-service --replicas=1`.
-  3. Verify exactly one pod: `kubectl -n platform get pods -l app.kubernetes.io/name=mcp-service`.
-  4. Only then set `MCP_RATE_LIMIT_STORE=memory` in git.
-
-  Reverting the whole commit instead takes the same order: the HPA has to be gone and the Deployment at one pod before the memory store serves.
+- **`memory`** keeps the existing in-process limits. A production launch in this mode logs a WARN.
 - **Store failures** are refused (fail closed). On the staff path the refusal is a throttled tool
   error; on the customer path it is `503` with `Retry-After: 5` (one breaker pause), never a `429`, so
   a client does not read a store outage as "over budget". They are metered as

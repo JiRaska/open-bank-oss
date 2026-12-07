@@ -430,8 +430,8 @@ step 1 starts. "Open PR" means not on `main`; the PR number is the only claim ma
 | C-I2 | Information disclosure | A customer reads another party's accounts | Reads only under an active `MCP_CLIENT` grant for (party, client, key) | Open PR #16800; **blocks go-live** |
 | C-I3 | Information disclosure | Hostile free text in tool results steers the client's model | Sanitisation of free text in results | Open PR #16637 |
 | C-D1 | Denial of service | Volume before any token is parsed | Edge per-IP local rate limit 10/s, request buffer 64Ki, 30 s timeout (`BackendTrafficPolicy` `mcp-customer`), listener connection limit 500; service `quarkus.http.limits.max-body-size` 64K | Edge: in this route (off). Service cap: LIVE |
-| C-D2 | Denial of service | One subject or client exhausts the service | `McpRateLimiter` (per caller, anonymous shared bucket, in-flight cap) and the per-proof-key / per-client / per-(subject, client) buckets in `CustomerChannelAdmission` | LIVE and shared: the customer budgets in Valkey (#16791), and `McpRateLimiter`'s windows and in-flight leases in Valkey too, so the configured limits are totals at any replica count (#17993). A store failure refuses the call |
-| C-D3 | Denial of service | One pod rotation is a customer-visible outage | `replicas: 2`, PDB `maxUnavailable: 1`, hard hostname spread + best-effort zone spread; gate `public-workload-ha` enforced with the mcp-service baseline lines removed. Shared state that made it single-replica is in Valkey/Postgres, and `McpRateLimiter` (staff/agent path) counts in Valkey too (#17993), so the HPA (2-4) cannot multiply a budget | LIVE in gitops. `mcp-valkey` is a 3-node Sentinel set (#17992). A primary loss can briefly refuse calls until promotion. Customer replay stays closed across failover (C-S2) |
+| C-D2 | Denial of service | One subject or client exhausts the service | `McpRateLimiter` (per caller, anonymous shared bucket, in-flight cap) and the per-proof-key / per-client / per-(subject, client) buckets in `CustomerChannelAdmission` | LIVE: customer budgets are shared in Valkey (#16791). Staff limits remain per pod with two fixed replicas and half-limit overrides. Shared staff windows and in-flight leases are available for a separate, verified cutover (#17993). A store failure in shared mode refuses the call |
+| C-D3 | Denial of service | One pod rotation is a customer-visible outage | `replicas: 2`, PDB `maxUnavailable: 1`, hard hostname spread + best-effort zone spread; gate `public-workload-ha` enforced with the mcp-service baseline lines removed. Customer state that made it single-replica is in Valkey/Postgres | LIVE in GitOps. `mcp-valkey` is a 3-node Sentinel set (#17992). A primary loss can briefly refuse calls until promotion. Customer replay stays closed across failover (C-S2). Staff autoscaling requires the shared-limiter cutover (#17993) |
 | C-E1 | Elevation of privilege | A customers-realm token reaches a staff charter's tools | `CallerContextResolver` returns null for a customer token before the agent or OBO path; a staff-realm token is never admitted as a customer | LIVE |
 | C-E2 | Elevation of privilege | The edge reaches management or other ports | NetworkPolicy `mcp-service-ingress-allow-list` (generated): `envoy-gateway-system` admitted on `:8443` (mTLS, client auth required) only; route matches only `/customer/mcp` and its two RFC 9728 metadata paths | Policy: in this PR; route off |
 | C-E3 | Elevation of privilege | Abuse is invisible, so none of the above is noticed in time | ADR-0384: three alerts on main (`prometheus-rules-mcp-customer.yaml`), `McpMetricsAdapter` series, admin health page; the rest of #16605 (lifecycle events, proposal funnel, SLOs, kill switch, warehouse, fraud signals) is missing | **OPEN — blocks go-live** |
@@ -707,13 +707,14 @@ markers. Entries recorded before this section adopted fragments follow the block
 
 - **2026-12-02 — MCP protocol revisions 2025-06-18 and 2026-07-28 served side by side (#16629).** The revision is negotiated per request (`McpProtocolProfile`); a header naming an unsupported revision is refused with 400, never downgraded, and only AFTER authentication (an unsupported version cannot turn a 401 challenge or a staff-root refusal into a 400). The body is parsed inside the endpoint, not by a service-local exception mapper, so the libs-runtime ApiError envelope is unchanged for every other endpoint (#526); a rejected request id is answered as null, never echoed. A present but blank `Origin` is refused, and blank allow-list entries are ignored. Accepted cost of authenticating first: on the customer root that admission is real, so a request with a bad version consumes its DPoP proof's `jti` and counts against the subject's budget, and a retry with the same proof is refused as replayed (asserted in `McpCustomerChannelIT`); a bad version is a client error and the client sends a fresh proof. On the staff root anonymous is a legitimate principal, so an unauthenticated bad-version request gets the version 400 by design. Under both revisions an id that is not a string, number or null is Invalid Request and is answered as null; a UTF-8 BOM is tolerated and a UTF-16 body is a -32700 parse error. New transport controls under both revisions: an `Origin` not in `mcp.http.allowed-origins` is refused with 403 before authentication (DNS-rebinding guard; requests without `Origin` are unaffected), and a non-JSON body is a -32700 parse error that echoes no parser text. Under 2026-07-28 an unknown tool is a -32602 protocol error, decided only after caller resolution and audit so an unauthenticated caller still cannot distinguish an unknown tool from a denied one (ADR-0225). Requests per revision are metered with a bounded tag; the legacy revision is deprecated after 2027-06-30.
 
-- **2026-12-02 (ADR-0383 D5, C-D2)** — `McpRateLimiter` counts in Valkey, and mcp-service scales with an HPA.
+- **2026-12-02 (ADR-0383 D5, C-D2)** — `McpRateLimiter` adds a shared Valkey mode for the staff path.
   - *Denial of service / amplification.* With N replicas, per-pod counters gave a staff or agent
     caller N x every window and in-flight cap. A pod roll also reset them. With
     `openbank.mcp.rate-limit.store=valkey` the windows and slots live in `mcp-valkey` (one Lua call
     each, TTL set atomically, keys HMAC'd), so the configured values are totals. `SharedRateLimitWindowsIT`
-    shows two pods sharing one per-minute budget and one in-flight cap. The HPA (`minReplicas: 2`,
-    `maxReplicas: 4`; `replicas: 2` kept in git, Argo ignores `.spec.replicas`) is safe on that basis.
+    shows two pods sharing one per-minute budget and one in-flight cap. The deployed staff limiter remains per pod with two fixed replicas
+    and half-limit overrides. The operations runbook requires a compatible deployed image and a
+    verified shared limiter before any autoscaling changes.
   - *In-flight cap as per-slot leases (review of #17993).* The first design refreshed one counter's TTL
     on every acquire, so a leaked slot never freed under steady traffic. Each slot is now a
     client-generated token in a sorted set scored by expiry. Expired leases are dropped on every
@@ -723,7 +724,7 @@ markers. Entries recorded before this section adopted fragments follow the block
   - *Fail closed.* A store failure refuses the call (`Outcome.UNAVAILABLE`, no in-flight slot). Only the
     audit de-duplication window falls back to per pod, because it is not a security bound. The boot
     gate (`RateLimitStoreSelection`, `@Startup`) refuses `valkey` without host, password or key secret.
-  - **Residual:** the staff path now depends on `mcp-valkey` for availability (refusal, not bypass). A
+  - **Residual:** in shared mode, the staff path depends on `mcp-valkey` for availability (refusal, not bypass). A
     dead holder's slot frees after one lease (30 s). If the store is down while a long call runs, its
     renewal can lapse and the concurrency cap is briefly loose. Limiter keys carry no replay epoch
     fence: a failover may forget a window, which is a rate loosening, not a security decision.
@@ -753,8 +754,6 @@ markers. Entries recorded before this section adopted fragments follow the block
       (120 s), then released, so a stuck call cannot pin a caller's cap. IT covers it.
     - **Customer-path metering.** A customer-path refusal caused by a store failure is not metered as
       throttled (IT; since 0b69629d06 it is a 503, see below).
-    - **Rollback.** The procedure is now explicit: Argo prunes the HPA, the owner runs a manual
-      `kubectl scale` to 1, and only then is the store switched to memory.
   - *Review of fe0985a088.*
     - **Renewal tick cannot die.** Each stage of a tick (max-hold expiry, releases, renewals) is guarded,
       and the whole tick again: an exception out of a scheduled task would cancel every later run and
@@ -773,8 +772,6 @@ markers. Entries recorded before this section adopted fragments follow the block
     - **Metering by outcome.** The customer path meters a local-limiter refusal by its `Outcome`, not its
       text. IT positive control: one over-budget refusal moves the throttled counter by exactly one.
   - *Review of 0b69629d06.*
-    - **Merge repair.** The C-D2 and C-D3 rows the main merge had reverted to their pre-PR text are
-      restored.
     - **Renewal task.** The tick catches `Throwable` (an `Error` included), meters it and continues;
       if the task ever stops anyway, the next acquire re-arms it. The max-hold stage has its own guard.
       IT: an `Error` thrown by the renewal stage does not stop later renewals.
@@ -795,7 +792,7 @@ markers. Entries recorded before this section adopted fragments follow the block
     - **Positive control.** The "renewals never count" IT first asserts that at least two renewal
       failures were recorded during the pause.
   - **Residuals:**
-    - The staff path depends on `mcp-valkey` for availability (refusal, not bypass).
+    - In shared mode, the staff path depends on `mcp-valkey` for availability (refusal, not bypass).
     - A dead holder's slot frees after one lease (30 s).
     - An acquire that times out client-side but is applied by the server AFTER the failure-path
       release has run is held until its lease expires (30 s), never longer.
@@ -803,13 +800,11 @@ markers. Entries recorded before this section adopted fragments follow the block
       loose; this is alerted.
     - Limiter keys carry no replay epoch fence: a failover may forget a window, which loosens a rate
       but makes no security decision.
-  - **Rollback to the per-pod (`memory`) store.** Order matters: `apps/mcp.yaml` ignores `.spec.replicas`, so a `replicas:` edit in git does nothing to a live Deployment, and the HPA (even at `minReplicas: 1`) can scale to 4 on a store that is no longer shared.
-    1. Remove `components/mcp/hpa.yaml` in git and let Argo prune it. Confirm the object is gone: `kubectl -n platform get hpa mcp-service` answers NotFound.
-    2. MANUAL LIVE STEP (owner): `kubectl -n platform scale deploy/mcp-service --replicas=1`.
-    3. Verify exactly one pod: `kubectl -n platform get pods -l app.kubernetes.io/name=mcp-service`.
-    4. Only then set `MCP_RATE_LIMIT_STORE=memory` in git.
-
-    Reverting the whole commit instead takes the same order: the HPA has to be gone and the Deployment at one pod before the memory store serves.
+  - **Cutover and rollback.** Keep two fixed replicas and the existing per-pod limits until the
+    compatible image is deployed. Keep those limits while Valkey rolls out so pods on separate
+    counters still share the intended total. Verify every serving replica is using the shared
+    limiter before raising its limits to the fleet totals or adding an HPA. Restore the fixed
+    count and reduced limits before rolling back to per-pod counters.
 
 - **2026-12-02 (ADR-0383 P4, C-S2)** — The replay store is highly available, and replay stays closed across failover through an epoch fence.
   - *Availability.* `mcp-valkey` is now a StatefulSet of three Valkey nodes (one primary, two replicas)

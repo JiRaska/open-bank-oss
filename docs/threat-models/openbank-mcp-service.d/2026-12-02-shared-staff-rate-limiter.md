@@ -1,10 +1,11 @@
-- **2026-12-02 (ADR-0383 D5, C-D2)** — `McpRateLimiter` counts in Valkey, and mcp-service scales with an HPA.
+- **2026-12-02 (ADR-0383 D5, C-D2)** — `McpRateLimiter` adds a shared Valkey mode for the staff path.
   - *Denial of service / amplification.* With N replicas, per-pod counters gave a staff or agent
     caller N x every window and in-flight cap. A pod roll also reset them. With
     `openbank.mcp.rate-limit.store=valkey` the windows and slots live in `mcp-valkey` (one Lua call
     each, TTL set atomically, keys HMAC'd), so the configured values are totals. `SharedRateLimitWindowsIT`
-    shows two pods sharing one per-minute budget and one in-flight cap. The HPA (`minReplicas: 2`,
-    `maxReplicas: 4`; `replicas: 2` kept in git, Argo ignores `.spec.replicas`) is safe on that basis.
+    shows two pods sharing one per-minute budget and one in-flight cap. The deployed staff limiter remains per pod with two fixed replicas
+    and half-limit overrides. The operations runbook requires a compatible deployed image and a
+    verified shared limiter before any autoscaling changes.
   - *In-flight cap as per-slot leases (review of #17993).* The first design refreshed one counter's TTL
     on every acquire, so a leaked slot never freed under steady traffic. Each slot is now a
     client-generated token in a sorted set scored by expiry. Expired leases are dropped on every
@@ -14,7 +15,7 @@
   - *Fail closed.* A store failure refuses the call (`Outcome.UNAVAILABLE`, no in-flight slot). Only the
     audit de-duplication window falls back to per pod, because it is not a security bound. The boot
     gate (`RateLimitStoreSelection`, `@Startup`) refuses `valkey` without host, password or key secret.
-  - **Residual:** the staff path now depends on `mcp-valkey` for availability (refusal, not bypass). A
+  - **Residual:** in shared mode, the staff path depends on `mcp-valkey` for availability (refusal, not bypass). A
     dead holder's slot frees after one lease (30 s). If the store is down while a long call runs, its
     renewal can lapse and the concurrency cap is briefly loose. Limiter keys carry no replay epoch
     fence: a failover may forget a window, which is a rate loosening, not a security decision.
@@ -44,8 +45,6 @@
       (120 s), then released, so a stuck call cannot pin a caller's cap. IT covers it.
     - **Customer-path metering.** A customer-path refusal caused by a store failure is not metered as
       throttled (IT; since 0b69629d06 it is a 503, see below).
-    - **Rollback.** The procedure is now explicit: Argo prunes the HPA, the owner runs a manual
-      `kubectl scale` to 1, and only then is the store switched to memory.
   - *Review of fe0985a088.*
     - **Renewal tick cannot die.** Each stage of a tick (max-hold expiry, releases, renewals) is guarded,
       and the whole tick again: an exception out of a scheduled task would cancel every later run and
@@ -64,8 +63,6 @@
     - **Metering by outcome.** The customer path meters a local-limiter refusal by its `Outcome`, not its
       text. IT positive control: one over-budget refusal moves the throttled counter by exactly one.
   - *Review of 0b69629d06.*
-    - **Merge repair.** The C-D2 and C-D3 rows the main merge had reverted to their pre-PR text are
-      restored.
     - **Renewal task.** The tick catches `Throwable` (an `Error` included), meters it and continues;
       if the task ever stops anyway, the next acquire re-arms it. The max-hold stage has its own guard.
       IT: an `Error` thrown by the renewal stage does not stop later renewals.
@@ -86,7 +83,7 @@
     - **Positive control.** The "renewals never count" IT first asserts that at least two renewal
       failures were recorded during the pause.
   - **Residuals:**
-    - The staff path depends on `mcp-valkey` for availability (refusal, not bypass).
+    - In shared mode, the staff path depends on `mcp-valkey` for availability (refusal, not bypass).
     - A dead holder's slot frees after one lease (30 s).
     - An acquire that times out client-side but is applied by the server AFTER the failure-path
       release has run is held until its lease expires (30 s), never longer.
@@ -94,10 +91,8 @@
       loose; this is alerted.
     - Limiter keys carry no replay epoch fence: a failover may forget a window, which loosens a rate
       but makes no security decision.
-  - **Rollback to the per-pod (`memory`) store.** Order matters: `apps/mcp.yaml` ignores `.spec.replicas`, so a `replicas:` edit in git does nothing to a live Deployment, and the HPA (even at `minReplicas: 1`) can scale to 4 on a store that is no longer shared.
-    1. Remove `components/mcp/hpa.yaml` in git and let Argo prune it. Confirm the object is gone: `kubectl -n platform get hpa mcp-service` answers NotFound.
-    2. MANUAL LIVE STEP (owner): `kubectl -n platform scale deploy/mcp-service --replicas=1`.
-    3. Verify exactly one pod: `kubectl -n platform get pods -l app.kubernetes.io/name=mcp-service`.
-    4. Only then set `MCP_RATE_LIMIT_STORE=memory` in git.
-
-    Reverting the whole commit instead takes the same order: the HPA has to be gone and the Deployment at one pod before the memory store serves.
+  - **Cutover and rollback.** Keep two fixed replicas and the existing per-pod limits until the
+    compatible image is deployed. Keep those limits while Valkey rolls out so pods on separate
+    counters still share the intended total. Verify every serving replica is using the shared
+    limiter before raising its limits to the fleet totals or adding an HPA. Restore the fixed
+    count and reduced limits before rolling back to per-pod counters.
