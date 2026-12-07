@@ -79,6 +79,13 @@ const PERSONAS: Record<string, PersonaDefinition> = {
     talents: [{ cs: 'Kontrola produktových pravidel', en: 'Product rule checks' }, { cs: 'Simulace portfolia', en: 'Portfolio simulation' }, { cs: 'Návrh revize ke schválení', en: 'Draft revision for review' }],
     accent: '#7c3aed', glow: '#ddd6fe', shell: '#f5f3ff', variant: 'lens', icon: SearchCheck,
   },
+  'market-analyst': {
+    name: { cs: 'Pasa', en: 'Pasa' }, role: { cs: 'Analytička trhů', en: 'Market analyst' },
+    purpose: { cs: 'Čte passport granty a simuluje, zda by nabídka byla v hostitelské zemi přijata.', en: 'Reads passport grants and simulates whether an offering would be admitted in a host country.' },
+    value: { cs: 'Odpoví na otázku o vstupu na trh dřív, než o grantu někdo rozhodne, a sama nic neschvaluje ani neruší.', en: 'Answers a market-entry question before anyone decides on a grant, and never approves or revokes anything itself.' },
+    talents: [{ cs: 'Přehled passport grantů', en: 'Passport grant overview' }, { cs: 'Simulace přijetí', en: 'Admission simulation' }, { cs: 'Vysvětlení důvodu odmítnutí', en: 'Refusal reasons explained' }],
+    accent: '#0d9488', glow: '#99f6e4', shell: '#f0fdfa', variant: 'lens', icon: Network,
+  },
   'customer-copilot': {
     name: { cs: 'Kora', en: 'Cora' }, role: { cs: 'Klientská průvodkyně', en: 'Customer companion' },
     purpose: { cs: 'Pomáhá klientovi s jeho vlastními daty a připravuje návrhy, které vždy dokončí člověk přes SCA.', en: 'Helps customers with their own data and prepares proposals always completed by a human through SCA.' },

@@ -1,0 +1,95 @@
+# SPDX-License-Identifier: Apache-2.0
+# LegalReplyMetricsAbsent: silent while the service is undeployed; fires when the SLA gauges are
+# missing on a running pod (sending enabled or not) or the send-path counters are missing while
+# sending is enabled; silent when everything is reported.
+rule_files:
+  - prometheus-rules-legal-process.yaml
+
+evaluation_interval: 1m
+
+tests:
+  - interval: 1m
+    name: "service not deployed -> silent"
+    input_series:
+      - series: 'openbank_workflow_last_success_age_seconds{workflow="ledger-eod"}'
+        values: "1x90"
+    alert_rule_test:
+      - eval_time: 60m
+        alertname: LegalReplyMetricsAbsent
+        exp_alerts: []
+  - interval: 1m
+    name: "sending disabled, all metrics reported -> silent"
+    input_series:
+      - series: 'openbank_legal_reply_sent_total{outcome="duplicate"}'
+        values: "0x90"
+      - series: 'openbank_legal_reply_send_failures_total{kind="evidence"}'
+        values: "0x90"
+      - series: 'openbank_legal_reply_overdue'
+        values: "0x90"
+      - series: 'openbank_legal_reply_outbox_oldest_pending_age_seconds'
+        values: "0x90"
+      - series: 'openbank_legal_reply_signed_copy_missing_oldest_age_seconds'
+        values: "0x90"
+    alert_rule_test:
+      - eval_time: 60m
+        alertname: LegalReplyMetricsAbsent
+        exp_alerts: []
+  - interval: 1m
+    name: "sending disabled, overdue gauge missing -> fires"
+    input_series:
+      - series: 'openbank_legal_reply_sent_total{outcome="duplicate"}'
+        values: "0x90"
+      - series: 'openbank_legal_reply_outbox_oldest_pending_age_seconds'
+        values: "0x90"
+      - series: 'openbank_legal_reply_signed_copy_missing_oldest_age_seconds'
+        values: "0x90"
+    alert_rule_test:
+      - eval_time: 25m
+        alertname: LegalReplyMetricsAbsent
+        exp_alerts: []
+      - eval_time: 35m
+        alertname: LegalReplyMetricsAbsent
+        exp_alerts:
+          - exp_labels: {severity: warning, team: legal}
+            exp_annotations:
+              summary: "Legal reply metrics are missing: reply alerts are blind"
+              description: "The legal-process service reports some reply metrics but at least one reply counter or SLA gauge is missing, so LegalReplySendStuck, LegalReplyDuplicateSend, LegalReplySignedCopyMissing, LegalReplyOverdue or LegalReplyEvidenceUnverified cannot fire. Check ReplyMetrics wiring and the boot-time SLA measurement."
+              runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/legal-process-alerts.md"
+  - interval: 1m
+    name: "sending enabled, send counters missing -> fires"
+    input_series:
+      - series: 'openbank_workflow_last_success_age_seconds{workflow="legal-reply-send"}'
+        values: "0x90"
+    alert_rule_test:
+      - eval_time: 35m
+        alertname: LegalReplyMetricsAbsent
+        exp_alerts:
+          - exp_labels: {kind: evidence, severity: warning, team: legal}
+            exp_annotations:
+              summary: "Legal reply metrics are missing: reply alerts are blind"
+              description: "The legal-process service reports some reply metrics but at least one reply counter or SLA gauge is missing, so LegalReplySendStuck, LegalReplyDuplicateSend, LegalReplySignedCopyMissing, LegalReplyOverdue or LegalReplyEvidenceUnverified cannot fire. Check ReplyMetrics wiring and the boot-time SLA measurement."
+              runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/legal-process-alerts.md"
+          - exp_labels: {outcome: duplicate, severity: warning, team: legal}
+            exp_annotations:
+              summary: "Legal reply metrics are missing: reply alerts are blind"
+              description: "The legal-process service reports some reply metrics but at least one reply counter or SLA gauge is missing, so LegalReplySendStuck, LegalReplyDuplicateSend, LegalReplySignedCopyMissing, LegalReplyOverdue or LegalReplyEvidenceUnverified cannot fire. Check ReplyMetrics wiring and the boot-time SLA measurement."
+              runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/legal-process-alerts.md"
+  - interval: 1m
+    name: "sending enabled, all reply metrics reported -> silent"
+    input_series:
+      - series: 'openbank_workflow_last_success_age_seconds{workflow="legal-reply-send"}'
+        values: "0x90"
+      - series: 'openbank_legal_reply_sent_total{outcome="duplicate"}'
+        values: "0x90"
+      - series: 'openbank_legal_reply_send_failures_total{kind="evidence"}'
+        values: "0x90"
+      - series: 'openbank_legal_reply_overdue'
+        values: "0x90"
+      - series: 'openbank_legal_reply_outbox_oldest_pending_age_seconds'
+        values: "0x90"
+      - series: 'openbank_legal_reply_signed_copy_missing_oldest_age_seconds'
+        values: "0x90"
+    alert_rule_test:
+      - eval_time: 60m
+        alertname: LegalReplyMetricsAbsent
+        exp_alerts: []

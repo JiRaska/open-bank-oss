@@ -1,0 +1,94 @@
+# HTTP RED recording layer (#17923): the ONE place that names the services' own Micrometer
+# HTTP server metric. Every alert, SLO and dashboard that means "request rate / error rate /
+# latency of a service" reads the `openbank:http_server_requests*` series recorded here, never
+# `http_server_requests_seconds_*` directly and never Tempo span-metrics.
+#
+# WHY NOT SPAN-METRICS. `traces_spanmetrics_*` count only the spans Tempo INGESTS, so head
+# sampling divides every absolute count by the sampling ratio: at 10% an "> 0.5 errors/s" floor
+# needs 5 real errors/s and an "increase >= 30" volume guard needs 300 real requests. Micrometer
+# counts 100% of requests in-process, whatever the sampler does, so thresholds written here keep
+# their meaning when the sampler drops (#17923 step 2).
+#
+# WHY A RECORDING LAYER. Quarkus 4 renames the HTTP server metric (#17914). Keeping the raw name
+# in this file only makes that rename a change to this file, not to every consumer.
+#
+# SERVICE LABEL. The fleet PodMonitor sets `service` from the pod's app.kubernetes.io/name
+# (`ledger-service`, `domestic-payment`, `devops-agent`), while span-metrics carried the OTel
+# service name (`openbank-ledger-service`). The label_replace below normalises to
+# `openbank-<name>`, so the money-path selectors (`service="openbank-ledger-service"`,
+# `service=~"openbank-(sepa-payment|...).*"`) keep matching the same workloads.
+#
+# CUSTOMER TRAFFIC ONLY. Probe and metadata endpoints are dropped once, here: `/` (blackbox
+# probe), `/api/v1/info` (admin-ui metadata), and every management path (`/q/*`, health,
+# metrics). This is the same definition the money-path SLOs already used on span-metrics
+# (`span_name!~"GET /|GET /api/v1/info"`).
+#
+# CARDINALITY (measured from code, not from a live query). `uri`, `method` and `outcome` are
+# aggregated away; no recorded series carries a URI. Per window the layer adds
+#   openbank:http_server_requests_total        pods x observed status codes  (~75 x ~6 = ~450)
+#   openbank:http_server_requests:rate<w>      1 per service                 (~73)
+#   openbank:http_server_requests_errors:rate<w> 1 per service with traffic  (<= ~73)
+#   openbank:http_server_requests_seconds:p99_<w> 1 per service              (~73)
+# rates at 5m/10m/30m/1h/6h, p99 at 5m/10m: ~450 + 5 x 146 + 2 x 73 = ~1.3k series in total.
+# No raw histogram bucket is re-recorded (the p99 is computed from the existing buckets that
+# libs-runtime's HistogramMeterFilters already publishes, ~66 per series).
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: openbank-http-red
+  namespace: observability
+  labels:
+    app.kubernetes.io/part-of: observability
+spec:
+  groups:
+    - name: openbank.http.red.counters
+      interval: 30s
+      rules:
+        # A per-POD counter, so it stays a valid counter for rate()/increase() (a pod restart is
+        # an ordinary reset). Pyrra's SLO indicators read this one: it derives the recording
+        # `openbank:http_server_requests:increase30d` from it.
+        - record: openbank:http_server_requests_total
+          expr: |
+            sum without (instance, uri, method, outcome) (
+              label_replace(
+                http_server_requests_seconds_count{job="observability/openbank-services",uri!~"/|/api/v1/info|/q/.*|/health.*|/metrics"},
+                "service", "openbank-$1", "service", "(?:openbank-)?(.+)"
+              )
+            )
+    - name: openbank.http.red.rates
+      interval: 30s
+      rules:
+        - record: openbank:http_server_requests:rate5m
+          expr: sum by (service, namespace) (rate(openbank:http_server_requests_total[5m]))
+        - record: openbank:http_server_requests_errors:rate5m
+          expr: sum by (service, namespace) (rate(openbank:http_server_requests_total{status=~"5.."}[5m]))
+        - record: openbank:http_server_requests:rate10m
+          expr: sum by (service, namespace) (rate(openbank:http_server_requests_total[10m]))
+        - record: openbank:http_server_requests:rate30m
+          expr: sum by (service, namespace) (rate(openbank:http_server_requests_total[30m]))
+        - record: openbank:http_server_requests_errors:rate30m
+          expr: sum by (service, namespace) (rate(openbank:http_server_requests_total{status=~"5.."}[30m]))
+        - record: openbank:http_server_requests:rate1h
+          expr: sum by (service, namespace) (rate(openbank:http_server_requests_total[1h]))
+        - record: openbank:http_server_requests_errors:rate1h
+          expr: sum by (service, namespace) (rate(openbank:http_server_requests_total{status=~"5.."}[1h]))
+        - record: openbank:http_server_requests:rate6h
+          expr: sum by (service, namespace) (rate(openbank:http_server_requests_total[6h]))
+        - record: openbank:http_server_requests_errors:rate6h
+          expr: sum by (service, namespace) (rate(openbank:http_server_requests_total{status=~"5.."}[6h]))
+        - record: openbank:http_server_requests_seconds:p99_5m
+          expr: |
+            histogram_quantile(0.99,
+              label_replace(
+                sum by (service, le) (rate(http_server_requests_seconds_bucket{job="observability/openbank-services",uri!~"/|/api/v1/info|/q/.*|/health.*|/metrics"}[5m])),
+                "service", "openbank-$1", "service", "(?:openbank-)?(.+)"
+              )
+            )
+        - record: openbank:http_server_requests_seconds:p99_10m
+          expr: |
+            histogram_quantile(0.99,
+              label_replace(
+                sum by (service, le) (rate(http_server_requests_seconds_bucket{job="observability/openbank-services",uri!~"/|/api/v1/info|/q/.*|/health.*|/metrics"}[10m])),
+                "service", "openbank-$1", "service", "(?:openbank-)?(.+)"
+              )
+            )

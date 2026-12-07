@@ -290,6 +290,10 @@ class SupplyChainTest(unittest.TestCase):
                 self.assertTrue(defects(doc))
 
     def test_services_ci_dispatch_and_fail_closed_contract(self):
+        pr_lane = yaml.safe_load((guard.ROOT / '.github/workflows/services-ci-pr.yml').read_text())
+        self.assertFalse(guard.findings('services-ci-pr.yml', pr_lane))
+        pr_lane['jobs']['all-green']['steps'] = []
+        self.assertTrue(guard.findings('services-ci-pr.yml', pr_lane))
         original = yaml.safe_load((guard.ROOT / '.github/workflows/services-ci.yml').read_text())
         self.assertFalse(guard.findings('services-ci.yml', original))
         for mutation in ('missing-plan-output', 'missing-matrix-output', 'unsharded-verifier',

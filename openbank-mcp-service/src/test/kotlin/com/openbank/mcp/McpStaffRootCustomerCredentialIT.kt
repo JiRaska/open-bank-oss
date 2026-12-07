@@ -22,7 +22,8 @@ import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import java.time.Clock
-import java.time.Duration
+import java.time.Instant
+import java.time.ZoneOffset
 
 /**
  * #16590 (review of #17086): the staff root with the customer channel OFF and the REAL
@@ -57,8 +58,11 @@ class McpStaffRootCustomerCredentialIT {
     fun reset() {
         CustomerTokenSource.claims = emptyMap()
         recorder.clear()
-        // A fresh minute window per test, so no case inherits another's spent anonymous budget.
-        limiter.clock = Clock.offset(Clock.systemUTC(), Duration.ofMinutes(10L * window.incrementAndGet()))
+        // A fresh minute window per test, so no case inherits another's spent anonymous budget, and a
+        // FIXED instant inside it: a ticking clock that crosses a minute boundary mid-test refills the
+        // anonymous budget, so a 20-call flood could write two budgets' worth of refusal rows (CI saw 5).
+        val minute = Instant.now().epochSecond / SECONDS_PER_MINUTE + 10L * window.incrementAndGet()
+        limiter.clock = Clock.fixed(Instant.ofEpochSecond(minute * SECONDS_PER_MINUTE + MID_MINUTE), ZoneOffset.UTC)
     }
 
     @AfterEach
@@ -99,8 +103,8 @@ class McpStaffRootCustomerCredentialIT {
         val before = rejected("customer_channel_off")
         repeat(20) { post("DPoP x", body = CALL).statusCode(401) }
         assertThat(rejected("customer_channel_off") - before).isEqualTo(20.0)
-        // The 2-call budget, plus one throttle row per window (two if the run straddles a minute).
-        assertThat(recorder.events.size).isBetween(3, 4)
+        // The 2-call budget, plus exactly one throttle row for the window.
+        assertThat(recorder.events).hasSize(3)
         val refusals = recorder.events.filter { it.payload["reason"] == STAFF_ROOT_REASON }
         assertThat(refusals).hasSize(2).allSatisfy { assertThat(it.result).isEqualTo(AuditResult.DENIED) }
     }
@@ -147,6 +151,8 @@ class McpStaffRootCustomerCredentialIT {
         const val SHIPPED_CUSTOMER_ISSUER = "https://kc.open-bank.tech/realms/openbank-customers"
         const val STAFF_ROOT_REASON = "customer credential on the staff root"
         val window = java.util.concurrent.atomic.AtomicLong()
+        const val SECONDS_PER_MINUTE = 60L
+        const val MID_MINUTE = 30L
         const val CONSENT = "11111111-1111-1111-1111-111111111111"
         const val LIST = """{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}"""
         const val CALL = """{"jsonrpc":"2.0","id":1,"method":"tools/call",""" +

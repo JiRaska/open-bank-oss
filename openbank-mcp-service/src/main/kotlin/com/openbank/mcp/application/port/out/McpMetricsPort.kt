@@ -89,6 +89,12 @@ interface McpMetricsPort {
      */
     fun inputRefused(reason: InputRefusal) = Unit
 
+    /**
+     * One request served under a negotiated MCP protocol revision (#16629). [version] is a SUPPORTED
+     * revision string or [UNSUPPORTED_PROTOCOL_VERSION] — never a caller-supplied value, so bounded.
+     */
+    fun protocolVersionUsed(version: String) = Unit
+
     /** Why a tool call ended in FAILURE. A closed enum, so safe as a tag. */
     enum class ToolFailureKind {
         /** The caller's arguments were rejected (JSON-RPC invalid params): a client error. */
@@ -206,6 +212,9 @@ interface McpMetricsPort {
 
         /** Tag value for a tool with no capability mapping — the deny-by-default gate firing. */
         const val UNMAPPED_TOOL = "unmapped"
+
+        /** The bounded tag for a request naming a protocol revision this server does not speak (#16629). */
+        const val UNSUPPORTED_PROTOCOL_VERSION = "unsupported"
     }
 }
 

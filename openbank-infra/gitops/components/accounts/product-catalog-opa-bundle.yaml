@@ -9,7 +9,7 @@ metadata:
     app.kubernetes.io/name: product-catalog
     app.kubernetes.io/part-of: accounts
   annotations:
-    openbank.tech/policy-checksum: "a3b1a017a550d4aa"
+    openbank.tech/policy-checksum: "3478f36b126e0498"
 data:
   rest.rego: |
     # SPDX-License-Identifier: Apache-2.0
@@ -477,13 +477,18 @@ data:
     	"CATALOG_SCOPE_READ" in input.principal.roles
     }
 
+    # catalog.read and its passport-grant counterpart (product-catalog's PassportGrantReadResource GET by
+    # id and POST simulate). A grant on catalog.read extends to the passport read, so splitting the
+    # action out for mcp-service's narrower grant takes access from no existing caller.
+    catalog_read_equiv := {"catalog.read", "catalog.passportGrant.read"}
+
     # A named human legal/product reviewer needs the catalog workspace before deciding a revision.
     # The read role is derived from that reviewer's verified realm role by product-catalog; it is
     # never a realm-wide default or an assignable CATALOG_SCOPE_READ role.
     allowed_reasons contains "pension-catalog-human-reviewer-read" if {
     	input.principal.type == "HUMAN"
     	not startswith(input.principal.id, "service-account-")
-    	input.action == "catalog.read"
+    	input.action in catalog_read_equiv
     	"CATALOG_SCOPE_READ" in input.principal.roles
     	some role in {"PENSION_LEGAL_APPROVER", "PENSION_PRODUCT_OWNER", "CATALOG_REVISION_APPROVER"}
     	role in input.principal.roles
@@ -496,7 +501,7 @@ data:
     	input.principal.type == "HUMAN"
     	input.principal.id == "service-account-openbank-pension"
     	"CATALOG_SCOPE_READ" in input.principal.roles
-    	input.action == "catalog.read"
+    	input.action in catalog_read_equiv
     }
 
     # Account opening reads a published revision with its verified account-owned identity only.
@@ -506,7 +511,7 @@ data:
     	machine_named("service-account-openbank-account")
     	"ROLE_API" in input.principal.roles
     	"CATALOG_SCOPE_READ" in input.principal.roles
-    	input.action == "catalog.read"
+    	input.action in catalog_read_equiv
     }
 
     allowed_reasons contains "pension-catalog-m2m-read-approval" if {
@@ -860,7 +865,13 @@ data:
 
     import rego.v1
 
-    catalog_read_actions := {"catalog.read", "catalog.list"}
+    # Passport-grant reads (GET list, GET by id, POST simulate) carry their own actions so a caller can
+    # be granted them without the whole catalog read surface (least privilege for mcp-service). Every
+    # existing grant on catalog.read / catalog.list extends to its passport counterpart, so no current
+    # caller loses access (catalog_read_equiv in rest.rego does the same for the exact-match grants).
+    catalog_read_actions := {"catalog.read", "catalog.list", "catalog.passportGrant.read", "catalog.passportGrant.list"}
+
+    passport_grant_read_actions := {"catalog.passportGrant.list", "catalog.passportGrant.read"}
 
     catalog_author_actions := {"catalog.create", "catalog.update", "catalog.author"}
 
@@ -901,7 +912,7 @@ data:
     	input.principal.service_account == true
     	machine_named("service-account-openbank-pension-fund")
     	"CATALOG_SCOPE_READ" in input.principal.roles
-    	input.action == "catalog.read"
+    	input.action in catalog_read_equiv
     }
 
     # Authoring and publishing are staff actions. A service-account that happens to carry
@@ -952,6 +963,21 @@ data:
     	"service-account-openbank-lending",
     }
 
+    # ADR-0383 U7 markets.* MCP read tools. mcp-service reads passport grants (list, get) and dry-runs
+    # admission (POST /api/v2/passport-grants/simulate, action catalog.read; it writes nothing) as its
+    # OWN m2m client openbank-mcp, over the catalog's mTLS 8443 listener. Named by identity, never by
+    # principal type; it needs both ROLE_API and the catalog:read scope, and gets the passport-grant
+    # read actions only - never catalog.read / catalog.list, so products, fees, offerings and revisions
+    # stay closed to it, as does every author, publish and approval action.
+    allowed_reasons contains "service-mcp-catalog-read" if {
+    	input.principal.type == "HUMAN"
+    	input.principal.service_account == true
+    	machine_named("service-account-openbank-mcp")
+    	"ROLE_API" in input.principal.roles
+    	"CATALOG_SCOPE_READ" in input.principal.roles
+    	input.action in passport_grant_read_actions
+    }
+
     allowed_reasons contains "service-named-catalog-read" if {
     	input.principal.type == "HUMAN"
     	input.principal.service_account == true
@@ -959,7 +985,7 @@ data:
     	machine_named(name)
     	"ROLE_API" in input.principal.roles
     	"CATALOG_SCOPE_READ" in input.principal.roles
-    	input.action == "catalog.read"
+    	input.action in catalog_read_equiv
     }
   agents.rego: |
     # SPDX-License-Identifier: Apache-2.0
@@ -1335,6 +1361,9 @@ data:
       - product.compile
       - product.simulate
       - product.explain
+      - markets.list_grants
+      - markets.get_grant
+      - markets.simulate_admission
       write_proposal:
       - draft.ticket
       - propose.aml.decision
@@ -1353,6 +1382,9 @@ data:
       - secrets.read.raw
       - product.publish
       - product.sign
+      - markets.approve_grant
+      - markets.activate_grant
+      - markets.revoke_grant
     agents:
     - id: compliance-officer
       data_scope: {}
@@ -1425,6 +1457,28 @@ data:
         - product.sign
         - money.*
         - gh.pr.*
+        - '*.write'
+        - secrets.read.raw
+    - id: market-analyst
+      data_scope: {}
+      tools:
+        allow:
+        - markets.list_grants
+        - markets.get_grant
+        - markets.simulate_admission
+        deny:
+        - markets.approve*
+        - markets.activate*
+        - markets.revoke*
+        - product.**
+        - propose.**
+        - draft.**
+        - gh.**
+        - git.**
+        - run.skill
+        - sanctions.review.maker
+        - flags.write
+        - money.*
         - '*.write'
         - secrets.read.raw
     - id: rca-investigator

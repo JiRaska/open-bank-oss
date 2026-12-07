@@ -267,9 +267,14 @@ class PaymentProposalResource(
         }
     }
 
-    private suspend fun approveNow(id: UUID, party: UUID, body: ProposalDecisionRequest): PaymentProposalView {
+    internal suspend fun approveNow(id: UUID, party: UUID, body: ProposalDecisionRequest): PaymentProposalView {
         val hash = requireText(body.payloadSha256, "payloadSha256", SHA256_LEN)
-        return PaymentProposalView.of(proposals.approve(id, party, hash), OffsetDateTime.now())
+        // ADR-0400 D7: the mandate revision the enforcer CHECKED inside the approve transaction, so
+        // the edge stamps the payment's agent-origin reference with the evidence that actually bound
+        // it. Never a later read: a concurrent edit would otherwise be stamped as that evidence.
+        val approved = proposals.approve(id, party, hash)
+        return PaymentProposalView.of(approved.proposal, OffsetDateTime.now())
+            .copy(mandateId = approved.checkedMandateId, mandateRevision = approved.checkedMandateRevision)
     }
 
     @POST
@@ -552,6 +557,11 @@ data class PaymentProposalView(
     val expiresAt: OffsetDateTime,
     val decidedAt: OffsetDateTime?,
     val executedPaymentId: UUID?,
+    /** ADR-0400 D7, on the approve answer only: the grant's mandate the approval was checked against. */
+    @get:JsonInclude(JsonInclude.Include.NON_NULL)
+    val mandateId: UUID? = null,
+    @get:JsonInclude(JsonInclude.Include.NON_NULL)
+    val mandateRevision: Long? = null,
 ) {
     companion object {
         fun of(p: PaymentProposal, now: OffsetDateTime): PaymentProposalView {

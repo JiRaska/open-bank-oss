@@ -720,7 +720,7 @@ def self_test() -> int:
     nothing to lose" for a service holding credentials, or a backup-restore procedure for a
     service with no backup.
     """
-    global GITOPS
+    global GITOPS, REPO
 
     fails: list[str] = []
     cases = 0
@@ -820,11 +820,9 @@ def self_test() -> int:
          != dr_for("Redis", has_backup=False, owns_no_db=False))
 
     # --- the NOT-DEPLOYED banner (#5706, #5760) ---------------------------------------------
-    # Falsified against a real repo fact rather than a fixture, because the whole point is that
-    # the banner and the readiness matrix answer the SAME question from the SAME resolver: if
-    # gitops_facts ever starts resolving a namespace for an undeployed service, both this and
-    # the collector's NOT-DEPLOYED verdict go wrong together and this case is what says so.
-    undeployed = [x for x in all_services() if gitops_facts.service_namespace(x, GITOPS) is None]
+    # The banner and the readiness matrix answer the SAME question from the SAME resolver
+    # (gitops_facts.service_namespace). The undeployed side is falsified against a synthetic
+    # service further down (#18196); this deployed side only reads gitops, never a service tree.
     deployed = [x for x in all_services() if gitops_facts.service_namespace(x, GITOPS) is not None]
     case("a deployed service gets no deployment banner",
          all(deployment_status(x) == "" for x in deployed[:5]))
@@ -1010,30 +1008,48 @@ def self_test() -> int:
              says(rendered, "live scrape status is unverified"))
     # No `else` that passes: every deployed service being automated-sync is the expected steady
     # state now, and the synthetic fixture above is what keeps the classifier itself falsifiable.
-    if undeployed:
-        absent_data_plane = [
-            x for x in undeployed if "namespace that does not exist" in deployment_status(x)
-        ]
-        if absent_data_plane:
-            t = deployment_status(absent_data_plane[0])
+    # The NOT-DEPLOYED banners are falsified against a SYNTHETIC service (#18196), never the real
+    # undeployed set. render() reads the service's governance.yaml and application.yaml, so
+    # iterating the real undeployed services made every newly released-but-undeployed service an
+    # undeclared input of this gate's self-test: the input tracer reddened main (#18195 had to
+    # baseline openbank-legal-process-service/). A synthetic REPO + GITOPS pair has no such
+    # dependency on rollout state, and the cases below fail on the banner logic alone.
+    with tempfile.TemporaryDirectory() as tmp:
+        fixture_repo = Path(tmp) / "repo"
+        fixture_gitops = Path(tmp) / "gitops"
+        (fixture_gitops / "components").mkdir(parents=True)
+        for name in ("absent-fixture", "staged-fixture"):
+            module = fixture_repo / f"openbank-{name}-service"
+            (module / "src" / "main" / "resources").mkdir(parents=True)
+            (module / "version.txt").write_text("0.1.0\n", encoding="utf-8")
+            (module / "governance.yaml").write_text(
+                "primaryDatastore: PostgreSQL\ndatabaseName: fixture\nownsNoDatabase: false\n",
+                encoding="utf-8",
+            )
+            (module / "src" / "main" / "resources" / "application.yaml").write_text(
+                "quarkus:\n  http:\n    port: 8099\n", encoding="utf-8")
+        staged = fixture_gitops / "components" / "staged-fixture"
+        staged.mkdir()
+        (staged / "staged-fixture-data.yaml").write_text(
+            "apiVersion: v1\nkind: Namespace\nmetadata:\n  name: staged-fixture\n", encoding="utf-8")
+        real_repo, real_gitops = REPO, GITOPS
+        REPO, GITOPS = fixture_repo, fixture_gitops
+        try:
+            absent = deployment_status("absent-fixture")
             case(
                 "an undeployed service without a staged data plane is told its kubectl commands name a namespace that does not exist",
-                says(t, "NOT DEPLOYED", "namespace that does not exist"),
+                says(absent, "NOT DEPLOYED", "namespace that does not exist"),
             )
-        staged_data_plane = [
-            x for x in undeployed if "data plane is declared separately" in deployment_status(x)
-        ]
-        if staged_data_plane:
-            t = deployment_status(staged_data_plane[0])
+            staged_banner = deployment_status("staged-fixture")
             case(
                 "an undeployed service with a staged data plane never calls that declared namespace absent",
-                says(t, "WORKLOAD NOT DEPLOYED", "data plane is declared separately")
-                and "namespace that does not exist" not in t,
+                says(staged_banner, "WORKLOAD NOT DEPLOYED", "data plane is declared separately")
+                and "namespace that does not exist" not in staged_banner,
             )
-        case("...and every undeployed banner reaches its rendered runbook",
-             all("NOT DEPLOYED" in render(x) for x in undeployed))
-    # No `else` that passes: an empty undeployed set is the expected steady state (every released
-    # component deployed), and the two cases above are then vacuous rather than wrong.
+            case("...and every undeployed banner reaches its rendered runbook",
+                 all("NOT DEPLOYED" in render(x) for x in ("absent-fixture", "staged-fixture")))
+        finally:
+            REPO, GITOPS = real_repo, real_gitops
 
     # --- the ownsNoDatabase assertion itself ------------------------------------------------
     case("an explicit ownsNoDatabase: true is honoured",
