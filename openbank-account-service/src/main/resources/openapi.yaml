@@ -229,6 +229,8 @@ paths:
         escalated when the deadline passes. An embedded courtNotice may only be recorded by
         ROLE_LEGAL_INTAKE or ROLE_LEGAL_COUNSEL.
       operationId: createProtectedAccountRequest
+      parameters:
+        - $ref: '#/components/parameters/ProtectedAccountIdempotencyKey'
       requestBody:
         required: true
         content:
@@ -236,6 +238,8 @@ paths:
             schema:
               $ref: '#/components/schemas/CreateProtectedAccountRequest'
       responses:
+        '409':
+          description: The key is in use, or was previously used for another request.
         '201':
           description: Request recorded
           content:
@@ -284,6 +288,7 @@ paths:
         working day after receipt.
       operationId: recordProtectedAccountCourtNotice
       parameters:
+        - $ref: '#/components/parameters/ProtectedAccountIdempotencyKey'
         - $ref: '#/components/parameters/ProtectedAccountRequestId'
       requestBody:
         required: true
@@ -292,6 +297,8 @@ paths:
             schema:
               $ref: '#/components/schemas/CourtNotice'
       responses:
+        '409':
+          description: The key is in use, or was previously used for another request.
         '200':
           description: Notice recorded; the request is READY
           content:
@@ -318,8 +325,11 @@ paths:
         designated.
       operationId: proposeProtectedAccount
       parameters:
+        - $ref: '#/components/parameters/ProtectedAccountIdempotencyKey'
         - $ref: '#/components/parameters/ProtectedAccountRequestId'
       responses:
+        '409':
+          description: The key is in use, or was previously used for another request.
         '200':
           description: Proposed; awaiting a different approver
           content:
@@ -349,6 +359,7 @@ paths:
         response carries duplicateOfAccountId, duplicateDiscoveredAt and courtsNotifyBy.
       operationId: approveProtectedAccount
       parameters:
+        - $ref: '#/components/parameters/ProtectedAccountIdempotencyKey'
         - $ref: '#/components/parameters/ProtectedAccountRequestId'
       responses:
         '200':
@@ -374,6 +385,7 @@ paths:
       description: ROLE_LEGAL_APPROVER, never the proposer or the notice recorder. A reason is required.
       operationId: rejectProtectedAccountProposal
       parameters:
+        - $ref: '#/components/parameters/ProtectedAccountIdempotencyKey'
         - $ref: '#/components/parameters/ProtectedAccountRequestId'
       requestBody:
         required: true
@@ -382,6 +394,8 @@ paths:
             schema:
               $ref: '#/components/schemas/ProtectedAccountReason'
       responses:
+        '409':
+          description: The key is in use, or was previously used for another request.
         '200':
           description: Rejected; READY for a new proposal
           content:
@@ -408,6 +422,7 @@ paths:
         be proposed or approved and is still escalated when overdue.
       operationId: requestProtectedAccountWithdrawal
       parameters:
+        - $ref: '#/components/parameters/ProtectedAccountIdempotencyKey'
         - $ref: '#/components/parameters/ProtectedAccountRequestId'
       requestBody:
         required: true
@@ -416,6 +431,8 @@ paths:
             schema:
               $ref: '#/components/schemas/ProtectedAccountWithdrawal'
       responses:
+        '409':
+          description: The key is in use, or was previously used for another request.
         '200':
           description: Withdrawal recorded and pending
           content:
@@ -439,8 +456,11 @@ paths:
       description: ROLE_LEGAL_APPROVER, a different identity from the recorder; the request ends WITHDRAWN.
       operationId: confirmProtectedAccountWithdrawal
       parameters:
+        - $ref: '#/components/parameters/ProtectedAccountIdempotencyKey'
         - $ref: '#/components/parameters/ProtectedAccountRequestId'
       responses:
+        '409':
+          description: The key is in use, or was previously used for another request.
         '200':
           description: Withdrawn
           content:
@@ -462,8 +482,11 @@ paths:
       description: ROLE_LEGAL_APPROVER, a different identity from the recorder; the request continues.
       operationId: declineProtectedAccountWithdrawal
       parameters:
+        - $ref: '#/components/parameters/ProtectedAccountIdempotencyKey'
         - $ref: '#/components/parameters/ProtectedAccountRequestId'
       responses:
+        '409':
+          description: The key is in use, or was previously used for another request.
         '200':
           description: Pending withdrawal cleared
           content:
@@ -1447,6 +1470,13 @@ components:
       bearerFormat: JWT
 
   parameters:
+    ProtectedAccountIdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: Reuse the same key when retrying the same protected-account operation.
+      schema:
+        type: string
     ProtectedAccountRequestId:
       name: id
       in: path

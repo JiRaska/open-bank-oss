@@ -204,7 +204,7 @@ def validate_envelope(envelope: dict) -> None:
         if observed_at - run_observed_at > MAX_FUTURE_SKEW:
             raise ValueError("runtime observation occurs after its run beyond the allowed clock skew")
     for item in envelope.get("specializedEvidence", []):
-        if set(item) - {"kind", "state", "source", "detail", "variant", "buildAttestation", "thresholdResults"} or not {"kind", "state", "source"}.issubset(item):
+        if set(item) - {"kind", "state", "source", "detail", "variant", "buildAttestation", "thresholdResults", "channel"} or not {"kind", "state", "source"}.issubset(item):
             raise ValueError("specialized evidence fields are invalid")
         if item["kind"] not in SPECIALIZED_KINDS or item["state"] not in SPECIALIZED_STATES or not item["source"]:
             raise ValueError("specialized evidence values are invalid")
@@ -212,6 +212,8 @@ def validate_envelope(envelope: dict) -> None:
             raise ValueError("synthetic evidence variant is invalid")
         if "buildAttestation" in item and (item["kind"] != "synthetic" or not valid_build_attestation(item["buildAttestation"])):
             raise ValueError("synthetic build attestation is invalid")
+        if "channel" in item and (item["kind"] != "synthetic" or item["channel"] not in MCP_CHANNELS):
+            raise ValueError("synthetic channel is invalid")
         if "thresholdResults" in item:
             results = item["thresholdResults"]
             if (item["kind"] not in {"performance", "synthetic"}
@@ -1008,6 +1010,61 @@ def visual_evidence(report: str, diff_artifact: str | None = None) -> dict:
     return {"kind": "visual", "state": "failed" if failed else "passed", "source": source, "detail": detail}
 
 
+MCP_CHANNELS = {"mcp"}
+MCP_JOURNEY_SOURCES = {"read-revoke": "journey:mcp-customer-read", "read-only": "journey:mcp-customer-read",
+                       "verify-proposal": "journey:mcp-propose-approve", "propose": "journey:mcp-propose-approve"}
+MCP_ATTACK_SOURCE = "attack-suite:mcp-harness"
+
+
+def mcp_channel_evidence(summaries: list[str], not_configured: str | None = None,
+                         exclusions: dict[str, str] | None = None) -> list[dict]:
+    """Customer MCP channel evidence (issue #16617 layer 8) from the harness's run summaries.
+
+    A lane that did not run is `not-run` with the reason, never absent and never passed. An ACTIVE
+    attack that could not run (harness exit 3) is `blocked`: coverage the run did not have is not
+    a pass. Each executed lane carries a threshold denominator so the Admin UI projection keeps a
+    pass only when something was actually evaluated."""
+    if not_configured is not None:
+        detail = f"not configured: {not_configured}"[:300]
+        return [{"kind": "synthetic", "state": "not-run", "source": source, "detail": detail, "channel": "mcp"}
+                for source in ("journey:mcp-customer-read", MCP_ATTACK_SOURCE)]
+    evidence = []
+    for path in summaries:
+        file = Path(path)
+        try:
+            summary = json.loads(file.read_text()) if file.exists() else None
+        except json.JSONDecodeError:
+            summary = None
+        valid = (isinstance(summary, dict) and summary.get("schemaVersion") == 1 and summary.get("channel") == "mcp"
+                 and summary.get("lane") in {"journey", "attacks"}
+                 and all(type(summary.get(k)) is int and summary[k] >= 0 for k in ("passed", "failed", "notCovered", "exitCode")))
+        if not valid:
+            evidence.append({"kind": "synthetic", "state": "not-run", "source": MCP_ATTACK_SOURCE if "attack" in file.name else "journey:mcp-customer-read",
+                             "detail": "MCP harness summary absent or unreadable", "channel": "mcp"})
+            continue
+        if summary["lane"] == "journey":
+            source = MCP_JOURNEY_SOURCES.get(summary.get("mode"))
+            if source is None:
+                raise ValueError("MCP journey summary names an unknown mode")
+        else:
+            source = MCP_ATTACK_SOURCE
+        evaluated = summary["passed"] + summary["failed"]
+        skipped = summary.get("skippedActive") if isinstance(summary.get("skippedActive"), list) else []
+        excluded = [c for c in skipped if c in (exclusions or {})]
+        # Exit 3 is excused only when every skipped ACTIVE case is a declared exclusion.
+        uncovered = summary["exitCode"] == 3 and (len(excluded) < len(skipped) or not excluded)
+        failed = summary["failed"] > 0 or summary["exitCode"] not in {0, 3}
+        state = ("failed" if failed else "blocked" if uncovered
+                 else "unknown" if evaluated == 0 else "passed")
+        not_covered = summary["notCovered"] - len(excluded)
+        detail = (f"{summary['passed']}/{evaluated} checks passed, {summary['failed']} failed, "
+                  f"{not_covered} not covered (PENDING/SKIP; never counted as passed)"
+                  + (f", {len(excluded)} excluded by design: {', '.join(excluded)}" if excluded else ""))
+        evidence.append({"kind": "synthetic", "state": state, "source": source, "detail": detail, "channel": "mcp",
+                         **({"thresholdResults": {"evaluated": evaluated, "breached": summary["failed"]}} if evaluated else {})})
+    return evidence
+
+
 def specialized_evidence(
     performance_summary: str | None,
     mutation_report: str | None,
@@ -1127,6 +1184,9 @@ def main() -> None:
     parser.add_argument("--browser-report-dir")
     parser.add_argument("--visual-report")
     parser.add_argument("--visual-diff-artifact")
+    parser.add_argument("--mcp-summary", action="append", default=[])
+    parser.add_argument("--mcp-not-configured")
+    parser.add_argument("--mcp-exclusions", help="JSON object {case id: reason} of by-design exclusions for this lane")
     parser.add_argument("--self-test", action="store_true")
     args = parser.parse_args()
     if args.self_test:
@@ -1539,6 +1599,43 @@ def main() -> None:
             }]
             browser_synthetic = specialized_evidence(None, None, synthetic_journey="admin-ui-sso-boundary", suite_evidence=[discovered["e2e"]])
             assert browser_synthetic == [{"kind": "synthetic", "state": "not-run", "source": "journey:admin-ui-sso-boundary", "detail": "browser Web Vitals sample absent or unattributable"}]
+            # MCP channel (#16617 layer 8): not configured, harness exit 3 and an empty run must
+            # never read as passed; only an evaluated, failure-free summary does.
+            def mcp(name: str, **over) -> str:
+                f = service / name
+                f.write_text(json.dumps({"schemaVersion": 1, "channel": "mcp", "lane": "attacks", "mode": "default",
+                                         "passed": 4, "failed": 0, "notCovered": 2, "exitCode": 0} | over))
+                return str(f)
+            assert [e["state"] for e in mcp_channel_evidence([], "MCP_SANDBOX_RESOURCE_URL")] == ["not-run", "not-run"]
+            assert all(e["channel"] == "mcp" and "not configured" in e["detail"] for e in mcp_channel_evidence([], "x"))
+            assert mcp_channel_evidence([mcp("attacks-ok.json")])[0]["state"] == "passed"
+            assert mcp_channel_evidence([mcp("attacks-ok.json")])[0]["thresholdResults"] == {"evaluated": 4, "breached": 0}
+            assert mcp_channel_evidence([mcp("attacks-skip.json", exitCode=3)])[0]["state"] == "blocked", "exit 3 read as a pass"
+            excl = {"openbank-app-token-401": "no secrets on the batch pool"}
+            by_design = mcp_channel_evidence([mcp("attacks-ex.json", exitCode=3, skippedActive=["openbank-app-token-401"])], None, excl)[0]
+            assert by_design["state"] == "passed" and "1 excluded by design: openbank-app-token-401" in by_design["detail"]
+            assert mcp_channel_evidence([mcp("attacks-ex2.json", exitCode=3, skippedActive=["openbank-app-token-401", "x"])], None, excl)[0]["state"] == "blocked"
+            assert mcp_channel_evidence([mcp("attacks-ex3.json", exitCode=3, passed=0, skippedActive=["openbank-app-token-401"])], None, excl)[0]["state"] == "unknown", \
+                "an all-excluded run read as a pass"
+            assert mcp_channel_evidence([mcp("attacks-fail.json", failed=1, exitCode=1)])[0]["state"] == "failed"
+            assert mcp_channel_evidence([mcp("attacks-crash.json", exitCode=2)])[0]["state"] == "failed", "a usage/crash exit read as a pass"
+            assert mcp_channel_evidence([mcp("attacks-empty.json", passed=0)])[0]["state"] == "unknown", "an empty run read as a pass"
+            assert mcp_channel_evidence([str(service / "attacks-missing.json")])[0]["state"] == "not-run"
+            journey = mcp_channel_evidence([mcp("journey.json", lane="journey", mode="verify-proposal")])[0]
+            assert journey["source"] == "journey:mcp-propose-approve" and journey["state"] == "passed"
+            def mcp_envelope(item: dict) -> dict:
+                return {"schemaVersion": 1, "run": {"id": "1", "attempt": 1, "commit": "a" * 40, "branch": "b",
+                        "workflow": "w", "url": "", "observedAt": "2026-01-01T00:00:00Z"},
+                        "component": "openbank-platform", "suites": [], "testCases": [], "coverage": None,
+                        "testInfrastructure": {"declared": [], "observed": []}, "specializedEvidence": [item]}
+            validate_envelope(mcp_envelope({"kind": "synthetic", "state": "passed", "source": "s", "channel": "mcp"}))
+            for bad in ({"channel": "web"}, {"kind": "performance", "channel": "mcp"}):
+                try:
+                    validate_envelope(mcp_envelope({"kind": "synthetic", "state": "passed", "source": "s"} | bad))
+                except ValueError as exc:
+                    assert "channel" in str(exc), exc
+                    continue
+                raise AssertionError(f"specialized evidence accepted channel {bad}")
             # Visual lane: counted per testcase from its own JUnit; zero comparisons and an
             # absent report must never read as a pass.
             visual = service / "visual.xml"
@@ -1813,6 +1910,9 @@ def main() -> None:
     specialized.extend(trace_contract_evidence(service))
     if args.visual_report:
         specialized.append(visual_evidence(args.visual_report, args.visual_diff_artifact))
+    if args.mcp_summary or args.mcp_not_configured is not None:
+        specialized.extend(mcp_channel_evidence(args.mcp_summary, args.mcp_not_configured,
+                                                json.loads(args.mcp_exclusions) if args.mcp_exclusions else None))
     envelope = {
         "schemaVersion": args.schema_version,
         "run": {

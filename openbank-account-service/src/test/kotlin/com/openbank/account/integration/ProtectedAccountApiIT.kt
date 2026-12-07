@@ -107,7 +107,7 @@ class ProtectedAccountApiIT {
             .getString("id")
         val uuid = UUID.fromString(id)
 
-        given().post("$PATH/$id/proposal").then().statusCode(422)
+        protectedRequest().post("$PATH/$id/proposal").then().statusCode(422)
         json().body(noticeBody()).post("$PATH/$id/court-notice").then().statusCode(200)
             .extract().jsonPath().also {
                 assertThat(it.getString("courtNoticeRecordedBy")).isEqualTo("legal-multi")
@@ -115,10 +115,10 @@ class ProtectedAccountApiIT {
                 assertThat(it.getString("courtNoticeEnforcedAccount")).isEqualTo("456/0300")
             }
 
-        given().post("$PATH/$id/proposal").then().statusCode(403) // recorder may not propose
+        protectedRequest().post("$PATH/$id/proposal").then().statusCode(403) // recorder may not propose
         db.sql("UPDATE protected_account_requests SET court_notice_recorded_by = 'intake-x' WHERE id = ?", uuid)
-        given().post("$PATH/$id/proposal").then().statusCode(200)
-        given().post("$PATH/$id/proposal/approve").then().statusCode(403) // maker may not approve
+        protectedRequest().post("$PATH/$id/proposal").then().statusCode(200)
+        protectedRequest().post("$PATH/$id/proposal/approve").then().statusCode(403) // maker may not approve
         json().body(mapOf("reason" to "x")).post("$PATH/$id/proposal/reject").then().statusCode(403)
         assertThat(db.status(uuid)).isEqualTo("PENDING_APPROVAL")
 
@@ -129,9 +129,9 @@ class ProtectedAccountApiIT {
                 assertThat(it.getString("lastRejectionReason")).isEqualTo("identity documents incomplete")
             }
 
-        given().post("$PATH/$id/proposal").then().statusCode(200)
+        protectedRequest().post("$PATH/$id/proposal").then().statusCode(200)
         db.sql("UPDATE protected_account_requests SET proposed_by = 'legal-other' WHERE id = ?", uuid)
-        val done = given().post("$PATH/$id/proposal/approve").then().statusCode(200).extract().jsonPath()
+        val done = protectedRequest().post("$PATH/$id/proposal/approve").then().statusCode(200).extract().jsonPath()
         assertThat(done.getString("status")).isEqualTo("ESTABLISHED")
         assertThat(done.getString("approvedBy")).isEqualTo("legal-multi")
         val account = UUID.fromString(done.getString("accountId"))
@@ -167,7 +167,7 @@ class ProtectedAccountApiIT {
         val codes = ids.map { id ->
             pool.submit<Int> {
                 start.await()
-                given().post("$PATH/$id/proposal/approve").then().extract().statusCode()
+                protectedRequest().post("$PATH/$id/proposal/approve").then().extract().statusCode()
             }
         }
         start.countDown()
@@ -201,10 +201,10 @@ class ProtectedAccountApiIT {
     )
     fun `withdrawal is confirmed by a second identity only, and a pending one freezes approval`() {
         val own = db.seedPending(UUID.randomUUID(), today, withdrawalBy = "legal-approver")
-        given().post("$PATH/$own/withdrawal/confirm").then().statusCode(403)
+        protectedRequest().post("$PATH/$own/withdrawal/confirm").then().statusCode(403)
         val other = db.seedPending(UUID.randomUUID(), today, withdrawalBy = "intake-z")
-        given().post("$PATH/$other/proposal/approve").then().statusCode(422)
-        given().post("$PATH/$other/withdrawal/confirm").then().statusCode(200)
+        protectedRequest().post("$PATH/$other/proposal/approve").then().statusCode(422)
+        protectedRequest().post("$PATH/$other/withdrawal/confirm").then().statusCode(200)
             .extract().jsonPath().also {
                 assertThat(it.getString("status")).isEqualTo("WITHDRAWN")
                 assertThat(it.getString("withdrawalConfirmedBy")).isEqualTo("legal-approver")
@@ -234,7 +234,7 @@ class ProtectedAccountApiIT {
             "protected-account:$id",
             foreign,
         )
-        given().post("$PATH/$id/proposal/approve").then().statusCode(422)
+        protectedRequest().post("$PATH/$id/proposal/approve").then().statusCode(422)
         assertThat(db.status(id)).isEqualTo("OPENING")
         assertThat(db.query("SELECT opened_account_id FROM protected_account_requests WHERE id = ?", id)).isNull()
         assertThat(db.outboxTypes(id)).isEmpty()
@@ -255,7 +255,7 @@ class ProtectedAccountApiIT {
     )
     fun `a debtor whose name does not match the party directory is not opened`() {
         val id = db.seedPending(StubPartyDirectory.MISMATCH_PARTY, today)
-        given().post("$PATH/$id/proposal/approve").then().statusCode(422)
+        protectedRequest().post("$PATH/$id/proposal/approve").then().statusCode(422)
         assertThat(db.query("SELECT count(*) FROM accounts WHERE party_id = ?", StubPartyDirectory.MISMATCH_PARTY))
             .isEqualTo("0")
     }
@@ -294,7 +294,7 @@ class ProtectedAccountApiIT {
     fun `an officer records a withdrawal but never a court notice, and decides nothing`() {
         json().body(noticeBody()).post("$PATH/${UUID.randomUUID()}/court-notice").then().statusCode(403)
         json().body(requestBody(UUID.randomUUID()) + ("courtNotice" to noticeBody())).post(PATH).then().statusCode(403)
-        given().post("$PATH/${UUID.randomUUID()}/proposal/approve").then().statusCode(403)
+        protectedRequest().post("$PATH/${UUID.randomUUID()}/proposal/approve").then().statusCode(403)
 
         val id = json().body(requestBody(UUID.randomUUID())).post(PATH).then().statusCode(201)
             .extract().jsonPath().getString("id")
@@ -305,7 +305,7 @@ class ProtectedAccountApiIT {
                 assertThat(it.getString("status")).isEqualTo("AWAITING_COURT_NOTICE")
                 assertThat(it.getBoolean("withdrawalPending")).isTrue()
             }
-        given().post("$PATH/$id/withdrawal/confirm").then().statusCode(403)
+        protectedRequest().post("$PATH/$id/withdrawal/confirm").then().statusCode(403)
         assertThat(db.status(UUID.fromString(id))).isEqualTo("AWAITING_COURT_NOTICE")
     }
 
@@ -372,8 +372,8 @@ class ProtectedAccountApiIT {
             )
             .post("/api/v1/accounts").then().statusCode(400)
         json().body(requestBody(UUID.randomUUID())).post(PATH).then().statusCode(403)
-        given().post("$PATH/${UUID.randomUUID()}/proposal").then().statusCode(403)
-        given().post("$PATH/${UUID.randomUUID()}/proposal/approve").then().statusCode(403)
+        protectedRequest().post("$PATH/${UUID.randomUUID()}/proposal").then().statusCode(403)
+        protectedRequest().post("$PATH/${UUID.randomUUID()}/proposal/approve").then().statusCode(403)
         json().body(mapOf("reason" to "r", "documentReference" to "d")).post("$PATH/${UUID.randomUUID()}/withdrawal")
             .then().statusCode(403)
     }
@@ -393,11 +393,32 @@ class ProtectedAccountApiIT {
     )
     fun `a machine principal holding the approver role is refused`() {
         val id = db.seedPending(UUID.randomUUID(), today)
-        given().post("$PATH/$id/proposal/approve").then().statusCode(403)
+        protectedRequest().post("$PATH/$id/proposal/approve").then().statusCode(403)
         assertThat(db.status(id)).isEqualTo("PENDING_APPROVAL")
     }
 
-    private fun json(): RequestSpecification = given().contentType(ContentType.JSON)
+    @Test
+    @TestSecurity(user = "legal-intake-idempotency", roles = [INTAKE])
+    @OidcSecurity(
+        claims = [
+            Claim(key = "azp", value = UI),
+            Claim(key = "preferred_username", value = "legal-intake-idempotency"),
+            Claim(key = "sub", value = "legal-intake-idempotency"),
+        ],
+    )
+    fun `identical protected-account request replays while changed input is refused`() {
+        val key = UUID.randomUUID().toString()
+        val form = requestBody(UUID.randomUUID())
+        fun submit(body: Map<String, Any>) =
+            protectedRequest(key).contentType(ContentType.JSON).body(body).post(PATH).then()
+        given().contentType(ContentType.JSON).body(form).post(PATH).then().statusCode(400)
+        val id = submit(form).statusCode(201).extract().jsonPath().getString("id")
+        val replay = submit(form).statusCode(201).header("X-Idempotency-Replayed", "true").extract().jsonPath()
+        assertThat(replay.getString("id")).isEqualTo(id)
+        submit(requestBody(UUID.randomUUID())).statusCode(409)
+    }
+
+    private fun json(): RequestSpecification = protectedRequest().contentType(ContentType.JSON)
 
     private fun requestBody(party: UUID): Map<String, Any> = mapOf(
         "partyId" to party,
@@ -465,7 +486,7 @@ class ProtectedAccountVerifiedNoticeIT {
         val db = ProtectedAccountDb(dataSource)
         val party = UUID.randomUUID()
         val id = db.seedPending(party, LocalDate.now(ZoneId.of("Europe/Prague")), verification = "UNVERIFIED")
-        given().post("${ProtectedAccountApiIT.PATH}/$id/proposal/approve").then().statusCode(409)
+        protectedRequest().post("${ProtectedAccountApiIT.PATH}/$id/proposal/approve").then().statusCode(409)
         assertThat(db.status(id)).isEqualTo("PENDING_APPROVAL")
         assertThat(db.query("SELECT count(*) FROM accounts WHERE party_id = ?", party)).isEqualTo("0")
     }
@@ -542,3 +563,6 @@ class ProtectedAccountDb(private val dataSource: DataSource) {
         val SEQ = AtomicLong(System.nanoTime() % 1_000_000_000L)
     }
 }
+
+private fun protectedRequest(key: String = UUID.randomUUID().toString()): RequestSpecification =
+    given().header("Idempotency-Key", key)

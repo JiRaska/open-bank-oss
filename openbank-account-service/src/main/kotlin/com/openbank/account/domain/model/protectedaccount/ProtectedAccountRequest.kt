@@ -5,6 +5,10 @@
 package com.openbank.account.domain.model.protectedaccount
 
 import com.openbank.libs.domain.calendar.BusinessCalendar
+import com.openbank.libs.domain.error.AccessDenied
+import com.openbank.libs.domain.error.Conflict
+import com.openbank.libs.domain.error.ErrorCategory
+import com.openbank.libs.domain.error.ErrorCode
 import java.time.Instant
 import java.time.LocalDate
 import java.util.UUID
@@ -197,8 +201,10 @@ data class ProtectedAccountRequest(
         if (escalation != null) return null
         val reason = when (status) {
             ProtectedAccountRequestStatus.ESTABLISHED, ProtectedAccountRequestStatus.WITHDRAWN -> return null
+
             ProtectedAccountRequestStatus.AWAITING_COURT_NOTICE ->
                 if (today.isAfter(dueBy)) EscalationReason.COURT_NOTICE_MISSING else return null
+
             ProtectedAccountRequestStatus.READY,
             ProtectedAccountRequestStatus.PENDING_APPROVAL,
             ProtectedAccountRequestStatus.OPENING,
@@ -321,14 +327,28 @@ data class Withdrawal(
     val at: Instant,
 )
 
+enum class ProtectedAccountErrorCode(override val category: ErrorCategory, override val title: String) : ErrorCode {
+    FOUR_EYES_SAME_IDENTITY(ErrorCategory.FORBIDDEN, "Different staff identities are required"),
+    COURT_NOTICE_UNVERIFIED(ErrorCategory.CONFLICT, "Court notice is unverified"),
+    ;
+
+    override val code: String get() = name
+}
+
 /** Four-eyes refused: the same identity holds two of recorder / maker / checker. */
 class SameMakerCheckerException(id: UUID, why: String) :
-    IllegalStateException("protected-account request $id: four-eyes refused, $why")
+    AccessDenied(
+        clientMessage = "recorder, proposer and approver must be different identities",
+        errorCode = ProtectedAccountErrorCode.FOUR_EYES_SAME_IDENTITY,
+        internalDetail = "protected-account request $id: four-eyes refused, $why",
+    )
 
 /** The court notice has not been matched to a genuine inbound message; opening is refused. */
 class CourtNoticeUnverifiedException(id: UUID) :
-    IllegalStateException(
-        "protected-account request $id: court notice is not verified against the inbound message store",
+    Conflict(
+        clientMessage = "court notice is not verified against the inbound message store",
+        errorCode = ProtectedAccountErrorCode.COURT_NOTICE_UNVERIFIED,
+        internalDetail = "protected-account request $id has an unverified court notice",
     )
 
 /**

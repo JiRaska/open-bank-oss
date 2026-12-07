@@ -4,31 +4,37 @@
 
 package com.openbank.account.infrastructure.rest
 
+import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.account.application.usecase.CourtNoticeInput
 import com.openbank.account.application.usecase.ProtectedAccountService
 import com.openbank.account.application.usecase.ProtectedAccountWithdrawalService
-import com.openbank.account.domain.model.protectedaccount.CourtNoticeUnverifiedException
 import com.openbank.account.domain.model.protectedaccount.DebtorRequestForm
 import com.openbank.account.domain.model.protectedaccount.ProtectedAccountRequest
-import com.openbank.account.domain.model.protectedaccount.SameMakerCheckerException
 import com.openbank.libs.authz.Authorize
 import com.openbank.libs.authz.ServiceAccountIdentity
+import com.openbank.libs.idempotency.IdempotencyKeyReusedException
+import com.openbank.libs.idempotency.IdempotencyRequestInProgressException
+import com.openbank.libs.idempotency.IdempotencyScope
+import com.openbank.libs.idempotency.IdempotencyStore
+import com.openbank.libs.idempotency.RequestFingerprints
+import com.openbank.libs.idempotency.ReserveResult
 import com.openbank.libs.security.Roles
+import io.quarkus.logging.Log
 import io.quarkus.security.identity.SecurityIdentity
 import jakarta.annotation.security.RolesAllowed
 import jakarta.ws.rs.Consumes
 import jakarta.ws.rs.ForbiddenException
 import jakarta.ws.rs.GET
+import jakarta.ws.rs.HeaderParam
 import jakarta.ws.rs.POST
 import jakarta.ws.rs.Path
 import jakarta.ws.rs.PathParam
 import jakarta.ws.rs.Produces
 import jakarta.ws.rs.core.MediaType
 import jakarta.ws.rs.core.Response
-import jakarta.ws.rs.ext.ExceptionMapper
-import jakarta.ws.rs.ext.Provider
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 import org.eclipse.microprofile.openapi.annotations.Operation
-import org.jboss.resteasy.reactive.RestResponse
 import java.time.Instant
 import java.time.LocalDate
 import java.util.UUID
@@ -48,6 +54,8 @@ class ProtectedAccountResource(
     private val service: ProtectedAccountService,
     private val withdrawals: ProtectedAccountWithdrawalService,
     private val identity: SecurityIdentity,
+    private val idempotencyStore: IdempotencyStore,
+    private val objectMapper: ObjectMapper,
 ) {
 
     @POST
@@ -55,8 +63,10 @@ class ProtectedAccountResource(
     @Authorize(action = "account.protected.request")
     @Consumes(MediaType.APPLICATION_JSON)
     @Operation(summary = "Record a debtor's protected-account request")
-    suspend fun create(body: CreateProtectedAccountRequest?): RestResponse<ProtectedAccountRequestResponse> {
-        val actor = identity.humanActor()
+    suspend fun create(
+        body: CreateProtectedAccountRequest?,
+        @HeaderParam("Idempotency-Key") idempotencyKey: String?,
+    ): Response {
         val req = requireNotNull(body) { "request body is required" }
         val form = DebtorRequestForm(
             partyId = requireNotNull(req.partyId) { "partyId is required" },
@@ -68,8 +78,9 @@ class ProtectedAccountResource(
             enforcedAccountId = req.enforcedAccountId,
         )
         if (req.courtNotice != null) identity.requireNoticeRecorder()
-        val created = service.request(form, req.courtNotice?.toInput(), actor)
-        return RestResponse.status(RestResponse.Status.CREATED, created.toResponse())
+        return mutate(idempotencyKey, ROOT, req, Response.Status.CREATED.statusCode) { actor ->
+            service.request(form, req.courtNotice?.toInput(), actor)
+        }
     }
 
     @GET
@@ -85,11 +96,16 @@ class ProtectedAccountResource(
     @Authorize(action = "account.protected.notice", resource = "#id")
     @Consumes(MediaType.APPLICATION_JSON)
     @Operation(summary = "Record the court's §304d(3) notice for a held request")
-    suspend fun courtNotice(@PathParam("id") id: UUID, body: CourtNoticeDto?): ProtectedAccountRequestResponse {
-        val actor = identity.humanActor()
+    suspend fun courtNotice(
+        @PathParam("id") id: UUID,
+        body: CourtNoticeDto?,
+        @HeaderParam("Idempotency-Key") idempotencyKey: String?,
+    ): Response {
         identity.requireNoticeRecorder()
         val input = requireNotNull(body) { "request body is required" }.toInput()
-        return service.recordCourtNotice(id, input, actor).toResponse()
+        return mutate(idempotencyKey, "$ROOT/$id/court-notice", body) { actor ->
+            service.recordCourtNotice(id, input, actor)
+        }
     }
 
     @POST
@@ -97,16 +113,20 @@ class ProtectedAccountResource(
     @RolesAllowed(LEGAL_OFFICER)
     @Authorize(action = "account.protected.propose", resource = "#id")
     @Operation(summary = "Maker: propose opening the protected account")
-    suspend fun propose(@PathParam("id") id: UUID): ProtectedAccountRequestResponse =
-        service.proposeOpening(id, identity.humanActor()).toResponse()
+    suspend fun propose(@PathParam("id") id: UUID, @HeaderParam("Idempotency-Key") idempotencyKey: String?): Response =
+        mutate(idempotencyKey, "$ROOT/$id/proposal") { actor ->
+            service.proposeOpening(id, actor)
+        }
 
     @POST
     @Path("/{id}/proposal/approve")
     @RolesAllowed(LEGAL_APPROVER)
     @Authorize(action = "account.protected.establish", resource = "#id")
     @Operation(summary = "Checker: approve the proposal and open the protected account")
-    suspend fun approve(@PathParam("id") id: UUID): ProtectedAccountRequestResponse =
-        service.approveOpening(id, identity.humanActor()).toResponse()
+    suspend fun approve(@PathParam("id") id: UUID, @HeaderParam("Idempotency-Key") idempotencyKey: String?): Response =
+        mutate(idempotencyKey, "$ROOT/$id/proposal/approve") { actor ->
+            service.approveOpening(id, actor)
+        }
 
     @POST
     @Path("/{id}/proposal/reject")
@@ -114,9 +134,15 @@ class ProtectedAccountResource(
     @Authorize(action = "account.protected.establish", resource = "#id")
     @Consumes(MediaType.APPLICATION_JSON)
     @Operation(summary = "Checker: reject the proposal with a reason; the request returns to READY")
-    suspend fun reject(@PathParam("id") id: UUID, body: ReasonDto?): ProtectedAccountRequestResponse {
+    suspend fun reject(
+        @PathParam("id") id: UUID,
+        body: ReasonDto?,
+        @HeaderParam("Idempotency-Key") idempotencyKey: String?,
+    ): Response {
         val reason = requireNotNull(body?.reason) { "reason is required" }
-        return service.reject(id, identity.humanActor(), reason).toResponse()
+        return mutate(idempotencyKey, "$ROOT/$id/proposal/reject", body) { actor ->
+            service.reject(id, actor, reason)
+        }
     }
 
     @POST
@@ -125,10 +151,16 @@ class ProtectedAccountResource(
     @Authorize(action = "account.protected.withdraw", resource = "#id")
     @Consumes(MediaType.APPLICATION_JSON)
     @Operation(summary = "Record the debtor's signed withdrawal; a second identity must confirm it")
-    suspend fun requestWithdrawal(@PathParam("id") id: UUID, body: WithdrawalDto?): ProtectedAccountRequestResponse {
+    suspend fun requestWithdrawal(
+        @PathParam("id") id: UUID,
+        body: WithdrawalDto?,
+        @HeaderParam("Idempotency-Key") idempotencyKey: String?,
+    ): Response {
         val reason = requireNotNull(body?.reason) { "reason is required" }
         val document = requireNotNull(body?.documentReference) { "documentReference is required" }
-        return withdrawals.requestWithdrawal(id, identity.humanActor(), reason, document).toResponse()
+        return mutate(idempotencyKey, "$ROOT/$id/withdrawal", body) { actor ->
+            withdrawals.requestWithdrawal(id, actor, reason, document)
+        }
     }
 
     @POST
@@ -136,18 +168,76 @@ class ProtectedAccountResource(
     @RolesAllowed(LEGAL_APPROVER)
     @Authorize(action = "account.protected.withdrawDecide", resource = "#id")
     @Operation(summary = "Second identity: confirm the pending withdrawal; the request ends")
-    suspend fun confirmWithdrawal(@PathParam("id") id: UUID): ProtectedAccountRequestResponse =
-        withdrawals.decideWithdrawal(id, identity.humanActor(), confirm = true).toResponse()
+    suspend fun confirmWithdrawal(
+        @PathParam("id") id: UUID,
+        @HeaderParam("Idempotency-Key") idempotencyKey: String?,
+    ): Response = mutate(idempotencyKey, "$ROOT/$id/withdrawal/confirm") { actor ->
+        withdrawals.decideWithdrawal(id, actor, confirm = true)
+    }
 
     @POST
     @Path("/{id}/withdrawal/decline")
     @RolesAllowed(LEGAL_APPROVER)
     @Authorize(action = "account.protected.withdrawDecide", resource = "#id")
     @Operation(summary = "Second identity: decline the pending withdrawal; the request continues")
-    suspend fun declineWithdrawal(@PathParam("id") id: UUID): ProtectedAccountRequestResponse =
-        withdrawals.decideWithdrawal(id, identity.humanActor(), confirm = false).toResponse()
+    suspend fun declineWithdrawal(
+        @PathParam("id") id: UUID,
+        @HeaderParam("Idempotency-Key") idempotencyKey: String?,
+    ): Response = mutate(idempotencyKey, "$ROOT/$id/withdrawal/decline") { actor ->
+        withdrawals.decideWithdrawal(id, actor, confirm = false)
+    }
+
+    private suspend fun mutate(
+        idempotencyKey: String?,
+        path: String,
+        body: Any? = null,
+        status: Int = Response.Status.OK.statusCode,
+        action: suspend (String) -> ProtectedAccountRequest,
+    ): Response {
+        val actor = identity.humanActor()
+        val key = requireNotNull(idempotencyKey) { "Idempotency-Key header is required" }
+        require(key.isNotBlank()) { "Idempotency-Key header is required" }
+        val scope = IdempotencyScope("account-protected", actor)
+        val hash = RequestFingerprints.of(objectMapper, "POST", path, body)
+        when (
+            val reserved = idempotencyStore.reserve(
+                scope,
+                key,
+                hash,
+                IdempotencyStore.DEFAULT_IN_FLIGHT_TTL_SECONDS,
+            )
+        ) {
+            is ReserveResult.Replay -> return Response.status(reserved.record.statusCode)
+                .entity(reserved.record.responseBody)
+                .type(MediaType.APPLICATION_JSON)
+                .header("X-Idempotency-Replayed", "true")
+                .build()
+
+            ReserveResult.Mismatch -> throw IdempotencyKeyReusedException()
+
+            ReserveResult.InFlight -> throw IdempotencyRequestInProgressException()
+
+            ReserveResult.Reserved -> Unit
+        }
+        var processed = false
+        val result = try {
+            action(actor).also { processed = true }
+        } finally {
+            if (!processed) {
+                withContext(NonCancellable) {
+                    runCatching { idempotencyStore.release(scope, key, hash) }
+                        .onFailure { Log.warn("Failed to release protected-account reservation", it) }
+                }
+            }
+        }
+        val payload = objectMapper.writeValueAsString(result.toResponse())
+        idempotencyStore.save(scope, key, hash, status, payload, IdempotencyStore.DEFAULT_RECORD_TTL_SECONDS)
+        return Response.status(status).entity(payload).type(MediaType.APPLICATION_JSON).build()
+    }
 
     companion object {
+        private const val ROOT = "/api/v1/protected-account-requests"
+
         // ADR-0397 legal-operations roles (staff realms only).
         const val LEGAL_INTAKE = "ROLE_LEGAL_INTAKE"
         const val LEGAL_OFFICER = "ROLE_LEGAL_OFFICER"
@@ -172,35 +262,6 @@ private fun SecurityIdentity.humanActor(): String {
         throw ForbiddenException("protected-account actions require an interactive staff identity")
     }
     return principal.name
-}
-
-/** Four-eyes refused (recorder / maker / checker overlap): answered as 403. */
-@Provider
-class SameMakerCheckerExceptionMapper : ExceptionMapper<SameMakerCheckerException> {
-    override fun toResponse(exception: SameMakerCheckerException): Response = Response.status(Response.Status.FORBIDDEN)
-        .entity(
-            mapOf(
-                "code" to "FOUR_EYES_SAME_IDENTITY",
-                "message" to "recorder, proposer and approver must be different identities",
-            ),
-        )
-        .type(MediaType.APPLICATION_JSON)
-        .build()
-}
-
-/** The court notice is not matched to a genuine inbound message: 409, not a client syntax error. */
-@Provider
-class CourtNoticeUnverifiedExceptionMapper : ExceptionMapper<CourtNoticeUnverifiedException> {
-    override fun toResponse(exception: CourtNoticeUnverifiedException): Response =
-        Response.status(Response.Status.CONFLICT)
-            .entity(
-                mapOf(
-                    "code" to "COURT_NOTICE_UNVERIFIED",
-                    "message" to "court notice is not verified against the inbound message store",
-                ),
-            )
-            .type(MediaType.APPLICATION_JSON)
-            .build()
 }
 
 data class CreateProtectedAccountRequest(

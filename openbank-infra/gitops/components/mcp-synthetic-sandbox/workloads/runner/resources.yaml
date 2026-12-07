@@ -41,6 +41,7 @@ spec:
         metadata:
           labels:
             app.kubernetes.io/name: mcp-synthetic-runner
+            openbank.tech/mcp-journey: read-revoke
         spec:
           serviceAccountName: mcp-synthetic-runner
           automountServiceAccountToken: false
@@ -119,6 +120,11 @@ spec:
                 secretKeyRef:
                   name: mcp-synthetic-fixture
                   key: currency
+            - name: MCP_HARNESS_FOREIGN_ACCOUNT_ID
+              valueFrom:
+                secretKeyRef:
+                  name: mcp-synthetic-fixture
+                  key: foreign-account-id
             volumeMounts:
             - name: fixture
               mountPath: /fixture

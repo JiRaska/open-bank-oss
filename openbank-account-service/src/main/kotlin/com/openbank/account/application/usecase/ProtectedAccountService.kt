@@ -22,6 +22,7 @@ import com.openbank.account.domain.model.protectedaccount.ProtectedAccountReques
 import com.openbank.account.domain.model.protectedaccount.ProtectedAccountRequestStatus
 import com.openbank.libs.domain.calendar.AccountingClock
 import com.openbank.libs.domain.error.ResourceNotFoundException
+import com.openbank.libs.domain.identifiers.Ids
 import jakarta.enterprise.context.ApplicationScoped
 import org.eclipse.microprofile.config.inject.ConfigProperty
 import java.time.Clock
@@ -72,7 +73,7 @@ class ProtectedAccountService(
         }
         val courtNotice = notice?.let { toCourtNotice(it, recorder, form.partyId) }
         val now = clock.instant()
-        val request = ProtectedAccountRequest.open(UUID.randomUUID(), form, courtNotice, calendars.czStatutory(), now)
+        val request = ProtectedAccountRequest.open(Ids.newId(), form, courtNotice, calendars.czStatutory(), now)
         val events = buildList {
             add(
                 ProtectedAccountRequestedEvent(
