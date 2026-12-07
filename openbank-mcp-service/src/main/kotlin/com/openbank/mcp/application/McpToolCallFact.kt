@@ -18,7 +18,7 @@ import java.util.UUID
  * **Closed by construction.** Every field is a bank-defined value: an enum, a number, a registered
  * tool/capability name, the allowlisted client id, or the party id from the VERIFIED token. The type
  * has no field that could hold argument values, response bodies, IBANs, amounts or free text, and
- * [of] never sees them — the response contributes its byte COUNT only.
+ * the response contributes its byte count only.
  *
  * **Party id is raw on purpose** (ADR-0384 D2/D3): it travels only on the authenticated in-cluster
  * hop, and analytics-sink is the single key holder that replaces it with a per-party keyed reference

@@ -6,46 +6,57 @@ package com.openbank.mcp.infrastructure.telemetry
 
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.libs.domain.identifiers.Ids
+import com.openbank.libs.observability.DomainMetrics
+import com.openbank.libs.observability.WorkflowLivenessRecorder
 import com.openbank.mcp.application.McpToolCallFact
 import com.openbank.mcp.application.protocol.ToolCallResult
 import com.openbank.mcp.infrastructure.customer.CustomerReadTools
 import io.micrometer.core.instrument.Counter
 import io.micrometer.core.instrument.MeterRegistry
+import io.quarkus.runtime.Startup
+import io.quarkus.scheduler.Scheduled
+import jakarta.annotation.PostConstruct
 import jakarta.enterprise.context.ApplicationScoped
 import jakarta.transaction.Transactional
 import org.eclipse.microprofile.config.inject.ConfigProperty
-import org.jboss.logging.Logger
 import java.time.Clock
+import java.time.Duration
 import java.time.Instant
 import java.util.UUID
+import java.util.concurrent.ArrayBlockingQueue
 import javax.sql.DataSource
 
 /**
- * Records one [McpToolCallFact] per customer-channel `tools/call` into `mcp_tool_call_outbox`
- * (ADR-0384 D2). The relay ([McpToolCallRelay]) publishes it to [McpToolCallFact.TOPIC].
- *
- * **No sampling.** Every call is written, success included: the warehouse's per-party abuse signals
- * and p95s (ADR-0384 D3) need exact counts, and a sampled success stream would understate exactly
- * the high-volume scraping it exists to show. The rate is already bounded upstream — the ADR-0383 D5
- * per-party/per-client limits cap calls before they get here — and a plain row takes no chain lock.
- *
- * **Never fails the call, never drops silently.** This is telemetry: a write failure must not turn a
- * served read into an error, so it is caught — and counted on
- * `openbank_mcp_tool_call_fact_dropped_total{reason}` (closed reason set), which is what makes the
- * loss visible. The exception text is not logged: it could echo the payload.
+ * Offers one fact per admitted customer-channel tool-call decision. The request thread only
+ * builds the closed fact and offers it to a bounded queue. A scheduled worker appends batches
+ * to the telemetry outbox. Full queues and failed batches are dropped and counted. The separate
+ * audit outbox remains the durable per-action record.
  */
+@Startup
 @ApplicationScoped
 class McpToolCallFacts(
     private val writer: McpToolCallFactWriter,
     private val mapper: ObjectMapper,
     registry: MeterRegistry,
+    private val metrics: DomainMetrics,
     @ConfigProperty(name = "openbank.mcp.tool-call-facts.enabled", defaultValue = "true")
     private val enabled: Boolean,
 ) {
     private val clock: Clock = Clock.systemUTC()
+    private val queue = ArrayBlockingQueue<McpToolCallFact>(QUEUE_CAPACITY)
     private val written = Counter.builder(METRIC_WRITTEN).register(registry)
     private val droppedWrite = Counter.builder(METRIC_DROPPED).tag("reason", "write_failed").register(registry)
     private val droppedDisabled = Counter.builder(METRIC_DROPPED).tag("reason", "disabled").register(registry)
+    private val droppedFull = Counter.builder(METRIC_DROPPED).tag("reason", "queue_full").register(registry)
+    private val droppedExpired = Counter.builder(METRIC_DROPPED).tag("reason", "retention_expired").register(registry)
+    private var flushLiveness: WorkflowLivenessRecorder? = null
+    private var retentionLiveness: WorkflowLivenessRecorder? = null
+
+    @PostConstruct
+    fun registerLiveness() {
+        if (enabled) flushLiveness = metrics.registerWorkflowLiveness(FLUSH_WORKFLOW, Duration.ofSeconds(1))
+        retentionLiveness = metrics.registerWorkflowLiveness(RETENTION_WORKFLOW, Duration.ofMinutes(1))
+    }
 
     /** Record a call that ended before any tool ran (no party in the token, grant lookup failed). */
     fun recordUnresolved(
@@ -88,22 +99,51 @@ class McpToolCallFacts(
     private fun record(fact: McpToolCallFact) {
         if (!enabled) {
             droppedDisabled.increment()
-            return
+        } else if (!queue.offer(fact)) {
+            droppedFull.increment()
         }
-        @Suppress("TooGenericExceptionCaught") // Telemetry must never fail the served call; the loss is counted.
+    }
+
+    @Scheduled(every = "1s", concurrentExecution = Scheduled.ConcurrentExecution.SKIP, identity = FLUSH_WORKFLOW)
+    @Suppress("TooGenericExceptionCaught") // A failure loses only this bounded telemetry batch.
+    fun flush() {
+        if (!enabled) return
+        val batch = ArrayList<McpToolCallFact>(FLUSH_BATCH)
+        queue.drainTo(batch, FLUSH_BATCH)
         try {
-            writer.insert(fact.eventId, fact.partyId ?: fact.eventId, serialize(fact, mapper), fact.synthetic)
-            written.increment()
-        } catch (e: Exception) {
-            droppedWrite.increment()
-            log.warnf("tool-call fact not recorded (%s)", e.javaClass.simpleName)
+            if (batch.isNotEmpty()) {
+                writer.insert(
+                    batch.map { fact ->
+                        McpToolCallOutboxRow(
+                            eventId = fact.eventId,
+                            aggregateId = fact.partyId ?: fact.eventId,
+                            payload = serialize(fact, mapper),
+                            synthetic = fact.synthetic,
+                        )
+                    },
+                )
+                written.increment(batch.size.toDouble())
+            }
+            flushLiveness?.recordSuccess()
+        } catch (_: Exception) {
+            droppedWrite.increment(batch.size.toDouble())
         }
+    }
+
+    @Scheduled(every = "1m", concurrentExecution = Scheduled.ConcurrentExecution.SKIP, identity = RETENTION_WORKFLOW)
+    fun expireUndelivered() {
+        val expired = writer.deleteExpiredUndelivered()
+        if (expired > 0) droppedExpired.increment(expired.toDouble())
+        retentionLiveness?.recordSuccess()
     }
 
     private fun elapsedMs(startedAtNanos: Long) = (System.nanoTime() - startedAtNanos).coerceAtLeast(0) / NANOS_PER_MS
 
     companion object {
-        private val log = Logger.getLogger(McpToolCallFacts::class.java)
+        private const val QUEUE_CAPACITY = 2000
+        private const val FLUSH_BATCH = 100
+        private const val FLUSH_WORKFLOW = "mcp-tool-call-fact-flush"
+        private const val RETENTION_WORKFLOW = "mcp-tool-call-fact-retention"
         private const val NANOS_PER_MS = 1_000_000L
         const val METRIC_WRITTEN = "openbank.mcp.tool_call_fact.written"
         const val METRIC_DROPPED = "openbank.mcp.tool_call_fact.dropped"
@@ -187,24 +227,58 @@ class McpToolCallFacts(
     )
 }
 
-/** The JDBC append. MCP resources run on worker threads, like the audit chain writer beside it. */
+/** One serialized fact and its outbox routing fields. */
+data class McpToolCallOutboxRow(
+    val eventId: UUID,
+    val aggregateId: UUID,
+    val payload: String,
+    val synthetic: Boolean,
+)
+
+/** JDBC operations used by the telemetry jobs. Neither job writes to the audit chain. */
 @ApplicationScoped
 class McpToolCallFactWriter(private val dataSource: DataSource) {
     @Transactional(Transactional.TxType.REQUIRES_NEW)
     @Suppress("MagicNumber") // JDBC positions follow the adjacent SQL.
-    fun insert(eventId: UUID, aggregateId: UUID, payload: String, synthetic: Boolean) {
+    fun insert(batch: List<McpToolCallOutboxRow>) {
         dataSource.connection.use { connection ->
             connection.prepareStatement(
                 """INSERT INTO mcp_tool_call_outbox (event_id, aggregate_id, event_type, payload, synthetic)
                    VALUES (?, ?, ?, ?, ?)""",
             ).use { insert ->
-                insert.setObject(1, eventId)
-                insert.setObject(2, aggregateId)
-                insert.setString(3, McpToolCallFact.CE_TYPE)
-                insert.setString(4, payload)
-                insert.setBoolean(5, synthetic)
-                insert.executeUpdate()
+                insert.queryTimeout = QUERY_TIMEOUT_SECONDS
+                batch.forEach { row ->
+                    insert.setObject(1, row.eventId)
+                    insert.setObject(2, row.aggregateId)
+                    insert.setString(3, McpToolCallFact.CE_TYPE)
+                    insert.setString(4, row.payload)
+                    insert.setBoolean(5, row.synthetic)
+                    insert.addBatch()
+                }
+                insert.executeBatch()
             }
         }
+    }
+
+    /** The fleet purges SENT rows. This separate sweep also expires terminal and undelivered facts. */
+    @Transactional(Transactional.TxType.REQUIRES_NEW)
+    fun deleteExpiredUndelivered(): Int = dataSource.connection.use { connection ->
+        connection.prepareStatement(
+            """DELETE FROM mcp_tool_call_outbox AS fact
+               USING (
+                   SELECT id FROM mcp_tool_call_outbox
+                   WHERE status <> 'SENT' AND created_at < now() - interval '7 days'
+                     AND (status <> 'DISPATCHING' OR claimed_at IS NULL OR claimed_at < now() - interval '2 minutes')
+                   ORDER BY created_at, id
+                   LIMIT 5000 FOR UPDATE SKIP LOCKED
+               ) AS expired WHERE fact.id = expired.id""",
+        ).use { delete ->
+            delete.queryTimeout = QUERY_TIMEOUT_SECONDS
+            delete.executeUpdate()
+        }
+    }
+
+    private companion object {
+        const val QUERY_TIMEOUT_SECONDS = 2
     }
 }

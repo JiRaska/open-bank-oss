@@ -86,7 +86,7 @@ class McpToolCallTransport(@Channel("mcp-tool-call-out") private val emitter: In
         OutboxKafkaHeaders.headersFor(entry).forEach { (key, value) ->
             headers.add(key, value.toByteArray(Charsets.UTF_8))
         }
-        // Keyed by party (aggregate id), so one party's calls stay ordered on one partition.
+        // Kafka routes one party (aggregate id) to one partition. Relay retries may reorder facts.
         val metadata = OutgoingKafkaRecordMetadata.builder<String>()
             .withKey(OutboxKafkaHeaders.partitionKey(entry))
             .withHeaders(headers)

@@ -72,33 +72,55 @@ class McpToolCallFactsTest {
     }
 
     @Test
-    fun `every call is written, keyed by party, and a write failure is counted - never thrown`() {
+    fun `recording does no database work and the worker writes the party key`() {
         val writer = mockk<McpToolCallFactWriter>()
-        val payload = slot<String>()
+        val batch = slot<List<McpToolCallOutboxRow>>()
         val registry = SimpleMeterRegistry()
-        every { writer.insert(any(), party, capture(payload), true) } returns Unit
-        val facts = McpToolCallFacts(writer, mapper, registry, enabled = true)
+        every { writer.insert(capture(batch)) } returns Unit
+        val facts = McpToolCallFacts(writer, mapper, registry, mockk(), enabled = true)
 
         facts.recordOutcome("client-a", "get_balance", party, allowed, System.nanoTime(), synthetic = true)
-        verify(exactly = 1) { writer.insert(any(), party, any(), true) }
-        assertThat(payload.captured).contains("\"synthetic\":true")
-        assertThat(registry.counter(McpToolCallFacts.METRIC_WRITTEN).count()).isEqualTo(1.0)
+        verify(exactly = 0) { writer.insert(any()) }
+        facts.flush()
 
-        every { writer.insert(any(), any(), any(), any()) } throws IllegalStateException("db down")
-        facts.recordUnresolved("client-a", "unmapped", false, null, System.nanoTime(), false)
-        assertThat(registry.counter(McpToolCallFacts.METRIC_DROPPED, "reason", "write_failed").count()).isEqualTo(1.0)
+        val row = batch.captured.single()
+        assertThat(row.aggregateId).isEqualTo(party)
+        assertThat(row.synthetic).isTrue()
+        assertThat(row.payload).contains("\"synthetic\":true")
+        assertThat(registry.counter(McpToolCallFacts.METRIC_WRITTEN).count()).isEqualTo(1.0)
+    }
+
+    @Test
+    fun `a full queue drops the next offer and a failed bounded batch is counted once`() {
+        val writer = mockk<McpToolCallFactWriter>()
+        val batch = slot<List<McpToolCallOutboxRow>>()
+        val registry = SimpleMeterRegistry()
+        every { writer.insert(capture(batch)) } throws IllegalStateException("db down")
+        val facts = McpToolCallFacts(writer, mapper, registry, mockk(), enabled = true)
+
+        repeat(2001) { facts.recordUnresolved("client-a", "unmapped", false, null, System.nanoTime(), false) }
+        assertThat(registry.counter(McpToolCallFacts.METRIC_DROPPED, "reason", "queue_full").count()).isEqualTo(1.0)
+        verify(exactly = 0) { writer.insert(any()) }
+        facts.flush()
+        verify(exactly = 1) { writer.insert(any()) }
+        assertThat(batch.captured).hasSize(100)
+        assertThat(registry.counter(McpToolCallFacts.METRIC_DROPPED, "reason", "write_failed").count()).isEqualTo(100.0)
+        assertThat(registry.counter(McpToolCallFacts.METRIC_WRITTEN).count()).isZero()
     }
 
     @Test
     fun `a call with no party in the token is keyed by its own event id and says why`() {
         val writer = mockk<McpToolCallFactWriter>()
-        val payload = slot<String>()
-        every { writer.insert(any(), any(), capture(payload), any()) } returns Unit
-        McpToolCallFacts(writer, mapper, SimpleMeterRegistry(), enabled = true)
-            .recordUnresolved("client-a", "get_balance", false, null, System.nanoTime(), false)
+        val batch = slot<List<McpToolCallOutboxRow>>()
+        every { writer.insert(capture(batch)) } returns Unit
+        val facts = McpToolCallFacts(writer, mapper, SimpleMeterRegistry(), mockk(), enabled = true)
+        facts.recordUnresolved("client-a", "get_balance", false, null, System.nanoTime(), false)
+        facts.flush()
 
+        val row = batch.captured.single()
+        assertThat(row.aggregateId).isEqualTo(row.eventId)
         @Suppress("UNCHECKED_CAST")
-        val fields = mapper.readValue(payload.captured, Map::class.java) as Map<String, Any?>
+        val fields = mapper.readValue(row.payload, Map::class.java) as Map<String, Any?>
         assertThat(fields).containsEntry("reason", "NO_PARTY").containsEntry("outcome", "DENIED")
         assertThat(fields["partyId"]).isNull()
     }
