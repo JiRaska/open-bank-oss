@@ -75,7 +75,7 @@ info:
   # McpConnection and GET /mcp/connections/{connectionId}/activity (1.107/1.108 claimed by #18031/#18043).
   # 1.106.0 -> 1.107.0 (#18043): additive assistant-limits (spending mandate) and grant-validity
   # routes for the first-party app (ADR-0400).
-  version: 1.107.0
+  version: 1.108.0
   description: >-
     Customer-facing edge proxy (ADR-0065). Single internet-facing entry point for the
     retail customer app. Validates JWTs from the openbank-customers Keycloak realm,

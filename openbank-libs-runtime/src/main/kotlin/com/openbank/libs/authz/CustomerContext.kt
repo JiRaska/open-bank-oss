@@ -73,8 +73,8 @@ object CustomerContext {
     const val DEFAULT_CUSTOMER_ACTING_CLIENTS = "openbank-edge"
 
     /**
-     * Config key: whether a verified JWT with no `azp` counts as customer-acting. Default `true`
-     * (fail closed). Only a `%test` profile may set it `false`: `@TestSecurity` under
+     * Config key: whether a verified JWT with no `azp`, or an identity that is not a verified JWT at
+     * all, counts as customer-acting. Default `true` (fail closed). Only a `%test` profile may set it `false`: `@TestSecurity` under
      * quarkus-test-security-oidc mints a JWT principal with no claims, which no real Keycloak token
      * resembles (Keycloak always issues `azp`).
      */
@@ -93,18 +93,20 @@ object CustomerContext {
 
     /**
      * True when the verified token was issued to a customer-acting client. Reads `azp` only. An
-     * absent, blank or unreadable `azp` on a JWT fails towards customer-acting (closed). A non-JWT
-     * principal is NOT customer-acting: that only happens with OIDC off (tests); production always
-     * runs OIDC on, so every deployed request is decided from a verified token.
+     * absent, blank or unreadable `azp` on a JWT fails towards customer-acting (closed). So does a
+     * missing, anonymous or non-JWT identity: nothing verified shows the caller does NOT act for a
+     * customer, and "production always runs OIDC" is an assumption, not a control. Only
+     * [absentAzpIsCustomerActing] `= false` (which [CustomerContextResolver] permits in the test launch
+     * mode alone, for OIDC-off profiles and `@TestSecurity`) makes such an identity Unscoped.
      */
     fun isCustomerActing(
         identity: SecurityIdentity?,
         customerActingClients: Set<String>,
         absentAzpIsCustomerActing: Boolean = true,
     ): Boolean {
-        // Not a JWT (no identity, anonymous, OIDC switched off as in a test profile): Unscoped. Every
-        // deployed service runs OIDC, so a deployed request always carries a verified JWT here.
-        val jwt = identity?.principal as? JsonWebToken ?: return false
+        // Not a verified JWT (no identity, anonymous, OIDC off): fail closed unless the test-mode switch is off.
+        if (identity == null || identity.isAnonymous) return absentAzpIsCustomerActing
+        val jwt = identity.principal as? JsonWebToken ?: return absentAzpIsCustomerActing
         // A verified JWT that names no client cannot be shown NOT to act for a customer: fail closed.
         return runCatching {
             val azp = (jwt.getClaim<Any?>("azp") as? String)?.takeIf { it.isNotBlank() }

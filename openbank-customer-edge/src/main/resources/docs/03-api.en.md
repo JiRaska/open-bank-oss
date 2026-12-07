@@ -309,3 +309,10 @@ mandate of one connected assistant's access to one account, and end that access 
 app session only. Lowering a limit needs no SCA; creating a first mandate, raising or removing one
 needs an SCA challenge whose dynamic linking covers `mcp-mandate:` + the new mandate's
 `mandateSha256`, which delegation-service consumes.
+
+## Payee directory account lookup
+
+`POST /customer/v1/directory/payee` picks the account a contact payment lands on from
+account-service's account list for the payee. That list is a paged object (`data` plus
+`pagination`); a bare array and an `items` envelope are read the same way, so a change of
+envelope upstream cannot silently turn every lookup into "no payee for that number".

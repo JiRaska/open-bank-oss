@@ -167,20 +167,42 @@ def api(endpoint, *, budget):
     raise AssertionError("unreachable retry exhaustion")
 
 
-def changed_paths(base, head, *, budget):
-    if any(not re.fullmatch(r"[0-9a-f]{40}", sha) for sha in (base, head)):
-        raise EvidenceUnavailable("event base and head must be full commit SHAs")
+def bounded_git(*args, budget):
     try:
-        # GitHub's PR comparison uses a merge base. Include both sides of renames
-        # so removing a path from the proof scope still requires the proof.
         result = subprocess.run(
-            ["git", "diff", "--name-only", "-z", "--no-renames", f"{base}...{head}", "--"],
-            check=True, capture_output=True, timeout=min(30, budget.remaining()),
+            ["git", *args], check=True, capture_output=True,
+            timeout=min(30, budget.remaining()),
         )
         budget.remaining()
     except (OSError, subprocess.SubprocessError) as exc:
-        raise EvidenceUnavailable(f"event PR diff unavailable: {type(exc).__name__}") from exc
-    return result.stdout.decode("utf-8", errors="surrogateescape").split("\0")
+        raise EvidenceUnavailable(f"PR git {args[0]} unavailable: {type(exc).__name__}") from exc
+    return result.stdout
+
+
+def require_full_shas(*shas):
+    if any(not re.fullmatch(r"[0-9a-f]{40}", sha) for sha in shas):
+        raise EvidenceUnavailable("PR comparison requires full commit SHAs")
+
+
+def verify_pr_checkout(base, head, merge_commit, *, budget):
+    require_full_shas(base, head, merge_commit)
+    checkout = bounded_git("rev-list", "--parents", "-1", "HEAD", budget=budget).decode().split()
+    if len(checkout) != 3 or checkout[0] != merge_commit or checkout[2] != head:
+        raise EvidenceUnavailable("checkout is not the event merge commit for the exact PR head")
+    # Reject a refreshed branch that no longer contains the base used to
+    # construct the event merge commit (rewind, replacement, or wrong ref).
+    bounded_git("merge-base", "--is-ancestor", checkout[1], base, budget=budget)
+
+
+def changed_paths(base, head, *, budget):
+    require_full_shas(base, head)
+    merge_bases = bounded_git("merge-base", "--all", base, head, budget=budget).decode().split()
+    if len(merge_bases) != 1:
+        raise EvidenceUnavailable("PR comparison requires exactly one merge base")
+    # Include both sides of renames so removals still require proof.
+    result = bounded_git("diff", "--name-only", "-z", "--no-renames", merge_bases[0], head, "--",
+                         budget=budget)
+    return result.decode("utf-8", errors="surrogateescape").split("\0")
 
 
 def main():
@@ -189,6 +211,7 @@ def main():
     classify = mode.add_parser("classify")
     classify.add_argument("--base", required=True)
     classify.add_argument("--head", required=True)
+    classify.add_argument("--merge-commit", required=True)
     verify = mode.add_parser("verify")
     verify.add_argument("--repo", required=True)
     verify.add_argument("--head", required=True)
@@ -197,7 +220,9 @@ def main():
     args = parser.parse_args()
     try:
         if args.mode == "classify":
-            paths = changed_paths(args.base, args.head, budget=ReadBudget(30))
+            budget = ReadBudget(30)
+            verify_pr_checkout(args.base, args.head, args.merge_commit, budget=budget)
+            paths = changed_paths(args.base, args.head, budget=budget)
             print("applicable=" + str(applicable(paths)).lower())
             return 0
         return require_proofs(args, ReadBudget(args.timeout))
