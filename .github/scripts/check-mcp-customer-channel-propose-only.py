@@ -76,6 +76,10 @@ ALLOWLIST: dict[tuple[str, str, str, str], str] = {
     ("com.openbank.mcp.infrastructure.customer.McpBoundBalanceIssuer", "issue", "POST", "/protocol/openid-connect/token"):
         "ADR-0383 D4: issue a certificate-bound token for one balance read through the dedicated grant. "
         "The issuer verifies the original DPoP evidence and requires a committed read permit.",
+    ("com.openbank.mcp.infrastructure.read.PassportGrantClient", "simulate", "POST", "/api/v2/passport-grants/simulate"):
+        "U7 markets.simulate_admission: a POST that READS. product-catalog evaluates an admission "
+        "question behind catalog.passportGrant.read and persists nothing; POST carries the structured question "
+        "as a body. The client has no approve, activate or revoke operation.",
     ("com.openbank.mcp.infrastructure.customer.CustomerTokenEndpointClient", "exchange", "POST", "/protocol/openid-connect/token"):
         "ADR-0383 D4 RFC 8693 token exchange at the customers realm: the token endpoint is POST by "
         "specification and mints a short-lived, single-audience READ-scoped token. It changes no "
@@ -89,6 +93,11 @@ ALLOWLIST: dict[tuple[str, str, str, str], str] = {
         "ADR-0383 D6: separate hosted MCP path creates only a PENDING proposal under exact active "
         "connection, explicit account permission and persisted proposal scope. Its verified MCP "
         "service identity cannot approve or execute; the customer's bank-app SCA remains required.",
+    ("com.openbank.mcp.infrastructure.customer.ConnectionActivityClient", "record", "POST", "/api/v1/delegations/mcp-client/activity"):
+        "#16650 activity telemetry, no customer money/data mutation: appends {tool name, "
+        "capability, outcome, time} to delegation-service's per-connection activity view; "
+        "delegation_rest_ext.rego admits only service-account-openbank-mcp for "
+        "delegation.mcp-client.activity.record.",
 }
 
 # Non-GET operations a client INHERITS from a generated openbank-client-* API.

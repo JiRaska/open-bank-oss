@@ -12,8 +12,42 @@ The REST contract is defined in [`openapi.yaml`](../openapi.yaml) (OpenAPI 3.1, 
 | `GET` | `/api/v1/transactions/search` | SERVICE, VIEWER, OPERATOR, ADMIN | BIAN-aligned search (IBAN/BBAN/reference/counterparty/amount/date/…) |
 | `GET` | `/api/v1/transactions/{transactionId}` | SERVICE, VIEWER, OPERATOR, ADMIN | Get one transaction by id |
 | `POST` | `/api/v1/transactions` | OPERATOR | Initiate a transaction (drives the payment saga) |
+| `POST` | `/api/v1/transactions/record-only` | API (interest and billing identities only) | Record a COMPLETED transaction for a journal already posted to the ledger (ADR-0392); posts nothing |
 
 All reads are authenticated — there is **no `@PermitAll` endpoint** (K7 / ADR-0018): transaction history is customer financial data and the search endpoint queries by IBAN/amount/counterparty, so it is gated to service callers plus viewers/operators/admins. Enforcement is locked by `TransactionSecurityContractTest`.
+
+## Record-only — `POST /api/v1/transactions/record-only` (ADR-0392)
+
+For services that post a customer-pocket journal themselves (interest capitalization, billing
+fees) so that the posting becomes a statement entry (ADR-0035). It **never posts**: it reads the
+journal back from ledger-service by `journalId` and writes one COMPLETED row whose id is the
+journal's `transactionId`.
+
+- Caller: OPA action `transaction.record`, granted only to `service-account-openbank-interest`
+  and `-billing` (settlement is deferred to #17837: its one journal carries two customer pockets
+  under one transactionId and needs a per-leg id scheme first). The producer is derived from the verified client id; any other client is 403.
+- Body: `transactionId` (the journal's producer-minted id; no format required),
+  `journalId`, `accountId` (the pocket), `side` (`DEBIT`/`CREDIT` of the pocket line), `amount`
+  and `currencyCode` (the line's own currency, not `baseAmount`), `type` bound per producer (interest `INTEREST`; billing `FEE`, `REVERSAL` for a fee
+  reversal; anything else is 422 `RECORD_ONLY_TYPE_NOT_ALLOWED`),
+  `description` (customer-facing, from the producer).
+- Verified: journal `POSTED`, posted by this producer (ledger API 1.36.0 `origin.submitter` must be
+  `service-account-openbank-<producer>`; another submitter is always 422 `RECORD_ONLY_JOURNAL_NOT_OWNED`;
+  no origin is accepted and counted as `journal_origin_missing` while
+  `openbank.transaction.record-only.require-journal-origin` is false (default), and is 422 once it is true),
+  same `transactionId`, a line with that `subAccountId`, `side`,
+  `amount` and `currencyCode`. Booking and value date are the journal's.
+- Idempotency key is the composite (producer, `transactionId`) — `record-only:<producer>:<id>` — and
+  the id is additionally claimed across producers (V26 `record_only_transaction_ids`). A `producer`
+  field in the body is ignored.
+- `201` recorded; `200` identical replay by the same producer (the ledger is not read again);
+  `409` another producer or different facts; `422` the journal contradicts the request;
+  `503` + `Retry-After` journal not found, still PENDING, or ledger unavailable. 409/422 are
+  terminal, 503 is retryable. The body is the shared typed error (ADR-0326) with `code`
+  `RECORD_ONLY_<REASON>` and `retryable`.
+- Producer convention (ADR-0392, gate `pocket-posting-record-only`): each producer module declares its OWN MicroProfile REST client interface named exactly `RecordOnlyTransactionClient` in its `src/main` and calls it from another file there; there is deliberately no shared client in openbank-libs.
+- Emits `openbank.transactions.transaction.completed` only — never `initiated`, which fraud
+  velocity and AML read as a customer initiation.
 
 ## List — `GET /api/v1/transactions`
 

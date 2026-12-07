@@ -1,0 +1,52 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright (c) OpenBank contributors. Licensed under the Apache License, Version 2.0.
+// See LICENSE in the repository root or https://www.apache.org/licenses/LICENSE-2.0 for details.
+
+package com.openbank.legalprocess
+
+import org.postgresql.ds.PGSimpleDataSource
+import org.testcontainers.postgresql.PostgreSQLContainer
+
+/** A Postgres container with every committed migration applied, in version order. */
+class MigratedPostgres : AutoCloseable {
+    private val postgres = PostgreSQLContainer("postgres:18.6-alpine").also { it.start() }
+    val dataSource = PGSimpleDataSource().apply {
+        setURL(postgres.jdbcUrl)
+        user = postgres.username
+        password = postgres.password
+    }
+
+    init {
+        dataSource.connection.use { connection ->
+            connection.createStatement().use { statement ->
+                MIGRATIONS.forEach { name ->
+                    statement.execute(checkNotNull(javaClass.getResource("/db/migration/$name")).readText())
+                }
+            }
+        }
+    }
+
+    fun <T> scalar(sql: String, vararg parameters: Any?): T? = dataSource.connection.use { db ->
+        db.prepareStatement(sql).use { statement ->
+            parameters.forEachIndexed { i, p -> statement.setObject(i + 1, p) }
+            statement.executeQuery().use { row ->
+                check(row.next())
+                @Suppress("UNCHECKED_CAST")
+                row.getObject(1) as? T
+            }
+        }
+    }
+
+    override fun close() = postgres.stop()
+
+    companion object {
+        val MIGRATIONS = listOf(
+            "V1__legal_delivery_inbox.sql",
+            "V2__isds_signed_evidence.sql",
+            "V3__legal_inbox_review.sql",
+            "V4__isds_poll_history.sql",
+            "V5__isds_verification_delivery_tracking.sql",
+            "V6__legal_reply_outbound.sql",
+        )
+    }
+}

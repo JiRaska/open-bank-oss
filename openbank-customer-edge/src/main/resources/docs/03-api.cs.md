@@ -261,3 +261,20 @@ pomocí `GET /mcp/connections` a odvolat konkrétní připojení přes
 `POST /mcp/connections/{connectionId}/revoke`. Edge odvodí identitu zákazníka z ověřené relace
 a Delegation ověří vlastnictví připojení. Úspěšné odvolání vrací 204. Připojení mimo rozsah
 zákazníka vrací 404. Při opakování požadavku zůstává klíčem idempotence stejné ID připojení.
+
+Každé připojení v seznamu nese také volitelné `clientName` (zobrazovaný název zachycený při
+udělení přístupu) a `lastUsedAtEpochSecond` (poslední volání nástroje, zpožděné nejvýše asi
+o 5 minut); obě pole jsou null, pokud nejsou známa.
+`GET /mcp/connections/{connectionId}/activity?limit=&cursor=` vrací nedávná volání nástrojů
+daného připojení od nejnovějšího: nástroj, oprávnění, výsledek
+(`ALLOWED`/`DENIED`/`FAILED`/`PROPOSED`) a čas, nikdy argumenty ani výsledky. `limit` je 1-100
+(výchozí 50) a `cursor` je `nextCursor` předchozí stránky; neplatná hodnota vrací 400 ještě před
+voláním Delegation. Neznámé nebo cizí připojení vrací 404 a nedostupná či chybná odpověď 503.
+Volat smí jen vlastní aplikační relace zákazníka.
+
+## Vyhledání účtu příjemce v adresáři
+
+`POST /customer/v1/directory/payee` vybírá účet, na který dorazí platba kontaktu, ze seznamu účtů
+příjemce v account-service. Seznam je stránkovaný objekt (`data` a `pagination`); holé pole i obálka
+`items` se čtou stejně, takže změna obálky na straně služby nemůže tiše proměnit každé vyhledání
+v odpověď „žádný příjemce pro toto číslo“.

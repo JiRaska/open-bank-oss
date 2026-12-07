@@ -19,6 +19,17 @@ import java.util.concurrent.atomic.AtomicInteger
 class UpstreamClientTest {
 
     @Test
+    fun `an upstream failure log line keeps the route and drops every resource id`() {
+        val url = "http://delegation.svc:8080/api/v1/delegations/mcp-connect/customer/connections/" +
+            "c0ffee00-aaaa-4bbb-8ccc-16650a000001/activity?limit=20"
+        assertThat(UpstreamClient.redactIds(url))
+            .isEqualTo(
+                "http://delegation.svc:8080/api/v1/delegations/mcp-connect/customer/connections/{id}/activity?limit=20",
+            )
+            .doesNotContain("c0ffee00")
+    }
+
+    @Test
     fun `PARTY_HEADER constant matches expected value`() {
         assertThat(UpstreamClient.PARTY_HEADER).isEqualTo("X-Customer-Party-Id")
     }

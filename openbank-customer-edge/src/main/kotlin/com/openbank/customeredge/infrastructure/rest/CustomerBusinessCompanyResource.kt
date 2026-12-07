@@ -147,7 +147,7 @@ class CustomerBusinessCompanyResource(
     private fun accounts(company: UUID): List<Map<String, Any?>> {
         val node = read(upstream.get("$accountServiceUrl/api/v1/accounts?partyId=$company", company.toString()))
             ?: return emptyList()
-        val rows = if (node.isArray) node else node.path("data").takeIf { it.isArray } ?: node.path("items")
+        val rows = node.rows()
         return rows.filter { it.isObject }.map { a ->
             linkedMapOf(
                 "id" to text(a, "id"),
