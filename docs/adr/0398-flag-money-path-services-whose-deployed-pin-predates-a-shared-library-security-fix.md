@@ -7,7 +7,7 @@ supersedes: []
 superseded-by: []
 delivery-repos: []
 tags: [ci, gitops, security, supply-chain]
-summary: "A CI gate flags a money-path service whose deployed GitOps pin provably predates a registered security fix to a shared runtime library it links; services under a deploy_hold are reported, never failed."
+summary: "A CI gate flags a money-path service whose GitOps image pin provably predates a registered security fix to a shared runtime library it links; services under a deploy_hold are reported, never failed."
 followup: "#17755 — the advisory gate and its self-test ship in this PR; graduation to enforced and closing the held money-path backlog (openbank-transaction-service, deploy_holds #13231/#13888) is deferred to those owner-gated maintenance rollouts (target_enforce_date 2027-06-02)"
 ---
 
@@ -55,16 +55,19 @@ We add an **advisory** CI gate, `security-libs-rollout-lag`
 (`.github/scripts/check-security-libs-rollout-lag.py`, declared in
 `.github/gates/gates.yaml` and registered in `rules.yaml: change_requirements.security_libs_rollout_lag`).
 
-For each service in `rules.yaml: money_path_services`, the gate resolves its deployed GitOps
+For each service in `rules.yaml: money_path_services`, the gate resolves its desired GitOps
 image pin to a source commit — the pin tag `sandbox-<shortsha>` **encodes** the build commit, so
 this is `git rev-parse`, never a registry lookup — and, for each registered security fix touching
 a shared library the service links, flags a service whose pin provably predates that fix:
 
     LAG  iff  the service links the fix's library (project(":<lib>") in its build.gradle.kts)
-          AND the fix commit is an ancestor of HEAD              (it really is on main)
+          AND the fix commit is an ancestor of origin/main
           AND the fix landed more than `sla_hours` ago           (reconcile's grace window)
           AND the pin resolves to a real commit
-          AND the fix commit is NOT an ancestor-or-equal of the pin commit
+          AND the pin commit is a strict ancestor of the fix commit
+
+A diverged or unresolved pin is reported as **UNKNOWN**. The verdict applies to the
+configuration declared in GitOps. Complete ancestry is required before comparing commits.
 
 The registered security fixes are a list of **facts** in `rules.yaml` (`security_fixes[]`: a
 commit, the libs it touches, the issue), appended when an advisory or fix lands. A service under
@@ -98,8 +101,8 @@ the PR under review; enforcing it would block the whole queue for an unrelated c
 ## Consequences
 
 **Positive**
-- A money-path service running a known-security-fixed shared library's old bytes becomes a
-  bounded, provable, PR-visible fact, attributable to a specific fix commit and issue.
+- Each GitOps image pin with a proven missing library fix is visible during PR review,
+  with the fix commit and issue that justify the finding.
 - The verdict is a pure function of the git tree (pin tag → commit, `merge-base --is-ancestor`),
   so it is decidable offline with no registry access and no wall-clock in the core logic.
 - Deploy-held services are surfaced to the owner (the one case every existing mechanism skips)
