@@ -9,7 +9,7 @@ metadata:
     app.kubernetes.io/name: balance-service
     app.kubernetes.io/part-of: balances
   annotations:
-    openbank.tech/policy-checksum: "6f0cf66569fd29e0"
+    openbank.tech/policy-checksum: "431d52800c5cd9f7"
 data:
   rest.rego: |
     # SPDX-License-Identifier: Apache-2.0
@@ -477,13 +477,18 @@ data:
     	"CATALOG_SCOPE_READ" in input.principal.roles
     }
 
+    # catalog.read and its passport-grant counterpart (product-catalog's PassportGrantReadResource GET by
+    # id and POST simulate). A grant on catalog.read extends to the passport read, so splitting the
+    # action out for mcp-service's narrower grant takes access from no existing caller.
+    catalog_read_equiv := {"catalog.read", "catalog.passportGrant.read"}
+
     # A named human legal/product reviewer needs the catalog workspace before deciding a revision.
     # The read role is derived from that reviewer's verified realm role by product-catalog; it is
     # never a realm-wide default or an assignable CATALOG_SCOPE_READ role.
     allowed_reasons contains "pension-catalog-human-reviewer-read" if {
     	input.principal.type == "HUMAN"
     	not startswith(input.principal.id, "service-account-")
-    	input.action == "catalog.read"
+    	input.action in catalog_read_equiv
     	"CATALOG_SCOPE_READ" in input.principal.roles
     	some role in {"PENSION_LEGAL_APPROVER", "PENSION_PRODUCT_OWNER", "CATALOG_REVISION_APPROVER"}
     	role in input.principal.roles
@@ -496,7 +501,7 @@ data:
     	input.principal.type == "HUMAN"
     	input.principal.id == "service-account-openbank-pension"
     	"CATALOG_SCOPE_READ" in input.principal.roles
-    	input.action == "catalog.read"
+    	input.action in catalog_read_equiv
     }
 
     # Account opening reads a published revision with its verified account-owned identity only.
@@ -506,7 +511,7 @@ data:
     	machine_named("service-account-openbank-account")
     	"ROLE_API" in input.principal.roles
     	"CATALOG_SCOPE_READ" in input.principal.roles
-    	input.action == "catalog.read"
+    	input.action in catalog_read_equiv
     }
 
     allowed_reasons contains "pension-catalog-m2m-read-approval" if {
@@ -1093,6 +1098,36 @@ data:
     		"balance.approval.decide",
     	}
     }
+
+    # #17802 - the DIAGNOSTIC posting read (GET /{accountId}/{currency}/movements) is its own action,
+    # not balance.read: it exposes a pocket's full posting history and has exactly one machine
+    # consumer, statement-service's postings-without-a-transaction check, which calls it with its own
+    # named client `openbank-statement` (oidc-client `m2m`, ROLE_API only). Staff read it through the
+    # operator/admin rule below. ROLE_API stays in the resource's @RolesAllowed only so that this one
+    # machine passes RBAC; OPA is the identity control, and the prohibition makes it the WHOLE grant.
+    allowed_reasons contains "service-statement-posting-check" if {
+    	input.principal.type == "HUMAN"
+    	machine_named("service-account-openbank-statement")
+    	input.action == "balance.movements.read"
+    }
+
+    allowed_reasons contains "operator-balance-movements-read" if {
+    	input.principal.type == "HUMAN"
+    	some role in {"ROLE_OPERATOR", "ROLE_ADMIN"}
+    	role in input.principal.roles
+    	not principal_is_machine
+    	input.action == "balance.movements.read"
+    }
+
+    # Every machine other than the statement check is vetoed at the allow head, whatever a present or
+    # future matrix grant says - the customer-edge identity (which carries ROLE_OPERATOR) and the
+    # shared `openbank-services` client included. The resource additionally answers 404 to any request
+    # carrying X-Customer-Party-Id before OPA is consulted for data.
+    prohibited if {
+    	input.action == "balance.movements.read"
+    	principal_is_machine
+    	not machine_named("service-account-openbank-statement")
+    }
   agents.rego: |
     # SPDX-License-Identifier: Apache-2.0
     # Copyright (c) OpenBank contributors. Licensed under the Apache License, Version 2.0.
@@ -1467,6 +1502,9 @@ data:
       - product.compile
       - product.simulate
       - product.explain
+      - markets.list_grants
+      - markets.get_grant
+      - markets.simulate_admission
       write_proposal:
       - draft.ticket
       - propose.aml.decision
@@ -1485,6 +1523,9 @@ data:
       - secrets.read.raw
       - product.publish
       - product.sign
+      - markets.approve_grant
+      - markets.activate_grant
+      - markets.revoke_grant
     agents:
     - id: compliance-officer
       data_scope: {}
@@ -1557,6 +1598,28 @@ data:
         - product.sign
         - money.*
         - gh.pr.*
+        - '*.write'
+        - secrets.read.raw
+    - id: market-analyst
+      data_scope: {}
+      tools:
+        allow:
+        - markets.list_grants
+        - markets.get_grant
+        - markets.simulate_admission
+        deny:
+        - markets.approve*
+        - markets.activate*
+        - markets.revoke*
+        - product.**
+        - propose.**
+        - draft.**
+        - gh.**
+        - git.**
+        - run.skill
+        - sanctions.review.maker
+        - flags.write
+        - money.*
         - '*.write'
         - secrets.read.raw
     - id: rca-investigator

@@ -80,7 +80,7 @@ github:
       issue: 17006
       review_by: 2026-12-21
     - kind: variable
-      names: [AUTO_DEPLOY_MAX_PARALLEL, MERGE_TRAIN_API_RETRY_ATTEMPTS, MERGE_TRAIN_BATCH_SIZE, MERGE_TRAIN_DEPLOY_FIX_DAILY_CAP, MERGE_TRAIN_EXPEDITE_DAILY_CAP, MERGE_TRAIN_EXPEDITE_LANE, MERGE_TRAIN_HOTFIX_DAILY_CAP, MERGE_TRAIN_PREFETCH_BATCH, MERGE_TRAIN_RESERVATION_CEILING_S, MERGE_TRAIN_SPECULATIVE_STACK, MERGE_TRAIN_STALE_RED_CAP, MERGE_TRAIN_STRICT_AGING_MAX_HOLD_S, MERGE_TRAIN_STRICT_AGING_S, MERGE_TRAIN_STRICT_BATCH_CAP, MERGE_TRAIN_STRICT_JUDGE_BATCH_CAP, MERGE_TRAIN_URGENT_DAILY_CAP]
+      names: [AUTO_DEPLOY_MAX_PARALLEL, MERGE_TRAIN_API_RETRY_ATTEMPTS, MERGE_TRAIN_BATCH_SIZE, MERGE_TRAIN_DEPLOY_FIX_DAILY_CAP, MERGE_TRAIN_EXPEDITE_DAILY_CAP, MERGE_TRAIN_EXPEDITE_LANE, MERGE_TRAIN_FLEET_SPLIT, MERGE_TRAIN_HOTFIX_DAILY_CAP, MERGE_TRAIN_PREFETCH_BATCH, MERGE_TRAIN_RESERVATION_CEILING_S, MERGE_TRAIN_SPECULATIVE_STACK, MERGE_TRAIN_STALE_RED_CAP, MERGE_TRAIN_STRICT_AGING_MAX_HOLD_S, MERGE_TRAIN_STRICT_AGING_S, MERGE_TRAIN_STRICT_BATCH_CAP, MERGE_TRAIN_STRICT_JUDGE_BATCH_CAP, MERGE_TRAIN_URGENT_DAILY_CAP]
       reason: "optional owner-tunable merge-train and auto-deploy knobs; unset means the reviewed workflow default applies, and merge-train.py range-validates any value"
       issue: 16932
       review_by: 2027-02-21
@@ -95,10 +95,15 @@ github:
       issue: 17006
       review_by: 2027-02-21
     - kind: variable
+      names: [MERGE_TRAIN_BUILD_RUNNER]
+      reason: "opt-in credential-less self-hosted runner for merge-train build; only a hard-coded allowlisted label routes, unset or anything else is ubuntu-latest (the kill switch)"
+      issue: 17960
+      review_by: 2027-03-02
+    - kind: variable
       names: [PR_RUNNER_POOL, PR_RUNNER_SERVICES]
-      reason: "opt-in PR build pool trial; both must be set (an allowlisted label AND a JSON array of services); either unset is the kill switch (every PR build hosted)"
+      reason: "opt-in PR build pool, trial ended by the owner on 2026-12-02 (no measured speed-up, jobs ran slower than hosted and stranded on a label with no hosted fallback): PR_RUNNER_POOL is deliberately unset, which engages the kill switch so every PR build runs hosted; PR_RUNNER_SERVICES is a leftover from the trial and inert while PR_RUNNER_POOL is unset; re-provision PR_RUNNER_POOL only on a new owner decision"
       issue: 16006
-      review_by: 2026-12-03
+      review_by: 2027-03-01
     - kind: secret
       names: [SECURITY_KPI_DEPENDABOT_READ_TOKEN]
       reason: "repository-scoped Dependabot alerts read access awaits owner provisioning; only CVE Remediation degrades until then"
@@ -199,11 +204,23 @@ github:
         - FLEET_LINT_SCHEDULE_PAUSED
         - INCIDENT_GATE_COVERAGE_SCHEDULE_PAUSED
         - ISSUE_KIND_SCHEDULE_PAUSED
+        - MCP_JOURNEYS_NIGHTLY_SCHEDULE_PAUSED
         - SCHEDULES_PAUSED
         - UPSTREAM_UNBLOCK_WATCH_SCHEDULE_PAUSED
       reason: "ADR-0389 instant pause switches for scheduled workflows; unset (or anything but 'true') means the schedule runs, so unset is the intended default"
       issue: 17006
       review_by: 2027-05-21
+    - kind: variable
+      names:
+        - MCP_SANDBOX_ALLOWED_SUFFIXES
+        - MCP_SANDBOX_CA_PEM
+        - MCP_SANDBOX_CLIENT_ID
+        - MCP_SANDBOX_HARNESS_IMAGE
+        - MCP_SANDBOX_RESOURCE_URL
+        - MCP_SANDBOX_RUNNER_LABEL
+      reason: "customer MCP nightly sandbox target (#16617 layer 8) awaits the owner checklist in docs/runbooks/mcp-synthetic-sandbox.md; unset makes the run report NOT CONFIGURED, never a pass"
+      issue: 16617
+      review_by: 2027-02-22
 openbao:
   # Stores backed by OpenBao. kafka-messaging-certs is the Kubernetes provider (Strimzi-issued
   # Secrets in-cluster), not OpenBao, so it is out of scope.
@@ -300,7 +317,7 @@ openbao:
       issue: 16667
       review_by: 2027-01-31
     - kind: openbao
-      names: [mcp-synthetic/runner]
+      names: [mcp-synthetic/runner, mcp-synthetic/proposal-runner]
       reason: "The suspended runner needs the independently enrolled synthetic account, passkey and SCA fixture before enablement."
       issue: 16617
       review_by: 2027-02-22

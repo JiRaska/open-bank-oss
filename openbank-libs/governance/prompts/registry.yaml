@@ -109,6 +109,14 @@ charters:
       authored in the change that wires a product-author loop into AgentChatService.
     blocked_by: ADR-0352
 
+  - id: market-analyst
+    status: pending
+    reason: >-
+      The charter and its three read-only markets.* MCP tools are registered; no in-repo loop sends
+      a system prompt on its behalf yet (an operator's MCP client drives the tools). The prompt is
+      authored in the change that wires a market-analyst loop.
+    blocked_by: ADR-0380
+
   - id: rca-investigator
     status: external
     reason: >-

@@ -31,6 +31,7 @@ it can move past *Proposed*.
 | `ledger-domain-engineer` | development | Limited / minimal risk | — | produces proposals only; a human dispositions every effect (not autonomous decision-making on a natural person). |
 | `ui-assistant` | control | Limited / minimal risk | — | produces proposals only; a human dispositions every effect (not autonomous decision-making on a natural person). |
 | `product-author` | control | Limited / minimal risk | — | produces proposals only; a human dispositions every effect (not autonomous decision-making on a natural person). |
+| `market-analyst` | control | Limited / minimal risk | — | produces proposals only; a human dispositions every effect (not autonomous decision-making on a natural person). |
 | `rca-investigator` | control | Limited / minimal risk | — | an authorized human may persist its finding only to an incident-response SHADOW case; no autonomous remediation or banking-state effect. |
 | `customer-copilot` | customer | Limited / minimal risk | — | produces proposals only; a human dispositions every effect (not autonomous decision-making on a natural person). |
 | `mcp-anonymous` | customer | Limited / minimal risk | — | produces proposals only; a human dispositions every effect (not autonomous decision-making on a natural person). |
@@ -115,7 +116,7 @@ not deployed.
 
 ## Provenance
 
-- Source: `openbank-libs/governance/agents.yaml` (sha256 `19a44c6b6f1f60d4…`, 23 charters)
+- Source: `openbank-libs/governance/agents.yaml` (sha256 `ac5dd6a68d766fee…`, 24 charters)
 - Source: `openbank-libs/governance/ml-systems.yaml` (sha256 `9027e564e48e6129…`, 4 non-agent systems)
 - Related: ADR-0031 (agent governance), ADR-0084 (fraud scoring plane), ADR-0139/0140
   (ML decisioning platform), ADR-0141 (model registry), ADR-0142 (credit decisioning),

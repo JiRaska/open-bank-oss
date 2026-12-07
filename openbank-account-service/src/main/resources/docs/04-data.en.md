@@ -169,3 +169,23 @@ first count). The backfill is a separate, reviewed change:
    `product_revision_pinned_at` = the backfill run instant and an audit event per account
    distinguishing a backfilled pin from an opening pin.
 4. Done when the gauge reads `0` and every remaining unpinned account is accounted for by step 2.
+
+### Booking context offering axes (V38, ADR-0394)
+
+V38 stops the account booking context from hard-coding one market. The operating model is
+reference data: `booking_mode` references `booking_operating_model` (`HOME`, `FOS`, `BRANCH`, each
+flagged `cross_border`) by foreign key instead of a closed CHECK list.
+`booking_distribution_arrangement` references `booking_distribution_arrangement` (`DIRECT`,
+`TIED_AGENT`, `CREDIT_INTERMEDIARY`, `EMBEDDED_PARTNER`, `WHITE_LABEL`), and
+`booking_programme_id` is nullable; a null programme means direct distribution, never unknown.
+The context is all-or-nothing over five columns (bank, establishment, host, mode, arrangement), and
+a programme requires a context. Existing contexts were backfilled `DIRECT`, and the repository
+writes `DIRECT` for every new context until partner programmes exist.
+
+`booking_entity_home` is a single-row table holding this deployment's licensed entity home country
+(ISO 3166-1 alpha-2, seeded `CZ`; another entity's deployment updates it before writing contexts).
+The BEFORE INSERT trigger `trg_account_booking_context_admissible` reads it: a cross-border model
+requires host different from home, `HOME` requires host equal to home, and a missing home row
+refuses the insert (SQLSTATE 23514). The V37 immutability trigger now also covers the arrangement
+and programme columns, and the JPA mapping marks both `updatable = false`. No tenant or entity
+column is added (ADR-0152). The rollback note is in the migration header.

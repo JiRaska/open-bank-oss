@@ -143,7 +143,7 @@ class McpAuditEventIT {
         assertThat(event.operation).isEqualTo("mcp.tools.list")
         assertThat(event.result).isEqualTo(AuditResult.DENIED)
         assertThat(event.payload["reason"]).isEqualTo("caller authentication failed")
-        assertThat(event.payload["tools_total"]).isEqualTo(8)
+        assertThat(event.payload["tools_total"]).isEqualTo(11)
     }
 
     @Test
@@ -155,7 +155,7 @@ class McpAuditEventIT {
         ],
     )
     fun `served tool discovery retains policy filtering and advertises canonical ownership`() {
-        // All eight real CDI registrations carry canonical ownership. The existing test PDP
+        // All eleven real CDI registrations carry canonical ownership. The existing test PDP
         // deliberately advertises only list_accounts; metadata must not expand that permission.
         val expectedDomains = mapOf(
             "list_accounts" to "Accounts & deposits",
@@ -166,6 +166,11 @@ class McpAuditEventIT {
             "get_payment_confirmation" to "Payments",
             "count_marketing_consents" to "Open banking",
             "propose_payment" to "Channels",
+            // markets.* read product-catalog, whose governance.yaml declares dataDomain `products`;
+            // the label comes from domain-taxonomy.json, which has no separate markets domain.
+            "markets.list_grants" to "Products & pricing",
+            "markets.get_grant" to "Products & pricing",
+            "markets.simulate_admission" to "Products & pricing",
         )
         assertThat(registry.tools.associate { it.name to it.domain })
             .containsExactlyInAnyOrderEntriesOf(expectedDomains)
@@ -178,6 +183,9 @@ class McpAuditEventIT {
             "get_payment_confirmation" to null,
             "count_marketing_consents" to "openbank-consent-service",
             "propose_payment" to "openbank-mcp-service",
+            "markets.list_grants" to "openbank-product-catalog",
+            "markets.get_grant" to "openbank-product-catalog",
+            "markets.simulate_admission" to "openbank-product-catalog",
         )
         assertThat(registry.tools.associate { it.name to it.service })
             .containsExactlyInAnyOrderEntriesOf(expectedServices)

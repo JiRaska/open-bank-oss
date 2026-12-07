@@ -6,6 +6,14 @@ import { NextRequest, NextResponse } from 'next/server'
 import { inCluster, resolveInClusterService } from '@/lib/discovery'
 import { auth } from '@/auth'
 import { getProxyAllowlist } from '@/lib/services/fleet'
+import { detectUpstreamStepUp, STEP_UP_ERROR, type StepUpRequiredBody } from '@/lib/auth/stepUp'
+import { DEFAULT_STEP_UP_MAX_AGE_SECONDS } from '@/lib/auth/authContext'
+
+/** Runtime (not NEXT_PUBLIC_, which is baked at build) — mirrors rules.yaml step_up.max_age_seconds. */
+function stepUpMaxAgeSeconds(): number {
+  const n = Number(process.env.STEP_UP_MAX_AGE_SECONDS)
+  return Number.isFinite(n) && n > 0 ? Math.floor(n) : DEFAULT_STEP_UP_MAX_AGE_SECONDS
+}
 
 // Off-cluster (local dev / docker-compose) fallback only — in-cluster the proxy
 // resolves via ADR-0051 discovery instead. The KEY is therefore not free-form:
@@ -155,6 +163,14 @@ async function proxy(
       cache: 'no-store',
     })
     clearTimeout(timer)
+
+    // ADR-0399 D3: a step-up demand becomes ONE typed envelope the browser can react to (never a
+    // 500, never the upstream body), whichever wire form the service used. See lib/auth/stepUp.ts.
+    const stepUp = await detectUpstreamStepUp(upstream, stepUpMaxAgeSeconds())
+    if (stepUp) {
+      const envelope: StepUpRequiredBody = { error: STEP_UP_ERROR, acrValues: stepUp.acrValues, maxAge: stepUp.maxAge }
+      return NextResponse.json(envelope, { status: 403, headers: { 'cache-control': 'no-store' } })
+    }
 
     const responseHeaders = new Headers()
     const ct = upstream.headers.get('content-type')

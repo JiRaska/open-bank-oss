@@ -190,13 +190,14 @@
   "facts": {
     "agentCharters": {
       "source": "openbank-libs/governance/agents.yaml",
-      "sha256": "19a44c6b6f1f60d4",
-      "count": 23,
+      "sha256": "ac5dd6a68d766fee",
+      "count": 24,
       "ids": [
         "compliance-officer",
         "ledger-domain-engineer",
         "ui-assistant",
         "product-author",
+        "market-analyst",
         "rca-investigator",
         "customer-copilot",
         "mcp-anonymous",
@@ -218,7 +219,7 @@
         "business-copilot"
       ],
       "byPlane": {
-        "control": 16,
+        "control": 17,
         "development": 2,
         "customer": 3,
         "business": 2
@@ -230,11 +231,11 @@
     },
     "promptRegistryCoverage": {
       "source": "openbank-libs/governance/prompts/registry.yaml",
-      "sha256": "ea9dd2dccd251100",
+      "sha256": "a6ff266bb3cc60d1",
       "counts": {
         "external": 2,
         "not-applicable": 2,
-        "pending": 6,
+        "pending": 7,
         "registered": 13
       },
       "idsByStatus": {
@@ -248,6 +249,7 @@
         ],
         "pending": [
           "product-author",
+          "market-analyst",
           "card-scheme-bulletin-agent",
           "card-dispute-evidence-agent",
           "treasury-dealing-assistant",
@@ -295,6 +297,7 @@
           "system.v3"
         ],
         "product-author": [],
+        "market-analyst": [],
         "rca-investigator": [],
         "ledger-domain-engineer": [],
         "card-scheme-bulletin-agent": [],

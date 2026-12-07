@@ -1,0 +1,9 @@
+{
+  "name": "openbank-mcp-inspector-pin",
+  "private": true,
+  "description": "Pinned MCP Inspector CLI for the MCP conformance lane (issue #16617 layer 1). Installed with `npm ci --ignore-scripts` from the committed lockfile; bump deliberately, to a release at least two weeks old.",
+  "license": "Apache-2.0",
+  "dependencies": {
+    "@modelcontextprotocol/inspector": "2.15.0"
+  }
+}
