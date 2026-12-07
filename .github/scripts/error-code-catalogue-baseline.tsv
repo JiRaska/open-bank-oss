@@ -11,9 +11,11 @@ COMMUNICATION_PLAYBOOK_VERSION_NOT_FOUND	NOT_FOUND	false	The playbook version do
 COMMUNICATION_STYLE_VERSION_CONFLICT	CONFLICT	false	The style version conflicts with its current state
 COMMUNICATION_STYLE_VERSION_NOT_FOUND	NOT_FOUND	false	The style version does not exist
 CONFLICT	CONFLICT	false	The request conflicts with the current state
+COURT_NOTICE_UNVERIFIED	CONFLICT	false	Court notice is unverified
 CURRENCY_NOT_ALLOWED	VALIDATION	false	The currency is not allowed by the payment scheme
 CURRENCY_UNSUPPORTED	VALIDATION	false	The currency is not supported
 FORBIDDEN	FORBIDDEN	false	The caller is not allowed to do this
+FOUR_EYES_SAME_IDENTITY	FORBIDDEN	false	Different staff identities are required
 IDEMPOTENCY_KEY_REUSED	CONFLICT	false	The idempotency key was used for a different request
 IDEMPOTENCY_REQUEST_IN_PROGRESS	CONFLICT	true	A request with this idempotency key is still being processed
 INCENTIVE_CONFLICT	CONFLICT	false	The incentive request conflicts with the current state
