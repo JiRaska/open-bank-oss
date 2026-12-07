@@ -119,7 +119,9 @@ ne výčty. Grant odkazuje na režim složeným cizím klíčem na `(code, cross
 Každý grant nově ukládá `home_country`, domovskou zemi licencované entity z
 `openbank.catalog.home-country`. CHECKy vyžadují u obou zemí dvě velká písmena a odmítají
 `host_country = home_country`, což nahrazuje jediný vyloučený literál z V17. Existující řádky
-byly doplněny předchozí domovskou zemí a `DIRECT`.
+byly doplněny předchozí domovskou zemí a `DIRECT`. Při souběhu staré a nové verze
+zapisovač bez nových polí vytvoří grant `CZ`/`DIRECT`. Před nastavením jiné domovské země
+ověřte, že všechny zapisovače předávají nová pole.
 
 Granty i povolení získávají nepovinné `distribution_arrangement` a `programme_id`; prázdný program
 znamená přímou distribuci, nikdy neznámou. Trigger BEFORE INSERT je zkopíruje z grantu do nového

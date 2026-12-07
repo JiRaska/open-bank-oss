@@ -153,7 +153,9 @@ grant references its mode through a composite foreign key to `(code, cross_borde
 Each grant now records `home_country`, the licensed entity's home country taken from
 `openbank.catalog.home-country`. CHECKs require both countries to be two uppercase letters and
 refuse `host_country = home_country`, which replaces the single excluded literal of V17. Existing
-rows were backfilled with the previous home country and `DIRECT`.
+rows were backfilled with the previous home country and `DIRECT`. During a mixed-version
+rollout, writers that omit the new fields still create `CZ`/`DIRECT` grants. Confirm all
+writers supply the new fields before configuring another home country.
 
 Grants and permits gain nullable `distribution_arrangement` and `programme_id`; a null programme
 means direct distribution, never unknown. A BEFORE INSERT trigger copies both onto a new permit
