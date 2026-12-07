@@ -780,8 +780,10 @@ jobs:
     if: needs.agent-admission.outputs.proceed == 'true'
     runs-on: ubuntu-latest
     # The lint shard may now wait on the trusted producer inside the job (the receiver's own
-    # deadline is 30 min, the step below caps it at 32), so it gets that wait on top of the 25-minute traced gate budget.
-    timeout-minutes: ${{ matrix.slug == 'lint-supplychain-security' && 57 || 25 }}
+    # deadline is 30 min, extended only while the producer is still in flight up to a 62-minute
+    # hard cap; the step below caps it at 64), so it gets that wait on top of the 25-minute
+    # traced gate budget.
+    timeout-minutes: ${{ matrix.slug == 'lint-supplychain-security' && 89 || 25 }}
     strategy:
       # Never fail-fast: one red shard must not hide the state of the other seven, or a PR
       # gets a one-gate-at-a-time debugging loop instead of the whole picture in one run.
@@ -987,6 +989,18 @@ jobs:
           echo "PR diff base: ${base} (event base.sha: ${EVENT_BASE_SHA})"
           echo "PR_DIFF_BASE=${base}" >> "$GITHUB_ENV"
 
+      # The rollout-lag check compares historical deployment pins on the registry shard.
+      - name: Fetch Git history for security rollout lag
+        if: contains(matrix.groups, 'registry')
+        run: |
+          set -euo pipefail
+          if [ "$(git rev-parse --is-shallow-repository)" = "true" ]; then
+            git fetch --quiet --filter=blob:none --unshallow origin "$GITHUB_SHA" \
+              '+refs/heads/main:refs/remotes/origin/main'
+          else
+            git fetch --quiet origin '+refs/heads/main:refs/remotes/origin/main'
+          fi
+
       # #15216: tier 1 of fetch-artifact.py. Entries are keyed by sha256 and re-verified
       # against ci/artifacts.lock on read, so a stale or poisoned entry is rejected, never run.
       - name: Restore CI artifact cache
@@ -1014,7 +1028,7 @@ jobs:
       - uses: ./.github/actions/receive-ruleset-evidence
         id: current-evidence
         if: matrix.slug == 'lint-supplychain-security'
-        timeout-minutes: 32
+        timeout-minutes: 64
 
       - name: Run gates
         if: ${{ !cancelled() && (success() || steps.current-evidence.outcome == 'failure') }}

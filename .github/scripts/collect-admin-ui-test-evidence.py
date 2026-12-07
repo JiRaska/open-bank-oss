@@ -258,6 +258,8 @@ SYNTHETIC_PRODUCERS = (
     (".github/workflows/admin-ui-browser-synthetic.yml", "test-intelligence-run-openbank-admin-ui-"),
     (".github/workflows/synthetic-journeys.yml", "test-intelligence-run-openbank-platform-"),
     (".github/workflows/admin-ui-deployed-auth-gate.yml", "test-intelligence-run-openbank-admin-ui-deployed-session-"),
+    # Customer MCP channel (#16617 layer 8): journey + attack-suite verdicts, channel=mcp.
+    (".github/workflows/mcp-journeys-nightly.yml", "test-intelligence-run-openbank-platform-mcp-"),
 )
 # Enough completed runs for collect-test-intelligence.mjs to tell a fresh failure from a
 # recovery (retainActionableFailure) without downloading the whole 30-day history.

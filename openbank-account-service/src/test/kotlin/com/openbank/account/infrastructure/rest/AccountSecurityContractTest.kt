@@ -14,7 +14,6 @@ import jakarta.ws.rs.PUT
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import java.lang.reflect.Method
-import java.util.UUID
 
 /**
  * Regression guard (K7 / ADR-0018): account-service exposes account/balance/pocket data; the read
@@ -84,28 +83,5 @@ class AccountSecurityContractTest {
                 .describedAs("%s mutation roles", name)
                 .containsExactlyInAnyOrder("ROLE_OPERATOR", "ROLE_ADMIN")
         }
-    }
-
-    // ── customer-mediated ownership guard (IDOR defense-in-depth, finding A1) ─
-    // When the edge tags a read with X-Customer-Party-Id, the account must belong to that party.
-    // Operator/service reads (no header) are never a violation. End-to-end behaviour is covered by
-    // AccountApiIT; here we lock the pure decision.
-
-    @Test
-    fun `customer-scoped read of a non-owned account is a violation`() {
-        val owner = UUID.randomUUID()
-        val other = UUID.randomUUID()
-        assertThat(AccountResource.isCustomerOwnershipViolation(owner, other)).isTrue()
-    }
-
-    @Test
-    fun `customer-scoped read of the caller's own account is allowed`() {
-        val owner = UUID.randomUUID()
-        assertThat(AccountResource.isCustomerOwnershipViolation(owner, owner)).isFalse()
-    }
-
-    @Test
-    fun `operator read with no customer-party header is never a violation`() {
-        assertThat(AccountResource.isCustomerOwnershipViolation(UUID.randomUUID(), null)).isFalse()
     }
 }

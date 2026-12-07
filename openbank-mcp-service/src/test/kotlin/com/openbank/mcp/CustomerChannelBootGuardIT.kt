@@ -163,6 +163,21 @@ class CustomerChannelBootGuardIT {
     }
 
     @Test
+    fun `valkey without replica acknowledgement refuses to boot`() {
+        assertRefused(
+            launch(
+                mapOf(
+                    "MCP_CUSTOMER_SHARED_STORE" to "valkey",
+                    "QUARKUS_REDIS_HOSTS" to valkeyUrl(),
+                    "QUARKUS_REDIS_PASSWORD" to VALKEY_PASSWORD,
+                    "MCP_CUSTOMER_KEY_HMAC_SECRET" to SECRET,
+                ),
+            ),
+            "shared-store-replica-acks >= 1",
+        )
+    }
+
+    @Test
     fun `positive control - valkey with hosts and secret boots with the shared store`() {
         val run = launch(
             mapOf(
@@ -170,6 +185,7 @@ class CustomerChannelBootGuardIT {
                 "QUARKUS_REDIS_HOSTS" to valkeyUrl(),
                 "QUARKUS_REDIS_PASSWORD" to VALKEY_PASSWORD,
                 "MCP_CUSTOMER_KEY_HMAC_SECRET" to SECRET,
+                "MCP_CUSTOMER_SHARED_STORE_REPLICA_ACKS" to "1",
             ),
             readyMarker = "started in",
         )

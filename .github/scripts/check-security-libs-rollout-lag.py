@@ -29,10 +29,10 @@
 # is `git rev-parse`, never an ECR/registry lookup. The verdict for a (service, fix) pair is:
 #
 #     LAG   iff   the service LINKS the fix's library
-#             AND the fix commit is an ancestor of HEAD              (it is really on main)
+#             AND the fix commit is an ancestor of origin/main
 #             AND the fix landed more than sla_hours ago             (reconcile's grace window)
 #             AND the pin commit resolves to a real commit
-#             AND the fix commit is NOT an ancestor-or-equal of the pin commit
+#             AND the pin commit is a strict ancestor of the fix commit
 #
 #   A LAG on a service under a deploy_hold is EXPECTED, not a failure: the hold is the dated,
 #   owner-reviewed accounting for why the service is not being redeployed (e.g.
@@ -158,7 +158,10 @@ def evaluate(
                     findings.append(Finding(svc, lib, fix_commit, issue, "OK",
                                             f"pin {pin_commit[:9]} is at-or-after the fix"))
                     continue
-                # Pin provably predates the fix.
+                if not is_ancestor(pin_commit, fix_commit):
+                    findings.append(Finding(svc, lib, fix_commit, issue, "UNKNOWN",
+                                            f"pin {pin_commit[:9]} and fix have diverged"))
+                    continue
                 if within_sla:
                     findings.append(Finding(svc, lib, fix_commit, issue, "SKIP",
                                             "within reconcile SLA window"))
@@ -179,19 +182,22 @@ def _git(root, *args):
 
 
 def _make_git_helpers(root):
-    head = _git(root, "rev-parse", "HEAD").stdout.strip()
+    main = _git(root, "rev-parse", "--verify", "origin/main").stdout.strip()
 
     def is_ancestor(a, b):
         # a is ancestor-or-equal of b
         if a == b:
             return True
-        return _git(root, "merge-base", "--is-ancestor", a, b).returncode == 0
+        result = _git(root, "merge-base", "--is-ancestor", a, b)
+        if result.returncode not in (0, 1):
+            raise SystemExit(f"::error::cannot compare Git ancestry: {result.stderr.strip()}")
+        return result.returncode == 0
 
     def on_head(commit):
         r = _git(root, "rev-parse", "-q", "--verify", f"{commit}^{{commit}}")
         if r.returncode != 0:
             return False
-        return is_ancestor(commit, head)
+        return is_ancestor(commit, main)
 
     def resolve_pin(_svc, tag):
         short = tag.split("@", 1)[0]
@@ -256,6 +262,23 @@ def run(root: pathlib.Path, enforce: bool) -> int:
     security_fixes = cfg.get("security_fixes") or []
     sla_hours = int(cfg.get("sla_hours", DEFAULT_SLA_HOURS))
 
+    if security_fixes:
+        shallow = _git(root, "rev-parse", "--is-shallow-repository")
+        main = _git(root, "rev-parse", "--verify", "origin/main")
+        if shallow.returncode or shallow.stdout.strip() != "false" or main.returncode:
+            print("SUBJECTS=0")
+            print("::error::Rollout lag needs complete Git ancestry and origin/main. No pins were checked.")
+            return 2
+        for fix in security_fixes:
+            commit = fix["commit"]
+            for lib in fix["libs"]:
+                files = _git(root, "diff-tree", "--root", "--first-parent", "-m", "-r",
+                             "--no-commit-id", "--name-only", commit, "--", lib)
+                if files.returncode or not files.stdout.strip():
+                    print("SUBJECTS=0")
+                    print(f"::error::Registered security fix {commit} does not prove a change to {lib}.")
+                    return 2
+
     is_ancestor, on_head, resolve_pin, commit_time = _make_git_helpers(root)
     pins = _collect_pins(root)
     links_lib = _links_lib_factory(root)
@@ -274,8 +297,15 @@ def run(root: pathlib.Path, enforce: bool) -> int:
         links_lib=links_lib,
     )
 
+    invalid = [finding for finding in findings if finding.service == "<registration>"]
+    if invalid:
+        print("SUBJECTS=0")
+        for finding in invalid:
+            print(f"::error::{finding.fix_commit}: {finding.detail}")
+        return 2
+
     # SUBJECTS = money-path services actually examined against at least one applicable fix.
-    examined = sorted({f.service for f in findings if f.service != "<registration>"})
+    examined = sorted({f.service for f in findings if f.state != "UNKNOWN"})
     print(f"SUBJECTS={len(examined)}  # money-path services checked against registered shared-lib security fixes")
 
     lags = [f for f in findings if f.state == "LAG"]
@@ -318,6 +348,7 @@ def _self_test() -> int:
         "BASE": {"BASE"},
         "FIX": {"BASE", "FIX"},
         "TIP": {"BASE", "FIX", "TIP"},
+        "SIDE": {"BASE", "SIDE"},
     }
     now = _dt.datetime(2026, 12, 2, tzinfo=_dt.timezone.utc)
     ctime = {  # FIX landed well before `now`, outside any sane SLA window
@@ -329,8 +360,9 @@ def _self_test() -> int:
         "svc-held": "BASE",
         "svc-nodep": "BASE",
         "svc-placeholder": "pending",
+        "svc-diverged": "SIDE",
     }
-    linking = {"svc-lagging", "svc-current", "svc-held", "svc-placeholder"}  # not svc-nodep
+    linking = set(pins) - {"svc-nodep"}
 
     def is_ancestor(a, b):
         return a in anc.get(b, set())
@@ -367,6 +399,7 @@ def _self_test() -> int:
         ("svc-held reported HELD not LAG", state_of(f, "svc-held") == ["HELD"]),
         ("svc-nodep silent (no finding)", state_of(f, "svc-nodep") == []),
         ("svc-placeholder UNKNOWN", state_of(f, "svc-placeholder") == ["UNKNOWN"]),
+        ("diverged pin is UNKNOWN", state_of(f, "svc-diverged") == ["UNKNOWN"]),
     ]
     # A huge SLA window must SUPPRESS the lagging finding (prove the grace guard is live).
     f_sla = run_case(sla_hours=24 * 365 * 10)
