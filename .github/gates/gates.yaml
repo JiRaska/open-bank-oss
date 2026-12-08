@@ -2984,8 +2984,32 @@ gates:
     selftest: bash .github/scripts/check-gate-graduation.sh --self-test
     selftest_expect: pass
     selftest_inputs: [".github/scripts/check-gate-graduation.sh"]
+    # ADR-0144 amendment 2026-12-02: a passed (or within-7-days) date fails only a PR whose
+    # diff touches that rule; main and every other PR get a ::warning. Hence the optional
+    # base — on a push there is no PR, so nothing is touched and a date cannot redden main.
+    needs_base: optional
     run: |
-      bash .github/scripts/check-gate-graduation.sh
+      bash .github/scripts/check-gate-graduation.sh --diff-base "${PR_DIFF_BASE:-}"
+
+  # The other half of that amendment: the proposer that turns a T-7 deadline into a
+  # NEEDS DECISION PR (governance-horizon-watch `propose`). Gated here so its invariants
+  # (one line changed, never `enforced:`, at most +30 days, malformed fails loud) are
+  # proved on every PR that touches it, not only on the morning it runs. The run itself
+  # only plans into a temp dir and exits 0 on any date; it fails only on malformed content.
+  - id: governance-date-move-proposer
+    name: "governance date-move proposer (ADR-0144 amendment, enforced)"
+    group: supplychain
+    mode: enforced
+    rationale: "A date passing no longer reddens main, so the T-7 NEEDS DECISION proposal is the forcing function; its never-arm, one-line, +30-day-cap invariants must stay falsified."
+    review_after: "2027-06-02"
+    selftest: python3 .github/scripts/propose-governance-date-move.py --self-test
+    selftest_expect: pass
+    selftest_inputs: [".github/scripts/propose-governance-date-move.py", ".github/scripts/check-gate-graduation.sh"]
+    min_subjects: 20   # 35 advisory/planned rules on 2026-12-02
+    budget_seconds: 30   # ~3 s locally with self-test
+    run: |
+      out="$(mktemp -d)"
+      python3 .github/scripts/propose-governance-date-move.py --out-dir "$out"
 
   # The other half of ADR-0144 (issue #2392). The guard above walks rules.yaml and NOTHING
   # ELSE, so it can only ever see gates that already opted in: a CI gate with no rules.yaml
