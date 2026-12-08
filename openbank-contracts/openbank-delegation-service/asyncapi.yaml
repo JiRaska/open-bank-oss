@@ -20,7 +20,8 @@ info:
   # (hash-linked proposal audit, #18009); 1.14.0 = #18040 (CONNECT_DEFAULT reason value,
   # McpGrantValidityShortened, and the reason description naming this event's topic and consumers).
   # 1.15.0 adds PaymentProposalReceiptSigned (#18015).
-  version: 1.15.0
+  # 1.16.0 adds MCP client grant, connection and suspension lifecycle events (#17995).
+  version: 1.16.0
   description: |
     Domain events emitted when a customer-to-party delegation grant changes state (ADR-0232).
 
@@ -199,6 +200,35 @@ channels:
       proposalAudit_execution_failed:
         $ref: '#/components/messages/proposalAudit_execution_failed'
 
+  mcpClientEvents:
+    address: openbank.delegation.mcp-client-events
+    title: Customer MCP connection lifecycle and client kill switch (ADR-0384 D2/D4)
+    description: |
+      MCP_CLIENT grant lifecycle (one event per grant, keyed by grant id) and per-client suspension
+      facts (keyed by a stable id derived from the client id). NEVER published on
+      openbank.delegation.events, whose schema assumes a PARTY grantee. Data-minimised: the DPoP key
+      appears only as `jktRef`, an HMAC under a delegation-service key (null for hosted connections
+      or when no key is configured); no account number, name or free text. The grantor party id is
+      raw on this in-cluster topic and pseudonymised by the warehouse sink (ADR-0384 D3).
+      Consumers: audit-service (today); notification-service, analytics-sink and fraud-service follow.
+    messages:
+      McpClientGrantActivated:
+        $ref: '#/components/messages/McpClientGrantActivated'
+      McpClientGrantRevoked:
+        $ref: '#/components/messages/McpClientGrantRevoked'
+      McpClientGrantExpired:
+        $ref: '#/components/messages/McpClientGrantExpired'
+      McpClientGrantSuspended:
+        $ref: '#/components/messages/McpClientGrantSuspended'
+      McpClientGrantReinstated:
+        $ref: '#/components/messages/McpClientGrantReinstated'
+      McpClientSuspended:
+        $ref: '#/components/messages/McpClientSuspended'
+      McpClientUnsuspended:
+        $ref: '#/components/messages/McpClientUnsuspended'
+      McpOperatorActionRecorded:
+        $ref: '#/components/messages/McpOperatorActionRecorded'
+
 operations:
   publishDelegationEvents:
     action: send
@@ -296,6 +326,25 @@ operations:
       - $ref: '#/channels/paymentProposalEvents/messages/McpGrantValidityShortened'
       - $ref: '#/channels/paymentProposalEvents/messages/PaymentProposalReceiptSigned'
 
+  publishMcpClientEvents:
+    action: send
+    title: Publish customer MCP connection lifecycle and kill-switch facts
+    channel:
+      $ref: '#/channels/mcpClientEvents'
+    description: |
+      **Producer: `openbank-delegation-service`**, `mp.messaging.outgoing.mcp-client-events-out`.
+      Written to the outbox in the same transaction as the grant or suspension change. Schema v1;
+      additions are optional fields only.
+    messages:
+      - $ref: '#/channels/mcpClientEvents/messages/McpClientGrantActivated'
+      - $ref: '#/channels/mcpClientEvents/messages/McpClientGrantRevoked'
+      - $ref: '#/channels/mcpClientEvents/messages/McpClientGrantExpired'
+      - $ref: '#/channels/mcpClientEvents/messages/McpClientGrantSuspended'
+      - $ref: '#/channels/mcpClientEvents/messages/McpClientGrantReinstated'
+      - $ref: '#/channels/mcpClientEvents/messages/McpClientSuspended'
+      - $ref: '#/channels/mcpClientEvents/messages/McpClientUnsuspended'
+      - $ref: '#/channels/mcpClientEvents/messages/McpOperatorActionRecorded'
+
 components:
   messageTraits:
     outboxHeaders:
@@ -319,6 +368,83 @@ components:
               assume each event arrives once.
 
   schemas:
+    # ADR-0384 D2. Every grant-scoped type carries this ONE shape (McpClientLifecycleEvents.kt).
+    mcpClientGrantEvent:
+      type: object
+      required: [eventId, eventType, aggregateType, version, aggregateId, grantorPartyId, clientId, resourceType, resourceId, capabilities, occurredAt, granteeType]
+      properties:
+        eventId: { type: string, format: uuid }
+        eventType: { type: string }
+        aggregateType: { type: string, const: McpClientGrant }
+        version: { type: integer, const: 1 }
+        aggregateId: { type: string, format: uuid, description: The grant id }
+        connectionId: { type: [string, 'null'], format: uuid }
+        grantorPartyId: { type: string, format: uuid }
+        clientId: { type: string }
+        granteeType: { type: string, const: MCP_CLIENT }
+        resourceType: { type: string }
+        resourceId: { type: string, format: uuid }
+        capabilities: { type: array, items: { type: string } }
+        expiresAt: { type: [string, 'null'], format: date-time }
+        jktRef: { type: [string, 'null'], pattern: '^[0-9a-f]{64}$' }
+        occurredAt: { type: string, format: date-time }
+    mcpClientGrantClosedEvent:
+      type: object
+      required: [eventId, eventType, aggregateType, version, aggregateId, grantorPartyId, clientId, resourceType, resourceId, capabilities, occurredAt, granteeType, reasonCode]
+      properties:
+        eventId: { type: string, format: uuid }
+        eventType: { type: string }
+        aggregateType: { type: string, const: McpClientGrant }
+        version: { type: integer, const: 1 }
+        aggregateId: { type: string, format: uuid, description: The grant id }
+        connectionId: { type: [string, 'null'], format: uuid }
+        grantorPartyId: { type: string, format: uuid }
+        clientId: { type: string }
+        granteeType: { type: string, const: MCP_CLIENT }
+        resourceType: { type: string }
+        resourceId: { type: string, format: uuid }
+        capabilities: { type: array, items: { type: string } }
+        expiresAt: { type: [string, 'null'], format: date-time }
+        jktRef: { type: [string, 'null'], pattern: '^[0-9a-f]{64}$' }
+        reasonCode:
+          type: string
+          enum: [customer, operator, client_kill_switch, client_bulk_revoke, expiry, family_revoked_reported]
+        occurredAt: { type: string, format: date-time }
+    # ADR-0384 D4: the audit record of one operator action, committed with the change it describes.
+    mcpOperatorActionRecorded:
+      type: object
+      required: [eventId, eventType, aggregateType, version, aggregateId, operation, actor, outcome, occurredAt]
+      properties:
+        eventId: { type: string, format: uuid }
+        eventType: { type: string, const: McpOperatorActionRecorded }
+        aggregateType: { type: string, const: McpOperatorAction }
+        version: { type: integer, const: 1 }
+        aggregateId: { type: string, format: uuid }
+        operation: { type: string }
+        actor: { type: string, description: Staff principal name of the operator }
+        clientId: { type: [string, 'null'] }
+        connectionId: { type: [string, 'null'], format: uuid }
+        approvalId: { type: [string, 'null'], format: uuid }
+        reviewId: { type: [string, 'null'], format: uuid }
+        reasonCode: { type: [string, 'null'] }
+        outcome: { type: string }
+        occurredAt: { type: string, format: date-time }
+    mcpClientSuspensionEvent:
+      type: object
+      required: [eventId, eventType, aggregateType, version, aggregateId, clientId, suspensionRevision, reasonCode, occurredAt]
+      properties:
+        eventId: { type: string, format: uuid }
+        eventType: { type: string }
+        aggregateType: { type: string, const: McpClient }
+        version: { type: integer, const: 1 }
+        aggregateId: { type: string, format: uuid }
+        clientId: { type: string }
+        suspensionRevision: { type: integer, minimum: 1 }
+        reasonCode:
+          type: string
+          enum: [SUSPECTED_ABUSE, CLIENT_COMPROMISED, CUSTOMER_REQUEST, REGULATORY_ORDER, CLIENT_OFFBOARDED, INCIDENT_RESOLVED, FALSE_POSITIVE]
+        occurredAt: { type: string, format: date-time }
+
     receiptSignedEvent:
       type: object
       required: [eventId, aggregateId, aggregateType, eventType, version, occurredAt, receiptId, kid, auditSeq]
@@ -332,6 +458,7 @@ components:
         receiptId: {type: string, format: uuid}
         kid: {type: string, description: Key id the receipt was signed with.}
         auditSeq: {type: integer, minimum: 1, description: Chain position of the approval's audit record.}
+
     DelegationAuditEnvelope:
       type: object
       required: [eventId, producer, seq, prevHash, hash, operation, resourceType, resourceId, actorId, payload]
@@ -854,6 +981,78 @@ components:
         scaSessionId: { type: string, format: uuid, nullable: true }
 
   messages:
+    McpClientGrantActivated:
+      name: McpClientGrantActivated
+      title: MCP client lifecycle (McpClientGrantActivated)
+      contentType: application/json
+      traits:
+        - $ref: '#/components/messageTraits/outboxHeaders'
+      payload:
+        $ref: '#/components/schemas/mcpClientGrantEvent'
+
+    McpClientGrantRevoked:
+      name: McpClientGrantRevoked
+      title: MCP client lifecycle (McpClientGrantRevoked)
+      contentType: application/json
+      traits:
+        - $ref: '#/components/messageTraits/outboxHeaders'
+      payload:
+        $ref: '#/components/schemas/mcpClientGrantClosedEvent'
+
+    McpClientGrantExpired:
+      name: McpClientGrantExpired
+      title: MCP client lifecycle (McpClientGrantExpired)
+      contentType: application/json
+      traits:
+        - $ref: '#/components/messageTraits/outboxHeaders'
+      payload:
+        $ref: '#/components/schemas/mcpClientGrantClosedEvent'
+
+    McpClientGrantSuspended:
+      name: McpClientGrantSuspended
+      title: MCP client lifecycle (McpClientGrantSuspended)
+      contentType: application/json
+      traits:
+        - $ref: '#/components/messageTraits/outboxHeaders'
+      payload:
+        $ref: '#/components/schemas/mcpClientGrantEvent'
+
+    McpClientGrantReinstated:
+      name: McpClientGrantReinstated
+      title: MCP client lifecycle (McpClientGrantReinstated)
+      contentType: application/json
+      traits:
+        - $ref: '#/components/messageTraits/outboxHeaders'
+      payload:
+        $ref: '#/components/schemas/mcpClientGrantEvent'
+
+    McpClientSuspended:
+      name: McpClientSuspended
+      title: MCP client lifecycle (McpClientSuspended)
+      contentType: application/json
+      traits:
+        - $ref: '#/components/messageTraits/outboxHeaders'
+      payload:
+        $ref: '#/components/schemas/mcpClientSuspensionEvent'
+
+    McpOperatorActionRecorded:
+      name: McpOperatorActionRecorded
+      title: MCP client lifecycle (McpOperatorActionRecorded)
+      contentType: application/json
+      traits:
+        - $ref: '#/components/messageTraits/outboxHeaders'
+      payload:
+        $ref: '#/components/schemas/mcpOperatorActionRecorded'
+
+    McpClientUnsuspended:
+      name: McpClientUnsuspended
+      title: MCP client lifecycle (McpClientUnsuspended)
+      contentType: application/json
+      traits:
+        - $ref: '#/components/messageTraits/outboxHeaders'
+      payload:
+        $ref: '#/components/schemas/mcpClientSuspensionEvent'
+
     proposalAudit_created:
       name: payment-proposal.created
       x-openbank-hand-built: true
