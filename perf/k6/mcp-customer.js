@@ -78,6 +78,7 @@ const CALIBRATION_CALLS = 5;
 // limiter speaking; anything else on an over-limit call is not.
 const LIMITER_TEXT = "Rate limit exceeded: rate limit exceeded";
 const DAILY_TEXT = "Rate limit exceeded: daily call budget exhausted";
+const UNAVAILABLE_TEXT = "Authorization unavailable";
 
 // Weighted tool mix: a read-heavy retail assistant. Weights sum to 100.
 const MIX = [
@@ -215,6 +216,13 @@ function isToolOk(res) {
   return !!(b && b.result && b.result.isError !== true && !b.error);
 }
 
+function isReadUnavailable(res) {
+  // Transport failures and malformed JSON provide no successful read, even when no decision was produced.
+  if (res.status !== 200 || body(res) === null) return true;
+  // Production maps decision=UNAVAILABLE to this stable refusal. A policy DENY is not an availability error.
+  return text(res) === UNAVAILABLE_TEXT;
+}
+
 // True when the response is the limiter speaking, in today's shape or the ADR-0383 target shape.
 function isLimiter(res) {
   if (res.status === 429) return true;
@@ -242,6 +250,10 @@ export function toolMix() {
     return;
   }
   admitted.add(1);
+  if (SLO_READ_TOOLS.includes(tool)) {
+    readDuration.add(res.timings.duration);
+    readUnavailable.add(isReadUnavailable(res));
+  }
   const ok = check(res, { "mix call answered 200": (r) => r.status === 200, "mix call is valid JSON-RPC": (r) => body(r) !== null });
   if (!ok) {
     breaches.add(1, { tool });
@@ -257,10 +269,6 @@ export function toolMix() {
       breaches.add(1, { tool, kind: "propose-claims-execution" });
     }
     return;
-  }
-  if (SLO_READ_TOOLS.includes(tool)) {
-    readDuration.add(res.timings.duration);
-    readUnavailable.add(!isToolOk(res));
   }
   if (!isToolOk(res)) {
     // A read tool failing is an invalid sample (unseeded consent, downstream down), not a latency.
