@@ -16,7 +16,7 @@
 #   openbank-infra/scripts/build-push-pyroscope-agent.sh
 
 # ── Stage 1: fetch + verify the pinned agent jar (build-time only) ────────────
-FROM alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf AS fetch
+FROM alpine:3.25@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc AS fetch
 ARG PYROSCOPE_VERSION=2.5.4
 ARG PYROSCOPE_SHA256=ea53924454a65af9ecd3c683350b113c397eace7a35f2c165e129a312db2e0ad
 RUN apk add --no-cache curl \
