@@ -48,7 +48,6 @@ import gatelib
 # the declaration; the gate fails until you do.
 BASELINE = {
     "openbank-anacredit-service": "#16805",
-    "openbank-finrep-service": "#16805",
     "openbank-incentive-service": "#16805",
     "openbank-onboarding-service": "#16805",
     "openbank-security-scanner": "#16805",
