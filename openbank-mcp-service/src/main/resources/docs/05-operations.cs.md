@@ -69,6 +69,9 @@ Výsledky staff nástrojů a zákaznická čtení zůstatků a transakcí proch�
 Například kategorie transakcí používají mezi slovy jedinou mezeru, zatímco číselné částky si
 zachovávají svůj JSON typ. Zákaznické vyhledání účtů promítá identifikátory podle grantu k účtu.
 Potvrzení návrhů plateb (draft) uchovávají úplné instrukce pro kontrolu a podpis v OpenBank.
+Maskování nahradí celé hodnoty polí `sourceBookingContext` a `targetBookingContext` služby
+Transaction řetězcem `***` ještě před předáním výsledku nástroje. Tato pole slouží
+k odsouhlasení účetnictví. Nástroje MCP vnořené identifikátory ani atributy nedostanou.
 Sanitizér prochází každou řetězcovou hodnotu a každý klíč objektu ve výsledku. Klíč, který sanitizér
 musel změnit, je zahozen, pokud jeho vyčištěná podoba pojmenovává jinou položku, takže ji nikdy nemůže zastínit. Nepoužívá seznam
 volnotextových názvů polí, takže pole, které přidá nový nástroj, je pokryto bez úpravy zde. Pro každý

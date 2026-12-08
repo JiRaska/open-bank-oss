@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.34.2](https://github.com/JiRaska/open-bank-oss/compare/agent-service-v1.34.1...agent-service-v1.34.2) (2026-12-08)
+
+
+### Bug Fixes
+
+* **fleet:** apply trace sampling ratios (batch 2 of 19) ([#18367](https://github.com/JiRaska/open-bank-oss/issues/18367)) ([44409f6](https://github.com/JiRaska/open-bank-oss/commit/44409f6e92ffd1f69f46538708a24f22ca68f42d))
+
 ## [1.34.1](https://github.com/JiRaska/open-bank-oss/compare/agent-service-v1.34.0...agent-service-v1.34.1) (2026-11-17)
 
 

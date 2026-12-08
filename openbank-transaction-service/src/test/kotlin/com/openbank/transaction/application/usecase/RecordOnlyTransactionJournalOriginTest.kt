@@ -12,7 +12,6 @@ import com.openbank.transaction.application.port.out.LedgerJournalLineView
 import com.openbank.transaction.application.port.out.LedgerJournalPort
 import com.openbank.transaction.application.port.out.LedgerJournalView
 import com.openbank.transaction.application.port.out.TransactionEventPublisher
-import com.openbank.transaction.application.port.out.TransactionRepository
 import com.openbank.transaction.domain.model.RecordOnlyFailureReason
 import com.openbank.transaction.domain.model.RecordOnlyProducer
 import com.openbank.transaction.domain.model.Transaction
@@ -126,7 +125,7 @@ class RecordOnlyTransactionJournalOriginTest {
     }
 
     private class Repo(private val rows: MutableList<Transaction>, private val failSave: Boolean = false) :
-        TransactionRepository {
+        RecordOnlyTestRepository {
         override suspend fun findById(id: UUID) = rows.firstOrNull { it.id == id }
         override suspend fun findByIdempotencyKey(key: String) = rows.firstOrNull { it.idempotencyKey == key }
         override suspend fun findByAccountId(accountId: UUID, limit: Int, afterId: UUID?) = rows.toList()
