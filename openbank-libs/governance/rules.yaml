@@ -5263,6 +5263,8 @@ security_sensitive_paths:
     cardholder: []
   openbank-ledger-service:
     auth_crypto_payment:
+      # Authenticated transaction-workload identity gates attributed posting.
+      - "src/main/kotlin/**/LedgerResource.kt"
       - "src/main/kotlin/**/BranchPaymentPlan.kt"
       - "src/main/kotlin/**/BranchPaymentResource.kt"
       - "src/main/kotlin/**/ApprovalResource.kt"
