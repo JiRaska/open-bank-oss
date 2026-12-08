@@ -75,7 +75,7 @@ spec:
               app.kubernetes.io/name: mcp-service
       containers:
         - name: mcp-service
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-mcp-service:sandbox-92fd753a@sha256:1611f30cee79e0ebd02c0bf2431702bfc937f4476d33a430227bd8669b3559ad
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-mcp-service:sandbox-6b7d7c21@sha256:ff6e5809cbc89f4c8fda3ba3d5a3e732600e0017bd9bb13d8cd6177b59fe5b85
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
