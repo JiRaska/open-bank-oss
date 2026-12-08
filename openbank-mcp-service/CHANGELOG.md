@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.29.1](https://github.com/JiRaska/open-bank-oss/compare/mcp-service-v0.29.0...mcp-service-v0.29.1) (2026-12-06)
+
+
+### Bug Fixes
+
+* **mcp-service:** back every advertised capability and stop dev mode copying the repo ([#18022](https://github.com/JiRaska/open-bank-oss/issues/18022)) ([57e5478](https://github.com/JiRaska/open-bank-oss/commit/57e5478be36789a0b609e5e62cd1dfbb0a3f200f))
+
 ## [0.29.0](https://github.com/JiRaska/open-bank-oss/compare/mcp-service-v0.28.0...mcp-service-v0.29.0) (2026-12-06)
 
 
