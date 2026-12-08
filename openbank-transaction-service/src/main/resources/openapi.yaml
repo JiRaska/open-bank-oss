@@ -367,6 +367,75 @@ paths:
         '404':
           $ref: '#/components/responses/NotFound'
 
+  /api/v1/transactions/record-only:
+    post:
+      tags: [Transactions]
+      summary: Record a transaction for a journal already posted to the ledger (ADR-0392)
+      description: >-
+        Record-only: creates a COMPLETED transaction for a customer-pocket journal the caller
+        already posted, and posts nothing. Reserved for the named producer machine identities
+        (interest, billing; OPA action `transaction.record`; settlement is deferred to #17837); the producer is derived from the
+        verified client id, never from the body. The journal is read back from ledger-service
+        (`GET /api/v1/journals/{journalId}`) and must be POSTED, posted by this producer (ledger
+        `origin.submitter`; a journal with no origin is accepted and counted until
+        `openbank.transaction.record-only.require-journal-origin` is true), carry the same `transactionId`,
+        and have a line whose `subAccountId`, `side`, `amount` and `currencyCode` equal the
+        request. Booking and value date are taken from the journal. Idempotent on the composite
+        (producer, `transactionId`), the producer being the authenticated machine identity (a
+        `producer` field in the body is ignored): an identical replay by the same producer
+        answers 200 with the existing row; the same id from another producer is 409
+        `producer_conflict` and never overwrites; different facts are 409 `fact_mismatch`. Each producer module calls this
+        through its own MicroProfile REST client interface named `RecordOnlyTransactionClient`
+        (no shared client in openbank-libs).
+      operationId: recordOnlyTransaction
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RecordOnlyTransactionRequest'
+      responses:
+        '201':
+          description: Recorded
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RecordOnlyTransactionResponse'
+        '200':
+          description: Identical replay; the existing row
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RecordOnlyTransactionResponse'
+        '400':
+          description: Malformed request
+        '403':
+          description: Caller is not a named record-only producer
+        '409':
+          description: transactionId already recorded by another producer or with different facts (terminal)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RecordOnlyRefusal'
+        '422':
+          description: The journal contradicts the request, was not posted by this producer, or the producer may not record this type (terminal)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RecordOnlyRefusal'
+        '503':
+          description: Journal not found or not yet posted, or ledger unavailable (retryable)
+          headers:
+            Retry-After:
+              schema:
+                type: integer
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RecordOnlyRefusal'
+
   /api/v1/transactions/merge-sweep:
     post:
       tags: [Transactions]
@@ -1012,6 +1081,89 @@ components:
             Retrievable pointer to the maker's original request payload, when a future phase
             persists one. Null today - the persisted fingerprint is an integrity digest, not
             a payload pointer.
+    RecordOnlyTransactionRequest:
+      type: object
+      required: [transactionId, journalId, accountId, side, amount, currencyCode, type, description]
+      properties:
+        transactionId:
+          type: string
+          format: uuid
+          description: The journal's producer-minted transactionId (any UUID; unique per producer).
+        journalId:
+          type: string
+          format: uuid
+          description: The ledger journal entry id from the producer's posting receipt.
+        accountId:
+          type: string
+          format: uuid
+          description: The customer pocket (the journal line's subAccountId).
+        side:
+          type: string
+          enum: [DEBIT, CREDIT]
+        amount:
+          type: number
+          description: Amount of the pocket line in currencyCode (not baseAmount).
+        currencyCode:
+          type: string
+        type:
+          type: string
+          enum: [INTEREST, FEE, REVERSAL]
+          description: Bound per producer (interest INTEREST; billing FEE, REVERSAL); any other is 422 RECORD_ONLY_TYPE_NOT_ALLOWED.
+        description:
+          type: string
+          description: Customer-facing description, supplied by the producer.
+    RecordOnlyTransactionResponse:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        referenceNumber:
+          type: string
+        type:
+          type: string
+        status:
+          type: string
+          enum: [COMPLETED]
+        sourceAccountId:
+          type: string
+          format: uuid
+          nullable: true
+        targetAccountId:
+          type: string
+          format: uuid
+          nullable: true
+        amount:
+          type: number
+        currencyCode:
+          type: string
+        description:
+          type: string
+        bookingDate:
+          type: string
+          format: date
+        valueDate:
+          type: string
+          format: date
+        producer:
+          type: string
+          enum: [interest, billing]
+        journalId:
+          type: string
+          format: uuid
+    RecordOnlyRefusal:
+      type: object
+      description: Typed error body (ADR-0326 problem detail); only the fields a producer acts on are listed.
+      properties:
+        code:
+          type: string
+          enum: [RECORD_ONLY_JOURNAL_NOT_FOUND, RECORD_ONLY_JOURNAL_NOT_POSTED, RECORD_ONLY_LEDGER_UNAVAILABLE, RECORD_ONLY_LEDGER_MISMATCH, RECORD_ONLY_PRODUCER_CONFLICT, RECORD_ONLY_FACT_MISMATCH, RECORD_ONLY_TYPE_NOT_ALLOWED, RECORD_ONLY_JOURNAL_NOT_OWNED]
+        status:
+          type: integer
+        retryable:
+          type: boolean
+        detail:
+          type: string
     MergeSweepRequest:
       type: object
       required:

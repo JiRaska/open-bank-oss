@@ -25,8 +25,8 @@ quarkus:
     connect-retries: 10
     connect-retries-interval: 2S
   hibernate-orm:
-    database:
-      generation: none
+    schema-management:
+      strategy: none
   # Four-eyes ApprovalStore backing store (ADR-0155). party-service has no other Redis
   # usage. The cluster value comes from QUARKUS_REDIS_HOSTS on the Deployment, pointing at
   # gitops/components/party/redis.yaml — without a reachable Redis the RedisApprovalStoreProducer bean
@@ -116,8 +116,13 @@ quarkus:
     console:
       json: true
   otel:
+    # Pinned to today's effective value (#17914): Quarkus 4 changes the default.
+    traces:
+      sampler: parentbased_always_on
     exporter:
       otlp:
+        # Pinned to today's effective value (#17914): Quarkus 4 changes the default.
+        protocol: grpc
         endpoint: http://localhost:4317
     resource:
       attributes:
@@ -277,6 +282,9 @@ mp:
   authz:
     enforce: false
 openbank:
+  party:
+    sandbox-mcp-native-age-exceptions: ${PARTY_SANDBOX_MCP_NATIVE_AGE_EXCEPTIONS:false}
+    sandbox-mcp-native-age-policy: ${PARTY_SANDBOX_MCP_NATIVE_AGE_POLICY:false}
   authz:
     # libs-runtime OpaPolicyDecisionPointProducer (replaced this service's own AuthzProducer;
     # same opa.url / opa.path / opa.timeout-ms keys and defaults). BUILD-time switch.

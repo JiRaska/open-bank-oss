@@ -43,8 +43,8 @@ quarkus:
     locations: db/migration
 
   hibernate-orm:
-    database:
-      generation: none
+    schema-management:
+      strategy: none
 
   oidc:
     auth-server-url: http://localhost:8080/realms/openbank
@@ -101,8 +101,13 @@ quarkus:
       format: '%d{HH:mm:ss} %-5p [%c{3.}] %s%e%n'
 
   otel:
+    # Pinned to today's effective value (#17914): Quarkus 4 changes the default.
+    traces:
+      sampler: parentbased_always_on
     exporter:
       otlp:
+        # Pinned to today's effective value (#17914): Quarkus 4 changes the default.
+        protocol: grpc
         endpoint: http://localhost:4317
     resource:
       attributes:
@@ -396,6 +401,12 @@ authz:
       simulated-market:
         enabled: false
       accrual:
+        enabled: false
+      funding-check:
+        # Tests stub the ledger read surface per case; a test that exercises the funding guard
+        # enables it in its own profile (FundingLineRaceIT).
+        enabled: false
+      funding-monitor:
         enabled: false
       posting-intent:
         # Tests drive reconcilePostingIntents directly; the cron never fires.

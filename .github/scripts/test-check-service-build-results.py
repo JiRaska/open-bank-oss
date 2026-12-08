@@ -25,7 +25,7 @@ def fixture(selected=None, event='pull_request', ref='refs/pull/1/merge', module
     needs = {'changes': {'result': 'success', 'outputs': {
         'any': 'true' if selected else 'false', 'renderer-changed': 'false'}},
         'renderer-tests': {'result': 'skipped'}}
-    for branch in graph.LANES:
+    for branch in (lane,):
         for module in modules:
             active = branch == lane and module in selected
             needs[graph.job_id(module, branch)] = {
@@ -150,8 +150,9 @@ class ResultsTest(unittest.TestCase):
         self.assertEqual(self.check(needs, [MODULES[0]]), [])
         needs[graph.job_id(MODULES[1], 'pr')]['result'] = 'success'
         self.assertTrue(self.check(needs, [MODULES[0]]))
+        # The other lane lives in the other workflow file: its callers are foreign to this run.
         needs = fixture()
-        needs[graph.job_id(MODULES[0], 'other')]['result'] = 'success'
+        needs[graph.job_id(MODULES[0], 'other')] = {'result': 'skipped', 'outputs': {}}
         self.assertTrue(self.check(needs))
 
     def test_duplicate_json_fails_closed(self):
@@ -309,10 +310,14 @@ class GraphTest(unittest.TestCase):
                                   'pull_request', 'refs/pull/1/merge', modules)
         self.assertTrue(findings)
         self.assertIn('build_pr_openbank_products', str(findings))
-        self.assertIn('build_other_openbank_products', str(findings))
+        push_findings = results.verify(['openbank-libs'], fixture(selected=['openbank-libs'], modules=previous,
+                                                                  event='push', ref='refs/heads/main'),
+                                       'push', 'refs/heads/main', modules)
+        self.assertIn('build_other_openbank_products', str(push_findings))
         source = (graph.ROOT / graph.WORKFLOW).read_text()
         old_graph = graph.generated(source, previous)
         regenerated = graph.generated(old_graph, modules)
+        self.assertNotEqual(graph.pr_workflow_source(source, previous), graph.pr_workflow_source(source, modules))
         self.assertNotEqual(old_graph, regenerated)
         self.assertEqual(graph.generated(regenerated, modules), regenerated)
         callers = yaml.safe_load(graph.caller_block(modules))
@@ -333,9 +338,17 @@ class GraphTest(unittest.TestCase):
         jobs = yaml.safe_load(graph.caller_block(modules))
         for job in jobs.values():
             self.assertEqual(job['permissions'], {'contents': 'read', 'actions': 'read', 'id-token': 'write'})
+        files = {'pr': 'services-ci-pr.yml', 'other': 'services-ci.yml'}
+        self.assertEqual({lane: str(path.name) for lane, path in graph.WORKFLOWS.items()}, files)
         expected = {line for line in policy.WRITE_BASELINE.read_text().splitlines()
-                    if line.startswith('services-ci.yml|job:build')}
-        actual = policy.write_grants('services-ci.yml', {'jobs': jobs})
+                    if any(line.startswith(f'{name}|job:build') for name in files.values())}
+        def grants(callers):
+            found = set()
+            for lane, name in files.items():
+                found |= policy.write_grants(name, {'jobs': {k: v for k, v in callers.items()
+                                                             if k.startswith(f'build_{lane}_')}})
+            return found
+        actual = grants(jobs)
         self.assertEqual(len(expected), 2 * len(modules))
         self.assertEqual(policy.grant_drift(actual, expected), [])
         unexpected = 'services-ci.yml|job:foreign|id-token'
@@ -345,12 +358,12 @@ class GraphTest(unittest.TestCase):
         self.assertEqual(policy.grant_drift(actual - {removed}, expected),
                          [f'stale workflow write baseline entry: {removed}'])
         expanded = yaml.safe_load(graph.caller_block(modules + ['openbank-zz-fixture']))
-        new_grants = policy.write_grants('services-ci.yml', {'jobs': expanded})
+        new_grants = grants(expanded)
         self.assertEqual(len(policy.grant_drift(new_grants, expected)), 2)
         changed = copy.deepcopy(jobs)
         changed[next(iter(changed))]['permissions']['contents'] = 'write'
         self.assertEqual(len(policy.grant_drift(
-            policy.write_grants('services-ci.yml', {'jobs': changed}), expected)), 1)
+            grants(changed), expected)), 1)
 
     def test_exact_pr_projection_and_forbidden_drift(self):
         import yaml
@@ -467,7 +480,7 @@ def preserve_fixture_outputs(*names):
 class ThinCalleeTest(unittest.TestCase):
     # Preserve PR12587 profiling/provider/HAL bodies together with current main
     # context-only deployment options and coverage discovery. Unrelated helpers stay fixed.
-    BODIES: ClassVar[dict] = {'build-test.sh': ('build', 'Build + test (:${{ inputs.service }})', '65fed32ffa372784ddf440955c0b65a6323159b5fc37695646357c9f86f692aa', {'SERVICE': '${{ inputs.service }}', 'DEPLOY_ARTIFACT_PILOT': "${{ inputs.service == 'openbank-context-service' && github.event_name == 'push' && github.ref == 'refs/heads/main' && inputs.ref == '' }}"}), 'checkout-provider-ref.sh': ('contract', 'Check out a requested provider version only after proving it is on main', '09a2769432631372580a086b02d11c52913d32d48fddb9ef11dfb71119c22d06', {}), 'prepare-provider-overlay.sh': ('contract', 'Check out P and overlay the provider test tree from F (equivalence-proven)', '0f445699cbeda8ff0dbad68672a9a71bc53219d33bbf96b23a43f4c9371708f0', {}), 'prewarm-images.sh': ('contract', 'Pre-warm Testcontainers image cache via ECR', '36f9392b6a9fd8ab7df2d878ba0b936420502a88fccfa77085755f22103b0bfc', {'ECR_LOGIN_OUTCOME': '${{ steps.ecr_login.outcome }}'}), 'configure-maven-mirror.sh': ('contract', 'Configure CodeArtifact Maven mirror', '8a6a6c1a11a5623f49afbd15dff4af80c338c295e695c27f7959a71aeedb15bf', {}), 'warm-gradle-cache.sh': ('contract', 'Warm Gradle dependency cache (self-heal corrupted entries)', 'd34b7783f113651bdbf88431aceec68318d0a8d5a5df0b478f1eb709f4a805a9', {'SERVICE': '${{ inputs.service }}'}), 'publish-consumer-pacts.sh': ('contract', 'Publish consumer pacts to broker', '4648d16cb03ba701b58aeabd5bbcf69ca9d0bcd807d751c56fd92a64e7728c2a', {'SERVICE': '${{ inputs.service }}'}), 'discover-provider-task.sh': ('contract', 'Discover provider Pact task', '0e74a3f67a9bc2cb9cd3823873aba2afcc051093cfc66355ae75ede4d0b7c9ec', {'REQUIRE_PROVIDER_PACT_TEST': '${{ inputs.require_provider_pact_test }}'}), 'preflight-pact-broker.sh': ('contract', 'Preflight Pact Broker selector/HAL response', '3c0cc41a6127180ce4a2e4d305c8108adbbbea707ea59032117f7a76517dac25', {})}
+    BODIES: ClassVar[dict] = {'build-test.sh': ('build', 'Build + test (:${{ inputs.service }})', '65fed32ffa372784ddf440955c0b65a6323159b5fc37695646357c9f86f692aa', {'SERVICE': '${{ inputs.service }}', 'DEPLOY_ARTIFACT_PILOT': "${{ inputs.service == 'openbank-context-service' && github.event_name == 'push' && github.ref == 'refs/heads/main' && inputs.ref == '' }}"}), 'checkout-provider-ref.sh': ('contract', 'Check out a requested provider version only after proving it is on main', '09a2769432631372580a086b02d11c52913d32d48fddb9ef11dfb71119c22d06', {}), 'prepare-provider-overlay.sh': ('contract', 'Check out P and overlay the provider test tree from F (equivalence-proven)', '0f445699cbeda8ff0dbad68672a9a71bc53219d33bbf96b23a43f4c9371708f0', {}), 'prewarm-images.sh': ('contract', 'Pre-warm Testcontainers image cache via ECR', '36f9392b6a9fd8ab7df2d878ba0b936420502a88fccfa77085755f22103b0bfc', {'ECR_LOGIN_OUTCOME': '${{ steps.ecr_login.outcome }}'}), 'configure-maven-mirror.sh': ('contract', 'Configure CodeArtifact Maven mirror', '8a6a6c1a11a5623f49afbd15dff4af80c338c295e695c27f7959a71aeedb15bf', {}), 'warm-gradle-cache.sh': ('contract', 'Warm Gradle dependency cache (self-heal corrupted entries)', 'd34b7783f113651bdbf88431aceec68318d0a8d5a5df0b478f1eb709f4a805a9', {'SERVICE': '${{ inputs.service }}'}), 'publish-consumer-pacts.sh': ('contract', 'Publish consumer pacts to broker', 'cb1be3de4581e75bca542a3fbd55d02019e12ec6fcc1ee6332324de7ac7c81c3', {'SERVICE': '${{ inputs.service }}'}), 'discover-provider-task.sh': ('contract', 'Discover provider Pact task', '0e74a3f67a9bc2cb9cd3823873aba2afcc051093cfc66355ae75ede4d0b7c9ec', {'REQUIRE_PROVIDER_PACT_TEST': '${{ inputs.require_provider_pact_test }}'}), 'preflight-pact-broker.sh': ('contract', 'Preflight Pact Broker selector/HAL response', '3c0cc41a6127180ce4a2e4d305c8108adbbbea707ea59032117f7a76517dac25', {})}
 
     BODIES['render-coverage-report.sh'] = ('build', 'Generate Kover XML report', '4b082884e67f8c0dc025e49383f8edb2f7147f944f3d00798b99b3657635bdbd', {'SERVICE': '${{ inputs.service }}'})
     BODIES['remote-build-cache.sh'] = ('build', 'Remote build cache', '43cb4b6590ef527c4abce2ec83f6e83d4ef6ee83e627f01341af44f32911b9db', {'W': '${{ secrets.GRADLE_CACHE_WRITE_PASSWORD }}', 'R': '${{ vars.GRADLE_CACHE_READ_PASSWORD }}', 'U': '${{ vars.GRADLE_CACHE_URL }}', 'H': '${{ inputs.ref }}'})

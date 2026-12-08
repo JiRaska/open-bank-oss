@@ -71,7 +71,7 @@ spec:
         instrumentation.opentelemetry.io/inject-java: "openbank"
         # Rolls the pod when the OPA bundle changes — subPath mounts do NOT hot-reload.
         # Kept in sync by gen-product-catalog-opa-bundle.sh (do not hand-edit).
-        openbank.tech/policy-checksum: "f6167fd0dc7c3b1b"
+        openbank.tech/policy-checksum: "3478f36b126e0498"
     spec:
       # ADR-0352: a dedicated ServiceAccount so OpenBao's kubernetes-auth role binds to THIS
       # workload, not to every pod running as `default` in the namespace.
@@ -85,7 +85,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: product-catalog
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-product-catalog:sandbox-d5992562@sha256:b6b75d0aa835b28a1847d532873e8d7bc6cfbb648eae3114ef7047758779d91d
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-product-catalog:sandbox-40e48fb4@sha256:698def5d983b2c4ce0d302509a0fc0eba23c3b884368c0609351a5a47fb23e99
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
@@ -150,6 +150,8 @@ spec:
             # already permitted (accounts ns has no egress policy; account-service validates here too).
             - name: QUARKUS_OIDC_AUTH_SERVER_URL
               value: http://keycloak.iam.svc:8080/realms/openbank
+            - name: QUARKUS_OIDC_TOKEN_SIGNATURE_ALGORITHM
+              value: ES256
             # OPA sidecar (ADR-0034, issue #12823) answers data.openbank.rest.allow for every
             # @Authorize endpoint. AUTHZ_ENFORCE stays false: decisions are advisory (a deny is
             # logged and the request proceeds) while @RolesAllowed remains the enforcing gate.

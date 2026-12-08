@@ -7,9 +7,11 @@ package com.openbank.transaction.infrastructure.persistence.repository
 import com.openbank.libs.domain.money.CurrencyCode
 import com.openbank.libs.domain.money.Money
 import com.openbank.libs.domain.money.RoundingPolicy
+import com.openbank.libs.market.BookingContext
 import com.openbank.libs.persistence.outbox.OutboxMessage
 import com.openbank.transaction.application.port.out.TransactionRepository
 import com.openbank.transaction.application.usecase.TransactionUpdateConflictException
+import com.openbank.transaction.domain.model.RecordOnlyProducer
 import com.openbank.transaction.domain.model.Transaction
 import com.openbank.transaction.domain.model.TransactionStatus
 import com.openbank.transaction.domain.model.TransactionType
@@ -321,24 +323,32 @@ private fun TransactionEntity.toDomain(): com.openbank.transaction.domain.model.
         isReversal = isReversal,
         counterpartyName = counterpartyName,
         synthetic = synthetic,
-        sourceBookingContext = sourceBookingBankId?.let {
-            com.openbank.libs.market.BookingContext(
-                it,
-                checkNotNull(sourceBookingEstablishmentId),
-                checkNotNull(sourceBookingHostCountry),
-                checkNotNull(sourceBookingMode),
-            )
+        recordOnlyProducer = recordOnlyProducer?.let {
+            strictPersisted(it, "recordOnlyProducer", id, RecordOnlyProducer::ofPersisted)
         },
-        targetBookingContext = targetBookingBankId?.let {
-            com.openbank.libs.market.BookingContext(
-                it,
-                checkNotNull(targetBookingEstablishmentId),
-                checkNotNull(targetBookingHostCountry),
-                checkNotNull(targetBookingMode),
-            )
-        },
-
+        ledgerJournalId = ledgerJournalId,
+        sourceBookingContext = bookingContext(
+            sourceBookingBankId,
+            sourceBookingEstablishmentId,
+            sourceBookingHostCountry,
+            sourceBookingMode,
+        ),
+        targetBookingContext = bookingContext(
+            targetBookingBankId,
+            targetBookingEstablishmentId,
+            targetBookingHostCountry,
+            targetBookingMode,
+        ),
     )
+}
+
+private fun bookingContext(
+    bankId: UUID?,
+    establishmentId: UUID?,
+    hostCountry: String?,
+    mode: String?,
+): BookingContext? = bankId?.let {
+    BookingContext(it, checkNotNull(establishmentId), checkNotNull(hostCountry), checkNotNull(mode))
 }
 
 private fun com.openbank.transaction.domain.model.Transaction.toEntity() = TransactionEntity().apply {
@@ -377,6 +387,8 @@ private fun com.openbank.transaction.domain.model.Transaction.toEntity() = Trans
     isReversal = this@toEntity.isReversal
     counterpartyName = this@toEntity.counterpartyName
     synthetic = this@toEntity.synthetic
+    recordOnlyProducer = this@toEntity.recordOnlyProducer?.name
+    ledgerJournalId = this@toEntity.ledgerJournalId
     sourceBookingBankId = this@toEntity.sourceBookingContext?.bankId
     sourceBookingEstablishmentId = this@toEntity.sourceBookingContext?.establishmentId
     sourceBookingHostCountry = this@toEntity.sourceBookingContext?.hostCountry

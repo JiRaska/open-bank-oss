@@ -5,6 +5,7 @@ package com.openbank.ledger.integration
 
 import com.openbank.ledger.application.port.out.JournalRepository
 import com.openbank.ledger.it.PostgresRedpandaTestResource
+import com.openbank.libs.synthetic.SyntheticTaint
 import io.quarkus.test.common.QuarkusTestResource
 import io.quarkus.test.junit.QuarkusTest
 import io.quarkus.test.security.TestSecurity
@@ -40,7 +41,6 @@ import java.util.concurrent.CompletableFuture
 class BranchPaymentIT {
     class BranchProfile : io.quarkus.test.junit.QuarkusTestProfile {
         override fun getConfigOverrides() = mapOf(
-            "openbank.synthetic.trusted-principals" to "service-account-openbank-transaction",
             "test.branch-carrier-loss" to "true",
         )
     }
@@ -66,6 +66,46 @@ class BranchPaymentIT {
         }
     }
 
+    @Test
+    fun `Transaction relay leaves ordinary journals classified as business`() {
+        val payment = Payment()
+        fun line(account: String, side: String) = mapOf(
+            "glAccountId" to account,
+            "side" to side,
+            "amount" to "10.00",
+            "currencyCode" to "USD",
+            "baseAmount" to "10.00",
+            "baseCurrencyCode" to "USD",
+        )
+        val ordinary = mapOf(
+            "idempotencyKey" to "ordinary:${payment.id}",
+            "transactionId" to payment.id,
+            "entryDate" to payment.date.toString(),
+            "valueDate" to payment.date.toString(),
+            "createdBy" to UUID.randomUUID(),
+            "lines" to listOf(
+                line("a0000000-0000-0000-0000-000000001202", "DEBIT"),
+                line("a0000000-0000-0000-0000-000000004102", "CREDIT"),
+            ),
+        )
+        val response = given().contentType("application/json").body(ordinary)
+            .header(SyntheticTaint.KAFKA_HEADER, SyntheticTaint.TRUE_VALUE)
+            .post("/api/v1/journals").then().statusCode(201).extract().jsonPath()
+        assertThat(response.getBoolean("synthetic")).isFalse()
+        val journalId = response.getString("id")
+        connection().use { db ->
+            assertThat(
+                scalar(
+                    db,
+                    "SELECT count(*) FROM journal_entries WHERE transaction_id='${payment.id}' AND NOT synthetic",
+                ),
+            ).isEqualTo(1)
+            assertThat(
+                scalar(db, "SELECT count(*) FROM ledger_outbox WHERE aggregate_id='$journalId' AND NOT synthetic"),
+            ).isEqualTo(1)
+        }
+    }
+
     @org.junit.jupiter.params.ParameterizedTest
     @org.junit.jupiter.params.provider.ValueSource(strings = ["holder", "property"])
     fun `synthetic branch receipt retains either trusted carrier and cannot replay as real`(lost: String) {
@@ -73,7 +113,7 @@ class BranchPaymentIT {
             val p = Payment()
             register(db, p)
             val response = given().contentType("application/json").body(p.payload())
-                .header(com.openbank.libs.synthetic.SyntheticTaint.KAFKA_HEADER, "true")
+                .header(SyntheticTaint.KAFKA_HEADER, "true")
                 .header("X-Test-Branch-Carrier-Loss", lost).post("/api/v1/journals/branch-payments/synthetic")
             assertThat(response.statusCode).isEqualTo(200)
             assertCounts(db, p, 2, 2)
@@ -138,6 +178,28 @@ class BranchPaymentIT {
             assertThat(pocketBalances(db, p)).containsExactlyInAnyOrderEntriesOf(
                 mapOf(p.source to "100", p.target to "-100"),
             )
+        }
+    }
+
+    @Test
+    fun `same-book exact replay returns the original receipt after journal reversal`() {
+        connection().use { db ->
+            val payment = Payment()
+            register(db, payment)
+            val payload = payment.payload(targetBook = payment.sourceBook)
+            val original = post(payload).then().statusCode(200)
+                .extract().jsonPath().getList<String>("journalIds").single()
+            given().contentType("application/json").body(
+                mapOf("reason" to "same-book reversal", "reversedBy" to UUID.randomUUID()),
+            ).post("/api/v1/journals/$original/reverse").then().statusCode(200)
+            assertThat(
+                scalar(db, "SELECT count(*) FROM journal_entries WHERE id='$original' AND status='REVERSED'"),
+            ).isEqualTo(1)
+            val journalCount = scalar(db, "SELECT count(*) FROM journal_entries WHERE transaction_id='${payment.id}'")
+            val replay = post(payload).then().statusCode(200).extract().jsonPath().getList<String>("journalIds")
+            assertThat(replay).containsExactly(original)
+            assertThat(scalar(db, "SELECT count(*) FROM journal_entries WHERE transaction_id='${payment.id}'"))
+                .isEqualTo(journalCount)
         }
     }
 

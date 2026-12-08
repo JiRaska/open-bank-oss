@@ -13,6 +13,7 @@ import com.openbank.libs.authz.ServiceAccountIdentity
 import com.openbank.libs.security.Roles
 import com.openbank.libs.web.SYNTHETIC_TAINT_PROPERTY
 import com.openbank.libs.web.SyntheticTaintContext
+import com.openbank.libs.web.SyntheticTaintRelay
 import io.quarkus.hibernate.reactive.panache.Panache
 import io.quarkus.security.identity.SecurityIdentity
 import io.smallrye.mutiny.coroutines.asUni
@@ -30,6 +31,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import java.util.UUID
+
+private const val TRANSACTION_CLIENT_ID = "openbank-transaction"
 
 /** Both books, their outbox and the receipt commit in one database transaction. */
 @Path("/api/v1/journals/branch-payments")
@@ -50,6 +53,7 @@ class BranchPaymentResource(
 
     @POST
     @Path("/synthetic")
+    @SyntheticTaintRelay(TRANSACTION_CLIENT_ID)
     @RolesAllowed(Roles.API)
     @Authorize(action = "ledger.create", resource = "")
     suspend fun postSynthetic(
@@ -63,7 +67,7 @@ class BranchPaymentResource(
         requireSynthetic: Boolean,
     ): BranchPaymentReceipt {
         val request = requireNotNull(body) { "request body is required" }
-        if (ServiceAccountIdentity.verifiedClientId(identity) != "openbank-transaction") {
+        if (ServiceAccountIdentity.verifiedClientId(identity) != TRANSACTION_CLIENT_ID) {
             throw ForbiddenException("Branch payments require the Transaction service")
         }
         request.validate()
@@ -93,7 +97,8 @@ class BranchPaymentResource(
         ).setParameter("k", r.idempotencyKey).singleResult.awaitSuspending()
         checkConflict(row.get(0) == digest) { "Branch payment key is bound to different facts" }
         val prior = listOfNotNull(row.get(1) as? UUID, row.get(2) as? UUID)
-        if (prior.isNotEmpty()) return receipt(r, prior)
+        // A later reversal does not change the original idempotency receipt.
+        if (prior.isNotEmpty()) return BranchPaymentReceipt(r.transactionId, r.bankId, prior)
         for (book in listOfNotNull(r.sourceBookId, r.targetBookId).distinct()) {
             val banks = session.createNativeQuery<UUID>(
                 "SELECT bank_id FROM ledger_branch_books WHERE establishment_id=:b",

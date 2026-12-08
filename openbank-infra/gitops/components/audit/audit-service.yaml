@@ -31,7 +31,7 @@ spec:
       annotations:
         # Rolls the pod when the OPA bundle changes (subPath mounts do not hot-reload).
         # Kept in sync by gen-audit-opa-bundle.sh (do not hand-edit).
-        openbank.tech/policy-checksum: "5ae96a131f260e18"
+        openbank.tech/policy-checksum: "687e946059810c67"
     spec:
       serviceAccountName: audit-service
       securityContext:
@@ -41,9 +41,10 @@ spec:
         fsGroup: 101
         seccompProfile:
           type: RuntimeDefault
+      terminationGracePeriodSeconds: 45
       containers:
         - name: audit-service
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-audit-service:sandbox-834d88f6@sha256:dd1dcb2ed7a85883edab80c53f53d17b2a965e6702864a670e81a06ddb51459e
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-audit-service:sandbox-40e48fb4@sha256:ee9e6a8b1f316085d3361cfd3216c553a2e3d76b1d6b1ad27a0065686cb2412d
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
@@ -110,6 +111,8 @@ spec:
               value: "8113"
             - name: QUARKUS_OIDC_AUTH_SERVER_URL
               value: http://keycloak.iam.svc:8080/realms/openbank
+            - name: QUARKUS_OIDC_TOKEN_SIGNATURE_ALGORITHM
+              value: ES256
             - name: OIDC_CLIENT_SECRET
               valueFrom:
                 secretKeyRef:

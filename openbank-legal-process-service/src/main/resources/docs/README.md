@@ -1,0 +1,99 @@
+# openbank-legal-process-service
+
+Intake of legal-process documents delivered to the bank's Czech data box (ISDS), an operator
+review queue, and four-eyes **replies** to the authorities that asked (cooperation duty: courts,
+executors, police, tax and customs administrations, insolvency administrators). It publishes no
+legal effect on accounts: no freeze and no posting.
+
+## Flow
+
+```mermaid
+flowchart LR
+  isds["ISDS ws1 (SOAP over TLS)"] -->|"list, signed download, signed delivery info"| poll["Mailbox poll (every 5 min)"]
+  poll -->|"verify CMS signature and timestamp"| verifier["Signature verifier"]
+  verifier --> store[("PostgreSQL: originals, checks, delivery versions")]
+  recon["Daily reconciliation (90 days)"] --> poll
+  operator["Legal staff"] -->|"OIDC token, legal role"| api["Review API /api/v1/legal-inbox"]
+  api -->|"mailbox-scoped read, audited"| store
+```
+
+## Replies to authorities
+
+```mermaid
+flowchart LR
+  officer["Legal officer"] -->|"draft: legal basis, disclosed fields, PDF/A or ZFO"| draft[("Draft (immutable content)")]
+  draft -->|"recipient pinned to the verified inbound sender box"| draft
+  approver["Legal approver (not the maker)"] -->|"approve version + content digest"| outbox[("Outbox row, same transaction")]
+  outbox -->|"lease claim, no DB connection during the call"| sender["Reply sender (every minute)"]
+  sender -->|"search sent messages by sender ident first"| isds["ISDS CreateMessage"]
+  sender -->|"request bytes, signed sent message, delivery info, inbound original"| worm[("WORM evidence store")]
+  isds -->|"dmID, signed delivery info"| sender
+```
+
+- **Triage first.** Intake or counsel classifies each receipt (`POST
+  /api/v1/legal-inbox/{id}/classification`): restricted or not, and which legal bases a reply may
+  cite. No triage, no draft. The maker cannot choose a basis outside it or lower its restricted
+  class, and the person who triaged cannot draft the reply.
+- **Need-to-know.** Each draft records the legal basis of the request (Act 21/1992 s.38(3)
+  exceptions and the authority's procedural act) and the categories of data its attachments
+  disclose. A category outside the basis is refused. The basis-to-category map is an engineering
+  default pending counsel review (see the open questions below).
+- **Tipping-off.** Criminal-proceedings and financial-intelligence bases always produce a
+  `restricted` reply, which cannot be lowered. Without the `legal:restricted` clearance
+  (legal-orders operating model (PR #17943) D5) a restricted reply does not exist: 404, absent from lists and counts.
+- **Recipient.** The ISDS box id of the verified sender of the inbound message. Unverified
+  inbound ⇒ no recipient; only a supervisor may name a box, with a reason, audited.
+- **Four eyes.** The approver approves the exact content digest they reviewed; the maker, a
+  machine identity (`service-account-*`) or a stale version is refused, in the application and
+  again by database constraints.
+- **Exactly once.** The approval writes an outbox row. The sender claims it with a lease, stores
+  the exact request bytes as evidence, records `STARTED`, calls ISDS, records the dmID. Before
+  any retry it searches the bank's sent messages for the reply's `dmSenderIdent`, so a send whose
+  response was lost is recovered, not repeated.
+- **Evidence.** Request bytes, the signed sent message, every delivery receipt and the inbound
+  original are written once to the evidence store with a retention date
+  (`legal.reply.retention-years`, default 10). PRODUCTION uses S3 Object Lock in COMPLIANCE
+  mode; the Postgres store (append-only triggers) is for local use and is refused for PRODUCTION
+  sending. Act 499/2004 (records management) does not apply to banks; this is a retention
+  policy, not a filing service.
+- **Deadline.** The authority's own date, else the CZ jurisdiction pack (`disclosure-scope`
+  rule), else `legal.reply.default-due-days`. Not shifted for weekends or holidays.
+
+## What is trusted
+
+- A signed original is **VERIFIED** only when its CMS signature is intact, its signer has a
+  signing key usage, chains to the configured ISDS trust anchors and, when pins are configured,
+  matches a pinned signer fingerprint. An attached RFC 3161 timestamp must verify too. Revocation
+  is not checked; the recorded reason says so (`VERIFIED_NO_REVOCATION_CHECK`).
+- Unverified content is never parsed. Its extraction is `MANUAL_REVIEW` with no metadata, and it
+  never changes the legal delivery state.
+- PRODUCTION refuses to start without trust anchors and signer pins.
+
+## Legal delivery
+
+Delivery info is re-fetched every 6 hours until final and every version is kept. The delivery
+basis is `ACCEPTED` (login before the fiction), `FICTION` (10 days after delivery to the box,
+Act 300/2008 Sb. §17(4), counted in Prague time, not shifted for weekends or holidays),
+`UNDELIVERABLE` or `PENDING`. Whether this service's automated download itself counts as
+acceptance is an open legal question and is not decided in code.
+
+## Access
+
+| Endpoint | Roles |
+|---|---|
+| List, detail, run history | any of `ROLE_LEGAL_INTAKE`, `_OFFICER`, `_APPROVER`, `_COUNSEL`, `_SUPERVISOR` |
+| Download originals, extract | `ROLE_LEGAL_INTAKE`, `_OFFICER`, `_COUNSEL`, `_SUPERVISOR` |
+| Assign to a team | `ROLE_LEGAL_INTAKE`, `_SUPERVISOR` |
+| Read replies and their attachments | `ROLE_LEGAL_OFFICER`, `_APPROVER`, `_COUNSEL`, `_SUPERVISOR` |
+| Draft and withdraw a reply | `ROLE_LEGAL_OFFICER`, `_SUPERVISOR` (supervisor alone may override the recipient) |
+| Triage a receipt | `ROLE_LEGAL_INTAKE`, `_COUNSEL` |
+| Approve a reply | `ROLE_LEGAL_APPROVER`, never the reply's maker, never a service account |
+| Anything restricted | additionally `legal:restricted` |
+
+Visible mailboxes are set by `legal.inbox.mailboxes`. Every read is audited in the same
+transaction. OPA actions are `legal.inbox.*`, advisory until the policy and matrix grants land.
+
+## Operations
+
+Runbook: `docs/runbooks/legal-process-alerts.md`. Configuration and invariants: the service's
+`CLAUDE.md`.

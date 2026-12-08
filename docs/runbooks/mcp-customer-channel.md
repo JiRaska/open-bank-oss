@@ -17,6 +17,30 @@ is the only signal of the outage.
 2. Check mcp-service logs for store connection errors.
 3. Do not disable replay protection to restore service: failing closed is the control.
 
+## McpDownstreamBreakerOpen
+
+Warning. A circuit breaker on one of mcp-service's downstream read clients has opened at least
+three times in 10 minutes, sustained for 5 minutes (`ft_circuitbreaker_opened_total{method}`,
+#18024); a single open that recovers does not fire. Breakers are per client method and shared by
+all callers, so while one is open that tool answers "unavailable" for every customer and agent. Only
+5xx and transport failures count; a 4xx (customer input) never does.
+
+1. The `method` label names the client and therefore the downstream service: check that service's
+   health, error rate and recent deploys.
+2. mcp-service itself is the messenger: restarting it resets the breaker and re-exposes the downstream
+   to full load, so do not.
+3. The breaker half-opens after its delay and closes after two successes once the downstream recovers.
+
+## McpCustomerGrantProjectionStale
+
+The delegation service reports its projection schedule, but none of its replicas has produced
+a fresh grant count for 15 minutes. The operator console withholds both totals until a worker
+successfully counts grants again.
+
+1. Check the delegation service scrape targets, pod restarts and the `mcp-grant-projection` heartbeat.
+2. Check the scheduler and database connection errors since the last successful count.
+3. Verify that both totals reappear after a successful refresh. Zero is a valid measured count.
+
 ## McpCustomerDpopRejectSpike
 
 Warning. Over 20% of one client's real requests fail DPoP for 10m (nonce handshakes excluded).
@@ -36,3 +60,47 @@ Warning. One client's policy and downstream refusals are over three times the ch
    a client asking for tools its grants do not allow.
 2. `downstream_error` concentrated on one client points at the arguments it sends; check the
    downstream service's error logs for the same window.
+
+## McpCustomerProposalRejectionHigh
+
+Over the last 24 hours, customers rejected more than half of at least 20 decisions
+for the same MCP client. The condition must hold for 15 minutes. Compare the client's
+draft descriptions, recipients and amounts in the customer's approval journey using
+the authorised support tools. Check whether an affected client version changed how
+it describes draft instructions. The ratio uses only approvals and rejections with a
+confirmed customer origin. Check `openbank_mcp_customer_proposals_unclassified_total`
+for activity on grants with no retained selection evidence. Customer and synthetic traffic
+are kept distinct. An approval records the customer's decision in the app.
+Check the payment service independently for settlement.
+
+## McpCustomerChannelNoTraffic
+
+Warning. The same hour yesterday carried at least 50 real customer-channel requests and the last
+hour carried none at all: no completed tool calls and no refusals. Synthetic canary traffic is not
+counted, so a running canary does not hide it. Requests are not reaching mcp-service, which also
+silences every ratio alert above.
+
+1. Check the customer route and the gateway in front of it: listener status, certificate expiry,
+   recent changes to the route.
+2. Fetch the protected-resource metadata document from outside the cluster. Clients that cannot
+   read it never send a request.
+3. Only then check mcp-service itself (`up`, restarts). A pod roll alone does not fire this alert:
+   the old pod's samples stay inside the one-hour window.
+4. A quiet hour that is genuinely quiet (a public holiday) clears on its own when traffic returns.
+
+## SLO burn alerts (openbank-mcp-customer-availability / -latency)
+
+Pyrra burn-rate alerts from `pyrra-slo-mcp-customer.yaml`. Availability counts SERVER-SIDE failures
+(`openbank_mcp_tool_call_failures_total{kind="error"}`: a tool or downstream fault, or a PDP outage)
+against completed customer tool calls that policy did not refuse (real traffic only). A client's
+invalid params (`kind="invalid_params"`) and a tool that is not wired yet (`kind="unavailable"`) are
+not failures here.
+Latency is the share of those calls that finish within the 1.073741824 s histogram bucket.
+
+1. Availability burn: split `openbank_mcp_tool_call_failures_total{channel="customer",kind="error"}`
+   by `tool`. One tool points at its downstream service; all tools at once points at the PDP or the
+   delegation lookup.
+2. Latency burn: compare `openbank_mcp_tool_call_duration_seconds` by `tool`; the PDP round trip is
+   included in every call.
+3. Requests refused before a tool ran (replay store, throttles) are not in this SLI; the
+   McpCustomerReplayStoreUnavailable alert covers the store outage.

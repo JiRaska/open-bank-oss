@@ -1,0 +1,116 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright (c) OpenBank contributors. Licensed under the Apache License, Version 2.0.
+# ADR-0006: durable AI-audit provenance emitted by flaky-test-hunter.
+
+asyncapi: 3.0.0
+
+info:
+  title: OpenBank Flaky Test Hunter — AI audit events
+  version: 1.0.0
+  description: |
+    Every audit disposition is first persisted in the local `flakytest_audit_outbox` table.
+    The scheduled dispatcher sends the unchanged payload to the dedicated agent-audit topic;
+    openbank-audit-service's `AgentAuditConsumer` then appends it to `audit_entries`.
+    Loki contains operational logs, but it is not the evidentiary audit store.
+  license:
+    name: Apache-2.0
+    url: https://www.apache.org/licenses/LICENSE-2.0
+
+defaultContentType: application/json
+
+servers:
+  sandbox:
+    host: openbank-cluster-kafka-bootstrap.messaging.svc:9093
+    protocol: kafka-secure
+    description: |
+      Strimzi `openbank-cluster`; mTLS identity `flaky-test-hunter` with Write and Describe
+      permission only on this topic. GitOps wiring is in `kafka-flaky-test-hunter-mtls.yaml`.
+
+channels:
+  flakyTestHunterAuditEvents:
+    address: openbank.agent.audit.events
+    title: Flaky-test-hunter AI audit provenance
+    description: |
+      The Kafka record key is the outbox `event_id`, so redelivery retains a stable idempotency
+      key. Partitioning by event id does not promise ordering between findings or operations.
+    messages:
+      flaky-test-hunter-audit-event:
+        $ref: '#/components/messages/flaky-test-hunter-audit-event'
+
+operations:
+  publishFlakyTestHunterAuditEvent:
+    action: send
+    channel:
+      $ref: '#/channels/flakyTestHunterAuditEvents'
+    summary: Dispatch one durably enqueued flaky-test-hunter audit event.
+    description: |
+      `FlakyTestAuditOutboxDispatcher` claims unpublished rows, sends each record and marks it
+      published only after the Kafka acknowledgement. Failed sends retain the row for retry and
+      record `last_error`. Broker or consumer redelivery is deduplicated by `eventId`.
+    messages:
+      - $ref: '#/channels/flakyTestHunterAuditEvents/messages/flaky-test-hunter-audit-event'
+
+components:
+  messages:
+    flaky-test-hunter-audit-event:
+      name: flaky-test-hunter-audit-event
+      title: Flaky-test-hunter audit envelope
+      contentType: application/json
+      payload:
+        $ref: '#/components/schemas/FlakyTestAuditEventPayload'
+  schemas:
+    FlakyTestAuditEventPayload:
+      type: object
+      description: |
+        `FlakyTestAuditEventEnvelope` serialised into one flat JSON object together with the
+        call site's free-form `AuditEvent.payload`; fixed envelope fields win key collisions.
+        Qualification PR operations extend the object with `policy_decision`, `pr_base_ref` and
+        `pr_url` (plus related disposition evidence). Those call-site fields are deliberately
+        not constructor properties and are therefore not listed in the fixed schema below.
+      required: [eventId, eventType, aggregateType, actorId, actorType, sourceService, occurredAt, actChain, result]
+      properties:
+        eventId:
+          type: string
+          format: uuid
+          description: Producer event id, unique outbox event key and Kafka record key.
+        eventType:
+          type: string
+          description: The audited operation, for example `agent.github.pr_open`.
+        aggregateType:
+          type: string
+          description: "`AuditEvent.resourceType`."
+        aggregateId:
+          type: [string, "null"]
+          description: Audited resource id, or null when the operation has no distinct resource.
+        actorId:
+          type: string
+          description: Identity that performed the audited operation.
+        actorType:
+          type: string
+          description: Actor classification; AI dispositions use `AI_AGENT`.
+        sourceService:
+          type: string
+          enum: [flaky-test-hunter]
+          description: Constant producer attribution set by this publisher.
+        correlationId:
+          type: [string, "null"]
+          description: "`AuditEvent.traceId`, correlating the entry with operational telemetry."
+        occurredAt:
+          type: string
+          format: date-time
+          description: Business time of the audited operation, not Kafka dispatch time.
+        channel:
+          type: [string, "null"]
+          description: "`AuditEvent.channel`; null means the call site did not establish one."
+        actChain:
+          type: array
+          items:
+            type: string
+          description: RFC 8693 delegation chain; empty when the action was not mediated.
+        sessionId:
+          type: [string, "null"]
+          description: Session grouping supplied by the audited call site, when available.
+        result:
+          type: string
+          enum: [SUCCESS, FAILURE, DENIED]
+          description: Outcome of the audited operation.

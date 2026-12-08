@@ -1,4 +1,13 @@
 quarkus:
+  otel:
+    # Pinned to today's effective value (#17914): Quarkus 4 changes the default.
+    exporter:
+      otlp:
+        protocol: grpc
+    traces:
+      sampler:
+        ~: parentbased_traceidratio
+        arg: ${OTEL_TRACES_SAMPLER_ARG:0.1}
   # Experimental adaptive overload control; activate only in the measured pilot profile.
   load-shedding:
     enabled: false
@@ -33,7 +42,9 @@ quarkus:
   oidc:
     enabled: true
     auth-server-url: ${QUARKUS_OIDC_AUTH_SERVER_URL:http://keycloak.iam.svc:8080/realms/openbank-customers}
-    client-id: ${OIDC_CLIENT_ID:openbank-edge}
+    # No client-id on purpose (issue #17800): a client-id makes Quarkus introspect any token it
+    # cannot verify against the JWKS as that client, and without credentials.secret Keycloak
+    # answers 401 invalid_client. This service validates signed JWTs locally, so it names none.
     token:
       # Pin the issuer to the customers-realm PUBLIC issuer. JWKS is fetched via the
       # in-cluster auth-server-url (keycloak.iam.svc), but customer tokens carry
@@ -137,6 +148,8 @@ openbank:
     opa-pdp-producer:
       enabled: true
   edge:
+    sandbox-mcp-native-age-exceptions: ${EDGE_SANDBOX_MCP_NATIVE_AGE_EXCEPTIONS:false}
+    sandbox-mcp-native-age-policy: ${EDGE_SANDBOX_MCP_NATIVE_AGE_POLICY:false}
     account-service-url: ${ACCOUNT_SERVICE_URL:http://account-service.accounts.svc:8100}
     balance-service-url: ${BALANCE_SERVICE_URL:http://balance-service.balances.svc:8103}
     audit-service-url: ${AUDIT_SERVICE_URL:https://audit-service.audit.svc:8443}
@@ -188,6 +201,9 @@ openbank:
     # Onboarding auto-resume (ADR-0072): when on, a four-eyes case decision replays the paused
     # onboarding (OnboardingResumeService consumes party.events). Off until verified end-to-end.
     identity-resume-enabled: ${IDENTITY_RESUME_ENABLED:false}
+    mcp-connect-enabled: ${MCP_CONNECT_ENABLED:false}
+    mcp-native-connect-enabled: ${MCP_NATIVE_CONNECT_ENABLED:false}
+    mcp-native-connect-authority-url: ${MCP_NATIVE_CONNECT_AUTHORITY_URL:}
     # Keycloak Admin API for setting the party_id user attribute after MATCH_EXISTING re-link
     # (issue #1270 PR3). client-secret supplied via OPENBANK_EDGE_KEYCLOAK_ADMIN_CLIENT_SECRET.
     keycloak-admin-url: ${KEYCLOAK_ADMIN_URL:http://keycloak.iam.svc:8080}

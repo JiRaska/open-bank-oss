@@ -59,6 +59,13 @@ data class Transaction(
     val counterpartyName: String? = null,
     /** Authenticated synthetic origin, retained across worker and reversal boundaries. */
     val synthetic: Boolean = false,
+    /**
+     * ADR-0392: the producer service that asserted this posting through the record-only operation.
+     * Null for every transaction this service posted itself. Immutable once written (V26 trigger).
+     */
+    val recordOnlyProducer: RecordOnlyProducer? = null,
+    /** ADR-0392: the ledger journal a record-only transaction was verified against. */
+    val ledgerJournalId: UUID? = null,
     val sourceBookingContext: com.openbank.libs.market.BookingContext? = null,
     val targetBookingContext: com.openbank.libs.market.BookingContext? = null,
 ) {

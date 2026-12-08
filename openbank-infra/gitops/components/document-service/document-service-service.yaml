@@ -50,7 +50,7 @@ spec:
       annotations:
         # Rolls the pods when the OPA bundle changes — subPath mounts do NOT hot-reload.
         # Kept in sync by gen-document-service-opa-bundle.sh (do not hand-edit).
-        openbank.tech/policy-checksum: "6cc8b3ebcec4b288"
+        openbank.tech/policy-checksum: "0df7622b1830004c"
     spec:
       # ADR-0162 D4 (continued): a dedicated SA (not `default`) is what OpenBao's Kubernetes-auth
       # role `document-service-signing` is bound to — least-privilege, one identity per consumer.
@@ -62,9 +62,10 @@ spec:
         fsGroup: 100
         seccompProfile:
           type: RuntimeDefault
+      terminationGracePeriodSeconds: 45
       containers:
         - name: document-service
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-document-service:sandbox-4351e46e@sha256:fd83dac1d4e3d0217968759a859f047aa7547b1d19507c03b96182db0783094d
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-document-service:sandbox-40e48fb4@sha256:c6c8342611ec4a30999d503a435683447eefe1204693f988fd183f3a89a4ec23
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
@@ -104,6 +105,8 @@ spec:
               value: "0.0.0.0"
             - name: QUARKUS_OIDC_AUTH_SERVER_URL
               value: http://keycloak.iam.svc:8080/realms/openbank
+            - name: QUARKUS_OIDC_TOKEN_SIGNATURE_ALGORITHM
+              value: ES256
             - name: QUARKUS_OIDC_CLIENT_ID
               value: openbank-services
             - name: OIDC_CLIENT_SECRET

@@ -23,7 +23,7 @@ spec:
       annotations:
         # Rolls the pods when the OPA bundle changes — subPath mounts do NOT hot-reload.
         # Kept in sync by gen-fraud-opa-bundle.sh (do not hand-edit).
-        openbank.tech/policy-checksum: "07fab8928749e809"
+        openbank.tech/policy-checksum: "6c8c89aea04b5275"
     spec:
       securityContext:
         runAsNonRoot: true
@@ -31,9 +31,10 @@ spec:
         runAsGroup: 1001
         fsGroup: 1001
         seccompProfile: {type: RuntimeDefault}
+      terminationGracePeriodSeconds: 45
       containers:
         - name: fraud-service
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-fraud-service:sandbox-4a97efb4@sha256:3c77eba97142931bf6d3a14de017260f9b4ee2d76d43583e15e3a5adbbee4d96
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-fraud-service:sandbox-40e48fb4@sha256:5894938d2b618b00dabe711e4db48974ed1c487c5b1f1ca21e94432055bcb7ba
           imagePullPolicy: IfNotPresent
           ports:
             - {name: http, containerPort: 8133}
@@ -104,6 +105,8 @@ spec:
                   key: ca.password
             - name: QUARKUS_OIDC_AUTH_SERVER_URL
               value: http://keycloak.iam.svc:8080/realms/openbank
+            - name: QUARKUS_OIDC_TOKEN_SIGNATURE_ALGORITHM
+              value: ES256
             # Re-added (ADR-0220 D3.5, #2749): fraud-service now has its first outbound rest-client
             # (AccountServiceClient, oidc-client block in application.yaml) — #2929 removed this
             # when there was none. See fraud-service-oidc.yaml (new in this PR, mirrors

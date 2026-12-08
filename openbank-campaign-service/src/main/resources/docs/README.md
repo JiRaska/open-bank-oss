@@ -6,6 +6,14 @@ resumable audience admission.
 
 ## Authorization
 
+Authentication is the outer gate, `@Authorize` (OPA) the fine-grained one. Every REST resource
+carries a class-level `@RolesAllowed` — `ROLE_OPERATOR`, `ROLE_ADMIN`, and `ROLE_AUDITOR` for
+read-only oversight — so an unauthenticated (anonymous) caller is refused with 401 regardless of
+`AUTHZ_ENFORCE`; write methods narrow to `ROLE_OPERATOR`/`ROLE_ADMIN`. There is no M2M caller for
+these resources — `CampaignInteractionResource` keeps its own `ROLE_API` gate for the customer-edge
+opaque-reference validation. Before this gate, a resource with `@Authorize` alone reached the PDP as
+an `ANONYMOUS` principal and, with the interceptor advisory, served 200 to a caller with no bearer.
+
 Every endpoint carries `@Authorize`. The build sets `openbank.authz.opa-pdp-producer.enabled: true`,
 so decisions go to the OPA sidecar in the pod (`opa.url`, default `http://localhost:8181`; `opa.path`
 `/v1/data/openbank/rest/allow`; `opa.timeout-ms` 500), which serves `campaign-opa-bundle`. Without

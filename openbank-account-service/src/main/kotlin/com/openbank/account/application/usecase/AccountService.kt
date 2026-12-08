@@ -513,7 +513,7 @@ class AccountService(
             return CursorPage(data = emptyList(), pagination = PageInfo(limit = limit, hasNextPage = false))
         }
         val afterId = query.afterCursor?.let { UUID.fromString(CursorEncoder.decode(it)) }
-        val accounts = accountRepository.searchByIban(fragment, limit + 1, afterId)
+        val accounts = accountRepository.searchByIban(fragment, limit + 1, afterId, query.partyId)
         val hasNext = accounts.size > limit
         val page = if (hasNext) accounts.dropLast(1) else accounts
         val nextCursor = if (hasNext) CursorEncoder.encode(page.last().id.toString()) else null

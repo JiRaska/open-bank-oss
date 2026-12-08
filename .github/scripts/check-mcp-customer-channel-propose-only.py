@@ -60,14 +60,44 @@ import gatelib  # noqa: E402
 REPO = pathlib.Path(__file__).resolve().parents[2]
 MCP_SRC = pathlib.Path("openbank-mcp-service/src/main")
 
-# (interface FQCN, method name, HTTP verb) -> reason. Every entry is a reviewed decision. The verb is
-# part of the key, so changing it is a finding; an entry matching more than one method (an overload)
+# (interface FQCN, method name, HTTP verb, full resolved path) -> reason. Every entry is a reviewed
+# decision. The verb AND the resolved path are part of the key, so changing either is a finding —
+# retargeting an allow-listed method's @Path to a mutating route cannot inherit its review; an entry matching more than one method (an overload)
 # is a finding too.
-ALLOWLIST: dict[tuple[str, str, str], str] = {
-    ("com.openbank.mcp.infrastructure.read.ConsentValidateClient", "validate", "POST"):
+ALLOWLIST: dict[tuple[str, str, str, str], str] = {
+    ("com.openbank.mcp.infrastructure.read.ConsentValidateClient", "validate", "POST", "/api/v1/consents/{id}/validate"):
         "ADR-0195 consent validation: a POST that READS (consent-service answers whether a consent "
         "covers an action, and changes no state). It predates this gate. ADR-0383 D3 replaces it "
         "with a server-side grant lookup on the customer channel.",
+    ("com.openbank.mcp.infrastructure.customer.DelegationGrantClient", "resolve", "POST", "/api/v1/delegations/mcp-client/resolve"):
+        "ADR-0383 D3 grant lookup: a POST that READS. delegation-service's McpClientGrantResolver "
+        "only queries ACTIVE MCP_CLIENT grants for the (party, client, key) triple and writes "
+        "nothing; POST keeps the party id and key thumbprint out of the URL and access logs.",
+    ("com.openbank.mcp.infrastructure.customer.McpBoundBalanceIssuer", "issue", "POST", "/protocol/openid-connect/token"):
+        "ADR-0383 D4: issue a certificate-bound token for one balance read through the dedicated grant. "
+        "The issuer verifies the original DPoP evidence and requires a committed read permit.",
+    ("com.openbank.mcp.infrastructure.read.PassportGrantClient", "simulate", "POST", "/api/v2/passport-grants/simulate"):
+        "U7 markets.simulate_admission: a POST that READS. product-catalog evaluates an admission "
+        "question behind catalog.passportGrant.read and persists nothing; POST carries the structured question "
+        "as a body. The client has no approve, activate or revoke operation.",
+    ("com.openbank.mcp.infrastructure.customer.CustomerTokenEndpointClient", "exchange", "POST", "/protocol/openid-connect/token"):
+        "ADR-0383 D4 RFC 8693 token exchange at the customers realm: the token endpoint is POST by "
+        "specification and mints a short-lived, single-audience READ-scoped token. It changes no "
+        "banking state and cannot authorise a write.",
+    ("com.openbank.mcp.infrastructure.customer.PaymentProposalStoreClient", "create", "POST", "/api/v1/payment-proposals"):
+        "ADR-0383 D6: creating a PENDING payment proposal IS the propose-only capability; it moves "
+        "no money, and the customer authorises it in the bank app with their own SCA. "
+        "delegation_rest_ext.rego grants service-account-openbank-mcp only "
+        "delegation.proposal.create (no read, approve, reject or execution).",
+    ("com.openbank.mcp.infrastructure.customer.PaymentProposalStoreClient", "createHosted", "POST", "/api/v1/payment-proposals/hosted"):
+        "ADR-0383 D6: separate hosted MCP path creates only a PENDING proposal under exact active "
+        "connection, explicit account permission and persisted proposal scope. Its verified MCP "
+        "service identity cannot approve or execute; the customer's bank-app SCA remains required.",
+    ("com.openbank.mcp.infrastructure.customer.ConnectionActivityClient", "record", "POST", "/api/v1/delegations/mcp-client/activity"):
+        "#16650 activity telemetry, no customer money/data mutation: appends {tool name, "
+        "capability, outcome, time} to delegation-service's per-connection activity view; "
+        "delegation_rest_ext.rego admits only service-account-openbank-mcp for "
+        "delegation.mcp-client.activity.record.",
 }
 
 # Non-GET operations a client INHERITS from a generated openbank-client-* API.
@@ -77,29 +107,10 @@ ALLOWLIST: dict[tuple[str, str, str], str] = {
 # takes the whole generated interface. No MCP code calls any of these. They are still declared on a
 # client that authenticates as an M2M principal. The fix is upstream: generate a read-only surface
 # for this consumer.
-_ACC = "com.openbank.mcp.infrastructure.read.AccountServiceClient"
-_WHY = "inherited from generated AccountsApi, never called by MCP; narrow openbank-client-account"
-INHERITED_BASELINE: dict[tuple[str, str, str], str] = {
-    (_ACC, v, p): _WHY
-    for v, p in (
-        ("POST", "/api/v1/accounts"),
-        ("POST", "/api/v1/accounts/ownership-verifications"),
-        ("POST", "/api/v1/accounts/{accountId}/close"),
-        ("POST", "/api/v1/accounts/{accountId}/freeze"),
-        ("POST", "/api/v1/accounts/{accountId}/unfreeze"),
-        ("POST", "/api/v1/accounts/{accountId}/savings-goal/delegation/proposals"),
-        ("POST", "/api/v1/accounts/{accountId}/savings-goal/delegation/proposals/{proposalId}/decide"),
-        ("DELETE", "/api/v1/accounts/{accountId}/savings-goal/delegation/proposals/{proposalId}"),
-        ("PUT", "/api/v1/accounts/{accountId}/goal"),
-        ("DELETE", "/api/v1/accounts/{accountId}/goal"),
-        ("PATCH", "/api/v1/accounts/{accountId}/nickname"),
-        ("POST", "/api/v1/accounts/{accountId}/authorizations"),
-        ("DELETE", "/api/v1/accounts/{accountId}/authorizations/{authorizationId}"),
-        ("POST", "/api/v1/accounts/{accountId}/pockets"),
-        ("DELETE", "/api/v1/accounts/{accountId}/pockets/{currency}"),
-        ("PATCH", "/api/v1/accounts/approvals/{id}"),
-    )
-}
+# Empty since #16600: mcp-service's AccountServiceClient extends the read-only AccountReadApi
+# subset instead of the generated AccountsApi, so it inherits no write. Keep the mechanism: a new
+# entry is a reviewed change and a stale one fails the gate.
+INHERITED_BASELINE: dict[tuple[str, str, str], str] = {}
 
 SAFE_VERBS = {"GET", "HEAD", "OPTIONS"}
 VERB_ANNOTATIONS = {"GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"}
@@ -107,8 +118,48 @@ KNOWN_METHOD_ANNOTATIONS = VERB_ANNOTATIONS | {
     "HttpMethod", "Path", "Produces", "Consumes", "ClientHeaderParam", "ClientHeaderParams",
     "Timeout", "Retry", "Fallback", "CircuitBreaker", "Bulkhead", "Deprecated", "JvmDefault",
     "Override", "Suppress", "SuppressWarnings", "Blocking", "NonBlocking", "RunOnVirtualThread",
-    "Valid", "ClientExceptionMapper",
+    "Valid", "ClientExceptionMapper", "ResilienceProfile",
 }
+# AUTHORITY: this script is a fast source pre-check. The authoritative control is
+# openbank-mcp-service RestClientVerbReflectionTest, which asks the compiled interfaces (inherited
+# methods included) which HTTP method each resolves to via @HttpMethod meta-annotations; it runs in
+# the normal mcp-service test task on every PR.
+# POSITIVE RULE (#18024 review). The gate does not try to resolve what an annotation means. Every
+# method of a client interface in repo source must carry exactly ONE HTTP-verb annotation, written
+# directly (unqualified, or qualified by jakarta.ws.rs / javax.ws.rs only), and that verb must be GET
+# unless the method is allow-listed. Every other annotation must be on KNOWN_METHOD_ANNOTATIONS.
+# Name-based evasions are then closed structurally instead of by resolution:
+#  - a local annotation, typealias or class named like a known annotation or a verb is a finding
+#    (LOCAL_SHADOW_RE), so `@ResilienceProfile` / `@GET` can only mean the library one;
+#  - a backticked annotation (`@\`X\``) is a finding, it is invisible to ANNOT_RE;
+#  - a verb qualified by any other package is a finding;
+#  - imports are read from the file header only, with string literals masked, and an import that
+#    binds the same name twice is a finding (Kotlin rejects it, but a regex would take the last).
+JAXRS_PACKAGES = {"jakarta.ws.rs", "javax.ws.rs"}
+# Where each admitted annotation may come from. An import that binds an admitted NAME to any other
+# package (including `import x.Danger as ResilienceProfile`) is a finding, as is a wildcard import
+# from outside these packages (it could supply an admitted name unseen).
+_FT = {"org.eclipse.microprofile.faulttolerance"}
+ADMITTED_PACKAGES: dict[str, set[str]] = {
+    **{v: JAXRS_PACKAGES for v in VERB_ANNOTATIONS | {"HttpMethod", "Path", "Produces", "Consumes"}},
+    **{a: _FT for a in ("Timeout", "Retry", "Fallback", "CircuitBreaker", "Bulkhead")},
+    "ResilienceProfile": {"com.openbank.libs.resilience"},
+    "ClientHeaderParam": {"org.eclipse.microprofile.rest.client.annotation"},
+    "ClientHeaderParams": {"org.eclipse.microprofile.rest.client.annotation"},
+    "ClientExceptionMapper": {"io.quarkus.rest.client.reactive"},
+    "Blocking": {"io.smallrye.common.annotation"},
+    "NonBlocking": {"io.smallrye.common.annotation"},
+    "RunOnVirtualThread": {"io.smallrye.common.annotation"},
+    "Valid": {"jakarta.validation", "javax.validation"},
+}
+SAFE_WILDCARD_PACKAGES = set().union(*ADMITTED_PACKAGES.values())
+LOCAL_SHADOW_RE = re.compile(
+    r"\b(?:annotation\s+class|typealias|@interface|class|interface|object)\s+`?("
+    + "|".join(sorted(KNOWN_METHOD_ANNOTATIONS - {"Override", "Suppress", "Deprecated", "JvmDefault"}))
+    + r")`?\b"
+)
+BACKTICK_ANNOT_RE = re.compile(r"@(?:[a-z]+:)?`")
+HEADER_END_RE = re.compile(r"^[ \t]*(?!import\b|package\b|@file:)[A-Za-z@]", re.MULTILINE)
 ANNOT_RE = re.compile(r"@(?:[a-z]+:)?([A-Za-z_][\w.]*)")
 REGISTER_RE = re.compile(r"@(?:[\w.]+\.)?RegisterRestClient\b")
 LITERAL_ARG_RE = re.compile(r'^\(\s*(?:value\s*=\s*)?"([^"\\]*)"\s*\)$')
@@ -276,7 +327,18 @@ class Iface:
 def _method_annotations(iface: Iface, ann_text: str, label: str) -> tuple[list[str], str]:
     verbs: list[str] = []
     path = ""
+    if BACKTICK_ANNOT_RE.search(ann_text):
+        iface.problems.append(f"{label}: backticked annotation (unreadable by this gate)")
+    for m in ANNOT_RE.finditer(ann_text):
+        qualified = m.group(1)
+        if "." in qualified and qualified.rsplit(".", 1)[-1] in VERB_ANNOTATIONS | {"HttpMethod"}:
+            if qualified.rsplit(".", 1)[0] not in JAXRS_PACKAGES:
+                iface.problems.append(f"{label}: verb annotation @{qualified} is not jakarta/javax.ws.rs")
     for name, args in annotations(ann_text):
+        if name in VERB_ANNOTATIONS | {"HttpMethod"}:
+            bound = iface.imports.get(name)
+            if bound is not None and bound.rsplit(".", 1)[0] not in JAXRS_PACKAGES:
+                iface.problems.append(f"{label}: @{name} is imported from {bound}, not jakarta/javax.ws.rs")
         if name not in KNOWN_METHOD_ANNOTATIONS:
             iface.problems.append(f"{label}: unknown method annotation @{name} (could be a meta-annotated verb)")
         elif name in VERB_ANNOTATIONS:
@@ -294,6 +356,10 @@ def _method_annotations(iface: Iface, ann_text: str, label: str) -> tuple[list[s
                 iface.problems.append(f"{label}: non-literal @Path")
             else:
                 path = p
+    if len(verbs) != 1:
+        iface.problems.append(
+            f"{label}: carries {len(verbs)} HTTP-verb annotations; exactly one direct verb is required"
+        )
     return verbs, path
 
 
@@ -384,13 +450,33 @@ def parse_file(file: pathlib.Path, text: str) -> tuple[list[Iface], int]:
     pkg = pkg_m.group(1) if pkg_m else ""
     imports: dict[str, str] = {}
     wildcards: list[str] = []
-    for m in IMPORT_RE.finditer(clean):
+    file_problems: list[str] = []
+    masked = mask_strings(clean)
+    end = HEADER_END_RE.search(masked)
+    header_only = masked[: end.start()] if end else masked
+    # Fail closed: every `import` statement in the header must fully match IMPORT_RE, one statement
+    # per `;`-separated segment, or it is a finding (a backticked or trailing-text import is unreadable).
+    for raw_line in header_only.split("\n"):
+        for seg in raw_line.split(";"):
+            if re.match(r"\s*import\b", seg) and not IMPORT_RE.fullmatch(seg.strip()):
+                file_problems.append(f"unparsable import `{seg.strip()[:80]}`")
+    for m in IMPORT_RE.finditer(header_only):
         if m.group(1):
             continue
         if m.group(3):
             wildcards.append(m.group(2))
+            if m.group(2) not in SAFE_WILDCARD_PACKAGES:
+                file_problems.append(f"wildcard import {m.group(2)}.* in a REST-client file could supply an admitted name")
         else:
-            imports[m.group(4) or m.group(2).rsplit(".", 1)[-1]] = m.group(2)
+            alias = m.group(4) or m.group(2).rsplit(".", 1)[-1]
+            pkg_of = m.group(2).rsplit(".", 1)[0]
+            if alias in ADMITTED_PACKAGES and (
+                pkg_of not in ADMITTED_PACKAGES[alias] or m.group(2).rsplit(".", 1)[-1] != alias
+            ):
+                file_problems.append(f"import binds admitted annotation name `{alias}` to {m.group(2)}")
+            if alias in imports and imports[alias] != m.group(2):
+                file_problems.append(f"import binds `{alias}` twice ({imports[alias]}, {m.group(2)})")
+            imports[alias] = m.group(2)
     registers = len(REGISTER_RE.findall(clean))
     result: list[Iface] = []
     prev_end = pos = 0
@@ -408,6 +494,11 @@ def parse_file(file: pathlib.Path, text: str) -> tuple[list[Iface], int]:
         attached = header[cut + 1 :] if cut >= 0 else header
         fqcn = f"{pkg}.{m.group(1)}" if pkg else m.group(1)
         iface = Iface(fqcn, file, bool(REGISTER_RE.search(attached)), pkg, imports, wildcards)
+        # A REST client declared inside another type gets the wrong FQCN here (enclosing names are
+        # not tracked), so nested clients are refused outright rather than resolved.
+        masked_before = mask_strings(clean[: m.start()])
+        if iface.is_client and masked_before.count("{") > masked_before.count("}"):
+            iface.problems.append(f"{iface.name}: nested REST client interface; declare it at top level")
         body_open: int | None
         if java:
             supers_raw = (m.group(3) or "").strip()
@@ -438,6 +529,7 @@ def parse_file(file: pathlib.Path, text: str) -> tuple[list[Iface], int]:
             prev_end = pos = close_idx + 1
         else:
             prev_end = pos = header_end
+        iface.problems.extend(file_problems)
         result.append(iface)
     return result, registers
 
@@ -564,11 +656,20 @@ def _walk_client(root: pathlib.Path, rel: pathlib.Path, client: Iface, resolver:
             continue
         seen.add(cur.fqcn)
         findings += [f"{rel}: {client.name} via {cur.fqcn}: {p}" for p in cur.problems]
+        # Supertype files are held to the same shadow rule as client files (#18024 review).
+        if cur is not client:
+            text = mask_strings(strip_comments(cur.file.read_text(encoding="utf-8")))
+            findings += [
+                f"{rel}: {client.name} via {cur.fqcn}: {cur.file.relative_to(root)} declares `{m.group(1)}`, "
+                "the name of an annotation this gate admits by name"
+                for m in LOCAL_SHADOW_RE.finditer(text)
+            ]
         for meth in cur.methods:
             for verb in meth.verbs:
                 if verb in SAFE_VERBS:
                     continue
-                key = (cur.fqcn, meth.name, verb)
+                path = join_path(client.class_path, cur.class_path if cur is not client else "", meth.path)
+                key = (cur.fqcn, meth.name, verb, path)
                 if key in allowlist:
                     if key in used_allow:
                         findings.append(
@@ -577,7 +678,6 @@ def _walk_client(root: pathlib.Path, rel: pathlib.Path, client: Iface, resolver:
                         )
                     used_allow.add(key)
                     continue
-                path = join_path(client.class_path, cur.class_path if cur is not client else "", meth.path)
                 findings.append(
                     f"{rel}: {client.name} -> {cur.fqcn}.{meth.name} declares {verb} {path}. Only GET is "
                     "permitted on the customer MCP channel (ADR-0383 D6) unless allow-listed"
@@ -614,8 +714,21 @@ def _walk_client(root: pathlib.Path, rel: pathlib.Path, client: Iface, resolver:
 
 
 # Companion check: a raw HTTP client bypasses every rule above, because it is not an interface this
-# gate can read. (relative path, pattern name) -> reason. Empty by decision.
-RAW_HTTP_ALLOWLIST: dict[tuple[str, str], str] = {}
+# gate can read. (relative path, pattern name) -> reason. Keep these exceptions at
+# the hosted OAuth transport boundary. No business REST client is allowed here.
+_HOSTED_OAUTH = "openbank-mcp-service/src/main/kotlin/com/openbank/mcp/infrastructure/oauth"
+RAW_HTTP_ALLOWLIST: dict[tuple[str, str], str] = {
+    (f"{_HOSTED_OAUTH}/HostedBankMcpHttpUpstream.kt", "vertx-http-client"):
+        "Dedicated mTLS and DPoP to the fixed bank MCP resource. HostedMcpDispatch limits methods and tools to read access.",
+    (f"{_HOSTED_OAUTH}/HostedBankParClient.kt", "java.net.http"):
+        "POST to the fixed bank authorization server PAR endpoint with signed client authentication.",
+    (f"{_HOSTED_OAUTH}/HostedBankTokenClient.kt", "java.net.http"):
+        "POST to the fixed bank token endpoint for code exchange and connection-bound refresh.",
+    (f"{_HOSTED_OAUTH}/HostedBankTransitProof.kt", "java.net.http"):
+        "POST to the scoped internal OpenBao Transit signing keys only.",
+    (f"{_HOSTED_OAUTH}/HostedOAuthRuntimeProducer.kt", "java.net.http"):
+        "Constructs the redirect-disabled HTTP client for the PAR and token components. No outbound request here.",
+}
 RAW_HTTP_PATTERNS: dict[str, re.Pattern] = {
     "java.net.http": re.compile(r"\bjava\.net\.http\b|\bHttpClient\.new(?:Builder|HttpClient)\b"),
     "HttpURLConnection": re.compile(r"\bHttpURLConnection\b|\.openConnection\s*\("),
@@ -625,6 +738,9 @@ RAW_HTTP_PATTERNS: dict[str, re.Pattern] = {
     "apache-httpclient": re.compile(r"\borg\.apache\.(?:http|hc)\b"),
     "RestClientBuilder": re.compile(r"\b(?:Quarkus)?RestClientBuilder\b"),
     "jaxrs-client": re.compile(r"\bjakarta\.ws\.rs\.client\b|\bClientBuilder\.new(?:Client|Builder)\b"),
+    "ktor-client": re.compile(r"\bio\.ktor\.client\b"),
+    "raw-socket": re.compile(r"\bjava\.net\.Socket\b|\bSocket\s*\(|\bSocketChannel\b|\bjavax\.net\.ssl\.SSLSocket"),
+    "url-stream": re.compile(r"\.openStream\s*\(|\bURL\s*\([^)]*\)\s*\.\s*readText\b|\.toURL\s*\(\s*\)\s*\.\s*readText\b"),
 }
 
 
@@ -650,7 +766,12 @@ def check_raw_http(root: pathlib.Path, allowlist: dict | None = None) -> list[st
     return findings
 
 
-def check(root: pathlib.Path, allowlist: dict | None = None, baseline: dict | None = None) -> tuple[list[str], int]:
+def check(
+    root: pathlib.Path,
+    allowlist: dict | None = None,
+    baseline: dict | None = None,
+    raw_allowlist: dict | None = None,
+) -> tuple[list[str], int]:
     allowlist = ALLOWLIST if allowlist is None else allowlist
     baseline = INHERITED_BASELINE if baseline is None else baseline
     used_allow: set = set()
@@ -661,6 +782,11 @@ def check(root: pathlib.Path, allowlist: dict | None = None, baseline: dict | No
     files = sorted([*(root / MCP_SRC).glob("**/*.kt"), *(root / MCP_SRC).glob("**/*.java")])
     for f in files:
         rel = f.relative_to(root)
+        for shadow in LOCAL_SHADOW_RE.finditer(mask_strings(strip_comments(f.read_text(encoding="utf-8")))):
+            findings.append(
+                f"{rel}: declares `{shadow.group(1)}`, the name of an annotation this gate admits by name. "
+                "Only the library declaration may carry it here"
+            )
         ifaces, regs = parse_file(f, f.read_text(encoding="utf-8"))
         parsed = [i for i in ifaces if i.is_client]
         clients += len(parsed)
@@ -671,7 +797,7 @@ def check(root: pathlib.Path, allowlist: dict | None = None, baseline: dict | No
             )
         for client in parsed:
             findings += _walk_client(root, rel, client, resolver, allowlist, baseline, used_allow, used_base)
-    findings += check_raw_http(root)
+    findings += check_raw_http(root, raw_allowlist)
     findings += [f"stale ALLOWLIST entry {k}: matches no non-GET method. Delete it" for k in sorted(set(allowlist) - used_allow)]
     findings += [f"stale INHERITED_BASELINE entry {k}: matches no inherited write. Delete it" for k in sorted(set(baseline) - used_base)]
     return findings, clients
@@ -768,6 +894,190 @@ interface A {
     fun go(): String
 }
 ''')}, True),
+    "negative_resilience_profile_on_get": ({"kotlin/x/A.kt": _kt("x", '''
+import com.openbank.libs.resilience.ResilienceProfile
+@RegisterRestClient(configKey = "x")
+interface A {
+    @GET
+    @ResilienceProfile(ResilienceProfiles.CUSTOM, reason = "r")
+    @CircuitBreaker(requestVolumeThreshold = 4)
+    fun go(): String
+}
+''')}, False),
+    "positive_resilience_profile_does_not_hide_post": ({"kotlin/x/A.kt": _kt("x", '''
+import com.openbank.libs.resilience.ResilienceProfile
+@RegisterRestClient(configKey = "x")
+interface A {
+    @POST
+    @ResilienceProfile(ResilienceProfiles.CUSTOM, reason = "r")
+    fun go(): String
+}
+''')}, True),
+    # Review probe (#18024): a same-package annotation named ResilienceProfile, meta-annotated with
+    # @HttpMethod("DELETE"), used unimported on a client method. Admitting it by simple name made a
+    # DELETE invisible.
+    "positive_local_resilience_profile_meta_annotated_delete": ({
+        "kotlin/x/ResilienceProfile.kt": _kt("x", '''
+@Target(AnnotationTarget.FUNCTION)
+@HttpMethod("DELETE")
+annotation class ResilienceProfile(val value: String, val reason: String = "")
+'''),
+        "kotlin/x/A.kt": _kt("x", '''
+@RegisterRestClient(configKey = "x")
+interface A {
+    @ResilienceProfile("x", reason = "r")
+    @Path("/{id}")
+    fun go(): String
+}
+'''),
+    }, True),
+    "positive_resilience_profile_aliased_import": ({"kotlin/x/A.kt": _kt("x", '''
+import com.elsewhere.Danger as ResilienceProfile
+@RegisterRestClient(configKey = "x")
+interface A {
+    @GET
+    @ResilienceProfile("x")
+    fun go(): String
+}
+''')}, True),
+    # #18024 review probes against the positive rule: each must be a finding.
+    "positive_typealias_shadow": ({"kotlin/x/A.kt": _kt("x", '''
+typealias ResilienceProfile = com.elsewhere.Danger
+@RegisterRestClient(configKey = "x")
+interface A {
+    @GET
+    @ResilienceProfile("x")
+    fun go(): String
+}
+''')}, True),
+    "positive_backtick_annotation": ({"kotlin/x/A.kt": _kt("x", '''
+@RegisterRestClient(configKey = "x")
+interface A {
+    @GET
+    @`ResilienceProfile`("x")
+    fun go(): String
+}
+''')}, True),
+    "positive_qualified_foreign_verb": ({"kotlin/x/A.kt": _kt("x", '''
+@RegisterRestClient(configKey = "x")
+interface A {
+    @com.elsewhere.GET
+    fun go(): String
+}
+''')}, True),
+    "positive_import_of_admitted_name_from_elsewhere": ({"kotlin/x/A.kt": _kt("x", '''
+import com.elsewhere.ResilienceProfile
+@RegisterRestClient(configKey = "x")
+interface A {
+    @GET
+    @ResilienceProfile("x")
+    fun go(): String
+}
+''')}, True),
+    "positive_duplicate_import_binding": ({"kotlin/x/A.kt": _kt("x", '''
+import com.openbank.libs.resilience.ResilienceProfile
+import com.other.ResilienceProfile
+@RegisterRestClient(configKey = "x")
+interface A {
+    @GET
+    fun go(): String
+}
+''')}, True),
+    "positive_nested_shadow_declaration": ({"kotlin/x/A.kt": _kt("x", '''
+object Outer {
+    @HttpMethod("DELETE")
+    annotation class GET
+}
+@RegisterRestClient(configKey = "x")
+interface A {
+    @GET
+    fun go(): String
+}
+''')}, True),
+    "negative_import_text_inside_string_is_not_an_import": ({"kotlin/x/A.kt": _kt("x", '''
+@RegisterRestClient(configKey = "x")
+interface A {
+    @GET
+    @Path("/a")
+    fun go(): String
+}
+val s = """
+import com.elsewhere.Danger as GET
+"""
+val t = 1
+''')}, False),
+    "positive_two_verbs_on_one_method": ({"kotlin/x/A.kt": _kt("x", '''
+@RegisterRestClient(configKey = "x")
+interface A {
+    @GET
+    @DELETE
+    fun go(): String
+}
+''')}, True),
+    "positive_method_without_verb": ({"kotlin/x/A.kt": _kt("x", '''
+@RegisterRestClient(configKey = "x")
+interface A {
+    @Path("/a")
+    fun go(): String
+}
+''')}, True),
+    "positive_foreign_wildcard_in_client_file": ({"kotlin/x/A.kt": _kt("x", '''
+import com.elsewhere.*
+@RegisterRestClient(configKey = "x")
+interface A {
+    @GET
+    fun go(): String
+}
+''')}, True),
+    "positive_backticked_import": ({"kotlin/x/A.kt": _kt("x", '''
+import com.elsewhere.`Danger` as GET
+@RegisterRestClient(configKey = "x")
+interface A {
+    @GET
+    fun go(): String
+}
+''')}, True),
+    "positive_import_with_trailing_statement": ({"kotlin/x/A.kt": _kt("x", '''
+import jakarta.ws.rs.GET; import com.elsewhere.Danger as GET2 extra
+@RegisterRestClient(configKey = "x")
+interface A {
+    @GET
+    fun go(): String
+}
+''')}, True),
+    # The supertype lives in ANOTHER module, outside the all-files shadow scan of mcp-service.
+    "positive_shadow_in_supertype_file": ({
+        "../../../openbank-other-lib/src/main/kotlin/x/Base.kt": _kt("x", '''
+typealias ResilienceProfile = com.elsewhere.Danger
+interface Base {
+    @GET
+    @ResilienceProfile("x")
+    fun go(): String
+}
+'''),
+        "kotlin/x/A.kt": _kt("x", '@RegisterRestClient(configKey = "x")\ninterface A : Base\n'),
+    }, True),
+    # #18024 review: no package-prefix exemption for wildcards — com.openbank.* can shadow too.
+    "positive_openbank_wildcard_supplying_shadow": ({
+        "kotlin/x/A.kt": _kt("x", '''
+import com.openbank.evil.*
+@RegisterRestClient(configKey = "x")
+interface A {
+    @GET
+    @ResilienceProfile("x")
+    fun go(): String
+}
+'''),
+    }, True),
+    "positive_nested_rest_client": ({"kotlin/x/A.kt": _kt("x", '''
+object Outer {
+    @RegisterRestClient(configKey = "x")
+    interface A {
+        @GET
+        fun go(): String
+    }
+}
+''')}, True),
     "positive_custom_httpmethod": ({"kotlin/x/A.kt": _kt("x", '''
 @RegisterRestClient(configKey = "x")
 interface A {
@@ -809,6 +1119,10 @@ interface A {
     @GET fun a(): String; @POST fun b(body: String): String
 }
 ''')}, True),
+    "positive_raw_ktor": ({"kotlin/x/Raw.kt": _kt("x", 'import io.ktor.client.HttpClient\nval c = HttpClient()\n')}, True),
+    "positive_raw_socket": ({"kotlin/x/Raw.kt": _kt("x", 'import java.net.Socket\nfun f() = Socket("h", 443)\n')}, True),
+    "positive_raw_url_readtext": ({"kotlin/x/Raw.kt": _kt("x", 'import java.net.URL\nfun f() = URL("https://x").readText()\n')}, True),
+    "positive_raw_open_stream": ({"kotlin/x/Raw.kt": _kt("x", 'fun f(u: java.net.URI) = u.toURL().openStream()\n')}, True),
     "positive_raw_http_client": ({"kotlin/x/Raw.kt": _kt("x", '''
 import java.net.http.HttpClient
 class Raw { val c = HttpClient.newHttpClient() }
@@ -839,7 +1153,7 @@ def self_test() -> int:
         with tempfile.TemporaryDirectory() as tmp:
             root = pathlib.Path(tmp)
             _materialise(root, files)
-            findings, _ = check(root, allowlist={}, baseline={})
+            findings, _ = check(root, allowlist={}, baseline={}, raw_allowlist={})
         ok = any(must_flag in f for f in findings) if isinstance(must_flag, str) else bool(findings) == must_flag
         report(ok, f"{name} (expect {must_flag if isinstance(must_flag, str) else ('findings' if must_flag else 'clean')})", findings)
 
@@ -847,24 +1161,32 @@ def self_test() -> int:
     with tempfile.TemporaryDirectory() as tmp:
         root = pathlib.Path(tmp)
         _materialise(root, allow_src)
-        findings, _ = check(root, allowlist={("x.A", "ok", "POST"): "reason"}, baseline={})
+        findings, _ = check(root, allowlist={("x.A", "ok", "POST", "/"): "reason"}, baseline={}, raw_allowlist={})
     report(not findings, "allow-listed POST is clean", findings)
     with tempfile.TemporaryDirectory() as tmp:
         root = pathlib.Path(tmp)
         _materialise(root, {"kotlin/x/A.kt": _kt("x", '@RegisterRestClient(configKey = "x")\ninterface A {\n    @PUT\n    fun ok(): String\n}\n')})
-        findings, _ = check(root, allowlist={("x.A", "ok", "POST"): "reason"}, baseline={})
+        findings, _ = check(root, allowlist={("x.A", "ok", "POST", "/"): "reason"}, baseline={}, raw_allowlist={})
     report(len(findings) == 2, "allow-listed method whose verb changed POST->PUT is a finding (+ stale entry)", findings)
+    with tempfile.TemporaryDirectory() as tmp:
+        root = pathlib.Path(tmp)
+        _materialise(root, {"kotlin/x/A.kt": _kt(
+            "x", '@RegisterRestClient(configKey = "x")\n@Path("/api/v1/things")\ninterface A {\n'
+                 '    @POST\n    @Path("/{id}/delete")\n    fun ok(): String\n}\n')})
+        findings, _ = check(root, allowlist={("x.A", "ok", "POST", "/api/v1/things/{id}/read"): "reason"}, baseline={}, raw_allowlist={})
+    report(len(findings) == 2 and any("/api/v1/things/{id}/delete" in f for f in findings),
+           "allow-listed method whose @Path was retargeted to another route is a finding (+ stale entry)", findings)
     with tempfile.TemporaryDirectory() as tmp:
         root = pathlib.Path(tmp)
         _materialise(root, {"kotlin/x/A.kt": _kt(
             "x", '@RegisterRestClient(configKey = "x")\ninterface A {\n    @POST\n    fun ok(): String\n\n'
                  '    @POST\n    fun ok(body: String): String\n}\n')})
-        findings, _ = check(root, allowlist={("x.A", "ok", "POST"): "reason"}, baseline={})
+        findings, _ = check(root, allowlist={("x.A", "ok", "POST", "/"): "reason"}, baseline={}, raw_allowlist={})
     report(any("overload" in f for f in findings), "an overload of an allow-listed method is a finding", findings)
     with tempfile.TemporaryDirectory() as tmp:
         root = pathlib.Path(tmp)
         _materialise(root, {"kotlin/x/Reads.kt": GET_ONLY_KT})
-        findings, _ = check(root, allowlist={("x.Gone", "m", "POST"): "r"}, baseline={("x.Gone", "POST", "/p"): "r"})
+        findings, _ = check(root, allowlist={("x.Gone", "m", "POST", "/p"): "r"}, baseline={("x.Gone", "POST", "/p"): "r"}, raw_allowlist={})
     report(sum("stale" in f for f in findings) == 2, "stale allow-list and baseline entries are findings", findings)
 
     for write_tag, must_flag in (("Cards", True), ("Other", False)):
@@ -884,8 +1206,15 @@ def self_test() -> int:
             )
             _materialise(root, {"kotlin/x/C.kt": _kt(
                 "x", 'import com.openbank.clients.fake.api.CardsApi\n@RegisterRestClient(configKey = "c")\ninterface C : CardsApi\n')})
-            findings, _ = check(root, allowlist={}, baseline={})
+            findings, _ = check(root, allowlist={}, baseline={}, raw_allowlist={})
         report(bool(findings) == must_flag, f"generated supertype, write tagged {write_tag}", findings)
+    with tempfile.TemporaryDirectory() as tmp:
+        root = pathlib.Path(tmp)
+        raw_client = "package x\nimport java.net.http.HttpClient\n"
+        _materialise(root, {"kotlin/x/Designated.kt": raw_client, "kotlin/x/Other.kt": raw_client})
+        designated = (str(MCP_SRC / "kotlin/x/Designated.kt"), "java.net.http")
+        findings, _ = check(root, allowlist={}, baseline={}, raw_allowlist={designated: "fixture"})
+    report(len(findings) == 1 and "Other.kt" in findings[0], "raw exception is confined to its exact file", findings)
     # The real tree is NOT read here. The gate's own run covers it, so the self-test touches only its
     # fixtures and its declared input is exactly this script.
     print("self-test PASSED" if failures == 0 else f"self-test FAILED ({failures})")

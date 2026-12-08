@@ -25,6 +25,7 @@ tests:
               severity: critical
               service: domestic-payment
             exp_annotations:
+              absence: "covered-by:PaymentsProgressGaugeAbsent"
               summary: "Domestic payment HELD past the expiry of its hold"
               description: "The longest-held domestic payment has been HELD for 2d 2h 41m 0s. A hold ends within 48 hours, so its workflow run is gone or stuck and the hold reconciliation has not replaced it. Find the payment, check its Temporal run `domestic-payment-<paymentId>` and the case with alert_code PAYMENT_HELD; the operator status endpoint cannot move it."
 
@@ -89,6 +90,7 @@ tests:
               severity: warning
               service: domestic-payment
             exp_annotations:
+              absence: "covered-by:PaymentsProgressGaugeAbsent"
               summary: "Domestic payment left RECEIVED with its re-drive attempts spent"
               description: "2 domestic payment(s) are RECEIVED with no re-drive attempt left. Nothing automatic will move them. Find out why admission or screening never finished for each, then end it through the operator status endpoint (REJECTED or CANCELLED)."
 

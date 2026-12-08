@@ -187,3 +187,11 @@ Before a separately approved client rollout, verify every active fund backend se
 ## Mutation testing
 
 The build applies the pitest plugin to the domain package of this money-path service. It runs only from the weekly and manual `pitest.yml` workflow, as an advisory score (ADR-0063), and is not part of `check` or any per-PR gate. Runtime behaviour, the API and the resolved runtime classpath are unchanged.
+
+PIT's `*` package glob does not cross package boundaries. `targetTests` therefore lists the domain,
+application and feature-oriented unit suites explicitly, including onboarding, maintenance, state
+contribution, funding, valuation and reporting. Those tests specify domain behaviour even where their
+package follows the feature rather than the mutated class. Quarkus, Pact, migration and infrastructure
+suites remain outside PIT and continue to run in the ordinary test gate. Run the local measurement with
+`./gradlew :openbank-pension-service:pitest`; the report is written to
+`openbank-pension-service/build/reports/pitest/`.

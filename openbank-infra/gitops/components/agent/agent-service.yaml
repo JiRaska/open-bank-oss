@@ -43,7 +43,7 @@ spec:
       annotations:
         # Roll the pod when the OPA policy bundle changes (subPath mounts don't hot-reload).
         # Must match agent-opa-bundle's openbank.tech/policy-checksum (CI verifies, no drift).
-        openbank.tech/policy-checksum: "a16fd1d2ecb944b2"
+        openbank.tech/policy-checksum: "ad4c03b364137d36"
     spec:
       # ADR-0177 Phase 1: workload identity pilot. The projected SA token
       # (volume below) is what Keycloak's 'kubernetes' IdP exchanges; the
@@ -56,9 +56,10 @@ spec:
         fsGroup: 101
         seccompProfile:
           type: RuntimeDefault
+      terminationGracePeriodSeconds: 45
       containers:
         - name: agent-service
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-agent-service:sandbox-1d0ff238@sha256:e6e22c878c8225c6f7ee26dc25c2547fd54f7f632dde8a6e1f7fcb9a44785f6b
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-agent-service:sandbox-40e48fb4@sha256:86e4f0c1d890fdb26d52124691d320a8a7309ecd6ec44cf609755173084f0b7c
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
@@ -71,6 +72,8 @@ spec:
             # oidc-client (client-credentials) the MCP tool clients use to authenticate.
             - name: QUARKUS_OIDC_AUTH_SERVER_URL
               value: http://keycloak.iam.svc:8080/realms/openbank
+            - name: QUARKUS_OIDC_TOKEN_SIGNATURE_ALGORITHM
+              value: ES256
             # openbank-services client secret — lets the agent mint a client-credentials
             # token (ROLE_OPERATOR) so its read tools reach the banking services as a
             # least-privilege service principal. Projected by the same ExternalSecret as the
@@ -212,7 +215,7 @@ spec:
             - name: QUARKUS_REST_CLIENT_LOKI_URL
               value: http://loki.observability.svc:3100
             - name: QUARKUS_REST_CLIENT_ALERTMANAGER_URL
-              value: http://kube-prometheus-stack-alertmanager.observability.svc:9093
+              value: http://kube-prometheus-stack-alertmanager.observability.svc:9093/tools/alertmanager
             # Proposals store (ADR-0031 D4): single-owner CNPG agent-db in this namespace.
             - name: QUARKUS_DATASOURCE_JDBC_URL
               value: jdbc:postgresql://agent-db-rw.platform.svc:5432/openbank_agent

@@ -1,0 +1,429 @@
+# Cross-replica DPoP replay store and customer budgets for mcp-service (ADR-0383 P4, ADR-0385),
+# HIGH-AVAILABLE: three Valkey nodes (one primary, two replicas) with a Sentinel beside each, quorum 2.
+# Owner decision 2026-12-02: replication + Sentinel, no operator (the fleet has no Valkey HA pattern,
+# and an operator would be a new cluster-wide component for one store).
+#
+# Replay semantics across failover. The GUARANTEE is the replay epoch fence in mcp-service
+# (ValkeyDpopReplayStore.CLAIM): the store keeps an epoch bound to the primary's master_replid, which
+# changes on every promotion and every empty restart, and a claim refuses any proof with
+# iat <= epoch + skew. A primary that lost writes therefore cannot admit a proof the old memory could
+# have admitted, whichever replica Sentinel promotes. `WAIT 1` after each claim (refuse unless a
+# replica acked) and `min-replicas-to-write 1` are best effort on top, not the guarantee. Budgets (D5.3 counters) do NOT wait: a counter a
+# failover forgets lets a caller spend at most the requests of the last unreplicated instant again in
+# one window, which is a rate bound, not a security decision, and a WAIT per counter would double the
+# store round trips on every call.
+#
+# Still ephemeral (no RDB/AOF): a node restarts empty and resyncs from the primary. The start script
+# keeps an empty node from becoming primary while data exists elsewhere: an empty Sentinel answer is
+# "unknown" and retried; a node Sentinel still names primary waits for a failover and exits if none
+# comes; it starts as an empty primary only when every peer's data and Sentinel ports stay unreachable
+# for three rounds. A replica starts with replica-priority 0 until its first sync completes. Even if
+# all of that failed, the epoch fence keeps replay closed; only the D5.3 budgets would reset.
+#
+# Memory: --maxmemory sits well below the container limit (128mb vs 192Mi); noeviction is explicit,
+# an evicting policy would silently delete live replay entries. A full store answers errors, which
+# mcp-service turns into 503 (fail closed).
+#
+# Auth: one password from the mcp-customer-store-valkey Secret (ESO generator, no OpenBao copy) for
+# clients, replication (masterauth) and Sentinel (requirepass + auth-pass), rendered into tmpfs config
+# files, never argv; the CLI used for discovery reads it from REDISCLI_AUTH. Required Secret refs: no
+# pod ever runs unauthenticated. Ingress (generated) admits only mcp-service and the store's own pods.
+# Pinned to the valkey uid 999/gid 1000 for PSS restricted.
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: mcp-valkey
+  namespace: platform
+  labels:
+    app.kubernetes.io/name: mcp-valkey
+    app.kubernetes.io/part-of: mcp-service
+  annotations:
+    # mcp-service is the client; mcp-valkey is itself a peer (replication + Sentinel gossip).
+    open-bank.tech/same-namespace-ingress-from: mcp-service,mcp-valkey
+    open-bank.tech/metrics-ingress-prometheus-only: "true"
+spec:
+  serviceName: mcp-valkey-headless
+  replicas: 3
+  podManagementPolicy: OrderedReady
+  updateStrategy:
+    type: RollingUpdate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: mcp-valkey
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: mcp-valkey
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 999
+        runAsGroup: 1000
+        fsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      # One node per host (a spot reclaim takes one store node, never two); zones best-effort.
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: DoNotSchedule
+          labelSelector:
+            matchLabels:
+              app.kubernetes.io/name: mcp-valkey
+        - maxSkew: 1
+          topologyKey: topology.kubernetes.io/zone
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              app.kubernetes.io/name: mcp-valkey
+      containers:
+        - name: redis
+          # Tag AND digest: the tag documents, the digest decides (resolved 2026-11-20, multi-arch index).
+          image: docker.io/valkey/valkey:9.1.3-alpine@sha256:bf09d58e96d6b4524a15396b65b242bbe18beebbcc15a04d8ee75ddac62fae0b
+          command: ["sh", "-c"]
+          args:
+            - |
+              set -eu
+              pw="$(cat /secrets/valkey/valkey_password)"
+              mpw="$(cat /secrets/metrics/metrics_password)"
+              for v in "$pw" "$mpw"; do
+                case "$v" in
+                  ''|*[!A-Za-z0-9]*) echo "a store password is empty or not [A-Za-z0-9]+: refusing to start" >&2; exit 1 ;;
+                esac
+              done
+              self="$(hostname).mcp-valkey-headless.platform.svc.cluster.local"
+              ord="${HOSTNAME##*-}"
+              export REDISCLI_AUTH="$pw"
+              peer() { echo "mcp-valkey-$1.mcp-valkey-headless.platform.svc.cluster.local"; }
+              # Ask the OTHER pods' Sentinels who the primary is (our own Sentinel may be fresh).
+              ask() {
+                for i in 0 1 2; do
+                  [ "$i" = "$ord" ] && continue
+                  m="$(valkey-cli --no-auth-warning -t 2 -h "$(peer "$i")" -p 26379 \
+                        SENTINEL get-master-addr-by-name mcp 2>/dev/null | head -1 || true)"
+                  [ -n "$m" ] && { echo "$m"; return 0; }
+                done
+                return 0
+              }
+              # 0 when ANY peer answers PING on its data or Sentinel port.
+              peers_up() {
+                for i in 0 1 2; do
+                  [ "$i" = "$ord" ] && continue
+                  for p in 6379 26379; do
+                    valkey-cli --no-auth-warning -t 2 -h "$(peer "$i")" -p "$p" PING 2>/dev/null | grep -q PONG && return 0
+                  done
+                done
+                return 1
+              }
+              # An empty answer is UNKNOWN, never "no primary": retry. Only when every peer's data AND
+              # Sentinel ports stay unreachable for 3 consecutive rounds is this node alone.
+              master=""; alone=0; down=0
+              for _ in $(seq 1 24); do
+                master="$(ask)"
+                [ -n "$master" ] && break
+                if peers_up; then down=0; else down=$((down + 1)); fi
+                [ "$down" -ge 3 ] && { alone=1; break; }
+                sleep 5
+              done
+              if [ "$master" = "$self" ]; then
+                # We were primary and come back EMPTY: Sentinel must fail over to a replica holding the
+                # data. Wait for it; if it still names us, exit so the probes fail and Sentinel acts.
+                echo "Sentinel still names this node primary; waiting for failover" >&2
+                for _ in $(seq 1 12); do sleep 5; master="$(ask)"; [ "$master" != "$self" ] && break; done
+                [ "$master" = "$self" ] && { echo "still named primary after 60 s: exiting" >&2; exit 1; }
+              fi
+              if [ -n "$master" ]; then
+                role="replicaof $master 6379"
+              elif [ "$alone" = 1 ]; then
+                # No peer at all (first boot of the set, or every node lost): an EMPTY primary. Safe for
+                # replay: the store's epoch fence (master_replid-bound) refuses every older proof.
+                role=""
+              else
+                echo "peers reachable but no Sentinel names a primary: retrying via restart" >&2
+                exit 1
+              fi
+              umask 077
+              {
+                echo 'save ""'
+                echo 'appendonly no'
+                echo 'dir /data'
+                echo 'maxmemory 128mb'
+                echo 'maxmemory-policy noeviction'
+                echo 'slowlog-log-slower-than -1'
+                echo "replica-announce-ip $self"
+                echo 'replica-read-only yes'
+                # The primary refuses writes when no replica has acked within 10 s (fail closed).
+                echo 'min-replicas-to-write 1'
+                echo 'min-replicas-max-lag 10'
+                printf 'requirepass "%s"\n' "$pw"
+                printf 'masterauth "%s"\n' "$pw"
+                [ -n "$role" ] && echo "$role"
+                # A replica starts unpromotable (priority 0) until its first full sync completes, so
+                # Sentinel never promotes a just-joined empty node over one that holds the data.
+                [ -n "$role" ] && echo 'replica-priority 0'
+                # The exporter's OWN user: read-only server introspection, no key or channel access, no
+                # CONFIG GET (it returns requirepass in clear). See the threat model for the measurement.
+                printf 'user metrics on >%s resetkeys resetchannels -@all +ping +info +client|setname +slowlog|get +slowlog|len +latency|latest +latency|histogram +command|info +commandlog|len\n' "$mpw"
+              } > /conf/valkey.conf
+              unset mpw v
+              if [ -z "$role" ]; then unset pw REDISCLI_AUTH; exec valkey-server /conf/valkey.conf; fi
+              valkey-server /conf/valkey.conf &
+              srv=$!
+              trap 'kill -TERM "$srv" 2>/dev/null' TERM INT
+              # Raise the priority once the initial sync is done (link up, no sync in progress).
+              until info="$(valkey-cli --no-auth-warning -t 2 INFO replication 2>/dev/null)" \
+                    && echo "$info" | grep -q 'master_link_status:up' \
+                    && echo "$info" | grep -q 'master_sync_in_progress:0'; do
+                kill -0 "$srv" 2>/dev/null || exit 1
+                sleep 2
+              done
+              valkey-cli --no-auth-warning CONFIG SET replica-priority 100 >/dev/null
+              unset pw REDISCLI_AUTH
+              wait "$srv"
+          ports:
+            - name: redis
+              containerPort: 6379
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+          volumeMounts:
+            - name: data
+              mountPath: /data
+            - name: conf
+              mountPath: /conf
+            - name: valkey-password
+              mountPath: /secrets/valkey
+              readOnly: true
+            - name: metrics-password
+              mountPath: /secrets/metrics
+              readOnly: true
+          # tcpSocket only: a replica mid-sync and a primary are both "serving" for Sentinel's purposes.
+          startupProbe:
+            tcpSocket:
+              port: redis
+            periodSeconds: 5
+            failureThreshold: 60
+          readinessProbe:
+            tcpSocket:
+              port: redis
+            periodSeconds: 10
+          livenessProbe:
+            tcpSocket:
+              port: redis
+            periodSeconds: 15
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              cpu: 500m
+              memory: 192Mi
+        - name: sentinel
+          image: docker.io/valkey/valkey:9.1.3-alpine@sha256:bf09d58e96d6b4524a15396b65b242bbe18beebbcc15a04d8ee75ddac62fae0b
+          command: ["sh", "-c"]
+          args:
+            - |
+              set -eu
+              pw="$(cat /secrets/valkey/valkey_password)"
+              case "$pw" in ''|*[!A-Za-z0-9]*) echo "store password empty or not [A-Za-z0-9]+" >&2; exit 1 ;; esac
+              self="$(hostname).mcp-valkey-headless.platform.svc.cluster.local"
+              ord="${HOSTNAME##*-}"
+              export REDISCLI_AUTH="$pw"
+              master=""
+              for i in 0 1 2; do
+                [ "$i" = "$ord" ] && continue
+                m="$(valkey-cli --no-auth-warning -t 2 -h "mcp-valkey-$i.mcp-valkey-headless.platform.svc.cluster.local" \
+                      -p 26379 SENTINEL get-master-addr-by-name mcp 2>/dev/null | head -1 || true)"
+                [ -n "$m" ] && { master="$m"; break; }
+              done
+              [ -n "$master" ] || master="mcp-valkey-0.mcp-valkey-headless.platform.svc.cluster.local"
+              umask 077
+              # Sentinel rewrites its own config, so it lives in a writable tmpfs.
+              {
+                echo 'port 26379'
+                echo 'sentinel resolve-hostnames yes'
+                echo 'sentinel announce-hostnames yes'
+                echo "sentinel announce-ip $self"
+                echo "sentinel monitor mcp $master 6379 2"
+                printf 'sentinel auth-pass mcp "%s"\n' "$pw"
+                printf 'requirepass "%s"\n' "$pw"
+                echo 'sentinel down-after-milliseconds mcp 5000'
+                echo 'sentinel failover-timeout mcp 30000'
+                echo 'sentinel parallel-syncs mcp 1'
+              } > /sentinel/sentinel.conf
+              unset pw REDISCLI_AUTH
+              exec valkey-sentinel /sentinel/sentinel.conf
+          ports:
+            - name: redis-sentinel
+              containerPort: 26379
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+          volumeMounts:
+            - name: sentinel-conf
+              mountPath: /sentinel
+            - name: valkey-password
+              mountPath: /secrets/valkey
+              readOnly: true
+          readinessProbe:
+            tcpSocket:
+              port: redis-sentinel
+            periodSeconds: 10
+          livenessProbe:
+            tcpSocket:
+              port: redis-sentinel
+            initialDelaySeconds: 15
+            periodSeconds: 15
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              cpu: 100m
+              memory: 64Mi
+        # Memory ratio for MCPValkeyMemoryNearMax (prometheus-rules-mcp-valkey.yaml): the fleet's
+        # redis_exporter sidecar (copilot-redis pattern). Non-alpine tag: multi-arch. It logs in as the
+        # least-privilege `metrics` ACL user with its own generated password (env, never argv), and its
+        # multi-target endpoint is disabled.
+        - name: exporter
+          image: docker.io/oliver006/redis_exporter:v1.92.1@sha256:7fbc93d30f0f91eed1b2fe6968a956259cc5d260a984dd9071f1d1e9c2692ecd
+          # --disable-scrape-endpoint: no multi-target `/scrape?target=` — it would let anything that
+          # reaches :9121 point the exporter, with its credential, at an arbitrary host.
+          # Its password stays an env var: --redis.password-file only feeds the multi-target /scrape map
+          # (measured: a plain file is rejected as non-JSON, a JSON map leaves the main target NOAUTH),
+          # and the URI form would put it in argv. So the exporter's credential is in its own container
+          # spec — it is the least-privilege `metrics` user, which can read no data.
+          # --config-command=-: no CONFIG GET (the metrics user may not run it; maxmemory comes from INFO).
+          args: ["--redis.addr=redis://localhost:6379", "--disable-scrape-endpoint", "--config-command=-"]
+          env:
+            - name: REDIS_USER
+              value: metrics
+            - name: REDIS_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: mcp-customer-store-metrics
+                  key: metrics_password
+          ports:
+            - name: redis-metrics
+              containerPort: 9121
+          securityContext:
+            runAsNonRoot: true
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              cpu: 100m
+              memory: 64Mi
+      volumes:
+        - name: data
+          emptyDir: {}
+        - name: valkey-password
+          secret:
+            secretName: mcp-customer-store-valkey
+            defaultMode: 0440
+            items:
+              - key: valkey_password
+                path: valkey_password
+        - name: metrics-password
+          secret:
+            secretName: mcp-customer-store-metrics
+            defaultMode: 0440
+            items:
+              - key: metrics_password
+                path: metrics_password
+        # Rendered configs hold the password: tmpfs, never the node's disk.
+        - name: conf
+          emptyDir:
+            medium: Memory
+            sizeLimit: 1Mi
+        - name: sentinel-conf
+          emptyDir:
+            medium: Memory
+            sizeLimit: 1Mi
+---
+# Stable per-pod DNS for replication and Sentinel; published before readiness so a booting node can
+# find its peers.
+apiVersion: v1
+kind: Service
+metadata:
+  name: mcp-valkey-headless
+  namespace: platform
+  labels:
+    app.kubernetes.io/name: mcp-valkey
+spec:
+  clusterIP: None
+  publishNotReadyAddresses: true
+  selector:
+    app.kubernetes.io/name: mcp-valkey
+  ports:
+    - name: redis
+      port: 6379
+      targetPort: redis
+    - name: redis-sentinel
+      port: 26379
+      targetPort: redis-sentinel
+---
+# What mcp-service connects to: any Sentinel, which names the current primary. There is deliberately
+# no ClusterIP Service on 6379: a client balanced onto a replica would get READONLY for every claim.
+apiVersion: v1
+kind: Service
+metadata:
+  name: mcp-valkey-sentinel
+  namespace: platform
+  labels:
+    app.kubernetes.io/name: mcp-valkey
+spec:
+  selector:
+    app.kubernetes.io/name: mcp-valkey
+  ports:
+    - name: redis-sentinel
+      port: 26379
+      targetPort: redis-sentinel
+---
+# At most one store node voluntarily down at a time: two of three keeps a primary, a replica to
+# acknowledge claims, and a Sentinel quorum.
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: mcp-valkey
+  namespace: platform
+  labels:
+    app.kubernetes.io/name: mcp-valkey
+spec:
+  maxUnavailable: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: mcp-valkey
+---
+# Scrapes the redis_exporter sidecar for MCPValkeyMemoryNearMax. The fleet PodMonitor only scrapes
+# Quarkus `management` ports, so the store needs its own (copilot-redis pattern).
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: mcp-valkey-metrics
+  namespace: platform
+  labels:
+    app.kubernetes.io/part-of: observability
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: mcp-valkey
+  namespaceSelector:
+    matchNames:
+      - platform
+  podMetricsEndpoints:
+    - port: redis-metrics
+      path: /metrics
+      interval: 30s

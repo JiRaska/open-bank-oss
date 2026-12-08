@@ -13,6 +13,19 @@ OpenAPI Generator 7.24.0 při kompilaci vytváří coroutine JAX-RS resource roz
 resources je přímo implementují. Product Studio před buildem, type-checkem a kontraktačními testy
 generuje operation-typed TypeScript klienta ze stejného kontraktu.
 
+## Spořicí produkty ze souboru
+
+Definici spořicího produktu s pevnou sazbou přidejte do
+`catalog-seeds/banking/deposits.json`. Soubor určuje kód, název, datum účinnosti
+od půlnoci UTC, atributy schématu depozit v3 a cenové položky. Bankovní balíček
+vytváří pouze koncept. Revizi publikuje schvalovatel běžným postupem katalogu.
+Odstranění položky ze souboru existující revizi nevyřadí.
+
+Jako ID produktu účtu použijte UUID specifikace. Čtení produktu podle ID ve v1
+zpřístupní pouze účinnou revizi a neumožňuje zápis. Billing načte publikovanou
+revizi pod stejným ID ve v2. Interest získá UUID specifikace nabídky z události
+o publikaci.
+
 ## Autentizace
 
 Služba je OIDC resource server. Čtení vyžaduje autentizovaný bearer token. OpenBank deployment může
@@ -120,7 +133,13 @@ GET /api/v1/fees?productCode=CURRENT_PERSONAL
 
 ## Chybový model
 
-Legacy 404 odpovědi pro nenalezený produkt zachovávají `{ "error": "<zpráva>" }` kvůli existujícímu Paktu. Pokud je bankovní kompatibilita vypnutá, šest dokumentovaných odpovědí 404 pro detail, úpravu, hledání podle kódu, aktivaci, deaktivaci a poplatky produktu vrací centrální mapper ve tvaru `ApiError` s `traceId`, `status`, `code`, `message` a `timestamp`. Těchto šest odpovědí připouští oba tvary. Validační, lifecycle a konfliktní chyby používají obálku `ApiError`.
+Chyby nenalezeného produktu a duplicitního kódu produktu mapuje sdílený `DomainExceptionMapper`.
+Odpovědi 404 a 409 zachovávají povinný legacy člen `error` se stávající zprávou a doplňují typované
+členy `ProblemDetail`/`ApiError`. Stabilní kódy jsou `PRODUCT_NOT_FOUND` a
+`PRODUCT_CODE_ALREADY_EXISTS`; klienti proto mohou přejít na `code`, aniž by během kompatibilního
+okna ztratili legacy člen. Ostatní validační, lifecycle, precondition a konfliktní chyby katalogu
+zachovávají stávající sdílené mapování. Validační chyby schématu ve v2 používají 422 se seřazenými
+`{instancePath,schemaPath,keyword,message}` violations.
 
 ## Verzování
 
@@ -170,3 +189,11 @@ platí výchozí trust store JVM. Transit klíč, politiku a roli zakládá runb
 "Product IR signing".
 
 Těla požadavků katalogu se dekódují přísně: tělo s opakovaným klíčem JSON objektu je odmítnuto s `400`, poslední hodnota se tiše neprosadí. Limity 1 MiB a hloubky vnoření u těla IR lintu zůstávají beze změny.
+
+### Návrh pasportového grantu (ADR-0394)
+
+`POST /api/v2/passport-grants` uloží na grant nakonfigurovanou domovskou zemi a zaznamená
+distribuci `DIRECT`. Návrh, jehož `hostCountry` se rovná domovské zemi, je odmítnut 400 ještě
+před zápisem; stejné pravidlo vynucuje CHECK z V23 v databázi. `CZ` je nově přípustný hostitel,
+takže nasazení pro jinou domovskou zemi do něj může pasportovat. Služba nemá čtecí route pro
+granty; granty se čtou přes event feed `passport-grant.changed` na `GET /api/v2/events`.

@@ -1,0 +1,6 @@
+{
+  "issue": "#16620",
+  "note": "(corpus item id) -> properties that FAIL today. Each entry is a ratchet: it aborts (skipped) while still failing and FAILS the build once it passes, so a fix must remove its entry. Never add an entry to silence a new finding without an issue.",
+  "gaps": {},
+  "reasons": {}
+}

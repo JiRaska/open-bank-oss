@@ -67,6 +67,7 @@ spec:
         fsGroup: 101
         seccompProfile:
           type: RuntimeDefault
+      terminationGracePeriodSeconds: 45
       containers:
         - name: analytics-sink
           image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-analytics-sink:sandbox-8b2932e8
@@ -95,6 +96,8 @@ spec:
             # 'http://localhost:8080/realms/openbank' URL`.
             - name: QUARKUS_OIDC_AUTH_SERVER_URL
               value: http://keycloak.iam.svc:8080/realms/openbank
+            - name: QUARKUS_OIDC_TOKEN_SIGNATURE_ALGORITHM
+              value: ES256
             # OIDC CLIENT (outbound M2M): the INITIAL_LOAD backfill sweeps account-service's
             # registry with a client_credentials token. Without this it falls back to the
             # application.yaml default http://localhost:8080, which inside this pod is the SERVICE

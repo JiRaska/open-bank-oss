@@ -22,6 +22,8 @@ MAX_POLICY_BLOB_BASE64 = (MAX_POLICY_BLOB_BYTES + 2) // 3 * 4 * 61 // 60 + 64
 # the canonical first parents of #13750, #13725, #13794 and #13770/#13847 were independently reviewed.
 # Any additional whole-source identity requires the same explicit review before extension.
 REVIEWED_POLICY_BLOBS = frozenset({
+    '7e62e934e54b1b6effa230c234b22fa73e8846ab',
+    '7f62d9b4954dc776aa7f832ba308cf2924fffac6',
     '1cb6da5c76d3503d4361507a965dc17d28856d9c',
     '0943c6749913e153f4687df42b7e2a53592cf064',
     '0d0616110f79ec217cba1709a0a3908ae3c8e933',
@@ -119,6 +121,12 @@ REVIEWED_POLICY_BLOBS = frozenset({
     '5e1458d0abd19d575cd667e4fae834a5f5aebe00',
     # merge-train.py of the repo-variable knobs change (caps, operational knobs, guarded stacking, strict-lane aging), reviewed with that PR.
     '3e8b1a854530ad67b8b2c15e6b68b32788519ef2',
+    # merge-train.py of the aging real-tree fix (auto_squash_enabled counts as armed), reviewed with that PR.
+    'd628b9a9c116f2274fb76e4e8cbdf5c4f80ed22e',
+    # merge-train.py of the owner hotfix lane (#17025) over #17048, reviewed with that PR.
+    'aeccc5f23e736946d8147221db4e86bd4bfa9357',
+    # merge-train.py of the strict yield-once-per-reservation fix (#17072, update merges must come from main) over #17025, reviewed with that PR.
+    '647b424f6b90e79712a2f994a2ca238748a48984',
     # merge-train.py of the deploy-fix self-test clock fix (claim_evidence passes `now` through), reviewed with that PR.
     '4ff3f289c41f697c1f498435a0ac7bcf4fa6b507',
     # merge-train.py of #16885 after merging #16832 (9c38ccca47) and main, reviewed with that PR.
@@ -129,6 +137,43 @@ REVIEWED_POLICY_BLOBS = frozenset({
     '82f517cde74e25753d7c498401c4cc9d861074b5',
     # merge-train.py of #16885 stacked on #16988 and #16986, merged with #16972 (ruff B007 + stale-ref fix kept), reviewed with #16885.
     'e2b6a5dfdc307ad74c81f34595ac1a4d26a4c59a',
+    # merge-train.py of #17006's split (real-tree drift guard moved to --real-tree-self-test, its own gate; synthetic self-test sharded 4 ways) merged with #17078 (deferral_chain_self_test in shard scenario 0), plus #17083's review fixes (no real-tree read in the synthetic self-test; gates.yaml shard-declaration check), reviewed with #17083.
+    'b30cbdc9d1993063ec72162e98892165a84323e4',
+    # merge-train.py of #17115: CI retry planner reruns failed jobs only, since gate shards bind their own attempt's ruleset evidence (#11442), reviewed with #17115.
+    '113d12f7961e632c68f188e62b2b9e4290d73b5b',
+    # merge-train.py of #17108's bot-move hold (no deferral carrier of bot-only moves under a running strict reservation; bounded to one reservation and RESERVATION_CEILING_S per review), reviewed with that PR.
+    'c1283f95612aa4d81f5ffe2e88b628963a682849',
+    # merge-train.py of #17115's failed-only retry planner merged with #17108's bot-move hold (#17112), reviewed with #17115.
+    'a2dcce5daa332417152fddf57a13d5764d5f041f',
+    # merge-train.py of #17123 (real-tree receiver case expects `ui-e2e` in validate's needs, a one-line change over main's pinned source), reviewed with that PR.
+    '811903a6b2a9c794928ff84122babd0c32fb19eb',
+    # Controller for the strict-aging timeline read optimization, for review with this change.
+    'b84f1d9b52054ebb20559ec1b0354eb5f6533992',
+    # merge-train.py of the infrastructure-only carrier rerun (#17885), reviewed with that PR.
+    '614439da045ea794cf452e830012ae41e6347aa4',
+    # merge-train.py of the bisect-size expiry (BISECT_TTL_S), reviewed with that PR.
+    '15e88cadd58d7e0e5007ce04e202651fe5ccace8',
+    # merge-train.py of the fleet-wide/scoped carrier split (MERGE_TRAIN_FLEET_SPLIT, #18087), reviewed with #18088.
+    '9b2a56f57dcc82227a2b0a39de1f31f2761cafd2',
+    # merge-train.py of #18117 (check-flyway-version-commit-order.py added to PRIVILEGED_GATE_CODE over #18088's 9b2a56f5), reviewed with #18117.
+    '16c5ae4cbe08159d03829b41e5a1b43d34bf3127',
+    # merge-train.py of the unlandable-regeneration refusal (REGEN_UNLANDABLE, #18096) merged over #18088's
+    # fleet-wide split, reviewed with #18097.
+    '478d74439ff688260bb8151195103232b5c0ab07',
+    # merge-train.py of #18117 merged over main's #18097 (flyway commit-order gate in PRIVILEGED_GATE_CODE + REGEN_UNLANDABLE refusal), reviewed with #18117.
+    'c55e8cc7c8da6f0d192155e562c9641a2456763b',
+    # merge-train.py of #17123 (real-tree receiver case expects `ui-e2e` in validate's needs) merged over main's #17108 bot-move hold (#17112), reviewed with #17123.
+    'dedc258eebfb37b502915e468a7f1cd144bfeda2',
+    # merge-train.py of #17115's failed-only retry planner merged with #17123's `ui-e2e` receiver needs (validate keeps both), reviewed with #17115.
+    'fe8935b2c51667dbc4da58a843e5928cba25f1fd',
+    # merge-train.py of #17281 (expedited builds plan once), reviewed with that PR.
+    'ec5a74a7ca4f3b40647827f74a132bc53fdbef59',
+    # Controller for the drops-only publish optimization, with an exact source-chain fixture.
+    'f67ef355bad8409b9347a416571fc84bf508afc6',
+    # Combined controller with numeric merge PUT refusal diagnostics.
+    'fceebbed33078141050882f402e7418a974bf5e5',
+    # Combined controller with candidate-scoped planner prefetch.
+    'cacd90ba1f9b6c58cacc851a9cfb4f964451a572',
 })
 _SHA = re.compile(r'[0-9a-f]{40}')
 _BINDINGS = {'EXCLUDED_BRANCH_PREFIXES', 'OWNER_APPROVAL_CONTEXT'}
@@ -156,7 +201,15 @@ def requires_exact_head(source, branch, expected_context):
         module = ast.parse(source)
     except (SyntaxError, RecursionError, ValueError) as error:
         raise ValueError('unreadable owner-prefix policy') from error
-    functions = [n for n in ast.walk(module) if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)) and n.name == 'owner_approval_valid']
+    nodes = [(module, None)]
+    functions = []
+    dynamic_calls = {}
+    for node, parent in nodes:
+        nodes.extend((child, node) for child in ast.iter_child_nodes(node))
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name == 'owner_approval_valid':
+            functions.append(node)
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == 'globals':
+            dynamic_calls[node] = parent
     if len(functions) != 1 or functions[0] not in module.body or _check_shape(functions[0]) != _check_shape(ast.parse(_SUPPORTED_CHECK).body[0]):
         raise ValueError('unsupported owner-prefix policy function')
     bindings = {}
@@ -174,8 +227,7 @@ def requires_exact_head(source, branch, expected_context):
                 approved_targets.add(id(statement.targets[0]))
     if bindings != {'EXCLUDED_BRANCH_PREFIXES': ('codex/',), 'OWNER_APPROVAL_CONTEXT': expected_context}:
         raise ValueError('unsupported owner-prefix policy constants')
-    parents = {id(child): parent for parent in ast.walk(module) for child in ast.iter_child_nodes(parent)}
-    for node in ast.walk(module):
+    for node, parent in nodes:
         if isinstance(node, ast.Name) and node.id in _PROTECTED and isinstance(node.ctx, (ast.Store, ast.Del)) and id(node) not in approved_targets:
             raise ValueError('owner-prefix policy is rebound')
         if isinstance(node, ast.Global) and set(node.names) & _PROTECTED:
@@ -185,8 +237,8 @@ def requires_exact_head(source, branch, expected_context):
         if isinstance(node, ast.Name) and node.id in {'globals', 'locals', 'exec', 'eval'}:
             # Existing self-tests temporarily replace unrelated API/clock fixtures through
             # globals()['literal']. Do not mistake these for changes to the owner rule.
-            call = parents.get(id(node))
-            access = parents.get(id(call))
+            call = parent
+            access = dynamic_calls.get(call)
             if not (node.id == 'globals' and isinstance(call, ast.Call) and call.func is node
                     and not call.args and not call.keywords and isinstance(access, ast.Subscript)
                     and access.value is call and isinstance(access.slice, ast.Constant)

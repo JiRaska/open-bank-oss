@@ -1,0 +1,59 @@
+# SPDX-License-Identifier: Apache-2.0
+# LegalIsdsMetricsAbsent: silent while the service is undeployed or intake is disabled (no
+# legal-isds-poll liveness series), fires when intake is enabled but its metrics are missing.
+rule_files:
+  - prometheus-rules-legal-process.yaml
+
+evaluation_interval: 1m
+
+tests:
+  - interval: 1m
+    name: "service not deployed -> silent"
+    input_series:
+      - series: 'openbank_workflow_last_success_age_seconds{workflow="ledger-eod"}'
+        values: "1x90"
+    alert_rule_test:
+      - eval_time: 60m
+        alertname: LegalIsdsMetricsAbsent
+        exp_alerts: []
+  - interval: 1m
+    name: "pod running, intake disabled (no liveness series) -> silent"
+    input_series:
+      - series: 'kube_pod_info{namespace="legal",pod="legal-process-service-abc"}'
+        values: "1x90"
+    alert_rule_test:
+      - eval_time: 60m
+        alertname: LegalIsdsMetricsAbsent
+        exp_alerts: []
+  - interval: 1m
+    name: "intake enabled, metrics missing -> fires after 30m"
+    input_series:
+      - series: 'kube_pod_info{namespace="legal",pod="legal-process-service-abc"}'
+        values: "1x90"
+      - series: 'openbank_workflow_last_success_age_seconds{workflow="legal-isds-poll"}'
+        values: "0x90"
+    alert_rule_test:
+      - eval_time: 25m
+        alertname: LegalIsdsMetricsAbsent
+        exp_alerts: []
+      - eval_time: 35m
+        alertname: LegalIsdsMetricsAbsent
+        exp_alerts:
+          - exp_labels: {severity: warning, team: legal}
+            exp_annotations:
+              summary: "ISDS intake is enabled but reports no intake metrics: intake alerts are blind"
+              description: "ISDS intake is enabled (legal-isds-poll liveness is registered) but openbank_legal_isds_poll_failures_total or openbank_legal_isds_pending_oldest_age_seconds is missing, so LegalIsdsAuthFailing and LegalIsdsPendingBacklogAged cannot fire. Check IsdsPollMetrics wiring and that the mailbox settings resolved."
+              runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/legal-process-alerts.md"
+  - interval: 1m
+    name: "intake enabled, metrics reported -> silent"
+    input_series:
+      - series: 'openbank_workflow_last_success_age_seconds{workflow="legal-isds-poll"}'
+        values: "0x90"
+      - series: 'openbank_legal_isds_poll_failures_total{mailbox="m1",kind="auth"}'
+        values: "0x90"
+      - series: 'openbank_legal_isds_pending_oldest_age_seconds{mailbox="m1"}'
+        values: "0x90"
+    alert_rule_test:
+      - eval_time: 60m
+        alertname: LegalIsdsMetricsAbsent
+        exp_alerts: []

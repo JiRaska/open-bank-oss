@@ -407,3 +407,11 @@ admits one writer per epoch, a predecessor foreign key with an `epoch - 1` check
 unique proposal id forbids reuse, and a trigger rejects every UPDATE and DELETE. Readers verify
 their selected envelope again and pin it for one evaluation. A rollback is a new approved signed
 epoch. The live threshold rules read their existing table.
+
+## 2026-12-01 — Resource server pins the Keycloak token signature algorithm (#17700)
+
+**Spoofing.** Quarkus OIDC selects the verification key by `kid` and, unless told otherwise, accepts any algorithm that key supports. While a realm still publishes its RSA key, an RS256 token therefore keeps verifying after the realm default moves to ES256 — so a party able to forge RSA signatures could still mint a token this service accepts. The deployment now sets `QUARKUS_OIDC_TOKEN_SIGNATURE_ALGORITHM=ES256`, and the verifier refuses every token not signed with ES256. No new endpoint, caller, privilege, credential or event. **Availability:** a pinned verifier rejects RS256 tokens outright, so this is deployed only after both realms issue ES256 (verified by the cutover procedure in #17700). Rollback: unset the variable on the deployment.
+
+## 2026-12-02 — Model-card enforcement switch reaches the bean (ADR-0141)
+
+**Tampering.** `openbank.ml.require-signature` now reaches `OnnxFraudModel` through an explicit `@Inject` constructor with no Kotlin default; before, a defaulted sole parameter meant the bean could be built through a generated no-arg constructor and the configured value did not apply. Default and deployed behaviour are unchanged (advisory; no environment sets the flag). A booted test with the flag `true` proves a missing or mismatched model card is refused and the shipped card loads. No new endpoint, caller, data or event. Rollback: revert.

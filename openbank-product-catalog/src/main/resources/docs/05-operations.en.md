@@ -48,6 +48,7 @@ The service is configured via `application.yaml`. PostgreSQL and OIDC are requir
 | `CATALOG_SCOPE_CLAIM` | `scope` | claim containing space-separated or array OAuth scopes |
 | `CATALOG_READ_SCOPE` / `CATALOG_AUTHOR_SCOPE` / `CATALOG_PUBLISH_SCOPE` | `catalog:*` | provider-neutral permission mapping |
 | `OPENBANK_CATALOG_PACKS` | `banking,insurance,retirement` in bank; empty standalone | explicit trusted-pack selection |
+| `OPENBANK_CATALOG_HOME_COUNTRY` (`openbank.catalog.home-country`) | `CZ` | licensed entity's ISO 3166-1 alpha-2 home country, recorded on every passport grant; the service refuses to start unless it is two uppercase letters (ADR-0394 D3) |
 | `CATALOG_PENSION_LEGAL_SCOPE` / `CATALOG_PENSION_PRODUCT_SCOPE` | `pension:legal-approve` / `pension:product-approve` | scope that, together with the realm role, grants an approval authority (`openbank.catalog.approval.authorities.*`) |
 | `OPENBANK_BANK_V1_COMPATIBILITY_ENABLED` | `true` in bank; `false` standalone | explicit legacy banking API, seed and projection opt-in |
 | `quarkus.http.cors.origins` | `localhost:3000`, `openbank-admin-ui:3000` | CORS allowlist |
@@ -90,6 +91,18 @@ grants are unchanged. Human `ROLE_VIEWER` reads remain
 available; a machine or unknown identity cannot use that staff grant. The synthetic catalog
 reader retains only its named, scoped read grant. This intentionally rejects generic API
 clients rather than broadening the main policy's scope boundary.
+
+The passport-grant reads have their own actions: `GET /api/v2/passport-grants` is
+`catalog.passportGrant.list`, and `GET /api/v2/passport-grants/{grantId}` and
+`POST /api/v2/passport-grants/simulate` are `catalog.passportGrant.read`. They exist so a caller
+can be granted these reads without the rest of the catalog. Every grant on `catalog.read` or
+`catalog.list` extends to its passport counterpart (`catalog_read_actions` in the service policy,
+`catalog_read_equiv` in `rest.rego`), so no existing reader lost access when they were split out.
+The one grant written for the new actions alone is `service-mcp-catalog-read`: it admits
+`service-account-openbank-mcp`, named by identity, holding both `ROLE_API` and `CATALOG_SCOPE_READ`
+(the `catalog:read` client scope of the `openbank-mcp` Keycloak client), for the two passport-grant
+actions only. It reaches no product, fee, offering or revision read and no write. mcp-service calls
+these endpoints over the 8443 mTLS listener.
 
 ## Health checks
 
@@ -143,3 +156,7 @@ This service's `application.yaml` does not declare the HTTP security response he
 ## Shared build dependencies
 
 This service's `build.gradle.kts` does not list the dependencies every Quarkus service shares: the Quarkus BOM, quarkus-kotlin, RESTEasy Reactive with Jackson, SmallRye Health and OpenAPI, OIDC, the Micrometer Prometheus registry and config-yaml, plus the quarkus-junit5, AssertJ and REST Assured test libraries. The `openbank.quarkus-service` convention plugin in `build-logic` declares them. The resolved classpath is unchanged. `build.gradle.kts` lists only what this service adds.
+
+## Schema management
+
+Hibernate never manages the schema: `quarkus.hibernate-orm.schema-management.strategy` is `none` and Flyway owns every DDL change. The key replaces `database.generation`, which Quarkus 4 removes (#17914).

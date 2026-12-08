@@ -68,8 +68,8 @@ class McpEndpointTest {
             mapper = mapper,
             serverName = "openbank-mcp",
             serverVersion = "0.1.0",
-            protocolVersion = "2025-06-18",
         ).apply {
+            httpRequest = TestHttpRequests.withHeaders()
             metrics = McpMetricsAdapter(registry)
             rateLimiter = limiter
             toolsCatalog = PolicyFilteredToolCatalog(toolRegistry, pdp, toolsListCacheTtlMs)
@@ -170,6 +170,16 @@ class McpEndpointTest {
             .groupBy { it.id.getTag("channel") }
             .mapValues { (_, c) -> c.sumOf { it.count() } }
         assertThat(byChannel).containsEntry("operator", 1.0).containsEntry("agent", 1.0)
+        listOf("openbank.mcp.requests", "openbank.mcp.caller_identity").forEach { meter ->
+            listOf("operator", "agent").forEach { channel ->
+                val counter = registry.get(meter)
+                    .tags("channel", channel, "client", "none", "synthetic", "false").counter()
+                assertThat(counter.count()).isEqualTo(1.0)
+            }
+        }
+        endpoint(allowAll(), jwt = staffOboJwt(), oboEnabled = true).handle(rpc("tools/list"))
+        val discoveries = registry.get("openbank.mcp.tools_list").tags("channel", "operator", "outcome", "ok").counter()
+        assertThat(discoveries.count()).isEqualTo(1.0)
     }
 
     @Test
@@ -439,7 +449,7 @@ class McpEndpointTest {
         assertThat(event.result).isEqualTo(AuditResult.SUCCESS)
         assertThat(event.payload)
             .containsEntry("tools_returned", 0)
-            .containsEntry("tools_total", 8)
+            .containsEntry("tools_total", 11)
     }
 
     @Test
@@ -448,7 +458,7 @@ class McpEndpointTest {
         assertThat(resp.path("result").path("tools").size()).isZero()
         val event = audit.events.single()
         assertThat(event.result).isEqualTo(AuditResult.DENIED)
-        assertThat(event.payload).containsEntry("pdp_errors", 8)
+        assertThat(event.payload).containsEntry("pdp_errors", 11)
         assertThat(
             registry.get("openbank.mcp.tools_list")
                 .tag("service", "mcp").tag("outcome", "pdp_unavailable").counter().count(),
@@ -479,8 +489,8 @@ class McpEndpointTest {
         assertThat(event.actorType).isEqualTo("AI_AGENT")
         assertThat(event.result).isEqualTo(AuditResult.SUCCESS)
         assertThat(event.payload)
-            .containsEntry("tools_returned", 8)
-            .containsEntry("tools_total", 8)
+            .containsEntry("tools_returned", 11)
+            .containsEntry("tools_total", 11)
             .containsEntry("charter", "test-agent")
     }
 
@@ -493,8 +503,8 @@ class McpEndpointTest {
         val afterFirst = counting.calls.get()
         ep.handle(rpc("tools/list"))
 
-        assertThat(afterFirst).isEqualTo(8)
-        assertThat(counting.calls.get()).isEqualTo(8)
+        assertThat(afterFirst).isEqualTo(11)
+        assertThat(counting.calls.get()).isEqualTo(11)
         assertThat(audit.events).hasSize(2)
     }
 
@@ -506,7 +516,7 @@ class McpEndpointTest {
         ep.handle(rpc("tools/list"))
         ep.handle(rpc("tools/list"))
 
-        assertThat(counting.calls.get()).isEqualTo(16)
+        assertThat(counting.calls.get()).isEqualTo(22)
     }
 
     @Test
@@ -645,6 +655,12 @@ class McpEndpointTest {
 
         assertThat(toolCalls("list_accounts", "UNAVAILABLE", "DENIED")).isEqualTo(1.0)
         assertThat(toolCalls("list_accounts", "DENY", "DENIED")).isEqualTo(1.0)
+
+        // Availability SLI input: the outage is a server fault; the policy DENY is not a failure at all.
+        assertThat(
+            registry.get("openbank.mcp.tool_call.failures").tag("kind", "error").counter().count(),
+        ).isEqualTo(1.0)
+        assertThat(registry.find("openbank.mcp.tool_call.failures").counters().sumOf { it.count() }).isEqualTo(1.0)
     }
 
     @Test

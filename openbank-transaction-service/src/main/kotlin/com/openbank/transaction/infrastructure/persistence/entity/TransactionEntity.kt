@@ -201,6 +201,14 @@ class TransactionEntity : PanacheEntityBase {
 
     @Column(name = "synthetic", nullable = false, updatable = false)
     var synthetic: Boolean = false
+
+    /** ADR-0392 producer of a record-only transaction; immutable (V26 trigger + updatable = false). */
+    @Column(name = "record_only_producer", updatable = false)
+    var recordOnlyProducer: String? = null
+
+    /** ADR-0392 ledger journal a record-only transaction was verified against. */
+    @Column(name = "ledger_journal_id", updatable = false)
+    var ledgerJournalId: UUID? = null
 }
 
 data class TransactionEntityId(val id: UUID = Ids.newId(), val bookingDate: LocalDate = LocalDate.EPOCH) :

@@ -108,6 +108,10 @@ BASELINE_UNCOVERED = {
     # cited legal sources is wired yet, so nothing authenticates as this id. The application.yaml
     # entry lands in the PR that flips `enabled`.
     "regulatory-obligations-watcher": "deepseek-ai/DeepSeek-V3.2",
+    # 2026-12-03, U7 markets read tools. The charter bounds the three markets.* MCP tools in
+    # openbank-mcp-service; no agent-service loop authenticates as this id yet, so CharterRegistry
+    # is never asked for its model. The application.yaml entry lands with that loop.
+    "market-analyst": "llama-3.3-70b-versatile",
 }
 
 

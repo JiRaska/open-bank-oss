@@ -49,7 +49,7 @@ spec:
       annotations:
         # Rolls the pods when the OPA bundle changes — subPath mounts do NOT hot-reload.
         # Kept in sync by gen-sanctions-opa-bundle.sh (do not hand-edit).
-        openbank.tech/policy-checksum: "63474586cf23a65c"
+        openbank.tech/policy-checksum: "2300140a0f9446b8"
     spec:
       securityContext:
         runAsNonRoot: true
@@ -58,9 +58,10 @@ spec:
         fsGroup: 1001
         seccompProfile:
           type: RuntimeDefault
+      terminationGracePeriodSeconds: 45
       containers:
         - name: sanctions-service
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-sanctions-service:sandbox-bd011ccf@sha256:f12e325bd03e50dbe32f95ebaabbc8f60ee2f2d95cabba08e81f829cc4970af2
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-sanctions-service:sandbox-40e48fb4@sha256:dffb224e2df325bd27d764b6b386c265bb58fe04fc4851e71e35db137e6bee7c
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
@@ -146,6 +147,8 @@ spec:
                   key: ca.password
             - name: QUARKUS_OIDC_AUTH_SERVER_URL
               value: http://keycloak.iam.svc:8080/realms/openbank
+            - name: QUARKUS_OIDC_TOKEN_SIGNATURE_ALGORITHM
+              value: ES256
             - name: OIDC_CLIENT_SECRET
               valueFrom:
                 secretKeyRef:

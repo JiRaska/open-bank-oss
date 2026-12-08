@@ -1,5 +1,26 @@
 # Changelog
 
+## [0.12.0](https://github.com/JiRaska/open-bank-oss/compare/kyb-service-v0.11.6...kyb-service-v0.12.0) (2026-12-01)
+
+
+### Features
+
+* **delegation:** pin the statutory KYB authority contract ([#15708](https://github.com/JiRaska/open-bank-oss/issues/15708)) ([1cb58d4](https://github.com/JiRaska/open-bank-oss/commit/1cb58d413c78a4d0cf2a2ab28061728ab6c0b9c5))
+
+## [0.11.6](https://github.com/JiRaska/open-bank-oss/compare/kyb-service-v0.11.5...kyb-service-v0.11.6) (2026-11-28)
+
+
+### Bug Fixes
+
+* **kyb:** serve private authority checks over mutual TLS ([#15705](https://github.com/JiRaska/open-bank-oss/issues/15705)) ([999028b](https://github.com/JiRaska/open-bank-oss/commit/999028b332b5850ea11eb3837fbe424def796ff4))
+
+## [0.11.5](https://github.com/JiRaska/open-bank-oss/compare/kyb-service-v0.11.4...kyb-service-v0.11.5) (2026-11-23)
+
+
+### Security
+
+* **kyb:** repair scanner coverage and harden alert sources ([#17149](https://github.com/JiRaska/open-bank-oss/issues/17149)) ([ac0332b](https://github.com/JiRaska/open-bank-oss/commit/ac0332b9dc593ca12ed173898a21f9ef8277dbf8))
+
 ## [0.11.4](https://github.com/JiRaska/open-bank-oss/compare/kyb-service-v0.11.3...kyb-service-v0.11.4) (2026-11-20)
 
 

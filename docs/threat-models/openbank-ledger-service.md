@@ -266,6 +266,7 @@ set) apply equally to the new `ledger.approval.decide` action.
 
 ## 8. Change log
 
+- **2026-12-01** — **Journal read exposes its authenticated origin (ADR-0392, #17821).** `GET /api/v1/journals/{journalId}` (and the other `JournalEntryResponse` reads) now return `origin {kind, submitter}` when stored. No new endpoint, role, OPA action or write path. STRIDE: *Spoofing* is the point — `submitter` is the principal the ledger itself stamped from the caller identity at posting time (V36 `origin_submitter`), never a wire value, so transaction-service can refuse to record a journal another producer posted. *Information disclosure*: the submitter is a service-account name, already readable by every `ledger.read` holder in audit trails; no customer data. Omitted when absent (`NON_NULL`), so no consumer contract changes.
 - **2026-11-11** — **Storage-enforced journal invariants (ADR-0372, #15718).** Migration V44 adds
   the second check for T1 and T3 inside PostgreSQL; no endpoint, role, event or OPA action changes.
   STRIDE: *Tampering* — a writer that never loads the domain model (a migration, a repair script, a
@@ -964,6 +965,16 @@ listener. Residual risk: for the length of one Argo sync, a policy and the pod i
 carry different keys. NetworkPolicy fails closed (unselected traffic is denied), so a mismatch drops
 traffic rather than widening it.
 
+## 2026-11-22 - Bounded lock wait in partition DDL (follow-up to #17101)
+
+STRIDE-D (availability): partition roll-forward DDL needs ACCESS EXCLUSIVE on `journal_entries`; with no
+`lock_timeout` a long transaction holding any lock on the parent made the DDL queue and every
+one of the postings queue behind it. The DDL now runs under a transaction-local `lock_timeout`
+(`openbank.ledger.partition.lock-timeout`, default 5s, must be > 0) and fails instead of waiting. No new
+caller, endpoint, data or privilege. Residual risk: a lock held longer than the next tick means
+repeated failed passes; no success is recorded, so the existing liveness alert fires. Rollback:
+revert the change.
+
 ### Branch lending journal
 
 Ledger resolves the optional establishment against its branch book register. Only the named Lending
@@ -980,14 +991,76 @@ allocation together with the independent account-context projection, including w
 
 ## ADR-0380 B2: attributed cash and inter-branch clearing
 
-Transaction pins the authoritative account contexts before starting its payment workflow. A known branch cannot be paired with an unknown account or another bank. The new Account reader uses the named Transaction M2M client; its OPA grant is read-only and the adapter exposes only the id and booking context. Recovered activities use the stored route. Branch FX and transfers to unattributed legacy/home accounts fail closed pending their own route evidence.
+The downstream Transaction writer (PR #17055) pins the authoritative account contexts before starting its payment workflow. A known branch cannot be paired with an unknown account or another bank. The new Account reader uses the named Transaction M2M client; its OPA grant is read-only and the adapter exposes only the id and booking context. Recovered activities use the stored route. Branch FX and transfers to unattributed legacy/home accounts fail closed pending their own route evidence.
 
-Only the named Transaction principal can call the Ledger branch-payment endpoint. A durable key binds the bank, both account/book legs, dates, currency, amount, actor and synthetic origin. A row lock serialises competing retries; both journals, booked events and receipt commit in one transaction. A failed second book leaves neither money nor receipt. Receipt bindings and final journal ids are immutable. Ledger book registration rejects another bank. Existing journal reversals preserve book provenance; a generic reversal of just one clearing side creates a detectable reconciliation break and is not an approved inter-branch reversal workflow.
+Only the named Transaction principal can call the Ledger branch-payment endpoint. A durable key binds the bank, both account/book legs, dates, currency, amount, actor and synthetic origin. A row lock serialises competing retries; both journals, booked events and receipt commit in one transaction. A failed second book leaves neither money nor receipt. Receipt bindings and final journal ids are immutable. Ledger book registration rejects another bank. Existing journal reversals preserve book provenance; a historical one-sided clearing reversal recorded below the protected API creates a detectable reconciliation break.
 
 Independent reconciliation checks every book and bank, native-currency clearing positions and each payment pair's elimination; opposite corrupt pairs cannot hide in the bank net. Synthetic journals are excluded from BUSINESS controls. Reader/schema deployment precedes writers, no historic attribution is inferred, existing projection and branch launch restrictions remain. Rollback stops new writers and retains contexts, receipts, journals and evidence.
 
-The branch workflow is a new Temporal type: dispatch is asynchronous and recoverable from a persisted pending row. Its holds do not expire during an uncertain posting; hold/post/complete retries remain durable. This deliberately retains the reservation while operational stuck-saga controls report an unresolved operation, rather than returning funds that Ledger may already have booked.
+The downstream branch workflow (PR #17055) is a new Temporal type: dispatch is asynchronous and recoverable from a persisted pending row. Its holds do not expire during an uncertain posting; hold/post/complete retries remain durable. This deliberately retains the reservation while operational stuck-saga controls report an unresolved operation, rather than returning funds that Ledger may already have booked.
 
-The deployed synthetic-origin allowlist retains the existing ledger-seed principal and adds only the named Transaction principal. Its dedicated branch endpoint refuses an absent trust decision, both carriers are independently exercised, and the receipt digest binds the origin. A different ROLE_API caller cannot use this grant.
+Ledger accepts a synthetic-origin claim from the named Transaction client only on the dedicated `/api/v1/journals/branch-payments/synthetic` resource method. The matched-method grant requires a verified service-account JWT, and the handler rejects an absent trust decision. The service-wide ledger-seed allowlist stays unchanged. Ordinary journal routes continue to classify Transaction postings as business. HTTP tests cover both trusted carriers, ordinary journal classification and origin-bound replay. Rollback: remove the matched-method grant, which makes the dedicated Transaction synthetic path refuse the claim.
 
-ADR-0380 B2 clearing control traverses the full reversal chain of each receipt journal at the requested entry-date cutoff. It cannot net a broken payment against another operation. The generic journal reversal refuses either leg on the inter-branch clearing GL with HTTP 409 before any journal or outbox write. Transaction corrections post both counterpayment legs through the original atomic receipt mechanism. PostgreSQL reconciliation tests seed historical one-sided reversals below the protected API to verify pair elimination and date cutoffs.
+ADR-0380 B2 clearing control traverses the full reversal chain of each receipt journal at the requested entry-date cutoff. It cannot net a broken payment against another operation. The generic journal reversal refuses either leg on the inter-branch clearing GL with HTTP 409 before any journal or outbox write. The downstream Transaction corrections (PR #17055) post both counterpayment legs through the original atomic receipt mechanism. PostgreSQL reconciliation tests seed historical one-sided reversals below the protected API to verify pair elimination and date cutoffs.
+
+## 2026-12-01 — Resource server pins the Keycloak token signature algorithm (#17700)
+
+**Spoofing.** Quarkus OIDC selects the verification key by `kid` and, unless told otherwise, accepts any algorithm that key supports. While a realm still publishes its RSA key, an RS256 token therefore keeps verifying after the realm default moves to ES256 — so a party able to forge RSA signatures could still mint a token this service accepts. The deployment now sets `QUARKUS_OIDC_TOKEN_SIGNATURE_ALGORITHM=ES256`, and the verifier refuses every token not signed with ES256. No new endpoint, caller, privilege, credential or event. **Availability:** a pinned verifier rejects RS256 tokens outright, so this is deployed only after both realms issue ES256 (verified by the cutover procedure in #17700). Rollback: unset the variable on the deployment.
+
+## 2026-12-02 — Restriction posting fence wired to a production enrolment path (ADR-0397 D2, #16324)
+
+New inbound edge `PUT /api/v1/ledger/restrictions/{restrictionId}` (action
+`ledger.restriction.apply`, `ROLE_API`, OPA admits only `service-account-openbank-legal-process`:
+the single machine exception, the restriction owner projecting a decision already four-eyes
+approved upstream; every other principal is denied and a rego test pins it).
+It projects revisioned `Restriction` snapshots (openbank-libs-restriction) into
+`ledger_restriction` / `ledger_restriction_account` under a per-account advisory lock, in one
+transaction with a `RestrictionProjected` outbox row. `PanacheJournalRepository.save` and
+`saveReversal` run `RestrictionPostingFence` inside the journal transaction.
+
+- **Elevation / tampering (debit past a legal order).** A LEGAL restriction makes the the legal-process ADR (#17949)
+  posting permit required for every debit of the covered pocket. A permit binds the account
+  revision, the transaction, the exact posting intent (both legs, dates, amounts; for a reversal,
+  the original journal id) and is consumed once per transaction and direction. Any restriction
+  change advances the account revision and invalidates open permits. The revocation-vs-posting race
+  is serialised by the shared lock (`LedgerRestrictionFenceIT`).
+- **Stricter wins.** A non-legal FULL or PENDING restriction refuses the debit even when a permit
+  exists. Non-legal LIMITED holds are Balance encumbrances and are not enforced here; the ledger
+  does no amount arithmetic.
+- **Fail closed, scoped.** Only enrolled accounts can be blocked. An unenrolled account costs one
+  primary-key lookup and takes no lock (proved by posting while the lock is held elsewhere). There
+  is no remote read, so an outage cannot freeze unrestricted customers.
+- **Repudiation.** Restriction and account rows reject DELETE and non-advancing UPDATE by trigger;
+  RELEASE rows are tombstones; permits keep verification, reservation and actor references.
+- **Information disclosure (tipping-off, need-to-know).** The ledger stores `source` (it decides
+  precedence: LEGAL permit vs a non-legal FULL block) and `legal_kind`, but never a reason: the
+  endpoint answers 400 to a `reasonCode`, and the table has no column for one. Who may act is an
+  opaque Party `representation_ref`, never a name. `RestrictionProjected` on the broadly read
+  ledger topic carries ids, revisions and disposition only, never source, kind or amounts.
+- **Information disclosure (consumers of `RestrictionProjected`).** The event's `disposition`
+  (`PENDING`/`HOLD`/`RELEASE`) and ids still reveal THAT an account is restricted, which for an AML
+  or seizure restriction is itself tipping-off material. It rides the single ledger topic
+  `openbank.ledger.journal.posted`, so the control is who may read that topic: only internal
+  reconciliation and back-office consumers named in the topic's Kafka ACL consumer allowlist
+  (`KafkaUser` read grants). Measured 2026-12-02: the grants are aml, audit, balance and context
+  (the staff complaint lens, whose consumer drops every type but `JournalPosted`); none is
+  customer-facing and none consumes `RestrictionProjected`. A further, staff-only reader: kafka-ui's mTLS
+  identity holds `Read` on the topic prefix `openbank.` (`kafka-ui-mtls.yaml`, message preview of
+  business topics), so an operator with kafka-ui access can see a `RestrictionProjected` record.
+  Accepted as staff-only residual risk: kafka-ui is cluster-internal (no Ingress), deliberately
+  unauthenticated at the app layer, and reachable only from the messaging namespace and server-side
+  from admin-ui (`kafka-ui.yaml` header). Access to it, or to admin-ui's Kafka view, must therefore
+  be treated as access to restriction state. No customer-facing service
+  (customer-edge, engagement, notification, mobile BFFs) may be granted read on this topic. A new
+  consumer of this event type needs a threat-model entry of its own. Residual: the
+  topic is shared with journal events, so a future consumer granted it for postings also receives
+  restriction acknowledgements; splitting the event onto its own topic is the follow-up if that
+  becomes necessary.
+- **Protected funds (ADR-0397, §304b o.s.ř.).** `openbank.ledger.restriction.legal-enforcement-enabled`
+  ships `false`: a LEGAL restriction is projected but blocks nothing until Balance-funded permit
+  issuance exists, because without a production issuer it would also stop unseizable funds.
+  Non-legal FULL/PENDING blocks are enforced regardless. Proved both ways by
+  `LedgerRestrictionLegalEnforcementOffIT` (default) and `LedgerRestrictionFenceIT` (flag on).
+- **Residual.** The permit issuer has no production caller yet (Balance-funded issuance, PR 5);
+  the flag above must stay off until it does. The endpoint pushes into the ledger rather than reading ADR-0397's account-service compacted
+  projection; non-legal backstop sources must move to that topic with a freshness watermark.

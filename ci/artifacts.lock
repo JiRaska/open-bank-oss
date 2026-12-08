@@ -23,11 +23,11 @@
     {
       "name": "gradle-distribution",
       "kind": "binary-archive",
-      "version": "9.9.1",
+      "version": "9.9.3",
       "platforms": {
         "any": {
-          "url": "https://services.gradle.org/distributions/gradle-9.9.1-bin.zip",
-          "sha256": "d8a18a7a841dd5df825d35a685fad6f2d7f12ac0c280e57b67c27b4a520ba228"
+          "url": "https://services.gradle.org/distributions/gradle-9.9.3-bin.zip",
+          "sha256": "4f2135b741f272acc88c168a52202a0a63fceee0cd61ee753da79694cd2b1e4b"
         }
       }
     },

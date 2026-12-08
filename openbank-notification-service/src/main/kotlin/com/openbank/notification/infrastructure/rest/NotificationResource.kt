@@ -72,22 +72,7 @@ class NotificationResource {
         }
         return Response.ok(
             mapOf(
-                "items" to items.map { n ->
-                    mapOf(
-                        "id" to n.notificationId,
-                        "partyId" to n.partyId,
-                        "channel" to n.channel,
-                        "template" to n.template,
-                        "templateRevision" to n.templateRevision,
-                        "recipient" to n.recipient,
-                        "subject" to n.subject,
-                        "status" to n.status,
-                        "sentAt" to n.sentAt,
-                        "visibleAt" to n.visibleAt,
-                        "readAt" to n.readAt,
-                        "createdAt" to n.createdAt,
-                    )
-                },
+                "items" to items.map { notificationSummary(it, includeProposalId = partyId != null) },
                 "total" to total,
                 "page" to boundedPage,
                 "size" to boundedSize,
@@ -126,24 +111,29 @@ class NotificationResource {
         val n = repo.findByIdAndParty(id, partyId)
             ?: return Response.status(Response.Status.NOT_FOUND)
                 .entity(mapOf("code" to "NOT_FOUND", "message" to "Notification not found")).build()
-        return Response.ok(notificationView(n)).build()
+        return Response.ok(notificationView(n, includeProposalId = true)).build()
     }
 
-    private fun notificationView(n: NotificationEntity) = mapOf(
-        "id" to n.notificationId,
-        "partyId" to n.partyId,
-        "channel" to n.channel,
-        "template" to n.template,
-        "templateRevision" to n.templateRevision,
-        "recipient" to n.recipient,
-        "subject" to n.subject,
-        "body" to bodyForRead(n.template, n.body),
-        "status" to n.status,
-        "sentAt" to n.sentAt,
-        "visibleAt" to n.visibleAt,
-        "readAt" to n.readAt,
-        "createdAt" to n.createdAt,
-    )
+    private fun notificationView(n: NotificationEntity, includeProposalId: Boolean = false) =
+        notificationSummary(n, includeProposalId) + ("body" to bodyForRead(n.template, n.body))
+
+    private fun notificationSummary(n: NotificationEntity, includeProposalId: Boolean): Map<String, Any?> = buildMap {
+        put("id", n.notificationId)
+        put("partyId", n.partyId)
+        put("channel", n.channel)
+        put("template", n.template)
+        put("templateRevision", n.templateRevision)
+        put("recipient", n.recipient)
+        put("subject", n.subject)
+        put("status", n.status)
+        put("sentAt", n.sentAt)
+        put("visibleAt", n.visibleAt)
+        put("readAt", n.readAt)
+        put("createdAt", n.createdAt)
+        if (includeProposalId && n.template == NotificationTemplate.MCP_PAYMENT_DRAFT.name) {
+            n.correlationId?.let { put("proposalId", it) }
+        }
+    }
 
     /**
      * Mark one notification read (customer notification center). partyId is the edge-injected

@@ -35,6 +35,8 @@ SmallRye Health is on the management interface (`/q`, port 8085):
 - **Liveness:** `/q/health/live`
 - **Readiness:** `/q/health/ready` (DB connectivity)
 - **Metrics:** `/q/metrics` (Micrometer / Prometheus)
+- **Record-only origin flag:** `openbank.transaction.record-only.require-journal-origin` (default `false`). Flip to `true` only after interest and billing both send `origin` when posting and `RecordOnlyJournalOriginMissing` has been quiet; from then a journal with no origin is 422 `journal_not_owned`. The historical backfill (#17825) cannot satisfy it (old journals have no origin) and needs its own separately authorized path.
+- **Record-only refusals (ADR-0392):** `openbank_record_only_failures_total{producer,reason}` — producer `interest|billing`, reason `journal_not_found|journal_not_posted|ledger_unavailable` (retryable, 503) or `ledger_mismatch|type_not_allowed|journal_not_owned|producer_conflict|fact_mismatch` (terminal, 422/409); `journal_origin_missing` counts an ACCEPTED record whose journal had no ledger origin. All 18 series are registered at 0 at boot. Alerts `RecordOnlyTransactionTerminalFailure` (critical, any increase), `RecordOnlyTransactionRetrying` (warning, persisting 30m) and `RecordOnlyJournalOriginMissing` (warning, expected until all producers send `origin`) in `prometheus-rules-record-only.yaml`; triage: terminal `type_not_allowed` = the producer asked for a type outside its binding (a producer bug); `ledger_mismatch` = compare the dead-lettered command with ledger `GET /api/v1/journals/{journalId}`; `producer_conflict` = namespace collision, escalate; `fact_mismatch` = same producer different facts or an id owned by an ordinary transaction; retryable reasons clear once ledger serves the journal. Never fix a refusal by posting.
 - **Docs:** `/q/openbank/docs` (this documentation)
 
 OpenTelemetry traces export to OTLP `http://localhost:4317` (`service.name = openbank-transaction-service`).
@@ -71,6 +73,12 @@ Exact latency SLO numbers are TBD until measured in the sandbox; the saga's down
 
 ### Flyway checksum mismatch on startup
 - Never rewrite an applied migration. If a checksum mismatch blocks startup, set `QUARKUS_FLYWAY_REPAIR_AT_START=true` in the gitops env, let the DB settle, then remove it.
+
+### `transactions` partition horizon (#17101)
+- `transactions` is RANGE-partitioned by `booking_date` per year. V25 pre-creates 2027/2028; `TransactionPartitionMaintainer` (`suspend` `@Scheduled`, `every: 24h`, cluster-locked) keeps current year + `openbank.transaction.partition.future-years` (default 2) created. Retention is audited only, never executed.
+- Every action is recorded in append-only `partition_lifecycle_audit`. A `DEFAULT_NONEMPTY` row means bookings landed in `transactions_default`: the matching year partition can then no longer be created until those rows are moved out in a maintenance window. V25 fails the migration with an explicit message in that state instead of moving data.
+- Partition DDL runs under `SET LOCAL lock_timeout` (`openbank.transaction.partition.lock-timeout`, default `5s`, must be > 0). `CREATE TABLE ... PARTITION OF` needs ACCESS EXCLUSIVE on `transactions`; a long transaction holding a lock on it makes the DDL fail with SQLState 55P03 after the timeout rather than queueing every booking behind it. The pass records no success (`transaction-partition-maintenance` liveness alert) and the next tick retries.
+- A dead maintainer shows as `WorkflowLivenessStale` on `openbank_workflow_*{workflow="transaction-partition-maintenance"}`.
 
 ### FX rate unavailable
 - Cross-currency initiate fails with `FxRateUnavailableException` when fx-service has no quote. Confirm `FX_SERVICE_URL` and fx-service health; same-currency settlements are unaffected (no FX leg).
@@ -120,3 +128,7 @@ before it expires; without a reload period the process would keep presenting the
 the peer rejects it, while every expiry signal measured the renewed Secret and read healthy.
 After a renewal the new certificate is in use within an hour, with no restart. The
 `tls-certificate-reload` gate keeps every such configuration covered.
+
+## Telemetry export settings
+
+The OTLP exporter protocol (`grpc`) and the trace sampler are pinned in `application.yaml` to the values this service ran with before the pin, so the Quarkus 4 default changes (http/protobuf, 10% sampler) cannot alter them silently (#17914). The sampler ratio itself is tracked in #17923.

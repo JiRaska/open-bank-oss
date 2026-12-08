@@ -141,3 +141,25 @@ The internal account endpoint accepts only the named account-service principal. 
 consumption a trusted, unexpired grant-to-subject evidence binding is required. The current
 account route supports FOS home booking. Branch admission stays disabled pending branch
 booking support. Testing provisions synthetic evidence. The production publisher is C4.
+
+### Passport offering axes (V23, ADR-0394)
+
+V23 replaces the literal CHECKs on `passport_grants` with reference data. `operating_models`
+(`HOME`, `FOS`, `BRANCH`, each flagged `cross_border`) and `distribution_arrangements` (`DIRECT`,
+`TIED_AGENT`, `CREDIT_INTERMEDIARY`, `EMBEDDED_PARTNER`, `WHITE_LABEL`) are tables, not enums. A
+grant references its mode through a composite foreign key to `(code, cross_border)` with its own
+`cross_border` pinned true, so a passport grant can never use `HOME`.
+
+Each grant now records `home_country`, the licensed entity's home country taken from
+`openbank.catalog.home-country`. CHECKs require both countries to be two uppercase letters and
+refuse `host_country = home_country`, which replaces the single excluded literal of V17. Existing
+rows were backfilled with the previous home country and `DIRECT`. During a mixed-version
+rollout, writers that omit the new fields still create `CZ`/`DIRECT` grants. Confirm all
+writers supply the new fields before configuring another home country.
+
+Grants and permits gain nullable `distribution_arrangement` and `programme_id`; a null programme
+means direct distribution, never unknown. A BEFORE INSERT trigger copies both onto a new permit
+from its grant, and a BEFORE UPDATE trigger refuses any later change to them (SQLSTATE 23514,
+`passport permit distribution is immutable`). The grant immutability trigger also covers
+`home_country`, `distribution_arrangement` and `programme_id`. The rollback note is in the
+migration header.

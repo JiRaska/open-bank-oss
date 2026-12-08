@@ -14,6 +14,7 @@
 #                GITHUB_OUTPUT  (push only) receives admin-ui-pact-changed=true
 # Outputs:       $SELECT_OUT/changed.txt  space-separated module list (unsorted, may be empty)
 #                $SELECT_OUT/files.txt    changed-file list used for the decision
+#                $SELECT_OUT/pr-base-sha.txt  refreshed base tip (PR selection only)
 # Run from the repository root.
 #
 #   service-ci-select-modules.sh             # select
@@ -54,7 +55,7 @@ select_modules() {
   # and builds a new service on its introducing PR. `openbank-admin-ui` (Next.js) and
   # `openbank-infra` (OpenTofu) have no build.gradle.kts, so neither is picked up.
   ALL=$(for d in openbank-*/; do if [ -f "${d}build.gradle.kts" ]; then printf '%s ' "${d%/}"; fi; done)
-  local requested_module valid_requested candidate_module
+  local requested_module valid_requested candidate_module PR_BASE_SHA=""
   requested_module="${REQUESTED_SERVICE:-}"
   if [ "$EVENT_NAME" = "workflow_dispatch" ] && [ -n "$requested_module" ]; then
     # A release-only push may not select this service, while deployment still needs its
@@ -200,7 +201,7 @@ select_modules() {
           fi
           # Preserve readers of filtered cross-module fixtures on main as well as PRs.
         CHANGED="$CHANGED $(python3 .github/scripts/derive-fleet-scanning-test-modules.py \
-          --expand "$CHANGED" --input-paths-stdin <<< "$(python3 .github/scripts/filter-lib-test-only-paths.py <<< "$FILES")")"
+          --expand "$CHANGED" --input-paths-stdin --filter-lib-test-only <<< "$FILES")"
         # Recipe-only change -> one canary (same as the PR path).
           if [ -z "${CHANGED// /}" ] && recipe_path_changed "$FILES"; then
             CHANGED="openbank-libs"
@@ -222,10 +223,11 @@ select_modules() {
     git fetch --no-tags --force origin \
       "+refs/heads/$BASE_REF:refs/remotes/origin/$BASE_REF" \
       >/dev/null 2>&1 || { echo "::error::Cannot refresh ${BASE}; build scope is unknown."; exit 1; }
+    PR_BASE_SHA=$(git rev-parse --verify "refs/remotes/origin/${BASE_REF}^{commit}") || { echo "::error::Cannot resolve refreshed ${BASE}; build scope is unknown."; exit 1; }
     # Compute the merge-base explicitly rather than leaning on the
     # three-dot shorthand's ref resolution, then diff from it. Equivalent
     # to BASE...HEAD but observable and robust to odd ref state.
-    MB=$(git merge-base "$BASE" HEAD 2>/dev/null) || { echo "::error::Cannot find merge-base with ${BASE}; build scope is unknown."; exit 1; }
+    MB=$(git merge-base "$PR_BASE_SHA" HEAD 2>/dev/null) || { echo "::error::Cannot find merge-base with ${BASE}; build scope is unknown."; exit 1; }
     DIFF_BASE="$MB"
     FILES=$(git diff --no-renames --name-only "$MB" HEAD)
     echo "Detect: base=$BASE merge-base=$MB changed-files=$(echo "$FILES" | grep -c . || true)"
@@ -356,7 +358,7 @@ select_modules() {
       # Tests reading OTHER modules' trees escape the fan-out above (#10010 -> #11513).
       # Derived from test sources; rationale in the script header.
       CHANGED="$CHANGED $(python3 .github/scripts/derive-fleet-scanning-test-modules.py \
-        --expand "$CHANGED" --input-paths-stdin <<< "$(python3 .github/scripts/filter-lib-test-only-paths.py <<< "$FILES")")"
+        --expand "$CHANGED" --input-paths-stdin --filter-lib-test-only <<< "$FILES")"
       # A change to the CI recipe itself (services-ci / _service-ci) can NOT
       # alter any service's compile/test inputs, so it does NOT warrant a
       # 28-module fan-out -- that is what turned the trivial #547 cache-flag
@@ -405,6 +407,9 @@ select_modules() {
   mkdir -p "$SELECT_OUT"
   printf '%s' "$CHANGED" > "$SELECT_OUT/changed.txt"
   printf '%s' "${FILES:-}" > "$SELECT_OUT/files.txt"
+  if [ -n "${PR_BASE_SHA:-}" ]; then
+    printf '%s\n' "$PR_BASE_SHA" > "$SELECT_OUT/pr-base-sha.txt"
+  fi
 }
 
 self_test() {
@@ -524,6 +529,19 @@ self_test() {
   expect pr-gitleaks-only-builds-nothing "" "$(run pull_request)"
   echo b >> "$repo/openbank-a-service/src/A.kt"; sg_do commit -q -am glm || return 1
   expect pr-gitleaks-plus-module-builds-that-module "openbank-a-service openbank-c-service " "$(run pull_request)"
+  pr_from_base pr-assistant-plugin || return 1
+  mkdir -p "$repo/integrations/assistant-plugins"
+  echo '{}' > "$repo/integrations/assistant-plugins/listing.json"
+  sg_do add integrations/assistant-plugins/listing.json && sg_do commit -q -m assistant-plugin || return 1
+  expect pr-assistant-plugin-only-builds-nothing "" "$(run pull_request)"
+  expect push-assistant-plugin-only-builds-nothing "" "$(run push)"
+  printf '%s\n' 'val listing = java.io.File("../integrations/assistant-plugins/listing.json")' >> "$repo/openbank-c-service/src/test/kotlin/Scan.kt"
+  expect pr-assistant-plugin-selects-direct-reader "openbank-c-service " "$(run pull_request)"
+  sg_do restore openbank-c-service/src/test/kotlin/Scan.kt || return 1
+  echo x > "$repo/integrations/assistant-plugins/build.gradle.kts"
+  sg_do add integrations/assistant-plugins/build.gradle.kts && sg_do commit -q -m unknown-plugin-input || return 1
+  expect pr-unknown-assistant-plugin-input-builds-all "openbank-a-service openbank-b-service openbank-c-service " "$(run pull_request)"
+  expect push-unknown-assistant-plugin-input-builds-all "openbank-a-service openbank-b-service openbank-c-service " "$(run push)"
   # Negative control: .dockerignore is an image input and stays full-fleet.
   pr_from_base pr-dockerignore || return 1
   echo x >> "$repo/.dockerignore"; sg_do commit -q -am di || return 1
@@ -544,7 +562,7 @@ self_test() {
   echo y >> "$repo/.gitleaks.toml"; sg_do commit -q -am glr || return 1
   expect pr-gitleaks-builds-its-literal-path-reader "openbank-b-service " "$(run pull_request)"
   expect push-gitleaks-builds-its-literal-path-reader "openbank-b-service " "$(run push)"
-  echo "SUBJECTS=20  # scenarios exercised"
+  echo "SUBJECTS=25  # scenarios exercised"
   return $rc
 }
 

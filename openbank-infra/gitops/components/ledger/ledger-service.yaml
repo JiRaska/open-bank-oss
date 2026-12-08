@@ -38,7 +38,7 @@ spec:
       annotations:
         # Rolls the pods when the OPA bundle changes — subPath mounts do NOT hot-reload.
         # Kept in sync by gen-ledger-opa-bundle.sh (do not hand-edit).
-        openbank.tech/policy-checksum: "ad25d123d2b7cf4c"
+        openbank.tech/policy-checksum: "0fd1d4bbf9cb0881"
     spec:
       securityContext:
         runAsNonRoot: true
@@ -49,7 +49,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: ledger-service
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-ledger-service:sandbox-bd011ccf@sha256:372d7f7704c02540573cf6ed86e102d189580917bfc5e3be0838b7582b1f1b80
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-ledger-service:sandbox-40e48fb4@sha256:fe68f6030ab82ea6e5dbd3926dd8a394f1e1c5cd5c52571cb57ac3cdda027973
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
@@ -106,7 +106,7 @@ spec:
             # OPA admits exactly ledger.create for this principal (ledger_rest_ext.rego:
             # synthetic-ledger-seed-post).
             - name: OPENBANK_SYNTHETIC_TRUSTED_PRINCIPALS
-              value: "service-account-openbank-synthetic-ledger-seed,service-account-openbank-transaction"
+              value: "service-account-openbank-synthetic-ledger-seed"
             # Flyway checksum mismatch on V7/V9/V11 (2026-07-11 bootstrap redeploy, #880):
             # ledger-service hadn't been redeployed since 2026-07-06, so a repo-wide
             # migration-file touch-up landed while it sat un-deployed. Repair-at-start
@@ -145,6 +145,8 @@ spec:
             # tokens validate here without the edge cert.
             - name: QUARKUS_OIDC_AUTH_SERVER_URL
               value: http://keycloak.iam.svc:8080/realms/openbank
+            - name: QUARKUS_OIDC_TOKEN_SIGNATURE_ALGORITHM
+              value: ES256
             - name: FX_SERVICE_URL
               value: http://fx-service.fx.svc:8119
             - name: OIDC_CLIENT_SECRET

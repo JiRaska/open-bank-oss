@@ -177,10 +177,10 @@
       "Hash-chain (record_hash/prev_hash, V5)",
       "Externally-signed anchors (V6; AWS KMS signer configured in sandbox)",
       "Bounded source pilot completed with model-backed diagnoses and a persisted ticket proposal (dated evidence, 2026-11-10)",
-      "Human agent-PR merge independently verified in the merge store, outbox and separate audit store"
+      "Human agent-PR merge independently verified in the merge store, outbox and separate audit store",
+      "First live policy-allowed mechanical repair PR #17543 from the deployed bounded writer, against the seeded qualification/flaky-test-hunter branch; human merge and audit evidence recorded 2026-11-29"
     ],
     "planned": [
-      "First live policy-allowed mechanical repair PR from the deployed bounded writer, against the seeded qualification/flaky-test-hunter branch (ADR-0031 D9 amendment 2026-11-14; the only eligible repair is gate-blocked on main)",
       "By-actor live query endpoint (audit-service)",
       "Independently attested runtime evidence of KMS-signed anchors",
       "ai_attribution populated in evidence bundle",
@@ -190,13 +190,14 @@
   "facts": {
     "agentCharters": {
       "source": "openbank-libs/governance/agents.yaml",
-      "sha256": "63833f6061b86205",
-      "count": 23,
+      "sha256": "25d8647582d09afe",
+      "count": 24,
       "ids": [
         "compliance-officer",
         "ledger-domain-engineer",
         "ui-assistant",
         "product-author",
+        "market-analyst",
         "rca-investigator",
         "customer-copilot",
         "mcp-anonymous",
@@ -218,7 +219,7 @@
         "business-copilot"
       ],
       "byPlane": {
-        "control": 16,
+        "control": 17,
         "development": 2,
         "customer": 3,
         "business": 2
@@ -230,11 +231,11 @@
     },
     "promptRegistryCoverage": {
       "source": "openbank-libs/governance/prompts/registry.yaml",
-      "sha256": "28d88f1e5a5575b3",
+      "sha256": "b245cb2ab4f159b8",
       "counts": {
         "external": 2,
         "not-applicable": 2,
-        "pending": 7,
+        "pending": 8,
         "registered": 12
       },
       "idsByStatus": {
@@ -248,6 +249,7 @@
         ],
         "pending": [
           "product-author",
+          "market-analyst",
           "card-scheme-bulletin-agent",
           "card-dispute-evidence-agent",
           "regulatory-obligations-watcher",
@@ -295,6 +297,7 @@
           "system.v3"
         ],
         "product-author": [],
+        "market-analyst": [],
         "rca-investigator": [],
         "ledger-domain-engineer": [],
         "card-scheme-bulletin-agent": [],
@@ -466,7 +469,7 @@
     "provenance": {
       "curated": {
         "source": "openbank-libs/governance/ai-rollout.yaml",
-        "sha256": "5d6a55459c5f3b3e"
+        "sha256": "77306043f1365080"
       },
       "generatedBy": ".github/scripts/gen-ai-governance-snapshot.py"
     }

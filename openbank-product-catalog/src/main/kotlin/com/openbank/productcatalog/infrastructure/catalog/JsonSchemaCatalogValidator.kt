@@ -4,11 +4,13 @@
 
 package com.openbank.productcatalog.infrastructure.catalog
 
+import com.fasterxml.jackson.databind.JsonNode
 import com.networknt.schema.JsonSchemaFactory
 import com.networknt.schema.SpecVersion
 import com.openbank.productcatalog.domain.catalog.CatalogSchema
 import com.openbank.productcatalog.domain.catalog.CatalogSchemaValidator
 import com.openbank.productcatalog.domain.catalog.CatalogValue
+import com.openbank.productcatalog.domain.catalog.SchemaRef
 import com.openbank.productcatalog.domain.catalog.SchemaValidationResult
 import com.openbank.productcatalog.domain.catalog.SchemaViolation
 import jakarta.enterprise.context.ApplicationScoped
@@ -26,12 +28,26 @@ class JsonSchemaCatalogValidator(private val catalogJson: CatalogJson, private v
         .cacheRefs(true)
         .build()
 
-    override fun validate(schema: CatalogSchema, attributes: CatalogValue.ObjectValue): SchemaValidationResult {
-        val document = catalogJson.toNode(schema.document)
+    override fun validate(schema: CatalogSchema, attributes: CatalogValue.ObjectValue): SchemaValidationResult =
+        validate(schema.ref, catalogJson.toNode(schema.document), schema.sha256, attributes)
+
+    /** Validate against a trusted pack document without registering anything. */
+    internal fun validateBundled(
+        ref: SchemaRef,
+        document: JsonNode,
+        attributes: CatalogValue.ObjectValue,
+    ): SchemaValidationResult = validate(ref, document, catalogJson.sha256(document), attributes)
+
+    private fun validate(
+        ref: SchemaRef,
+        document: JsonNode,
+        sha256: String,
+        attributes: CatalogValue.ObjectValue,
+    ): SchemaValidationResult {
         val instance = catalogJson.toNode(attributes)
-        profile.requireValid(document, "urn:catalog-schema:${schema.ref.id}:${schema.ref.version}")
+        profile.requireValid(document, "urn:catalog-schema:${ref.id}:${ref.version}")
         profile.requireValidInstance(instance)
-        val compiled = schemas.computeIfAbsent(schema.sha256) { factory.getSchema(document, config) }
+        val compiled = schemas.computeIfAbsent(sha256) { factory.getSchema(document, config) }
         val messages = compiled.validate(instance)
             .sortedWith(compareBy({ it.instanceLocation.toString() }, { it.code }, { it.message }))
             .take(MAX_VIOLATIONS)

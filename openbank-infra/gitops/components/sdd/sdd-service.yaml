@@ -33,7 +33,7 @@ spec:
       annotations:
         # Rolls the pods when the OPA bundle changes — subPath mounts do NOT hot-reload.
         # Kept in sync by gen-sdd-opa-bundle.sh (do not hand-edit).
-        openbank.tech/policy-checksum: "e348ced0220b9b79"
+        openbank.tech/policy-checksum: "65c280900aeaaff6"
     spec:
       securityContext:
         runAsNonRoot: true
@@ -42,9 +42,10 @@ spec:
         fsGroup: 101
         seccompProfile:
           type: RuntimeDefault
+      terminationGracePeriodSeconds: 45
       containers:
         - name: sdd-service
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-sdd-service:sandbox-c1495916@sha256:d9649e5864812a5d4f00da62c7648807249932cd46e06806aec3a8c9ff44694a
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-sdd-service:sandbox-40e48fb4@sha256:a07932b048b02c18d4dbff199800eefaa8875cc5ae3385770997521a0859eca1
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
@@ -110,8 +111,14 @@ spec:
                   key: ca.password
             - name: QUARKUS_HTTP_PORT
               value: "8129"
+            # ADR-0036 §B idle-expiry sweep kill switch. application.yaml defaults it to false;
+            # this environment opts in. Set "false" here to stop the sweep without a code revert.
+            - name: OPENBANK_SDD_EXPIRY_ENABLED
+              value: "true"
             - name: QUARKUS_OIDC_AUTH_SERVER_URL
               value: http://keycloak.iam.svc:8080/realms/openbank
+            - name: QUARKUS_OIDC_TOKEN_SIGNATURE_ALGORITHM
+              value: ES256
             - name: OIDC_CLIENT_SECRET
               valueFrom:
                 secretKeyRef:

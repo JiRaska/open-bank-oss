@@ -61,6 +61,11 @@ escalating a consent is a direct path to unauthorized data access or payment ini
 
 ## 6. Change log
 
+- **2026-12-02** — `/validate` request schema corrected to the served DTO (#16877). The spec
+  published a `scopes` array the endpoint never read; it now documents `granteeId`,
+  `requiredScope` and the optional `accountIban`, including that a consent without an explicit
+  account list covers no account. Spec-only: the served behaviour is unchanged. A contract test
+  pins the schema to `ValidateConsentRequest` and the `ConsentScope` enum in both directions.
 - **2026-10-11** — Suppression REST authentication is enforced independently of the OPA advisory
   setting (#12544). The existing `@Authorize` checks alone allowed an anonymous principal to
   reach the PDP; in advisory mode that could expose the active suppression list or allow writes.
@@ -281,3 +286,7 @@ on that persistence detail.
 Tests: `ConsentTest` (no list, empty list, listed), `ConsentWithoutAccountListIT` (real HTTP and
 Postgres: a consent created without a list is not covered for an own or a foreign IBAN; an explicit
 list covers its member).
+
+## 2026-12-01 — Resource server pins the Keycloak token signature algorithm (#17700)
+
+**Spoofing.** Quarkus OIDC selects the verification key by `kid` and, unless told otherwise, accepts any algorithm that key supports. While a realm still publishes its RSA key, an RS256 token therefore keeps verifying after the realm default moves to ES256 — so a party able to forge RSA signatures could still mint a token this service accepts. The deployment now sets `QUARKUS_OIDC_TOKEN_SIGNATURE_ALGORITHM=ES256`, and the verifier refuses every token not signed with ES256. No new endpoint, caller, privilege, credential or event. **Availability:** a pinned verifier rejects RS256 tokens outright, so this is deployed only after both realms issue ES256 (verified by the cutover procedure in #17700). Rollback: unset the variable on the deployment.

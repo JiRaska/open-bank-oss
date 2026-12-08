@@ -303,7 +303,7 @@ not change any existing request's outcome until explicitly flipped.
   §2 items 7-8 for the calling side.
 - **2026-08-16** — Account close (TOP-10 #10, part 2): `POST /{accountId}/close` gains a balance
   guard (`AccountNotEmptyException`, mapped to 422) and threads `customerPartyId` +
-  `denyIfNotOwner` through the endpoint the same way the goal/nickname endpoints already do, so
+  `ownershipRefusal` through the endpoint the same way the goal/nickname endpoints already do, so
   `requestedBy` on `AccountClosedEvent` reflects the real caller instead of always being stamped
   as the operator. **No new trust boundary and no new edge route** — this endpoint stays
   operator/admin-only (`@RolesAllowed(OPERATOR, ADMIN)`); customer-edge deliberately does NOT
@@ -311,7 +311,7 @@ not change any existing request's outcome until explicitly flipped.
   explicitly `prohibited` for the edge's M2M principal after #3734, and reopening that needs its
   own explicit decision, not a side effect of this PR).
   - **S (Spoofing):** unchanged — same OIDC bearer + role gate as before; the new
-    `customerPartyId` header path only narrows who a call can act as (via `denyIfNotOwner`), it
+    `customerPartyId` header path only narrows who a call can act as (via `ownershipRefusal`), it
     does not widen who can call the endpoint.
   - **T (Tampering):** the new guard is itself the tampering-relevant change — it prevents a
     close from silently discarding a nonzero balance. **Known limitation, not a full fix:**
@@ -345,7 +345,7 @@ not change any existing request's outcome until explicitly flipped.
   (`nickname` — nullable, VARCHAR(60)). No new trust boundary, no new service, no money movement —
   same shape as the 2026-07-03 savings-goal entry below, which this mirrors field for field.
   - **S (Spoofing):** identical path — the edge authenticates the customer JWT and forwards
-    `X-Customer-Party-Id`; account-service's `denyIfNotOwner` re-checks ownership as
+    `X-Customer-Party-Id`; account-service's `ownershipRefusal` re-checks ownership as
     defense-in-depth before accepting operator/service-role requests.
   - **T (Tampering):** nickname is customer-authored free text — bounded to 60 chars (VARCHAR(60)
     + app-side `require`), forwarded through the edge via Jackson re-serialization (not string
@@ -522,7 +522,7 @@ not change any existing request's outcome until explicitly flipped.
   {accountId}/goal` (goal_name, goal_target_minor_units, goal_target_date — all nullable). No new
   trust boundary, no new service, no money movement.
   - **S (Spoofing):** same customer-mediated path as pocket add/close — the edge authenticates the
-    customer JWT and forwards `X-Customer-Party-Id`; account-service's `denyIfNotOwner` re-checks
+    customer JWT and forwards `X-Customer-Party-Id`; account-service's `ownershipRefusal` re-checks
     ownership as defense-in-depth (the header is advisory per the edge's own comment) before
     accepting operator/service-role requests.
   - **T (Tampering):** goal name is customer-authored free text — bounded to 120 chars (VARCHAR(120)
@@ -1253,6 +1253,18 @@ An activation with different context fails before status change. Existing null h
 No raw identity evidence or national identifier is added. Branch opening remains TEST-only pending wider B2 and
 country launch evidence. The lower catalogue migration prerequisites must be deployed before V22.
 
+### ADR-0394 D6 offering axes on the account booking context (V38)
+
+The operating model and distribution arrangement become reference tables referenced by FK, and the
+host-differs-from-home rule reads a single-row `booking_entity_home` table instead of a literal. New
+tampering surface: whoever can write those tables changes what the database admits. They are written
+only by migrations under the service's own database role; no endpoint, port or event reads or writes
+them, and the catalogue receipt still decides admission before the row is written, so the database rule
+is a second fence, not the first. The tuple frozen in SQL now also covers `booking_distribution_arrangement`
+(existing contexts backfilled `DIRECT`, the only arrangement that existed) and `booking_programme_id`
+(always NULL until partner programmes exist). No tenant or entity column, no new identity data.
+Rollback: forward-fix migration restoring the V37 function and CHECK.
+
 ## 2026-11-18 - IBAN check digits from the shared libs-domain generator (#16748)
 
 `IbanGenerator` computed ISO 7064 check digits with its own copy. It now uses
@@ -1260,3 +1272,32 @@ country launch evidence. The lower catalogue migration prerequisites must be dep
 through `Iban`. Generated IBANs are byte-identical (`IbanGeneratorTest` unchanged and green);
 the gain is that a spec fix in libs-domain reaches every account opened. No new caller, grant,
 data class or endpoint. Residual risk: none new. Rollback: revert.
+
+## 2026-12-01 — Resource server pins the Keycloak token signature algorithm (#17700)
+
+**Spoofing.** Quarkus OIDC selects the verification key by `kid` and, unless told otherwise, accepts any algorithm that key supports. While a realm still publishes its RSA key, an RS256 token therefore keeps verifying after the realm default moves to ES256 — so a party able to forge RSA signatures could still mint a token this service accepts. The deployment now sets `QUARKUS_OIDC_TOKEN_SIGNATURE_ALGORITHM=ES256`, and the verifier refuses every token not signed with ES256. No new endpoint, caller, privilege, credential or event. **Availability:** a pinned verifier rejects RS256 tokens outright, so this is deployed only after both realms issue ES256 (verified by the cutover procedure in #17700). Rollback: unset the variable on the deployment.
+
+## 2026-12-01 — Customer scope decided by the verified caller (#17843)
+
+**Spoofing / elevation.** `AccountResource` skipped its owner check whenever `X-Customer-Party-Id` was absent, so a customer-acting caller that dropped the header (an edge bug, a new edge route, or a compromised edge) read and changed any account its OPA grant reached. Each customer-scoped route now passes `CustomerContextResolver.scope(...)` into `ownershipRefusal`: a token whose verified `azp` is a customer-acting client (`openbank.authz.customer-acting-clients`, default `openbank-edge`) without the header resolves to `CustomerScope.MissingCustomer` and gets 404. `AuthorizationResource.effective` answers 404 the same way and refuses a customer-scoped read of an account with no owner entry. Only `azp` decides, never `preferred_username`. Staff and named machine readers without the header are `CustomerScope.Unscoped` and keep their OPA-decided reach. **No new endpoint, caller, grant or data flow** — access only narrows. Exposure before the change: none demonstrated (customer-edge stamps the header on every call into this service; customer-realm tokens are not accepted here). Residual risk: a customer-acting client missing from the configured list is treated as staff/machine — the list is one library default, and an empty list fails the boot. Tests: `AccountCustomerScopeTest`, `CustomerContextTest`. Rollback: revert.
+
+## 2026-12-05 — Party list and IBAN search bound to the customer scope
+
+- **Threat (Information disclosure, Spoofing):** `GET /api/v1/accounts?partyId=` and
+  `GET /api/v1/accounts/search` did not consult `CustomerContextResolver`, so a customer-acting
+  caller chose the party (or the IBAN fragment) freely and could list another party's accounts.
+- **Control:** both routes now resolve `customerContext.scope(X-Customer-Party-Id)`. A customer
+  scope lists only its own `partyId` (any other party answers 404 without calling the use case);
+  a customer-scoped search passes the scope's party into the repository query
+  (`party_id = :partyId AND <IBAN fragment>`), so the page, `hasNextPage` and the keyset cursor are
+  all derived from the caller's own rows. A post-filter was rejected: it would have returned a
+  cursor naming another party's account and an empty-but-`hasNextPage` page (an IBAN-existence
+  oracle). A customer-acting caller without the header answers 404 with no use-case call; staff and
+  machine callers (Unscoped) keep the unscoped search.
+- **Residual:** none known for these two routes; neither the response body nor its pagination
+  can carry another party's account for a customer-scoped caller.
+- **Tests:** `AccountSearchCustomerScopeIT` (real Postgres) pages a fragment matching foreign
+  accounts seeded before and after the caller's with limit=1; `AccountCustomerScopeTest` covers
+  list/search for own, other and missing header, and
+  the write routes (close, pockets, savings goal, rename) refusing other-party and missing-header
+  calls with no mutating use-case call.

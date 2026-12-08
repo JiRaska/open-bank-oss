@@ -29,6 +29,7 @@ spec:
             severity: critical
             service: lending
           annotations:
+            absence: "covered-by:LendingGaugeAbsent"
             summary: "lending outbox backlog stuck"
             description: "lending-service outbox has >50 unrelayed rows for >15m — credit events (disbursement/repayment) may be delayed."
         - alert: LendingProvisioningPriorDayUnresolved
@@ -38,20 +39,24 @@ spec:
             severity: critical
             service: lending
           annotations:
+            absence: "covered-by:LendingGaugeAbsent"
             summary: "An earlier IFRS 9 reporting day remains unresolved"
             description: >-
               The current pass cannot certify workflow success while an earlier
               reporting day has an incomplete or interrupted provisioning cycle.
               Reconcile its committed rows; do not backdate current loan facts.
+        # #17923: reads the Micrometer HTTP RED layer (prometheus-rules-http-red.yaml). The old
+        # span-metrics selector `service="lending"` matched no series at all — the OTel service
+        # name is `openbank-lending-service` — so this rule could not fire until this change.
         - alert: LendingHighErrorRate
           expr: |
             (
-              sum by (service) (rate(traces_spanmetrics_calls_total{status_code="STATUS_CODE_ERROR", service="lending"}[5m]))
-                / clamp_min(sum by (service) (rate(traces_spanmetrics_calls_total{service="lending"}[5m])), 0.001) > 0.10
+              sum by (service) (openbank:http_server_requests_errors:rate5m{service="openbank-lending-service"})
+                / clamp_min(sum by (service) (openbank:http_server_requests:rate5m{service="openbank-lending-service"}), 0.001) > 0.10
             )
             and
             (
-              sum by (service) (rate(traces_spanmetrics_calls_total{status_code="STATUS_CODE_ERROR", service="lending"}[5m])) > 0.5
+              sum by (service) (openbank:http_server_requests_errors:rate5m{service="openbank-lending-service"}) > 0.5
             )
           for: 5m
           labels:
@@ -59,7 +64,7 @@ spec:
             service: lending
           annotations:
             summary: "High error rate on lending-service"
-            description: ">10% of spans on lending-service are erroring at >0.5 err/s."
+            description: ">10% of HTTP requests on lending-service are answering 5xx at >0.5 err/s."
         # LendingRepaymentProcessingStalled was REMOVED in #5733. It watched
         # `openbank_lending_repayments_processed_total`, which nothing emits, and its premise was
         # wrong in two further ways that instrumenting the metric would not have fixed. There are no
@@ -71,3 +76,24 @@ spec:
         # The real risk it named — an account wrongly reported overdue to the credit bureau — is a
         # per-loan correctness property. It belongs on loan state (a count of loans past due whose
         # repayment was accepted but not applied), not on a service-wide throughput floor.
+        # Absence companion (#18145). LendingOutboxBacklogStuck and
+        # LendingProvisioningPriorDayUnresolved compare gauges: LendingOutboxBacklogGauge registers
+        # in @PostConstruct of a @Startup bean, ProvisioningCycleScheduler registers its gauges in a
+        # StartupEvent observer (with strongReference). Gated on the container being scraped
+        # (up == 1); a down service is LendingServiceDown's job. absent() carries the service label
+        # only, so the alert says the SERVICE lost a gauge; /q/metrics says which.
+        - alert: LendingGaugeAbsent
+          expr: |
+            (absent(openbank_outbox_backlog{service="lending"})
+              and on() (count(up{job="observability/openbank-services", namespace="lending", container="lending-service"} == 1) > 0))
+              or
+            (absent(openbank_lending_provisioning_unresolved_prior_days{service="lending"})
+              and on() (count(up{job="observability/openbank-services", namespace="lending", container="lending-service"} == 1) > 0))
+          for: 15m
+          labels:
+            severity: warning
+            service: lending
+          annotations:
+            summary: "Lending gauge missing: outbox or provisioning alert is blind"
+            description: "lending-service is scraped (up == 1) but openbank_outbox_backlog{service=\"lending\"} or openbank_lending_provisioning_unresolved_prior_days{service=\"lending\"} is missing, so LendingOutboxBacklogStuck or LendingProvisioningPriorDayUnresolved cannot fire. Check LendingOutboxBacklogGauge and ProvisioningCycleScheduler."
+            runbook_url: "https://github.com/JiRaska/open-bank-oss/blob/main/docs/runbooks/payments-outbox-gauge-absent.md#billing-and-lending"

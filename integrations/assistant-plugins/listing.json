@@ -1,13 +1,13 @@
 {
-  "$comment": "SINGLE SOURCE OF TRUTH for every assistant-platform package in this directory (issue #16614, ADR-0383 (proposed), ADR-0385 (proposed, PR #16611)). Name, logo and MCP URL are defined here once; scripts/generate.py renders every package from this file and scripts/check.py fails when a package, or the tool list, drifts from it. The bank-assigned display name and logo shown on the consent screen and in the app (ADR-0385 D1, 'The bank names the client': assigned by the bank, never taken from vendor metadata) must be these values; the customers-realm client entries are to be generated from this file when they exist. Values starting with OWNER-SUPPLIED are placeholders only the owner can fill.",
+  "$comment": "Source for the assistant packages tracked in issue #16614. The generator and checker keep their names, icons, profiles and tools in sync. The realm uses the bank's client allowlist to assign the name and icon shown at consent. OWNER-SUPPLIED marks a required publication input.",
   "schemaVersion": 1,
-  "packageVersion": "0.1.0",
+  "packageVersion": "0.1.2",
   "identity": {
     "slug": "openbank",
     "displayName": "OpenBank",
     "shortDescription": "Ask about your accounts",
-    "description": "Read your OpenBank accounts, balances, transactions, statements and payment confirmations, and draft payment proposals that you approve yourself in the OpenBank app.",
-    "longDescription": "Connect your OpenBank account to ask about balances, recent transactions, closed statements and the confirmation details of payments you already made. The assistant can also draft a payment PROPOSAL. A proposal is never a payment: nothing leaves your account until you open the OpenBank app and approve that exact proposal with strong customer authentication. The assistant can never pay, change limits, add trusted payees or change security settings. Data you ask about is sent to the assistant platform's own provider. You can see and revoke every connected assistant in the OpenBank app. Limitations: personal accounts only; IBANs and counterparty names are masked; transaction history is limited to 90 days and statements to 12 months.",
+    "description": "Read connected OpenBank accounts and balances, and draft payment proposals that you approve yourself in the OpenBank app.",
+    "longDescription": "Connect your personal OpenBank account to ask about the accounts you shared and their balances. If you approve account details, the assistant can read the account type, IBAN and BBAN for those accounts. The assistant can also draft a payment proposal. Nothing leaves your account until you open the OpenBank app and approve that exact proposal with strong customer authentication. Data you ask about is sent to the assistant platform's provider. You can see and revoke every connected assistant in the OpenBank app.",
     "category": "Finance",
     "keywords": [
       "banking",
@@ -40,16 +40,32 @@
     }
   },
   "server": {
-    "$comment": "The ONE official MCP URL every package references. PLANNED: no route to openbank-mcp-service exists (ADR-0383 'Until then no route to mcp-service is created'; gitops/components/mcp has no Ingress/HTTPRoute). The path /mcp is the real JAX-RS path (McpEndpoint @Path(\"/mcp\")); the host is the existing public customer edge host and is an assumption until the route slice decides it.",
-    "url": "https://customer.open-bank.tech/mcp",
-    "routeStatus": "PLANNED-NOT-ROUTABLE",
+    "$comment": "Public customer MCP route and RFC 9728 metadata. Package release and hosted-client admission have separate prerequisites.",
+    "url": "https://mcp.open-bank.tech/customer/mcp",
+    "routeStatus": "LIVE",
     "transport": "streamable-http",
-    "protectedResourceMetadata": "https://customer.open-bank.tech/.well-known/oauth-protected-resource/mcp",
-    "resource": "https://customer.open-bank.tech/mcp",
+    "protectedResourceMetadata": "https://mcp.open-bank.tech/.well-known/oauth-protected-resource/customer/mcp",
+    "resource": "https://mcp.open-bank.tech/customer/mcp",
+    "chatgptHosted": {
+      "displayName": "OpenBank MCP",
+      "packageVersion": "0.1.4",
+      "url": "https://mcp.open-bank.tech/customer/hosted-mcp",
+      "protectedResourceMetadata": "https://mcp.open-bank.tech/.well-known/oauth-protected-resource/customer/hosted-mcp",
+      "authorizationServer": "https://mcp.open-bank.tech/oauth/hosted",
+      "tools": [
+        "list_accounts",
+        "get_balance"
+      ],
+      "proposalTools": [
+        "propose_payment"
+      ],
+      "description": "View shared accounts and balances. With your permission, draft payments for approval in the OpenBank app.",
+      "longDescription": "Choose which OpenBank accounts to share with ChatGPT. Check balances and currencies, and share account types, IBANs and BBANs if you allow account details. If you also allow payment proposals, ask ChatGPT to draft a payment or a transfer between your accounts. Review the amount and recipient and sign in the OpenBank app before any money moves."
+    },
     "audience": "openbank-mcp-service",
     "authorizationServer": "https://kc.open-bank.tech/realms/openbank-customers",
     "scopes": {
-      "$comment": "Read + propose only (ADR-0383 D3/D4, ADR-0385 D1). Scope NAMES are proposed here; no realm defines them yet.",
+      "$comment": "These scope names belong to the proposed directory package. In the shared sandbox the hosted ChatGPT adapter requests openid and may also request mcp:payment:propose. Approving account details and draft permissions is a separate choice for each account.",
       "status": "PROPOSED-NOT-DEFINED-IN-REALM",
       "default": [
         "openbank-mcp.read",
@@ -65,15 +81,14 @@
     "$comment": "Per ADR-0385 D1 (proposed). Only a Tier H hosted client that authenticates as a confidential client at BOTH token and refresh, or a Tier L local client with DPoP, is admitted. Tier H default is private_key_jwt against an allowlisted JWKS with a pinned key-set hash. Pre-registration is the default; CIMD is used only if ADR-0385 D7 item 9 shows Keycloak 26.8.1 supports it. Public-client paths are 'not supported by the bank'.",
     "tierH": {
       "openai-chatgpt-directory": {
-        "default": "pre-registered client with private_key_jwt (OpenAI 'predefined OAuth client'); whether OpenAI's predefined client can use private_key_jwt rather than a secret is UNVERIFIED",
-        "ifP3ConfirmsCimd": {
+        "hostedSandbox": {
           "registration": "cimd",
           "tokenEndpointAuthMethod": "private_key_jwt",
           "clientIdMetadataUrl": "https://chatgpt.com/oauth/client.json",
           "jwks": "https://chatgpt.com/oauth/jwks.json"
         },
         "redirectUri": "https://chatgpt.com/connector_platform_oauth_redirect",
-        "status": "candidate; vendor docs read 2026-11-17, bank side not built"
+        "status": "hosted sandbox candidate; vendor end-to-end qualification remains required"
       },
       "anthropic-claude-directory": {
         "default": "private_key_jwt - not offered for an Anthropic-held listing client per the docs read 2026-11-17",
@@ -84,7 +99,7 @@
           "riskAcceptance": "OWNER-SUPPLIED:risk-acceptance-reference-and-expiry-date"
         },
         "redirectUri": "https://claude.ai/api/mcp/auth_callback",
-        "status": "candidate only as a secret exception; vendor docs read 2026-11-17, bank side not built"
+        "status": "Directory admission requires a recorded secret exception and a verified vendor connection. The separate bank-hosted sandbox registration has its own admission policy."
       }
     },
     "notSupportedByTheBank": [
@@ -96,8 +111,8 @@
     ]
   },
   "tools": {
-    "$comment": "The customer-channel tool set: the subset of openbank-mcp-service McpToolRegistry that ADR-0383 D4 allows (query.*.readonly + propose.payment). Customer-facing descriptions are written here (the registry's current text describes the governed-agent PSD2-consent path, which ADR-0383 D3 says this channel does not use). scripts/check.py fails if a name, capability, input property or required argument drifts from the registry, or if a registry tool is neither included nor excluded.",
-    "registry": "openbank-mcp-service/src/main/kotlin/com/openbank/mcp/application/McpToolRegistry.kt",
+    "$comment": "The connection-bound customer MCP tool set. scripts/check.py verifies the names, action, properties and required arguments against CustomerReadTools and CustomerPaymentProposer.",
+    "registry": "openbank-mcp-service/src/main/kotlin/com/openbank/mcp/infrastructure/customer/CustomerReadTools.kt",
     "included": [
       {
         "name": "list_accounts",
@@ -124,86 +139,54 @@
         "description": "Get the current balance of one of your connected accounts."
       },
       {
-        "name": "list_transactions",
-        "title": "List recent transactions",
-        "capability": "query.transaction.readonly",
-        "readOnlyHint": true,
-        "destructiveHint": false,
-        "properties": [
-          "accountId",
-          "limit"
-        ],
-        "required": [
-          "accountId"
-        ],
-        "description": "List recent transactions of one of your connected accounts (bounded window and page size)."
-      },
-      {
-        "name": "get_statement",
-        "title": "Get a closed statement",
-        "capability": "query.statement.readonly",
-        "readOnlyHint": true,
-        "destructiveHint": false,
-        "properties": [
-          "accountId",
-          "currency",
-          "legalSequence"
-        ],
-        "required": [
-          "accountId"
-        ],
-        "description": "Get a closed account statement as structured data; IBANs and counterparty names are masked."
-      },
-      {
-        "name": "get_payment_confirmation",
-        "title": "Get payment confirmation",
-        "capability": "query.payment_confirmation.readonly",
-        "readOnlyHint": true,
-        "destructiveHint": false,
-        "properties": [
-          "paymentId"
-        ],
-        "required": [
-          "paymentId"
-        ],
-        "description": "Get the confirmation details of a payment you already made, by its id."
-      },
-      {
         "name": "propose_payment",
         "title": "Propose a payment",
         "capability": "propose.payment",
         "readOnlyHint": false,
         "destructiveHint": false,
         "properties": [
-          "fromAccountId",
-          "toIban",
+          "debtorAccountId",
+          "destinationAccountId",
+          "creditorIban",
+          "creditorName",
           "amount",
-          "currency"
+          "currency",
+          "reference",
+          "clientRequestId"
         ],
         "required": [
-          "fromAccountId",
-          "toIban",
+          "debtorAccountId",
           "amount",
-          "currency"
+          "currency",
+          "clientRequestId"
         ],
-        "description": "Draft a payment PROPOSAL. It never moves money: you approve or reject it yourself in the OpenBank app with strong customer authentication. TODAY: refused, because no proposal store is wired (ADR-0383 D6 not built)."
+        "description": "Draft a payment proposal for separate approval in the OpenBank app with strong customer authentication. Reuse the same clientRequestId to retry."
+      }
+    ],
+    "enhancedHosted": [
+      {
+        "name": "get_payment_proposal_status",
+        "title": "Check payment proposal status",
+        "capability": "query.payment_proposal.readonly",
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "properties": ["proposalId"],
+        "required": ["proposalId"],
+        "description": "Check the bank's status for a proposal created by this assistant connection. Use the proposal ID returned when it was created."
       }
     ],
     "excluded": [
       {
-        "name": "list_consents",
-        "reason": "ADR-0383 D3: PSD2 consent is not used on the customer channel."
-      },
-      {
-        "name": "count_marketing_consents",
-        "reason": "Operator-plane aggregate (ADR-0209 D5), not a customer read."
+        "name": "list_transactions",
+        "reason": "This customer tool is unavailable when the connection is bound."
       }
     ]
   },
   "adrStatus": {
-    "ADR-0383": "proposed / planned (on main)",
-    "ADR-0385": "proposed / planned (PR #16611, not merged)",
-    "note": "Everything below mirrors PROPOSALS. If either ADR changes before acceptance, this file follows it."
+    "ADR-0383": "docs/adr/0383-customer-authorised-mcp-channel-dpop-bound-delegation-layered-throttling-propose-only-writes-confirmed-by-sca-in-the-app.md",
+    "ADR-0384": "docs/adr/0384-customer-mcp-channel-observability-bounded-telemetry-admin-view-warehouse-history-and-abuse-signals-before-the-route-opens.md",
+    "ADR-0385": "docs/adr/0385-customer-mcp-client-admission-tiers-and-phishing-resistant-cross-device-authentication-at-the-authorize-endpoint.md",
+    "note": "Each linked ADR records its decision and delivery status in its front matter. The deliveryChecks below govern publication of these packages."
   },
   "deliveryChecks": {
     "$comment": "scripts/check.py --release refuses until every entry is MET. The descriptions in this file (longDescription, tool descriptions) state TARGET behaviour; --release is the control that stops them being published before that behaviour exists.",

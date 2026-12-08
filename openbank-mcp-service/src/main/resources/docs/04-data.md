@@ -63,3 +63,22 @@ No customer identifiers, balances or payment data are stored here: this table de
 ## Authorization context sent to OPA
 
 The MCP tool catalog and audit decision pass `ConsentContext.serviceAccount` to the shared OPA principal as `service_account`. Agent contexts default to `true`. A staff on-behalf-of token is admitted only with positive evidence of an interactive client and a human username in the verified JWT, as well as the existing active-session, audience and bounded-role checks. Those admitted human contexts set the flag to `false`; every other OBO candidate is refused. This flag is an authorization input, not a field stored in `agent_session`. The shared policy reads it through `principal_is_machine`, which fails closed: only an explicit `false` makes a person, so an agent session never satisfies a rule written for staff on role alone.
+
+## Customer-channel shared state (Valkey)
+
+With the customer MCP channel on and `mcp.customer.shared-store=valkey` (required in a production launch; the service refuses to boot otherwise, and also without `quarkus.redis.hosts`, a Valkey password or `mcp.customer.key-hmac-secret`), two kinds of short-lived key live in that Valkey. Neither is a system of record; losing them only reopens the protections they carry, which is why the channel fails closed (503) whenever the store cannot answer.
+
+| Key | Value | TTL | Purpose |
+|---|---|---|---|
+| `mcp:customer:dpop:<H(jkt)>:<H(jti)>` | `1` | the DPoP proof window (`DpopPolicy.replayTtl`, 365 s by default) | one-time use of a DPoP proof across every replica (`SET NX PX`) |
+| `mcp:customer:dpop-epoch` | `<master_replid>\|<millis>\|<key version>` | none (noeviction) | the replay epoch fence: a new epoch on every promotion or empty restart |
+| `mcp:customer:dpop-hw` | latest accept time (millis) | none (noeviction) | high-water mark the next epoch must start after; clamped to the store clock + margin |
+| `mcp:customer:rl:<bucket>:<H(...)>:m:<minute>` / `:d:<day>` | counter | window + 10 s | ADR-0383 D5.3 budgets per proof key, per client, per (subject, client) |
+
+`H` is HMAC-SHA-256 under the deployment secret `mcp.customer.key-hmac-secret` (at least 32 bytes), over length-prefixed fields. No key carries the customer-realm `sub`, the proof-key thumbprint or the client id in clear, and a key dump cannot be joined back to a customer without that secret. The `jti` stays readable: it is a random, single-use proof id with no meaning outside its 365 s window. Rotating the secret orphans live entries, so rotate only with the channel drained, or accept one proof window of reopened replay.
+
+**Required Valkey configuration:** `maxmemory-policy noeviction`. Under any evicting policy a full Valkey silently deletes live replay entries, which reopens their replay window without any error; with `noeviction` a full store refuses writes and the channel answers 503 instead. `memory` keeps the same state per pod and is for tests and dev only.
+
+The consent gate treats the account list in a consent-service `/validate` answer as authoritative. A named account is admitted only when it appears in `grantedAccounts`; an absent or empty list admits no account, matching consent-service's own rule that a consent without an explicit account list covers none (#16877).
+
+A statement entry's `detail` is payer-typed free text, so the PII masker redacts it wholesale, like `description` (#16620): a person's name inside free text has no shape a substring mask could match. The account-service client this service uses extends the read-only `AccountReadApi` subset of the generated client (#16600), so it does not declare any of the `Accounts` tag's write operations, and the propose-only gate's inherited-write baseline is empty.
