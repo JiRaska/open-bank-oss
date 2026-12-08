@@ -20,7 +20,7 @@
 # Mandrel builder image: native-image is already on its PATH, so no nested
 # Docker-in-Docker is needed inside a `docker build`. Functionally equivalent output;
 # simpler to reason about inside a multi-stage build.
-FROM quay.io/quarkus/ubi9-quarkus-mandrel-builder-image:jdk-25@sha256:72e23330e05bd2fc41d982bb8092c6643cdaa23ee376ee061673059d7726e8da AS build
+FROM quay.io/quarkus/ubi9-quarkus-mandrel-builder-image:jdk-25@sha256:46e5525873892ed20ac0793cfec299aff76b0f6e26bad4232ce22133025babf8 AS build
 WORKDIR /build
 
 # Same full-repo-root context rationale as the JVM Dockerfile: settings.gradle.kts
