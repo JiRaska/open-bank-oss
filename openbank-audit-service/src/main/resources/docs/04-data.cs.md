@@ -81,6 +81,8 @@ audit-service odebírá také `openbank.accounts.account.status-changed` a `open
 
 audit-service odebírá také `openbank.delegation.payment-proposal-events` (ADR-0383 D6, #16590), životní cyklus platebních návrhů, které zákazníkův MCP klient podává přes delegation-service. `TopicProducers` je přiřazuje službě `delegation-service` a KafkaUser auditu má na topicu Read. Odběr vzniká dřív, než producent začne publikovat, takže do té doby je konzument nečinný; tuto výjimku consumer-first eviduje `rules.yaml` a PR producenta ji odstraní.
 
+audit-service odebírá také `openbank.delegation.mcp-client-events` (ADR-0384 D2, #16605): fakta o životním cyklu MCP_CLIENT připojení a nouzové pozastavení klienta. `TopicProducers` je přiřazuje službě `delegation-service` a KafkaUser auditu má na topicu Read. Kterého operátora banky se akce týkala, zaznamenává vlastní auditní událost delegation-service; tento topic nese samotné fakty.
+
 Centrální audit zařazuje nové záznamy MCP z tématu `openbank.agent.audit.events` do kanálu `ingress:mcp`. Vydávající službu určuje obálka události. Při dohledávání starších záznamů zahrňte i kanál `unscoped:mcp` a porovnejte identifikátor události od vydávající služby.
 
 ## Auditní řetězec delegation-service

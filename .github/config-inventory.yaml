@@ -250,6 +250,7 @@ openbao:
     - customer-edge-upstream
     - customer-edge-webauthn
     - delegation-disclosure-service
+    - delegation/mcp-jkt-ref
     - devops-agent
     - document-service-signing-seal
     - flaky-test-hunter

@@ -8806,6 +8806,7 @@ gates:
       - ".github/scripts/test-infracost-scope.py"
       - ".github/scripts/agent-admission.py"
       - ".github/scripts/test-agent-admission.py"
+      - ".github/scripts/agent-admission-live.py"
       - ".github/scripts/fetch-open-prs.py"
       - ".github/scripts/test-intelligence-recently-published.py"
       - ".github/scripts/await-admin-ui-source-validation.py"
