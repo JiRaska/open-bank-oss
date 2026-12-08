@@ -1,7 +1,8 @@
 ---
 date: 2026-09-28
 decision-status: proposed
-delivery-status: planned
+delivery-status: partial
+followup: "none — remaining ingress-nginx applications and component ingresses must be retired"
 authors: [Jiri Raska]
 supersedes: []
 superseded-by: []
@@ -11,6 +12,8 @@ summary: "ingress-nginx is archived upstream with no further fixes; the edge mov
 ---
 
 # ADR-0324 — Replace retired ingress-nginx with Gateway API on Envoy Gateway
+
+**Delivery audit (2026-12-08).** The Gateway migration is substantial and no longer merely planned. Retained ingress-nginx artifacts falsify completion of the retirement phase.
 
 ## Context
 
@@ -196,13 +199,11 @@ mapped them loosely; this records what each actually becomes and the residual ri
 - cert-manager DNS-01 is unchanged. Certificates attach to Gateway listeners instead of
   Ingress `tls:`.
 
-### Delivery check
+## Delivery check
 
 ```bash
-git grep -l 'ingressClassName: *nginx' -- openbank-infra     # expect: no output
-git grep -l 'nginx.ingress.kubernetes.io/' -- openbank-infra # expect: no output
-test ! -e openbank-infra/gitops/apps/ingress-nginx.yaml && echo removed  # expect: removed
-git grep -l 'kind: HTTPRoute' -- openbank-infra | wc -l       # expect: >= 14
+git grep -n 'kind: HTTPRoute' -- openbank-infra/gitops  # Gateway API routes
+git grep -n 'ingress-nginx' -- openbank-infra/gitops  # prints nothing when Phase 5 retires ingress-nginx
 ```
 
 ## Compliance impact

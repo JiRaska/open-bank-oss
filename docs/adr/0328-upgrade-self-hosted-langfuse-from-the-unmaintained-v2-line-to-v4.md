@@ -1,7 +1,8 @@
 ---
 date: 2026-10-01
 decision-status: proposed
-delivery-status: planned
+delivery-status: partial
+followup: "none — LLM-as-judge evaluators and human annotation queues are not adopted"
 authors: [Jiri Raska]
 supersedes: []
 superseded-by: []
@@ -11,6 +12,8 @@ summary: "Self-hosted Langfuse moves off v2, unpatched since 2025-11-07 while it
 ---
 
 # ADR-0328 — Upgrade self-hosted Langfuse from the unmaintained v2 line to v4
+
+**Delivery audit (2026-12-08).** The v4 platform and upstream PII-masking prerequisite are delivered. The two adopted review capabilities remain absent; the gap is not the already-completed PII guardrail.
 
 ## Context
 
@@ -157,13 +160,18 @@ m6g.xlarge is $119.72/month, about 40% of the substrate.
 During the v2 → v3.29.0 side-by-side window, a second web pod (100m / 512 MiB) adds about
 $3/month of showback until v2 is removed.
 
-### Delivery check
+## Delivery check
 
 ```
 git grep -nE 'langfuse/langfuse:2\.' -- openbank-infra   # expect: no output
 git grep -nE 'langfuse/langfuse(-worker)?:4\.' -- openbank-infra/gitops/components/ai-platform   # expect: web and worker
 kubectl -n ai-platform get statefulset,deploy -l app.kubernetes.io/part-of=ai-platform   # expect: langfuse-clickhouse, langfuse-valkey, langfuse-web, langfuse-worker Ready
 aws s3 ls s3://<langfuse-bucket>/ --recursive | head   # expect: event objects, not an empty bucket
+```
+
+```bash
+git grep -n '4.50.0' -- openbank-infra/gitops/components/ai-platform  # Langfuse v4 web and worker
+git grep -n -E 'LlmAsJudge|LLMAsJudge|AnnotationQueue' -- openbank-infra/gitops/components/ai-platform 'openbank-*/src/main/**'  # required adopted evaluators and annotation queues
 ```
 
 ## Compliance impact

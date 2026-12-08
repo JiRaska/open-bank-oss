@@ -1,24 +1,27 @@
 ---
 date: 2026-10-15
 decision-status: proposed
-delivery-status: planned
+delivery-status: partial
+followup: "none — verified and bound CRS/FATCA XML/EPO wire rendering remains undelivered"
 authors: [Jiri Raska]
 supersedes: []
 superseded-by: []
 delivery-repos: []
 tags: [tax, regulatory-reporting, privacy-gdpr, compliance]
 summary: "CRS/FATCA reporting is a new return family in tax-reporting-service — the ADR-0033 G7 reporting home — reading party, account and income facts per period behind a purpose-limited TIN boundary; no service improvises its own reporting."
-followup: "#12933 — the reporting build this ADR decides"
+
 ---
 
 # ADR-0340 — CRS/FATCA information-exchange reporting is a tax-reporting-service capability and the sole TIN consumer
+
+**Delivery audit (2026-12-08).** CRS/FATCA data assembly is implemented. The tax-information-exchange schema explicitly leaves wire rendering unverified and the production renderer unavailable, so the reporting decision remains partial.
 
 ## Context
 
 ADR-0339 section C decided *what* CRS/FATCA automatic exchange of information is —
 a **reporting capability** over party + account + income data, not a product property
 and not a responsibility of any income-producing service — and recorded that the
-capability does not exist. The facts on the ground today:
+capability did not exist at decision time. The facts on the ground then were:
 
 - **The flags exist and nothing consumes them.** `openbank-party-service` stores the
   self-declared `taxResidencies` (ISO 3166-1 alpha-2 countries with TINs, CZ excluded
@@ -34,7 +37,7 @@ capability does not exist. The facts on the ground today:
   already serves one return family (pension regulatory returns) on that machinery.
 - **The TIN boundary is written but not yet crossed.** ADR-0339: TINs never leave
   party-service — *except* that "a consumer that needs them is a reporting consumer".
-  No reporting consumer exists, so today nothing reads TINs at all. CRS/FATCA filings
+  No reporting consumer existed at decision time, so nothing then read TINs for filing. CRS/FATCA filings
   legally require the TIN (or a permitted substitute) of each reportable person, so
   the boundary needs an explicit, purpose-limited gate, not an ad-hoc read.
 - **The reporting input is period state, not the claim snapshot.** The
@@ -136,6 +139,13 @@ export infrastructure. A format revision is a catalogue revision, not a service 
 - Withholding (ADR-0033, ADR-0339), remittance (ADR-0038) and the §38d filing cadence
   (ADR-0180) do not change; this ADR adds the information-exchange filing alongside them.
 
+## Delivery check
+
+```bash
+git grep -n 'CrsFatcaReturnDataAdapter' -- openbank-tax-reporting-service/src/main  # CRS/FATCA data adapter
+git grep -n 'UnavailableReturnWireRenderer' -- openbank-tax-reporting-service/src/main  # prints nothing when the CRS/FATCA wire renderer is bound
+```
+
 ## Compliance impact
 
 - PCI DSS: not applicable — no cardholder data involved.
@@ -149,8 +159,8 @@ export infrastructure. A format revision is a catalogue revision, not a service 
 - PSD2: not applicable.
 - CNB: a Czech bank is a reporting institution under the automatic tax-information
   exchange regime (CRS-style MCAA and FATCA-style IGA); this ADR records where the
-  capability will live and that today no filing capability exists — it claims nothing
-  is filed until the return family ships.
+  capability lives. Data assembly now exists, but no wire filing is claimed until the
+  renderer is verified and bound.
 
 ## References
 

@@ -1,7 +1,8 @@
 ---
 date: 2026-10-17
 decision-status: proposed
-delivery-status: planned
+delivery-status: partial
+followup: "none — remaining modules must adopt pinned revisions before the gate can enforce cleanly"
 authors: [Jiri Raska]
 supersedes: []
 superseded-by: []
@@ -11,6 +12,8 @@ summary: "Every product-bearing contract pins a published catalog revision; its 
 ---
 
 # ADR-0341 — Pinned product revision is the single source of price, accounting class and regulatory class
+
+**Delivery audit (2026-12-08).** The product-revision mechanism and an adoption checker are delivered. The checker still reports pending adoption in enforce mode, so the single-source decision is not fleet-complete.
 
 ## Context
 
@@ -129,16 +132,11 @@ reads a new `rules.yaml: product_bearing_services` list and fails when a listed 
 four-digit GL code outside the ledger chart. It starts advisory with a `target_enforce_date`
 (ADR-0144) and the list grows one service per adoption PR.
 
-### Delivery check
+## Delivery check
 
 ```bash
-for m in openbank-billing-service openbank-interest-service openbank-lending-service \
-         openbank-pension-service openbank-pension-fund-service openbank-treasury-service \
-         openbank-account-service; do
-  printf '%s ' "$m"; git grep -l product_revision_id -- "$m/src/main/resources/db/migration" | wc -l
-done                                            # expect a non-zero count on all 7 lines
-git grep -n 'INTEREST_CATALOG_SYNC_ENABLED:false' -- openbank-interest-service   # expect nothing
-yq '.gates[] | select(.id == "product-revision-pinned") | .mode' .github/gates/gates.yaml  # expect enforced once adoption ends (advisory until then)
+test -f .github/scripts/check-product-revision-pinned.py && echo check-product-revision-pinned.py  # adoption checker
+python3 .github/scripts/check-product-revision-pinned.py --root . --enforce  # enforced full-fleet product-revision adoption
 ```
 
 ## Compliance impact

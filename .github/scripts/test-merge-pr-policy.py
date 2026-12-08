@@ -228,6 +228,12 @@ class PolicyEvidenceTests(unittest.TestCase):
             proof.app_authorization(copy.deepcopy(github.pull), old.REPO, github)
 
 
+    def test_reviewed_aa03a3ca_source_preserves_bounded_policy_chain(self):
+        self.assert_reviewed_source_chain('aa03a3ca048fe282375857cd6edcadc5ec2f8a53')
+
+    def test_reviewed_cfe5f98d_source_preserves_bounded_policy_chain(self):
+        self.assert_reviewed_source_chain('cfe5f98d721d6b8272a94d5ce49b9c7a571ecd15')
+
     def assert_reviewed_source_chain(self, identity):
         # Complete public controller source is inert data; never import or execute it.
         raw = gzip.decompress(Path(__file__).with_name('fixtures').joinpath(
@@ -492,6 +498,12 @@ class PolicyEvidenceTests(unittest.TestCase):
 
     def test_reviewed_478d7443_source_preserves_bounded_policy_chain(self):
         self.assert_reviewed_source_chain('478d74439ff688260bb8151195103232b5c0ab07')
+
+    def test_reviewed_4ac13bb7_source_preserves_bounded_policy_chain(self):
+        self.assert_reviewed_source_chain('4ac13bb7fab6ccae71a559ebd75abd7b0b6ce740')
+
+    def test_reviewed_da912250_source_preserves_bounded_policy_chain(self):
+        self.assert_reviewed_source_chain('da91225093435e4b3c22e1f7174ac7666ce90d3a')
 
     def test_reviewed_82d8c403_source_preserves_bounded_policy_chain(self):
         self.assert_reviewed_source_chain('82d8c40319e2998ace280d3f162ff80cd142e5f9')

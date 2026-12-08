@@ -54,6 +54,13 @@ spec:
       podSelector:
         matchLabels:
           app.kubernetes.io/name: customer-edge
+    # ADR-0383 D3: mcp-service's grant lookup and proposal store, mTLS (McpTransportGuard pins its SAN).
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: platform
+      podSelector:
+        matchLabels:
+          app.kubernetes.io/name: mcp-service
     ports:
     - protocol: TCP
       port: 8443

@@ -46,7 +46,16 @@ INTERNAL_COMPONENTS = {
         "description": "Payment targets respond. Completion untested.",
         "coverage": "Internal targets",
     },
+    "ai_assistant_channel": {
+        "name": "AI assistant channel",
+        "description": "AI-assistant service scrape targets respond. Tool calls, approvals, and customer journeys untested.",
+        "coverage": "Scrape-target reachability only",
+    },
 }
+# Components a fresh internal report must carry. Anything else in INTERNAL_COMPONENTS is optional:
+# absent from the report it is OMITTED from the public page (not shown as unknown, so a channel
+# that is not yet reported cannot degrade the whole status), and shown as soon as it is reported.
+REQUIRED_INTERNAL = {"core_services", "payment_services"}
 
 
 def timestamp(epoch):
@@ -155,7 +164,7 @@ def load_internal(s3, now):
         if not -60 <= age <= STALE_SECONDS:
             return None
         verdicts = report.get("components")
-        if set(verdicts) != set(INTERNAL_COMPONENTS):
+        if not REQUIRED_INTERNAL <= set(verdicts) <= set(INTERNAL_COMPONENTS):
             return None
         if any(value not in {"operational", "outage", "unknown"} for value in verdicts.values()):
             return None
@@ -235,7 +244,8 @@ def public_state(state, now, internal=None):
     check_time = state.get("checkedAt")
     stale = not snapshot_is_fresh(state, now)
     statuses = [components.get(key, {}).get("status", "unknown") for key in COMPONENTS]
-    statuses.extend((internal or {}).get(key, "unknown") for key in INTERNAL_COMPONENTS)
+    reported = [key for key in INTERNAL_COMPONENTS if key in REQUIRED_INTERNAL or key in (internal or {})]
+    statuses.extend((internal or {}).get(key, "unknown") for key in reported)
     if stale or not statuses:
         overall = "unknown"
     elif any(status == "outage" for status in statuses):
@@ -248,7 +258,8 @@ def public_state(state, now, internal=None):
     for key, definition in COMPONENTS.items():
         entry = components.get(key) or {}
         exposed.append({"id": key, **definition, "status": "unknown" if stale else entry.get("status", "unknown"), "lastResult": entry.get("lastResult", "Unverified")})
-    for key, definition in INTERNAL_COMPONENTS.items():
+    for key in reported:
+        definition = INTERNAL_COMPONENTS[key]
         verdict = (internal or {}).get(key, "unknown")
         exposed.append({"id": key, **definition, "status": "unknown" if stale else verdict, "lastResult": "Unverified" if stale else "Pass" if verdict == "operational" else "Fail" if verdict == "outage" else "Unverified"})
     samples = state.get("samples") or []
@@ -260,7 +271,7 @@ def public_state(state, now, internal=None):
         "components": exposed,
         "history": {"24h": history(samples, now, 86400, 48), "30d": history(samples, now, RETENTION_SECONDS, 30)},
         "incidents": state.get("incidents") or [],
-        "measurement": {"intervalSeconds": INTERVAL_SECONDS, "staleAfterSeconds": STALE_SECONDS, "timeZone": "UTC", "scope": "External web, login and API-edge checks; internal reachability for selected banking services. No end-to-end payment or mobile-app measurement."},
+        "measurement": {"intervalSeconds": INTERVAL_SECONDS, "staleAfterSeconds": STALE_SECONDS, "timeZone": "UTC", "scope": "External web, login and API-edge checks; internal scrape-target reachability only. No customer-journey, payment, mobile-app, or SLO measurement."},
     }
 
 

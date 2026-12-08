@@ -1,7 +1,8 @@
 ---
 date: 2026-11-11
 decision-status: proposed
-delivery-status: planned
+delivery-status: partial
+followup: "none — all mandated rails and the enforced payment-admission adoption gate remain"
 authors: [jiri.raska]
 supersedes: []
 superseded-by: []
@@ -11,6 +12,8 @@ summary: "Every outbound payment on every rail passes one ordered admission chai
 ---
 
 # ADR-0374 — Payment admission: one ordered pre-execution control chain with a generic hold
+
+**Delivery audit (2026-12-08).** The ordered control chain has a real shared implementation and initial rail adoption. Fleet-wide money-path admission is not enforced, leaving later phases incomplete.
 
 ## Context
 
@@ -239,7 +242,7 @@ server and a broker with access control.
   rail list, not hand-kept. Enforced once delivery step D lands.
 - Threat models of each touched rail are updated in the PR that adopts the chain.
 
-### Delivery check
+## Delivery check
 
 Delivered for point 3 in openbank-aml-service (#16003): a case of origin `PAYMENT_HOLD_INTAKE`
 reaches CLEARED or BLOCKED only by a proposal of one analyst and a confirmation by a different
@@ -247,18 +250,18 @@ one restating its outcome (CLEAR or BLOCK) and reason; the status-changed event 
 on the confirmation. Proved by `HoldDecisionFourEyesIT` (real HTTP, real Postgres). The OPA
 grants for `amlCase.holdDecision.propose` / `.confirm` are a separate governance change.
 
-Not implemented in this revision:
+The first command measures the delivered chain; the second falsifies completion while fleet adoption is ungated:
 
-```bash
-grep -rlE 'PaymentAdmission' openbank-*/src/main/kotlin | cut -d/ -f1 | sort -u   # every outbound rail
-grep -rn 'HELD' openbank-domestic-payment/src/main/kotlin openbank-sepa-payment/src/main/kotlin | head
-grep -n 'id: payment-admission-chain-adopted' -A4 .github/gates/gates.yaml | grep 'mode: enforced'
-```
 
 Per rail, a real-HTTP, real-database test must prove by effect: a payment from a frozen
 account is rejected; a payment over the daily limit is rejected and the counter is
 unchanged; a sanctions review, an unavailable control and a fraud review each end HELD with
 one case; a release resumes execution exactly once; a reject returns funds; expiry rejects.
+
+```bash
+git grep -n -E 'PaymentAdmissionChain|AdmissionHold' -- 'openbank-*/src/main/**'  # shared admission chain and hold
+grep -n 'id: payment-admission-chain-adopted' -A4 .github/gates/gates.yaml | grep 'mode: enforced'  # required enforced fleet-adoption gate
+```
 
 ## Compliance impact
 
