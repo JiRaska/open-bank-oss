@@ -1,0 +1,22 @@
+[
+  {
+    "code": "MISSING_CURRENCY",
+    "name": "Fixed saver with missing currency",
+    "effectiveDate": "2025-01-01",
+    "attributes": {
+      "productType": "SAVINGS",
+      "interest": {
+        "rateType": "FIXED",
+        "annualRate": "0.025",
+        "dayCount": "ACT_365",
+        "payoutFrequency": "MONTHLY"
+      },
+      "accountingClass": "CUSTOMER_DEPOSIT_SAVINGS",
+      "regulatoryClass": {
+        "finrepInstrument": "DEPOSITS_OVERNIGHT",
+        "counterpartySector": "HOUSEHOLDS"
+      }
+    },
+    "prices": []
+  }
+]
