@@ -3757,6 +3757,56 @@ class GitHub:
             out.setdefault(st["context"], None if st["state"] == "pending" else st["state"])
         return out
 
+    def history_check(self, sha: str, context: str) -> str | None:
+        """Single exact-name verdict; preserve the full read on malformed filtering."""
+        rows = []
+        total = None
+        ids = set()
+        for page in range(1, 21):
+            query = urllib.parse.urlencode({"check_name": context, "filter": "latest", "per_page": 100, "page": page})
+            path = f"/repos/{self.repo}/commits/{sha}/check-runs?{query}"
+            code, data = api("GET", path)
+            if code == 422:
+                return self.checks(sha).get(context)
+            if code != 200:
+                raise SystemExit(f"::error::GET {path} -> {code}: {data}")
+            if not isinstance(data, dict):
+                return self.checks(sha).get(context)
+            page_rows = data.get("check_runs")
+            count = data.get("total_count")
+            if (type(count) is not int or count < 0 or (total is not None and count != total)
+                    or not isinstance(page_rows, list) or len(page_rows) > 100):
+                return self.checks(sha).get(context)
+            total = count
+            for row in page_rows:
+                if (not isinstance(row, dict) or row.get("head_sha") != sha or row.get("name") != context
+                        or type(row.get("id")) is not int or row["id"] in ids
+                        or row.get("status") not in ("queued", "in_progress", "completed",
+                                                      "requested", "waiting", "pending")
+                        or "conclusion" not in row
+                        or row["conclusion"] not in (None, "success", "failure", "neutral", "cancelled",
+                                                     "skipped", "timed_out", "action_required", "stale", "startup_failure")):
+                    return self.checks(sha).get(context)
+                ids.add(row["id"])
+                rows.append(row)
+            if len(rows) > total or (len(page_rows) < 100 and len(rows) != total):
+                return self.checks(sha).get(context)
+            if len(page_rows) < 100:
+                break
+        else:
+            return self.checks(sha).get(context)
+
+        # Read even when a check run exists, as full checks() does, so the existing
+        # status-read failure cannot silently turn into a verdict.
+        combined = {}
+        statuses = get(f"/repos/{self.repo}/commits/{sha}/status")["statuses"]
+        for status in sorted(statuses, key=lambda row: row["id"], reverse=True):
+            combined.setdefault(status["context"], None if status["state"] == "pending" else status["state"])
+        if rows:
+            latest = max(rows, key=lambda row: row["id"])
+            return latest["conclusion"] if latest["status"] == "completed" else None
+        return combined.get(context)
+
     def ci_activity(self, sha: str) -> float | None:
         """Newest CI activity on `sha` (epoch) or None: see latest_ci_activity. The workflow-runs read is
         made only when the check-run stamps are already stale, so a live head costs no extra call."""
@@ -4693,14 +4743,41 @@ def main_regen_text(git, base: str) -> str:
     return git("show", f"{base}:{REGEN_INVENTORY}", check=False).stdout
 
 
-def plan_train(gh, git, repo: str, base: str) -> tuple[list[Member], list[Member], dict[int, int | None]]:
+def build_main_health(gh, git, required, base):
+    """Filter ancestor reads only for a single unresolved context in build planning."""
+    if not hasattr(gh, "history_check") or _DECIDING[0] or not _MEMO_SCOPE[0]:
+        return main_red_contexts(gh, git, required, base)
+    contexts = sorted({c for c in required if c != STATUS_CONTEXT} | set(train_extra_gates(git, base) or {}))
+    if not contexts:
+        return {}
+    history = git("rev-list", "--first-parent", f"--max-count={STALE_RED_WALK}", base, check=False).stdout.split()
+    if not history or history[0] != base:
+        return main_red_contexts(gh, git, required, base)
+    with deciding():
+        base_checks = gh.checks(base)
+    unresolved = [c for c in contexts if base_checks.get(c) is None or base_checks[c] in INCONCLUSIVE_STATES]
+    if len(unresolved) != 1:
+        return main_red_contexts(gh, git, required, base, {base: base_checks})
+    red = {c: base for c in contexts if base_checks.get(c) == "failure"}
+    context, = unresolved
+    for sha in history[1:]:
+        verdict = gh.history_check(sha, context)
+        if verdict is not None and verdict not in INCONCLUSIVE_STATES:
+            if verdict == "failure":
+                red[context] = sha
+            break
+    return red
+
+
+def plan_train(gh, git, repo: str, base: str, *, build_history: bool = False) -> tuple[list[Member], list[Member], dict[int, int | None]]:
     """(fast lane, every train candidate in order, bisect sizes) from live data."""
     required = gh.required()
     regen_text = main_regen_text(git, base)
     cands, apps = live_candidates(gh, git, repo, required, base, Untrainable(regen_text, referenced_tests(git, base)))
     fragments = regen_inventory_fragments(regen_text)
     fast, train = partition(git, base, cands, fragments)
-    main_red = main_red_contexts(gh, git, required, base)
+    main_health = build_main_health if build_history else main_red_contexts
+    main_red = main_health(gh, git, required, base)
     if main_red and train:
         # A train over a red main is red on that context whatever its members do (the settle lane serves
         # a FIX alone, promote_fixes), so it would only burn a CI run to reach "inconclusive".
@@ -4709,9 +4786,9 @@ def plan_train(gh, git, repo: str, base: str) -> tuple[list[Member], list[Member
     return fast, train, {n: bisect_size(a) for n, a in apps.items()}
 
 
-def plan_batch(gh, git, repo: str, base: str, batch_size: int) -> tuple[list[Member], list[Member], dict[int, int | None]]:
+def plan_batch(gh, git, repo: str, base: str, batch_size: int, *, build_history: bool = False) -> tuple[list[Member], list[Member], dict[int, int | None]]:
     """(fast lane, this tick's candidate window, live bisect sizes) — the same function in build and settle."""
-    fast, train, sizes = plan_train(gh, git, repo, base)
+    fast, train, sizes = plan_train(gh, git, repo, base, build_history=build_history)
     return fast, select_batch(train, sizes, batch_size), sizes
 
 
@@ -4776,10 +4853,10 @@ def mode_build(gh, git, builder: TrainBuilder, repo: str, out_dir: str, batch_si
     with settle_measure("build-plan"):
         with planning_reads():           # build writes nothing to GitHub; publish re-plans live
             if expedite is None:
-                _fast, batch, sizes = plan_batch(gh, git, repo, base, batch_size)
+                _fast, batch, sizes = plan_batch(gh, git, repo, base, batch_size, build_history=True)
             else:
                 # Expedite lane: a one-member train, that PR alone, or nothing. Publish re-validates everything.
-                _fast, train, sizes = plan_train(gh, git, repo, base)
+                _fast, train, sizes = plan_train(gh, git, repo, base, build_history=True)
                 batch = [m for m in train if m.number == expedite][:1]
                 log(f"build: expedite lane for #{expedite}: {'one-member train' if batch else 'not a live candidate, no train'}")
     builder.sizes, builder.default_size = sizes, batch_size
@@ -11082,6 +11159,46 @@ def run_real_tree_self_test() -> int:
     return 1 if fails or not ran else 0
 
 
+def targeted_history_self_test(check):
+    from unittest.mock import patch
+
+    gh = GitHub("o/r", "main", "example")
+    base, older, oldest = ("a" * 40, "b" * 40, "c" * 40)
+    context = "Validate manifests"
+    pending = {"id": 9, "head_sha": older, "name": context, "status": "in_progress", "conclusion": None}
+    full = {"total_count": 1, "check_runs": [pending]}
+    statuses = {"statuses": [{"id": 10, "context": context, "state": "failure"}]}
+    with patch(__name__ + ".api", return_value=(200, full)) as reader, \
+         patch(__name__ + ".get", return_value=statuses) as combined:
+        verdict = gh.history_check(older, context)
+        check("main history: exact pending check overrides legacy status, both reads retained",
+              verdict is None and reader.call_count == combined.call_count == 1
+              and "check_name=Validate+manifests" in reader.call_args.args[1])
+    invalid = {"total_count": 1, "check_runs": [{**pending, "head_sha": oldest}]}
+    with patch(__name__ + ".api", return_value=(200, invalid)), \
+         patch.object(gh, "checks", return_value={context: "failure"}) as fallback:
+        check("main history: misbound response requires full fallback",
+              gh.history_check(older, context) == "failure" and fallback.call_count == 1)
+
+    base_reads, filtered = [], []
+    def checks(sha):
+        base_reads.append((sha, bool(_DECIDING[0])))
+        return {"all-green": "success"}
+    def history(sha, name):
+        filtered.append((sha, name))
+        return "cancelled" if sha == older else "failure"
+    def git(*args, **kwargs):
+        return subprocess.CompletedProcess(args, 0, stdout=f"{base}\n{older}\n{oldest}\n")
+    with patch.object(gh, "checks", side_effect=checks), \
+         patch.object(gh, "history_check", side_effect=history), \
+         patch(__name__ + ".train_extra_gates", return_value={}):
+        with planning_reads():
+            verdict = build_main_health(gh, git, ["all-green", context], base)
+    check("main history: uncached base and nearest determinate ancestor",
+          verdict == {context: oldest} and base_reads == [(base, True)]
+          and filtered == [(older, context), (oldest, context)])
+
+
 def api_read_transport_self_test(check):
     from unittest.mock import Mock, patch
 
@@ -11174,6 +11291,7 @@ def self_test(shard: tuple[int, int] | None = None) -> int:
     _sc = _scenario(0)
     if _sc:
         retry_planner_self_test(check)
+        targeted_history_self_test(check)
         api_read_transport_self_test(check)
         train_turn_main_red_self_test(check)
         fix_preempts_strict_self_test(check)
