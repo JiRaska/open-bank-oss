@@ -184,6 +184,29 @@ classify_boot_failure () {
 }
 
 
+# Content-negotiation probe for issue #17597; each request must produce an HTTP response.
+cneg_probe () {
+  local base="$1" rc=0 code bad target method path
+  for bad in ';' '@@@' ','; do
+    # Two of these must live under the REST root (/api/v1): the framework's own 404/405 answers are
+    # produced INSIDE Quarkus REST, a path the JAX-RS-only filter of #17658 never reached, and a
+    # probe that only asks outside /api/v1 (/q/health, a root 404) is answered by other handlers
+    # and stays green while every real route 500s (#17597).
+    for target in 'GET /q/health' 'GET /__cneg_probe_404__' 'GET /api/v1/__cneg_probe_404__' 'POST /api/v1/info'; do
+      method="${target%% *}"; path="${target#* }"
+      if ! code="$(curl --silent --connect-timeout 2 --max-time 5 -o /dev/null -w '%{http_code}' \
+        -X "${method}" -H "Accept: ${bad}" "${base}${path}")"; then
+        echo "::error::content-negotiation: request failed on ${method} ${path} (#17597)"
+        rc=1
+      elif [[ ! "${code}" =~ ^[2-4][0-9][0-9]$ ]]; then
+        echo "::error::content-negotiation: expected a non-5xx HTTP response on ${method} ${path}, got ${code:-none} (#17597)"
+        rc=1
+      fi
+    done
+  done
+  return "${rc}"
+}
+
 # ── Falsifiability harness ────────────────────────────────────────────────────────────────────
 # Two negative controls, because the fix is a CLASSIFICATION and a green run cannot show that a
 # classification is right. Control 1 is a real crash (settlement-service's Flyway
@@ -375,7 +398,18 @@ PY
     ST_RC=1
   fi
   rm -rf "${ST_TMP}"
-  [ "${ST_RC}" = 0 ] && echo "self-test OK (7 controls)" || echo "self-test FAILED"
+  # Cneg uses curl's transport status and HTTP result independently.
+  if ! (curl () { case "${*: -1}" in */q/health) printf 200 ;; *) printf 404 ;; esac; }
+        cneg_probe http://127.0.0.1) ||
+     (curl () { printf 500; } ; cneg_probe http://127.0.0.1) >/dev/null ||
+     (curl () { printf 000; return 7; } ; cneg_probe http://127.0.0.1) >/dev/null ||
+     (curl () { printf 101; } ; cneg_probe http://127.0.0.1) >/dev/null ||
+     (curl () { printf 000; } ; cneg_probe http://127.0.0.1) >/dev/null ||
+     (curl () { case "${*: -1}" in */api/v1/*) printf 500 ;; *) printf 404 ;; esac; } ; cneg_probe http://127.0.0.1) >/dev/null; then
+    echo "SELF-TEST FAIL 8: content-negotiation probe did not distinguish HTTP success, 5xx (incl. 5xx ONLY under /api/v1) and transport failure"
+    ST_RC=1
+  fi
+  [ "${ST_RC}" = 0 ] && echo "self-test OK (8 controls)" || echo "self-test FAILED"
   exit "${ST_RC}"
 fi
 
@@ -748,6 +782,10 @@ STUBEOF
       OVERALL=1
     else
       echo "==> [${svc}] answered after ${WAITED}s (${label}); fuzzing http://localhost:${PORT}"
+      if ! cneg_probe "http://localhost:${PORT}"; then
+        echo "::error::[${svc}] ${label}: content-negotiation probe failed (#17597)"
+        OVERALL=1
+      fi
       # Per-service operation exclusions — the LAST resort, one measured reason and one tracking
       # reference each, because every exclusion is a hole in the coverage this lane exists to
       # prove. An entry with neither is a finding waiting to be hidden.

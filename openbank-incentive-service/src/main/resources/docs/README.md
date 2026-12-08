@@ -6,6 +6,12 @@ Governed fixed-benefit offers and opaque promo-code reservations.
 
 The committed `src/main/resources/openapi.yaml` defines the API contract. Read `/q/openapi` on the running service for the exact paths, request bodies, responses, and contract version of its image.
 
+## Error responses
+
+Business not-found and conflict failures use the shared ADR-0326 kernel error model. A 404 response carries `INCENTIVE_NOT_FOUND`; a 409 response carries `INCENTIVE_CONFLICT`. Both preserve the legacy HTTP status and exact `error` message alongside the shared RFC 9457/`ApiError` members.
+
+`GET /api/v1/incentives/offers/{id}` uses the same typed 404 envelope when an offer does not exist; it does not return an empty 404 body. The OpenAPI contract documents these error bodies for every business 404 and 409 response.
+
 ## Build identity
 
 The generated `00-build` page in this same documentation index reports the release version, full source commit, and API contract version packaged in the running image. The index is available at `/q/openbank/docs`.
@@ -31,3 +37,7 @@ This service's `build.gradle.kts` does not list the dependencies every Quarkus s
 ## Datasource password default
 
 The deployed default for `quarkus.datasource.password` is a non-working sentinel, so a pod whose database Secret failed to mount fails authentication instead of booting on a credential baked into the image. The local-only password used by the dev compose stack and the test containers is set in the `%dev,test` profile block. The `appyaml-secret-literals` gate enforces this shape.
+
+## Inbound OIDC has no client-id
+
+The inbound `quarkus.oidc` block names no `client-id`. A client-id makes Quarkus introspect any token it cannot verify against the JWKS as that client, and without a `credentials.secret` Keycloak answers `401 invalid_client`. This service validates signed JWTs locally against the JWKS, so no client identity is needed (the outbound `oidc-client` is separate and unchanged). Guard: CI gate `oidc-inbound-introspection-secret`.

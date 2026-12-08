@@ -31,6 +31,7 @@ docker compose -f openbank-infra/docker-compose.yml up -d balance-service
 | `QUARKUS_REDIS_HOSTS` | `redis://localhost:6379` | idempotency |
 | `OPENBANK_BALANCE_LOW_THRESHOLD_EUR` | `100.00` | trigger `balance.low.v1` |
 | `OPENBANK_HOLDS_EXPIRY_INTERVAL` | `5m` | sken expirovaných holdů |
+| `QUARKUS_OIDC_TOKEN_SIGNATURE_ALGORITHM` | nenastaveno (jakýkoli algoritmus, který JWKS realmu podporuje) | Pevně určuje algoritmus podpisu tokenů Keycloaku pro výchozí tenant i tenant `mcp-customer`. GitOps nastaví `ES256`, jakmile realmy podepisují přes ES256; token RS256 je pak odmítnut, i když realm ještě publikuje RSA klíč (#17700). |
 
 ⬜ **Toto se nekoná.** Žádný `BootstrapVerifier` neexistuje (`git grep BootstrapVerifier -- '*.kt'` vrací 0; ADR-0017 ho předepisuje a jeho delivery note uvádí, že dodán nebyl), takže `CHANGE_ME_LOCAL_DEV_ONLY` výše start v prod nepřeruší. V nasazení bere `balance-service.yaml` credentials přes `secretKeyRef` z ESO/OpenBao (ADR-0007) a placeholder v něm není — vlastnost drží konfigurace, ne boot-time kontrola (#8426).
 
@@ -101,3 +102,7 @@ Soubor `application.yaml` této služby nedeklaruje bezpečnostní hlavičky HTT
 ## Sdílené závislosti sestavení
 
 Soubor `build.gradle.kts` této služby neuvádí závislosti, které sdílí každá Quarkus služba: Quarkus BOM, quarkus-kotlin, RESTEasy Reactive s Jacksonem, SmallRye Health a OpenAPI, OIDC, registr Micrometer Prometheus a config-yaml a testovací knihovny quarkus-junit5, AssertJ a REST Assured. Deklaruje je konvenční plugin `openbank.quarkus-service` v `build-logic`. Výsledná classpath je beze změny. `build.gradle.kts` uvádí jen to, co služba přidává navíc.
+
+## MCP tenant zákazníků bez client-id
+
+Pojmenovaný OIDC tenant `mcp-customer` (JWT zákazníků pro `/api/v1/mcp-balances/*`, aktivní jen při `BALANCE_MCP_ENABLED`) neuvádí `client-id`. Client-id způsobí, že Quarkus introspekuje jako tento klient každý token, který nelze ověřit proti JWKS, a bez `credentials.secret` odpoví Keycloak `401 invalid_client`. Tokeny se ověřují lokálně proti JWKS a připnutému issueru a `token.audience: openbank-balance-service` token stále váže na tuto službu. Kontrola: CI gate `oidc-inbound-introspection-secret`.

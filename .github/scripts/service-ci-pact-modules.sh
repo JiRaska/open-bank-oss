@@ -12,7 +12,7 @@
 # is dropped: it would make every check script a recipe change.
 service_ci_recipe_paths() {
   {
-    printf '%s\n' .github/workflows/services-ci.yml .github/workflows/_service-ci.yml .github/workflows/_service-ci-pr.yml \
+    printf '%s\n' .github/workflows/services-ci.yml .github/workflows/services-ci-pr.yml .github/workflows/_service-ci.yml .github/workflows/_service-ci-pr.yml \
       .github/scripts/service-ci-pact-modules.sh .github/scripts/service-ci-select-modules.sh \
       .github/scripts/service-ci-library-dependents.py .github/scripts/derive-fleet-scanning-test-modules.py \
       .github/scripts/filter-lib-test-only-paths.py .github/scripts/coverage-floor-only-diff.py \
@@ -43,7 +43,38 @@ recipe_path_changed() {
   return 1
 }
 
+# This exact inventory describes the separately distributed assistant packages.
+# Both Services CI and the image source proof use it; new files need classification.
+is_assistant_package_path() {
+  case "$1" in
+    integrations/assistant-plugins/README.md|\
+    integrations/assistant-plugins/assets/icon.png|\
+    integrations/assistant-plugins/assets/icon.svg|\
+    integrations/assistant-plugins/listing.json|\
+    integrations/assistant-plugins/packages/.claude-plugin/marketplace.json|\
+    integrations/assistant-plugins/packages/claude-code-plugin/.claude-plugin/plugin.json|\
+    integrations/assistant-plugins/packages/claude-code-plugin/.mcp.json|\
+    integrations/assistant-plugins/packages/claude-code-plugin/assets/icon.png|\
+    integrations/assistant-plugins/packages/claude-connector-listing/assets/icon.png|\
+    integrations/assistant-plugins/packages/claude-connector-listing/directory-listing.json|\
+    integrations/assistant-plugins/packages/openai-plugin/.codex-plugin/plugin.json|\
+    integrations/assistant-plugins/packages/openai-plugin/.mcp.json|\
+    integrations/assistant-plugins/packages/openai-plugin/assets/icon.png|\
+    integrations/assistant-plugins/packages/openai-plugin/assets/logo.png|\
+    integrations/assistant-plugins/packages/openai-plugin/assets/logo.svg|\
+    integrations/assistant-plugins/packages/openai-plugin/mcp.json|\
+    integrations/assistant-plugins/packages/openai-plugin/plugin.json|\
+    integrations/assistant-plugins/scripts/check.py|\
+    integrations/assistant-plugins/scripts/generate.py|\
+    integrations/assistant-plugins/scripts/test_check_registry.py)
+      return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
 is_inert_service_path() {
+  # Direct JVM readers are still derived by the Services CI selector.
+  if is_assistant_package_path "$1"; then return 0; fi
   # Shared umbrella docs are consumed by the Admin UI image bundle, not by any
   # Gradle module. Keep this exact root-level Markdown set out of JVM builds;
   # nested docs and other shared-library files retain the conservative path.
@@ -239,6 +270,8 @@ pact_build_modules_self_test() {
     || { echo "selector self-test: a non-recipe file list must not read as a recipe change" >&2; return 1; }
   ! is_inert_service_path ".github/workflows/services-ci.yml" \
     || { echo "selector self-test: service CI recipe must remain relevant" >&2; return 1; }
+  ! is_inert_service_path ".github/workflows/services-ci-pr.yml" \
+    || { echo "selector self-test: generated PR lane of Services CI must remain relevant" >&2; return 1; }
   ! is_inert_service_path ".github/workflows/_service-ci-pr.yml" \
     || { echo "selector self-test: generated PR service CI recipe must remain relevant" >&2; return 1; }
   ! is_inert_service_path ".github/workflows/Dockerfile.deploy" \

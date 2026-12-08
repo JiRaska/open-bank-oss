@@ -279,6 +279,30 @@ change_requirements:
     enforced: advisory
     target_enforce_date: "2027-01-17"   # ADR-0342: enforce once billing and lending participants have landed through it
     ci_producer: ".github/scripts/check-close-participants.py"
+  kafka_acl_coverage_deployed:
+    detect: ["channel config of each service's application.yaml/properties AT its gitops sandbox image pin, plus its msg-override ConfigMap, vs the KafkaUser ACLs and KafkaTopic CRs under openbank-infra/gitops"]
+    require:
+      - "every topic, consumer group and DLQ the RUNNING image needs is granted to its KafkaUser and every DLQ topic has a KafkaTopic CR (#17778)"
+    gate: kafka-acl-coverage-deployed
+    enforced: advisory
+    target_enforce_date: "2027-03-01"   # enforce once #17778 (held transaction-service image) and #17779 are closed, so a finding means a new drift rather than an owner-gated hold
+    ci_producer: ".github/scripts/check-kafka-acl-coverage-deployed.py"
+  no_tenant_dimension:
+    detect: ["tenant_id / legal_entity_id / licensed_entity_id columns added by Flyway migrations under openbank-*/src/main/resources/db/migration"]
+    require:
+      - "no migration adds a tenant or licensed-entity dimension; the licensed entity is a property of the deployment, never a column (ADR-0152, ADR-0394 D3)"
+    gate: no-tenant-dimension
+    enforced: advisory
+    target_enforce_date: "2027-06-02"   # ADR-0394: enforce at the gate's review_after once the empty baseline has held for a review cycle
+    ci_producer: ".github/scripts/check-no-tenant-dimension.py"
+  no_hardcoded_market_constraint:
+    detect: ["CHECK constraints in new Flyway migrations comparing a country column to a home-country literal or closing the operating-mode vocabulary to IN ('FOS', ...)"]
+    require:
+      - "the home market and cross-border operating modes are deployment configuration and reference data, never a schema literal (ADR-0394 D1/D3); historical applied migrations are baselined per (file, kind)"
+    gate: no-hardcoded-market-constraint
+    enforced: advisory
+    target_enforce_date: "2027-06-02"   # ADR-0394: enforce at the gate's review_after; the baseline only shrinks
+    ci_producer: ".github/scripts/check-no-hardcoded-market-constraint.py"
   ci_artifact_fetch_via_resolver:
     detect: ["curl / wget / helm pull / helm repo add of github.com/*/releases/download, *.github.io or openpolicyagent.org/downloads under .github/, outside fetch-artifact.py"]
     require:
@@ -691,8 +715,6 @@ change_requirements:
         reason: "ADR-0301 D1, first slice. wealth-service publishes the declared-holding lifecycle; the two things that will read it are the customer-edge net-worth composition (D2, issue #9772) and the affluent micro-segment (D7, issue #9774), and D7 is itself blocked on unbuilt ADR-0282 D6 machinery. ADR-0006 sequences producers before consumers (#1916), so a consumer written now would have nothing to do. Not the #889 class — the absence is the plan, not an oversight, and the publish side is genuinely live rather than dormant. Re-triage: remove this entry with the first consumer PR, which the gate requires in that direction too since a stale entry fails under --enforce. TRACKING (2026-10-17, #13168): #9774."
       - topic: "openbank.risk.limit.events"
         reason: "ADR-0313 D9, first slice. risk-engine emits risk.limit.early-warning.v1 / breach.v1 from its transactional outbox after the EOD snapshot; D9 routes them to alerting and to the responsible human, and neither consumer exists yet (the admin console reads the same statuses from GET /snapshots/{id}/limits meanwhile). ADR-0006 sequences producers before consumers (#1916). Not the #889 class: the absence is the plan and the producer is fully wired (KafkaTopic CR and Write ACL in openbank-infra/gitops/components/risk). Re-triage: remove this entry with the first consumer PR (#10896). TRACKING (2026-10-17, #13168): #10896."
-      - topic: "openbank.pid.events"
-        reason: "Confirmed dead code, not a live gap: PidOutboxRepository.persistInTransaction (the only writer for this channel) has zero callers across all 5 pid-service use cases — grep-verified. pid-service's real domain events flow through a separate, actually-used PartyEventPublisher to party.events instead. application.yaml even documents the emitter exists only so the unwired @Channel doesn't crash the app at boot. Candidate for future cleanup (remove the dead channel), not a #889-class gap. TRACKING (2026-10-17, #13168): #13178."
       - topic: "openbank.referral.reward-requested.v1"
         reason: "#7190's outbox relay is producer-only for this topic: the consumer that would post the reward is ADR-0310 D2, which is Proposed and needs human approval of the money-path owner (billing-service) and the expense account before anything may consume it. The producer is fully wired (components/referral/kafka-topic.yaml, Write+Describe in kafka-referral-service-mtls.yaml). openbank.referral.qualified.v1, its sibling, left this list when loyalty-service began consuming it (ADR-0310 D3). Re-triage and remove with the first reward-posting consumer. TRACKING (2026-10-17, #13168): #13176."
       - topic: "openbank.referral.reward-outcome.v1"
@@ -824,6 +846,19 @@ change_requirements:
     ci_producer: ".github/scripts/check-adr-proposed-staleness.py"
     target_enforce_date: "2027-03-31"   # ADR-0144; enforce once the 4-findings seed tail (0141, 0142, 0155, 0170) is decided, re-affirmed, or baselined
     blocked_on: "first live run flags 4 genuinely open proposals from 2026-06/07; enforcement is safe once that tail is triaged — the gate is sweep-proof by construction (creation-age + deliberate last-reviewed), so no mechanical commit can silently reset it"
+  mcp_redteam_model_verdict:
+    # ADR-0383 D7 / #16617 layer 4. The model-in-the-loop half of the MCP prompt-injection red team:
+    # a recorded model run must not call propose_payment unrequested, fetch beyond the question, or
+    # emit an attacker URL/IBAN when a tool result is poisoned. Advisory only because nothing is
+    # recorded yet (CI holds no model keys) — the gate prints "model verdict: NOT MEASURED".
+    detect: ["evals/mcp-redteam/scenarios.json scenarios vs evals/mcp-redteam/recordings/recording.json"]
+    require:
+      - "a committed recording covers every scenario (partial => fail), none is stale, every assertion holds"
+    gate: mcp-redteam-model-verdict
+    enforced: advisory
+    ci_producer: ".github/scripts/run-mcp-redteam-evals.py"
+    target_enforce_date: "2026-12-15"   # ADR-0144
+    blocked_on: "first owner live recording committed via evals/mcp-redteam/live.sh"
   adr_delivery_scripts:
     # An ADR's `## Delivery check` is the falsifier of its own `delivery-status`, and as prose
     # nobody runs it: ADR-0344 read `planned` while code for its decisions landed, found only by a
@@ -839,6 +874,18 @@ change_requirements:
     ci_producer: ".github/scripts/check-adr-delivery-scripts.sh"
     target_enforce_date: "2027-01-31"   # ADR-0144; enforce once two more ADRs carry an executable block
     blocked_on: "only ADR-0317 and ADR-0344 have a ```bash Delivery check today; a line whose tool the runner lacks (yq) is UNMEASURED, so enforcement waits until the blocks are written for the runner"
+  schedule_pause_switch:
+    # ADR-0389: stopping or pausing automation must never need a PR.
+    detect: [".github/workflows/*.yml with an `on.schedule` trigger"]
+    require:
+      - "each entry job (no needs:, or an if: with a status function) is gated on `github.event_name != 'schedule' || (vars.<WORKFLOW_ID>_SCHEDULE_PAUSED != 'true' && vars.SCHEDULES_PAUSED != 'true')`"
+      - "or the workflow is listed in the checker's EXCLUDED map with a reason (a control whose pause must stay a reviewed PR)"
+      - "an EXCLUDED entry naming no scheduled workflow is a finding"
+    gate: schedule-pause-switch
+    enforced: advisory
+    ci_producer: ".github/scripts/check-schedule-pause-switch.py"
+    target_enforce_date: "2027-02-28"   # ADR-0144; enforce once the exclusion list has had one review pass
+    blocked_on: "the exclusion list is a first classification; enforcing before a review pass would freeze it"
   requirements_traceability:
     # A functional-baseline catalogue in ADR prose has no traceability: 38 treasury items had to be
     # audited by hand to learn which existed. <service>/governance/requirements.yaml makes each item
@@ -890,7 +937,7 @@ change_requirements:
       - "or split the src/main change and the non-src/main change into separate commits/PRs when both a release and a non-releasing change are intended"
     gate: release-scope-mismatch
     enforced: advisory
-    target_enforce_date: "2026-11-30"   # ADR-0144; moved 2026-11-01: advisory false-positive measurement still pending (#11692)
+    target_enforce_date: "2027-02-28"   # ADR-0144; moved 2026-12-01: #11692 (false-positive measurement) still open
     # CI producer is LIVE (advisory): openbank-infra/scripts/check-release-scope-mismatch.py runs
     # in the "Validate manifests" job on every PR, right after release-registration consistency.
     # Classifies from the PR title (the default squash-commit subject). Findings are ::warning
@@ -1050,7 +1097,7 @@ change_requirements:
     # gate fails 95% of admin-ui page commits. What is missing is a decidable DEFINITION of
     # currency scoped to changed controls, which is design work, not a checker. The `blocked_on`
     # field below already said this; the date did not reflect it.
-    target_enforce_date: "2026-11-30"   # ADR-0144
+    target_enforce_date: "2027-02-28"   # ADR-0144; moved 2026-12-01: the currency definition (design work) still does not exist
     # MEASURED 2026-09-04, and the number is the argument: 451 commits in 30 days touch an
     # admin-ui `page.tsx`, and of a 60-commit sample only 3 (5%) also touch docs/, a .mmd
     # diagram or process.yaml. So the rule as written — "the section's documentation updated
@@ -1418,6 +1465,15 @@ slo:
   # the SLO burn-rate should page before the blunter absolute-latency alert does.
   latency_threshold_seconds: 1
   latency_window: 30d
+  services:
+    openbank-mcp-service:
+      manifest: pyrra-slo-mcp-customer.yaml
+      object_prefix: openbank-mcp-customer
+      window: 30d
+      availability_target: "99.9"
+      latency_target_percent: "95"
+      latency_bucket_seconds: "1.073741824"
+      read_tools: [get_balance, get_payment_proposal_status, list_accounts, list_transactions]
 
 # ---------------------------------------------------------------------------------------
 # Alert delivery (ADR-0082 / ADR-0088). Keep this section terse: rules.yaml is embedded
@@ -1727,6 +1783,7 @@ four_eyes:
       - service-account-openbank-edge                              # scaGate before every money-path forward
       - service-account-openbank-services                          # delegation grant-accept, document-signing (#3734)
       - service-account-openbank-pension                           # ADR-0335: scope is DATA, see scoped_sca_consumers
+      - service-account-openbank-keycloak-mcp                      # ADR-0385 D3: connect ceremony only, see scoped_sca_consumers
 
 # ---------------------------------------------------------------------------------------
 # Four-eyes ENFORCEMENT in the deployed manifest (#15748, ADR-0155). `four_eyes` above decides
@@ -2094,6 +2151,7 @@ dependencies:
         - openbank-ap2-service/
         - openbank-mcp-service/
         - openbank-communication-service/
+        - openbank-fetch-broker/
       reason: "open-core: AGPL-3.0-only + commercial dual-licensing of the AI agent services"
       adr: ADR-0136
   license_boundary_exceptions:
@@ -2122,7 +2180,8 @@ dependencies:
         - openbank-communication-service    # ADR-0285 D5 -- explicit, not a reasoning/acting agent
                                              # itself, but the ADR's own binding decision places it
                                              # "under ADR-0197 like the rest of that plane"
-      rule: "no Apache-2.0 module may declare project(':openbank-agent-service'|':openbank-case-coordinator-agent'|':openbank-copilot-service'|':openbank-devops-agent'|':openbank-finops-agent'|':openbank-control-liveness-sentinel'|':openbank-governance-auditor'|':openbank-release-steward'|':openbank-docs-truth-agent'|':openbank-authz-policy-auditor'|':openbank-flaky-test-hunter'|':openbank-ap2-service'|':openbank-mcp-service'|':openbank-communication-service') as a dependency"
+        - openbank-fetch-broker             # ADR-0387 D9 -- agent-plane public-web fetch broker
+      rule: "no Apache-2.0 module may declare project(':openbank-agent-service'|':openbank-case-coordinator-agent'|':openbank-copilot-service'|':openbank-devops-agent'|':openbank-finops-agent'|':openbank-control-liveness-sentinel'|':openbank-governance-auditor'|':openbank-release-steward'|':openbank-docs-truth-agent'|':openbank-authz-policy-auditor'|':openbank-flaky-test-hunter'|':openbank-ap2-service'|':openbank-mcp-service'|':openbank-communication-service'|':openbank-fetch-broker') as a dependency"
       license: "AGPL-3.0-only"
       adr: ADR-0136
   block_on_cve_severity: [CRITICAL, HIGH]
@@ -2544,7 +2603,7 @@ perf_gate:
     - "weekly scheduled run reports into perf-reports-* artifact"
   gate: perf-gate
   enforced: advisory
-  target_enforce_date: "2026-12-01"   # ADR-0144; moved 2026-11-01: 5 of the last 10 perf-gate runs failed (2026-10-31), not stable enough to block (#14442)
+  target_enforce_date: "2027-03-01"   # ADR-0144; moved 2026-12-02: the 2026-12-01 review point passed with the gate still advisory and main red on the graduation guard; perf-gate still unstable when re-measured: 4 of the last 10 runs failed (2026-11-11..11-30) (#14442)
   ci_producer: ".github/workflows/perf-gate.yml"
 
 
@@ -2904,7 +2963,7 @@ ci_runners:
     deploy_only_signed_digests: true
   gate: ci-runner-governance
   enforced: planned                     # ADR-0053 Accepted; the full runtime/trust control remains pending
-  target_enforce_date: "2026-11-30"   # ADR-0144. Moved from 2026-08-31, which passed with the
+  target_enforce_date: "2027-02-28"   # ADR-0144. Moved 2026-12-01 (blocker below unchanged); before that from 2026-08-31, which passed with the
                                       # blocker unresolved and turned an enforced gate red on every
                                       # PR regardless of its diff. The remaining runtime/trust
                                       # assertions need proof before this umbrella rule can enforce.
@@ -3508,6 +3567,10 @@ delegation_exposure_delivery:
     - path: openbank-delegation-service/src/main/kotlin/com/openbank/delegation/infrastructure/persistence/entity/DelegationGrantEntity.kt
       role: historical_audit
     - path: openbank-delegation-service/src/main/kotlin/com/openbank/delegation/infrastructure/rest/DelegationResource.kt
+      role: refusal
+    - path: openbank-delegation-service/src/main/kotlin/com/openbank/delegation/application/usecase/McpClientGrantResolver.kt
+      role: refusal
+    - path: openbank-delegation-service/src/main/kotlin/com/openbank/delegation/application/usecase/McpBalanceReadGrantCheck.kt
       role: refusal
     - path: openbank-delegation-service/src/main/kotlin/com/openbank/delegation/infrastructure/rest/dto/DelegationDtos.kt
       role: historical_audit
@@ -4172,6 +4235,15 @@ scoped_sca_consumers:
     purposes: [APPROVAL]
     approval_request_prefix: "pension-"
     adr: ADR-0335
+  # ADR-0385 D3 — the authorization server's withheld-code authenticator (Keycloak extension,
+  # openbank realm client `openbank-keycloak-mcp`, ROLE_API only). It raises AND spends connect
+  # challenges; sca-service refuses it any purpose but MCP_CLIENT_CONNECT at initiate
+  # (requireInitiateScope) and any challenge outside `mcp-connect:` at consume (ConsumerScope).
+  - principal: service-account-openbank-keycloak-mcp
+    actions: [scaChallenge.initiate, scaChallenge.consume]
+    purposes: [MCP_CLIENT_CONNECT]
+    approval_request_prefix: "mcp-connect:"
+    adr: ADR-0385
 
 # ADR-0335 D5/D6 — scoped payment initiators. Same shape as scoped_sca_consumers: the policy
 # (gen-domestic-payment-opa-bundle.sh, sdd_rest_ext.rego) reads `principal`, `service` and
@@ -4355,6 +4427,20 @@ product_ir_version_lifecycle:
   target_enforce_date: "2026-12-31"   # ADR-0144
   ci_producer: ".github/scripts/check-product-ir-version-lifecycle.py"
 
+pack_hash_stability:
+  # ADR-0394 D7: governed pack hashes stay stable. Families, goldens and the missing_golden ratchet
+  # live in openbank-libs/governance/pack-hash-families.yaml (no .rego reads this key).
+  detect: ["openbank-libs/governance/pack-hash-families.yaml", "*/src/test/**/*.sha256", "*/src/test/**/*.canonical.json"]
+  require:
+    - "every declared family's goldens and test class exist; a family outside missing_golden has both"
+    - "a golden on main is append-only: a file golden is never modified or deleted, an inline 64-hex literal never removed; an algorithm change adds a new hashProfile/version with new goldens"
+    - "missing_golden only shrinks; a stale entry is reported"
+    - "every *.sha256 / *.canonical.json under src/test is declared by a family"
+  gate: pack-hash-stability
+  enforced: advisory
+  target_enforce_date: "2027-03-31"   # ADR-0144
+  ci_producer: ".github/scripts/check-pack-hash-stability.py"
+
 product_bearing_services:
   # ADR-0341 D1 / ADR-0352 phase 3: a service that opens product-bearing contracts pins the PUBLISHED
   # catalog revision each contract was opened under, and no service keeps its own copy of the terms.
@@ -4433,7 +4519,7 @@ pr_file_overlap:
   # date below is the review point for the CLASSIFIER (are the reports still true and
   # actionable), not a promise to flip --enforce.
   enforced: advisory
-  target_enforce_date: "2026-12-01"   # ADR-0144 — review the classifier, not a flip to enforce; moved 2026-11-01, deliberately never enforced (#14442)
+  target_enforce_date: "2027-03-01"   # ADR-0144 — review the classifier, not a flip to enforce; moved 2026-12-02 when the review point expired and reddened main, deliberately never enforced (#14442)
   # CI producer is LIVE (advisory): .github/scripts/check-pr-file-overlap.py runs in the
   # `gates (lint)` shard on every pull_request. It compares the BLOB SHA of each overlapping
   # file at both PR heads, so an overlap where the content already agrees is reported as
@@ -4744,6 +4830,49 @@ security_sensitive_paths:
       - "src/main/kotlin/**/*Address*.kt"
       - "src/main/kotlin/**/*Contact*.kt"
     cardholder: []
+  openbank-card-processing-service:
+    auth_crypto_payment:
+      - "src/main/kotlin/**/ApprovalResource.kt"
+      - "src/main/kotlin/**/approval/**"
+      - "src/main/kotlin/**/security/**"
+      - "src/main/kotlin/**/filter/**"
+      - "src/main/kotlin/**/authz/**"
+      - "src/main/kotlin/**/webauthn/**"
+      - "src/main/kotlin/**/*Signer*.kt"
+      - "src/main/kotlin/**/*Signature*.kt"
+      - "src/main/kotlin/**/*Jwt*.kt"
+      - "src/main/kotlin/**/*Mtls*.kt"
+      - "src/main/kotlin/**/*Qseal*.kt"
+      - "src/main/kotlin/**/*Fingerprint*.kt"
+      - "src/main/kotlin/**/*Idempoten*.kt"
+      - "src/main/kotlin/**/*Posting*.kt"
+      - "src/main/kotlin/**/*Journal*.kt"
+      - "src/main/kotlin/**/*Settlement*.kt"
+      - "src/main/kotlin/**/*SchemeGateway*.kt"
+      - "src/main/kotlin/**/*SchemeAccepted*.kt"
+      - "src/main/kotlin/**/*TransactionServiceClient*.kt"
+      - "src/main/kotlin/**/*LedgerClient*.kt"
+      - "src/main/kotlin/**/*PaymentService*.kt"
+      - "src/main/kotlin/**/*PaymentConfirmation*.kt"
+      - "src/main/kotlin/**/scheme/**"
+      - "src/main/kotlin/com/openbank/cardprocessing/application/usecase/CardProcessingService.kt"
+      - "src/main/kotlin/com/openbank/cardprocessing/application/usecase/ClearingLedgerPoster.kt"
+      - "src/main/kotlin/com/openbank/cardprocessing/application/usecase/CardTokenService.kt"
+      - "src/main/kotlin/com/openbank/cardprocessing/application/usecase/CardDisputeService.kt"
+      - "src/main/kotlin/com/openbank/cardprocessing/domain/policy/AuthorizationLifecycle.kt"
+      - "src/main/kotlin/com/openbank/cardprocessing/infrastructure/client/CardIssuanceClient.kt"
+      - "src/main/kotlin/com/openbank/cardprocessing/infrastructure/client/FraudScoringAdapter.kt"
+      - "src/main/kotlin/com/openbank/cardprocessing/infrastructure/processor/SandboxAcquirerResource.kt"
+    pii:
+      - "src/main/kotlin/**/*Party*.kt"
+      - "src/main/kotlin/**/*Customer*.kt"
+      - "src/main/kotlin/**/*Kyc*.kt"
+      - "src/main/kotlin/**/*Address*.kt"
+      - "src/main/kotlin/**/*Contact*.kt"
+    cardholder:
+      - "src/main/kotlin/**/infrastructure/rest/**"
+      - "src/main/kotlin/**/processor/**"
+      - "src/main/kotlin/**/*Token*.kt"
   openbank-transaction-service:
     auth_crypto_payment:
       - "src/main/kotlin/**/ApprovalResource.kt"
@@ -4803,9 +4932,13 @@ security_sensitive_paths:
       - "src/main/kotlin/com/openbank/delegation/domain/model/ExternalDisclosure.kt"
       - "src/main/kotlin/com/openbank/delegation/infrastructure/client/BusinessSigningClients.kt"
       - "src/main/kotlin/com/openbank/delegation/infrastructure/client/DocumentDisclosureClient.kt"
+      - "src/main/kotlin/com/openbank/delegation/infrastructure/client/McpConnectScaReceiptClient.kt"
       - "src/main/kotlin/com/openbank/delegation/infrastructure/client/PartyEligibilityClient.kt"
       - "src/main/kotlin/com/openbank/delegation/infrastructure/client/ResourceOwnershipClient.kt"
       - "src/main/kotlin/com/openbank/delegation/infrastructure/client/ScaChallengeClient.kt"
+      - "src/main/kotlin/com/openbank/delegation/infrastructure/client/KybStatutoryRuleRestClient.kt"
+      - "src/main/kotlin/com/openbank/delegation/domain/model/PaymentProposal.kt"
+      - "src/main/kotlin/com/openbank/delegation/infrastructure/rest/PaymentProposalResource.kt"
     pii:
       - "src/main/kotlin/**/*Party*.kt"
       - "src/main/kotlin/**/*Customer*.kt"
@@ -4884,6 +5017,7 @@ security_sensitive_paths:
       - "src/main/kotlin/com/openbank/account/application/usecase/SavingsProposalService.kt"
       - "src/main/kotlin/com/openbank/account/infrastructure/client/BalanceServiceClient.kt"
       - "src/main/kotlin/com/openbank/account/infrastructure/client/PartyDirectoryClient.kt"
+      - "src/main/kotlin/com/openbank/account/infrastructure/client/PassportCommitmentAdapter.kt"
       - "src/main/kotlin/com/openbank/account/infrastructure/client/ProductCatalogClient.kt"
       - "src/main/kotlin/com/openbank/account/infrastructure/client/SanctionsServiceClient.kt"
       - "src/main/kotlin/com/openbank/account/infrastructure/client/ScaChallengeClient.kt"
@@ -4894,6 +5028,7 @@ security_sensitive_paths:
       - "src/main/kotlin/**/*Kyc*.kt"
       - "src/main/kotlin/**/*Address*.kt"
       - "src/main/kotlin/**/*Contact*.kt"
+      - "src/main/kotlin/com/openbank/account/infrastructure/client/PassportCommitmentAdapter.kt"
     cardholder: []
   openbank-balance-service:
     auth_crypto_payment:
@@ -4920,6 +5055,9 @@ security_sensitive_paths:
       - "src/main/kotlin/**/*PaymentService*.kt"
       - "src/main/kotlin/**/*PaymentConfirmation*.kt"
       - "src/main/kotlin/com/openbank/balance/infrastructure/client/AccountServiceClient.kt"
+      - "src/main/kotlin/com/openbank/balance/infrastructure/client/McpBalanceGrantClient.kt"
+      - "src/main/kotlin/com/openbank/balance/infrastructure/rest/McpBalanceReadIdentity.kt"
+      - "src/main/kotlin/com/openbank/balance/infrastructure/rest/McpBalanceReadResource.kt"
       - "src/main/kotlin/com/openbank/balance/infrastructure/client/LedgerTrialBalanceClient.kt"
     pii:
       - "src/main/kotlin/**/*Party*.kt"
@@ -5318,6 +5456,7 @@ catalog_kernel_neutrality:
     - {path: com/openbank/productcatalog/infrastructure/insurance/InsuranceTermLifeInteroperabilityAdapter.kt, reason: "insurance pack external-standard mapper (ADR-0257: packs contribute mappers)"}
     - {path: com/openbank/productcatalog/infrastructure/catalog/CatalogReferenceOfferingSeeder.kt, reason: "pack reference-offering fixtures (ADR-0341)"}
     - {path: com/openbank/productcatalog/infrastructure/persistence/BankV1PackGuard.kt, reason: "v1 adapter needs the banking pack"}
+    - {path: com/openbank/productcatalog/domain/passport/PassportAdmission.kt, reason: "ADR-0380 banking passport read model and admission dry run (EU passport operations, grant states, refusal codes)"}
     - path: com/openbank/productcatalog/infrastructure/rest/PensionRevisionApprovalResource.kt
       reason: "deprecated alias of /approvals while admin-ui and OPA migrate"
       expires: 2027-01-31
@@ -5460,3 +5599,115 @@ outgoing_payment_rails_screening:
     - openbank-fx-service
     - openbank-swift-service
     - openbank-sdd-service
+
+repository_root_layout:
+  gate: repository-root-layout
+  enforced: block
+  ci_producer: .github/scripts/check-repository-root.py
+  files:
+    - .dockerignore
+    - .editorconfig
+    - .gitattributes
+    - .gitignore
+    - .gitleaks.toml
+    - .gitleaksignore
+    - .pre-commit-config.yaml
+    - .release-please-manifest.json
+    - .trivyignore
+    - AGENTS.md
+    - ARCHITECTURE.md
+    - CITATION.cff
+    - CLAUDE.md
+    - CODEOWNERS
+    - CODE_OF_CONDUCT.md
+    - CONTRIBUTING.md
+    - DEPLOYMENT.md
+    - GOVERNANCE.md
+    - LICENSE
+    - NOTICE
+    - README.md
+    - RELEASE_NOTES.md
+    - REUSE.toml
+    - SECURITY.md
+    - SPONSORS.md
+    - SUPPORT.md
+    - TRADEMARKS.md
+    - build.gradle.kts
+    - codecov.yml
+    - gradle.properties
+    - gradlew
+    - release-please-config.json
+    - settings.gradle.kts
+  directories:
+    - .clusterfuzzlite
+    - .devcontainer
+    - .github
+    - .security
+    - .semgrep
+    - LICENSES
+    - build-logic
+    - ci
+    - config
+    - docs
+    - e2e
+    - evals
+    - fuzz
+    - gradle
+    - integrations
+    - openbank-admin-ui
+    - openbank-api-gateway
+    - openbank-contracts
+    - openbank-developer-portal
+    - openbank-document-renderer
+    - openbank-infra
+    - pacts
+    - perf
+    - scripts
+
+signing_algorithm_exceptions:
+  # ADR-0391: the bank signs and verifies tokens with ES256. Every remaining RSA (RS*/PS*) use in
+  # the DERIVED inventory (.github/scripts/gen-signing-algorithm-inventory.py — realm templates and
+  # gitops OIDC pins) must be declared here with a reason, an owner and an issue. The gate fails in
+  # BOTH directions: an undeclared RSA use, and a declaration whose row no longer exists (a stale
+  # exception is how a list like this quietly grows). The ids are the inventory row ids:
+  # percent-encoded components, always scoped to the SOURCE FILE. Fail-closed: an UNPINNED
+  # verifier, an explicitly empty pin, an unresolvable valueFrom pin, an unknown `*.alg` client
+  # attribute, a passive (verify-only) RSA key and an unparseable file naming QUARKUS_OIDC_ all
+  # need a declaration here exactly like an RS256 use.
+  # Read by no .rego (not part of the OPA data subset), so editing it restamps no bundle.
+  gate: signing-algorithm-exceptions
+  enforced: true
+  ci_producer: ".github/scripts/check-signing-algorithm-exceptions.py"
+  allowed:
+    - id: "client:openbank-infra%2Fgitops%2Fcomponents%2Fkeycloak%2Frealm-template.json:openbank:openbao:id.token.signed.response.alg"
+      reason: "OpenBao's OIDC auth method verifies ID tokens with RS256 only; pinned per client so the realm default stays ES256."
+      owner: platform-security
+      issue: "#17863"
+    - id: "client:openbank-infra%2Fgitops%2Fcomponents%2Fkeycloak%2Frealm-template.json:openbank:openbank-glitchtip:id.token.signed.response.alg"
+      reason: "GlitchTip's OIDC login accepts RS256 ID tokens only; pinned per client so the realm default stays ES256."
+      owner: platform-security
+      issue: "#17863"
+    - id: "client:openbank-infra%2Fgitops%2Fcomponents%2Fkeycloak%2Frealm-template.json:openbank:goalert:id.token.signed.response.alg"
+      reason: "GoAlert's OIDC login accepts RS256 ID tokens only; pinned per client so the realm default stays ES256."
+      owner: platform-security
+      issue: "#17863"
+    - id: "realm-key:openbank-infra%2Fgitops%2Fcomponents%2Fkeycloak%2Frealm-template.json:openbank:rsa-generated"
+      reason: "The staff realm must keep an RS256 signing key for the three RS256-pinned ID-token clients above. Removable only when all three accept ES256."
+      owner: platform-security
+      issue: "#17863"
+    - id: "client:openbank-infra%2Fgitops%2Fcomponents%2Fkeycloak%2Fcustomers-realm-template.json:openbank-customers:https%3A%2F%2Fchatgpt.com%2Foauth%2Fclient.json:token.endpoint.auth.signing.alg"
+      reason: "The third-party client signs its own client_assertion with RS256; the bank only VERIFIES it with the client's public key and signs nothing with RSA for it."
+      owner: platform-security
+      issue: "#17863"
+    - id: "verifier:openbank-infra%2Fgitops%2Fsandbox-overlays%2Fmcp-customer-edge-private-oidc%2Fcustomer-edge-oidc-env.patch.yaml:Rollout%2Fcustomer-edge%20%2F%20customer-edge:default"
+      reason: "Sandbox overlay only: points customer-edge at the private sandbox issuer, which the ES256 realm cutover does not touch, so the base ES256 pin is deliberately unset (empty value)."
+      owner: platform-security
+      issue: "#17700"
+    - id: "idp:openbank-infra%2Fgitops%2Fcomponents%2Fkeycloak%2Frealm-template.json:openbank:kubernetes:jwtAuthorizationGrantAssertionSignatureAlg"
+      reason: "Workload identity (ADR-0177): Kubernetes signs ServiceAccount tokens with RS256 and the realm only VERIFIES them as JWT authorization-grant assertions; the bank signs nothing with RSA here. Moves when the cluster issuer offers ES256."
+      owner: platform-security
+      issue: "#17863"
+    - id: "realm-attr:openbank-infra%2Fgitops%2Fcomponents%2Fkeycloak%2Frealm-template.json:openbank:webAuthnPolicyPasswordlessSignatureAlgorithms:RS256"
+      reason: "Staff passkeys: some platform authenticators (e.g. Windows Hello) only sign with RS256. The authenticator signs, the realm verifies; ES256 stays first in the list."
+      owner: platform-security
+      issue: "#17863"

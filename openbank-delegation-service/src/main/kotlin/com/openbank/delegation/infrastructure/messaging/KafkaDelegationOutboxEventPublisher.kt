@@ -8,6 +8,10 @@ import com.fasterxml.jackson.databind.ObjectMapper
 import com.fasterxml.jackson.databind.node.ObjectNode
 import com.openbank.delegation.domain.event.APPROVAL_EVENT_TYPES
 import com.openbank.delegation.domain.event.DelegationSpendReservationStateChanged
+import com.openbank.delegation.domain.event.McpGrantValidityShortened
+import com.openbank.delegation.domain.event.McpSpendingMandateChanged
+import com.openbank.delegation.domain.event.PaymentProposalEvents
+import com.openbank.delegation.infrastructure.audit.PaymentProposalAudit
 import com.openbank.libs.persistence.outbox.OutboxEntry
 import com.openbank.libs.persistence.outbox.OutboxEventPublisher
 import com.openbank.libs.persistence.outbox.OutboxKafkaHeaders
@@ -15,6 +19,7 @@ import io.smallrye.mutiny.coroutines.awaitSuspending
 import io.smallrye.reactive.messaging.MutinyEmitter
 import io.smallrye.reactive.messaging.kafka.api.OutgoingKafkaRecordMetadata
 import jakarta.enterprise.context.ApplicationScoped
+import jakarta.inject.Inject
 import org.apache.kafka.common.header.internals.RecordHeaders
 import org.eclipse.microprofile.reactive.messaging.Channel
 import org.eclipse.microprofile.reactive.messaging.Message
@@ -30,6 +35,20 @@ class KafkaDelegationOutboxEventPublisher(
     @Channel("approval-events-out") private val approvalEventsEmitter: MutinyEmitter<String>,
 ) : OutboxEventPublisher {
 
+    /**
+     * ADR-0383 D6 proposal lifecycle, on its own topic so no existing delegation consumer (the
+     * account/card/context projections) ever sees an event type it does not know. Field-injected
+     * so the existing constructor — and every test that builds this class by hand — is unchanged.
+     */
+    @Inject
+    @Channel("payment-proposal-events-out")
+    lateinit var paymentProposalEventsEmitter: MutinyEmitter<String>
+
+    /** ADR-0323 / ADR-0401 D5: hash-linked audit envelopes, on their own topic for audit-service. */
+    @Inject
+    @Channel("delegation-audit-out")
+    lateinit var auditChainEmitter: MutinyEmitter<String>
+
     override suspend fun publish(entry: OutboxEntry) {
         val kafkaHeaders = RecordHeaders()
         OutboxKafkaHeaders.headersFor(entry).forEach { (k, v) -> kafkaHeaders.add(k, v.toByteArray()) }
@@ -37,7 +56,12 @@ class KafkaDelegationOutboxEventPublisher(
             .withKey(partitionKey(entry))
             .withHeaders(kafkaHeaders)
             .build()
-        emitterFor(entry).sendMessage(Message.of(withSourceService(entry.payload)).addMetadata(meta)).awaitSuspending()
+        // A chained audit envelope is sent BYTE-IDENTICAL: the stored record must be the exact bytes
+        // the producer hashed (ADR-0323), and it already carries sourceService. Re-serialising it here
+        // could change those bytes (e.g. Jackson's escapes differ from canonical JSON's).
+        val payload =
+            if (entry.eventType in PaymentProposalAudit.OPERATIONS) entry.payload else withSourceService(entry.payload)
+        emitterFor(entry).sendMessage(Message.of(payload).addMetadata(meta)).awaitSuspending()
     }
 
     private fun emitterFor(entry: OutboxEntry): MutinyEmitter<String> = when (entry.eventType) {
@@ -45,6 +69,12 @@ class KafkaDelegationOutboxEventPublisher(
         // ADR-0312 business-signing lifecycle: its own topic, consumed by notification-service.
         in APPROVAL_EVENT_TYPES -> approvalEventsEmitter
         in APPROVAL_GROUP_EVENT_TYPES -> approvalGroupRevisionEmitter
+        in PaymentProposalEvents.EVENT_TYPES -> paymentProposalEventsEmitter
+        in PaymentProposalAudit.OPERATIONS -> auditChainEmitter
+
+        // ADR-0400 D8: same topic as the proposals it governs; unknown to every older consumer there.
+        McpSpendingMandateChanged.EVENT_TYPE, McpGrantValidityShortened.EVENT_TYPE -> paymentProposalEventsEmitter
+
         else -> delegationEventsEmitter
     }
 

@@ -33,9 +33,10 @@ spec:
         fsGroup: 101
         seccompProfile:
           type: RuntimeDefault
+      terminationGracePeriodSeconds: 45
       containers:
         - name: devops-agent
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-devops-agent:sandbox-a38b0a1b@sha256:e8273913f489d8711cab31d045a7e9d4949bc5581f0abe18ddaca40d7ee4424b
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-devops-agent:sandbox-40e48fb4@sha256:3d2ee409052d33fada169a4b5358485a2b2d641ad8feb4a2a041dc7be79cd6f7
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
@@ -45,6 +46,8 @@ spec:
           env:
             - name: QUARKUS_OIDC_AUTH_SERVER_URL
               value: http://keycloak.iam.svc:8080/realms/openbank
+            - name: QUARKUS_OIDC_TOKEN_SIGNATURE_ALGORITHM
+              value: ES256
             # Postgres (CNPG devops-db) — findings + their HITL lifecycle survive pod restarts.
             # Reactive URL for the app (Panache); JDBC URL for Flyway migrations.
             - name: QUARKUS_DATASOURCE_REACTIVE_URL
@@ -73,7 +76,7 @@ spec:
             - name: PROMETHEUS_URL
               value: http://prometheus-operated.observability.svc:9090
             - name: ALERTMANAGER_URL
-              value: http://alertmanager-operated.observability.svc:9093
+              value: http://alertmanager-operated.observability.svc:9093/tools/alertmanager
             - name: TEMPORAL_NAMESPACE
               value: openbank-devops
             # LLM diagnosis backend — routed through the in-cluster LiteLLM gateway (ADR-0174/0175),

@@ -6,6 +6,7 @@ package com.openbank.mcp.infrastructure.mcp
 
 import com.openbank.libs.authz.ServiceAccountIdentity
 import com.openbank.mcp.application.port.out.ConsentContext
+import com.openbank.mcp.application.port.out.McpMetricsPort
 import com.openbank.mcp.infrastructure.persistence.AgentSessionRepository
 import jakarta.enterprise.context.ApplicationScoped
 import jakarta.inject.Inject
@@ -83,6 +84,7 @@ class CallerContextResolver @Inject constructor(
                 grantedAccounts = emptyList(),
                 actChain = actChain(jwt.getClaim(CLAIM_ACT)),
                 sessionId = jwt.getClaim<String?>(CLAIM_SESSION_ID)?.takeIf { it.isNotBlank() },
+                channel = McpMetricsPort.McpChannel.AGENT,
             )
         }
         if (!oboEnabled) return null
@@ -95,6 +97,12 @@ class CallerContextResolver @Inject constructor(
      * passthrough. No token at all (anonymous) is NOT foreign — that case keeps its existing
      * deny-without-401 behaviour.
      */
+    /**
+     * True when the presented token was issued by the customers realm (ADR-0383 D1). The staff root
+     * refuses such a token outright (#16590); [resolveOrNull] independently never resolves it.
+     */
+    fun presentsCustomerRealmToken(): Boolean = isCustomerRealmToken()
+
     fun presentsForeignAudience(): Boolean = jwt.subject != null && MCP_AUDIENCE !in audience()
 
     /**
@@ -149,6 +157,7 @@ class CallerContextResolver @Inject constructor(
             principalType = "HUMAN",
             roles = bounded,
             serviceAccount = false,
+            channel = McpMetricsPort.McpChannel.OPERATOR,
         )
     }
 

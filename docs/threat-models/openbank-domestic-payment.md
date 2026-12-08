@@ -155,6 +155,16 @@ Outbox v2 acknowledges `domestic_payment_outbox` rows only when a dispatcher own
 
 ## 6. Change log
 
+- **2026-12-03** — **Agent-origin reference on payments (ADR-0400 D7).** `initiationOrigin`
+  (channel `MCP_PROPOSAL`, proposal id, MCP client id, mandate id + revision) is accepted on create
+  only from the verified customer-edge workload (anyone else: 403, nothing written), stored in five
+  V24 columns guarded by a CHECK and an immutability trigger, part of the idempotency fingerprint
+  (same key + different origin = 409), and published on the created and status-changed events in
+  the same outbox transaction. *Repudiation:* disputes and fraud can tell an assistant-originated
+  payment from the customer's own without asking delegation-service. *Information disclosure:*
+  identifiers only; no payee, amount or reference is duplicated, and nothing about the assistant
+  beyond its client id leaves delegation-service.
+
 - **2026-11-13** — **Payment admission chain on the domestic rail (ADR-0374 delivery step A, default
   off).** With `openbank.domestic.admission.enabled` the workflow asks `PaymentAdmissionActivitiesImpl`
   before anything else; `DomesticAdmissionChain` binds account standing, the ADR-0032 sanctions screen and
@@ -1202,3 +1212,7 @@ Tests:
 Each of these fails against the code before it. One exception: `bbanToIban embeds bank codes` is a
 regression guard with a fixture update, not a new negative.
 Rollback: revert the commit; no migration, no config.
+
+## 2026-12-01 — Resource server pins the Keycloak token signature algorithm (#17700)
+
+**Spoofing.** Quarkus OIDC selects the verification key by `kid` and, unless told otherwise, accepts any algorithm that key supports. While a realm still publishes its RSA key, an RS256 token therefore keeps verifying after the realm default moves to ES256 — so a party able to forge RSA signatures could still mint a token this service accepts. The deployment now sets `QUARKUS_OIDC_TOKEN_SIGNATURE_ALGORITHM=ES256`, and the verifier refuses every token not signed with ES256. No new endpoint, caller, privilege, credential or event. **Availability:** a pinned verifier rejects RS256 tokens outright, so this is deployed only after both realms issue ES256 (verified by the cutover procedure in #17700). Rollback: unset the variable on the deployment.

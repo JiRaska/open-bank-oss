@@ -5,14 +5,22 @@
 # if a money-path service is missing either object. Pyrra (ADR-0088 D2) reconciles each into
 # multi-window burn-rate PrometheusRules; error budgets are visible in the pyrra-api UI.
 #
-# Availability uses the same traces_spanmetrics_calls_total{service=...} indicator as the
-# fleet dashboards (dashboard-openbank-ledger-integrity.yaml et al.) — Tempo span-metrics,
-# zero app instrumentation (ADR-0082). Latency uses the traces_spanmetrics_latency_bucket
-# histogram at the le="1" boundary explicitly configured in tempo.yaml's span_metrics
-# processor (Tempo's default buckets don't include a clean 1s boundary).
+# Availability (#17923) reads openbank:http_server_requests_total from the HTTP RED recording
+# layer (prometheus-rules-http-red.yaml): the services' own Micrometer HTTP server counter,
+# which counts 100% of requests whatever the trace sampler does, with probe/metadata paths
+# already dropped there and errors = HTTP 5xx. Pyrra derives
+# openbank:http_server_requests:increase30d from it.
 #
-# SLI = CUSTOMER TRAFFIC ONLY (2026-10-02). Every indicator selects SERVER spans and drops
-# `GET /` (blackbox/synthetic probe) and `GET /api/v1/info` (admin-ui metadata). Before, the
+# Latency (#17923 follow-up) reads the same layer: success is
+# openbank:http_server_requests_seconds_bucket{le="1"}, the exact 1s service-level-objective
+# bucket libs-runtime's HistogramMeterFilters registers on the HTTP server timer
+# (rules.yaml: slo.latency_threshold_seconds), over openbank:http_server_requests_seconds_count.
+# Until a service is rebuilt with that libs-runtime, both inputs fall back PER SERVICE to Tempo
+# span-metrics (see the openbank.http.red.latency-slo group), so no SLO loses its data meanwhile.
+#
+# SLI = CUSTOMER TRAFFIC ONLY (2026-10-02). Every indicator drops `/` (blackbox/synthetic
+# probe) and `/api/v1/info` (admin-ui metadata) — now in the recording layer; the history below
+# describes the span-metrics era. Before, the
 # selector was the bare service, so INTERNAL and CLIENT spans counted too — one failed ledger
 # journal insert was three errors (CLIENT INSERT + INTERNAL post + SERVER request) — and on an
 # idle sandbox service the only "requests" were probes: openbank-vop-service saw ~4 spans a day,
@@ -24,7 +32,7 @@
 #
 # `alerting.absent: false` on EVERY object (issue #3333), and it is not a downgrade — the rule it
 # suppresses cannot express a fault at all. Pyrra defaults to emitting one critical `SLOMetricAbsent`
-# per indicator metric, `absent(<metric>) == 1`. Both indicators here are Tempo span-metrics, which
+# per indicator metric, `absent(<metric>) == 1`. Both indicators were Tempo span-metrics, which
 # exist only while the service is RECEIVING TRAFFIC, so `absent` means "nobody called it recently",
 # never "it is gone" — and no `for:` duration helps, because on an idle service the condition is
 # permanent rather than transient. Measured 2026-08-06 in the sandbox: 64 such rules, all critical,
@@ -54,13 +62,13 @@ spec:
   window: 30d
   alerting:
     absent: false
-  description: "openbank-ledger-service availability — non-error span ratio (issue #669, rules.yaml: slo.availability_target)."
+  description: "openbank-ledger-service availability — non-5xx HTTP request ratio (issue #669, rules.yaml: slo.availability_target)."
   indicator:
     ratio:
       errors:
-        metric: traces_spanmetrics_calls_total{service="openbank-ledger-service",span_kind="SPAN_KIND_SERVER",span_name!~"GET /|GET /api/v1/info",status_code="STATUS_CODE_ERROR"}
+        metric: openbank:http_server_requests_total{service="openbank-ledger-service",status=~"5.."}
       total:
-        metric: traces_spanmetrics_calls_total{service="openbank-ledger-service",span_kind="SPAN_KIND_SERVER",span_name!~"GET /|GET /api/v1/info"}
+        metric: openbank:http_server_requests_total{service="openbank-ledger-service"}
 ---
 apiVersion: pyrra.dev/v1alpha1
 kind: ServiceLevelObjective
@@ -82,9 +90,9 @@ spec:
   indicator:
     latency:
       success:
-        metric: traces_spanmetrics_latency_bucket{service="openbank-ledger-service",span_kind="SPAN_KIND_SERVER",span_name!~"GET /|GET /api/v1/info",le="1"}
+        metric: openbank:http_server_requests_seconds_bucket{service="openbank-ledger-service",le="1"}
       total:
-        metric: traces_spanmetrics_calls_total{service="openbank-ledger-service",span_kind="SPAN_KIND_SERVER",span_name!~"GET /|GET /api/v1/info"}
+        metric: openbank:http_server_requests_seconds_count{service="openbank-ledger-service"}
 ---
 apiVersion: pyrra.dev/v1alpha1
 kind: ServiceLevelObjective
@@ -102,13 +110,13 @@ spec:
   window: 30d
   alerting:
     absent: false
-  description: "openbank-transaction-service availability — non-error span ratio (issue #669, rules.yaml: slo.availability_target)."
+  description: "openbank-transaction-service availability — non-5xx HTTP request ratio (issue #669, rules.yaml: slo.availability_target)."
   indicator:
     ratio:
       errors:
-        metric: traces_spanmetrics_calls_total{service="openbank-transaction-service",span_kind="SPAN_KIND_SERVER",span_name!~"GET /|GET /api/v1/info",status_code="STATUS_CODE_ERROR"}
+        metric: openbank:http_server_requests_total{service="openbank-transaction-service",status=~"5.."}
       total:
-        metric: traces_spanmetrics_calls_total{service="openbank-transaction-service",span_kind="SPAN_KIND_SERVER",span_name!~"GET /|GET /api/v1/info"}
+        metric: openbank:http_server_requests_total{service="openbank-transaction-service"}
 ---
 apiVersion: pyrra.dev/v1alpha1
 kind: ServiceLevelObjective
@@ -130,9 +138,9 @@ spec:
   indicator:
     latency:
       success:
-        metric: traces_spanmetrics_latency_bucket{service="openbank-transaction-service",span_kind="SPAN_KIND_SERVER",span_name!~"GET /|GET /api/v1/info",le="1"}
+        metric: openbank:http_server_requests_seconds_bucket{service="openbank-transaction-service",le="1"}
       total:
-        metric: traces_spanmetrics_calls_total{service="openbank-transaction-service",span_kind="SPAN_KIND_SERVER",span_name!~"GET /|GET /api/v1/info"}
+        metric: openbank:http_server_requests_seconds_count{service="openbank-transaction-service"}
 ---
 apiVersion: pyrra.dev/v1alpha1
 kind: ServiceLevelObjective
@@ -150,13 +158,13 @@ spec:
   window: 30d
   alerting:
     absent: false
-  description: "openbank-account-service availability — non-error span ratio (issue #669, rules.yaml: slo.availability_target)."
+  description: "openbank-account-service availability — non-5xx HTTP request ratio (issue #669, rules.yaml: slo.availability_target)."
   indicator:
     ratio:
       errors:
-        metric: traces_spanmetrics_calls_total{service="openbank-account-service",span_kind="SPAN_KIND_SERVER",span_name!~"GET /|GET /api/v1/info",status_code="STATUS_CODE_ERROR"}
+        metric: openbank:http_server_requests_total{service="openbank-account-service",status=~"5.."}
       total:
-        metric: traces_spanmetrics_calls_total{service="openbank-account-service",span_kind="SPAN_KIND_SERVER",span_name!~"GET /|GET /api/v1/info"}
+        metric: openbank:http_server_requests_total{service="openbank-account-service"}
 ---
 apiVersion: pyrra.dev/v1alpha1
 kind: ServiceLevelObjective
@@ -178,9 +186,9 @@ spec:
   indicator:
     latency:
       success:
-        metric: traces_spanmetrics_latency_bucket{service="openbank-account-service",span_kind="SPAN_KIND_SERVER",span_name!~"GET /|GET /api/v1/info",le="1"}
+        metric: openbank:http_server_requests_seconds_bucket{service="openbank-account-service",le="1"}
       total:
-        metric: traces_spanmetrics_calls_total{service="openbank-account-service",span_kind="SPAN_KIND_SERVER",span_name!~"GET /|GET /api/v1/info"}
+        metric: openbank:http_server_requests_seconds_count{service="openbank-account-service"}
 ---
 apiVersion: pyrra.dev/v1alpha1
 kind: ServiceLevelObjective
@@ -198,13 +206,13 @@ spec:
   window: 30d
   alerting:
     absent: false
-  description: "openbank-balance-service availability — non-error span ratio (issue #669, rules.yaml: slo.availability_target)."
+  description: "openbank-balance-service availability — non-5xx HTTP request ratio (issue #669, rules.yaml: slo.availability_target)."
   indicator:
     ratio:
       errors:
-        metric: traces_spanmetrics_calls_total{service="openbank-balance-service",span_kind="SPAN_KIND_SERVER",span_name!~"GET /|GET /api/v1/info",status_code="STATUS_CODE_ERROR"}
+        metric: openbank:http_server_requests_total{service="openbank-balance-service",status=~"5.."}
       total:
-        metric: traces_spanmetrics_calls_total{service="openbank-balance-service",span_kind="SPAN_KIND_SERVER",span_name!~"GET /|GET /api/v1/info"}
+        metric: openbank:http_server_requests_total{service="openbank-balance-service"}
 ---
 apiVersion: pyrra.dev/v1alpha1
 kind: ServiceLevelObjective
@@ -226,9 +234,9 @@ spec:
   indicator:
     latency:
       success:
-        metric: traces_spanmetrics_latency_bucket{service="openbank-balance-service",span_kind="SPAN_KIND_SERVER",span_name!~"GET /|GET /api/v1/info",le="1"}
+        metric: openbank:http_server_requests_seconds_bucket{service="openbank-balance-service",le="1"}
       total:
-        metric: traces_spanmetrics_calls_total{service="openbank-balance-service",span_kind="SPAN_KIND_SERVER",span_name!~"GET /|GET /api/v1/info"}
+        metric: openbank:http_server_requests_seconds_count{service="openbank-balance-service"}
 ---
 apiVersion: pyrra.dev/v1alpha1
 kind: ServiceLevelObjective
@@ -246,13 +254,13 @@ spec:
   window: 30d
   alerting:
     absent: false
-  description: "openbank-sepa-payment availability — non-error span ratio (issue #669, rules.yaml: slo.availability_target)."
+  description: "openbank-sepa-payment availability — non-5xx HTTP request ratio (issue #669, rules.yaml: slo.availability_target)."
   indicator:
     ratio:
       errors:
-        metric: traces_spanmetrics_calls_total{service="openbank-sepa-payment",span_kind="SPAN_KIND_SERVER",span_name!~"GET /|GET /api/v1/info",status_code="STATUS_CODE_ERROR"}
+        metric: openbank:http_server_requests_total{service="openbank-sepa-payment",status=~"5.."}
       total:
-        metric: traces_spanmetrics_calls_total{service="openbank-sepa-payment",span_kind="SPAN_KIND_SERVER",span_name!~"GET /|GET /api/v1/info"}
+        metric: openbank:http_server_requests_total{service="openbank-sepa-payment"}
 ---
 apiVersion: pyrra.dev/v1alpha1
 kind: ServiceLevelObjective
@@ -274,9 +282,9 @@ spec:
   indicator:
     latency:
       success:
-        metric: traces_spanmetrics_latency_bucket{service="openbank-sepa-payment",span_kind="SPAN_KIND_SERVER",span_name!~"GET /|GET /api/v1/info",le="1"}
+        metric: openbank:http_server_requests_seconds_bucket{service="openbank-sepa-payment",le="1"}
       total:
-        metric: traces_spanmetrics_calls_total{service="openbank-sepa-payment",span_kind="SPAN_KIND_SERVER",span_name!~"GET /|GET /api/v1/info"}
+        metric: openbank:http_server_requests_seconds_count{service="openbank-sepa-payment"}
 ---
 apiVersion: pyrra.dev/v1alpha1
 kind: ServiceLevelObjective
@@ -294,13 +302,13 @@ spec:
   window: 30d
   alerting:
     absent: false
-  description: "openbank-sepa-instant availability — non-error span ratio (issue #669, rules.yaml: slo.availability_target)."
+  description: "openbank-sepa-instant availability — non-5xx HTTP request ratio (issue #669, rules.yaml: slo.availability_target)."
   indicator:
     ratio:
       errors:
-        metric: traces_spanmetrics_calls_total{service="openbank-sepa-instant",span_kind="SPAN_KIND_SERVER",span_name!~"GET /|GET /api/v1/info",status_code="STATUS_CODE_ERROR"}
+        metric: openbank:http_server_requests_total{service="openbank-sepa-instant",status=~"5.."}
       total:
-        metric: traces_spanmetrics_calls_total{service="openbank-sepa-instant",span_kind="SPAN_KIND_SERVER",span_name!~"GET /|GET /api/v1/info"}
+        metric: openbank:http_server_requests_total{service="openbank-sepa-instant"}
 ---
 apiVersion: pyrra.dev/v1alpha1
 kind: ServiceLevelObjective
@@ -322,9 +330,9 @@ spec:
   indicator:
     latency:
       success:
-        metric: traces_spanmetrics_latency_bucket{service="openbank-sepa-instant",span_kind="SPAN_KIND_SERVER",span_name!~"GET /|GET /api/v1/info",le="1"}
+        metric: openbank:http_server_requests_seconds_bucket{service="openbank-sepa-instant",le="1"}
       total:
-        metric: traces_spanmetrics_calls_total{service="openbank-sepa-instant",span_kind="SPAN_KIND_SERVER",span_name!~"GET /|GET /api/v1/info"}
+        metric: openbank:http_server_requests_seconds_count{service="openbank-sepa-instant"}
 ---
 apiVersion: pyrra.dev/v1alpha1
 kind: ServiceLevelObjective
@@ -342,13 +350,13 @@ spec:
   window: 30d
   alerting:
     absent: false
-  description: "openbank-domestic-payment availability — non-error span ratio (issue #669, rules.yaml: slo.availability_target)."
+  description: "openbank-domestic-payment availability — non-5xx HTTP request ratio (issue #669, rules.yaml: slo.availability_target)."
   indicator:
     ratio:
       errors:
-        metric: traces_spanmetrics_calls_total{service="openbank-domestic-payment",span_kind="SPAN_KIND_SERVER",span_name!~"GET /|GET /api/v1/info",status_code="STATUS_CODE_ERROR"}
+        metric: openbank:http_server_requests_total{service="openbank-domestic-payment",status=~"5.."}
       total:
-        metric: traces_spanmetrics_calls_total{service="openbank-domestic-payment",span_kind="SPAN_KIND_SERVER",span_name!~"GET /|GET /api/v1/info"}
+        metric: openbank:http_server_requests_total{service="openbank-domestic-payment"}
 ---
 apiVersion: pyrra.dev/v1alpha1
 kind: ServiceLevelObjective
@@ -370,9 +378,9 @@ spec:
   indicator:
     latency:
       success:
-        metric: traces_spanmetrics_latency_bucket{service="openbank-domestic-payment",span_kind="SPAN_KIND_SERVER",span_name!~"GET /|GET /api/v1/info",le="1"}
+        metric: openbank:http_server_requests_seconds_bucket{service="openbank-domestic-payment",le="1"}
       total:
-        metric: traces_spanmetrics_calls_total{service="openbank-domestic-payment",span_kind="SPAN_KIND_SERVER",span_name!~"GET /|GET /api/v1/info"}
+        metric: openbank:http_server_requests_seconds_count{service="openbank-domestic-payment"}
 ---
 apiVersion: pyrra.dev/v1alpha1
 kind: ServiceLevelObjective
@@ -390,13 +398,13 @@ spec:
   window: 30d
   alerting:
     absent: false
-  description: "openbank-clearing-service availability — non-error span ratio (issue #669, rules.yaml: slo.availability_target)."
+  description: "openbank-clearing-service availability — non-5xx HTTP request ratio (issue #669, rules.yaml: slo.availability_target)."
   indicator:
     ratio:
       errors:
-        metric: traces_spanmetrics_calls_total{service="openbank-clearing-service",span_kind="SPAN_KIND_SERVER",span_name!~"GET /|GET /api/v1/info",status_code="STATUS_CODE_ERROR"}
+        metric: openbank:http_server_requests_total{service="openbank-clearing-service",status=~"5.."}
       total:
-        metric: traces_spanmetrics_calls_total{service="openbank-clearing-service",span_kind="SPAN_KIND_SERVER",span_name!~"GET /|GET /api/v1/info"}
+        metric: openbank:http_server_requests_total{service="openbank-clearing-service"}
 ---
 apiVersion: pyrra.dev/v1alpha1
 kind: ServiceLevelObjective
@@ -418,9 +426,9 @@ spec:
   indicator:
     latency:
       success:
-        metric: traces_spanmetrics_latency_bucket{service="openbank-clearing-service",span_kind="SPAN_KIND_SERVER",span_name!~"GET /|GET /api/v1/info",le="1"}
+        metric: openbank:http_server_requests_seconds_bucket{service="openbank-clearing-service",le="1"}
       total:
-        metric: traces_spanmetrics_calls_total{service="openbank-clearing-service",span_kind="SPAN_KIND_SERVER",span_name!~"GET /|GET /api/v1/info"}
+        metric: openbank:http_server_requests_seconds_count{service="openbank-clearing-service"}
 ---
 apiVersion: pyrra.dev/v1alpha1
 kind: ServiceLevelObjective
@@ -438,13 +446,13 @@ spec:
   window: 30d
   alerting:
     absent: false
-  description: "openbank-swift-service availability — non-error span ratio (issue #669, rules.yaml: slo.availability_target)."
+  description: "openbank-swift-service availability — non-5xx HTTP request ratio (issue #669, rules.yaml: slo.availability_target)."
   indicator:
     ratio:
       errors:
-        metric: traces_spanmetrics_calls_total{service="openbank-swift-service",span_kind="SPAN_KIND_SERVER",span_name!~"GET /|GET /api/v1/info",status_code="STATUS_CODE_ERROR"}
+        metric: openbank:http_server_requests_total{service="openbank-swift-service",status=~"5.."}
       total:
-        metric: traces_spanmetrics_calls_total{service="openbank-swift-service",span_kind="SPAN_KIND_SERVER",span_name!~"GET /|GET /api/v1/info"}
+        metric: openbank:http_server_requests_total{service="openbank-swift-service"}
 ---
 apiVersion: pyrra.dev/v1alpha1
 kind: ServiceLevelObjective
@@ -466,9 +474,9 @@ spec:
   indicator:
     latency:
       success:
-        metric: traces_spanmetrics_latency_bucket{service="openbank-swift-service",span_kind="SPAN_KIND_SERVER",span_name!~"GET /|GET /api/v1/info",le="1"}
+        metric: openbank:http_server_requests_seconds_bucket{service="openbank-swift-service",le="1"}
       total:
-        metric: traces_spanmetrics_calls_total{service="openbank-swift-service",span_kind="SPAN_KIND_SERVER",span_name!~"GET /|GET /api/v1/info"}
+        metric: openbank:http_server_requests_seconds_count{service="openbank-swift-service"}
 ---
 apiVersion: pyrra.dev/v1alpha1
 kind: ServiceLevelObjective
@@ -486,13 +494,13 @@ spec:
   window: 30d
   alerting:
     absent: false
-  description: "openbank-fx-service availability — non-error span ratio (issue #669, rules.yaml: slo.availability_target)."
+  description: "openbank-fx-service availability — non-5xx HTTP request ratio (issue #669, rules.yaml: slo.availability_target)."
   indicator:
     ratio:
       errors:
-        metric: traces_spanmetrics_calls_total{service="openbank-fx-service",span_kind="SPAN_KIND_SERVER",span_name!~"GET /|GET /api/v1/info",status_code="STATUS_CODE_ERROR"}
+        metric: openbank:http_server_requests_total{service="openbank-fx-service",status=~"5.."}
       total:
-        metric: traces_spanmetrics_calls_total{service="openbank-fx-service",span_kind="SPAN_KIND_SERVER",span_name!~"GET /|GET /api/v1/info"}
+        metric: openbank:http_server_requests_total{service="openbank-fx-service"}
 ---
 apiVersion: pyrra.dev/v1alpha1
 kind: ServiceLevelObjective
@@ -514,9 +522,9 @@ spec:
   indicator:
     latency:
       success:
-        metric: traces_spanmetrics_latency_bucket{service="openbank-fx-service",span_kind="SPAN_KIND_SERVER",span_name!~"GET /|GET /api/v1/info",le="1"}
+        metric: openbank:http_server_requests_seconds_bucket{service="openbank-fx-service",le="1"}
       total:
-        metric: traces_spanmetrics_calls_total{service="openbank-fx-service",span_kind="SPAN_KIND_SERVER",span_name!~"GET /|GET /api/v1/info"}
+        metric: openbank:http_server_requests_seconds_count{service="openbank-fx-service"}
 ---
 apiVersion: pyrra.dev/v1alpha1
 kind: ServiceLevelObjective
@@ -534,13 +542,13 @@ spec:
   window: 30d
   alerting:
     absent: false
-  description: "openbank-lending-service availability — non-error span ratio (issue #669, rules.yaml: slo.availability_target)."
+  description: "openbank-lending-service availability — non-5xx HTTP request ratio (issue #669, rules.yaml: slo.availability_target)."
   indicator:
     ratio:
       errors:
-        metric: traces_spanmetrics_calls_total{service="openbank-lending-service",span_kind="SPAN_KIND_SERVER",span_name!~"GET /|GET /api/v1/info",status_code="STATUS_CODE_ERROR"}
+        metric: openbank:http_server_requests_total{service="openbank-lending-service",status=~"5.."}
       total:
-        metric: traces_spanmetrics_calls_total{service="openbank-lending-service",span_kind="SPAN_KIND_SERVER",span_name!~"GET /|GET /api/v1/info"}
+        metric: openbank:http_server_requests_total{service="openbank-lending-service"}
 ---
 apiVersion: pyrra.dev/v1alpha1
 kind: ServiceLevelObjective
@@ -562,9 +570,9 @@ spec:
   indicator:
     latency:
       success:
-        metric: traces_spanmetrics_latency_bucket{service="openbank-lending-service",span_kind="SPAN_KIND_SERVER",span_name!~"GET /|GET /api/v1/info",le="1"}
+        metric: openbank:http_server_requests_seconds_bucket{service="openbank-lending-service",le="1"}
       total:
-        metric: traces_spanmetrics_calls_total{service="openbank-lending-service",span_kind="SPAN_KIND_SERVER",span_name!~"GET /|GET /api/v1/info"}
+        metric: openbank:http_server_requests_seconds_count{service="openbank-lending-service"}
 ---
 apiVersion: pyrra.dev/v1alpha1
 kind: ServiceLevelObjective
@@ -582,13 +590,13 @@ spec:
   window: 30d
   alerting:
     absent: false
-  description: "openbank-sca-service availability — non-error span ratio (issue #669, rules.yaml: slo.availability_target)."
+  description: "openbank-sca-service availability — non-5xx HTTP request ratio (issue #669, rules.yaml: slo.availability_target)."
   indicator:
     ratio:
       errors:
-        metric: traces_spanmetrics_calls_total{service="openbank-sca-service",span_kind="SPAN_KIND_SERVER",span_name!~"GET /|GET /api/v1/info",status_code="STATUS_CODE_ERROR"}
+        metric: openbank:http_server_requests_total{service="openbank-sca-service",status=~"5.."}
       total:
-        metric: traces_spanmetrics_calls_total{service="openbank-sca-service",span_kind="SPAN_KIND_SERVER",span_name!~"GET /|GET /api/v1/info"}
+        metric: openbank:http_server_requests_total{service="openbank-sca-service"}
 ---
 apiVersion: pyrra.dev/v1alpha1
 kind: ServiceLevelObjective
@@ -610,9 +618,9 @@ spec:
   indicator:
     latency:
       success:
-        metric: traces_spanmetrics_latency_bucket{service="openbank-sca-service",span_kind="SPAN_KIND_SERVER",span_name!~"GET /|GET /api/v1/info",le="1"}
+        metric: openbank:http_server_requests_seconds_bucket{service="openbank-sca-service",le="1"}
       total:
-        metric: traces_spanmetrics_calls_total{service="openbank-sca-service",span_kind="SPAN_KIND_SERVER",span_name!~"GET /|GET /api/v1/info"}
+        metric: openbank:http_server_requests_seconds_count{service="openbank-sca-service"}
 ---
 apiVersion: pyrra.dev/v1alpha1
 kind: ServiceLevelObjective
@@ -630,13 +638,13 @@ spec:
   window: 30d
   alerting:
     absent: false
-  description: "openbank-consent-service availability — non-error span ratio (issue #669, rules.yaml: slo.availability_target)."
+  description: "openbank-consent-service availability — non-5xx HTTP request ratio (issue #669, rules.yaml: slo.availability_target)."
   indicator:
     ratio:
       errors:
-        metric: traces_spanmetrics_calls_total{service="openbank-consent-service",span_kind="SPAN_KIND_SERVER",span_name!~"GET /|GET /api/v1/info",status_code="STATUS_CODE_ERROR"}
+        metric: openbank:http_server_requests_total{service="openbank-consent-service",status=~"5.."}
       total:
-        metric: traces_spanmetrics_calls_total{service="openbank-consent-service",span_kind="SPAN_KIND_SERVER",span_name!~"GET /|GET /api/v1/info"}
+        metric: openbank:http_server_requests_total{service="openbank-consent-service"}
 ---
 apiVersion: pyrra.dev/v1alpha1
 kind: ServiceLevelObjective
@@ -658,9 +666,9 @@ spec:
   indicator:
     latency:
       success:
-        metric: traces_spanmetrics_latency_bucket{service="openbank-consent-service",span_kind="SPAN_KIND_SERVER",span_name!~"GET /|GET /api/v1/info",le="1"}
+        metric: openbank:http_server_requests_seconds_bucket{service="openbank-consent-service",le="1"}
       total:
-        metric: traces_spanmetrics_calls_total{service="openbank-consent-service",span_kind="SPAN_KIND_SERVER",span_name!~"GET /|GET /api/v1/info"}
+        metric: openbank:http_server_requests_seconds_count{service="openbank-consent-service"}
 ---
 apiVersion: pyrra.dev/v1alpha1
 kind: ServiceLevelObjective
@@ -678,13 +686,13 @@ spec:
   window: 30d
   alerting:
     absent: false
-  description: "openbank-fraud-service availability — non-error span ratio (issue #669, rules.yaml: slo.availability_target)."
+  description: "openbank-fraud-service availability — non-5xx HTTP request ratio (issue #669, rules.yaml: slo.availability_target)."
   indicator:
     ratio:
       errors:
-        metric: traces_spanmetrics_calls_total{service="openbank-fraud-service",span_kind="SPAN_KIND_SERVER",span_name!~"GET /|GET /api/v1/info",status_code="STATUS_CODE_ERROR"}
+        metric: openbank:http_server_requests_total{service="openbank-fraud-service",status=~"5.."}
       total:
-        metric: traces_spanmetrics_calls_total{service="openbank-fraud-service",span_kind="SPAN_KIND_SERVER",span_name!~"GET /|GET /api/v1/info"}
+        metric: openbank:http_server_requests_total{service="openbank-fraud-service"}
 ---
 apiVersion: pyrra.dev/v1alpha1
 kind: ServiceLevelObjective
@@ -706,9 +714,9 @@ spec:
   indicator:
     latency:
       success:
-        metric: traces_spanmetrics_latency_bucket{service="openbank-fraud-service",span_kind="SPAN_KIND_SERVER",span_name!~"GET /|GET /api/v1/info",le="1"}
+        metric: openbank:http_server_requests_seconds_bucket{service="openbank-fraud-service",le="1"}
       total:
-        metric: traces_spanmetrics_calls_total{service="openbank-fraud-service",span_kind="SPAN_KIND_SERVER",span_name!~"GET /|GET /api/v1/info"}
+        metric: openbank:http_server_requests_seconds_count{service="openbank-fraud-service"}
 ---
 apiVersion: pyrra.dev/v1alpha1
 kind: ServiceLevelObjective
@@ -726,13 +734,13 @@ spec:
   window: 30d
   alerting:
     absent: false
-  description: "openbank-billing-service availability — non-error span ratio (issue #669, rules.yaml: slo.availability_target)."
+  description: "openbank-billing-service availability — non-5xx HTTP request ratio (issue #669, rules.yaml: slo.availability_target)."
   indicator:
     ratio:
       errors:
-        metric: traces_spanmetrics_calls_total{service="openbank-billing-service",span_kind="SPAN_KIND_SERVER",span_name!~"GET /|GET /api/v1/info",status_code="STATUS_CODE_ERROR"}
+        metric: openbank:http_server_requests_total{service="openbank-billing-service",status=~"5.."}
       total:
-        metric: traces_spanmetrics_calls_total{service="openbank-billing-service",span_kind="SPAN_KIND_SERVER",span_name!~"GET /|GET /api/v1/info"}
+        metric: openbank:http_server_requests_total{service="openbank-billing-service"}
 ---
 apiVersion: pyrra.dev/v1alpha1
 kind: ServiceLevelObjective
@@ -754,9 +762,9 @@ spec:
   indicator:
     latency:
       success:
-        metric: traces_spanmetrics_latency_bucket{service="openbank-billing-service",span_kind="SPAN_KIND_SERVER",span_name!~"GET /|GET /api/v1/info",le="1"}
+        metric: openbank:http_server_requests_seconds_bucket{service="openbank-billing-service",le="1"}
       total:
-        metric: traces_spanmetrics_calls_total{service="openbank-billing-service",span_kind="SPAN_KIND_SERVER",span_name!~"GET /|GET /api/v1/info"}
+        metric: openbank:http_server_requests_seconds_count{service="openbank-billing-service"}
 ---
 apiVersion: pyrra.dev/v1alpha1
 kind: ServiceLevelObjective
@@ -774,13 +782,13 @@ spec:
   window: 30d
   alerting:
     absent: false
-  description: "openbank-settlement-service availability — non-error span ratio (issue #669, rules.yaml: slo.availability_target)."
+  description: "openbank-settlement-service availability — non-5xx HTTP request ratio (issue #669, rules.yaml: slo.availability_target)."
   indicator:
     ratio:
       errors:
-        metric: traces_spanmetrics_calls_total{service="openbank-settlement-service",span_kind="SPAN_KIND_SERVER",span_name!~"GET /|GET /api/v1/info",status_code="STATUS_CODE_ERROR"}
+        metric: openbank:http_server_requests_total{service="openbank-settlement-service",status=~"5.."}
       total:
-        metric: traces_spanmetrics_calls_total{service="openbank-settlement-service",span_kind="SPAN_KIND_SERVER",span_name!~"GET /|GET /api/v1/info"}
+        metric: openbank:http_server_requests_total{service="openbank-settlement-service"}
 ---
 apiVersion: pyrra.dev/v1alpha1
 kind: ServiceLevelObjective
@@ -802,9 +810,9 @@ spec:
   indicator:
     latency:
       success:
-        metric: traces_spanmetrics_latency_bucket{service="openbank-settlement-service",span_kind="SPAN_KIND_SERVER",span_name!~"GET /|GET /api/v1/info",le="1"}
+        metric: openbank:http_server_requests_seconds_bucket{service="openbank-settlement-service",le="1"}
       total:
-        metric: traces_spanmetrics_calls_total{service="openbank-settlement-service",span_kind="SPAN_KIND_SERVER",span_name!~"GET /|GET /api/v1/info"}
+        metric: openbank:http_server_requests_seconds_count{service="openbank-settlement-service"}
 ---
 apiVersion: pyrra.dev/v1alpha1
 kind: ServiceLevelObjective
@@ -822,13 +830,13 @@ spec:
   window: 30d
   alerting:
     absent: false
-  description: "openbank-sanctions-service availability — non-error span ratio (issue #669, rules.yaml: slo.availability_target)."
+  description: "openbank-sanctions-service availability — non-5xx HTTP request ratio (issue #669, rules.yaml: slo.availability_target)."
   indicator:
     ratio:
       errors:
-        metric: traces_spanmetrics_calls_total{service="openbank-sanctions-service",span_kind="SPAN_KIND_SERVER",span_name!~"GET /|GET /api/v1/info",status_code="STATUS_CODE_ERROR"}
+        metric: openbank:http_server_requests_total{service="openbank-sanctions-service",status=~"5.."}
       total:
-        metric: traces_spanmetrics_calls_total{service="openbank-sanctions-service",span_kind="SPAN_KIND_SERVER",span_name!~"GET /|GET /api/v1/info"}
+        metric: openbank:http_server_requests_total{service="openbank-sanctions-service"}
 ---
 apiVersion: pyrra.dev/v1alpha1
 kind: ServiceLevelObjective
@@ -850,9 +858,9 @@ spec:
   indicator:
     latency:
       success:
-        metric: traces_spanmetrics_latency_bucket{service="openbank-sanctions-service",span_kind="SPAN_KIND_SERVER",span_name!~"GET /|GET /api/v1/info",le="1"}
+        metric: openbank:http_server_requests_seconds_bucket{service="openbank-sanctions-service",le="1"}
       total:
-        metric: traces_spanmetrics_calls_total{service="openbank-sanctions-service",span_kind="SPAN_KIND_SERVER",span_name!~"GET /|GET /api/v1/info"}
+        metric: openbank:http_server_requests_seconds_count{service="openbank-sanctions-service"}
 ---
 apiVersion: pyrra.dev/v1alpha1
 kind: ServiceLevelObjective
@@ -875,13 +883,13 @@ spec:
   # health of a *regulatory* control (IPR Art. 5c: the payer must be told), not payment
   # availability. Burning this budget means payers are going unwarned, which is the compliance
   # failure, even while the money path itself looks green.
-  description: "openbank-vop-service availability — non-error span ratio (issue #669, rules.yaml: slo.availability_target)."
+  description: "openbank-vop-service availability — non-5xx HTTP request ratio (issue #669, rules.yaml: slo.availability_target)."
   indicator:
     ratio:
       errors:
-        metric: traces_spanmetrics_calls_total{service="openbank-vop-service",span_kind="SPAN_KIND_SERVER",span_name!~"GET /|GET /api/v1/info",status_code="STATUS_CODE_ERROR"}
+        metric: openbank:http_server_requests_total{service="openbank-vop-service",status=~"5.."}
       total:
-        metric: traces_spanmetrics_calls_total{service="openbank-vop-service",span_kind="SPAN_KIND_SERVER",span_name!~"GET /|GET /api/v1/info"}
+        metric: openbank:http_server_requests_total{service="openbank-vop-service"}
 ---
 apiVersion: pyrra.dev/v1alpha1
 kind: ServiceLevelObjective
@@ -906,9 +914,9 @@ spec:
   indicator:
     latency:
       success:
-        metric: traces_spanmetrics_latency_bucket{service="openbank-vop-service",span_kind="SPAN_KIND_SERVER",span_name!~"GET /|GET /api/v1/info",le="1"}
+        metric: openbank:http_server_requests_seconds_bucket{service="openbank-vop-service",le="1"}
       total:
-        metric: traces_spanmetrics_calls_total{service="openbank-vop-service",span_kind="SPAN_KIND_SERVER",span_name!~"GET /|GET /api/v1/info"}
+        metric: openbank:http_server_requests_seconds_count{service="openbank-vop-service"}
 ---
 apiVersion: pyrra.dev/v1alpha1
 kind: ServiceLevelObjective
@@ -926,13 +934,13 @@ spec:
   window: 30d
   alerting:
     absent: false
-  description: "openbank-sdd-service availability — non-error span ratio (issue #669, rules.yaml: slo.availability_target)."
+  description: "openbank-sdd-service availability — non-5xx HTTP request ratio (issue #669, rules.yaml: slo.availability_target)."
   indicator:
     ratio:
       errors:
-        metric: traces_spanmetrics_calls_total{service="openbank-sdd-service",span_kind="SPAN_KIND_SERVER",span_name!~"GET /|GET /api/v1/info",status_code="STATUS_CODE_ERROR"}
+        metric: openbank:http_server_requests_total{service="openbank-sdd-service",status=~"5.."}
       total:
-        metric: traces_spanmetrics_calls_total{service="openbank-sdd-service",span_kind="SPAN_KIND_SERVER",span_name!~"GET /|GET /api/v1/info"}
+        metric: openbank:http_server_requests_total{service="openbank-sdd-service"}
 ---
 apiVersion: pyrra.dev/v1alpha1
 kind: ServiceLevelObjective
@@ -954,9 +962,9 @@ spec:
   indicator:
     latency:
       success:
-        metric: traces_spanmetrics_latency_bucket{service="openbank-sdd-service",span_kind="SPAN_KIND_SERVER",span_name!~"GET /|GET /api/v1/info",le="1"}
+        metric: openbank:http_server_requests_seconds_bucket{service="openbank-sdd-service",le="1"}
       total:
-        metric: traces_spanmetrics_calls_total{service="openbank-sdd-service",span_kind="SPAN_KIND_SERVER",span_name!~"GET /|GET /api/v1/info"}
+        metric: openbank:http_server_requests_seconds_count{service="openbank-sdd-service"}
 ---
 apiVersion: pyrra.dev/v1alpha1
 kind: ServiceLevelObjective
@@ -974,13 +982,13 @@ spec:
   window: 30d
   alerting:
     absent: false
-  description: "openbank-interest-service availability — non-error span ratio (issue #669, rules.yaml: slo.availability_target)."
+  description: "openbank-interest-service availability — non-5xx HTTP request ratio (issue #669, rules.yaml: slo.availability_target)."
   indicator:
     ratio:
       errors:
-        metric: traces_spanmetrics_calls_total{service="openbank-interest-service",span_kind="SPAN_KIND_SERVER",span_name!~"GET /|GET /api/v1/info",status_code="STATUS_CODE_ERROR"}
+        metric: openbank:http_server_requests_total{service="openbank-interest-service",status=~"5.."}
       total:
-        metric: traces_spanmetrics_calls_total{service="openbank-interest-service",span_kind="SPAN_KIND_SERVER",span_name!~"GET /|GET /api/v1/info"}
+        metric: openbank:http_server_requests_total{service="openbank-interest-service"}
 ---
 apiVersion: pyrra.dev/v1alpha1
 kind: ServiceLevelObjective
@@ -1002,9 +1010,9 @@ spec:
   indicator:
     latency:
       success:
-        metric: traces_spanmetrics_latency_bucket{service="openbank-interest-service",span_kind="SPAN_KIND_SERVER",span_name!~"GET /|GET /api/v1/info",le="1"}
+        metric: openbank:http_server_requests_seconds_bucket{service="openbank-interest-service",le="1"}
       total:
-        metric: traces_spanmetrics_calls_total{service="openbank-interest-service",span_kind="SPAN_KIND_SERVER",span_name!~"GET /|GET /api/v1/info"}
+        metric: openbank:http_server_requests_seconds_count{service="openbank-interest-service"}
 ---
 apiVersion: pyrra.dev/v1alpha1
 kind: ServiceLevelObjective
@@ -1022,13 +1030,13 @@ spec:
   window: 30d
   alerting:
     absent: false
-  description: "openbank-delegation-service availability — non-error span ratio (issue #669, rules.yaml: slo.availability_target)."
+  description: "openbank-delegation-service availability — non-5xx HTTP request ratio (issue #669, rules.yaml: slo.availability_target)."
   indicator:
     ratio:
       errors:
-        metric: traces_spanmetrics_calls_total{service="openbank-delegation-service",span_kind="SPAN_KIND_SERVER",span_name!~"GET /|GET /api/v1/info",status_code="STATUS_CODE_ERROR"}
+        metric: openbank:http_server_requests_total{service="openbank-delegation-service",status=~"5.."}
       total:
-        metric: traces_spanmetrics_calls_total{service="openbank-delegation-service",span_kind="SPAN_KIND_SERVER",span_name!~"GET /|GET /api/v1/info"}
+        metric: openbank:http_server_requests_total{service="openbank-delegation-service"}
 ---
 apiVersion: pyrra.dev/v1alpha1
 kind: ServiceLevelObjective
@@ -1050,9 +1058,9 @@ spec:
   indicator:
     latency:
       success:
-        metric: traces_spanmetrics_latency_bucket{service="openbank-delegation-service",span_kind="SPAN_KIND_SERVER",span_name!~"GET /|GET /api/v1/info",le="1"}
+        metric: openbank:http_server_requests_seconds_bucket{service="openbank-delegation-service",le="1"}
       total:
-        metric: traces_spanmetrics_calls_total{service="openbank-delegation-service",span_kind="SPAN_KIND_SERVER",span_name!~"GET /|GET /api/v1/info"}
+        metric: openbank:http_server_requests_seconds_count{service="openbank-delegation-service"}
 ---
 apiVersion: pyrra.dev/v1alpha1
 kind: ServiceLevelObjective
@@ -1070,13 +1078,13 @@ spec:
   window: 30d
   alerting:
     absent: false
-  description: "openbank-standing-order-service availability — non-error span ratio (issue #669, rules.yaml: slo.availability_target)."
+  description: "openbank-standing-order-service availability — non-5xx HTTP request ratio (issue #669, rules.yaml: slo.availability_target)."
   indicator:
     ratio:
       errors:
-        metric: traces_spanmetrics_calls_total{service="openbank-standing-order-service",span_kind="SPAN_KIND_SERVER",span_name!~"GET /|GET /api/v1/info",status_code="STATUS_CODE_ERROR"}
+        metric: openbank:http_server_requests_total{service="openbank-standing-order-service",status=~"5.."}
       total:
-        metric: traces_spanmetrics_calls_total{service="openbank-standing-order-service",span_kind="SPAN_KIND_SERVER",span_name!~"GET /|GET /api/v1/info"}
+        metric: openbank:http_server_requests_total{service="openbank-standing-order-service"}
 ---
 apiVersion: pyrra.dev/v1alpha1
 kind: ServiceLevelObjective
@@ -1098,9 +1106,9 @@ spec:
   indicator:
     latency:
       success:
-        metric: traces_spanmetrics_latency_bucket{service="openbank-standing-order-service",span_kind="SPAN_KIND_SERVER",span_name!~"GET /|GET /api/v1/info",le="1"}
+        metric: openbank:http_server_requests_seconds_bucket{service="openbank-standing-order-service",le="1"}
       total:
-        metric: traces_spanmetrics_calls_total{service="openbank-standing-order-service",span_kind="SPAN_KIND_SERVER",span_name!~"GET /|GET /api/v1/info"}
+        metric: openbank:http_server_requests_seconds_count{service="openbank-standing-order-service"}
 ---
 apiVersion: pyrra.dev/v1alpha1
 kind: ServiceLevelObjective
@@ -1118,13 +1126,13 @@ spec:
   window: 30d
   alerting:
     absent: false
-  description: "openbank-psd2-service availability — non-error span ratio (issue #669, rules.yaml: slo.availability_target)."
+  description: "openbank-psd2-service availability — non-5xx HTTP request ratio (issue #669, rules.yaml: slo.availability_target)."
   indicator:
     ratio:
       errors:
-        metric: traces_spanmetrics_calls_total{service="openbank-psd2-service",span_kind="SPAN_KIND_SERVER",span_name!~"GET /|GET /api/v1/info",status_code="STATUS_CODE_ERROR"}
+        metric: openbank:http_server_requests_total{service="openbank-psd2-service",status=~"5.."}
       total:
-        metric: traces_spanmetrics_calls_total{service="openbank-psd2-service",span_kind="SPAN_KIND_SERVER",span_name!~"GET /|GET /api/v1/info"}
+        metric: openbank:http_server_requests_total{service="openbank-psd2-service"}
 ---
 apiVersion: pyrra.dev/v1alpha1
 kind: ServiceLevelObjective
@@ -1146,9 +1154,9 @@ spec:
   indicator:
     latency:
       success:
-        metric: traces_spanmetrics_latency_bucket{service="openbank-psd2-service",span_kind="SPAN_KIND_SERVER",span_name!~"GET /|GET /api/v1/info",le="1"}
+        metric: openbank:http_server_requests_seconds_bucket{service="openbank-psd2-service",le="1"}
       total:
-        metric: traces_spanmetrics_calls_total{service="openbank-psd2-service",span_kind="SPAN_KIND_SERVER",span_name!~"GET /|GET /api/v1/info"}
+        metric: openbank:http_server_requests_seconds_count{service="openbank-psd2-service"}
 ---
 ---
 apiVersion: pyrra.dev/v1alpha1
@@ -1170,13 +1178,13 @@ spec:
   # NOTE (ADR-0283 phase 0): money-path because it ships the card authorisation decision and
   # SCA-gated limit changes. Until card-processing (#8809) drives real authorisation traffic the
   # error ratio is dominated by the customer/operator card surface, which is what this measures.
-  description: "openbank-card-issuance-service availability — non-error span ratio (issue #669, rules.yaml: slo.availability_target)."
+  description: "openbank-card-issuance-service availability — non-5xx HTTP request ratio (issue #669, rules.yaml: slo.availability_target)."
   indicator:
     ratio:
       errors:
-        metric: traces_spanmetrics_calls_total{service="openbank-card-issuance-service",span_kind="SPAN_KIND_SERVER",span_name!~"GET /|GET /api/v1/info",status_code="STATUS_CODE_ERROR"}
+        metric: openbank:http_server_requests_total{service="openbank-card-issuance-service",status=~"5.."}
       total:
-        metric: traces_spanmetrics_calls_total{service="openbank-card-issuance-service",span_kind="SPAN_KIND_SERVER",span_name!~"GET /|GET /api/v1/info"}
+        metric: openbank:http_server_requests_total{service="openbank-card-issuance-service"}
 ---
 apiVersion: pyrra.dev/v1alpha1
 kind: ServiceLevelObjective
@@ -1201,9 +1209,9 @@ spec:
   indicator:
     latency:
       success:
-        metric: traces_spanmetrics_latency_bucket{service="openbank-card-issuance-service",span_kind="SPAN_KIND_SERVER",span_name!~"GET /|GET /api/v1/info",le="1"}
+        metric: openbank:http_server_requests_seconds_bucket{service="openbank-card-issuance-service",le="1"}
       total:
-        metric: traces_spanmetrics_calls_total{service="openbank-card-issuance-service",span_kind="SPAN_KIND_SERVER",span_name!~"GET /|GET /api/v1/info"}
+        metric: openbank:http_server_requests_seconds_count{service="openbank-card-issuance-service"}
 ---
 apiVersion: pyrra.dev/v1alpha1
 kind: ServiceLevelObjective
@@ -1222,13 +1230,13 @@ spec:
   alerting:
     absent: false
   # Money-path (ADR-0283): card-processing takes the scheme authorisation and clearing traffic.
-  description: "openbank-card-processing-service availability — non-error span ratio (issue #669, rules.yaml: slo.availability_target)."
+  description: "openbank-card-processing-service availability — non-5xx HTTP request ratio (issue #669, rules.yaml: slo.availability_target)."
   indicator:
     ratio:
       errors:
-        metric: traces_spanmetrics_calls_total{service="openbank-card-processing-service",span_kind="SPAN_KIND_SERVER",span_name!~"GET /|GET /api/v1/info",status_code="STATUS_CODE_ERROR"}
+        metric: openbank:http_server_requests_total{service="openbank-card-processing-service",status=~"5.."}
       total:
-        metric: traces_spanmetrics_calls_total{service="openbank-card-processing-service",span_kind="SPAN_KIND_SERVER",span_name!~"GET /|GET /api/v1/info"}
+        metric: openbank:http_server_requests_total{service="openbank-card-processing-service"}
 ---
 apiVersion: pyrra.dev/v1alpha1
 kind: ServiceLevelObjective
@@ -1252,9 +1260,9 @@ spec:
   indicator:
     latency:
       success:
-        metric: traces_spanmetrics_latency_bucket{service="openbank-card-processing-service",span_kind="SPAN_KIND_SERVER",span_name!~"GET /|GET /api/v1/info",le="1"}
+        metric: openbank:http_server_requests_seconds_bucket{service="openbank-card-processing-service",le="1"}
       total:
-        metric: traces_spanmetrics_calls_total{service="openbank-card-processing-service",span_kind="SPAN_KIND_SERVER",span_name!~"GET /|GET /api/v1/info"}
+        metric: openbank:http_server_requests_seconds_count{service="openbank-card-processing-service"}
 ---
 apiVersion: pyrra.dev/v1alpha1
 kind: ServiceLevelObjective
@@ -1272,13 +1280,13 @@ spec:
   window: 30d
   alerting:
     absent: false
-  description: "openbank-treasury-service availability — non-error span ratio (issue #669, rules.yaml: slo.availability_target)."
+  description: "openbank-treasury-service availability — non-5xx HTTP request ratio (issue #669, rules.yaml: slo.availability_target)."
   indicator:
     ratio:
       errors:
-        metric: traces_spanmetrics_calls_total{service="openbank-treasury-service",span_kind="SPAN_KIND_SERVER",span_name!~"GET /|GET /api/v1/info",status_code="STATUS_CODE_ERROR"}
+        metric: openbank:http_server_requests_total{service="openbank-treasury-service",status=~"5.."}
       total:
-        metric: traces_spanmetrics_calls_total{service="openbank-treasury-service",span_kind="SPAN_KIND_SERVER",span_name!~"GET /|GET /api/v1/info"}
+        metric: openbank:http_server_requests_total{service="openbank-treasury-service"}
 ---
 apiVersion: pyrra.dev/v1alpha1
 kind: ServiceLevelObjective
@@ -1300,9 +1308,9 @@ spec:
   indicator:
     latency:
       success:
-        metric: traces_spanmetrics_latency_bucket{service="openbank-treasury-service",span_kind="SPAN_KIND_SERVER",span_name!~"GET /|GET /api/v1/info",le="1"}
+        metric: openbank:http_server_requests_seconds_bucket{service="openbank-treasury-service",le="1"}
       total:
-        metric: traces_spanmetrics_calls_total{service="openbank-treasury-service",span_kind="SPAN_KIND_SERVER",span_name!~"GET /|GET /api/v1/info"}
+        metric: openbank:http_server_requests_seconds_count{service="openbank-treasury-service"}
 ---
 apiVersion: pyrra.dev/v1alpha1
 kind: ServiceLevelObjective
@@ -1321,13 +1329,13 @@ spec:
   alerting:
     absent: false
   # Money-path (ADR-0334): pension contracts; contributions and payouts land here in later slices.
-  description: "openbank-pension-service availability — non-error span ratio (issue #669, rules.yaml: slo.availability_target)."
+  description: "openbank-pension-service availability — non-5xx HTTP request ratio (issue #669, rules.yaml: slo.availability_target)."
   indicator:
     ratio:
       errors:
-        metric: traces_spanmetrics_calls_total{service="openbank-pension-service",span_kind="SPAN_KIND_SERVER",span_name!~"GET /|GET /api/v1/info",status_code="STATUS_CODE_ERROR"}
+        metric: openbank:http_server_requests_total{service="openbank-pension-service",status=~"5.."}
       total:
-        metric: traces_spanmetrics_calls_total{service="openbank-pension-service",span_kind="SPAN_KIND_SERVER",span_name!~"GET /|GET /api/v1/info"}
+        metric: openbank:http_server_requests_total{service="openbank-pension-service"}
 ---
 apiVersion: pyrra.dev/v1alpha1
 kind: ServiceLevelObjective
@@ -1345,13 +1353,13 @@ spec:
   window: 30d
   alerting:
     absent: false
-  description: "openbank-pension-fund-service availability — non-error span ratio (issue #669, rules.yaml: slo.availability_target)."
+  description: "openbank-pension-fund-service availability — non-5xx HTTP request ratio (issue #669, rules.yaml: slo.availability_target)."
   indicator:
     ratio:
       errors:
-        metric: traces_spanmetrics_calls_total{service="openbank-pension-fund-service",span_kind="SPAN_KIND_SERVER",span_name!~"GET /|GET /api/v1/info",status_code="STATUS_CODE_ERROR"}
+        metric: openbank:http_server_requests_total{service="openbank-pension-fund-service",status=~"5.."}
       total:
-        metric: traces_spanmetrics_calls_total{service="openbank-pension-fund-service",span_kind="SPAN_KIND_SERVER",span_name!~"GET /|GET /api/v1/info"}
+        metric: openbank:http_server_requests_total{service="openbank-pension-fund-service"}
 ---
 apiVersion: pyrra.dev/v1alpha1
 kind: ServiceLevelObjective
@@ -1374,9 +1382,9 @@ spec:
   indicator:
     latency:
       success:
-        metric: traces_spanmetrics_latency_bucket{service="openbank-pension-service",span_kind="SPAN_KIND_SERVER",span_name!~"GET /|GET /api/v1/info",le="1"}
+        metric: openbank:http_server_requests_seconds_bucket{service="openbank-pension-service",le="1"}
       total:
-        metric: traces_spanmetrics_calls_total{service="openbank-pension-service",span_kind="SPAN_KIND_SERVER",span_name!~"GET /|GET /api/v1/info"}
+        metric: openbank:http_server_requests_seconds_count{service="openbank-pension-service"}
 
 ---
 apiVersion: pyrra.dev/v1alpha1
@@ -1399,6 +1407,6 @@ spec:
   indicator:
     latency:
       success:
-        metric: traces_spanmetrics_latency_bucket{service="openbank-pension-fund-service",span_kind="SPAN_KIND_SERVER",span_name!~"GET /|GET /api/v1/info",le="1"}
+        metric: openbank:http_server_requests_seconds_bucket{service="openbank-pension-fund-service",le="1"}
       total:
-        metric: traces_spanmetrics_calls_total{service="openbank-pension-fund-service",span_kind="SPAN_KIND_SERVER",span_name!~"GET /|GET /api/v1/info"}
+        metric: openbank:http_server_requests_seconds_count{service="openbank-pension-fund-service"}

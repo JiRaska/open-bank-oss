@@ -78,6 +78,11 @@ volá `parse(raw, clock)` (a `isValid(raw, clock)`) s vlastními hodinami `Clock
 v `Europe/Prague`, protože rodné číslo je české občanské datum, a pro pozdější datum narození vrací
 `Invalid("birthdate is in the future")`.
 
+`parse(raw)` kontroluje jen strukturu: neodmítá datum narození v budoucnosti. Kdo přijímá osobu,
+volá `parse(raw, clock)` (a `isValid(raw, clock)`) s vlastními hodinami `Clock`: „dnešek“ si libs počítá
+v `Europe/Prague`, protože rodné číslo je české občanské datum, a pro pozdější datum narození vrací
+`Invalid("birthdate is in the future")`.
+
 ## domain/identifiers — typesafe IDs
 
 ```kotlin
@@ -353,3 +358,13 @@ BuildInfo.toStack()  // returns LinkedHashMap suitable for JSON serialization
 - `CurrencyCode.of` odmítá kódy ISO 4217 stažené z oběhu (List Three: `DEM`, `FRF`, `HRK`, `SKK`, `VEF`, `ZWL`, ...), přestože je `java.util.Currency` stále zná. `CurrencyCode.isCanonical(code)` říká, zda je řetězec přesně platný kód velkými písmeny.
 - `IbanCheckDigits.compute/build` je jediný generátor kontrolních číslic ISO 7064 MOD 97-10; validace zůstává v `Iban.isValid`.
 - `CzechPaymentSymbol.VARIABLE|SPECIFIC|CONSTANT` s `isValid` / `normalise`: VS a SS mají 1-10 číslic ASCII, KS 1-4 (limit sloupce v domestic-payment); prázdná hodnota znamená, že symbol chybí.
+
+## authz — CustomerContext (zákaznický rozsah z ověřeného volajícího, #17843)
+
+`X-Customer-Party-Id` říká, ZA KTERÉHO zákazníka volání jde; neříká, ZDA jde za zákazníka, protože
+chybějící hlavička se nedá odlišit od volání personálu či stroje. `CustomerContextResolver.scope(party)`
+rozhoduje obojí z ověřeného tokenu: s hlavičkou projde jen vlastník; bez hlavičky a s `azp` ze seznamu
+`openbank.authz.customer-acting-clients` (výchozí `openbank-edge`) je výsledek `MissingCustomer` a každá
+kontrola vlastnictví selže uzavřeně (404); ostatní volající bez hlavičky jsou `Unscoped` a jejich dosah
+určuje OPA. Rozhoduje jen `azp`, nikdy `preferred_username`; ověřený JWT bez `azp` je zákaznický (uzavřeně; jen profil `%test` smí nastavit `openbank.authz.customer-context.absent-azp-is-customer-acting=false` kvůli `@TestSecurity`, jinde to resolver odmítne); chybějící, anonymní či ne-JWT identita je rovněž zákaznická (`MissingCustomer`, uzavřeně), protože „produkce vždy běží s OIDC“ je předpoklad, ne kontrola, a `Unscoped` je jen za stejným testovacím přepínačem; bean je `@Startup`, takže prázdný seznam klientů shodí start služby. Zbývající přímá čtení hlavičky hlídá gate
+`customer-party-header-reads`.

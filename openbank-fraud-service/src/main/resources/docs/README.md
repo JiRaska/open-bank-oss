@@ -21,3 +21,10 @@ This service's `application.yaml` does not declare the HTTP security response he
 ## Shared build dependencies
 
 This service's `build.gradle.kts` does not list the dependencies every Quarkus service shares: the Quarkus BOM, quarkus-kotlin, RESTEasy Reactive with Jackson, SmallRye Health and OpenAPI, OIDC, the Micrometer Prometheus registry and config-yaml, plus the quarkus-junit5, AssertJ and REST Assured test libraries. The `openbank.quarkus-service` convention plugin in `build-logic` declares them. The resolved classpath is unchanged. `build.gradle.kts` lists only what this service adds.
+
+## Model-card enforcement switch
+
+`openbank.ml.require-signature` (default `false`, advisory) makes the ONNX shadow model fail closed
+on a missing or mismatched ADR-0141 model card. It reaches `OnnxFraudModel` through its `@Inject`
+constructor; `OnnxRequireSignatureWiringIT` boots the service with it set to `true` and proves a
+bad card is refused while the shipped card loads. No deployed environment sets it today.

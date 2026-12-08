@@ -1,0 +1,12 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright (c) OpenBank contributors. Licensed under the Apache License, Version 2.0.
+#
+# The customer MCP route (ADR-0383, #16590). LIVE: synced by the ArgoCD Application
+# apps/mcp-customer-route.yaml since #17240. docs/runbooks/mcp-customer-channel-go-live.md records
+# the order it went live in (grants first, httproute.yaml after the listener, the #17004 mTLS hop
+# and the channel switch).
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - grants.yaml
+  - httproute.yaml

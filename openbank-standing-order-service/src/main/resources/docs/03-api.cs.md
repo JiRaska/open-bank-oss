@@ -109,6 +109,8 @@ Commitnutý kontrakt deklaruje minimální `ApiError` (`{ code, message }`). Map
 
 > Sjednocený problém detail ve stylu RFC-7807 používaný money-path službami zde zatím není zapojen — tvar chyby je minimální `ApiError`. Sladit v rámci úklidu kontraktu (TBD).
 
+Kontrakt `CURRENCY_NOT_ALLOWED` zahrnuje stabilní titulek `The currency is not allowed by the payment scheme`, kategorii `VALIDATION` a klasifikaci jako neopakovatelnou chybu. Pro SEPA credit jsou přijatelné hodnoty `EUR` i `eur`; požadavek s jinou měnou se odmítne bez vrácení zadané měny.
+
 ## Události
 
 Topic: `openbank.standing-orders.order.event` (Kafka, JSON payload, `String` serializery klíče/hodnoty). Publikováno přes transakční outbox.
@@ -119,7 +121,7 @@ Topic: `openbank.standing-orders.order.event` (Kafka, JSON payload, `String` ser
 | `StandingOrderExecuted` | (plánováno) plánovač materializuje splatný příkaz | id, partyId, at |
 | `StandingOrderCancelled` | `DELETE /standing-orders/{id}` | id, partyId, at |
 
-Události jsou append-only; korekce se dělají kompenzační událostí, ne přepisem.
+Události jsou append-only; korekce se dělají kompenzační událostí, ne přepisem. V události `StandingOrderCreated` jsou `amountMinorUnits` a `currency` kontraktovaná platební data, která zachovávají přesné hodnoty vytvořeného příkazu.
 
 ## Verzování & zpětná kompatibilita
 

@@ -1,7 +1,7 @@
 [versions]
 kotlin = "2.4.21"
 quarkus = "3.40.1.2"
-quarkus-plugin = "3.40.1.1"
+quarkus-plugin = "3.40.1.2"
 # Transaction pilot only; other workers retain 1.25.1 until their versioned rollout.
 temporal = "1.40.0"
 coroutines = "1.11.0"
@@ -53,7 +53,7 @@ ktlint-plugin = "14.2.0"
 # adapter. 2.29.52 is a recent stable 2.x pin at time of writing — verify/bump via
 # Dependabot rather than treating it as hand-curated forever. S3Presigner ships inside
 # this same `s3` artifact in SDK v2, so no separate presigner module is needed.
-aws-sdk = "2.59.1"
+aws-sdk = "2.59.11"
 # Handlebars.java, Apache-2.0 (ADR-0162 D2): the logic-less template engine behind
 # openbank-document-service's TemplateRenderPort. No custom helpers are ever registered
 # (see HandlebarsTemplateRenderer) — that is what keeps it free of arbitrary code
@@ -109,7 +109,6 @@ quarkus-redis-client = { module = "io.quarkus:quarkus-redis-client" }
 webauthn4j-core = { module = "com.webauthn4j:webauthn4j-core", version.ref = "webauthn4j" }
 quarkus-config-yaml = { module = "io.quarkus:quarkus-config-yaml" }
 quarkus-smallrye-openapi = { module = "io.quarkus:quarkus-smallrye-openapi" }
-quarkus-vault = { module = "io.quarkiverse.vault:quarkus-vault" }
 quarkus-mailer = { module = "io.quarkus:quarkus-mailer" }
 quarkus-rest-client-reactive = { module = "io.quarkus:quarkus-rest-client" }
 quarkus-rest-client-reactive-jackson = { module = "io.quarkus:quarkus-rest-client-jackson" }

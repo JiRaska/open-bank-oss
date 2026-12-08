@@ -9,6 +9,9 @@ each object's `target`/`window` matches the governed values declared in
 never by hand-editing the reconciled Pyrra CR (rule #7, "derived data is never
 hand-edited").
 
+Service-specific profiles under `slo.services` govern independent channel targets. The customer
+MCP indicators also retain the read tool and synthetic provenance labels required by ADR-0384.
+
 Mirrors check-release-registration.py: PyYAML-based (already installed earlier
 in the same CI job by the gen-network-policies step), single violations list.
 """
@@ -30,6 +33,61 @@ def short_name(service: str) -> str:
     return s.removesuffix("-service")
 
 
+def customer_read_indicator(kind: str, profile: dict) -> dict:
+    tools = "|".join(profile["read_tools"])
+    scope = f'channel="customer",tool=~"{tools}",synthetic=~"true|false"'
+    grouping = ["tool", "synthetic"]
+    if kind == "availability":
+        calls = "openbank_mcp_tool_calls_total"
+        return {"ratio": {
+            "grouping": grouping,
+            "errors": {"metric": f'{calls}{{{scope},decision="UNAVAILABLE"}}'},
+            "total": {"metric": f'{calls}{{{scope},decision=~"ALLOW|UNAVAILABLE"}}'},
+        }}
+    bucket = profile["latency_bucket_seconds"]
+    return {"latency": {
+        "grouping": grouping,
+        "success": {"metric": f'openbank_mcp_tool_call_duration_seconds_bucket{{{scope},le="{bucket}"}}'},
+        "total": {"metric": f'openbank_mcp_tool_call_duration_seconds_count{{{scope}}}'},
+    }}
+
+
+def check_service_object(service: str, profile: dict, kind: str, obj: dict) -> list[str]:
+    name = f'{profile["object_prefix"]}-{kind}'
+    spec = obj.get("spec", {})
+    target = profile["availability_target"] if kind == "availability" else profile["latency_target_percent"]
+    errors = []
+    if obj.get("metadata", {}).get("labels", {}).get("open-bank.tech/slo-service") != service:
+        errors.append(f"{name}: missing or incorrect owning service label ({service})")
+    if (str(spec.get("target")), spec.get("window")) != (str(target), profile["window"]):
+        errors.append(f"{name}: target/window must match the service SLO registry")
+    if spec.get("alerting", {}).get("absent") is not False:
+        errors.append(f"{name}: idle tools must have alerting.absent set to false")
+    if service == "openbank-mcp-service" and spec.get("indicator") != customer_read_indicator(kind, profile):
+        errors.append(f"{name}: indicator must select the registered customer read tools and group real and synthetic traffic separately")
+    return errors
+
+
+def check_service_profiles(profiles: dict) -> list[str]:
+    errors = []
+    if "openbank-mcp-service" not in profiles:
+        errors.append("openbank-mcp-service: missing customer read SLO registry entry (ADR-0384 D6)")
+    for service, profile in profiles.items():
+        path = SLO_MANIFEST.parent / profile["manifest"]
+        if not path.is_file():
+            errors.append(f"{service}: missing SLO manifest {path.name}")
+            continue
+        docs = [o for o in yaml.safe_load_all(path.read_text(encoding="utf-8")) if o]
+        for kind in ("availability", "latency"):
+            name = f'{profile["object_prefix"]}-{kind}'
+            matches = [o for o in docs if o.get("kind") == "ServiceLevelObjective" and o.get("metadata", {}).get("name") == name]
+            if len(matches) != 1:
+                errors.append(f"{service}: expected one {name} SLO in {path.name}, got {len(matches)}")
+            else:
+                errors.extend(check_service_object(service, profile, kind, matches[0]))
+    return errors
+
+
 def main() -> int:
     rules = yaml.safe_load(RULES.read_text(encoding="utf-8"))
     money_path_services: list[str] = rules["money_path_services"]
@@ -42,7 +100,7 @@ def main() -> int:
     objects = [d for d in yaml.safe_load_all(SLO_MANIFEST.read_text(encoding="utf-8")) if d]
     by_name = {o["metadata"]["name"]: o for o in objects}
 
-    violations: list[str] = []
+    violations = check_service_profiles(slo["services"])
 
     for service in money_path_services:
         s = short_name(service)
@@ -95,6 +153,7 @@ def main() -> int:
             )
 
     print("SLO registry consistency gate (issue #669, rules.yaml: slo)")
+    print(f"  per-service profiles: {len(slo['services'])}")
     print(f"  money-path services: {len(money_path_services)}")
     print(f"  SLO objects found:   {len(objects)}  (expected {len(money_path_services) * 2})")
     if violations:
@@ -102,7 +161,7 @@ def main() -> int:
         for v in violations:
             print(f"    - {v}")
         return 1
-    print("  OK: every money-path service has a matching, governed availability + latency SLO.")
+    print("  OK: money-path and service-specific availability and latency SLOs match the registry.")
     return 0
 
 
@@ -126,6 +185,19 @@ def self_test() -> int:
         ok = flagged == must_flag
         print(f"  {'ok  ' if ok else 'FAIL'} flagged={flagged!s:5} expected={must_flag!s:5}  {why}")
         failures += not ok
+    profile = yaml.safe_load(RULES.read_text(encoding="utf-8"))["slo"]["services"]["openbank-mcp-service"]
+    manifest = SLO_MANIFEST.parent / profile["manifest"]
+    objects = list(yaml.safe_load_all(manifest.read_text(encoding="utf-8")))
+    for obj in objects:
+        name = obj["metadata"]["name"]
+        kind = name.rsplit("-", 1)[-1]
+        problems = check_service_object("openbank-mcp-service", profile, kind, obj)
+        failures += bool(problems)
+        section = next(iter(obj["spec"]["indicator"].values()))
+        section["total"]["metric"] = section["total"]["metric"].replace('synthetic=~"true|false"', 'synthetic="false"')
+        rejects_real_only = bool(check_service_object("openbank-mcp-service", profile, kind, obj))
+        failures += not rejects_real_only
+        print(f"  {name}: valid={not problems}, excluded synthetic traffic rejected={rejects_real_only}")
     print("SLO registry self-test:", "OK" if not failures else f"{failures} FAILED")
     return 1 if failures else 0
 

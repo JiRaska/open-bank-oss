@@ -47,6 +47,7 @@ data class OpenAccountCommand(
     val termsVersion: String? = null,
     val termsUrl: String? = null,
     val termsEffectiveFrom: LocalDate? = null,
+    val passportGrantId: UUID? = null,
 )
 
 data class CloseAccountCommand(val accountId: UUID, val reason: String?, val requestedBy: UUID)
@@ -58,7 +59,17 @@ data class UnfreezeAccountCommand(val accountId: UUID, val reason: String, val r
 data class GetAccountQuery(val accountId: UUID)
 data class GetAccountByIbanQuery(val iban: String)
 data class ListAccountsQuery(val partyId: UUID, val limit: Int = 20, val afterCursor: String? = null)
-data class SearchAccountsQuery(val query: String, val limit: Int = 20, val afterCursor: String? = null)
+
+/**
+ * [partyId] non-null restricts the search to that party IN THE QUERY, so the page, `hasNextPage` and
+ * the cursor are all derived from that party's rows only (customer-scoped callers). `null` = unscoped.
+ */
+data class SearchAccountsQuery(
+    val query: String,
+    val limit: Int = 20,
+    val afterCursor: String? = null,
+    val partyId: UUID? = null,
+)
 
 /**
  * Fleet-wide sweep over ACTIVE accounts, cursor-paginated (ADR-0143: the "list every billable

@@ -14,8 +14,10 @@ import com.openbank.customeredge.infrastructure.cnb.CnbBanksClient
 import com.openbank.customeredge.infrastructure.credit.CreditFunnelPublisher
 import com.openbank.customeredge.infrastructure.onboarding.PendingOnboarding
 import com.openbank.customeredge.infrastructure.onboarding.PendingOnboardingStore
+import com.openbank.customeredge.infrastructure.webauthn.nativeMcpAppOwner
 import com.openbank.libs.authz.Authorize
 import com.openbank.libs.authz.ServiceAccountIdentity
+import com.openbank.libs.domain.account.CzechDomesticIban
 import com.openbank.libs.domain.account.CzechPaymentSymbol
 import com.openbank.libs.domain.calendar.AccountingClock
 import com.openbank.libs.domain.identifiers.Ids
@@ -48,6 +50,7 @@ import java.security.MessageDigest
 import java.time.Clock
 import java.time.Instant
 import java.time.LocalDate
+import java.time.OffsetDateTime
 import java.time.format.DateTimeFormatter
 import java.util.HexFormat
 import java.util.UUID
@@ -203,8 +206,8 @@ class CustomerEdgeResource(
     lateinit var scaServiceUrl: String
 
     /**
-     * Multi-signature hold for payments under `X-Acting-For` (#10281). Field-injected and optional:
-     * a resource built by hand in a test has none and takes the single-signature path unchanged.
+     * Multi-signature hold for payments under `X-Acting-For` (#10281) and durable company
+     * domestic submission routing (#12317).
      */
     @Inject
     lateinit var businessApprovals: BusinessPaymentApprovals
@@ -237,6 +240,18 @@ class CustomerEdgeResource(
     // (keyed by caseId) so OnboardingResumeService can replay it on the four-eyes decision.
     @ConfigProperty(name = "openbank.edge.identity-resume-enabled", defaultValue = "false")
     var identityResumeEnabled: Boolean = false
+
+    private var mcpConnectEnabled = false
+
+    @Inject
+    fun configureMcpConnect(
+        @ConfigProperty(name = "openbank.edge.mcp-connect-enabled", defaultValue = "false") enabled: Boolean,
+    ) {
+        mcpConnectEnabled = enabled
+    }
+
+    @field:ConfigProperty(name = "openbank.edge.mcp-native-connect-enabled", defaultValue = "false")
+    internal var mcpNativeConnectEnabled: Boolean = false
 
     // #16000 part 4 (ADR-0249 D3 amendment): when on, a DELEGATED domestic payment is created
     // through domestic-payment's reservation-bound route and its reservation is settled by the
@@ -2437,8 +2452,9 @@ class CustomerEdgeResource(
     private fun resolvePayableAccount(payeePartyId: String): Pair<String, String>? {
         val resp = upstream.get("$accountServiceUrl/api/v1/accounts?partyId=$payeePartyId", payeePartyId)
         if (resp.status != 200) return null
+        // account-service answers a paged {data, pagination} object; a bare array is also accepted.
         val accounts = runCatching { objectMapper.readTree(resp.entity?.toString() ?: "") }.getOrNull()
-            ?.takeIf { it.isArray } ?: return null
+            ?.rows()?.takeIf { it.isArray } ?: return null
         return accounts
             .filter { it.path("status").asText() == "ACTIVE" }
             .filter { it.path("accountType").asText() == "CURRENT" }
@@ -3005,11 +3021,24 @@ class CustomerEdgeResource(
     @Path("/domestic-payments")
     @Authorize(action = "customer.payments.initiate")
     @Blocking
-    @Suppress("LongMethod", "CyclomaticComplexMethod")
     fun createDomesticPayment(
         body: String,
         @HeaderParam("Idempotency-Key") idempotencyKey: String?,
         @HeaderParam("X-SCA-Challenge-Id") scaChallengeId: String?,
+    ): Response = initiateDomesticPayment(body, idempotencyKey, scaChallengeId)
+
+    /**
+     * The domestic initiation path, shared by the app's own route and the ADR-0383 D6 proposal
+     * approval. [scaBinding] can only ADD dynamic-linking fields the challenge must match
+     * (approvalRequestId + payloadSha256 for a proposal) and report whether the challenge was
+     * spent; it never removes or relaxes the gate.
+     */
+    @Suppress("LongMethod", "CyclomaticComplexMethod")
+    internal fun initiateDomesticPayment(
+        body: String,
+        idempotencyKey: String?,
+        scaChallengeId: String?,
+        scaBinding: ProposalScaBinding? = null,
     ): Response {
         val customer = customer()
         // Read the debtor with Jackson (same last-wins semantics as the upstream) so the value we
@@ -3019,7 +3048,9 @@ class CustomerEdgeResource(
         // The amount is read BEFORE the debit guard, not just before the SCA gate: the delegation
         // ceiling is per-transaction, so an authorization asked without the amount is a different
         // (and weaker) question than the one this route has to ask.
-        val amount = extractAmountField(objectMapper, body) ?: return badRequest("Missing amount")
+        val amount = runCatching {
+            extractAmountField(EdgeJson.decimalReader(objectMapper).readTree(body))
+        }.getOrNull() ?: return badRequest("Missing amount")
         val currency = extractTextField(objectMapper, body, "currency") ?: "CZK"
         // Refuse an unsupported rail before debit authority, a delegated spend reservation, or SCA
         // consumes a one-use challenge. The domestic service enforces the same rule for direct callers.
@@ -3082,8 +3113,13 @@ class CustomerEdgeResource(
                 ?: return badRequest("Missing creditorAccountNumber")
             creditorForSca = creditorRaw
         }
-        val (creditorAcctNo, creditorBank) = resolveCreditorBban(creditorRaw)
+        val (creditorAcctNo, creditorBank) = BankPaymentDraft.Destination.Domestic(creditorRaw).bban()
             ?: return badRequest("Malformed creditor account (expected number/bankcode or Czech IBAN)")
+        val submissionScope = if (debit.onBehalfOf == null || debit.delegationId != null) {
+            domesticSubmissionScope(customer, debtor, debit.delegationId)
+        } else {
+            null // A legacy bank mandate has no stable grant identity to bind.
+        }
         val enriched = buildDomesticRequest(
             objectMapper,
             body,
@@ -3093,28 +3129,32 @@ class CustomerEdgeResource(
             debtorName,
             creditorAcctNo,
             creditorBank,
-            customerSubmissionScope = if (debit.onBehalfOf == null || debit.delegationId != null) {
-                domesticSubmissionScope(customer, debtor, debit.delegationId)
-            } else {
-                null // A legacy bank mandate has no stable grant identity to bind.
-            },
+            customerSubmissionScope = submissionScope,
         ) ?: return badRequest("Malformed or incomplete payment body")
         if (customer.actingFor != null) {
-            holdForApproval(
+            val key = domesticSubmissionKey(idempotencyKey)
+                ?: return badRequest("Idempotency-Key must be between 1 and 128 printable characters")
+            val scope = submissionScope ?: return forbidden("Company payment requires a stable debit authority")
+            // Signing policy compares the actual destination. SCA still checks the original signed representation.
+            val creditorIban = CzechDomesticIban.fromAccountNumber(creditorAcctNo, creditorBank)
+                ?: return badRequest("Malformed creditor account")
+            businessApprovals.routeDomestic(
                 customer,
                 HeldPayment(
                     PaymentRail.DOMESTIC,
                     amount,
                     currency,
-                    creditorForSca,
+                    creditorIban,
                     extractTextField(objectMapper, body, "creditorName"),
                     extractTextField(objectMapper, body, "reference"),
                     debtor.toString(),
                     enriched,
                 ),
                 scaChallengeId,
-                "payments.domestic",
-            )?.let { return it }
+                domesticApprovalSubmission(scope, key),
+            ) {
+                scaGate(scaChallengeId, customer, amount, currency, creditorForSca, "payments.domestic")
+            }?.let { return it }
         }
         // Cumulative ceiling (ADR-0249 D3) BEFORE the SCA gate, not after: a payment that the
         // delegate's monthly limit will refuse must not first cost them a biometric prompt and a
@@ -3129,7 +3169,7 @@ class CustomerEdgeResource(
         // The challenge belongs to the INITIATOR (the delegate's own device), not to the account
         // holder — a delegate authenticates as themselves; the grant is what makes it their debit
         // to make. So `customer` here stays the delegate on the delegated path, deliberately.
-        scaGate(scaChallengeId, customer, amount, currency, creditorForSca, "payments.domestic")?.let {
+        scaGate(scaChallengeId, customer, amount, currency, creditorForSca, "payments.domestic", scaBinding)?.let {
             settleDelegatedSpend(reservation, customer, ReservationDisposition.RELEASE)
             return it
         }
@@ -3191,38 +3231,91 @@ class CustomerEdgeResource(
         body: DomesticSubmissionLookup?,
         @HeaderParam("Idempotency-Key") idempotencyKey: String?,
     ): Response {
-        val key = idempotencyKey?.takeIf {
-            it.isNotBlank() && it.length <= DOMESTIC_IDEMPOTENCY_KEY_MAX_LENGTH && it.all { c -> c in ' '..'~' }
-        } ?: return badRequest("Idempotency-Key must be between 1 and 128 printable characters")
+        val key = domesticSubmissionKey(idempotencyKey)
+            ?: return badRequest("Idempotency-Key must be between 1 and 128 printable characters")
         val debtor = body?.debtorAccountId ?: return badRequest("debtorAccountId is required")
         val customer = customer()
-        val scope = if (ownsAccount(debtor, customer.partyId)) {
-            domesticSubmissionScope(customer, debtor, null)
+        val scope = domesticLookupScope(customer, debtor, body.amount) ?: return domesticSubmissionResult()
+        val receipt = lookupDomesticRailSubmission(customer.partyId, debtor, scope, key)
+        return domesticSubmissionResult(receipt?.paymentId, receipt?.status)
+    }
+
+    @POST
+    @Path("/domestic-payments/submissions/approval-lookup")
+    @Authorize(action = "customer.payments.read")
+    @Blocking
+    fun lookupDomesticPaymentApproval(
+        body: DomesticSubmissionLookup?,
+        @HeaderParam("Idempotency-Key") idempotencyKey: String?,
+    ): Response {
+        val key = domesticSubmissionKey(idempotencyKey)
+            ?: return badRequest("Idempotency-Key must be between 1 and 128 printable characters")
+        val debtor = body?.debtorAccountId ?: return badRequest("debtorAccountId is required")
+        val customer = customer()
+        val entity = customer.actingFor ?: return domesticSubmissionResult()
+        val scope = domesticLookupScope(customer, debtor, body.amount) ?: return domesticSubmissionResult()
+        val submission = domesticApprovalSubmission(scope, key)
+        val receipt = businessApprovals.lookupDomesticSubmission(entity, customer.human, debtor, submission)
+            ?: return domesticSubmissionResult()
+        val paymentId = receipt.paymentId ?: if (receipt.status == "RELEASED") {
+            lookupDomesticRailSubmission(
+                customer.partyId,
+                debtor,
+                scope,
+                receipt.approvalId.toString(),
+                submission.keyDigest,
+            )
+                ?.paymentId
         } else {
-            // Reuse the account service's grant selection. When several grants overlap, the
-            // original amount lets it select the same grant as it did at submission.
-            val grant = fetchDelegatedPaymentDecision(debtor, customer.partyId, body.amount, "CZK")
-                ?.takeIf { it.authorized && it.grantorPartyId != null }?.delegationId
-                ?: return domesticSubmissionResult()
-            domesticSubmissionScope(customer, debtor, grant)
+            null
         }
-        val input = objectMapper.createObjectNode()
-            .put("debtorAccountId", debtor.toString())
-            .put("customerSubmissionScope", scope)
-        val upstreamResult = upstream.post(
-            "$domesticPaymentServiceUrl/api/v1/domestic-payments/submissions/lookup",
-            customer.partyId.toString(),
-            input.toString(),
-            key,
+        val result = mutableMapOf(
+            "outcome" to "FOUND",
+            "approvalId" to receipt.approvalId.toString(),
+            "approvalStatus" to if (receipt.status == "RELEASED" && paymentId == null) "APPROVED" else receipt.status,
         )
-        if (upstreamResult.status != 200) return domesticSubmissionResult()
-        val result = runCatching { objectMapper.readTree(upstreamResult.entity?.toString()) }.getOrNull()
-        if (result?.path("outcome")?.asText() != "FOUND") return domesticSubmissionResult()
-        val paymentId = runCatching { UUID.fromString(result.path("paymentId").asText()) }.getOrNull()
-            ?: return domesticSubmissionResult()
-        val status = result.path("status").asText().takeIf(DOMESTIC_PAYMENT_STATUSES::contains)
-            ?: return domesticSubmissionResult()
-        return domesticSubmissionResult(paymentId, status)
+        paymentId?.let { result["paymentId"] = it.toString() }
+        return Response.ok(result).header("Cache-Control", "no-store").build()
+    }
+
+    private fun lookupDomesticRailSubmission(
+        partyId: UUID,
+        debtorAccountId: UUID,
+        scope: String,
+        railKey: String,
+        originalSubmissionKeyDigest: String? = null,
+    ): DomesticRailSubmission? {
+        val input = objectMapper.createObjectNode().apply {
+            put("debtorAccountId", debtorAccountId.toString())
+            put("customerSubmissionScope", scope)
+            originalSubmissionKeyDigest?.let { put("originalSubmissionKeyDigest", it) }
+        }
+        val response = upstream.post(
+            "$domesticPaymentServiceUrl/api/v1/domestic-payments/submissions/lookup",
+            partyId.toString(),
+            input.toString(),
+            railKey,
+        )
+        if (response.status != 200) return null
+        val result = runCatching { objectMapper.readTree(response.entity?.toString()) }.getOrNull() ?: return null
+        if (result.path("outcome").asText() != "FOUND") return null
+        if (originalSubmissionKeyDigest != null &&
+            result.path("originalSubmissionKeyDigest").asText() != originalSubmissionKeyDigest
+        ) {
+            // Older providers can answer FOUND using only the key and scope. Require persisted digest evidence.
+            return null
+        }
+        val paymentId = canonicalPaymentId(result.path("paymentId").asText(null)) ?: return null
+        val status = result.path("status").asText().takeIf(DOMESTIC_PAYMENT_STATUSES::contains) ?: return null
+        return DomesticRailSubmission(paymentId, status)
+    }
+
+    private fun domesticLookupScope(customer: CustomerIdentity, debtor: UUID, amount: String?): String? {
+        if (ownsAccount(debtor, customer.partyId)) return domesticSubmissionScope(customer, debtor, null)
+        // The original amount lets the account service select the same grant when several overlap.
+        val grant = fetchDelegatedPaymentDecision(debtor, customer.partyId, amount, "CZK")
+            ?.takeIf { it.authorized && it.grantorPartyId != null }?.delegationId ?: return null
+        return domesticSubmissionScope(customer, debtor, grant)
     }
 
     private fun domesticSubmissionResult(paymentId: UUID? = null, status: String? = null): Response {
@@ -3271,6 +3364,472 @@ class CustomerEdgeResource(
         return resp
     }
 
+    // --- ADR-0385: customer review and selection for a pending connect ---
+
+    @GET
+    @Path("/mcp/connect-requests")
+    @Authorize(action = "customer.mcp-connect.read")
+    @Blocking
+    fun listMcpConnectRequests(): Response = withMcpConnectCustomer { party ->
+        val response = upstream.get(mcpConnectRequestsUrl(), party.toString())
+        mcpConnectResult(response, CustomerMcpConnectRequests::class.java) { view ->
+            view.requests.all { it.partyId == party }
+        }
+    }
+
+    @GET
+    @Path("/mcp/connect-requests/{requestRef}")
+    @Authorize(action = "customer.mcp-connect.read")
+    @Blocking
+    fun getMcpConnectRequest(@PathParam("requestRef") requestRef: String): Response =
+        withMcpConnectRequest(requestRef) { path, party ->
+            val response = upstream.getToService(delegationServiceUrl, path, emptyMap(), party.toString())
+            mcpConnectReviewResult(response, party, requestRef)
+        }
+
+    @POST
+    @Path("/mcp/connect-requests/{requestRef}/selection")
+    @Authorize(action = "customer.mcp-connect.select")
+    @Blocking
+    fun selectMcpConnectAccounts(
+        @PathParam("requestRef") requestRef: String,
+        selection: CustomerMcpConnectSelection?,
+    ): Response = withMcpConnectRequest(requestRef) { path, party ->
+        if (selection == null) {
+            badRequest("Account selection is required")
+        } else {
+            try {
+                selection.validateElements()
+            } catch (e: IllegalArgumentException) {
+                return@withMcpConnectRequest badRequest(e.message ?: "Invalid account selection")
+            }
+            val response = upstream.putToService(
+                delegationServiceUrl,
+                "$path/selection",
+                party.toString(),
+                objectMapper.writeValueAsString(selection),
+            )
+            mcpConnectReviewResult(response, party, requestRef)
+        }
+    }
+
+    @GET
+    @Path("/mcp/connect-requests-v2")
+    @Authorize(action = "customer.mcp-connect.read")
+    @Blocking
+    fun listMcpConnectRequestsV2(): Response = withMcpConnectCustomer { party ->
+        val response = upstream.get(mcpConnectRequestsUrl(includeHosted = true), party.toString())
+        mcpConnectResult(response, CustomerMcpConnectRequests::class.java) { view ->
+            view.requests.all { it.partyId == party }
+        }
+    }
+
+    @GET
+    @Path("/mcp/connect-requests-v2/{requestRef}")
+    @Authorize(action = "customer.mcp-native-connect.read")
+    @Blocking
+    fun getMcpConnectRequestV2(@PathParam("requestRef") requestRef: String): Response =
+        withMcpConnectRequest(requestRef, includeHosted = true) { path, party ->
+            val response = upstream.getToService(delegationServiceUrl, path, emptyMap(), party.toString())
+            mcpConnectReviewResult(response, party, requestRef)
+        }
+
+    @POST
+    @Path("/mcp/connect-requests-v2/{requestRef}/selection")
+    @Authorize(action = "customer.mcp-native-connect.select")
+    @Blocking
+    fun selectMcpConnectAccountsV2(
+        @PathParam("requestRef") requestRef: String,
+        selection: CustomerMcpConnectSelection?,
+    ): Response = withMcpConnectRequest(requestRef, includeHosted = true) { path, party ->
+        if (selection == null) {
+            badRequest("Account selection is required")
+        } else {
+            try {
+                selection.validateElements()
+            } catch (e: IllegalArgumentException) {
+                return@withMcpConnectRequest badRequest(e.message ?: "Invalid account selection")
+            }
+            val response = upstream.putToService(
+                delegationServiceUrl,
+                "$path/selection",
+                party.toString(),
+                objectMapper.writeValueAsString(selection),
+            )
+            mcpConnectReviewResult(response, party, requestRef)
+        }
+    }
+
+    @GET
+    @Path("/mcp/connections")
+    @Authorize(action = "customer.mcp-native-connect.connections.read")
+    @Blocking
+    fun listMcpConnections(): Response = withMcpConnectCustomer(allowNative = true) { party ->
+        val response = upstream.get(mcpConnectionsUrl(), party.toString())
+        mcpConnectResult(response, CustomerMcpConnections::class.java) { view ->
+            view.connections.all { it.partyId == party }
+        }
+    }
+
+    @POST
+    @Path("/mcp/connections/{connectionId}/revoke")
+    @Authorize(action = "customer.mcp-native-connect.connections.revoke")
+    @Blocking
+    fun revokeMcpConnection(@PathParam("connectionId") connectionId: UUID): Response {
+        val revokeUrl = "${mcpConnectionsUrl()}/$connectionId/revoke"
+        return withMcpConnectCustomer(allowNative = true) { party ->
+            val response = upstream.post(revokeUrl, party.toString(), "", idempotencyKey = connectionId.toString())
+            when (response.status) {
+                Response.Status.NO_CONTENT.statusCode -> Response.noContent().build()
+                Response.Status.FORBIDDEN.statusCode -> forbidden("MCP connect revocation is not permitted")
+                Response.Status.NOT_FOUND.statusCode -> notFound("MCP connection was not found")
+                else -> mcpConnectUnavailable()
+            }
+        }
+    }
+
+    /**
+     * #16650: what one of the customer's own assistant connections has done — tool, capability,
+     * outcome and time, newest first, never arguments or results. Same boundary as the list: the
+     * customer's own first-party app session (or an eligible native one), the party taken from the
+     * token and never from the request, and the owner answers 404 for a connection that is not that
+     * party's. `limit`/`cursor` are checked here before any upstream call, so a malformed value can
+     * neither reach the owner nor shape the URL the edge builds.
+     */
+    @GET
+    @Path("/mcp/connections/{connectionId}/activity")
+    @Authorize(action = "customer.mcp-native-connect.connections.activity.read")
+    @Blocking
+    fun listMcpConnectionActivity(
+        @PathParam("connectionId") connectionId: UUID,
+        // A String, not Int: JAX-RS answers an unparseable Int query parameter with 404 before this
+        // method runs, while the contract promises 400 for any invalid limit.
+        @QueryParam("limit") rawLimit: String?,
+        @QueryParam("cursor") cursor: String?,
+    ): Response = withMcpConnectCustomer(allowNative = true) { party ->
+        val limit = rawLimit?.let { raw ->
+            raw.takeIf { MCP_ACTIVITY_LIMIT.matches(it) }?.toInt()?.takeIf { it in 1..MCP_ACTIVITY_MAX_LIMIT }
+                ?: return@withMcpConnectCustomer badRequest("limit must be between 1 and $MCP_ACTIVITY_MAX_LIMIT")
+        }
+        if (cursor != null && !CustomerMcpConnectionActivityPage.ACTIVITY_CURSOR.matches(cursor)) {
+            return@withMcpConnectCustomer badRequest("cursor is malformed")
+        }
+        val query = listOfNotNull(limit?.let { "limit=$it" }, cursor?.let { "cursor=$it" })
+            .joinToString("&").let { if (it.isEmpty()) "" else "?$it" }
+        val response = upstream.get("${mcpConnectionsUrl()}/$connectionId/activity$query", party.toString())
+        when (response.status) {
+            200 -> runCatching {
+                val page = objectMapper.readValue(
+                    response.entity as String,
+                    CustomerMcpConnectionActivityPage::class.java,
+                )
+                require(page.isWellFormed(limit ?: MCP_ACTIVITY_MAX_LIMIT))
+                Response.ok(page).build()
+            }.getOrElse { mcpConnectUnavailable() }
+
+            400 -> badRequest("Invalid MCP connection activity request")
+
+            404 -> notFound("MCP connection was not found")
+
+            else -> mcpConnectUnavailable()
+        }
+    }
+
+    private fun mcpConnectionsUrl(): String =
+        "$delegationServiceUrl/api/v1/delegations/mcp-connect/customer/connections"
+
+    private fun withMcpConnectCustomer(allowNative: Boolean = false, call: (UUID) -> Response): Response {
+        val response = when {
+            !mcpConnectEnabled -> notFound("MCP connect is unavailable")
+            this::requestHeaders.isInitialized && !requestHeaders.getHeaderString(ACTING_FOR_HEADER).isNullOrBlank() ->
+                forbidden("MCP connect requires the customer's own app session")
+            else -> (appSessionCustomer()?.partyId ?: nativeMcpConnectParty(allowNative))?.let(call)
+                ?: forbidden("MCP connect requires the customer's own app session")
+        }
+        return Response.fromResponse(response).header("Cache-Control", "no-store").build()
+    }
+
+    private fun nativeMcpConnectParty(allowNative: Boolean): UUID? =
+        if (allowNative && mcpNativeConnectEnabled) nativeMcpAppOwner(jwt, actingFor = null)?.partyId else null
+
+    private fun withMcpConnectRequest(
+        requestRef: String,
+        includeHosted: Boolean = false,
+        call: (String, UUID) -> Response,
+    ): Response = withMcpConnectCustomer(allowNative = includeHosted) { party ->
+        if (MCP_CONNECT_REQUEST_REF.matches(requestRef)) {
+            call("${mcpConnectRequestsPath(includeHosted)}/$requestRef", party)
+        } else {
+            badRequest("Invalid MCP connect request reference")
+        }
+    }
+
+    private fun mcpConnectRequestsUrl(includeHosted: Boolean = false): String =
+        "$delegationServiceUrl${mcpConnectRequestsPath(includeHosted)}"
+
+    private fun mcpConnectRequestsPath(includeHosted: Boolean): String {
+        val requests = if (includeHosted) "requests-v2" else "requests"
+        return "/api/v1/delegations/mcp-connect/customer/$requests"
+    }
+
+    private fun mcpConnectReviewResult(response: Response, party: UUID, requestRef: String): Response =
+        mcpConnectResult(response, CustomerMcpConnectReview::class.java) {
+            it.partyId == party && it.requestRef == requestRef
+        }
+
+    private fun <T : Any> mcpConnectResult(
+        response: Response,
+        type: Class<T>,
+        isExpectedReview: (T) -> Boolean,
+    ): Response = when (response.status) {
+        200 -> runCatching {
+            val view = requireNotNull(objectMapper.readValue(response.entity as String, type))
+            require(isExpectedReview(view))
+            Response.ok(view).build()
+        }.getOrElse { mcpConnectUnavailable() }
+        400 -> badRequest("Invalid MCP connect request")
+        403 -> forbidden("MCP connect request is not permitted")
+        404 -> notFound("MCP connect request was not found")
+        Response.Status.CONFLICT.statusCode -> Response.status(Response.Status.CONFLICT)
+            .entity(mapOf("error" to "MCP connect request is no longer selectable")).build()
+        else -> mcpConnectUnavailable()
+    }
+
+    private fun mcpConnectUnavailable(): Response = Response.status(Response.Status.SERVICE_UNAVAILABLE)
+        .entity(mapOf("error" to "MCP connect is temporarily unavailable")).build()
+
+    // --- ADR-0383 D6: payment proposals from a connected MCP client ---
+
+    /**
+     * The customer's open payment PROPOSALS — instructions a connected MCP client asked the bank to
+     * put in front of them. Nothing here has been paid. Each carries the exact canonical
+     * instruction, its payload hash and the approvalRequestId the app's SCA APPROVAL challenge must
+     * link, and the client that proposed it (the app labels it as theirs, never as the customer's).
+     */
+    @GET
+    @Path("/mcp-proposals")
+    @Authorize(action = "customer.mcp-native-proposals.read")
+    @Blocking
+    fun listMcpProposals(): Response {
+        val customer = mcpProposalCustomer() ?: return forbidden(MCP_PROPOSAL_APP_ONLY)
+        val party = customer.partyId.toString()
+        return upstream.get("$delegationServiceUrl/api/v1/payment-proposals/native?partyId=$party", party)
+    }
+
+    @GET
+    @Path("/mcp-proposals/{id}")
+    @Authorize(action = "customer.mcp-native-proposals.read")
+    @Blocking
+    fun getMcpProposal(@PathParam("id") id: UUID): Response {
+        val customer = mcpProposalCustomer() ?: return forbidden(MCP_PROPOSAL_APP_ONLY)
+        val party = customer.partyId.toString()
+        return upstream.get("$delegationServiceUrl/api/v1/payment-proposals/native/$id?partyId=$party", party)
+    }
+
+    @POST
+    @Path("/mcp-proposals/{id}/reject")
+    @Authorize(action = "customer.mcp-native-proposals.decide")
+    @Blocking
+    fun rejectMcpProposal(@PathParam("id") id: UUID): Response {
+        val customer = mcpProposalCustomer() ?: return forbidden(MCP_PROPOSAL_APP_ONLY)
+        val party = customer.partyId.toString()
+        val resp = upstream.post(
+            "$delegationServiceUrl/api/v1/payment-proposals/native/$id/reject",
+            party,
+            objectMapper.writeValueAsString(mapOf("partyId" to party)),
+            "mcp-proposal-reject-$id",
+        )
+        audit.emit(
+            eventType = "CUSTOMER_MCP_PROPOSAL_REJECTED",
+            partyId = party,
+            operation = "mcp-proposals.reject",
+            result = if (resp.statusInfo.family == Response.Status.Family.SUCCESSFUL) "SUCCESS" else "FAILURE",
+            resourceId = id.toString(),
+        )
+        return resp
+    }
+
+    /**
+     * Approve ONE proposal with full SCA and execute it as the customer's own payment.
+     *
+     * Order matters, and every step re-reads from the bank, never from the client or the model:
+     *  1. read the proposal from delegation-service (party-scoped) and RECOMPUTE its payload hash
+     *     from the returned instruction; it must equal the stored hash AND the hash the app sent
+     *     (what the device rendered and signed). Anything else is refused before SCA is touched.
+     *  2. initiate the payment through the SAME domestic/SEPA path the app uses, built only from
+     *     the stored instruction, whose settlement gate consumes the customer's single-use
+     *     challenge with dynamic linking over amount + payee PLUS `approvalRequestId`
+     *     (`mcp-proposal:<id>`) and `payloadSha256` — so a challenge signed for anything else, or
+     *     for another proposal, cannot release it. No SCA exemption applies on this path.
+     *  3. only once SCA was consumed, record APPROVED (hash CAS) and then the execution outcome. A
+     *     second approval of an APPROVED-but-unexecuted proposal is ACCEPTED by the store (that is
+     *     the retry path), so two concurrent approvals can both reach the payment call; what keeps
+     *     them to one payment is the payment idempotency key, which is the proposal id.
+     * mcp-service is not involved in any step; it cannot reach this route (app session only).
+     */
+    @POST
+    @Path("/mcp-proposals/{id}/approve")
+    @Authorize(action = "customer.mcp-native-proposals.decide")
+    @Blocking
+    @Suppress("ReturnCount", "LongMethod", "CyclomaticComplexMethod") // one ordered, audited sequence
+    fun approveMcpProposal(
+        @PathParam("id") id: UUID,
+        body: String?,
+        @HeaderParam("X-SCA-Challenge-Id") scaChallengeId: String?,
+    ): Response {
+        val customer = mcpProposalCustomer() ?: return forbidden(MCP_PROPOSAL_APP_ONLY)
+        val party = customer.partyId.toString()
+        val suppliedHash = body?.let { extractTextField(objectMapper, it, "payloadSha256") }?.lowercase()
+            ?.takeIf { SHA256_HEX.matches(it) } ?: return badRequest("payloadSha256 is required")
+        val read = upstream.get("$delegationServiceUrl/api/v1/payment-proposals/native/$id?partyId=$party", party)
+        // Only an upstream 404 means "no such proposal for you"; an outage must not read as absence.
+        if (read.statusInfo.family == Response.Status.Family.SERVER_ERROR) return proposalStoreUnavailable()
+        if (read.status != Response.Status.OK.statusCode) return notFound("Proposal not found")
+        val proposal = CustomerMcpProposal.parse(objectMapper, (read.entity as? String).orEmpty())
+            ?: return notFound("Proposal not found")
+        proposal.refusalFor(customer.partyId, suppliedHash, OffsetDateTime.now(clock))?.let { code ->
+            return proposalRefused(party, id, code)
+        }
+        if (!ownsAccount(proposal.debtorAccountId, customer.partyId)) return forbidden("Debtor account is not yours")
+        val decision = objectMapper.writeValueAsString(
+            mapOf(
+                "partyId" to party,
+                "payloadSha256" to proposal.payloadSha256,
+            ),
+        )
+        // Order: SCA consumed (inside the gate) -> store approve CAS -> only then the payment.
+        val binding = ProposalScaBinding(
+            mapOf("approvalRequestId" to proposal.approvalRequestId, "payloadSha256" to proposal.payloadSha256),
+        ) {
+            val approved = upstream.post(
+                "$delegationServiceUrl/api/v1/payment-proposals/native/$id/approve",
+                party,
+                decision,
+                "mcp-proposal-approve-$id-${scaChallengeId?.trim()}",
+            )
+            if (approved.statusInfo.family == Response.Status.Family.SUCCESSFUL) {
+                null
+            } else if (approved.statusInfo.family == Response.Status.Family.SERVER_ERROR) {
+                // A transient store failure is retryable with a fresh SCA, not a conflict.
+                proposalStoreUnavailable()
+            } else {
+                proposalRefused(party, id, "PROPOSAL_STORE_REFUSED:${approved.status}")
+            }
+        }
+        // The idempotency key is the proposal id: a retry after a failed payment replays, never pays twice.
+        val idempotencyKey = "mcp-proposal-$id"
+        val created = when (proposal.operationType) {
+            "DOMESTIC_PAYMENT" ->
+                initiateDomesticPayment(proposal.domesticBody(objectMapper), idempotencyKey, scaChallengeId, binding)
+            "SEPA_PAYMENT" ->
+                initiateSepaPayment(proposal.sepaBody(objectMapper), idempotencyKey, scaChallengeId, binding)
+            CustomerMcpProposal.OWN_ACCOUNT_TRANSFER -> {
+                val destination = requireNotNull(proposal.destinationAccountId)
+                val transfer = TransferRequest(
+                    proposal.debtorAccountId,
+                    destination,
+                    java.math.BigDecimal(proposal.amount),
+                    proposal.currency,
+                    null,
+                )
+                initiateOwnTransfer(transfer, customer, idempotencyKey, scaChallengeId, binding)
+            }
+            else -> return proposalRefused(party, id, "PROPOSAL_MALFORMED")
+        }
+        if (!binding.storeApproved) return created // SCA refused or store refused: no payment was sent
+        // From here the customer's challenge is spent and the store says APPROVED: whatever happens
+        // next — including an exception while recording — the outcome is audited.
+        var paymentId: String? = null
+        var executed = false
+        try {
+            paymentId = if (created.statusInfo.family == Response.Status.Family.SUCCESSFUL) {
+                extractTextField(objectMapper, (created.entity as? String).orEmpty(), "id")
+            } else {
+                null
+            }
+            // A failed payment leaves the proposal APPROVED (retryable with a fresh SCA, idempotent
+            // by id); only a created payment is recorded as executed.
+            executed = paymentId?.let { pid ->
+                upstream.post(
+                    "$delegationServiceUrl/api/v1/payment-proposals/native/$id/execution",
+                    party,
+                    objectMapper.writeValueAsString(
+                        mapOf("partyId" to party, "payloadSha256" to proposal.payloadSha256, "paymentId" to pid),
+                    ),
+                    "mcp-proposal-execution-$id-$pid",
+                ).statusInfo.family == Response.Status.Family.SUCCESSFUL
+            } ?: false
+        } finally {
+            // A payment that exists but whose execution the store did not record is its own
+            // outcome: money moved and the proposal still reads APPROVED until reconciled. Each
+            // event type is a literal `eventType = "..."` so the event-contract gate can see it.
+            fun emitApproval(eventType: String) {
+                audit.emit(
+                    eventType = eventType,
+                    partyId = party,
+                    operation = "mcp-proposals.approve",
+                    result = if (executed) "SUCCESS" else "FAILURE",
+                    resourceId = id.toString(),
+                    details = mapOf(
+                        "paymentId" to paymentId,
+                        "payloadSha256" to proposal.payloadSha256,
+                        "mcpClientId" to proposal.mcpClientId,
+                        "executionRecorded" to executed.toString(),
+                    ),
+                )
+            }
+            if (paymentId != null && !executed) {
+                emitApproval(eventType = "CUSTOMER_MCP_PROPOSAL_EXECUTION_UNRECORDED")
+            } else {
+                emitApproval(eventType = "CUSTOMER_MCP_PROPOSAL_APPROVED")
+            }
+        }
+        return created
+    }
+
+    private fun proposalStoreUnavailable(): Response = Response.status(Response.Status.SERVICE_UNAVAILABLE)
+        .entity(mapOf("code" to "PROPOSAL_STORE_UNAVAILABLE", "error" to "Proposal store is temporarily unavailable"))
+        .type(MediaType.APPLICATION_JSON).build()
+
+    private fun proposalRefused(party: String, id: UUID, code: String): Response {
+        audit.emit(
+            eventType = "CUSTOMER_MCP_PROPOSAL_REFUSED",
+            partyId = party,
+            operation = "mcp-proposals.approve",
+            result = "DENIED",
+            resourceId = id.toString(),
+            details = mapOf("reason" to code),
+        )
+        return Response.status(Response.Status.CONFLICT)
+            .entity(mapOf("code" to code.substringBefore(':'), "error" to "Proposal cannot be approved"))
+            .type(MediaType.APPLICATION_JSON).build()
+    }
+
+    /**
+     * Require the customer's own app session for MCP connect and proposal actions. Excludes
+     * delegated (`act`) tokens, other clients and business acting-for contexts.
+     */
+    private fun mcpProposalCustomer(): CustomerIdentity? {
+        appSessionCustomer()?.let { return it }
+        if (!mcpNativeConnectEnabled) return null
+        val actingFor = if (this::requestHeaders.isInitialized) {
+            requestHeaders.getHeaderString(ACTING_FOR_HEADER)
+        } else {
+            null
+        }
+        val owner = nativeMcpAppOwner(jwt, actingFor) ?: return null
+        return customer().takeIf { it.actingFor == null && it.partyId == owner.partyId }
+    }
+
+    private fun appSessionCustomer(): CustomerIdentity? {
+        // azp alone names the client; the audience is what only the bank app's own login carries
+        // (the openbank-edge audience mapper exists on the openbank-app client alone — an MCP
+        // client's token is audienced to mcp-service). Both, or no proposal access.
+        if (jwt.getClaim<Any?>("azp") != APP_CLIENT_ID || jwt.containsClaim("act")) return null
+        if (jwt.audience?.contains(EDGE_AUDIENCE) != true) return null
+        return customer().takeIf { it.actingFor == null }
+    }
+
     // --- SEPA payments (cross-border / EUR-area credit transfer; initiate only) ---
 
     /**
@@ -3291,6 +3850,14 @@ class CustomerEdgeResource(
         body: String,
         @HeaderParam("Idempotency-Key") idempotencyKey: String?,
         @HeaderParam("X-SCA-Challenge-Id") scaChallengeId: String?,
+    ): Response = initiateSepaPayment(body, idempotencyKey, scaChallengeId)
+
+    /** SEPA counterpart of [initiateDomesticPayment]; same additive-only [scaBinding] rule. */
+    internal fun initiateSepaPayment(
+        body: String,
+        idempotencyKey: String?,
+        scaChallengeId: String?,
+        scaBinding: ProposalScaBinding? = null,
     ): Response {
         val customer = customer()
         val debtor = parseDebtorAccountId(objectMapper, body)?.let { runCatching { UUID.fromString(it) }.getOrNull() }
@@ -3326,7 +3893,9 @@ class CustomerEdgeResource(
                 "payments.sepa",
             )?.let { return it }
         }
-        scaGate(scaChallengeId, customer, amount, currency, creditorIban, "payments.sepa")?.let { return it }
+        scaGate(scaChallengeId, customer, amount, currency, creditorIban, "payments.sepa", scaBinding)?.let {
+            return it
+        }
         val resp = upstream.post(
             "$sepaPaymentServiceUrl/api/v1/sepa-payments",
             customer.partyId.toString(),
@@ -3662,14 +4231,38 @@ class CustomerEdgeResource(
         val customer = customer()
         val transfer = parseTransferRequest(objectMapper, body)
             ?: return badRequest("Need sourceAccountId, targetAccountId and a positive amount")
+        return initiateOwnTransfer(transfer, customer, idempotencyKey)
+    }
+
+    private fun initiateOwnTransfer(
+        transfer: TransferRequest,
+        customer: CustomerIdentity,
+        idempotencyKey: String?,
+        scaChallengeId: String? = null,
+        proposal: ProposalScaBinding? = null,
+    ): Response {
         if (transfer.sourceAccountId == transfer.targetAccountId) {
             return badRequest("Source and target accounts must differ")
         }
         if (!ownsAccount(transfer.sourceAccountId, customer.partyId)) {
             return forbidden("Source account does not belong to caller")
         }
-        if (!ownsAccount(transfer.targetAccountId, customer.partyId)) {
+        val destination = fetchAccount(transfer.targetAccountId, customer.partyId)
+        if (destination == null || extractOwnerPartyId(destination) != customer.partyId.toString()) {
             return forbidden("Target account does not belong to caller")
+        }
+        if (proposal != null) {
+            val destinationIban = extractTextField(objectMapper, destination, "accountNumber")
+                ?: return badRequest("Cannot resolve target IBAN")
+            scaGate(
+                scaChallengeId,
+                customer,
+                transfer.amount.toPlainString(),
+                transfer.currency,
+                destinationIban,
+                "transfers.create",
+                proposal,
+            )?.let { return it }
         }
         val out = objectMapper.createObjectNode()
         out.put("idempotencyKey", idempotencyKey?.takeIf { it.isNotBlank() } ?: "transfer-${UUID.randomUUID()}")
@@ -3685,15 +4278,24 @@ class CustomerEdgeResource(
         // from SCA. transaction-service refuses customer-initiated movements without either a
         // consumed challenge or this exemption marker, so the gate stays closed by default.
         out.put("initiatedByPartyId", customer.partyId.toString())
-        out.put("scaExemption", SCA_EXEMPTION_OWN_ACCOUNT)
+        if (proposal == null) {
+            out.put("scaExemption", SCA_EXEMPTION_OWN_ACCOUNT)
+        } else {
+            out.put("scaChallengeId", requireNotNull(scaChallengeId).trim())
+        }
         val resp = upstream.post(
             "$transactionServiceUrl/api/v1/transactions",
             customer.partyId.toString(),
             objectMapper.writeValueAsString(out),
         )
+        auditOwnTransfer(transfer, customer.partyId, resp, exempt = proposal == null)
+        return resp
+    }
+
+    private fun auditOwnTransfer(transfer: TransferRequest, partyId: UUID, resp: Response, exempt: Boolean) {
         audit.emit(
             eventType = "CUSTOMER_TRANSFER_INITIATED",
-            partyId = customer.partyId.toString(),
+            partyId = partyId.toString(),
             operation = "transfers.create",
             result = if (resp.statusInfo.family == Response.Status.Family.SUCCESSFUL) "SUCCESS" else "FAILURE",
             resourceId = extractTextField(objectMapper, (resp.entity as? String).orEmpty(), "id"),
@@ -3702,10 +4304,9 @@ class CustomerEdgeResource(
                 "currency" to transfer.currency,
                 "sourceAccountId" to transfer.sourceAccountId.toString(),
                 "targetAccountId" to transfer.targetAccountId.toString(),
-                "scaExemption" to SCA_EXEMPTION_OWN_ACCOUNT,
+                "scaExemption" to SCA_EXEMPTION_OWN_ACCOUNT.takeIf { exempt },
             ),
         )
-        return resp
     }
 
     @GET
@@ -4007,7 +4608,10 @@ class CustomerEdgeResource(
         }
         val out = objectMapper.createObjectNode()
         out.put("id", node.get("id")?.asText())
-        if (originPartyId != null) out.put("partyId", partyId.toString())
+        if (originPartyId != null) {
+            out.put("partyId", partyId.toString())
+            notificationProposalId(node)?.let { out.put("proposalId", it.toString()) }
+        }
         node.get("template")?.asText()?.let { out.put("template", it) }
         node.get("subject")?.asText()?.let { out.put("subject", it) }
         out.put("body", node.get("body")?.asText() ?: "")
@@ -4015,6 +4619,13 @@ class CustomerEdgeResource(
         node.get("readAt")?.asText()?.let { out.put("readAt", it) }
         node.get("createdAt")?.asText()?.let { out.put("createdAt", it) }
         return Response.ok(out).type(MediaType.APPLICATION_JSON).build()
+    }
+
+    private fun notificationProposalId(notification: JsonNode): UUID? {
+        if (notification.path("template").asText() != "MCP_PAYMENT_DRAFT") return null
+        val proposalId = notification.path("proposalId").takeIf { it.isTextual }?.asText() ?: return null
+        return runCatching { UUID.fromString(proposalId) }.getOrNull()
+            ?.takeIf { it.toString().equals(proposalId, ignoreCase = true) }
     }
 
     private fun authorizedNotificationParty(customer: CustomerIdentity, requested: UUID?): UUID {
@@ -5660,6 +6271,7 @@ class CustomerEdgeResource(
         currency: String?,
         creditor: String?,
         operation: String,
+        binding: ProposalScaBinding? = null,
     ): Response? {
         val challengeId = scaChallengeId?.let { runCatching { UUID.fromString(it.trim()) }.getOrNull() }
         if (challengeId == null) {
@@ -5683,7 +6295,10 @@ class CustomerEdgeResource(
             challengeId,
             customer.partyId.toString(),
             customer.human,
-            mapOf("amount" to amount, "currency" to currency, "creditor" to creditor),
+            // extraLinking is ADDED last and can never overwrite the payment fields: dynamic linking
+            // over amount + payee stays mandatory whatever a caller passes.
+            binding?.linking.orEmpty().filterKeys { it !in PAYMENT_LINKING_KEYS } +
+                mapOf("amount" to amount, "currency" to currency, "creditor" to creditor),
         )
         if (consume.statusInfo.family != Response.Status.Family.SUCCESSFUL) {
             audit.emit(
@@ -5704,7 +6319,8 @@ class CustomerEdgeResource(
                 .type(MediaType.APPLICATION_JSON)
                 .build()
         }
-        return null
+        // ADR-0383 D6: the proposal's store CAS runs HERE — after SCA, before any payment is sent.
+        return binding?.challengeSpent()
     }
 
     /**
@@ -6059,11 +6675,15 @@ class CustomerEdgeResource(
         .type(MediaType.APPLICATION_JSON)
         .build()
 
-    /** Accepts "number/bankcode" BBAN or Czech IBAN — contacts store the IBAN form. */
-    private fun resolveCreditorBban(raw: String): Pair<String, String>? =
-        parseCreditorAccount(raw) ?: czechIbanToBban(raw)
-
     companion object {
+        /** Dynamic-linking keys an additive caller may never supply (see [scaGate]). */
+        private const val APP_CLIENT_ID = "openbank-app"
+        private const val EDGE_AUDIENCE = "openbank-edge"
+        private val MCP_CONNECT_REQUEST_REF = Regex("^[0-9a-f]{64}$")
+        private const val MCP_ACTIVITY_MAX_LIMIT = 100
+        private val MCP_ACTIVITY_LIMIT = Regex("^[0-9]{1,3}$")
+        private const val MCP_PROPOSAL_APP_ONLY = "Proposals can only be viewed and approved in the bank app"
+        internal val PAYMENT_LINKING_KEYS = setOf("amount", "currency", "creditor", "partyId")
 
         private val CURRENCY_CODE = Regex("^[A-Z]{3}$")
 
@@ -6314,11 +6934,12 @@ class CustomerEdgeResource(
         private const val SWIFT_REF_MAX_LEN = 16
 
         /** Amount may arrive as JSON number or string; normalise to its decimal text form. */
-        internal fun extractAmountField(mapper: ObjectMapper, json: String): String? = runCatching {
-            (mapper.readTree(json) as? ObjectNode)?.get("amount")
-                ?.let { if (it.isTextual) it.asText() else it.decimalValue().toPlainString() }
-                ?.takeIf { it.isNotBlank() }
-        }.getOrNull()
+        internal fun extractAmountField(mapper: ObjectMapper, json: String): String? =
+            runCatching { extractAmountField(mapper.readTree(json)) }.getOrNull()
+
+        private fun extractAmountField(body: JsonNode?): String? = (body as? ObjectNode)?.get("amount")
+            ?.let { if (it.isTextual) it.asText() else it.decimalValue().toPlainString() }
+            ?.takeIf { it.isNotBlank() }
 
         /** Pull a single textual, non-blank field from a JSON object body. Package-visible for tests. */
         internal fun extractTextField(mapper: ObjectMapper, json: String, field: String): String? = runCatching {
@@ -6369,6 +6990,16 @@ class CustomerEdgeResource(
             return account to bank
         }
 
+        private fun domesticSubmissionKey(key: String?): String? = key?.takeIf {
+            it.isNotBlank() && it.length <= DOMESTIC_IDEMPOTENCY_KEY_MAX_LENGTH && it.all { c -> c in ' '..'~' }
+        }
+
+        private fun domesticApprovalSubmission(scope: String, key: String): DomesticApprovalSubmission =
+            DomesticApprovalSubmission(
+                keyDigest = domesticSubmissionDigest("openbank-domestic-approval-key-v1|$key"),
+                correlation = domesticSubmissionDigest("openbank-domestic-approval-v1|$scope|$key"),
+            )
+
         private fun domesticSubmissionScope(customer: CustomerIdentity, account: UUID, grant: String?): String {
             val scope = listOf(
                 "openbank-domestic-submission-v1",
@@ -6377,9 +7008,12 @@ class CustomerEdgeResource(
                 account,
                 grant.orEmpty(),
             ).joinToString("|")
-            val digest = MessageDigest.getInstance("SHA-256").digest(scope.toByteArray(StandardCharsets.UTF_8))
-            return HexFormat.of().formatHex(digest)
+            return domesticSubmissionDigest(scope)
         }
+
+        private fun domesticSubmissionDigest(material: String): String = HexFormat.of().formatHex(
+            MessageDigest.getInstance("SHA-256").digest(material.toByteArray(StandardCharsets.UTF_8)),
+        )
 
         private fun normalizeDomesticPriority(priority: String?): String =
             priority?.uppercase()?.takeIf { it in setOf("STANDARD", "URGENT", "INSTANT") } ?: "STANDARD"
@@ -6404,7 +7038,7 @@ class CustomerEdgeResource(
             creditorBankCode: String,
             customerSubmissionScope: String? = null,
         ): String? = runCatching {
-            val app = mapper.readTree(appBody) as? ObjectNode ?: return null
+            val app = EdgeJson.decimalReader(mapper).readTree(appBody) as? ObjectNode ?: return null
             fun txt(f: String) = app.get(f)?.takeIf { it.isTextual && it.asText().isNotBlank() }?.asText()
             val amountRaw = app.get("amount")?.let { if (it.isTextual) it.asText() else it.toString() } ?: return null
             val amount = java.math.BigDecimal(amountRaw)
@@ -6446,24 +7080,19 @@ class CustomerEdgeResource(
             debtorIban: String,
             debtorName: String,
         ): String? = runCatching {
-            val app = mapper.readTree(appBody) as? ObjectNode ?: return null
-            fun txt(f: String) = app.get(f)?.takeIf { it.isTextual && it.asText().isNotBlank() }?.asText()
-            val amountRaw = app.get("amount")?.let { if (it.isTextual) it.asText() else it.toString() } ?: return null
-            val amount = java.math.BigDecimal(amountRaw)
-            val creditorIban = txt("creditorIban") ?: return null
-            val creditorName = txt("creditorName") ?: return null
-            val currency = txt("currency") ?: "EUR"
+            val draft = BankPaymentDraft.prepareSepa(mapper, appBody, debtorAccountId) ?: return null
+            val destination = draft.destination
             val out = mapper.createObjectNode()
             out.put("type", "SCT")
-            out.put("debtorAccountId", debtorAccountId)
+            out.put("debtorAccountId", draft.debtorAccountId)
             out.put("debtorIban", debtorIban)
             out.put("debtorName", debtorName)
-            out.put("creditorIban", creditorIban)
-            out.put("creditorName", creditorName)
-            out.put("amount", amount)
-            out.put("currency", currency)
-            txt("reference")?.let { out.put("remittanceInfo", it) }
-            txt("creditorBic")?.let { out.put("creditorBic", it) }
+            out.put("creditorIban", destination.account)
+            out.put("creditorName", destination.name)
+            out.put("amount", draft.decimalAmount)
+            out.put("currency", draft.currency)
+            draft.reference?.let { out.put("remittanceInfo", it) }
+            destination.bic?.let { out.put("creditorBic", it) }
             mapper.writeValueAsString(out)
         }.getOrNull()
 
@@ -6971,3 +7600,5 @@ internal data class DelegatedPaymentDecision(
 
 /** Original debit account, with an optional amount to disambiguate overlapping delegated grants. */
 data class DomesticSubmissionLookup(val debtorAccountId: UUID?, val amount: String? = null)
+
+private data class DomesticRailSubmission(val paymentId: UUID, val status: String)

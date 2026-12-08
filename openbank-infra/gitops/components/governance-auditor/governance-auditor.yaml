@@ -33,6 +33,7 @@ spec:
         fsGroup: 101
         seccompProfile:
           type: RuntimeDefault
+      terminationGracePeriodSeconds: 45
       containers:
         - name: governance-auditor
           # Pending first CI build (ADR-0164 initial PR) — build-push-service.sh publishes the
@@ -47,6 +48,8 @@ spec:
           env:
             - name: QUARKUS_OIDC_AUTH_SERVER_URL
               value: http://keycloak.iam.svc:8080/realms/openbank
+            - name: QUARKUS_OIDC_TOKEN_SIGNATURE_ALGORITHM
+              value: ES256
             # Postgres (CNPG govaudit-db) — findings + their HITL lifecycle survive pod restarts.
             # Reactive URL for the app (Panache); JDBC URL for Flyway migrations.
             - name: QUARKUS_DATASOURCE_REACTIVE_URL

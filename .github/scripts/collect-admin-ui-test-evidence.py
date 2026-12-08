@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Build a current Test Intelligence aggregate from trusted main CI artifacts.
 
-This stages per-component runs and authoritative performance artifacts into a clean
+This stages per-component runs, PIT and authoritative performance artifacts into a clean
 checkout, runs the existing JS collector, then carries only cross-workflow observations
 not restaged here from the latest trusted Admin UI snapshot. Missing optional sources are
 called out in the report; API failures and malformed present artifacts abort instead
@@ -43,6 +43,11 @@ if not PERFORMANCE_SPEC or not PERFORMANCE_SPEC.loader:
     raise RuntimeError("performance artifact helper is unavailable")
 PERFORMANCE = importlib.util.module_from_spec(PERFORMANCE_SPEC)
 PERFORMANCE_SPEC.loader.exec_module(PERFORMANCE)
+PITEST_SPEC = importlib.util.spec_from_file_location("stage_pitest_artifacts", HERE / "stage-pitest-artifacts.py")
+if not PITEST_SPEC or not PITEST_SPEC.loader:
+    raise RuntimeError("PIT artifact helper is unavailable")
+PITEST = importlib.util.module_from_spec(PITEST_SPEC)
+PITEST_SPEC.loader.exec_module(PITEST)
 
 API_ORIGIN = "https://api.github.com"
 PER_PAGE = 100
@@ -195,6 +200,41 @@ def trusted_run(run: dict, repo_slug: str, expected_path: str) -> bool:
     )
 
 
+# Spec conformance (ADR-0273 dimension). Its producer runs on schedule/dispatch, never push,
+# so the event set comes from the finder's PRODUCER_EVENTS rather than trusted_run's `push`.
+CONFORMANCE_ARTIFACT = "identifier-conformance"
+CONFORMANCE_MEMBER = "identifier-conformance.json"
+CONFORMANCE_TARGET = "openbank-admin-ui/identifier-conformance/identifier-conformance.json"
+
+
+def trusted_conformance_run(run: dict, repo_slug: str) -> bool:
+    repository = run.get("head_repository")
+    repository_name = repository.get("full_name") if isinstance(repository, dict) else repository
+    return (
+        run.get("event") in FINDER.PRODUCER_EVENTS[CONFORMANCE_ARTIFACT]
+        and run.get("head_branch") == "main"
+        and run.get("path") == FINDER.producer_of(CONFORMANCE_ARTIFACT)
+        and repository_name == repo_slug
+        and isinstance(run.get("head_sha"), str)
+        and re.fullmatch(r"[0-9a-f]{40}", run["head_sha"]) is not None
+    )
+
+
+def conformance_payload(archive: bytes) -> dict[str, bytes]:
+    """Stage only the matrix; its schema is the node collector's to judge (absent != green)."""
+    members = safe_archive_members(archive)
+    matches = [info for info, path in members if str(path) == CONFORMANCE_MEMBER]
+    if len(matches) != 1:
+        raise CollectionError(f"{CONFORMANCE_ARTIFACT} artifact has no single {CONFORMANCE_MEMBER}")
+    with zipfile.ZipFile(io.BytesIO(archive)) as zipped:
+        content = zipped.read(matches[0])
+    try:
+        json.loads(content.decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise CollectionError(f"{CONFORMANCE_ARTIFACT} artifact is not JSON") from exc
+    return {CONFORMANCE_TARGET: content}
+
+
 def trusted_deploy_run(run: dict, repo_slug: str) -> bool:
     repository = run.get("head_repository")
     repository_name = repository.get("full_name") if isinstance(repository, dict) else repository
@@ -218,6 +258,8 @@ SYNTHETIC_PRODUCERS = (
     (".github/workflows/admin-ui-browser-synthetic.yml", "test-intelligence-run-openbank-admin-ui-"),
     (".github/workflows/synthetic-journeys.yml", "test-intelligence-run-openbank-platform-"),
     (".github/workflows/admin-ui-deployed-auth-gate.yml", "test-intelligence-run-openbank-admin-ui-deployed-session-"),
+    # Customer MCP channel (#16617 layer 8): journey + attack-suite verdicts, channel=mcp.
+    (".github/workflows/mcp-journeys-nightly.yml", "test-intelligence-run-openbank-platform-mcp-"),
 )
 # Enough completed runs for collect-test-intelligence.mjs to tell a fresh failure from a
 # recovery (retainActionableFailure) without downloading the whole 30-day history.
@@ -292,6 +334,53 @@ def synthetic_payloads(repo_slug: str, fetch_json, fetch_bytes) -> tuple[dict[st
         except CollectionError as exc:
             warnings.append(f"synthetic producer {name} unreadable ({exc}); journey verdicts are carried, not fresh.")
     return payloads, warnings
+
+
+def trusted_pitest_run(run: dict, repo_slug: str) -> bool:
+    repository = run.get("head_repository")
+    repository_name = repository.get("full_name") if isinstance(repository, dict) else repository
+    return (
+        run.get("event") in {"schedule", "workflow_dispatch"}
+        and run.get("head_branch") == "main"
+        and run.get("path") == ".github/workflows/pitest.yml"
+        and run.get("status") == "completed"
+        and repository_name == repo_slug
+        and isinstance(run.get("head_sha"), str)
+        and re.fullmatch(r"[0-9a-f]{40}", run["head_sha"]) is not None
+    )
+
+
+def pitest_payloads(repo_slug: str, fetch_json, fetch_bytes) -> tuple[dict[str, bytes], list[str]]:
+    """Stage the newest PIT attempt directly instead of waiting for an Admin UI build."""
+    base = f"{API_ORIGIN}/repos/{repo_slug}"
+    try:
+        completed = fetch_json(f"{base}/actions/workflows/pitest.yml/runs?branch=main&status=completed&per_page={PER_PAGE}")
+        every = fetch_json(f"{base}/actions/workflows/pitest.yml/runs?branch=main&per_page={PER_PAGE}")
+        run_id = PITEST.select_run(completed, every)
+        if run_id is None:
+            return {}, ["No completed main PIT run was available; mutation evidence is carried from the last aggregate."]
+        selected = next(run for run in every["workflow_runs"] if run.get("id") == run_id)
+        if not trusted_pitest_run(selected, repo_slug):
+            raise CollectionError("selected PIT run is not trusted main schedule/dispatch evidence")
+        inventory = fetch_json(f"{base}/actions/runs/{run_id}/artifacts?per_page={PER_PAGE}")
+        planned = PITEST.plan(inventory)
+        if not planned:
+            return {}, [f"No PIT artifacts were available from run {run_id}; mutation evidence is carried from the last aggregate."]
+        payloads: dict[str, bytes] = {}
+        with tempfile.TemporaryDirectory(prefix="admin-ui-pitest-payloads-") as directory:
+            temporary = Path(directory)
+            for artifact_id, _artifact_name, owner in planned:
+                archive_path = temporary / f"{artifact_id}.zip"
+                archive_path.write_bytes(fetch_bytes(f"{base}/actions/artifacts/{artifact_id}/zip"))
+                root = temporary / f"staged-{artifact_id}"
+                PITEST.stage(archive_path, owner, root, str(run_id))
+                for file in (root / owner / "build" / "reports" / "pitest").rglob("*"):
+                    if file.is_file():
+                        relative = PurePosixPath(*file.relative_to(root).parts)
+                        payloads[str(relative)] = file.read_bytes()
+        return payloads, []
+    except (ValueError, OSError, StopIteration, zipfile.BadZipFile, json.JSONDecodeError) as exc:
+        raise CollectionError(f"PIT artifact collection failed: {exc}") from exc
 
 
 def safe_archive_members(archive: bytes) -> list[tuple[zipfile.ZipInfo, PurePosixPath]]:
@@ -571,12 +660,22 @@ def aggregate_report(archive: bytes, *, named_seed: bool = False) -> tuple[dict,
 
 def named_aggregate(repo_slug: str, token: str) -> tuple[bool, dict | None]:
     """One complete exact-name inventory; absent or expired aliases permit legacy lookup."""
-    query = urlencode({"name": SEED_ALIAS, "per_page": PER_PAGE})
-    listing = api_json(f"{API_ORIGIN}/repos/{repo_slug}/actions/artifacts?{query}", token)
-    artifacts, total = listing.get("artifacts"), listing.get("total_count")
-    if (not isinstance(artifacts, list) or type(total) is not int or total < 0
-            or len(artifacts) != total or total > PER_PAGE):
-        raise CollectionError("named aggregate inventory is incomplete or invalid")
+    artifacts = []
+    total = None
+    page = 1
+    while total is None or len(artifacts) < total:
+        query = urlencode({"name": SEED_ALIAS, "per_page": PER_PAGE, "page": page})
+        listing = api_json(f"{API_ORIGIN}/repos/{repo_slug}/actions/artifacts?{query}", token)
+        page_artifacts, page_total = listing.get("artifacts"), listing.get("total_count")
+        if not isinstance(page_artifacts, list) or type(page_total) is not int or page_total < 0:
+            raise CollectionError("named aggregate inventory is incomplete or invalid")
+        if total is None:
+            total = page_total
+        expected = min(PER_PAGE, total - (page - 1) * PER_PAGE)
+        if page_total != total or len(page_artifacts) != expected:
+            raise CollectionError("named aggregate inventory is incomplete or invalid")
+        artifacts.extend(page_artifacts)
+        page += 1
     if not artifacts:
         return False, None
     identities = set()
@@ -749,7 +848,8 @@ def performance_authority(core: dict, staging: dict, repo_slug: str) -> set[str]
 
 def collect(repo: Path, output: Path, repo_slug: str, token: str, *,
             fetch_page=None, fetch_run=None, fetch_attempt=None, fetch_archive=None,
-            seed=SEED_UNSET, run_collector=None, performance_stage=None, synthetic_stage=None) -> dict:
+            seed=SEED_UNSET, run_collector=None, performance_stage=None, synthetic_stage=None,
+            pitest_stage=None) -> dict:
     components = repo_components(repo)
     if not token:
         raise CollectionError("GITHUB_TOKEN is required to read trusted CI artifacts")
@@ -813,6 +913,11 @@ def collect(repo: Path, output: Path, repo_slug: str, token: str, *,
         except (FINDER.ArtifactApiError, ValueError, OSError) as exc:
             raise CollectionError(f"artifact lookup failed for {component}: {exc}") from exc
         planned.append((component, int(artifact_id) if artifact_id is not None else None))
+
+    try:
+        conformance_id = FINDER.latest_main_artifact(CONFORMANCE_ARTIFACT, page, workflow_run, repo_slug)
+    except (FINDER.ArtifactApiError, ValueError, OSError) as exc:
+        raise CollectionError(f"artifact lookup failed for {CONFORMANCE_ARTIFACT}: {exc}") from exc
 
     seed_report = latest_aggregate(repo_slug, token) if seed is SEED_UNSET else seed
     if fetch_archive:
@@ -902,6 +1007,13 @@ def collect(repo: Path, output: Path, repo_slug: str, token: str, *,
             )
             stage_payloads(payloads)
 
+        if pitest_stage:
+            pitest, pitest_warnings = pitest_stage()
+        else:
+            pitest, pitest_warnings = pitest_payloads(
+                repo_slug, lambda url: api_json(url, token), lambda url: api_bytes(url, token))
+        stage_payloads(pitest)
+
         try:
             performance = (performance_stage or PERFORMANCE.stage_performance)(
                 repo, repo_slug, performance_json, performance_bytes,
@@ -918,7 +1030,17 @@ def collect(repo: Path, output: Path, repo_slug: str, token: str, *,
                 repo_slug, lambda url: api_json(url, token), lambda url: api_bytes(url, token))
         stage_payloads(synthetic)
 
-        warnings = list(performance["warnings"]) + synthetic_warnings
+        warnings = list(performance["warnings"]) + pitest_warnings + synthetic_warnings
+        if conformance_id is None:
+            warnings.append(f"No trusted main {CONFORMANCE_ARTIFACT} artifact was available; spec conformance is no evidence, not passed.")
+        else:
+            metadata = artifact_cache.get(str(conformance_id))
+            workflow_metadata = metadata.get("workflow_run") if isinstance(metadata, dict) else None
+            run_id = workflow_metadata.get("id") if isinstance(workflow_metadata, dict) else None
+            if (not isinstance(run_id, int) or metadata.get("expired")
+                    or not trusted_conformance_run(workflow_run(run_id), repo_slug)):
+                raise CollectionError(f"selected {CONFORMANCE_ARTIFACT} artifact is not from trusted main")
+            stage_payloads(conformance_payload(get_archive(int(conformance_id))))
         if absent:
             warnings.append("No retained trusted main run envelope was available for: " + ", ".join(absent) + ". Their execution evidence is unknown, not passed.")
         if seed_report is None:

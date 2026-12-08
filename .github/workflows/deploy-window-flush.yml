@@ -28,13 +28,23 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: deploy-window-flush
-  cancel-in-progress: false
-
 jobs:
   flush:
     name: Arm the oldest deferred deploy PR
+    # A producer run that ended `skipped` (its job condition was false) or `cancelled` (GitHub
+    # replaced it while pending under its own non-cancelling group, so a newer run follows and
+    # will trigger this workflow itself) opened no deploy PR and changed no window state. Measured
+    # 2026-12-01 13:00-21:20Z: 23 of 79 producer completions were such no-ops, each taking a hosted
+    # runner here. Every other conclusion still runs, as do schedule and dispatch.
+    if: >-
+      github.event_name != 'workflow_run' ||
+      (github.event.workflow_run.conclusion != 'skipped' &&
+       github.event.workflow_run.conclusion != 'cancelled')
+    # JOB-level, not workflow-level, so a run the `if:` skips never enters the group: at workflow
+    # level a no-op run would replace the one pending real flush GitHub keeps per group.
+    concurrency:
+      group: deploy-window-flush
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     timeout-minutes: 10
     # Read-only GITHUB_TOKEN: every write (arming auto-merge, closing a superseded PR) goes through
@@ -54,7 +64,7 @@ jobs:
       - name: Mint a GitHub App installation token
         id: app_token
         if: env.GITOPS_APP_ID != ''
-        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
           app-id: ${{ secrets.GITOPS_APP_ID }}
           private-key: ${{ secrets.GITOPS_APP_PRIVATE_KEY }}

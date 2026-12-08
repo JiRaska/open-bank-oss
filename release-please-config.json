@@ -254,6 +254,12 @@
         "openbank-finrep-service/src/test"
       ]
     },
+    "openbank-fetch-broker": {
+      "component": "fetch-broker",
+      "exclude-paths": [
+        "openbank-fetch-broker/src/test"
+      ]
+    },
     "openbank-flaky-test-hunter": {
       "component": "flaky-test-hunter",
       "exclude-paths": [
@@ -294,6 +300,12 @@
       "component": "ledger-service",
       "exclude-paths": [
         "openbank-ledger-service/src/test"
+      ]
+    },
+    "openbank-legal-process-service": {
+      "component": "legal-process-service",
+      "exclude-paths": [
+        "openbank-legal-process-service/src/test"
       ]
     },
     "openbank-lending-service": {

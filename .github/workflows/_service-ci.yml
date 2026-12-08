@@ -130,8 +130,12 @@ jobs:
     # checked against a HARD-CODED allowlist (`openbank-pr` only) so that editing a repo variable
     # can never route PR code onto a privileged label: `openbank-mini` carries the train App keys
     # and `openbank-build` is the in-cluster ARC pool. Widening the list is a reviewed code change.
+    # PR_RUNNER_SERVICES (a JSON array of service directories) selects WHICH services route there;
+    # all-or-nothing routing starved CI on 2026-11-19 (53 jobs queued on 3 pool slots while hosted
+    # ran 1; a self-hosted label never overflows to hosted). BOTH variables are required: an unset
+    # or empty PR_RUNNER_SERVICES routes nothing, so PR_RUNNER_POOL alone no longer routes anything.
     # Unset (or not allowlisted) = kill switch: every PR build is hosted again.
-    runs-on: ${{ inputs.service == 'openbank-context-service' && github.event_name == 'push' && github.ref == 'refs/heads/main' && inputs.ref == '' && 'ubuntu-24.04-arm' || (contains(fromJSON(vars.MINI_RUNNER_SERVICES || '[]'), inputs.service) && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && inputs.ref == '' && 'openbank-mini' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && contains(fromJSON('["openbank-pr"]'), vars.PR_RUNNER_POOL) && vars.PR_RUNNER_POOL) || 'ubuntu-latest') }}
+    runs-on: ${{ inputs.service == 'openbank-context-service' && github.event_name == 'push' && github.ref == 'refs/heads/main' && inputs.ref == '' && 'ubuntu-24.04-arm' || (contains(fromJSON(vars.MINI_RUNNER_SERVICES || '[]'), inputs.service) && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && inputs.ref == '' && 'openbank-mini' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && contains(fromJSON('["openbank-pr"]'), vars.PR_RUNNER_POOL) && contains(fromJSON(vars.PR_RUNNER_SERVICES || '[]'), inputs.service) && vars.PR_RUNNER_POOL) || 'ubuntu-latest') }}
     timeout-minutes: 45
     # ADR-0363: a push to main enters `gradle-cache-writer` (branch policy: main only), the sole
     # holder of the cache write secret; every other event runs without an environment. The secret
@@ -483,7 +487,7 @@ jobs:
           path: ${{ runner.temp }}/evidence
 
       - name: Assume the evidence-writer role (GitHub OIDC)
-        uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
+        uses: aws-actions/configure-aws-credentials@45666896f5d8e0f10ae255413f3a4cdd03bdc8f5 # v6.3.1
         with:
           role-to-assume: arn:aws:iam::265175468565:role/openbank-sandbox-test-evidence-writer
           aws-region: eu-north-1
@@ -509,7 +513,9 @@ jobs:
     needs: build
     if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main'
     runs-on: openbank-build
-    timeout-minutes: 45
+    # ADR-0389 SAFE knob: repo var SERVICE_CI_CONTRACT_TIMEOUT_MINUTES overrides (positive integer minutes); unset = today's
+    # value. A non-numeric value makes fromJSON fail the job LOUDLY at start, never silently.
+    timeout-minutes: ${{ fromJSON(vars.SERVICE_CI_CONTRACT_TIMEOUT_MINUTES || '45') }}
     # Only this post-merge, trusted runner receives an OIDC token for its ECR cache access.
     permissions:
       contents: read
@@ -548,6 +554,8 @@ jobs:
           # predate --own-test-overlay, and P must never get to judge its own equivalence.
           cp provider-proof-source/.github/scripts/pact-version-tree-equivalent.sh \
             "$RUNNER_TEMP/pact-version-tree-equivalent.sh"
+          cp provider-proof-source/.github/scripts/service-ci-pact-modules.sh \
+            "$RUNNER_TEMP/service-ci-pact-modules.sh"
           cp provider-proof-source/.github/scripts/runtime_resource_inputs.py \
             "$RUNNER_TEMP/runtime_resource_inputs.py"
           cp provider-proof-source/.github/scripts/library_dependency_graph.py \
@@ -646,7 +654,7 @@ jobs:
       - name: Authenticate to ECR via OIDC
         id: ecr_auth
         continue-on-error: true
-        uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
+        uses: aws-actions/configure-aws-credentials@45666896f5d8e0f10ae255413f3a4cdd03bdc8f5 # v6.3.1
         with:
           role-to-assume: arn:aws:iam::265175468565:role/openbank-arc-build-runner
           aws-region: eu-north-1
@@ -654,7 +662,7 @@ jobs:
         id: ecr_login
         if: ${{ steps.ecr_auth.outcome == 'success' }}
         continue-on-error: true
-        uses: aws-actions/amazon-ecr-login@03f1aad4c6c7ffd436567f42f9384779290529bd # v2.1.7
+        uses: aws-actions/amazon-ecr-login@7290e214a610b32bc0eef81748948b6d466a8783 # v2.2.0
       - name: Pre-warm Testcontainers image cache via ECR
         continue-on-error: true
         env:

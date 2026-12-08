@@ -16,9 +16,19 @@ import java.util.Base64
  * through the FILESYSTEM. A `QuarkusTestProfile` runs in a different classloader from the test
  * class, so a key generated in memory would differ between the two (CLAUDE.md); a file does not.
  * Nothing is committed: the keys live under `build/` and are regenerated on a clean build.
+ *
+ * The directory is PER GRADLE TEST WORKER (`org.gradle.test.worker`). `@Synchronized` serialises
+ * only one JVM; with `maxParallelForks > 1` two forks raced on one shared directory, one overwrote
+ * the other's pair, and a fork then signed with a private key its own Quarkus config did not trust
+ * (`Invalid JWS Signature`, a 401 where the control expected 200).
  */
 object OidcItKeys {
-    private val dir: Path = Path.of(System.getProperty("user.dir"), "build", "customer-tenant-it-keys")
+    private val dir: Path = Path.of(
+        System.getProperty("user.dir"),
+        "build",
+        "customer-tenant-it-keys",
+        "worker-" + System.getProperty("org.gradle.test.worker", "local"),
+    )
 
     @Synchronized
     fun pair(name: String): KeyPair {

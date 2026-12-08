@@ -72,6 +72,34 @@ Domain layer has zero framework imports (ADR-0002); overdraft + reconciliation m
 - Four-eyes approval-decide endpoint: same role set as the gated actions (`OPERATOR`/`ADMIN`),
   plus a domain-level segregation-of-duties check (checker id != maker id) — see §4a.
 
+### Customer MCP balance reads (ADR-0383 D4)
+
+The dedicated internal GET route accepts a customers-realm balance token with one audience,
+one read scope, one account and one connection. Keycloak verifies the original customer DPoP
+evidence and live grant, then binds the downstream token to the MCP workload certificate.
+Balance-service compares the token thumbprint to the authenticated native TLS peer and checks
+current account ownership and grant status before returning any balance. The balance reader
+uses its own identity for the grant check. The application defaults to disabled. The shared
+sandbox enables the issuer and Balance on their private listeners for verification before
+publishing the customer MCP route. Balance still requires the current connection-bound grant
+and a token bound to the native TLS peer. The private transport and authorization checks
+remain mandatory when the public MCP route is enabled.
+
+| Threat | Control | Verification |
+|--------|---------|--------------|
+| A copied token is used from another workload | Native TLS peer validation and exact token certificate thumbprint | `McpBalanceReadIdentityTest` and the local MCP read journey |
+| Valid credentials are used for another account or connection | Exact scoped JWT claims, current owner lookup and live connection-bound grant check | `McpBalanceReadIdentityTest` and `McpClientGrantResolverTest` |
+| A token outlives a revocation | Check the grant on every balance read and deny when ownership or grant state is unavailable | The local MCP journey revokes the connection then verifies denial with the same access token and refresh family |
+| A read token reaches a money-moving route | Dedicated customer tenant and path, read-only scope and separate authorization for staff and payment routes | The dedicated grant and route contracts pin the issuer, audience, scope and account |
+
+Enablement requires a trusted workload certificate, approved routes and network policy, and
+tested issuer and grant availability. A read admitted before revocation may finish. The next
+read checks the current grant.
+
+The Balance reader calls Delegation's private TLS 1.3 listener and validates its DNS identity
+and configured CA. Delegation still requires the dedicated reader's staff token and authorizes
+the live grant check separately from the issuer's request to mint a read permit.
+
 ## 4. STRIDE analysis
 
 | # | Element | Threat (STRIDE) | Mitigation | Residual |
@@ -80,7 +108,7 @@ Domain layer has zero framework imports (ADR-0002); overdraft + reconciliation m
 | T1 | Cover check | **Tampering** — manipulated request authorizes an unfunded debit / negative balance | Server-side overdraft evaluation against stored limit; available = booked − holds + overdraft; optimistic locking / row versioning; per-currency rows; pure-domain, unit-tested | Low |
 | T2 | Balance rows | **Tampering** — direct DB mutation desynchronizes from ledger | App-only write path; DB creds in Vault (ADR-0017); **Phase A reconciliation** detects drift vs ledger deposit-control per currency | Drift detected, not prevented — by design (projection); Phase D cutover hardens |
 | R1 | Movements | **Repudiation** — actor denies a balance change it applied | AuditEvent per credit/debit/hold; movements carry origin/actor + idempotency key; outbox event with correlation id; reconciliation run timestamped/persisted | Strengthen with signed audit (ADR-0029) — *planned* |
-| I1 | Reads | **Information disclosure** — balance harvesting across accounts/pockets | AuthZ scoped to account owner/role; per-account server-side scoping; no bulk export/enumeration; JWT required. **A1 (issue #628):** `X-Customer-Party-Id` triggers M2M ownership lookup via `AccountServiceClient`; mismatch → 404 (existence oracle protection). OPA read-path (`balance.read`) now enforced | Low |
+| I1 | Reads | **Information disclosure** — balance harvesting across accounts/pockets | AuthZ scoped to account owner/role; per-account server-side scoping; no bulk export/enumeration; JWT required. **A1 (issue #628):** `X-Customer-Party-Id` triggers M2M ownership lookup via `AccountServiceClient`; mismatch → 404 (existence oracle protection). **#17816:** the header's absence no longer skips the check for a customer-acting caller — `BalanceResource.ownershipRefusal` answers 404 when a verified `CUSTOMER_ACTING_CALLERS` service-account (customer-edge, azp-bound via `ServiceAccountIdentity.isOneOf`) omits it. OPA read-path (`balance.read`) now enforced | Low |
 | I2 | Domain metrics | **Information disclosure** — domain metrics leak PII / enable per-account inference via high-cardinality labels | `DomainMetrics` low-cardinality contract (ADR-0077): the outbox-backlog gauge (`openbank.outbox.backlog`) is tagged only by `service="balance"` — never an account id, IBAN, currency-pocket value, balance, or party id. The gauge reads a read-only `count(*)` of PENDING/FAILED outbox rows refreshed off the Prometheus scrape thread by a scheduled tick (no per-scrape reactive query); `/q/metrics` is cluster-internal | Low |
 | D1 | Reconciliation / writes | **DoS** — hold exhaustion / write storm / expensive tie-out scans | Rate limits; idempotency drops retries; per-currency aggregation; scheduled reconciliation cadence; reactive non-blocking stack | Gateway rate-limit — infra scope |
 | E1 | Roles | **Elevation** — read role triggers a debit / raises own overdraft | Deny-by-default; explicit role for money movement; cover check cannot mutate; OPA now enforced (a viewer/read-only reason never grants `balance.credit`/`balance.debit`) | Low |
@@ -174,6 +202,12 @@ also be deleted (nothing else in balance-service depends on it).
 
 ## 7. Change log
 
+- **2026-12-01** — #17816: the three balance reads no longer treat an absent `X-Customer-Party-Id` as a
+  non-customer read when the caller is customer-acting. `BalanceResource.ownershipRefusal` returns 404 for a
+  verified `CUSTOMER_ACTING_CALLERS` service-account (customer-edge; identity from the verified `azp` via
+  `ServiceAccountIdentity.isOneOf`, never the username claim) that omits the header. Staff and named machine
+  readers are unchanged. Customers-realm tokens reach only `McpBalanceReadResource`, which always checks ownership.
+  Row I1 updated. Rollback: revert the commit (no schema or config change).
 - **2026-10-03** — **SENT outbox rows are purged after 7 days** (ADR-0329, ADR-0327 D8). `balance_outbox` kept every SENT row, payload included, indefinitely: `purgeSent` existed and nothing called it. The shared libs-runtime `OutboxSentRetentionJob` now deletes SENT rows whose `sent_at` is older than `openbank.outbox.retention.sent-days` (default 7) nightly in bounded batches; its v1 repository opts in by delegating `SentOutboxRetention` to `PanacheOutboxRetention`. PENDING, FAILED, DISPATCHING and DEAD rows are never touched. Information disclosure: shrinks the window in which a database read (replica, backup, operator query) exposes past event payloads. No new endpoint, caller or privilege; replaying an event older than 7 days now comes from the broker or audit-service, not this table.
 
 - **2026-09-26** — **AuthzProducer replaced by the shared libs-runtime OPA PDP producer** (PR
@@ -522,3 +556,33 @@ traffic rather than widening it.
 ## 2026-11-14 - tax-reporting-service caller wired in the deployed manifest (#16074)
 
 The network policy now admits the `tax-reporting` namespace, and tax-reporting-service's manifest names `BALANCE_SERVICE_URL=http://balance-service.balances.svc:8103`. The read is the CRS/FATCA statement `asOf` balance under `service-account-openbank-tax-reporting` (ROLE_API), already admitted in `balance_rest_ext.rego`. **Residual risk, accepted and tracked:** balance-service has no private-CA mTLS listener, so this hop carries the bearer token in plaintext inside the cluster, like its five existing callers (customer-edge, agent, mcp, statements, payments). The new line is declared as V9.1 debt in `.github/asvs-l3-baseline.txt`. Retiring it means adding an 8443 client-auth-required, bearer-only listener (#16075). Mitigations in the meantime: the namespace-scoped ingress allow-list, an OPA decision pinned to the principal id, and a short-lived Keycloak token. A replayed token only reaches the reporting read it was issued for.
+
+## 2026-11-25 - Private TLS transport for MCP balance reads
+
+The shared sandbox adds a TLS 1.3 listener on TCP 8443 for MCP balance reads. The dedicated
+ingress policy selects only MCP service pods in the platform namespace. Balance requires a
+client certificate chained to the dedicated MCP client CA. MCP verifies the Balance server
+against its configured CA, and Balance uses separate trust material for the Delegation HTTPS
+connection. Certificate keys and nonce material are mounted or injected from managed Secrets.
+
+A client certificate authenticates the transport peer. Customer authorization still requires
+the application-level token and delegation checks. This rollout leaves the bound-read admission
+flags disabled and adds no public route. The legacy listener and its existing callers remain,
+so their recorded plaintext transport debt still applies. Missing or mismatched certificate
+material can interrupt the private path. Before activation, verify that the deployed listener
+rejects clients without the expected certificate and that the authenticated customer flow
+succeeds. Roll back through GitOps and keep admission disabled.
+
+## Shared Delegation authority listener
+
+The Delegation HTTPS listener also admits the Customer Edge workload for native MCP authorization handoff. Delegation separates the two call paths by the exact workload principals and permitted operations. Balance requests its grant checks over this private listener with the dedicated staff read identity. Rollback removes the Customer Edge peer without deleting the authority listener.
+
+## 2026-12-01 — Resource server pins the Keycloak token signature algorithm (#17700)
+
+**Spoofing.** Quarkus OIDC selects the verification key by `kid` and, unless told otherwise, accepts any algorithm that key supports. While a realm still publishes its RSA key, an RS256 token therefore keeps verifying after the realm default moves to ES256 — so a party able to forge RSA signatures could still mint a token this service accepts. The deployment now sets `QUARKUS_OIDC_TOKEN_SIGNATURE_ALGORITHM=ES256`, and the verifier refuses every token not signed with ES256. No new endpoint, caller, privilege, credential or event. **Availability:** a pinned verifier rejects RS256 tokens outright, so this is deployed only after both realms issue ES256 (verified by the cutover procedure in #17700). Rollback: unset the variable on the deployment.
+
+## 2026-12-01 - Diagnostic read of the ledger postings behind a pocket (#17802)
+
+**Information disclosure / elevation.** `GET /api/v1/balances/{accountId}/{currency}/movements` lists the dated ledger postings (signed delta, entry date, journal entry id, transaction id) behind a pocket's booked balance. It is a diagnostic, not a statement entry source: ADR-0035 keeps statement entries on transaction-service and the booked balance as the independent control, and this read lets a checker find postings with no customer-facing transaction. It has its own OPA action, `balance.movements.read`, not `balance.read`: `balance_rest_ext.rego` grants it only to statement-service's named machine client (`service-account-openbank-statement`, ROLE_API only) and to human operators/admins, and a prohibition at the allow head vetoes every other machine identity (customer-edge and the shared `openbank-services` client included) even against a role-matrix grant. `ROLE_API` remains in `@RolesAllowed` only so that the one ROLE_API-only machine passes RBAC; OPA is the identity control. Residual risk: while `AUTHZ_ENFORCE` is false somewhere, RBAC alone admits any ROLE_API caller. It is not a customer read: a request carrying `X-Customer-Party-Id` answers 404 outright and never reaches the database, instead of inheriting the "check ownership only when the header is present" rule of the existing reads (that inherited gap is tracked separately), and customer-edge composes explicit balance URLs, so it has no route here. **Denial of service:** bounded (`from`/`to` mandatory, page size coerced into 1..1000, total order on entry date then journal entry id, the row key within the filter). It cannot move money: the handler only reads `ledger_projection_event`. Rollback: remove the route.
+
+**Review follow-up (#17802).** The 404 for a missing balance row now carries the stable `code: BALANCE_ROW_ABSENT`. statement-service closes a pocket at zero only on that exact code, never on a bare 404, so a renamed route, an ownership 404 or a proxy cannot be read as "no balance". The movements read refuses `to >= today` (accounting day), so offset paging never runs over a day that is still receiving postings.

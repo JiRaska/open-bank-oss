@@ -35,7 +35,7 @@ spec:
       annotations:
         # Rolls the pod when the OPA bundle changes (subPath mounts do not hot-reload).
         # Kept in sync by gen-aml-opa-bundle.sh (do not hand-edit).
-        openbank.tech/policy-checksum: "be6365f844c1034c"
+        openbank.tech/policy-checksum: "bec06d600abab4fe"
     spec:
       securityContext:
         runAsNonRoot: true
@@ -44,9 +44,10 @@ spec:
         fsGroup: 101
         seccompProfile:
           type: RuntimeDefault
+      terminationGracePeriodSeconds: 45
       containers:
         - name: aml-service
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-aml-service:sandbox-1d0ff238@sha256:493d9871a2c7a0a680a427ab2c8c5fd62b73da23f3df90ec2083c957ec4c0950
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-aml-service:sandbox-40e48fb4@sha256:11e647feb110005e88e7ed18746ea01a58cf5ecf3b552090051142e309f5ba77
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
@@ -118,6 +119,8 @@ spec:
               value: TLSv1.3
             - name: QUARKUS_OIDC_AUTH_SERVER_URL
               value: http://keycloak.iam.svc:8080/realms/openbank
+            - name: QUARKUS_OIDC_TOKEN_SIGNATURE_ALGORITHM
+              value: ES256
             - name: OIDC_CLIENT_SECRET
               valueFrom:
                 secretKeyRef:

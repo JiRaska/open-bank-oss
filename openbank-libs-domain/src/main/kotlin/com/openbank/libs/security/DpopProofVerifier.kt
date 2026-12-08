@@ -37,10 +37,22 @@ enum class DpopResult {
 
     /** This key holds too many live proofs (the store's per-key quota): map to 429, not 503. */
     RATE_LIMITED,
+
+    /**
+     * The replay store's memory is younger than this proof could be (its epoch fence, see
+     * [DpopReplayStore.EpochFence]) and the proof carries no server nonce of the CURRENT epoch. Answer
+     * 401 `error="use_dpop_nonce"` with a `DPoP-Nonce` from [DpopProofVerifier.freshnessNonce] (RFC 9449
+     * §8): a compliant client retries once with it, so an epoch change costs one round trip, not an outage.
+     */
+    USE_NONCE,
 }
 
-/** Answer of a [DpopReplayStore] claim. */
-enum class ReplayClaim { FIRST_USE, REPLAYED, QUOTA_EXCEEDED, UNAVAILABLE }
+/**
+ * Answer of a [DpopReplayStore] claim. [STALE_EPOCH]: the store's replay memory began (an empty
+ * restart, a failover) after this proof could have been accepted, so it is refused as too old
+ * rather than trusted as first use (see [DpopReplayStore.EpochFence]).
+ */
+enum class ReplayClaim { FIRST_USE, REPLAYED, QUOTA_EXCEEDED, UNAVAILABLE, STALE_EPOCH }
 
 /**
  * A DPoP proof JWT after JOSE parsing, before any decision. Produced by a [DpopProofParser]; every
@@ -62,6 +74,7 @@ data class DpopProof(
     val iat: Instant?,
     val jti: String?,
     val ath: String?,
+    val nonce: String? = null,
 )
 
 /** JOSE front-end port. Implementations must never throw: anything unparsable is `null`. */
@@ -90,6 +103,34 @@ fun interface DpopReplayStore {
      * replayed proof BEFORE spending any budget on it.
      */
     suspend fun isUsed(jkt: String, jti: String, now: Instant): Boolean = false
+
+    /**
+     * [firstUse] with a REPLAY EPOCH FENCE. A store whose memory can be lost (an ephemeral or
+     * replicated one: an empty restart, or a failover to a replica that missed the last writes)
+     * records when its current memory began, its epoch E, and answers [ReplayClaim.STALE_EPOCH] for
+     * any proof with `iat <= E + futureSkew` UNLESS it carries a server nonce issued in epoch E.
+     * Every proof the store could have accepted BEFORE it lost memory was accepted at some t < E with
+     * `iat <= t + futureSkew`, and was signed before E existed, so it carries no epoch-E nonce and
+     * none of them can be accepted again. An honest client answers the `use_dpop_nonce` challenge
+     * with one retry (RFC 9449 §8). The default ignores the fence: correct for a store that
+     * never forgets (a database with durable commits, or a single process's memory whose loss also
+     * loses the verifier).
+     */
+    suspend fun firstUse(jkt: String, jti: String, ttl: Duration, now: Instant, fence: EpochFence): ReplayClaim =
+        firstUse(jkt, jti, ttl, now)
+
+    /**
+     * The proof's `iat`, the verifier's accepted future skew, and the proof's `nonce` claim. Within the
+     * fence window a store accepts the proof only if [nonce] carries a server nonce it issued in its
+     * CURRENT epoch ([epochNonce]): a proof signed before the epoch began cannot carry one.
+     */
+    data class EpochFence(val iat: Instant, val futureSkew: Duration, val nonce: String? = null)
+
+    /**
+     * A server nonce bound to this store's current epoch and to [jkt], for a `use_dpop_nonce`
+     * challenge; null when the store has no epoch fence.
+     */
+    suspend fun epochNonce(jkt: String, now: Instant): String? = null
 }
 
 /**
@@ -131,7 +172,19 @@ sealed interface DpopCheck {
      * [DpopProofVerifier.claim] can never be handed a value that skipped the checks.
      */
     @ConsistentCopyVisibility
-    data class Bound internal constructor(val jkt: String, val jti: String) : DpopCheck
+    // ABI note (replay epoch fence): `iat` was inserted as the third component, so `component3()` is now
+    // the iat (it was `nonce`) and `component4()` is `nonce`. The constructor is internal, but code that
+    // DESTRUCTURES a Bound (`val (jkt, jti, nonce) = bound`) silently reads the iat as its third value.
+    // Read the properties by name.
+    data class Bound internal constructor(
+        val jkt: String,
+        val jti: String,
+        /** The proof's verified `iat`; feeds the replay-epoch fence of [DpopProofVerifier.claim]. */
+        val iat: Instant,
+        val nonce: String? = null,
+    ) : DpopCheck {
+        override fun toString(): String = "BoundDpopProof[redacted]"
+    }
 }
 
 /**
@@ -160,7 +213,12 @@ class DpopProofVerifier(
     private val replayStore: DpopReplayStore,
     private val policy: DpopPolicy = DpopPolicy(),
 ) {
-    /** The full check: [check], then [claim] for a bound proof. Unchanged for existing callers. */
+    /**
+     * The full check: [check], then [claim] for a bound proof. CHANGED by the replay epoch fence: with a
+     * store that implements [DpopReplayStore.EpochFence] it can now return [DpopResult.USE_NONCE], and a
+     * caller must answer that with 401 `use_dpop_nonce` and a `DPoP-Nonce` from [freshnessNonce]. With a
+     * store that keeps the defaults (no fence), it never does.
+     */
     suspend fun verify(request: DpopRequest, now: Instant): DpopResult = when (val checked = check(request, now)) {
         is DpopCheck.Rejected -> checked.result
         is DpopCheck.Bound -> claim(checked, now)
@@ -177,7 +235,12 @@ class DpopProofVerifier(
         val proof = parseSafely(values.single().trim()) ?: return DpopCheck.Rejected(DpopResult.MALFORMED)
         val rejection = structural(proof) ?: binding(proof, request, now)
         return rejection?.let(DpopCheck::Rejected)
-            ?: DpopCheck.Bound(checkNotNull(proof.jwkThumbprint), checkNotNull(proof.jti))
+            ?: DpopCheck.Bound(
+                checkNotNull(proof.jwkThumbprint),
+                checkNotNull(proof.jti),
+                checkNotNull(proof.iat),
+                proof.nonce,
+            )
     }
 
     /**
@@ -190,13 +253,20 @@ class DpopProofVerifier(
         replayStore.isUsed(bound.jkt, bound.jti, now)
 
     /** The replay claim for a proof [check] bound; VALID exactly once per (`jkt`, `jti`). */
-    suspend fun claim(bound: DpopCheck.Bound, now: Instant): DpopResult =
-        when (replayStore.firstUse(bound.jkt, bound.jti, policy.replayTtl, now)) {
+    suspend fun claim(bound: DpopCheck.Bound, now: Instant): DpopResult {
+        val fence = DpopReplayStore.EpochFence(bound.iat, policy.futureSkew, bound.nonce)
+        return when (replayStore.firstUse(bound.jkt, bound.jti, policy.replayTtl, now, fence)) {
             ReplayClaim.FIRST_USE -> DpopResult.VALID
             ReplayClaim.REPLAYED -> DpopResult.REPLAYED
             ReplayClaim.QUOTA_EXCEEDED -> DpopResult.RATE_LIMITED
             ReplayClaim.UNAVAILABLE -> DpopResult.REPLAY_STORE_UNAVAILABLE
+            // Within the store's epoch fence and without a current-epoch nonce: challenge for one.
+            ReplayClaim.STALE_EPOCH -> DpopResult.USE_NONCE
         }
+    }
+
+    /** The nonce to send with a [DpopResult.USE_NONCE] challenge; null when the store issues none. */
+    suspend fun freshnessNonce(bound: DpopCheck.Bound, now: Instant): String? = replayStore.epochNonce(bound.jkt, now)
 
     /** A parser that throws despite its contract still fails closed; cancellation propagates. */
     @Suppress("TooGenericExceptionCaught") // deliberate: any parser defect must read as MALFORMED, never escape

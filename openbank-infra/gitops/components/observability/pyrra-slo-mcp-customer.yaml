@@ -1,0 +1,55 @@
+# Source: openbank-libs/governance/rules.yaml, slo.services (ADR-0384 D6, #16605).
+# Each customer read tool has separate real and synthetic series. An admitted tool with an
+# unavailable banking dependency spends its availability budget; a policy refusal does not.
+# Latency measures all completed reads using the published 1.073741824-second histogram bucket.
+# Series start on the first observation. An idle tool has no burn; liveness is monitored separately.
+---
+apiVersion: pyrra.dev/v1alpha1
+kind: ServiceLevelObjective
+metadata:
+  name: openbank-mcp-customer-availability
+  namespace: observability
+  annotations:
+    argocd.argoproj.io/sync-wave: "2"
+  labels:
+    app.kubernetes.io/part-of: observability
+    pyrra.dev/team: platform
+    open-bank.tech/slo-service: openbank-mcp-service
+spec:
+  target: "99.9"
+  window: 30d
+  alerting:
+    absent: false
+  description: "Availability of each customer read tool, measured separately for real and synthetic traffic."
+  indicator:
+    ratio:
+      grouping: [tool, synthetic]
+      errors:
+        metric: openbank_mcp_tool_calls_total{channel="customer",tool=~"get_balance|get_payment_proposal_status|list_accounts|list_transactions",synthetic=~"true|false",decision="UNAVAILABLE"}
+      total:
+        metric: openbank_mcp_tool_calls_total{channel="customer",tool=~"get_balance|get_payment_proposal_status|list_accounts|list_transactions",synthetic=~"true|false",decision=~"ALLOW|UNAVAILABLE"}
+---
+apiVersion: pyrra.dev/v1alpha1
+kind: ServiceLevelObjective
+metadata:
+  name: openbank-mcp-customer-latency
+  namespace: observability
+  annotations:
+    argocd.argoproj.io/sync-wave: "2"
+  labels:
+    app.kubernetes.io/part-of: observability
+    pyrra.dev/team: platform
+    open-bank.tech/slo-service: openbank-mcp-service
+spec:
+  target: "95"
+  window: 30d
+  alerting:
+    absent: false
+  description: "At least 95% of calls to each customer read tool complete within 1.073741824 seconds, measured separately for real and synthetic traffic."
+  indicator:
+    latency:
+      grouping: [tool, synthetic]
+      success:
+        metric: openbank_mcp_tool_call_duration_seconds_bucket{channel="customer",tool=~"get_balance|get_payment_proposal_status|list_accounts|list_transactions",synthetic=~"true|false",le="1.073741824"}
+      total:
+        metric: openbank_mcp_tool_call_duration_seconds_count{channel="customer",tool=~"get_balance|get_payment_proposal_status|list_accounts|list_transactions",synthetic=~"true|false"}

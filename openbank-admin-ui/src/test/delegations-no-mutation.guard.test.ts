@@ -15,8 +15,15 @@
 //
 // It scans the WHOLE BFF tree, not just src/app/api/delegations/**, because the thing being
 // prevented is a mutation reaching delegation-service from anywhere in admin-ui.
+//
+// ONE exception, and it is closed: ADR-0384 D4's customer MCP channel operator surface
+// (OPERATOR_FILE). Its writes have a governed home that the generic grant mutations lack —
+// single-actor break-glass with an independent review, and delegation-service's four-eyes store —
+// and it may forward ONLY to the /api/v1/delegations/mcp-operator family through a closed route
+// table. The last describe block below holds it to that.
 
 import { describe, expect, it } from 'vitest'
+import { OPERATOR_ROUTES, UPSTREAM_PREFIX, matchOperatorRoute } from '@/lib/delegations/mcpOperator'
 import { readFileSync, readdirSync, statSync } from 'fs'
 import { join, sep } from 'path'
 
@@ -28,6 +35,9 @@ const READ_ONLY_PROBE = '/api/v1/delegations/check'
 
 /** CRUD of reusable presets changes no grant and is deliberately outside ADR-0230's guard. */
 const ROLE_PRESET_PATH = '/api/v1/delegation-role-presets'
+
+/** ADR-0384 D4: the one BFF file allowed to write, and only to UPSTREAM_PREFIX. */
+const OPERATOR_FILE = 'src/app/api/delegations/mcp-channel/operator/[...path]/route.ts'
 
 /** Bank-side mutations on delegation-service that must never be reachable from admin-ui. */
 const FORBIDDEN_PATH_FRAGMENTS = ['/suspend', '/reinstate']
@@ -125,7 +135,9 @@ describe('delegation console is read-only (ADR-0230)', () => {
       const handlers = [...stripComments(source).matchAll(/export async function ([A-Z]+)\s*\(/g)].map(m => m[1])
       for (const h of handlers) {
         // POST is allowed only on the side-effect-free coverage probe.
-        const allowed = h === 'GET' || (h === 'POST' && file === 'src/app/api/delegations/check/route.ts')
+        const allowed = h === 'GET' ||
+          (h === 'POST' && file === 'src/app/api/delegations/check/route.ts') ||
+          (h === 'POST' && file === OPERATOR_FILE)
         expect(allowed, `${file} exports a ${h} handler`).toBe(true)
       }
     }
@@ -197,3 +209,34 @@ describe('the guard itself fires (falsifiability)', () => {
     expect(findings).toEqual([])
   })
 })
+
+describe('the MCP operator surface stays inside its family (ADR-0384 D4)', () => {
+  const source = readFileSync(join(process.cwd(), OPERATOR_FILE), 'utf8')
+
+  it('forwards only to the mcp-operator family, built from the shared prefix', () => {
+    expect(UPSTREAM_PREFIX).toBe('/api/v1/delegations/mcp-operator')
+    const code = stripComments(source)
+    expect(code).toContain('${UPSTREAM_PREFIX}/')
+    // No other delegation-service path literal may appear in the file.
+    expect([...code.matchAll(/\/api\/v1\/[^'"`\s)]*/g)]).toEqual([])
+  })
+
+  it('every write needs the operate permission, every read only view', () => {
+    for (const route of OPERATOR_ROUTES) {
+      const write = route.method === 'POST' && !route.readViaPost
+      expect(route.permission).toBe(write ? 'delegations:mcp-operate' : 'delegations:view')
+    }
+    // A read sent as POST only ever maps to a GET of the same family.
+    expect(OPERATOR_ROUTES.filter(r => r.readViaPost).map(r => r.readViaPost!.upstream.join('/'))).toEqual(['connections'])
+  })
+
+  it('refuses the generic grant mutations and malformed parameters (falsifiability)', () => {
+    const id = '11111111-1111-4111-8111-111111111111'
+    expect(matchOperatorRoute('POST', ['grants', id, 'suspend'])).toBeNull()
+    expect(matchOperatorRoute('POST', ['connections', 'not-a-uuid', 'revoke'])).toBeNull()
+    expect(matchOperatorRoute('POST', ['clients', '../delegations', 'suspend'])).toBeNull()
+    expect(matchOperatorRoute('DELETE', ['connections', id])).toBeNull()
+    expect(matchOperatorRoute('POST', ['connections', id, 'revoke'])).not.toBeNull()
+  })
+})
+

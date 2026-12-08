@@ -21,7 +21,7 @@ import org.junit.jupiter.api.Test
  *  to reproduce it byte-for-byte, just via a real ONNX Runtime session (ADR-0139 phase-1b). */
 class OnnxFraudModelTest {
 
-    private val model = OnnxFraudModel()
+    private val model = OnnxFraudModel(requireSignature = false)
 
     @AfterEach
     fun cleanup() {
@@ -143,7 +143,7 @@ class OnnxFraudModelTest {
                 ExceptionInInitializerError(UnsatisfiedLinkError("libstdc++.so.6: No such file or directory"))
 
             // The constructor must not throw — anything sharing this bean's CDI graph depends on it.
-            val degraded = OnnxFraudModel()
+            val degraded = OnnxFraudModel(requireSignature = false)
             assertThat(degraded.scoreShadow(mapOf(VELOCITY_TXN_COUNT_H1.name to 5.0))).isNull()
             degraded.close()
         } finally {

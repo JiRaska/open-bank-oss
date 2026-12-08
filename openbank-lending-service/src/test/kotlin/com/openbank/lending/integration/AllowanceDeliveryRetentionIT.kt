@@ -149,6 +149,7 @@ class AllowanceDeliveryRetentionIT {
                 "DROP FUNCTION lending_guard_fos_transition(); " +
                 "DROP TABLE lending_fos_operation; " +
                 "DROP TABLE lending_fos_route; " +
+                "DROP FUNCTION refuse_lending_route_change(); " +
                 "DROP TABLE lending_signature_intent; " +
                 "ALTER TABLE loan_application DROP COLUMN signature_recorded_at; " +
                 "ALTER TABLE loan_application DROP COLUMN predecessor_application_id; " +

@@ -69,6 +69,8 @@ Všechny cesty jsou pod `/customer/v1`. Scopy jsou OAuth scopy deklarované v `o
 | `GET /holdings/{holdingId}/valuations` | `wealth:read` | historie ocenění, nejnovější první |
 | `DELETE /holdings/{holdingId}` | `wealth:write` | stáhnout; 409 `HOLDING_LOCKED`, dokud je zastavené |
 
+Oznámení k návrhu platby z AI asistenta mohou v obou seznamech a v detailu s původním `partyId` obsahovat `proposalId`. Podle něj aplikace otevře návrh ke kontrole a podpisu.
+
 ### Jednotný seznam notifikací
 
 Bez `partyId` se spojí notifikace přihlášené osoby a všech firem z aktuálního seznamu mandátů. Každá položka nese své původní `partyId`; při otevření nebo označení firemní položky jako přečtené jej předejte příslušnému endpointu. Výslovný filtr `partyId` musí patřit osobě nebo platnému mandátu. Odpověď obsahuje až 100 položek s `page: 0` a neprůhledný `nextCursor`; pro starší položky jej pošlete zpět jako `cursor`. Kurzor je vázán na sadu oprávněných profilů, takže změna mandátů nebo filtru vyžaduje začít znovu, a nové příchozí položky starší stránku neposunou. Neplatný nebo cizí kurzor vrací 400. Stránka s kurzorem vrací 502, pokud poskytovatel notifikací nepotvrdí keyset režim, aby rolling nasazení tiše neopakovalo první stránku. `total` a `unreadCount` jsou součty odpovědí jednotlivých profilů pozorovaných během požadavku, nikoli atomický snímek při souběžných zápisech. Nedostupný seznam mandátů vrací 503, cizí filtr 403 a selhání či nesoulad profilu v některém feedu 502 bez částečných položek.
@@ -219,6 +221,60 @@ původní částku v CZK jako `amount`.
 upozornění na neověřený stav a nezadávejte novou platbu. Dohledání nespotřebovává SCA
 a nevytváří platební příkaz.
 
+U firemní platby čekající na další podpis použijte `POST /customer/v1/domestic-payments/submissions/approval-lookup`
+se stejným klíčem, účtem, firemním profilem a původní částkou. Dohledání vrátí ID schválení a jeho
+aktuální stav, pokud existuje uložený záznam. Dokud výsledek odeslání nelze doložit, schválení
+zůstává `APPROVED`. Stav `RELEASED` obsahuje uložené ID platby nebo ID dohledané u platební služby
+podle stejného oprávnění k účtu, ID schválení a původního klíče. Stav potvrzuje přijetí příkazu
+platební službou. Vypořádání má vlastní stav platby.
+
+U nového firemního příkazu se před SCA trvale uloží vazba klíče na oprávnění k účtu,
+obsah příkazu a způsob zpracování. Přesná desetinná částka ze vstupního JSON se zachová až do
+schválení a odeslání. Změněný obsah, jiné oprávnění nebo pravidlo podpisů,
+které už původní způsob nepovoluje, vede k odpovědi `409`. Po timeoutu použijte dohledání.
+
 ## Platební symboly (#16748)
 
 `variableSymbol` a `specificSymbol` musí mít 1-10 číslic ASCII a `constantSymbol` 1-4 (`CzechPaymentSymbol` z libs-domain; KS odpovídá sloupci v domestic-payment); prázdná hodnota znamená, že symbol chybí. Cokoli jiného je odmítnuto s 400 dřív, než požadavek pokračuje.
+
+## Schválení platebních návrhů z MCP v aplikaci (ADR-0383 D6)
+
+Připojený MCP klient může platbu pouze navrhnout; rozhoduje zákazník v aplikaci. Trasy: `GET /mcp-proposals`, `GET /mcp-proposals/{id}`, `POST /mcp-proposals/{id}/reject` a `POST /mcp-proposals/{id}/approve`. Odpovídají pouze vlastní aplikační session zákazníka (`azp` `openbank-app`, bez `act`); jinak 403. Návrhy se čtou z delegation-service podle strany z tokenu a výpadek úložiště je 503, nikdy ne „nenalezeno".
+
+`approve` přijímá `{ "payloadSha256" }` (64 hex znaků) a hlavičku `X-SCA-Challenge-Id`. Dříve, než se spotřebuje jakákoli výzva, edge přepočítá kanonický SHA-256 z uložené instrukce a odmítne s 409, pokud návrh není `PENDING` (nebo `APPROVED` bez platby), vypršel, je poškozený, má neplatný uložený hash nebo se dodaný hash liší. Debetní účet musí patřit zákazníkovi.
+
+SCA výzva musí být schvalovací a její dynamic linking musí pokrývat částku, měnu a příjemce plus `approvalRequestId` (`mcp-proposal:<id>`) a `payloadSha256`; žádná výjimka ze SCA neplatí. Pořadí: spotřebování výzvy, schválení v úložišti, poté vytvoření tuzemské nebo SEPA platby jako vlastní platby zákazníka sestavené pouze z uložené instrukce. `Idempotency-Key` platby je `mcp-proposal-<id>`, takže opakování po neúspěšné platbě (nutná nová SCA) platbu zopakuje, nikdy ji nezdvojí. Vytvořená platba se poté zapíše k návrhu jako provedená.
+
+Auditní události: `CUSTOMER_MCP_PROPOSAL_APPROVED` po schválení v úložišti, `CUSTOMER_MCP_PROPOSAL_EXECUTION_UNRECORDED`, když platba existuje, ale úložiště provedení nezaznamenalo (návrh zůstává `APPROVED` do odsouhlasení), a `CUSTOMER_MCP_PROPOSAL_REFUSED` pro odmítnuté schválení.
+
+## Nativní passkey pro MCP Connect V2
+
+Bankovní aplikace převezme jednorázovou žádost přes
+`POST /mcp/connect-requests-v2/native-handoff/claim`. Po potvrzení výběru účtů vrátí
+`POST /mcp/connect-requests-v2/{requestRef}/native-passkey/begin` krátkodobou výzvu WebAuthn.
+Odpovídající endpoint `/native-passkey/complete` zaznamená ověření u bankovní autority
+a vrátí stav 204. Samostatné schválení SCA zůstává povinné. Nativní Connect je ve výchozím
+nastavení vypnutý.
+
+Po zapnutí nativního Connect může zákazník ve vlastní nativní relaci zobrazit svá připojení
+pomocí `GET /mcp/connections` a odvolat konkrétní připojení přes
+`POST /mcp/connections/{connectionId}/revoke`. Edge odvodí identitu zákazníka z ověřené relace
+a Delegation ověří vlastnictví připojení. Úspěšné odvolání vrací 204. Připojení mimo rozsah
+zákazníka vrací 404. Při opakování požadavku zůstává klíčem idempotence stejné ID připojení.
+
+Každé připojení v seznamu nese také volitelné `clientName` (zobrazovaný název zachycený při
+udělení přístupu) a `lastUsedAtEpochSecond` (poslední volání nástroje, zpožděné nejvýše asi
+o 5 minut); obě pole jsou null, pokud nejsou známa.
+`GET /mcp/connections/{connectionId}/activity?limit=&cursor=` vrací nedávná volání nástrojů
+daného připojení od nejnovějšího: nástroj, oprávnění, výsledek
+(`ALLOWED`/`DENIED`/`FAILED`/`PROPOSED`) a čas, nikdy argumenty ani výsledky. `limit` je 1-100
+(výchozí 50) a `cursor` je `nextCursor` předchozí stránky; neplatná hodnota vrací 400 ještě před
+voláním Delegation. Neznámé nebo cizí připojení vrací 404 a nedostupná či chybná odpověď 503.
+Volat smí jen vlastní aplikační relace zákazníka.
+
+## Vyhledání účtu příjemce v adresáři
+
+`POST /customer/v1/directory/payee` vybírá účet, na který dorazí platba kontaktu, ze seznamu účtů
+příjemce v account-service. Seznam je stránkovaný objekt (`data` a `pagination`); holé pole i obálka
+`items` se čtou stejně, takže změna obálky na straně služby nemůže tiše proměnit každé vyhledání
+v odpověď „žádný příjemce pro toto číslo“.

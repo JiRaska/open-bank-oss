@@ -69,6 +69,13 @@ spec:
           patternType: literal
         operations: [Read, Describe]
         host: "*"
+      # ADR-0323 / ADR-0401 D5: delegation-service's hash-linked audit envelopes.
+      - resource:
+          type: topic
+          name: openbank.delegation.audit-chain
+          patternType: literal
+        operations: [Read, Describe]
+        host: "*"
       - resource:
           type: topic
           name: openbank.accounts.account.created
@@ -282,6 +289,13 @@ spec:
           patternType: literal
         operations: [Read, Describe]
         host: "*"
+      # ADR-0383 D6 customer MCP payment-proposal lifecycle (#16590); topic declared with this consumer.
+      - resource:
+          type: topic
+          name: openbank.delegation.payment-proposal-events
+          patternType: literal
+        operations: [Read, Describe]
+        host: "*"
       - resource:
           type: topic
           name: openbank.delegation.approval-group-revisions
@@ -382,12 +396,40 @@ spec:
           patternType: literal
         operations: [Read]
         host: "*"
+      # ADR-0401 D5: the consumer group of `delegation-audit-chain-in` (msg-override ConfigMap).
+      - resource:
+          type: group
+          name: audit-service-delegation-audit-chain
+          patternType: literal
+        operations: [Read]
+        host: "*"
+      # Until the msg-override names that group (post-merge GitOps step), the channel would join
+      # SmallRye's default group (the application name) and its delayed-retry group.
+      - resource:
+          type: group
+          name: openbank-audit-service
+          patternType: literal
+        operations: [Read]
+        host: "*"
+      - resource:
+          type: group
+          name: kafka-delayed-retry-topic-openbank-audit-service
+          patternType: literal
+        operations: [Read]
+        host: "*"
       # #5745: SmallRye dead-letter topic for the `agent-audit-events-in` channel (the D5
       # provenance stream — AgentAuditConsumer acks only after append-only persistence, so it
       # rethrows by design). Write, not Read: the connector PARKS a failed record by PRODUCING.
       - resource:
           type: topic
           name: openbank.dlq.audit.agent-audit-events-in
+          patternType: literal
+        operations: [Write, Describe]
+        host: "*"
+      # #5745: dead-letter topic for `delegation-audit-chain-in` (same strict path as above).
+      - resource:
+          type: topic
+          name: openbank.dlq.audit.delegation-audit-chain-in
           patternType: literal
         operations: [Write, Describe]
         host: "*"
@@ -400,6 +442,24 @@ spec:
           name: openbank.dlq.audit.audit-events-in
           patternType: literal
         operations: [Write, Describe]
+        host: "*"
+      # delayed-retry-topic failure strategy for audit-events-in and agent-audit-events-in: the
+      # connector PRODUCES a transiently failed record to the next retry topic and CONSUMES it back
+      # after the delay, so both directions are needed (topics: kafka-retry-topics.yaml).
+      - resource:
+          type: topic
+          name: openbank.retry.audit.
+          patternType: prefix
+        operations: [Read, Write, Describe]
+        host: "*"
+      # The delayed-retry consumer runs in its own group: SmallRye 4.37 names it
+      # `kafka-delayed-retry-topic-<channel group.id>`, i.e. kafka-delayed-retry-topic-audit-service
+      # and kafka-delayed-retry-topic-audit-service-agent-provenance here. Prefix covers both.
+      - resource:
+          type: group
+          name: kafka-delayed-retry-topic-audit-service
+          patternType: prefix
+        operations: [Read]
         host: "*"
 ---
 # Projects the Strimzi-minted keystore secret (messaging/audit-service) into

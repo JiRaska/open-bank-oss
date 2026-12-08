@@ -86,3 +86,20 @@ audit-service KafkaUser can read. The consumer deduplicates delivery by event ID
 audit-service also reads `openbank.swift.institution-transfers`, swift-service's status of each bank-own transfer. It is money-path: each status is a transfer the rail executed. Rows are attributed to `swift-service` through the shared `TopicProducers` table, and the audit KafkaUser holds Read on the topic (`kafka-audit-mtls.yaml`).
 
 audit-service also subscribes to `openbank.accounts.account.status-changed` and `openbank.accounts.savings-withdrawal.approved` (#9073), both attributed to `account-service` through `TopicProducers`. The subscriptions land before account-service moves those events off `openbank.accounts.account.created`, so no event is missed during the switch; the audit KafkaUser holds Read on both topics.
+
+audit-service also subscribes to `openbank.delegation.payment-proposal-events` (ADR-0383 D6, #16590), the lifecycle of payment proposals a customer's MCP client submits through delegation-service. Rows are attributed to `delegation-service` through `TopicProducers`, and the audit KafkaUser holds Read on the topic. The subscription lands before the producer publishes, so the consumer is inert until then; `rules.yaml` records that consumer-first exemption and the producer PR removes it.
+
+The central audit indexes new MCP records received on `openbank.agent.audit.events` under `ingress:mcp`. The producer envelope identifies the emitting service. When investigating records from before the channel index was populated, also include `unscoped:mcp` and match the producer event ID.
+
+## delegation-service audit chain
+
+`delegation-audit-chain-in` stores delegation-service's hash-linked audit envelopes from
+`openbank.delegation.audit-chain` (ADR-0323, ADR-0401 D5). There is one envelope per
+payment-proposal state change. It uses the same strict path as `agent-audit-events-in`:
+
+- A record is acknowledged only after append-only persistence.
+- Transient failures retry through `openbank.retry.audit.delegation-audit-chain-in_retry_*`.
+- Poison records go to `openbank.dlq.audit.delegation-audit-chain-in`.
+
+Each envelope names its own producer in `sourceService`, so attribution does not depend on the
+topic.

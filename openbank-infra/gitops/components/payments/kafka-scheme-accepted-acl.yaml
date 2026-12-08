@@ -345,7 +345,16 @@ spec:
           patternType: literal
         operations: [Read, Describe]
         host: "*"
-      # DLQ for the delegation-events-in channel — same #1476 class as party-events-in.
+      # DLQ for the delegation-events-in channel — same #1476 class as party-events-in. Explicit
+      # service-scoped name (#17779): the implicit `dead-letter-topic-delegation-events-in` was
+      # shared with account-service and had no KafkaTopic CR.
+      - resource:
+          type: topic
+          name: openbank.dlq.card-issuance.delegation-events-in
+          patternType: literal
+        operations: [Write, Describe]
+        host: "*"
+      # Old implicit name RETAINED (Write+Describe, as before) so anything ever parked there stays drainable.
       - resource:
           type: topic
           name: dead-letter-topic-delegation-events-in
@@ -561,6 +570,9 @@ rules:
       # #12378: payout-settlement consumer, ns pension (first ESO client there). Without this the
       # keystore ExternalSecret sits at SecretSyncedError and no pod is ever created (#2749).
       - pension-service
+      # ADR-0031 D5: durable AI-audit producer, ns flaky-test-hunter (first ESO client there).
+      - flaky-test-hunter
+      - mcp-service                     # Customer MCP's producer-side audit chain (ADR-0384 D0).
       - openbank-cluster-cluster-ca-cert
 ---
 apiVersion: rbac.authorization.k8s.io/v1

@@ -84,17 +84,51 @@ source_not_evaluated=0
 # "no committed pact names it" is a git fact about the source SHA and the broker is the live
 # side. Every failure is `unknown`, which refuses.
 broker_integrations_naming() {
-  local body auth
+  local response frame status result rc auth
   auth="${PACT_BROKER_USERNAME:-}:${PACT_BROKER_PASSWORD:-}"
-  if ! body="$(curl -sf --max-time 20 -u "$auth" "${PACT_BROKER_URL:-}/integrations" 2>/dev/null)"; then
-    echo unknown; return
+  # Keep the broker body and curl stderr private. Curl appends the status
+  # after the body, even when -f rejects an HTTP error.
+  if response="$(curl -sf --max-time 20 -u "$auth" --write-out $'\nbroker-http-status:%{http_code}' \
+      "${PACT_BROKER_URL:-}/integrations" 2>/dev/null)"; then
+    rc=0
+  else
+    rc=$?
   fi
-  jq -r --arg svc "$1" '
+  frame="${response##*$'\n'}"
+  status="${frame#broker-http-status:}"
+  if [ "$rc" -ne 0 ]; then
+    if [ "$rc" -eq 22 ] && [[ "$frame" =~ ^broker-http-status:[1-5][0-9][0-9]$ ]]; then
+      printf '::notice::Broker integrations unavailable: HTTP %s\n' "$status" >&2
+    else
+      printf '::notice::Broker integrations unavailable: transport (curl exit %d)\n' "$rc" >&2
+    fi
+    echo unknown
+    return
+  fi
+  if [[ "$response" != *$'\n'* ]] || [[ ! "$frame" =~ ^broker-http-status:[1-5][0-9][0-9]$ ]]; then
+    echo "::notice::Broker integrations unavailable: invalid HTTP status frame" >&2
+    echo unknown
+    return
+  fi
+  if result="$(jq -r --arg svc "$1" '
     if (._embedded.integrations | type) != "array" then "unknown"
     elif any(._embedded.integrations[];
              (.consumer.name? // "") == $svc or (.provider.name? // "") == $svc) then "some"
     else "none" end
-  ' <<< "$body" 2>/dev/null || echo unknown
+  ' <<< "${response%$'\n'*}" 2>/dev/null)"; then
+    rc=0
+  else
+    rc=$?
+  fi
+  # The jq program emits only fixed tokens, each followed by one newline.
+  # Preserve earlier tokens even when a later JSON document fails parsing.
+  if [ -n "$result" ]; then printf '%s\n' "$result"; fi
+  if [ "$rc" -ne 0 ]; then
+    echo "::notice::Broker integrations unavailable: JSON parse or evaluation failure" >&2
+    echo unknown
+  elif [ "$result" != none ] && [ "$result" != some ]; then
+    echo "::notice::Broker integrations unavailable: unexpected JSON schema" >&2
+  fi
 }
 
 refuse_reconcile_source() {
@@ -179,7 +213,18 @@ if [ "${RECONCILE_SOURCE_REQUIRED:-false}" = "true" ]; then
             --arg svc "$svc" '$old + [$svc]')"
           ;;
         absent)
-          refuse_reconcile_source "$svc"
+          # Not a Pacticipant is NOT a refusal by itself: a service no committed pact names never
+          # becomes one (first deploy of openbank-fetch-broker, 2026-12-01: every reconcile
+          # refused it, so a contract-free service could not be deployed for the first time by
+          # anything but a push). Send it to the historical resolver, which accepts it ONLY as
+          # contract_free (no committed pact names it at the source AND at the tip) and only
+          # with green Services CI; the verdict then re-reads the broker integrations. A service
+          # that does have a committed pact has no exact Pact version without a Pacticipant, so
+          # the resolver leaves it unresolved and it is refused exactly as before.
+          historical_services="$(jq -cn --argjson old "$historical_services" \
+            --arg svc "$svc" '$old + [$svc]')"
+          source_probe_map="$(jq -cn --argjson old "$source_probe_map" --arg svc "$svc" \
+            '$old + {($svc): "unregistered"}')"
           ;;
         *)
           echo "::error::reconcile source refused for ${svc}: no exact or tree-equivalent Pact source (${present})"
@@ -234,7 +279,11 @@ if [ "${RECONCILE_SOURCE_REQUIRED:-false}" = "true" ]; then
         unresolved_reason="not reached before the source-resolution time budget ran out; reconcile it alone via reconcile_services"
       fi
       for svc in $(jq -r '.unresolved[]' <<< "$historical_source_map"); do
-        refuse_reconcile_source "$svc" "$unresolved_reason"
+        if [ "$(jq -r --arg svc "$svc" '.[$svc] // empty' <<< "$source_probe_map")" = unregistered ]; then
+          refuse_reconcile_source "$svc" "Broker has no Pacticipant and no verified Pact source (no contract-free proof either)"
+        else
+          refuse_reconcile_source "$svc" "$unresolved_reason"
+        fi
       done
       historical_services="$(jq -c --argjson gone "$(jq -c '.unresolved' <<< "$historical_source_map")" \
         '[.[] | select(. as $s | $gone | index($s) | not)]' <<< "$historical_services")"
@@ -277,9 +326,14 @@ if [ "${RECONCILE_SOURCE_REQUIRED:-false}" = "true" ]; then
               source_ci_verified=true
             fi
             ;;
-          no)
+          no|unregistered)
             source_sha="$(jq -er --arg svc "$svc" '.[$svc].sha' <<< "$historical_source_map")"
             resolved="$(jq -c --arg svc "$svc" '.[$svc]' <<< "$historical_source_map")"
+            if [ "$present" = unregistered ] && ! jq -e '.contract_free == true' >/dev/null <<< "$resolved"; then
+              # No Pacticipant and not proven contract-free: there is no Pact source at all.
+              refuse_reconcile_source "$svc"
+              continue
+            fi
             present="equivalent:${source_sha}"
             source_ci_verified=true
             if jq -e '.contract_free == true' >/dev/null <<< "$resolved"; then

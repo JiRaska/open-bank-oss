@@ -14,6 +14,20 @@ OpenAPI Generator 7.24.0 produces the coroutine JAX-RS v2 resource interfaces du
 the runtime resources implement those interfaces. Product Studio generates its operation-typed
 TypeScript client from the same contract before build, type-check and contract tests.
 
+## File-defined savings deposits
+
+Add fixed-rate savings definitions to `catalog-seeds/banking/deposits.json` in
+Product Catalog. The definition includes the code, display name, effective date
+at midnight UTC, deposit v3 attributes and explicit price components. The banking
+pack creates a draft only. A checker publishes it through the usual catalog
+workflow. Removing a seed entry does not retire an existing revision.
+
+Use the specification UUID as the account product ID. The v1 get-by-ID endpoint
+exposes a read-only view only when a revision is effective. The v2 published
+revision lookup uses that same ID for Billing. Interest resolves the offering's
+specification ID from the published event. These definitions do not use the v1
+write endpoints.
+
 ## Authentication
 
 The service is an OIDC resource server. Reads require an authenticated bearer token. OpenBank
@@ -141,12 +155,13 @@ GET /api/v1/fees?productCode=CURRENT_PERSONAL
 
 ## Error model
 
-Legacy v1 product-not-found responses retain `{ "error": "<message>" }` for existing Pacts.
-When banking compatibility is disabled, the six documented product detail, update, code lookup,
-activation, deactivation, and per-product fee 404 responses come from the shared mapper as
-`ApiError` (`traceId`, `status`, `code`, `message`, `timestamp`). Those six responses accept both
-bodies. V2 returns `ApiError`; schema validation uses 422 with ordered
-`{instancePath,schemaPath,keyword,message}` violations.
+Product-not-found and duplicate-product-code failures use the shared `DomainExceptionMapper`.
+Their 404 and 409 responses retain the required legacy `error` member with the established message
+and add the typed `ProblemDetail`/`ApiError` members. Their stable codes are `PRODUCT_NOT_FOUND`
+and `PRODUCT_CODE_ALREADY_EXISTS`; clients can therefore migrate to `code` without losing the
+legacy member during the compatibility window. Other catalog validation, lifecycle, precondition
+and conflict failures keep their existing shared mappings. V2 schema validation uses 422 with
+ordered `{instancePath,schemaPath,keyword,message}` violations.
 
 ## Versioning
 
@@ -229,3 +244,41 @@ database remains authoritative for new commitments.
 Account-service can check an already-consumed permit with
 `POST /api/v2/internal/passport-account-admissions/receipt`. The same bound request used for
 admission returns 204 for an exact receipt and 404 otherwise. The lookup never creates a permit.
+
+### Passport grant reads and admission dry run
+
+`GET /api/v2/passport-grants` lists grants by grant id, filtered by `hostCountry`, `mode`,
+`offeringId` and derived `state` (`PROPOSED`, `APPROVED`, `REVOKED`, `EXPIRED`), with `after` and
+`limit` paging. `GET /api/v2/passport-grants/{grantId}` reads one grant. The state is computed from
+the stored columns at the returned `stateEvaluatedAt`. Catalogue readers see the grant's scope and
+window, and `decisionEvidenceIncluded` is false. Proposer, approver and revoker ids, both reasons
+and the evidence reference are returned only to a strongly authenticated Admin UI staff member
+holding catalogue PUBLISH or an approval authority.
+
+`POST /api/v2/passport-grants/simulate` is a dry run of admission for a bank, establishment, host
+country, mode, product revision, channel, segment and operation (OPEN or ACTIVATE for accounts, SIGN
+or DISBURSE for commitments). It reads only grants, the offering market and the revision. It issues
+no permit and writes no row. It takes no party and never reads subject evidence, so the best
+answer is `ADMIT_IF_SUBJECT_EVIDENCE`. A refusal carries a stable `reasonCode` and lists each
+check as passed, failed or not evaluated. A contract test runs the real admission functions
+alongside the dry run and requires the same outcome.
+
+The list is authorized as `catalog.passportGrant.list`, and the single read and the dry run as
+`catalog.passportGrant.read` (see Operations for who holds them).
+
+### Consumed account booking context (ADR-0380 B2)
+
+POST `/api/v2/internal/passport-account-admissions/context` is restricted to the named account-service principal.
+The exact grant, operation, operation ID, party, revision and digest must match a consumed permit, otherwise 404.
+It returns bankId, establishmentId, hostCountry and mode; no customer identity evidence is exposed. Scope cannot
+be edited after creation, so a consumed receipt remains stable after revocation. OPEN and ACTIVATE share the
+revocation fence for FOS and BRANCH. The served branch admission path remains TEST-only until launch approval.
+Deploy prerequisite Catalogue V19–V21 before the new V22 receipt-context function; retain evidence on rollback.
+
+### Passport grant proposal (ADR-0394)
+
+`POST /api/v2/passport-grants` stores the configured home country on the grant and records
+`DIRECT` distribution. A proposal whose `hostCountry` equals the home country is rejected with
+400 before any write; the V23 CHECK enforces the same rule in the database. `CZ` is now an
+accepted host, so a deployment for another home country can passport into it. The service has
+no grant read route; grants are read through the `passport-grant.changed` event feed on `GET /api/v2/events`.

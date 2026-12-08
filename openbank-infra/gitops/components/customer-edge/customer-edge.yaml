@@ -76,7 +76,7 @@ spec:
       annotations:
         # Rolls the pod when the OPA bundle changes — subPath mounts do NOT hot-reload.
         # Kept in sync by gen-customer-edge-opa-bundle.sh (do not hand-edit).
-        openbank.tech/policy-checksum: "a2cbc8d353838042"
+        openbank.tech/policy-checksum: "5281741c7831b798"
     spec:
       # Dedicated SA so EKS Pod Identity can hand the edge (and ONLY the edge) the
       # feedback-screenshots S3 role — ADR-0192, openbank-infra/aws/envs/sandbox-platform/
@@ -108,7 +108,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: customer-edge
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-customer-edge:sandbox-5321edaa@sha256:8a292114f62c4040fdc9980f95acb1d947f2feb70e393352d7787e5df2afd5cc
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-customer-edge:sandbox-dcb3c93a@sha256:25b3145d0e46404df5cbe2e02cbeb03f874dc38e3ebd8f6835ff783d185b52a6
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
@@ -199,8 +199,8 @@ spec:
               value: /mnt/msg-config/override.properties
             - name: QUARKUS_OIDC_AUTH_SERVER_URL
               value: http://keycloak.iam.svc:8080/realms/openbank-customers
-            - name: OIDC_CLIENT_ID
-              value: openbank-edge
+            - name: QUARKUS_OIDC_TOKEN_SIGNATURE_ALGORITHM
+              value: ES256
             # Declare these callers for derived NetworkPolicies; defaults alone are invisible to the generator.
             - name: AUDIT_SERVICE_URL
               value: https://audit-service.audit.svc:8443
@@ -255,6 +255,26 @@ spec:
             # gen-network-policies.py derives the ingress allow-list from DECLARED env URLs and an
             # undeclared caller does not exist as far as the generator is concerned. Every edge
             # -> delegation call timed out for as long as this line was missing.
+            - name: MCP_CONNECT_ENABLED
+              value: "true"
+            # Enable the private native handoff transport in the shared sandbox.
+            # Hosted OAuth client binding is managed separately in Keycloak.
+            - name: MCP_NATIVE_CONNECT_ENABLED
+              value: "true"
+            - name: EDGE_SANDBOX_MCP_NATIVE_AGE_EXCEPTIONS
+              valueFrom:
+                configMapKeyRef:
+                  name: mcp-sandbox-passkey-age-policy
+                  key: enabled
+                  optional: true
+            - name: EDGE_SANDBOX_MCP_NATIVE_AGE_POLICY
+              valueFrom:
+                configMapKeyRef:
+                  name: mcp-sandbox-passkey-age-policy
+                  key: globalEnabled
+                  optional: true
+            - name: MCP_NATIVE_CONNECT_AUTHORITY_URL
+              value: https://delegation-service.delegation.svc:8443
             - name: DELEGATION_SERVICE_URL
               value: http://delegation-service.delegation.svc:8126
             # #10281 multi-signature hold on payments under X-Acting-For. Fail-closed (a policy that
@@ -481,6 +501,10 @@ spec:
             - name: opa-bundle
               mountPath: /bundle/rest.rego
               subPath: rest.rego
+              readOnly: true
+            - name: opa-bundle
+              mountPath: /bundle/customer_edge_rest_ext.rego
+              subPath: customer_edge_rest_ext.rego
               readOnly: true
             - name: opa-bundle
               mountPath: /bundle/agents.rego

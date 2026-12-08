@@ -45,6 +45,24 @@ maximum first-retry delay while holding claim time before the deadline, then adv
 past it. The checks exercise the real repository and database; they do not replace the eligibility
 predicate with a mock. Keep clock control confined to the test profile when adopting the callback.
 
+## Outbox native row projections
+
+The shared Panache repository derives its claim and peek projections from Hibernate's mapping
+of the concrete entity. Unmapped additive table columns stay outside native entity hydration;
+mapped service extensions, inherited columns, physical discriminators and claim tokens remain
+included. Rows still pass through the entity's `toEntry()` override, including traced outboxes.
+The projection is cached per repository and metamodel identity, without a schema query.
+
+These native row reads require physical columns from one outbox table. Formula or secondary-table
+mappings fail before the native claim is created rather than silently omitting mapped values.
+The public one-argument `OutboxSql` templates retain their wildcard behavior for compatibility;
+direct template callers remain responsible for their result mapping. Existing service-specific
+projections and the public `OutboxTableShape` constructor are unchanged.
+
+Real ORM/database regressions add unmapped columns and verify ordinary, traced and fenced rows.
+The plan gate exercises the projected renderer with the existing negative control and buffer bound.
+Neither these tests nor a compatible schema expansion authorizes a mixed-dispatcher cutover.
+
 ## XML output construction and isolation
 
 ISO builders create output DOMs through `SecureXml.newDocument()`. A private, lazily initialized,
@@ -113,6 +131,12 @@ checks ABI snapshots and existing coverage floors, runs the standalone fuzz corp
 coverage-guided targets; its result must be inspected separately from the deterministic tests.
 Four intentionally disabled negative conformance fixtures in `libs-testing` are reported as
 skipped; the conformance self-test exercises their rejection directly.
+
+`OutboxDeadLetterAlertNamingTest` in `libs-runtime` compares the selectors in the Payments,
+Billing, and Referral Prometheus rules with the metrics the library registers. When adding a
+rule file to that test, declare it as a relative input to Gradle's `test` task so a rule-only
+edit invalidates the cached test result. Module selection and test result reuse are separate
+decisions.
 
 The shared dependency graph selects transitive consumers, including umbrella dependencies.
 Deployment excludes recognized test-only edges; CI includes them. Unknown syntax or ambiguous

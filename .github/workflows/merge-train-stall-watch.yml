@@ -21,12 +21,26 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: merge-train-stall-watch
-  cancel-in-progress: true
-
 jobs:
   watch:
+    # Sample the train's runs instead of answering every one (#17962). The train completes ~25 runs/h
+    # and the script already throttles to one look per MIN_INTERVAL_S (10 min) bucket, so every other
+    # run allocated a GitHub-hosted runner, checked out, self-tested and exited "throttled" — or was
+    # cancelled mid-way by the next delivery (measured 2026-12-02 08:23-10:32Z: 18 runs, 10 cancelled,
+    # 69 hosted job-minutes, all on the pool main CI queues in). A job-level `if` costs no runner.
+    # Every 5th train run (run_number ending 0 or 5) still gives ~5 looks/h at today's train cadence,
+    # i.e. the same looks the 10 min bucket allowed, against a 60 min stall threshold. If the train
+    # stops running altogether this watch cannot fire either way — that is the deadman's job.
+    # A manual dispatch always runs.
+    if: >-
+      github.event_name != 'workflow_run'
+      || endsWith(format('{0}', github.event.workflow_run.run_number), '0')
+      || endsWith(format('{0}', github.event.workflow_run.run_number), '5')
+    # Job-level, not workflow-level: a sampled-out run must not enter the group, or it would cancel
+    # the looker that is running.
+    concurrency:
+      group: merge-train-stall-watch
+      cancel-in-progress: true
     permissions:
       contents: read
       actions: read
@@ -39,6 +53,12 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Check REST quota before optional work
+        id: api-reserve
+        uses: ./.github/actions/optional-api-reserve
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
       - name: gh-call-counter install
         continue-on-error: true
         run: bash .github/scripts/gh-call-counter.sh install
@@ -46,6 +66,7 @@ jobs:
         run: python3 .github/scripts/merge-train-stall-watch.py --self-test
 
       - name: Evaluate and keep the stall issue
+        if: steps.api-reserve.outputs.proceed == 'true'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           # The triggering run's settle log when it succeeded; otherwise the newest successful one.

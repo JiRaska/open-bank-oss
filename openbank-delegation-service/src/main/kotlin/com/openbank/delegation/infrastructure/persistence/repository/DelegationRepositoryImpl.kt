@@ -6,9 +6,13 @@ package com.openbank.delegation.infrastructure.persistence.repository
 
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.openbank.delegation.application.port.out.DelegationConcurrentTransitionException
+import com.openbank.delegation.application.port.out.DelegationExpiryWatch
 import com.openbank.delegation.application.port.out.DelegationOutboxRepository
 import com.openbank.delegation.application.port.out.DelegationRepository
+import com.openbank.delegation.application.port.out.GrantValidityRepository
+import com.openbank.delegation.application.port.out.PaymentProposalRepository
 import com.openbank.delegation.domain.model.DelegationGrant
+import com.openbank.delegation.domain.model.DelegationGranteeType
 import com.openbank.delegation.domain.model.DelegationResourceType
 import com.openbank.delegation.domain.model.DelegationStatus
 import com.openbank.delegation.infrastructure.persistence.entity.DelegationGrantEntity
@@ -19,6 +23,7 @@ import io.quarkus.hibernate.reactive.panache.PanacheRepository
 import io.smallrye.mutiny.Uni
 import io.smallrye.mutiny.coroutines.awaitSuspending
 import jakarta.enterprise.context.ApplicationScoped
+import jakarta.inject.Inject
 import java.time.OffsetDateTime
 import java.util.UUID
 
@@ -28,6 +33,8 @@ class DelegationRepositoryImpl(
     private val outboxRepository: DelegationOutboxRepository,
     private val objectMapper: ObjectMapper,
 ) : DelegationRepository,
+    DelegationExpiryWatch,
+    GrantValidityRepository,
     PanacheRepository<DelegationGrantEntity> {
 
     override suspend fun save(grant: DelegationGrant, event: DomainEvent): DelegationGrant = Panache.withTransaction {
@@ -40,8 +47,22 @@ class DelegationRepositoryImpl(
         }
         write.flatMap { saved ->
             outboxRepository.persistInTransaction(outboxMessage(event)).replaceWith(saved)
-        }
+        }.flatMap { saved -> closeProposalsIfInactive(saved).replaceWith(saved) }
     }.awaitSuspending()
+
+    /**
+     * ADR-0383 D6: a grant that leaves ACTIVE takes its PENDING payment proposals with it, in the
+     * SAME transaction, so a revoked or suspended MCP_CLIENT grant leaves nothing approvable.
+     */
+    @Inject
+    lateinit var paymentProposals: PaymentProposalRepository
+
+    private fun closeProposalsIfInactive(grant: DelegationGrant): Uni<Void> =
+        if (grant.granteeType == DelegationGranteeType.MCP_CLIENT && grant.status != DelegationStatus.ACTIVE) {
+            paymentProposals.rejectPendingForGrants(listOf(grant.id), OffsetDateTime.now())
+        } else {
+            Uni.createFrom().voidItem()
+        }
 
     private fun persistNew(grant: DelegationGrant): Uni<DelegationGrant> = Panache.getSession().flatMap { session ->
         session.persist(DelegationGrantEntity.fromDomain(grant)).replaceWith(grant)
@@ -53,6 +74,38 @@ class DelegationRepositoryImpl(
      * independently enforces the state graph and revision increment, including for an older writer
      * that is still rolling out and does not know this column.
      */
+    override suspend fun shortenValidity(
+        grant: DelegationGrant,
+        previousValidTo: java.time.OffsetDateTime?,
+        event: DomainEvent,
+    ): Boolean = Panache.withTransaction {
+        // The V54 trigger on valid_to clamps the grant's spending mandate in this same transaction.
+        val written = if (previousValidTo == null) {
+            update(
+                "validTo = ?1, updatedAt = ?2 where id = ?3 and status = 'ACTIVE' and validTo is null",
+                grant.validTo,
+                grant.updatedAt,
+                grant.id,
+            )
+        } else {
+            update(
+                "validTo = ?1, updatedAt = ?2 where id = ?3 and status = 'ACTIVE' and validTo = ?4",
+                grant.validTo,
+                grant.updatedAt,
+                grant.id,
+                previousValidTo,
+            )
+        }
+        written
+            .flatMap { count ->
+                if (count != 1) {
+                    Uni.createFrom().item(false)
+                } else {
+                    outboxRepository.persistInTransaction(outboxMessage(event)).replaceWith(true)
+                }
+            }
+    }.awaitSuspending()
+
     private fun updateLifecycle(grant: DelegationGrant): Uni<Int> {
         val expectedRevision = grant.lifecycleRevision - 1
         if (expectedRevision < INITIAL_LIFECYCLE_REVISION) {
@@ -115,6 +168,36 @@ class DelegationRepositoryImpl(
         ).list<DelegationGrantEntity>()
     }.awaitSuspending().map { it.toDomain() }
 
+    override suspend fun findActiveMcpClientGrants(
+        grantorPartyId: UUID,
+        clientId: String,
+        keyThumbprint: String,
+    ): List<DelegationGrant> = Panache.withSession {
+        find(
+            "grantorPartyId = ?1 and granteeClientId = ?2 and granteeKeyThumbprint = ?3 " +
+                "and granteeType = ?4 and status = 'ACTIVE'",
+            grantorPartyId,
+            clientId,
+            keyThumbprint,
+            DelegationGranteeType.MCP_CLIENT,
+        ).list<DelegationGrantEntity>()
+    }.awaitSuspending().map { it.toDomain() }
+
+    override suspend fun findActiveHostedMcpClientGrants(
+        grantorPartyId: UUID,
+        clientId: String,
+        connectionId: UUID,
+    ): List<DelegationGrant> = Panache.withSession {
+        find(
+            "grantorPartyId = ?1 and granteeClientId = ?2 and mcpConnectionId = ?3 " +
+                "and granteeType = ?4 and granteeKeyThumbprint is null and status = 'ACTIVE'",
+            grantorPartyId,
+            clientId,
+            connectionId,
+            DelegationGranteeType.MCP_CLIENT,
+        ).list<DelegationGrantEntity>()
+    }.awaitSuspending().map { it.toDomain() }
+
     override suspend fun findActiveWithRecertificationAudience(): List<DelegationGrant> {
         val entities = Panache.withSession {
             find(
@@ -133,7 +216,7 @@ class DelegationRepositoryImpl(
         id: UUID,
         expectedLifecycleRevision: Long,
         expiredAt: OffsetDateTime,
-        event: DomainEvent,
+        event: DomainEvent?,
     ): Uni<Boolean> = Panache.withTransaction {
         update(
             "status = 'EXPIRED', lifecycleRevision = lifecycleRevision + 1, " +
@@ -144,11 +227,23 @@ class DelegationRepositoryImpl(
             expectedLifecycleRevision,
         ).flatMap { count ->
             if (count > 0) {
-                outboxRepository.persistInTransaction(outboxMessage(event)).replaceWith(true)
+                val enqueued = event?.let { outboxRepository.persistInTransaction(outboxMessage(it)) }
+                    ?: Uni.createFrom().voidItem()
+                enqueued
+                    .flatMap { paymentProposals.rejectPendingForGrants(listOf(id), expiredAt) }
+                    .replaceWith(true)
             } else {
                 Uni.createFrom().item(false)
             }
         }
+    }
+
+    override fun countOverdueActivePartyGrants(before: OffsetDateTime): Uni<Long> = Panache.withSession {
+        count(
+            "status = 'ACTIVE' and granteeType = ?1 and validTo is not null and validTo < ?2",
+            DelegationGranteeType.PARTY,
+            before,
+        )
     }
 
     private companion object {

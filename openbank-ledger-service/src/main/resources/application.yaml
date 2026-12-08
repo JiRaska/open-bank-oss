@@ -68,8 +68,13 @@ quarkus:
       scope: jakarta.inject.Singleton
 
   otel:
+    # Pinned to today's effective value (#17914): Quarkus 4 changes the default.
+    traces:
+      sampler: parentbased_always_on
     exporter:
       otlp:
+        # Pinned to today's effective value (#17914): Quarkus 4 changes the default.
+        protocol: grpc
         endpoint: http://localhost:4317
     resource:
       attributes:
@@ -145,6 +150,11 @@ openbank:
   outbox:
     dispatch-enabled: true
   ledger:
+    restriction:
+      # LEGAL restrictions are projected but NOT enforced until Balance-funded permit issuance
+      # lands: with no production issuer, enforcing would also stop protected (unseizable) funds.
+      # Non-legal FULL/PENDING blocks are enforced regardless. Flip only with that issuer live.
+      legal-enforcement-enabled: false
     # Day-granular period lock (ADR-0207 D3). Modes: off | shadow | enforce.
     #
     # SHIPS IN SHADOW and must stay there until the counter below reads zero (or every hit is
@@ -224,6 +234,7 @@ openbank:
       retention-years: 10   # keep at least this many calendar years attached (CZ účetnictví / AML)
       drop-enabled: false   # when true, expired partitions are DROPped instead of DETACHed
       dry-run: true         # when true, DETACH/DROP are audited but not executed
+      lock-timeout: 5s      # bound on waiting for the parent-table lock in partition DDL (fail, retry next tick)
   api:
     version: "1"
   build:

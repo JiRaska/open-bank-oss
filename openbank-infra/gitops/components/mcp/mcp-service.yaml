@@ -17,12 +17,20 @@ metadata:
     app.kubernetes.io/name: mcp-service
     app.kubernetes.io/part-of: platform
 spec:
-  replicas: 1
-  # Terminate-first, deliberately (#3545): with one replica the default maxSurge 1 /
-  # maxUnavailable 0 needs room for two pods, and the old pod holds exactly those
-  # resources - on a full cluster the rollout never completes and reports 1/1 READY.
-  # This workload is single-replica BY CONSTRAINT: it holds per-pod in-memory state, so
-  # scaling it past 1 needs the #3467-class fix first, not a replica bump.
+  # Two replicas (ADR-0383 go-live, check-public-workload-ha): the customer channel is publicly
+  # routed (mcp-customer-route), and at one replica every rollout, eviction and Karpenter move is a
+  # customer-visible outage. What made this single-replica before is resolved for the PUBLIC path:
+  # DPoP replay claims and the D5.3 budgets live in mcp-valkey (mcp.customer.shared-store=valkey;
+  # CustomerChannel refuses to boot in prod on anything per-pod), hosted-OAuth transactions and
+  # grants are in Postgres, and account handles use the shared mcp-service-account-ref key
+  # (McpAccountRefEphemeralKey alerts if a pod falls back to a per-process one).
+  # What is STILL per pod is McpRateLimiter, used only by the in-cluster staff/agent path: with N
+  # replicas its windows are N x the configured value, so the MCP_RATE_LIMIT_* env below sets each
+  # pod to 1/N of the intended total. That division is why this is a FIXED count and not an HPA:
+  # change replicas and those four values together, or move McpRateLimiter onto the shared store.
+  replicas: 2
+  # Terminate-first stays (#3545): it needs no headroom on a full cluster, and with two replicas
+  # maxUnavailable 1 still leaves one pod serving throughout the roll.
   strategy:
     type: RollingUpdate
     rollingUpdate:
@@ -39,8 +47,10 @@ spec:
       annotations:
         # Rolls the pod when the OPA bundle changes — subPath mounts do NOT hot-reload.
         # Kept in sync by gen-mcp-opa-bundle.sh (do not hand-edit).
-        openbank.tech/policy-checksum: "2b0bd84b4de4be12"
+        openbank.tech/policy-checksum: "1d2312d9ed7a39ea"
     spec:
+      serviceAccountName: mcp-service
+      automountServiceAccountToken: false
       securityContext:
         runAsNonRoot: true
         runAsUser: 100
@@ -48,18 +58,123 @@ spec:
         fsGroup: 101
         seccompProfile:
           type: RuntimeDefault
+      # Two replicas on one node are one replica with extra steps (customer-edge pattern): hard on
+      # the node, best-effort on the zone so a single-zone capacity shortfall cannot leave a pod Pending.
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: DoNotSchedule
+          labelSelector:
+            matchLabels:
+              app.kubernetes.io/name: mcp-service
+        - maxSkew: 1
+          topologyKey: topology.kubernetes.io/zone
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              app.kubernetes.io/name: mcp-service
       containers:
         - name: mcp-service
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-mcp-service:sandbox-bd011ccf@sha256:d9d1073ea3b17d76762cba90773c609f8368a33053c61d13cfcd9b68407053d0
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-mcp-service:sandbox-dcb3c93a@sha256:c6587002e6c8f9c7773202075339267d9d6ad913fe6398c780dbe910241ae891
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
               containerPort: 8150
+            - name: https
+              containerPort: 8443
             - name: management
               containerPort: 8085
           env:
+            - name: AUDIT_BROKER_SERVICE
+              value: openbank-cluster-kafka-bootstrap
+            - name: AUDIT_BROKER_NAMESPACE
+              value: messaging
+            - name: KAFKA_BOOTSTRAP_SERVERS
+              value: "$(AUDIT_BROKER_SERVICE).$(AUDIT_BROKER_NAMESPACE).svc:9093"
+            - name: KAFKA_SECURITY_PROTOCOL
+              value: SSL
+            - name: KAFKA_SSL_KEYSTORE_LOCATION
+              value: /mnt/kafka-keystore/user.p12
+            - name: KAFKA_SSL_KEYSTORE_TYPE
+              value: PKCS12
+            - name: KAFKA_SSL_KEYSTORE_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: mcp-service-kafka-keystore
+                  key: user.password
+            - name: KAFKA_SSL_TRUSTSTORE_LOCATION
+              value: /mnt/kafka-truststore/ca.p12
+            - name: KAFKA_SSL_TRUSTSTORE_TYPE
+              value: PKCS12
+            - name: KAFKA_SSL_TRUSTSTORE_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: kafka-cluster-ca-truststore
+                  key: ca.password
+            # Missing site configuration leaves the adapter disabled.
+            - name: MCP_HOSTED_OAUTH_VENDORS
+              valueFrom:
+                secretKeyRef:
+                  name: mcp-hosted-oauth-site
+                  key: vendors
+                  optional: true
+            - name: MCP_HOSTED_OAUTH_SITE_FILE
+              value: /mnt/mcp-hosted-oauth-site/site.json
+            # TEMPORARY pause, tracked by #17766 (deadline 2026-12-15): keep audit delivery off until
+            # the #17717 schema and relay are on every pod. Dispatch=false is the silent path (rows
+            # written, nothing sent), so remove this entry in the PR that closes #17766.
+            - name: OPENBANK_OUTBOX_DISPATCH_ENABLED
+              value: "false"
+            - name: MCP_BOUND_TLS_CONFIGURATION
+              value: mcp-bound-read
+            # Per-pod share of the in-process McpRateLimiter budgets (staff/agent path only; the
+            # customer channel uses the shared Valkey windows). Intended totals are the code defaults
+            # 60/min, 1000/day (mcp-anonymous runs_per_day), 10/min anonymous, 4 in flight, divided by
+            # `replicas: 2` above. Uneven load-balancing can refuse a caller below the total, never
+            # admit one above it - the fail-closed direction.
+            - name: MCP_RATE_LIMIT_PER_MINUTE
+              value: "30"
+            - name: MCP_RATE_LIMIT_PER_DAY
+              value: "500"
+            - name: MCP_RATE_LIMIT_ANON_PER_MINUTE
+              value: "5"
+            - name: MCP_RATE_LIMIT_MAX_IN_FLIGHT
+              value: "2"
+            - name: MCP_READ_NONCE_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: mcp-read-nonce
+                  key: key
+            # ADR-0383 D5 / #16847 (owner decision 2026-11-21): the edge hop is trusted by its mTLS
+            # IDENTITY, never by IP. NO QUARKUS_HTTP_PROXY_* and NO trusted-proxies (ProxyForwardingGuard
+            # refuses both). The customer route (still disabled) must target the `https` port below; the
+            # edge presents edge-backend-client-tls (envoy-gateway/) and only that DNS SAN may set the
+            # client-address header. DPoP htu needs no forwarding: on 8443 absoluteURI() is
+            # https://<external Host>/customer/mcp. The route PR adds the BackendTLSPolicy (CA bundle +
+            # hostname mcp-service.platform.svc) and admits the gateway to 8443 in network-policies.yaml.
+            - name: QUARKUS_HTTP_SSL_PORT
+              value: "8443"
+            - name: QUARKUS_HTTP_SSL_CERTIFICATE_FILES
+              value: /mnt/internal-tls/tls.crt
+            - name: QUARKUS_HTTP_SSL_CERTIFICATE_KEY_FILES
+              value: /mnt/internal-tls/tls.key
+            # Re-read the pair cert-manager rewrites before expiry (check-tls-certificate-reload.py).
+            - name: QUARKUS_HTTP_SSL_CERTIFICATE_RELOAD_PERIOD
+              value: 1h
+            - name: QUARKUS_HTTP_SSL_CERTIFICATE_TRUST_STORE_FILES
+              value: /mnt/internal-tls/ca.crt
+            - name: QUARKUS_HTTP_SSL_CLIENT_AUTH
+              value: REQUIRED
+            - name: QUARKUS_HTTP_SSL_PROTOCOLS
+              value: TLSv1.3
+            - name: MCP_EDGE_CLIENT_ADDRESS_HEADER
+              value: X-Envoy-External-Address
+            - name: MCP_EDGE_GATEWAY_IDENTITY
+              value: edge-gateway.envoy-gateway-system.client.open-bank.tech
             - name: QUARKUS_OIDC_AUTH_SERVER_URL
               value: http://keycloak.iam.svc:8080/realms/openbank
+            - name: QUARKUS_OIDC_TOKEN_SIGNATURE_ALGORITHM
+              value: ES256
             # ADR-0224 D2: the agent-session store — CNPG `mcp-db` cluster (postgres.yaml here),
             # its operator-generated mcp-db-app secret carries username/password.
             - name: QUARKUS_DATASOURCE_JDBC_URL
@@ -81,6 +196,64 @@ spec:
             # and the admin-ui OBO_MCP_ENABLED relay (#2850).
             - name: MCP_OBO_ENABLED
               value: "true"
+            # ADR-0383 P4: the customer channel's shared DPoP replay store and budgets
+            # (valkey.yaml here). With the channel on and mcp.customer.shared-store=valkey,
+            # CustomerChannel refuses to BOOT unless the hosts, the password and the key HMAC
+            # secret are all set — a misconfigured pod never starts serving. The two secret refs
+            # are optional so this pod runs (channel off) before ESO has generated the
+            # mcp-customer-store-valkey / -hmac Secrets (customer-store-externalsecret.yaml, in-cluster generator).
+            - name: MCP_CUSTOMER_ENABLED
+              value: "true"
+            - name: MCP_CUSTOMER_CONNECTION_BINDING_ENABLED
+              value: "true"
+            - name: MCP_BOUND_BALANCE_ENABLED
+              value: "true"
+            # Sandbox assistant drafts require both the bound tool and explicit hosted OAuth scope.
+            - name: MCP_CUSTOMER_BOUND_PROPOSAL_ENABLED
+              value: "true"
+            - name: MCP_HOSTED_OAUTH_PROPOSALS_ENABLED
+              value: "true"
+            - name: MCP_CUSTOMER_ALLOWLIST
+              value: /mnt/mcp-customer-allowlist/allowlist.yaml
+            # Only enabled, registered short IDs may label metrics. URL-valued IDs stay in the unlisted bucket.
+            - name: MCP_CUSTOMER_CLIENT_ALLOWLIST
+              value: mcp-bank-hosted-chatgpt,mcp-bank-hosted-claude
+            - name: MCP_CUSTOMER_SHARED_STORE
+              value: valkey
+            # Reuse the exchange client registered in the existing customer realm.
+            # The customer read path refuses exchange when the credential is absent.
+            - name: MCP_CUSTOMER_EXCHANGE_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: mcp-customer-exchange-oidc
+                  key: client_secret
+                  optional: true
+            # Sentinel HA (valkey.yaml): the client asks any Sentinel for the current primary of `mcp`
+            # and follows a failover. role=master: claims and budgets are writes, never served by a replica.
+            - name: QUARKUS_REDIS_CLIENT_TYPE
+              value: sentinel
+            - name: QUARKUS_REDIS_HOSTS
+              value: redis://mcp-valkey-sentinel.platform.svc:26379
+            - name: QUARKUS_REDIS_MASTER_NAME
+              value: mcp
+            - name: QUARKUS_REDIS_ROLE
+              value: master
+            # Best effort on top of the replay epoch fence: every claim waits for one replica (WAIT 1) and is
+            # refused (503) otherwise. The fence, not WAIT, keeps replay closed. Prod refuses to boot without it.
+            - name: MCP_CUSTOMER_SHARED_STORE_REPLICA_ACKS
+              value: "1"
+            - name: QUARKUS_REDIS_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: mcp-customer-store-valkey
+                  key: valkey_password
+                  optional: true
+            - name: MCP_CUSTOMER_KEY_HMAC_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: mcp-customer-store-hmac
+                  key: key_hmac_secret
+                  optional: true
             # ADR-0034 PDP: the OPA sidecar in this pod (localhost:8181), serving
             # data.openbank.rest.allow (mcp-opa-bundle ConfigMap). A PDP connectivity error
             # still fails CLOSED in McpEndpoint (money-adjacent surface — never fail-open).
@@ -103,6 +276,32 @@ spec:
               value: http://transaction-service.payments.svc:8102
             - name: QUARKUS_REST_CLIENT_CONSENT_SERVICE_URL
               value: http://consent-service.consent.svc:8106
+            # markets.* read tools: product-catalog passport-grant reads + simulate (no write), over the
+            # catalog's private-CA mTLS listener (8443, client auth REQUIRED), authenticating with
+            # mcp-service-internal-tls (/mnt/internal-tls, the `product-catalog-authority` TLS bucket in
+            # mcp-bound-read-tls runtime.properties) and, at the application layer, as service-account-openbank-mcp.
+            - name: QUARKUS_REST_CLIENT_PRODUCT_CATALOG_URL
+              value: https://product-catalog.accounts.svc:8443
+            - name: MCP_CATALOG_TLS_CONFIGURATION
+              value: product-catalog-authority
+            # Customer-channel grant lookup (ADR-0383 D3): POST /api/v1/delegations/mcp-client/resolve.
+            - name: QUARKUS_REST_CLIENT_DELEGATION_SERVICE_URL
+              value: http://delegation-service.delegation.svc:8126
+            # The bound read stays off until an activation overlay supplies the private HTTPS
+            # listeners, client identity, and its network policy. These non-secret URLs are
+            # optional for the dormant deployment and must be supplied together at activation.
+            - name: MCP_BOUND_ISSUER_URL
+              valueFrom:
+                configMapKeyRef:
+                  name: mcp-bound-read-origins
+                  key: issuer-url
+                  optional: true
+            - name: MCP_BOUND_BALANCE_URL
+              valueFrom:
+                configMapKeyRef:
+                  name: mcp-bound-read-origins
+                  key: balance-url
+                  optional: true
             # openbank-services client secret (shared M2M identity, ADR-0104 D3 — the SAME client
             # transaction-service/lending-service/settlement-service/agent-service already use) —
             # lets RealAccountReadPort's OidcClientRequestReactiveFilter mint a client-credentials
@@ -126,6 +325,16 @@ spec:
                   name: mcp-service-m2m-oidc
                   key: OIDC_M2M_CLIENT_SECRET
                   optional: false
+            # #16678: HMAC key for caller-scoped account handles. optional: true — the value is generated
+            # in-cluster (account-ref-externalsecret.yaml); until that Secret exists the service runs on a
+            # per-process key (WARN + gauge
+            # openbank_mcp_account_ref_ephemeral_key=1; refs then do not cross pods and are refused).
+            - name: OPENBANK_MCP_ACCOUNT_REF_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: mcp-service-account-ref
+                  key: OPENBANK_MCP_ACCOUNT_REF_SECRET
+                  optional: true
           startupProbe:
             tcpSocket:
               port: management
@@ -150,8 +359,41 @@ spec:
               drop:
                 - ALL
           volumeMounts:
+            - name: kafka-keystore
+              mountPath: /mnt/kafka-keystore
+              readOnly: true
+            - name: kafka-truststore
+              mountPath: /mnt/kafka-truststore
+              readOnly: true
+            - name: mcp-hosted-oauth-site
+              mountPath: /mnt/mcp-hosted-oauth-site
+              readOnly: true
+            - name: mcp-hosted-oauth-client
+              mountPath: /mnt/mcp-hosted-oauth-client
+              readOnly: true
+            - name: mcp-hosted-oauth-identity
+              mountPath: /mnt/mcp-hosted-oauth-identity
+              readOnly: true
+            - name: customer-site-allowlist
+              mountPath: /mnt/mcp-customer-allowlist
+              readOnly: true
+            - name: mcp-bound-client
+              mountPath: /mnt/mcp-bound-client
+              readOnly: true
+            - name: mcp-bound-server-trust
+              mountPath: /mnt/mcp-bound-server-trust
+              readOnly: true
+            - name: mcp-read-tls-config
+              mountPath: /mnt/mcp-read-tls-config
+              readOnly: true
+            - name: mcp-default-config
+              mountPath: /app/config
+              readOnly: true
             - name: tmp
               mountPath: /tmp
+            - name: internal-tls
+              mountPath: /mnt/internal-tls
+              readOnly: true
           resources:
             requests:
               cpu: 100m
@@ -193,6 +435,10 @@ spec:
               subPath: rest.rego
               readOnly: true
             - name: opa-bundle
+              mountPath: /bundle/mcp_rest_ext.rego
+              subPath: mcp_rest_ext.rego
+              readOnly: true
+            - name: opa-bundle
               mountPath: /bundle/agents.rego
               subPath: agents.rego
               readOnly: true
@@ -220,8 +466,65 @@ spec:
             requests: {cpu: 25m, memory: 32Mi}
             limits: {cpu: 100m, memory: 64Mi}
       volumes:
+        - name: kafka-keystore
+          secret:
+            secretName: mcp-service-kafka-keystore
+        - name: kafka-truststore
+          secret:
+            secretName: kafka-cluster-ca-truststore
+        - name: mcp-hosted-oauth-site
+          secret:
+            secretName: mcp-hosted-oauth-site
+            optional: true
+        - name: mcp-hosted-oauth-client
+          secret:
+            secretName: mcp-hosted-oauth-client-tls
+            optional: true
+        - name: mcp-hosted-oauth-identity
+          projected:
+            sources:
+              - serviceAccountToken:
+                  path: token
+                  expirationSeconds: 600
+        - name: customer-site-allowlist
+          configMap:
+            # The allowlist is loaded at boot. A new name couples config with the pod rollout.
+            name: mcp-shared-customer-allowlist-v4
+            items:
+              - key: allowlist.yaml
+                path: allowlist.yaml
+        - name: mcp-bound-client
+          secret:
+            secretName: mcp-bound-read-client-tls
+            items:
+            - key: tls.crt
+              path: tls.crt
+            - key: tls.key
+              path: tls.key
+        - name: mcp-bound-server-trust
+          secret:
+            secretName: mcp-bound-read-server-trust
+            items:
+            - key: ca.crt
+              path: ca.crt
+        - name: mcp-read-tls-config
+          configMap:
+            name: mcp-bound-read-tls
+        # Quarkus reads $PWD/config/application.properties at startup; Dockerfile.deploy sets
+        # WORKDIR /app and runs `java -jar /app/quarkus-run.jar`, so the directory is /app/config. The optional private-discovery overlays
+        # retain their original mount for the same TLS settings.
+        - name: mcp-default-config
+          configMap:
+            name: mcp-bound-read-tls
+            items:
+              - key: runtime.properties
+                path: application.properties
         - name: tmp
           emptyDir: {}
+        - name: internal-tls
+          secret:
+            secretName: mcp-service-internal-tls
+            optional: false
         - name: opa-tmp
           emptyDir: {}
         - name: opa-bundle
@@ -242,3 +545,34 @@ spec:
     - name: http
       port: 8150
       targetPort: http
+    - name: https
+      port: 8443
+      targetPort: https
+
+---
+# A voluntary disruption (node drain, Karpenter consolidation/drift) may take at most one of the two
+# replicas at a time. maxUnavailable rather than minAvailable, as customer-edge: during a roll that
+# is already one pod down this still lets the drain wait instead of deadlocking it.
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: mcp-service
+  namespace: platform
+  labels:
+    app.kubernetes.io/name: mcp-service
+    app.kubernetes.io/part-of: platform
+spec:
+  maxUnavailable: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: mcp-service
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: mcp-service
+  namespace: platform
+  labels:
+    app.kubernetes.io/name: mcp-service
+    app.kubernetes.io/part-of: platform
+automountServiceAccountToken: false

@@ -4,6 +4,7 @@
 
 package com.openbank.sepa.domain.event
 
+import com.openbank.sepa.domain.model.InitiationOrigin
 import com.openbank.sepa.domain.model.SepaPayment
 import com.openbank.sepa.domain.model.SepaPaymentStatus
 import com.openbank.sepa.domain.model.SepaPaymentType
@@ -26,6 +27,11 @@ data class SepaPaymentCreatedEvent(
     val endToEndId: String,
     val occurredAt: Instant,
     /**
+     * ADR-0400 D7 — agent-origin reference, present when a connected MCP assistant's approved
+     * proposal originated the payment. Identifiers only; disputes and fraud read it from here.
+     */
+    val initiationOrigin: InitiationOrigin? = null,
+    /**
      * Producing service, read by `AuditConsumer.resolveSourceService` (audit-service) as the
      * strongest (EVENT-sourced) attribution — issue #3994/#5256. `EventAttribution.TopicAttribution`
      * already maps `openbank.sepa.payment.events` -> `sepa-payment` correctly, but only as
@@ -45,6 +51,8 @@ data class SepaPaymentStatusChangedEvent(
     val rejectReason: String?,
     val rejectDetail: String?,
     val occurredAt: Instant,
+    /** See [SepaPaymentCreatedEvent.initiationOrigin] (ADR-0400 D7). */
+    val initiationOrigin: InitiationOrigin? = null,
     /** See [SepaPaymentCreatedEvent.sourceService] (#3994/#5256). */
     val sourceService: String = "sepa-payment",
 )
@@ -106,6 +114,7 @@ fun SepaPayment.toStatusChangedEvent(previousStatus: SepaPaymentStatus, clock: C
     rejectReason = rejectReason?.name,
     rejectDetail = rejectDetail,
     occurredAt = Instant.now(clock),
+    initiationOrigin = initiationOrigin,
     sourceService = "sepa-payment",
 )
 
@@ -122,5 +131,6 @@ fun SepaPayment.toCreatedEvent(clock: Clock) = SepaPaymentCreatedEvent(
     currency = currency,
     endToEndId = endToEndId,
     occurredAt = Instant.now(clock),
+    initiationOrigin = initiationOrigin,
     sourceService = "sepa-payment",
 )

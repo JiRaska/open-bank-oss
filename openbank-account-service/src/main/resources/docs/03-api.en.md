@@ -184,6 +184,8 @@ Under `/api/*` the bearer mechanism is the only accepted authentication on both 
 
 `GET /api/v1/accounts?partyId=...` returns a party's accounts ordered by account type first (current, then savings, then other types) and by id within a type. The cursor is still the opaque encoding of the last returned account id. To continue a page the service reads that account back, restricted to the same party, takes its account type, and returns the rows that sort strictly after it in that same ordering. Comparing the id alone would skip savings accounts whose id is lower than the last current account's id. A cursor that is malformed, names no account, or names an account owned by a different party is rejected with `400`, so a cursor cannot be used to probe another party's accounts.
 
+**Customer scope (list and search).** A customer-acting caller (edge client `azp`) may list only its own party: `partyId` must equal `X-Customer-Party-Id`, otherwise `404` and nothing is read; without the header the answer is `404`. `GET /api/v1/accounts/search` is scoped to the caller's party inside the repository query, so the rows, `hasNextPage` and the cursor all derive from the caller's own accounts. Staff and machine callers are unscoped, as before.
+
 
 ### Deposit account roster for GSFT
 
@@ -192,3 +194,10 @@ currency and holder ID for deposit accounts that existed at the end of the Czech
 Frozen and dormant accounts are included. A closure at or after the next midnight leaves the
 account in the roster for the requested day. The cursor is scoped to that date. Account service
 accepts this request only from the verified tax-reporting service identity.
+
+**Customer scope (#17843).** Account reads and pocket/goal/nickname/close changes that customer-edge
+forwards carry `X-Customer-Party-Id`; the account must belong to that party or the answer is 404.
+Whether a call is made for a customer is decided by the verified caller (libs `CustomerContext`), not
+by the header's presence: customer-edge's own service-account without the header gets the same 404.
+Staff and machine callers without the header keep the reach their OPA grant decides. The
+`/authorizations/effective` read answers 404 the same way, also for an account with no owner entry.

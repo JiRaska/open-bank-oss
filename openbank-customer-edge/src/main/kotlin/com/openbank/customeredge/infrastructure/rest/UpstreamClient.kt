@@ -127,6 +127,11 @@ class UpstreamClient {
     }
 
     companion object {
+        private val UUID_IN_TEXT = Regex("[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")
+
+        /** Replaces every UUID in [text] with `{id}`, so a log line keeps the route but not the resource. */
+        internal fun redactIds(text: String): String = UUID_IN_TEXT.replace(text, "{id}")
+
         const val PARTY_HEADER = "X-Customer-Party-Id"
         const val IDEMPOTENCY_REPLAY_HEADER = "X-Idempotency-Replayed"
         private const val TOKEN_REFRESH_BUFFER_SECONDS = 60L
@@ -312,12 +317,19 @@ class UpstreamClient {
     fun get(url: String, partyId: String?, timeoutMs: Long): Response = try {
         sendGet(url, partyId, timeoutMs)
     } catch (e: Exception) {
-        Log.error("upstream call to $url failed: ${e::class.qualifiedName}: ${e.message}", e)
+        // Identifiers in the path (connection, party, account ids) are customer-linked: log the shape
+        // of the call, never which resource it addressed (#16650). The cause is logged as a type only.
+        Log.error("upstream call to ${redactIds(url)} failed: ${e::class.qualifiedName}")
         Response.status(502).entity("""{"error":"upstream unavailable"}""")
             .type(MediaType.APPLICATION_JSON).build()
     }
 
     private fun sendGet(url: String, partyId: String?, timeoutMs: Long): Response {
+        val destination = URI.create(url)
+        val host = requireNotNull(destination.host) { "upstream host is required" }
+        require(host == "localhost" || host == "127.0.0.1" || host.endsWith(".svc")) {
+            "refusing upstream call to disallowed host"
+        }
         val deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeoutMs.coerceIn(1, requestTimeoutMs))
         val request = upstreamRequest()
             .uri(validatedUri(url))
@@ -442,8 +454,24 @@ class UpstreamClient {
 
     /** PUT with a JSON body + M2M token + party header — e.g. set a savings goal (ADR-0153). */
     fun put(url: String, partyId: String, body: String): Response = try {
-        val request = upstreamRequest()
-            .uri(validatedUri(url))
+        sendPut(upstreamRequest().uri(validatedUri(url)), partyId, body)
+    } catch (e: Exception) {
+        Log.error("upstream call to $url failed: ${e::class.qualifiedName}: ${e.message}", e)
+        Response.status(502).entity("""{"error":"upstream unavailable"}""")
+            .type(MediaType.APPLICATION_JSON).build()
+    }
+
+    /** Select the authority independently of a caller-derived path. */
+    fun putToService(baseUrl: String, path: String, partyId: String, body: String): Response = try {
+        sendPut(upstreamRequest().uri(structuredUri(baseUrl, path)), partyId, body)
+    } catch (e: Exception) {
+        Log.error("structured upstream PUT failed: ${e::class.qualifiedName}")
+        Response.status(502).entity("""{"error":"upstream unavailable"}""")
+            .type(MediaType.APPLICATION_JSON).build()
+    }
+
+    private fun sendPut(builder: HttpRequest.Builder, partyId: String, body: String): Response {
+        val request = builder
             .header("Authorization", "Bearer ${serviceToken()}")
             .header(PARTY_HEADER, partyId)
             .header("Content-Type", "application/json")
@@ -451,11 +479,7 @@ class UpstreamClient {
             .timeout(Duration.ofMillis(requestTimeoutMs))
             .PUT(HttpRequest.BodyPublishers.ofString(body)).build()
         val r = http.send(request, HttpResponse.BodyHandlers.ofString())
-        Response.status(r.statusCode()).entity(r.body()).type(MediaType.APPLICATION_JSON).build()
-    } catch (e: Exception) {
-        Log.error("upstream call to $url failed: ${e::class.qualifiedName}: ${e.message}", e)
-        Response.status(502).entity("""{"error":"upstream unavailable"}""")
-            .type(MediaType.APPLICATION_JSON).build()
+        return Response.status(r.statusCode()).entity(r.body()).type(MediaType.APPLICATION_JSON).build()
     }
 
     /** PUT with the M2M operator token + party header + extra headers (e.g. X-Operator-Id). */

@@ -189,6 +189,9 @@ tool_tiers:
     - product.compile             # canonical IR + revisionHash, in-process (ADR-0352 §12)
     - product.simulate            # portfolio replay through the pure interpreter; posts nothing (ADR-0352 §12)
     - product.explain             # ruleId / instruction -> IR path (ADR-0352 §12)
+    - markets.list_grants         # EU passport grants, product-catalog read (openbank-mcp-service, U7)
+    - markets.get_grant           # one passport grant by id (openbank-mcp-service, U7)
+    - markets.simulate_admission  # admission SIMULATION; evaluates, records nothing (openbank-mcp-service, U7)
   write_proposal: # produces a reviewable artifact, never a direct effect
     - draft.ticket
     - propose.aml.decision # AML case decision as a HITL proposal; the human records it under their own identity
@@ -208,6 +211,9 @@ tool_tiers:
     - secrets.read.raw
     - product.publish      # ADR-0259: publishing a product revision is a human decision, never an agent's
     - product.sign         # ADR-0352 §4: the identity-bound signature belongs to the catalog publish path
+    - markets.approve_grant   # a passport grant changing state is a human decision on the catalog path,
+    - markets.activate_grant  # never an agent's: no MCP tool exists for these and none is registrable
+    - markets.revoke_grant
 
 # ---------------------------------------------------------------------------------------
 # Case classes for agent swarm coordination (ADR-0244). A case is one long-running
@@ -354,6 +360,26 @@ agents:
       - every: proposal
       - approver_must_differ_from: author
     limits: { tokens_per_run: 150000, runs_per_day: 100 }
+
+  - id: market-analyst
+    plane: control
+    model: llama-3.3-70b-versatile
+    charter: "Answers operator questions about EU market admission: reads passport grants and SIMULATES whether an offering would be admitted in a host country. Read / simulate only; it never approves, activates or revokes a grant."
+    data_scope:
+      read: [catalog]
+      pii: none
+    tools:
+      # Exactly the three markets.* MCP tools (McpToolRegistry). Approve / activate / revoke are
+      # tool_tiers.deny for every agent; the deny list below also covers every write_proposal and
+      # write tool so this charter stays read-only even if an allow entry is widened by mistake.
+      allow: [markets.list_grants, markets.get_grant, markets.simulate_admission]
+      deny:  ["markets.approve*", "markets.activate*", "markets.revoke*", "product.**", "propose.**",
+              "draft.**", "gh.**", "git.**", run.skill, sanctions.review.maker, flags.write,
+              "money.*", "*.write", secrets.read.raw]
+    requires_human:
+      # Any change to a grant the operator decides on is taken on the catalog's own path.
+      - every: proposal
+    limits: { tokens_per_run: 100000, runs_per_day: 200 }
 
   - id: rca-investigator
     plane: control
@@ -1202,9 +1228,9 @@ agents:
         - tier: write_proposal
           resources: [github-pr]      # opens a GitHub issue (draft.ticket) by default; gh.pr.open
                                        # stays wired but is rarely used (ADR-0168 Decision)
-          # The only refs gh.pr.open may target (agents.rego pr_base_ref_denied). Must equal
-          # WriterBaseRef; check-agent-bounded-write-surface.py holds the two together.
-          base_refs: [main, qualification/flaky-test-hunter]
+          # The only ref gh.pr.open may target. Must equal WriterBaseRef;
+          # check-agent-bounded-write-surface.py holds the two together.
+          base_refs: [main]
       deny:
         - tier: write
           resources: ["*"]            # explicit: no direct write to any test file ever

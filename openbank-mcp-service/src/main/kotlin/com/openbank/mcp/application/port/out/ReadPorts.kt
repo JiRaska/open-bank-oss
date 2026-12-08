@@ -58,6 +58,22 @@ interface MarketingReachPort {
 }
 
 /**
+ * The read surface behind the `markets.*` tools (the `market-analyst` charter): product-catalog's
+ * passport-grant reads and its admission SIMULATION. READ / PROPOSE ONLY: there is deliberately no
+ * approve, activate or revoke here, and none may be added. A passport grant changing state is a human
+ * decision on the catalog's own path, never a model's.
+ *
+ * Like [MarketingReachPort] it takes no [ConsentContext]: a passport grant is the bank's own
+ * market-admission state, not one customer's data, so the charter capability is the whole gate.
+ * `simulateAdmission` evaluates an admission question and persists nothing downstream.
+ */
+interface MarketsReadPort {
+    fun listGrants(filter: Map<String, String>): JsonNode
+    fun getGrant(grantId: String): JsonNode
+    fun simulateAdmission(request: JsonNode): JsonNode
+}
+
+/**
  * The read surface behind `query.statement.readonly` (issue #4109, ADR-0248). Sourced from
  * statement-service's existing period-close record + the new JSON summary projection this PR adds
  * there — never from a rendered camt.053/MT940/PDF, which a calling model cannot reason over.
@@ -132,10 +148,10 @@ data class ConsentContext(
      */
     val serviceAccount: Boolean = true,
     /**
-     * The channel this context was admitted on. `null` for the staff agent/OBO paths; `mcp-customer`
-     * for a customers-realm token admitted by the customer channel (ADR-0383 D1). A customer context
-     * is never handed to a staff tool: `McpEndpoint` answers it
-     * on its own branch.
+     * The MCP channel this caller was resolved on (ADR-0384 D1): set by the resolution BRANCH that
+     * admitted the token, never inferred from a claim afterwards. Agent tokens are the default;
+     * the OBO staff branch sets OPERATOR; the customer branch (ADR-0383 D1) sets CUSTOMER. A
+     * customer context is never handed to a staff tool: `McpEndpoint` answers it on its own branch.
      */
-    val channel: String? = null,
+    val channel: McpMetricsPort.McpChannel = McpMetricsPort.McpChannel.AGENT,
 )

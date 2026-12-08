@@ -8,6 +8,8 @@ plugins {
 }
 
 dependencies {
+    implementation(libs.quarkus.smallrye.kafka)
+    implementation(libs.quarkus.scheduler)
     implementation(libs.quarkus.rest.client.reactive)
     implementation(libs.quarkus.rest.client.reactive.jackson)
     implementation(libs.quarkus.opentelemetry)
@@ -25,6 +27,9 @@ dependencies {
     implementation(libs.quarkus.flyway)
     implementation(libs.quarkus.jdbc.postgresql)
     implementation(libs.kotlinx.coroutines.core)
+    // ADR-0383 P4 (#16590): the customer channel's shared DPoP replay store and D5.3 budgets, so
+    // replicas share one replay window. The fleet's existing Valkey client (customer-edge, vop, ...).
+    implementation(libs.quarkus.redis.client)
     implementation(libs.jackson.module.kotlin)
     implementation(libs.jackson.datatype.jsr310)
     // Apache-2.0 shared libs — copyleft may consume permissive (ADR-0136). The shared ADR-0034 PDP
@@ -36,6 +41,11 @@ dependencies {
     testImplementation(project(":openbank-libs-testing"))
     // Stubs the generated account-service client (#13169): it returns raw JAX-RS Responses.
     testImplementation(libs.mockk)
+    // Test-only (ADR-0384 D1): McpMetricsAdapterTest scrapes a real PrometheusMeterRegistry, because
+    // only Prometheus refuses a second tag-key set under one meter name — a SimpleMeterRegistry
+    // accepts it, so it cannot prove the agent placeholders are needed. Same artifact, version and
+    // CVE rationale as openbank-campaign-service's copy (1.17.0, GHSA-g3pr-3p32-fp23).
+    testImplementation("io.micrometer:micrometer-registry-prometheus:1.17.0")
     // Consumer-driven contract tests (ADR-0063, issue #2255 dimension C3). mcp's read ports became
     // real HTTP clients in #2262 and are not wired as the default yet — pinning the routes now is
     // what keeps the ADR-0195 cutover from shipping a call to a path that does not exist (#2269).
@@ -53,6 +63,35 @@ dependencies {
 tasks.withType<Test>().configureEach {
     maxHeapSize = "2g"
 }
+
+// The customer-channel shared-store boot gate (#16590) is proved on the built fast-jar in
+// LaunchMode.NORMAL, so it needs quarkusBuild and runs in its own task, not in `test`.
+tasks.named<Test>("test") {
+    exclude("**/CustomerChannelBootGuardIT.class")
+    // Every @QuarkusTest profile here boots its own app plus its own Postgres/Kafka dev services
+    // (~25 boots), and Gradle runs the classes serially in ONE JVM, so the hosted 4-vCPU runner
+    // spends ~8 min in `test` where a workstation spends ~4. Two forks halve the serial boot
+    // chain without touching a single test: every Quarkus port is ephemeral (the convention
+    // plugin sets quarkus.http.test-port=0 etc.) and each fork owns its containers, so the forks
+    // cannot collide. Kept at 2, not the CPU count, because each fork also runs a database and a broker.
+    maxParallelForks = 2
+}
+
+val customerBootGuardIT = tasks.register<Test>("customerBootGuardIT") {
+    description = "Verify the customer channel refuses to boot without a configured shared Valkey store"
+    group = "verification"
+    dependsOn(tasks.named("testClasses"), tasks.named("quarkusBuild"))
+    testClassesDirs = sourceSets.test.get().output.classesDirs
+    classpath = sourceSets.test.get().runtimeClasspath
+    useJUnitPlatform()
+    filter.includeTestsMatching("*CustomerChannelBootGuardIT")
+    systemProperty(
+        "openbank.test.mcp.runner",
+        layout.buildDirectory.file("quarkus-app/quarkus-run.jar").get().asFile.absolutePath,
+    )
+}
+
+tasks.named("check") { dependsOn(customerBootGuardIT) }
 
 kover {
     reports {
@@ -81,13 +120,50 @@ kover {
 // fleet-standard block, so nothing service-specific remains here.
 
 // Package ownership inputs exactly as declared by each service, alongside canonical labels.
-tasks.named<Copy>("processResources") {
+//
+// Staged by a dedicated Sync into a generated resource root, NOT added to processResources with
+// `from(rootProject.file("."))`. Quarkus' Gradle model (GradleApplicationModelBuilder, dev mode and
+// @QuarkusTest) derives the module's resource source roots by walking processResources.source and
+// taking the parent of every first-level entry: a `from(<repo root>)` spec therefore made the WHOLE
+// REPOSITORY a resource root of this module (#16617). `quarkusDev` then watched and copied the repo,
+// including this module's own build/ output, into build/resources/main (the recursive copy). Those
+// copies carry this module's compiled classes again; Jandex names a class from its bytecode, not
+// its path, so the @ConfigMapping HostedOAuthConfiguration was indexed twice and its synthetic bean
+// registered twice ("already registered"), and boot failed.
+// verifyQuarkusResourceRoots below re-derives the roots the same way and fails if one escapes.
+// The root reads stay literal: .github/scripts/runtime_resource_inputs.py derives this module's
+// external resource inputs from a registered Sync exactly as from processResources.
+val businessDomainResources = layout.buildDirectory.dir("generated/business-domain-resources")
+val stageBusinessDomains = tasks.register<Sync>("stageBusinessDomains") {
     from(rootProject.file(".")) {
         include("openbank-*/governance.yaml")
-        into("business-domains")
     }
     from(rootProject.file("openbank-libs/governance/domain-taxonomy.json")) {
-        into("business-domains")
         rename { "taxonomy.json" }
     }
+    into(businessDomainResources.map { it.dir("business-domains") })
 }
+sourceSets.main {
+    resources.srcDir(files(businessDomainResources).builtBy(stageBusinessDomains))
+}
+
+val verifyQuarkusResourceRoots = tasks.register("verifyQuarkusResourceRoots") {
+    description = "Fail if a processResources source root (as Quarkus derives it) lies outside this module"
+    group = "verification"
+    // Not tasks.named(...): runtime_resource_inputs.py requires that form to carry a literal block.
+    val processResources = tasks.withType<ProcessResources>().matching { it.name == "processResources" }
+    dependsOn(stageBusinessDomains)
+    val moduleDir = layout.projectDirectory.asFile.canonicalFile
+    val moduleName = project.name
+    doLast {
+        val roots = linkedSetOf<File>()
+        processResources.single().source.asFileTree.visit {
+            if (relativePath.segments.size == 1) roots += file.parentFile.canonicalFile
+        }
+        val escaped = roots.filterNot { it.toPath().startsWith(moduleDir.toPath()) }
+        check(escaped.isEmpty()) {
+            "Quarkus would treat these as resource roots of $moduleName (dev mode copies them): $escaped"
+        }
+    }
+}
+tasks.named("check") { dependsOn(verifyQuarkusResourceRoots) }

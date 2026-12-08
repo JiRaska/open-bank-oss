@@ -94,7 +94,8 @@ DECLARED: dict[str, tuple[str, str]] = {
     "dependency-submission.yml::submit": (
         "read-only",
         "Demoted from writer in #3299. The only fleet-wide Gradle job nobody waits on: not "
-        "a required check, push/schedule-triggered, 4.8-8.5 min against a 30 min timeout. "
+        "a required check, push/schedule-triggered. It ran 4.8-8.5 min when demoted; its "
+        "30 min job timeout now also contains bounded serial resolution. "
         "Restores fleet-lint's home and re-downloads only the runtime-only artifacts "
         "`assemble` needs beyond it.",
     ),
@@ -158,6 +159,14 @@ DECLARED: dict[str, tuple[str, str]] = {
         "here shows up.",
     ),
     "api-fuzz.yml::fuzz": ("read-only", "Consumer; restores fleet-lint's home."),
+    "mcp-conformance.yml::conformance": (
+        "read-only",
+        "Consumer; builds one fast-jar for the MCP Inspector/fuzz lane and never writes the cache (#16617).",
+    ),
+    "identifier-differential.yml::differential": (
+        "read-only",
+        "Restores the shared Gradle cache for the four conformance-test modules and never writes it (#16748).",
+    ),
     "libs-quality.yml::compatibility": (
         "read-only",
         "Library ABI, coverage and recovery proofs consume fleet-lint's Gradle home. "
@@ -211,6 +220,11 @@ DECLARED: dict[str, tuple[str, str]] = {
         "Four isolated JVM Pact regeneration shards restore fleet-lint's home without writing "
         "four new per-run cache entries. The aggregate drift-check job only consumes their "
         "artifacts and does not use Gradle.",
+    ),
+    # The pull_request lane of Services CI, generated from services-ci.yml: the same job, same mode.
+    "services-ci-pr.yml::verification-metadata": (
+        "read-only",
+        "Generated pull_request-lane copy of services-ci.yml::verification-metadata (see that entry).",
     ),
     "services-ci.yml::verification-metadata": (
         "read-only",

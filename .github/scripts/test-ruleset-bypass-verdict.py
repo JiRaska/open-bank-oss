@@ -177,14 +177,35 @@ print(json.dumps(value))
                     if name == "verified-empty":
                         self.assertIn("0 live bypass actor(s), 0 undeclared, 0 stale", output)
 
+    def test_admission_refusal_cannot_reach_a_green_validate(self):
+        # Every job that can run gate work depends on admission and is gated on proceed=true,
+        # and the aggregate re-checks admission itself, so a refused PR ends red.
+        workflow = yaml.safe_load((ROOT / '.github/workflows/ci.yml').read_text())
+        jobs = workflow['jobs']
+        for name in ('gates', 'ruleset-evidence'):
+            needs = jobs[name]['needs']
+            self.assertIn('agent-admission', [needs] if isinstance(needs, str) else needs, name)
+            self.assertEqual(jobs[name]['if'], "needs.agent-admission.outputs.proceed == 'true'", name)
+        self.assertIn('agent-admission', jobs['validate']['needs'])
+        self.assertEqual(jobs['validate']['if'], 'always()')
+        step = next(s for s in jobs['validate']['steps'] if s.get('name') == 'Verify agent PR admission')
+        for result, proceed, code in (('success', 'false', 1), ('success', '', 1), ('failure', '', 1),
+                                      ('skipped', '', 1), ('success', 'true', 0)):
+            ran = subprocess.run(['bash', '-c', step['run']], capture_output=True, text=True,
+                                 env={'RESULT': result, 'PROCEED': proceed, 'PATH': os.environ['PATH']})
+            self.assertEqual(ran.returncode, code, (result, proceed, ran.stdout))
+        self.assertEqual(jobs['validate']['steps'][0], step)
+
     def test_consumer_provenance_and_binding(self):
         workflow = yaml.safe_load((ROOT / '.github/workflows/ci.yml').read_text())
         job = workflow['jobs']['ruleset-evidence']
         self.assertEqual(job['permissions'], {'actions': 'read', 'contents': 'read'})
         self.assertNotIn('secrets.', json.dumps(job))
         self.assertNotIn('continue-on-error', json.dumps(job))
-        self.assertIn('ruleset-evidence', workflow['jobs']['gates']['needs'])
-        self.assertIn('always()', workflow['jobs']['gates']['if'])
+        # #11442: shards no longer wait for the evidence job; only the consuming step does.
+        self.assertEqual(workflow['jobs']['gates']['needs'], 'agent-admission')
+        self.assertEqual(workflow['jobs']['gates']['if'], "needs.agent-admission.outputs.proceed == 'true'")
+        self.assertNotIn('needs.ruleset-evidence', json.dumps(workflow['jobs']['gates']))
         self.assertIn('ruleset-evidence', workflow['jobs']['validate']['needs'])
         receipt = yaml.safe_load((ROOT / '.github/actions/receive-ruleset-evidence/action.yml').read_text())
         self.assertEqual(receipt['runs']['using'], 'composite')
@@ -194,12 +215,17 @@ print(json.dumps(value))
         rerun = next(s for s in workflow['jobs']['gates']['steps']
                      if s.get('id') == 'current-evidence')
         self.assertEqual(rerun['uses'], './.github/actions/receive-ruleset-evidence')
-        self.assertEqual(rerun['if'], "github.run_attempt > 1 && matrix.slug == 'lint-supplychain-security'")
+        self.assertEqual(rerun['if'], "matrix.slug == 'lint-supplychain-security'")
         gate = next(s for s in workflow['jobs']['gates']['steps'] if s.get('name') == 'Run gates')
-        self.assertEqual(gate['env']['RULESET_BYPASS_SNAPSHOT'],
-                         '${{ steps.current-evidence.outputs.snapshot || needs.ruleset-evidence.outputs.snapshot }}')
+        steps = workflow['jobs']['gates']['steps']
+        self.assertEqual(steps.index(gate) - 1, steps.index(rerun))
+        self.assertEqual(gate['env']['RULESET_BYPASS_SNAPSHOT'], '${{ steps.current-evidence.outputs.snapshot }}')
+        self.assertEqual(gate['if'],
+                         "${{ !cancelled() && (success() || steps.current-evidence.outcome == 'failure') }}")
         self.assertNotIn('continue-on-error', json.dumps(rerun))
-        self.assertEqual(workflow['jobs']['gates']['timeout-minutes'], 15)
+        self.assertEqual(workflow['jobs']['gates']['timeout-minutes'],
+                         "${{ matrix.slug == 'lint-supplychain-security' && 89 || 25 }}")
+        self.assertEqual(rerun['timeout-minutes'], 64)
         self.assertEqual(download['with']['artifact-ids'], '${{ steps.locate.outputs.artifact-id }}')
         self.assertEqual(download['with']['run-id'], '${{ steps.locate.outputs.run-id }}')
         harness = r'''
@@ -241,7 +267,13 @@ const github = {rest: {actions: {
   getWorkflow: async args => read('workflow', {id: 10}, args),
   listArtifactsForRepo: async args => read('artifacts', {
     artifacts: clock < (fixture.artifactAfter || 0) ? [] : [fixture.artifact]}, args),
-  getWorkflowRun: async args => read('producer', fixture.run, args)
+  getWorkflowRun: async args => read('producer', fixture.run, args),
+  getWorkflowRunAttempt: async args => read('attempt', {run_started_at: '2026-12-03T08:00:00Z'}, args),
+  // fixture.inflightUntil: a producer run stays queued until that clock value (ms).
+  // fixture.producerRuns: a fixed listing, for runs the in-flight filter must ignore.
+  listWorkflowRuns: async args => read('producers', {workflow_runs: fixture.producerRuns ||
+    (clock < (fixture.inflightUntil || 0)
+      ? [{status: 'queued', path: '.github/workflows/ruleset-bypass-evidence.yml'}] : [])}, args)
 }}};
 const mockRequire = name => {
   if (name !== 'fs') throw new Error('Unexpected import');
@@ -294,6 +326,27 @@ const execute = async override => {
              'expect': {'min_clock': 22 * 60 * 1000, 'max_reads': 40}}, False),
             ('collector-after-deadline', locate, {'artifactAfter': 30 * 60 * 1000 + 1,
              'expect': {'clock': 30 * 60 * 1000, 'max_reads': 40}}, True),
+            # 2026-12-03: hosted-runner saturation queued the ~10 s producer 35-46 min. While a
+            # producer is demonstrably unfinished the wait extends, up to the hard cap.
+            ('queued-producer-extends-wait', locate, {'artifactAfter': 45 * 60 * 1000,
+             'inflightUntil': 45 * 60 * 1000, 'expect': {'min_clock': 45 * 60 * 1000}}, False),
+            # NEGATIVE: an in-flight producer that never yields evidence still fails, at the cap.
+            ('queued-producer-never-delivers', locate, {'inflightUntil': 10 ** 9, 'artifactAfter': 10 ** 9,
+             'expect': {'clock': 62 * 60 * 1000}}, True),
+            # NEGATIVE: no unfinished producer => no extension; fails at the 30-minute deadline.
+            ('no-producer-in-flight-no-extension', locate, {'artifactAfter': 45 * 60 * 1000,
+             'expect': {'clock': 30 * 60 * 1000}}, True),
+            # NEGATIVE: listed runs that are finished, or belong to another workflow path, are
+            # not an in-flight producer and must not extend the wait.
+            ('only-completed-producer-listed', locate, {'artifactAfter': 10 ** 9, 'producerRuns': [
+             {'status': 'completed', 'path': '.github/workflows/ruleset-bypass-evidence.yml'}],
+             'expect': {'clock': 30 * 60 * 1000}}, True),
+            ('only-other-path-run-listed', locate, {'artifactAfter': 10 ** 9, 'producerRuns': [
+             {'status': 'queued', 'path': '.github/workflows/ci.yml'}],
+             'expect': {'clock': 30 * 60 * 1000}}, True),
+            # NEGATIVE: the producer finished (e.g. failed) mid-extension; the wait ends there.
+            ('producer-finishes-without-evidence', locate, {'inflightUntil': 40 * 60 * 1000, 'artifactAfter': 10 ** 9,
+             'expect': {'clock': 2525000}}, True),  # last in-flight check 37:05 + 5 min
             # A proven quota exhaustion waits for the hourly reset past the 30-minute
             # evidence window, up to the 62-minute hard cap (40851745901 failed 14 min short).
             ('quota-reset-after-deadline', locate, {'failures': {'workflow': [
@@ -416,6 +469,8 @@ const execute = async override => {
                 self.assertEqual(output['error'] is not None, fails, output)
                 if 'clock' in expected:
                     self.assertEqual(output['clock'], expected['clock'], output)
+                if 'max_clock' in expected:
+                    self.assertLessEqual(output['clock'], expected['max_clock'], output)
                 if 'min_clock' in expected:
                     self.assertGreaterEqual(output['clock'], expected['min_clock'], output)
                 artifact_reads = [c for c in output['calls'] if c['key'] == 'artifacts']

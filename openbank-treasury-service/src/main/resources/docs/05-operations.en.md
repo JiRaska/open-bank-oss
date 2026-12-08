@@ -236,3 +236,22 @@ before it expires; without a reload period the process would keep presenting the
 the peer rejects it, while every expiry signal measured the renewed Secret and read healthy.
 After a renewal the new certificate is in use within an hour, with no restart. The
 `tls-certificate-reload` gate keeps every such configuration covered.
+
+## TreasuryFundingExceeded
+
+The reported contra (nostro / settlement) balance stayed below zero for 15 minutes (#12115).
+If the monitor cannot read the ledger's account map, it retains the last reported balance.
+
+1. Confirm the funding monitor is current and check the balance against the ledger. Read the
+   account's journals for the day (`GET /api/v1/journals`) to identify any unfunded outflow.
+2. If the ledger confirms the shortfall, book the covering borrowing through the normal deal
+   lifecycle or reverse the offending deal before the next settlement.
+3. A monitor that stopped running is a separate alert (workflow liveness, ADR-0237), not this one.
+
+## Schema management
+
+Hibernate never manages the schema: `quarkus.hibernate-orm.schema-management.strategy` is `none` and Flyway owns every DDL change. The key replaces `database.generation`, which Quarkus 4 removes (#17914).
+
+## Telemetry export settings
+
+The OTLP exporter protocol (`grpc`) and the trace sampler are pinned in `application.yaml` to the values this service ran with before the pin, so the Quarkus 4 default changes (http/protobuf, 10% sampler) cannot alter them silently (#17914). The sampler ratio itself is tracked in #17923.

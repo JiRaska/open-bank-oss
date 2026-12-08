@@ -113,4 +113,34 @@ The consumer group id and offset reset for this service's Kafka channels are not
 
 The `agent-audit-events-in` channel consumes `openbank.agent.audit.events`, the AI-attribution events that agent-service produces, and appends them to the audit store. The deployed Deployment sets `AUDIT_AGENT_AUDIT_KAFKA_ENABLED=true`; the baked `application.yaml` default stays `false`, so local runs and tests without a broker remain fail-closed. The consumer group is `audit-service-agent-provenance` and the offset reset is `earliest`, both supplied by the properties-file override ConfigMap described above.
 
-`AgentAuditConsumer` acknowledges a record only after the audit store has committed it. On failure it NACKs rather than rethrowing, because this handler uses manual acknowledgment and a rethrown exception would cancel the Kafka source instead of parking the record. The channel's `failure-strategy` is `dead-letter-queue`, with records parked on `openbank.dlq.audit.agent-audit-events-in`. A redelivery of an event id that is already stored is de-duplicated. `AgentAuditKafkaPersistenceIT` proves persistence of a sample event, the DLQ path and recovery against a real broker and PostgreSQL.
+`AgentAuditConsumer` acknowledges a record only after the audit store has committed it. On failure it NACKs rather than rethrowing, because this handler uses manual acknowledgment and a rethrown exception would cancel the Kafka source instead of parking the record. The channel's `failure-strategy` is `delayed-retry-topic` (see below), with records that exhaust their retries, and poison, parked on `openbank.dlq.audit.agent-audit-events-in`. A redelivery of an event id that is already stored is de-duplicated. `AgentAuditKafkaPersistenceIT` proves persistence of a sample event, the DLQ path and recovery against a real broker and PostgreSQL.
+
+Both audit channels use SmallRye's `delayed-retry-topic` failure strategy. A persist failure caused by unavailable infrastructure (a closed reactive connection pool during shutdown (`HR000092`), a refused connection, or a Postgres shutdown or connection SQLSTATE) is NACKed without a topic override. The strategy re-publishes it to the next retry topic (`openbank.retry.audit.<channel>_retry_10000`, `_60000`, `_600000`; the last one repeats), acks the original so the source partition keeps moving, and consumes it again after the delay. No pod restart is involved. After 25 retries, or 4 hours from the record's first processing (`delayed-retry-topic.timeout`), the record goes to the channel's DLQ. Any other failure is poison: it is NACKed with the DLQ topic as an override and goes straight to the DLQ without retries. Classification is by exception type and SQLSTATE only (`TransientInfrastructureFailure` in libs-runtime), never by message text. The retry topics are declared in `components/kafka/kafka-retry-topics.yaml`, and the `audit-service` KafkaUser holds Read, Write and Describe on the `openbank.retry.audit.` prefix. The 4-hour cap was chosen to cover a realistic database outage (failover, restore); an outage longer than that lands records in the DLQ, and the runbook below replays them.
+
+#### Replaying dead-lettered audit records
+
+Records reach a DLQ either as poison or because a store outage outlasted the retry cap. Once the cause is fixed, replay them onto the source topic. Replay is idempotent: `agent-audit-events-in` stores by the producer `eventId`, and `audit-events-in` by the `ce-id` header (or the original record address when the producer sent no `ce-id`). Headers must therefore travel with the record. A legacy record without `ce-id` gets a NEW identity on replay, so check for an existing row before replaying it.
+
+```bash
+# 1. Inspect first, without committing offsets (one record per line: headers, key, value).
+kafka-console-consumer.sh --bootstrap-server "$BROKER" --consumer.config client.properties \
+  --topic openbank.dlq.audit.agent-audit-events-in --from-beginning --timeout-ms 10000 \
+  --property print.headers=true --property print.key=true --property key.separator=$'\t' \
+  --property headers.separator=, > dlq-agent.tsv
+
+# 2. Replay onto the source topic, preserving key and headers.
+kafka-console-producer.sh --bootstrap-server "$BROKER" --producer.config client.properties \
+  --topic openbank.agent.audit.events \
+  --property parse.headers=true --property parse.key=true --property key.separator=$'\t' \
+  --property headers.delimiter=$'\t' --property headers.separator=, < dlq-agent.tsv
+```
+
+This is safe for `openbank.agent.audit.events` because audit-service is its only consumer (agent-service and flaky-test-hunter only produce to it). Do NOT replay `openbank.dlq.audit.audit-events-in` the same way: the legacy channel subscribes to shared domain topics (ledger, payments, …), and republishing onto them re-triggers every other consumer of those topics. Legacy DLQ records need a targeted replay that reaches audit-service only, which does not exist yet (#17809). Records that land in the DLQ again after a replay are genuine poison.
+
+## Schema management
+
+Hibernate never manages the schema: `quarkus.hibernate-orm.schema-management.strategy` is `none` and Flyway owns every DDL change. The key replaces `database.generation`, which Quarkus 4 removes (#17914).
+
+## Telemetry export settings
+
+The OTLP exporter protocol (`grpc`) and the trace sampler are pinned in `application.yaml` to the values this service ran with before the pin, so the Quarkus 4 default changes (http/protobuf, 10% sampler) cannot alter them silently (#17914). The sampler ratio itself is tracked in #17923.

@@ -42,7 +42,9 @@ concurrency:
 
 jobs:
   mirror:
-    if: github.ref == 'refs/heads/main' && github.repository == 'JiRaska/open-bank-oss'
+    if: >-
+      (github.event_name != 'schedule' || (vars.CI_ARTIFACT_MIRROR_SCHEDULE_PAUSED != 'true' && vars.SCHEDULES_PAUSED != 'true')) &&
+      (github.ref == 'refs/heads/main' && github.repository == 'JiRaska/open-bank-oss')
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -97,7 +99,7 @@ jobs:
           REGISTRY: ${{ steps.pre.outputs.registry }}
         run: python3 -I .github/scripts/mirror-ci-artifacts.py plan --lock "$LOCK" --registry "$REGISTRY" --extra "$ORAS_EXTRA"
 
-      - uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
+      - uses: aws-actions/configure-aws-credentials@45666896f5d8e0f10ae255413f3a4cdd03bdc8f5 # v6.3.1
         if: steps.pre.outputs.skip == 'false'
         with:
           role-to-assume: ${{ vars.CI_ARTIFACT_MIRROR_ROLE_ARN }}
