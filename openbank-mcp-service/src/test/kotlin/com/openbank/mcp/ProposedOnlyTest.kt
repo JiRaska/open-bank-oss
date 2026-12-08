@@ -140,7 +140,8 @@ class ProposedOnlyTest {
         // --- masking applied (fails if `masker.mask(...)` is dropped from the return) ---
         assertThat(text).doesNotContain(PII_IBAN)
         assertThat(text).doesNotContain(PII_NAME)
-        assertThat(text).contains("****5399")
+        // #17983 review: a debtor-qualified account field is redacted whole (person words first).
+        assertThat(text).contains("\"debtorIban\":\"***\"")
         // ...and did not eat the invariant it has to coexist with.
         assertThat(text).contains("PROPOSED")
 

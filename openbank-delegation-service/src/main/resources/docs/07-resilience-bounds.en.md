@@ -59,8 +59,8 @@ fails, the failure is logged and counted in `openbank_delegation_expiration_item
 the rest of the batch still expires. A sweep with any failed grant does not record liveness success,
 so the workflow-liveness alert fires while a bad row persists.
 
-An `MCP_CLIENT` grant is expired without a `DelegationExpired` event: `openbank.delegation.events`
-carries PARTY grantees only. Before this, an expiring MCP grant failed the whole batch, and party
+An `MCP_CLIENT` grant expires as `McpClientGrantExpired` on `openbank.delegation.mcp-client-events`
+(ADR-0384 D2), never as `DelegationExpired`: `openbank.delegation.events` carries PARTY grantees only. Before this, an expiring MCP grant failed the whole batch, and party
 grants after it stayed `ACTIVE` past `validTo`.
 
 `openbank_delegation_expiration_overdue_active_party` reports PARTY grants still `ACTIVE` more than

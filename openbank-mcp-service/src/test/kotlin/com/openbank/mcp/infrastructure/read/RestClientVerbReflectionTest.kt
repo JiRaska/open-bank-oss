@@ -86,28 +86,10 @@ class RestClientVerbReflectionTest {
 
     private companion object {
         /**
-         * Mirrors INHERITED_BASELINE in the source gate: writes AccountServiceClient inherits from the
-         * generated AccountsApi and MCP never calls. #17983 narrows the client to a read-only API and
-         * must empty this list (the ratchet above fails until it does).
+         * Mirrors INHERITED_BASELINE in the source gate. Empty since #17983 narrowed AccountServiceClient
+         * to the read-only AccountReadApi; an entry added here needs the same justification as there.
          */
-        val INHERITED_BASELINE = setOf(
-            "AccountServiceClient.addCurrencyPocket POST",
-            "AccountServiceClient.cancelSavingsWithdrawalProposal DELETE",
-            "AccountServiceClient.clearSavingsGoal DELETE",
-            "AccountServiceClient.closeAccount POST",
-            "AccountServiceClient.closeCurrencyPocket DELETE",
-            "AccountServiceClient.decideApproval PATCH",
-            "AccountServiceClient.decideSavingsWithdrawalProposal POST",
-            "AccountServiceClient.freezeAccount POST",
-            "AccountServiceClient.grantAccountAuthorization POST",
-            "AccountServiceClient.openAccount POST",
-            "AccountServiceClient.proposeSavingsWithdrawal POST",
-            "AccountServiceClient.renameAccount PATCH",
-            "AccountServiceClient.revokeAccountAuthorization DELETE",
-            "AccountServiceClient.unfreezeAccount POST",
-            "AccountServiceClient.updateSavingsGoal PUT",
-            "AccountServiceClient.verifyAccountOwnership POST",
-        )
+        val INHERITED_BASELINE: Set<String> = emptySet()
 
         const val ROOT = "com/openbank/mcp"
         const val MIN_CLIENTS = 10

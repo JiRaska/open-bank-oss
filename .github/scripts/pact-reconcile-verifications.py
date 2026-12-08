@@ -287,7 +287,8 @@ def verification_key(root: pathlib.Path, provider: str, consumers: list[str], br
     shared = sorted(p.name for p in root.glob("openbank-libs*") if p.is_dir())
     paths = [provider, *shared, "build-logic", "gradle", "settings.gradle.kts",
              "build.gradle.kts", "gradle.properties", ".github/workflows/verify-provider.yml",
-             ".github/workflows/_service-ci.yml"]
+             ".github/workflows/_service-ci-push-lane.yml",
+             ".github/workflows/_service-ci-contract.yml"]
     digest = hashlib.sha256()
     for path in paths:
         if not (root / path).exists():

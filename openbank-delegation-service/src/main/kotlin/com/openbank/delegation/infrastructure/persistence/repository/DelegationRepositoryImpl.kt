@@ -38,6 +38,10 @@ class DelegationRepositoryImpl(
     PanacheRepository<DelegationGrantEntity> {
 
     override suspend fun save(grant: DelegationGrant, event: DomainEvent): DelegationGrant = Panache.withTransaction {
+        saveInTransaction(grant, event)
+    }.awaitSuspending()
+
+    internal fun saveInTransaction(grant: DelegationGrant, event: DomainEvent): Uni<DelegationGrant> {
         val write = if (
             grant.status == DelegationStatus.OFFERED && grant.lifecycleRevision == INITIAL_LIFECYCLE_REVISION
         ) {
@@ -45,10 +49,10 @@ class DelegationRepositoryImpl(
         } else {
             updateLifecycle(grant).replaceWith(grant)
         }
-        write.flatMap { saved ->
+        return write.flatMap { saved ->
             outboxRepository.persistInTransaction(outboxMessage(event)).replaceWith(saved)
         }.flatMap { saved -> closeProposalsIfInactive(saved).replaceWith(saved) }
-    }.awaitSuspending()
+    }
 
     /**
      * ADR-0383 D6: a grant that leaves ACTIVE takes its PENDING payment proposals with it, in the
@@ -115,8 +119,8 @@ class DelegationRepositoryImpl(
         }
         return update(
             "status = ?1, lifecycleRevision = ?2, acceptScaSessionId = ?3, updatedAt = ?4, " +
-                "closedAt = ?5, closedBy = ?6, closedReason = ?7 " +
-                "where id = ?8 and lifecycleRevision = ?9",
+                "closedAt = ?5, closedBy = ?6, closedReason = ?7, " +
+                "granteeStatutoryOperationId = ?8 where id = ?9 and lifecycleRevision = ?10",
             grant.status,
             grant.lifecycleRevision,
             grant.acceptScaSessionId,
@@ -124,6 +128,7 @@ class DelegationRepositoryImpl(
             grant.closedAt,
             grant.closedBy,
             grant.closedReason,
+            grant.granteeStatutoryOperationId,
             grant.id,
             expectedRevision,
         ).flatMap { count ->
@@ -160,11 +165,16 @@ class DelegationRepositoryImpl(
         resourceType: DelegationResourceType,
         resourceId: UUID,
     ): List<DelegationGrant> = Panache.withSession {
+        // PARTY grantees only. `delegation.check` is keyed by grantee, and every customer of one MCP
+        // client shares that client's derived grantee id (ADR-0383 Context 1), so it can never answer
+        // an MCP question correctly; and it would bypass the per-client kill switch (ADR-0384 D4),
+        // which only the (party, client, key) resolver enforces. MCP access is resolved there alone.
         find(
-            "granteePartyId = ?1 and resourceType = ?2 and resourceId = ?3 and status = 'ACTIVE'",
+            "granteePartyId = ?1 and resourceType = ?2 and resourceId = ?3 and status = 'ACTIVE' and granteeType = ?4",
             granteePartyId,
             resourceType,
             resourceId,
+            DelegationGranteeType.PARTY,
         ).list<DelegationGrantEntity>()
     }.awaitSuspending().map { it.toDomain() }
 

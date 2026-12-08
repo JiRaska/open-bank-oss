@@ -349,3 +349,13 @@ test_protected_withdrawal_decided_by_approver_only if {
 	not rest.allow with input as {"principal": legal_officer, "action": "account.protected.withdrawDecide", "resource": "r"}
 	not rest.allow with input as {"principal": legal_machine, "action": "account.protected.withdrawDecide", "resource": "r"}
 }
+
+test_transaction_reads_booking_context if {
+	rest.allow with input as {"principal": {"service_account": true, "type": "HUMAN", "id": "service-account-openbank-transaction", "client_id": "openbank-transaction", "roles": ["ROLE_API"]}, "action": "account.read"}
+		with data.rules as rules_mock
+}
+
+test_transaction_cannot_mutate_account if {
+	not rest.allow with input as {"principal": {"service_account": true, "type": "HUMAN", "id": "service-account-openbank-transaction", "client_id": "openbank-transaction", "roles": ["ROLE_API"]}, "action": "account.update"}
+		with data.rules as rules_mock
+}

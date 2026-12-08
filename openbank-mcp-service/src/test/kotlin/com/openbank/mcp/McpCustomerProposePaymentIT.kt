@@ -146,7 +146,8 @@ class McpCustomerProposePaymentIT {
         val allowedBefore = toolCalls("ALLOW")
         propose().body("result.isError", equalTo(false))
             .body("result.content[0].text", containsString("PENDING"))
-            .body("result.content[0].text", containsString("****5399"))
+            // #17983 review: a creditor-qualified field is redacted whole, not tail-masked.
+            .body("result.content[0].text", containsString("\"creditorIban\":\"***\""))
         val (sentKey, sent) = Store.calls.single()
         assertThat(sent.partyId).isEqualTo(party)
         assertThat(sent.mcpClientId).isEqualTo("mcp-local-test")

@@ -1067,7 +1067,7 @@ def check(root: Path) -> list[str]:
     except (OSError, json.JSONDecodeError) as exc:
         errors.append(f"run schema unavailable: {exc}")
 
-    workflow = text(root / ".github/workflows/_service-ci.yml")
+    workflow = text(root / ".github/workflows/_service-ci-push-lane.yml")
     evidence_source = service_ci_evidence_source(root, workflow)
     for needle in (
         "collect-test-run-evidence.py",
@@ -1683,7 +1683,7 @@ def self_test() -> int:
         root = Path(directory)
         for path in [
             "openbank-libs/governance/test-intelligence-run.schema.json",
-            ".github/workflows/_service-ci.yml",
+            ".github/workflows/_service-ci-push-lane.yml",
             "build-logic/src/main/kotlin/openbank.quarkus-service.gradle.kts",
             "openbank-libs-testing/src/main/kotlin/com/openbank/libs/testing/evidence/TestInfrastructureEvidence.kt",
             ".github/workflows/admin-ui-deploy.yml",

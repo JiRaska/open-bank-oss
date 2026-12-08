@@ -13,7 +13,6 @@ import com.openbank.transaction.application.port.out.LedgerJournalUnavailableExc
 import com.openbank.transaction.application.port.out.LedgerJournalView
 import com.openbank.transaction.application.port.out.RecordOnlyMetricsPort
 import com.openbank.transaction.application.port.out.TransactionEventPublisher
-import com.openbank.transaction.application.port.out.TransactionRepository
 import com.openbank.transaction.domain.model.RecordOnlyFailureReason
 import com.openbank.transaction.domain.model.RecordOnlyProducer
 import com.openbank.transaction.domain.model.Transaction
@@ -234,7 +233,7 @@ class RecordOnlyTransactionServiceTest {
         override fun settledPayload(transaction: Transaction, journalId: UUID) = error("unexpected")
     }
 
-    private class FakeRepo : TransactionRepository {
+    private class FakeRepo : RecordOnlyTestRepository {
         val rows = mutableListOf<Transaction>()
         val outbox = mutableListOf<OutboxMessage>()
         override suspend fun findById(id: UUID) = rows.firstOrNull { it.id == id }

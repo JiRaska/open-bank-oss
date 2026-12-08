@@ -19,11 +19,18 @@ spec.loader.exec_module(recorder)
 class ArtifactTest(unittest.TestCase):
     def test_prior_attempt_artifacts(self):
         workflow = (ROOT / '.github/workflows/auto-retry-cancelled.yml').read_text()
-        producer = (ROOT / '.github/workflows/_service-ci.yml').read_text()
         block = workflow.split('              artifact_dir=', 1)[1].split('\n            fi', 1)[0]
         block = textwrap.dedent('              artifact_dir=' + block)
+        producers = {
+            'quality-evidence': ('_service-ci-pr.yml', '_service-ci-build.yml', '_service-ci-push-lane.yml'),
+            'contract-junit-xml': ('_service-ci-contract.yml', '_service-ci-push-lane.yml'),
+        }
+        for prefix, producer_workflows in producers.items():
+            for producer_workflow in producer_workflows:
+                with self.subTest(producer=producer_workflow, prefix=prefix):
+                    source = (ROOT / '.github/workflows' / producer_workflow).read_text()
+                    self.assertIn('name: ' + prefix + '-${{ inputs.service }}-a${{ github.run_attempt }}', source)
         for lane, prefix, job in [('build', 'quality-evidence', 'build (openbank-example) / openbank-example (build)'), ('contract', 'contract-junit-xml', 'build (openbank-example) / openbank-example (contract)'), ('contract', 'contract-junit-xml', 'verify / openbank-example (contract)')]:
-            self.assertIn('name: ' + prefix + '-${{ inputs.service }}-a${{ github.run_attempt }}', producer)
             for missing in [False, True]:
                 with self.subTest(lane=lane, missing=missing), tempfile.TemporaryDirectory() as directory:
                     record = recorder.build_records([{'name': job}], {'workflow': 'Services CI', 'run_id': 123, 'run_url': 'run', 'prev_attempt': 2, 'final_attempt': 3}, 'fixture')[0]
