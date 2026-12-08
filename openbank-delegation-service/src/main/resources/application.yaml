@@ -104,11 +104,9 @@ quarkus:
       json: false
 
   otel:
-    # Head sampling (#17923, ADR-0077): ratio from OTEL_TRACES_SAMPLER_ARG (gitops), 10% default.
+    # Pinned to today's effective value (#17914): Quarkus 4 changes the default.
     traces:
-      sampler:
-        ~: parentbased_traceidratio
-        arg: ${OTEL_TRACES_SAMPLER_ARG:0.1}
+      sampler: parentbased_always_on
     exporter:
       otlp:
         # Pinned to today's effective value (#17914): Quarkus 4 changes the default.
@@ -346,6 +344,12 @@ mp:
       document-service:
         tls-configuration-name: disclosure
 
+  openbank:
+    delegation:
+      receipt:
+        signer: ${DELEGATION_RECEIPT_SIGNER:none}
+        kms-key-id: ${DELEGATION_RECEIPT_KMS_KEY_ID:}
+
 "%test":
   quarkus:
     datasource:
@@ -387,6 +391,11 @@ openbank:
     opa-pdp-producer:
       enabled: true
   delegation:
+    # ADR-0401 D2: who signs approval receipts. `local` = a throwaway software key (dev/test only);
+    # `kms` = the managed, non-exportable P-256 key; `none` = sign nothing, receipts stay PENDING
+    # and are counted as stuck(reason=signer_unconfigured). %prod defaults to `none`, never `local`.
+    receipt:
+      signer: local
     # Expand/contract rollout: enable only after account-service has replayed approval-group
     # revisions and its operation-snapshot/decision-ledger health checks are green.
     n-of-m-enabled: ${DELEGATION_N_OF_M_ENABLED:false}

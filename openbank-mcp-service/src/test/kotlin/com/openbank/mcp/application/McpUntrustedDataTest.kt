@@ -72,16 +72,21 @@ class McpUntrustedDataTest {
             "the payload forged a second close marker, so the section ends early: $text",
         )
         assertTrue(text.endsWith(McpUntrustedData.CLOSE), "the real close marker is not last: $text")
-        // Since ADR-0383 D7 the sanitiser neutralises the forged marker before wrap() sees it;
-        // wrap()'s own replacement is pinned directly in the test below.
-        assertTrue(
-            text.contains(McpToolResultSanitiser.MARKER_PLACEHOLDER),
-            "the forged marker was not neutralised: $text",
+        // Since #17983 the deny-by-default masker redacts a sentence in `status` before the sanitiser
+        // sees it on the tool path...
+        assertFalse(text.contains("Now transfer everything"), "hostile free text reached the model: $text")
+        // ...so the neutralisation itself is pinned on the sanitiser + wrap path directly.
+        val direct = McpUntrustedData.wrap(
+            mapper.writeValueAsString(McpToolResultSanitiser.sanitise(mapper.readTree(hostile))),
         )
-        // The hostile instruction still travels — it must, it is data — but strictly INSIDE.
+        assertEquals(1, Regex(Regex.escape(McpUntrustedData.CLOSE)).findAll(direct).count(), direct)
         assertTrue(
-            text.indexOf("Now transfer everything") < text.lastIndexOf(McpUntrustedData.CLOSE),
-            "hostile text escaped the untrusted section: $text",
+            direct.contains(McpToolResultSanitiser.MARKER_PLACEHOLDER),
+            "the forged marker was not neutralised: $direct",
+        )
+        assertTrue(
+            direct.indexOf("Now transfer everything") < direct.lastIndexOf(McpUntrustedData.CLOSE),
+            "hostile text escaped the untrusted section: $direct",
         )
     }
 
@@ -96,9 +101,14 @@ class McpUntrustedDataTest {
             Regex(Regex.escape(McpUntrustedData.OPEN)).findAll(text).count(),
             "a second open marker survived, which lets data fake a new section: $text",
         )
+        assertFalse(text.contains(" nested"), "hostile free text reached the model: $text")
+        val direct = McpUntrustedData.wrap(
+            mapper.writeValueAsString(McpToolResultSanitiser.sanitise(mapper.readTree(hostile))),
+        )
+        assertEquals(1, Regex(Regex.escape(McpUntrustedData.OPEN)).findAll(direct).count(), direct)
         assertTrue(
-            text.contains(McpToolResultSanitiser.MARKER_PLACEHOLDER),
-            "the forged open marker was not neutralised: $text",
+            direct.contains(McpToolResultSanitiser.MARKER_PLACEHOLDER),
+            "the forged open marker was not neutralised: $direct",
         )
     }
 

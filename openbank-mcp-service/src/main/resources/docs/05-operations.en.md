@@ -762,12 +762,3 @@ staged into a generated resource root by `stageBusinessDomains`, never added to
 the whole repository, including this module's build output, and fail with a duplicate
 `HostedOAuthConfiguration` synthetic bean. `verifyQuarkusResourceRoots` (part of `check`) fails
 if any such root lies outside the module.
-
-## Trace sampling
-
-Head sampling is `parentbased_traceidratio` with the ratio read from
-`OTEL_TRACES_SAMPLER_ARG` (set to 0.1 in the gitops env; 0.1 when unset), so about one
-new root trace in ten is exported; a request that arrives with a sampled `traceparent`
-stays sampled (#17923, ADR-0077). Alerts and SLOs read the Micrometer HTTP metrics,
-which count every request regardless of sampling. Tests always record every span:
-`openbank-libs-testing` pins `always_on` for the `test` profile.

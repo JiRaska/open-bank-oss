@@ -168,6 +168,37 @@ nezanechá žádný záznam, a potvrzené rozhodnutí má záznam vždy.
 - **Použití.** Pozici záznamu v řetězci (`producer`, `seq`, `hash`) podepisuje doklad o
   schválení podle ADR-0401.
 
+## Podepsané doklady o schválení
+
+Schválení zapíše ve stejné transakci také řádek `PENDING` do `delegation_approval_receipts`
+(Flyway V62, ADR-0401 D3). Řádek nese výrok, který se podepíše:
+
+- ID dokladu, ID návrhu a haš instrukce
+- ID MCP klienta a ID oprávnění
+- čas schválení
+- pozici auditního záznamu schválení v řetězci (`audit_producer`, `audit_seq`, `audit_hash`)
+
+Plánovaný podepisovatel podepíše každý doklad až po potvrzení schválení a převede ho do stavu
+`SIGNED`. Tabulka dokladů je sama sobě pracovní frontou: řádky se zapůjčují přes
+`FOR UPDATE SKIP LOCKED` a každý řádek má vlastní prodlevu, takže není potřeba žádná outbox tabulka
+ani přepnutí dispečera.
+
+- **Formát.** Podpis je ES256 nad `openbank.mcp.proposal.receipt.v1`, bajtem `0x00` a tvarem
+  těla podle RFC 8785 JCS. Ukládá se jako JOSE `r || s`. Řádek uchovává přesně podepsané tělo a
+  podepisovatel vydá událost `PaymentProposalReceiptSigned`. Před uložením podepisovatel nový
+  podpis ověří zveřejněným klíčem. Podepsat lze jen doklad návrhu, který byl schválen. `signed_at`
+  pochází z hodin databáze a je provozní údaj, ne důkaz: není součástí podepsaného těla.
+- **Selhání.** Selhání podpisu nikdy neovlivní schválení. Zpoždění ukazují
+  `openbank_delegation_receipt_oldest_pending_age_seconds` a
+  `openbank_delegation_receipt_stuck{reason}`.
+- **Podepisovatel.** Volí ho `openbank.delegation.receipt.signer`. `local` je jednorázový klíč
+  jen pro vývoj a testy. `kms` je spravovaný klíč a vyžaduje jen `kms-key-id`: `kid` se odvozuje
+  z veřejné části klíče a nastavit ho nelze. `none`, výchozí hodnota pro produkci, dokud klíč není
+  nastaven, nepodepisuje nic, takže doklady zůstanou `PENDING` s důvodem `signer_unconfigured`.
+  Schvalování tím nikdy není blokováno: schválení jen zapíše řádek dokladu.
+- **Přechod.** Doklady vznikají od nasazení V62. Návrh schválený před V62 doklad nemá a zpětně se
+  mu nevytvoří, takže „každé schválení má doklad“ platí pro schválení po nasazení.
+
 ## Aktivita MCP připojení (V53, #16650)
 
 `mcp_connection_activity` ukládá pro každé připojení pouze název registrovaného nástroje, oprávnění,

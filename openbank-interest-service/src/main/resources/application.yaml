@@ -114,11 +114,9 @@ quarkus:
     console:
       json: true
   otel:
-    # Head sampling (#17923, ADR-0077): ratio from OTEL_TRACES_SAMPLER_ARG (gitops), 10% default.
+    # Pinned to today's effective value (#17914): Quarkus 4 changes the default.
     traces:
-      sampler:
-        ~: parentbased_traceidratio
-        arg: ${OTEL_TRACES_SAMPLER_ARG:0.1}
+      sampler: parentbased_always_on
     exporter:
       otlp:
         # Pinned to today's effective value (#17914): Quarkus 4 changes the default.

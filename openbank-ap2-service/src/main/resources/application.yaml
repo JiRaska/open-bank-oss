@@ -5,9 +5,7 @@ quarkus:
       otlp:
         protocol: grpc
     traces:
-      sampler:
-        ~: parentbased_traceidratio
-        arg: ${OTEL_TRACES_SAMPLER_ARG:0.1}
+      sampler: parentbased_always_on
   application:
     name: openbank-ap2-service
   http:
