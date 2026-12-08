@@ -59,7 +59,7 @@ class ConsumerPactSourceTest(unittest.TestCase):
 
     def test_workflow_supplies_handoff_identity_to_stage(self):
         import yaml
-        workflow = yaml.safe_load((HELPERS.parents[1] / 'workflows/_service-ci.yml').read_text())
+        workflow = yaml.safe_load((HELPERS.parents[1] / 'workflows/_service-ci-push-lane.yml').read_text())
         contract = workflow['jobs']['contract']
         stage = next(step for step in contract['steps'] if step.get('name') == 'Stage handed-off consumer pacts into pacts/')
         self.assertEqual(stage['env']['SERVICE'], '${{ inputs.service }}')

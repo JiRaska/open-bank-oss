@@ -8,7 +8,7 @@ from pathlib import Path
 import yaml
 
 ROOT = Path(__file__).resolve().parents[3]
-WORKFLOWS = (".github/workflows/_service-ci.yml", ".github/workflows/_service-ci-pr.yml")
+WORKFLOWS = (".github/workflows/_service-ci-build.yml", ".github/workflows/_service-ci-pr.yml")
 REPO = "JiRaska/open-bank-oss"
 POOL = "openbank-pr"
 
