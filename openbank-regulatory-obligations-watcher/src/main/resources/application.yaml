@@ -7,6 +7,10 @@ quarkus:
     # Inbound: the operator trigger (POST /api/v1/regulatory-watcher/run) is a bearer-token call.
     auth-server-url: http://localhost:8080/realms/openbank
     application-type: service
+    token:
+      # Only tokens issued FOR this watcher are accepted; the operator is the `sub`.
+      audience: openbank-regulatory-obligations-watcher
+      principal-claim: sub
   datasource:
     db-kind: postgresql
     username: ${POSTGRES_USER:openbank}

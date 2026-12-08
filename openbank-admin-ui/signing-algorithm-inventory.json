@@ -1174,10 +1174,10 @@
       "signer": "bank",
       "exposure": "internal",
       "file": "openbank-infra/gitops/components/regulatory-obligations-watcher/regulatory-obligations-watcher.yaml",
-      "subject": "Deployment/regulatory-obligations-watcher / regulatory-obligations-watcher (no pin)",
-      "algorithm": null,
-      "implicit": true,
-      "family": "unpinned",
+      "subject": "Deployment/regulatory-obligations-watcher / regulatory-obligations-watcher (env)",
+      "algorithm": "ES256",
+      "implicit": false,
+      "family": "EC",
       "exception": null
     },
     {

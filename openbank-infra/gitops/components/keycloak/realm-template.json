@@ -963,6 +963,20 @@
         "pension:legal-approve",
         "pension:product-approve"
       ],
+      "protocolMappers": [
+        {
+          "name": "regulatory-watcher-audience",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "consentRequired": false,
+          "config": {
+            "included.custom.audience": "openbank-regulatory-obligations-watcher",
+            "access.token.claim": "true",
+            "id.token.claim": "false",
+            "introspection.token.claim": "true"
+          }
+        }
+      ],
       "secret": "__ADMINUI_CLIENT_SECRET__",
       "authenticationFlowBindingOverrides": {
         "browser": "7a1c2f4e-3b9d-4e61-9a0f-1d2b3c4d5e01"

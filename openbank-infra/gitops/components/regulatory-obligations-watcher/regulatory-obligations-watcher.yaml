@@ -70,6 +70,8 @@ spec:
           env:
             - name: QUARKUS_OIDC_AUTH_SERVER_URL
               value: http://keycloak.iam.svc:8080/realms/openbank
+            - name: QUARKUS_OIDC_TOKEN_SIGNATURE_ALGORITHM
+              value: ES256
             - name: KEYCLOAK_TOKEN_URL
               value: http://keycloak.iam.svc:8080/realms/openbank/protocol/openid-connect/token
             - name: QUARKUS_DATASOURCE_REACTIVE_URL
@@ -153,7 +155,7 @@ spec:
         # draft.ticket decision point (ADR-0031 D9): the agents-only bundle, queried over localhost
         # before every issue. Decision API bound to loopback; probes use the diagnostic listener.
         - name: opa
-          image: docker.io/openpolicyagent/opa:1.21.1
+          image: docker.io/openpolicyagent/opa:1.21.1@sha256:d3a9a6bd4fbcb0f4403294b0d0b239b07be163ac118a46df7d50045b52e52053
           imagePullPolicy: IfNotPresent
           args:
             - run
