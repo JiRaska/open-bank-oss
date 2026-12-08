@@ -47,7 +47,7 @@ spec:
       terminationGracePeriodSeconds: 45
       containers:
         - name: aml-service
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-aml-service:sandbox-44409f6e@sha256:20785883ad265a3ec34343ba816513a45e50de87422198dfaeac140ebc3b5db3
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-aml-service:sandbox-5c04cc2a@sha256:8d56abb7031072c8ab9f2f2b3cde9ab73f56d48a799f2d023941b59d491ccde0
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
