@@ -2,7 +2,7 @@ openapi: 3.1.0
 info:
   title: OpenBank Public Status API
   version: 1.0.0
-  description: External checks, sanitized internal service-reachability verdicts, and public incident history. Payment completion and mobile-app health are not measured. All timestamps are UTC.
+  description: External checks, sanitized internal container-reachability verdicts, and public incident history. Payment completion and mobile-app health are not measured. The optional ai_assistant_channel verdict measures container reachability only, not an ADR-0384 customer journey or SLO signal. All timestamps are UTC.
 servers:
   - url: https://status.open-bank.tech
 paths:
@@ -115,7 +115,9 @@ components:
       type: object
       required: [id, name, description, coverage, status, lastResult]
       properties:
-        id: {type: string}
+        id:
+          type: string
+          description: website, customer_login, api_edge, core_services, payment_services, or the optional ai_assistant_channel. The AI-assistant ID is omitted until its exporter reports it.
         name: {type: string}
         description: {type: string}
         coverage: {type: string}
