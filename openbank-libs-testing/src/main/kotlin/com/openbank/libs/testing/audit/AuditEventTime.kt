@@ -4,8 +4,8 @@
 
 package com.openbank.libs.testing.audit
 
-import com.fasterxml.jackson.databind.ObjectMapper
 import org.assertj.core.api.Assertions.assertThat
+import tools.jackson.databind.ObjectMapper
 import java.time.Instant
 
 /**

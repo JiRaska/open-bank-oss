@@ -184,7 +184,7 @@ class RedisApprovalStoreIT : ApprovalStoreContractTest() {
     /** The default-namespace store the #11770 cases below run against. */
     private val store by lazy { newStore() }
 
-    private suspend fun ttl(id: String) = ds.execute("TTL", "$NS_KEY$id").awaitSuspending()!!.toLong()
+    private suspend fun ttl(id: String): Long = ds.execute("TTL", "$NS_KEY$id").awaitSuspending()!!.toLong()
 
     /**
      * A data source whose first write command per racer (the `EVAL` of a transition script, or the

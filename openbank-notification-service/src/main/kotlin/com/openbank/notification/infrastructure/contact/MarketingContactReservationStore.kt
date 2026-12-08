@@ -6,7 +6,7 @@ package com.openbank.notification.infrastructure.contact
 
 import com.openbank.libs.contact.ContactPolicy
 import io.smallrye.mutiny.Uni
-import io.vertx.mutiny.pgclient.PgPool
+import io.vertx.mutiny.sqlclient.Pool
 import io.vertx.mutiny.sqlclient.Tuple
 import jakarta.enterprise.context.ApplicationScoped
 import java.time.Clock
@@ -18,7 +18,7 @@ enum class MarketingReservationDecision { RESERVED, CAP_REACHED, ALREADY_RESERVE
 
 /** Serializes outbound marketing reservations for one party across consumers and pods. */
 @ApplicationScoped
-class MarketingContactReservationStore(private val pool: PgPool, private val clock: Clock) {
+class MarketingContactReservationStore(private val pool: Pool, private val clock: Clock) {
     private val policy = ContactPolicy()
 
     fun reserve(notificationId: UUID, partyId: UUID): Uni<MarketingReservationDecision> {

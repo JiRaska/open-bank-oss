@@ -4,7 +4,6 @@
 
 package com.openbank.libs.flags
 
-import com.fasterxml.jackson.databind.ObjectMapper
 import com.sun.net.httpserver.HttpServer
 import io.mockk.every
 import io.mockk.mockk
@@ -12,6 +11,7 @@ import io.mockk.slot
 import io.mockk.spyk
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.ObjectMapper
 import java.io.IOException
 import java.net.InetSocketAddress
 import java.net.http.HttpClient

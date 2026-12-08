@@ -58,7 +58,6 @@ dependencies {
     // Verify the existing wire contracts without exporting their engines to main.
     testImplementation(libs.kotlin.reflect)
     testImplementation(libs.jackson.module.kotlin)
-    testImplementation(libs.jackson.datatype.jsr310)
     // FlagdProviderTest and OpaSidecarPolicyDecisionPointTest drive real HttpClient calls over
     // a mock server; no framework needed — they are pure JVM.
     // Property-based tests on Money arithmetic invariants (ADR-0011 L1, issue #469). Same

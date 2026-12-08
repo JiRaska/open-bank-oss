@@ -4,10 +4,6 @@
 
 package com.openbank.notification.infrastructure.kafka
 
-import com.fasterxml.jackson.databind.ObjectMapper
-import com.fasterxml.jackson.databind.node.ObjectNode
-import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule
-import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
 import com.openbank.notification.application.NotificationConsumer
 import com.openbank.notification.domain.model.MobileDeepLink
 import com.openbank.notification.domain.model.NotificationChannel
@@ -23,13 +19,16 @@ import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import tools.jackson.databind.ObjectMapper
+import tools.jackson.databind.node.ObjectNode
+import tools.jackson.module.kotlin.jacksonObjectMapper
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicInteger
 
 class ApprovalNotificationConsumerTest {
 
     private val notificationConsumer = mockk<NotificationConsumer>()
-    private val objectMapper: ObjectMapper = jacksonObjectMapper().registerModule(JavaTimeModule())
+    private val objectMapper: ObjectMapper = jacksonObjectMapper()
     private val meters = SimpleMeterRegistry()
     private lateinit var consumer: ApprovalNotificationConsumer
 
@@ -170,7 +169,7 @@ class ApprovalNotificationConsumerTest {
     @Test
     fun `a record missing a required identifier or not JSON at all is acked as a poison pill`() {
         run(event { remove("eventId") })
-        run(event { put("recipientPartyIds", objectMapper.createArrayNode().add("not-a-uuid")) })
+        run(event { set("recipientPartyIds", objectMapper.createArrayNode().add("not-a-uuid")) })
         run("{not json")
         run("[]")
 

@@ -425,7 +425,9 @@ private val PERSISTENCE_STATUS: Map<String, ErrorCode> = mapOf(
     // multipart body (run 34017868446). By name, like everything here: a typed @Provider would
     // name a resteasy-reactive-server type in its supertype and make ArC load it in consumers
     // that serve no multipart at all.
-    "org.jboss.resteasy.reactive.server.core.multipart.MultipartParser\$MalformedMessageException" to
+    // Quarkus 4 moved the parser to resteasy-reactive-common (`common.util`); a by-name entry for the
+    // old location matched nothing after the bump, so the test below names the class by import.
+    "org.jboss.resteasy.reactive.common.util.MultipartParser\$MalformedMessageException" to
         ErrorCode.VALIDATION_ERROR,
 )
 
@@ -448,7 +450,10 @@ private const val MAX_CAUSE_DEPTH = 8
  * `java.io.IOException` ("Connection terminated reading multipart data"), so the by-name table above
  * cannot hold it without classifying every IOException as the caller's fault. It is identified by
  * BOTH its exact message and the frame that threw it (the multipart parser package): the parser
- * can also fail on genuine server I/O (temp file, disk), and those must stay 500. Found by fleet fuzzing on party-service's /parties/{id}/documents/upload (run 41631915107).
+ * can also fail on genuine server I/O (temp file, disk), and those must stay 500.
+ * Quarkus 4.0.1's server multipart package no longer contains this message (checked in the
+ * resteasy-reactive 4.0.1 jar), so this branch may be inert under Quarkus 4; what a truncated body
+ * raises now has not been measured — re-fuzz a multipart endpoint before relying on it (#17914). Found by fleet fuzzing on party-service's /parties/{id}/documents/upload (run 41631915107).
  */
 private const val MULTIPART_PARSER_PACKAGE = "org.jboss.resteasy.reactive.server.core.multipart."
 
@@ -458,12 +463,30 @@ private fun Throwable.isTruncatedMultipart(): Boolean = javaClass.name == "java.
     message == MULTIPART_TRUNCATED_MESSAGE &&
     stackTrace.firstOrNull()?.className?.startsWith(MULTIPART_PARSER_PACKAGE) == true
 
+/**
+ * A request body whose leading bytes Jackson's encoding detection rejects (a UCS-4 byte-order mark
+ * in an unsupported order, and similar). Jackson 2 raised `java.io.CharConversionException`, which
+ * the by-name table above already classifies 400; Jackson 3 (Quarkus 4) instead raises
+ * `tools.jackson.core.exc.JacksonIOException` wrapping a PLAIN `IOException`, so the same garbage
+ * body answered 500 — found by schemathesis on notification-service with the body bytes
+ * `FF FE 00 00` (#17914). Identified by type AND by the throwing frame being Jackson's byte-source
+ * bootstrapper: a JacksonIOException from anywhere else can be a genuine server-side I/O failure.
+ */
+private const val JACKSON_IO_EXCEPTION = "tools.jackson.core.exc.JacksonIOException"
+private const val JACKSON_ENCODING_BOOTSTRAPPER = "tools.jackson.core.json.ByteSourceJsonBootstrapper"
+
+private fun Throwable.isUndecodableJsonEncoding(): Boolean = javaClass.name == JACKSON_IO_EXCEPTION &&
+    stackTrace.take(MAX_BOOTSTRAP_FRAMES).any { it.className == JACKSON_ENCODING_BOOTSTRAPPER }
+
+private const val MAX_BOOTSTRAP_FRAMES = 8
+
 private fun classifyByName(exception: Throwable): ErrorCode? {
     var current: Throwable? = exception
     var depth = 0
     while (current != null && depth < MAX_CAUSE_DEPTH) {
         PERSISTENCE_STATUS[current.javaClass.name]?.let { return it }
         if (current.isTruncatedMultipart()) return ErrorCode.VALIDATION_ERROR
+        if (current.isUndecodableJsonEncoding()) return ErrorCode.VALIDATION_ERROR
         if (current.cause === current) return null
         current = current.cause
         depth++

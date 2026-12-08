@@ -15,7 +15,7 @@ import com.openbank.libs.approval.SelfApprovalNotAllowedException
 import com.openbank.libs.domain.identifiers.Ids
 import io.quarkus.redis.datasource.ReactiveRedisDataSource
 import io.smallrye.mutiny.coroutines.awaitSuspending
-import io.vertx.mutiny.redis.client.Response
+import io.vertx.redis.client.Response
 import org.eclipse.microprofile.config.ConfigProvider
 import java.security.MessageDigest
 import java.time.Clock

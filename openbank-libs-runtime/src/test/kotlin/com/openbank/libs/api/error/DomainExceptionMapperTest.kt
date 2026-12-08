@@ -4,9 +4,6 @@
 
 package com.openbank.libs.api.error
 
-import com.fasterxml.jackson.databind.ObjectMapper
-import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule
-import com.fasterxml.jackson.module.kotlin.registerKotlinModule
 import com.openbank.libs.domain.error.AccessDenied
 import com.openbank.libs.domain.error.AuthenticationRequired
 import com.openbank.libs.domain.error.Conflict
@@ -30,6 +27,7 @@ import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import tools.jackson.module.kotlin.jacksonObjectMapper
 import java.time.Duration
 import java.time.Instant
 import com.openbank.libs.domain.error.ErrorCode as DomainErrorCode
@@ -110,12 +108,12 @@ class DomainExceptionMapperTest {
 
     @Test
     fun `the serialised document is a superset of the ApiError envelope`() {
-        val json = ObjectMapper().registerKotlinModule().registerModule(JavaTimeModule())
+        val json = jacksonObjectMapper()
         val tree = json.readTree(json.writeValueAsString(body(ValidationFailure("bad", listOf(Violation("a", "b"))))))
 
         val apiErrorFields = listOf("traceId", "status", "code", "message", "timestamp", "details")
         val problemFields = listOf("type", "title", "detail", "instance", "correlationId", "retryable", "violations")
-        assertThat(tree.fieldNames().asSequence().toList()).containsAll(apiErrorFields + problemFields)
+        assertThat(tree.propertyNames().asSequence().toList()).containsAll(apiErrorFields + problemFields)
         // A violation without a code must not render `"code": null`.
         assertThat(tree["violations"][0].has("code")).isFalse()
         assertThat(tree["details"][0]["field"].asText()).isEqualTo("a")
@@ -124,7 +122,7 @@ class DomainExceptionMapperTest {
     @Test
     fun `a missing legacy error is omitted from the serialised document`() {
         val problem = body(NotFound("Widget w-1 not found", WidgetErrorCode.WIDGET_NOT_FOUND))
-        val json = ObjectMapper().registerKotlinModule().registerModule(JavaTimeModule())
+        val json = jacksonObjectMapper()
         val tree = json.readTree(json.writeValueAsString(problem))
 
         assertThat(problem.error).isNull()
@@ -173,9 +171,7 @@ class DomainExceptionMapperTest {
         val problem = body(
             AccessDenied(internalDetail = secret, cause = IllegalStateException("jdbc:postgresql://db.internal")),
         )
-        val rendered = ObjectMapper().registerKotlinModule().registerModule(
-            JavaTimeModule(),
-        ).writeValueAsString(problem)
+        val rendered = jacksonObjectMapper().writeValueAsString(problem)
 
         assertThat(problem.detail).isEqualTo("Access denied")
         assertThat(rendered).doesNotContain("SELECT", "r42", "jdbc", "IllegalStateException")

@@ -271,7 +271,7 @@ allOpen {
 // all configurations. Testcontainers pulls a different docker-java-api
 // transitively than the Quarkus Dev Services extension, causing
 // NoSuchMethodError at test runtime without this pin.
-configurations.all {
+configurations.configureEach {
     resolutionStrategy {
         force("com.github.docker-java:docker-java-api:3.7.1")
         force("com.github.docker-java:docker-java-transport:3.7.1")

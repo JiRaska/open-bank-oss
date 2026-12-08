@@ -4,13 +4,14 @@
 
 package com.openbank.libs.idempotency
 
-import com.fasterxml.jackson.core.JsonGenerator
-import com.fasterxml.jackson.databind.DeserializationFeature
-import com.fasterxml.jackson.databind.JsonNode
-import com.fasterxml.jackson.databind.ObjectMapper
-import com.fasterxml.jackson.databind.node.ArrayNode
-import com.fasterxml.jackson.databind.node.JsonNodeFactory
-import com.fasterxml.jackson.databind.node.ObjectNode
+import tools.jackson.core.StreamWriteFeature
+import tools.jackson.databind.DeserializationFeature
+import tools.jackson.databind.JsonNode
+import tools.jackson.databind.ObjectMapper
+import tools.jackson.databind.json.JsonMapper
+import tools.jackson.databind.node.ArrayNode
+import tools.jackson.databind.node.JsonNodeFactory
+import tools.jackson.databind.node.ObjectNode
 import java.util.concurrent.ConcurrentHashMap
 
 /**
@@ -46,9 +47,13 @@ object RequestFingerprints {
     fun of(objectMapper: ObjectMapper, method: String, path: String, dto: Any?): String =
         RequestFingerprint.of(method, path, canonical(objectMapper, dto))
 
-    private fun canonicalCopy(source: ObjectMapper): ObjectMapper = source.copy()
+    // Jackson 3 mappers are immutable: derive the canonical mapper by rebuilding the source's config.
+    private fun canonicalCopy(source: ObjectMapper): ObjectMapper = requireNotNull(source as? JsonMapper) {
+        "request fingerprints need a JSON mapper, got ${source.javaClass.name}"
+    }.rebuild()
         .enable(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS)
-        .enable(JsonGenerator.Feature.WRITE_BIGDECIMAL_AS_PLAIN)
+        .enable(StreamWriteFeature.WRITE_BIGDECIMAL_AS_PLAIN)
+        .build()
 
     private fun normalise(node: JsonNode): JsonNode = when {
         node.isObject -> {
@@ -56,7 +61,7 @@ object RequestFingerprints {
             node.properties()
                 .filterNot { it.value.isNull }
                 .sortedBy { it.key }
-                .forEach { sorted.set<JsonNode>(it.key, normalise(it.value)) }
+                .forEach { sorted.set(it.key, normalise(it.value)) }
             sorted
         }
         node.isArray -> ArrayNode(JsonNodeFactory.instance).also { out -> node.forEach { out.add(normalise(it)) } }

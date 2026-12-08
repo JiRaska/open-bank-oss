@@ -4,18 +4,18 @@
 
 package com.openbank.libs.domain.money
 
-import com.fasterxml.jackson.core.JsonGenerator
-import com.fasterxml.jackson.core.JsonParser
-import com.fasterxml.jackson.core.JsonToken
-import com.fasterxml.jackson.databind.DeserializationContext
-import com.fasterxml.jackson.databind.ObjectMapper
-import com.fasterxml.jackson.databind.SerializerProvider
-import com.fasterxml.jackson.databind.deser.std.StdDeserializer
-import com.fasterxml.jackson.databind.module.SimpleModule
-import com.fasterxml.jackson.databind.ser.std.StdSerializer
-import io.quarkus.jackson.ObjectMapperCustomizer
+import io.quarkus.jackson.JsonMapperBuilderCustomizer
 import jakarta.inject.Singleton
 import org.eclipse.microprofile.config.inject.ConfigProperty
+import tools.jackson.core.JsonGenerator
+import tools.jackson.core.JsonParser
+import tools.jackson.core.JsonToken
+import tools.jackson.databind.DeserializationContext
+import tools.jackson.databind.SerializationContext
+import tools.jackson.databind.deser.std.StdDeserializer
+import tools.jackson.databind.json.JsonMapper
+import tools.jackson.databind.module.SimpleModule
+import tools.jackson.databind.ser.std.StdSerializer
 
 /**
  * The JSON form [Money] and [CurrencyCode] are WRITTEN in. Reading never depends on it: the
@@ -41,7 +41,7 @@ enum class MoneyWireShape {
  * serialisation boundary.
  *
  * Every Quarkus service gets it through [MoneyObjectMapperCustomizer]. A hand-built mapper needs
- * `registerModule(MoneyJacksonModule())` (or `findAndRegisterModules()`, which discovers it).
+ * `JsonMapper.builder().addModule(MoneyJacksonModule())` (or `findAndAddModules()`, which discovers it).
  */
 class MoneyJacksonModule(shape: MoneyWireShape = MoneyWireShape.CANONICAL) : SimpleModule("openbank-money") {
     init {
@@ -60,9 +60,9 @@ class MoneyJacksonModule(shape: MoneyWireShape = MoneyWireShape.CANONICAL) : Sim
 class MoneyObjectMapperCustomizer(
     @ConfigProperty(name = "openbank.json.money-wire-shape", defaultValue = "CANONICAL")
     private val shape: MoneyWireShape,
-) : ObjectMapperCustomizer {
-    override fun customize(objectMapper: ObjectMapper) {
-        objectMapper.registerModule(MoneyJacksonModule(shape))
+) : JsonMapperBuilderCustomizer {
+    override fun customize(builder: JsonMapper.Builder) {
+        builder.addModule(MoneyJacksonModule(shape))
     }
 }
 
@@ -71,21 +71,21 @@ private const val CURRENCY = "currency"
 private const val CODE = "code"
 
 internal class MoneySerializer(private val shape: MoneyWireShape) : StdSerializer<Money>(Money::class.java) {
-    override fun serialize(value: Money, gen: JsonGenerator, provider: SerializerProvider) {
+    override fun serialize(value: Money, gen: JsonGenerator, provider: SerializationContext) {
         gen.writeStartObject()
         when (shape) {
             MoneyWireShape.CANONICAL -> {
-                gen.writeStringField(AMOUNT, value.amount.toPlainString())
-                gen.writeStringField(CURRENCY, value.currency.code)
+                gen.writeStringProperty(AMOUNT, value.amount.toPlainString())
+                gen.writeStringProperty(CURRENCY, value.currency.code)
             }
             MoneyWireShape.LEGACY_OBJECT -> {
-                gen.writeNumberField(AMOUNT, value.amount)
-                gen.writeFieldName(CURRENCY)
+                gen.writeNumberProperty(AMOUNT, value.amount)
+                gen.writeName(CURRENCY)
                 writeLegacyCurrency(value.currency, gen)
-                gen.writeBooleanField("isNonNegative", value.isNonNegative())
-                gen.writeBooleanField("isZero", value.isZero())
-                gen.writeBooleanField("isNegative", value.isNegative())
-                gen.writeBooleanField("isPositive", value.isPositive())
+                gen.writeBooleanProperty("isNonNegative", value.isNonNegative())
+                gen.writeBooleanProperty("isZero", value.isZero())
+                gen.writeBooleanProperty("isNegative", value.isNegative())
+                gen.writeBooleanProperty("isPositive", value.isPositive())
             }
         }
         gen.writeEndObject()
@@ -94,16 +94,18 @@ internal class MoneySerializer(private val shape: MoneyWireShape) : StdSerialize
 
 internal class CurrencyCodeSerializer(private val shape: MoneyWireShape) :
     StdSerializer<CurrencyCode>(CurrencyCode::class.java) {
-    override fun serialize(value: CurrencyCode, gen: JsonGenerator, provider: SerializerProvider) = when (shape) {
-        MoneyWireShape.CANONICAL -> gen.writeString(value.code)
-        MoneyWireShape.LEGACY_OBJECT -> writeLegacyCurrency(value, gen)
+    override fun serialize(value: CurrencyCode, gen: JsonGenerator, provider: SerializationContext) {
+        when (shape) {
+            MoneyWireShape.CANONICAL -> gen.writeString(value.code)
+            MoneyWireShape.LEGACY_OBJECT -> writeLegacyCurrency(value, gen)
+        }
     }
 }
 
 private fun writeLegacyCurrency(value: CurrencyCode, gen: JsonGenerator) {
     gen.writeStartObject()
-    gen.writeStringField(CODE, value.code)
-    gen.writeNumberField("defaultFractionDigits", value.defaultFractionDigits)
+    gen.writeStringProperty(CODE, value.code)
+    gen.writeNumberProperty("defaultFractionDigits", value.defaultFractionDigits)
     gen.writeEndObject()
 }
 
@@ -123,7 +125,7 @@ internal class MoneyDeserializer : StdDeserializer<Money>(Money::class.java) {
         }
         var amountText: String? = null
         var currency: CurrencyCode? = null
-        while (parser.nextToken() == JsonToken.FIELD_NAME) {
+        while (parser.nextToken() == JsonToken.PROPERTY_NAME) {
             val name = parser.currentName()
             val token = parser.nextToken()
             when (name) {
@@ -160,7 +162,7 @@ private fun readCurrency(parser: JsonParser, context: DeserializationContext): C
         JsonToken.VALUE_STRING -> parser.text
         JsonToken.START_OBJECT -> {
             var found: String? = null
-            while (parser.nextToken() == JsonToken.FIELD_NAME) {
+            while (parser.nextToken() == JsonToken.PROPERTY_NAME) {
                 val name = parser.currentName()
                 val token = parser.nextToken()
                 if (name == CODE && token == JsonToken.VALUE_STRING) found = parser.text else parser.skipChildren()

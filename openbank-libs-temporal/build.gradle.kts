@@ -50,12 +50,12 @@ dependencies {
     // services provide the impls via the Quarkus platform BOM. Quarkus API coordinates
     // follow the catalog. @ConfigMapping/@WithDefault (io.smallrye.config) arrive
     // transitively from quarkus-arc.
-    compileOnly("jakarta.enterprise:jakarta.enterprise.cdi-api:4.1.0")
+    compileOnly("jakarta.enterprise:jakarta.enterprise.cdi-api:5.0.0")
     // 1.14.5 -> 1.17.0: GHSA-g3pr-3p32-fp23 / CVE-2026-40984 (HIGH DoS, no fix in the 1.14.x
     // line). Same rationale as openbank-libs-runtime's pin — this module has no Quarkus platform
     // BOM either, so this literal (not quarkus-bom:3.38.0's own micrometer-core:1.17.0
     // constraint) is what real services never see but dependency-review does. Issue #5482.
-    compileOnly("io.micrometer:micrometer-core:1.17.1")
+    compileOnly("io.micrometer:micrometer-core:1.17.2")
     compileOnly("io.quarkus:quarkus-arc:${libs.versions.quarkus.asProvider().get()}")
 
     // isTransitive = false on purpose. This module imports no Quarkus platform BOM, so a
@@ -68,7 +68,10 @@ dependencies {
     compileOnly("io.temporal:temporal-sdk:1.25.1") { isTransitive = false }
     // Kotlin data classes as workflow payloads need the Kotlin module on the Temporal
     // JSON converter; consumers already ship it via quarkus-rest-jackson (#2749).
-    compileOnly("com.fasterxml.jackson.module:jackson-module-kotlin:2.18.2")
+    // Quarkus 4 ships Jackson 3; Temporal's JacksonJsonPayloadConverter is Jackson 2, so the Jackson 2
+    // Kotlin module must now reach consumers from here (it no longer arrives via quarkus-rest-jackson).
+    // Payload bytes stay Jackson 2 on purpose: in-flight workflow histories must keep decoding.
+    implementation(libs.jackson2.module.kotlin)
 
     // grpc excluded: temporal-sdk brings its own 1.54.1, which carries GHSA-cfgp-2977-2fmm
     // (high) and fails dependency-review. The converter test needs the payload/converter types,
@@ -85,12 +88,12 @@ dependencies {
         // release, aligned with the fleet pin including GHSA-xxph-c9ww-hj94.
         testImplementation("com.google.guava:guava:33.7.2-jre")
     }
-    testImplementation("com.fasterxml.jackson.module:jackson-module-kotlin:2.18.2")
+    testImplementation(libs.jackson2.module.kotlin)
     // Trace context propagation across the Temporal boundary (OpenTelemetryContextPropagator).
     // compileOnly: services that trace already have it via quarkus-opentelemetry; others never
     // load the class. Same version as openbank-libs-runtime's pin (verified coordinate).
-    compileOnly("io.opentelemetry:opentelemetry-api:1.62.0")
-    testImplementation("io.opentelemetry:opentelemetry-api:1.62.0")
+    compileOnly("io.opentelemetry:opentelemetry-api:1.67.0")
+    testImplementation("io.opentelemetry:opentelemetry-api:1.67.0")
     compileOnly("io.temporal:temporal-serviceclient:1.25.1") { isTransitive = false }
     compileOnly("com.uber.m3:tally-core:0.13.0") { isTransitive = false }
 
@@ -98,9 +101,9 @@ dependencies {
     testImplementation(libs.junit.jupiter)
     testImplementation(libs.assertj)
     testImplementation(libs.mockk)
-    testImplementation("jakarta.enterprise:jakarta.enterprise.cdi-api:4.1.0")
+    testImplementation("jakarta.enterprise:jakarta.enterprise.cdi-api:5.0.0")
     // Kept in sync with the compileOnly pin above — CVE-2026-40984, issue #5482.
-    testImplementation("io.micrometer:micrometer-core:1.17.1")
+    testImplementation("io.micrometer:micrometer-core:1.17.2")
     // TemporalClientProducerLazinessTest constructs the producer; its `by lazy` delegate is a
     // synthetic class referencing io.temporal.client.WorkflowClient, which must be LOADABLE
     // (not connectable) at construction. Same isTransitive = false rationale as above — and
