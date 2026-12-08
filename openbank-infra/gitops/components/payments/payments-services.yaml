@@ -458,7 +458,7 @@ spec:
         - name: sepa-payment
 
 
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-sepa-payment:sandbox-127e4416@sha256:c9f7d491b4037d96fe8b7dd6e1ce0c840e25073e219a1edb384034be019a48a3
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-sepa-payment:sandbox-6b7d7c21@sha256:ab8b504ef2dd5325e7d87d4b85c72ec3f33df84d08e393fb8806db66a9acdb0a
 
           imagePullPolicy: IfNotPresent
           ports:
@@ -3657,7 +3657,7 @@ spec:
       containers:
         - name: vop-service
 
-          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-vop-service:sandbox-40e48fb4@sha256:f4e3c42e94de865ffe96dc5f695250292cafc7f8a55649544080b5b9d20910ca
+          image: 265175468565.dkr.ecr.eu-north-1.amazonaws.com/openbank-vop-service:sandbox-dae7a441@sha256:2c7ad8935f9d838d2a03d7def1353a20737e1de3ab3161b259b3acc09a729365
 
           imagePullPolicy: IfNotPresent
           ports:
