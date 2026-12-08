@@ -658,7 +658,8 @@
       "defaultClientScopes": [],
       "optionalClientScopes": [
         "mcp:payment:propose",
-        "mcp:hosted:read:90d"
+        "mcp:hosted:read:90d",
+        "mcp:hosted:read-propose:90d"
       ],
       "protocolMappers": [
         {
@@ -751,7 +752,8 @@
       "defaultClientScopes": [],
       "optionalClientScopes": [
         "mcp:payment:propose",
-        "mcp:hosted:read:90d"
+        "mcp:hosted:read:90d",
+        "mcp:hosted:read-propose:90d"
       ],
       "protocolMappers": [
         {
@@ -1076,6 +1078,16 @@
     {
       "name": "mcp:hosted:read:90d",
       "description": "Internal immutable 90-day hosted balance consent",
+      "protocol": "openid-connect",
+      "attributes": {
+        "include.in.token.scope": "false",
+        "include.in.openid.provider.metadata": "false",
+        "display.on.consent.screen": "false"
+      }
+    },
+    {
+      "name": "mcp:hosted:read-propose:90d",
+      "description": "Internal immutable 90-day hosted balance and payment proposal consent",
       "protocol": "openid-connect",
       "attributes": {
         "include.in.token.scope": "false",

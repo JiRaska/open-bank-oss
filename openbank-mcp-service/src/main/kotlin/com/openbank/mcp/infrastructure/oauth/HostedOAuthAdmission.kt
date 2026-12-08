@@ -26,9 +26,14 @@ internal object HostedOAuthAdmission {
     const val BANK_SCOPE = "openid"
     const val PROPOSAL_SCOPE = "mcp:payment:propose"
 
-    enum class Scope(val wire: String, val bankScope: String) {
-        BALANCE(OUTER_SCOPE, BANK_SCOPE),
-        BALANCE_AND_PROPOSAL("$OUTER_SCOPE $PROPOSAL_SCOPE", "$BANK_SCOPE $PROPOSAL_SCOPE"),
+    enum class Scope(val wire: String, val bankScope: String, val durationScope: String, val lifecycle: String) {
+        BALANCE(OUTER_SCOPE, BANK_SCOPE, "mcp:hosted:read:90d", "hosted_read_90d"),
+        BALANCE_AND_PROPOSAL(
+            "$OUTER_SCOPE $PROPOSAL_SCOPE",
+            "$BANK_SCOPE $PROPOSAL_SCOPE",
+            "mcp:hosted:read-propose:90d",
+            "hosted_read_propose_90d",
+        ),
         ;
 
         companion object {

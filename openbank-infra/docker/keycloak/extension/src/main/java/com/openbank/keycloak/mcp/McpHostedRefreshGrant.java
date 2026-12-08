@@ -35,7 +35,7 @@ final class McpHostedRefreshGrant implements OAuth2GrantType {
     private static final String PARTY = "party_id";
     private static final String AUDIENCE = "openbank-mcp-service";
     private static final int ACCESS_SECONDS = 300;
-    private static final String SCOPES = McpConnectAuthorityClient.HOSTED_READ_SCOPE + " openid";
+    private static final String IDLE = "openbank_mcp_grant_idle_seconds";
     private static final SecureRandom RANDOM = new SecureRandom();
 
     static void activate(McpConnectAuthorityClient authority, McpConnectAuthorityClient.Stage stage,
@@ -43,8 +43,10 @@ final class McpHostedRefreshGrant implements OAuth2GrantType {
             throws IOException {
         String secret = newSecret();
         var binding = new McpConnectAuthorityClient.HostedRefreshBinding(access.getSubject(), digest(secret));
-        var receipt = authority.activateHostedRead(stage, family, binding);
+        var receipt = authority.activateHosted(stage, family, binding);
         long now = Instant.now().getEpochSecond();
+        access.iat(now);
+        refresh.iat(now);
         stampAccess(access, receipt, now);
         stampRefresh(refresh, receipt, secret, stage.request().partyId());
     }
@@ -97,7 +99,8 @@ final class McpHostedRefreshGrant implements OAuth2GrantType {
             String secret = newSecret();
             var receipt = factory.tokenAuthority().rotateHostedRefresh(previous.party(), client.getClientId(),
                     proof.getThumbprint(), previous.family(),
-                    new McpConnectAuthorityClient.HostedRefreshBinding(refresh.getSubject(), previous.digest()), digest(secret));
+                    new McpConnectAuthorityClient.HostedRefreshBinding(refresh.getSubject(), previous.digest()), digest(secret),
+                    previous.lifetime().profile());
             if (!previous.connection().equals(receipt.connectionId()) || !previous.lifetime().equals(receipt.lifetime())) {
                 throw deny(context);
             }
@@ -106,7 +109,6 @@ final class McpHostedRefreshGrant implements OAuth2GrantType {
                     .issuedFor(client.getClientId()).type(DPoPUtil.DPOP_TOKEN_TYPE);
             access.audience(AUDIENCE);
             access.iat(now);
-            access.setScope(SCOPES);
             access.setConfirmation(refresh.getConfirmation());
             access.setOtherClaims(PARTY, previous.party());
             stampAccess(access, receipt, now);
@@ -121,7 +123,7 @@ final class McpHostedRefreshGrant implements OAuth2GrantType {
                     "token_type", DPoPUtil.DPOP_TOKEN_TYPE,
                     "expires_in", access.getExp() - now,
                     "refresh_expires_in", rotated.getExp() - now,
-                    "scope", SCOPES)).header("Cache-Control", "no-store").header("Pragma", "no-cache"));
+                    "scope", receipt.lifetime().profile().scopes)).header("Cache-Control", "no-store").header("Pragma", "no-cache"));
         } catch (ClientPolicyException | IOException | IllegalArgumentException e) {
             throw deny(context);
         }
@@ -136,18 +138,27 @@ final class McpHostedRefreshGrant implements OAuth2GrantType {
         if (token == null || proof == null || token.getConfirmation() == null
                 || proof.getThumbprint() == null || !proof.getThumbprint().equals(token.getConfirmation().getKeyThumbprint())
                 || !REFRESH_TYPE.equals(token.getType()) || !issuer.equals(token.getIssuer())
-                || !clientId.equals(token.getIssuedFor()) || !SCOPES.equals(token.getScope())
+                || !clientId.equals(token.getIssuedFor())
                 || token.getSubject() == null || token.getSubject().isBlank()
                 || token.getIat() == null || token.getIat() > now || token.getIat() < notBefore || !token.isActive()) {
             throw new IOException("hosted refresh was not verified");
         }
         var claims = token.getOtherClaims();
-        if (!McpConnectAuthorityClient.HOSTED_READ_LIFECYCLE.equals(claims.get(LIFECYCLE))) {
+        var profile = McpHostedConsentProfile.forScopes(token.getScope());
+        if (profile == null || !profile.lifecycle.equals(claims.get(LIFECYCLE))) {
             throw new IOException("hosted refresh lifecycle is missing");
         }
         long activated = epoch(claims.get(ACTIVATED));
         long expires = epoch(claims.get(EXPIRES));
-        if (activated > now || expires <= now || !Long.valueOf(expires).equals(token.getExp())
+        long issue = token.getIat();
+        Long idle = claims.containsKey(IDLE) ? epoch(claims.get(IDLE)) : null;
+        if ((idle == null && profile != McpHostedConsentProfile.READ) ||
+                (idle != null && idle != McpHostedConsentProfile.IDLE_SECONDS)) {
+            throw new IOException("invalid hosted inactivity policy");
+        }
+        // Earlier read-only families retain their original immutable expiry and cannot gain proposals.
+        long refreshDeadline = idle == null ? expires : Math.min(expires, issue + idle);
+        if (activated > now || refreshDeadline <= now || !Long.valueOf(refreshDeadline).equals(token.getExp())
                 || expires - activated != 7_776_000) {
             throw new IOException("hosted refresh lifetime is invalid");
         }
@@ -158,7 +169,7 @@ final class McpHostedRefreshGrant implements OAuth2GrantType {
         }
         return new VerifiedGrant(claim(claims, PARTY), id,
                 new McpConnectAuthorityClient.FamilyReference(claim(claims, FAMILY)),
-                new McpConnectAuthorityClient.GrantLifetime(activated, expires), digest(claim(claims, SECRET)));
+                new McpConnectAuthorityClient.GrantLifetime(profile, activated, expires, idle), digest(claim(claims, SECRET)));
     }
 
     private static void stampAccess(AccessToken token, McpConnectAuthorityClient.Activation receipt, long now) throws IOException {
@@ -166,13 +177,15 @@ final class McpHostedRefreshGrant implements OAuth2GrantType {
         long expiry = token.getExp() == null ? maxExpiry : Math.min(token.getExp(), maxExpiry);
         if (expiry <= now) throw new IOException("hosted consent is expired");
         token.exp(expiry);
-        token.setScope(SCOPES);
+        token.setScope(receipt.lifetime().profile().scopes);
         stampLifetime(token, receipt);
     }
 
     private static void stampRefresh(RefreshToken token, McpConnectAuthorityClient.Activation receipt, String secret, String party) {
-        token.type(REFRESH_TYPE).exp(receipt.lifetime().expiresAt());
-        token.setScope(SCOPES);
+        Long idle = receipt.lifetime().idleSeconds();
+        long expires = receipt.lifetime().expiresAt();
+        token.type(REFRESH_TYPE).exp(idle == null ? expires : Math.min(expires, token.getIat() + idle));
+        token.setScope(receipt.lifetime().profile().scopes);
         token.getOtherClaims().remove(Constants.REUSE_ID);
         token.setOtherClaims(SECRET, secret);
         token.setOtherClaims(FAMILY, receipt.family().value());
@@ -183,9 +196,14 @@ final class McpHostedRefreshGrant implements OAuth2GrantType {
     private static void stampLifetime(AccessToken token, McpConnectAuthorityClient.Activation receipt) {
         token.setSessionId(receipt.connectionId().toString());
         McpConnectTokenPolicy.bindConnection(token, receipt.connectionId());
-        token.setOtherClaims(LIFECYCLE, McpConnectAuthorityClient.HOSTED_READ_LIFECYCLE);
+        token.setOtherClaims(LIFECYCLE, receipt.lifetime().profile().lifecycle);
         token.setOtherClaims(ACTIVATED, receipt.lifetime().activatedAt());
         token.setOtherClaims(EXPIRES, receipt.lifetime().expiresAt());
+        if (receipt.lifetime().idleSeconds() != null) {
+            token.setOtherClaims(IDLE, receipt.lifetime().idleSeconds());
+        } else {
+            token.getOtherClaims().remove(IDLE);
+        }
     }
 
     private static String newSecret() {

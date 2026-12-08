@@ -792,18 +792,30 @@ shared account reference key for stable pseudonyms across replicas and restarts.
 synthetic request carries its classification from the outbox row to the Kafka header. The same
 audit controls and delivery path apply to synthetic and ordinary requests.
 
-### Independent hosted balance consent
+### Independent hosted consent
 
-The optional balance-only lifecycle records one 90-day deadline on activation after
-mobile SCA. It uses a separate bank-only refresh grant and does not depend on the
-ordinary customer session. Connect and refresh verify the same signed bank identity,
-connection, proof key and deadline. Revocation in OpenBank ends access immediately.
+With independent consent enabled, a customer can share balances or share balances and
+allow payment drafts on selected accounts for up to 90 days from approval in OpenBank.
+Each payment still requires its own review and signature in the app. A bank-only refresh
+credential keeps the assistant connection separate from the customer's mobile sign-in.
+New independent credentials require use within 30 days of issuance or the last refresh.
+Every refresh keeps the original approval deadline. Revoking a connection in OpenBank
+ends access immediately.
 
-Keep the MCP, Delegation and Keycloak switches off until compatible services and the
-mobile consent disclosure have been verified. Existing connections retain the lifetime
-they were issued with. A new mobile approval is needed to obtain the independent
-lifetime. For rollback, revoke independent grant families through the existing
-connection revocation path before restoring older service code.
+The bank issues different signed lifecycle claims for read-only access and access with
+drafts. The facade verifies the claim against the profile sent to the bank when the
+customer began connecting. It also checks the same bank identity, connection, proof key
+and approved scope at renewal. Existing connections retain the terms issued to them.
+A new mobile approval is required to change the scope or obtain an independent lifetime.
+
+Verify the compatible Delegation and Keycloak issuers and the mobile disclosure before
+enabling independent consent for new requests. The facade uses
+`MCP_HOSTED_OAUTH_ABSOLUTE_LIFETIME_ENABLED` for balance-only requests and
+`MCP_HOSTED_OAUTH_PROPOSAL_ABSOLUTE_LIFETIME_ENABLED` for combined requests.
+The combined profile also requires `MCP_HOSTED_OAUTH_PROPOSALS_ENABLED`.
+Turning off a facade switch stops it requesting the corresponding profile. Keep the
+compatible issuer available for already approved connections, or revoke those
+connections in OpenBank before rolling back the issuer.
 
 ## Schema management
 
