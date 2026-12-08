@@ -26,6 +26,21 @@ class ReplayPlanTest(unittest.TestCase):
             with self.subTest(relation=relation), self.assertRaises(plan.PlanError):
                 plan.view_dependencies("CREATE OR REPLACE VIEW openbank_analytics.v AS SELECT * FROM " + relation + ";")
 
+    def test_malformed_migration_filename_fails_closed(self):
+        import shutil
+        root = Path(__file__).resolve().parents[2]
+        with tempfile.TemporaryDirectory() as tmp:
+            fixture = Path(tmp)
+            shutil.copytree(root / plan.SQL_DIRECTORY, fixture / plan.SQL_DIRECTORY)
+            (fixture / plan.DIRECTORY).mkdir(parents=True)
+            for name in (*plan.SUPPLEMENTS, plan.OBSOLETE):
+                shutil.copyfile(root / plan.DIRECTORY / name, fixture / plan.DIRECTORY / name)
+            (fixture / plan.SQL_DIRECTORY / "V18_bad_name.sql").write_text(
+                "CREATE VIEW openbank_analytics.bad AS SELECT * FROM openbank_analytics.bronze_events;"
+            )
+            with self.assertRaisesRegex(plan.PlanError, "unsupported migration filename"):
+                plan.compile_plan(fixture)
+
     def test_current_source_plan_is_fresh_and_single_statement(self):
         root = Path(__file__).resolve().parents[2]
         self.assertEqual(plan.check(root), [])

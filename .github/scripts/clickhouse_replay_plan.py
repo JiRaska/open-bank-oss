@@ -157,7 +157,7 @@ def view_dependencies(sql: str) -> set[str]:
 
 
 def compile_plan(root: Path) -> list[tuple[str, str]]:
-    paths = list((root / SQL_DIRECTORY).glob("V*__*.sql"))
+    paths = list((root / SQL_DIRECTORY).glob("V*.sql"))
     if any(re.fullmatch(r"V(\d+)__.+\.sql", path.name) is None for path in paths):
         raise PlanError("unsupported migration filename")
     sources = sorted(paths,
