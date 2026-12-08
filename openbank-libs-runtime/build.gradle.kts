@@ -75,7 +75,7 @@ dependencies {
     // Keep the version aligned with the Quarkus BOM (already in verification-metadata.xml).
     // Non-transitive: only ChannelRegistry/PausableChannel are needed at compile time. Kafka's
     // KafkaClientService is reached reflectively so kafka-clients never enters this graph.
-    compileOnly("io.smallrye.reactive:smallrye-reactive-messaging-api:4.37.0") { isTransitive = false }
+    compileOnly("io.smallrye.reactive:smallrye-reactive-messaging-api:5.0.0-RC2") { isTransitive = false }
     compileOnly("org.eclipse.microprofile.fault-tolerance:microprofile-fault-tolerance-api:4.1.2")
     // 1.14.5 -> 1.17.0: GHSA-g3pr-3p32-fp23 / CVE-2026-40984 (HIGH, DoS in Micrometer's HTTP
     // server instrumentations). The 1.14.x line has NO fix (advisory's first_patched_version

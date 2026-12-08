@@ -1203,8 +1203,6 @@ public final class com/openbank/libs/idempotency/impl/RedisIdempotencyStore : co
 
 public final class com/openbank/libs/json/WireDefaults {
 	public static final field INSTANCE Lcom/openbank/libs/json/WireDefaults;
-public final class com/openbank/libs/json/WireDefaults {
-	public static final field INSTANCE Lcom/openbank/libs/json/WireDefaults;
 	public final fun apply (Ltools/jackson/databind/json/JsonMapper$Builder;)V
 	public final fun getDateTime ()Ljava/util/Map;
 	public final fun getDeserialization ()Ljava/util/Map;
@@ -1243,7 +1241,6 @@ public final class com/openbank/libs/lifecycle/ShutdownQuiescer {
 
 public final class com/openbank/libs/lifecycle/ShutdownQuiescer$Companion {
 }
-
 
 public final class com/openbank/libs/llm/LlamaGuardContentSafetyAdapter : com/openbank/libs/llm/ContentSafetyPort {
 	public fun <init> (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ltools/jackson/databind/ObjectMapper;Ljava/net/http/HttpClient;Lcom/openbank/libs/llm/ContentSafetyMetricsPort;Lcom/openbank/libs/llm/LlmCallMetricsPort;I)V
