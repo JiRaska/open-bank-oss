@@ -55,6 +55,19 @@ class ApplyDecisionTest(unittest.TestCase):
         self.assertLess(updated.index("## Delivery check"), updated.index("## Compliance impact"))
         self.assertEqual(updated, apply_decision(updated, decision))
 
+    def test_existing_audit_note_is_refreshed_from_review(self):
+        initial = apply_decision(
+            BASE,
+            {"after": "partial", "followup": "none — gap", "note": "Old assessment.", "checks": []},
+        )
+        updated = apply_decision(
+            initial,
+            {"after": "partial", "followup": "none — gap", "note": "Corrected assessment.", "checks": []},
+        )
+        self.assertIn("**Delivery audit (2026-12-08).** Corrected assessment.", updated)
+        self.assertNotIn("Old assessment.", updated)
+        self.assertEqual(updated.count("**Delivery audit (2026-12-08).**"), 1)
+
     def test_shipped_update_removes_obsolete_followup(self):
         source = BASE.replace(
             "delivery-status: planned",
@@ -141,6 +154,35 @@ class ReviewCoverageTest(unittest.TestCase):
         self.assertIn("0368", UNCHANGED_REVIEW)
         self.assertIn("PENDING_BUILD", UNCHANGED_REVIEW["0368"]["evidence"])
 
+    def test_case_thread_review_retains_d3_and_d4_gaps(self):
+        decision = CHANGES["0246"]
+        self.assertEqual(decision["after"], "partial")
+        self.assertIn("capability-filtered", decision["remaining_gap"])
+        self.assertIn("audit", decision["remaining_gap"])
+        self.assertIn("AgentInsightsPanel", decision["remaining_gap"])
+        checks = "\n".join(decision["checks"])
+        self.assertIn("CaseThreadService.kt", checks)
+        self.assertIn("SecurityIdentity", checks)
+        self.assertIn("Audit", checks)
+        self.assertIn("CaseThreadReadRepository.kt", checks)
+        self.assertIn("capability[[:space:]]*=", checks)
+        self.assertNotIn("git grep -n -E 'capability|principal|role'", checks)
+        self.assertIn("AgentInsightsPanel.tsx", checks)
+        self.assertIn("caseId", checks)
+
+    def test_durability_review_covers_rollout_steps_two_through_four(self):
+        decision = CHANGES["0373"]
+        self.assertEqual(decision["after"], "partial")
+        self.assertIn("steps 2–4", decision["remaining_gap"])
+        checks = "\n".join(decision["checks"])
+        self.assertIn("synchronous:", checks)
+        self.assertIn("dataDurability", checks)
+        self.assertIn("default.replication.factor: 3", checks)
+        self.assertIn("min.insync.replicas: 2", checks)
+        self.assertIn("'^[[:space:]]+replicas: 3$'", checks)
+        self.assertNotIn("git grep -n 'replicas: 3'", checks)
+        self.assertIn("acknowledged-but-lost", checks)
+
     def _run_check(self, *, with_evidence: bool) -> subprocess.CompletedProcess:
         with tempfile.TemporaryDirectory() as temporary:
             root = pathlib.Path(temporary)
@@ -165,11 +207,15 @@ class ReviewCoverageTest(unittest.TestCase):
                 encoding="utf-8",
             )
             script = pathlib.Path(__file__).with_name("reconcile_adr_statuses.py")
-            return subprocess.run(
+            before = {path: path.read_bytes() for path in root.rglob("*") if path.is_file()}
+            result = subprocess.run(
                 [sys.executable, str(script), "--root", str(root), "--check"],
                 text=True,
                 capture_output=True,
             )
+            after = {path: path.read_bytes() for path in root.rglob("*") if path.is_file()}
+            self.assertEqual(after, before, "--check must not modify the source checkout")
+            return result
 
     def test_check_accepts_historical_before_status_after_reconciliation(self):
         result = self._run_check(with_evidence=True)
@@ -180,6 +226,42 @@ class ReviewCoverageTest(unittest.TestCase):
         result = self._run_check(with_evidence=False)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertIn("1 decisions verified", result.stdout)
+
+    def test_apply_uses_committed_index_without_evidence_file(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = pathlib.Path(temporary)
+            audit = root / "scripts/adr-audit"
+            adr_dir = root / "docs/adr"
+            audit.mkdir(parents=True)
+            adr_dir.mkdir(parents=True)
+            number = "0208"
+            filename = number + "-fixture.md"
+            records = [{
+                "number": record_number,
+                "file": record_number + "-fixture.md",
+                "delivery_status": "planned",
+            } for record_number in CHANGES]
+            (adr_dir / "index.json").write_text(json.dumps({"adrs": records}), encoding="utf-8")
+            reviewed = build_decisions(records)
+            decision_path = audit / "review-decisions.json"
+            decision_path.write_text(json.dumps(reviewed), encoding="utf-8")
+            for record in records:
+                (adr_dir / record["file"]).write_text(
+                    BASE.replace("9999", record["number"]), encoding="utf-8"
+                )
+            adr_path = adr_dir / filename
+            script = pathlib.Path(__file__).with_name("reconcile_adr_statuses.py")
+            result = subprocess.run(
+                [sys.executable, str(script), "--root", str(root), "--apply"],
+                text=True,
+                capture_output=True,
+            )
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertFalse((audit / "evidence.json").exists())
+            updated = adr_path.read_text(encoding="utf-8")
+            self.assertIn("delivery-status: " + CHANGES[number]["after"], updated)
+            self.assertIn("**Delivery audit (2026-12-08).**", updated)
+            self.assertEqual(json.loads(decision_path.read_text(encoding="utf-8")), reviewed)
 
 
 if __name__ == "__main__":

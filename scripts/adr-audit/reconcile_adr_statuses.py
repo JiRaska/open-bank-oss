@@ -111,16 +111,21 @@ CHANGES: dict[str, dict] = {
         "none — the explicit Tier-2 long-term memory tier is not implemented",
     ),
     "0246": _change(
-        "shipped",
-        "The /iaops/cases list and drill-down, their BFF routes, thread/timeline/topology rendering, provenance, read-only behavior and distinct honest states are all present.",
-        "",
-        "The previously missing Control Room half is now implemented together with the backend projection. The accepted read-only UI build axis is complete; this says nothing about whether case workflows run in an external environment.",
+        "partial",
+        "The /iaops/cases list and drill-down, their BFF routes, thread/timeline/topology rendering, provenance, read-only behavior and distinct honest states are present.",
+        "D4 is incomplete: case reads have role checks but no capability-filtered list/thread authorization or UI audit trail. D3 also lacks the case link from AgentInsightsPanel.",
+        "The read-only case list, drill-down and provenance views are delivered. D4 capability-filtered access and UI audit, plus the D3 AgentInsightsPanel case link, remain mandatory, so the ADR is partial rather than shipped.",
         [
             "test -f openbank-admin-ui/src/app/iaops/cases/page.tsx && echo openbank-admin-ui/src/app/iaops/cases/page.tsx  # case list",
             "test -f 'openbank-admin-ui/src/app/iaops/cases/[caseId]/page.tsx' && echo case-drill-down  # case drill-down",
             "test -f 'openbank-admin-ui/src/app/api/iaops/cases/[caseId]/route.ts' && echo case-bff  # read-only BFF route",
             "git grep -n -E 'EvidenceDetails|evidenceId|correlationId' -- openbank-admin-ui/src/components/agent/CaseRuntimeViews.tsx  # expandable observation provenance",
+            "git grep -n -E 'SecurityIdentity|principal|roles' -- openbank-case-coordinator-agent/src/main/kotlin/com/openbank/casecoordinator/application/CaseThreadService.kt  # required D4 identity/capability context",
+            "git grep -n -E 'Audit|audit|channel.*ui' -- openbank-case-coordinator-agent/src/main/kotlin/com/openbank/casecoordinator/application/CaseThreadService.kt  # required D4 UI audit trail",
+            "git grep -n -E 'WHERE .*capability|capability[[:space:]]*=[[:space:]]*\\?|principal[[:space:]]*=[[:space:]]*\\?' -- openbank-case-coordinator-agent/src/main/kotlin/com/openbank/casecoordinator/infrastructure/persistence/CaseThreadReadRepository.kt  # required D4 capability-filtered query",
+            "git grep -n -E 'caseId|caseUrl|/iaops/cases' -- openbank-admin-ui/src/components/agent/AgentInsightsPanel.tsx  # required D3 case link",
         ],
+        "none — D4 capability-filtered case access and UI audit plus the D3 AgentInsightsPanel case link remain",
     ),
     "0251": _change(
         "partial",
@@ -336,14 +341,19 @@ CHANGES: dict[str, dict] = {
     ),
     "0373": _change(
         "partial",
-        "Three-instance Postgres and three-broker Kafka configuration are present; later ledger quorum/replication slices also exist.",
-        "The DR log has no dated acknowledged-but-lost drill entry proving the durability profile under failure.",
-        "The replicated infrastructure profile is implemented. Its mandatory failure drill has not been recorded, so repository delivery remains partial rather than operationally proven.",
+        "Step 1 is present: ledger Postgres has three instances and Kafka has a two-node broker-only pool beside the existing broker. The manifests still explicitly leave synchronous commit unset and Kafka defaults at RF 1/min.insync 1.",
+        "Runbook steps 2–4 are incomplete: synchronous quorum commit, topic RF 3, cluster RF 3/min.insync 2 and the final acknowledged-but-lost drill are not delivered.",
+        "Only step 1 of the durability rollout is present. Three database instances and three brokers alone do not provide the accepted durability profile; steps 2–4 and the failure drill remain, so the ADR stays partial.",
         [
-            "git grep -n 'instances: 3' -- openbank-infra/gitops/components/ledger/postgres.yaml openbank-infra/gitops/components/kafka/kafka.yaml  # replicated stateful profile",
+            "git grep -n 'instances: 3' -- openbank-infra/gitops/components/ledger/postgres.yaml  # step 1: three ledger database instances",
+            "git grep -n -A4 'synchronous:' -- openbank-infra/gitops/components/ledger/postgres.yaml  # required step 2: ANY 1 quorum with dataDurability required",
+            "git grep -n -E '^[[:space:]]+replicas: 3$' -- 'openbank-infra/gitops/components/**/kafka.yaml'  # required step 3: declared topics at RF 3",
+            "git grep -n 'default.replication.factor: 3' -- openbank-infra/gitops/components/kafka/kafka.yaml  # required step 4: cluster RF 3",
+            "git grep -n 'min.insync.replicas: 2' -- openbank-infra/gitops/components/kafka/kafka.yaml  # required step 4: minimum in-sync 2",
+            "git grep -n -E 'offsets.topic.replication.factor: 3|transaction.state.log.replication.factor: 3|transaction.state.log.min.isr: 2' -- openbank-infra/gitops/components/kafka/kafka.yaml  # required step 4: internal-topic durability",
             "grep -n 'acknowledged-but-lost' docs/bcp/dr-test-log.md  # required dated durability drill entry",
         ],
-        "none — a dated acknowledged-but-lost durability drill is still absent",
+        "none — complete runbook steps 2–4 (synchronous quorum, RF 3/min.insync 2) and record the final durability drill",
     ),
     "0374": _change(
         "partial",
@@ -482,7 +492,12 @@ def _replace_front_matter(text: str, decision: dict) -> str:
 
 def _add_audit_note(body: str, note: str) -> str:
     if AUDIT_MARKER in body:
-        return body
+        return re.sub(
+            rf"(?m)^{re.escape(AUDIT_MARKER)}[^\n]*$",
+            lambda _: f"{AUDIT_MARKER} {note}",
+            body,
+            count=1,
+        )
     match = re.search(r"(?m)^# ADR-\d{4}[^\n]*\n", body)
     if not match:
         raise ValueError("ADR has no H1")
@@ -554,11 +569,11 @@ def main() -> int:
     args = parser.parse_args()
     root = pathlib.Path(args.root)
     audit = root / "scripts/adr-audit"
+    registry = json.loads((root / "docs/adr/index.json").read_text(encoding="utf-8"))
+    decisions = build_decisions(registry["adrs"])
     decision_path = audit / "review-decisions.json"
+    expected = json.loads(decision_path.read_text(encoding="utf-8"))
     if args.check:
-        registry = json.loads((root / "docs/adr/index.json").read_text(encoding="utf-8"))
-        decisions = build_decisions(registry["adrs"])
-        expected = json.loads(decision_path.read_text(encoding="utf-8"))
         # "before" is historical review metadata. The committed registry necessarily
         # contains the reconciled status, so it cannot reproduce the original value.
         current_review = {
@@ -578,8 +593,12 @@ def main() -> int:
                 raise SystemExit(f"ADR-{number} status differs from review-decisions.json")
         print(f"ADR reconciliation: {len(decisions)} decisions verified")
         return 0
-    evidence = json.loads((audit / "evidence.json").read_text(encoding="utf-8"))
-    decisions = build_decisions(evidence)
+    # Both generation and --apply are reproducible from committed files. The registry
+    # supplies current filenames/statuses; the reviewed file preserves historical "before".
+    for number, decision in decisions.items():
+        previous = expected.get(number, {})
+        if "before" in previous:
+            decision["before"] = previous["before"]
     decision_path.write_text(json.dumps(decisions, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     if args.apply:
         for number, change in CHANGES.items():

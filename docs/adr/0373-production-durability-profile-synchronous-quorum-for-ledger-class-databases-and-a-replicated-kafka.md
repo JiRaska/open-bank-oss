@@ -2,7 +2,7 @@
 date: 2026-11-11
 decision-status: proposed
 delivery-status: partial
-followup: "none — a dated acknowledged-but-lost durability drill is still absent"
+followup: "none — complete runbook steps 2–4 (synchronous quorum, RF 3/min.insync 2) and record the final durability drill"
 authors: [jiri.raska]
 supersedes: []
 superseded-by: []
@@ -13,7 +13,7 @@ summary: "Ledger-class databases run three instances with synchronous quorum com
 
 # ADR-0373 — Production durability profile: synchronous quorum for ledger-class databases and a replicated Kafka
 
-**Delivery audit (2026-12-08).** The replicated infrastructure profile is implemented. Its mandatory failure drill has not been recorded, so repository delivery remains partial rather than operationally proven.
+**Delivery audit (2026-12-08).** Only step 1 of the durability rollout is present. Three database instances and three brokers alone do not provide the accepted durability profile; steps 2–4 and the failure drill remain, so the ADR stays partial.
 
 ## Context
 
@@ -105,10 +105,15 @@ change carries the measured delta against current cluster spend.
 
 ## Delivery check
 
-The first command measures the replicated profile; the second falsifies completion while the failure drill is unrecorded:
+The first command records step 1; the remaining commands falsify completion while steps 2–4 and the failure drill are undelivered:
 
 ```bash
-git grep -n 'instances: 3' -- openbank-infra/gitops/components/ledger/postgres.yaml openbank-infra/gitops/components/kafka/kafka.yaml  # replicated stateful profile
+git grep -n 'instances: 3' -- openbank-infra/gitops/components/ledger/postgres.yaml  # step 1: three ledger database instances
+git grep -n -A4 'synchronous:' -- openbank-infra/gitops/components/ledger/postgres.yaml  # required step 2: ANY 1 quorum with dataDurability required
+git grep -n -E '^[[:space:]]+replicas: 3$' -- 'openbank-infra/gitops/components/**/kafka.yaml'  # required step 3: declared topics at RF 3
+git grep -n 'default.replication.factor: 3' -- openbank-infra/gitops/components/kafka/kafka.yaml  # required step 4: cluster RF 3
+git grep -n 'min.insync.replicas: 2' -- openbank-infra/gitops/components/kafka/kafka.yaml  # required step 4: minimum in-sync 2
+git grep -n -E 'offsets.topic.replication.factor: 3|transaction.state.log.replication.factor: 3|transaction.state.log.min.isr: 2' -- openbank-infra/gitops/components/kafka/kafka.yaml  # required step 4: internal-topic durability
 grep -n 'acknowledged-but-lost' docs/bcp/dr-test-log.md  # required dated durability drill entry
 ```
 

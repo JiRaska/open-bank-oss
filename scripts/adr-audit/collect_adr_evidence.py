@@ -62,9 +62,12 @@ def parse_grep_line(line: str) -> tuple[str, str, str] | None:
 
 def collect_references(root: pathlib.Path) -> dict[str, dict[str, list[dict[str, str]]]]:
     out: dict[str, dict[str, list[dict[str, str]]]] = {}
+    # Exclude the collector itself: its self-test deliberately contains synthetic ADR-0001
+    # and ADR-0039 strings, which are test fixtures, not implementation evidence.
     text = run([
         "git", "grep", "-n", "-E", "ADR-[0-9]{4}", "--",
         ":!docs/adr", ":!**/CHANGELOG.md", ":!docs/superpowers", ":!tmp",
+        ":!scripts/adr-audit/collect_adr_evidence.py",
     ], root, check=False)
     for line in text.splitlines():
         parsed = parse_grep_line(line)
@@ -207,7 +210,17 @@ def self_test() -> int:
     assert parse_grep_line("openbank-ledger-service/src/main/Ledger.kt:17:ADR-0039") == (
         "openbank-ledger-service/src/main/Ledger.kt", "17", "ADR-0039"
     )
-    print("collector self-test: 10 assertions passed")
+    root = pathlib.Path(__file__).resolve().parents[2]
+    references = collect_references(root)
+    own_references = [
+        ref
+        for record in references.values()
+        for bucket in record.values()
+        for ref in bucket
+        if ref["path"] == "scripts/adr-audit/collect_adr_evidence.py"
+    ]
+    assert not own_references, f"collector self-test references must not enter evidence: {own_references}"
+    print("collector self-test: 11 assertions passed")
     return 0
 
 
