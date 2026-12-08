@@ -107,10 +107,13 @@ def _ecdsa_sign(d: int, message: bytes) -> tuple[int, int]:
 
 
 # ---- encodings ----
-def _b64u_decode(text: str) -> bytes:
-    if not isinstance(text, str) or any(c in text for c in "+/="):
-        raise Outcome(REJECTED, "signature/key field is not unpadded base64url")
-    return base64.urlsafe_b64decode(text + "=" * (-len(text) % 4))
+def _b64u_decode(text: object, *, code: int = REJECTED) -> bytes:
+    if not isinstance(text, str) or re.fullmatch(r"[A-Za-z0-9_-]+", text) is None or len(text) % 4 == 1:
+        raise Outcome(code, "signature/key field is not unpadded base64url")
+    data = base64.urlsafe_b64decode(text + "=" * (-len(text) % 4))
+    if _b64u(data) != text:
+        raise Outcome(code, "signature/key field is not canonical base64url")
+    return data
 
 
 def _b64u(data: bytes) -> str:
@@ -139,7 +142,11 @@ def jcs(value) -> str:
 def _public_key(jwk: dict):
     if jwk.get("kty") != "EC" or jwk.get("crv") != "P-256":
         raise Outcome(UNVERIFIABLE, f"key {jwk.get('kid')} is not an EC P-256 key")
-    x, y = (int.from_bytes(_b64u_decode(jwk[c]), "big") for c in ("x", "y"))
+    x_raw = _b64u_decode(jwk.get("x"), code=UNVERIFIABLE)
+    y_raw = _b64u_decode(jwk.get("y"), code=UNVERIFIABLE)
+    if len(x_raw) != 32 or len(y_raw) != 32:
+        raise Outcome(UNVERIFIABLE, "P-256 coordinates must be 32 bytes each")
+    x, y = int.from_bytes(x_raw, "big"), int.from_bytes(y_raw, "big")
     if not _on_curve((x, y)):
         raise Outcome(UNVERIFIABLE, f"key {jwk.get('kid')} is not a point on P-256")
     return x, y
@@ -168,8 +175,19 @@ def verify(receipt: dict, keys: dict) -> str:
     body = {k: v for k, v in receipt.items() if k != "signature"}
     if body.get("type") != TYPE or body.get("v") != VERSION or body.get("alg") != ALG:
         raise Outcome(REJECTED, "type, version or alg is not openbank.mcp.proposal.receipt v1 ES256")
-    by_kid = {k.get("kid"): k for k in keys.get("keys", []) if isinstance(k, dict)}
-    jwk = by_kid.get(body.get("kid"))
+    kid = body.get("kid")
+    if not isinstance(kid, str) or not kid:
+        raise Outcome(REJECTED, "receipt kid must be a non-empty string")
+    key_entries = keys.get("keys") if isinstance(keys, dict) else None
+    if not isinstance(key_entries, list):
+        raise Outcome(UNVERIFIABLE, "key set must contain a keys array")
+    by_kid = {}
+    for entry in key_entries:
+        entry_kid = entry.get("kid") if isinstance(entry, dict) else None
+        if not isinstance(entry_kid, str) or not entry_kid or entry_kid in by_kid:
+            raise Outcome(UNVERIFIABLE, "key set contains a missing, invalid or duplicate kid")
+        by_kid[entry_kid] = entry
+    jwk = by_kid.get(kid)
     if jwk is None:
         raise Outcome(UNVERIFIABLE, f"kid {body.get('kid')!r} is not in the key set")
     approved = body.get("approvedAt")
@@ -195,10 +213,22 @@ def verify(receipt: dict, keys: dict) -> str:
     return f"VERIFIED receipt {body.get('receiptId')} for proposal {body.get('proposalId')} (kid {jwk['kid']})"
 
 
+def _read_json(path: str, duplicate_code: int):
+    def unique_members(pairs):
+        value = {}
+        for key, member in pairs:
+            if key in value:
+                raise Outcome(duplicate_code, "JSON object contains duplicate members")
+            value[key] = member
+        return value
+
+    return json.loads(pathlib.Path(path).read_text(encoding="utf-8"), object_pairs_hook=unique_members)
+
+
 def _run(receipt_path: str, keys_path: str) -> int:
     try:
-        receipt = json.loads(pathlib.Path(receipt_path).read_text(encoding="utf-8"))
-        keys = json.loads(pathlib.Path(keys_path).read_text(encoding="utf-8"))
+        receipt = _read_json(receipt_path, REJECTED)
+        keys = _read_json(keys_path, UNVERIFIABLE)
         print(verify(receipt, keys))
         return VERIFIED
     except Outcome as o:
@@ -270,6 +300,13 @@ def self_test() -> int:
         ("an unknown kid is UNVERIFIABLE, not rejected and not verified",
          _sign_receipt(body | {"kid": "nobody"}, d), own_keys, UNVERIFIABLE),
         ("a missing signature is UNVERIFIABLE, never success", body, own_keys, UNVERIFIABLE),
+        ("a non-string receipt kid is rejected", good_own | {"kid": []}, own_keys, REJECTED),
+        ("a non-object key set is unverifiable", good_own, [], UNVERIFIABLE),
+        ("a missing public coordinate is unverifiable", good_own,
+         {"keys": [{k: v for k, v in own_keys["keys"][0].items() if k != "x"}]}, UNVERIFIABLE),
+        ("a duplicate kid is unverifiable", good_own, {"keys": own_keys["keys"] * 2}, UNVERIFIABLE),
+        ("a signature with a non-base64url character is rejected",
+         good_own | {"signature": good_own["signature"] + "!"}, own_keys, REJECTED),
     ]
     failures = 0
     for name, rec, ks, expected in cases:
