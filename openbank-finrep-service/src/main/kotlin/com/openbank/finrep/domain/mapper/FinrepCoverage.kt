@@ -58,14 +58,35 @@ object FinrepCoverage {
         "9100", "9101", "9110", "9111", "9120", "9121",
     )
 
-    /** The lines that are balance-sheet or P&L facts: everything except the off-balance memo pairs. */
-    fun onBalanceSheet(lines: List<TrialBalanceLineDto>): List<TrialBalanceLineDto> =
-        lines.filterNot { it.code in offBalanceMemoAccounts }
+    /**
+     * Ledger V53 books both legs of a transfer within the same bank to the same clearing
+     * account. ADR-0380 D5 requires these bank-wide positions to eliminate by currency.
+     * They are internal positions and do not enter FINREP totals.
+     */
+    private val interBranchClearingAccounts = setOf("1290", "1291", "1292", "1293")
 
-    /** True when [code] has a governed EBA 4.2 mapping (on-balance) or is a declared memo account. */
-    fun isGoverned(code: String): Boolean = code in classifiedAccounts || code in offBalanceMemoAccounts
+    /** The lines eligible for bank-wide balance-sheet and P&L facts. */
+    fun onBalanceSheet(lines: List<TrialBalanceLineDto>): List<TrialBalanceLineDto> =
+        lines.filterNot { it.code in offBalanceMemoAccounts || it.code in interBranchClearingAccounts }
+
+    /** True when [code] has an EBA mapping or a documented exclusion. */
+    fun isGoverned(code: String): Boolean =
+        code in classifiedAccounts || code in offBalanceMemoAccounts || code in interBranchClearingAccounts
 
     fun gapsFor(templateId: String, lines: List<TrialBalanceLineDto>): List<FinrepDataGap> = buildList {
+        val nonEliminatingClearing = lines
+            .filter { it.code in interBranchClearingAccounts && it.net.signum() != 0 }
+            .map { "${it.code} ${it.currency}" }.distinct().sorted()
+        if (nonEliminatingClearing.isNotEmpty()) {
+            add(
+                FinrepDataGap(
+                    code = "INTER_BRANCH_CLEARING_NOT_ELIMINATED",
+                    affectedScope = "$templateId: ${nonEliminatingClearing.joinToString()}",
+                    reason = "The bank-wide trial balance has a nonzero inter-branch clearing position. " +
+                        "The return remains blocked until each clearing account eliminates by currency.",
+                ),
+            )
+        }
         val onBalance = onBalanceSheet(lines)
         val unknown = onBalance.map { it.code }.filterNot(::isGoverned).distinct().sorted()
         if (unknown.isNotEmpty()) {
