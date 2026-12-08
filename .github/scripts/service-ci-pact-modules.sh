@@ -5,20 +5,26 @@
 # publishes the contract, and the provider remains in the service matrix.
 
 # The service-CI recipe: the files the build job itself executes. DERIVED from what
-# _service-ci.yml and services-ci.yml reference (plus the selector's own sources), never a
+# Services CI workflows reference (plus the selector's own sources), never a
 # hand-kept list — a helper added to the recipe is in this set on the PR that adds it. A change
 # here cannot alter a service's compile inputs, so it builds ONE canary (select-modules.sh),
 # not the fleet. The bare `.github/scripts/` directory that the retry-helper `cp` loop yields
 # is dropped: it would make every check script a recipe change.
 service_ci_recipe_paths() {
+  local -a workflows=(
+    .github/workflows/services-ci.yml .github/workflows/services-ci-pr.yml
+    .github/workflows/_service-ci.yml .github/workflows/_service-ci-pr.yml
+    .github/workflows/_service-ci-build.yml .github/workflows/_service-ci-contract.yml
+    .github/workflows/_service-ci-push-lane.yml
+  )
   {
-    printf '%s\n' .github/workflows/services-ci.yml .github/workflows/services-ci-pr.yml .github/workflows/_service-ci.yml .github/workflows/_service-ci-pr.yml \
+    printf '%s\n' "${workflows[@]}" \
       .github/scripts/service-ci-pact-modules.sh .github/scripts/service-ci-select-modules.sh \
       .github/scripts/service-ci-library-dependents.py .github/scripts/derive-fleet-scanning-test-modules.py \
       .github/scripts/filter-lib-test-only-paths.py .github/scripts/coverage-floor-only-diff.py \
       .github/scripts/heal-gradle-verification-failure.sh .github/scripts/retry-testcontainers-ebusy.sh \
       .github/scripts/retry-gradle-verification-cache.sh .github/scripts/service-ci-steps/
-    grep -ohE '\.github/[A-Za-z0-9_./*-]+' .github/workflows/_service-ci.yml .github/workflows/services-ci.yml 2>/dev/null \
+    grep -ohE '\.github/[A-Za-z0-9_./*-]+' "${workflows[@]}" 2>/dev/null \
       | sed -E 's#/\*(\.[a-z]+)?$#/#' | grep -vxE '\.github/(scripts|workflows|actions)/'
   } | sort -u
 }

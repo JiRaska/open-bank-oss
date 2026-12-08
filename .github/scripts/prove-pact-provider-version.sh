@@ -177,11 +177,10 @@ prepare_overlay() {
 }
 
 selftest() {
-  local script repo_root workflow tmp provider fixture side symlink missing bad_seed missing_seed fail=0 runtime_before balance_runtime_before pacts_before libs_before workflow_before
+  local script repo_root tmp provider fixture side symlink missing bad_seed missing_seed fail=0 runtime_before balance_runtime_before pacts_before libs_before workflow_before
   unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES
   script="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/$(basename "${BASH_SOURCE[0]}")"
   repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-  workflow="$repo_root/.github/workflows/_service-ci.yml"
   tmp="$(mktemp -d)"
   trap 'rm -rf "$tmp"' RETURN
   (
@@ -455,15 +454,30 @@ selftest() {
   gexpect 'generic: symlink in F test tree is refused' fail "$gv" "$gs"
   gexpect 'generic: reversed ancestry is refused' fail "$gf" "$gp"
 
-  if ! grep -Fq 'path: provider-proof-source' "$workflow" \
-     || ! grep -Fq 'cp provider-proof-source/.github/scripts/prove-pact-provider-version.sh' "$workflow" \
-     || ! grep -Fq '"$RUNNER_TEMP/prove-pact-provider-version.sh"' "$workflow" \
-     || ! grep -Fq 'cp provider-proof-source/.github/scripts/pact-version-tree-equivalent.sh' "$workflow" \
-     || ! grep -Fq 'cp provider-proof-source/.github/scripts/service-ci-pact-modules.sh' "$workflow" \
-     || ! grep -Fq 'cp provider-proof-source/.github/scripts/runtime_resource_inputs.py' "$workflow" \
-     || ! grep -Fq 'cp provider-proof-source/.github/scripts/library_dependency_graph.py' "$workflow" \
-     || grep -Fq 'bash .github/scripts/prove-pact-provider-version.sh --prepare-overlay' "$workflow"; then
-    echo 'selftest FAIL: workflow does not preserve a trusted proof runner outside the P checkout' >&2
+  if ! python3 - "$repo_root" <<'PYTHON'
+from pathlib import Path
+import sys
+import yaml
+
+root = Path(sys.argv[1]) / ".github/workflows"
+helpers = (
+    "prove-pact-provider-version.sh",
+    "pact-version-tree-equivalent.sh",
+    "service-ci-pact-modules.sh",
+    "runtime_resource_inputs.py",
+    "library_dependency_graph.py",
+)
+for filename in ("_service-ci-contract.yml", "_service-ci-push-lane.yml"):
+    steps = yaml.safe_load((root / filename).read_text())["jobs"]["contract"]["steps"]
+    checkout = any(step.get("with", {}).get("path") == "provider-proof-source" for step in steps)
+    commands = "\n".join(step.get("run", "") for step in steps)
+    if (not checkout
+            or any(f"cp provider-proof-source/.github/scripts/{helper}" not in commands for helper in helpers)
+            or '"$RUNNER_TEMP/prove-pact-provider-version.sh"' not in commands
+            or "bash .github/scripts/prove-pact-provider-version.sh --prepare-overlay" in commands):
+        sys.exit(f"{filename}: workflow does not preserve a trusted proof runner outside the P checkout")
+PYTHON
+  then
     fail=1
   fi
   # Behavioural: run the real provider step with a stub gradlew and require the consumer
