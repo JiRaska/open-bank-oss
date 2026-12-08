@@ -301,6 +301,15 @@ The edge forwards the active profile as the grantee and the authenticated
 human as the accepting actor. For an organization, delegation-service verifies
 the human's sole mandate before consuming their acceptance challenge.
 
+## Assistant limits (ADR-0400)
+
+`/customer/v1/mcp/grants/{grantId}/spending-mandate` (GET, PUT, DELETE) and
+`/customer/v1/mcp/grants/{grantId}/validity` (PUT) let the customer read and change the spending
+mandate of one connected assistant's access to one account, and end that access earlier. Personal
+app session only. Lowering a limit needs no SCA; creating a first mandate, raising or removing one
+needs an SCA challenge whose dynamic linking covers `mcp-mandate:` + the new mandate's
+`mandateSha256`, which delegation-service consumes.
+
 ## Payee directory account lookup
 
 `POST /customer/v1/directory/payee` picks the account a contact payment lands on from

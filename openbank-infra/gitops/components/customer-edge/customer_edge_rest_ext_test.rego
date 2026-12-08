@@ -96,3 +96,16 @@ test_connection_activity_denies_staff_service_accounts_and_assistants if {
 		not rest.allow with input as candidate
 	}
 }
+
+test_mcp_mandate_routes_require_the_first_party_app_session if {
+	every action in {"customer.mcp-connect.mandate.read", "customer.mcp-connect.mandate.write"} {
+		rest.allow with input as connect_input(action, {"token_azp": "openbank-app", "token_act": false})
+		every attrs in [
+			{"token_azp": "third-party-assistant", "token_act": false},
+			{"token_azp": "openbank-app", "token_act": true},
+			{},
+		] {
+			not rest.allow with input as connect_input(action, attrs)
+		}
+	}
+}

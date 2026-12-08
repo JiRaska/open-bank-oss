@@ -5,6 +5,8 @@
 package com.openbank.sepa.infrastructure.persistence.mapper
 
 import com.openbank.libs.domain.money.Money
+import com.openbank.sepa.domain.model.InitiationChannel
+import com.openbank.sepa.domain.model.InitiationOrigin
 import com.openbank.sepa.domain.model.SepaPayment
 import com.openbank.sepa.domain.model.SepaPaymentStatus
 import com.openbank.sepa.domain.model.SepaPaymentType
@@ -33,6 +35,11 @@ fun SepaPayment.toEntity() = SepaPaymentEntity().also {
     it.completedAt = completedAt
     it.transactionId = transactionId
     it.requestHash = requestHash
+    it.originChannel = initiationOrigin?.channel?.name
+    it.originProposalId = initiationOrigin?.proposalId
+    it.originMcpClientId = initiationOrigin?.mcpClientId
+    it.originMandateId = initiationOrigin?.mandateId
+    it.originMandateRevision = initiationOrigin?.mandateRevision
     it.createdAt = createdAt
     it.updatedAt = updatedAt
     it.revision = revision
@@ -59,6 +66,15 @@ fun SepaPaymentEntity.toDomain() = SepaPayment(
     completedAt = completedAt,
     transactionId = transactionId,
     requestHash = requestHash,
+    initiationOrigin = originChannel?.let {
+        InitiationOrigin(
+            channel = InitiationChannel.valueOf(it),
+            proposalId = requireNotNull(originProposalId),
+            mcpClientId = requireNotNull(originMcpClientId),
+            mandateId = originMandateId,
+            mandateRevision = originMandateRevision,
+        )
+    },
     createdAt = createdAt,
     updatedAt = updatedAt,
     revision = revision,
