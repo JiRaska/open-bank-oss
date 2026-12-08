@@ -69,7 +69,7 @@ class KafkaDelegationOutboxEventPublisher(
         // ADR-0312 business-signing lifecycle: its own topic, consumed by notification-service.
         in APPROVAL_EVENT_TYPES -> approvalEventsEmitter
         in APPROVAL_GROUP_EVENT_TYPES -> approvalGroupRevisionEmitter
-        in PaymentProposalEvents.EVENT_TYPES -> paymentProposalEventsEmitter
+        in PaymentProposalEvents.TOPIC_EVENT_TYPES -> paymentProposalEventsEmitter
         in PaymentProposalAudit.OPERATIONS -> auditChainEmitter
 
         // ADR-0400 D8: same topic as the proposals it governs; unknown to every older consumer there.

@@ -464,3 +464,10 @@ For a mode-bound domestic release, Edge uses the dedicated Delegation claim and 
 original key digest to the dedicated rail writer. The rail's uniqueness constraint covers
 historical direct keys. The frozen body and approval-ID idempotency key are preserved. Activate
 this writer after the release-capable Delegation and rail endpoints are available.
+
+### Statutory delegation customer routes
+
+The edge gets the signer from the customer JWT and resolves the selected company through its
+acting-for guard. Delegation independently verifies the current statutory roster. The edge
+creates a device approval from the operation it fetched for that exact human and company.
+The response is marked no-store. Personal profiles cannot create company signing requests.

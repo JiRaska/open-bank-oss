@@ -107,3 +107,24 @@ Vnořené objekty katalogu zachovávají dosavadní serializovanou podobu polí.
 ## Referenční nabídky a klasifikační schémata (ADR-0341)
 
 Bankovní balíček získává schémata `deposit-v3`, `loan-v3` a `treasury-instrument-v1` a balíček penzí schéma `pension-savings-v3`, která nesou účetní a regulatorní klasifikaci nabídky. Plánovaný seeder `CatalogReferenceOfferingSeeder` vytváří nabídku nástrojů vlastních obchodů treasury (bankovní balíček) a české penzijní nabídky DPS a DIP (ze souboru `catalog-seeds/retirement/cz-illustrative-offerings.json`, balíček penzí), vždy jen když je příslušný balíček povolen. Každá nabídka vzniká s otevřenou revizí ve stavu DRAFT pod systémovým tvůrcem. Publikovat ji musí jiný lidský schvalovatel, takže seedování samo nikdy neučiní revizi připnutelnou a penzijní hodnoty zůstávají ilustrativní do právního a obchodního posouzení. Seeder je idempotentní: existující nabídka zůstane beze změny bez ohledu na stav jejích revizí. Řídí ho `openbank.catalog.reference-offerings-enabled`, ve výchozím stavu zapnuté a v profilu standalone vypnuté.
+
+### Osy nabídky pasportu (V23, ADR-0394)
+
+V23 nahrazuje doslovné CHECKy v `passport_grants` referenčními daty. `operating_models`
+(`HOME`, `FOS`, `BRANCH`, každý s příznakem `cross_border`) a `distribution_arrangements`
+(`DIRECT`, `TIED_AGENT`, `CREDIT_INTERMEDIARY`, `EMBEDDED_PARTNER`, `WHITE_LABEL`) jsou tabulky,
+ne výčty. Grant odkazuje na režim složeným cizím klíčem na `(code, cross_border)` s vlastním
+`cross_border` pevně true, takže pasportový grant nikdy nemůže použít `HOME`.
+
+Každý grant nově ukládá `home_country`, domovskou zemi licencované entity z
+`openbank.catalog.home-country`. CHECKy vyžadují u obou zemí dvě velká písmena a odmítají
+`host_country = home_country`, což nahrazuje jediný vyloučený literál z V17. Existující řádky
+byly doplněny předchozí domovskou zemí a `DIRECT`. Při souběhu staré a nové verze
+zapisovač bez nových polí vytvoří grant `CZ`/`DIRECT`. Před nastavením jiné domovské země
+ověřte, že všechny zapisovače předávají nová pole.
+
+Granty i povolení získávají nepovinné `distribution_arrangement` a `programme_id`; prázdný program
+znamená přímou distribuci, nikdy neznámou. Trigger BEFORE INSERT je zkopíruje z grantu do nového
+povolení a trigger BEFORE UPDATE odmítne jejich pozdější změnu (SQLSTATE 23514,
+`passport permit distribution is immutable`). Trigger neměnnosti grantu nově hlídá i
+`home_country`, `distribution_arrangement` a `programme_id`. Poznámka k rollbacku je v hlavičce migrace.
