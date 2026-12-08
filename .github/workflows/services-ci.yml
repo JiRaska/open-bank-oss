@@ -1114,9 +1114,22 @@ jobs:
       service: openbank-loyalty-service
     secrets: inherit
 
+  build_other_openbank_markets:
+    name: ${{ (github.event_name != 'pull_request') && contains(fromJSON(needs.changes.outputs.services || '[]'), 'openbank-markets') && 'build (openbank-markets)' || 'Not selected (other, openbank-markets)' }}
+    needs: [changes, publication-ready, build_other_openbank_libs_iso20022]
+    if: ${{ !cancelled() && needs.changes.result == 'success' && needs.changes.outputs.any == 'true' && (needs.publication-ready.result == 'success' || needs.publication-ready.result == 'skipped') && (github.event_name != 'pull_request') && contains(fromJSON(needs.changes.outputs.services || '[]'), 'openbank-markets') }}
+    permissions:
+      contents: read
+      actions: read
+      id-token: write
+    uses: ./.github/workflows/_service-ci.yml
+    with:
+      service: openbank-markets
+    secrets: inherit
+
   build_other_openbank_mcp_service:
     name: ${{ (github.event_name != 'pull_request') && contains(fromJSON(needs.changes.outputs.services || '[]'), 'openbank-mcp-service') && 'build (openbank-mcp-service)' || 'Not selected (other, openbank-mcp-service)' }}
-    needs: [changes, publication-ready, build_other_openbank_libs_iso20022]
+    needs: [changes, publication-ready, build_other_openbank_libs_lending]
     if: ${{ !cancelled() && needs.changes.result == 'success' && needs.changes.outputs.any == 'true' && (needs.publication-ready.result == 'success' || needs.publication-ready.result == 'skipped') && (github.event_name != 'pull_request') && contains(fromJSON(needs.changes.outputs.services || '[]'), 'openbank-mcp-service') }}
     permissions:
       contents: read
@@ -1129,7 +1142,7 @@ jobs:
 
   build_other_openbank_notification_service:
     name: ${{ (github.event_name != 'pull_request') && contains(fromJSON(needs.changes.outputs.services || '[]'), 'openbank-notification-service') && 'build (openbank-notification-service)' || 'Not selected (other, openbank-notification-service)' }}
-    needs: [changes, publication-ready, build_other_openbank_libs_lending]
+    needs: [changes, publication-ready, build_other_openbank_libs_market]
     if: ${{ !cancelled() && needs.changes.result == 'success' && needs.changes.outputs.any == 'true' && (needs.publication-ready.result == 'success' || needs.publication-ready.result == 'skipped') && (github.event_name != 'pull_request') && contains(fromJSON(needs.changes.outputs.services || '[]'), 'openbank-notification-service') }}
     permissions:
       contents: read
@@ -1142,7 +1155,7 @@ jobs:
 
   build_other_openbank_onboarding_service:
     name: ${{ (github.event_name != 'pull_request') && contains(fromJSON(needs.changes.outputs.services || '[]'), 'openbank-onboarding-service') && 'build (openbank-onboarding-service)' || 'Not selected (other, openbank-onboarding-service)' }}
-    needs: [changes, publication-ready, build_other_openbank_libs_market]
+    needs: [changes, publication-ready, build_other_openbank_libs_restriction]
     if: ${{ !cancelled() && needs.changes.result == 'success' && needs.changes.outputs.any == 'true' && (needs.publication-ready.result == 'success' || needs.publication-ready.result == 'skipped') && (github.event_name != 'pull_request') && contains(fromJSON(needs.changes.outputs.services || '[]'), 'openbank-onboarding-service') }}
     permissions:
       contents: read
@@ -1155,7 +1168,7 @@ jobs:
 
   build_other_openbank_party_service:
     name: ${{ (github.event_name != 'pull_request') && contains(fromJSON(needs.changes.outputs.services || '[]'), 'openbank-party-service') && 'build (openbank-party-service)' || 'Not selected (other, openbank-party-service)' }}
-    needs: [changes, publication-ready, build_other_openbank_libs_restriction]
+    needs: [changes, publication-ready, build_other_openbank_libs_runtime]
     if: ${{ !cancelled() && needs.changes.result == 'success' && needs.changes.outputs.any == 'true' && (needs.publication-ready.result == 'success' || needs.publication-ready.result == 'skipped') && (github.event_name != 'pull_request') && contains(fromJSON(needs.changes.outputs.services || '[]'), 'openbank-party-service') }}
     permissions:
       contents: read
@@ -1168,7 +1181,7 @@ jobs:
 
   build_other_openbank_pension_fund_service:
     name: ${{ (github.event_name != 'pull_request') && contains(fromJSON(needs.changes.outputs.services || '[]'), 'openbank-pension-fund-service') && 'build (openbank-pension-fund-service)' || 'Not selected (other, openbank-pension-fund-service)' }}
-    needs: [changes, publication-ready, build_other_openbank_libs_runtime]
+    needs: [changes, publication-ready, build_other_openbank_libs_temporal]
     if: ${{ !cancelled() && needs.changes.result == 'success' && needs.changes.outputs.any == 'true' && (needs.publication-ready.result == 'success' || needs.publication-ready.result == 'skipped') && (github.event_name != 'pull_request') && contains(fromJSON(needs.changes.outputs.services || '[]'), 'openbank-pension-fund-service') }}
     permissions:
       contents: read
@@ -1181,7 +1194,7 @@ jobs:
 
   build_other_openbank_pension_service:
     name: ${{ (github.event_name != 'pull_request') && contains(fromJSON(needs.changes.outputs.services || '[]'), 'openbank-pension-service') && 'build (openbank-pension-service)' || 'Not selected (other, openbank-pension-service)' }}
-    needs: [changes, publication-ready, build_other_openbank_libs_temporal]
+    needs: [changes, publication-ready, build_other_openbank_libs_testing]
     if: ${{ !cancelled() && needs.changes.result == 'success' && needs.changes.outputs.any == 'true' && (needs.publication-ready.result == 'success' || needs.publication-ready.result == 'skipped') && (github.event_name != 'pull_request') && contains(fromJSON(needs.changes.outputs.services || '[]'), 'openbank-pension-service') }}
     permissions:
       contents: read
@@ -1194,7 +1207,7 @@ jobs:
 
   build_other_openbank_pid_service:
     name: ${{ (github.event_name != 'pull_request') && contains(fromJSON(needs.changes.outputs.services || '[]'), 'openbank-pid-service') && 'build (openbank-pid-service)' || 'Not selected (other, openbank-pid-service)' }}
-    needs: [changes, publication-ready, build_other_openbank_libs_testing]
+    needs: [changes, publication-ready, build_other_openbank_loyalty_service]
     if: ${{ !cancelled() && needs.changes.result == 'success' && needs.changes.outputs.any == 'true' && (needs.publication-ready.result == 'success' || needs.publication-ready.result == 'skipped') && (github.event_name != 'pull_request') && contains(fromJSON(needs.changes.outputs.services || '[]'), 'openbank-pid-service') }}
     permissions:
       contents: read
@@ -1207,7 +1220,7 @@ jobs:
 
   build_other_openbank_product_catalog:
     name: ${{ (github.event_name != 'pull_request') && contains(fromJSON(needs.changes.outputs.services || '[]'), 'openbank-product-catalog') && 'build (openbank-product-catalog)' || 'Not selected (other, openbank-product-catalog)' }}
-    needs: [changes, publication-ready, build_other_openbank_loyalty_service]
+    needs: [changes, publication-ready, build_other_openbank_markets]
     if: ${{ !cancelled() && needs.changes.result == 'success' && needs.changes.outputs.any == 'true' && (needs.publication-ready.result == 'success' || needs.publication-ready.result == 'skipped') && (github.event_name != 'pull_request') && contains(fromJSON(needs.changes.outputs.services || '[]'), 'openbank-product-catalog') }}
     permissions:
       contents: read
@@ -1642,6 +1655,7 @@ jobs:
       - build_other_openbank_libs_temporal
       - build_other_openbank_libs_testing
       - build_other_openbank_loyalty_service
+      - build_other_openbank_markets
       - build_other_openbank_mcp_service
       - build_other_openbank_notification_service
       - build_other_openbank_onboarding_service
